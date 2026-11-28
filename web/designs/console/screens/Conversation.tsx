@@ -713,6 +713,8 @@ function PanelActivity({ model, visible }: { model: AppModel; visible: boolean }
   const runId = model.details.value?.run_id;
   const runStopAvailable = !!runId;
   const resource = model.handle.value?.work.value;
+  const readError = resource?.error ? t("common.readError", { message: resource.error.message }) : undefined;
+  const workNotice = resource?.stale ? [t("work.stale"), readError].filter(Boolean).join(" ") : readError;
   return <div class="panel-list" data-panel-list="work">
     {activitySections.map(section => {
       if (section.key === "service" || section.key === "schedule") {
@@ -723,6 +725,7 @@ function PanelActivity({ model, visible }: { model: AppModel; visible: boolean }
       const showRunStop = section.key === "running" && runStopAvailable;
       return <PanelSection key={section.key} label={t(section.label)} count={rows.length} resource={resource} partial={work.partial}
         loadingLabel={t("common.loading")} emptyLabel={t("schedule.none")}
+        unavailableLabel={section.key === "running" ? workNotice : undefined}
         action={showRunStop ? <Button variant="stop" onClick={event => { const targetRunId = model.details.value?.run_id; if (targetRunId) setRunStopConfirm({ runId: targetRunId, opener: event.currentTarget }); }}>{t("action.stopEverything")}</Button> : undefined}
         description={showRunStop ? t("action.stopEverythingDescription") : undefined}>
         {rows.map(row => {
@@ -746,7 +749,6 @@ function PanelActivity({ model, visible }: { model: AppModel; visible: boolean }
       })}</PanelSection>;
     })}
     {work.partial ? <div class="caption muted">{t("work.partial")}</div> : null}
-    {resource?.stale ? <div class="caption muted" data-work-stale="">{t("work.stale")}{resource?.error ? ` ${t("common.readError", { message: resource.error.message })}` : ""}</div> : null}
     {runStopConfirm ? <WorkSheet open role="alertdialog" dismissOnOutside={false} focusCloseOnOpen title={t("action.stopEverything")} closeLabel={t("thread.deleteCancel")} describedBy="run-stop-description" onClose={() => setRunStopConfirm(undefined)} getReturnFocusTarget={() => runStopConfirm?.opener}>
       <div class="shell-stop-confirmation"><p id="run-stop-description">{t("action.stopEverythingDescription")}</p><Button variant="stop" onClick={() => { const { runId } = runStopConfirm!; setRunStopConfirm(undefined); void model.stopRun(runId); }}>{t("action.stopEverything")}</Button></div>
     </WorkSheet> : null}
