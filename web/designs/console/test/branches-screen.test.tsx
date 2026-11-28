@@ -369,6 +369,31 @@ describe("Branches screen", () => {
     expect(row("rel|n|r8")).not.toBeNull();
   });
 
+  it("returns an initially Busy fork's request to the form for the next Fork", async () => {
+    const { el, point, button, flush, t, db } = await open();
+    await act(async () => { point("Retries drop the chunks")!.click(); });
+    const editor = () => el.querySelector<HTMLInputElement>(".lanes-actions input")!;
+    const request = "  Try a ring buffer  ";
+    act(() => { editor().value = request; editor().dispatchEvent(new Event("input", { bubbles: true })); });
+    const prior = t.onCall;
+    let refuse = true;
+    t.onCall = call => {
+      prior?.(call);
+      if (refuse && call.command === "thread.fork") {
+        refuse = false;
+        db.answered.add(call.id);
+        queueMicrotask(() => t.push({ t: "result", id: call.id, error: { code: "busy", message: "Busy" } }));
+      }
+    };
+    await act(async () => { button("New branch from here")!.click(); });
+    await flush();
+    expect(editor().value).toBe(request);
+    expect(t.calls("message.send")).toHaveLength(0);
+    await act(async () => { button("New branch from here")!.click(); });
+    await flush();
+    expect(t.calls("message.send").at(-1)?.args).toEqual({ thread_id: "fork-1", text: request.trim() });
+  });
+
   it.each(["send", "discard"] as const)("keeps the Busy fork follow-up until explicit %s", async choice => {
     const { el, point, button, flush, t, db } = await open();
     await act(async () => { point("Retries drop the chunks")!.click(); });
@@ -389,7 +414,6 @@ describe("Branches screen", () => {
     const retry = [...el.querySelectorAll("button")].find(b => text(b).trim() === "Send")!;
     expect(retry.disabled).toBe(false);
     expect(el.textContent).toContain("Only the attempt owns this text");
-    expect(el.querySelector(".lanes-actions input")).toBeNull();
     if (choice === "send") {
       await act(async () => { retry.click(); }); await flush();
       expect(t.calls("thread.fork")).toHaveLength(1);
