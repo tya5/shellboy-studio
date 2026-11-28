@@ -1,7 +1,7 @@
 // Apps: the list, the open tabs, and what an app's page reports. Tabs live here, so an app keeps
 // running while other views show. Everything an app sends is treated as text from an untrusted page.
 import { signal, type Signal } from "@preact/signals-core";
-import { Cancel, type Operations, type OpError } from "../../data/src";
+import { Cancel, type Operations, type OpError, type Outcome } from "../../data/src";
 import { validAppInstance } from "./route";
 
 /** An app is an artifact, so `name` is its artifact ID and `thread` its owner Thread. */
@@ -90,6 +90,17 @@ export function errorReportText(app: Pick<OpenApp, "name" | "title">, errors: re
   return text.length > MAX_REPORT_CHARS ? text.slice(0, MAX_REPORT_CHARS) : text;
 }
 
+function acceptCataloguePage(out: Outcome<Record<string, unknown>>, apps: Map<string, AppInfo>, cursors: Set<string>): Outcome<string | undefined> {
+  if (!out.ok) return out;
+  const next = str(out.value.next_cursor);
+  if (next !== undefined) {
+    if (cursors.has(next)) return { ok: false, error: { kind: "invalid_response", message: "App catalogue continuation did not advance" } };
+    cursors.add(next);
+  }
+  for (const app of readApps(out.value)) if (!apps.has(app.name)) apps.set(app.name, app);
+  return { ok: true, value: next };
+}
+
 export class AppsModel {
   readonly list: Signal<AppListState> = signal({ loading: false, loaded: false, thread: undefined, apps: [], next: undefined, loadingMore: false, error: undefined });
   readonly tabs: Signal<readonly OpenApp[]> = signal([]);
@@ -114,6 +125,7 @@ export class AppsModel {
 
   private catalogueRead = new Cancel();
   private catalogueDepth = 0;
+  private catalogueCursors = new Set<string>();
 
   constructor(private readonly ops: Operations) {}
 
@@ -123,6 +135,7 @@ export class AppsModel {
     if (thread === undefined) {
       this.catalogueRead.cancel();
       this.catalogueDepth = 0;
+      this.catalogueCursors.clear();
       if (s.thread !== undefined || s.loaded) this.list.value = { loading: false, loaded: false, thread: undefined, apps: [], next: undefined, loadingMore: false, error: undefined };
       return;
     }
@@ -146,20 +159,16 @@ export class AppsModel {
     do {
       const out = await this.ops.appsList(thread, next, { cancel });
       if (cancel.cancelled) return;
-      if (!out.ok) {
-        this.list.value = { ...this.list.peek(), loading: false, error: out.error };
+      const page = acceptCataloguePage(out, apps, seen);
+      if (!page.ok) {
+        this.list.value = { ...this.list.peek(), loading: false, error: page.error };
         return;
       }
-      for (const app of readApps(out.value)) if (!apps.has(app.name)) apps.set(app.name, app);
-      next = str(out.value.next_cursor);
-      if (next !== undefined && seen.has(next)) {
-        this.list.value = { ...this.list.peek(), loading: false, error: { kind: "invalid_response", message: "App catalogue continuation did not advance" } };
-        return;
-      }
-      if (next !== undefined) seen.add(next);
+      next = page.value;
       pages++;
     } while (next !== undefined && pages < depth);
     this.catalogueDepth = pages;
+    this.catalogueCursors = seen;
     this.list.value = { loading: false, loaded: true, thread, apps: [...apps.values()], next, loadingMore: false, error: undefined };
   }
 
@@ -177,13 +186,14 @@ export class AppsModel {
     const out = await this.ops.appsList(thread, next, { cancel });
     if (cancel.cancelled) return;
     const now = this.list.peek();
-    if (!out.ok) {
-      this.list.value = { ...now, loadingMore: false, error: out.error };
+    const apps = new Map(now.apps.map(app => [app.name, app]));
+    const page = acceptCataloguePage(out, apps, this.catalogueCursors);
+    if (!page.ok) {
+      this.list.value = { ...now, loadingMore: false, error: page.error };
       return;
     }
     this.catalogueDepth++;
-    const seen = new Set(now.apps.map((a) => a.name));
-    this.list.value = { ...now, loadingMore: false, apps: [...now.apps, ...readApps(out.value).filter((a) => !seen.has(a.name))], next: str(out.value.next_cursor) };
+    this.list.value = { ...now, loadingMore: false, apps: [...apps.values()], next: page.value };
   }
 
   async createInstance(name: string, instance: string): Promise<boolean> {
