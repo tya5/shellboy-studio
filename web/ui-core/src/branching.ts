@@ -99,6 +99,29 @@ export class Branches {
   readonly state: Signal<FamilyState> = signal({ threadId: undefined, loading: false, family: undefined, error: undefined });
   readonly rewind: Signal<RewindState> = signal({ kind: "idle" });
   readonly actionError: Signal<string | undefined> = signal(undefined);
+  private readonly requestDrafts = signal<ReadonlyMap<string, string>>(new Map());
+
+  private draftKey(kind: "fork" | "rewind", target: BranchTarget): string {
+    return JSON.stringify([kind, target.threadId, target.nodeId]);
+  }
+  requestDraft(kind: "fork" | "rewind", target: BranchTarget): string {
+    return this.requestDrafts.value.get(this.draftKey(kind, target)) ?? "";
+  }
+  setRequestDraft(kind: "fork" | "rewind", target: BranchTarget, text: string): void {
+    const attempt = kind === "fork" ? this.forkAttempt : this.rewindAttempt;
+    if (attempt && sameTarget(target, attempt.target) && (attempt.running || attempt.uncertain || holdsUnsentFollowUp(attempt))) return;
+    this.writeRequestDraft(kind, target, text);
+  }
+  private writeRequestDraft(kind: "fork" | "rewind", target: BranchTarget, text: string): void {
+    const key = this.draftKey(kind, target);
+    const drafts = this.requestDrafts.peek();
+    if ((drafts.get(key) ?? "") === text) return;
+    const next = new Map(drafts);
+    if (text) next.set(key, text);
+    else next.delete(key);
+    this.requestDrafts.value = next;
+  }
+
   private readonly recoveryRevision = signal(0);
   private rewindAttempt?: RewindAttempt;
   private forkAttempt?: ForkAttempt;
@@ -474,29 +497,29 @@ export class Branches {
     this.rewind.value = out.ok ? { kind: "ready", facts: readRewind(out.value), target } : { kind: "refused", error: out.error };
   }
 
-  async confirmRewind(text = "", updateForm?: (text: string) => void): Promise<void> {
+  async confirmRewind(text?: string): Promise<void> {
     const s = this.rewind.peek();
     const held = this.rewindAttempt;
     if (held && holdsUnsentFollowUp(held)) return;
     const target = s.kind === "ready" || s.kind === "failed" ? s.target : this.target.peek() ?? held?.target;
     if (!target) return;
-    const key = JSON.stringify({ thread_id: target.threadId, node_id: target.nodeId, text: text.trim() });
+    const draft = this.requestDraft("rewind", target);
+    const request = text ?? draft;
+    const key = JSON.stringify({ thread_id: target.threadId, node_id: target.nodeId, text: request.trim() });
     if (held && (held.uncertain || held.running) && held.key !== key) {
       this.refusal(`Resolve the original rewind/request outcome (${held.send?.operationId ?? held.receipt.operationId ?? "unknown"}) before changing its owner, target or text`); return;
     }
     let attempt = held;
-    if (!attempt || attempt.key !== key) {
+    if (!attempt || attempt.key !== key || (draft && text === undefined && !attempt.running && !attempt.uncertain)) {
       if ((s.kind !== "ready" && s.kind !== "failed") || this.superseded(target) || this.state.peek().error) return;
       if (!this.owner()) { this.refusal("No current owner; rewind was not sent"); return; }
-      attempt = { owner: this.owner(), key, target: { ...target }, text, facts: s.facts, uncertain: true, receipt: {} };
+      attempt = { owner: this.owner(), key, target: { ...target }, text: request, facts: s.facts, uncertain: true, receipt: {} };
       this.rewindAttempt = attempt;
+      if (text === undefined || draft === text) this.writeRequestDraft("rewind", target, "");
     }
     if (attempt.running) return attempt.running;
     const token = this.invocation(target);
-    return this.runOnce(attempt, () => {
-      updateForm?.("");
-      return this.runRewind(attempt, token, false, updateForm);
-    });
+    return this.runOnce(attempt, () => this.runRewind(attempt, token));
   }
   canRetryRewind(): boolean { return !!this.rewindAttempt?.uncertain && !this.rewindAttempt.running && sameTarget(this.target.peek(), this.rewindAttempt.target); }
   heldActions() {
@@ -547,17 +570,17 @@ export class Branches {
       : this.runOnce(attempt, () => this.runRewind(attempt as RewindAttempt, token, checking));
   }
 
-  private retireInitialRefusal(kind: "fork" | "rewind", attempt: BranchAttempt, out: Outcome<unknown>, restore?: (text: string) => void): void {
+  private retireInitialRefusal(kind: "fork" | "rewind", attempt: BranchAttempt, out: Outcome<unknown>): void {
     if (out.ok || (out.error.kind !== "busy" && out.error.kind !== "not_connected")
       || attempt.receipt.outcome !== out || attempt.uncertain) return;
     if (kind === "fork") this.forkAttempt = undefined;
     else this.rewindAttempt = undefined;
     const text = attempt.text;
     attempt.text = "";
-    restore?.(text);
+    this.writeRequestDraft(kind, attempt.target, text);
   }
 
-  private async runRewind(attempt: RewindAttempt, token: Invocation, checking = false, restore?: (text: string) => void): Promise<void> {
+  private async runRewind(attempt: RewindAttempt, token: Invocation, checking = false): Promise<void> {
     const { target, facts } = attempt;
     if (!checking && attempt.owner === this.owner() && !this.visible(attempt, token)) return;
     if (this.visible(attempt, token)) {
@@ -567,7 +590,7 @@ export class Branches {
     const out = await this.receipt(attempt, attempt.receipt, (id, announce) => this.ops.threadRewind({ thread_id: target.threadId, node_id: target.nodeId }, id, announce), id => this.ops.rewindReceipt(id, { thread_id: target.threadId, node_id: target.nodeId }));
     if (!out.ok) {
       attempt.uncertain = !!attempt.receipt.outcome && uncertainOutcome(attempt.receipt.outcome);
-      if (!checking) this.retireInitialRefusal("rewind", attempt, out, restore);
+      if (!checking) this.retireInitialRefusal("rewind", attempt, out);
       if (this.visible(attempt, token)) {
         this.rewind.value = { kind: "failed", facts, target, error: out.error };
         if (this.visible(attempt, token)) this.actionError.value = outcomeMessage(out);
@@ -591,9 +614,11 @@ export class Branches {
     }
   }
 
-  async forkAt(target: BranchTarget, text = "", updateForm?: (text: string) => void): Promise<void> {
+  async forkAt(target: BranchTarget, text?: string): Promise<void> {
     const token = this.invocation(target);
-    const key = JSON.stringify({ thread_id: target.threadId, node_id: target.nodeId, text: text.trim() });
+    const draft = this.requestDraft("fork", target);
+    const request = text ?? draft;
+    const key = JSON.stringify({ thread_id: target.threadId, node_id: target.nodeId, text: request.trim() });
     const original = this.forkAttempt;
     if (original && holdsUnsentFollowUp(original)) return;
     if (!(original?.key === key && original.owner !== this.owner()) && !this.visible({ owner: this.owner() }, token)) return;
@@ -602,19 +627,17 @@ export class Branches {
       this.refusal(`Resolve the original fork/request outcome (${attempt.send?.operationId ?? attempt.receipt.operationId ?? "unknown"}) before changing its target or text`);
       return;
     }
-    if (!attempt || attempt.key !== key) {
+    if (!attempt || attempt.key !== key || (draft && text === undefined && !attempt.running && !attempt.uncertain)) {
       if (this.state.peek().error || this.superseded(target)) return;
       if (!this.owner()) { this.refusal("No current owner; fork was not sent"); return; }
-      attempt = { owner: this.owner(), key, target: { ...target }, text,
+      attempt = { owner: this.owner(), key, target: { ...target }, text: request,
         uncertain: true, receipt: {} };
       this.forkAttempt = attempt;
+      if (text === undefined || draft === text) this.writeRequestDraft("fork", target, "");
     }
-    return this.runOnce(attempt, () => {
-      updateForm?.("");
-      return this.runFork(attempt, token, false, updateForm);
-    });
+    return this.runOnce(attempt, () => this.runFork(attempt, token));
   }
-  private async runFork(attempt: ForkAttempt, token: Invocation, checking = false, restore?: (text: string) => void): Promise<void> {
+  private async runFork(attempt: ForkAttempt, token: Invocation, checking = false): Promise<void> {
     if (!checking && attempt.owner === this.owner() && !this.visible(attempt, token)) return;
     if (this.visible(attempt, token)) {
       this.fork.value = { kind: "forking" };
@@ -626,7 +649,7 @@ export class Branches {
     }, id, announce), id => this.ops.forkReceipt(id));
     if (!out.ok) {
       attempt.uncertain = !!attempt.receipt.outcome && uncertainOutcome(attempt.receipt.outcome);
-      if (!checking) this.retireInitialRefusal("fork", attempt, out, restore);
+      if (!checking) this.retireInitialRefusal("fork", attempt, out);
       if (this.visible(attempt, token)) {
         this.fork.value = { kind: "failed", error: out.error };
         if (!this.visible(attempt, token)) return;

@@ -394,6 +394,37 @@ describe("Branches screen", () => {
     expect(t.calls("message.send").at(-1)?.args).toEqual({ thread_id: "fork-1", text: request.trim() });
   });
 
+  it.each(["restart", "unmount"] as const)("returns the refused request to a remounted form after %s", async scenario => {
+    const { el, point, button, flush, t, db } = await open();
+    const select = () => point("Retries drop the chunks")!.click();
+    const other = () => point("Compare provider behavior")!.click();
+    await act(async () => { select(); });
+    const editor = () => el.querySelector<HTMLInputElement>(".lanes-actions input")!;
+    act(() => { editor().value = "Keep this request"; editor().dispatchEvent(new Event("input", { bubbles: true })); });
+    const prior = t.onCall;
+    t.onCall = call => {
+      if (call.command === "thread.fork") db.answered.add(call.id);
+      else prior?.(call);
+    };
+    await act(async () => { button("New branch from here")!.click(); });
+    if (scenario === "restart") {
+      const first = t.calls("thread.fork").at(-1)!;
+      await act(async () => { t.ownerError(first.id, "lost_reply", "Lost reply", { request_may_have_been_applied: true }); });
+      await flush();
+      await act(async () => { button("Start a new attempt")!.click(); });
+      expect(t.calls("thread.fork").at(-1)?.id).not.toBe(first.id);
+    } else await act(async () => { other(); });
+    const refused = t.calls("thread.fork").at(-1)!;
+    await act(async () => { t.push({t:"result",id:refused.id,error:{code:"busy",message:"Busy"}}); });
+    if (scenario === "restart") await act(async () => { other(); });
+    await act(async () => { select(); });
+    expect(editor().value).toBe("Keep this request");
+    t.onCall = prior;
+    await act(async () => { button("New branch from here")!.click(); });
+    await flush();
+    expect(t.calls("message.send").at(-1)?.args).toEqual({thread_id:"fork-1",text:"Keep this request"});
+  });
+
   it.each(["send", "discard"] as const)("keeps the Busy fork follow-up until explicit %s", async choice => {
     const { el, point, button, flush, t, db } = await open();
     await act(async () => { point("Retries drop the chunks")!.click(); });
