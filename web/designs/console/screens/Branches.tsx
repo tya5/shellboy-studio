@@ -92,7 +92,7 @@ function PointActions({ model, target, lane, ordinal, at }: { model: AppModel; t
   return <>
     {!forkHeld && fork.kind !== "forking" && <Field label={t("branches.forkRequest")} value={prompt} onInput={(e) => setPrompt(e.currentTarget.value)} />}
     <div class="branch-buttons">
-      {!forkHeld && <Button variant="primary" disabled={fork.kind === "forking"} onClick={() => void b.forkAt(target, prompt, () => setPrompt(""))}><Icon role="branch.mark" size="small" />{t("branches.forkHere")}</Button>}
+      {!forkHeld && <Button variant="primary" disabled={fork.kind === "forking"} onClick={() => void b.forkAt(target, prompt, setPrompt)}><Icon role="branch.mark" size="small" />{t("branches.forkHere")}</Button>}
       <Button variant="ghost" disabled={rewind.kind === "previewing"} aria-busy={rewind.kind === "previewing" || undefined} onClick={() => void b.previewRewind(target)}>{t("branches.rewindHere", { lane })}</Button>
     </div>
     <p class="caption muted">{t("branches.forkNote", { n: ordinal !== undefined ? ordinal + 1 : "?", lane })}</p>

@@ -51,6 +51,9 @@ The Activity panel observes the open Thread through `store.ts`. One coalesced re
   only read-only `operation.get` checks decoded by the original command; an inconclusive lookup
   leaves the attempt unchanged. Send acceptance uses the same escrow publication and History
   retirement whether it comes from a normal reply or a receipt in the current conversation.
+  An initial fork or rewind refused as Busy or Not connected retires the branch attempt
+  and returns its text to the submitting form. A confirmed branch instead holds an unsent
+  follow-up until explicit Send or Discard.
   Discard is local, including after an owner change or when a question leaves the Inbox list.
   If no ID was announced, a new attempt requires explicit action and write eligibility.
   Studio never retries automatically or promises deduplication. `human` and
