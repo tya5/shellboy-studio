@@ -981,7 +981,7 @@ async fn hints_and_restart_against_a_real_owner() {
     }
     // Collection has no preview at this version, so the bridge refuses it.
     ws.send(Message::Text(
-        json!({"t":"call","id":200,"command":"storage.collect","args":{"category":"raw"},"operation_id": format!("{first_instance}:web-it-2")})
+        json!({"t":"call","id":200,"command":"storage.collect","args":{"category":"raw"}})
             .to_string()
             .into(),
     ))
@@ -1228,29 +1228,65 @@ struct Client {
 }
 
 impl Client {
-    async fn call(&mut self, command: &str, args: Value, operation_id: Option<String>) -> Value {
+    async fn call_with_announcement(
+        &mut self,
+        command: &str,
+        args: Value,
+    ) -> (Value, Option<String>) {
         self.next += 1;
         let id = self.next;
-        let mut frame = json!({"t":"call","id":id,"command":command,"args":args});
-        if let Some(op) = operation_id {
-            frame["operation_id"] = json!(op);
-        }
+        let frame = json!({"t":"call","id":id,"command":command,"args":args});
         self.ws
             .send(Message::Text(frame.to_string().into()))
             .await
             .unwrap();
+        let mut announced = None;
         loop {
-            let reply = next_t(&mut self.ws, "result").await;
-            if reply["id"] == id {
-                return reply;
+            let message = tokio::time::timeout(Duration::from_secs(30), self.ws.next())
+                .await
+                .expect("gateway reply watchdog")
+                .expect("socket open")
+                .expect("ws ok");
+            let Message::Text(text) = message else {
+                continue;
+            };
+            let frame: Value = serde_json::from_str(text.as_str()).unwrap();
+            if frame["id"] != id {
+                continue;
+            }
+            match frame["t"].as_str() {
+                Some("operation_id") => {
+                    assert!(announced.is_none(), "duplicate announcement: {frame}");
+                    announced = Some(
+                        frame["operation_id"]
+                            .as_str()
+                            .expect("announced ID")
+                            .to_owned(),
+                    );
+                }
+                Some("result") => {
+                    if let Some(operation_id) = &announced {
+                        if frame["response"]["ok"] == true {
+                            assert_eq!(frame["response"]["operation_id"], *operation_id);
+                        }
+                    }
+                    return (frame, announced);
+                }
+                _ => {}
             }
         }
     }
-    async fn ok(&mut self, command: &str, args: Value, operation_id: Option<String>) -> Value {
-        let reply = self.call(command, args, operation_id).await;
+
+    async fn call(&mut self, command: &str, args: Value) -> Value {
+        self.call_with_announcement(command, args).await.0
+    }
+
+    async fn ok(&mut self, command: &str, args: Value) -> Value {
+        let reply = self.call(command, args).await;
         assert_eq!(reply["response"]["ok"], true, "{command}: {reply}");
         reply["response"]["result"].clone()
     }
+
     async fn event_cursor(owner: &IpcOwner) -> String {
         let response = owner
             .call(
@@ -1311,7 +1347,7 @@ impl Client {
             let mut cursor = Self::event_cursor(owner).await;
             loop {
                 let listed = self
-                    .ok("shell.list", json!({"thread_id":thread,"limit":20}), None)
+                    .ok("shell.list", json!({"thread_id":thread,"limit":20}))
                     .await;
                 if let Some(item) = listed["items"]
                     .as_array()
@@ -1334,7 +1370,7 @@ impl Client {
             let mut cursor = Self::event_cursor(owner).await;
             loop {
                 let listed = self
-                    .ok("shell.list", json!({"thread_id":thread,"limit":20}), None)
+                    .ok("shell.list", json!({"thread_id":thread,"limit":20}))
                     .await;
                 if let Some(item) = listed["items"]
                     .as_array()
@@ -1362,7 +1398,7 @@ impl Client {
         tokio::time::timeout(Duration::from_secs(10), async {
             let mut cursor = Self::event_cursor(owner).await;
             loop {
-                let got = self.ok("turn.get", json!({"turn_id":turn}), None).await;
+                let got = self.ok("turn.get", json!({"turn_id":turn})).await;
                 if ready(&got) {
                     return got;
                 }
@@ -1375,9 +1411,7 @@ impl Client {
 
     async fn settled(&mut self, thread: &str) {
         for _ in 0..200 {
-            let got = self
-                .ok("thread.get", json!({"thread_id":thread}), None)
-                .await;
+            let got = self.ok("thread.get", json!({"thread_id":thread})).await;
             assert!(
                 got.get("recovery_reason").is_none_or(Value::is_null),
                 "synthetic request entered recovery: {}",
@@ -1398,7 +1432,6 @@ async fn schedule_and_service_activity_against_the_pinned_owner() {
     let root = temp_root();
     let data = root.join("data");
     let serve = start_owner(&bin, &root, &data);
-    let op = |name: &str| format!("{}:web-schedule-{name}", serve.instance);
     let owner = Arc::new(IpcOwner::new(data.clone()));
     let (addr, state, cancel) = start(owner.clone(), true).await;
     let cookie = login(addr, &state).await;
@@ -1416,11 +1449,7 @@ async fn schedule_and_service_activity_against_the_pinned_owner() {
     let mut c = Client { ws, next: 0 };
     next_t(&mut c.ws, "hello").await;
     let thread = c
-        .ok(
-            "thread.create",
-            json!({"cwd":root.to_string_lossy()}),
-            Some(op("thread")),
-        )
+        .ok("thread.create", json!({"cwd":root.to_string_lossy()}))
         .await;
     let tid = &thread["thread_id"];
     let schedule = owner
@@ -1431,7 +1460,7 @@ async fn schedule_and_service_activity_against_the_pinned_owner() {
                 )
                 .unwrap(),
             ),
-            Some(op("add-schedule")),
+            None,
             None,
         )
         .await
@@ -1442,7 +1471,7 @@ async fn schedule_and_service_activity_against_the_pinned_owner() {
                 serde_json::from_value(json!({"thread_id":tid,"command":"echo studio-test"}))
                     .unwrap(),
             ),
-            Some(op("add-service")),
+            None,
             None,
         )
         .await
@@ -1455,16 +1484,15 @@ async fn schedule_and_service_activity_against_the_pinned_owner() {
         ("schedule.list", "schedule_id", sid),
         ("service.list", "service_id", vid),
     ] {
-        let result = c.ok(command, json!({"thread_id":tid}), None).await;
+        let result = c.ok(command, json!({"thread_id":tid})).await;
         assert_eq!(result["thread_id"], *tid);
         assert_eq!(result["items"][0][key], id);
         assert!(result.get("next_cursor").is_none());
     }
     for (command, enabled) in [("schedule.disable", false), ("schedule.enable", true)] {
-        c.ok(command, json!({"schedule_id":sid}), Some(op(command)))
-            .await;
+        c.ok(command, json!({"schedule_id":sid})).await;
         assert_eq!(
-            c.ok("schedule.list", json!({"thread_id":tid}), None).await["items"][0]["enabled"],
+            c.ok("schedule.list", json!({"thread_id":tid})).await["items"][0]["enabled"],
             enabled
         );
     }
@@ -1473,31 +1501,20 @@ async fn schedule_and_service_activity_against_the_pinned_owner() {
         ("service.start", true),
         ("service.stop", false),
     ] {
-        let id = format!("{command}-{enabled}-{}", c.next);
-        c.ok(command, json!({"service_id":vid}), Some(op(&id)))
-            .await;
+        c.ok(command, json!({"service_id":vid})).await;
         assert_eq!(
-            c.ok("service.list", json!({"thread_id":tid}), None).await["items"][0]["enabled"],
+            c.ok("service.list", json!({"thread_id":tid})).await["items"][0]["enabled"],
             enabled
         );
     }
-    c.ok(
-        "schedule.remove",
-        json!({"schedule_id":sid}),
-        Some(op("remove")),
-    )
-    .await;
+    c.ok("schedule.remove", json!({"schedule_id":sid})).await;
     assert_eq!(
-        c.ok("schedule.list", json!({"thread_id":tid}), None).await["items"],
+        c.ok("schedule.list", json!({"thread_id":tid})).await["items"],
         json!([])
     );
     // Use a separate Thread and a one-shot fixture so no service output can be mistaken for this read.
     let output_thread = c
-        .ok(
-            "thread.create",
-            json!({"cwd":root.to_string_lossy()}),
-            Some(op("output-thread")),
-        )
+        .ok("thread.create", json!({"cwd":root.to_string_lossy()}))
         .await;
     let output_tid = &output_thread["thread_id"];
     let (ws, _) = tokio_tungstenite::connect_async(request()).await.unwrap();
@@ -1513,7 +1530,7 @@ async fn schedule_and_service_activity_against_the_pinned_owner() {
         .await
         .unwrap();
     observer
-        .ok("thread.get", json!({"thread_id":output_tid}), None)
+        .ok("thread.get", json!({"thread_id":output_tid}))
         .await;
     let command = if cfg!(windows) {
         "[Console]::Out.Write('OOOO'); [Console]::Error.Write('EEEE')"
@@ -1528,7 +1545,7 @@ async fn schedule_and_service_activity_against_the_pinned_owner() {
                 }))
                 .unwrap(),
             ),
-            Some(op("output-schedule")),
+            None,
             None,
         )
         .await
@@ -1543,14 +1560,12 @@ async fn schedule_and_service_activity_against_the_pinned_owner() {
             {
                 continue;
             }
-            let list = c
-                .ok("shell.list", json!({"thread_id":output_tid}), None)
-                .await;
+            let list = c.ok("shell.list", json!({"thread_id":output_tid})).await;
             let item = &list["items"][0];
             if item["state"] == "exited" {
                 assert_eq!(item["exit_code"], 0);
                 let id = item["execution_id"].as_str().unwrap();
-                let details = c.ok("shell.get", json!({"execution_id":id}), None).await;
+                let details = c.ok("shell.get", json!({"execution_id":id})).await;
                 if details["output_complete"] == true {
                     break id.to_owned();
                 }
@@ -1560,22 +1575,18 @@ async fn schedule_and_service_activity_against_the_pinned_owner() {
     .await
     .expect("fixture shell settled");
     drop(observer);
-    let plain = c
-        .ok("shell.read", json!({"execution_id":execution}), None)
-        .await;
+    let plain = c.ok("shell.read", json!({"execution_id":execution})).await;
     assert!(plain.get("segments").is_none());
     let first = c
         .ok(
             "shell.read",
             json!({"execution_id":execution,"segments":true,"limit_bytes":4}),
-            None,
         )
         .await;
     let second = c
         .ok(
             "shell.read",
             json!({"execution_id":execution,"segments":true,"limit_bytes":4,"cursor":first["cursor"]}),
-            None,
         )
         .await;
     // The pipe readers can save either stream first; each short page is its own coordinate space.
@@ -1612,8 +1623,6 @@ async fn branches_fork_rewind_and_unarchive_against_a_real_owner() {
     let data = root.join("data");
     let url = mock_provider().await;
     let serve = start_owner_with(&bin, &root, &data, &url);
-    let instance = serve.instance.clone();
-    let op = |n: &str| Some(format!("{instance}:web-it-{n}"));
 
     let owner = Arc::new(IpcOwner::new(data.clone()));
     let (addr, state, cancel) = start(owner.clone(), true).await;
@@ -1630,28 +1639,16 @@ async fn branches_fork_rewind_and_unarchive_against_a_real_owner() {
     next_t(&mut c.ws, "hello").await;
 
     let thread = c
-        .ok(
-            "thread.create",
-            json!({"cwd": root.to_str().unwrap()}),
-            op("create"),
-        )
+        .ok("thread.create", json!({"cwd": root.to_str().unwrap()}))
         .await;
     let thread = thread["thread_id"].as_str().unwrap().to_owned();
-    for (n, text) in ["first", "second", "third"].iter().enumerate() {
-        c.ok(
-            "message.send",
-            json!({"thread_id":thread,"text":text}),
-            op(&format!("send-{n}")),
-        )
-        .await;
+    for text in ["first", "second", "third"] {
+        c.ok("message.send", json!({"thread_id":thread,"text":text}))
+            .await;
         c.settled(&thread).await;
     }
     let history = c
-        .ok(
-            "history.list",
-            json!({"thread_id":thread,"limit":200}),
-            None,
-        )
+        .ok("history.list", json!({"thread_id":thread,"limit":200}))
         .await;
     let nodes: Vec<&Value> = history["items"]
         .as_array()
@@ -1665,18 +1662,13 @@ async fn branches_fork_rewind_and_unarchive_against_a_real_owner() {
     assert_eq!(history["filters"]["thread_id"], thread);
     assert_eq!(nodes[0]["execution_count_exact"], true);
     let first = c
-        .ok(
-            "history.read",
-            json!({"node_id":point,"limit_bytes":2}),
-            None,
-        )
+        .ok("history.read", json!({"node_id":point,"limit_bytes":2}))
         .await;
     let cursor = first["next_cursor"].as_str().expect("body continuation");
     let next = c
         .ok(
             "history.read",
             json!({"node_id":point,"limit_bytes":2,"cursor":cursor}),
-            None,
         )
         .await;
     assert!(!next["text"].as_str().unwrap().is_empty(), "{next}");
@@ -1684,20 +1676,15 @@ async fn branches_fork_rewind_and_unarchive_against_a_real_owner() {
         .ok(
             "history.read",
             json!({"node_id":point,"end_message_only":true}),
-            None,
         )
         .await;
     assert!(!end["text"].as_str().unwrap().is_empty(), "{end}");
-    let retired = c.call("history.get", json!({"node_id":point}), None).await;
+    let retired = c.call("history.get", json!({"node_id":point})).await;
     assert_eq!(retired["error"]["code"], "invalid_call", "{retired}");
 
     // A Thread alone: the root, no divergence, sized by the owner.
     let alone = c
-        .ok(
-            "thread.branches",
-            json!({"thread_id":thread,"limit":200}),
-            None,
-        )
+        .ok("thread.branches", json!({"thread_id":thread,"limit":200}))
         .await;
     assert_eq!(alone["items"].as_array().unwrap().len(), 1, "{alone}");
     assert!(alone["items"][0]["divergence"].is_null());
@@ -1708,7 +1695,6 @@ async fn branches_fork_rewind_and_unarchive_against_a_real_owner() {
         .ok(
             "thread.rewind",
             json!({"thread_id":thread,"node_id":point,"dry_run":true}),
-            None,
         )
         .await;
     assert_eq!(preview["dry_run"], true);
@@ -1718,8 +1704,7 @@ async fn branches_fork_rewind_and_unarchive_against_a_real_owner() {
     );
     assert!(preview["removed"]["nodes"].as_u64().unwrap() > 0);
     assert_eq!(
-        c.ok("thread.branches", json!({"thread_id":thread}), None)
-            .await["items"]
+        c.ok("thread.branches", json!({"thread_id":thread})).await["items"]
             .as_array()
             .unwrap()
             .len(),
@@ -1728,19 +1713,11 @@ async fn branches_fork_rewind_and_unarchive_against_a_real_owner() {
 
     // Fork: a child with a real divergence, parent unchanged.
     let fork = c
-        .ok(
-            "thread.fork",
-            json!({"thread_id":thread,"node_id":point}),
-            op("fork"),
-        )
+        .ok("thread.fork", json!({"thread_id":thread,"node_id":point}))
         .await;
     let fork = fork["thread_id"].as_str().unwrap().to_owned();
     let family = c
-        .ok(
-            "thread.branches",
-            json!({"thread_id":thread,"limit":200}),
-            None,
-        )
+        .ok("thread.branches", json!({"thread_id":thread,"limit":200}))
         .await;
     let child = family["items"]
         .as_array()
@@ -1795,7 +1772,7 @@ async fn branches_fork_rewind_and_unarchive_against_a_real_owner() {
             excerpt_chars: 160,
         },
     );
-    let head = c.ok("history.window", head, None).await;
+    let head = c.ok("history.window", head).await;
     assert_eq!(head["thread_id"], fork.as_str(), "{head}");
     assert_eq!(head["revision"], child["selection_revision"], "{head}");
     assert_eq!(head["items"][0]["node_id"], point.as_str(), "{head}");
@@ -1814,7 +1791,7 @@ async fn branches_fork_rewind_and_unarchive_against_a_real_owner() {
             excerpt_chars: 160,
         },
     );
-    let origin = c.ok("history.window", origin, None).await;
+    let origin = c.ok("history.window", origin).await;
     assert_eq!(origin["items"].as_array().unwrap().len(), 1, "{origin}");
     assert_eq!(origin["items"][0]["selection"]["ordinal"], 0, "{origin}");
     let first = origin["items"][0]["node_id"].as_str().unwrap().to_owned();
@@ -1833,7 +1810,7 @@ async fn branches_fork_rewind_and_unarchive_against_a_real_owner() {
             excerpt_chars: 160,
         },
     );
-    let node = c.ok("history.window", node, None).await;
+    let node = c.ok("history.window", node).await;
     assert_eq!(node["items"][0]["node_id"], point.as_str(), "{node}");
     let more = window(
         json!({"thread_id":thread,"ordinal":0,"expect_node_id":first,"before":0,"after":2,"excerpt_chars":160}),
@@ -1850,28 +1827,20 @@ async fn branches_fork_rewind_and_unarchive_against_a_real_owner() {
             excerpt_chars: 160,
         },
     );
-    let more = c.ok("history.window", more, None).await;
+    let more = c.ok("history.window", more).await;
     assert_eq!(more["items"][0]["node_id"], first.as_str(), "{more}");
     assert_eq!(more["items"].as_array().unwrap().len(), 3, "{more}");
 
     // Rewind: the removed part stays as a child, which is the undo path.
     let done = c
-        .ok(
-            "thread.rewind",
-            json!({"thread_id":thread,"node_id":point}),
-            op("rewind"),
-        )
+        .ok("thread.rewind", json!({"thread_id":thread,"node_id":point}))
         .await;
     let kept = done["branch_thread_id"]
         .as_str()
         .expect("branch_thread_id")
         .to_owned();
     let family = c
-        .ok(
-            "thread.branches",
-            json!({"thread_id":thread,"limit":200}),
-            None,
-        )
+        .ok("thread.branches", json!({"thread_id":thread,"limit":200}))
         .await;
     let child = family["items"]
         .as_array()
@@ -1886,7 +1855,6 @@ async fn branches_fork_rewind_and_unarchive_against_a_real_owner() {
         .call(
             "thread.branches",
             json!({"thread_id":thread,"limit":1,"cursor":"nope"}),
-            None,
         )
         .await;
     assert_eq!(stale["response"]["ok"], false, "{stale}");
@@ -1896,7 +1864,6 @@ async fn branches_fork_rewind_and_unarchive_against_a_real_owner() {
         .ok(
             "thread.archive",
             json!({"thread_ids":[thread],"descendants":true}),
-            op("archive"),
         )
         .await;
     assert!(
@@ -1908,14 +1875,13 @@ async fn branches_fork_rewind_and_unarchive_against_a_real_owner() {
         "{archived}"
     );
     let only = c
-        .ok("thread.list", json!({"archived":"only","limit":200}), None)
+        .ok("thread.list", json!({"archived":"only","limit":200}))
         .await;
     assert_eq!(only["items"].as_array().unwrap().len(), 3, "{only}");
     let back = c
         .ok(
             "thread.unarchive",
             json!({"thread_ids":[thread],"descendants":true}),
-            op("unarchive"),
         )
         .await;
     assert!(
@@ -1951,7 +1917,6 @@ async fn branches_fork_rewind_and_unarchive_against_a_real_owner() {
         .ok(
             "message.list",
             json!({"owed_by_thread_id":thread,"limit":16}),
-            None,
         )
         .await;
     assert_eq!(owed["filters"]["owed_by_thread_id"], thread);
@@ -1968,11 +1933,7 @@ async fn branches_fork_rewind_and_unarchive_against_a_real_owner() {
 
     // Create a real Summary through the owner, rather than writing fixtures into its DB.
     let sources = c
-        .ok(
-            "history.list",
-            json!({"thread_id":thread,"limit":200}),
-            None,
-        )
+        .ok("history.list", json!({"thread_id":thread,"limit":200}))
         .await;
     let first_user = sources["items"]
         .as_array()
@@ -2009,11 +1970,7 @@ async fn branches_fork_rewind_and_unarchive_against_a_real_owner() {
     let summary_id = tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             let selected = c
-                .ok(
-                    "history.list",
-                    json!({"thread_id":thread,"limit":200}),
-                    None,
-                )
+                .ok("history.list", json!({"thread_id":thread,"limit":200}))
                 .await;
             if let Some(summary) = selected["items"]
                 .as_array()
@@ -2029,11 +1986,7 @@ async fn branches_fork_rewind_and_unarchive_against_a_real_owner() {
     .await
     .expect("the queued compaction adopts a Summary");
     let parts = c
-        .ok(
-            "history.read",
-            json!({"node_id":summary_id,"parts":true}),
-            None,
-        )
+        .ok("history.read", json!({"node_id":summary_id,"parts":true}))
         .await;
     assert_eq!(parts["node_id"], summary_id);
     assert_eq!(parts["kind"], "summary");
@@ -2044,9 +1997,7 @@ async fn branches_fork_rewind_and_unarchive_against_a_real_owner() {
         "{parts}"
     );
     assert_eq!(parts["text"], "", "{parts}");
-    let ordinary = c
-        .ok("history.read", json!({"node_id":summary_id}), None)
-        .await;
+    let ordinary = c.ok("history.read", json!({"node_id":summary_id})).await;
     assert!(ordinary.get("parts").is_none(), "{ordinary}");
     assert!(!ordinary["text"].as_str().unwrap().is_empty(), "{ordinary}");
 
@@ -2208,8 +2159,6 @@ async fn a_thread_moves_and_the_owner_refuses_a_cycle() {
     let root = temp_root();
     let data = root.join("data");
     let serve = start_owner(&bin, &root, &data);
-    let instance = serve.instance.clone();
-    let op = |n: &str| Some(format!("{instance}:web-it-{n}"));
     let owner = Arc::new(IpcOwner::new(data.clone()));
     let (addr, state, cancel) = start(owner.clone(), true).await;
     let cookie = login(addr, &state).await;
@@ -2228,28 +2177,20 @@ async fn a_thread_moves_and_the_owner_refuses_a_cycle() {
         "{hello}"
     );
     let cwd = root.to_str().unwrap();
-    let a = c.ok("thread.create", json!({"cwd": cwd}), op("a")).await["thread_id"]
+    let a = c.ok("thread.create", json!({"cwd": cwd})).await["thread_id"]
         .as_str()
         .unwrap()
         .to_owned();
-    let b = c.ok("thread.create", json!({"cwd": cwd}), op("b")).await["thread_id"]
+    let b = c.ok("thread.create", json!({"cwd": cwd})).await["thread_id"]
         .as_str()
         .unwrap()
         .to_owned();
     let moved = c
-        .ok(
-            "thread.set",
-            json!({"thread_id": b, "parent_thread_id": a}),
-            op("move"),
-        )
+        .ok("thread.set", json!({"thread_id": b, "parent_thread_id": a}))
         .await;
     assert_eq!(moved["parent_thread_id"], a.as_str(), "{moved}");
     let cycle = c
-        .call(
-            "thread.set",
-            json!({"thread_id": a, "parent_thread_id": b}),
-            op("cycle"),
-        )
+        .call("thread.set", json!({"thread_id": a, "parent_thread_id": b}))
         .await;
     assert_eq!(cycle["response"]["ok"], false, "{cycle}");
     assert_eq!(
@@ -2267,17 +2208,12 @@ async fn a_thread_moves_and_the_owner_refuses_a_cycle() {
         .ok(
             "thread.set",
             json!({"thread_id": b, "parent_thread_id": ""}),
-            op("detach"),
         )
         .await;
     assert!(detached["parent_thread_id"].is_null(), "{detached}");
     // Naming and cwd each have a standalone allowlist path.
     let named = c
-        .ok(
-            "thread.set",
-            json!({"thread_id": b, "title": "x"}),
-            op("title"),
-        )
+        .ok("thread.set", json!({"thread_id": b, "title": "x"}))
         .await;
     assert_eq!(named["title"], "x");
     std::fs::create_dir(root.join("thread-workdir")).unwrap();
@@ -2285,7 +2221,6 @@ async fn a_thread_moves_and_the_owner_refuses_a_cycle() {
         .ok(
             "thread.set",
             json!({"thread_id": b, "cwd": "thread-workdir"}),
-            op("cwd"),
         )
         .await;
     let updated_cwd = updated["cwd"].as_str().unwrap();
@@ -2295,11 +2230,10 @@ async fn a_thread_moves_and_the_owner_refuses_a_cycle() {
         .call(
             "thread.set",
             json!({"thread_id": b, "cwd": cwd, "title": "must not write"}),
-            op("mixed-cwd-denied"),
         )
         .await;
     assert_eq!(mixed["error"]["code"], "not_allowed", "{mixed}");
-    let saved = c.ok("thread.get", json!({"thread_id": b}), None).await;
+    let saved = c.ok("thread.get", json!({"thread_id": b})).await;
     assert_eq!(saved["cwd"], updated_cwd);
     assert_eq!(saved["title"], "x");
     drop(c);
@@ -2322,8 +2256,6 @@ async fn settings_read_and_write_the_file_and_values_stay_hidden() {
     let mut text = std::fs::read_to_string(&path).unwrap();
     text.push_str(&format!("\n[shell.env]\nMY_VAR = \"{hidden}\"\n"));
     std::fs::write(&path, &text).unwrap();
-    let instance = serve.instance.clone();
-    let op = |n: &str| Some(format!("{instance}:web-config-{n}"));
     let owner = Arc::new(IpcOwner::new(data.clone()));
     let (addr, state, cancel) = start(owner.clone(), true).await;
     let cookie = login(addr, &state).await;
@@ -2346,14 +2278,11 @@ async fn settings_read_and_write_the_file_and_values_stay_hidden() {
         .ok(
             "credentials.set",
             json!({"connection":"local", "value":"synthetic-test-key"}),
-            op("key"),
         )
         .await;
     assert_eq!(saved["stored"], true, "{saved}");
     assert!(saved["credentials_path"].is_string(), "{saved}");
-    let checked = c
-        .ok("connection.test", json!({"connection":"local"}), None)
-        .await;
+    let checked = c.ok("connection.test", json!({"connection":"local"})).await;
     assert_eq!(checked["sent"], true, "{checked}");
     assert_eq!(checked["ok"], true, "{checked}");
     assert!(
@@ -2362,35 +2291,23 @@ async fn settings_read_and_write_the_file_and_values_stay_hidden() {
     );
     assert!(checked["credential"].is_object(), "{checked}");
     let cleared = c
-        .ok(
-            "credentials.clear",
-            json!({"connection":"local"}),
-            op("clear"),
-        )
+        .ok("credentials.clear", json!({"connection":"local"}))
         .await;
     assert_eq!(cleared["cleared"], true, "{cleared}");
     let thread = c
-        .ok(
-            "thread.create",
-            json!({"cwd":root.to_str().unwrap()}),
-            op("thread"),
-        )
+        .ok("thread.create", json!({"cwd":root.to_str().unwrap()}))
         .await;
     let id = thread["thread_id"].as_str().unwrap();
     let tags = c
-        .ok(
-            "thread.tag",
-            json!({"thread_ids":[id],"add":["wire-test"]}),
-            op("tag"),
-        )
+        .ok("thread.tag", json!({"thread_ids":[id],"add":["wire-test"]}))
         .await;
     assert!(tags["changed"].to_string().contains(id));
-    let listed = c.ok("thread.tags", json!({"limit":20}), None).await;
+    let listed = c.ok("thread.tags", json!({"limit":20})).await;
     assert!(
         listed["items"].to_string().contains("wire-test"),
         "{listed}"
     );
-    let cwds = c.ok("thread.cwds", json!({"limit":20}), None).await;
+    let cwds = c.ok("thread.cwds", json!({"limit":20})).await;
     let expected_cwd = root.to_str().unwrap();
     assert!(
         cwds["items"]
@@ -2402,7 +2319,6 @@ async fn settings_read_and_write_the_file_and_values_stay_hidden() {
         .ok(
             "history.window",
             json!({"thread_id":id,"before":20,"after":0}),
-            None,
         )
         .await;
     assert!(window.is_object(), "{window}");
@@ -2415,7 +2331,7 @@ async fn settings_read_and_write_the_file_and_values_stay_hidden() {
         );
     }
 
-    let read = c.ok("config.get", json!({}), None).await;
+    let read = c.ok("config.get", json!({})).await;
     assert!(
         !read.to_string().contains(hidden),
         "the value left the owner"
@@ -2433,7 +2349,6 @@ async fn settings_read_and_write_the_file_and_values_stay_hidden() {
         .call(
             "config.set",
             json!({"expected_hash": hash, "changes": [{"field": "shell.env.MY_VAR", "value": "[redacted]"}]}),
-            op("back"),
         )
         .await;
     assert_eq!(
@@ -2446,7 +2361,6 @@ async fn settings_read_and_write_the_file_and_values_stay_hidden() {
         .call(
             "config.set",
             json!({"expected_hash": "0".repeat(64), "changes": [{"field": "default_model", "value": "m"}]}),
-            op("stale"),
         )
         .await;
     assert_eq!(
@@ -2458,7 +2372,6 @@ async fn settings_read_and_write_the_file_and_values_stay_hidden() {
         .ok(
             "config.set",
             json!({"expected_hash": hash, "changes": [{"field": "default_model", "value": "changed"}]}),
-            op("write"),
         )
         .await;
     assert_eq!(wrote["written"], true, "{wrote}");
@@ -2470,7 +2383,7 @@ async fn settings_read_and_write_the_file_and_values_stay_hidden() {
         after.contains("\"changed\"") && after.contains(hidden),
         "only the named field changes"
     );
-    let read = c.ok("config.get", json!({}), None).await;
+    let read = c.ok("config.get", json!({})).await;
     assert!(
         !read["differing_fields"]
             .to_string()
@@ -2561,8 +2474,6 @@ async fn live_text_reaches_a_watching_tab_and_the_saved_message_follows() {
     let gate = Arc::new(tokio::sync::Notify::new());
     let url = streaming_provider(gate.clone()).await;
     let serve = start_owner_with(&bin, &root, &data, &url);
-    let instance = serve.instance.clone();
-    let op = |n: &str| Some(format!("{instance}:web-live-{n}"));
 
     let owner = Arc::new(IpcOwner::new(data.clone()));
     let (addr, state, cancel) = start(owner.clone(), true).await;
@@ -2586,11 +2497,7 @@ async fn live_text_reaches_a_watching_tab_and_the_saved_message_follows() {
     .await;
     let _ = hello;
     let thread = c
-        .ok(
-            "thread.create",
-            json!({"cwd": root.to_str().unwrap()}),
-            op("create"),
-        )
+        .ok("thread.create", json!({"cwd": root.to_str().unwrap()}))
         .await["thread_id"]
         .as_str()
         .unwrap()
@@ -2602,13 +2509,9 @@ async fn live_text_reaches_a_watching_tab_and_the_saved_message_follows() {
     ))
     .await
     .unwrap();
-    c.ok("thread.list", json!({}), None).await; // the watch is in place once this answers
-    c.ok(
-        "message.send",
-        json!({"thread_id":thread,"text":"hi"}),
-        op("send"),
-    )
-    .await;
+    c.ok("thread.list", json!({})).await; // the watch is in place once this answers
+    c.ok("message.send", json!({"thread_id":thread,"text":"hi"}))
+        .await;
 
     // Frames in order, with everything else skipped, until the first text is seen.
     let mut text = String::new();
@@ -2638,7 +2541,7 @@ async fn live_text_reaches_a_watching_tab_and_the_saved_message_follows() {
     let attempt = attempt.expect("initial live attempt");
     // Still being written: nothing is saved yet.
     let before = c
-        .ok("history.list", json!({"thread_id":thread,"limit":50}), None)
+        .ok("history.list", json!({"thread_id":thread,"limit":50}))
         .await;
     assert!(
         !before["items"].to_string().contains("Hello world"),
@@ -2677,14 +2580,14 @@ async fn live_text_reaches_a_watching_tab_and_the_saved_message_follows() {
     c.settled(&thread).await;
     let window_args =
         json!({"thread_id":thread,"before":99,"after":0,"excerpt_chars":4096,"items":true});
-    let window = c.ok("history.window", window_args.clone(), None).await;
+    let window = c.ok("history.window", window_args.clone()).await;
     assert_eq!(window["thread_id"], thread.as_str(), "{window}");
     println!(
         "STUDIO_ROW12_PRODUCER_CONSUMER_RECORD {}",
         json!({"request":window_args,"original_attempt_id":attempt,"result":window})
     );
     let after = c
-        .ok("history.list", json!({"thread_id":thread,"limit":50}), None)
+        .ok("history.list", json!({"thread_id":thread,"limit":50}))
         .await;
     assert!(
         after["items"].to_string().contains("Hello world"),
@@ -2711,11 +2614,7 @@ async fn live_text_reaches_a_watching_tab_and_the_saved_message_follows() {
     );
     // Separate plain Stop phase on the same gated owner stream.
     let stop_thread = c
-        .ok(
-            "thread.create",
-            json!({"cwd": root.to_str().unwrap()}),
-            op("stop-create"),
-        )
+        .ok("thread.create", json!({"cwd": root.to_str().unwrap()}))
         .await["thread_id"]
         .as_str()
         .unwrap()
@@ -2723,22 +2622,19 @@ async fn live_text_reaches_a_watching_tab_and_the_saved_message_follows() {
     c.ok(
         "message.send",
         json!({"thread_id":stop_thread,"text":"stop me"}),
-        op("stop-send"),
     )
     .await;
-    let live = c
-        .ok("thread.get", json!({"thread_id":stop_thread}), None)
-        .await;
+    let live = c.ok("thread.get", json!({"thread_id":stop_thread})).await;
     let run_id = live["run_id"]
         .as_str()
         .expect("active exact Run")
         .to_owned();
-    let stopping = c.ok("run.stop", json!({"run_id":run_id}), op("stop")).await;
+    let stopping = c.ok("run.stop", json!({"run_id":run_id})).await;
     assert_eq!(stopping["run_id"], run_id.as_str(), "{stopping}");
     assert_eq!(stopping["state"], "stopping", "{stopping}");
     gate.notify_one();
     c.settled(&stop_thread).await;
-    let stopped = c.ok("run.get", json!({"run_id":run_id}), None).await;
+    let stopped = c.ok("run.get", json!({"run_id":run_id})).await;
     assert_eq!(stopped["run_id"], run_id.as_str(), "{stopped}");
     assert_eq!(stopped["state"], "stopped", "{stopped}");
     cancel.cancel();
@@ -2775,7 +2671,7 @@ async fn core_management_status_and_shutdown_are_instance_bound() {
             Command::OwnerShutdown(OwnerShutdownArgs {
                 instance_id: "wrong".into(),
             }),
-            Some(format!("{}:wrong-shutdown", serve.instance)),
+            None,
             None,
         )
         .await;
@@ -2789,7 +2685,7 @@ async fn core_management_status_and_shutdown_are_instance_bound() {
             Command::OwnerShutdown(OwnerShutdownArgs {
                 instance_id: serve.instance.clone(),
             }),
-            Some(format!("{}:correct-shutdown", serve.instance)),
+            None,
             None,
         )
         .await
@@ -2820,9 +2716,7 @@ async fn core_management_status_and_shutdown_are_instance_bound() {
 
 #[tokio::test]
 async fn message_delivered_wait_and_operation_receipt_match_the_exact_pinned_owner() {
-    use shellboy::protocol::{
-        Command as CoreCommand, MessageSendArgs, ThreadCreateArgs, WaitArgs, WaitCondition,
-    };
+    use shellboy::protocol::{Command as CoreCommand, WaitArgs, WaitCondition};
     let bin = PathBuf::from(
         std::env::var_os("SHELLBOY_BIN").expect("explicit real-owner-tests require SHELLBOY_BIN"),
     );
@@ -2830,44 +2724,32 @@ async fn message_delivered_wait_and_operation_receipt_match_the_exact_pinned_own
     let data = root.join("data");
     let url = mock_provider().await;
     let serve = start_owner_with(&bin, &root, &data, &url);
-    let owner = IpcOwner::new(data);
-    let created = owner
-        .call(
-            CoreCommand::ThreadCreate(ThreadCreateArgs {
-                agents: None,
-                connection: None,
-                cwd: Some(root.to_string_lossy().into_owned()),
-                model: None,
-                effort: None,
-                parent_thread_id: None,
-            }),
-            None,
-            None,
+    let owner = Arc::new(IpcOwner::new(data.clone()));
+    let (addr, state, cancel) = start(owner.clone(), true).await;
+    let cookie = login(addr, &state).await;
+    let mut request = format!("ws://{addr}/ws").into_client_request().unwrap();
+    request
+        .headers_mut()
+        .insert("origin", format!("http://{addr}").parse().unwrap());
+    request
+        .headers_mut()
+        .insert("cookie", cookie.parse().unwrap());
+    let (ws, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+    let mut client = Client { ws, next: 0 };
+    next_t(&mut client.ws, "hello").await;
+    let created = client
+        .ok("thread.create", json!({"cwd":root.to_str().unwrap()}))
+        .await;
+    let thread = created["thread_id"].as_str().expect("created Thread ID");
+    let (accepted, operation_id) = client
+        .call_with_announcement(
+            "message.send",
+            json!({"thread_id":thread,"text":"apply this exact message"}),
         )
-        .await
-        .unwrap();
-    let thread = serde_json::to_value(created).unwrap()["result"]["thread_id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let operation_id = format!("{}:message-delivery-evidence", serve.instance);
-    let accepted = owner
-        .call(
-            CoreCommand::MessageSend(MessageSendArgs {
-                max_model_requests: None,
-                human: false,
-                resume_recovery: false,
-                sender_label: None,
-                thread_id: Some(thread),
-                text: "apply this exact message".into(),
-                deliver: shellboy::protocol::Deliver::Next,
-            }),
-            Some(operation_id.clone()),
-            None,
-        )
-        .await
-        .unwrap();
-    let message_id = accepted.result.as_ref().unwrap()["message_id"]
+        .await;
+    assert_eq!(accepted["response"]["ok"], true, "{accepted}");
+    let operation_id = operation_id.expect("gateway announced the message operation");
+    let message_id = accepted["response"]["result"]["message_id"]
         .as_str()
         .expect("accepted message id")
         .to_owned();
@@ -2936,6 +2818,10 @@ async fn message_delivered_wait_and_operation_receipt_match_the_exact_pinned_own
         message.get("held_by").is_none(),
         "applied message has no live held_by: {message}"
     );
+    drop(client);
+    cancel.cancel();
+    stop_owner(&bin, &data, serve).await;
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// First model response invokes a real long-lived shell; the next one waits on a
@@ -3044,11 +2930,7 @@ async fn intervention_commands_reach_the_pinned_owner() {
     let mut client = Client { ws, next: 0 };
     next_t(&mut client.ws, "hello").await;
     let thread = client
-        .ok(
-            "thread.create",
-            json!({"cwd":root.to_str().unwrap()}),
-            Some(format!("{}:intervene-thread", serve.instance)),
-        )
+        .ok("thread.create", json!({"cwd":root.to_str().unwrap()}))
         .await["thread_id"]
         .as_str()
         .unwrap()
@@ -3057,7 +2939,6 @@ async fn intervention_commands_reach_the_pinned_owner() {
         .ok(
             "message.send",
             json!({"thread_id":thread,"text":"start shell"}),
-            Some(format!("{}:intervene-send", serve.instance)),
         )
         .await;
     let started = client.wait_running_shell(owner.as_ref(), &thread).await;
@@ -3080,19 +2961,15 @@ async fn intervention_commands_reach_the_pinned_owner() {
         .unwrap();
     let tail = serde_json::to_value(tail).unwrap()["result"].clone();
     assert_eq!(tail["execution_id"], execution, "tail shell.read: {tail}");
-    let live = client
-        .ok("thread.get", json!({"thread_id":thread}), None)
-        .await;
+    let live = client.ok("thread.get", json!({"thread_id":thread})).await;
     let turn = live["turn_id"]
         .as_str()
         .expect("foreground live turn")
         .to_owned();
-    let queued_operation = format!("{}:held-message-evidence", serve.instance);
-    let queued = client
-        .call(
+    let (queued, queued_operation) = client
+        .call_with_announcement(
             "message.send",
             json!({"thread_id":thread,"text":"verify held evidence"}),
-            Some(queued_operation.clone()),
         )
         .await;
     assert_eq!(queued["response"]["ok"], true, "queued message: {queued}");
@@ -3119,7 +2996,7 @@ async fn intervention_commands_reach_the_pinned_owner() {
     let receipt = owner
         .call(
             CoreCommand::OperationGet(shellboy::protocol::OperationTarget {
-                operation_id: queued_operation,
+                operation_id: queued_operation.expect("gateway announced the queued mutation"),
             }),
             None,
             None,
@@ -3138,7 +3015,7 @@ async fn intervention_commands_reach_the_pinned_owner() {
     assert_eq!(receipt["targets"]["message_id"], message_id, "{receipt}");
 
     let background = client
-        .ok("shell.background", json!({"execution_id":execution}), None)
+        .ok("shell.background", json!({"execution_id":execution}))
         .await;
     assert_eq!(background["execution_id"], execution);
     assert_eq!(background["requested"], true, "{background}");
@@ -3179,7 +3056,7 @@ async fn intervention_commands_reach_the_pinned_owner() {
         "background execution should survive Turn interruption"
     );
     let stopped = client
-        .ok("shell.stop", json!({"execution_id":execution}), None)
+        .ok("shell.stop", json!({"execution_id":execution}))
         .await;
     assert_eq!(stopped["accepted"], true, "{stopped}");
     let stopped_shell = client
@@ -3283,11 +3160,7 @@ async fn named_ask_history_window_carries_the_saved_model_sender() {
     let mut client = Client { ws, next: 0 };
     next_t(&mut client.ws, "hello").await;
     let thread = client
-        .ok(
-            "thread.create",
-            json!({"cwd":root.to_str().unwrap()}),
-            Some(format!("{}:named-ask-thread", serve.instance)),
-        )
+        .ok("thread.create", json!({"cwd":root.to_str().unwrap()}))
         .await["thread_id"]
         .as_str()
         .unwrap()
@@ -3296,7 +3169,6 @@ async fn named_ask_history_window_carries_the_saved_model_sender() {
         .ok(
             "message.send",
             json!({"thread_id":thread,"text":"ask the person"}),
-            Some(format!("{}:named-ask-send", serve.instance)),
         )
         .await;
     client.settled(&thread).await;
@@ -3304,7 +3176,6 @@ async fn named_ask_history_window_carries_the_saved_model_sender() {
         .ok(
             "history.window",
             json!({"thread_id":thread,"items":true,"before":20,"after":0,"excerpt_chars":160}),
-            None,
         )
         .await;
     let accepted = saved_shell_result(owner.as_ref(), &thread, "studio-named-ask").await;
