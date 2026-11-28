@@ -1,7 +1,7 @@
 // Screen logic of Analytics, Resources and Settings: which owner reads run, and when. Reads run on
 // opening a view or on request, never per render, and each has a stated bound.
 import { batch, computed, effect, signal, type Signal } from "@preact/signals-core";
-import { Cancel, lostConnection, memoryReadIssue, type MemoryFacts, type ModelListResult, type Operations, type OpError, type Outcome, type ReadOptions, ReadCache, ReadLease, LIST_READ_SCOPE, USAGE_READ_SCOPE } from "../../data/src";
+import { Cancel, lostConnection, memoryReadIssue, type MemoryFacts, type ModelListResult, type Operations, type OpError, type Outcome, type ReadOptions } from "../../data/src";
 import {
   addCoverage,
   EMPTY_COVERAGE,
@@ -44,8 +44,6 @@ export interface WalkState {
   canContinue: boolean;
   /** Stopped at `MAX_GROUPS`, so some groups aren't counted. */
   capped?: boolean;
-  /** Cursor paired with a retained partial aggregate. */
-  cursor?: string;
 }
 
 const emptyWalk: WalkState = { status: "idle", groups: new Map(), coverage: EMPTY_COVERAGE, error: undefined, canContinue: false };
@@ -58,17 +56,12 @@ export class UsageWalk {
   private cancel = new Cancel();
   /** Stopped because nobody is looking, not by the person: reading continues on return. */
   private paused = false;
-  private lease = new ReadLease();
-  private aggregateKey: string | undefined;
-  private removeEvictionWatch: (() => void) | undefined;
-  private readonly aggregatePinKey = {};
 
   constructor(
     private readonly ops: Operations,
     private readonly groupBy: "day" | "hour" | "thread" | "model",
     private readonly period: () => Pick<Period, "since" | "until" | "zone">,
     private readonly threadId?: string,
-    private readonly cache?: ReadCache,
   ) {}
 
   reset(): void {
@@ -76,26 +69,11 @@ export class UsageWalk {
     this.cancel.cancel();
     this.paused = false;
     this.cursor = undefined;
-    this.lease.close();
-    this.lease = new ReadLease();
-    this.removeEvictionWatch?.();
-    this.removeEvictionWatch = undefined;
-    this.aggregateKey = undefined;
     this.state.value = emptyWalk;
   }
 
   start(): Promise<void> {
     this.reset();
-    const key = this.key();
-    const cached = this.cache?.find<WalkState>(USAGE_READ_SCOPE, key);
-    const value = cached?.peek();
-    if (value && value.status !== "idle") {
-      this.adoptAggregate(key, cached!);
-      this.cursor = value.cursor;
-      this.state.value = value.status === "loading" ? { ...value, status: "stopped", canContinue: true } : value;
-      if (this.state.peek().canContinue) return this.run();
-      return Promise.resolve();
-    }
     return this.run();
   }
 
@@ -109,84 +87,21 @@ export class UsageWalk {
 
   /** Leaving what shows this: stop, keep what's read, and carry on from the same place on return. */
   pause(): void {
-    if (this.state.peek().status === "loading") {
-      this.stop();
-      this.paused = true;
-    }
-    this.lease.close();
-    this.lease = new ReadLease();
+    if (this.state.peek().status !== "loading") return;
+    this.stop();
+    this.paused = true;
   }
 
   /** If the walk was paused, carries on. */
   resume(): void {
-    if (this.aggregateKey) {
-      const cached = this.cache?.find<WalkState>(USAGE_READ_SCOPE, this.aggregateKey);
-      if (cached?.peek()) {
-        this.lease.hold(this.aggregatePinKey, () => cached.pin());
-      } else {
-        this.removeEvictionWatch?.();
-        this.removeEvictionWatch = undefined;
-        this.aggregateKey = undefined;
-        this.state.value = emptyWalk;
-      }
-    }
-    if (!this.paused && this.state.peek().status !== "idle") return;
+    if (!this.paused) return;
     this.paused = false;
     void this.run();
   }
 
   /** Reads further windows from where the walk stopped. */
   continue(): Promise<void> {
-    if (!this.state.peek().canContinue) return Promise.resolve();
-    if (this.lease.closed) {
-      this.lease = new ReadLease();
-      const cached = this.aggregateKey ? this.cache?.find<WalkState>(USAGE_READ_SCOPE, this.aggregateKey) : undefined;
-      if (cached?.peek()) this.lease.hold(this.aggregatePinKey, () => cached.pin());
-      else if (this.aggregateKey) {
-        this.removeEvictionWatch?.();
-        this.removeEvictionWatch = undefined;
-        this.aggregateKey = undefined;
-        this.cursor = undefined;
-        this.state.value = emptyWalk;
-      }
-    }
-    return this.run();
-  }
-
-  private adoptAggregate(key: string, ref: NonNullable<ReturnType<ReadCache["find"]>>): void {
-    this.removeEvictionWatch?.();
-    this.aggregateKey = key;
-    this.lease.hold(this.aggregatePinKey, () => ref.pin());
-    this.removeEvictionWatch = ref.onEvict(() => {
-      if (this.aggregateKey !== key) return;
-      this.lease.close();
-      this.lease = new ReadLease();
-      this.removeEvictionWatch?.();
-      this.removeEvictionWatch = undefined;
-      this.aggregateKey = undefined;
-      this.state.value = emptyWalk;
-    });
-  }
-
-  private key(p = this.period()): string {
-    return `analytics-usage:${JSON.stringify([this.groupBy, this.threadId ?? null, p.since, p.until, p.zone])}`;
-  }
-
-  private retain(state: WalkState): void {
-    if (!this.cache) return;
-    const key = this.key();
-    const stored = this.cache.store(USAGE_READ_SCOPE, key, state, 0);
-    if (stored.ref.peek() === undefined) {
-      this.lease.close();
-      this.lease = new ReadLease();
-      this.removeEvictionWatch?.();
-      this.removeEvictionWatch = undefined;
-      this.aggregateKey = undefined;
-      this.state.value = emptyWalk;
-    } else {
-      this.adoptAggregate(key, stored.ref);
-    }
-    stored.release();
+    return this.state.peek().canContinue ? this.run() : Promise.resolve();
   }
 
   private async run(): Promise<void> {
@@ -194,12 +109,9 @@ export class UsageWalk {
     this.cancel = new Cancel();
     const cancel = this.cancel;
     const p = this.period();
-    const key = this.key(p);
     this.state.value = { ...this.state.peek(), status: "loading", error: undefined, canContinue: false };
     for (let read = 0; read < MAX_WINDOWS; read++) {
-      const pageLease = new ReadLease();
-      const out = await this.ops.usageGet({ group_by: this.groupBy, ...(this.threadId !== undefined && { thread_id: this.threadId }), timezone: p.zone, since: p.since, until: p.until, limit: GROUP_LIMIT, ...(this.cursor !== undefined && { cursor: this.cursor }) }, { cancel, ...(this.cache ? { retain: { scope: LIST_READ_SCOPE, lease: pageLease } } : {}) });
-      pageLease.close();
+      const out = await this.ops.usageGet({ group_by: this.groupBy, ...(this.threadId !== undefined && { thread_id: this.threadId }), timezone: p.zone, since: p.since, until: p.until, limit: GROUP_LIMIT, ...(this.cursor !== undefined && { cursor: this.cursor }) }, { cancel });
       if (generation !== this.generation) return;
       if (!out.ok) {
         // A cursor doesn't survive an owner restart: continuing can't help, only a new walk can.
@@ -222,13 +134,10 @@ export class UsageWalk {
       const coverage = addCoverage(this.state.peek().coverage, page);
       if (groups.size >= MAX_GROUPS && more) {
         this.cursor = undefined;
-        const capped: WalkState = { status: "stopped", groups, coverage, error: undefined, canContinue: false, capped: true };
-        this.state.value = capped;
-        this.retain(capped);
+        this.state.value = { status: "stopped", groups, coverage, error: undefined, canContinue: false, capped: true };
         return;
       }
-      this.state.value = { status: more ? "loading" : "done", groups, coverage, error: undefined, canContinue: false, cursor: this.cursor };
-      this.retain(this.state.peek());
+      this.state.value = { status: more ? "loading" : "done", groups, coverage, error: undefined, canContinue: false };
       if (!more) return;
     }
     this.state.value = { ...this.state.peek(), status: "stopped", canContinue: true };
@@ -294,8 +203,8 @@ export class RollingComparison {
   readonly interval = signal<RollingPeriod | undefined>(undefined);
   readonly walk: UsageWalk;
 
-  constructor(ops: Operations, cache?: ReadCache) {
-    this.walk = new UsageWalk(ops, "hour", () => this.interval.peek()!, undefined, cache);
+  constructor(ops: Operations) {
+    this.walk = new UsageWalk(ops, "hour", () => this.interval.peek()!);
   }
 
   align(current: RollingPeriod | undefined): void {
@@ -337,9 +246,9 @@ export class RollingUsage {
     return { interval, walk, stale: retained !== undefined, selection, partial };
   });
 
-  constructor(ops: Operations, private readonly options: InsightsOptions, cache?: ReadCache) {
-    this.walk = new UsageWalk(ops, "hour", () => this.interval.peek()!, undefined, cache);
-    this.comparison = new RollingComparison(ops, cache);
+  constructor(ops: Operations, private readonly options: InsightsOptions) {
+    this.walk = new UsageWalk(ops, "hour", () => this.interval.peek()!);
+    this.comparison = new RollingComparison(ops);
   }
 
   observe(owner: string | undefined, hint: number): void {
@@ -518,13 +427,12 @@ export class Insights {
 
   constructor(
     private readonly ops: Operations,
-    private readonly readCache: ReadCache,
     private readonly options: InsightsOptions,
   ) {
     this.period = signal(this.computePeriod(7));
-    this.rolling = new RollingUsage(ops, options, readCache);
-    this.daily = new UsageWalk(ops, "day", () => this.period.peek(), undefined, readCache);
-    this.byThread = new UsageWalk(ops, "thread", () => this.period.peek(), undefined, readCache);
+    this.rolling = new RollingUsage(ops, options);
+    this.daily = new UsageWalk(ops, "day", () => this.period.peek());
+    this.byThread = new UsageWalk(ops, "thread", () => this.period.peek());
     this.disposeDrilldown = effect(() => {
       const owner = this.drilldownOwner.value;
       const admitted = this.rolling.admitted.value;
@@ -621,7 +529,7 @@ export class Insights {
   }
 
   modelWalk(threadId: string, period: Period): UsageWalk {
-    return new UsageWalk(this.ops, "model", () => period, threadId, this.readCache);
+    return new UsageWalk(this.ops, "model", () => period, threadId);
   }
 
   /** Synchronize owner identity and the same hint that invalidates the rolling walk. */
@@ -660,8 +568,6 @@ export class Insights {
     this.disposeDrilldown();
     this.clearBucketThreads();
     this.rolling.leave();
-    this.daily.reset();
-    this.byThread.reset();
   }
 
   retryBucket(): void {
@@ -685,7 +591,7 @@ export class Insights {
     const bounds = panel.key.admitted?.bounds;
     if (!bounds) return;
     const { threadId } = panel.key;
-    const walk = continuation ?? new UsageWalk(this.ops, threadId === undefined ? "thread" : "model", () => bounds, threadId, this.readCache);
+    const walk = continuation ?? new UsageWalk(this.ops, threadId === undefined ? "thread" : "model", () => bounds, threadId);
     const attempt: BucketReading = { state: "reading", walk };
     this.bucketPanel.value = { ...panel, displayed: this.staleRanking(panel.displayed), attempt };
     void (continuation ? walk.continue() : walk.start()).then(() => this.settleBucket(attempt));
@@ -697,7 +603,6 @@ export class Insights {
     const bounds = panel.key.admitted!.bounds;
     const walk = attempt.walk.state.peek();
     if (walk.status === "failed") {
-      attempt.walk.pause();
       this.bucketPanel.value = { ...panel, displayed: this.staleRanking(panel.displayed), attempt: { state: "failed", error: walk.error } };
       return;
     }
@@ -706,7 +611,6 @@ export class Insights {
     const complete = walk.status === "done" && !scopeIncomplete && !excludedTime && !unknownTimeCompactions && !malformedCompactions && !walk.capped;
     const displayed = walk.status === "done" || walk.groups.size
       ? { bounds, rows: walk.groups, complete, stale: false } : panel.displayed;
-    attempt.walk.pause();
     this.bucketPanel.value = { ...panel, displayed, attempt: {
       state: "settled", windows, stopped: walk.status === "stopped", continuation: walk.canContinue ? attempt.walk : undefined,
     } };

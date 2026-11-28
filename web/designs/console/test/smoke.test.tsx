@@ -943,29 +943,7 @@ describe("Recorded usage (#118)", () => {
       } finally { dispose(r); }
     }
   });
-  it("reopens the same Thread period without repeating its paged usage reads", async () => {
-    const items = Array.from({ length: 26 }, (_, i) => group(`cache-${i}`, i + 100));
-    const r = await fixtureModel({ route: "analytics", section: "threads", configure(db) {
-      const orig = db.answer.bind(db);
-      db.answer = c => c.command === "usage.get" ? { ok: true, result: usagePage(items) } : orig(c);
-    } });
-    try {
-      const el = draw(r.model);
-      act(() => choose(el, "Detailed usage table")!.click());
-      await act(async () => { await settle(r.t, r.db); });
-      const threadReads = () => r.t.calls("usage.get").filter(call => (call.args as { group_by?: string }).group_by === "thread").length;
-      const requests = threadReads();
-      const freshModel = new AppModel({ data: r.data, pending: noPending, nowMs: () => r.model.now.peek(), offsetMinutes: () => 540 });
-      freshModel.start();
-      freshModel.applyRoute({ view: "analytics", section: "threads" });
-      const freshHost = draw(freshModel);
-      await act(async () => { await settle(r.t, r.db); });
-      expect(threadReads()).toBe(requests);
-      expect(text(freshHost)).toContain("cache-25");
-      act(() => render(null, freshHost));
-      freshModel.dispose();
-    } finally { dispose(r); }
-  });
+
 
 });
 

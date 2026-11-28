@@ -18,5 +18,3 @@ export * from "./artifacts";
 export * from "./activity";
 
 export { DEFAULT_RETAINED_BYTES } from "./retained-budget";
-
-export { LIST_READ_SCOPE, USAGE_READ_SCOPE, ReadLease, ReadCache } from "./read-cache";

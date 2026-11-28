@@ -332,7 +332,7 @@ describe("Insights over the fake transport", () => {
     await settle(t, db);
     model.applyRoute({ view: "analytics", section: "tokens" });
     await settle(t, db);
-    expect(model.insights.daily.state.value).toMatchObject(walked);
+    expect(model.insights.daily.state.value).toBe(walked);
     expect(t.calls("usage.get")).toHaveLength(2);
   });
 
@@ -388,7 +388,7 @@ describe("Insights over the fake transport", () => {
     db.answer = (c) => {
       if (c.command !== "usage.get") return plain(c);
       const items = Array.from({ length: 168 }, () => usageItem(`thread-${n++}`, { input: 1, cached: 0, output: 1 }));
-      return { ok: true, result: usagePage(items, `page-${n}`) };
+      return { ok: true, result: usagePage(items, "again") };
     };
     void model.insights.byThread.start();
     await settleLong(t, db);
@@ -447,8 +447,8 @@ describe("Insights over the fake transport", () => {
     t.open();
     t.push({ t: "hello", bridge_version: "0.0.1", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i1", capabilities: [] } } });
     await settle(t, db);
-    // A reconnect clears owner-scoped retained reads, so the finished walk is reacquired.
-    expect(t.calls("usage.get").length).toBeGreaterThan(before);
+    // Nothing to redo: the values read are still the saved facts.
+    expect(t.calls("usage.get").length).toBe(before);
   });
 
   it("compaction is one call per Thread, never one per Thread in the list", async () => {
@@ -737,6 +737,7 @@ describe("rolling Overview", () => {
       expect(f.panel()?.attempt).toMatchObject({ state: "failed", error: { message: "owner refused" } });
       expect(f.panel()?.displayed).toEqual({ ...displayed, stale: true });
       f.insights.retryBucket();
+      expect(f.call().args).not.toHaveProperty("cursor");
       expect(f.panel()?.attempt.state).toBe("reading");
       expect(f.panel()?.displayed?.rows).toBe(displayed.rows);
       f.model.dispose();
@@ -775,9 +776,79 @@ describe("rolling Overview", () => {
       if (received) expect(f.panel()?.displayed).toMatchObject({ complete: false, stale: false, rows: new Map([["partial", expect.anything()]]) });
       else expect(f.panel()?.displayed).toEqual({ ...displayed, stale: true });
       f.insights.continueBucket();
+      if (received) expect(f.call().args).toMatchObject({ cursor: "continue-here" });
+      else expect(f.call().args).not.toHaveProperty("cursor");
       expect(f.panel()?.attempt.state).toBe("reading");
       f.model.dispose();
     });
+  });
+
+  it("cancels a held cursor on resync and publishes the stopped replacement as partial", async () => {
+    let now = NOW;
+    const until = () => rollingPeriod(now, 540);
+    const old = until();
+    const firstHour = old.hours[0]!;
+    const item = (key: string, count: number) => usageItem(key, { count, input: 100, cached: 50, output: 2 });
+    const { model, t, db } = await fixtureModel({ route: "analytics", section: "overview", nowMs: () => now,
+      usage: { first: usagePage([item(firstHour.key, 4)]) } });
+    const hourCalls = () => t.calls("usage.get").filter(c => (c.args as { group_by?: string }).group_by === "hour");
+    const rolling = model.insights.rolling;
+    rolling.enabled.value = true;
+    await settle(t, db);
+    rolling.select(firstHour.key);
+    expect(rolling.displayed.peek()?.selection?.key).toBe(firstHour.key);
+
+    t.push({ t: "changed", thread_ids: ["lead"], config_changed: false, list: true });
+    await flush();
+    const first = hourCalls().at(-1)!;
+    db.answered.add(first.id);
+    t.ok(first.id, usagePage([item(firstHour.key, 20)], "held"));
+    await flush();
+    const held = hourCalls().at(-1)!;
+    expect(held.args).toMatchObject({ cursor: "held", since: old.since, until: old.until, timezone: old.zone });
+
+    now += 3_600_000;
+    t.push({ t: "resync" });
+    t.push({ t: "changed", thread_ids: ["other"], config_changed: false, list: true });
+    expect(t.cancels()).toContain(held.id);
+    db.answered.add(held.id);
+    const onCall = t.onCall;
+    t.onCall = call => {
+      onCall?.(call);
+      if (call.command === "usage.get" && (call.args as { group_by?: string }).group_by === "hour") db.answered.add(call.id);
+    };
+    // Let resync's other tracked reads release the shared RPC queue, but keep the replacement held.
+    await settle(t, db);
+    t.onCall = onCall;
+    const replacement = hourCalls().at(-1)!;
+    expect(replacement.args).toMatchObject({ since: until().since, until: until().until, timezone: old.zone });
+    t.ok(held.id, usagePage([item(firstHour.key, 500)], "obsolete"));
+    await flush();
+    expect(hourCalls().map(c => (c.args as { cursor?: string }).cursor)).toEqual([undefined, undefined, "held", undefined]);
+    expect(rolling.displayed.peek()).toMatchObject({ stale: true, interval: old, selection: firstHour });
+    expect(rolling.displayed.peek()?.walk.groups.get(firstHour.key)?.requests).toBe(4);
+    expect(rolling.walk.state.peek().groups.size).toBe(0);
+
+    const newHour = until().hours[0]!;
+    t.ok(replacement.id, usagePage([item(newHour.key, 7)], "replacement-next"));
+    await flush();
+    const next = hourCalls().at(-1)!;
+    expect(next.args).toMatchObject({ cursor: "replacement-next", since: until().since, until: until().until });
+    expect(rolling.displayed.peek()).toMatchObject({ stale: true, interval: old, selection: firstHour });
+    rolling.stop();
+    expect(t.cancels()).toContain(next.id);
+    db.answered.add(next.id);
+    expect(rolling.displayed.peek()).toMatchObject({ stale: false, interval: until(), selection: undefined, walk: { status: "stopped", canContinue: true } });
+    expect(rolling.displayed.peek()?.partial).toBe(true);
+    expect(rolling.displayed.peek()?.walk.groups.get(newHour.key)?.requests).toBe(7);
+    expect(rolling.displayed.peek()?.walk.groups.has(firstHour.key)).toBe(false);
+    rolling.step(1);
+    expect(rolling.displayed.peek()?.selection?.key).toBe(newHour.key);
+    model.insights.setPeriod(1);
+    await settle(t, db);
+    expect(t.calls("usage.get").at(-1)?.args).toMatchObject({ group_by: "day", since: periodOf(1, now, 540).since });
+    expect(rolling.displayed.peek()).toBeUndefined();
+    model.dispose();
   });
 
   it("keeps comparison opt-in across preference round trips and separates exact and relative change", () => {
