@@ -178,6 +178,12 @@ export function parseServerFrame(text: string): ParsedFrame {
 
 // ---- Owner records (protocol-5 candidate; release pin validation is separate) ----
 
+export interface ContextCommand {
+  name: string;
+  command: string;
+  timeout_ms: number;
+}
+
 export interface Page<T, Filters = unknown> {
   items: T[];
   next_cursor?: string;

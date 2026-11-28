@@ -18,7 +18,7 @@ const layoutCss=readFileSync('designs/console/system/layout.css','utf8').replace
 /** layout.css as a browser applies it in a container of `width`; happy-dom does not evaluate container queries. */
 const activityPanel = (host: HTMLElement) => host.querySelector('[data-panel-list="work"]')!;
 const activityGroup = (host: HTMLElement, heading: string) => {
- const group = [...activityPanel(host).querySelectorAll('h3')].find(node => node.textContent === heading)?.closest('section');
+ const group = [...activityPanel(host).querySelectorAll('h3 > span:first-child')].find(node => node.textContent === heading)?.closest('section');
  if (!group) throw new Error(`Missing Activity group: ${heading}`);
  return group;
 };
@@ -201,6 +201,60 @@ describe('right panel purpose',()=>{
   } finally {f.model.dispose();f.data.stop();vi.unstubAllGlobals();}
  });
 
+ it.each([1280,390])('lists read-only Context commands, pages and follows Thread hints at %i', async width => {
+  const original = ResizeObserver;
+  vi.stubGlobal('ResizeObserver', class extends original {
+   constructor(private readonly reveal: ResizeObserverCallback) { super(reveal); }
+   override observe(node: Element) { if (width === 1280 && node.matches('[data-panel-root]')) this.reveal([], this); }
+  });
+  let definitions = [
+   {name:'Workspace summary',command:'./scripts/workspace-summary',timeout_ms:250},
+   {name:'Project notes',command:'./scripts/project-notes',timeout_ms:500},
+  ];
+  const f=await setup(undefined,false,{configure(db){
+   const answer=db.answer.bind(db);
+   db.answer=call=>{
+    if (call.command!=='context.list') return answer(call);
+    const {thread_id,cursor}=call.args as {thread_id:string;cursor?:string};
+    const offset=cursor==='later'?1:0;
+    return {ok:true,result:{thread_id,items:definitions.slice(offset,offset+1),next_cursor:definitions.length>offset+1?'later':null}};
+   };
+  }});
+  const t=f.model.t.value;
+  const pump=async(change:()=>void)=>{await act(async()=>change());await act(async()=>{await settle(f.t,f.db);});};
+  const panel=()=>width===390 ? f.host.querySelector<HTMLElement>('[data-phone-panel]')! : f.host;
+  const group=()=>activityGroup(panel(),t('contextCommands.heading'));
+  const detail=()=>panel().querySelector('[data-panel-detail]');
+  try {
+   Object.defineProperty(f.host.querySelector('.app'),'clientWidth',{configurable:true,value:width});
+   if(width===390) {
+    await pump(()=>f.host.querySelector<HTMLButtonElement>('.phone-panel-footer .shell-toggle-panel')!.click());
+    await pump(()=>panel().querySelector<HTMLButtonElement>('[data-panel-tab="work"]')!.click());
+   } else await pump(()=>{});
+   expect(group().textContent).toContain('Workspace summary');
+   expect(group().textContent).not.toContain('250 ms');
+   const more=[...group().querySelectorAll('button')].find(button=>button.textContent===t('contextCommands.more'))!;
+   await pump(()=>more.click());
+   const opener=[...group().querySelectorAll('button')].find(button=>button.textContent?.trim()==='Project notes')!;
+   await pump(()=>opener.click());
+   expect(detail()?.textContent).toContain('./scripts/project-notes');
+   expect(detail()?.textContent).toContain('500 ms');
+   if(width===390) expect(detail()?.closest('[data-phone-panel]')).not.toBeNull();
+   definitions=[definitions[0]!,{name:'Project notes',command:'./scripts/updated-notes',timeout_ms:750}];
+   await pump(()=>f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false}));
+   expect(detail()?.textContent).toContain('./scripts/updated-notes');
+   expect(detail()?.textContent).toContain('750 ms');
+   await pump(()=>panel().querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
+   expect(document.activeElement).toBe(opener);
+   await pump(()=>opener.click());
+   definitions=[];
+   await pump(()=>f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false}));
+   expect(detail()?.textContent).toContain(t('contextCommands.unavailable'));
+   await pump(()=>panel().querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
+   expect(group().textContent).toContain(t('schedule.none'));
+  } finally { f.model.dispose();f.data.stop();vi.unstubAllGlobals(); }
+ });
+
  it.each([
   {running:true,services:true,schedules:true},
   {running:false,services:true,schedules:true},
@@ -217,6 +271,7 @@ describe('right panel purpose',()=>{
   const at='2026-11-21T00:00:00Z';
   const answer=f.db.answer.bind(f.db);
   f.db.answer=call=>{
+   if(call.command==='context.list') return {ok:true,result:{thread_id:'lead',items:[],next_cursor:null}};
    if(call.command==='schedule.list') return {ok:true,result:{thread_id:'lead',items:state.schedules?[{schedule_id:'sched',enabled:true,cron:'0 9 * * *',next_at:at,cwd:'/fixture',command:'echo test',description:'Schedule fixture',latest:null}]:[]}};
    if(call.command==='service.list') return {ok:true,result:{thread_id:'lead',items:state.services?[{service_id:'svc',enabled:false,cwd:'/fixture',command:'echo service',description:'Service fixture',latest:null}]:[]}};
    return answer(call);
@@ -227,17 +282,18 @@ describe('right panel purpose',()=>{
   try {
    await act(async()=>{hint();await settle(f.t,f.db);});
    const list=f.host.querySelector('[data-panel-list="work"]')!;
-   const order=[t('work.running'),t('panel.pending'),t('service.heading'),t('schedule.heading')];
+   const order=[t('work.running'),t('panel.pending'),t('service.heading'),t('schedule.heading'),t('contextCommands.heading')];
    const sections=[...list.querySelectorAll('section')];
    const heads=sections.map(section=>section.querySelector('.group-label')?.textContent??'');
-   expect(order.map(label=>heads.findIndex(head=>head.includes(label)))).toEqual([0,1,2,3]);
+   expect(order.map(label=>heads.findIndex(head=>head.includes(label)))).toEqual([0,1,2,3,4]);
    if (state.schedules) expect(sections[3]!.querySelectorAll(':scope > p')).toHaveLength(0);
-   const hasRows=[state.running,false,state.services,state.schedules];
+   const hasRows=[state.running,false,state.services,state.schedules,false];
    const rowsIn=[
     (section:Element)=>section.querySelector('[data-panel-row-id="shell-running"]'),
     (section:Element)=>section.querySelector('[data-panel-row-id]'),
     (section:Element)=>section.querySelector('[data-schedule-row="service"]'),
     (section:Element)=>section.querySelector('[data-schedule-row="schedule"]'),
+    (section:Element)=>section.querySelector('[data-panel-row-id]'),
    ];
    sections.forEach((section,index)=>{
     const empty=[...section.querySelectorAll('p')].some(p=>p.textContent===t('schedule.none'));

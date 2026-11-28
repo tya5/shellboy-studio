@@ -643,6 +643,7 @@ const activitySections = [
   { key: "pending", label: "panel.pending", kind: "message", icon: "panel.awaiting_reply" },
   { key: "service", kind: "service" },
   { key: "schedule", kind: "schedule" },
+  { key: "context-command" },
 ] as const;
 
 const possessionsSections = [
@@ -708,6 +709,22 @@ function panelOperationError(model: AppModel, id: string): string | undefined {
   return state && state.disposition !== "pending" ? model.t.value(state.kind === "answer" ? "inbox.answerFailed" : "work.cancelFailed", { message: state.error }) : undefined;
 }
 
+function ContextCommands({ model }: { model: AppModel }) {
+  const t = model.t.value;
+  const state = model.contextCommands.state.value;
+  const disconnected = model.data.owner.value.state !== "connected";
+  const error = state.error ? t("common.readError", { message: state.error.message })
+    : disconnected ? t("contextCommands.listUnavailable") : undefined;
+  return <PanelSection label={t("contextCommands.heading")} count={state.loaded ? state.items.length : undefined}
+    resource={{ value: state.loaded && (state.items.length > 0 || !state.loading) ? state.items : undefined, loading: state.loading, stale: !!state.error && !!state.loaded, error }}
+    partial={state.cursor !== undefined}
+    loadingLabel={t("common.loading")} emptyLabel={t("schedule.none")} unavailableLabel={error}>
+    {state.items.map(row => <ListRow key={row.name} id={row.name} title={row.name}
+      onSelect={opener => model.openInPanel({ kind: "context-command", id: row.name }, panelFocusReturn(opener), true)} />)}
+    {state.cursor !== undefined ? <Button disabled={state.loading} onClick={() => model.contextCommands.more()}>{t("contextCommands.more")}</Button> : null}
+  </PanelSection>;
+}
+
 function PanelActivity({ model, visible }: { model: AppModel; visible: boolean }) {
   const t = model.t.value;
   const [runStopConfirm, setRunStopConfirm] = useState<{ runId: string; opener: HTMLButtonElement }>();
@@ -721,6 +738,7 @@ function PanelActivity({ model, visible }: { model: AppModel; visible: boolean }
   const workNotice = resource?.stale ? [t("work.stale"), readError].filter(Boolean).join(" ") : readError;
   return <div class="panel-list" data-panel-list="work">
     {activitySections.map(section => {
+      if (section.key === "context-command") return <ContextCommands key={section.key} model={model} />;
       if (section.key === "service" || section.key === "schedule") {
         const kind = section.kind;
         return <SchedulePanel key={`${model.handle.value?.threadId}:${kind}`} model={model} kind={kind} open={(id, opener) => model.openInPanel({ kind, id }, panelFocusReturn(opener), true)} />;
@@ -878,6 +896,16 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
   useLayoutEffect(() => { if (backRef.current?.offsetParent) backRef.current.focus(); }, []);
   const back = <Button buttonRef={backRef} variant="ghost" aria-label={t("panel.backToTab", { tab: tabLabel })} data-panel-back onClick={onBack}><Icon role="panel.back" size="small" />{tabLabel}</Button>;
   if (!detail) return null;
+  if (detail.kind === "context-command") {
+    const row = model.contextCommands.state.value.items.find(item => item.name === detail.id);
+    return <section class="panel-detail" data-panel-detail="">
+      <div class="panel-detail-head">{back}<h3>{row?.name ?? t("contextCommands.heading")}</h3></div>
+      {row ? <KeyValue rows={[
+        { key: t("schedule.command"), value: <code>{row.command}</code> },
+        { key: t("contextCommands.timeout"), value: t("contextCommands.timeoutMs", { ms: row.timeout_ms }) },
+      ]} /> : <p role="status">{t("contextCommands.unavailable")}</p>}
+    </section>;
+  }
   if (detail.kind === "schedule" || detail.kind === "service") return <section class="panel-detail" data-panel-detail=""><div class="panel-detail-head">{back}<h3>{t(detail.kind === "schedule" ? "schedule.heading" : "service.heading")}</h3></div><SchedulePanel model={model} kind={detail.kind} detailId={detail.id} /></section>;
   const error = panelOperationError(model, detail.id);
   if (detail.kind === "step") {
@@ -985,6 +1013,8 @@ function RightPanel({ model, panelCollapsed = false, phone, destination, clearDe
   const scheduleHandle = model.handle.value;
   const scheduleShown = (phone || panelVisible) && !panelCollapsed && selectedTab === "work";
   useEffect(() => scheduleShown ? scheduleHandle?.observeDefinitions() : undefined, [scheduleShown, scheduleHandle]);
+  useLayoutEffect(() => scheduleShown && owner.state === "connected" && threadId
+    ? model.observeContextCommands(threadId) : undefined, [model, scheduleShown, owner, threadId]);
   const artifactId = detail?.kind === "artifact" ? detail.id : undefined;
   const artifactsShown = supportsArtifacts && (phone || panelVisible) && !panelCollapsed && model.panelTab.value === "possessions";
   const artifactPlatform = useArtifactReveal(artifactsShown, owner);
