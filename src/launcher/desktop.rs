@@ -213,11 +213,16 @@ impl Launch {
         })
     }
 
+    /// Return a receiver tied to the first child, never to a later restart.
+    pub async fn start_initial(&mut self) -> Option<watch::Receiver<Option<String>>> {
+        self.start().await;
+        self.owner.child.as_ref().map(|_| self.owner.ready.clone())
+    }
+
     pub async fn supervise(&mut self, cancel: CancellationToken) {
         use super::{Action, Phase, State};
         use crate::launcher::supervisor::{Decision, RestartState};
         let mut restart_state = RestartState::new();
-        self.start().await;
         loop {
             if self.owner.child.is_none() {
                 tokio::select! {

@@ -399,8 +399,7 @@ async fn start_studio_for_docs(root: &Path) -> tokio::process::Child {
     let bin = Path::new(env!("CARGO_BIN_EXE_shellboy-studio"));
     let mut command = tokio::process::Command::from(isolated_command(bin, &root.join("home")));
     let mut child = command
-        .args(["--listen", "127.0.0.1:0", "--data-dir"])
-        .arg(root.join("data"))
+        .args(["--listen", "127.0.0.1:0", "--data-dir", "../data"])
         .arg("--config-dir")
         .arg(root.join("studio-config"))
         .stdout(Stdio::piped())
@@ -482,6 +481,98 @@ async fn studio_start_installs_docs_and_restart_respects_user_removal() {
     );
     restarted.kill().await.unwrap();
     stop_owner(&bin, &data, owner).await;
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn desktop_start_registers_guide_without_an_existing_owner() {
+    use std::os::{fd::OwnedFd, unix::process::CommandExt};
+    use tokio::io::AsyncBufReadExt;
+
+    // Own the process group: if any assertion panics, both the desktop server
+    // and its bundled Core child stop, and the desktop child is reaped.
+    struct Desktop(Child);
+    impl Drop for Desktop {
+        fn drop(&mut self) {
+            if let Ok(pid) = i32::try_from(self.0.id()) {
+                // SAFETY: the fixture created this process group at spawn.
+                unsafe { libc::kill(-pid, libc::SIGKILL) };
+            }
+            let _ = self.0.wait();
+        }
+    }
+
+    let core = PathBuf::from(std::env::var_os("SHELLBOY_BIN").expect("explicit owner binary"));
+    let root = temp_root();
+    let home = root.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let config = root.join("config.toml");
+    std::fs::write(
+        &config,
+        "default_connection = 'local'\ndefault_model = 'mock'\n[connections.local]\nbase_url = 'http://127.0.0.1:9/v1'\n",
+    )
+    .unwrap();
+    let bundle = root.join("Studio.app/Contents");
+    let desktop_bin = bundle.join("MacOS/shellboy-studio");
+    let core_bin = bundle.join("Resources/bin/shellboy");
+    std::fs::create_dir_all(desktop_bin.parent().unwrap()).unwrap();
+    std::fs::create_dir_all(core_bin.parent().unwrap()).unwrap();
+    std::fs::copy(env!("CARGO_BIN_EXE_shellboy-studio"), &desktop_bin).unwrap();
+    std::fs::copy(&core, &core_bin).unwrap();
+
+    let mut desktop = Desktop(
+        isolated_command(&desktop_bin, &home)
+            .process_group(0)
+            .args(["bundle-server", "--data-dir", "../data", "--config"])
+            .arg(&config)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let stdout = desktop.0.stdout.take().unwrap();
+    let mut lines = tokio::io::BufReader::new(tokio::fs::File::from_std(std::fs::File::from(
+        OwnedFd::from(stdout),
+    )))
+    .lines();
+    tokio::time::timeout(Duration::from_secs(45), async {
+        while let Some(line) = lines.next_line().await.unwrap() {
+            if line.starts_with("open http://127.0.0.1:") {
+                return;
+            }
+        }
+        panic!("desktop exited before startup");
+    })
+    .await
+    .expect("desktop startup watchdog");
+
+    let list = cli_json(&core, &root, &["docs", "list"]).await;
+    assert!(
+        list["result"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["id"] == "studio"),
+        "{list}"
+    );
+    let guide = cli_json(
+        &core,
+        &root,
+        &[
+            "docs",
+            "get",
+            "--id",
+            "studio/user-guide.md",
+            "--limit-bytes",
+            "65536",
+        ],
+    )
+    .await;
+    assert_eq!(
+        guide["result"]["text"],
+        include_str!("../docs/guides/user-guide.md")
+    );
+    drop(desktop);
     std::fs::remove_dir_all(root).unwrap();
 }
 

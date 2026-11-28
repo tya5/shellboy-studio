@@ -190,11 +190,36 @@ async fn run_bundle_server(
         cancel.clone(),
         Some(launch.control.clone()),
     );
-    setup_guides(&state).await;
     let signals = cancel_on_signal(cancel.clone());
-    let (result, ()) = tokio::join!(
-        serve(listener, state, PollConfig::default(), cancel.clone()),
-        launch.supervise(cancel)
+    let initial_owner = launch.start_initial().await;
+    let setup = async {
+        if let Some(mut ready) = initial_owner {
+            tokio::select! {
+                _ = cancel.cancelled() => return,
+                result = ready.wait_for(Option::is_some) => {
+                    if result.is_err() {
+                        return;
+                    }
+                }
+            }
+        }
+        if !cancel.is_cancelled() {
+            setup_guides(&state).await;
+            println!(
+                "{}",
+                startup_line(state.config.listen, false, &state.auth, false)
+            );
+        }
+    };
+    let (result, (), ()) = tokio::join!(
+        serve(
+            listener,
+            state.clone(),
+            PollConfig::default(),
+            cancel.clone()
+        ),
+        launch.supervise(cancel.clone()),
+        setup,
     );
     signals.abort();
     result.map_err(|e| e.to_string())
