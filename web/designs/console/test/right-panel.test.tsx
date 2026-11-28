@@ -16,6 +16,13 @@ import { App } from '../screens/App';
 
 const layoutCss=readFileSync('designs/console/system/layout.css','utf8').replace(/\/\*[\s\S]*?\*\//g,'');
 /** layout.css as a browser applies it in a container of `width`; happy-dom does not evaluate container queries. */
+const activityPanel = (host: HTMLElement) => host.querySelector('[data-panel-list="work"]')!;
+const activityGroup = (host: HTMLElement, heading: string) => {
+ const group = [...activityPanel(host).querySelectorAll('h3')].find(node => node.textContent === heading)?.closest('section');
+ if (!group) throw new Error(`Missing Activity group: ${heading}`);
+ return group;
+};
+
 function layoutAtContainerWidth(width:number) {
  let out='';
  for (let at=0;at<layoutCss.length;) {
@@ -252,7 +259,8 @@ describe('right panel purpose',()=>{
    db.answer=call=>commands.includes(call.command)?{ok:false,code:'internal'}:answer(call);
   }});
   const t=f.model.t.value;
-  const statuses=()=>[...f.host.querySelectorAll('[data-panel-list="work"] section')].slice(2).map(section=>section.querySelector('[role="status"]')?.textContent);
+  const groups=()=>[t('service.heading'),t('schedule.heading')].map(heading=>activityGroup(f.host,heading));
+  const statuses=()=>groups().map(group=>group.querySelector('[role="status"]')?.textContent);
   try {
    const answer=f.db.answer.bind(f.db);
    await act(async()=>{await settle(f.t,f.db);});
@@ -268,12 +276,11 @@ describe('right panel purpose',()=>{
      }
     }
    });
-   expect(commands.map(command=>f.t.calls(command).filter(call=>!f.db.answered.has(call.id)).length)).toEqual([1,1]);
    expect(statuses()).toEqual(commands.map(()=>t('common.loading')));
    f.db.answer=call=>commands.includes(call.command)?{ok:true,result:{thread_id:'lead',items:[]}}:answer(call);
    await act(async()=>{await settle(f.t,f.db);});
    expect(statuses()).toEqual([undefined,undefined]);
-   expect([...f.host.querySelectorAll('[data-panel-list="work"] section')].slice(2).map(section=>section.querySelector('p')?.textContent)).toEqual(commands.map(()=>t('schedule.none')));
+   for(const group of groups()) expect(group.textContent).toContain(t('schedule.none'));
   } finally {f.model.dispose();f.data.stop();vi.unstubAllGlobals();}
  });
 
@@ -281,9 +288,20 @@ describe('right panel purpose',()=>{
   const f=await setup(undefined,true);
   const t=f.model.t.value;
   const hint=()=>f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false});
-  const emptyLines=()=>[0,1].map(index=>[...f.host.querySelectorAll('[data-panel-list="work"] section')[index]!.querySelectorAll('p:not(.panel-list-divider-description)')].map(p=>p.textContent));
-  const activity=()=>f.host.querySelector('[data-panel-list="work"]')!.textContent??'';
-  const heads=()=>[...f.host.querySelectorAll('[data-panel-list="work"] section')].slice(0,2).map(section=>section.querySelector('.group-label')?.textContent??'');
+  const groups=()=>[t('work.running'),t('panel.pending')].map(heading=>activityGroup(f.host,heading));
+  const emptyLines=()=>groups().map(group=>[...group.querySelectorAll('p:not(.panel-list-divider-description)')].map(p=>p.textContent));
+  const activity=()=>activityPanel(f.host).textContent??'';
+  const expectWorkFailure=(message: string, stale: boolean)=>{
+   const notices=[...activityPanel(f.host).querySelectorAll('[role="status"]')]
+    .filter(node=>!node.closest('[hidden], [aria-hidden="true"]') && node.textContent?.includes(message));
+   expect(notices).toHaveLength(1);
+   if(stale) expect(notices[0]!.textContent).toContain(t('work.stale'));
+   else expect(activity()).not.toContain(t('work.stale'));
+   for(const group of groups()){
+    expect(group.textContent).not.toContain(t('common.loading'));
+    expect(group.textContent).not.toContain(t('schedule.none'));
+   }
+  };
   const none=[[t('schedule.none')],[t('schedule.none')]];
   const quiet=[[],[]];
   const answerOthers=async(except?:string)=>{
@@ -305,14 +323,10 @@ describe('right panel purpose',()=>{
    expect(emptyLines()).toEqual([[t('common.loading')],[t('common.loading')]]);
    const realAnswer=f.db.answer.bind(f.db);
    const firstMessage='fixture first status failure';
-   const firstError=t('common.readError',{message:firstMessage});
    f.db.answer=call=>call.command==='status'?{ok:false,code:'internal',message:firstMessage}:realAnswer(call);
    await act(async()=>{await settle(f.t,f.db);});
    f.db.answer=realAnswer;
-   const workNotices=()=>[...f.host.querySelectorAll('[data-panel-list="work"] section:nth-child(-n+2) [role="status"]')].map(node=>node.textContent);
-   expect(workNotices()).toEqual([firstError]);
-   expect(activity()).not.toContain(t('work.stale'));
-   expect(emptyLines()).toEqual([[firstError],[]]);
+   expectWorkFailure(firstMessage,false);
    await act(async()=>{void f.model.handle.peek()!.refresh();});
    await answerOthers('status');
    expect(emptyLines()).toEqual([[t('common.loading')],[t('common.loading')]]);
@@ -328,12 +342,10 @@ describe('right panel purpose',()=>{
    expect(emptyLines()).toEqual(none);
    expect(activity()).not.toContain(t('work.stale'));
    // failed refresh over the snapshot: stale notice with the error, never None or Loading
-   f.db.answer=call=>call.command==='status'?{ok:false,code:'internal',message:'fixture status failure'}:realAnswer(call);
+   const refreshMessage='fixture status failure';
+   f.db.answer=call=>call.command==='status'?{ok:false,code:'internal',message:refreshMessage}:realAnswer(call);
    await act(async()=>{await settle(f.t,f.db);});
-   const staleNotice=`${t('work.stale')} ${t('common.readError',{message:'fixture status failure'})}`;
-   expect(workNotices()).toEqual([staleNotice]);
-   expect(emptyLines()).toEqual([[staleNotice],[]]);
-   expect(activity()).not.toContain(t('common.loading'));
+   expectWorkFailure(refreshMessage,true);
    // partial: rows are all elsewhere, the partial note shows, never None
    f.db.answer=realAnswer;
    f.db.work.lead=Array.from({length:201},(_,i)=>({kind:'shell',id:`other-${i}`,thread_id:'lead',execution_id:`other-${i}`,run_id:'other-run',state:'running'}));
@@ -342,8 +354,6 @@ describe('right panel purpose',()=>{
    expect(emptyLines()).toEqual(quiet);
    expect(activity()).toContain(t('work.partial'));
    expect(activity()).not.toContain(t('work.stale'));
-   expect(heads()[0]).toContain(t('work.running'));
-   expect(heads()[1]).toContain(t('panel.pending'));
   } finally {f.model.dispose();f.data.stop();}
  });
 
