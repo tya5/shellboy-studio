@@ -657,8 +657,11 @@ export class Operations {
   appsList(thread: string, cursor?: string, read?: ReadOptions): Promise<Outcome<Record<string, unknown>>> {
     return this.run("apps.list", cursor === undefined ? { thread } : { thread, cursor }, outcomeDecoder(decodeRecord), undefined, read);
   }
-  appsCreateInstance(name: string, instance: string): Promise<Outcome<Record<string, unknown>>> {
-    return this.run("apps.instance.create", { name, instance }, outcomeDecoder(decodeRecord));
+  appsCreateInstance(name: string, instance: string): Promise<Outcome<{ changed: boolean }>> {
+    return this.run("apps.instance.create", { name, instance }, outcomeDecoder(v =>
+      isObject(v) && typeof v.changed === "boolean"
+        ? { ok: true, value: { changed: v.changed } }
+        : { ok: false, reason: "apps.instance.create result lacks a boolean changed flag" }));
   }
   /** A one-time URL that opens an app on its own origin. */
   appsOpen(name: string): Promise<Outcome<Record<string, unknown>>> {

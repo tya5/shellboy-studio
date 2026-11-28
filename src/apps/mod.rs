@@ -222,24 +222,25 @@ impl<O: Owner> Apps<O> {
         let _guard = self.instance_writes.lock().await;
         let (host, _) = self.host(name).await?;
         let mut names = Self::read_instances(&host.dir).await?;
-        if !names.iter().any(|n| n == instance) {
-            if names.len() >= MAX_INSTANCES {
-                return Err(("too_many_instances", "Too many instances".into()));
-            }
-            names.push(instance.to_owned());
-            names.sort();
-            let path = host.dir.join(".instances.json");
-            let tmp = host.dir.join(format!(".{}.tmp", uuid::Uuid::new_v4()));
-            let bytes = serde_json::to_vec(&names).map_err(|e| ("io_failed", e.to_string()))?;
-            tokio::fs::write(&tmp, bytes)
-                .await
-                .map_err(|e| ("io_failed", e.to_string()))?;
-            if let Err(e) = tokio::fs::rename(&tmp, &path).await {
-                let _ = tokio::fs::remove_file(&tmp).await;
-                return Err(("io_failed", e.to_string()));
-            }
+        if names.iter().any(|n| n == instance) {
+            return Ok(json!({"changed": false}));
         }
-        Ok(json!({}))
+        if names.len() >= MAX_INSTANCES {
+            return Err(("too_many_instances", "Too many instances".into()));
+        }
+        names.push(instance.to_owned());
+        names.sort();
+        let path = host.dir.join(".instances.json");
+        let tmp = host.dir.join(format!(".{}.tmp", uuid::Uuid::new_v4()));
+        let bytes = serde_json::to_vec(&names).map_err(|e| ("io_failed", e.to_string()))?;
+        tokio::fs::write(&tmp, bytes)
+            .await
+            .map_err(|e| ("io_failed", e.to_string()))?;
+        if let Err(e) = tokio::fs::rename(&tmp, &path).await {
+            let _ = tokio::fs::remove_file(&tmp).await;
+            return Err(("io_failed", e.to_string()));
+        }
+        Ok(json!({"changed": true}))
     }
 
     /// A relative URL that serves the artifact's latest version: a fresh session in the path. An app
