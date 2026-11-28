@@ -5,7 +5,7 @@ import { RetainedBudget } from "../src/retained-budget";
 describe("accepted window live retirement", () => {
   it("keeps the ordinary live preview until explicit accepted release", () => {
     let ordinal = 0;
-    const h = new Handoff(fn => fn(), () => ++ordinal);
+    const h = new Handoff(fn => fn(), () => ++ordinal, new RetainedBudget());
     h.apply({ attempt_id: "live", gap: false, deltas: [{ offset: 0, reasoning: false, text: "saved body" }] });
     h.finish();
     expect(h.records.value[0]?.text).toBe("saved body");

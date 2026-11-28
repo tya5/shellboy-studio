@@ -1,4 +1,4 @@
-import { RetainedBudget, retainedStringBytes, type RetainedReservation } from "./retained-budget";
+import { RetainedBudget, RetainedMap, retainedStringBytes, type RetainedReservation } from "./retained-budget";
 import type { DefinitionKind, ShellDefinition } from "./schedules";
 import type { HistoryWindowInput } from './history-input';
 import { Handoff, type HandoffRecord } from "./handoff";
@@ -127,6 +127,7 @@ export interface ThreadHandle extends Handle {
 
 export interface DataOptions {
   transport: Transport;
+  retainedBudget: RetainedBudget;
   /** UUID v4 source for operation ids. Defaults to `crypto.randomUUID`. */
   newId?: () => string;
   /** When live text is shown: called once per burst of frames. The app passes an animation frame. */
@@ -144,10 +145,11 @@ const emptyPaged = <T>(): PagedState<T> => ({
 });
 
 class ThreadEntry {
-  readonly reservations = new Map<string, { reservation: RetainedReservation; unpin?: () => void }>();
+  readonly retained: RetainedMap<string, true>;
   refs = 0;
   closed = false;
   detailOwnerEpoch = -1;
+  unpinDetail?: () => void;
   detail = signal<Resource<ThreadDetails>>({ value: undefined, loading: false, stale: false, error: undefined });
   work = signal<Resource<Page<WorkItem>>>({ value: undefined, loading: false, stale: false, error: undefined });
   workRefs = 0;
@@ -167,14 +169,16 @@ class ThreadEntry {
   paused = false;
   constructor(readonly id: string, schedule: Schedule, nextOrdinal: () => number, budget: RetainedBudget) {
     this.live = new Handoff(schedule, nextOrdinal, budget);
+    this.retained = new RetainedMap(budget);
   }
-  admit(slot: string, budget: RetainedBudget, bytes: number, evict: () => void = () => {}): boolean {
-    const existing = this.reservations.get(slot);
-    if (existing) return existing.reservation.resize(bytes);
-    const reservation = budget.reserve(bytes, evict);
-    if (!reservation) return false;
-    this.reservations.set(slot, { reservation, unpin: reservation.pin() });
-    return true;
+  admit(slot: string, bytes: number): boolean {
+    return batch(() => {
+      if (this.retained.peek(slot)) return this.retained.set(slot, true, bytes);
+      const pin = this.retained.pin(slot);
+      if (this.retained.set(slot, true, bytes)) return true;
+      pin();
+      return false;
+    });
   }
   get preview(): ReadonlySignal<Preview> {
     return this.live.preview;
@@ -247,6 +251,15 @@ export class ShellboyData {
   private readonly pinnedMoreSig = signal(false);
   private readonly pinnedErrorSig = signal<OpError | undefined>(undefined);
   private activeIdHold?: RetainedReservation;
+  private activeWalk?: {
+    epoch: number;
+    source: number;
+    cursor?: string;
+    seen: Set<string>;
+    cursorBytes: number;
+    retryable: boolean;
+    published: boolean;
+  };
   private inboxIdHold?: RetainedReservation;
   private readonly activePartialSig = signal(false);
   readonly activePartial: ReadonlySignal<boolean> = this.activePartialSig;
@@ -255,7 +268,7 @@ export class ShellboyData {
   private readonly filterSig = signal<ListFilter>({});
   private listRefs = 0;
   private entries = new Map<string, ThreadEntry>();
-  private readonly coldDetails = new Map<string, { value: ThreadDetails; reservation: RetainedReservation }>();
+  private readonly details: RetainedMap<string, ThreadDetails>;
   private watchQueued = false;
   private readonly deletionHint = signal<{ ids?: readonly string[] }>({});
   /** A hint without IDs invalidates every open deletion preview. */
@@ -295,9 +308,11 @@ export class ShellboyData {
   readonly inboxThreadIds: ReadonlySignal<readonly string[]>;
   readonly listFilter: ReadonlySignal<ListFilter>;
 
-  readonly retainedBudget = new RetainedBudget();
+  readonly retainedBudget: RetainedBudget;
 
   constructor(options: DataOptions) {
+    this.retainedBudget = options.retainedBudget;
+    this.details = new RetainedMap(this.retainedBudget);
     this.link = new Link(options.transport);
     this.schedule = options.schedule ?? microtaskSchedule;
     const newId = options.newId ?? defaultNewId;
@@ -384,8 +399,9 @@ export class ShellboyData {
         closed = true;
         if (--this.listRefs === 0) {
           this.listPages.cancel?.cancel(); this.archivePages.cancel?.cancel();
-          for (const { state } of [this.listPages, this.archivePages]) state.value = { ...emptyPaged<string>() };
-          this.pinnedThreadIdsSig.value = [];
+          for (const { state } of [this.listPages, this.archivePages]) {
+            state.value = { ...state.peek(), loading: false, loadingMore: false, stale: state.peek().loaded };
+          }
           this.pinRows(); this.scheduleWatch();
         }
       },
@@ -447,22 +463,23 @@ export class ShellboyData {
     });
   }
 
-  /** Track one Thread (detail, history, live preview). Throws past MAX_WATCHED_THREADS. */
-  openThread(threadId: string, nextOrdinal: () => number): ThreadHandle {
+  /** Track one Thread (detail, history, live preview). */
+  openThread(threadId: string, nextOrdinal: () => number): Outcome<ThreadHandle> {
     let entry = this.entries.get(threadId);
     if (!entry) {
       if (!this.hintWatchers.has(threadId) && new Set([...this.entries.keys(), ...this.hintWatchers.keys()]).size >= MAX_WATCHED_THREADS)
-        throw new RangeError(`at most ${MAX_WATCHED_THREADS} Threads can be watched at once`);
+        return { ok: false, error: { kind: "busy", message: `At most ${MAX_WATCHED_THREADS} Threads can be watched at once` } };
       entry = new ThreadEntry(threadId, this.schedule, nextOrdinal, this.retainedBudget);
-      const cached = this.coldDetails.get(threadId);
-      if (cached) {
-        this.coldDetails.delete(threadId);
-        entry.reservations.set("detail", { reservation: cached.reservation, unpin: cached.reservation.pin() });
-        entry.detail.value = { value: cached.value, loading: false, stale: true, error: undefined };
+      const cached = this.details.peek(threadId);
+      const unpin = this.details.pin(threadId);
+      if (!entry.admit("handle", 768 + retainedStringBytes(threadId))) {
+        unpin();
+        return { ok: false, error: budgetBusy() };
       }
-      if (!entry.admit("handle", this.retainedBudget, 768 + retainedStringBytes(threadId))) {
-        for (const { reservation } of entry.reservations.values()) reservation.release();
-        throw new RangeError("Retained data budget is full");
+      entry.unpinDetail = unpin;
+      if (cached) {
+        entry.detailOwnerEpoch = this.readQualificationEpoch;
+        entry.detail.value = { value: cached, loading: false, stale: true, error: undefined };
       }
       this.entries.set(threadId, entry);
       this.scheduleWatch();
@@ -483,7 +500,7 @@ export class ShellboyData {
       if (active && e.workRefs === 1 && !e.paused && this.canRead()) void this.refresher.request(`work:${threadId}`);
     };
     const readable = () => !closed && !e.closed && !e.paused && !e.cancel.cancelled && this.entries.get(threadId) === e && this.canRead();
-    return {
+    const handle: ThreadHandle = {
       captureDetail: () => {
         const epoch = this.readQualificationEpoch;
         const cancel = e.cancel;
@@ -547,14 +564,9 @@ export class ShellboyData {
           e.cancel.cancel();
           this.entries.delete(threadId);
           this.pinRows();
-          const detail = e.detail.peek();
-          for (const [slot, allocation] of e.reservations) {
-            if (slot === "detail" && detail.value && this.canRead() && e.detailOwnerEpoch === this.readQualificationEpoch) {
-              this.coldDetails.set(threadId, { value: detail.value, reservation: allocation.reservation });
-              allocation.unpin?.();
-            } else allocation.reservation.release();
-          }
-          e.reservations.clear();
+          if (!this.canRead() || e.detailOwnerEpoch !== this.readQualificationEpoch) this.details.delete(threadId);
+          e.unpinDetail?.();
+          e.retained.clear();
           e.detail.value = { value: undefined, loading: false, stale: true, error: undefined };
           e.work.value = { value: undefined, loading: false, stale: true, error: undefined };
           e.workBodies.clear();
@@ -563,6 +575,7 @@ export class ShellboyData {
         }
       },
     };
+    return { ok: true, value: handle };
   }
 
   /** Stops reading a Thread nobody is looking at, and keeps what it has. */
@@ -678,7 +691,12 @@ export class ShellboyData {
         void this.resyncAll();
         break;
       case "changed":
-        if (f.list || f.thread_ids.length) this.coreStatusHint.value++;
+        if (f.list || f.thread_ids.length) {
+          const hadWalk = this.activeWalk !== undefined;
+          this.activeWalk = undefined;
+          this.coreStatusHint.value++;
+          if (this.listRefs > 0 && (hadWalk || this.activePartialSig.peek())) void this.refresher.requestFresh("active");
+        }
         if (f.thread_ids.length) this.deletionHint.value = { ids: f.thread_ids };
         // Hints are not data: re-read the saved facts. Untracked Threads are ignored.
         if (f.config_changed) this.configChanged.value++;
@@ -689,7 +707,9 @@ export class ShellboyData {
         { const rows = f.list ? f.thread_ids : f.thread_ids.filter(id => this.entries.has(id));
           if (rows.length) void this.refreshThreadRows(rows, f.list); }
         for (const id of f.thread_ids) {
-          this.releaseColdDetail(id);
+          const entry = this.entries.get(id);
+          if (entry) entry.detailOwnerEpoch = -1;
+          else this.details.delete(id);
           for (const notify of this.hintWatchers.get(id) ?? []) notify();
           if (this.entries.has(id)) void this.requestThread(id);
         }
@@ -717,6 +737,7 @@ export class ShellboyData {
 
   private setOwner(owner: OwnerState): void {
     ++this.readQualificationEpoch;
+    this.activeWalk = undefined;
     const previous = this.ownerSig.peek();
     if (previous.state === "connected" && owner.state === "connected" && previous.info.instance_id !== owner.info.instance_id) {
       this.discardAllPreviews("owner_restarted");
@@ -750,6 +771,12 @@ export class ShellboyData {
         const next = new Map(this.threadRowsSig.peek());
         next.delete(id);
         this.threadRowsSig.value = next;
+        for (const { state } of [this.listPages, this.archivePages]) {
+          const current = state.peek();
+          if (current.items.includes(id)) state.value = { ...current, items: current.items.filter(item => item !== id), stale: true };
+        }
+        const pinned = this.pinnedThreadIdsSig.peek();
+        if (pinned.includes(id)) this.pinnedThreadIdsSig.value = pinned.filter(item => item !== id);
       });
       if (!reservation) {
         for (const [, staged] of pending) staged.release();
@@ -788,12 +815,6 @@ export class ShellboyData {
     for (const { state } of [this.listPages, this.archivePages]) if (state.value.loaded) state.value = { ...state.value, stale: true };
   }
 
-  private releaseColdDetail(id: string): void {
-    const cold = this.coldDetails.get(id);
-    this.coldDetails.delete(id);
-    cold?.reservation.release();
-  }
-
   private markAllStale(): void {
     this.markListsStale();
     for (const e of this.entries.values()) {
@@ -809,7 +830,8 @@ export class ShellboyData {
     // Revoke every old read before any synchronous clear/discard observer can run.
     batch(() => {
       ++this.readQualificationEpoch;
-      for (const id of this.coldDetails.keys()) this.releaseColdDetail(id);
+      this.activeWalk = undefined;
+      for (const id of this.details.keys()) if (!this.entries.has(id)) this.details.delete(id);
       for (const e of this.entries.values()) {
         if (reason !== "resync") e.live.advanceEpoch();
         e.live.discard(reason);
@@ -879,7 +901,7 @@ export class ShellboyData {
       rows.value = { ...rows.peek(), loading: true };
       const out = await this.operations.definitions(kind, entry.id, { onSent, cancel });
       if (!valid()) return;
-      if (out.ok && !entry.admit(kind, this.retainedBudget, 128 + retainedStringBytes(JSON.stringify([...out.value])))) {
+      if (out.ok && !entry.admit(kind, 128 + retainedStringBytes(JSON.stringify([...out.value])))) {
         rows.value = { ...rows.peek(), loading: false, stale: true, error: budgetBusy() };
         return;
       }
@@ -901,12 +923,13 @@ export class ShellboyData {
     return bytes;
   }
 
-  private publishActiveIds(ids: readonly string[]): boolean {
-    if (sameIds(ids, this.activeThreadIdsSig.peek())) return true;
+  private publishActiveIds(ids: readonly string[], cursorBytes = 0): boolean {
+    if (!cursorBytes && !this.activeWalk && sameIds(ids, this.activeThreadIdsSig.peek())) return true;
+    const bytes = this.idBytes(ids) + cursorBytes;
     if (this.activeIdHold) {
-      if (!this.activeIdHold.resize(this.idBytes(ids))) return false;
+      if (!this.activeIdHold.resize(bytes)) return false;
     } else {
-      this.activeIdHold = this.retainedBudget.reserve(this.idBytes(ids), () => {});
+      this.activeIdHold = this.retainedBudget.reserve(bytes, () => {});
       if (!this.activeIdHold) return false;
       this.activeIdHold.pin();
     }
@@ -917,51 +940,63 @@ export class ShellboyData {
   private async readActive(onSent: () => void): Promise<void> {
     if (!this.canRead()) return;
     const epoch = this.readQualificationEpoch;
-    const held = this.retainedBudget.reserve(128, () => {});
-    if (!held) { this.activePartialSig.value = true; return; }
-    held.pin();
-    const ids = new Set<string>();
-    const admit = (page: Iterable<string>, cursor?: string, trail = 0) => {
-      const next = new Set([...ids, ...page]);
-      if (!held.resize(this.idBytes(next) + retainedStringBytes(cursor ?? "") + trail)) return false;
-      for (const id of next) ids.add(id);
-      return true;
-    };
-    let complete = true;
-    const walk = async (state?: "failed" | "recovery_wait") => {
-      let cursor: string | undefined;
-      const seen = new Set<string>();
-      let trail = 0;
-      do {
-        const out = state === undefined
-          ? await this.operations.activeStatus(cursor, { onSent })
-          : await this.operations.threadList({ state, archived: "include", limit: PAGE_LIMIT, ...(cursor ? { cursor } : {}) }, { onSent });
-        if (!out.ok || epoch !== this.readQualificationEpoch) return false;
-        const next = out.value.next_cursor;
-        const page = out.value.items.flatMap(item => "activity" in item || ("kind" in item && item.kind === "run" && ["running", "waiting", "recovery_wait"].includes(item.state)) ? [item.thread_id] : []);
-        if (next !== undefined && seen.has(next)) return false;
-        if (next !== undefined) trail += 32 + retainedStringBytes(next);
-        if (!admit(page, next, trail)) return false;
-        if (next !== undefined) seen.add(next);
-        cursor = next;
-      } while (cursor !== undefined);
-      return true;
-    };
-    try {
-      complete = await walk() && await walk("failed") && await walk("recovery_wait");
-      if (epoch !== this.readQualificationEpoch) return;
-      if (!admit(this.activeThreadIdsSig.peek().filter(id => {
-        const row = this.threadRowsSig.peek().get(id);
-        return row !== undefined && isActiveSummary(row);
-      }))) complete = false;
-      batch(() => {
-        held.release();
-        if (!complete || !this.publishActiveIds([...ids])) this.activePartialSig.value = true;
-        else this.activePartialSig.value = false;
+    const previous = this.activeWalk;
+    const resume = previous?.epoch === epoch && previous.retryable;
+    const walk = resume ? previous : { epoch, source: 0, seen: new Set<string>(), cursorBytes: 0, retryable: true, published: false };
+    this.activeWalk = walk;
+    let ids = resume && walk.published ? this.activeThreadIdsSig.peek() : [];
+    const sources = [undefined, "failed", "recovery_wait"] as const;
+    for (; walk.source < sources.length;) {
+      const state = sources[walk.source];
+      const cursor = walk.cursor;
+      const out = state === undefined
+        ? await this.operations.activeStatus(cursor, { onSent })
+        : await this.operations.threadList({ state, archived: "include", limit: PAGE_LIMIT, ...(cursor ? { cursor } : {}) }, { onSent });
+      if (epoch !== this.readQualificationEpoch || this.activeWalk !== walk) return;
+      if (!out.ok) {
+        walk.retryable = !(out.error.kind === "owner" && out.error.code === "cursor_expired");
+        this.activePartialSig.value = true;
+        return;
+      }
+      const next = out.value.next_cursor;
+      if (next !== undefined && walk.seen.has(next)) {
+        walk.retryable = false;
+        this.activePartialSig.value = true;
+        return;
+      }
+      const page = out.value.items.flatMap(item => "activity" in item || ("kind" in item && item.kind === "run" && ["running", "waiting", "recovery_wait"].includes(item.state)) ? [item.thread_id] : []);
+      const merged = [...new Set([...ids, ...page])];
+      const cursorBytes = next === undefined ? 0 : walk.cursorBytes + retainedStringBytes(next);
+      if (!batch(() => {
+        if (!this.publishActiveIds(merged, cursorBytes)) return false;
         this.pinRows();
-      });
-      if (complete) await this.refreshActiveRows([...ids], epoch);
-    } finally { held.release(); }
+        return true;
+      })) {
+        this.activePartialSig.value = true;
+        await this.refreshActiveRows(ids, epoch);
+        return;
+      }
+      ids = merged;
+      walk.published = true;
+      walk.cursor = next;
+      walk.cursorBytes = cursorBytes;
+      if (next !== undefined) walk.seen.add(next);
+      else {
+        walk.seen.clear();
+        walk.source++;
+      }
+    }
+    const active = [...new Set([...ids, ...this.activeThreadIdsSig.peek().filter(id => {
+      const row = this.threadRowsSig.peek().get(id);
+      return row !== undefined && isActiveSummary(row);
+    })])];
+    batch(() => {
+      const complete = this.publishActiveIds(active);
+      this.activePartialSig.value = !complete;
+      if (complete) this.activeWalk = undefined;
+      this.pinRows();
+    });
+    await this.refreshActiveRows(this.activeThreadIdsSig.peek(), epoch);
   }
 
   /** The Inbox contributes its currently displayed awaiting-human IDs to the same cache. */
@@ -1109,8 +1144,7 @@ export class ShellboyData {
       return;
     }
     const bytes = out.ok ? 128 + retainedStringBytes(entry.id) + retainedStringBytes(JSON.stringify(out.value)) : 0;
-    const id = entry.id;
-    if (out.ok && !entry.admit("detail", this.retainedBudget, bytes, () => this.coldDetails.delete(id))) {
+    if (out.ok && !this.details.set(entry.id, out.value, bytes)) {
       entry.detail.value = { ...cur, loading: false, stale: true, error: { kind: "busy", message: "Retained data budget is full" } };
       return;
     }
@@ -1167,7 +1201,7 @@ export class ShellboyData {
         }
         this.threadRowsSig.value = next;
       }
-      if (activeChanged && !this.publishActiveIds(active)) this.activePartialSig.value = true;
+      if (activeChanged && this.activeWalk?.epoch !== epoch && !this.publishActiveIds(active)) this.activePartialSig.value = true;
       for (const { state } of [this.listPages, this.archivePages]) {
         const list = state.peek();
         if (!list.loaded) continue;
@@ -1216,7 +1250,7 @@ export class ShellboyData {
       entry.work.value = { ...cur, loading: false };
       return;
     }
-    if (out.ok && !entry.admit("work", this.retainedBudget, 128 + retainedStringBytes(JSON.stringify(value)) + retainedStringBytes(JSON.stringify([...workBodies])))) {
+    if (out.ok && !entry.admit("work", 128 + retainedStringBytes(JSON.stringify(value)) + retainedStringBytes(JSON.stringify([...workBodies])))) {
       entry.work.value = { ...cur, loading: false, stale: true, error: budgetBusy() };
       return;
     }

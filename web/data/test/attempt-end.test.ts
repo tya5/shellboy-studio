@@ -1,8 +1,9 @@
+import { RetainedBudget } from "../src/retained-budget";
 import { expect, it } from 'vitest';
 import { Handoff } from '../src/handoff';
 
 it('stages the held replay and keeps the prior cut until history commits', () => {
-  const handoff = new Handoff(fn => fn(), () => 0);
+  const handoff = new Handoff(fn => fn(), () => 0, new RetainedBudget());
   const text = (id: string) => handoff.apply({ attempt_id: id, input_through_node_id: 'p', gap: false, deltas: [{ offset: 0, reasoning: false, text: id }] });
   text('saved'); text('fenced'); text('next');
   handoff.end('saved', 'adopted');
@@ -19,7 +20,7 @@ it('stages the held replay and keeps the prior cut until history commits', () =>
 });
 
 it('releases not-adopted output-limit attempts instead of retaining handoff records', () => {
-  const handoff = new Handoff(fn => fn(), () => 0);
+  const handoff = new Handoff(fn => fn(), () => 0, new RetainedBudget());
   const text = (id: string) => handoff.apply({ attempt_id: id, gap: false, deltas: [{ offset: 0, reasoning: false, text: id }] });
   text('limited'); text('ordinary');
   const fact = { stop: true, sent_max_tokens: 1234, source: 'connection' as const, connection: 'mock' };

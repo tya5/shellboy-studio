@@ -1,3 +1,5 @@
+import { RetainedBudget } from "../../data/src/retained-budget";
+import type { Outcome } from "../../data/src/errors";
 const nextOrdinal = () => { let ordinal = 0; return () => ++ordinal; };
 // An owner double for `history.window`, behind the data layer's fake transport.
 import { connected, FakeTransport, flush, type CallFrame } from "../../data/test/harness";
@@ -80,9 +82,9 @@ export function createBoundWindow(
   reader: ConstructorParameters<typeof ConversationWindow>[0],
   handle: ThreadHandle,
   input: BoundWindowInput,
-  options: WindowOptions = {},
+  options: Partial<WindowOptions> = {},
 ): ConversationWindow {
-  const window = new ConversationWindow(reader, options);
+  const window = new ConversationWindow(reader, { budget: new RetainedBudget(), ...options });
   if (!window.bindCurrentThread(handle)) throw new Error("window owner binding failed");
   if (!window.bindConversationInput(input.capture)) throw new Error("window semantic binding failed");
   boundInputs.set(window, input);
@@ -112,7 +114,7 @@ export async function rig(total: number, options: { capability?: boolean; thread
     liveQueue.add(callback);
     queueMicrotask(() => { if (liveQueue.delete(callback)) callback(); });
   });
-  const data = new ShellboyData({ transport: t, newId: () => "id", schedule });
+  const data = new ShellboyData({ retainedBudget: new RetainedBudget(), transport: t, newId: () => "id", schedule });
   data.start();
   t.open();
   if (connected.state !== "connected") throw new Error("fixture");
@@ -121,7 +123,7 @@ export async function rig(total: number, options: { capability?: boolean; thread
   await flush();
   const owner = new WindowOwner(total);
   if (options.decorate) owner.decorate = options.decorate;
-  const handle = data.openThread(options.threadId ?? "t", nextOrdinal());
+  const handle = mustOpen(data.openThread(options.threadId ?? "t", nextOrdinal()));
   let armed: (() => void) | undefined;
   const opts: WindowOptions = {
     budget: data.retainedBudget,
@@ -186,4 +188,9 @@ export async function rig(total: number, options: { capability?: boolean; thread
     calls,
     since: (mark) => calls().slice(mark),
   };
+}
+
+function mustOpen<T>(result: Outcome<T>): T {
+  if (!result.ok) throw new Error(result.error.message);
+  return result.value;
 }

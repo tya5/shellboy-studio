@@ -1,4 +1,4 @@
-import { RetainedBudget, retainedStringBytes, type RetainedReservation } from "../../data/src/retained-budget";
+import { RetainedBudget, RetainedMap, retainedStringBytes } from "../../data/src/retained-budget";
 import { HistoryBodies, RetainedBodies } from "./history-bodies";
 import type { HistoryWindowInput } from '../../data/src/history-input';
 import { captureConversationInput, conversationIdentityEqual, savedAttemptIds, captureCurrentWork, type ConversationIdentity, type ConversationSemanticInput } from "./conversation-input";
@@ -26,7 +26,7 @@ export interface WindowReader {
 }
 export interface WindowOptions {
   bodyStore?: RetainedBodies;
-  budget?: RetainedBudget;
+  budget: RetainedBudget;
   /** Defaults to `setTimeout`; returns the canceller. */
   setTimer?: (fn: () => void, ms: number) => () => void;
 }
@@ -66,7 +66,7 @@ const mergeHistoryItem = (previous: HistoryItem | undefined, incoming: HistoryIt
 };
 
 class Bucket {
-  reservation?: RetainedReservation;
+  token?: symbol;
   unpin?: () => void;
   bytes = 1024;
   rowBytes = new Map<number, number>();
@@ -108,6 +108,7 @@ export class ConversationWindow {
   private reader: WindowReader;
   private readonly setTimer: (fn: () => void, ms: number) => () => void;
   private readonly budget: RetainedBudget;
+  private readonly retainedBuckets: RetainedMap<symbol, { index: number; owner: Map<number, Bucket> }>;
   private buckets = new Map<number, Bucket>();
   private heights = new Heights();
   private revision: number | undefined;
@@ -151,8 +152,14 @@ export class ConversationWindow {
   readonly pathChanged = signal(false);
   total = 0;
 
-  constructor(reader: WindowReader, options: WindowOptions = {}) {
-    this.budget = options.budget ?? new RetainedBudget();
+  constructor(reader: WindowReader, options: WindowOptions) {
+    this.budget = options.budget;
+    this.retainedBuckets = new RetainedMap(this.budget, (token, entry) => {
+      if (this.buckets !== entry.owner || this.buckets.get(entry.index)?.token !== token || this.disposed) return;
+      this.applyHeights(() => { this.dropBucket(entry.index); return true; }, false);
+      this.reconcileBodyPositions();
+      this.bump();
+    });
     this.bodies = new HistoryBodies(options.bodyStore ?? new RetainedBodies(this.budget));
     this.reader={read:async(args,cancel)=>{
       const out=await reader.read(args,cancel);
@@ -390,7 +397,7 @@ export class ConversationWindow {
       this.currentThread = undefined;
       this.acceptedInput = undefined;
       this.reader = { read: async () => ({ ok: false, error: { kind: "cancelled", message: "Reader disposed" } }) };
-      for (const bucket of this.buckets.values()) bucket.reservation?.release();
+      for (const bucket of this.buckets.values()) this.releaseBucket(bucket);
       this.buckets.clear();
       this.heights = new Heights();
       this.wanted.clear();
@@ -519,7 +526,7 @@ export class ConversationWindow {
     if (this.disposed || capability !== this.acceptedView.currentCapability || !this.acceptedView.isCurrent(expected)) return false;
     return this.commitAccepted(candidate, () => {
       this.bodies.reconcile(position => positions.get(position.nodeId));
-      for (const bucket of this.buckets.values()) bucket.reservation?.release();
+      for (const bucket of this.buckets.values()) this.releaseBucket(bucket);
       this.buckets = buckets;
       this.total = candidate.publication.snapshot.total;
       this.revision = candidate.publication.snapshot.revision;
@@ -674,11 +681,11 @@ export class ConversationWindow {
           if (row) this.chargeRow(bucket, slot, row);
         }
         if (!this.reserveBucket(index, bucket, replacement)) {
-          for (const staged of replacement.values()) staged.reservation?.release();
+          for (const staged of replacement.values()) this.releaseBucket(staged);
           this.fail("Retained data budget is full");
           return;
         }
-        bucket.unpin = bucket.reservation!.pin();
+        bucket.unpin = this.retainedBuckets.pin(bucket.token!);
       }
       const old={buckets:this.buckets,total:this.total,revision:this.revision,tailKnown:this.tailKnown,lastAnchor:this.lastAnchor,heights:this.heights,scroll:this.scrollRequest,
         inflight:new Map(this.inflight),wanted:this.wanted};
@@ -699,7 +706,7 @@ export class ConversationWindow {
         ? { ordinal: ordinalOf(recovered)!, nodeId: recovered.node_id, offset: anchor && "offset" in anchor ? anchor.offset : 0 }
         : nearest === undefined ? undefined : { ordinal: nearest, nodeId: selected[nearest - firstOrdinal]?.node_id, offset: 0 };
       if(!readOwnerCurrent()||this.acceptedView.peek()!==commitExpected||this.acceptedGeneration!==generation||capability!==this.acceptedView.currentCapability) {
-        for (const bucket of replacement.values()) bucket.reservation?.release();
+        for (const bucket of replacement.values()) this.releaseBucket(bucket);
         return;
       }
       if(!this.commitSelectedPublication(staged,replacement,positions,commitExpected,capability,()=>{
@@ -707,7 +714,7 @@ export class ConversationWindow {
         this.scrollRequest = follow ? Number.MAX_SAFE_INTEGER : rewrite && nextLastAnchor ? this.scrollFor(nextLastAnchor) : old.scroll;
         if (rewrite && !follow && this.scrollRequest !== undefined) this.viewTop = this.scrollRequest;
         if (follow && !this.tailAgain) this.newer.value = false;
-      })){ for (const bucket of replacement.values()) bucket.reservation?.release(); return; }
+      })){ for (const bucket of replacement.values()) this.releaseBucket(bucket); return; }
       this.updateBucketPins();
       if(this.buckets!==replacement||this.disposed||capability!==this.acceptedView.currentCapability)return;
         for(const [index,read] of old.inflight)if(this.inflight.get(index)===read){read.cancel.cancel();this.inflight.delete(index);}
@@ -915,7 +922,7 @@ export class ConversationWindow {
         }
         held.items[slot] = undefined;
       }
-      held.reservation?.resize(held.bytes);
+      this.resizeBucket(held, held.bytes);
     }
     for (const i of this.heights.h.keys()) if (i >= total) this.heights.clear(i);
     this.reconcileBodyPositions();
@@ -929,20 +936,29 @@ export class ConversationWindow {
     // Include room for the positional index, height, and derived display references.
     const bytes = 384 + retainedStringBytes(JSON.stringify(row));
     const total = bucket.bytes - (bucket.rowBytes.get(slot) ?? 0) + bytes;
-    if (bucket.reservation && !bucket.reservation.resize(total)) return false;
+    if (!this.resizeBucket(bucket, total)) return false;
     bucket.rowBytes.set(slot, bytes);
     bucket.bytes = total;
     return true;
   }
 
   private reserveBucket(index: number, bucket: Bucket, owner = this.buckets): boolean {
-    bucket.reservation = this.budget.reserve(bucket.bytes, () => {
-      if (this.buckets !== owner || owner.get(index) !== bucket || this.disposed) return;
-      this.applyHeights(() => { this.dropBucket(index); return true; }, false);
-      this.reconcileBodyPositions();
-      this.bump();
-    });
-    return bucket.reservation !== undefined;
+    const token = Symbol();
+    if (!this.retainedBuckets.set(token, { index, owner }, bucket.bytes)) return false;
+    bucket.token = token;
+    return true;
+  }
+
+  private resizeBucket(bucket: Bucket, bytes: number): boolean {
+    const token = bucket.token;
+    if (token === undefined) return true;
+    const retained = this.retainedBuckets.peek(token);
+    return retained !== undefined && this.retainedBuckets.set(token, retained, bytes);
+  }
+
+  private releaseBucket(bucket: Bucket): void {
+    if (bucket.token !== undefined) this.retainedBuckets.delete(bucket.token);
+    bucket.unpin?.();
   }
 
   private updateBucketPins(): void {
@@ -951,7 +967,7 @@ export class ConversationWindow {
     const from = Math.max(0, Math.floor(first / WINDOW_NODES) - 1);
     const to = Math.floor(last / WINDOW_NODES) + 1;
     for (const [index, bucket] of this.buckets) {
-      if (index >= from && index <= to && !bucket.unpin) bucket.unpin = bucket.reservation?.pin();
+      if (index >= from && index <= to && !bucket.unpin) bucket.unpin = this.retainedBuckets.pin(bucket.token!);
     }
     for (const [index, bucket] of this.buckets) {
       if (index >= from && index <= to) continue;
@@ -963,7 +979,8 @@ export class ConversationWindow {
 
   /** Eviction discards both content and its measurements. */
   private dropBucket(b: number): void {
-    this.buckets.get(b)?.reservation?.release();
+    const bucket = this.buckets.get(b);
+    if (bucket) this.releaseBucket(bucket);
     this.buckets.delete(b);
     this.wanted.delete(b);
     this.failed.delete(b);
@@ -999,14 +1016,13 @@ export class ConversationWindow {
       }
       for (const [b, bucket] of staged) {
         const prior = this.buckets.get(b);
-        if (prior ? !prior.reservation?.resize(bucket.bytes) : !this.reserveBucket(b, bucket)) {
+        if (prior ? !this.resizeBucket(prior, bucket.bytes) : !this.reserveBucket(b, bucket)) {
           rejected.add(b);
           continue;
         }
         if (prior) {
-          bucket.reservation = prior.reservation;
+          bucket.token = prior.token;
           bucket.unpin = prior.unpin;
-          // Keep the eviction callback's identity stable.
           Object.assign(prior, bucket);
         } else this.buckets.set(b, bucket);
         for (const item of bucket.items) {

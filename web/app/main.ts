@@ -1,3 +1,4 @@
+import { RetainedBudget } from "../data/src/retained-budget";
 import { showAuthMode } from "./auth-mode";
 // Entry point: session exchange, preferences, routing to the fragment, the selected design.
 // The only module that touches browser globals besides the WebSocket transport and the design.
@@ -69,6 +70,7 @@ async function main(): Promise<void> {
 
   // Live text is shown once per animation frame, however many frames arrived in between.
   const data = new ShellboyData({
+    retainedBudget: new RetainedBudget(),
     transport: new WebSocketTransport({ url: defaultBridgeUrl }),
     schedule: (callback) => void requestAnimationFrame(() => callback()),
   });

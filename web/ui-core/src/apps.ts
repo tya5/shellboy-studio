@@ -117,7 +117,7 @@ export class AppsModel {
   private scope: string | undefined;
   private readGeneration = 0;
   private listCancel = new Cancel();
-  constructor(private readonly ops: Operations, private readonly budget = new RetainedBudget()) {}
+  constructor(private readonly ops: Operations, private readonly budget: RetainedBudget) {}
 
   leaveCatalogue(): void {
     if (this.scope === undefined) return;

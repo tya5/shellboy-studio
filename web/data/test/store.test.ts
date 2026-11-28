@@ -1,3 +1,5 @@
+import { RetainedBudget } from "../src/retained-budget";
+import type { Outcome } from "../src/errors";
 const nextOrdinal = () => { let ordinal = 0; return () => ++ordinal; };
 import { describe, expect, it } from "vitest";
 import { type Preview } from "../src/live";
@@ -9,7 +11,7 @@ import { connected, details, FakeOwnerDb, FakeTransport, flush, settle, summary 
 
 async function setup(opts: { owner?: boolean; capabilities?: string[] } = {}) {
   const t = new FakeTransport();
-  const data = new ShellboyData({ transport: t, newId: () => "id" });
+  const data = new ShellboyData({ retainedBudget: new RetainedBudget(), transport: t, newId: () => "id" });
   const db = new FakeOwnerDb();
   data.start();
   t.open();
@@ -56,9 +58,9 @@ describe("shared subscription", () => {
     const { t, data, db } = await setup();
     const before = t.watches().length;
     const list = data.trackThreadList();
-    const a = data.openThread("a", nextOrdinal());
-    const b = data.openThread("b", nextOrdinal());
-    const a2 = data.openThread("a", nextOrdinal()); // same Thread twice: still one id
+    const a = mustOpen(data.openThread("a", nextOrdinal()));
+    const b = mustOpen(data.openThread("b", nextOrdinal()));
+    const a2 = mustOpen(data.openThread("a", nextOrdinal())); // same Thread twice: still one id
     await settle(t, db);
     expect(t.watches().length - before).toBe(1);
     expect(t.watches().at(-1)).toEqual({ t: "watch", thread_ids: ["a", "b"], list: true });
@@ -74,7 +76,7 @@ describe("shared subscription", () => {
 
   it("re-sends the subscription after the socket reopens", async () => {
     const { t, data } = await setup();
-    data.openThread("a", nextOrdinal());
+    mustOpen(data.openThread("a", nextOrdinal()));
     await flush();
     t.drop();
     const n = t.watches().length;
@@ -87,18 +89,18 @@ describe("shared subscription", () => {
     const { t, data, db } = await setup();
     db.details.a = details("a", { title: "cold detail" });
     try {
-      const first = data.openThread("a", nextOrdinal());
+      const first = mustOpen(data.openThread("a", nextOrdinal()));
       await settle(t, db);
       expect(first.detail.peek().value?.title).toBe("cold detail");
       first.close();
       await flush();
       expect(t.watches().at(-1)?.thread_ids).toEqual([]);
-      const second = data.openThread("a", nextOrdinal());
+      const second = mustOpen(data.openThread("a", nextOrdinal()));
       expect(second.detail.peek()).toMatchObject({ value: { title: "cold detail" }, stale: true });
       await settle(t, db);
       second.close();
       t.push({ t: "changed", thread_ids: ["a"], list: false, config_changed: false });
-      const third = data.openThread("a", nextOrdinal());
+      const third = mustOpen(data.openThread("a", nextOrdinal()));
       expect(third.detail.peek().value).toBeUndefined();
       await settle(t, db);
       expect(third.detail.peek().value?.title).toBe("cold detail");
@@ -108,16 +110,16 @@ describe("shared subscription", () => {
 
   it("bounds open Threads", async () => {
     const { data } = await setup();
-    for (let i = 0; i < MAX_WATCHED_THREADS; i++) data.openThread(`t${i}`, nextOrdinal());
-    expect(() => data.openThread("one-too-many", nextOrdinal())).toThrow(RangeError);
-    data.openThread("t0", nextOrdinal()); // already open: fine
+    for (let i = 0; i < MAX_WATCHED_THREADS; i++) mustOpen(data.openThread(`t${i}`, nextOrdinal()));
+    expect(data.openThread("one-too-many", nextOrdinal())).toMatchObject({ ok: false, error: { kind: "busy" } });
+    mustOpen(data.openThread("t0", nextOrdinal())); // already open: fine
   });
 });
 
 describe("history capability is required", () => {
   it("fails closed before both current and removed RPCs when capability is absent", async () => {
     const { t, data, db } = await setup({ capabilities: [] });
-    const h = data.openThread("a", nextOrdinal());
+    const h = mustOpen(data.openThread("a", nextOrdinal()));
     await settle(t, db);
     const out = await h.readWindow({ before: 0, after: 0 }, new Cancel());
     expect(out).toMatchObject({ ok: false, error: { kind: "invalid_response" } });
@@ -143,14 +145,51 @@ describe("resync, restart and loss", () => {
     expect(data.activePartial.value).toBe(true);
     data.stop();
   });
+  it("keeps admitted active Threads and resumes the refused owner source", async () => {
+    const { t, data, db } = await setup();
+    const budget = data.retainedBudget;
+    const before = db.answer.bind(db);
+    const prefix = summary("active-prefix", { state: "failed", activity: "failed" });
+    const tail = Array.from({ length: 30 }, (_, index) => summary(`active-tail-${index}`, { state: "failed", activity: "failed" }));
+    const requests: (string | undefined)[] = [];
+    let limitNext = true;
+    db.threads[prefix.thread_id] = prefix;
+    for (const row of tail) db.threads[row.thread_id] = row;
+    db.answer = call => {
+      const args = call.args as { cursor?: string; state?: string };
+      if (call.command !== "thread.list" || args.state !== "failed") return before(call);
+      requests.push(args.cursor);
+      if (args.cursor === undefined) return { ok: true, result: { items: [prefix], next_cursor: "later" } };
+      if (limitNext) {
+        limitNext = false;
+        budget.setLimit(budget.usage.peek().pinned + 1024);
+      }
+      return { ok: true, result: { items: tail } };
+    };
+    const initial = data.refreshActiveStatus();
+    await settle(t, db);
+    await initial;
+    expect(data.activeThreadIds.value).toEqual([prefix.thread_id]);
+    expect(data.activePartial.value).toBe(true);
+    const statuses = t.calls("status").length;
+    budget.setLimit(64 * 1024 * 1024);
+    const retry = data.refreshActiveStatus();
+    await settle(t, db);
+    await retry;
+    expect(t.calls("status")).toHaveLength(statuses);
+    expect(requests).toEqual([undefined, "later", "later"]);
+    expect(data.activeThreadIds.value).toEqual([prefix.thread_id, ...tail.map(row => row.thread_id)]);
+    expect(data.activePartial.value).toBe(false);
+    data.stop();
+  });
   it("resync re-reads everything tracked", async () => {
     const { t, data, db } = await setup();
     db.threads.a = summary("a");
     db.details.a = details("a");
     db.details.b = details("b");
     data.trackThreadList();
-    data.openThread("a", nextOrdinal());
-    data.openThread("b", nextOrdinal());
+    mustOpen(data.openThread("a", nextOrdinal()));
+    mustOpen(data.openThread("b", nextOrdinal()));
     await settle(t, db);
     db.reads.length = 0;
     t.push({ t: "resync" });
@@ -168,7 +207,7 @@ describe("resync, restart and loss", () => {
   it("restarted followed by resync (the bridge sends both) costs at most one trailing read per target", async () => {
     const { t, data, db } = await setup();
     db.details.a = details("a");
-    data.openThread("a", nextOrdinal());
+    mustOpen(data.openThread("a", nextOrdinal()));
     await settle(t, db);
     db.reads.length = 0;
     t.push({ t: "owner", event: "restarted", owner: connected });
@@ -181,7 +220,7 @@ describe("resync, restart and loss", () => {
   it("owner unreachable keeps values but marks them stale; recovery re-reads", async () => {
     const { t, data, db } = await setup();
     db.details.a = details("a");
-    const h = data.openThread("a", nextOrdinal());
+    const h = mustOpen(data.openThread("a", nextOrdinal()));
     await settle(t, db);
     t.push({ t: "owner", event: "unreachable", owner: { state: "unreachable" } });
     expect(data.owner.value).toEqual({ state: "unreachable" });
@@ -197,7 +236,7 @@ describe("resync, restart and loss", () => {
   it("socket close marks stale and forgets the owner; hello after reconnect re-reads", async () => {
     const { t, data, db } = await setup();
     db.details.a = details("a");
-    const h = data.openThread("a", nextOrdinal());
+    const h = mustOpen(data.openThread("a", nextOrdinal()));
     await settle(t, db);
     t.drop();
     expect(data.owner.value).toEqual({ state: "unknown" });
@@ -213,7 +252,7 @@ describe("resync, restart and loss", () => {
   it("a failed re-read keeps the old value, flags it stale and records the error", async () => {
     const { t, data, db } = await setup();
     db.details.a = details("a");
-    const h = data.openThread("a", nextOrdinal());
+    const h = mustOpen(data.openThread("a", nextOrdinal()));
     await settle(t, db);
     delete db.details.a;
     t.push({ t: "changed", config_changed: false, thread_ids: ["a"], list: false });
@@ -227,7 +266,7 @@ describe("resync, restart and loss", () => {
 
   it("does not read before the owner is known to be connected", async () => {
     const { t, data, db } = await setup({ owner: false });
-    const h = data.openThread("a", nextOrdinal());
+    const h = mustOpen(data.openThread("a", nextOrdinal()));
     await settle(t, db);
     expect(t.calls()).toEqual([]);
     db.details.a = details("a");
@@ -240,7 +279,7 @@ describe("resync, restart and loss", () => {
     const { t, data, db } = await setup({ capabilities: ["history.window", "thread.tags"] });
     db.details.a = details("a");
     db.history.a = [];
-    const h = data.openThread("a", nextOrdinal());
+    const h = mustOpen(data.openThread("a", nextOrdinal()));
     const pending = t.calls("thread.get")[0]!;
     const window = h.readWindow({ before: 0, after: 0 }, new Cancel());
     await flush();
@@ -418,12 +457,12 @@ describe("live text preview", () => {
     const t = new FakeTransport();
     const owner = new FakeOwnerDb();
     owner.history["a"] = saved;
-    const data = new ShellboyData({ transport: t, newId: () => "op", schedule: f.schedule });
+    const data = new ShellboyData({ retainedBudget: new RetainedBudget(), transport: t, newId: () => "op", schedule: f.schedule });
     data.start();
     t.open();
     t.push({ t: "hello", bridge_version: "0", owner: connected });
     await settle(t, owner);
-    const h = data.openThread("a", nextOrdinal());
+    const h = mustOpen(data.openThread("a", nextOrdinal()));
     await settle(t, owner);
     return { t, owner, data, h, f };
   }
@@ -615,7 +654,7 @@ describe("the Thread list stays bounded however many Threads exist", () => {
       const end = start + PAGE_LIMIT;
       return { ok: true, result: { items: all.slice(start, end), ...(end < all.length ? { next_cursor: String(end) } : {}) } };
     };
-    const data = new ShellboyData({ transport: t, newId: () => "x" });
+    const data = new ShellboyData({ retainedBudget: new RetainedBudget(), transport: t, newId: () => "x" });
     data.trackThreadList();
     data.start();
     t.open();
@@ -712,7 +751,7 @@ describe("the Thread list stays bounded however many Threads exist", () => {
   it("keeps an open Thread's row past the bound and re-reads it on its own hints (#103)", async () => {
     const x = await listed(30);
     x.all.push(summary("old", { activity: "recovery" }));
-    const open = x.data.openThread("old", nextOrdinal());
+    const open = mustOpen(x.data.openThread("old", nextOrdinal()));
     await settle(x.t, x.db);
     expect(x.data.threadRows.value.get("old")?.activity).toBe("recovery");
     for (let i = 0; i < 25; i++) await more(x);
@@ -737,12 +776,12 @@ describe("reads nobody needs are cancelled", () => {
     const db = new FakeOwnerDb();
     db.details.a = details("a");
     db.history.a = Array.from({ length: 450 }, (_, i) => ({ node_id: `n${i}`, kind: "user", excerpt: "x", provenance: { created_at: `2026-11-07T00:00:${String(i % 60).padStart(2, "0")}+00:00` }, selection: { ordinal: i } }));
-    const data = new ShellboyData({ transport: t, newId: () => "x" });
+    const data = new ShellboyData({ retainedBudget: new RetainedBudget(), transport: t, newId: () => "x" });
     data.start();
     t.open();
     t.push({ t: "hello", bridge_version: "0", owner: connected });
     await flush();
-    const h = data.openThread("a", nextOrdinal());
+    const h = mustOpen(data.openThread("a", nextOrdinal()));
     await flush();
     return { t, db, data, h };
   }
@@ -760,7 +799,7 @@ describe("reads nobody needs are cancelled", () => {
   it("a new search cancels the read for the old one, and reads again even if that was still queued", async () => {
     const t = new FakeTransport();
     const db = new FakeOwnerDb();
-    const data = new ShellboyData({ transport: t, newId: () => "x" });
+    const data = new ShellboyData({ retainedBudget: new RetainedBudget(), transport: t, newId: () => "x" });
     data.trackThreadList();
     data.start();
     t.open();
@@ -817,3 +856,8 @@ describe("pinned set", () => {
     data.stop();
   });
 });
+
+function mustOpen<T>(result: Outcome<T>): T {
+  if (!result.ok) throw new Error(result.error.message);
+  return result.value;
+}
