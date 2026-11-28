@@ -190,6 +190,7 @@ async fn run_bundle_server(
         cancel.clone(),
         Some(launch.control.clone()),
     );
+    setup_guides(&state).await;
     let signals = cancel_on_signal(cancel.clone());
     let (result, ()) = tokio::join!(
         serve(listener, state, PollConfig::default(), cancel.clone()),
@@ -210,6 +211,23 @@ fn bridge_state(
     let mut state = Shared::with_cancel(owner, Hub::new(), auth, config, cancel);
     Arc::get_mut(&mut state).expect("new server state").launcher = launcher;
     state
+}
+
+async fn setup_guides(state: &shellboy_studio::server::AppState<IpcOwner>) {
+    let data_dir = &state.config.data_dir;
+    if let Err(error) = install_agent_guide(data_dir) {
+        eprintln!("shellboy-studio: cannot install the agent guide: {error}");
+    }
+    if let Err(error) = shellboy_studio::docs_source::install_and_register(
+        state.owner.as_ref(),
+        &state.config.config_dir,
+        data_dir,
+        USER_GUIDE,
+    )
+    .await
+    {
+        eprintln!("shellboy-studio: cannot set up the Studio docs source: {error}");
+    }
 }
 
 fn cancel_on_signal(cancel: CancellationToken) -> tokio::task::JoinHandle<()> {
@@ -264,12 +282,6 @@ async fn run(args: Args) -> Result<(), String> {
     {
         return Err("refusing an inherited SHELLBOY_SOCKET for explicit --data-dir; unset SHELLBOY_SOCKET and SHELLBOY_INSTANCE_ID".into());
     }
-    if let Err(error) = install_agent_guide(&data_dir) {
-        eprintln!(
-            "shellboy-studio: cannot write the agent guide in {}: {error}",
-            data_dir.display()
-        );
-    }
     let config_dir = match args.config_dir {
         Some(dir) => dir,
         None => default_config_dir()?,
@@ -292,11 +304,6 @@ async fn run(args: Args) -> Result<(), String> {
         .await
         .map_err(|e| format!("cannot listen on {}: {e}", args.listen))?;
     let addr = listener.local_addr().map_err(|e| e.to_string())?;
-    let terminal = std::io::stdout().is_terminal();
-    println!("{}", startup_line(addr, false, &auth, terminal));
-    if args.debug {
-        println!("{}", startup_line(addr, true, &auth, terminal));
-    }
     let cancel = CancellationToken::new();
     let config = ServerConfig {
         listen: addr,
@@ -308,6 +315,12 @@ async fn run(args: Args) -> Result<(), String> {
     let state = bridge_state(config, auth, cancel.clone(), None);
     if let Err(error) = startup_probe(state.owner.as_ref()).await {
         eprintln!("{}", owner_problem(&state.config.data_dir, &error));
+    }
+    setup_guides(&state).await;
+    let terminal = std::io::stdout().is_terminal();
+    println!("{}", startup_line(addr, false, &state.auth, terminal));
+    if args.debug {
+        println!("{}", startup_line(addr, true, &state.auth, terminal));
     }
     let signals = cancel_on_signal(cancel.clone());
     let result = serve(listener, state, PollConfig::default(), cancel).await;

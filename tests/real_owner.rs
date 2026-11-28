@@ -393,6 +393,98 @@ async fn cli_json(bin: &Path, root: &Path, args: &[&str]) -> Value {
     serde_json::from_slice(&output.stdout).expect("CLI JSON result")
 }
 
+async fn start_studio_for_docs(root: &Path) -> tokio::process::Child {
+    use tokio::io::AsyncBufReadExt;
+
+    let bin = Path::new(env!("CARGO_BIN_EXE_shellboy-studio"));
+    let mut command = tokio::process::Command::from(isolated_command(bin, &root.join("home")));
+    let mut child = command
+        .args(["--listen", "127.0.0.1:0", "--data-dir"])
+        .arg(root.join("data"))
+        .arg("--config-dir")
+        .arg(root.join("studio-config"))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let mut lines = tokio::io::BufReader::new(child.stdout.take().unwrap()).lines();
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while let Some(line) = lines.next_line().await.unwrap() {
+            if line.starts_with("open http://127.0.0.1:") {
+                return;
+            }
+        }
+        panic!("Studio exited before startup");
+    })
+    .await
+    .expect("Studio startup watchdog");
+    child
+}
+
+#[tokio::test]
+async fn studio_start_installs_docs_and_restart_respects_user_removal() {
+    let bin = PathBuf::from(std::env::var_os("SHELLBOY_BIN").expect("explicit owner binary"));
+    let root = temp_root();
+    let data = root.join("data");
+    let owner = start_owner(&bin, &root, &data);
+    let mut studio = start_studio_for_docs(&root).await;
+    let list = cli_json(&bin, &root, &["docs", "list"]).await;
+    assert!(
+        list["result"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["id"] == "studio"),
+        "{list}"
+    );
+    let guide = cli_json(
+        &bin,
+        &root,
+        &[
+            "docs",
+            "get",
+            "--id",
+            "studio/user-guide.md",
+            "--limit-bytes",
+            "65536",
+        ],
+    )
+    .await;
+    assert_eq!(
+        guide["result"]["text"].as_str(),
+        Some(include_str!("../docs/guides/user-guide.md"))
+    );
+    studio.kill().await.unwrap();
+
+    let removed = cli_json(
+        &bin,
+        &root,
+        &["docs", "source", "remove", "--name", "studio"],
+    )
+    .await;
+    assert_eq!(removed["result"]["removed"], true, "{removed}");
+    let path = data.join("studio/docs/user-guide.md");
+    std::fs::write(&path, "# Outdated guide fixture\n").unwrap();
+    let mut restarted = start_studio_for_docs(&root).await;
+    let list = cli_json(&bin, &root, &["docs", "list"]).await;
+    assert!(
+        list["result"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|item| item["id"] != "studio"),
+        "{list}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(path).unwrap(),
+        include_str!("../docs/guides/user-guide.md")
+    );
+    restarted.kill().await.unwrap();
+    stop_owner(&bin, &data, owner).await;
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 /// Waits for the owner's `run_ended` condition on exactly this Run in `thread_id`.
 async fn wait_run_ended(owner: &IpcOwner, thread_id: &str, run_id: &str) {
     use shellboy::protocol::{Command as CoreCommand, WaitArgs, WaitCondition};

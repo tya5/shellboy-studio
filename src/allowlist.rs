@@ -119,6 +119,9 @@ pub fn access(command: &Command) -> Access {
         | Command::IndexRetry(..)
         | Command::IndexRebuild(..)
         | Command::IndexProbe(..)
+        | Command::DocsSourceList(..)
+        | Command::DocsSourceAdd(..)
+        | Command::DocsSourceRemove(..)
         | Command::StorageCollect(..) => Access::Denied,
         #[cfg(feature = "next-shellboy")]
         Command::DraftImage(..)
