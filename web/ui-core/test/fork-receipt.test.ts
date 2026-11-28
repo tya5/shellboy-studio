@@ -282,9 +282,9 @@ it.each(["fork", "rewind"] as const)("keeps the unsent %s follow-up after checki
   expect(budget.usage.value.pinned).toBeGreaterThan(limit);
   f.t.push({ t: "result", id: first.id, error: { code: "busy", message: "Busy" } });
   await pending;
-  expect(f.b.requestDraft("fork", f.target)).toBe(text);
+  expect(f.b.heldActions()).toMatchObject([{ choice: "restart", notSent: true, text }]);
   expect(budget.usage.value.pinned).toBeGreaterThan(limit);
-  const second = f.b.forkAt(f.target);
+  const second = recover(f, "fork");
   f.t.ok(f.t.calls("thread.fork").at(-1)!.id, child);
   await second;
   const sending = recover(f, "fork");

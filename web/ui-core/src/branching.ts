@@ -71,7 +71,7 @@ interface Invocation {
   target?: BranchTarget;
 }
 type BranchKind = "fork" | "rewind";
-type AttemptState = { kind: "branch_write" | "send_write" } | { kind: "ready" }
+type AttemptState = { kind: "branch_write" | "send_write" } | { kind: "ready" | "branch_not_sent" }
   | { kind: "uncertain"; followUp: boolean; receipt?: string };
 interface BranchAttempt {
   id: string;
@@ -81,6 +81,7 @@ interface BranchAttempt {
   state: AttemptState;
   facts?: RewindFacts;
   destination?: string;
+  destinationTitle?: string;
   running?: Promise<void>;
 }
 const definiteRefusal = (error: OpError): boolean =>
@@ -102,29 +103,7 @@ export class Branches {
     return this.requests.get(this.draftKey(kind, target)) ?? "";
   }
   setRequestDraft(kind: BranchKind, target: BranchTarget, text: string): void {
-    const key = this.draftKey(kind, target);
-    const queued = this.returnedDrafts.get(key);
-    if (!text && queued?.length) {
-      const next = queued.shift()!;
-      if (!queued.length) this.returnedDrafts.delete(key);
-      batch(() => {
-        this.retainRequest(key, this.requests.get(next) ?? "");
-        this.retainRequest(next, "");
-      });
-    } else this.retainRequest(key, text);
-  }
-  private returnDraft(kind: BranchKind, target: BranchTarget, text: string): void {
-    const key = this.draftKey(kind, target);
-    const current = this.requests.get(key);
-    if (current) {
-      // Keep both exact requests if another draft was typed while this attempt was held.
-      const next = this.ops.localMutationKey();
-      const queued = this.returnedDrafts.get(key) ?? [];
-      queued.unshift(next);
-      this.returnedDrafts.set(key, queued);
-      this.retainRequest(next, current);
-    }
-    this.retainRequest(key, text);
+    this.retainRequest(this.draftKey(kind, target), text);
   }
   private retainRequest(key: string, text: string): void {
     if (text) {
@@ -139,14 +118,12 @@ export class Branches {
   dispose(): void {
     this.leave();
     this.attempts.clear();
-    this.returnedDrafts.clear();
     this.requests.clear();
     this.requestPins.clear();
   }
 
   private readonly recoveryRevision = signal(0);
   private readonly attempts = new Map<string, BranchAttempt>();
-  private readonly returnedDrafts = new Map<string, string[]>();
   private previewCancel = new Cancel();
   private refusal(message: string): void { this.actionError.value = message; }
   private projectionEpoch = 0;
@@ -525,12 +502,15 @@ export class Branches {
     const selected = this.target.value;
     return [...this.attempts.values()].flatMap(attempt => {
       const { id, kind, target, state } = attempt;
-      if (state.kind !== "uncertain" && state.kind !== "ready") return [];
+      if (state.kind !== "uncertain" && state.kind !== "ready" && state.kind !== "branch_not_sent") return [];
       const canWrite = !!attempt.owner && attempt.owner === this.owner();
-      const followUp = state.kind === "ready" || state.followUp;
+      const followUp = state.kind === "ready" || (state.kind === "uncertain" && state.followUp);
+      const notSent = state.kind === "branch_not_sent";
       const choice = state.kind === "ready" ? canWrite ? "send" as const : undefined
-        : state.receipt ? "check" as const : canWrite && (followUp || sameTarget(selected, target)) ? "restart" as const : undefined;
-      return [{ id, kind, target, text: this.requests.get(id) ?? "", running: !!attempt.running, followUp, choice }];
+        : state.kind === "uncertain" && state.receipt ? "check" as const
+        : canWrite && (followUp || sameTarget(selected, target)) ? "restart" as const : undefined;
+      return [{ id, kind, target, destination: attempt.destination, destinationTitle: attempt.destinationTitle,
+        text: this.requests.get(id) ?? "", running: !!attempt.running, followUp, notSent, choice }];
     });
   }
 
@@ -545,11 +525,9 @@ export class Branches {
     return this.runOnce(attempt, () => this.write(attempt, token, action.followUp));
   }
 
-  private retire(attempt: BranchAttempt, returnText = false): void {
+  private retire(attempt: BranchAttempt): void {
     if (!this.attempts.delete(attempt.id)) return;
     batch(() => {
-      const text = this.requests.get(attempt.id) ?? "";
-      if (returnText && text) this.returnDraft(attempt.kind, attempt.target, text);
       this.retainRequest(attempt.id, "");
       this.recoveryRevision.value++;
     });
@@ -624,7 +602,7 @@ export class Branches {
     if (!out.ok) {
       if (!definiteRefusal(out.error)) attempt.state = { kind: "uncertain", followUp, receipt };
       else if (followUp) attempt.state = { kind: "ready" };
-      else this.retire(attempt, true);
+      else attempt.state = { kind: "branch_not_sent" };
       this.showFailure(attempt, token, followUp, out.error);
       return;
     }
@@ -638,13 +616,15 @@ export class Branches {
     if (kind === "fork") {
       const child = out.value as { thread_id: string; title: string };
       attempt.destination = child.thread_id;
+      attempt.destinationTitle = child.title;
       projection = { kind: "done", threadId: child.thread_id, title: child.title };
     } else {
       attempt.destination = target.threadId;
+      const title = (out.value as Record<string, unknown>).title;
+      if (typeof title === "string") attempt.destinationTitle = title;
       projection = { kind: "done", facts: readRewind(out.value as Record<string, unknown>) };
     }
-    if ((this.requests.get(attempt.id) ?? "").trim()) attempt.state = { kind: "ready" };
-    else if (this.requests.get(attempt.id)) this.retire(attempt, true);
+    if (this.requests.get(attempt.id)) attempt.state = { kind: "ready" };
     else this.retire(attempt);
     if (!this.visible(attempt, token)) return;
     this.actionError.value = undefined;

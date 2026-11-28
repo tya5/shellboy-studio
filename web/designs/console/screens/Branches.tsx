@@ -243,13 +243,22 @@ export function Branches({ model }: { model: AppModel }) {
   }, [phoneView]);
   const openCompare = () => { savedScroll.current = scroller.current?.scrollTop ?? 0; setPhoneView("compare"); if (scroller.current) scroller.current.scrollTop = 0; };
 
-  const heldActions = b.heldActions().map(action => <Notice key={action.id} tone="wait" actions={<>
-    {action.choice && !action.running ? <Button variant="warn" onClick={() => void b.recover(action.id)}>{action.choice === "check" ? t("composer.checkReceipt") : action.choice === "send" ? t("composer.send") : action.followUp ? t("composer.retry") : t("branches.tryAgain")}</Button> : null}
-    {!action.running && <Button variant="outline" onClick={() => b.recover(action.id, true)}>{t("composer.discard")}</Button>}
-  </>}>
-    <div>{(action.kind === "fork" ? t("branches.forkHere") : t("branches.rewindHere", { lane: action.target.threadId }))}</div>
-    {action.text ? <div>{action.text}</div> : null}
-  </Notice>);
+  const heldActions = b.heldActions().map(action => {
+    const destination = action.destination ?? action.target.threadId;
+    const address = action.destinationTitle ? `${action.destinationTitle} (${destination})` : destination;
+    const context = action.kind === "fork" && !action.destination
+      ? t("branches.pendingDestination", { thread: address, node: action.target.nodeId }) : t("branches.destination", { thread: address });
+    const label = action.choice === "check" ? t("composer.checkReceipt") : action.choice === "send" ? t("composer.send")
+      : action.followUp || action.notSent ? t("composer.retry") : t("branches.tryAgain");
+    return <Notice key={action.id} tone="wait" actions={<>
+      {action.choice && !action.running ? <Button variant="warn" aria-label={`${label}: ${context}`} onClick={() => void b.recover(action.id)}>{label}</Button> : null}
+      {!action.running && <Button variant="outline" aria-label={`${t("composer.discard")}: ${context}`} onClick={() => b.recover(action.id, true)}>{t("composer.discard")}</Button>}
+    </>}>
+      {action.notSent ? <div>{t("branches.notSent")}</div> : null}
+      <div>{context}</div>
+      {action.text ? <div>{action.text}</div> : null}
+    </Notice>;
+  });
   if (threadId === undefined)
     return <div class="branches"><div class="branches-main">{heldActions}<EmptyState role="empty.branches" title={t("branches.noThread")} body={t("branches.noThreadBody")} /></div></div>;
 
