@@ -1,3 +1,4 @@
+import { DEFAULT_RETAINED_BYTES } from "../../data/src/retained-budget";
 import { HistoryBodies } from "../src/history-bodies";
 import { computed } from "@preact/signals-core";
 import { describe, expect, it, vi } from "vitest";
@@ -112,16 +113,19 @@ describe("AppModel over the fake transport", () => {
       await first;
       expect(model.bodyState("row-1999")?.text).toBe("expanded body");
       const release = reader.bodies.pin(HistoryBodies.key("row-1999"));
-      model.data.retainedBudget.setLimit(400_000);
+      const budget = model.data.retainedBudget;
       const pending = model.loadBody("row-1998");
       await flush();
       const held = t.calls("history.read").at(-1)!;
       db.answered.add(held.id);
-      for (let page = 0; page < 20 && reader.isLoaded(1999); page++) {
-        reader.view(0, 600, false);
+      for (const ordinal of [1800, 1700, 1600]) {
         reader.requestOlder();
         await settle(t, db);
+        expect(reader.isLoaded(ordinal)).toBe(true);
+        reader.view(reader.offsetOf(ordinal), 1, false, { ordinal, totalHeight: reader.totalHeight() });
       }
+      budget.setLimit(budget.usage.peek().pinned);
+      budget.setLimit(DEFAULT_RETAINED_BYTES);
       expect(reader.isLoaded(1999)).toBe(false);
       expect(model.bodyState("row-1999")?.text).toBe("expanded body");
       expect(t.cancels()).toContain(held.id);
@@ -719,6 +723,41 @@ describe("AppModel over the fake transport", () => {
     } finally { model.dispose(); }
   });
 
+  it("reopens a detached window after a refused and then cancelled bucket read", async () => {
+    const { model, data, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["history.window"], configure(owner) {
+      owner.history.lead = Array.from({ length: 400 }, (_, ordinal) => ({ node_id: `row-${ordinal}`, kind: "user_message", selection: { ordinal } }));
+    }});
+    const budget = data.retainedBudget;
+    try {
+      const reader = model.longReader.peek()!;
+      reader.view(0, 600, false);
+      budget.setLimit(budget.usage.peek().pinned);
+      reader.requestOlder();
+      await settle(t, db);
+      expect(reader.isLoaded(299)).toBe(false);
+      expect(reader.isLoaded(300)).toBe(true);
+      budget.setLimit(DEFAULT_RETAINED_BYTES);
+      reader.retry();
+      await flush();
+      const pending = t.calls("history.window").find(call => !db.answered.has(call.id));
+      expect(pending).toBeDefined();
+      model.openThread("broken");
+      await settle(t, db);
+      expect(t.cancels()).toContain(pending!.id);
+      const calls = t.calls("history.window").length;
+      model.openThread("lead");
+      await settle(t, db);
+      const warm = model.longReader.peek()!;
+      expect(warm.following.peek()).toBe(false);
+      expect(warm.isLoaded(300)).toBe(true);
+      expect(t.calls("history.window")).toHaveLength(calls);
+      warm.requestOlder();
+      await settle(t, db);
+      expect(t.calls("history.window").slice(calls).map(call => call.args)).toEqual([pending!.args]);
+      expect(warm.isLoaded(299)).toBe(true);
+    } finally { model.dispose(); }
+  });
+
   it("the connection view distinguishes owner down from a browser the bridge refuses", async () => {
     const { model, t } = await fixtureModel();
     expect(model.connection.value).toBe("connected");
@@ -751,12 +790,12 @@ describe("AppModel over the fake transport", () => {
     const reads = () => t.calls("history.window").length;
     model.applyRoute({ view: "analytics" });
     await flush();
-    expect(t.watches().at(-1)!.thread_ids).toEqual([]);
+    expect(t.watches().at(-1)!.thread_ids).toEqual(["lead"]); // passive invalidation only
     const away = reads();
     t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
     await settle(t, db);
     expect(reads()).toBe(away);
-    expect(model.longReader.value).toBeUndefined(); // History is not read or retained off the Conversation route.
+    expect(model.longReader.value).toBeUndefined(); // The off-route view has no live reader.
     model.applyRoute({ view: "conversation", threadId: "lead" });
     await settle(t, db);
     expect(t.watches().at(-1)!.thread_ids).toEqual(["lead"]);

@@ -1,3 +1,4 @@
+import { DEFAULT_RETAINED_BYTES } from "../../data/src/retained-budget";
 // Stop, recovery, branch marks and the selected step on the long-thread reader, after scrolling away from the end.
 import { describe, expect, it } from "vitest";
 import { materializeHistoryPresentation } from "../src/conversation";
@@ -20,9 +21,8 @@ async function open(thread: string) {
     r.model.openThread(thread);
     await settle(r.t, r.db).catch(() => undefined);
   }
-  r.model.data.retainedBudget.setLimit(400_000);
   const w = r.model.longReader.value!;
-  const goTo = async (ordinal: number) => {
+  const goTo = async (ordinal: number, evictCold = false) => {
     while (ordinal < (w.renderRange()?.first ?? 0)) {
       w.view(0, 600, false);
       await new Promise((res) => setTimeout(res, 90));
@@ -35,6 +35,11 @@ async function open(thread: string) {
       await settle(r.t, r.db).catch(() => undefined);
     }
     w.view(w.offsetOf(ordinal), 600, false);
+    if (evictCold) {
+      const budget = r.model.data.retainedBudget;
+      budget.setLimit(budget.usage.peek().pinned);
+      budget.setLimit(DEFAULT_RETAINED_BYTES);
+    }
     await flush();
   };
   return { ...r, w, goTo };
@@ -44,7 +49,7 @@ describe("the reader keeps Stop, recovery, marks and steps working", () => {
   it("Stop does not depend on which window is held", async () => {
     const { model, goTo } = await open("lead");
     expect(model.canStop.value).toBe(true);
-    await goTo(3200);
+    await goTo(3200, true);
     expect(model.canStop.value).toBe(true);
   });
 
@@ -52,7 +57,7 @@ describe("the reader keeps Stop, recovery, marks and steps working", () => {
     const { model, goTo, w } = await open("broken");
     expect(model.recovery.value).toBeDefined();
     expect(model.canRetry.value).toBe(true);
-    await goTo(3200);
+    await goTo(3200, true);
     expect(w.renderRange()!.last).toBeLessThan(4900); // the end is out of view
     expect(model.recovery.value?.message).toContain("connection interrupted");
     expect(model.canRetry.value).toBe(true);
@@ -64,7 +69,7 @@ describe("the reader keeps Stop, recovery, marks and steps working", () => {
     model.marks.value = new Map([["n0-4995", 2]]);
     expect(w.isLoaded(4995)).toBe(true);
     expect(model.rowMarks.value.get("n0-4995")).toEqual({ nodeId: "n0-4995", branches: 2 });
-    await goTo(3200);
+    await goTo(3200, true);
     expect(model.rowMarks.value.size).toBe(0);
     await goTo(4995);
     expect(w.renderRange()).toEqual({ first: 4900, last: 4999 });
@@ -90,8 +95,8 @@ describe("the reader keeps Stop, recovery, marks and steps working", () => {
     model.openInPanel({ kind: "step", id: "ex-far" });
     expect(model.selectedStep.value?.command).toBe("make");
     await goTo(4500);
-    expect(model.selectedStep.value?.command).toBe("make"); // still held (16 windows)
-    await goTo(3200);
+    expect(model.selectedStep.value?.command).toBe("make"); // still resident
+    await goTo(3200, true);
     expect(model.selectedStep.value).toBeUndefined();
     expect(t.calls("history.list")).toHaveLength(0);
   });

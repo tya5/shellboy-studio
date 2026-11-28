@@ -103,7 +103,26 @@ describe("shared subscription", () => {
     b.close();
     list.close();
     await flush();
-    expect(t.watches().at(-1)).toEqual({ t: "watch", thread_ids: [], list: false });
+    expect(t.watches().at(-1)).toEqual({ t: "watch", thread_ids: [], list: true }); // resident list keeps passive hints
+  });
+
+  it("reclaims a cold hint slot when opening a Thread at the wire limit", async () => {
+    const { t, data } = await setup();
+    let invalidations = 0;
+    const cold = data.watchHints("cold", () => { invalidations++; })!;
+    cold.cool();
+    const handles = Array.from({ length: MAX_WATCHED_THREADS - 1 }, (_, i) => mustOpen(data.openThread(`active-${i}`, nextOrdinal())));
+    await flush();
+    expect(t.watches().at(-1)?.thread_ids).toHaveLength(MAX_WATCHED_THREADS);
+    const next = mustOpen(data.openThread("next", nextOrdinal()));
+    await flush();
+    expect(invalidations).toBe(1);
+    expect(t.watches().at(-1)?.thread_ids).toContain("next");
+    expect(t.watches().at(-1)?.thread_ids).not.toContain("cold");
+    next.close();
+    cold.close();
+    for (const handle of handles) handle.close();
+    data.stop();
   });
 
   it("re-sends the subscription after the socket reopens", async () => {
@@ -117,7 +136,7 @@ describe("shared subscription", () => {
     expect(t.watches().at(-1)!.thread_ids).toEqual(["a"]);
   });
 
-  it("keeps a cold detail without a watch and invalidates it on an owner hint", async () => {
+  it("reuses a cold detail without rereading and invalidates it on an owner hint", async () => {
     const { t, data, db } = await setup();
     db.details.a = details("a", { title: "cold detail" });
     try {
@@ -126,10 +145,12 @@ describe("shared subscription", () => {
       expect(first.detail.peek().value?.title).toBe("cold detail");
       first.close();
       await flush();
-      expect(t.watches().at(-1)?.thread_ids).toEqual([]);
+      expect(t.watches().at(-1)?.thread_ids).toEqual(["a"]);
+      const reads = t.calls("thread").length;
       const second = mustOpen(data.openThread("a", nextOrdinal()));
-      expect(second.detail.peek()).toMatchObject({ value: { title: "cold detail" }, stale: true });
+      expect(second.detail.peek()).toMatchObject({ value: { title: "cold detail" }, stale: false });
       await settle(t, db);
+      expect(t.calls("thread")).toHaveLength(reads);
       second.close();
       t.push({ t: "changed", thread_ids: ["a"], list: false, config_changed: false });
       const third = mustOpen(data.openThread("a", nextOrdinal()));

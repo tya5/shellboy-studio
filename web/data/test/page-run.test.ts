@@ -1,4 +1,4 @@
-import { RetainedBudget } from "../src/retained-budget";
+import { DEFAULT_RETAINED_BYTES, RetainedBudget } from "../src/retained-budget";
 import { describe, expect, it } from "vitest";
 import { PageRun } from "../src/page-run";
 import { ShellboyData } from "../src/store";
@@ -33,6 +33,41 @@ describe("PageRun continuation", () => {
     expect(pages.state.value.items).toEqual([2]);
     pages.close();
   });
+  it("keeps each scope's admitted prefix on a refused append and on cancellation", async () => {
+    const budget = new RetainedBudget();
+    const data = new ShellboyData({ retainedBudget: budget, transport: new FakeTransport() });
+    const run = new PageRun<string>(data, row => row, "bad cursor");
+    const reads: (string | undefined)[] = [];
+    let settleAppend: () => void = () => {};
+    let hold = false;
+    const open = () => run.observe("a", async cursor => {
+      reads.push(cursor);
+      if (cursor && hold) await new Promise<void>(resolve => { settleAppend = resolve; });
+      return { ok: true, value: { page: cursor ? { items: ["next"], next_cursor: "end" } : { items: ["first"], next_cursor: "next" } } };
+    });
+    open();
+    await flush();
+    const limit = budget.usage.peek().pinned;
+    budget.setLimit(limit);
+    await run.more();
+    expect(run.state.peek()).toMatchObject({ items: ["first"], cursor: "next", capped: true });
+    budget.setLimit(DEFAULT_RETAINED_BYTES);
+    const other = () => run.observe("b", async () => ({ ok: true, value: { page: { items: ["other"] } } }));
+    other();
+    await flush();
+    open();
+    expect(run.state.peek()).toMatchObject({ items: ["first"], cursor: "next" });
+    hold = true;
+    const append = run.more();
+    other();
+    settleAppend();
+    await append;
+    open();
+    expect(run.state.peek()).toMatchObject({ items: ["first"], cursor: "next" });
+    expect(reads).toEqual([undefined, "next", "next"]);
+    run.close();
+  });
+
   it("replays the full loaded prefix after more crosses 128 empty pages", async () => {
     const pages = new PageRun<number>(new ShellboyData({ retainedBudget: new RetainedBudget(), transport: new FakeTransport() }), n => n, "bad cursor");
     let hint = () => {};

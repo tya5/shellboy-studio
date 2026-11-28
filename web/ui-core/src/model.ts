@@ -391,7 +391,7 @@ export class AppModel {
     this.unreadPreferences = options.unreadPreferences;
     this.data = options.data;
     this.retainedBodies = new RetainedBodies(this.data.retainedBudget);
-    this.coldWindows = new RetainedMap(this.data.retainedBudget, (_id, entry) => entry.close());
+    this.coldWindows = new RetainedMap(this.data.retainedBudget, (_id, entry) => { entry.close(); entry.seed.retained.clear(); });
     this.disposers.push(() => { this.retainedBodies.clear(); this.clearColdWindows(); this.clearOutputs(); });
     let bodyOwner: string | undefined;
     this.disposers.push(effect(() => {
@@ -821,8 +821,10 @@ export class AppModel {
     this.navigate({ view: "conversation", threadId });
   }
 
+  private readerWatch?: ReturnType<AppModel["data"]["watchHints"]>;
+
   private clearColdWindows(): void {
-    for (const id of this.coldWindows.keys()) this.takeColdWindow(id);
+    for (const id of this.coldWindows.keys()) this.takeColdWindow(id)?.retained.clear();
   }
 
   private takeColdWindow(id: string): WindowSeed | undefined {
@@ -836,18 +838,20 @@ export class AppModel {
   private releaseConversationReader(retain = false): void {
     const reader = this.longReader.peek();
     const handle = this.handle.peek();
-    const seed = retain && handle && reader?.isCurrentThread(handle) ? reader.seed() : undefined;
+    const watch = this.readerWatch;
+    this.readerWatch = undefined;
+    const seed = watch && retain && handle && reader?.isCurrentThread(handle) ? reader.seed() : undefined;
     batch(() => {
       this.readerThread = undefined;
       this.shellScan = undefined;
       this.longReader.value = undefined;
       reader?.dispose();
-      if (seed && handle && this.connection.peek() === "connected") {
+      if (watch && seed && handle && this.connection.peek() === "connected") {
         const id = handle.threadId;
-        this.takeColdWindow(id);
-        const watch = this.data.watchHints(id, () => { this.takeColdWindow(id); });
-        if (!this.coldWindows.set(id, { seed, close: () => watch.close() }, seed.bytes)) watch.close();
-      }
+        this.takeColdWindow(id)?.retained.clear();
+        watch.cool();
+        if (!this.coldWindows.set(id, { seed, close: () => watch.close() }, seed.bytes)) { watch.close(); seed.retained.clear(); }
+      } else { watch?.close(); seed?.retained.clear(); }
     });
   }
 
@@ -862,6 +866,7 @@ export class AppModel {
     if (!want || !h) return;
     if (!this.longReader.peek()) {
       this.readerThread = h.threadId;
+      this.readerWatch = this.data.watchHints(h.threadId, () => { this.takeColdWindow(h.threadId)?.retained.clear(); });
       this.readerTick = h.historyTick.peek();
       const seed = this.takeColdWindow(h.threadId);
       const reader = new ConversationWindow({ read: (a, c) => h.readWindow(a, c) }, { bodyStore: this.retainedBodies, budget: this.data.retainedBudget, deferInitialRead: seed !== undefined });
@@ -1511,7 +1516,7 @@ export class AppModel {
     };
     const hints = this.data.watchHints(threadId, () => void refresh());
     void refresh();
-    return { usage, compactions, status, close: () => { cancel.cancel(); hints.close(); } };
+    return { usage, compactions, status, close: () => { cancel.cancel(); hints?.close(); } };
   }
 
   setPanelTab(tab: RightPanelTab): void {

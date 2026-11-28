@@ -26,8 +26,8 @@ With the capability the data store does not walk `history.list` on hints. The
 reader decides whether to read. `AppModel.longReader` owns one reader while its
 Thread's Conversation is open, and disposes it on leaving or switching Thread.
 
-Open reads the last 100 nodes, filling aligned 100-slot buckets. Retain at most
-16 buckets (1,600 nodes), evicting the edge opposite the active direction. Draw
+A cold open reads the last 100 nodes into aligned 100-slot buckets. Visible
+buckets are pinned; the shared retained-data budget can evict cold buckets. Draw
 one contiguous loaded run only; disconnected retained islands cannot add scroll
 height. Mount the viewport plus fixed overscan. Only loaded, unmeasured rows
 have provisional height, derived from the mean of rows measured in this view;
@@ -68,7 +68,7 @@ emulation, and writes geometry assertions and PNGs. See
 
 Historical counts from the estimate-based far-scroll fixture are not current
 measurements. Current deterministic counts for 100,000 synthetic nodes: one open
-read, 100 reads for 100 older-edge visits, 16 retained buckets/1,600 measurements,
+read, 100 reads for 100 older-edge visits,
 zero reads during 301 uninterrupted drag reports, one pending read cancelled on
 leaving, and no `history.list` calls. These are request/storage counts, not browser
 or owner timing guarantees. A separate trillion-node metadata fixture checks
@@ -76,6 +76,11 @@ that storage does not scale with total.
 
 ### Fetched message bodies
 
-The selected conversation window holds up to 64 fetched bodies, separate from row excerpts but scoped to the same reader. When a row leaves retained history, the window drops all expanded variants for that row and cancels unfinished reads. Unmounting or replacing the reader releases all remaining bodies. Reopening an evicted row requires a fresh read.
+Fetched bodies share the per-tab budget with window rows and other retained data. Leaving the reader cancels unfinished reads and releases its pins, not qualified resident bodies. Reopening an evicted body requires a fresh read.
+
+The default is 64 MiB per tab: it leaves room for ordinary mixed use of History,
+shell output, and the Sidebar while bounding retained payloads independently of
+Thread length. It is a starting policy, not a browser-memory measurement. Studio
+settings can adjust the value for a browser.
 
 The pending-message and reply detail panel is a different reader, since its target need not be in the history window. It holds only its currently open body, cancels its read on close or binding change, and does not populate the history window.
