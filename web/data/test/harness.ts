@@ -33,6 +33,7 @@ export class FakeTransport implements Transport {
   handlers: TransportHandlers | undefined;
   isOpen = false;
   sent: ClientFrame[] = [];
+  announcedIds = new Map<number, string>();
   onCall?: (call: CallFrame) => void;
 
   start(handlers: TransportHandlers): void {
@@ -71,6 +72,10 @@ export class FakeTransport implements Transport {
     return this.sent.flatMap((f) => (f.t === "cancel" ? [f.id] : []));
   }
 
+  announce(id: number, operation_id: string): void {
+    this.announcedIds.set(id, operation_id);
+    this.push({ t: "operation_id", id, operation_id });
+  }
   ok(id: number, result: unknown): void {
     this.okRaw(id, recordFixture(this.calls().find(call => call.id === id), result));
   }
@@ -93,8 +98,8 @@ export const okResponse = (result: unknown): OwnerResponse => ({
   result,
 });
 
-export const connected: OwnerState = { state: "connected", info: { protocol_version: 5, instance_id: "i1", operation_epoch: "i1.0", capabilities: [] } };
-export const connectedWithHistory: OwnerState = { state: "connected", info: { protocol_version: 5, instance_id: "i1", operation_epoch: "i1.0", capabilities: ["history.window"] } };
+export const connected: OwnerState = { state: "connected", info: { protocol_version: 5, instance_id: "i1", capabilities: [] } };
+export const connectedWithHistory: OwnerState = { state: "connected", info: { protocol_version: 5, instance_id: "i1", capabilities: ["history.window"] } };
 
 export function summary(id: string, extra: Record<string, unknown> = {}) {
   return { thread_id: id, title: `t-${id}`, cwd: "/", state: "idle", activity: "idle", updated_at: "u", excerpt: "", awaiting_named_count_exact: true, awaiting_replies_count_exact: true, awaiting_thread_count_exact: true, ...extra };
@@ -230,6 +235,7 @@ export async function settle(t: FakeTransport, db: FakeOwnerDb): Promise<void> {
     }
     for (const c of todo) {
       db.answered.add(c.id);
+      if (["message.send", "thread.fork", "thread.rewind"].includes(c.command)) t.announce(c.id, `owner-op:${c.id}`);
       const r = db.answer(c);
       if (r.ok) t.ok(c.id, r.result);
       else t.ownerError(c.id, r.code, r.message ?? r.code, r.details);

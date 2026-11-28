@@ -94,8 +94,31 @@ pub fn mock_replies(
 }
 
 impl Owner for MockOwner {
-    async fn owner_facts(&self) -> Option<(String, String)> {
-        Some(("mock-instance".into(), "mock-instance.0".into()))
+    async fn call_with_welcome(
+        &self,
+        command: Command,
+        operation_id: Option<String>,
+        origin: Option<Origin>,
+    ) -> Result<(shellboy::ipc::Welcome, Response<Value>), ApiError> {
+        let response = self.call(command, operation_id, origin).await?;
+        Ok((shellboy::ipc::Welcome {
+            protocol_version: shellboy::protocol::PROTOCOL_VERSION,
+            instance_id: "mock-instance".into(),
+            operation_epoch: "mock-instance.0".into(),
+            capabilities: Vec::new(),
+            owner_version: None,
+        }, response))
+    }
+
+    async fn call_announcing(
+        &self,
+        command: Command,
+        origin: Option<Origin>,
+        announce: &mut (dyn FnMut(&str) + Send),
+    ) -> Reply {
+        let operation_id = format!("mock-instance:{}", uuid::Uuid::new_v4());
+        announce(&operation_id);
+        self.call(command, Some(operation_id), origin).await
     }
 
     async fn call(&self, command: Command, _op: Option<String>, _origin: Option<Origin>) -> Reply {

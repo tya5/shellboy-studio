@@ -1316,10 +1316,9 @@ function listArgs(filter: ListFilter): ThreadListArgs {
   };
 }
 
-/** Mint in the owner-published rolling epoch; this value stays opaque after creation. */
-function withInstance(owner: OwnerView, id: string): string {
-  const epoch = owner.state === "connected" ? owner.info.operation_epoch : null;
-  return epoch ? `${epoch}:${id}` : id;
+/** Client-only key for retaining an in-flight mutation draft; never sent to Core. */
+function withInstance(_owner: OwnerView, id: string): string {
+  return id.startsWith("studio-pending:") ? id : `studio-pending:${id}`;
 }
 
 function defaultNewId(): string {

@@ -292,6 +292,7 @@ export class AppModel {
   readonly acceptedOwnMessages: Signal<readonly PendingOwnMessage[]> = signal([]);
   readonly ownSendCapacityReason: Signal<boolean> = signal(false);
   private readonly ownSendHolds: RetainedMap<string, () => void>;
+  private readonly ownSendReceiptIds = new Map<string, string>();
   private ownSendCurrent: (() => boolean) | undefined;
   readonly sendState: Signal<SendState> = signal({ kind: "idle" });
   readonly threadOpenError = signal<string | undefined>(undefined);
@@ -1269,7 +1270,7 @@ export class AppModel {
   /** Read a known operation's receipt; inconclusive checks never write or retire the draft. */
   async checkSendReceipt(original?: PendingOwnMessage): Promise<boolean> {
     const pending = this.pendingOwnMessage.peek();
-    if (!pending || (original && original !== pending) || pending.phase !== "unconfirmed" || !pending.operationId) return false;
+    if (!pending || (original && original !== pending) || pending.phase !== "unconfirmed" || !pending.operationId || pending.operationId.startsWith("studio-pending:")) return false;
     const current = this.ownSendCurrent;
     if (!current?.() || this.selectedId.value !== pending.threadId) return false;
     const receipt = await this.ops.operationGet(pending.operationId);
@@ -1290,7 +1291,21 @@ export class AppModel {
   async resend(original?: PendingOwnMessage): Promise<boolean> {
     const threadId = this.selectedId.value;
     const pending = this.pendingOwnMessage.peek();
+    if (!pending || (original && original !== pending) || !this.ownSendCurrent?.() || threadId !== pending.threadId || !["failed", "unconfirmed"].includes(pending.phase)) return false;
+    if (pending.phase === "unconfirmed" && !pending.operationId.startsWith("studio-pending:")) return false;
+    // Only an uncertain attempt without a Core ID needs a fresh operation identity.
+    const operationId = pending.phase === "unconfirmed" ? this.ops.mutationId() : pending.operationId;
+    return this.deliver(threadId, pending.text, operationId);
+  }
 
+  discardUnconfirmed(): boolean {
+    if (this.pendingOwnMessage.peek()?.phase !== "unconfirmed") return false;
+    batch(() => {
+      this.pendingOwnMessage.value = undefined;
+      this.sendState.value = { kind: "idle" };
+      this.ownSendCurrent = undefined;
+    });
+    return true;
   }
 
   localSendAdmission(text:string) {
@@ -1302,7 +1317,7 @@ export class AppModel {
   }
   canResend(original?:PendingOwnMessage):boolean {
     const pending=this.pendingOwnMessage.value;
-    return (!original||original===pending) && this.data.owner.value.state==="connected" && !!pending && (!pending.operationId || pending.phase === "failed") && this.handle.value?.threadId===pending.threadId && this.selectedId.value===pending.threadId && ["failed","unconfirmed"].includes(pending.phase) && this.pendingOwnIsCurrent();
+    return (!original||original===pending) && this.data.owner.value.state==="connected" && !!pending && (pending.phase === "failed" || (pending.phase === "unconfirmed" && pending.operationId.startsWith("studio-pending:"))) && this.handle.value?.threadId===pending.threadId && this.selectedId.value===pending.threadId && ["failed","unconfirmed"].includes(pending.phase) && this.pendingOwnIsCurrent();
   }
   ownSendBlocked(): boolean {
     return !!this.pendingOwnMessage.value || this.acceptedOwnMessages.value.length >= 8;
@@ -1342,10 +1357,13 @@ export class AppModel {
   }
 
   private releaseOwnSends(ids: Iterable<string> = this.ownSendHolds.keys()): void {
+    const wanted = new Set(ids);
     batch(() => {
-      for (const id of ids) {
-        const release = this.ownSendHolds.peek(id);
-        this.ownSendHolds.delete(id);
+      for (const key of this.ownSendHolds.keys()) {
+        if (!wanted.has(key) && !wanted.has(this.ownSendReceiptIds.get(key) ?? "")) continue;
+        const release = this.ownSendHolds.peek(key);
+        this.ownSendHolds.delete(key);
+        this.ownSendReceiptIds.delete(key);
         release?.();
       }
     });
@@ -1364,6 +1382,7 @@ export class AppModel {
     this.ownSendCapacityReason.value=false;
     const owner = this.data.owner.peek(), scope = "history";
     if (owner.state !== "connected") return false;
+    const reservationId = operationId;
     if (!old) {
       const release = this.ownSendHolds.pin(operationId);
       if (!this.ownSendHolds.set(operationId, release, 512 + retainedStringBytes(threadId) + retainedStringBytes(operationId) + retainedStringBytes(text))) {
@@ -1380,7 +1399,7 @@ export class AppModel {
     this.ownSendCurrent = current;
     this.pendingOwnMessage.value = {threadId,scope,operationId,text,phase:"sending",plainMessageSend:true,clientOrdinal:old?.clientOrdinal ?? this.nextTailOrdinal()};
     this.sendState.value = { kind: "sending" };
-    const originalPlainOperation=this.pendingOwnMessage.peek();
+    let originalPlainOperation=this.pendingOwnMessage.peek();
     if(current()&&originalPlainOperation?.operationId===operationId){
       // A UI observer cannot orphan an already-owned send by throwing.
       try { onReserved?.(); } catch { /* The pending operation still owns the text. */ }
@@ -1392,8 +1411,19 @@ export class AppModel {
       }
       return false;
     }
-
+    const out = await this.ops.messageSend({ thread_id: threadId, text, deliver: "next" }, operationId, announced => {
+      if (!current() || this.pendingOwnMessage.peek() !== originalPlainOperation) return;
+      operationId = announced;
+      this.ownSendReceiptIds.set(reservationId, announced);
+      originalPlainOperation = { ...originalPlainOperation!, operationId };
+      this.pendingOwnMessage.value = originalPlainOperation;
+    });
     if (!current() || this.pendingOwnMessage.peek() !== originalPlainOperation) return false;
+    if (!out.ok && out.error.kind === "unconfirmed" && out.error.operationId && out.error.operationId !== operationId) {
+      operationId = out.error.operationId;
+      originalPlainOperation = { ...originalPlainOperation!, operationId };
+      this.pendingOwnMessage.value = originalPlainOperation;
+    }
     if (out.ok && out.value.thread_id === threadId) {
       const accepted = originalPlainOperation;
       batch(() => {

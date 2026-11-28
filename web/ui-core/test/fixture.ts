@@ -327,20 +327,28 @@ export function answerInsights(db: FakeOwnerDb, usage: Record<string, unknown> =
   };
 }
 
-export async function fixtureModel(options: { nowMs?: () => number; unreadPreferences?: import("../src/model").AppModelOptions["unreadPreferences"]; realPending?: boolean; pending?: PendingAdapter; route?: ViewName; threadId?: string; section?: Route["section"]; lang?: Lang; usage?: Record<string, unknown>; capabilities?: string[]; configure?: (db: FakeOwnerDb) => void; configureData?: (data: ShellboyData) => void; schedule?: (publish: () => void) => void; settle?: boolean } = {}) {
+export async function fixtureModel(options: { nowMs?: () => number; unreadPreferences?: import("../src/model").AppModelOptions["unreadPreferences"]; realPending?: boolean; pending?: PendingAdapter; route?: ViewName; threadId?: string; section?: Route["section"]; lang?: Lang; usage?: Record<string, unknown>; capabilities?: string[]; configure?: (db: FakeOwnerDb) => void; configureData?: (data: ShellboyData) => void; schedule?: (publish: () => void) => void; settle?: boolean; announceMutations?: boolean } = {}) {
   const t = new FakeTransport();
   const db = fixtureDb();
   answerInsights(db, options.usage);
   options.configure?.(db);
   let operationSequence = 0;
   const data = new ShellboyData({ retainedBudget: new RetainedBudget(), transport: t, schedule: options.schedule, newId: () => `op-${++operationSequence}` });
+  if (options.announceMutations !== false) {
+    let receipt = 0;
+    const mutations = new Set(["config.set", "credentials.set", "credentials.clear", "message.send", "message.reply", "message.cancel", "owner.shutdown", "run.retry", "run.stop", "schedule.enable", "schedule.disable", "schedule.remove", "service.start", "service.stop", "shell.background", "shell.stop", "thread.archive", "thread.create", "thread.delete", "thread.delete_set", "thread.fork", "thread.reparent", "thread.rewind", "thread.set", "thread.tag", "thread.unarchive", "turn.interrupt"]);
+    t.onCall = call => {
+      if (mutations.has(call.command) && call.operation_id === undefined)
+        t.announce(call.id, `i1:fixture-${++receipt}`);
+    };
+  }
   options.configureData?.(data);
   const model = new AppModel({ data, unreadPreferences: options.unreadPreferences, lang: options.lang, ...(options.realPending ? {} : { pending: options.pending ?? noPending }), nowMs: options.nowMs ?? (() => NOW), offsetMinutes: () => 540 });
   if (options.route === "conversation" && options.threadId) model.applyRoute({ view: "conversation", threadId: options.threadId });
   else if (options.route) model.applyRoute({ view: options.route, ...(options.section && { section: options.section }) });
   model.start();
   t.open();
-  t.push({ t: "hello", bridge_version: "0.0.1", data_dir: "/temp/owner-a", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i1", operation_epoch: "i1.0", capabilities: options.capabilities ?? ["history.window"] } } });
+  t.push({ t: "hello", bridge_version: "0.0.1", data_dir: "/temp/owner-a", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i1", capabilities: options.capabilities ?? ["history.window"] } } });
   // `settle` gives up after 50 rounds; a test that walks further keeps answering itself.
   if (options.settle !== false) await settle(t, db).catch(() => undefined);
   return { t, db, model, data };

@@ -6,7 +6,7 @@ import { expect, it } from "vitest";
 import type { LauncherState, WorkItem } from "../../../data/src/protocol";
 import type { OwnerState } from "../../../data/src/protocol";
 
-const connected = (instance_id: string): OwnerState => ({ state: "connected", info: { instance_id, operation_epoch: `${instance_id}.0`, protocol_version: 23, capabilities: [] } });
+const connected = (instance_id: string): OwnerState => ({ state: "connected", info: { instance_id, protocol_version: 23, capabilities: [] } });
 import { fixtureModel, settle } from "../../../ui-core/test/fixture";
 import { CoreBanner, CoreSettings, CoreStatusLink } from "../screens/CoreSettings";
 
@@ -84,7 +84,7 @@ it("shows only Stop for an external owner, then hides it after the typed TUI ref
   expect(button(host, "Restart owner")).toBeUndefined();
   await step(() => button(host, "Stop Core")!.click());
   expect(host.querySelector("dialog")).toBeNull();
-  expect(f.t.calls("owner.shutdown")[0]).toMatchObject({ args: { instance_id: "i1" }, operation_id: expect.any(String) });
+  expect(f.t.calls("owner.shutdown")[0]).toMatchObject({ args: { instance_id: "i1" } });
   expect(host.textContent).toContain("invalid_state: shutdown is only available for serve owners");
   expect(button(host, "Stop Core")).toBeUndefined();
 }));

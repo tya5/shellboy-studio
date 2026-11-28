@@ -63,8 +63,8 @@ while tabs without list subscription receive only IDs they watch. IDs coalesce u
 `resync_required`: every tab gets `resync`. Any error (owner gone, shutdown, bad cursor,
 undecodable result): tabs get `owner: unreachable` once, the cursor is dropped, the loop
 retries with backoff, and the first success is `owner: connected` (or `restarted` if the
-Core `status.instance_id` differs) followed by `resync`. `status.operation_epoch` is kept
-separately for minting new mutation IDs; neither fact is inferred from an operation ID.
+the instance ID in that same successful `events.wait` connection's Welcome differs) followed by `resync`.
+The loop publishes that Welcome instance on owner events; it does not read a separate status snapshot.
 The loop never reads Thread facts and there is no polling fallback.
 
 ## Live text
@@ -127,10 +127,11 @@ A fact of one run, not a bound. `ps -o rss=` sampled every 200 ms; debug build, 
 
 ## Needs from core
 
-Core `status` supplies `instance_id` and `operation_epoch` for owner identity and new-ID
-minting. Operation IDs remain opaque once created and are preserved for receipt lookup
-and replay. `Welcome.capabilities` (A2) and a Shellboy tag that contains `events.wait`
-remain useful.
+The connected owner identity comes from the `Welcome` returned on the same connection as `events.wait`.
+Core mints mutation operation IDs and the gateway announces each fresh ID to the matching browser call
+before the owner can write. The browser keeps a separate local pending key for draft ownership only;
+it never sends that key as a replay ID. `Welcome.capabilities` (A2) and a Shellboy tag that contains
+`events.wait` remain useful.
 
 ## Validation record (2026-11-07)
 

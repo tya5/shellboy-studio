@@ -12,6 +12,38 @@ pub trait Owner: Send + Sync + 'static {
         false
     }
 
+    /// Return the Welcome from the same connection as the event reply.
+    fn call_with_welcome(
+        &self,
+        command: Command,
+        operation_id: Option<String>,
+        origin: Option<Origin>,
+    ) -> impl Future<Output = Result<(ipc::Welcome, Response<Value>), ApiError>> + Send {
+        async move {
+            let _ = (command, operation_id, origin);
+            Err(ApiError::new(
+                shellboy::protocol::ErrorCode::InvalidState,
+                "owner does not expose request Welcome",
+            ))
+        }
+    }
+
+    /// Mint and announce a fresh ID on the same connection before sending the request.
+    fn call_announcing(
+        &self,
+        command: Command,
+        origin: Option<Origin>,
+        announce: &mut (dyn FnMut(&str) + Send),
+    ) -> impl Future<Output = Result<Response<Value>, ApiError>> + Send {
+        async move {
+            let _ = (command, origin, announce);
+            Err(ApiError::new(
+                shellboy::protocol::ErrorCode::InvalidState,
+                "owner does not support pre-send operation ID announcements",
+            ))
+        }
+    }
+
     /// One request on one owner connection. Dropping the future closes the connection,
     /// which cancels a read on the owner side.
     fn call(
@@ -46,17 +78,24 @@ impl Owner for IpcOwner {
     ) -> Result<Response<Value>, ApiError> {
         ipc::call(&self.data_dir, command, operation_id, origin).await
     }
-}
 
-/// The owner instance that produced a response. Shellboy builds generated operation IDs as
-/// `<instance_id>:<uuid>` (the same fact `shellboy chat` uses); `None` if the ID has no
-/// instance prefix.
-pub fn instance_of(response: &Response<Value>) -> Option<String> {
-    response
-        .operation_id
-        .split_once(':')
-        .map(|(id, _)| id.to_owned())
-        .filter(|id| !id.is_empty())
+    async fn call_with_welcome(
+        &self,
+        command: Command,
+        operation_id: Option<String>,
+        origin: Option<Origin>,
+    ) -> Result<(ipc::Welcome, Response<Value>), ApiError> {
+        ipc::call_with_welcome(&self.data_dir, command, operation_id, origin).await
+    }
+
+    async fn call_announcing(
+        &self,
+        command: Command,
+        origin: Option<Origin>,
+        announce: &mut (dyn FnMut(&str) + Send),
+    ) -> Result<Response<Value>, ApiError> {
+        ipc::call_announcing(&self.data_dir, command, origin, announce).await
+    }
 }
 
 /// Explicit startup discovery, shared by CLI, bundle startup and manual Restart.
