@@ -166,7 +166,7 @@ describe("resync, restart and loss", () => {
     expect(data.activePartial.value).toBe(true);
     data.stop();
   });
-  it("keeps admitted active Threads and resumes the refused owner source", async () => {
+  it("keeps active Threads and resumes an interrupted owner source despite cache pressure", async () => {
     const { t, data, db } = await setup();
     const budget = data.retainedBudget;
     const before = db.answer.bind(db);
@@ -183,7 +183,8 @@ describe("resync, restart and loss", () => {
       if (args.cursor === undefined) return { ok: true, result: { items: [prefix], next_cursor: "later" } };
       if (limitNext) {
         limitNext = false;
-        budget.setLimit(budget.usage.peek().pinned + 1024);
+        budget.setLimit(budget.usage.peek().pinned);
+        return { ok: false, code: "unavailable", message: "Fixture page unavailable" };
       }
       return { ok: true, result: { items: tail } };
     };
@@ -193,7 +194,6 @@ describe("resync, restart and loss", () => {
     expect(data.activeThreadIds.value).toEqual([prefix.thread_id]);
     expect(data.activePartial.value).toBe(true);
     const statuses = t.calls("status").length;
-    budget.setLimit(64 * 1024 * 1024);
     const retry = data.refreshActiveStatus();
     await settle(t, db);
     await retry;
@@ -878,15 +878,12 @@ describe("pinned set", () => {
     data.trackThreadList();
     for (let round = 0; round < 4; round++) await settle(t, db).catch(() => undefined);
     const pinReads = t.calls("thread.list").filter(call => (call.args as { tags?: string[] }).tags?.includes("pin"));
-    expect(pinReads).toHaveLength(Math.ceil((MAX_LIST_ROWS + 1) / PAGE_LIMIT));
     expect(pinReads.every(call => !(call.args as { order?: string }).order)).toBe(true);
     expect(data.pinnedThreadIds.value).toHaveLength(MAX_LIST_ROWS + 1);
-    expect(data.pinnedMore.value).toBe(false);
     delete db.threads.p0;
     t.push({ t: "changed", config_changed: false, thread_ids: [], list: true });
     for (let round = 0; round < 4; round++) await settle(t, db).catch(() => undefined);
     expect(data.pinnedThreadIds.value).toHaveLength(MAX_LIST_ROWS);
-    expect(data.pinnedMore.value).toBe(false);
   });
 
   it("displays the tagged band even when it exceeds the budget", async () => {
@@ -901,6 +898,54 @@ describe("pinned set", () => {
     expect(data.pinnedError.value).toBeUndefined();
     expect(budget.usage.peek().pinned).toBeGreaterThan(limit);
     sidebar.close();
+    data.stop();
+  });
+
+  it("updates a visible summary from a hint while display pins exceed the budget", async () => {
+    const { t, data, db } = await setup();
+    db.threads.a = summary("a", { title: "Before" });
+    const sidebar = data.trackThreadList();
+    await settle(t, db);
+    const budget = data.retainedBudget;
+    budget.setLimit(budget.usage.peek().pinned);
+    db.threads.a = summary("a", { title: "Updated with a longer title" });
+    t.push({ t: "changed", config_changed: false, thread_ids: ["a"], list: true });
+    await settle(t, db);
+    expect(data.threadList.value.items.map(row => row.title)).toEqual(["Updated with a longer title"]);
+    sidebar.close(); data.stop();
+  });
+
+  it("retires hidden bands and restores them when Needs you is cleared", async () => {
+    const { t, data, db } = await setup({ capabilities: ["history.window", "thread.tags"] });
+    db.threads.p = summary("p", { tags: ["pin"], archived_at: "2026-02-01T00:00:00Z" });
+    const sidebar = data.trackThreadList();
+    await settle(t, db);
+    expect(data.pinnedThreadIds.value).toEqual(["p"]);
+    expect(data.archivedList.value.items.map(row => row.thread_id)).toEqual(["p"]);
+    const pinned = data.retainedBudget.usage.peek().pinned;
+    data.setListFilter({ awaiting: "human" });
+    await settle(t, db);
+    expect(data.pinnedThreadIds.value).toEqual([]);
+    expect(data.archivedList.value.items).toEqual([]);
+    expect(data.retainedBudget.usage.peek().pinned).toBeLessThan(pinned);
+    data.setListFilter({ awaiting: undefined });
+    await settle(t, db);
+    expect(data.pinnedThreadIds.value).toEqual(["p"]);
+    expect(data.archivedList.value.items.map(row => row.thread_id)).toEqual(["p"]);
+    sidebar.close(); data.stop();
+  });
+
+  it("admits displayed Inbox summary IDs without marking active Status incomplete", async () => {
+    const { t, data, db } = await setup();
+    const budget = data.retainedBudget;
+    budget.setLimit(budget.usage.peek().pinned);
+    db.threads.inbox = summary("inbox", { title: "Needs a reply" });
+    const read = data.readActiveRows(["inbox"]);
+    await settle(t, db); await read;
+    expect(data.threadRows.value.get("inbox")?.title).toBe("Needs a reply");
+    expect(data.activePartial.value).toBe(false);
+    await data.readActiveRows([]);
+    expect(data.threadRows.value.has("inbox")).toBe(false);
     data.stop();
   });
 
@@ -921,7 +966,7 @@ describe("pinned set", () => {
     data.setListFilter({ awaiting: "human" });
     await settle(t, db);
     expect(data.pinnedError.value).toBeUndefined();
-    expect(data.pinnedThreadIds.value).toEqual(["p"]);
+    expect(data.pinnedThreadIds.value).toEqual([]);
     data.stop();
   });
 });

@@ -824,18 +824,10 @@ describe("AppModel over the fake transport", () => {
     expect(t.calls("history.list")).toHaveLength(0);
   });
 
-  it("keeps the current conversation and reader when another Thread cannot fit", async () => {
+  it("opens a different conversation even while display pins use the budget", async () => {
     const { model, data, t, db } = await fixtureModel({ route: "conversation", threadId: "lead" });
     try {
-      const reader = model.longReader.peek();
-      const before = t.calls("thread.get").length;
       data.retainedBudget.setLimit(data.retainedBudget.usage.peek().pinned);
-      model.openThread("broken");
-      expect(model.route.value).toMatchObject({ view: "conversation", threadId: "lead" });
-      expect(model.longReader.value).toBe(reader);
-      expect(model.threadOpenError.value).toMatch(/budget/i);
-      expect(t.calls("thread.get")).toHaveLength(before);
-      data.retainedBudget.setLimit(64 * 1024 * 1024);
       model.openThread("broken");
       await settle(t, db);
       expect(model.selectedId.value).toBe("broken");
@@ -919,22 +911,6 @@ it("output first load is loading, unchanged refresh is silent and real changes s
   next(); stop(); model.dispose();
 });
 
-it("clears first-admission shell pressure when the last watcher leaves", async () => {
-  const { model, data, t } = await fixtureModel();
-  try {
-    const budget = data.retainedBudget;
-    budget.setLimit(budget.usage.peek().pinned);
-    const before = t.calls("shell.read").length;
-    for (const id of ["one", "two"]) {
-      const close = model.watchOutput(id);
-      expect(model.outputs.peek().get(id)).toMatchObject({ cutOff: true });
-      close();
-      expect(model.outputs.peek().has(id)).toBe(false);
-    }
-    expect(t.calls("shell.read")).toHaveLength(before);
-  } finally { model.dispose(); }
-});
-
 it("reuses owner-confirmed complete output until a cold result is evicted", async () => {
   const { model, data, t, db } = await fixtureModel();
   const budget = data.retainedBudget;
@@ -963,10 +939,10 @@ it("reuses owner-confirmed complete output until a cold result is evicted", asyn
   } finally { close(); model.dispose(); }
 });
 
-it("continues a byte-limited shell result at its cursor, beyond the old eight-page cap", async () => {
+it("reads watched shell output past pressure and the old eight-page cap", async () => {
   const { model, t, db } = await fixtureModel();
   const budget = model.data.retainedBudget;
-  budget.setLimit(budget.usage.peek().used + 1500);
+  budget.setLimit(budget.usage.peek().pinned);
   const stop = model.watchOutput("exec-1");
   const reply = async (text: string, cursor?: string) => {
     await flush();
@@ -979,19 +955,10 @@ it("continues a byte-limited shell result at its cursor, beyond the old eight-pa
   try {
     await reply("a".repeat(256), "second");
     await reply("b".repeat(512), "third");
-    expect(model.outputs.peek().get("exec-1")).toMatchObject({ text: "a".repeat(256), cutOff: true });
-    const before = t.calls("shell.read").length;
-    budget.setLimit(64 * 1024 * 1024);
-    await flush();
-    expect(t.calls("shell.read")).toHaveLength(before);
-    model.continueOutput("exec-1");
-    await flush();
-    expect(t.calls("shell.read").at(-1)?.args).toMatchObject({ cursor: "second" });
+    expect(t.calls("shell.read").at(-1)?.args).toMatchObject({ cursor: "third" });
     for (let i = 0; i < 10; i++) await reply(String(i), i === 9 ? undefined : `cursor-${i}`);
-    expect(model.outputs.peek().get("exec-1")).toMatchObject({ text: "a".repeat(256) + "0123456789", cutOff: false });
+    expect(model.outputs.peek().get("exec-1")).toMatchObject({ text: "a".repeat(256) + "b".repeat(512) + "0123456789" });
     stop();
-    expect(model.outputs.peek().get("exec-1")?.text).toHaveLength(266);
-    budget.setLimit(0);
     expect(model.outputs.peek().has("exec-1")).toBe(false);
   } finally { stop(); model.dispose(); }
 });

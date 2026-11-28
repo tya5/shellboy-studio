@@ -29,7 +29,6 @@ export interface PendingAdapter {
   /** True only when the last read reached the end of Core's list within the retention bound. */
   readonly complete?: ReadonlySignal<boolean>;
   /** The retention bound stopped Show more. */
-  readonly capped?: ReadonlySignal<boolean>;
   more?(): Promise<void>;
   answer(id: string, text: string): Promise<Outcome<unknown>>;
   cancel?(id: string): Promise<Outcome<unknown>>;
@@ -48,7 +47,6 @@ export class HumanInbox implements PendingAdapter {
   readonly loaded: ReadonlySignal<boolean>;
   readonly stale: ReadonlySignal<boolean>;
   readonly complete: ReadonlySignal<boolean>;
-  readonly capped: ReadonlySignal<boolean>;
   /** The owner the retained pages belong to; any new owner value is a new scope. */
   private scope: Connected | undefined;
   private scopeEpoch = 0;
@@ -77,7 +75,6 @@ export class HumanInbox implements PendingAdapter {
     this.loaded = computed(() => state.value.loaded === true);
     this.stale = computed(() => { const s = state.value; return s.error !== undefined || !s.loaded; });
     this.complete = computed(() => state.value.complete === true);
-    this.capped = computed(() => state.value.capped === true);
     // Observe disconnects even if reactive subscribers coalesce an unknown -> same-owner ABA.
     this.stopSession = data.link.subscribe(event => {
       if (event.kind === "closed") { this.scope = undefined; this.resetScope(); }
@@ -104,7 +101,7 @@ export class HumanInbox implements PendingAdapter {
         const ids = new Set(items.map(i => i.id));
         for (const [id, attempt] of this.attempts) if (!ids.has(id) && attempt.settled && attempt.outcomeShown) this.attempts.delete(id);
         const threadIds = [...new Set(items.map(i => i.threadId))];
-        if (threadIds.length) void this.data.readActiveRows(threadIds);
+        void this.data.readActiveRows(threadIds);
       });
     });
   }
