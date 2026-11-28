@@ -555,6 +555,35 @@ describe("AppModel over the fake transport", () => {
     expect(reads()).toBe(before);
   });
 
+  it("shares pressure and pins between shell output and the send adoption owner", async () => {
+    const { model, data, t, db } = await fixtureModel();
+    const budget = data.retainedBudget;
+    const close = model.watchOutput("exec-1");
+    try {
+      await settle(t, db);
+      expect(model.outputs.value.get("exec-1")?.text).toContain("12 passed");
+      const withOutput = budget.usage.peek().pinned;
+      close();
+      expect(budget.usage.peek().pinned).toBeLessThan(withOutput);
+      expect(model.outputs.value.get("exec-1")?.text).toContain("12 passed");
+      budget.setLimit(budget.usage.peek().pinned);
+      expect(model.outputs.value.has("exec-1")).toBe(false);
+      expect(await model.send("held by the send owner")).toBe(false);
+      expect(t.calls("message.send")).toHaveLength(0);
+      const before = budget.usage.peek().pinned;
+      budget.setLimit(64 * 1024 * 1024);
+      const pending = model.send("held by the send owner");
+      const charged = budget.usage.peek().pinned;
+      expect(charged).toBeGreaterThan(before);
+      await flush();
+      t.ok(t.calls("message.send")[0]!.id, { message_id: "accept", thread_id: "lead" });
+      expect(await pending).toBe(true);
+      expect(budget.usage.peek().pinned).toBe(charged);
+      model.showView("settings");
+      expect(budget.usage.peek().pinned).toBeLessThan(charged);
+    } finally { close(); model.dispose(); }
+  });
+
   it("send: nothing optimistic, state clears on acceptance", async () => {
     const { model, t } = await fixtureModel();
     const sent = model.send("hello");
@@ -702,6 +731,26 @@ describe("AppModel over the fake transport", () => {
     expect(t.calls("history.list")).toHaveLength(0);
   });
 
+  it("keeps the current conversation and reader when another Thread cannot fit", async () => {
+    const { model, data, t, db } = await fixtureModel({ route: "conversation", threadId: "lead" });
+    try {
+      const reader = model.longReader.peek();
+      const before = t.calls("thread.get").length;
+      data.retainedBudget.setLimit(data.retainedBudget.usage.peek().pinned);
+      model.openThread("broken");
+      expect(model.route.value).toMatchObject({ view: "conversation", threadId: "lead" });
+      expect(model.longReader.value).toBe(reader);
+      expect(model.threadOpenError.value).toMatch(/budget/i);
+      expect(t.calls("thread.get")).toHaveLength(before);
+      data.retainedBudget.setLimit(64 * 1024 * 1024);
+      model.openThread("broken");
+      await settle(t, db);
+      expect(model.selectedId.value).toBe("broken");
+      expect(model.details.value?.thread_id).toBe("broken");
+      expect(model.threadOpenError.value).toBeUndefined();
+    } finally { model.dispose(); }
+  });
+
   it("switching Thread cancels the old one's current-window reads and closing a step cancels its output read", async () => {
     const { model, t, db } = await fixtureModel({ capabilities: ["history.window"] });
     const stop = model.watchOutput("exec-1");
@@ -714,7 +763,19 @@ describe("AppModel over the fake transport", () => {
     expect(model.outputs.value.has("exec-1")).toBe(false);
     model.openThread("broken");
     await flush();
-    const sent = t.calls("history.window").at(-1)!;
+    // Detail and sidebar reads may fill the link before the queued window read.
+    // Answer each preceding request, but leave the exact new window call outstanding.
+    const pendingWindow = () => t.calls("history.window").find(call => (call.args as { thread_id?: string }).thread_id === "broken");
+    while (!pendingWindow()) {
+      const call = t.calls().find(item => !db.answered.has(item.id));
+      expect(call).toBeDefined();
+      db.answered.add(call!.id);
+      const reply = db.answer(call!);
+      if (reply.ok) t.ok(call!.id, reply.result);
+      else t.ownerError(call!.id, reply.code, reply.message ?? reply.code, reply.details);
+      await flush();
+    }
+    const sent = pendingWindow()!;
     model.openThread("lead");
     await flush();
     expect(t.cancels()).toContain(sent.id);
@@ -763,6 +824,34 @@ it("output first load is loading, unchanged refresh is silent and real changes s
   t.ok(read.id, { execution_id: "exec-1", text: "new synthetic output" }); await flush();
   expect(model.outputs.peek().get("exec-1")?.text).toBe("new synthetic output"); expect(model.outputs.peek().get("exec-1")).not.toBe(saved);
   next(); stop(); model.dispose();
+});
+
+it("reuses owner-confirmed complete output until a cold result is evicted", async () => {
+  const { model, data, t, db } = await fixtureModel();
+  const budget = data.retainedBudget;
+  const open = () => model.watchOutput("exec-1");
+  const close = open();
+  try {
+    await flush();
+    const call = t.calls("shell.read").at(-1)!;
+    db.answered.add(call.id);
+    t.ok(call.id, { execution_id: "exec-1", text: "completed owner output", output_complete: true });
+    await flush();
+    close();
+    const before = t.calls("shell.read").length;
+    const reopen = open();
+    await flush();
+    expect(model.outputs.peek().get("exec-1")?.text).toBe("completed owner output");
+    expect(t.calls("shell.read")).toHaveLength(before);
+    reopen();
+    budget.setLimit(budget.usage.peek().pinned);
+    expect(model.outputs.peek().has("exec-1")).toBe(false);
+    budget.setLimit(64 * 1024 * 1024);
+    const cold = open();
+    await flush();
+    expect(t.calls("shell.read")).toHaveLength(before + 1);
+    cold();
+  } finally { close(); model.dispose(); }
 });
 
 it("continues a byte-limited shell result at its cursor, beyond the old eight-page cap", async () => {

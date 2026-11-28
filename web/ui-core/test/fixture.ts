@@ -1,3 +1,4 @@
+import { RetainedBudget } from "../../data/src/retained-budget";
 import type { HistoryItem, WorkItem } from "../../data/src/protocol";
 // The shared fixture: one fake owner behind the data layer's fake transport, with records in the
 // shapes observed on a real owner. Every design's smoke test renders this. Examples, not data.
@@ -332,7 +333,7 @@ export async function fixtureModel(options: { nowMs?: () => number; unreadPrefer
   answerInsights(db, options.usage);
   options.configure?.(db);
   let operationSequence = 0;
-  const data = new ShellboyData({ transport: t, schedule: options.schedule, newId: () => `op-${++operationSequence}` });
+  const data = new ShellboyData({ retainedBudget: new RetainedBudget(), transport: t, schedule: options.schedule, newId: () => `op-${++operationSequence}` });
   options.configureData?.(data);
   const model = new AppModel({ data, unreadPreferences: options.unreadPreferences, lang: options.lang, ...(options.realPending ? {} : { pending: options.pending ?? noPending }), nowMs: options.nowMs ?? (() => NOW), offsetMinutes: () => 540 });
   if (options.route === "conversation" && options.threadId) model.applyRoute({ view: "conversation", threadId: options.threadId });

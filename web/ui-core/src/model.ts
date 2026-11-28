@@ -1,4 +1,4 @@
-import { retainedStringBytes, type RetainedReservation } from "../../data/src/retained-budget";
+import { RetainedMap, retainedStringBytes } from "../../data/src/retained-budget";
 import { HistoryBodies, RetainedBodies, type BodyState } from "./history-bodies";
 export type { BodyState } from "./history-bodies";
 import { readThreadSettings } from "./resources";
@@ -293,14 +293,16 @@ export class AppModel {
   readonly pendingOwnMessage: Signal<PendingOwnMessage | undefined> = signal(undefined);
   readonly acceptedOwnMessages: Signal<readonly PendingOwnMessage[]> = signal([]);
   readonly ownSendCapacityReason: Signal<boolean> = signal(false);
+  private readonly ownSendHolds: RetainedMap<string, () => void>;
   private ownSendCurrent: (() => boolean) | undefined;
   readonly sendState: Signal<SendState> = signal({ kind: "idle" });
+  readonly threadOpenError = signal<string | undefined>(undefined);
   readonly actionError: Signal<ActionNotice | undefined> = signal(undefined);
   readonly appRequestState: Signal<{ kind: "idle" | "sending" | "failed" | "unconfirmed"; message?: string }> = signal({ kind: "idle" });
 
   private readonly lastThread = signal<string | undefined>(undefined);
-  private readonly watchedOutputs = new Map<string, { count: number; state: string | undefined }>();
-  private readonly retainedOutputs = new Map<string, { reservation: RetainedReservation; unpin?: () => void }>();
+  private readonly watchedOutputs = new Map<string, { count: number; state: string | undefined; unpin: () => void }>();
+  private readonly retainedOutputs: RetainedMap<string, { completeAt?: string }>;
   private readonly nowMs: () => number;
   private readonly onNavigate: ((hash: string) => void) | undefined;
   private listHandle: Handle | undefined;
@@ -454,6 +456,8 @@ export class AppModel {
     this.guideRegistration = new GuideRegistration(this.ops);
     this.setup = new ConnectionSetup(this.ops);
     this.embedding = new EmbeddingSetup(this.ops, this.setup);
+    this.retainedOutputs = new RetainedMap(this.data.retainedBudget, id => this.writeOutput(id));
+    this.ownSendHolds = new RetainedMap(this.data.retainedBudget);
     this.apps = new AppsModel(this.ops, this.data.retainedBudget);
     this.appFolders = computed(() => recentAppFolders(this.apps.folders.value.names, this.data.threadList.value.items.map((item) => item.cwd)));
 
@@ -553,7 +557,10 @@ export class AppModel {
     }));
     this.disposers.push(effect(() => {
       this.route.value; this.handle.value; this.data.owner.value;
-      if (this.acceptedOwnMessages.peek().length && !this.ownSendCurrent?.()) this.acceptedOwnMessages.value = [];
+      if (!this.ownSendCurrent?.()) {
+        this.releaseOwnSends();
+        if (this.acceptedOwnMessages.peek().length) this.acceptedOwnMessages.value = [];
+      }
       if (this.pendingOwnMessage.peek() && !this.ownSendCurrent?.()) {
         this.pendingOwnMessage.value = undefined; this.ownSendCapacityReason.value = false; this.sendState.value = {kind:"idle"};
       }
@@ -717,6 +724,7 @@ export class AppModel {
   }
 
   dispose(): void {
+    this.releaseOwnSends();
     this.apps.clearCatalogue();
     this.config.leave();
     this.attachmentSection.close();
@@ -752,9 +760,16 @@ export class AppModel {
   // ---- navigation ----
 
   /** The location changed from outside (a link, the back button). */
-  applyRoute(route: Route): void {
-    if (formatRoute(this.route.peek()) !== formatRoute(route)) this.pendingSettingFocus.value = undefined;
-    this.route.value = route;
+  applyRoute(route: Route): void { this.tryRoute(route); }
+
+  private tryRoute(route: Route): boolean {
+    return batch(() => {
+      if (route.view === "conversation" && route.threadId && this.handle.peek()?.threadId !== route.threadId && !this.activateThread(route.threadId)) return false;
+      this.threadOpenError.value = undefined;
+      if (formatRoute(this.route.peek()) !== formatRoute(route)) this.pendingSettingFocus.value = undefined;
+      this.route.value = route;
+      return true;
+    });
   }
 
   /** An accepted exact set can retire local conversation state, but only owner events refresh the list. */
@@ -763,6 +778,7 @@ export class AppModel {
     const active = this.selectedId.peek();
     const route = this.route.peek();
     const accepted = this.acceptedOwnMessages.peek();
+    this.releaseOwnSends([...accepted, ...(this.pendingOwnMessage.peek() ? [this.pendingOwnMessage.peek()!] : [])].filter(message => deleted.has(message.threadId)).map(message => message.operationId));
     if (accepted.some(message => deleted.has(message.threadId))) {
       this.acceptedOwnMessages.value = accepted.filter(message => !deleted.has(message.threadId));
     }
@@ -781,9 +797,7 @@ export class AppModel {
   }
 
   navigate(route: Route): void {
-    if (formatRoute(this.route.peek()) !== formatRoute(route)) this.pendingSettingFocus.value = undefined;
-    this.route.value = route;
-    this.onNavigate?.(formatRoute(route));
+    if (this.tryRoute(route)) this.onNavigate?.(formatRoute(route));
   }
 
   navigateToSettingFocus(route: Route, settingId: string): void {
@@ -958,6 +972,19 @@ export class AppModel {
       if (id !== undefined) this.lastThread.value = id;
       return;
     }
+    this.activateThread(id);
+  }
+
+  private activateThread(id: string): boolean {
+    let ordinal = 0;
+    const nextOrdinal = () => ++ordinal;
+    const opened = this.data.openThread(id, nextOrdinal);
+    if (!opened.ok) {
+      this.threadOpenError.value = opened.error.message;
+      return false;
+    }
+    const current = this.handle.peek();
+    this.threadOpenError.value = undefined;
     this.handlePaused = false;
     this.cancelThreadReads();
     current?.close();
@@ -972,9 +999,9 @@ export class AppModel {
     this.openToolGroups.value = new Set();
     this.toolStepChoices.value = new Map();
     this.actionError.value = undefined;
-    let ordinal = 0;
-    this.nextTailOrdinal = () => ++ordinal;
-    this.handle.value = this.data.openThread(id, this.nextTailOrdinal);
+    this.nextTailOrdinal = nextOrdinal;
+    this.handle.value = opened.value;
+    return true;
   }
 
   // ---- reads on demand ----
@@ -1016,20 +1043,16 @@ export class AppModel {
   }
 
   private releaseOutputWatches(): void {
-    const ids = [...this.watchedOutputs.keys()];
+    for (const id of this.watchedOutputs.keys()) this.releaseOutput(id);
     this.watchedOutputs.clear();
-    for (const id of ids) this.releaseOutput(id);
   }
 
   private releaseOutput(id: string): void {
     const cancel = this.outputReads.get(id);
-    const retained = this.retainedOutputs.get(id);
     this.outputReads.delete(id);
     if (this.outputs.peek().get(id)?.loading) this.writeOutput(id);
     cancel?.cancel();
-    const unpin = retained?.unpin;
-    if (retained) retained.unpin = undefined;
-    unpin?.();
+    this.watchedOutputs.get(id)?.unpin();
   }
 
   private clearOutputs(keepWatches = false): void {
@@ -1037,29 +1060,34 @@ export class AppModel {
       for (const id of this.watchedOutputs.keys()) this.releaseOutput(id);
       for (const watch of this.watchedOutputs.values()) watch.state = undefined;
     } else this.releaseOutputWatches();
-    for (const { reservation } of this.retainedOutputs.values()) reservation.release();
     this.retainedOutputs.clear();
+    if (keepWatches) for (const [id, watch] of this.watchedOutputs) watch.unpin = this.retainedOutputs.pin(id);
     this.outputs.value = new Map();
   }
 
-  /** A step owns a pin while open. Reopening shows the cached result while the owner validates it. */
+  private outputStamp(): string {
+    const handle = this.handle.peek();
+    return JSON.stringify([handle?.threadId, handle?.historyTick.peek()]);
+  }
+
+  /** A step pins its retained output. Only owner-confirmed complete results skip a read. */
   watchOutput(executionId: string): () => void {
     let watch = this.watchedOutputs.get(executionId);
     if (watch) watch.count++;
     else {
-      watch = { count: 1, state: this.shells.peek().get(executionId)?.state };
+      this.retainedOutputs.touch(executionId);
+      watch = { count: 1, state: this.shells.peek().get(executionId)?.state, unpin: this.retainedOutputs.pin(executionId) };
       this.watchedOutputs.set(executionId, watch);
       const retained = this.retainedOutputs.get(executionId);
-      if (retained) { retained.reservation.touch(); retained.unpin = retained.reservation.pin(); }
-      if (!this.outputs.peek().get(executionId)?.cutOff) void this.readOutput(executionId);
+      if (!this.outputs.peek().get(executionId)?.cutOff && retained?.completeAt !== this.outputStamp()) void this.readOutput(executionId);
     }
     let released = false;
     return () => {
       if (released || this.watchedOutputs.get(executionId) !== watch) return;
       released = true;
       if (--watch.count > 0) return;
-      this.watchedOutputs.delete(executionId);
       this.releaseOutput(executionId);
+      this.watchedOutputs.delete(executionId);
     };
   }
 
@@ -1090,28 +1118,22 @@ export class AppModel {
     let cutOff = false;
     let error: string | undefined;
     let expired = false;
+    let complete = false;
+    const stamp = this.outputStamp();
     const current = () => !cancel.cancelled && this.outputReads.get(id) === cancel;
     const bytes = (payload: string, ranges: readonly StderrRange[], next?: string) =>
       96 + retainedStringBytes(id) + retainedStringBytes(payload) + ranges.length * 48 + (next === undefined ? 0 : retainedStringBytes(next));
-    let reservation: RetainedReservation | undefined;
-    const evict = () => {
-      if (this.retainedOutputs.get(id)?.reservation === reservation) {
-        this.retainedOutputs.delete(id);
-        this.writeOutput(id);
-      }
-    };
-    reservation = this.data.retainedBudget.reserve(bytes(text, stderr, cursor), evict);
+    const reservation = this.data.retainedBudget.reserve(bytes(text, stderr, cursor), () => {});
     if (!reservation) {
       if (cur && !cur.cutOff) return;
       this.writeOutput(id, { text: cur?.text ?? "", stderr: cur?.stderr, loading: false, cutOff: true, continuation: cur?.continuation, error: undefined });
       return;
     }
-    const pin = reservation.pin();
+    reservation.pin();
     const releaseOnCancel = cancel.add(() => {
-      reservation?.release();
+      reservation.release();
       if (this.outputReads.get(id) === cancel && this.outputs.peek().get(id)?.loading) this.writeOutput(id);
     });
-    let adopted = false;
     try {
       if (!cur) this.writeOutput(id, { text: "", loading: true, cutOff: false, error: undefined });
       while (current()) {
@@ -1134,6 +1156,7 @@ export class AppModel {
         }
         stderr.push(...ranges.map(({ start, end }) => ({ start: text.length + start, end: text.length + end })));
         text += chunk;
+        complete = out.value.output_complete === true;
         cursor = next;
         if (!chunk || cursor === undefined) break;
       }
@@ -1143,22 +1166,26 @@ export class AppModel {
         stderr = expired ? [] : [...(cur?.stderr ?? [])];
         cursor = undefined;
       }
+      const completeAt = complete && !cutOff && error === undefined ? stamp : undefined;
       const ranges = stderr.length ? stderr : undefined;
       const next: OutputState = { text, loading: false, cutOff, error, ...(ranges && { stderr: ranges }), ...(expired && { expired }), ...(cutOff && cursor !== undefined && { continuation: cursor }) };
       if (cur && cur.text === next.text && !cur.loading && cur.cutOff === next.cutOff && cur.continuation === next.continuation && cur.error === next.error && cur.expired === next.expired &&
-          cur.stderr?.length === ranges?.length && (!ranges || ranges.every(({ start, end }, i) => cur.stderr?.[i]?.start === start && cur.stderr?.[i]?.end === end))) return;
+          cur.stderr?.length === ranges?.length && (!ranges || ranges.every(({ start, end }, i) => cur.stderr?.[i]?.start === start && cur.stderr?.[i]?.end === end))) {
+        const retained = this.retainedOutputs.get(id);
+        if (retained) retained.completeAt = completeAt;
+        return;
+      }
       if (cutOff && cur && !cur.cutOff && !text) return;
-      if (!reservation.resize(bytes(text, stderr, next.continuation) + (error ? retainedStringBytes(error) : 0))) return;
+      const finalBytes = bytes(text, stderr, next.continuation) + (error ? retainedStringBytes(error) : 0);
+      if (!reservation.resize(finalBytes)) return;
       batch(() => {
-        this.retainedOutputs.get(id)?.reservation.release();
-        this.retainedOutputs.set(id, { reservation, unpin: pin });
-        adopted = true;
-        this.writeOutput(id, next);
-        if (!this.watchedOutputs.has(id)) this.releaseOutput(id);
+        // The staged bytes become the published result, without charging both.
+        reservation.release();
+        if (this.retainedOutputs.set(id, { completeAt }, finalBytes)) this.writeOutput(id, next);
       });
     } finally {
       releaseOnCancel();
-      if (!adopted) reservation.release();
+      reservation.release();
     }
   }
 
@@ -1211,28 +1238,26 @@ export class AppModel {
     const unpin = bodies.pin(cacheKey);
     let text = cached?.text ?? "";
     let cursor = cached?.continuation;
+    const keepPrefix = () => {
+      if (tokens.get(cacheKey) !== token || !bodies.peek(cacheKey)?.loading) return;
+      set(cursor === undefined ? cached : { text, loading: false, error: undefined, continuation: cursor });
+    };
     const stop = token.cancel.add(() => {
-      if (bodies.peek(cacheKey)?.loading) set(cached);
+      keepPrefix();
       unpin();
     });
     try {
-      if (!set({ text: cached?.text, loading: true, error: undefined, continuation: cursor })) return;
+      if (!set({ text: cached?.text, loading: true, error: undefined, continuation: cursor })) {
+        bodies.refuse(cacheKey);
+        return;
+      }
+      bodies.clearRefusal(cacheKey);
       for (;;) {
-        if (token.cancel.cancelled || !current() || !qualified() || tokens.get(cacheKey) !== token) {
-          if (tokens.get(cacheKey) === token && bodies.peek(cacheKey)?.loading) {
-            set(undefined);
-          }
-          return;
-        }
+        if (token.cancel.cancelled || !current() || !qualified() || tokens.get(cacheKey) !== token) return;
         const out = await this.ops.historyGet({ node_id: nodeId, ...(cursor !== undefined && { cursor }) }, { cancel: token.cancel });
-        if (token.cancel.cancelled || !current() || !qualified() || tokens.get(cacheKey) !== token) {
-          if (tokens.get(cacheKey) === token && bodies.peek(cacheKey)?.loading) {
-            set(undefined);
-          }
-          return;
-        }
+        if (token.cancel.cancelled || !current() || !qualified() || tokens.get(cacheKey) !== token) return;
         if (!out.ok) {
-          set({ text: undefined, loading: false, error: out.error.kind === "cancelled" ? undefined : errorMessage(out.error) });
+          if (out.error.kind !== "cancelled") set({ text: cursor === undefined ? undefined : text, loading: false, error: errorMessage(out.error), continuation: cursor });
           return;
         }
         if (out.value.node_id !== nodeId) {
@@ -1242,7 +1267,7 @@ export class AppModel {
         const next = text + out.value.text;
         const continuation = out.value.next_cursor;
         if (!set({ text: next, loading: continuation !== undefined, error: undefined, continuation })) {
-          set({ text: cursor === undefined ? undefined : text, loading: false, error: undefined, continuation: cursor, budgetLimited: true });
+          if (!set({ text: cursor === undefined ? undefined : text, loading: false, error: undefined, continuation: cursor, budgetLimited: true })) bodies.refuse(cacheKey);
           return;
         }
         text = next;
@@ -1254,6 +1279,7 @@ export class AppModel {
         cursor = continuation;
       }
     } finally {
+      keepPrefix();
       stop();
       unpin();
       forget?.();
@@ -1312,6 +1338,7 @@ export class AppModel {
       && a.phase === b.phase && a.plainMessageSend === b.plainMessageSend;
     if (rows.length !== region.cohort.length || rows.some((row, index) => !sameRow(row, region.cohort[index]!)) || !current()) return;
     const retiring = new Set(region.retire.map(row => row.operationId));
+    this.releaseOwnSends(retiring);
     const previous = this.acceptedOwnMessages.peek();
     const kept = previous.filter(row => !retiring.has(row.operationId));
     const pending = this.pendingOwnMessage.peek();
@@ -1322,6 +1349,16 @@ export class AppModel {
         this.sendState.value = { kind: "idle" };
       }
       this.ownSendCapacityReason.value = false;
+    });
+  }
+
+  private releaseOwnSends(ids: Iterable<string> = this.ownSendHolds.keys()): void {
+    batch(() => {
+      for (const id of ids) {
+        const release = this.ownSendHolds.peek(id);
+        this.ownSendHolds.delete(id);
+        release?.();
+      }
     });
   }
 
@@ -1338,6 +1375,14 @@ export class AppModel {
     this.ownSendCapacityReason.value=false;
     const owner = this.data.owner.peek(), scope = "history";
     if (owner.state !== "connected") return false;
+    if (!old) {
+      const release = this.ownSendHolds.pin(operationId);
+      if (!this.ownSendHolds.set(operationId, release, 512 + retainedStringBytes(threadId) + retainedStringBytes(operationId) + retainedStringBytes(text))) {
+        release();
+        this.ownSendCapacityReason.value = true;
+        return false;
+      }
+    }
     const current = () => {
       const now = this.data.owner.peek();
       return this.handle.peek() === handle && this.route.peek() === route &&

@@ -139,3 +139,76 @@ export class RetainedBudget {
     });
   }
 }
+
+/** Keyed retained payloads. Pins are leases of a key, including while it loads. */
+export class RetainedMap<K, V> {
+  private readonly entries = new Map<K, { value: V; hold: RetainedReservation }>();
+  private readonly pins = new Map<K, { count: number; release?: () => void }>();
+  private readonly version = signal(0);
+
+  constructor(private readonly budget: RetainedBudget, private readonly evicted?: (key: K, value: V) => void) {}
+
+  get(key: K): V | undefined { this.version.value; return this.peek(key); }
+  peek(key: K): V | undefined { return this.entries.get(key)?.value; }
+  keys(): IterableIterator<K> { return this.entries.keys(); }
+  touch(key: K): void { this.entries.get(key)?.hold.touch(); }
+
+  set(key: K, value: V, bytes: number): boolean {
+    return batch(() => {
+      const existing = this.entries.get(key);
+      if (existing) {
+        if (!existing.hold.resize(bytes)) return false;
+        existing.value = value;
+      } else {
+        const hold = this.budget.reserve(bytes, () => {
+          const evicted = this.entries.get(key);
+          if (!evicted) return;
+          this.entries.delete(key);
+          this.version.value++;
+          this.evicted?.(key, evicted.value);
+        });
+        if (!hold) return false;
+        this.entries.set(key, { value, hold });
+        const pin = this.pins.get(key);
+        if (pin) pin.release = hold.pin();
+      }
+      this.version.value++;
+      return true;
+    });
+  }
+
+  delete(key: K): void {
+    batch(() => {
+      const entry = this.entries.get(key);
+      if (!entry) return;
+      this.entries.delete(key);
+      entry.hold.release();
+      const pin = this.pins.get(key);
+      if (pin) pin.release = undefined;
+      this.version.value++;
+    });
+  }
+
+  pin(key: K): () => void {
+    return batch(() => {
+      const pin = this.pins.get(key) ?? { count: 0, release: this.entries.get(key)?.hold.pin() };
+      this.pins.set(key, pin);
+      pin.count++;
+      let closed = false;
+      return () => batch(() => {
+        if (closed) return;
+        closed = true;
+        if (--pin.count || this.pins.get(key) !== pin) return;
+        this.pins.delete(key);
+        pin.release?.();
+      });
+    });
+  }
+
+  clear(): void {
+    batch(() => {
+      for (const key of this.entries.keys()) this.delete(key);
+      this.pins.clear();
+    });
+  }
+}

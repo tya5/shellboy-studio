@@ -371,6 +371,7 @@ export function App({ context }: { context: DesignContext }) {
             <CoreBanner model={model} />
             {conn === "ownerDown" && !model.data.coreManagement.value ? <Notice tone="wait">{t("banner.ownerDown")}</Notice> : null}
             {desktopDiagnostic ? <Notice tone="wait">{desktopDiagnostic}</Notice> : null}
+            {model.threadOpenError.value ? <Notice tone="wait">{model.threadOpenError.value}</Notice> : null}
             {model.actionError.value ? <Notice tone={model.actionError.value.kind === "error" ? "bad" : undefined}>{model.actionError.value.text}</Notice> : null}
             {tagEditorId ? <ThreadTagEditor model={model} threadId={tagEditorId} /> : null}
             {movePickerOpen ? <ThreadMovePicker model={model} /> : null}
