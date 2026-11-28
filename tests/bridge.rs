@@ -432,6 +432,59 @@ async fn a_lost_websocket_announcement_does_not_undo_or_repeat_the_owner_write()
 }
 
 #[tokio::test]
+#[ignore = "requires Node and npm ci in web; runs the production Link and escrow against this gateway"]
+async fn lost_gateway_announcement_reaches_client_escrow() {
+    use shellboy::protocol::Command;
+    let applied = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (owner, events_tx) = mock({
+        let applied = applied.clone();
+        move |command| match command {
+            Command::ThreadGet(_) => Some(json!({"thread_id":"t","title":"Test Thread","cwd":"/"})),
+            Command::MessageSend(args) => {
+                applied.lock().unwrap().push(args.text.clone());
+                Some(json!({"thread_id":"t","message_id":"written-once","delivery_status":"held"}))
+            }
+            Command::HistoryWindow(_) => {
+                Some(json!({"thread_id":"t", "revision":1, "items":[], "total":0}))
+            }
+            _ => list_handler(command),
+        }
+    });
+    events_tx
+        .send(events("inst1", "baseline", "first", &[], false))
+        .unwrap();
+    let (addr, state, cancel) = start(owner, false).await;
+    let cookie = login(addr, &state).await;
+    let mut command = tokio::process::Command::new("node");
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        command
+            .kill_on_drop(true)
+            .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/web"))
+            .args([
+                "node_modules/vitest/vitest.mjs",
+                "run",
+                "ui-core/test/gateway-escrow.test.mjs",
+            ])
+            .env("STUDIO_ESCROW_ORIGIN", format!("http://{addr}"))
+            .env("STUDIO_ESCROW_COOKIE", cookie)
+            .output(),
+    )
+    .await;
+    cancel.cancel();
+    let output = result
+        .expect("client witness watchdog")
+        .expect("start Node");
+    assert!(
+        output.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(*applied.lock().unwrap(), ["This was applied once"]);
+}
+
+#[tokio::test]
 async fn rejected_requests_do_not_echo_input_in_decode_errors() {
     let (owner, _tx) = mock(list_handler);
     let (addr, state, cancel) = start(owner.clone(), false).await;

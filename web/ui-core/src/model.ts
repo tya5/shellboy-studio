@@ -556,11 +556,12 @@ export class AppModel {
     }));
     this.disposers.push(effect(() => {
       this.route.value; this.handle.value; this.data.owner.value;
-      if (!this.ownSendCurrent?.()) {
-        this.releaseOwnSends();
-        if (this.acceptedOwnMessages.peek().length) this.acceptedOwnMessages.value = [];
-      }
-      if (this.pendingOwnMessage.peek() && !this.ownSendCurrent?.()) {
+      if (this.ownSendCurrent?.()) return;
+      const pending = this.pendingOwnMessage.peek();
+      const held = pending?.phase === "sending" || pending?.phase === "unconfirmed";
+      this.releaseOwnSends([...this.ownSendHolds.keys()].filter(key => !held || key !== pending.operationId));
+      if (this.acceptedOwnMessages.peek().length) this.acceptedOwnMessages.value = [];
+      if (pending && !held) {
         this.pendingOwnMessage.value = undefined; this.ownSendCapacityReason.value = false; this.sendState.value = {kind:"idle"};
       }
     }));
@@ -774,12 +775,12 @@ export class AppModel {
     const active = this.selectedId.peek();
     const route = this.route.peek();
     const accepted = this.acceptedOwnMessages.peek();
-    this.releaseOwnSends([...accepted, ...(this.pendingOwnMessage.peek() ? [this.pendingOwnMessage.peek()!] : [])].filter(message => deleted.has(message.threadId)).map(message => message.operationId));
+    this.releaseOwnSends([...accepted, ...(this.pendingOwnMessage.peek()?.phase === "failed" ? [this.pendingOwnMessage.peek()!] : [])].filter(message => deleted.has(message.threadId)).map(message => message.operationId));
     if (accepted.some(message => deleted.has(message.threadId))) {
       this.acceptedOwnMessages.value = accepted.filter(message => !deleted.has(message.threadId));
     }
     const pending = this.pendingOwnMessage.peek();
-    if (pending && deleted.has(pending.threadId)) {
+    if (pending?.phase === "failed" && deleted.has(pending.threadId)) {
       this.pendingOwnMessage.value = undefined;
       this.ownSendCapacityReason.value = false;
       this.sendState.value = { kind: "idle" };
@@ -1272,10 +1273,9 @@ export class AppModel {
     const pending = this.pendingOwnMessage.peek();
     if (!pending || (original && original !== pending) || pending.phase !== "unconfirmed" || !pending.receiptId) return false;
     const current = this.ownSendCurrent;
-    if (!current?.() || this.selectedId.value !== pending.threadId) return false;
-    const receipt = await this.ops.sendReceipt(pending.receiptId);
-    if (this.pendingOwnMessage.peek() !== pending || !current() || this.selectedId.value !== pending.threadId) return false;
-    if (!receipt.ok || receipt.value.thread_id !== pending.threadId) return false;
+    const receipt = await this.ops.sendReceipt(pending.receiptId, pending.threadId);
+    if (this.pendingOwnMessage.peek() !== pending || !receipt.ok) return false;
+    if (!current?.()) return this.discardUnconfirmed();
     this.publishOwnSend(pending, receipt.value);
     return true;
   }
@@ -1415,21 +1415,23 @@ export class AppModel {
       return false;
     }
     const out = await this.ops.messageSend({ thread_id: threadId, text, deliver: "next" }, old?.phase === "failed" ? old.receiptId : undefined, announced => {
-      if (!current() || this.pendingOwnMessage.peek() !== originalPlainOperation) return;
+      if (this.pendingOwnMessage.peek() !== originalPlainOperation) return;
       originalPlainOperation = { ...originalPlainOperation!, receiptId: announced };
       this.pendingOwnMessage.value = originalPlainOperation;
     });
-    if (!current() || this.pendingOwnMessage.peek() !== originalPlainOperation) return false;
-    if (out.ok && out.value.thread_id === threadId) {
+    if (!originalPlainOperation || this.pendingOwnMessage.peek() !== originalPlainOperation) return false;
+    if (out.ok && current()) {
       this.publishOwnSend(originalPlainOperation, out.value, out.ownerOperationId);
       return true;
     }
-    if (out.ok) {
-      this.pendingOwnMessage.value = {...originalPlainOperation,phase:"failed"};
-      this.sendState.value = {kind:"failed",message:"Message acceptance belongs to a different Thread"};
+    const uncertain = !out.ok && (out.error.kind === "unconfirmed" || out.error.kind === "invalid_response");
+    if (!current() && !uncertain) {
+      this.releaseOwnSends([operationId]);
+      this.pendingOwnMessage.value = undefined;
+      this.sendState.value = { kind: "idle" };
       return false;
     }
-    const uncertain = out.error.kind === "unconfirmed";
+    if (out.ok) return false;
     this.pendingOwnMessage.value = {...originalPlainOperation,phase:uncertain?"unconfirmed":"failed"};
     this.sendState.value = uncertain
       ? { kind: "unconfirmed", operationId, text }

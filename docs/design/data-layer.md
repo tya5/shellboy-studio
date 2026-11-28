@@ -50,8 +50,10 @@ The Activity panel observes the open Thread through `store.ts`. One coalesced re
   Link owns the announced ID and never substitutes an ID from a response or error payload. A known-ID uncertain result allows
   only read-only `operation.get` checks decoded by the original command; an inconclusive lookup
   leaves the attempt unchanged. Send acceptance uses the same escrow publication and History
-  retirement whether it comes from a normal reply or a receipt. If no ID was announced, Send,
-  branch actions, and Inbox actions retain their input and offer an explicit new attempt or Discard. It never retries automatically or promises deduplication. `human` and
+  retirement whether it comes from a normal reply or a receipt in the current conversation.
+  Discard is local, including after an owner change or when a question leaves the Inbox list.
+  If no ID was announced, a new attempt requires explicit action and write eligibility.
+  Studio never retries automatically or promises deduplication. `human` and
   `sender_label` are set by the bridge, not by the data layer.
 
 ## Scale

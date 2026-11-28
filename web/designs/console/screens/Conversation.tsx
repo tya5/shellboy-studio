@@ -328,7 +328,7 @@ function OwnSendContent({model,snapshot,plan,trailing,openThreadSettings}: {mode
   const projection = useMemo(() => projectionFromDisplayPlan(plan), [plan.entries, plan.sequence, plan.workGroups]);
   const renderLocal=(message:import("../../../ui-core/src/model").PendingOwnMessage | Extract<import("../../../ui-core/src/own-send-presentation").PositionedOwnSendRow,{kind:"live"}>)=> { if ("kind" in message) { const fact = outputLimitNoticeFacts(message.outputLimit); return fact ? <OutputLimitNotice model={model} fact={fact} openThreadSettings={openThreadSettings} /> : null; } return <aside data-pending-own-message={message.operationId} data-pending-phase={message.phase}><Message bot={false} who={model.t.value("convo.you")} text={message.text} at={model.t.value(message.phase === "sending" || message.phase === "accepted" ? "composer.pending.waiting" : `composer.pending.${message.phase}`)} copyLabel={model.t.value("code.copy")} copiedLabel={model.t.value("code.copied")}/>
     {message.heldAtAcceptance ? <div class="caption muted"><OwnerDiagnostic t={model.t.value} code="held" message={model.t.value("diagnostic.heldAtAcceptance")} hint={message.heldAtAcceptance.hint} operationId={message.heldAtAcceptance.operationId} /></div> : null}
-    {message.phase==="failed"||message.phase==="unconfirmed"?<><Button variant="ghost" disabled={!model.canResend(message)} onClick={()=>void model.resend(message)}>{model.t.value("action.retry")}</Button>{!model.canResend(message)?<span class="caption">{model.t.value("composer.retryUnavailable")}</span>:null}</>:null}</aside>; };
+    {message.phase==="failed"?<><Button variant="ghost" disabled={!model.canResend(message)} onClick={()=>void model.resend(message)}>{model.t.value("action.retry")}</Button>{!model.canResend(message)?<span class="caption">{model.t.value("composer.retryUnavailable")}</span>:null}</>:null}</aside>; };
   return <SavedConversationItems model={model} projection={projection} displayPlan={plan} nodes={snapshot.rows}
     localRegion={plan.localRegion.tailRows.length?{kind:"unqualified",tailRows:plan.localRegion.tailRows,renderRow:renderLocal}:undefined}
     trailing={trailing} openThreadSettings={openThreadSettings}/>;
@@ -1120,13 +1120,13 @@ export function Conversation({ model, panelCollapsed = false, rightPanelWidth, o
             <Button variant="primary" onClick={() => void model.createThread()}>{t("action.new")}</Button>
           </EmptyState>}
         <ConversationStatus key="permanent-conversation-status" model={model} />
+        {send.kind === "unconfirmed" ? (
+          <Notice tone="wait" actions={<><Button variant="warn" disabled={hasSendReceipt ? false : !model.canResend(pendingOwn)} onClick={() => void (hasSendReceipt ? model.checkSendReceipt(pendingOwn) : model.resend(pendingOwn))}>{hasSendReceipt ? t("composer.checkReceipt") : t("composer.retry")}</Button><Button variant="outline" onClick={() => model.discardUnconfirmed()}>{t("composer.discard")}</Button></>}>
+            {t("composer.unconfirmed")}{!hasSendReceipt && !model.canResend()?<div>{t("composer.retryUnavailable")}</div>:null}
+          </Notice>
+        ) : null}
         {handle ? <div class="dock">
           {send.kind === "failed" ? <Notice tone="bad" actions={send.configuration ? <ConnectionRecovery model={model} /> : undefined}><OwnerDiagnostic t={t} {...send.diagnostic} message={t("composer.failed", { message: send.message })} /></Notice> : null}
-          {send.kind === "unconfirmed" ? (
-            <Notice tone="wait" actions={<><Button variant="warn" disabled={hasSendReceipt ? false : !model.canResend(pendingOwn)} onClick={() => void (hasSendReceipt ? model.checkSendReceipt(pendingOwn) : model.resend(pendingOwn))}>{hasSendReceipt ? t("composer.checkReceipt") : t("composer.retry")}</Button><Button variant="outline" onClick={() => model.discardUnconfirmed()}>{t("composer.discard")}</Button></>}>
-              {t("composer.unconfirmed")}{!hasSendReceipt && !model.canResend()?<div>{t("composer.retryUnavailable")}</div>:null}
-            </Notice>
-          ) : null}
           <Composer
             label={t("composer.label")}
             placeholder={t("composer.placeholder")}

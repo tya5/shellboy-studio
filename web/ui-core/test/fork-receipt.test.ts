@@ -173,3 +173,41 @@ it.each(["fork", "rewind"] as const)("%s joins an in-flight mutation and explici
     expect(f.t.calls("message.send")).toHaveLength(0);
   } finally { f.link.stop(); }
 });
+
+it("discards an unannounced fork locally after owner replacement and allows another target", async () => {
+  const f = fixture();
+  f.t.announce = () => {};
+  const lost = f.b.forkAt(f.target, "held text");
+  f.t.drop(); await lost; f.t.open(); f.change("replacement");
+  const next = { ...f.target, nodeId: "next-point" };
+  f.b.target.value = next;
+  expect(f.b.heldActions()).toMatchObject([{ kind: "fork", text: "held text", choice: undefined }]);
+  f.b.recover("fork", f.target, true);
+  expect(f.b.heldActions()).toEqual([]);
+  const fresh = f.b.forkAt(next);
+  const call = f.t.calls("thread.fork").at(-1)!;
+  expect(call.args).toEqual({ thread_id: next.threadId, node_id: next.nodeId });
+  f.t.ok(call.id, child); await fresh;
+  f.link.stop();
+});
+
+it("checks a follow-up receipt against the fork's destination, not any accepted Send", async () => {
+  const f = fixture();
+  const fork = f.b.forkAt(f.target, "held follow-up");
+  f.t.ok(f.t.calls("thread.fork")[0]!.id, child); await flush();
+  const send = f.t.calls("message.send")[0]!, id = receiptId(f.t, send)!;
+  f.t.drop(); await fork; f.t.open();
+  for (const destination of ["wrong-thread", child.thread_id]) {
+    expect(f.b.heldActions()).toMatchObject([{ kind: "fork", choice: "check" }]);
+    const checking = f.b.recover("fork", f.target);
+    await flush();
+    const read = f.t.calls("operation.get").at(-1)!;
+    f.t.okRaw(read.id, { operation_id: id, instance_id: "a", created_at: "date", current_instance: true,
+      state: "completed", replay_policy: "return_saved_outcome", targets: {}, result_uncertain: false, result_expired: false,
+      outcome: { thread_id: destination, message_id: "accepted" } });
+    await checking;
+    expect(f.t.calls("message.send")).toHaveLength(1);
+  }
+  expect(f.b.heldActions()).toEqual([]);
+  f.link.stop();
+});

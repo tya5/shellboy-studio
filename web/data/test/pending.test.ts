@@ -305,6 +305,10 @@ it("checks the exact Inbox receipt repeatedly after busy and malformed results, 
   f.t.announce(original.id, "original-owner:receipt");
   f.t.ownerError(original.id, "delivery_unconfirmed", "unconfirmed", { request_may_have_been_applied: true });
   expect((await answer).ok).toBe(false);
+  await reread(f);
+  f.t.ok(humanCalls(f).at(-1)!.id, { items: [] }); await flush();
+  expect(f.inbox.items.value).toEqual([]);
+  expect(f.inbox.held()).toMatchObject([{ id: "h", text: "exact text", choice: "check" }]);
   for (const result of ["busy", "malformed", "accepted"] as const) {
     expect(f.inbox.recovery("h")).toBe("check");
     const checking = f.inbox.recover("h"), read = f.t.calls("operation.get").at(-1)!;
@@ -316,6 +320,7 @@ it("checks the exact Inbox receipt repeatedly after busy and malformed results, 
     expect((await checking).ok).toBe(result === "accepted");
     expect(f.t.calls("message.reply")).toHaveLength(1);
   }
+  expect(f.inbox.held()).toEqual([]);
   f.close();
 });
 it.each(["owner","query"])("page-two completion reset callback %s change cannot be recaptured as a fresh first-page intent",async transition=>{
