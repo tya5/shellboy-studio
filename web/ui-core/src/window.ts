@@ -125,6 +125,7 @@ export class ConversationWindow {
   private buckets = new Map<number, Bucket>();
   private heights = new Heights();
   private revision: number | undefined;
+  private invalidated = false;
   private tailKnown: { ordinal: number; nodeId: string } | undefined;
   private epoch = 0;
   private disposed = false;
@@ -188,8 +189,8 @@ export class ConversationWindow {
 
   /** Only saved rows cross the view lifetime; publication leases and live state do not. */
   seed(): WindowSeed | undefined {
-    const accepted = this.acceptedView.peek();
-    if (this.disposed || accepted.pending || accepted.revision !== this.revision || accepted.total !== this.total) return;
+    if (this.disposed || this.invalidated || this.revision === undefined) return;
+    const range = this.renderRange();
     const buckets = this.buckets;
     this.buckets = new Map();
     for (const [index, bucket] of buckets) {
@@ -199,7 +200,7 @@ export class ConversationWindow {
       unpin?.();
     }
     return { buckets, retained: this.retainedBuckets, anchor: this.lastAnchor, following: this.following.peek(),
-      range: accepted.range, total: accepted.total, revision: accepted.revision, bytes: 256 };
+      range, total: this.total, revision: this.revision, bytes: 256 };
   }
 
   start(seed: WindowSeed): void {
@@ -209,17 +210,9 @@ export class ConversationWindow {
     this.retainedBuckets = seed.retained;
     for (const [index, bucket] of buckets) this.bindBucket(index, bucket, buckets);
     const rows: HistoryItem[] = [];
-    let range = seed.range;
-    if (range) {
-      const center = Math.min(range.last, Math.max(range.first, seed.anchor?.ordinal ?? range.last));
-      const rowAt = (ordinal: number) => buckets.get(Math.floor(ordinal / WINDOW_NODES))?.items[ordinal % WINDOW_NODES];
-      let first = center, last = center;
-      while (first > range.first && rowAt(first - 1)?.node_id) first--;
-      while (last < range.last && rowAt(last + 1)?.node_id) last++;
-      if (rowAt(center)?.node_id) {
-        for (let ordinal = first; ordinal <= last; ordinal++) rows.push(rowAt(ordinal)!);
-        range = { first, last };
-      } else range = undefined;
+    const range = this.renderRange(buckets, seed.anchor?.ordinal, seed.total);
+    if (range) for (let ordinal = range.first; ordinal <= range.last; ordinal++) {
+      rows.push(buckets.get(Math.floor(ordinal / WINDOW_NODES))!.items[ordinal % WINDOW_NODES]!);
     }
     const snapshot = this.snapshotForSelection({ generation: this.nextAcceptedGeneration(), epoch: this.epoch, rows, range,
       total: seed.total, revision: seed.revision, pending: false }, capability);
@@ -240,10 +233,8 @@ export class ConversationWindow {
     }
     this.status.value = "ready";
     this.updateBucketPins();
-    if (seed.range && !range) {
-      this.wanted.add(Math.floor((seed.anchor?.ordinal ?? seed.range.last) / WINDOW_NODES));
-      this.pump();
-    }
+    const ordinal = seed.anchor?.ordinal ?? seed.range?.last;
+    if (ordinal !== undefined && !this.isLoaded(ordinal)) this.admitBucket(Math.floor(ordinal / WINDOW_NODES));
     this.version.value++;
   }
 
@@ -301,19 +292,18 @@ export class ConversationWindow {
     return lastVisible;
   }
   /** The contiguous loaded run around the current anchor, or the newest loaded run. */
-  renderRange(): { first: number; last: number } | undefined {
-    if (!this.buckets.size) return undefined;
-    const candidate = this.lastAnchor?.ordinal;
-    let ordinal = candidate !== undefined && this.isLoaded(candidate) ? candidate : -1;
+  renderRange(buckets = this.buckets, candidate = this.lastAnchor?.ordinal, total = this.total): { first: number; last: number } | undefined {
+    const loaded = (i: number) => buckets.get(Math.floor(i / WINDOW_NODES))?.items[i % WINDOW_NODES] !== undefined;
+    let ordinal = candidate !== undefined && loaded(candidate) ? candidate : -1;
     if (ordinal < 0) {
-      for (const [bucket, held] of this.buckets)
+      for (const [bucket, held] of buckets)
         for (let i = 0; i < held.items.length; i++)
           if (held.items[i] !== undefined) ordinal = Math.max(ordinal, bucket * WINDOW_NODES + i);
     }
     if (ordinal < 0) return undefined;
     let first = ordinal, last = ordinal;
-    while (first > 0 && this.isLoaded(first - 1)) first--;
-    while (last + 1 < this.total && this.isLoaded(last + 1)) last++;
+    while (first > 0 && loaded(first - 1)) first--;
+    while (last + 1 < total && loaded(last + 1)) last++;
     return { first, last };
   }
   /** The scroll offset as last told or corrected. */
@@ -599,6 +589,7 @@ export class ConversationWindow {
       this.buckets = buckets;
       this.total = candidate.publication.snapshot.total;
       this.revision = candidate.publication.snapshot.revision;
+      this.invalidated = false;
       geometry();
     });
   }
@@ -626,7 +617,9 @@ export class ConversationWindow {
   }
 
   private async refreshSelection(minimumRevision:number, rewrite = false):Promise<void>{
-    if(this.disposed||this.tailCancel||this.verifying)return;
+    if(this.disposed)return;
+    this.invalidated ||= rewrite || minimumRevision !== this.revision;
+    if(this.tailCancel||this.verifying)return;
     const expected=this.acceptedView.peek(),capability=this.acceptedView.currentCapability,epoch=this.epoch;
     if(!this.acceptedView.isCurrent(expected))return;
     const startIdentity=this.acceptedInput?.ref===expected?this.acceptedInput.identity:undefined;

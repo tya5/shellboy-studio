@@ -11,7 +11,7 @@ type Section<T, H> = { items: readonly T[]; header?: H; cursor?: string; loading
 export type HintSource = string | ((notify: () => void) => Handle);
 
 type PageSet = { scope: string; reusable: boolean; owner: ReturnType<ShellboyData["owner"]["peek"]>;
-  generation: number; keys: Set<string>; dirty: boolean; watch?: Handle };
+  generation: number; depth: number; keys: Set<string>; dirty: boolean; watch?: Handle };
 
 /** One visible section. Each hint rebuilds the loaded prefix before publishing it. */
 export class PageRun<T, H = never> {
@@ -32,7 +32,7 @@ export class PageRun<T, H = never> {
     });
   }
 
-  private pageKey(set: PageSet, cursor?: string): string { return JSON.stringify([set.scope, set.generation, cursor]); }
+  private pageKey(set: PageSet, cursor: string | undefined, generation: number): string { return JSON.stringify([set.scope, generation, cursor]); }
 
   observe(hints: HintSource, load: Load<T, H>, scope = typeof hints === "string" ? hints : undefined): () => void {
     if (this.session) this.leave(this.session);
@@ -40,7 +40,7 @@ export class PageRun<T, H = never> {
     const id = scope ?? `@${++this.generation}`;
     let set = this.scopes.get(id);
     if (set && set.owner !== owner) { this.drop(set); set = undefined; }
-    set ??= { scope: id, reusable: scope !== undefined, owner, generation: ++this.generation, keys: new Set(), dirty: false };
+    set ??= { scope: id, reusable: scope !== undefined, owner, generation: ++this.generation, depth: 1, keys: new Set(), dirty: false };
     const saved = set;
     const notify = () => {
       if (this.session?.set !== saved) { this.drop(saved); return; }
@@ -53,31 +53,8 @@ export class PageRun<T, H = never> {
     saved.watch = watch;
     this.scopes.set(id, saved);
     const session = this.session = { load, set: saved, keys: [], rerun: false };
-    this.restore(session);
+    void this.read();
     return () => { if (this.session === session) this.leave(session); };
-  }
-
-  private restore(session: NonNullable<PageRun<T, H>["session"]>): void {
-    const items: T[] = [];
-    let cursor: string | undefined;
-    let header: H | undefined;
-    const keys = new Set<string>();
-    do {
-      const key = this.pageKey(session.set, cursor);
-      const entry = this.retained.peek(key);
-      if (!entry || keys.has(key)) break;
-      if (!keys.size) header = entry.header;
-      keys.add(key);
-      this.retained.touch(key);
-      for (const row of entry.page.items) items.push(row);
-      cursor = entry.page.next_cursor;
-    } while (cursor !== undefined);
-    session.keys = [...keys];
-    batch(() => {
-      this.retained.select(keys);
-      this.stateSignal.value = { items, header, cursor, loading: false, loaded: keys.size > 0, complete: keys.size > 0 && cursor === undefined };
-    });
-    if (!keys.size || session.set.dirty) void this.read();
   }
 
   close(): void {
@@ -117,7 +94,9 @@ export class PageRun<T, H = never> {
     const cancel = new Cancel();
     session.read = cancel;
     const previous = this.stateSignal.peek();
-    const generation = appendCursor === undefined ? ++this.generation : session.set.generation;
+    const { set } = session;
+    const replace = appendCursor === undefined && set.dirty;
+    const generation = replace ? ++this.generation : set.generation;
     this.stateSignal.value = { ...previous, loading: true,
       loadingMore: appendCursor !== undefined, error: undefined };
     const current = () => this.session === session && session.read === cancel && this.data.owner.peek() === session.set.owner;
@@ -133,17 +112,32 @@ export class PageRun<T, H = never> {
     });
     const removeCancel = cancel.add(release);
     let header = appendCursor === undefined ? undefined : previous.header;
-    const pages = appendCursor === undefined ? Math.max(1, session.keys.length) : 1;
+    const pages = appendCursor === undefined ? set.depth : 1;
     const fail = (error: OpError, invalidateCursor: boolean) => {
       release();
       session.read = undefined;
       this.stateSignal.value = { ...previous, cursor: invalidateCursor ? undefined : previous.cursor, complete: false, loading: false, loadingMore: false, error };
       this.rerunIfNeeded(session);
     };
+    const publish = (error: OpError | undefined, next: string | undefined) => batch(() => {
+      if (replace) {
+        for (const key of set.keys) this.retained.delete(key);
+        set.keys.clear();
+        set.generation = generation;
+        set.dirty = session.rerun;
+      }
+      if (appendCursor === undefined) session.keys.length = 0;
+      for (const key of staged.splice(0)) { session.keys.push(key); set.keys.add(key); }
+      set.depth = Math.max(set.depth, session.keys.length);
+      this.retained.select(new Set(session.keys));
+      session.read = undefined;
+      this.stateSignal.value = { items, header, loading: false, loadingMore: false, loaded: true, cursor: next, capped: !!error, complete: !error && next === undefined, error };
+    });
     try {
       for (let i = 0; i < pages; i++) {
         if (cursor !== undefined) cursors.add(cursor);
-        const key = JSON.stringify([session.set.scope, generation, cursor]);
+        const input = cursor;
+        const key = this.pageKey(set, input, generation);
         const cached = this.retained.peek(key);
         const result = cached ? { ok: true as const, value: cached } : await session.load(cursor, cancel);
         if (!current()) return;
@@ -167,10 +161,10 @@ export class PageRun<T, H = never> {
         const pin = this.retained.pin(key);
         if (!cached && !this.retained.set(key, result.value, bytes)) {
           pin();
-          release();
-          session.read = undefined;
-          this.stateSignal.value = { ...previous, capped: true, complete: false, loading: false, loadingMore: false,
+          if (staged.length) publish({ kind: "busy", message: "Retained data budget is full" }, input);
+          else this.stateSignal.value = { ...previous, capped: true, complete: false, loading: false, loadingMore: false,
             error: { kind: "busy", message: "Retained data budget is full" } };
+          session.read = undefined;
           return;
         }
         staged.push(key);
@@ -178,19 +172,7 @@ export class PageRun<T, H = never> {
         for (const row of page.items) { ids.add(this.key(row)); items.push(row); }
         if (cursor === undefined) break;
       }
-      batch(() => {
-        if (appendCursor === undefined) {
-          for (const key of session.set.keys) this.retained.delete(key);
-          session.set.keys.clear();
-          session.keys.length = 0;
-          session.set.generation = generation;
-          session.set.dirty = session.rerun;
-        }
-        for (const key of staged.splice(0)) { session.keys.push(key); session.set.keys.add(key); }
-        this.retained.select(new Set(session.keys));
-        session.read = undefined;
-        this.stateSignal.value = { items, ...(header === undefined ? {} : { header }), loading: false, loadingMore: false, loaded: true, cursor, capped: false, complete: cursor === undefined };
-      });
+      publish(undefined, cursor);
       this.rerunIfNeeded(session);
     } finally { removeCancel(); release(); }
   }

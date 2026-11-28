@@ -659,6 +659,24 @@ describe("live text preview", () => {
     expect(h.preview.value).toMatchObject({ text: "abcdef", incomplete: false });
   });
 
+  it("settles an already-held attempt after terminal dedup runs out of budget", async () => {
+    const { t, h, f, data } = await open();
+    t.push(live([d(0, "held")]));
+    f.frame();
+    const pinned = data.retainedBudget.usage.peek().pinned;
+    expect(h.handoff.peek()).toHaveLength(1);
+    data.retainedBudget.setLimit(pinned);
+    t.push({ t: "attempt_end", thread_id: "a", attempt_id: "unheld", outcome: "not_adopted", seq: 1 });
+    expect(h.handoffOverflow.peek()).toBe(true);
+    const attempt = h.handoff.peek()[0]!.attemptId;
+    t.push({ t: "attempt_end", thread_id: "a", attempt_id: attempt, outcome: "not_adopted", seq: 2 });
+    expect(h.handoff.peek()).toEqual([]);
+    expect(data.retainedBudget.usage.peek().pinned).toBeLessThan(pinned);
+    t.push(live([d(0, "late")], attempt));
+    f.frame();
+    expect(h.handoff.peek()).toEqual([]);
+  });
+
   it("keeps the admitted preview under byte pressure and reports the gap", async () => {
     const { t, h, f, data } = await open();
     data.retainedBudget.setLimit(4096);

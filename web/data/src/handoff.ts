@@ -91,10 +91,10 @@ export class Handoff {
     });
   }
   end(attemptId: string, outcome: "adopted" | "not_adopted", outputLimit?: AttemptOutputLimit | null): void {
-    if (this.terminalBlocked || this.terminal.peek(attemptId)) return;
-    if (this.terminal.set(attemptId, true, 64 + retainedStringBytes(attemptId))) {
+    if (this.terminal.peek(attemptId)) return;
+    if (!this.terminalBlocked && this.terminal.set(attemptId, true, 64 + retainedStringBytes(attemptId))) {
       this.terminal.pin(attemptId);
-    } else {
+    } else if (!this.terminalBlocked) {
       // Without dedup evidence, accepting a later preview could resurrect this attempt.
       this.terminalBlocked = true;
       this.overflowSig.value = true;
