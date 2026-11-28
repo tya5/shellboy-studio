@@ -666,6 +666,7 @@ function PanelPossessions({ model, platform }: { model: AppModel; platform: Retu
     {state.loading && !state.loaded || state.loadingMore ? <p role="status">{t("panel.attachmentsLoading")}</p> : null}
     {state.error ? <p role="alert">{t("panel.attachmentsFailed")}</p> : null}
     {!state.items.length && !(state.loading && !state.loaded) && !state.error ? <EmptyState compact role="empty.panelAttachments" title={t("panel.empty.attachments")} body={t("panel.empty.attachmentsBody")} /> : null}
+    {state.loadingMore ? <p role="status">{t("common.loading")}</p> : null}
     {state.cursor !== undefined ? <Button disabled={state.loading} onClick={() => model.attachmentSection.more()}>{t("panel.attachmentsMore")}</Button> : null}
   </div>;
 }
@@ -715,12 +716,14 @@ function ContextCommands({ model }: { model: AppModel }) {
   const disconnected = model.data.owner.value.state !== "connected";
   const error = state.error ? t("common.readError", { message: state.error.message })
     : disconnected ? t("contextCommands.listUnavailable") : undefined;
+  const freshnessStatus = [state.stale ? t("work.stale") : undefined, error].filter(Boolean).join(" ");
   return <PanelSection label={t("contextCommands.heading")} count={state.loaded ? state.items.length : undefined}
-    resource={{ value: state.loaded && (state.items.length > 0 || !state.loading) ? state.items : undefined, loading: state.loading, stale: !!state.error && !!state.loaded, error }}
+    resource={{ value: state.loaded ? state.items : undefined, loading: state.loading, stale: !!state.stale, error }}
     partial={state.cursor !== undefined}
-    loadingLabel={t("common.loading")} emptyLabel={t("schedule.none")} unavailableLabel={error}>
+    loadingLabel={t("common.loading")} emptyLabel={t("schedule.none")} unavailableLabel={freshnessStatus}>
     {state.items.map(row => <ListRow key={row.name} id={row.name} title={row.name}
       onSelect={opener => model.openInPanel({ kind: "context-command", id: row.name }, panelFocusReturn(opener), true)} />)}
+    {state.loadingMore ? <p role="status">{t("common.loading")}</p> : null}
     {state.cursor !== undefined ? <Button disabled={state.loading} onClick={() => model.contextCommands.more()}>{t("contextCommands.more")}</Button> : null}
   </PanelSection>;
 }
