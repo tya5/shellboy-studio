@@ -23,7 +23,8 @@ use std::{
 };
 
 pub(super) const MAX_DATA: usize = 8 * 1024 * 1024;
-const MAX_LIST: usize = 1000;
+/// Per-pass entry work for app filesystem reads; see docs/design/apps.md.
+const DATA_SCAN_ENTRIES: usize = 4096;
 pub(super) const WAIT: Duration = Duration::from_secs(25);
 /// How often the one watcher of an app looks at `data/`, while a page is waiting. Fixed: a page open
 /// for weeks, hidden or not, costs one bounded walk a second.
@@ -31,9 +32,6 @@ const WATCH_INTERVAL: Duration = Duration::from_secs(1);
 /// It keeps looking this long after the last wait ends, so a change between two waits isn't missed
 /// by a late first look, and then stops.
 const WATCH_LINGER: Duration = Duration::from_secs(30);
-const WATCH_ENTRIES: usize = 4096;
-const WATCH_DEPTH: usize = 8;
-const MAX_CHANGED: usize = 64;
 
 pub(super) const API_JS: &str = include_str!("api.js");
 pub(super) const UI_CSS: &str = concat!(
@@ -142,18 +140,18 @@ pub struct DataSnapshot {
 /// files of a write in progress. A blocking walk, so it runs on the blocking pool.
 fn scan_data(root: &Path) -> (BTreeMap<String, (u64, Option<SystemTime>)>, bool) {
     let mut files = BTreeMap::new();
-    let mut truncated = false;
-    let mut stack = vec![(root.to_path_buf(), 0usize)];
+    let mut stack = vec![root.to_path_buf()];
     let mut seen = 0usize;
-    while let Some((dir, depth)) = stack.pop() {
+    while let Some(dir) = stack.pop() {
         let Ok(items) = std::fs::read_dir(&dir) else {
             continue;
         };
-        for item in items.flatten() {
+        for item in items {
             seen += 1;
-            if seen > WATCH_ENTRIES {
+            if seen > DATA_SCAN_ENTRIES {
                 return (files, true);
             }
+            let Ok(item) = item else { continue };
             let name = item.file_name();
             if name.to_string_lossy().ends_with(".tmp") && name.to_string_lossy().starts_with('.') {
                 continue;
@@ -162,11 +160,7 @@ fn scan_data(root: &Path) -> (BTreeMap<String, (u64, Option<SystemTime>)>, bool)
                 continue;
             };
             if meta.is_dir() {
-                if depth + 1 < WATCH_DEPTH {
-                    stack.push((item.path(), depth + 1));
-                } else {
-                    truncated = true;
-                }
+                stack.push(item.path());
             } else if let Ok(rel) = item.path().strip_prefix(root) {
                 files.insert(
                     rel.to_string_lossy().replace('\\', "/"),
@@ -175,21 +169,19 @@ fn scan_data(root: &Path) -> (BTreeMap<String, (u64, Option<SystemTime>)>, bool)
             }
         }
     }
-    (files, truncated)
+    (files, false)
 }
 
 fn differences(
     old: &BTreeMap<String, (u64, Option<SystemTime>)>,
     new: &BTreeMap<String, (u64, Option<SystemTime>)>,
 ) -> Vec<String> {
-    let mut out: Vec<String> = new
-        .iter()
+    new.iter()
         .filter(|(k, v)| old.get(*k) != Some(v))
-        .map(|(k, _)| k.clone())
-        .collect();
-    out.extend(old.keys().filter(|k| !new.contains_key(*k)).cloned());
-    out.truncate(MAX_CHANGED);
-    out
+        .map(|(k, _)| k)
+        .chain(old.keys().filter(|k| !new.contains_key(*k)))
+        .cloned()
+        .collect()
 }
 
 fn random() -> String {
@@ -431,10 +423,10 @@ impl<O: Owner> AppHost<O> {
             .await
             .map_err(|e| ("io_failed", e.to_string()))?;
         let mut entries = Vec::new();
-        while let Ok(Some(item)) = dir.next_entry().await {
-            if entries.len() >= MAX_LIST {
+        for _ in 0..DATA_SCAN_ENTRIES {
+            let Ok(Some(item)) = dir.next_entry().await else {
                 break;
-            }
+            };
             let Ok(meta) = item.metadata().await else {
                 continue;
             };

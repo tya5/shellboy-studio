@@ -55,8 +55,8 @@ Every call returns a promise and rejects with an `Error` that has a `code`.
 | `shellboy.app` | `{name, title, thread}`, after `await shellboy.ready` |
 | `shellboy.data.read(path)` | `{exists, text, hash}`, UTF-8, up to 8 MiB |
 | `shellboy.data.write(path, text, {hash})` | `{hash}`. With `hash`, fails with code `conflict` if the file changed since you read it; `hash: null` means it must not exist yet. Without the option, overwrites |
-| `shellboy.data.list(path?)` | `{entries: [{name, dir, size}]}` |
-| `shellboy.data.onChange(fn)` | Calls `fn({paths})` soon after any file in `data/` changes, whoever wrote it: your Thread's shell, the service or the page itself. Returns a function that stops it. Watches up to 4096 entries, 8 folders deep |
+| `shellboy.data.list(path?)` | `{entries: [{name, dir, size}]}`; examines up to 4096 entries in the requested directory |
+| `shellboy.data.onChange(fn)` | Calls `fn({paths})` soon after any file in `data/` changes, whoever wrote it: your Thread's shell, the service or the page itself. Returns a function that stops it. Watches up to 4096 entries across `data/` |
 | `shellboy.thread.send(text, {thread, deliver})` | Sends a message, recorded as from `app:<name>`, not from a person. `deliver` is `next` (default) or `complete`; `now` fails with Shellboy's code `invalid_argument`, passed through unchanged |
 | `shellboy.thread.get(thread?)` | A Thread details object: `thread_id`, `title`, `cwd`, `connection`, `model`, `agents_path`, `shells_count`; optional fields include `run_id`, `turn_id`, `parent_thread_id`, `effort` and `archived_at` |
 | `shellboy.thread.messages({thread, limit, cursor, since})` | `{items, limit, filters, next_cursor?}`, oldest first, as `shellboy history list` returns them |

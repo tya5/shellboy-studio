@@ -5,7 +5,6 @@ use serde_json::Value;
 use shellboy::protocol::{ArtifactGetArgs, ArtifactListArgs, Command};
 use std::path::{Component, Path, PathBuf};
 
-pub const MAX_APPS: usize = 64;
 /// `artifact.list` serves 1 to 32 rows a page (Core's `docs/design/thread-artifacts.md`).
 const LIST_PAGE: u32 = 32;
 const SCHEME: &str = "shellboy-app";

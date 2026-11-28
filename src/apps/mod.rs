@@ -2,7 +2,7 @@
 //! sandboxed iframe with an opaque origin, reaches Shellboy only through the API forwarded by its parent
 //! frame, and never sees the Web UI's token or cookie. See `docs/design/apps.md`.
 //!
-//! Bounds (limits, not performance claims): `catalog::MAX_APPS` hosted (a listing is one Core page of 32 per request); `MAX_SESSIONS` file
+//! Bounds (limits, not performance claims): `MAX_HOSTED_APPS` hosted (a listing is one Core page of 32 per request); `MAX_FILE_SESSIONS` file
 //! sessions, oldest dropped; `CALLS` backend calls at once; owner calls share the bridge's
 //! global semaphore; one hub session per app while `thread.onChange` waits and 30 s after; one lifecycle
 //! task per app while a page waits (data walks only for `data.onChange`). An unused host gives up its slot when a new app needs one.
@@ -30,8 +30,11 @@ pub use host::AppHost;
 
 const GUIDE: &str = include_str!("README.md");
 const CALLS: usize = 4;
-const MAX_SESSIONS: usize = 256;
-const MAX_INSTANCES: usize = 128;
+/// Resident hosts, independent of catalogue paging (apps design: API).
+pub const MAX_HOSTED_APPS: usize = 64;
+/// FIFO file capabilities, not the authenticated session pool (apps design: sandbox).
+const MAX_FILE_SESSIONS: usize = 256;
+const INSTANCE_REGISTRY_BYTES: usize = 8192;
 /// The only file of a static page, and the entry of an app.
 const ENTRY: &str = "index.html";
 
@@ -180,9 +183,9 @@ impl<O: Owner> Apps<O> {
         {
             return Ok((h.clone(), latest));
         }
-        if !hosts.contains_key(name) && hosts.len() >= catalog::MAX_APPS {
+        if !hosts.contains_key(name) && hosts.len() >= MAX_HOSTED_APPS {
             hosts.retain(|_, host| Arc::strong_count(host) > 1);
-            if hosts.len() >= catalog::MAX_APPS {
+            if hosts.len() >= MAX_HOSTED_APPS {
                 return Err(("too_many_apps", "Too many apps are open".to_owned()));
             }
         }
@@ -200,16 +203,16 @@ impl<O: Owner> Apps<O> {
             Err(e) => return Err(("io_failed", e.to_string())),
         };
         let mut bytes = Vec::new();
-        file.take(8193)
+        file.take((INSTANCE_REGISTRY_BYTES + 1) as u64)
             .read_to_end(&mut bytes)
             .await
             .map_err(|e| ("io_failed", e.to_string()))?;
-        if bytes.len() > 8192 {
+        if bytes.len() > INSTANCE_REGISTRY_BYTES {
             return Err(("invalid_instances", "Instance registry is too large".into()));
         }
         let names: Vec<String> =
             serde_json::from_slice(&bytes).map_err(|e| ("invalid_instances", e.to_string()))?;
-        if names.len() > MAX_INSTANCES || names.iter().any(|n| !valid_instance_name(n)) {
+        if names.iter().any(|n| !valid_instance_name(n)) {
             return Err(("invalid_instances", "Invalid instance registry".into()));
         }
         Ok(names)
@@ -225,14 +228,17 @@ impl<O: Owner> Apps<O> {
         if names.iter().any(|n| n == instance) {
             return Ok(json!({"changed": false}));
         }
-        if names.len() >= MAX_INSTANCES {
-            return Err(("too_many_instances", "Too many instances".into()));
-        }
         names.push(instance.to_owned());
         names.sort();
         let path = host.dir.join(".instances.json");
         let tmp = host.dir.join(format!(".{}.tmp", uuid::Uuid::new_v4()));
         let bytes = serde_json::to_vec(&names).map_err(|e| ("io_failed", e.to_string()))?;
+        if bytes.len() > INSTANCE_REGISTRY_BYTES {
+            return Err((
+                "too_many_instances",
+                "Instance registry is too large".into(),
+            ));
+        }
         tokio::fs::write(&tmp, bytes)
             .await
             .map_err(|e| ("io_failed", e.to_string()))?;
@@ -263,7 +269,7 @@ impl<O: Owner> Apps<O> {
         let session = uuid::Uuid::new_v4().simple().to_string();
         {
             let mut sessions = self.sessions.lock().unwrap_or_else(|p| p.into_inner());
-            while sessions.len() >= MAX_SESSIONS {
+            while sessions.len() >= MAX_FILE_SESSIONS {
                 sessions.pop_front();
             }
             sessions.push_back((
