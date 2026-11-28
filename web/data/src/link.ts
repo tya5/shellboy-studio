@@ -194,7 +194,7 @@ export class Link {
     if (!p) return; // cancelled or unknown: discard
     this.inFlight.delete(frame.id);
     this.waiting.delete(frame.id);
-    if (frame.error) p.resolve({ ok: false, error: fromBridgeError(frame.error, p.operationId) });
+    if (frame.error) p.resolve({ ok: false, error: fromBridgeError(frame.error) });
     else if (frame.response) p.resolve({ ok: true, response: frame.response });
     else
       p.resolve({
@@ -216,11 +216,11 @@ export class Link {
       p.resolve({
         ok: false,
         error:
-          p.mutation && p.sent
+          p.mutation && p.operationId !== undefined
             ? {
                 kind: "unconfirmed",
-                message: "connection lost after sending; the mutation may have been applied",
-                ...(p.operationId ? { operationId: p.operationId } : {}),
+                message: "connection lost before the reply; the mutation may have been applied",
+                operationId: p.operationId,
               }
             : { kind: "connection_lost", message: "connection lost before the reply" },
       });

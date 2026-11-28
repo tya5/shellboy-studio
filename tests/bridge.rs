@@ -572,7 +572,7 @@ async fn new_tabs_start_from_the_current_owner_state_and_hear_about_changes() {
         .unwrap();
     let event = next_t(&mut early, "owner").await;
     assert_eq!(event["event"], "connected");
-    assert_eq!(event["owner"]["info"]["instance_id"], "mock-instance");
+    assert_eq!(event["owner"]["info"]["instance_id"], "inst1");
     // Assert the pinned bridge capability list on both connection paths.
     let mut expected = Vec::new();
     if cfg!(feature = "next-shellboy") {
@@ -944,7 +944,6 @@ async fn desktop_restart_follows_owner_transition_for_each_instance() {
     };
     use tokio::sync::{mpsc, watch};
     let (owner, tx) = mock(list_handler);
-    owner.welcome_instances.lock().unwrap().extend(["mock-instance".into(), "attached".into(), "spawned".into()]);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let mut state = app_state(owner, false, addr);

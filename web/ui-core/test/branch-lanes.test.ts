@@ -102,7 +102,7 @@ describe("lane reads", () => {
     const link = new Link(t);
     link.start();
     t.open();
-    const ops = new Operations(link, () => true);
+    const ops = new Operations(link, () => "op", () => true);
     const b = new Branches(ops, undefined, undefined, () => supported);
     b.state.value = { threadId: "lead", loading: false, family: family(), error: undefined };
     return { t, b, reader: b.lanes };

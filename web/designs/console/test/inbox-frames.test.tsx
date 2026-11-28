@@ -1,3 +1,4 @@
+import { RetainedBudget } from "../../../data/src/retained-budget";
 // @vitest-environment happy-dom
 import "@preact/signals";
 import { signal } from "@preact/signals-core";
@@ -64,7 +65,7 @@ it("clears old question content on adapter scope replacement and recovers from e
 
 it("holds the successful page across several RAFs while a real synthetic transport refresh is unanswered", async () => {
   const transport = new FakeTransport(); let sequence = 0;
-  const data = new ShellboyData({ transport });
+  const data = new ShellboyData({ retainedBudget: new RetainedBudget(), transport, newId: () => `synthetic-${++sequence}` });
   const inbox = new HumanInbox(data), list = data.trackThreadList(); data.start(); transport.open();
   transport.push({ t: "hello", bridge_version: "synthetic", data_dir: "/synthetic", owner: connected }); await flush();
   transport.ok(transport.calls("thread.list").find(c => !(c.args as { awaiting?: string }).awaiting)!.id, { items: [] }); await flush();
@@ -88,7 +89,7 @@ it("holds the successful page across several RAFs while a real synthetic transpo
 
 it("cancels the selected human question and waits for the owner hint to remove it", async () => {
   const transport = new FakeTransport(); let sequence = 0;
-  const data = new ShellboyData({ transport });
+  const data = new ShellboyData({ retainedBudget: new RetainedBudget(), transport, newId: () => `cancel-${++sequence}` });
   const inbox = new HumanInbox(data);
   close = () => { inbox.close(); data.stop(); };
   data.start(); transport.open();

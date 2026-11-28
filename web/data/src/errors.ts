@@ -7,7 +7,7 @@ export type OpError =
   /** A read was sent and the socket closed before the reply. Re-read. */
   | { kind: "connection_lost"; message: string }
   /** A mutation was sent and the reply is lost. Check `operation.get` or retry with the same operationId. */
-  | { kind: "unconfirmed"; message: string; operationId?: string }
+  | { kind: "unconfirmed"; message: string; operationId: string }
   /** The data layer's own queue bound or the bridge's `busy`; retry on user action. */
   | { kind: "busy"; message: string }
   /** Failure of the bridge itself (not allowed, invalid call, ...). */
@@ -42,16 +42,8 @@ export const fromApiError = (e: ApiError): OpError => ({
   ...(e.details !== undefined && { details: e.details }),
 });
 
-export function fromBridgeError(e: BridgeError, announcedOperationId?: string): OpError {
+export function fromBridgeError(e: BridgeError): OpError {
   if (e.code === "busy") return { kind: "busy", message: e.message };
-  if (e.owner_error) {
-    const details = e.owner_error.details;
-    if (e.code === "owner_call_unconfirmed" || details && typeof details === "object" && "request_may_have_been_applied" in details && details.request_may_have_been_applied === true) {
-      const facts = details as Record<string, unknown>;
-      const operationId = typeof facts.operation_id === "string" ? facts.operation_id : announcedOperationId;
-      return { kind: "unconfirmed", message: e.owner_error.message, ...(operationId ? { operationId } : {}) };
-    }
-    return fromApiError(e.owner_error);
-  }
+  if (e.owner_error) return fromApiError(e.owner_error);
   return { kind: "bridge", code: e.code, message: e.message };
 }

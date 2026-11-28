@@ -1,3 +1,4 @@
+import { RetainedBudget } from "../src/retained-budget";
 import { effect, type ReadonlySignal, type Signal } from "@preact/signals-core";
 import { describe, expect, it } from "vitest";
 import { ShellboyData } from "../src/store";
@@ -12,7 +13,7 @@ async function fixture() {
   const t = new FakeTransport(); let seq = 0;
   // #96 row reads (active `status`, `thread.list(thread_ids)`) and the #126 Archive band page are not under test here; answer them so they free their slots.
   t.onCall = c => { if (c.command === "status" || (c.command === "thread.list" && ((c.args as { thread_ids?: string[] }).thread_ids || (c.args as { archived?: string }).archived === "only"))) queueMicrotask(() => { if (t.handlers) t.ok(c.id, { items: [] }); }); };
-  const data = new ShellboyData({ transport: t });
+  const data = new ShellboyData({ retainedBudget: new RetainedBudget(), transport: t, newId: () => `uuid-${++seq}` });
   // The Cancel of each human-page read, as the shared page owner hands it to the operation.
   const reads: Cancel[] = []; const messageList = data.operations.messageList.bind(data.operations);
   data.operations.messageList = (args, cursor, read) => { if ("to" in args && read?.cancel) reads.push(read.cancel); return messageList(args, cursor, read); };

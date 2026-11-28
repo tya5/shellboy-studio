@@ -1,9 +1,10 @@
+import { RetainedBudget } from "../../data/src/retained-budget";
 import { describe, expect, it } from "vitest";
 import { GuideRegistration } from "../src/guide-registration";
 import { ShellboyData } from "../../data/src";
 import { FakeTransport, connected, flush } from "../../data/test/harness";
 
-async function setup() { const transport = new FakeTransport(); const data = new ShellboyData({ transport}); data.start(); transport.open(); transport.push({ t: "hello", bridge_version: "test", owner: connected }); await flush(); return { transport, data, guide: new GuideRegistration(data.operations) }; }
+async function setup() { const transport = new FakeTransport(); const data = new ShellboyData({ retainedBudget: new RetainedBudget(), transport, newId: () => "id" }); data.start(); transport.open(); transport.push({ t: "hello", bridge_version: "test", owner: connected }); await flush(); return { transport, data, guide: new GuideRegistration(data.operations) }; }
 function facts(paths?: string[]) { return { file: { valid: true, content_hash: "hash", values: paths === undefined ? {} : { extra_instructions: paths } } }; }
 describe("common instruction pointer", () => {
   it("appends once preserving existing entries, then removes only itself", async () => {
