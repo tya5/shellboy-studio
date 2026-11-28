@@ -511,6 +511,18 @@ describe("Branches screen", () => {
     expect(t.calls("message.send").map(call => call.args)).toEqual([{ thread_id: "fork-1", text: "Try a ring buffer" }]);
   });
 
+  it("completes a whitespace-only fork without offering a follow-up Send", async () => {
+    const { el, point, button, flush, t } = await open();
+    await act(async () => { point("Retries drop the chunks")!.click(); });
+    const field = el.querySelector<HTMLInputElement>(".lanes-actions input")!;
+    await act(async () => { field.value = "   "; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { button("New branch from here")!.click(); });
+    await flush();
+    expect(el.querySelector('[href="#/conversation/fork-1"]')).not.toBeNull();
+    expect(button("Send")).toBeUndefined();
+    expect(t.calls("message.send")).toEqual([]);
+  });
+
   it.each(["applied", "refused", "inconclusive", "discard"] as const)("row 2: known branch receipt %s", async result => {
     const { el, point, button, flush, t, db } = await open();
     const click = async (name: string) => { await act(async () => { button(name)!.click(); }); await flush(); };

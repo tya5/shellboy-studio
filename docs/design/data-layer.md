@@ -51,8 +51,8 @@ The Activity panel observes the open Thread through `store.ts`. One coalesced re
   only read-only `operation.get` checks decoded by the original command; an inconclusive lookup
   leaves the attempt unchanged. Send acceptance uses the same escrow publication and History
   retirement whether it comes from a normal reply or a receipt in the current conversation.
-  For fork and rewind, a point draft transfers to the attempt only when Link writes
-  the request to the socket. A definite branch refusal or authoritative failed
+  Fork and rewind normalize request text once at submission; the attempt takes it
+  only when Link writes the branch request to the socket. A definite branch refusal or authoritative failed
   receipt leaves the text in Branch not sent, with Send again and Discard. The
   attempt never repopulates the draft, including after the form has unmounted.
   A confirmed branch holds its unsent text until explicit Send or Discard. A
