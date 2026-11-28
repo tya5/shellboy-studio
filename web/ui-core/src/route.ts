@@ -1,3 +1,5 @@
+import { validAppInstance } from "../../data/src/app-catalogue";
+export { validAppInstance };
 // Location of the UI, as a fragment. `#token=` belongs to the entry point, not to routing.
 export type ViewName = "conversation" | "inbox" | "analytics" | "settings" | "branches" | "apps" | "setup";
 export const SETTINGS_SECTIONS = ["general", "connections", "compaction", "storage", "index", "agent", "appearance", "studio", "core"] as const;
@@ -22,9 +24,6 @@ export interface Route {
 /** The open Settings section, or the first. A section of another view isn't valid here. */
 export const settingsSection = (route: Route): SettingsSection => SETTINGS_SECTIONS.find((s) => s === route.section) ?? SETTINGS_SECTIONS[0];
 export const analyticsSection = (route: Route): AnalyticsSection => ANALYTICS_SECTIONS.find((s) => s === route.section) ?? ANALYTICS_SECTIONS[0];
-
-/** A single portable path component; keep this aligned with bridge validation. */
-export const validAppInstance = (name: string): boolean => /^[a-zA-Z0-9_-]{1,40}$/.test(name);
 
 export const START_ROUTE: Route = { view: "conversation" };
 
