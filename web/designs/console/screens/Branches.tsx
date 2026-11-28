@@ -70,7 +70,8 @@ function RewindFactsView({ t, facts, lane, ordinal, at }: { t: Translate; facts:
 function PointActions({ model, target, lane, ordinal, at }: { model: AppModel; target: BranchTarget; lane: string; ordinal: number | undefined; at: NodeExcerpt | undefined }) {
   const t = model.t.value;
   const b = model.branches;
-  const [prompt, setPrompt] = useState("");
+  const prompt = b.requestDraft("fork", target);
+  const rewindPrompt = b.requestDraft("rewind", target);
   const rewind = b.rewind.value;
   const fork = b.fork.value;
   const error = b.actionError.value;
@@ -83,6 +84,7 @@ function PointActions({ model, target, lane, ordinal, at }: { model: AppModel; t
       <h3>{t("branches.rewindAsk", { lane, n: ordinal !== undefined ? ordinal + 1 : "?" })}</h3>
       <RewindFactsView t={t} facts={rewind.facts} lane={lane} ordinal={ordinal} at={at} />
       {rewind.kind === "failed" ? <Notice tone="bad">{t("branches.rewindFailed", { message: rewind.error.message })}</Notice> : null}
+      {!rewindHeld && rewindPrompt && <Field label={t("branches.forkRequest")} value={rewindPrompt} onInput={e => b.setRequestDraft("rewind", target, e.currentTarget.value)} />}
       <div class="branch-buttons">
         {!rewindHeld && <Button variant="warn" disabled={rewind.kind === "rewinding"} onClick={() => void b.confirmRewind()}>{t("branches.rewindConfirm", { lane })}</Button>}
         <Button variant="ghost" disabled={rewind.kind === "rewinding"} onClick={() => b.clearActions()}>{t("branches.cancel")}</Button>
@@ -90,9 +92,9 @@ function PointActions({ model, target, lane, ordinal, at }: { model: AppModel; t
     </>;
   }
   return <>
-    {!forkHeld && fork.kind !== "forking" && <Field label={t("branches.forkRequest")} value={prompt} onInput={(e) => setPrompt(e.currentTarget.value)} />}
+    {!forkHeld && fork.kind !== "forking" && <Field label={t("branches.forkRequest")} value={prompt} onInput={(e) => b.setRequestDraft("fork", target, e.currentTarget.value)} />}
     <div class="branch-buttons">
-      {!forkHeld && <Button variant="primary" disabled={fork.kind === "forking"} onClick={() => void b.forkAt(target, prompt, setPrompt)}><Icon role="branch.mark" size="small" />{t("branches.forkHere")}</Button>}
+      {!forkHeld && <Button variant="primary" disabled={fork.kind === "forking"} onClick={() => void b.forkAt(target)}><Icon role="branch.mark" size="small" />{t("branches.forkHere")}</Button>}
       <Button variant="ghost" disabled={rewind.kind === "previewing"} aria-busy={rewind.kind === "previewing" || undefined} onClick={() => void b.previewRewind(target)}>{t("branches.rewindHere", { lane })}</Button>
     </div>
     <p class="caption muted">{t("branches.forkNote", { n: ordinal !== undefined ? ordinal + 1 : "?", lane })}</p>
