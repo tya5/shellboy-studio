@@ -67,14 +67,14 @@ export function SchedulePanel({ model, kind, open, detailId }: {
   const detail = detailId ? resource?.value?.get(detailId) : undefined;
   const target = confirm ? resource?.value?.get(confirm.id) : undefined;
   const title = t(kind === "schedule" ? "schedule.heading" : "service.heading");
-  const notice = feedback ? <p role="alert">{t(feedback.key)}</p> : null;
+  const feedbackLine = feedback ? <p role="alert">{t(feedback.key)}</p> : null;
   const confirmation = confirm ? <WorkSheet open role="alertdialog" dismissOnOutside={false} focusCloseOnOpen title={t("schedule.confirm")} closeLabel={t("threadSettings.cancel")} getReturnFocusTarget={() => confirm.opener.isConnected ? confirm.opener : null} onClose={() => setConfirm(undefined)}>
     <p>{target ? t("schedule.removeCopy", { name: nameOf(target) }) : t("schedule.none")}</p>
     <Button variant="warn" disabled={!target || !current(target.id) || pending !== undefined} onClick={() => { if (target && current(target.id) === target) { setConfirm(undefined); void act(target, "remove"); } }}>{t("schedule.remove")}</Button>
   </WorkSheet> : null;
-  if (open) return <PanelSection className="schedule-section" label={title} count={resource?.value?.size} resource={resource}
+  if (open) return <PanelSection layout={ScheduleLayout} label={title} count={resource?.value?.size} resource={resource}
     loadingLabel={t("common.loading")} emptyLabel={t("schedule.none")} staleLabel={t("schedule.stale")}>
-    {notice}
+    {feedbackLine}
     {[...resource?.value?.values() ?? []].map(row => <ScheduleRow key={row.id} kind={kind}>
       <ListRow id={row.id} title={nameOf(row)} subtitle={kind === "schedule" ? time(row.next, true) : state(row)} onSelect={opener => open(row.id, opener)}>{status(row, false)}</ListRow>
       {controls(row, true)}
@@ -85,7 +85,7 @@ export function SchedulePanel({ model, kind, open, detailId }: {
   const load = resource.stale ? t("schedule.stale") : resource.loading && resource.value === undefined ? t("common.loading") : undefined;
   return <ScheduleLayout>
     {load ? <p class="caption muted" role="status">{load}</p> : null}
-    {notice}
+    {feedbackLine}
     {detail ? <ScheduleDetailLayout>
       <h3>{nameOf(detail)}</h3>
       <KeyValue rows={[
