@@ -685,14 +685,16 @@ latency. No full-path scan or history-list fallback is used.
 
 ### Fork Chain Extension (ADR-F1)
 
-One AppModel-owned fork chain adds at most two receipts to the existing rename,
-archive and rewind slots: four slots/six receipts total. Immutable parent/node/
-normalized text/original owner is reserved before dispatch; identical in-flight
-calls join. Unknown outcomes retain identity and refuse changed payloads.
-Only canonical fork acknowledgement fixes the child; send recovery never forks
-again. Existing owner-generation/invocation guards apply before all new stages,
-projection and refresh. Clear/read/leave preserve receipts but invalidate stale
-projection as appropriate. Opaque diagnostic lookup cannot mark success.
+The AppModel owns drafts per branch point and independent fork/rewind attempts.
+Dispatch transfers the selected draft to its attempt. Definite branch refusal
+or authoritative proof of no commit returns it to the draft, preserving any
+draft already at the point. A confirmed branch with text waits for explicit
+Send or Discard. Follow-up writes use the stored destination and never repeat
+the branch write. Known IDs allow read-only checks; unknown IDs require an
+explicit new dispatch, without losing the previous state if dispatch aborts.
+Owner-generation and view guards fence dispatch and publication; local Discard
+remains available for a settled attempt even if the owner changes. Draft and
+attempt text is pinned in the shared per-tab ledger without an admission limit.
 No persistent reload recovery or real-owner exactly-once guarantee is asserted.
 The existing B12 eight-row/serial-excerpt and bounded-family budgets do not change.
 

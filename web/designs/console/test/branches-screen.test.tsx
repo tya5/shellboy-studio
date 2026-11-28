@@ -391,6 +391,8 @@ describe("Branches screen", () => {
     expect(t.calls("message.send")).toHaveLength(0);
     await act(async () => { button("New branch from here")!.click(); });
     await flush();
+    await act(async () => { button("Send")!.click(); });
+    await flush();
     expect(t.calls("message.send").at(-1)?.args).toEqual({ thread_id: "fork-1", text: request.trim() });
   });
 
@@ -422,6 +424,8 @@ describe("Branches screen", () => {
     t.onCall = prior;
     await act(async () => { button("New branch from here")!.click(); });
     await flush();
+    await act(async () => { button("Send")!.click(); });
+    await flush();
     expect(t.calls("message.send").at(-1)?.args).toEqual({thread_id:"fork-1",text:"Keep this request"});
   });
 
@@ -441,6 +445,8 @@ describe("Branches screen", () => {
       }
     };
     await act(async () => { button("New branch from here")!.click(); });
+    await flush();
+    await act(async () => { button("Send")!.click(); });
     await flush();
     const retry = [...el.querySelectorAll("button")].find(b => text(b).trim() === "Send")!;
     expect(retry.disabled).toBe(false);
@@ -471,6 +477,9 @@ describe("Branches screen", () => {
     expect(fork).toHaveLength(1);
     expect(fork[0]!.args).toEqual({ thread_id: "stream", node_id: "s10" });
     expect(t.announcedIds.has(fork[0]!.id)).toBe(true);
+    expect(t.calls("message.send")).toEqual([]);
+    await act(async () => { button("Send")!.click(); });
+    await flush();
     const send = t.calls("message.send");
     expect(send).toHaveLength(1);
     expect(send[0]!.args).toEqual({ thread_id: "fork-1", text: "Try a ring buffer" });
@@ -492,10 +501,90 @@ describe("Branches screen", () => {
     await act(async () => { button("New branch from here")!.click(); });
     await flush();
     expect(el.querySelector('[href="#/conversation/fork-1"]')).not.toBeNull();
+    await act(async () => { button("Send")!.click(); });
+    await flush();
     await act(async () => { button("New branch from here")!.click(); });
     await flush();
     expect(el.querySelector('.lanes-actions [href="#/conversation/fork-2"]')).not.toBeNull();
     expect(t.calls("message.send").map(call => call.args)).toEqual([{ thread_id: "fork-1", text: "Try a ring buffer" }]);
+  });
+
+  it.each(["applied", "refused", "inconclusive", "discard"] as const)("row 2: known branch receipt %s", async result => {
+    const { el, point, button, flush, t, db } = await open();
+    const click = async (name: string) => { await act(async () => { button(name)!.click(); }); await flush(); };
+    await act(async () => { point("Retries drop the chunks")!.click(); });
+    const editor = el.querySelector<HTMLInputElement>(".lanes-actions input")!;
+    const request = "Original branch request";
+    act(() => { editor.value = request; editor.dispatchEvent(new Event("input", { bubbles: true })); });
+    const prior = t.onCall;
+    t.onCall = call => {
+      if (call.command === "thread.fork" || call.command === "operation.get") db.answered.add(call.id);
+      else prior?.(call);
+    };
+    await click("New branch from here");
+    const fork = t.calls("thread.fork").at(-1)!;
+    const id = "known-fork";
+    await act(async () => {
+      t.announce(fork.id, id);
+      t.ownerError(fork.id, "lost_reply", "Lost reply", { request_may_have_been_applied: true });
+    });
+    await flush();
+    expect(el.textContent).toContain(request);
+    if (result === "discard") await click("Discard");
+    else {
+      await click("Check outcome");
+      const read = t.calls("operation.get").at(-1)!;
+      expect(read.args).toEqual({ operation_id: id });
+      await act(async () => {
+        if (result === "inconclusive") t.push({ t: "result", id: read.id, error: { code: "busy", message: "Busy" } });
+        else t.okRaw(read.id, {
+          operation_id: id, instance_id: "a", current_instance: true, created_at: "date",
+          state: result === "refused" ? "failed" : "completed", replay_policy: "return_saved_outcome",
+          result_expired: false, result_uncertain: false, targets: {},
+          outcome: result === "refused" ? { error: { code: "invalid_state", message: "Refused" } }
+            : { result: { thread_id: "recovered-child", title: "Recovered child" } },
+        });
+      });
+      await flush();
+      if (result === "refused") expect(el.querySelector<HTMLInputElement>(".lanes-actions input")!.value).toBe(request);
+      if (result === "applied") expect(button("Send")?.disabled).toBe(false);
+      if (result === "inconclusive") expect(button("Check outcome")?.disabled).toBe(false);
+    }
+    expect(t.calls("thread.fork")).toHaveLength(1);
+    expect(t.calls("message.send")).toEqual([]);
+    if (result === "discard") expect(el.textContent).not.toContain(request);
+  });
+
+  it("rows 3 and 4: fresh fork uses a new draft without taking another attempt's text", async () => {
+    const { el, point, button, flush, t, db } = await open();
+    await act(async () => { point("Retries drop the chunks")!.click(); });
+    const type = (request: string) => {
+      const field = el.querySelector<HTMLInputElement>(".lanes-actions input")!;
+      act(() => { field.value = request; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    };
+    const prior = t.onCall;
+    t.onCall = call => {
+      if (call.command === "thread.fork") db.answered.add(call.id);
+      else prior?.(call);
+    };
+    type("First held request");
+    await act(async () => { button("New branch from here")!.click(); });
+    await act(async () => {
+      t.ownerError(t.calls("thread.fork").at(-1)!.id, "lost_reply", "Lost reply", { request_may_have_been_applied: true });
+    });
+    await flush();
+    type("Second independent request");
+    t.onCall = prior;
+    await act(async () => { button("New branch from here")!.click(); });
+    await flush();
+    expect(el.textContent).toContain("First held request");
+    expect(el.textContent).toContain("Second independent request");
+    expect(t.calls("message.send")).toEqual([]);
+    await act(async () => { button("Discard")!.click(); });
+    await act(async () => { button("Send")!.click(); });
+    await flush();
+    expect(t.calls("thread.fork")).toHaveLength(2);
+    expect(t.calls("message.send").map(call => call.args)).toEqual([{ thread_id: "fork-1", text: "Second independent request" }]);
   });
 
   it("Rewind to here marks the rows that would leave and shows the dry-run facts; only the second press rewinds", async () => {

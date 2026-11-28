@@ -2,7 +2,7 @@ import { RetainedBudget } from "../../data/src/retained-budget";
 // Repair assertions; unresolved baseline diagnostics are preserved at b5d1019.
 import { effect } from "@preact/signals-core";
 import { describe, expect, it } from "vitest";
-import { Link } from "../../data/src/link";
+import { Link, MAX_IN_FLIGHT } from "../../data/src/link";
 import { Operations } from "../../data/src/operations";
 import { FakeTransport, flush } from "../../data/test/harness";
 import { Branches } from "../src/branching";
@@ -24,17 +24,21 @@ function fixture(budget = new RetainedBudget()) {
   return { t, link, b, target, change(next: string | undefined) { owner = next; b.ownerChanged(next); } };
 }
 const child = { thread_id: "child", title: "child" };
+const recover = (f: ReturnType<typeof fixture>, kind: "fork" | "rewind", discard = false) => {
+  const row = f.b.heldActions().find(row => row.kind === kind);
+  return row && f.b.recover(row.id, discard);
+};
 const receiptId = (t: FakeTransport, call: { id: number; operation_id?: string }) => t.announcedIds.get(call.id) ?? call.operation_id;
 describe("fork receipt repair", () => {
   it("known-ID lost fork reply performs only a read-only receipt lookup", async () => {
     const f=fixture();const first=f.b.forkAt(f.target);const one=f.t.calls("thread.fork")[0]!;
     const id=receiptId(f.t,one)!;expect(one.operation_id).toBeUndefined();
-    f.t.drop();await first;f.t.open();const checked=f.b.recover("fork", f.target);await flush();
+    f.t.drop();await first;f.t.open();const checked=recover(f, "fork");await flush();
     const lookup=f.t.calls("operation.get")[0]!;
     expect(lookup.args).toEqual({operation_id:id});
     f.t.push({ t: "result", id: lookup.id, error: { code: "busy", message: "busy" } }); await checked;
-    const offline = f.b.recover("fork", f.target); f.t.drop(); await offline; f.t.open();
-    const again = f.b.recover("fork", f.target), read = f.t.calls("operation.get").at(-1)!;
+    const offline = recover(f, "fork"); f.t.drop(); await offline; f.t.open();
+    const again = recover(f, "fork"), read = f.t.calls("operation.get").at(-1)!;
     expect(read.id).not.toBe(lookup.id);
     expect(read.args).toEqual({ operation_id: id });
     f.t.okRaw(read.id, { operation_id: id, instance_id: "a", created_at: "date", current_instance: true,
@@ -47,8 +51,8 @@ describe("fork receipt repair", () => {
 
   it("inflight duplicates join and changed payload is refused",async()=>{
     const f=fixture();const a=f.b.forkAt(f.target,"fixed"),b=f.b.forkAt(f.target," fixed ");
-    await f.b.forkAt(f.target,"changed");expect(f.t.calls("thread.fork")).toHaveLength(1);
-    f.t.drop();await Promise.all([a,b]);f.link.stop();
+    const changed=f.b.forkAt(f.target,"changed");expect(f.t.calls("thread.fork")).toHaveLength(1);
+    f.t.drop();await Promise.all([a,b,changed]);f.link.stop();
   });
   for(const roundtrip of [false,true]) it(`late fork success after owner change${roundtrip?" and return":""} cannot send or project`,async()=>{
     const f=fixture();const p=f.b.forkAt(f.target,"fixed");f.change("b");if(roundtrip)f.change("a");f.b.actionError.value="new owner";
@@ -58,13 +62,14 @@ describe("fork receipt repair", () => {
   it("leave invalidates late result but explicit return recovers the known child without refork",async()=>{
     const f=fixture();const p=f.b.forkAt(f.target,"fixed");f.b.leave();f.t.ok(f.t.calls("thread.fork")[0]!.id,child);await p;
     expect(f.t.calls("message.send")).toHaveLength(0);expect(f.t.calls("thread.branches")).toHaveLength(0);
-    const retry=f.b.recover("fork",f.target);await flush();expect(f.t.calls("thread.fork")).toHaveLength(1);
+    const retry=recover(f, "fork");await flush();expect(f.t.calls("thread.fork")).toHaveLength(1);
     f.t.ok(f.t.calls("message.send")[0]!.id,{message_id:"accepted-message",thread_id:(f.t.calls("message.send")[0]!.args as {thread_id:string}).thread_id});await retry;f.link.stop();
   });
   it("a known-ID uncertain follow-up checks its receipt and never sends again",async()=>{
-    const f=fixture();const p=f.b.forkAt(f.target,"fixed");f.t.ok(f.t.calls("thread.fork")[0]!.id,child);await flush();
+    const f=fixture();const p=f.b.forkAt(f.target,"fixed");f.t.ok(f.t.calls("thread.fork")[0]!.id,child);await p;
+    const sending=recover(f,"fork");
     const send=f.t.calls("message.send")[0]!;const id=receiptId(f.t,send)!;
-    f.t.drop();await p;f.t.open();const check=f.b.recover("fork", f.target);await flush();
+    f.t.drop();await sending;f.t.open();const check=recover(f, "fork");await flush();
     const lookup=f.t.calls("operation.get")[0]!;expect(lookup.args).toEqual({operation_id:id});
     f.t.ownerError(lookup.id,"temporary_failure");await check;
     expect(f.t.calls("thread.fork")).toHaveLength(1);expect(f.t.calls("message.send")).toHaveLength(1);
@@ -75,23 +80,25 @@ describe("fork receipt repair", () => {
 
 it("an old-owner receipt cannot prove success or authorize another mutation",async()=>{
   const f=fixture();const p=f.b.forkAt(f.target,"fixed");const sent=f.t.calls("thread.fork")[0]!;const id=receiptId(f.t,sent)!;f.t.drop();await p;f.t.open();f.change("b");
-  const lookup=f.b.recover("fork", f.target);await flush();const check=f.t.calls("operation.get")[0]!;expect(check.args).toEqual({operation_id:id});
+  const lookup=recover(f, "fork");await flush();const check=f.t.calls("operation.get")[0]!;expect(check.args).toEqual({operation_id:id});
   f.t.ownerError(check.id,"unavailable");await lookup;expect(f.t.calls("thread.fork")).toHaveLength(1);
-  f.change("a");const again=f.b.recover("fork", f.target);await flush();const checkAgain=f.t.calls("operation.get")[1]!;expect(checkAgain.args).toEqual({operation_id:id});
+  f.change("a");const again=recover(f, "fork");await flush();const checkAgain=f.t.calls("operation.get")[1]!;expect(checkAgain.args).toEqual({operation_id:id});
   f.t.ownerError(checkAgain.id,"unavailable");await again;expect(f.t.calls("thread.fork")).toHaveLength(1);expect(f.t.calls("message.send")).toHaveLength(0);f.link.stop();
 });
 
 it("owner unavailable roundtrip during send keeps the original receipt and blocks late projection",async()=>{
-  const f=fixture();const p=f.b.forkAt(f.target,"fixed");f.t.ok(f.t.calls("thread.fork")[0]!.id,child);await flush();const send=f.t.calls("message.send")[0]!;
-  f.change(undefined);f.change("a");f.b.actionError.value="new epoch";f.t.ok(send.id,{message_id:"accepted-message",thread_id:(send.args as {thread_id:string}).thread_id});await p;
-  expect(f.b.actionError.value).toBe("new epoch");expect(f.t.calls("thread.branches")).toHaveLength(0);
-  await f.b.recover("fork", f.target);expect(f.t.calls("thread.fork")).toHaveLength(1);expect(f.t.calls("message.send")).toHaveLength(1);f.link.stop();
+  const f=fixture();const p=f.b.forkAt(f.target,"fixed");f.t.ok(f.t.calls("thread.fork")[0]!.id,child);await p;
+  const reads=f.t.calls("thread.branches").length;
+  const sending=recover(f,"fork");const send=f.t.calls("message.send")[0]!;
+  f.change(undefined);f.change("a");f.b.actionError.value="new epoch";f.t.ok(send.id,{message_id:"accepted-message",thread_id:(send.args as {thread_id:string}).thread_id});await sending;
+  expect(f.b.actionError.value).toBe("new epoch");expect(f.t.calls("thread.branches")).toHaveLength(reads);
+  await recover(f, "fork");expect(f.t.calls("thread.fork")).toHaveLength(1);expect(f.t.calls("message.send")).toHaveLength(1);f.link.stop();
 });
 it("same owner explicit rejoin cannot revive a fork continuation from before owner ABA",async()=>{
   const f=fixture();const first=f.b.forkAt(f.target,"fixed");f.change("b");f.change("a");const joined=f.b.forkAt(f.target,"fixed");
   f.b.actionError.value="new epoch";f.t.ok(f.t.calls("thread.fork")[0]!.id,child);await first;await joined;
   expect(f.t.calls("message.send")).toHaveLength(0);expect(f.b.actionError.value).toBe("new epoch");
-  const explicit=f.b.recover("fork",f.target);await flush();expect(f.t.calls("message.send")).toHaveLength(1);
+  const explicit=recover(f, "fork");await flush();expect(f.t.calls("message.send")).toHaveLength(1);
   f.t.ok(f.t.calls("message.send")[0]!.id,{message_id:"accepted-message",thread_id:(f.t.calls("message.send")[0]!.args as {thread_id:string}).thread_id});await explicit;f.link.stop();
 });
 it("synchronous transport reentry joins before the first fork send",async()=>{
@@ -101,14 +108,15 @@ it("synchronous transport reentry joins before the first fork send",async()=>{
 });
 it("expired receipts remain uncertain and repeated checks never resend",async()=>{
   const f=fixture();const first=f.b.forkAt(f.target,"fixed");const sent=f.t.calls("thread.fork")[0]!;const id=receiptId(f.t,sent)!;f.t.ownerError(sent.id,"operation_expired");await first;
-  const check=f.b.recover("fork", f.target);await flush();const lookup=f.t.calls("operation.get")[0]!;expect(lookup.args).toEqual({operation_id:id});f.t.ownerError(lookup.id,"temporary_failure");await check;
-  const again=f.b.recover("fork", f.target);await flush();const lookupAgain=f.t.calls("operation.get")[1]!;expect(lookupAgain.args).toEqual({operation_id:id});f.t.ownerError(lookupAgain.id,"temporary_failure");await again;
-  await f.b.forkAt({threadId:"other",nodeId:"other"},"fixed");await f.b.forkAt(f.target,"changed");expect(f.t.calls("thread.fork")).toHaveLength(1);f.link.stop();
+  const check=recover(f, "fork");await flush();const lookup=f.t.calls("operation.get")[0]!;expect(lookup.args).toEqual({operation_id:id});f.t.ownerError(lookup.id,"temporary_failure");await check;
+  const again=recover(f, "fork");await flush();const lookupAgain=f.t.calls("operation.get")[1]!;expect(lookupAgain.args).toEqual({operation_id:id});f.t.ownerError(lookupAgain.id,"temporary_failure");await again;
+  expect(f.t.calls("thread.fork")).toHaveLength(1);f.link.stop();
 });
 
 it("synchronous forking notification invalidation cannot dispatch even after owner ABA",async()=>{
   const f=fixture();const stop=effect(()=>{if(f.b.fork.value.kind==="forking"){f.change("b");f.change("a");}});
-  await f.b.forkAt(f.target,"fixed");expect(f.t.calls("thread.fork")).toHaveLength(0);expect(f.t.calls("message.send")).toHaveLength(0);
+  f.b.setRequestDraft("fork", f.target, "fixed");
+  await f.b.forkAt(f.target);expect(f.t.calls("thread.fork")).toHaveLength(0);expect(f.t.calls("message.send")).toHaveLength(0);
   expect(f.b.requestDraft("fork", f.target)).toBe("fixed");
   stop();const resume=f.b.forkAt(f.target);expect(f.t.calls("thread.fork")).toHaveLength(1);f.t.drop();await resume;f.link.stop();
 });
@@ -135,11 +143,15 @@ it("failed notification invalidation preserves the new owner's error",async()=>{
   const p=f.b.forkAt(f.target);f.t.ownerError(f.t.calls("thread.fork")[0]!.id,"operation_expired");await p;
   expect(f.b.actionError.value).toBe("new owner error");expect(f.t.calls("thread.branches")).toHaveLength(0);stop();f.link.stop();
 });
-it("partial-send error notification invalidation cannot publish stale done",async()=>{
-  const f=fixture();const stop=effect(()=>{if(f.b.actionError.value?.startsWith("Branch child created"))f.change("b");});
-  const p=f.b.forkAt(f.target,"fixed");f.t.ok(f.t.calls("thread.fork")[0]!.id,child);await flush();
-  f.t.ownerError(f.t.calls("message.send")[0]!.id,"thread_busy");await p;
-  expect(f.b.fork.value.kind).not.toBe("done");expect(f.t.calls("thread.branches")).toHaveLength(0);stop();f.link.stop();
+it("a refused explicit Send does not lose the confirmed branch or its unsent request",async()=>{
+  const f=fixture();
+  const fork=f.b.forkAt(f.target,"fixed");
+  f.t.ok(f.t.calls("thread.fork")[0]!.id,child);await fork;
+  const sending=recover(f,"fork");
+  f.t.ownerError(f.t.calls("message.send")[0]!.id,"thread_busy","Thread is busy");await sending;
+  expect(f.t.calls("thread.fork")).toHaveLength(1);
+  expect(f.b.heldActions()).toMatchObject([{choice:"send",text:"fixed"}]);
+  f.link.stop();
 });
 
 it.each(["fork", "rewind"] as const)("%s joins an in-flight mutation and explicitly reuses its receipt after a lost reply", async action => {
@@ -165,9 +177,8 @@ it.each(["fork", "rewind"] as const)("%s joins an in-flight mutation and explici
     await flush();
     expect(mutations()).toHaveLength(1);
     const id = receiptId(f.t, original)!;
-    await submit();
     expect(f.t.calls("operation.get")).toHaveLength(0);
-    const retry = f.b.recover(action, f.target);
+    const retry = recover(f, action);
     await flush();
     const lookup = f.t.calls("operation.get").at(-1)!;
     expect(lookup.args).toEqual({ operation_id: id });
@@ -186,7 +197,7 @@ it("discards an unannounced fork locally after owner replacement and allows anot
   const next = { ...f.target, nodeId: "next-point" };
   f.b.target.value = next;
   expect(f.b.heldActions()).toMatchObject([{ kind: "fork", text: "held text", choice: undefined }]);
-  f.b.recover("fork", f.target, true);
+  recover(f, "fork", true);
   expect(f.b.heldActions()).toEqual([]);
   const fresh = f.b.forkAt(next);
   const call = f.t.calls("thread.fork").at(-1)!;
@@ -198,12 +209,13 @@ it("discards an unannounced fork locally after owner replacement and allows anot
 it("checks a follow-up receipt against the fork's destination, not any accepted Send", async () => {
   const f = fixture();
   const fork = f.b.forkAt(f.target, "held follow-up");
-  f.t.ok(f.t.calls("thread.fork")[0]!.id, child); await flush();
+  f.t.ok(f.t.calls("thread.fork")[0]!.id, child); await fork;
+  const sending = recover(f, "fork");
   const send = f.t.calls("message.send")[0]!, id = receiptId(f.t, send)!;
-  f.t.drop(); await fork; f.t.open();
+  f.t.drop(); await sending; f.t.open();
   for (const destination of ["wrong-thread", child.thread_id]) {
     expect(f.b.heldActions()).toMatchObject([{ kind: "fork", choice: "check" }]);
-    const checking = f.b.recover("fork", f.target);
+    const checking = recover(f, "fork");
     await flush();
     const read = f.t.calls("operation.get").at(-1)!;
     f.t.okRaw(read.id, { operation_id: id, instance_id: "a", created_at: "date", current_instance: true,
@@ -232,19 +244,18 @@ it.each(["fork", "rewind"] as const)("keeps the unsent %s follow-up after checki
     const original = f.t.calls(command).at(-1)!, id = receiptId(f.t, original)!;
     const branchCalls = f.t.calls(command).length;
     f.t.drop(); await lost; f.t.open();
-    const checking = f.b.recover(kind, f.target);
+    const checking = recover(f, kind);
     const read = f.t.calls("operation.get").at(-1)!;
     f.t.okRaw(read.id, { operation_id: id, instance_id: "a", created_at: "date", current_instance: true,
       state: "completed", replay_policy: "return_saved_outcome", targets: {}, result_uncertain: false, result_expired: false, outcome: { result: outcome } });
     await checking;
     expect(f.b.heldActions()).toMatchObject([{ kind, text: "held draft", choice: "send" }]);
-    await submit();
     expect(f.t.calls("message.send")).toEqual([]);
     if (kind === "rewind") {
-      f.b.recover(kind, f.target, true);
+      recover(f, kind, true);
       expect(f.t.calls("message.send")).toEqual([]);
     } else {
-      const continuation = f.b.recover(kind, f.target);
+      const continuation = recover(f, kind);
       await flush();
       const send = f.t.calls("message.send").at(-1)!;
       expect(send.args).toMatchObject({ thread_id: outcome.thread_id, text: "held draft" });
@@ -275,11 +286,92 @@ it.each(["fork", "rewind"] as const)("keeps the unsent %s follow-up after checki
   expect(budget.usage.value.pinned).toBeGreaterThan(limit);
   const second = f.b.forkAt(f.target);
   f.t.ok(f.t.calls("thread.fork").at(-1)!.id, child);
-  await flush();
+  await second;
+  const sending = recover(f, "fork");
   const send = f.t.calls("message.send").at(-1)!;
   expect(send.args).toEqual({ thread_id: "child", text });
   f.t.ok(send.id, { message_id: "accepted", thread_id: "child" });
-  await second;
+  await sending;
   expect(budget.usage.value).toEqual({ used: 0, pinned: 0 });
   f.link.stop();
  });
+
+it("row 3: a restart interrupted before dispatch retains the original no-ID request", async () => {
+  const f = fixture();
+  try {
+    f.t.announce = () => {};
+    f.b.setRequestDraft("fork", f.target, "Keep the original");
+    const first = f.b.forkAt(f.target);
+    f.t.drop(); await first; f.t.open();
+    const stop = effect(() => {
+      if (f.b.fork.value.kind === "forking") { f.change("b"); f.change("a"); }
+    });
+    await recover(f, "fork");
+    stop();
+    expect(f.b.heldActions()).toMatchObject([{ text: "Keep the original", choice: "restart" }]);
+    expect(f.t.calls("thread.fork")).toHaveLength(1);
+    const restarted = recover(f, "fork");
+    f.t.ok(f.t.calls("thread.fork").at(-1)!.id, child);
+    await restarted;
+    expect(f.b.heldActions()).toMatchObject([{ text: "Keep the original", choice: "send" }]);
+    expect(f.t.calls("message.send")).toEqual([]);
+  } finally { f.link.stop(); }
+});
+
+it.each(["not applied", "discard"] as const)("row 6: known Send receipt %s", async result => {
+  const f = fixture();
+  try {
+    const fork = f.b.forkAt(f.target, "Original follow-up");
+    f.t.ok(f.t.calls("thread.fork")[0]!.id, child); await fork;
+    const sending = recover(f, "fork");
+    const send = f.t.calls("message.send")[0]!;
+    const id = receiptId(f.t, send)!;
+    f.t.drop(); await sending; f.t.open();
+    expect(f.b.heldActions()).toMatchObject([{ choice: "check", text: "Original follow-up" }]);
+    if (result === "discard") {
+      await recover(f, "fork", true);
+      expect(f.b.heldActions()).toEqual([]);
+    } else {
+      const checked = recover(f, "fork");
+      const read = f.t.calls("operation.get").at(-1)!;
+      expect(read.args).toEqual({ operation_id: id });
+      f.t.okRaw(read.id, { operation_id: id, instance_id: "a", current_instance: true, created_at: "date",
+        state: "failed", replay_policy: "return_saved_outcome", result_uncertain: false, result_expired: false,
+        targets: {}, outcome: { error: { code: "invalid_state", message: "Not accepted" } } });
+      await checked;
+      expect(f.b.heldActions()).toMatchObject([{ choice: "send", text: "Original follow-up" }]);
+    }
+    expect(f.t.calls("thread.fork")).toHaveLength(1);
+    expect(f.t.calls("message.send")).toHaveLength(1);
+  } finally { f.link.stop(); }
+});
+
+it.each(["resend", "discard"] as const)("row 7: a queued Send again cancelled before dispatch can still %s", async action => {
+  const f = fixture();
+  try {
+    const fork = f.b.forkAt(f.target, "Original follow-up");
+    f.t.ok(f.t.calls("thread.fork")[0]!.id, child); await fork;
+    f.t.announce = () => {};
+    const sent = recover(f, "fork");
+    f.t.drop(); await sent; f.t.open();
+    const reads = Array.from({ length: MAX_IN_FLIGHT }, () => f.link.call("status", {}));
+    const retry = recover(f, "fork");
+    f.change("b"); f.change("a");
+    for (const read of f.t.calls("status")) f.t.okRaw(read.id, {});
+    await Promise.all(reads.map(r => r.promise));
+    await retry;
+    expect(f.t.calls("message.send")).toHaveLength(1);
+    expect(f.b.heldActions()).toMatchObject([{ choice: "restart", followUp: true, text: "Original follow-up" }]);
+    if (action === "discard") await recover(f, "fork", true);
+    else {
+      const resending = recover(f, "fork");
+      const send = f.t.calls("message.send").at(-1)!;
+      expect(send.args).toEqual({ thread_id: child.thread_id, text: "Original follow-up" });
+      f.t.ok(send.id, { thread_id: child.thread_id, message_id: "accepted" });
+      await resending;
+      expect(f.t.calls("message.send")).toHaveLength(2);
+    }
+    expect(f.b.heldActions()).toEqual([]);
+    expect(f.t.calls("thread.fork")).toHaveLength(1);
+  } finally { f.link.stop(); }
+});

@@ -51,11 +51,14 @@ The Activity panel observes the open Thread through `store.ts`. One coalesced re
   only read-only `operation.get` checks decoded by the original command; an inconclusive lookup
   leaves the attempt unchanged. Send acceptance uses the same escrow publication and History
   retirement whether it comes from a normal reply or a receipt in the current conversation.
-  A fork or rewind refused as Busy or Not connected, on initial submission or explicit
-  restart, retires the branch attempt and returns its text to the model draft for that
-  branch point, even if the submitting form has unmounted. Nonempty branch drafts
-  and held requests are pinned in the shared ledger without an admission limit. A confirmed branch instead holds an unsent
-  follow-up until explicit Send or Discard.
+  For fork and rewind, a point draft transfers to the attempt only when Link writes
+  the request to the socket. A definite branch refusal or authoritative failed
+  receipt returns its text to the point draft, even after the form has unmounted.
+  A confirmed branch holds its unsent text until explicit Send or Discard. A
+  refused follow-up or proof of no commit makes Send available again without
+  repeating the branch. A restart that did not dispatch leaves the original
+  uncertainty intact. An ordinary new branch request never takes another attempt's
+  held text. Nonempty drafts and attempts are pinned without an admission limit.
   Discard is local, including after an owner change or when a question leaves the Inbox list.
   If no ID was announced, a new attempt requires explicit action and write eligibility.
   Studio never retries automatically or promises deduplication. `human` and

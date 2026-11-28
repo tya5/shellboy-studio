@@ -121,6 +121,10 @@ describe("Branches over the fake transport", () => {
     const task = model.branches.forkAt({ threadId: "lead", nodeId: "n100" }, "new request");
     await settle(t, db); await settle(t, db); await task;
     expect(model.branches.fork.value.kind).toBe("done");
+    const [held] = model.branches.heldActions();
+    expect(held).toMatchObject({ text: "new request", choice: "send" });
+    const sending = model.branches.recover(held!.id);
+    await settle(t, db); await sending;
     expect(model.branches.actionError.value).toContain("Cannot send");
     model.dispose();
   });
@@ -132,6 +136,10 @@ describe("Branches over the fake transport", () => {
     void model.branches.previewRewind(model.branches.target.value!); await settle(t, db);
     const task = model.branches.confirmRewind("new request"); await settle(t, db); await settle(t, db); await task;
     expect(model.branches.rewind.value.kind).toBe("done");
+    const [held] = model.branches.heldActions();
+    expect(held).toMatchObject({ text: "new request", choice: "send" });
+    const sending = model.branches.recover(held!.id);
+    await settle(t, db); await sending;
     expect(model.branches.actionError.value).toContain("Cannot send");
     model.dispose();
   });
