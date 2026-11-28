@@ -342,6 +342,92 @@ async fn instance_registry_is_bounded_validated_and_survives_host_recreation() {
 }
 
 #[tokio::test]
+async fn count_bounds_registry_uses_serialized_bytes() {
+    let f = fixture().await;
+    write_app(&f, "one", "t1", &[PAGE]);
+    let apps = &f.state.apps;
+    let path = f.apps.join("one/.instances.json");
+    let mut names: Vec<_> = (0..150).map(|i| format!("short{i}")).collect();
+    std::fs::write(&path, serde_json::to_vec(&names).unwrap()).unwrap();
+    assert_eq!(
+        apps.add_instance("one", "added").await.unwrap()["changed"],
+        true
+    );
+    let listed = apps.list("t1", None).await.unwrap();
+    assert!(
+        listed["apps"][0]["instances"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("added"))
+    );
+
+    // Fill the existing registry byte allowance exactly using valid names.
+    names = (0..190).map(|i| format!("{i:040}")).collect();
+    let gap = 8192 - serde_json::to_vec(&names).unwrap().len();
+    names.push("x".repeat(gap - 3));
+    let full = serde_json::to_vec(&names).unwrap();
+    assert_eq!(full.len(), 8192);
+    std::fs::write(&path, &full).unwrap();
+    assert_eq!(
+        apps.add_instance("one", &names[0]).await.unwrap()["changed"],
+        false
+    );
+    assert_eq!(
+        apps.add_instance("one", "overflow").await.unwrap_err().0,
+        "too_many_instances"
+    );
+    let listed = apps.list("t1", None).await.unwrap();
+    assert_eq!(listed["apps"][0]["instances"], json!(names));
+    assert_eq!(std::fs::read(path).unwrap(), full);
+}
+
+#[tokio::test]
+async fn count_bounds_list_uses_app_filesystem_work_limit() {
+    let f = fixture().await;
+    write_app(&f, "one", "t1", &[PAGE]);
+    let data = f.apps.join("one/data");
+    std::fs::create_dir(&data).unwrap();
+    for i in 0..1001 {
+        std::fs::write(data.join(format!("row{i}")), "").unwrap();
+    }
+    let listed = call(&f, "one", "data.list", json!({})).await;
+    assert_eq!(listed["result"]["entries"].as_array().unwrap().len(), 1001);
+}
+
+#[tokio::test]
+async fn count_bounds_watcher_reports_the_bounded_snapshot_difference() {
+    let f = fixture().await;
+    write_app(&f, "one", "t1", &[PAGE]);
+    let first = call(&f, "one", "data.wait", json!({})).await;
+    let staged = f.apps.join("one/staged");
+    let deep = "a/b/c/d/e/f/g/h/i";
+    std::fs::create_dir_all(staged.join(deep)).unwrap();
+    let mut expected = std::collections::BTreeSet::new();
+    for i in 0..65 {
+        let name = format!("row{i}");
+        std::fs::write(staged.join(&name), "").unwrap();
+        expected.insert(name);
+    }
+    let nested = format!("{deep}/nested");
+    std::fs::write(staged.join(&nested), "").unwrap();
+    expected.insert(nested);
+    std::fs::rename(staged, f.apps.join("one/data")).unwrap();
+    // A versionless read refreshes the app-wide snapshot without waiting for a tick.
+    let _ = call(&f, "one", "data.wait", json!({})).await;
+    let changed = call(
+        &f,
+        "one",
+        "data.wait",
+        json!({"version": first["result"]["version"]}),
+    )
+    .await;
+    assert_eq!(changed["result"]["truncated"], false);
+    let actual: std::collections::BTreeSet<String> =
+        serde_json::from_value(changed["result"]["paths"].clone()).unwrap();
+    assert_eq!(actual, expected);
+}
+
+#[tokio::test]
 async fn apps_come_from_the_threads_artifacts_and_nothing_else() {
     let f = fixture().await;
     let apps = &f.state.apps;
@@ -1115,7 +1201,7 @@ async fn on_change_uses_the_shared_hints() {
 #[tokio::test]
 async fn hosts_are_bounded_and_unused_ones_make_room() {
     let f = fixture().await;
-    let max = shellboy_studio::apps::catalog::MAX_APPS;
+    let max = shellboy_studio::apps::MAX_HOSTED_APPS;
     for n in 0..max {
         write_app(&f, &format!("app{n}"), "t1", &[PAGE]);
         assert_eq!(

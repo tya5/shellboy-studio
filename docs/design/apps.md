@@ -84,7 +84,7 @@ What an opaque origin costs, and how each is handled:
 
 | Decision | Reason | Revisit when |
 |---|---|---|
-| `data/` is watched by a bounded stat walk rather than native events, every second (fixed, no adaptive interval; 200 ms until #171) | Simplest thing with one code path on every OS, and no new dependency. An app page left open for weeks, hidden or not, costs at most 4096 stats a second; a change reaches the page up to a second later than at 200 ms | Latency or cost shows up in use |
+| `data/` is watched by a bounded stat walk rather than native events, every second (fixed, no adaptive interval; 200 ms until #171) | Simplest thing with one code path on every OS, and no new dependency. An app page left open for weeks, hidden or not, costs at most 4096 entry stats per scan. A direct `data.list` call uses the same entry-work limit for one directory. Watches have no separate depth or changed-path count limit: each hint compares two bounded snapshots | Latency or cost shows up in use |
 | One port with opaque origins, not a port per app (user decision) | Works through a one-port tunnel; no name resolution; no listeners to manage | A need for storage inside apps, which would need separate origins |
 | API by `postMessage` through the frame | An opaque page has no session of its own, and the frame alone can say which app it is. The Web UI must be open for an app to work | — |
 | One hub session per app for hints, released 30 s after the last wait (#171) | Bounded; no owner connection; an app nobody waits on doesn't keep one of the hub's sessions. Two tabs of one app share and can split hints, which are only hints | It shows up in use |
@@ -122,7 +122,8 @@ how to store data, conventionally under `data/<instance>/`; this is a convention
 not a security boundary, and existing data calls retain their meaning.
 
 Instance discovery needs a bounded, durable listing, including names opened
-without yet writing data. The bridge owns this registry and its lifecycle; it
+without yet writing data. Each saved registry is bounded by 8192 serialized bytes
+on reads and writes, independently of live watcher admission. The bridge owns this registry and its lifecycle; it
 must not modify Shellboy's core or use its database. A shared app-wide watcher keeps up to 128 scoped snapshots per app. Each scope
 uses only its own paths, so ordinary changes to another instance do not wake it.
 The underlying scan is bounded; when truncated, changes outside its scanned set
