@@ -32,6 +32,17 @@ default, resolved by Shellboy's own `resolve_cli_data_dir`), `--config-dir` (tok
 location, default the OS config directory plus `shellboy-studio`), `--allow-host NAME`
 (repeatable), `--debug`. Apps are Thread artifacts (`apps.md`) and are served on this same port, under `/a/`.
 
+## Bundled user guide
+
+CLI and desktop startup both install the bilingual user guide at the same path
+under `studio/docs` in the selected data directory. After installation, Studio
+reads the source list and config content hash from the owner. It reserves a
+single durable marker in the Studio config directory before requesting
+`docs.source.add` with that hash. A definite refusal clears the marker; success
+or an unknown outcome leaves it in place. A later startup still rewrites the
+guide, but never automatically adds a source once the marker exists. Browser
+clients cannot list or mutate docs source registrations.
+
 ## Desktop startup registration
 
 `GET /login-startup` reads effective OS login registration; authenticated loopback desktop `POST /login-startup` requests a change and returns fresh OS readback. The OS owns this state: the bridge and client do not persist it or recreate an item removed outside Studio. An unreadable state remains unknown; unsupported launchers and remote clients cannot write. This endpoint does not register or supervise Core.
