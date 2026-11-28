@@ -657,9 +657,6 @@ export class Operations {
   appsList(thread: string, cursor?: string): Promise<Outcome<Record<string, unknown>>> {
     return this.run("apps.list", cursor === undefined ? { thread } : { thread, cursor }, outcomeDecoder(decodeRecord));
   }
-  appsInstances(name: string): Promise<Outcome<Record<string, unknown>>> {
-    return this.run("apps.instances", { name }, outcomeDecoder(decodeRecord));
-  }
   appsCreateInstance(name: string, instance: string): Promise<Outcome<Record<string, unknown>>> {
     return this.run("apps.instance.create", { name, instance }, outcomeDecoder(decodeRecord));
   }

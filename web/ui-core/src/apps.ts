@@ -9,6 +9,7 @@ export interface AppInfo {
   name: string;
   title: string;
   thread: string | undefined;
+  instances: readonly string[];
 }
 
 export interface AppListState {
@@ -57,12 +58,14 @@ export const appTabKey = (name: string, instance?: string): string => `${name}\0
 
 const str = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined);
 
+const readInstances = (items: unknown): readonly string[] => Array.isArray(items) ? items.filter((item): item is string => typeof item === "string" && validAppInstance(item)).slice(0, 128) : [];
+
 const readApp = (v: unknown): AppInfo | undefined => {
   if (typeof v !== "object" || v === null) return undefined;
   const o = v as Record<string, unknown>;
   const name = str(o.name);
   if (!name) return undefined;
-  return { name, title: str(o.title) ?? name, thread: str(o.thread) };
+  return { name, title: str(o.title) ?? name, thread: str(o.thread), instances: readInstances(o.instances) };
 };
 
 const readApps = (value: Record<string, unknown>): AppInfo[] => (Array.isArray(value.apps) ? value.apps.flatMap((a) => readApp(a) ?? []) : []);
@@ -90,7 +93,6 @@ export function errorReportText(app: Pick<OpenApp, "name" | "title">, errors: re
 export class AppsModel {
   readonly list: Signal<AppListState> = signal({ loading: false, loaded: false, thread: undefined, apps: [], next: undefined, loadingMore: false, error: undefined });
   readonly tabs: Signal<readonly OpenApp[]> = signal([]);
-  readonly instances: Signal<Readonly<Record<string, readonly string[]>>> = signal({});
   readonly openError: Signal<{ name: string; message: string } | undefined> = signal(undefined);
   /** One bounded page of folders, owned by the new-app panel and cancelled when it closes. */
   readonly folders = signal<{ names: string[]; loading: boolean; truncated?: boolean; error?: string }>({ names: [], loading: false });
@@ -153,18 +155,12 @@ export class AppsModel {
     this.list.value = { ...now, loadingMore: false, apps: [...now.apps, ...readApps(out.value).filter((a) => !seen.has(a.name))], next: str(out.value.next_cursor) };
   }
 
-  async loadInstances(name: string): Promise<void> {
-    const out = await this.ops.appsInstances(name);
-    if (out.ok && Array.isArray(out.value.items)) {
-      this.instances.value = { ...this.instances.peek(), [name]: out.value.items.filter((x): x is string => typeof x === "string" && validAppInstance(x)).slice(0, 128) };
-    }
-  }
-
   async createInstance(name: string, instance: string): Promise<boolean> {
     if (!validAppInstance(instance)) return false;
     const out = await this.ops.appsCreateInstance(name, instance);
     if (!out.ok) { this.openError.value = { name, message: out.error.message }; return false; }
-    await this.loadInstances(name);
+    const list = this.list.peek();
+    this.list.value = { ...list, apps: list.apps.map(app => app.name === name ? { ...app, instances: readInstances(out.value.items) } : app) };
     return true;
   }
 
