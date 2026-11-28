@@ -1,7 +1,8 @@
 // Apps: the list, the open tabs, and what an app's page reports. Tabs live here, so an app keeps
 // running while other views show. Everything an app sends is treated as text from an untrusted page.
-import { signal, type Signal } from "@preact/signals-core";
-import { Cancel, type Operations, type OpError, type Outcome } from "../../data/src";
+import { batch, signal, type Signal } from "@preact/signals-core";
+import { Cancel, type Operations, type OpError } from "../../data/src";
+import { RetainedBudget, retainedStringBytes, type RetainedReservation } from "../../data/src/retained-budget";
 import { validAppInstance } from "./route";
 
 /** An app is an artifact, so `name` is its artifact ID and `thread` its owner Thread. */
@@ -9,7 +10,6 @@ export interface AppInfo {
   name: string;
   title: string;
   thread: string | undefined;
-  instances: readonly string[];
 }
 
 export interface AppListState {
@@ -58,14 +58,12 @@ export const appTabKey = (name: string, instance?: string): string => `${name}\0
 
 const str = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined);
 
-const readInstances = (items: unknown): readonly string[] => Array.isArray(items) ? items.filter((item): item is string => typeof item === "string" && validAppInstance(item)) : [];
-
 const readApp = (v: unknown): AppInfo | undefined => {
   if (typeof v !== "object" || v === null) return undefined;
   const o = v as Record<string, unknown>;
   const name = str(o.name);
   if (!name) return undefined;
-  return { name, title: str(o.title) ?? name, thread: str(o.thread), instances: readInstances(o.instances) };
+  return { name, title: str(o.title) ?? name, thread: str(o.thread) };
 };
 
 const readApps = (value: Record<string, unknown>): AppInfo[] => (Array.isArray(value.apps) ? value.apps.flatMap((a) => readApp(a) ?? []) : []);
@@ -90,20 +88,12 @@ export function errorReportText(app: Pick<OpenApp, "name" | "title">, errors: re
   return text.length > MAX_REPORT_CHARS ? text.slice(0, MAX_REPORT_CHARS) : text;
 }
 
-function acceptCataloguePage(out: Outcome<Record<string, unknown>>, apps: Map<string, AppInfo>, cursors: Set<string>): Outcome<string | undefined> {
-  if (!out.ok) return out;
-  const next = str(out.value.next_cursor);
-  if (next !== undefined) {
-    if (cursors.has(next)) return { ok: false, error: { kind: "invalid_response", message: "App catalogue continuation did not advance" } };
-    cursors.add(next);
-  }
-  for (const app of readApps(out.value)) if (!apps.has(app.name)) apps.set(app.name, app);
-  return { ok: true, value: next };
-}
+type CataloguePage = { apps: AppInfo[]; next: string | undefined; reservation: RetainedReservation; unpin?: () => void };
 
 export class AppsModel {
   readonly list: Signal<AppListState> = signal({ loading: false, loaded: false, thread: undefined, apps: [], next: undefined, loadingMore: false, error: undefined });
   readonly tabs: Signal<readonly OpenApp[]> = signal([]);
+  readonly instances: Signal<Readonly<Record<string, readonly string[]>>> = signal({});
   readonly openError: Signal<{ name: string; message: string } | undefined> = signal(undefined);
   /** One bounded page of folders, owned by the new-app panel and cancelled when it closes. */
   readonly folders = signal<{ names: string[]; loading: boolean; truncated?: boolean; error?: string }>({ names: [], loading: false });
@@ -123,86 +113,122 @@ export class AppsModel {
   /** Cancels an app's outstanding calls when its tab closes or reloads. */
   private calls = new Map<string, { cancel: Cancel; count: number }>();
 
-  private catalogueRead = new Cancel();
-  private catalogueDepth = 0;
-  private catalogueCursors = new Set<string>();
+  private readonly pages = new Map<string, Map<string | undefined, CataloguePage>>();
+  private scope: string | undefined;
+  private readGeneration = 0;
+  private listCancel = new Cancel();
+  constructor(private readonly ops: Operations, private readonly budget = new RetainedBudget()) {}
 
-  constructor(private readonly ops: Operations) {}
+  leaveCatalogue(): void {
+    if (this.scope === undefined) return;
+    this.readGeneration++;
+    this.listCancel.cancel();
+    const pages = this.pages.get(this.scope);
+    this.scope = undefined;
+    this.list.value = { loading: false, loaded: false, thread: undefined, apps: [], next: undefined, loadingMore: false, error: undefined };
+    for (const page of pages?.values() ?? []) {
+      const unpin = page.unpin;
+      page.unpin = undefined;
+      unpin?.();
+    }
+  }
 
-  /** Reads the Thread's apps once per Thread; `refresh` reads again. */
+  clearCatalogue(): void {
+    this.leaveCatalogue();
+    for (const pages of this.pages.values()) for (const page of pages.values()) page.reservation.release();
+    this.pages.clear();
+  }
+
   ensure(thread: string | undefined): void {
-    const s = this.list.peek();
-    if (thread === undefined) {
-      this.catalogueRead.cancel();
-      this.catalogueDepth = 0;
-      this.catalogueCursors.clear();
-      if (s.thread !== undefined || s.loaded) this.list.value = { loading: false, loaded: false, thread: undefined, apps: [], next: undefined, loadingMore: false, error: undefined };
-      return;
-    }
-    if (s.thread !== thread || (!s.loaded && !s.loading && (s.error === undefined || s.error.kind === "not_connected" || s.error.kind === "connection_lost"))) void this.refresh(thread);
+    if (this.scope === thread) return;
+    this.leaveCatalogue();
+    if (thread === undefined) return;
+    this.scope = thread;
+    const first = this.pages.get(thread)?.get(undefined);
+    if (first) this.publishCatalogue(thread);
+    else void this.refresh(thread);
   }
 
-  /** Reads the Thread's `shellboy-app:` artifacts through the gateway, so a new one shows at once. */
-  refresh(thread: string): Promise<void> { return this.readCatalogue(thread, 1); }
-
-  private async readCatalogue(thread: string, depth: number): Promise<void> {
-    // The list belongs to the Thread it was read for: another Thread's cards never wait under this one.
-    const before = this.list.peek();
-    if (before.thread !== thread) this.catalogueDepth = 0;
-    this.list.value = before.thread === thread ? { ...before, loading: true, loadingMore: false } : { loading: true, loaded: false, thread, apps: [], next: undefined, loadingMore: false, error: undefined };
-    this.catalogueRead.cancel();
-    const cancel = this.catalogueRead = new Cancel();
-    const apps = new Map<string, AppInfo>();
+  private publishCatalogue(thread: string): void {
+    const pages = this.pages.get(thread);
     const seen = new Set<string>();
+    const apps: AppInfo[] = [];
     let next: string | undefined;
-    let pages = 0;
-    do {
-      const out = await this.ops.appsList(thread, next, { cancel });
-      if (cancel.cancelled) return;
-      const page = acceptCataloguePage(out, apps, seen);
-      if (!page.ok) {
-        this.list.value = { ...this.list.peek(), loading: false, error: page.error };
-        return;
-      }
-      next = page.value;
-      pages++;
-    } while (next !== undefined && pages < depth);
-    this.catalogueDepth = pages;
-    this.catalogueCursors = seen;
-    this.list.value = { loading: false, loaded: true, thread, apps: [...apps.values()], next, loadingMore: false, error: undefined };
+    const cursors = new Set<string | undefined>();
+    while (!cursors.has(next)) {
+      cursors.add(next);
+      const page = pages?.get(next);
+      if (!page) break;
+      page.reservation.touch();
+      page.unpin ??= page.reservation.pin();
+      for (const app of page.apps) if (!seen.has(app.name)) { seen.add(app.name); apps.push(app); }
+      next = page.next;
+      if (next === undefined) break;
+    }
+    this.list.value = { loading: false, loaded: true, thread, apps, next, loadingMore: false, error: undefined };
   }
 
-  canLoadMore(state: AppListState): state is AppListState & { thread: string; next: string } {
-    return state.thread !== undefined && state.next !== undefined && !state.loading && !state.loadingMore;
+  async refresh(thread: string): Promise<void> {
+    if (this.scope !== thread) this.leaveCatalogue();
+    this.scope = thread;
+    await this.readCatalogue(thread, undefined);
   }
 
-  /** The next Core page, added after the apps already shown. */
   async more(): Promise<void> {
-    const before = this.list.peek();
-    if (!this.canLoadMore(before)) return;
-    const { thread, next } = before;
-    this.list.value = { ...before, loadingMore: true, error: undefined };
-    const cancel = this.catalogueRead;
-    const out = await this.ops.appsList(thread, next, { cancel });
-    if (cancel.cancelled) return;
-    const now = this.list.peek();
-    const apps = new Map(now.apps.map(app => [app.name, app]));
-    const page = acceptCataloguePage(out, apps, this.catalogueCursors);
-    if (!page.ok) {
-      this.list.value = { ...now, loadingMore: false, error: page.error };
+    const { thread, next, loading, loadingMore } = this.list.peek();
+    if (thread === undefined || next === undefined || loading || loadingMore) return;
+    if (this.pages.get(thread)?.has(next)) { this.publishCatalogue(thread); return; }
+    await this.readCatalogue(thread, next);
+  }
+
+  private async readCatalogue(thread: string, cursor: string | undefined): Promise<void> {
+    this.listCancel.cancel();
+    const cancel = this.listCancel = new Cancel();
+    const generation = ++this.readGeneration;
+    const previous = this.list.peek();
+    this.list.value = previous.thread === thread ? { ...previous, loading: cursor === undefined, loadingMore: cursor !== undefined, error: undefined }
+      : { loading: true, loaded: false, thread, apps: [], next: undefined, loadingMore: false, error: undefined };
+    const out = await this.ops.appsList(thread, cursor, { cancel });
+    if (this.scope !== thread || this.readGeneration !== generation) return;
+    const fail = (error: OpError) => { this.list.value = { ...this.list.peek(), loading: false, loadingMore: false, error }; };
+    if (!out.ok) { fail(out.error); return; }
+    const apps = readApps(out.value), next = str(out.value.next_cursor);
+    const existing = this.pages.get(thread);
+    if (next !== undefined && (next === cursor || (cursor !== undefined && existing?.has(next)))) {
+      fail({ kind: "owner", code: "invalid_cursor", message: "Apps continuation did not advance" });
       return;
     }
-    this.catalogueDepth++;
-    this.list.value = { ...now, loadingMore: false, apps: [...apps.values()], next: page.value };
+    const bytes = 96 + retainedStringBytes(thread) + retainedStringBytes(cursor ?? "") + retainedStringBytes(next ?? "")
+      + apps.reduce((n, app) => n + 96 + retainedStringBytes(app.name) + retainedStringBytes(app.title) + retainedStringBytes(app.thread ?? ""), 0);
+    const pages = cursor === undefined ? new Map<string | undefined, CataloguePage>() : existing ?? new Map();
+    const reservation = this.budget.reserve(bytes, () => {
+      pages.delete(cursor);
+      if (pages.size === 0 && this.pages.get(thread) === pages) this.pages.delete(thread);
+    });
+    if (!reservation) {
+      fail({ kind: "owner", code: "retained_budget", message: "Retained data budget is full" });
+      return;
+    }
+    batch(() => {
+      pages.set(cursor, { apps, next, reservation, unpin: reservation.pin() });
+      if (cursor === undefined) for (const page of existing?.values() ?? []) page.reservation.release();
+      this.pages.set(thread, pages);
+      this.publishCatalogue(thread);
+    });
+  }
+
+  async loadInstances(name: string): Promise<void> {
+    const out = await this.ops.appsInstances(name);
+    if (out.ok && Array.isArray(out.value.items)) {
+      this.instances.value = { ...this.instances.peek(), [name]: out.value.items.filter((x): x is string => typeof x === "string" && validAppInstance(x)).slice(0, 128) };
+    }
   }
 
   async createInstance(name: string, instance: string): Promise<boolean> {
     if (!validAppInstance(instance)) return false;
     const out = await this.ops.appsCreateInstance(name, instance);
     if (!out.ok) { this.openError.value = { name, message: out.error.message }; return false; }
-    if (out.value.changed && this.list.peek().thread === out.value.thread) {
-      void this.readCatalogue(out.value.thread, Math.max(1, this.catalogueDepth));
-    }
+    await this.loadInstances(name);
     return true;
   }
 
