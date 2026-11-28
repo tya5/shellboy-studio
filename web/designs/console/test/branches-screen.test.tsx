@@ -369,6 +369,40 @@ describe("Branches screen", () => {
     expect(row("rel|n|r8")).not.toBeNull();
   });
 
+  it.each(["send", "discard"] as const)("keeps the Busy fork follow-up until explicit %s", async choice => {
+    const { el, point, button, flush, t, db } = await open();
+    await act(async () => { point("Retries drop the chunks")!.click(); });
+    const field = el.querySelector<HTMLInputElement>(".lanes-actions input")!;
+    act(() => { field.value = "Only the attempt owns this text"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    const prior = t.onCall;
+    let first = true;
+    t.onCall = call => {
+      prior?.(call);
+      if (first && call.command === "message.send") {
+        first = false;
+        db.answered.add(call.id);
+        queueMicrotask(() => t.push({ t: "result", id: call.id, error: { code: "busy", message: "Busy" } }));
+      }
+    };
+    await act(async () => { button("New branch from here")!.click(); });
+    await flush();
+    const retry = [...el.querySelectorAll("button")].find(b => text(b).trim() === "Send")!;
+    expect(retry.disabled).toBe(false);
+    expect(el.textContent).toContain("Only the attempt owns this text");
+    expect(el.querySelector(".lanes-actions input")).toBeNull();
+    if (choice === "send") {
+      await act(async () => { retry.click(); }); await flush();
+      expect(t.calls("thread.fork")).toHaveLength(1);
+      expect(t.calls("message.send").at(-1)!.args).toEqual({ thread_id: "fork-1", text: "Only the attempt owns this text" });
+      expect(button("Discard")).toBeUndefined();
+    } else {
+      await act(async () => { button("Discard")!.click(); });
+      expect(el.querySelector<HTMLInputElement>(".lanes-actions input")!.value).toBe("");
+      await act(async () => { button("New branch from here")!.click(); }); await flush();
+      expect(t.calls("message.send")).toHaveLength(1);
+    }
+  });
+
   it("New branch from here sends thread.fork for the selected row's lane and node, then the request; the new lane is appended", async () => {
     const { el, rows, point, button, flush, t } = await open();
     const before = rows();

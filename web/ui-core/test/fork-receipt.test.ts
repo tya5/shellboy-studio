@@ -204,7 +204,7 @@ it("checks a follow-up receipt against the fork's destination, not any accepted 
     const read = f.t.calls("operation.get").at(-1)!;
     f.t.okRaw(read.id, { operation_id: id, instance_id: "a", created_at: "date", current_instance: true,
       state: "completed", replay_policy: "return_saved_outcome", targets: {}, result_uncertain: false, result_expired: false,
-      outcome: { thread_id: destination, message_id: "accepted" } });
+      outcome: { result: { thread_id: destination, message_id: "accepted" } } });
     await checking;
     expect(f.t.calls("message.send")).toHaveLength(1);
   }
@@ -231,7 +231,7 @@ it.each(["fork", "rewind"] as const)("keeps the unsent %s follow-up after checki
     const checking = f.b.recover(kind, f.target);
     const read = f.t.calls("operation.get").at(-1)!;
     f.t.okRaw(read.id, { operation_id: id, instance_id: "a", created_at: "date", current_instance: true,
-      state: "completed", replay_policy: "return_saved_outcome", targets: {}, result_uncertain: false, result_expired: false, outcome });
+      state: "completed", replay_policy: "return_saved_outcome", targets: {}, result_uncertain: false, result_expired: false, outcome: { result: outcome } });
     await checking;
     expect(f.b.heldActions()).toMatchObject([{ kind, text: "held draft", choice: "send" }]);
     await submit();

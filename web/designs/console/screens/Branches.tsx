@@ -90,9 +90,9 @@ function PointActions({ model, target, lane, ordinal, at }: { model: AppModel; t
     </>;
   }
   return <>
-    <Field label={t("branches.forkRequest")} value={prompt} onInput={(e) => setPrompt(e.currentTarget.value)} />
+    {!forkHeld && fork.kind !== "forking" && <Field label={t("branches.forkRequest")} value={prompt} onInput={(e) => setPrompt(e.currentTarget.value)} />}
     <div class="branch-buttons">
-      {!forkHeld && <Button variant="primary" disabled={fork.kind === "forking"} onClick={() => void b.forkAt(target, prompt)}><Icon role="branch.mark" size="small" />{t("branches.forkHere")}</Button>}
+      {!forkHeld && <Button variant="primary" disabled={fork.kind === "forking"} onClick={() => void b.forkAt(target, prompt, () => setPrompt(""))}><Icon role="branch.mark" size="small" />{t("branches.forkHere")}</Button>}
       <Button variant="ghost" disabled={rewind.kind === "previewing"} aria-busy={rewind.kind === "previewing" || undefined} onClick={() => void b.previewRewind(target)}>{t("branches.rewindHere", { lane })}</Button>
     </div>
     <p class="caption muted">{t("branches.forkNote", { n: ordinal !== undefined ? ordinal + 1 : "?", lane })}</p>
@@ -245,8 +245,8 @@ export function Branches({ model }: { model: AppModel }) {
   const openCompare = () => { savedScroll.current = scroller.current?.scrollTop ?? 0; setPhoneView("compare"); if (scroller.current) scroller.current.scrollTop = 0; };
 
   const heldActions = b.heldActions().map(action => <Notice key={action.kind} tone="wait" actions={<>
-    {action.choice ? <Button variant="warn" disabled={action.running} onClick={() => void b.recover(action.kind, action.target)}>{action.choice === "check" ? t("composer.checkReceipt") : action.choice === "send" ? t("composer.send") : t("branches.tryAgain")}</Button> : null}
-    <Button variant="outline" disabled={action.running} onClick={() => b.recover(action.kind, action.target, true)}>{t("composer.discard")}</Button>
+    {action.choice ? <Button variant="warn" disabled={action.running} onClick={() => void b.recover(action.kind, action.target)}>{action.choice === "check" ? t("composer.checkReceipt") : action.choice === "send" ? t("composer.send") : action.followUp ? t("composer.retry") : t("branches.tryAgain")}</Button> : null}
+    {action.discardable ? <Button variant="outline" disabled={action.running} onClick={() => b.recover(action.kind, action.target, true)}>{t("composer.discard")}</Button> : null}
   </>}>
     <div>{(action.kind === "fork" ? t("branches.forkHere") : t("branches.rewindHere", { lane: action.target.threadId }))}</div>
     {action.text ? <div>{action.text}</div> : null}

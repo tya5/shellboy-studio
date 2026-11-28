@@ -122,7 +122,7 @@ it('publishes typed receipt acceptance while canonical History is still held', a
   const checking = f.model.checkSendReceipt(), read = f.t.calls('operation.get').at(-1)!;
   f.t.okRaw(read.id, {operation_id:id,instance_id:'i1',created_at:'date',current_instance:true,state:'completed',
    replay_policy:'return_saved_outcome',targets:{},result_uncertain:false,result_expired:false,
-   outcome:{thread_id:'lead',message_id:'not-in-history-yet',delivery_status:'held',hint:'Held by the owner'}});
+   outcome:{result:{thread_id:'lead',message_id:'not-in-history-yet',delivery_status:'held',hint:'Held by the owner'}}});
   expect(await checking).toBe(true);
   await flush();
   expect(f.model.ownMutationRows(f.model.ownMutationScope())).toMatchObject([

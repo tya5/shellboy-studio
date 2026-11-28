@@ -324,7 +324,7 @@ it("checks the exact Inbox receipt repeatedly after busy and malformed results, 
     if (result === "busy") f.t.push({ t: "result", id: read.id, error: { code: "busy", message: "busy" } });
     else f.t.okRaw(read.id, { operation_id: "original-owner:receipt", instance_id: "original-owner", created_at: "date",
       current_instance: true, state: "completed", replay_policy: "return_saved_outcome", targets: {},
-      result_uncertain: false, result_expired: false, outcome: result === "accepted" ? replyResult(original) : {} });
+      result_uncertain: false, result_expired: false, outcome: result === "accepted" ? { result: replyResult(original) } : {} });
     expect((await checking).ok).toBe(result === "accepted");
     expect(f.t.calls("message.reply")).toHaveLength(1);
   }
