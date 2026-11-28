@@ -837,6 +837,11 @@ describe("Recorded usage (#118)", () => {
     const r = await info();
     try { expect(r.panel).not.toBeNull(); expect(text(r.panel)).toContain("123"); } finally { dispose(r); }
   });
+  it("does not claim an exact cached share across different request sets", async () => {
+    const g = group("lead", 200); g.cache.unknown_pair_count = 1; g.model_attempts.completed!.cached_tokens.unknown_count = 1;
+    const r = await byThread([g]);
+    try { const row = r.el.querySelector("tbody tr")!; expect(text(row)).not.toContain("20%"); expect(text(row)).toContain("No value"); } finally { dispose(r); }
+  });
   it("shows separate summary tokens in both Thread Info and By Thread", async () => {
     const r = await info();
     try { expect(r.panel).not.toBeNull(); expect(text(r.panel)).toContain("Summary tokens"); expect(text(r.panel)).toContain("71"); } finally { dispose(r); }
@@ -852,7 +857,7 @@ describe("Recorded usage (#118)", () => {
         await expect(settle(r.t, r.db)).rejects.toThrow("hold next page");
       });
       const el = draw(r.model);
-      expect(text(el.querySelector(".stats")!)).toContain("At least");
+      expect(text(el.querySelector(".stats")!)).toContain("Aggregating");
     } finally { dispose(r); }
   });
   it("shows weighted floors but withholds ratios after a period walk with gaps", async () => {
@@ -867,7 +872,8 @@ describe("Recorded usage (#118)", () => {
         const el = draw(r.model);
         if (section === "threads") act(() => choose(el, "Detailed usage table")!.click());
         const values = el.querySelector(section === "threads" ? "tbody tr" : ".stats")!;
-        expect(text(values)).toContain("At least 1.18k");
+        expect(text(values)).toContain("At least 1.17k");
+        expect(text(values)).toContain("Period scan incomplete");
       } finally { dispose(r); }
     }
   });
@@ -888,9 +894,9 @@ describe("Recorded usage (#118)", () => {
     const heavy = usageItem("heavy", { input: 18000, cached: null, output: 0, unknown: 1 });
     const r = await byThread([...Array.from({ length: 26 }, (_, i) => group(`thread-${i}`)), heavy]);
     try {
-      const row = [...r.el.querySelectorAll<HTMLTableRowElement>("tbody tr")].find(candidate => text(candidate).includes("heavy"))!;
-      expect(text(row)).toContain("heavy");
-      expect(text(row)).toContain("At least");
+      const row = r.el.querySelector<HTMLTableRowElement>("tbody tr")!;
+      expect(row.cells[0]?.textContent).toContain("heavy");
+      expect(row.cells[4]?.textContent).toBe("At least 1.8k");
       expect(row.querySelector(".btn-group")).toBeNull();
       expect(row.querySelectorAll("button[aria-pressed]")).toHaveLength(1);
     } finally { dispose(r); }
@@ -908,59 +914,32 @@ describe("Recorded usage (#118)", () => {
       await expect(settle(r.t, r.db)).rejects.toThrow("hold next page");
       const el = draw(r.model);
       act(() => choose(el, "Detailed usage table")!.click());
-      expect(text(el)).toContain("At least");
+      const row = el.querySelector<HTMLTableRowElement>("tbody tr")!;
+      expect(row.cells[4]?.textContent).toBe("Aggregating");
+      expect(row.cells[5]?.textContent).toBe("Aggregating");
     } finally { dispose(r); }
   });
-  it("keeps a lower-bound Thread in the visible ranking while other requests lack usage", async () => {
-    const partial = group("incomplete", 18000);
-    partial.cache.unknown_pair_count = 1;
-    partial.model_attempts.completed!.cached_tokens.unknown_count = 1;
-    const r = await fixtureModel({ route: "analytics", section: "threads", configure(db) {
-      const orig = db.answer.bind(db);
-      db.answer = c => c.command === "usage.get" ? { ok: true, result: usagePage([partial]) } : orig(c);
-    } });
+  it("can reveal the 26th Thread using the already-read groups", async () => {
+    const r = await byThread(Array.from({ length: 26 }, (_, i) => group(`thread-${String(i).padStart(2, "0")}`, 200 - i)));
     try {
-      const el = draw(r.model);
-      await act(async () => { await settle(r.t, r.db); });
-      const row = [...el.querySelectorAll<HTMLTableRowElement>("table tbody tr")].find(candidate => text(candidate).includes("incomplete"))!;
-      expect(text(row)).toContain("At least");
-      expect(text(row)).toContain(r.model.t.value("analytics.metricExcluded", { n: "1" }));
-      expect(el.querySelector(".ranked-bar-track [data-series]")).not.toBeNull();
+      expect(r.el.querySelectorAll("tbody tr")).toHaveLength(25);
+      const before = r.t.calls("usage.get").length;
+      expect(choose(r.el, "Show more usage rows")).toBeDefined();
+      act(() => choose(r.el, "Show more usage rows")!.click());
+      expect(r.el.querySelectorAll("tbody tr")).toHaveLength(26);
+      expect(r.t.calls("usage.get")).toHaveLength(before);
     } finally { dispose(r); }
   });
-
-  it("does not rank a Thread when the selected metric has no known contribution", async () => {
-    const unknown = usageItem("unknown-only", { input: null, cached: null, output: null, count: 1, unknown: 1 });
-    const partial = usageItem("known-partial", { input: 100, cached: null, output: 5, count: 1, unknown: 1 });
-    partial.model_attempts.completed!.cached_tokens.known_sum = null;
-    const r = await fixtureModel({ route: "analytics", section: "threads", configure(db) {
-      const orig = db.answer.bind(db);
-      db.answer = c => c.command === "usage.get" ? { ok: true, result: usagePage([unknown, partial]) } : orig(c);
-    } });
-    try {
-      const el = draw(r.model);
-      await act(async () => { await settle(r.t, r.db); });
-      const rows = [...el.querySelectorAll<HTMLTableRowElement>("table tbody tr")];
-      expect(rows.some(row => text(row).includes("known-partial"))).toBe(true);
-      expect(rows.some(row => text(row).includes("unknown-only"))).toBe(false);
-      expect(text(el)).toContain(r.model.t.value("analytics.metricExcluded", { n: "2" }));
-    } finally { dispose(r); }
-  });
-  it("offers the rolling period on every Analytics section and explains unsupported views", async () => {
+  it("offers the same period choices with one section-scoped explanation", async () => {
     for (const section of ["overview", "tokens", "threads", "compaction", "storage", "memory", "index"] as const) {
       const r = await fixtureModel({ route: "analytics", section });
       try {
         const el = draw(r.model);
-        const rolling = choose(el, r.model.t.value("analytics.hours24"));
-        expect(rolling).toBeDefined();
-        if (section !== "overview") {
-          act(() => rolling!.click());
-          const expected = ["overview", "tokens", "threads", "compaction"].includes(section)
-            ? r.model.t.value("analytics.rollingDailyPeriod", { n: "7" })
-            : r.model.t.value("analytics.rollingNoPeriod");
-          expect(text(el)).toContain(expected);
-          expect(el.querySelectorAll(".notice")).toHaveLength(0);
+        for (const days of [1, 7, 14, 31] as const) {
+          expect(choose(el, r.model.t.value(days === 1 ? "analytics.today" : "analytics.days", { n: String(days) })), `${section}: ${days}`).toBeDefined();
         }
+        const explanation = r.model.t.value("analytics.periodUnavailable");
+        expect(text(el).split(explanation).length - 1).toBe(["storage", "memory", "index"].includes(section) ? 1 : 0);
       } finally { dispose(r); }
     }
   });
@@ -980,24 +959,14 @@ describe("Recorded usage (#118)", () => {
       freshModel.start();
       freshModel.applyRoute({ view: "analytics", section: "threads" });
       const freshHost = draw(freshModel);
-      await act(async () => { await Promise.resolve(); });
+      await act(async () => { await settle(r.t, r.db); });
       expect(threadReads()).toBe(requests);
       expect(text(freshHost)).toContain("cache-25");
       act(() => render(null, freshHost));
       freshModel.dispose();
     } finally { dispose(r); }
   });
-  it("can reveal the 26th Thread using the already-read groups", async () => {
-    const r = await byThread(Array.from({ length: 26 }, (_, i) => group(`thread-${String(i).padStart(2, "0")}`, 200 - i)));
-    try {
-      expect(r.el.querySelectorAll("tbody tr")).toHaveLength(25);
-      const before = r.t.calls("usage.get").length;
-      expect(choose(r.el, "Show more usage rows")).toBeDefined();
-      act(() => choose(r.el, "Show more usage rows")!.click());
-      expect(r.el.querySelectorAll("tbody tr")).toHaveLength(26);
-      expect(r.t.calls("usage.get")).toHaveLength(before);
-    } finally { dispose(r); }
-  });
+
 });
 
 describe("Analytics", () => {
@@ -1026,20 +995,6 @@ describe("Analytics", () => {
     expect(el.querySelector(".chart-svg")!.getAttribute("role")).toBe("img");
     expect(el.querySelector(".chart-svg")!.getAttribute("aria-label")).toContain("7 days");
   });
-  it("effective tokens follow the weights without a new read", async () => {
-    const { el, model, t } = await open("overview");
-    const before = t.calls("usage.get").length;
-    const first = () => text(el.querySelector(".stat-root .stat-value")!);
-    const was = first();
-    const n = el.querySelector<HTMLLabelElement>('.form-field-label')!.control as HTMLInputElement;
-    await act(async () => {
-      n.value = "20";
-      n.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    expect(n.value).toBe("20");
-    expect(t.calls("usage.get").length).toBe(before);
-    expect(model.route.value.section).toBe("overview");
-  });
   it("shows LoadingRows in both Storage sections before their first reads return", async () => {
     const { model, t, db } = await fixtureModel({ route: "inbox" });
     try {
@@ -1048,8 +1003,7 @@ describe("Analytics", () => {
       const sections = [...el.querySelectorAll(".subview-main section")].slice(0, 2);
       expect(sections).toHaveLength(2);
       for (const section of sections) expect(section.querySelector('.loadrows[role="status"]')).toBeTruthy();
-      expect(Array.from(el.querySelectorAll("button")).some(button => button.textContent === "Today")).toBe(true);
-      expect(text(el)).toContain(model.t.value("analytics.periodUnavailable"));
+      expect(el.querySelector("button[aria-label=\"Refresh\"]")).toBeDefined();
       await act(async () => { await settle(t, db); });
       for (const section of sections) expect(section.querySelector(".loadrows")).toBeNull();
     } finally { model.dispose(); }

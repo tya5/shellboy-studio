@@ -18,6 +18,7 @@ export class ReadLease {
 }
 
 export const LIST_READ_SCOPE = Symbol("Thread list hints");
+export const USAGE_READ_SCOPE = "analytics-usage";
 export type ReadScope = string | typeof LIST_READ_SCOPE;
 
 type Scope = { id: ReadScope; watch?: HintWatch; slots: Map<string, Slot> };

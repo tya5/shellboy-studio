@@ -1,6 +1,6 @@
 // Formatting of measured values. No estimates: an absent value stays absent for the caller.
 
-export function formatTokens(n: number): string {
+export function formatTokens(n: number, lowerBound = false): string {
   if (Math.abs(n) < 1000) return String(Math.round(n));
   const units = ["k", "M", "B", "T"];
   let value = n;
@@ -10,12 +10,14 @@ export function formatTokens(n: number): string {
     unit++;
   }
   let digits = Math.max(0, 2 - Math.floor(Math.log10(Math.abs(value))));
-  let rounded = Number(value.toFixed(digits));
+  const scale = 10 ** digits;
+  let rounded = lowerBound ? Math.floor(value * scale) / scale : Number(value.toFixed(digits));
   if (Math.abs(rounded) >= 1000 && unit < units.length - 1) {
     value /= 1000;
     unit++;
     digits = Math.max(0, 2 - Math.floor(Math.log10(Math.abs(value))));
-    rounded = Number(value.toFixed(digits));
+    const nextScale = 10 ** digits;
+    rounded = lowerBound ? Math.floor(value * nextScale) / nextScale : Number(value.toFixed(digits));
   }
   return `${rounded}${units[unit]}`;
 }
