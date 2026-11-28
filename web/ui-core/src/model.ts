@@ -1403,13 +1403,13 @@ export class AppModel {
     this.appRequestState.value = { kind: "sending" };
     const created = await this.ops.threadCreate({ cwd: cwd.trim() });
     if (!created.ok) {
-      this.appRequestState.value = { kind: created.error.kind === "unconfirmed" ? "unconfirmed" : "failed", message: created.error.kind === "unconfirmed" ? this.t.value("work.cancelUnconfirmed", { id: created.error.operationId }) : errorMessage(created.error) };
+      this.appRequestState.value = { kind: created.error.kind === "unconfirmed" ? "unconfirmed" : "failed", message: created.error.kind === "unconfirmed" ? this.t.value("work.cancelUnconfirmed", { id: created.error.operationId ?? "unknown" }) : errorMessage(created.error) };
       return false;
     }
     const id = created.value.thread_id;
     const sent = await this.ops.messageSend({ thread_id: id, text });
     if (!sent.ok) {
-      this.appRequestState.value = { kind: "unconfirmed", message: `${id}: ${sent.error.kind === "unconfirmed" ? this.t.value("work.cancelUnconfirmed", { id: sent.error.operationId }) : errorMessage(sent.error)}` };
+      this.appRequestState.value = { kind: "unconfirmed", message: `${id}: ${sent.error.kind === "unconfirmed" ? this.t.value("work.cancelUnconfirmed", { id: sent.error.operationId ?? "unknown" }) : errorMessage(sent.error)}` };
       return false;
     }
     this.appRequestState.value = { kind: "idle" };
@@ -1535,7 +1535,7 @@ export class AppModel {
   }
 
   private panelFailure(error: OpError, cancel = false): PanelFailure {
-    return error.kind === "unconfirmed" ? { disposition: "unconfirmed", error: cancel ? this.t.peek()("work.cancelUnconfirmed", { id: error.operationId }) : errorMessage(error) }
+    return error.kind === "unconfirmed" ? { disposition: "unconfirmed", error: cancel ? this.t.peek()("work.cancelUnconfirmed", { id: error.operationId ?? "unknown" }) : errorMessage(error) }
       : { disposition: "failed", error: errorMessage(error) };
   }
 

@@ -74,6 +74,15 @@ describe("Link", () => {
     expect(await queued.promise).toMatchObject({ error: { kind: "not_connected" } });
   });
 
+  it("on close: a sent mutation without an announced ID is still uncertain", async () => {
+    const { t, link } = setup();
+    const mutation = link.call("message.send", { text: "x" }, { mutation: true });
+    t.drop();
+    const outcome = await mutation.promise;
+    expect(outcome).toMatchObject({ ok: false, error: { kind: "unconfirmed" } });
+    if (!outcome.ok && outcome.error.kind === "unconfirmed") expect(outcome.error).not.toHaveProperty("operationId");
+  });
+
   it("cancel: queued call is dropped silently, sent call gets a cancel frame and its reply is discarded", async () => {
     const { t, link } = setup();
     const sent = link.call("thread.get", { a: 1 });
