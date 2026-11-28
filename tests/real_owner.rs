@@ -1465,11 +1465,25 @@ async fn schedule_and_service_activity_against_the_pinned_owner() {
         )
         .await
         .unwrap();
+    let ready = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = ready.local_addr().unwrap().port();
+    // Signal each start, then block until Core stops the service process.
+    std::fs::write(
+        root.join("activity_service.py"),
+        format!("import socket, threading\nwith socket.create_connection(('127.0.0.1', {port})):\n    pass\nthreading.Event().wait()\n"),
+    )
+    .unwrap();
+    let wait_ready = || async {
+        tokio::time::timeout(Duration::from_secs(30), ready.accept())
+            .await
+            .expect("activity service startup watchdog")
+            .expect("activity service readiness connection");
+    };
+    let python = if cfg!(windows) { "python" } else { "python3" };
     let service = owner
         .call(
             shellboy::protocol::Command::ServiceAdd(
-                serde_json::from_value(json!({"thread_id":tid,"command":"echo studio-test"}))
-                    .unwrap(),
+                serde_json::from_value(json!({"thread_id":tid,"cwd":root.to_string_lossy(),"command":format!("{python} activity_service.py")})).unwrap(),
             ),
             None,
             None,
@@ -1480,6 +1494,7 @@ async fn schedule_and_service_activity_against_the_pinned_owner() {
     let service = serde_json::to_value(service).unwrap();
     let sid = schedule["result"]["schedule_id"].as_str().unwrap();
     let vid = service["result"]["service_id"].as_str().unwrap();
+    wait_ready().await;
     for (command, key, id) in [
         ("schedule.list", "schedule_id", sid),
         ("service.list", "service_id", vid),
@@ -1502,6 +1517,9 @@ async fn schedule_and_service_activity_against_the_pinned_owner() {
         ("service.stop", false),
     ] {
         c.ok(command, json!({"service_id":vid})).await;
+        if enabled {
+            wait_ready().await;
+        }
         assert_eq!(
             c.ok("service.list", json!({"thread_id":tid})).await["items"][0]["enabled"],
             enabled
