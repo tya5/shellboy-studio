@@ -698,15 +698,14 @@ The existing B12 eight-row/serial-excerpt and bounded-family budgets do not chan
 
 ### Conversation Handoff (ADR-C1, Supported Final Projection)
 
-One ledger per watched Thread retains at most eight attempt attachments and one
-MiB of UTF-8 text total, including unpublished frame admission and bodies leased
-to a held history window. The existing 262144 UTF-16 per-preview bound remains.
-These are client payload bounds, not a JavaScript heap guarantee. On overflow keep
-previously visible material, stop admitting new preview text (not the Core
-stream), and mark it incomplete with a saved-history/retry notice. No disk spill,
-poller, worker or persistent global body map is introduced. A paused view retains
-its bounded ledger but invalidates reads; last-handle close/owner/session changes
-invalidate it. One aggregate resolver is admitted; other watched entries have one
+Each watched Thread owns a live handoff ledger charged to Studio's shared
+per-tab retained budget. Live preview and send escrow are not cached read results.
+If live text cannot be retained, keep previously visible material and mark the
+preview incomplete without stopping Core's stream. Saved History uses separately
+qualified request-cache entries, with the viewport and render margin pinned even
+under pressure. There is no disk spill, poller, worker or persistent body cache.
+A paused view invalidates reads; last-handle close and owner/session changes
+invalidate its handoff. One aggregate resolver is admitted; other watched entries have one
 coalesced rerun bit each under the existing 64-Thread bound. At most eight RPC
 starts occur per explicitly opened/resumed/retried reconciliation generation.
 Hints consume that budget and cannot refill it. No status cursor walk is used;

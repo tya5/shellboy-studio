@@ -40,20 +40,11 @@ The Activity panel observes the open Thread through `store.ts`. One coalesced re
   Socket close and `owner: unreachable` keep values, set `stale`, and discard
   live previews; the next `hello`/`resync` re-reads.
 - **Reads wait for the owner**: nothing is read until `hello` shows the owner connected.
-- **Bounds** (limits, not performance claims): 4 calls on the wire (= the bridge's per-session
-  running bound, so `busy` should not occur), 256 outstanding calls then local `busy`,
-  64 open Threads (= the bridge's watch bound; `openThread` throws `RangeError`), pages of 50 up to 1000 rows held,
-  live preview 262144 UTF-16 code units (the newest text is kept past it), reconnect delay 1 s doubling to 10 s.
-- **History is a window over the end of the path.** Observed on the real owner: `history.list`
-  runs oldest to newest, `next_cursor` moves towards the newest, there is no way to start at the
-  end, and any append expires cursors (`cursor_expired`). So the first read walks the path in
-  pages of 100 with 4096-character excerpts, keeping the newest 400 items. Later reads ask only
-  `since` the last known item and merge by node id. If that item is missing or its ordinal
-  changed, the path was rewritten and the walk starts over. An expired cursor continues from the
-  last item read; at most 8 such retries per read. `resync` starts over. `loadOlderHistory` doubles
-  the window (limit 6400) and walks again. The cost of opening a Thread therefore grows with its
-  history; a reverse read is on the list of needs from core.
-- **With `history.window`** (capability, Shellboy #268, `next-shellboy`) the walk above is not used: the store only counts hints (`ThreadHandle.historyTick`) and `readWindow` sends positional reads for the long-thread reader, which owns what is held (`long-threads.md`). `history` stays unloaded on that path.
+- **Wire bounds**: 4 calls in flight, 256 outstanding calls, and 64 simultaneously
+  watched Threads. These bounds are independent of retained payload accounting.
+- **History reads by position** through `history.window`; an unsupported owner fails
+  closed. `ThreadHandle.historyTick` signals owner changes without carrying History
+  data. The conversation window consumes qualified buckets from the shared read cache.
 - **Mutations** take an `operationId` (default `<instance_id>:<fresh UUID>`, the only form the owner
   accepts from a client; the instance comes from `hello`). A reply lost on socket close is
   `unconfirmed` and carries the id; the caller retries with the same id (idempotent through
@@ -62,32 +53,27 @@ The Activity panel observes the open Thread through `store.ts`. One coalesced re
 
 ## Scale
 
-User requirement (2026-11-07): many Threads must not mean all data in memory, and nothing may scale with the total number of Threads per render or per hint. What each thing holds:
+Studio injects one retained-data budget per tab (64 MiB by default) at the
+composition root. The shared read cache keys opt-in reads by command and arguments,
+within an owner scope. Owner hints invalidate resident results and in-flight fills;
+owner and publication fences prevent late replies from replacing newer facts.
+Qualified entries can remain cached after a view leaves. Pressure evicts only
+unpinned entries, least recently used first. Display pins count toward usage and
+are always admitted, even over budget. These numbers account for retained Studio
+payloads, not browser or Core memory.
 
-| Item | Bound | Released |
-|---|---|---|
-| Thread list rows (`threadList`, sidebar) | Shared retained byte budget, 50 per owner page | A refused append keeps the displayed prefix and cursor for retry; refresh stages a fresh cut before publishing |
-| Sidebar pinned set (`pinnedThreadIds`) | Shared retained byte budget; 50 per `pin` page, with `archived: "include"` for the Archive band | A refused refresh keeps the previous set and exposes a lower-bound/error state; cleared on owner change |
-| Sidebar Archive band (`archivedList`, `archivedThreadIds`) | Like the list: `thread.list` with `archived: "only"` and the list's filter, pages of 50 up to 1000 IDs (`loadMoreArchived`), rows in the one row cache; re-read (loaded page count) on resync, filter change and list hints that change archive state, parent or a filtered field; not read while Needs-you is on (#126) | Replaced by a changed filter; rows with the cache |
-| Row cache (`threadRows`, one per owner, #96) | Shared retained byte budget, pins for held rows | Cold rows are eligible for shared LRU eviction; cleared on owner change |
-| `rows`, `rowById` | Derived once per list change, from those rows | With the list |
-| An open Thread's row | Read by ID (`thread.list.thread_ids`, archived included) when it opens, on each `hello`/`resync`/restart (one coalesced `open-rows` read) and on its own hints; never dropped at the 1000-row bound while open (at most 64). The conversation status line, recovery, Retry and header take it from here, not from a list page (#103) | Like any row, once closed |
-| Branches view | One family, at most 256 Threads (owner's bound); 4 pages, 3 restarts | Thread change |
-| Open Thread handles | 64 watched (`MAX_WATCHED_THREADS`); the Web UI holds 1, closed when another opens | On close |
-| History window | 400 items of up to 4096 characters; up to 6400 if asked for | With the handle |
-| Message bodies, step output | 64 entries each, oldest dropped; 8 pages of 64 KiB per entry at most | Oldest first; also on Thread change for output watch |
-| Shell facts | 200 per Thread | Thread change |
-| Branch marks | One map per open Thread; one family read per open | Thread change |
-| Live preview | 262144 UTF-16 code units per open Thread (newest kept, marked incomplete) | Discard rules in Live text |
-| Analytics walks | Days: at most 32 groups. By Thread or selected Thread by model: 2000 groups (`MAX_GROUPS`), then stops and says so; 64 windows per run | New period or Refresh |
-| Compaction events | 50 rows for one Thread | New Thread or period |
-| Awaiting you questions | 128 (`HUMAN_RETAINED`), 16 per press of Show more; past it, the screen says so | Owner change; a hint re-reads the loaded pages |
-| Resource reads | One value each | Replaced on Refresh |
-| Markdown | Saved content uses the normal renderer; explicitly live text retains stable blocks and reparses only its uncertain tail | Unmount |
-| Apps | 64 tabs and listeners; 20 errors per tab | On close; listeners with the bridge |
-| Ticks | `now` each second, read by running steps; lists use `coarseNow`, every 30 s, so a tick doesn't re-render a list | — |
+| Data | Display lifetime and continuation |
+|---|---|
+| Sidebar pages and summary rows | Pin rendered pages and in-use summaries. Owner cursors govern Show more. The applied main-list filter enables or retires the Archive and Pinned bands; Needs you shows neither. |
+| Active and Inbox summaries | Select membership pins before publishing summary payloads. A successful empty Inbox page clears the previous membership. |
+| History buckets | Pin the viewport and existing render margin. Scrolling back rereads evicted buckets. |
+| Bodies, output, detail and related metadata | Hold while in use; eligible cold results can be reused. Follow owner continuations, not a budget-limited prefix. |
+| Live preview and send handoff | Use the same accounting for live and write state, not as cached read results. |
 
-Long lists use `content-visibility:auto` rather than a JS virtual list, so off-screen rows cost layout only when reached. The DOM still holds them, up to the bounds above.
+The sidebar renders its loaded pages without viewport tracking. History uses a
+window; its display lifetime does not include distant buckets or other Threads.
+
+Historical baseline (before the positional reader and retained cache):
 
 Measured (2026-11-07, one run, facts and not bounds): macOS arm64, headless Chrome, debug bridge, `shellboy` 0.10.0, temp owner seeded by SQL with 5,002 Threads and a 100,000-node Thread cloned from real rows, 1440x900.
 
