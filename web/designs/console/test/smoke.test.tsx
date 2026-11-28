@@ -896,7 +896,10 @@ describe("Recorded usage (#118)", () => {
     try {
       const row = r.el.querySelector<HTMLTableRowElement>("tbody tr")!;
       expect(row.cells[0]?.textContent).toContain("heavy");
-      expect(row.cells[4]?.textContent).toBe("At least 1.8k");
+      const table = row.closest("table")!;
+      const effectiveIndex = [...table.querySelectorAll("thead th")].findIndex(cell => cell.textContent?.includes("Effective tokens"));
+      expect(effectiveIndex).toBeGreaterThanOrEqual(0);
+      expect(row.cells[effectiveIndex]?.textContent).toBe("At least 1.8k");
       expect(row.querySelector(".btn-group")).toBeNull();
       expect(row.querySelectorAll("button[aria-pressed]")).toHaveLength(1);
     } finally { dispose(r); }
@@ -915,7 +918,10 @@ describe("Recorded usage (#118)", () => {
       const el = draw(r.model);
       act(() => choose(el, "Detailed usage table")!.click());
       const row = el.querySelector<HTMLTableRowElement>("tbody tr")!;
-      expect(row.cells[4]?.textContent).toBe("Aggregating");
+      const table = row.closest("table")!;
+      const effectiveIndex = [...table.querySelectorAll("thead th")].findIndex(cell => cell.textContent?.includes("Effective tokens"));
+      expect(effectiveIndex).toBeGreaterThanOrEqual(0);
+      expect(row.cells[effectiveIndex]?.textContent).toBe("Aggregating");
       expect(row.cells[5]?.textContent).toBe("Aggregating");
     } finally { dispose(r); }
   });
@@ -930,7 +936,7 @@ describe("Recorded usage (#118)", () => {
       expect(r.t.calls("usage.get")).toHaveLength(before);
     } finally { dispose(r); }
   });
-  it("offers the same period choices with one section-scoped explanation", async () => {
+  it("offers the same period choices and scopes the 24-hour explanation", async () => {
     for (const section of ["overview", "tokens", "threads", "compaction", "storage", "memory", "index"] as const) {
       const r = await fixtureModel({ route: "analytics", section });
       try {
@@ -938,12 +944,21 @@ describe("Recorded usage (#118)", () => {
         for (const days of [1, 7, 14, 31] as const) {
           expect(choose(el, r.model.t.value(days === 1 ? "analytics.today" : "analytics.days", { n: String(days) })), `${section}: ${days}`).toBeDefined();
         }
-        const explanation = r.model.t.value("analytics.periodUnavailable");
-        expect(text(el).split(explanation).length - 1).toBe(["storage", "memory", "index"].includes(section) ? 1 : 0);
+        const hours = choose(el, r.model.t.value("analytics.hours24"));
+        expect(hours, `${section}: rolling 24 hours`).toBeDefined();
+        act(() => hours!.click());
+        expect(choose(el, r.model.t.value("analytics.hours24"))?.getAttribute("aria-pressed")).toBe("true");
+        if (section === "overview") {
+          expect(text(el)).toContain("Compare with previous 24 hours");
+        } else {
+          const explanation = r.model.t.value(["tokens", "threads", "compaction"].includes(section)
+            ? "analytics.rollingDailyPeriod" : "analytics.rollingNoPeriod", { n: String(r.model.insights.periodDays.value) });
+          expect(text(el)).toContain(explanation);
+          expect(text(el).split(explanation).length - 1).toBe(1);
+        }
       } finally { dispose(r); }
     }
   });
-
 
 });
 

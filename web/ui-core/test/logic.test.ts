@@ -39,6 +39,8 @@ describe("format", () => {
     expect(formatTokens(1200000)).toBe("1.2M");
     expect(formatTokens(1_234_567_890)).toBe("1.23B");
     expect(formatTokens(1_189_999, true)).toBe("1.18M");
+    expect(formatTokens(999.9, true)).toBe("999");
+    expect(formatTokens(999.9)).toBe("1000");
   });
   it("durations", () => {
     expect(formatDuration(500)).toBe("500ms");

@@ -1,7 +1,7 @@
 // Formatting of measured values. No estimates: an absent value stays absent for the caller.
 
 export function formatTokens(n: number, lowerBound = false): string {
-  if (Math.abs(n) < 1000) return String(Math.round(n));
+  if (Math.abs(n) < 1000) return String(lowerBound ? Math.floor(n) : Math.round(n));
   const units = ["k", "M", "B", "T"];
   let value = n;
   let unit = -1;
