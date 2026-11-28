@@ -38,7 +38,7 @@ describe("loaded history edges", () => {
     r.data.stop();
   });
 
-  it("keeps the visible page when pins prevent admission and retries only when requested", async () => {
+  it("loads a visible adjacent page even when its pins exceed budget", async () => {
     const r = await rig(1000);
     try {
       await r.settle();
@@ -49,14 +49,6 @@ describe("loaded history edges", () => {
       r.pause();
       await r.settle();
       expect(r.calls()).toHaveLength(before + 1);
-      expect(r.w.renderRange()).toEqual({ first: 900, last: 999 });
-      expect(r.w.error.value).toMatch(/budget/i);
-      budget.setLimit(64 * 1024 * 1024);
-      await r.settle();
-      expect(r.calls()).toHaveLength(before + 1);
-      r.w.retry();
-      await r.settle();
-      expect(r.calls()).toHaveLength(before + 2);
       expect(r.w.renderRange()).toEqual({ first: 800, last: 999 });
       expect(r.w.error.value).toBeUndefined();
     } finally { r.w.dispose(); r.data.stop(); }

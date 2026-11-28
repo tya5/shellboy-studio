@@ -12,10 +12,12 @@ interface Entry {
   bytes: number;
   pins: number;
   live: boolean;
+  display: boolean;
   evict: () => void;
 }
 
 export interface RetainedReservation {
+  unpinInitial?: () => void;
   touch(): void;
   resize(bytes: number): boolean;
   pin(): () => void;
@@ -43,19 +45,21 @@ export class RetainedBudget {
     });
   }
 
-  reserve(bytes: number, evict: () => void): RetainedReservation | undefined {
+  reserve(bytes: number, evict: () => void, pinned = false): RetainedReservation | undefined {
     this.check(bytes);
-    const entry: Entry = { bytes: bytes + ENTRY_BYTES, pins: 0, live: true, evict };
+    const entry: Entry = { bytes: bytes + ENTRY_BYTES, pins: pinned ? 1 : 0, live: true, display: pinned, evict };
     return batch(() => {
-      if (!this.makeRoom(entry.bytes)) return;
+      if (!pinned && !this.makeRoom(entry.bytes)) return;
       this.used += entry.bytes;
-      this.evictable.add(entry);
+      if (pinned) { this.pinned += entry.bytes; this.trim(0); }
+      else this.evictable.add(entry);
       this.publish();
       return {
         touch: () => this.touch(entry),
         resize: size => this.resize(entry, size),
         pin: () => this.pin(entry),
         release: () => batch(() => { this.remove(entry); this.publish(); }),
+        unpinInitial: pinned ? this.unpin(entry) : undefined,
       };
     });
   }
@@ -109,10 +113,10 @@ export class RetainedBudget {
     return batch(() => {
       if (!entry.live) return false;
       const delta = bytes + ENTRY_BYTES - entry.bytes;
-      if (delta > 0 && (!this.makeRoom(delta, entry) || !entry.live)) return false;
+      if (delta > 0 && !(entry.display && entry.pins) && (!this.makeRoom(delta, entry) || !entry.live)) return false;
       entry.bytes += delta;
       this.used += delta;
-      if (entry.pins) this.pinned += delta;
+      if (entry.pins) { this.pinned += delta; if (entry.display) this.trim(0); }
       this.touch(entry);
       this.publish();
       return true;
@@ -126,6 +130,10 @@ export class RetainedBudget {
       this.pinned += entry.bytes;
       this.publish();
     }
+    return this.unpin(entry);
+  }
+
+  private unpin(entry: Entry): () => void {
     let held = true;
     return () => batch(() => {
       if (!held || !entry.live) return;
@@ -147,7 +155,7 @@ export class RetainedMap<K, V> {
   private readonly version = signal(0);
   private readonly selected = new Map<K, () => void>();
 
-  constructor(private readonly budget: RetainedBudget, private readonly evicted?: (key: K, value: V) => void) {}
+  constructor(private readonly budget: RetainedBudget, private readonly evicted?: (key: K, value: V) => void, private readonly visibleReads = false) {}
 
   get(key: K): V | undefined { this.version.value; return this.peek(key); }
   peek(key: K): V | undefined { return this.entries.get(key)?.value; }
@@ -161,17 +169,17 @@ export class RetainedMap<K, V> {
         if (!existing.hold.resize(bytes)) return false;
         existing.value = value;
       } else {
+        const pin = this.pins.get(key);
         const hold = this.budget.reserve(bytes, () => {
           const evicted = this.entries.get(key);
           if (!evicted) return;
           this.entries.delete(key);
           this.version.value++;
           this.evicted?.(key, evicted.value);
-        });
+        }, this.visibleReads && pin !== undefined);
         if (!hold) return false;
         this.entries.set(key, { value, hold });
-        const pin = this.pins.get(key);
-        if (pin) pin.release = hold.pin();
+        if (pin) pin.release = hold.unpinInitial ?? hold.pin();
       }
       this.version.value++;
       return true;

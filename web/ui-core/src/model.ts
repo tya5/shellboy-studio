@@ -20,7 +20,7 @@ import { batch, computed, effect, signal, untracked, type ReadonlySignal, type S
 import { Cancel, messageCancelFailure, type Handle, type Operations, type OpError, type ShellboyData, type ShellEntry, type StderrRange, type ThreadDetails, type ThreadSummary, type ThreadHandle, type ReplyCount } from "../../data/src";
 import { ArtifactObservation, CAPABILITY_HISTORY_WINDOW, ReplyPages, type ReplySide } from "../../data/src";
 import { workRegions, type WorkRegions } from "./work";
-import { type WindowSeed, ConversationWindow, type WindowAcceptedSnapshot } from "./window";
+import { ConversationWindow, type WindowAcceptedSnapshot } from "./window";
 import { projectHistoryWindowItems, projectSavedItems, projectOwnedHandoffFacts, normalizeLiveWorkFacts, scopeIssuedWorkFacts } from "./conversation-items";
 import { branchRowMarks, collectExecutionSteps, materializeHistoryPresentation, type ConversationRow, type StepRow } from "./conversation";
 import { translator, type Lang, type Translate } from "./i18n";
@@ -307,7 +307,6 @@ export class AppModel {
   private readonly onNavigate: ((hash: string) => void) | undefined;
   private listHandle: Handle | undefined;
   private handlePaused = false;
-  private readonly coldWindows: RetainedMap<string, { seed: WindowSeed; close: () => void }>;
   private readerThread: string | undefined;
   private readerTick = 0;
   private shellScan?: { reader: ConversationWindow; rows: WindowAcceptedSnapshot['rows']; tick: number };
@@ -391,13 +390,12 @@ export class AppModel {
     this.unreadPreferences = options.unreadPreferences;
     this.data = options.data;
     this.retainedBodies = new RetainedBodies(this.data.retainedBudget);
-    this.coldWindows = new RetainedMap(this.data.retainedBudget, (_id, entry) => { entry.close(); entry.seed.retained.clear(); });
-    this.disposers.push(() => { this.retainedBodies.clear(); this.clearColdWindows(); this.clearOutputs(); });
+    this.disposers.push(() => { this.retainedBodies.clear(); this.clearOutputs(); });
     let bodyOwner: string | undefined;
     this.disposers.push(effect(() => {
       const owner = this.data.owner.value;
       const instance = owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined;
-      if (instance !== bodyOwner) { bodyOwner = instance; this.retainedBodies.clear(); this.clearColdWindows(); this.clearOutputs(true); }
+      if (instance !== bodyOwner) { bodyOwner = instance; this.retainedBodies.clear(); this.clearOutputs(true); }
     }));
     this.attachmentSection = new AttachmentSection(this.data);
     this.artifacts = new ArtifactObservation(this.data);
@@ -821,37 +819,13 @@ export class AppModel {
     this.navigate({ view: "conversation", threadId });
   }
 
-  private readerWatch?: ReturnType<AppModel["data"]["watchHints"]>;
-
-  private clearColdWindows(): void {
-    for (const id of this.coldWindows.keys()) this.takeColdWindow(id)?.retained.clear();
-  }
-
-  private takeColdWindow(id: string): WindowSeed | undefined {
-    const entry = this.coldWindows.peek(id);
-    this.coldWindows.delete(id);
-    entry?.close();
-    return entry?.seed;
-  }
-
-  /** Retire accepted authority; optionally keep only the saved bucket payload. */
-  private releaseConversationReader(retain = false): void {
+  private releaseConversationReader(): void {
     const reader = this.longReader.peek();
-    const handle = this.handle.peek();
-    const watch = this.readerWatch;
-    this.readerWatch = undefined;
-    const seed = watch && retain && handle && reader?.isCurrentThread(handle) ? reader.seed() : undefined;
     batch(() => {
       this.readerThread = undefined;
       this.shellScan = undefined;
       this.longReader.value = undefined;
       reader?.dispose();
-      if (watch && seed && handle && this.connection.peek() === "connected") {
-        const id = handle.threadId;
-        this.takeColdWindow(id)?.retained.clear();
-        watch.cool();
-        if (!this.coldWindows.set(id, { seed, close: () => watch.close() }, seed.bytes)) { watch.close(); seed.retained.clear(); }
-      } else { watch?.close(); seed?.retained.clear(); }
     });
   }
 
@@ -861,21 +835,18 @@ export class AppModel {
     const want = this.route.value.view === "conversation" && h !== undefined && this.data.capabilities.value.includes(CAPABILITY_HISTORY_WINDOW);
     const cur = this.longReader.peek();
     if (cur && (!want || this.readerThread !== h?.threadId || this.handle.peek() !== h || (h !== undefined && !cur.isCurrentThread(h)))) {
-      this.releaseConversationReader(!want); // leaving the view, Thread, or owner lifetime cancels its reads
+      this.releaseConversationReader(); // leaving the view, Thread, or owner lifetime cancels its reads
     }
     if (!want || !h) return;
     if (!this.longReader.peek()) {
       this.readerThread = h.threadId;
-      this.readerWatch = this.data.watchHints(h.threadId, () => { this.takeColdWindow(h.threadId)?.retained.clear(); });
       this.readerTick = h.historyTick.peek();
-      const seed = this.takeColdWindow(h.threadId);
-      const reader = new ConversationWindow({ read: (a, c) => h.readWindow(a, c) }, { bodyStore: this.retainedBodies, budget: this.data.retainedBudget, deferInitialRead: seed !== undefined });
+      const reader = new ConversationWindow({ read: (a, c) => h.readWindow(a, c) }, { bodyStore: this.retainedBodies, budget: this.data.retainedBudget, cache: h.readCache, scope: h.threadId });
       reader.bindCurrentThread(h);
       reader.bindConversationInput((snapshot, replacement, retiring) => this.captureWindowConversation(reader, h, snapshot, replacement, retiring),
         snapshot => this.applyCommittedOwnRegion(reader, h, snapshot));
       this.longReader.value = reader;
-      if (seed) reader.start(seed);
-      else reader.refreshConversationInput(reader.acceptedView.peek());
+      reader.refreshConversationInput(reader.acceptedView.peek());
     }
     const tick = h.historyTick.value; // a hint: publish semantic facts before waking the reader
     const tickChanged = tick !== this.readerTick;
@@ -1015,7 +986,7 @@ export class AppModel {
     this.threadOpenError.value = undefined;
     this.handlePaused = false;
     this.cancelThreadReads();
-    if (current) this.releaseConversationReader(true);
+    if (current) this.releaseConversationReader();
     current?.close();
     this.lastThread.value = id;
     this.shells.value = new Map();

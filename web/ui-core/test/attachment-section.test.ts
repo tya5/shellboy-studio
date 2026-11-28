@@ -3,7 +3,7 @@ import { ATTACHMENT_PAGE_SIZE } from "../../data/src";
 import { settle } from "../../data/test/harness";
 import { fixtureModel } from "./fixture";
 
-it("continues beyond the old count cap and retries the same owner page under pressure", async () => {
+it("continues beyond the old count cap even when display pins exceed budget", async () => {
   const f = await fixtureModel({ route: "conversation", threadId: "lead" });
   const answer = f.db.answer.bind(f.db);
   f.db.answer = call => {
@@ -23,7 +23,7 @@ it("continues beyond the old count cap and retries the same owner page under pre
     await settle(f.t, f.db);
     const count = 1050; // Beyond the previous 1,000-row cap.
     for (let loaded = ATTACHMENT_PAGE_SIZE; loaded < count; loaded += ATTACHMENT_PAGE_SIZE) {
-      expect(section.state.peek()).toMatchObject({ cursor: String(loaded), capped: false });
+      expect(section.state.peek()).toMatchObject({ cursor: String(loaded) });
       section.more();
       await settle(f.t, f.db);
     }
@@ -33,11 +33,8 @@ it("continues beyond the old count cap and retries the same owner page under pre
     budget.setLimit(budget.usage.peek().used);
     section.more();
     await settle(f.t, f.db);
-    expect(section.state.peek()).toMatchObject({ items: previous.items, cursor: previous.cursor, capped: true, complete: false });
-    budget.setLimit(64 * 1024 * 1024);
-    section.more();
-    await settle(f.t, f.db);
-    expect(f.t.calls("attachment.list").slice(-2).map(call => call.args)).toEqual([expect.objectContaining({ cursor: previous.cursor }), expect.objectContaining({ cursor: previous.cursor })]);
-    expect(section.state.peek()).toMatchObject({ cursor: String(count + ATTACHMENT_PAGE_SIZE), capped: false });
+    expect(f.t.calls("attachment.list").at(-1)?.args).toMatchObject({ cursor: previous.cursor });
+    expect(section.state.peek().items).toHaveLength(count + ATTACHMENT_PAGE_SIZE);
+    expect(section.state.peek()).toMatchObject({ cursor: String(count + ATTACHMENT_PAGE_SIZE) });
   } finally { stop(); f.model.dispose(); f.data.stop(); }
 });

@@ -43,25 +43,6 @@ it("Show more keeps the earlier questions and the badge marks the loaded count a
   } finally { model.dispose(); }
 });
 
-it("shows a lower bound on pressure and retries the offered continuation", async () => {
-  const { model, t, db } = await fixtureModel({ route: "inbox", realPending: true, configure: db => { db.replies = questions(20); } });
-  try {
-    const el = draw(model);
-    const budget = model.data.retainedBudget;
-    budget.setLimit(budget.usage.peek().used);
-    await act(async () => { moreButton(el, model)!.click(); await settle(t, db); });
-    expect(rows(el)).toHaveLength(HUMAN_PAGE_LIMIT);
-    expect(badge(el)).toBe(`${HUMAN_PAGE_LIMIT}+`);
-    expect(el.textContent).toContain(model.t.value("inbox.capped"));
-    budget.setLimit(64 * 1024 * 1024);
-    await act(async () => { moreButton(el, model)!.click(); await settle(t, db); });
-    expect(humanReads(t.calls()).slice(-2).map(call => (call.args as { cursor?: string }).cursor)).toEqual(["16", "16"]);
-    expect(rows(el)).toHaveLength(20);
-    expect(badge(el)).toBe("20");
-    expect(moreButton(el, model)).toBeUndefined();
-  } finally { model.dispose(); }
-});
-
 it("a hint re-reads the loaded pages, stays on them and keeps a half-written answer", async () => {
   const { model, t, db } = await fixtureModel({ route: "inbox", realPending: true, configure: db => { db.replies = questions(20); } });
   try {

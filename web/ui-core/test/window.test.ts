@@ -209,46 +209,6 @@ describe("append, rewind and delayed replies", () => {
     expect(r.w.isLoaded(300)).toBe(true);
     close(r);
   });
-  it.each([0, 1])("stops after %i admitted replacement buckets and retries the refused ordinal", async admitted => {
-    const r = await open(1000);
-    await older(r);
-    r.w.requestOlder();
-    await r.settle();
-    const range = r.w.renderRange()!;
-    expect(range.last - range.first).toBeGreaterThanOrEqual(2 * WINDOW_NODES);
-    const budget = r.data.retainedBudget;
-    const before = budget.usage.peek().pinned;
-    r.w.view(0, r.w.totalHeight(), false);
-    const withVisible = budget.usage.peek().pinned;
-    expect(withVisible).toBe(budget.usage.peek().used);
-    expect(withVisible).toBeGreaterThan(before);
-    const mark = r.calls().length;
-    const isReplacement = (c: { args?: unknown }) => args(c).ordinal === range.first && args(c).expect_node_id !== undefined;
-    const reply = r.owner.answer.bind(r.owner);
-    r.owner.answer = c => {
-      if (isReplacement(c)) {
-        budget.setLimit(withVisible + admitted * (withVisible - before));
-        r.owner.answer = reply;
-      }
-      return reply(c);
-    };
-    r.owner.append(1);
-    r.w.requestOlder();
-    await r.settle();
-    const reads = r.since(mark).slice(r.since(mark).findIndex(isReplacement));
-    const refused = range.first + admitted * WINDOW_NODES;
-    expect(reads.map(c => args(c).ordinal)).toEqual(admitted ? [range.first, refused] : [refused]);
-    expect(r.w.error.peek()).toBe("Retained data budget is full");
-    if (admitted) expect(r.w.acceptedView.peek().range).toEqual({ first: range.first, last: refused - 1 });
-    else expect(r.w.acceptedView.peek().revision).not.toBe(r.owner.revision);
-    budget.setLimit(DEFAULT_RETAINED_BYTES);
-    const retry = r.calls().length;
-    r.w.retry();
-    await r.settle();
-    expect(args(r.since(retry)[0]!).ordinal).toBe(refused);
-    expect(r.w.acceptedView.peek().revision).toBe(r.owner.revision);
-    close(r);
-  });
   it("recovers at the same node after a revision rewrite that preserves it", async () => {
     const r = await open(5000);
     r.w.view(200, VIEW, false);
