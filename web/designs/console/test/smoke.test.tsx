@@ -1646,23 +1646,34 @@ describe("Apps", () => {
   it("reconciles the affected catalogue after a held acknowledgement across a Thread switch", async () => {
     const { model, t, db } = await fixtureModel({ route: "inbox" });
     const plain = db.answer;
-    db.answer = c => c.command === "apps.list"
-      ? { ok: true, result: { apps: [{ name: "board", title: "Board" }], next_cursor: "next" } }
-      : plain(c);
+    let saved = false;
+    db.answer = c => {
+      if (c.command !== "apps.list") return plain(c);
+      const { thread } = c.args as { thread: string };
+      const apps = thread === "other"
+        ? [{ name: "board", title: "Board", instances: saved ? ["alpha"] : [] }]
+        : [{ name: "notes", title: "Notes" }];
+      return { ok: true, result: { apps, next_cursor: "next" } };
+    };
     const el = draw(model);
+    const link = () => el.querySelector('.card .app-names a[href="#/apps/board/alpha"]');
+    const titles = () => [...el.querySelectorAll(".card h2")].map(text);
     const more = () => [...el.querySelectorAll("button")].find(b => b.textContent === model.t.value("apps.more"));
     await act(async () => { model.applyRoute({ view: "apps", threadId: "lead" }); await settle(t, db); });
+    expect(titles()).toEqual(["Notes"]);
     const created = model.apps.createInstance("board", "alpha");
     const write = t.calls("apps.instance.create").at(-1)!;
     db.answered.add(write.id);
     await act(async () => { model.applyRoute({ view: "apps", threadId: "other" }); await settle(t, db); });
     expect(more()?.disabled).toBe(false);
-    const before = t.calls("apps.list").length;
+    expect(titles()).toEqual(["Board"]);
+    expect(link()).toBeNull();
+    saved = true;
     await act(async () => { t.ok(write.id, { changed: true, thread: "other" }); await created; });
-    const reads = t.calls("apps.list").slice(before);
-    expect(reads.map(c => c.args)).toEqual([{ thread: "other" }]);
+    expect(link()).toBeNull();
     expect(more()?.disabled).toBe(true);
     await act(async () => { await settle(t, db); });
+    expect(link()).toBeTruthy();
     expect(more()?.disabled).toBe(false);
   });
   it("manually reloads the open app with a fresh file session", async () => {
