@@ -31,7 +31,15 @@ describe("fork receipt repair", () => {
     f.t.drop();await first;f.t.open();const checked=f.b.forkAt(f.target);await flush();
     const lookup=f.t.calls("operation.get")[0]!;
     expect(lookup.args).toEqual({operation_id:id});
-    f.t.ownerError(lookup.id,"temporary_failure");await checked;
+    f.t.push({ t: "result", id: lookup.id, error: { code: "busy", message: "busy" } }); await checked;
+    const offline = f.b.forkAt(f.target); f.t.drop(); await offline; f.t.open();
+    const again = f.b.forkAt(f.target), read = f.t.calls("operation.get").at(-1)!;
+    expect(read.id).not.toBe(lookup.id);
+    expect(read.args).toEqual({ operation_id: id });
+    f.t.okRaw(read.id, { operation_id: id, instance_id: "a", created_at: "date", current_instance: true,
+      state: "completed", replay_policy: "return_saved_outcome", targets: {}, result_uncertain: false, result_expired: false, outcome: {} });
+    await again;
+    expect(f.b.fork.value.kind).toBe("failed");
     expect(f.t.calls("thread.fork")).toHaveLength(1);expect(f.t.calls("thread.rewind")).toHaveLength(0);
     f.link.stop();
   });

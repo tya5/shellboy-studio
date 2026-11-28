@@ -407,12 +407,25 @@ export const decodeMessageAccepted: Decoder<MessageAccepted> = value =>
     : { ok: false, reason: "expected MessageAccepted with nonempty message_id and thread_id" };
 // Ask is registered by the pinned Core as the same acceptance result as Send.
 
+const decodeRewind = (args: ThreadRewindArgs): Decoder<MutationResult> => value =>
+  isObject(value) && value.thread_id === args.thread_id && value.node_id === args.node_id
+    ? { ok: true, value } : { ok: false, reason: "rewind result lacks the selected Thread and node" };
+
 const decodeMessageReplied: Decoder<MessageReplied> = value =>
   isObject(value) && typeof value.message_id === "string" && value.message_id.length > 0
     && typeof value.reply_to === "string" && value.reply_to.length > 0
     && (!Object.hasOwn(value, "delivery") || decodeMessageAccepted(value.delivery).ok)
     ? { ok: true, value: value as MessageReplied }
     : { ok: false, reason: "expected MessageReplied with nonempty message_id and reply_to, and optional MessageAccepted delivery" };
+
+const decodeReplyFor = (id: string): Decoder<MessageReplied> => value => {
+  const decoded = decodeMessageReplied(value);
+  return decoded.ok && decoded.value.reply_to !== id ? { ok: false, reason: "reply targets a different message" } : decoded;
+};
+const decodeCancelFor = (id: string): Decoder<MutationResult> => value =>
+  isObject(value) && Array.isArray(value.items) && value.items.length === 1
+  && value.items[0]?.message_id === id && typeof value.items[0]?.outcome === "string"
+    ? { ok: true, value } : { ok: false, reason: "expected a cancel outcome for the requested message" };
 
 export type MutationResult = Record<string, unknown>;
 
@@ -485,8 +498,8 @@ export class Operations {
     private readonly cache?: ReadCache,
   ) {}
 
-  /** Client-local reservation only; the bridge replaces it with Core's announced ID. */
-  mutationId(): string { return `studio-pending:${this.newId()}`; }
+  /** Client-local reservation key, never passed to Link. */
+  localMutationKey(): string { return this.newId(); }
 
   private async run<T>(
     command: string,
@@ -498,9 +511,7 @@ export class Operations {
     const { retain, cancel, ...options } = read ?? {};
     if (retain && this.cache && !mutation) return this.cache.read(retain.scope, ownerReadKey(command, args), retain.lease,
       () => this.run(command, args, decode, undefined, { ...options, cancel }));
-    const pendingId = mutation?.operationId;
-    const local = pendingId?.startsWith("studio-pending:") ?? false;
-    let announcedId = local ? undefined : pendingId;
+    let announcedId = mutation?.operationId;
     const handle = this.link.call(command, args, mutation ? { ...(announcedId ? { operationId: announcedId } : {}), mutation: true, onOperationId: id => { announcedId = id; mutation.onOperationId?.(id); } } : options);
     const forget = cancel?.add(() => handle.cancel());
     const reply = await handle.promise;
@@ -682,17 +693,20 @@ export class Operations {
   appsCall(name: string, op: string, args: unknown, read?: ReadOptions, instance?: string): Promise<Outcome<Record<string, unknown>>> {
     return this.run("apps.call", { name, op, args, ...(instance ? { instance } : {}) }, outcomeDecoder(decodeRecord), undefined, read);
   }
-  /** Look up a mutation's receipt, e.g. after an `unconfirmed` error. */
-  /** Resolve a known branch mutation only from exact, current, settled owner receipt evidence. */
-  async branchReceipt(operationId: string): Promise<Outcome<unknown>> {
+  async mutationReceipt<T>(operationId: string, decode: Decoder<T>): Promise<Outcome<T>> {
     const found = await this.operationGet(operationId);
     if (!found.ok) return { ...found, operationId };
     const receipt = found.value;
-    if (receipt.operation_id !== operationId || !receipt.current_instance || receipt.result_uncertain || receipt.result_expired || receipt.state !== "completed" || receipt.replay_policy !== "return_saved_outcome" || !receipt.outcome || typeof receipt.outcome !== "object") {
+    if (!receipt.current_instance || receipt.result_uncertain || receipt.result_expired || receipt.state !== "completed" || receipt.replay_policy !== "return_saved_outcome") {
       return { ok: false, error: { kind: "invalid_response", message: "Receipt does not prove a completed mutation" }, operationId };
     }
-    return { ok: true, value: receipt.outcome, operationId };
+    return { ...outcomeDecoder(decode)(receipt.outcome), operationId };
   }
+  forkReceipt(id: string) { return this.mutationReceipt(id, decodeDetails); }
+  rewindReceipt(id: string, args: ThreadRewindArgs) { return this.mutationReceipt(id, decodeRewind(args)); }
+  sendReceipt(id: string) { return this.mutationReceipt(id, decodeMessageAccepted); }
+  replyReceipt(id: string, messageId: string) { return this.mutationReceipt(id, decodeReplyFor(messageId)); }
+  cancelReceipt(id: string, messageId: string) { return this.mutationReceipt(id, decodeCancelFor(messageId)); }
   operationGet(operationId: string): Promise<Outcome<OperationReceiptDetails>> {
     return this.run("operation.get", { operation_id: operationId }, outcomeDecoder(decodeOperationReceipt(operationId)));
   }
@@ -702,7 +716,7 @@ export class Operations {
     return this.run("thread.create", args, outcomeDecoder(decodeDetails), { operationId });
   }
   /** Sender identity (`human`, `sender_label: "web"`) is set by the bridge, not here. */
-  messageSend(args: MessageSendArgs, operationId = this.mutationId(), onOperationId?: (id: string) => void): Promise<Outcome<MessageAccepted>> {
+  messageSend(args: MessageSendArgs, operationId?: string, onOperationId?: (id: string) => void): Promise<Outcome<MessageAccepted>> {
     return this.run("message.send", args, outcomeDecoder(decodeMessageAccepted), { operationId, onOperationId });
   }
   messageList(direction: ReplyDirection, cursor?: string, read?: ReadOptions): Promise<Outcome<Page<PendingReply, MessageListFilters>>> {
@@ -711,10 +725,10 @@ export class Operations {
     return this.run("message.list", { ...selector, limit: REPLY_PAGE_SIZE, ...(cursor === undefined ? {} : { cursor }) }, outcomeDecoder(replyPage(direction)), undefined, read);
   }
   messageReply(messageId: string, text: string, operationId?: string): Promise<Outcome<MutationResult>> {
-    return this.run("message.reply", { message_id: messageId, text }, outcomeDecoder(decodeMessageReplied), { operationId });
+    return this.run("message.reply", { message_id: messageId, text }, outcomeDecoder(decodeReplyFor(messageId)), { operationId });
   }
   messageCancel(messageId: string, operationId?: string): Promise<Outcome<MutationResult>> {
-    return this.run("message.cancel", { message_ids: [messageId] }, outcomeDecoder(decodeRecord), { operationId });
+    return this.run("message.cancel", { message_ids: [messageId] }, outcomeDecoder(decodeCancelFor(messageId)), { operationId });
   }
   runStop(runId: string, operationId?: string): Promise<Outcome<MutationResult>> {
     return this.run("run.stop", { run_id: runId }, outcomeDecoder(decodeRecord), { operationId });
@@ -726,7 +740,7 @@ export class Operations {
     return this.run("run.retry", { run_id: runId }, outcomeDecoder(decodeRecord), { operationId });
   }
   threadFork(args: ThreadForkArgs, operationId?: string, onOperationId?: (id: string) => void): Promise<Outcome<ThreadDetails>> {
-    return this.run("thread.fork", args, outcomeDecoder(decodeDetails), { operationId: operationId ?? this.mutationId(), onOperationId });
+    return this.run("thread.fork", args, outcomeDecoder(decodeDetails), { operationId, onOperationId });
   }
   /** `parent: ""` detaches. Needs an owner and bridge with the `thread.reparent` capability. */
   /** Needs an owner newer than v0.10.0; see `CAPABILITY_CONFIG`. */
@@ -763,7 +777,7 @@ export class Operations {
     return this.run("thread.tag", args, outcomeDecoder(decodeTagResult), { operationId });
   }
   threadRewind(args: ThreadRewindArgs, operationId?: string, onOperationId?: (id: string) => void): Promise<Outcome<MutationResult>> {
-    return this.run("thread.rewind", args, outcomeDecoder(decodeRecord), { operationId: operationId ?? this.mutationId(), onOperationId });
+    return this.run("thread.rewind", args, outcomeDecoder(decodeRewind(args)), { operationId, onOperationId });
   }
   threadUnarchive(
     threadIds: string[],

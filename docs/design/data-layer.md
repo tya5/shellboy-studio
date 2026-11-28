@@ -48,9 +48,10 @@ The Activity panel observes the open Thread through `store.ts`. One coalesced re
 - **Mutations** have a client-local pending key solely to retain draft ownership. It is never sent
   to Core. The gateway asks Core to mint a fresh ID and announces it for that call before the write;
   Link owns the announced ID and never substitutes an ID from a response or error payload. A known-ID uncertain result allows
-  only read-only `operationGet` receipt checks; failed or inconclusive checks preserve escrow. If no
-  ID was announced, the UI retains the text and offers explicit Send again or Discard after the person
-  checks the conversation. It never retries automatically or promises deduplication. `human` and
+  only read-only `operation.get` checks decoded by the original command; an inconclusive lookup
+  leaves the attempt unchanged. Send acceptance uses the same escrow publication and History
+  retirement whether it comes from a normal reply or a receipt. If no ID was announced, Send,
+  branch actions, and Inbox actions retain their input and offer an explicit new attempt or Discard. It never retries automatically or promises deduplication. `human` and
   `sender_label` are set by the bridge, not by the data layer.
 
 ## Scale

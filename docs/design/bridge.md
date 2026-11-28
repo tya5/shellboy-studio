@@ -131,7 +131,9 @@ The connected owner identity comes from the `Welcome` returned on the same conne
 Core mints mutation operation IDs and the gateway announces each fresh ID to the matching browser call
 before issuing the owner request. Queuing the ID frame is not browser delivery: if the connection drops,
 the write may already have happened. The browser keeps a separate local pending key for draft ownership only;
-it never sends that key as a replay ID. `Welcome.capabilities` (A2) and a Shellboy tag that contains
+it never sends that key as a replay ID. The gateway forwards the typed Core error unchanged; Link
+classifies uncertainty for sent mutations and retains only the announced ID for receipt checks.
+`Welcome.capabilities` (A2) and a Shellboy tag that contains
 `events.wait` remain useful.
 
 ## Validation record (2026-11-07)

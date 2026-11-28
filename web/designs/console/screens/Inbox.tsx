@@ -21,6 +21,7 @@ export function Inbox({ model }: { model: AppModel }) {
   const previous = useRef<string | undefined>(undefined);
   const current = items.find((p) => p.id === picked) ?? items.find(p => p.id === previous.current) ?? items[0];
   previous.current = current?.id;
+  const recovery = current && model.pending.recovery?.(current.id);
   const actOn = async (id: string, operation: () => ReturnType<typeof model.pending.answer>, kind: "inbox.answerFailed" | "work.cancelFailed") => {
     if (running.current !== undefined) return;
     running.current = id;
@@ -70,10 +71,12 @@ export function Inbox({ model }: { model: AppModel }) {
             answerLabel={t("inbox.answer")}
             submitLabel={t("inbox.answerResume")}
             error={failure?.id === current.id ? failure.message : undefined}
-            busy={busy !== undefined}
+            busy={busy !== undefined || !!recovery}
             onAnswer={(text) => { void actOn(current.id, () => model.pending.answer(current.id, text), "inbox.answerFailed"); }}
             extra={<>
-              {model.pending.cancel ? <Button variant="ghost" disabled={busy !== undefined} onClick={() => void actOn(current.id, () => model.pending.cancel!(current.id), "work.cancelFailed")}>{t("work.cancel")}</Button> : null}
+              {recovery && model.pending.recover ? <Button variant="warn" disabled={busy !== undefined} onClick={() => void actOn(current.id, () => model.pending.recover!(current.id), "inbox.answerFailed")}>{recovery === "check" ? t("composer.checkReceipt") : t("branches.tryAgain")}</Button> : null}
+              {recovery === "restart" ? <Button variant="outline" disabled={busy !== undefined} onClick={() => { model.pending.discard?.(current.id); setFailure(undefined); }}>{t("composer.discard")}</Button> : null}
+              {!recovery && model.pending.cancel ? <Button variant="ghost" disabled={busy !== undefined} onClick={() => void actOn(current.id, () => model.pending.cancel!(current.id), "work.cancelFailed")}>{t("work.cancel")}</Button> : null}
               <a class="nav-link" href={formatRoute({ view: "conversation", threadId: current.threadId })}>
                 {t("common.openConversation")}
                 <Icon role="inbox.openConversation" size="small" />

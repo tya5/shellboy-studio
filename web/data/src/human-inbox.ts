@@ -1,7 +1,7 @@
 // Human inbox: the shared PageRun over `message.list {to: human}`. Show more appends a
 // page; a list hint re-reads the loaded pages (#105). Owned by AppModel; close cancels
 // reads/subscriptions. No polling.
-import { computed, effect, untracked, type ReadonlySignal } from "@preact/signals-core";
+import { computed, effect, signal, untracked, type ReadonlySignal } from "@preact/signals-core";
 import { messageCancelFailure, REPLY_PAGE_SIZE } from "./operations";
 import { PageRun } from "./page-run";
 import { REPLY_RETENTION } from "./replies";
@@ -32,6 +32,9 @@ export interface PendingAdapter {
   more?(): Promise<void>;
   answer(id: string, text: string): Promise<Outcome<unknown>>;
   cancel?(id: string): Promise<Outcome<unknown>>;
+  recovery?(id: string): "check" | "restart" | undefined;
+  recover?(id: string): Promise<Outcome<unknown>>;
+  discard?(id: string): void;
   close?(): void;
 }
 
@@ -57,7 +60,8 @@ export class HumanInbox implements PendingAdapter {
   private stopRows: () => void;
   // At most the retained questions' duties. Keep only unconfirmed outcomes
   // across rereads; never replace their receipt with a fresh mutation identity.
-  private attempts = new Map<string, { text: string | undefined; owner: string; epoch: number; operationId?: string; result?: Promise<Outcome<unknown>>; settled?: boolean; outcomeShown?: boolean }>();
+  private readonly recoveryRevision = signal(0);
+  private attempts = new Map<string, { text: string | undefined; owner: string; epoch: number; uncertain?: true; operationId?: string; result?: Promise<Outcome<unknown>>; settled?: boolean; outcomeShown?: boolean }>();
   constructor(private readonly data: ShellboyData) {
     this.pages = new PageRun(data, row => row.message_id, "Invalid human inbox continuation");
     const state = this.pages.state;
@@ -99,7 +103,7 @@ export class HumanInbox implements PendingAdapter {
       const items = this.items.value;
       untracked(() => {
         const ids = new Set(items.map(i => i.id));
-        for (const [id, attempt] of this.attempts) if (!ids.has(id) && attempt.settled && attempt.outcomeShown) this.attempts.delete(id);
+        for (const [id, attempt] of this.attempts) if (!ids.has(id) && attempt.settled && attempt.outcomeShown && !attempt.uncertain) this.attempts.delete(id);
         const threadIds = [...new Set(items.map(i => i.threadId))];
         void this.data.readActiveRows(threadIds);
       });
@@ -135,7 +139,23 @@ export class HumanInbox implements PendingAdapter {
   answer(id: string, text: string): Promise<Outcome<unknown>> { return this.mutate(id, text); }
   cancel(id: string): Promise<Outcome<unknown>> { return this.mutate(id, undefined); }
 
-  private async mutate(id: string, text: string | undefined): Promise<Outcome<unknown>> {
+  recovery(id: string): "check" | "restart" | undefined {
+    this.recoveryRevision.value;
+    const attempt = this.attempts.get(id);
+    return attempt?.uncertain ? attempt.operationId ? "check" : "restart" : undefined;
+  }
+  recover(id: string): Promise<Outcome<unknown>> {
+    const attempt = this.attempts.get(id);
+    return this.mutate(id, attempt?.text, true);
+  }
+  discard(id: string): void {
+    const attempt = this.attempts.get(id);
+    if (!attempt?.uncertain || attempt.operationId || attempt.result) return;
+    this.attempts.delete(id);
+    this.recoveryRevision.value++;
+  }
+
+  private async mutate(id: string, text: string | undefined, explicit = false): Promise<Outcome<unknown>> {
     const fail = (message: string): Outcome<unknown> => ({ ok: false, error: { kind: "bridge", code: "not_available", message } });
     const scope = this.scope; const epoch = this.scopeEpoch;
     const authorized = () => !this.closed && !!scope && scope === this.scope && epoch === this.scopeEpoch && scope === this.currentScope()
@@ -146,6 +166,9 @@ export class HumanInbox implements PendingAdapter {
     if (attempt && attempt.owner !== owner) return fail("inspect the original owner reply outcome before retrying");
     if (attempt && attempt.text !== text) return fail("resolve the previous question action before changing it");
     if (attempt?.result) return attempt.result;
+    if (explicit && !attempt?.uncertain) return fail("no uncertain action to recover");
+    const check = attempt?.uncertain && attempt.operationId;
+    if (attempt?.uncertain && !check && !explicit) return fail("choose a new attempt or discard the previous action");
     if (!attempt) {
       if (this.attempts.size >= HUMAN_RETAINED) return fail("reply outcome capacity reached; inspect previous outcomes");
       if (!authorized()) return fail("human inbox scope changed");
@@ -153,15 +176,20 @@ export class HumanInbox implements PendingAdapter {
     }
     const entry = attempt;
     if (!authorized()) return fail("human inbox scope changed");
-    const operation = text === undefined ? this.data.operations.messageCancel(id, entry.operationId)
-      : this.data.operations.messageReply(id, text, entry.operationId);
+    const operation = check
+      ? text === undefined ? this.data.operations.cancelReceipt(check, id) : this.data.operations.replyReceipt(check, id)
+      : text === undefined ? this.data.operations.messageCancel(id) : this.data.operations.messageReply(id, text);
     entry.result = operation.then(out => {
       entry.settled = true;
-      if (!out.ok && out.error.kind === "unconfirmed") entry.operationId = out.error.operationId;
-      else if (!out.ok && (out.error.kind === "owner" || out.error.kind === "invalid_response")) entry.operationId = out.operationId ?? entry.operationId;
-      else if (!out.ok) this.attempts.delete(id);
-      // A receipt does not change the list; Core's next hint does.
-      if (!out.ok) entry.result = undefined;
+      if (!check) {
+        entry.uncertain = !out.ok && (out.error.kind === "unconfirmed" || out.error.kind === "invalid_response") ? true : undefined;
+        entry.operationId = entry.uncertain ? out.operationId : undefined;
+      } else if (out.ok) entry.uncertain = undefined;
+      this.recoveryRevision.value++;
+      if (!out.ok) {
+        entry.result = undefined;
+        if (!entry.uncertain) this.attempts.delete(id);
+      }
       entry.outcomeShown = true;
       if (out.ok && text === undefined) {
         const failure = messageCancelFailure(out.value, id, "reply");
