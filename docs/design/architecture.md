@@ -687,8 +687,8 @@ latency. No full-path scan or history-list fallback is used.
 
 The AppModel owns drafts per branch point and independent fork/rewind attempts.
 Dispatch transfers the selected draft to its attempt. Definite branch refusal
-or authoritative proof of no commit returns it to the draft, preserving any
-draft already at the point. A confirmed branch with text waits for explicit
+or authoritative proof of no commit leaves the attempt in Branch not sent;
+only explicit Send again or Discard acts on that text. It never reenters the draft. A confirmed branch with text waits for explicit
 Send or Discard. Follow-up writes use the stored destination and never repeat
 the branch write. Known IDs allow read-only checks; unknown IDs require an
 explicit new dispatch, without losing the previous state if dispatch aborts.

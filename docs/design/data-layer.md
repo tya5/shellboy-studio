@@ -53,7 +53,8 @@ The Activity panel observes the open Thread through `store.ts`. One coalesced re
   retirement whether it comes from a normal reply or a receipt in the current conversation.
   For fork and rewind, a point draft transfers to the attempt only when Link writes
   the request to the socket. A definite branch refusal or authoritative failed
-  receipt returns its text to the point draft, even after the form has unmounted.
+  receipt leaves the text in Branch not sent, with Send again and Discard. The
+  attempt never repopulates the draft, including after the form has unmounted.
   A confirmed branch holds its unsent text until explicit Send or Discard. A
   refused follow-up or proof of no commit makes Send available again without
   repeating the branch. A restart that did not dispatch leaves the original
