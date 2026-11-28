@@ -68,6 +68,7 @@ const mergeHistoryItem = (previous: HistoryItem | undefined, incoming: HistoryIt
 
 class Bucket {
   token?: symbol;
+  onEvict?: () => void;
   unpin?: () => void;
   bytes = 1024;
   rowBytes = new Map<number, number>();
@@ -76,7 +77,10 @@ class Bucket {
 }
 
 export interface WindowSeed {
-  readonly buckets: ReadonlyMap<number, Bucket>;
+  readonly buckets: Map<number, Bucket>;
+  readonly retained: RetainedMap<symbol, Bucket>;
+  readonly anchor?: Anchor;
+  readonly following: boolean;
   readonly range: WindowAcceptedSnapshot["range"];
   readonly total: number;
   readonly revision: number | undefined;
@@ -117,7 +121,7 @@ export class ConversationWindow {
   private reader: WindowReader;
   private readonly setTimer: (fn: () => void, ms: number) => () => void;
   private readonly budget: RetainedBudget;
-  private readonly retainedBuckets: RetainedMap<symbol, { index: number; owner: Map<number, Bucket> }>;
+  private retainedBuckets: RetainedMap<symbol, Bucket>;
   private buckets = new Map<number, Bucket>();
   private heights = new Heights();
   private revision: number | undefined;
@@ -163,12 +167,7 @@ export class ConversationWindow {
 
   constructor(reader: WindowReader, options: WindowOptions) {
     this.budget = options.budget;
-    this.retainedBuckets = new RetainedMap(this.budget, (token, entry) => {
-      if (this.buckets !== entry.owner || this.buckets.get(entry.index)?.token !== token || this.disposed) return;
-      this.applyHeights(() => { this.dropBucket(entry.index); return true; }, false);
-      this.reconcileBodyPositions();
-      this.bump();
-    });
+    this.retainedBuckets = new RetainedMap(this.budget, (_token, bucket) => bucket.onEvict?.());
     this.bodies = new HistoryBodies(options.bodyStore ?? new RetainedBodies(this.budget));
     this.reader={read:async(args,cancel)=>{
       const out=await reader.read(args,cancel);
@@ -190,44 +189,50 @@ export class ConversationWindow {
   /** Only saved rows cross the view lifetime; publication leases and live state do not. */
   seed(): WindowSeed | undefined {
     const accepted = this.acceptedView.peek();
-    if (this.disposed || this.status.peek() !== "ready" || this.tailCancel || this.verifying || this.newer.peek() || !this.following.peek()
-      || accepted.pending || accepted.revision !== this.revision || accepted.total !== this.total) return;
-    const buckets = new Map<number, Bucket>();
-    let bytes = 256;
-    for (const [index, bucket] of this.buckets) {
-      buckets.set(index, Object.assign(new Bucket(), { bytes: bucket.bytes, rowBytes: bucket.rowBytes, items: bucket.items, filled: bucket.filled }));
-      bytes += bucket.bytes + 96;
+    if (this.disposed || accepted.pending || accepted.revision !== this.revision || accepted.total !== this.total) return;
+    const buckets = this.buckets;
+    this.buckets = new Map();
+    for (const [index, bucket] of buckets) {
+      bucket.onEvict = () => { buckets.delete(index); };
+      const unpin = bucket.unpin;
+      bucket.unpin = undefined;
+      unpin?.();
     }
-    return { buckets, range: accepted.range, total: accepted.total, revision: accepted.revision, bytes };
+    return { buckets, retained: this.retainedBuckets, anchor: this.lastAnchor, following: this.following.peek(),
+      range: accepted.range, total: accepted.total, revision: accepted.revision, bytes: 256 };
   }
 
   start(seed: WindowSeed): void {
     const capability = this.acceptedView.currentCapability;
     const before = this.acceptedView.peek();
+    const buckets = seed.buckets;
+    this.retainedBuckets = seed.retained;
+    for (const [index, bucket] of buckets) this.bindBucket(index, bucket, buckets);
     const rows: HistoryItem[] = [];
-    if (seed.range) for (let ordinal = seed.range.first; ordinal <= seed.range.last; ordinal++) {
-      const row = seed.buckets.get(Math.floor(ordinal / WINDOW_NODES))?.items[ordinal % WINDOW_NODES];
-      if (!row?.node_id) { void this.readTail(); return; }
-      rows.push(row);
+    let range = seed.range;
+    if (range) {
+      const center = Math.min(range.last, Math.max(range.first, seed.anchor?.ordinal ?? range.last));
+      const rowAt = (ordinal: number) => buckets.get(Math.floor(ordinal / WINDOW_NODES))?.items[ordinal % WINDOW_NODES];
+      let first = center, last = center;
+      while (first > range.first && rowAt(first - 1)?.node_id) first--;
+      while (last < range.last && rowAt(last + 1)?.node_id) last++;
+      if (rowAt(center)?.node_id) {
+        for (let ordinal = first; ordinal <= last; ordinal++) rows.push(rowAt(ordinal)!);
+        range = { first, last };
+      } else range = undefined;
     }
-    const snapshot = this.snapshotForSelection({ generation: this.nextAcceptedGeneration(), epoch: this.epoch, rows, range: seed.range,
+    const snapshot = this.snapshotForSelection({ generation: this.nextAcceptedGeneration(), epoch: this.epoch, rows, range,
       total: seed.total, revision: seed.revision, pending: false }, capability);
     const candidate = this.prepareAccepted(snapshot, capability, false);
-    if (!candidate) { void this.readTail(); return; }
-    const buckets = new Map(seed.buckets);
-    for (const [index, bucket] of buckets) {
-      if (!this.reserveBucket(index, bucket, buckets)) {
-        for (const staged of buckets.values()) this.releaseBucket(staged);
-        void this.readTail();
-        return;
-      }
-      bucket.unpin = this.retainedBuckets.pin(bucket.token!);
-    }
+    if (!candidate) { this.buckets = buckets; void this.readTail(); return; }
     const positions = new Map(rows.map(row => [row.node_id!, ordinalOf(row)!]));
     if (!this.commitSelectedPublication(candidate, buckets, positions, before, capability, () => {
       const last = rows.at(-1);
       this.tailKnown = last ? { ordinal: ordinalOf(last)!, nodeId: last.node_id! } : undefined;
-      this.scrollRequest = Number.MAX_SAFE_INTEGER;
+      this.following.value = seed.following;
+      this.lastAnchor = seed.anchor;
+      this.scrollRequest = seed.following ? Number.MAX_SAFE_INTEGER : seed.anchor ? this.scrollFor(seed.anchor) : undefined;
+      if (!seed.following && this.scrollRequest !== undefined) this.viewTop = this.scrollRequest;
     })) {
       for (const bucket of buckets.values()) this.releaseBucket(bucket);
       void this.readTail();
@@ -235,6 +240,10 @@ export class ConversationWindow {
     }
     this.status.value = "ready";
     this.updateBucketPins();
+    if (seed.range && !range) {
+      this.wanted.add(Math.floor((seed.anchor?.ordinal ?? seed.range.last) / WINDOW_NODES));
+      this.pump();
+    }
     this.version.value++;
   }
 
@@ -1004,9 +1013,19 @@ export class ConversationWindow {
 
   private reserveBucket(index: number, bucket: Bucket, owner = this.buckets): boolean {
     const token = Symbol();
-    if (!this.retainedBuckets.set(token, { index, owner }, bucket.bytes)) return false;
+    if (!this.retainedBuckets.set(token, bucket, bucket.bytes)) return false;
+    this.bindBucket(index, bucket, owner);
     bucket.token = token;
     return true;
+  }
+
+  private bindBucket(index: number, bucket: Bucket, owner: Map<number, Bucket>): void {
+    bucket.onEvict = () => {
+      if (this.buckets !== owner || owner.get(index) !== bucket || this.disposed) return;
+      this.applyHeights(() => { this.dropBucket(index); return true; }, false);
+      this.reconcileBodyPositions();
+      this.bump();
+    };
   }
 
   private resizeBucket(bucket: Bucket, bytes: number): boolean {
@@ -1083,6 +1102,7 @@ export class ConversationWindow {
         if (prior) {
           bucket.token = prior.token;
           bucket.unpin = prior.unpin;
+          bucket.onEvict = prior.onEvict;
           Object.assign(prior, bucket);
         } else this.buckets.set(b, bucket);
         for (const item of bucket.items) {

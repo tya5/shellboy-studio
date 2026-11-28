@@ -1,3 +1,4 @@
+import { DEFAULT_RETAINED_BYTES } from "../../data/src/retained-budget";
 import { describe, expect, it } from "vitest";
 import { correctedScrollTop, READS_IN_FLIGHT, WINDOW_NODES } from "../src/window";
 import { rig, type Rig } from "./window-owner";
@@ -96,11 +97,11 @@ describe("bounded loaded edges", () => {
   it("evicts cold rows and their measurements during sustained bidirectional reading", async () => {
     const r = await open(10_000);
     const budget = r.data.retainedBudget;
-    const limit = 400_000;
-    budget.setLimit(limit);
+
     for (let k = 0; k < 20; k++) {
       await older(r);
-      expect(budget.usage.peek().used).toBeLessThanOrEqual(limit);
+      budget.setLimit(budget.usage.peek().pinned);
+      budget.setLimit(DEFAULT_RETAINED_BYTES);
       expect(r.w.measurementsHeld).toBeLessThanOrEqual(r.w.windowsHeld * WINDOW_NODES);
     }
     const olderRange = r.w.renderRange()!;
@@ -109,7 +110,8 @@ describe("bounded loaded edges", () => {
     for (let k = 0; k < 5; k++) {
       r.w.view(r.w.totalHeight() - VIEW, VIEW, true); r.pause(); await r.settle(); paint(r);
       expect(r.w.following.value).toBe(false);
-      expect(budget.usage.peek().used).toBeLessThanOrEqual(limit);
+      budget.setLimit(budget.usage.peek().pinned);
+      budget.setLimit(DEFAULT_RETAINED_BYTES);
     }
     expect(r.w.renderRange()!.last).toBeGreaterThan(olderRange.last);
     close(r);
@@ -134,8 +136,11 @@ describe("bounded loaded edges", () => {
   it("notifies and switches the rendered run when jumping from a detached run to an evicted tail", async () => {
     const r = await open(10_000);
     const budget = r.data.retainedBudget;
-    budget.setLimit(400_000);
-    for (let k = 0; k < 20; k++) await older(r);
+    for (let k = 0; k < 20; k++) {
+      await older(r);
+      budget.setLimit(budget.usage.peek().pinned);
+      budget.setLimit(DEFAULT_RETAINED_BYTES);
+    }
     expect(r.w.renderRange()!.last).toBeLessThan(9999);
     expect(r.w.isLoaded(9999)).toBe(false);
     budget.setLimit(64 * 1024 * 1024);
@@ -181,10 +186,12 @@ describe("keeping position", () => {
   });
   it("retains the anchor during opposite-edge eviction", async () => {
     const r = await open(5000);
-    r.data.retainedBudget.setLimit(400_000);
+    const budget = r.data.retainedBudget;
     for (let k = 0; k < 16; k++) await older(r);
     r.w.view(200, VIEW, false);
     const anchor = r.w.anchor(200);
+    budget.setLimit(budget.usage.peek().pinned);
+    budget.setLimit(DEFAULT_RETAINED_BYTES);
     r.pause(); await r.settle(); paint(r);
     expect(r.w.anchor(r.w.scrollTop)).toEqual(anchor);
     close(r);

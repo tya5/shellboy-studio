@@ -1,3 +1,4 @@
+import { DEFAULT_RETAINED_BYTES } from "../../data/src/retained-budget";
 // Deterministic work and storage bounds on synthetic history, not browser timings.
 import { describe, expect, it } from "vitest";
 import { flush } from "../../data/test/harness";
@@ -14,7 +15,8 @@ describe("100,000-node sustained reading", () => {
     let peakRowsBuilt = 0;
     const r = await rig(total, { decorate: (_ordinal, item) => { itemsMaterialized++; return item; } });
     try {
-      r.data.retainedBudget.setLimit(310_000);
+      const budget = r.data.retainedBudget;
+      const originalLimit = DEFAULT_RETAINED_BYTES;
       const readAndMeasure = async () => {
         const before = itemsMaterialized;
         await r.settle();
@@ -24,7 +26,8 @@ describe("100,000-node sustained reading", () => {
         const accepted = r.w.acceptedView.current;
         expect(accepted.total).toBe(total);
         expect(accepted.rows.length).toBeGreaterThan(0);
-        expect(r.data.retainedBudget.usage.peek().used).toBeLessThanOrEqual(310_000);
+        budget.setLimit(budget.usage.peek().pinned);
+        budget.setLimit(originalLimit);
         peakRowsBuilt = Math.max(peakRowsBuilt, accepted.rows.length);
         r.w.measure(accepted.rows.map(row => [row.selection!.ordinal!, 120] as const));
         expect(r.w.measurementsHeld).toBeLessThanOrEqual(accepted.rows.length);

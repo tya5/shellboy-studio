@@ -145,6 +145,7 @@ export class RetainedMap<K, V> {
   private readonly entries = new Map<K, { value: V; hold: RetainedReservation }>();
   private readonly pins = new Map<K, { count: number; release?: () => void }>();
   private readonly version = signal(0);
+  private readonly selected = new Map<K, () => void>();
 
   constructor(private readonly budget: RetainedBudget, private readonly evicted?: (key: K, value: V) => void) {}
 
@@ -205,10 +206,22 @@ export class RetainedMap<K, V> {
     });
   }
 
+  /** Reconcile one owner's set of visible keys before making anything cold. */
+  select(keys: ReadonlySet<K>): void {
+    batch(() => {
+      for (const key of keys) if (!this.selected.has(key)) this.selected.set(key, this.pin(key));
+      for (const [key, release] of this.selected) if (!keys.has(key)) {
+        this.selected.delete(key);
+        release();
+      }
+    });
+  }
+
   clear(): void {
     batch(() => {
       for (const key of this.entries.keys()) this.delete(key);
       this.pins.clear();
+      this.selected.clear();
     });
   }
 }

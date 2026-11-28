@@ -245,7 +245,13 @@ it.each(['accepted', 'failed', 'scope ended'] as const)('settles an off-screen s
    expect(win.newer.peek()).toBe(true);
    expect(f.t.calls('history.window')).toHaveLength(windowReads);
   }
-  if (outcome==='scope ended') await act(async () => { f.model.openThread('lead'); await settle(f.t,f.db); });
+  if (outcome==='scope ended') await act(async () => {
+   f.model.openThread('lead');
+   await settle(f.t,f.db);
+   expect(f.model.longReader.peek()?.following.peek()).toBe(false);
+   f.model.longReader.peek()?.jumpToEnd();
+   await settle(f.t,f.db);
+  });
   else {
    const scroll = async (top: number) => act(async () => {
     if (top<box.scrollTop) box.dispatchEvent(new WheelEvent('wheel',{deltaY:-800,bubbles:true}));
