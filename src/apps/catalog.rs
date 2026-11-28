@@ -16,6 +16,9 @@ pub struct AppEntry {
     pub name: String,
     pub title: String,
     pub thread: String,
+    #[serde(skip)]
+    pub folder: PathBuf,
+    pub instances: Vec<String>,
 }
 
 /// The latest saved version of an artifact, as the owner reports it.
@@ -140,11 +143,17 @@ where
         .into_iter()
         .flatten()
         .filter_map(latest_of)
-        .filter(|found| matches!(found.kind(), Some(Kind::App(_))))
-        .map(|found| AppEntry {
-            name: found.artifact,
-            title: found.title,
-            thread: found.thread,
+        .filter_map(|found| {
+            let Kind::App(folder) = found.kind()? else {
+                return None;
+            };
+            Some(AppEntry {
+                name: found.artifact,
+                title: found.title,
+                thread: found.thread,
+                folder,
+                instances: Vec::new(),
+            })
         })
         .collect();
     Ok((apps, page["next_cursor"].as_str().map(str::to_owned)))

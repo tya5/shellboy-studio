@@ -43,10 +43,7 @@ function Alerts({ model, tab }: { model: AppModel; tab: OpenApp }) {
   );
 }
 
-function AppNames({ model, name }: { model: AppModel; name: string }) {
-  const apps = model.apps;
-  useEffect(() => { void apps.loadInstances(name); }, [apps, name]);
-  const names = apps.instances.value[name] ?? [];
+function AppNames({ name, names }: { name: string; names: readonly string[] }) {
   return names.length ? <div class="app-names">{names.map((value) => <a key={value} class="nav-link" href={formatRoute({ view: "apps", appName: name, appInstance: value })}>{value}</a>)}</div> : null;
 }
 
@@ -88,7 +85,7 @@ function AppList({ context }: { context: DesignContext }) {
               href={formatRoute({ view: "apps", appName: a.name })}
               openLabel={t("apps.open")}
               note={a.thread ? boundNote(a.thread) : t("apps.unbound")}
-            ><AppNames model={model} name={a.name} /></AppCard>
+            ><AppNames name={a.name} names={a.instances} /></AppCard>
           ))}
         </div>
       ) : null}

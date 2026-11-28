@@ -761,6 +761,7 @@ async fn an_app_page_cant_reach_the_web_ui() {
 async fn the_api_runs_over_the_web_uis_socket() {
     let f = fixture().await;
     write_app(&f, "one", "bound", &[PAGE]);
+    f.state.apps.add_instance("one", "alpha").await.unwrap();
     let cookie = login(f.addr, &f.state).await;
     let mut request = format!("ws://{}/ws", f.addr).into_client_request().unwrap();
     request
@@ -801,7 +802,9 @@ async fn the_api_runs_over_the_web_uis_socket() {
     ws.send(send(1, "apps.list", json!({"thread":"bound"})))
         .await
         .unwrap();
-    assert_eq!(result(&mut ws, 1).await["apps"][0]["title"], "one");
+    let page = result(&mut ws, 1).await;
+    assert_eq!(page["apps"][0]["title"], "one");
+    assert_eq!(page["apps"][0]["instances"], json!(["alpha"]));
     ws.send(send(2, "apps.open", json!({"name":"one"})))
         .await
         .unwrap();

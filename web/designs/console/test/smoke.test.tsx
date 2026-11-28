@@ -1481,7 +1481,7 @@ describe("Apps", () => {
     db.answer = (c) => {
       if (c.command !== "apps.list") return plain(c);
       const first = (c.args as { cursor?: string }).cursor === undefined;
-      return { ok: true, result: first ? { apps: [{ name: "a1", title: "First" }], next_cursor: "p2" } : { apps: [{ name: "a2", title: "Later" }] } };
+      return { ok: true, result: first ? { apps: [{ name: "a1", title: "First", instances: ["alpha"] }], next_cursor: "p2" } : { apps: [{ name: "a2", title: "Later", instances: ["beta"] }] } };
     };
     const el = draw(model);
     await act(async () => {
@@ -1495,6 +1495,8 @@ describe("Apps", () => {
       await settle(t, db);
     });
     expect([...el.querySelectorAll(".card h2")].map(text)).toEqual(["First", "Later"]);
+    expect([...el.querySelectorAll(".card .app-names a")].map(a => a.getAttribute("href"))).toEqual(["#/apps/a1/alpha", "#/apps/a2/beta"]);
+    expect(t.calls("apps.instances")).toHaveLength(0);
     expect(more()).toBeUndefined();
   });
   it("does not say there are no apps while a first page without apps has a next page", async () => {
@@ -1554,7 +1556,7 @@ describe("Apps", () => {
   it("opens another name inline and lists previously opened names on the card", async () => {
     const { el, model, t, db } = await open("board");
     const plain = db.answer;
-    db.answer = (c) => c.command === "apps.instances" ? { ok: true, result: { items: ["alpha"] } } : c.command === "apps.instance.create" ? { ok: true, result: {} } : plain(c);
+    db.answer = (c) => c.command === "apps.instance.create" ? { ok: true, result: { items: ["alpha"] } } : plain(c);
     act(() => el.querySelector<HTMLButtonElement>(".apptab-add")!.click());
     const input = el.querySelector<HTMLInputElement>(".apptab-name input")!;
     act(() => { input.value = "bad/name"; input.dispatchEvent(new Event("input", { bubbles: true })); });
@@ -1566,6 +1568,7 @@ describe("Apps", () => {
     expect(text(el)).not.toContain("Instance");
     await act(async () => { model.applyRoute({ view: "apps" }); await settle(t, db); });
     expect(el.querySelector('.card .app-names a[href="#/apps/board/alpha"]')).toBeTruthy();
+    expect(t.calls("apps.instances")).toHaveLength(0);
   });
   it("manually reloads the open app with a fresh file session", async () => {
     const { el, model, t, db } = await open("board");

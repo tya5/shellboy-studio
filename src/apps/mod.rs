@@ -151,13 +151,16 @@ impl<O: Owner> Apps<O> {
                 "Name the Thread whose apps to list".to_owned(),
             ));
         }
-        let (apps, next_cursor) = catalog::list(
+        let (mut apps, next_cursor) = catalog::list(
             &|command| self.owner_value(command),
             thread,
             cursor.map(str::to_owned),
         )
         .await
         .map_err(owner_fail)?;
+        for app in &mut apps {
+            app.instances = Self::read_instances(&app.folder).await.unwrap_or_default();
+        }
         Ok(json!({"apps": apps, "next_cursor": next_cursor}))
     }
 
@@ -191,7 +194,11 @@ impl<O: Owner> Apps<O> {
     /// Persist a bounded list independently of app data; names are never paths supplied verbatim.
     pub async fn instances(self: &Arc<Self>, name: &str) -> Result<Vec<String>, Fail> {
         let (host, _) = self.host(name).await?;
-        let path = host.dir.join(".instances.json");
+        Self::read_instances(&host.dir).await
+    }
+
+    async fn read_instances(folder: &std::path::Path) -> Result<Vec<String>, Fail> {
+        let path = folder.join(".instances.json");
         use tokio::io::AsyncReadExt;
         let file = match tokio::fs::File::open(path).await {
             Ok(file) => file,
