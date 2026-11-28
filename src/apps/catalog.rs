@@ -15,6 +15,8 @@ pub struct AppEntry {
     pub name: String,
     pub title: String,
     pub thread: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thread_title: Option<String>,
     #[serde(skip)]
     pub folder: PathBuf,
     pub instances: Vec<String>,
@@ -124,7 +126,7 @@ where
 /// for the next page, if any. The person decides how far to read.
 pub async fn list<F, Fut>(
     call: &F,
-    thread: &str,
+    thread: Option<&str>,
     cursor: Option<String>,
 ) -> Result<(Vec<AppEntry>, Option<String>), Value>
 where
@@ -132,8 +134,8 @@ where
     Fut: std::future::Future<Output = Result<Value, Value>>,
 {
     let page = call(Command::ArtifactList(ArtifactListArgs {
-        thread_id: Some(thread.to_owned()),
-        scheme: None,
+        thread_id: thread.map(str::to_owned),
+        scheme: thread.is_none().then(|| "shellboy-app".into()),
         cursor,
         limit: LIST_PAGE,
     }))
@@ -142,20 +144,26 @@ where
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(latest_of)
-        .filter_map(|found| {
+        .filter_map(|item| {
+            let found = latest_of(item)?;
             let Kind::App(folder) = found.kind()? else {
                 return None;
             };
-            Some(AppEntry {
+            Some(Ok(AppEntry {
                 name: found.artifact,
                 title: found.title,
                 thread: found.thread,
+                thread_title: if thread.is_none() {
+                    match item["owner_title"].as_str() {
+                        Some(title) => Some(title.to_owned()),
+                        None => return Some(Err(serde_json::json!({"code":"invalid_reply","message":"The owner scheme page omitted an app owner title"}))),
+                    }
+                } else { None },
                 folder,
                 instances: Vec::new(),
-            })
+            }))
         })
-        .collect();
+        .collect::<Result<Vec<_>, Value>>()?;
     Ok((apps, page["next_cursor"].as_str().map(str::to_owned)))
 }
 

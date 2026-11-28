@@ -464,7 +464,7 @@ export interface ArchiveResult {
 export const ownerReadKey = (command: string, args: unknown) => JSON.stringify([command, args]);
 
 export interface ReadOptions {
-  retain?: { scope: ReadScope; lease: ReadLease };
+  retain?: { scope: ReadScope; lease: ReadLease; preserveFailure?: boolean };
   onSent?: () => void;
   /** Cancels the call: dropped if queued, and a `cancel` frame if sent. */
   cancel?: Cancel;
@@ -528,7 +528,7 @@ export class Operations {
   ): Promise<Outcome<T>> {
     const { retain, cancel, ...options } = read ?? {};
     if (retain && this.cache && !mutation) return this.cache.read(retain.scope, ownerReadKey(command, args), retain.lease,
-      () => this.run(command, args, decode, undefined, { ...options, cancel }));
+      () => this.run(command, args, decode, undefined, { ...options, cancel }), retain.preserveFailure);
     let announcedId = mutation?.operationId;
     const handle = this.link.call(command, args, mutation ? { ...(announcedId ? { operationId: announcedId } : {}), mutation: true, ...mutation.dispatch, onOperationId: id => { announcedId = id; mutation.onOperationId?.(id); } } : options);
     const forget = cancel?.add(() => handle.cancel());
@@ -698,8 +698,8 @@ export class Operations {
     return this.run("bridge.memory", {}, outcomeDecoder(decodeRecord), undefined, read);
   }
   /** The gateway's own: one Core page of a Thread's `shellboy-app:` artifacts, read through the owner. */
-  appsList(thread: string, cursor?: string, read?: ReadOptions): Promise<Outcome<Record<string, unknown>>> {
-    return this.run("apps.list", cursor === undefined ? { thread } : { thread, cursor }, outcomeDecoder(decodeRecord), undefined, read);
+  appsList(thread: string | undefined, cursor?: string, read?: ReadOptions): Promise<Outcome<Record<string, unknown>>> {
+    return this.run("apps.list", { ...(thread === undefined ? {} : { thread }), ...(cursor === undefined ? {} : { cursor }) }, outcomeDecoder(decodeRecord), undefined, read);
   }
   appsCreateInstance(name: string, instance: string): Promise<Outcome<{ changed: false } | { changed: true; thread: string }>> {
     return this.run("apps.instance.create", { name, instance }, outcomeDecoder<{ changed: false } | { changed: true; thread: string }>(v =>
