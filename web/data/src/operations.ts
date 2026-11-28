@@ -1,3 +1,4 @@
+import type { ReadCache, ReadLease, ReadScope } from "./read-cache";
 import { recordFilters, validPageFacts, type ArtifactScopeFilter, type MessageListFilters, type NameListFilters, type ShellListFilters, type StatusFilters, type ThreadListFilters, type ThreadScopeFilter } from "./record-pages";
 import {HistoryWindowInput} from './history-input';
 import {decodeHistoryWindow} from './history-decoder';
@@ -434,7 +435,10 @@ export interface ArchiveResult {
 }
 
 /** Hooks for reads. */
+export const ownerReadKey = (command: string, args: unknown) => JSON.stringify([command, args]);
+
 export interface ReadOptions {
+  retain?: { scope: ReadScope; lease: ReadLease };
   onSent?: () => void;
   /** Cancels the call: dropped if queued, and a `cancel` frame if sent. */
   cancel?: Cancel;
@@ -478,6 +482,7 @@ export class Operations {
     private readonly link: Link,
     private readonly newId: UuidFn,
     private readonly historyWindowSupported: () => boolean = () => false,
+    private readonly cache?: ReadCache,
   ) {}
 
   /** Reserve a receipt before publishing an in-flight model attempt. */
@@ -490,7 +495,9 @@ export class Operations {
     mutation?: { operationId: string },
     read?: ReadOptions,
   ): Promise<Outcome<T>> {
-    const { cancel, ...options } = read ?? {};
+    const { retain, cancel, ...options } = read ?? {};
+    if (retain && this.cache && !mutation) return this.cache.read(retain.scope, ownerReadKey(command, args), retain.lease,
+      () => this.run(command, args, decode, undefined, { ...options, cancel }));
     const handle = this.link.call(command, args, mutation ? { operationId: mutation.operationId, mutation: true } : options);
     const forget = cancel?.add(() => handle.cancel());
     const reply = await handle.promise;

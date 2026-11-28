@@ -1,4 +1,4 @@
-import { DEFAULT_RETAINED_BYTES, RetainedBudget } from "../src/retained-budget";
+import { RetainedBudget } from "../src/retained-budget";
 import type { Outcome } from "../src/errors";
 const nextOrdinal = () => { let ordinal = 0; return () => ++ordinal; };
 import { describe, expect, it } from "vitest";
@@ -21,72 +21,6 @@ async function setup(opts: { owner?: boolean; capabilities?: string[] } = {}) {
   }
   return { t, data, db };
 }
-
-it("keeps the sidebar page and its retry cursor when a new cursor exceeds the budget", async () => {
-  const { data, t, db } = await setup({ capabilities: [] });
-  const original = db.answer.bind(db);
-  let large = true;
-  const cursors: string[] = [];
-  db.answer = call => {
-    const args = call.args as { cursor?: string; order?: string; archived?: string; state?: string };
-    if (call.command !== "thread.list" || args.order !== "created" || args.archived === "only" || args.state) return original(call);
-    if (!args.cursor) return { ok: true, result: { items: [summary("first-page")], next_cursor: "next" } };
-    cursors.push(args.cursor);
-    return { ok: true, result: { items: [], ...(large && { next_cursor: "x".repeat(32_768) }) } };
-  };
-  const list = data.trackThreadList();
-  try {
-    await settle(t, db);
-    expect(data.listThreadIds.peek()).toEqual(["first-page"]);
-    const budget = data.retainedBudget;
-    budget.setLimit(budget.usage.peek().pinned + 1024);
-    let more = data.loadMoreThreads();
-    await settle(t, db);
-    await more;
-    expect(data.listThreadIds.peek()).toEqual(["first-page"]);
-    expect(data.threadListMeta.peek()).toMatchObject({ nextCursor: "next", error: { kind: "busy" } });
-    large = false;
-    more = data.loadMoreThreads();
-    await settle(t, db);
-    await more;
-    expect(cursors).toEqual(["next", "next"]);
-    expect(data.threadListMeta.peek().nextCursor).toBeUndefined();
-  } finally { list.close(); data.stop(); }
-});
-
-it("publishes a refreshed Sidebar prefix when its second page cannot fit", async () => {
-  const { data, t, db } = await setup({ capabilities: [] });
-  const original = db.answer.bind(db);
-  const budget = data.retainedBudget;
-  let refreshing = false;
-  let refuse = true;
-  const reads: (string | undefined)[] = [];
-  db.answer = call => {
-    const args = call.args as { cursor?: string; order?: string; archived?: string; thread_ids?: string[] };
-    if (call.command !== "thread.list" || args.order !== "created" || args.archived === "only" || args.thread_ids) return original(call);
-    reads.push(args.cursor);
-    if (!args.cursor) return { ok: true, result: { items: [summary(refreshing ? "fresh" : "old")], next_cursor: refreshing ? "fresh-next" : "old-next" } };
-    if (refreshing && refuse) budget.setLimit(budget.usage.peek().pinned);
-    return { ok: true, result: { items: [summary(refreshing ? "fresh-tail" : "old-tail")] } };
-  };
-  const list = data.trackThreadList();
-  try {
-    await settle(t, db);
-    const more = data.loadMoreThreads();
-    await settle(t, db); await more;
-    refreshing = true;
-    const refresh = data.refreshThreadList();
-    await settle(t, db); await refresh;
-    expect(data.listThreadIds.peek()).toEqual(["fresh"]);
-    expect(data.threadListMeta.peek()).toMatchObject({ nextCursor: "fresh-next", error: { kind: "busy" } });
-    refuse = false;
-    budget.setLimit(DEFAULT_RETAINED_BYTES);
-    const retry = data.loadMoreThreads();
-    await settle(t, db); await retry;
-    expect(data.listThreadIds.peek()).toEqual(["fresh", "fresh-tail"]);
-    expect(reads).toEqual([undefined, "old-next", undefined, "fresh-next", "fresh-next"]);
-  } finally { list.close(); data.stop(); }
-});
 
 describe("deferred Inbox row refresh IDs", () => {
   it("coalesces an in-flight read to the latest displayed ID set", async () => {
@@ -813,22 +747,17 @@ describe("the Thread list stays bounded however many Threads exist", () => {
     await settle(x.t, x.db);
     expect(x.data.threadList.value.items).toHaveLength(PAGE_LIMIT);
   });
-  it("keeps the visible prefix and owner cursor until an explicit retry has budget", async () => {
+  it("publishes the next rendered page even when its pins exceed budget", async () => {
     const x = await listed(3);
-    const current = x.data.threadList.value;
     const budget = x.data.retainedBudget;
-    budget.setLimit(budget.usage.peek().used);
+    const limit = budget.usage.peek().pinned;
+    budget.setLimit(limit);
     const before = x.t.calls("thread.list").length;
     await more(x);
-    expect(x.data.threadList.value.items).toEqual(current.items);
-    expect(x.data.threadList.value.nextCursor).toBe(current.nextCursor);
-    expect(x.data.threadList.value.error?.kind).toBe("busy");
-    expect(x.data.canLoadMoreThreads()).toBe(true);
-    expect(x.t.calls("thread.list")).toHaveLength(before + 1);
-    budget.setLimit(64 * 1024 * 1024);
-    await more(x);
-    expect(x.t.calls("thread.list").slice(before).map(call => (call.args as { cursor?: string }).cursor)).toEqual([current.nextCursor, current.nextCursor]);
     expect(x.data.threadList.value.items).toEqual(x.all.slice(0, PAGE_LIMIT * 2));
+    expect(x.data.threadList.value.error).toBeUndefined();
+    expect(x.t.calls("thread.list")).toHaveLength(before + 1);
+    expect(budget.usage.peek().pinned).toBeGreaterThan(limit);
   });
   it("a hint that changed nothing keeps the rows, the active list and the list as they were (#171)", async () => {
     const x = await listed(1);

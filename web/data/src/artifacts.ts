@@ -12,19 +12,19 @@ export class ArtifactObservation {
   }
 
   observeList(thread: string): () => void {
-    return this.list.observe(thread, async (cursor, cancel) => {
-      const out = await this.data.operations.artifactList(thread, cursor, { cancel });
+    return this.list.observe(thread, async (cursor, cancel, lease) => {
+      const out = await this.data.operations.artifactList(thread, cursor, { cancel, retain: { scope: thread, lease } });
       return out.ok ? { ok: true, value: { page: out.value } } : out;
     });
   }
 
   observeHistory(thread: string, artifact: string): () => void {
-    return this.history.observe(thread, async (cursor, cancel) => {
-      const out = await this.data.operations.artifactHistory(thread, artifact, cursor, { cancel });
+    return this.history.observe(thread, async (cursor, cancel, lease) => {
+      const out = await this.data.operations.artifactHistory(thread, artifact, cursor, { cancel, retain: { scope: thread, lease } });
       if (!out.ok) return out;
       const { versions: page, ...header } = out.value;
       return { ok: true, value: { page, header } };
-    }, JSON.stringify([thread, artifact]));
+    });
   }
 
   close(): void { this.list.close(); this.history.close(); }

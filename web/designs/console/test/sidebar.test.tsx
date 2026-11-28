@@ -298,9 +298,11 @@ it("opens all ten cross-directory descendants, gives overlapping pins independen
     expect(links("All")).toHaveLength(10);
     expect(links("Pinned").map(link => link.getAttribute("href"))).toEqual(["#/conversation/child0"]);
     expect(host.querySelector(".side-list .thread-item-child")).toBeNull();
+    const allReads = () => f.t.calls("thread.list").filter(call => { const a = call.args as { order?: string; archived?: string }; return a.order === "created" && a.archived === undefined; });
+    const reads = allReads().length;
     await act(async () => { f.data.setListFilter({}); await flush(); });
-    expect(links("Pinned").map(link => link.getAttribute("href"))).toEqual(["#/conversation/child0"]);
-    expect(host.querySelector(".side-list .thread-item-child")).toBeNull();
+    expect(links("All")).toHaveLength(11);
+    expect(allReads()).toHaveLength(reads);
     await act(async () => { await settle(f.t, f.db); });
     expect(links("Pinned")).toHaveLength(12);
     expect(links("All")).toHaveLength(11);

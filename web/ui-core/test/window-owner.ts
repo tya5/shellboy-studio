@@ -84,7 +84,7 @@ export function createBoundWindow(
   input: BoundWindowInput,
   options: Partial<WindowOptions> = {},
 ): ConversationWindow {
-  const window = new ConversationWindow(reader, { budget: new RetainedBudget(), ...options });
+  const window = new ConversationWindow(reader, { budget: new RetainedBudget(), cache: handle.readCache, scope: handle.threadId, ...options });
   if (!window.bindCurrentThread(handle)) throw new Error("window owner binding failed");
   if (!window.bindConversationInput(input.capture)) throw new Error("window semantic binding failed");
   boundInputs.set(window, input);
@@ -127,6 +127,8 @@ export async function rig(total: number, options: { capability?: boolean; thread
   let armed: (() => void) | undefined;
   const opts: WindowOptions = {
     budget: data.retainedBudget,
+    cache: data.reads,
+    scope: handle.threadId,
     setTimer: (fn) => {
       armed = fn;
       return () => {

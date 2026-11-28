@@ -11,8 +11,8 @@ export class AttachmentSection {
   }
 
   observe(threadId: string): () => void {
-    return this.pages.observe(threadId, async (cursor, cancel) => {
-      const out = await this.data.operations.attachmentList(threadId, cursor, { cancel });
+    return this.pages.observe(threadId, async (cursor, cancel, lease) => {
+      const out = await this.data.operations.attachmentList(threadId, cursor, { cancel, retain: { scope: threadId, lease } });
       return out.ok ? { ok: true, value: { page: out.value } } : out;
     });
   }

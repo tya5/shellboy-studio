@@ -107,6 +107,6 @@ keeps reading possible without treating an ineffective gesture as movement.
 | Anchors | One model anchor, one reading anchor and one temporary clicked-heading anchor | Replace on view/measurement; component unmount |
 | Expansion choices | Groups of the rendered run; inner choices for held executions only | Prune with retention and Thread change; legacy choices pruned with its retained projection |
 
-Bodies, output and History buckets share the retained-data budget. The synthetic
+History buckets live in the shared request cache. The window keeps bucket references, pins the viewport and its existing margin, and reads evicted buckets again on demand. Sidebar pages stay pinned while rendered; there is no Sidebar viewport tracking. Display pins count toward the budget and are admitted even if they exceed it. Pressure evicts only unpinned cached reads, in LRU order. Bodies, output and History buckets share the retained-data budget. The synthetic
 scroll suite needs no owner database, real conversation or provider API. The
 budget is not a browser-memory or frame-time guarantee.
