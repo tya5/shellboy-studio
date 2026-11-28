@@ -133,7 +133,15 @@ pub fn access(command: &Command) -> Access {
         | Command::ThreadImport(..)
         | Command::HistoryExport(..)
         | Command::ServiceAdd(..)
+        | Command::ServiceGet(..)
+        | Command::ServiceSet(..)
+        | Command::ServiceEndpoint(..)
         | Command::ServiceRemove(..)
+        | Command::ContextAdd(..)
+        | Command::ContextList(..)
+        | Command::ContextGet(..)
+        | Command::ContextSet(..)
+        | Command::ContextRemove(..)
         | Command::ArtifactRead(..) => Access::Denied,
     }
 }

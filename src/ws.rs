@@ -9,7 +9,7 @@
 use crate::{
     allowlist::{Access, access},
     envelope::{BridgeError, ClientFrame, OwnerState, ServerFrame},
-    hub::{SessionGuard, connected},
+    hub::SessionGuard,
     owner::Owner,
     server::AppState,
 };
@@ -410,12 +410,11 @@ fn handle_frame<O: Owner>(
             }
             outstanding.fetch_add(1, Ordering::SeqCst);
             let slot = Outstanding(outstanding.clone());
-            let (owner, global, in_flight, tx, hub) = (
+            let (owner, global, in_flight, tx) = (
                 state.owner.clone(),
                 state.global.clone(),
                 in_flight.clone(),
                 results_tx.clone(),
-                state.hub.clone(),
             );
             let handle = tasks.spawn(async move {
                 let _slot = slot;
@@ -424,17 +423,35 @@ fn handle_frame<O: Owner>(
                 else {
                     return;
                 };
-                let frame = match owner.call(command, operation_id, None).await {
+                let outcome = if operation_id.is_none() && access(&command) == Access::Mutation {
+                    let Ok(permit) = tx.clone().reserve_owned().await else {
+                        return;
+                    };
+                    let mut permit = Some(permit);
+                    let mut announce = |operation_id: &str| {
+                        if let Some(permit) = permit.take() {
+                            permit.send(ServerFrame::OperationId {
+                                id,
+                                operation_id: operation_id.to_owned(),
+                            });
+                        }
+                    };
+                    owner.call_announcing(command, None, &mut announce).await
+                } else {
+                    owner.call(command, operation_id, None).await
+                };
+                let frame = match outcome {
                     Ok(response) => ServerFrame::Result {
                         id,
                         response: serde_json::to_value(&response).ok(),
                         error: None,
                     },
                     Err(api) => {
+                        let uncertain = api.details.as_ref().and_then(|details| details.get("request_may_have_been_applied")).and_then(Value::as_bool) == Some(true);
                         result_error(
                             id,
                             BridgeError {
-                                code: "owner_call_failed",
+                                code: if uncertain { "owner_call_unconfirmed" } else { "owner_call_failed" },
                                 message: api.message.clone(),
                                 owner_error: Some(Box::new(api)),
                             },

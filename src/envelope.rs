@@ -35,7 +35,6 @@ pub enum ClientFrame {
 pub struct OwnerInfo {
     pub protocol_version: u32,
     pub instance_id: Option<String>,
-    pub operation_epoch: Option<String>,
     pub capabilities: Vec<String>,
 }
 
@@ -95,6 +94,10 @@ pub enum ServerFrame {
     },
     LauncherDiagnostic {
         message: Option<String>,
+    },
+    OperationId {
+        id: u64,
+        operation_id: String,
     },
     Result {
         id: u64,

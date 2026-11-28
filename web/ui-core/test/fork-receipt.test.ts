@@ -11,17 +11,31 @@ function fixture() {
   let owner: string | undefined = "a", seq = 0;
   const b = new Branches(new Operations(link, () => `${owner}:${++seq}`, () => true), () => owner);
   b.ownerChanged(owner);
+  const priorCall = t.send.bind(t);
+  t.send = frame => {
+    const sent = priorCall(frame);
+    if (sent && frame.t === "call" && ["thread.fork", "thread.rewind", "message.send"].includes(frame.command)) {
+      t.announce(frame.id, `${owner}:${++seq}`);
+    }
+    return sent;
+  };
   const target = { threadId: "parent", nodeId: "point" }; b.target.value = target;
   return { t, link, b, target, change(next: string | undefined) { owner = next; b.ownerChanged(next); } };
 }
 const child = { thread_id: "child", title: "child" };
+const receiptId = (t: FakeTransport, call: { id: number; operation_id?: string }) => t.announcedIds.get(call.id) ?? call.operation_id;
 describe("fork receipt repair", () => {
-  it("lost reply retries identical fork ID/args and never targets parent rewind", async () => {
+  it("known-ID lost fork reply performs only a read-only receipt lookup", async () => {
     const f=fixture();const first=f.b.forkAt(f.target);const one=f.t.calls("thread.fork")[0]!;
-    f.t.drop();await first;f.t.open();const retry=f.b.forkAt(f.target);const two=f.t.calls("thread.fork")[1]!;
-    expect(two.operation_id).toBe(one.operation_id);expect(two.args).toEqual(one.args);expect(two.args).toEqual({thread_id:"parent",node_id:"point"});
-    expect(f.t.calls("thread.rewind")).toHaveLength(0);f.t.drop();await retry;f.link.stop();
+    const id=receiptId(f.t,one)!;expect(one.operation_id).toBeUndefined();
+    f.t.drop();await first;f.t.open();const checked=f.b.forkAt(f.target);await flush();
+    const lookup=f.t.calls("operation.get")[0]!;
+    expect(lookup.args).toEqual({operation_id:id});
+    f.t.ownerError(lookup.id,"temporary_failure");await checked;
+    expect(f.t.calls("thread.fork")).toHaveLength(1);expect(f.t.calls("thread.rewind")).toHaveLength(0);
+    f.link.stop();
   });
+
   it("inflight duplicates join and changed payload is refused",async()=>{
     const f=fixture();const a=f.b.forkAt(f.target,"fixed"),b=f.b.forkAt(f.target," fixed ");
     await f.b.forkAt(f.target,"changed");expect(f.t.calls("thread.fork")).toHaveLength(1);
@@ -38,24 +52,26 @@ describe("fork receipt repair", () => {
     const retry=f.b.forkAt(f.target,"fixed");await flush();expect(f.t.calls("thread.fork")).toHaveLength(1);
     f.t.ok(f.t.calls("message.send")[0]!.id,{message_id:"accepted-message",thread_id:(f.t.calls("message.send")[0]!.args as {thread_id:string}).thread_id});await retry;f.link.stop();
   });
-  for(const lost of [false,true]) it(`partial send ${lost?"reply loss":"refusal"} retries only send with identical ID`,async()=>{
-    const f=fixture();const p=f.b.forkAt(f.target,"fixed");f.t.ok(f.t.calls("thread.fork")[0]!.id,child);await flush();const send=f.t.calls("message.send")[0]!;
-    if(lost)f.t.drop();else f.t.ownerError(send.id,"thread_busy");await p;
-    expect(f.b.actionError.value).toContain("Not confirmed; may have applied");
-    if(lost)f.t.open();await f.b.forkAt(f.target,"changed");expect(f.t.calls("thread.fork")).toHaveLength(1);
-    const retry=f.b.forkAt(f.target,"fixed");await flush();const resent=f.t.calls("message.send")[1]!;
-    expect(resent.operation_id).toBe(send.operation_id);expect(resent.args).toEqual({thread_id:"child",text:"fixed"});
-    f.t.ok(resent.id,{message_id:"accepted-message",thread_id:(resent.args as {thread_id:string}).thread_id});await retry;expect(f.t.calls("thread.fork")).toHaveLength(1);f.link.stop();
+  it("a known-ID uncertain follow-up checks its receipt and never sends again",async()=>{
+    const f=fixture();const p=f.b.forkAt(f.target,"fixed");f.t.ok(f.t.calls("thread.fork")[0]!.id,child);await flush();
+    const send=f.t.calls("message.send")[0]!;const id=receiptId(f.t,send)!;
+    f.t.drop();await p;f.t.open();const check=f.b.forkAt(f.target,"fixed");await flush();
+    const lookup=f.t.calls("operation.get")[0]!;expect(lookup.args).toEqual({operation_id:id});
+    f.t.ownerError(lookup.id,"temporary_failure");await check;
+    expect(f.t.calls("thread.fork")).toHaveLength(1);expect(f.t.calls("message.send")).toHaveLength(1);
+    expect(f.t.calls("thread.rewind")).toHaveLength(0);f.link.stop();
   });
+
 });
 
-it("old-owner opaque receipt cannot establish success; explicit original-owner retry keeps the ID",async()=>{
-  const f=fixture();const p=f.b.forkAt(f.target,"fixed");const sent=f.t.calls("thread.fork")[0]!;f.t.drop();await p;f.t.open();f.change("b");
-  const lookup=f.b.forkAt(f.target,"fixed");f.t.ok(f.t.calls("operation.get")[0]!.id,{operation_id:sent.operation_id,state:"completed",replay_policy:"return_saved_outcome",outcome:{result:child}});await lookup;
-  expect(f.t.calls("thread.fork")).toHaveLength(1);expect(f.t.calls("message.send")).toHaveLength(0);
-  f.change("a");const retry=f.b.forkAt(f.target,"fixed");expect(f.t.calls("thread.fork")[1]!.operation_id).toBe(sent.operation_id);
-  f.t.ok(f.t.calls("thread.fork")[1]!.id,child);await flush();f.t.ok(f.t.calls("message.send")[0]!.id,{message_id:"accepted-message",thread_id:(f.t.calls("message.send")[0]!.args as {thread_id:string}).thread_id});await retry;f.link.stop();
+it("an old-owner receipt cannot prove success or authorize another mutation",async()=>{
+  const f=fixture();const p=f.b.forkAt(f.target,"fixed");const sent=f.t.calls("thread.fork")[0]!;const id=receiptId(f.t,sent)!;f.t.drop();await p;f.t.open();f.change("b");
+  const lookup=f.b.forkAt(f.target,"fixed");await flush();const check=f.t.calls("operation.get")[0]!;expect(check.args).toEqual({operation_id:id});
+  f.t.ownerError(check.id,"unavailable");await lookup;expect(f.t.calls("thread.fork")).toHaveLength(1);
+  f.change("a");const again=f.b.forkAt(f.target,"fixed");await flush();const checkAgain=f.t.calls("operation.get")[1]!;expect(checkAgain.args).toEqual({operation_id:id});
+  f.t.ownerError(checkAgain.id,"unavailable");await again;expect(f.t.calls("thread.fork")).toHaveLength(1);expect(f.t.calls("message.send")).toHaveLength(0);f.link.stop();
 });
+
 it("owner unavailable roundtrip during send keeps the original receipt and blocks late projection",async()=>{
   const f=fixture();const p=f.b.forkAt(f.target,"fixed");f.t.ok(f.t.calls("thread.fork")[0]!.id,child);await flush();const send=f.t.calls("message.send")[0]!;
   f.change(undefined);f.change("a");f.b.actionError.value="new epoch";f.t.ok(send.id,{message_id:"accepted-message",thread_id:(send.args as {thread_id:string}).thread_id});await p;
@@ -74,10 +90,11 @@ it("synchronous transport reentry joins before the first fork send",async()=>{
   f.t.send=frame=>{const result=original(frame);if(frame.t==="call"&&frame.command==="thread.fork"&&!reentered){reentered=true;joined=f.b.forkAt(f.target);}return result;};
   const first=f.b.forkAt(f.target);expect(f.t.calls("thread.fork")).toHaveLength(1);f.t.drop();await first;await joined;f.link.stop();
 });
-it("expired/invalid canonical responses retain immutable ID and refuse changed parent or text",async()=>{
-  const f=fixture();const first=f.b.forkAt(f.target,"fixed");const sent=f.t.calls("thread.fork")[0]!;f.t.ownerError(sent.id,"operation_expired");await first;
-  const retry=f.b.forkAt(f.target,"fixed");const same=f.t.calls("thread.fork")[1]!;expect(same.operation_id).toBe(sent.operation_id);f.t.ok(same.id,"malformed");await retry;
-  await f.b.forkAt({threadId:"other",nodeId:"other"},"fixed");await f.b.forkAt(f.target,"changed");expect(f.t.calls("thread.fork")).toHaveLength(2);f.link.stop();
+it("expired receipts remain uncertain and repeated checks never resend",async()=>{
+  const f=fixture();const first=f.b.forkAt(f.target,"fixed");const sent=f.t.calls("thread.fork")[0]!;const id=receiptId(f.t,sent)!;f.t.ownerError(sent.id,"operation_expired");await first;
+  const check=f.b.forkAt(f.target,"fixed");await flush();const lookup=f.t.calls("operation.get")[0]!;expect(lookup.args).toEqual({operation_id:id});f.t.ownerError(lookup.id,"temporary_failure");await check;
+  const again=f.b.forkAt(f.target,"fixed");await flush();const lookupAgain=f.t.calls("operation.get")[1]!;expect(lookupAgain.args).toEqual({operation_id:id});f.t.ownerError(lookupAgain.id,"temporary_failure");await again;
+  await f.b.forkAt({threadId:"other",nodeId:"other"},"fixed");await f.b.forkAt(f.target,"changed");expect(f.t.calls("thread.fork")).toHaveLength(1);f.link.stop();
 });
 
 it("synchronous forking notification invalidation cannot dispatch even after owner ABA",async()=>{
@@ -127,7 +144,7 @@ it.each(["fork", "rewind"] as const)("%s joins an in-flight mutation and explici
       expect(f.b.rewind.value.kind).toBe("ready");
     }
     const submit = () => action === "fork" ? f.b.forkAt(f.target) : f.b.confirmRewind();
-    const mutations = () => f.t.calls(command).filter(call => call.operation_id);
+    const mutations = () => f.t.calls(command).filter(call => action !== "rewind" || !(call.args as { dry_run?: boolean }).dry_run);
     const first = submit();
     const joined = submit();
     expect(mutations()).toHaveLength(1);
@@ -137,15 +154,14 @@ it.each(["fork", "rewind"] as const)("%s joins an in-flight mutation and explici
     f.t.open();
     await flush();
     expect(mutations()).toHaveLength(1);
+    const id = receiptId(f.t, original)!;
     const retry = submit();
-    expect(mutations()).toHaveLength(2);
-    const replay = mutations()[1]!;
-    expect(replay.operation_id).toBe(original.operation_id);
-    expect(replay.args).toEqual({ thread_id: "parent", node_id: "point" });
-    expect(replay.args).toEqual(original.args);
-    f.t.ok(replay.id, action === "fork" ? child : { thread_id: "parent", node_id: "point", branch_thread_id: "kept" });
+    await flush();
+    const lookup = f.t.calls("operation.get").at(-1)!;
+    expect(lookup.args).toEqual({ operation_id: id });
+    expect(mutations()).toHaveLength(1);
+    f.t.ownerError(lookup.id, "temporary_failure");
     await retry;
-    expect(f.b[action].value.kind).toBe("done");
     expect(f.t.calls("message.send")).toHaveLength(0);
   } finally { f.link.stop(); }
 });

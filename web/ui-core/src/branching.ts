@@ -138,13 +138,14 @@ export class Branches {
     const pending = new Promise<Outcome<T>>(resolve => { settle = resolve; });
     slot.pending = pending;
     const diagnostic = !attempt.owner || attempt.owner !== this.owner();
-    const uncertain = slot.outcome && !slot.outcome.ok && slot.outcome.error.kind === "unconfirmed";
+    const uncertain = !!slot.outcome && !slot.outcome.ok && attempt.uncertain;
     const lookup = diagnostic || uncertain;
     const result = lookup
       ? slot.operationId ? this.ops.branchReceipt(slot.operationId) as Promise<Outcome<T>> : Promise.resolve(slot.outcome!)
       : send(slot.operationId, id => { slot.operationId = id; });
     void result.then(out => {
       if (!lookup || out.ok) slot.outcome = out;
+      if (!lookup && !out.ok && out.error.kind === "unconfirmed" && out.error.operationId) slot.operationId = out.error.operationId;
       slot.pending = undefined;
       settle(out);
     }, () => {
