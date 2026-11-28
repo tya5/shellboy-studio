@@ -18,6 +18,7 @@ import type {
   ArtifactVersionStamp,
   CompactListArgs,
   CompactListResult,
+  ContextCommand,
   HistoryBody,
   HistoryReadArgs,
   HistoryItem,
@@ -221,6 +222,12 @@ const validAwaitingOwnAsk = (replies: unknown): boolean => {
     && typeof pair.message_id === "string" && pair.message_id !== ""
     && typeof pair.blocking_message_id === "string" && pair.blocking_message_id !== "");
 };
+const contextPage = pageOf<ContextCommand, never>(row =>
+  isObject(row) && typeof row.name === "string" && row.name.length > 0
+    && typeof row.command === "string" && row.command.length > 0 && typeof row.timeout_ms === "number"
+    && Number.isSafeInteger(row.timeout_ms) && row.timeout_ms > 0 && row.timeout_ms <= 0xffff_ffff
+    ? undefined : "invalid Context command", () => false, true);
+
 const decodeDetails: Decoder<ThreadDetails> = (v) =>
   isObject(v) && typeof v.thread_id === "string" && typeof v.title === "string"
     ? !validEndMessage(v.last_end_message)
@@ -565,6 +572,11 @@ export class Operations {
   }
   attachmentList(threadId: string, cursor?: string, read?: ReadOptions): Promise<Outcome<Page<AttachmentDetails, ThreadScopeFilter>>> {
     return this.run("attachment.list", { thread_id: threadId, limit: ATTACHMENT_PAGE_SIZE, ...(cursor === undefined ? {} : { cursor }) }, outcomeDecoder(attachmentPage(threadId)), undefined, read);
+  }
+  contextList(threadId: string, cursor: string | undefined, read: ReadOptions): Promise<Outcome<Page<ContextCommand>>> {
+    const decode: Decoder<Page<ContextCommand>> = value => isObject(value) && value.thread_id === threadId
+      ? contextPage(value) : { ok: false, reason: "Context commands belong to a different Thread" };
+    return this.run("context.list", { thread_id: threadId, ...(cursor === undefined ? {} : { cursor }) }, outcomeDecoder(decode), undefined, read);
   }
   artifactList(threadId: string, cursor?: string, read?: ReadOptions): Promise<Outcome<Page<ArtifactSummary, ThreadScopeFilter>>> {
     return this.run("artifact.list", { thread_id: threadId, limit: ARTIFACT_PAGE_SIZE, ...(cursor === undefined ? {} : { cursor }) }, outcomeDecoder(decodeArtifactList(threadId)), undefined, read);

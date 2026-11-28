@@ -270,6 +270,54 @@ async fn websocket_requires_a_session_and_a_matching_origin() {
 }
 
 #[tokio::test]
+async fn context_commands_are_read_only_and_scoped_to_a_thread() {
+    let (owner, _events) = mock(|command| match command {
+        shellboy::protocol::Command::ContextList(args) => Some(json!({
+            "thread_id": args.thread_id,
+            "items": [{"name":"Notes", "command":"echo notes", "timeout_ms":250}],
+            "next_cursor": null
+        })),
+        _ => list_handler(command),
+    });
+    let (addr, state, cancel) = start(owner, false).await;
+    let cookie = login(addr, &state).await;
+    let mut ws = connect(addr, Some(&cookie), Some(&format!("http://{addr}")))
+        .await
+        .unwrap();
+    next_t(&mut ws, "hello").await;
+    put(
+        &mut ws,
+        json!({"t":"call","id":1,"command":"context.list","args":{"thread_id":"thread-a"}}),
+    )
+    .await;
+    let result = next_t(&mut ws, "result").await;
+    assert_eq!(result["response"]["result"]["thread_id"], "thread-a");
+    assert_eq!(
+        result["response"]["result"]["items"][0]["command"],
+        "echo notes"
+    );
+    for (id, command, args) in [
+        (2, "context.list", json!({})),
+        (
+            3,
+            "context.remove",
+            json!({"thread_id":"thread-a","name":"Notes"}),
+        ),
+    ] {
+        put(
+            &mut ws,
+            json!({"t":"call","id":id,"command":command,"args":args}),
+        )
+        .await;
+        assert_eq!(
+            next_t(&mut ws, "result").await["error"]["code"],
+            "not_allowed"
+        );
+    }
+    cancel.cancel();
+}
+
+#[tokio::test]
 async fn proxies_calls_enforces_the_allowlist_and_marks_web_sends() {
     let (owner, _tx) = mock(list_handler);
     let (addr, state, cancel) = start(owner.clone(), false).await;

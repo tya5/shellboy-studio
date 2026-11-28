@@ -1,3 +1,5 @@
+import { PageRun } from "../../data/src/page-run";
+import type { ContextCommand } from "../../data/src/protocol";
 import { RetainedMap, retainedStringBytes } from "../../data/src/retained-budget";
 import { HistoryBodies, RetainedBodies, type BodyState } from "./history-bodies";
 export type { BodyState } from "./history-bodies";
@@ -54,7 +56,7 @@ export type SendState =
   | { kind: "unconfirmed"; operationId: string; text: string };
 
 export type RightPanelTab = "work" | "reply-needed" | "awaiting-reply" | "possessions" | "info" | "settings";
-export type RightPanelTarget = Readonly<{ kind: "step" | "message" | "reply" | "attachment" | "artifact" | "schedule" | "service"; id: string; replySide?: ReplySide }>;
+export type RightPanelTarget = Readonly<{ kind: "step" | "message" | "reply" | "attachment" | "artifact" | "schedule" | "service" | "context-command"; id: string; replySide?: ReplySide }>;
 export type RightPanelDetail = RightPanelTarget & Readonly<{ opener?: () => boolean }>;
 type PanelOperation = Readonly<{ kind: "cancel" | "answer" } & (
   { disposition: "pending"; source: "pending" | ReplySide; state: string } | { disposition: "failed" | "unconfirmed"; error: string }
@@ -280,6 +282,7 @@ export class AppModel {
     return this.longReader.value?.bodies.get(nodeId, itemIdentity);
   }
   readonly attachmentSection: AttachmentSection;
+  readonly contextCommands: PageRun<ContextCommand>;
   readonly artifacts: ArtifactObservation;
   readonly panelTab: Signal<RightPanelTab> = signal("work");
   readonly panelOpener: Signal<Partial<Record<RightPanelTab, RightPanelTarget>>> = signal({});
@@ -397,6 +400,7 @@ export class AppModel {
       if (instance !== bodyOwner) { bodyOwner = instance; this.retainedBodies.clear(); this.clearOutputs(true); }
     }));
     this.attachmentSection = new AttachmentSection(this.data);
+    this.contextCommands = new PageRun(this.data, row => row.name, "Invalid Context commands continuation");
     this.artifacts = new ArtifactObservation(this.data);
     this.ops = options.data.operations;
     this.pending = options.pending ?? new HumanInbox(options.data);
@@ -725,6 +729,7 @@ export class AppModel {
     this.releaseOwnSends();
     this.config.leave();
     this.attachmentSection.close();
+    this.contextCommands.close();
     this.artifacts.close();
     this.panelOperations.value = new Map();
     this.panelDetail.value = undefined;
@@ -1504,6 +1509,13 @@ export class AppModel {
 
   setPanelTab(tab: RightPanelTab): void {
     batch(() => { this.panelTab.value = tab; this.panelDetail.value = undefined; this.expandPanel(); });
+  }
+
+  observeContextCommands(threadId: string): () => void {
+    return this.contextCommands.observe(threadId, async (cursor, cancel, lease) => {
+      const read = await this.ops.contextList(threadId, cursor, { cancel, retain: { scope: threadId, lease } });
+      return read.ok ? { ok: true, value: { page: read.value } } : read;
+    });
   }
 
   openInPanel(target: RightPanelTarget, opener?: () => boolean, fromPanel = false): void {

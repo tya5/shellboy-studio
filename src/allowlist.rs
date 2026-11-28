@@ -13,7 +13,9 @@ pub fn access(command: &Command) -> Access {
     match command {
         Command::ScheduleList(args) | Command::ServiceList(args)
             if args.thread_id.as_ref().is_some_and(|id| !id.is_empty()) => Access::Read,
-        Command::ScheduleList(..) | Command::ServiceList(..) => Access::Denied,
+        Command::ContextList(args)
+            if args.thread_id.as_ref().is_some_and(|id| !id.is_empty()) => Access::Read,
+        Command::ScheduleList(..) | Command::ServiceList(..) | Command::ContextList(..) => Access::Denied,
         Command::ScheduleEnable(..) | Command::ScheduleDisable(..) | Command::ScheduleRemove(..)
         | Command::ServiceStart(..) | Command::ServiceStop(..) => Access::Mutation,
         Command::Status(..)
@@ -138,7 +140,6 @@ pub fn access(command: &Command) -> Access {
         | Command::ServiceEndpoint(..)
         | Command::ServiceRemove(..)
         | Command::ContextAdd(..)
-        | Command::ContextList(..)
         | Command::ContextGet(..)
         | Command::ContextSet(..)
         | Command::ContextRemove(..)
