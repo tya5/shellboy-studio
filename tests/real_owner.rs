@@ -909,6 +909,57 @@ async fn hints_and_restart_against_a_real_owner() {
         "{listed}"
     );
 
+    // A Core-side publication wakes the global catalogue, independently of Studio writes.
+    let app_dir = root.join("catalogue-app");
+    std::fs::create_dir_all(&app_dir).unwrap();
+    std::fs::write(
+        app_dir.join("index.html"),
+        "<!doctype html><title>Catalogue app</title>",
+    )
+    .unwrap();
+    let added = owner
+        .call(
+            shellboy::protocol::Command::ArtifactAdd(shellboy::protocol::ArtifactAddArgs {
+                thread_id: thread_id.clone(),
+                uri: app_uri(&app_dir),
+                title: "Catalogue app".into(),
+                mime: None,
+            }),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+    assert!(added.ok, "{added:?}");
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            let hint = next_t(&mut ws, "changed").await;
+            if hint["list"] == true
+                && hint["thread_ids"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|id| id == &thread_id)
+            {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("publication list-hint watchdog");
+    ws.send(Message::Text(
+        json!({"t":"call","id":29,"command":"apps.list","args":{}})
+            .to_string()
+            .into(),
+    ))
+    .await
+    .unwrap();
+    let catalogue = next_t(&mut ws, "result").await;
+    assert_eq!(
+        catalogue["response"]["result"]["apps"][0]["title"], "Catalogue app",
+        "{catalogue}"
+    );
+
     // The same pinned owner must return a page, even for a Thread with no attachments.
     ws.send(Message::Text(
         json!({"t":"call","id":30,"command":"attachment.list","args":{"thread_id":thread_id,"limit":1}})
@@ -2095,7 +2146,7 @@ async fn an_app_message_is_recorded_as_from_the_app() {
         .to_owned();
 
     let apps = state.apps.clone();
-    let listed = apps.list(&thread, None).await.unwrap();
+    let listed = apps.list(Some(&thread), None).await.unwrap();
     assert_eq!(listed["apps"][0]["name"], artifact.as_str(), "{listed}");
     let opened = apps.open(&artifact).await.unwrap();
     let page = opened["url"].as_str().unwrap().to_owned();

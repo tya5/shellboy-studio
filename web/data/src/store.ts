@@ -751,8 +751,8 @@ export class ShellboyData {
         this.coreStatusHint.value++;
         this.invalidateDeletePreviews();
         this.configChanged.value++;
-        this.listHint.value++;
         this.discardAllPreviews("resync");
+        this.listHint.value++;
         this.notifyHints();
         void this.resyncAll();
         break;

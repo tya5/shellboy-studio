@@ -457,7 +457,7 @@ export class AppModel {
     this.embedding = new EmbeddingSetup(this.ops, this.setup);
     this.retainedOutputs = new RetainedMap(this.data.retainedBudget, id => this.writeOutput(id), true);
     this.ownSendHolds = new RetainedMap(this.data.retainedBudget);
-    this.apps = new AppsModel(this.ops);
+    this.apps = new AppsModel(this.ops, this.data);
     this.appFolders = computed(() => recentAppFolders(this.apps.folders.value.names, this.data.threadList.value.items.map((item) => item.cwd)));
 
     const pendingByThread = computed(() => {
@@ -642,9 +642,15 @@ export class AppModel {
     this.disposers.push(
       effect(() => {
         const route = this.route.value;
-        if (route.view !== "apps" || this.connection.value !== "connected") return;
-        this.apps.ensure(this.selectedId.value);
-        if (route.appName !== undefined) void this.apps.open(route.appName, route.appInstance);
+        if (route.view !== "apps" || this.connection.value !== "connected") { this.apps.leaveCatalogue(); return; }
+        const thread = route.threadId ?? this.lastThread.value;
+        this.apps.ensure(thread, thread === undefined ? this.data.listHint.value : undefined);
+      }),
+      effect(() => {
+        const route = this.route.value;
+        if (route.view === "apps" && route.appName !== undefined && this.connection.value === "connected") {
+          void this.apps.open(route.appName, route.appInstance);
+        }
       }),
     );
     // Both views follow the list: a list hint re-reads it, and each change here re-reads once.
@@ -739,6 +745,7 @@ export class AppModel {
     for (const d of this.disposers) d();
     this.disposers = [];
     this.releaseConversationReader();
+    this.apps.leaveCatalogue();
     this.apps.leaveFolders();
     this.listHandle?.close();
     this.listHandle = undefined;

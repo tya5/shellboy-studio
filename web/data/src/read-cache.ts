@@ -40,13 +40,14 @@ export class ReadCache {
     }, true);
   }
 
-  async read<T>(scope: ReadScope, key: string, lease: ReadLease, load: () => Promise<Outcome<T>>): Promise<Outcome<T>> {
+  async read<T>(scope: ReadScope, key: string, lease: ReadLease, load: () => Promise<Outcome<T>>, preserveFailure = false): Promise<Outcome<T>> {
     if (lease.closed) return { ok: false, error: { kind: "cancelled", message: "Read retired" } };
     const slot = this.slot(scope, key);
     lease.hold(slot, () => this.pin(slot));
     const hit = this.values.peek(slot);
     if (hit !== undefined) return { ok: true, value: hit as T };
     const out = await load();
+    if (!lease.closed && !out.ok && preserveFailure) return out;
     if (!slot.valid || lease.closed) return { ok: false, error: { kind: "cancelled", message: "Read retired" } };
     if (out.ok) {
       const resident = this.values.peek(slot);

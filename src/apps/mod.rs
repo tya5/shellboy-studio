@@ -147,8 +147,8 @@ impl<O: Owner> Apps<O> {
     }
 
     /// One page of a Thread's apps: its `shellboy-app:` artifacts, read from the owner on each call.
-    pub async fn list(&self, thread: &str, cursor: Option<&str>) -> Result<Value, Fail> {
-        if thread.is_empty() {
+    pub async fn list(&self, thread: Option<&str>, cursor: Option<&str>) -> Result<Value, Fail> {
+        if thread == Some("") {
             return Err((
                 "invalid_args",
                 "Name the Thread whose apps to list".to_owned(),
