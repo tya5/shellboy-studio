@@ -303,6 +303,19 @@ describe('right panel purpose',()=>{
    // first read in flight, no snapshot: the loading line only
    expect(f.t.calls('status').some(call=>!f.db.answered.has(call.id))).toBe(true);
    expect(emptyLines()).toEqual([[t('common.loading')],[t('common.loading')]]);
+   const realAnswer=f.db.answer.bind(f.db);
+   const firstMessage='fixture first status failure';
+   const firstError=t('common.readError',{message:firstMessage});
+   f.db.answer=call=>call.command==='status'?{ok:false,code:'internal',message:firstMessage}:realAnswer(call);
+   await act(async()=>{await settle(f.t,f.db);});
+   f.db.answer=realAnswer;
+   const workNotices=()=>[...f.host.querySelectorAll('[data-panel-list="work"] section:nth-child(-n+2) [role="status"]')].map(node=>node.textContent);
+   expect(workNotices()).toEqual([firstError]);
+   expect(activity()).not.toContain(t('work.stale'));
+   expect(emptyLines()).toEqual([[firstError],[]]);
+   await act(async()=>{void f.model.handle.peek()!.refresh();});
+   await answerOthers('status');
+   expect(emptyLines()).toEqual([[t('common.loading')],[t('common.loading')]]);
    // settled, complete, empty: None
    await act(async()=>{hint();await settle(f.t,f.db);});
    expect(emptyLines()).toEqual(none);
@@ -315,12 +328,11 @@ describe('right panel purpose',()=>{
    expect(emptyLines()).toEqual(none);
    expect(activity()).not.toContain(t('work.stale'));
    // failed refresh over the snapshot: stale notice with the error, never None or Loading
-   const realAnswer=f.db.answer.bind(f.db);
    f.db.answer=call=>call.command==='status'?{ok:false,code:'internal',message:'fixture status failure'}:realAnswer(call);
    await act(async()=>{await settle(f.t,f.db);});
-   expect(emptyLines()).toEqual(quiet);
-   expect(activity()).toContain(t('work.stale'));
-   expect(f.host.querySelector('[data-work-stale]')!.textContent).toContain('fixture status failure');
+   const staleNotice=`${t('work.stale')} ${t('common.readError',{message:'fixture status failure'})}`;
+   expect(workNotices()).toEqual([staleNotice]);
+   expect(emptyLines()).toEqual([[staleNotice],[]]);
    expect(activity()).not.toContain(t('common.loading'));
    // partial: rows are all elsewhere, the partial note shows, never None
    f.db.answer=realAnswer;

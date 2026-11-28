@@ -73,7 +73,7 @@ export function SchedulePanel({ model, kind, open, detailId }: {
     <Button variant="warn" disabled={!target || !current(target.id) || pending !== undefined} onClick={() => { if (target && current(target.id) === target) { setConfirm(undefined); void act(target, "remove"); } }}>{t("schedule.remove")}</Button>
   </WorkSheet> : null;
   if (open) return <PanelSection layout={ScheduleLayout} label={title} count={resource?.value?.size} resource={resource}
-    loadingLabel={t("common.loading")} emptyLabel={t("schedule.none")} staleLabel={t("schedule.stale")}>
+    loadingLabel={t("common.loading")} emptyLabel={t("schedule.none")} unavailableLabel={t("schedule.stale")}>
     {feedbackLine}
     {[...resource?.value?.values() ?? []].map(row => <ScheduleRow key={row.id} kind={kind}>
       <ListRow id={row.id} title={nameOf(row)} subtitle={kind === "schedule" ? time(row.next, true) : state(row)} onSelect={opener => open(row.id, opener)}>{status(row, false)}</ListRow>
