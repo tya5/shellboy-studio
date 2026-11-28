@@ -1,3 +1,4 @@
+import { readPages, type PageStep } from "../../data/src/page-reader";
 import { RetainedBudget, RetainedMap, retainedStringBytes } from "../../data/src/retained-budget";
 import { HistoryBodies, RetainedBodies } from "./history-bodies";
 import type { HistoryWindowInput } from '../../data/src/history-input';
@@ -85,6 +86,7 @@ export interface WindowSeed {
   readonly total: number;
   readonly revision: number | undefined;
   readonly bytes: number;
+  readonly pending: boolean;
 }
 
 /** Sparse measurements: storage and all scans are bounded by the held windows, not total. */
@@ -126,6 +128,9 @@ export class ConversationWindow {
   private heights = new Heights();
   private revision: number | undefined;
   private invalidated = false;
+  private hint = 0;
+  private qualifiedHint = 0;
+  private pendingSeed?: WindowSeed;
   private tailKnown: { ordinal: number; nodeId: string } | undefined;
   private epoch = 0;
   private disposed = false;
@@ -189,6 +194,7 @@ export class ConversationWindow {
 
   /** Only saved rows cross the view lifetime; publication leases and live state do not. */
   seed(): WindowSeed | undefined {
+    if (this.pendingSeed) { const seed = this.pendingSeed; this.pendingSeed = undefined; return seed; }
     if (this.disposed || this.invalidated || this.revision === undefined) return;
     const range = this.renderRange();
     const buckets = this.buckets;
@@ -200,10 +206,18 @@ export class ConversationWindow {
       unpin?.();
     }
     return { buckets, retained: this.retainedBuckets, anchor: this.lastAnchor, following: this.following.peek(),
-      range, total: this.total, revision: this.revision, bytes: 256 };
+      range, total: this.total, revision: this.revision, bytes: 256, pending: this.hint !== this.qualifiedHint };
   }
 
   start(seed: WindowSeed): void {
+    if (seed.pending) {
+      this.pendingSeed = seed;
+      this.following.value = seed.following;
+      this.lastAnchor = seed.anchor;
+      this.hint++;
+      void this.readTail(true);
+      return;
+    }
     const capability = this.acceptedView.currentCapability;
     const before = this.acceptedView.peek();
     const buckets = seed.buckets;
@@ -420,6 +434,7 @@ export class ConversationWindow {
   /** Called after hints for this Thread. At the bottom this reads the last window only. */
   changed(): void {
     if (this.disposed) return;
+    this.hint++;
     this.failed.clear();
     if (this.following.peek()) void this.readTail();
     else if (!this.newer.peek()) this.newer.value = true;
@@ -456,6 +471,8 @@ export class ConversationWindow {
       this.currentThread = undefined;
       this.acceptedInput = undefined;
       this.reader = { read: async () => ({ ok: false, error: { kind: "cancelled", message: "Reader disposed" } }) };
+      this.pendingSeed?.retained.clear();
+      this.pendingSeed = undefined;
       for (const bucket of this.buckets.values()) this.releaseBucket(bucket);
       this.buckets.clear();
       this.heights = new Heights();
@@ -623,7 +640,7 @@ export class ConversationWindow {
     const expected=this.acceptedView.peek(),capability=this.acceptedView.currentCapability,epoch=this.epoch;
     if(!this.acceptedView.isCurrent(expected))return;
     const startIdentity=this.acceptedInput?.ref===expected?this.acceptedInput.identity:undefined;
-    const follow=this.following.peek(),cancel=new Cancel();this.tailCancel=cancel;
+    const follow=this.following.peek(),cancel=new Cancel(), hint=this.hint;this.tailCancel=cancel;
     const adopted=this.adoptedBeforeTailRead();
     let owner=expected;
     const semanticOwnerCurrent=()=>{
@@ -681,30 +698,34 @@ export class ConversationWindow {
       } else {
         if(!follow&&!range)return;
         const first=follow?0:range!.first,last=follow?0:range!.last;
-        for(let ordinal=first;ordinal<=last;ordinal+=2*WINDOW_NODES){
+        const walk = await readPages(first, Math.ceil((last - first + 1) / (2 * WINDOW_NODES)), async (input): Promise<PageStep<number>> => {
+          const ordinal = input!;
           const args:WindowReadArgs=follow?{before:WINDOW_NODES-1,after:0,excerpt_chars:HISTORY_WINDOW_EXCERPT_CHARS,items:true}:
             {ordinal,before:0,after:Math.min(2*WINDOW_NODES-1,last-ordinal),expect_node_id:expected.rows[ordinal-first]?.node_id,excerpt_chars:HISTORY_WINDOW_EXCERPT_CHARS,items:true};
           const out=await this.reader.read(args,cancel);
           if(!captureResponseOwner()||!readOwnerCurrent()){
             // A same-lifetime publication (e.g. a Work change) superseded the start ref: the newer cut is still owed.
             if(!this.disposed&&!cancel.cancelled&&this.tailCancel===cancel&&this.epoch===epoch&&capability===this.acceptedView.currentCapability)this.tailAgain=true;
-            return;
+            return { kind: "cancelled" };
           }
           if (!out.ok) {
             if (out.error.kind === "owner" && out.error.code === "cursor_expired") {
               this.tailCancel = undefined;
               void this.refreshSelection(minimumRevision, true);
             } else if (out.error.kind !== "cancelled") this.error.value = out.error.message;
-            return;
+            return { kind: "cancelled" };
           }
           const page=out.value;
-          if(page.revision<minimumRevision||revision!==undefined&&(revision!==page.revision||total!==page.total))return;
+          if(page.revision<minimumRevision||revision!==undefined&&(revision!==page.revision||total!==page.total)) return { kind: "cancelled" };
           revision=page.revision;total=page.total;
           const begin=follow?Math.max(0,page.total-WINDOW_NODES):ordinal;
           const end=follow?page.total-1:Math.min(last,ordinal+2*WINDOW_NODES-1);
-          if(page.items.length!==Math.max(0,end-begin+1))return;
+          if(page.items.length!==Math.max(0,end-begin+1)) return { kind: "cancelled" };
           rows.push(...page.items);
-        }
+          const next = ordinal + 2 * WINDOW_NODES;
+          return { kind: "admitted", next: next <= last ? next : undefined };
+        }, { kind: "invalid_response", message: "History continuation did not advance" });
+        if (walk.kind !== "prefix") return;
       }
       if(!readOwnerCurrent()||revision===undefined||total===undefined)return;
       // An upward gesture during the owned latest read is not permission to navigate away.
@@ -717,37 +738,49 @@ export class ConversationWindow {
         this.tailAgain = true;
         return;
       }
-      // Validate and compose from the one bounded plain capture, then retain those exact rows.
-      const selected=Object.freeze(rows);
-      if (selected.length !== Math.max(0, lastOrdinal - firstOrdinal + 1)) return;
+      if (rows.length !== Math.max(0, lastOrdinal - firstOrdinal + 1)) return;
       const positions = new Map<string, number>();
-      for (const [index, row] of selected.entries()) {
-        const ordinal = firstOrdinal + index;
-        if (!row.node_id || positions.has(row.node_id) || row.selection?.ordinal !== ordinal) return;
-        positions.set(row.node_id, ordinal);
-      }
-      const commitExpected=owner;
-      const generation=this.nextAcceptedGeneration();
-      const snapshot=this.snapshotForSelection({generation,epoch,rows:selected,range:selected.length?{first:firstOrdinal,last:lastOrdinal}:undefined,
-        total:cursor.total,revision:cursor.revision,pending:false},capability);
-      const staged=this.prepareAccepted(snapshot,capability,true,adopted);
-      if(!staged||!readOwnerCurrent()||generation!==this.acceptedGeneration||follow&&!this.following.peek())return;
-      const replacement=new Map<number,Bucket>();
-      for(const row of selected){const ordinal=row.selection!.ordinal!,index=Math.floor(ordinal/WINDOW_NODES);
-        let bucket=replacement.get(index);if(!bucket){bucket=new Bucket();replacement.set(index,bucket);}
-        bucket.items[ordinal%WINDOW_NODES]=row;bucket.filled++;
-      }
-      for (const [index, bucket] of replacement) {
-        for (let slot = 0; slot < bucket.items.length; slot++) {
-          const row = bucket.items[slot];
-          if (row) this.chargeRow(bucket, slot, row);
+      const replacement = new Map<number, Bucket>();
+      const admitted: HistoryItem[] = [];
+      const invalid = { kind: "invalid_response" as const, message: "Invalid History bucket" };
+      const walk = readPages(firstOrdinal, rows.length, (input): PageStep<number> => {
+        const ordinal = input!;
+        const index = Math.floor(ordinal / WINDOW_NODES);
+        const end = Math.min(lastOrdinal + 1, (index + 1) * WINDOW_NODES);
+        const bucket = new Bucket();
+        for (let i = ordinal; i < end; i++) {
+          const row = rows[i - firstOrdinal]!;
+          if (!row.node_id || positions.has(row.node_id) || row.selection?.ordinal !== i) return { kind: "failed", error: invalid };
+          positions.set(row.node_id, i);
+          bucket.items[i % WINDOW_NODES] = row;
+          bucket.filled++;
+          this.chargeRow(bucket, i % WINDOW_NODES, row);
         }
         if (!this.reserveBucket(index, bucket, replacement)) {
-          for (const staged of replacement.values()) this.releaseBucket(staged);
-          this.fail("Retained data budget is full");
-          return;
+          for (let i = ordinal; i < end; i++) positions.delete(rows[i - firstOrdinal]!.node_id!);
+          return { kind: "pressure" };
         }
+        replacement.set(index, bucket);
         bucket.unpin = this.retainedBuckets.pin(bucket.token!);
+        admitted.push(...rows.slice(ordinal - firstOrdinal, end - firstOrdinal));
+        return { kind: "admitted", next: end <= lastOrdinal ? end : undefined };
+      }, invalid);
+      const cut = "kind" in walk ? walk : await walk;
+      if (cut.kind !== "prefix" || cut.pressure && !admitted.length) {
+        for (const bucket of replacement.values()) this.releaseBucket(bucket);
+        if (cut.kind === "prefix") this.fail("Retained data budget is full");
+        return;
+      }
+      const selected = Object.freeze(admitted);
+      const publishedLast = firstOrdinal + selected.length - 1;
+      const commitExpected = owner;
+      const generation = this.nextAcceptedGeneration();
+      const snapshot = this.snapshotForSelection({ generation, epoch, rows: selected, range: selected.length ? { first: firstOrdinal, last: publishedLast } : undefined,
+        total: cursor.total, revision: cursor.revision, pending: false }, capability);
+      const staged = this.prepareAccepted(snapshot, capability, true, cut.pressure ? undefined : adopted);
+      if (!staged || !readOwnerCurrent() || generation !== this.acceptedGeneration || follow && !this.following.peek()) {
+        for (const bucket of replacement.values()) this.releaseBucket(bucket);
+        return;
       }
       const old={buckets:this.buckets,total:this.total,revision:this.revision,tailKnown:this.tailKnown,lastAnchor:this.lastAnchor,heights:this.heights,scroll:this.scrollRequest,
         inflight:new Map(this.inflight),wanted:this.wanted};
@@ -761,9 +794,9 @@ export class ConversationWindow {
         const prior = saved.get(row.node_id!);
         if (prior && prior.row.kind === row.kind) nextHeights.set(row.selection!.ordinal!, prior.height);
       }
-      const nextTailKnown=selected.at(-1)?.node_id?{nodeId:selected.at(-1)!.node_id!,ordinal:lastOrdinal}:undefined;
+      const nextTailKnown=selected.at(-1)?.node_id?{nodeId:selected.at(-1)!.node_id!,ordinal:publishedLast}:undefined;
       const recovered = rewrite && !follow ? selected.find(row => row.node_id === anchor?.nodeId) : undefined;
-      const nearest = rewrite && !follow && !recovered && selected.length ? Math.min(Math.max(anchor?.ordinal ?? firstOrdinal, firstOrdinal), lastOrdinal) : undefined;
+      const nearest = rewrite && !follow && !recovered && selected.length ? Math.min(Math.max(anchor?.ordinal ?? firstOrdinal, firstOrdinal), publishedLast) : undefined;
       const nextLastAnchor = follow ? undefined : !rewrite ? old.lastAnchor : recovered
         ? { ordinal: ordinalOf(recovered)!, nodeId: recovered.node_id, offset: anchor && "offset" in anchor ? anchor.offset : 0 }
         : nearest === undefined ? undefined : { ordinal: nearest, nodeId: selected[nearest - firstOrdinal]?.node_id, offset: 0 };
@@ -775,7 +808,7 @@ export class ConversationWindow {
         this.heights=nextHeights; this.tailKnown=nextTailKnown; this.lastAnchor=nextLastAnchor;
         this.scrollRequest = follow ? Number.MAX_SAFE_INTEGER : rewrite && nextLastAnchor ? this.scrollFor(nextLastAnchor) : old.scroll;
         if (rewrite && !follow && this.scrollRequest !== undefined) this.viewTop = this.scrollRequest;
-        if (follow && !this.tailAgain) this.newer.value = false;
+        if (follow && !this.tailAgain && !cut.pressure) this.newer.value = false;
       })){ for (const bucket of replacement.values()) this.releaseBucket(bucket); return; }
       this.updateBucketPins();
       if(this.buckets!==replacement||this.disposed||capability!==this.acceptedView.currentCapability)return;
@@ -783,7 +816,15 @@ export class ConversationWindow {
       if((rewrite || follow&&this.following.peek())&&this.wanted===old.wanted)this.wanted.clear();this.failed.clear();
       if(follow&&!this.following.peek())this.scrollRequest=undefined;
       if (anchorLost) this.pathChanged.value = true;
-      this.status.value='ready';this.error.value=undefined;this.jumping=false;this.version.value++;
+      this.qualifiedHint = hint;
+      this.status.value = 'ready';
+      this.error.value = cut.pressure ? 'Retained data budget is full' : undefined;
+      if (cut.next !== undefined) {
+        const bucket = Math.floor(cut.next / WINDOW_NODES);
+        this.failed.add(bucket);
+        this.wanted.add(bucket);
+      }
+      this.jumping = false; this.version.value++;
     }finally{
       if(this.tailCancel===cancel){
         this.tailCancel=undefined;
@@ -889,6 +930,7 @@ export class ConversationWindow {
       return;
     }
     const known = this.tailKnown;
+    const hint = this.hint;
     const args: WindowReadArgs = known && !latest
       ? { ordinal: known.ordinal, before: 0, after: 2 * WINDOW_NODES - 1, expect_node_id: known.nodeId, excerpt_chars: HISTORY_WINDOW_EXCERPT_CHARS, items: true }
       : { before: WINDOW_NODES - 1, after: 0, excerpt_chars: HISTORY_WINDOW_EXCERPT_CHARS, items: true };
@@ -913,6 +955,18 @@ export class ConversationWindow {
       return;
     }
     this.tailFailed = false;
+    const seed = this.pendingSeed;
+    if (seed) {
+      this.pendingSeed = undefined;
+      if (seed.revision === out.value.revision) {
+        this.buckets = seed.buckets;
+        this.retainedBuckets = seed.retained;
+        for (const [index, bucket] of this.buckets) this.bindBucket(index, bucket, this.buckets);
+      } else {
+        seed.retained.clear();
+        if (!seed.following && seed.anchor && !out.value.items.some(row => row.node_id === seed.anchor?.nodeId)) this.pathChanged.value = true;
+      }
+    }
     const relation = revisionRelation(out.value.revision, this.revision);
     // The first successful tail read establishes the cursor; only established cursors need verification.
     if (relation === "newer") { void this.refreshSelection(out.value.revision); return; }
@@ -935,6 +989,10 @@ export class ConversationWindow {
       return;
     }
     if (capability !== this.acceptedView.currentCapability || epoch !== this.epoch || this.disposed) return;
+    this.qualifiedHint = hint;
+    if (seed && !this.following.peek() && this.lastAnchor) {
+      this.scrollRequest = this.viewTop = this.scrollFor(this.lastAnchor);
+    }
     if (this.following.peek()) {
       this.lastAnchor = undefined;
       this.jumping = false;

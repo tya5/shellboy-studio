@@ -1,4 +1,4 @@
-import { RetainedBudget } from "../src/retained-budget";
+import { DEFAULT_RETAINED_BYTES, RetainedBudget } from "../src/retained-budget";
 import type { Outcome } from "../src/errors";
 const nextOrdinal = () => { let ordinal = 0; return () => ++ordinal; };
 import { describe, expect, it } from "vitest";
@@ -51,6 +51,40 @@ it("keeps the sidebar page and its retry cursor when a new cursor exceeds the bu
     await more;
     expect(cursors).toEqual(["next", "next"]);
     expect(data.threadListMeta.peek().nextCursor).toBeUndefined();
+  } finally { list.close(); data.stop(); }
+});
+
+it("publishes a refreshed Sidebar prefix when its second page cannot fit", async () => {
+  const { data, t, db } = await setup({ capabilities: [] });
+  const original = db.answer.bind(db);
+  const budget = data.retainedBudget;
+  let refreshing = false;
+  let refuse = true;
+  const reads: (string | undefined)[] = [];
+  db.answer = call => {
+    const args = call.args as { cursor?: string; order?: string; archived?: string; thread_ids?: string[] };
+    if (call.command !== "thread.list" || args.order !== "created" || args.archived === "only" || args.thread_ids) return original(call);
+    reads.push(args.cursor);
+    if (!args.cursor) return { ok: true, result: { items: [summary(refreshing ? "fresh" : "old")], next_cursor: refreshing ? "fresh-next" : "old-next" } };
+    if (refreshing && refuse) budget.setLimit(budget.usage.peek().pinned);
+    return { ok: true, result: { items: [summary(refreshing ? "fresh-tail" : "old-tail")] } };
+  };
+  const list = data.trackThreadList();
+  try {
+    await settle(t, db);
+    const more = data.loadMoreThreads();
+    await settle(t, db); await more;
+    refreshing = true;
+    const refresh = data.refreshThreadList();
+    await settle(t, db); await refresh;
+    expect(data.listThreadIds.peek()).toEqual(["fresh"]);
+    expect(data.threadListMeta.peek()).toMatchObject({ nextCursor: "fresh-next", error: { kind: "busy" } });
+    refuse = false;
+    budget.setLimit(DEFAULT_RETAINED_BYTES);
+    const retry = data.loadMoreThreads();
+    await settle(t, db); await retry;
+    expect(data.listThreadIds.peek()).toEqual(["fresh", "fresh-tail"]);
+    expect(reads).toEqual([undefined, "old-next", undefined, "fresh-next", "fresh-next"]);
   } finally { list.close(); data.stop(); }
 });
 

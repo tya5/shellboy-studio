@@ -118,6 +118,34 @@ describe("PageRun continuation", () => {
     pages.close();
   });
 
+  it("consumes a newer hint after a refused refresh page without retrying Show more", async () => {
+    const budget = new RetainedBudget();
+    const data = new ShellboyData({ retainedBudget: budget, transport: new FakeTransport() });
+    const pages = new PageRun<number>(data, n => n, "bad cursor");
+    let hint = () => {};
+    let generation = 0;
+    const reads: (string | undefined)[] = [];
+    pages.observe(notify => { hint = notify; return { close() {} }; }, async cursor => {
+      reads.push(cursor);
+      if (cursor === "refused") {
+        generation = 2;
+        hint();
+        return { ok: true, value: { page: { items: Array.from({length: 1000}, (_, i) => 100 + i) } } };
+      }
+      return { ok: true, value: { page: cursor ? { items: [2] } : generation === 2 ? { items: [4] } :
+        { items: [generation ? 3 : 1], next_cursor: generation ? "refused" : "old" } } };
+    });
+    await flush();
+    await pages.more();
+    budget.setLimit(budget.usage.peek().pinned * 2);
+    generation = 1;
+    hint();
+    await flush();
+    expect(pages.state.peek()).toMatchObject({ items: [4], complete: true });
+    expect(reads).toEqual([undefined, "old", undefined, "refused", undefined]);
+    pages.close();
+  });
+
   it("replays the full loaded prefix after more crosses 128 empty pages", async () => {
     const pages = new PageRun<number>(new ShellboyData({ retainedBudget: new RetainedBudget(), transport: new FakeTransport() }), n => n, "bad cursor");
     let hint = () => {};

@@ -97,17 +97,16 @@ keeps reading possible without treating an ineffective gesture as movement.
 
 | State/work | Bound and owner | Release |
 |---|---|---|
-| History | 16 buckets x 100 slots per open `ConversationWindow` | Evict the opposite edge; dispose on leaving/switching Thread |
-| Heights | At most one sparse measurement per retained slot (1,600) | Same eviction/reset as history |
-| DOM | One loaded run, at most 1,600 positional wrappers; projected group contents are bounded by those items | Preact unmount on eviction/navigation |
+| History | 100 slots per bucket, shared retained-data budget | Unpin and cancel reads on leave; keep qualified buckets until eviction or owner invalidation |
+| Heights | At most one sparse measurement per retained slot | Drop measurements with their bucket or reader |
+| DOM | One contiguous loaded run of positional wrappers; projected group contents are bounded by those items | Preact unmount on eviction/navigation |
 | Height/offset work | Scans retained measurements/positions only; no loop or typed array indexed by full total | No persisted index |
 | Reads | At most 2 bucket reads plus one tail **or** verification/recovery read; each reply <= 200 nodes | Cancel on departure/reset/disposal; identity check on arrival |
-| Requested/failed buckets | Current run plus adjacent edge, at most 17 bucket keys | Prune on view change/eviction/reset |
+| Requested/failed buckets | Current run plus adjacent edge | Prune on view change/eviction/reset |
 | Pause | One timer per reader; unchanged layout reports do not postpone an armed timer | Cancel on navigation/disposal |
 | Anchors | One model anchor, one reading anchor and one temporary clicked-heading anchor | Replace on view/measurement; component unmount |
 | Expansion choices | Groups of the rendered run; inner choices for held executions only | Prune with retention and Thread change; legacy choices pruned with its retained projection |
 
-Existing body/output cache and data-layer queue/page limits are unchanged. No
-owner database, real conversation or provider API is needed for the synthetic
-scroll suite. Rendering up to 1,600 retained slots is deliberately bounded, not a
-claim of a frame-time or memory-byte guarantee on every device.
+Bodies, output and History buckets share the retained-data budget. The synthetic
+scroll suite needs no owner database, real conversation or provider API. The
+budget is not a browser-memory or frame-time guarantee.
