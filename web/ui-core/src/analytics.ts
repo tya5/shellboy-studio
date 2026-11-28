@@ -76,11 +76,11 @@ export function effectiveTokens(p: TokenParts, w: Weights): number | undefined {
   return s.uncached + s.cached * w.cached + s.output * w.output;
 }
 
-/** A full-scope ratio requires complete, consistent input/cache pairs. */
-export function cacheRate(p: TokenParts, unknownPairs = 0): number | undefined {
+/** A ratio over known input/cache pairs; unknown requests remain separately counted. */
+export function cacheRate(p: TokenParts, _unknownPairs = 0): number | undefined {
   const input = p.input.known;
   const cached = p.cached.known;
-  return input === undefined || cached === undefined || input <= 0 || cached < 0 || cached > input || p.input.unknown > 0 || p.cached.unknown > 0 || p.input.overflow || p.cached.overflow || unknownPairs > 0 ? undefined : cached / input;
+  return input === undefined || cached === undefined || input <= 0 || cached < 0 || cached > input || p.input.overflow || p.cached.overflow ? undefined : cached / input;
 }
 
 export interface UsageGroup {
@@ -314,6 +314,7 @@ export interface DayFacts {
   effectiveLowerBound: boolean;
   summaryEffective: number | undefined;
   rate: number | undefined;
+  excludedRequests: number;
   compactions: number;
   requests: number;
   /** Some records had no value, so sums are lower bounds. */
@@ -358,7 +359,7 @@ export const groupIncomplete = (g: UsageGroup): boolean =>
 export function dayFacts(dayKeys: readonly string[], groups: ReadonlyMap<string, UsageGroup>, w: Weights): DayFacts[] {
   return dayKeys.map((key) => {
     const g = groups.get(key);
-    if (!g) return { key, recorded: false, uncached: undefined, cached: undefined, output: undefined, summaryUncached: undefined, summaryCached: undefined, summaryOutput: undefined, effective: undefined, effectiveLowerBound: false, summaryEffective: undefined, rate: undefined, compactions: 0, requests: 0, incomplete: false, inconsistent: false };
+    if (!g) return { key, recorded: false, uncached: undefined, cached: undefined, output: undefined, summaryUncached: undefined, summaryCached: undefined, summaryOutput: undefined, effective: undefined, effectiveLowerBound: false, summaryEffective: undefined, rate: undefined, excludedRequests: 0, compactions: 0, requests: 0, incomplete: false, inconsistent: false };
     const c = splitParts(g.conversation);
     const s = splitParts(g.summary);
     const effective = groupEffective(g, w);
@@ -375,6 +376,7 @@ export function dayFacts(dayKeys: readonly string[], groups: ReadonlyMap<string,
       effectiveLowerBound: effective.lowerBound,
       summaryEffective: summaryEffectiveOf(g, w).value,
       rate: cacheRate(g.conversation, g.unknownPairs),
+      excludedRequests: g.unknownPairs,
       compactions: g.compactions,
       requests: g.requests,
       incomplete: groupIncomplete(g),
@@ -389,6 +391,7 @@ export interface PeriodTotals {
   summaryEffective: number | undefined;
   summaryEffectiveLowerBound: boolean;
   rate: number | undefined;
+  excludedRequests: number;
   compactions: number;
   summaryRequests: number;
   requests: number;
@@ -399,7 +402,7 @@ export interface PeriodTotals {
 export function periodTotals(groups: ReadonlyMap<string, UsageGroup>, w: Weights): PeriodTotals {
   const all = [...groups.values()];
   const total = totalGroups(all);
-  if (!total) return { effective: undefined, effectiveLowerBound: false, summaryEffective: undefined, summaryEffectiveLowerBound: false, rate: undefined, compactions: 0, summaryRequests: 0, requests: 0, incomplete: false, days: 0 };
+  if (!total) return { effective: undefined, effectiveLowerBound: false, summaryEffective: undefined, summaryEffectiveLowerBound: false, rate: undefined, excludedRequests: 0, compactions: 0, summaryRequests: 0, requests: 0, incomplete: false, days: 0 };
   const effective = combineEffective(all.map(group => groupEffective(group, w)));
   const summary = combineEffective(all.map(group => summaryEffectiveOf(group, w)));
   return {
@@ -408,6 +411,7 @@ export function periodTotals(groups: ReadonlyMap<string, UsageGroup>, w: Weights
     summaryEffective: summary.value,
     summaryEffectiveLowerBound: summary.lowerBound,
     rate: cacheRate(total.conversation, total.unknownPairs),
+    excludedRequests: total.unknownPairs,
     compactions: total.compactions,
     summaryRequests: total.summaryRequests,
     requests: total.requests,
@@ -418,15 +422,16 @@ export function periodTotals(groups: ReadonlyMap<string, UsageGroup>, w: Weights
 
 /** Raw token parts without overlaps. Unknown counters are not zero. */
 export function rankingParts(group: UsageGroup): readonly [number | undefined, number | undefined, number | undefined] {
-  const exact = (s: Sum) => s.unknown === 0 && !s.overflow && s.known !== undefined && s.known >= 0 ? s.known : undefined;
+  const exact = (s: Sum) => !s.overflow && s.known !== undefined && s.known >= 0 ? s.known : undefined;
   const add = (a: number | undefined, b: number | undefined) =>
     a !== undefined && b !== undefined && Number.isSafeInteger(a + b) ? a + b : undefined;
   const { conversation, summary } = group;
   const input = exact(conversation.input);
   const cached = exact(conversation.cached);
-  const pair = input !== undefined && cached !== undefined && cached <= input && group.unknownPairs === 0;
-  return [group.requests === 0 ? 0 : pair ? add(input - cached, exact(conversation.output)) : undefined,
-    group.requests === 0 ? 0 : pair ? cached : undefined,
+  const pair = input !== undefined && cached !== undefined && cached <= input;
+  const other = pair ? input - cached : input;
+  return [group.requests === 0 ? 0 : add(other, exact(conversation.output)),
+    group.requests === 0 ? 0 : cached,
     group.summaryRequests === 0 ? 0 : add(exact(summary.input), exact(summary.output))];
 }
 

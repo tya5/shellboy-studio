@@ -65,6 +65,7 @@ export function Chart({
   series,
   points,
   format,
+  exactFormat = format,
   floorMax,
   whole,
   ariaSummary,
@@ -82,6 +83,8 @@ export function Chart({
   series: ChartSeries[];
   points: ChartPoint[];
   format: (n: number) => string;
+  /** Exact values in the existing data table; plot labels stay compact. */
+  exactFormat?: (n: number) => string;
   /** The axis reaches at least this, e.g. 1 for a rate. */
   floorMax?: number;
   /** Counts: no tick between whole numbers. */
@@ -279,7 +282,7 @@ export function Chart({
               </>,
               ...series.map((s) => {
                 const v = p.values[s.id];
-                return v === undefined ? <span class="muted">{noData}</span> : format(v);
+                return v === undefined ? <span class="muted">{noData}</span> : exactFormat(v);
               }),
               ...(comparison ? [<>
                 {comparison.values.has(p.key) ? format(comparison.values.get(p.key)!) : <span class="muted">{noData}</span>}

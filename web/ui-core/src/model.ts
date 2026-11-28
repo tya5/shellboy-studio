@@ -405,7 +405,7 @@ export class AppModel {
     this.now = signal(this.nowMs());
     this.coarseNow = signal(this.now.peek());
     this.onNavigate = options.onNavigate;
-    this.insights = new Insights(this.ops, {
+    this.insights = new Insights(this.ops, options.data.reads, {
       nowMs: this.nowMs,
       offsetMinutes: options.offsetMinutes ?? (() => -new Date(this.nowMs()).getTimezoneOffset()),
     });

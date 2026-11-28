@@ -51,11 +51,11 @@ it("ranks by the selected metric and scales only its decorative segments", async
   } finally { f.done(); }
 });
 
-it("withholds rank and share when the completed cursor walk excluded records", async () => {
+it("keeps known Thread ranks visible when coverage excludes records", async () => {
   const f = await mounted(true);
   try {
-    expect(f.host.textContent).toContain("Ranking unavailable");
-    expect(f.host.querySelector("table[data-compact]")).toBeNull();
+    expect(f.host.querySelector("table[data-compact]")).not.toBeNull();
+    expect(f.host.textContent).toContain("Left out: 1 requests with an unusable start time");
   } finally { f.done(); }
 });
 
@@ -79,8 +79,8 @@ it("keeps exact text beside the chart in the compact phone table", async () => {
     const table = f.host.querySelector("table[data-compact][data-center-rows]")!;
     expect(table.querySelectorAll("thead th")).toHaveLength(4);
     const value = table.querySelector("tbody tr td:nth-child(3) .cell")!;
-    expect(value.textContent).toBe((10_000_160).toLocaleString());
-    expect(value.childNodes).toHaveLength(1);
+    expect(value.textContent).toBe("10M");
+    expect(value.querySelector("span")?.getAttribute("title")).toBe((10_000_160).toLocaleString());
     const tableCss = readFileSync("designs/console/system/components/DataTable/style.css", "utf8");
     expect(tableCss).toContain('.tbl[data-compact="true"] td.num .cell{white-space:nowrap;overflow-wrap:normal}');
     expect(tableCss).toContain('.tbl[data-compact="true"] td:not(.num){inline-size:100%;max-inline-size:0}');
