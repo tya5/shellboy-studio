@@ -723,6 +723,33 @@ describe("AppModel over the fake transport", () => {
     } finally { model.dispose(); }
   });
 
+  it("qualifies a saved window on reopen when leaving cancelled the hint read", async () => {
+    const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["history.window"], configure(owner) {
+      owner.history.lead = [{ node_id: "before-hint", kind: "user_message", selection: { ordinal: 0 } }];
+    }});
+    try {
+      expect(model.longReader.peek()?.acceptedView.peek().rows.map(row => row.node_id)).toEqual(["before-hint"]);
+      t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
+      await flush();
+      const pending = t.calls("history.window").find(call => !db.answered.has(call.id));
+      expect(pending).toBeDefined();
+      model.openThread("broken");
+      await settle(t, db);
+      expect(t.cancels()).toContain(pending!.id);
+      const before = t.calls("history.window").length;
+      db.history.lead!.push({ node_id: "after-hint", kind: "user_message", selection: { ordinal: 1 } });
+      const answer = db.answer.bind(db);
+      db.answer = call => {
+        if (call.command === "history.window") expect(model.longReader.peek()?.acceptedView.peek().rows).toEqual([]);
+        return answer(call);
+      };
+      model.openThread("lead");
+      await settle(t, db);
+      expect(t.calls("history.window").length).toBeGreaterThan(before);
+      expect(model.longReader.peek()?.acceptedView.peek().rows.map(row => row.node_id)).toEqual(["before-hint", "after-hint"]);
+    } finally { model.dispose(); }
+  });
+
   it("reopens a detached window after a refused and then cancelled bucket read", async () => {
     const { model, data, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["history.window"], configure(owner) {
       owner.history.lead = Array.from({ length: 400 }, (_, ordinal) => ({ node_id: `row-${ordinal}`, kind: "user_message", selection: { ordinal } }));

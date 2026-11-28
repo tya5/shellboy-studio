@@ -1,3 +1,4 @@
+import { readPages, type PageStep } from "./page-reader";
 import { RetainedBudget, RetainedMap, retainedStringBytes, type RetainedReservation } from "./retained-budget";
 import type { DefinitionKind, ShellDefinition } from "./schedules";
 import type { HistoryWindowInput } from './history-input';
@@ -82,6 +83,7 @@ type SidebarPage = { ids: string[]; input?: string; cursor?: string; key?: symbo
 interface ListPages {
   pages: symbol[];
   shape?: symbol;
+  depth?: number;
   revision?: number;
   readonly state: Signal<ThreadListState>;
   gen: number;
@@ -436,8 +438,8 @@ export class ShellboyData {
       this.pinSidebarPages();
       this.scheduleWatch();
       if (this.canRead()) {
-        if (!this.listSig.peek().loaded || this.listSig.peek().stale) void this.refresher.request("list");
-        if (!this.archivePages.state.peek().loaded || this.archivePages.state.peek().stale) void this.refresher.request("archive");
+        if (!this.listSig.peek().loaded || this.listSig.peek().stale || this.listPages.revision !== this.listHint.peek()) void this.refresher.request("list");
+        if (!this.archivePages.state.peek().loaded || this.archivePages.state.peek().stale || this.archivePages.revision !== this.listHint.peek()) void this.refresher.request("archive");
         void this.refresher.request("active");
         if (this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS)) void this.refresher.request("pinned");
       }
@@ -495,62 +497,10 @@ export class ShellboyData {
     this.sidebarPages.select(new Set(this.listRefs ? [this.listPages, this.archivePages].flatMap(target => target.shape ? [...target.pages, target.shape] : target.pages) : []));
   }
 
-  private admitSidebarPages(target: ListPages, pages: SidebarPage[], rows: readonly ThreadSummary[], mode: "append" | "replace" | "shape"): boolean {
-    const staged = new Map<symbol, () => void>();
-    const keys: symbol[] = [];
-    let published = false;
-    try {
-      for (const page of pages) {
-        if (page.key) { keys.push(page.key); continue; }
-        const key = Symbol();
-        keys.push(key);
-        staged.set(key, this.sidebarPages.pin(key));
-        if (!this.sidebarPages.set(key, page, 128 + page.ids.length * 16 + retainedStringBytes(page.input ?? "") + retainedStringBytes(page.cursor ?? ""))) return false;
-      }
-      if (!this.admitRows(rows)) return false;
-      if (mode !== "append" && target.shape) this.sidebarPages.delete(target.shape);
-      if (mode === "shape") target.shape = staged.keys().next().value;
-      else if (mode === "replace") {
-        for (const key of target.pages) if (!keys.includes(key)) this.sidebarPages.delete(key);
-        target.pages = keys;
-        target.shape = undefined;
-      } else target.pages.push(...keys);
-      this.pinSidebarPages();
-      return published = true;
-    } finally {
-      for (const [key, release] of staged) {
-        if (!published) this.sidebarPages.delete(key);
-        release();
-      }
-    }
-  }
-
-  private async loadMore(pages: ListPages): Promise<void> {
-    const cur = pages.state.value;
-    const filter = cur.filter;
-    if (!filter || !cur.nextCursor || cur.loadingMore || cur.loading) return;
-    const gen = pages.gen;
-    const epoch = this.readQualificationEpoch;
-    const cancel = pages.cancel = new Cancel();
-    pages.state.value = { ...cur, loadingMore: true };
-    const out = await this.operations.threadList({ ...pages.args(filter), cursor: cur.nextCursor }, { cancel });
-    if (gen !== pages.gen || cancel.cancelled || epoch !== this.readQualificationEpoch) return;
-    const now = pages.state.peek();
-    if (!out.ok) { pages.state.value = { ...now, loadingMore: false, error: out.error }; return; }
-    if (out.value.next_cursor === cur.nextCursor) {
-      pages.state.value = { ...now, loadingMore: false, error: { kind: "owner", code: "invalid_cursor", message: "Thread continuation did not advance" } };
-      return;
-    }
-    batch(() => {
-      const items = [...new Set([...now.items, ...out.value.items.map(row => row.thread_id)])];
-      const cursor = out.value.next_cursor;
-      if (!this.admitSidebarPages(pages, [{ ids: out.value.items.map(row => row.thread_id), input: cur.nextCursor, cursor }], out.value.items, "append")) {
-        pages.state.value = { ...now, loadingMore: false, error: budgetBusy() };
-        return;
-      }
-      pages.state.value = { ...now, items, nextCursor: cursor, loadingMore: false, error: undefined };
-      this.pinRows();
-    });
+  private loadMore(target: ListPages): Promise<void> {
+    const state = target.state.peek();
+    if (!state.nextCursor || state.loading || state.loadingMore) return Promise.resolve();
+    return this.readList(target, undefined, false, target.revision === this.listHint.peek() ? state.nextCursor : undefined);
   }
 
   private closeSnapshotWatch(id: string): void {
@@ -1210,66 +1160,91 @@ export class ShellboyData {
     } finally { for (const reservation of staged) reservation.release(); }
   }
 
-  private async readList(target: ListPages, onSent: () => void, shapeOnly = false): Promise<void> {
-    if (this.listRefs === 0) return;
+  private async readList(target: ListPages, onSent?: () => void, shapeOnly = false, append?: string): Promise<void> {
+    if (!this.listRefs) return;
+    target.cancel?.cancel();
     const gen = ++target.gen;
-    const filter = this.filterSig.value;
+    const filter = this.filterSig.peek();
     const epoch = this.readQualificationEpoch;
-    const previous = target.state.value;
+    const previous = target.state.peek();
     const revision = this.listHint.peek();
-    const repair = !shapeOnly && previous.stale && previous.filter === filter && target.revision === revision;
+    const sameScope = previous.filter === filter;
+    const repair = !shapeOnly && previous.stale && sameScope && target.revision === revision;
     const resident = new Map(repair ? target.pages.flatMap(key => {
       const page = this.sidebarPages.peek(key);
       return page ? [[page.input, { ...page, key }] as const] : [];
     }) : []);
-    const pages = shapeOnly || previous.filter !== filter ? 1 : Math.max(1, target.pages.length);
-    target.state.value = { ...previous, loading: true, loadingMore: false };
+    const limit = append || shapeOnly || !sameScope ? 1 : target.depth ?? 1;
+    target.state.value = { ...previous, loading: append === undefined, loadingMore: append !== undefined };
     const cancel = target.cancel = new Cancel();
+    const current = () => this.listRefs > 0 && target.gen === gen && filter === this.filterSig.peek() && epoch === this.readQualificationEpoch && !cancel.cancelled;
+    const keys: symbol[] = [];
+    const pins = new Map<symbol, () => void>();
+    let published = false;
     let items: ThreadSummary[] = [];
-    let cursor: string | undefined;
-    const staged: RetainedReservation[] = [];
-    const indexes: SidebarPage[] = [];
-    try {
-      // Repair holes on the current chain; owner hints require a new chain.
-      for (let page = 0; page < pages; page++) {
-        const cached = resident.get(cursor);
-        const rows = cached?.ids.flatMap(id => { const row = this.retainedRows.peek(id); return row ? [row] : []; });
-        const reuse = cached && rows?.length === cached.ids.length ? cached : undefined;
-        const out = reuse && rows ? { ok: true as const, value: { items: rows, next_cursor: reuse.cursor } }
-          : await this.operations.threadList({ ...target.args(filter), ...(cursor ? { cursor } : {}) }, { onSent, cancel });
-        if (gen !== target.gen || filter !== this.filterSig.value || cancel.cancelled) return;
-        if (epoch !== this.readQualificationEpoch) {
-          target.state.value = { ...target.state.value, loading: false, stale: previous.loaded };
-          return;
-        }
-        if (!out.ok) {
-          target.state.value = { ...previous, loading: false, loadingMore: false, stale: previous.loaded, error: out.error };
-          return;
-        }
-        const repeated = cursor && out.value.next_cursor === cursor;
-        if (repeated || !reuse && !this.stageSummaryPage(staged, out.value.items, out.value.next_cursor)) {
-          target.state.value = { ...previous, loading: false, loadingMore: false, stale: previous.loaded, error: repeated ? { kind: "owner", code: "invalid_cursor", message: "Thread continuation did not advance" } : budgetBusy() };
-          return;
-        }
-        indexes.push(reuse ?? { ids: out.value.items.map(row => row.thread_id), input: cursor, cursor: out.value.next_cursor });
-        items = mergeRows(items, out.value.items);
-        cursor = out.value.next_cursor;
-        if (!cursor) break;
+    const release = () => {
+      for (const [key, unpin] of pins) {
+        if (!published && !target.pages.includes(key)) this.sidebarPages.delete(key);
+        unpin();
       }
-      const published = shapeOnly && previous.filter === filter ? mergeRows(items, previous.items.flatMap(id => { const row = this.threadRowsSig.peek().get(id); return row ? [row] : []; })) : items;
-      batch(() => {
-        for (const reservation of staged) reservation.release();
-        const ids = published.map(row => row.thread_id);
-        const nextCursor = shapeOnly ? previous.nextCursor : cursor;
-        if (!this.admitSidebarPages(target, indexes, items, shapeOnly && previous.filter === filter && previous.loaded ? "shape" : "replace")) {
-          target.state.value = { ...previous, loading: false, loadingMore: false, stale: previous.loaded, error: budgetBusy() };
-          return;
+      pins.clear();
+    };
+    const off = cancel.add(release);
+    try {
+      const result = await readPages(append, limit, async (input): Promise<PageStep<string>> => {
+        const cached = resident.get(input);
+        const rows = cached?.ids.flatMap(id => { const row = this.retainedRows.peek(id); return row ? [row] : []; });
+        const reuse = cached && rows?.length === cached.ids.length && this.sidebarPages.peek(cached.key) ? cached : undefined;
+        const out = reuse && rows ? { ok: true as const, value: { items: rows, next_cursor: reuse.cursor } }
+          : await this.operations.threadList({ ...target.args(filter), ...(input ? { cursor: input } : {}) }, { onSent, cancel });
+        if (!current()) return { kind: "cancelled" };
+        if (!out.ok) return { kind: "failed", error: out.error };
+        const cursor = out.value.next_cursor;
+        const ids = out.value.items.map(row => row.thread_id);
+        const key = reuse?.key ?? Symbol();
+        const unpin = this.sidebarPages.pin(key);
+        const unpinRows = ids.map(id => this.retainedRows.pin(id));
+        if ((!reuse && !this.sidebarPages.set(key, { ids, input, cursor }, 128 + ids.length * 16 + retainedStringBytes(input ?? "") + retainedStringBytes(cursor ?? ""))) || !this.admitRows(out.value.items)) {
+          if (!reuse) this.sidebarPages.delete(key);
+          unpin();
+          for (const releaseRow of unpinRows) releaseRow();
+          return { kind: "pressure" };
         }
-        if (!shapeOnly) target.revision = revision;
-        target.state.value = { filter, items: ids, nextCursor, loaded: true, loading: false, loadingMore: false, stale: false, error: undefined };
+        pins.set(key, () => { unpin(); for (const releaseRow of unpinRows) releaseRow(); });
+        keys.push(key);
+        items = mergeRows(items, out.value.items);
+        return { kind: "admitted", next: cursor };
+      }, { kind: "owner", code: "invalid_cursor", message: "Thread continuation did not advance" });
+      if (!current() || result.kind === "cancelled") return;
+      const error = result.kind === "failed" ? result.error : result.pressure ? budgetBusy() : undefined;
+      if (result.kind === "failed" || error && !result.length) {
+        target.state.value = { ...previous, stale: previous.loaded, loading: false, loadingMore: false, error };
+        return;
+      }
+      batch(() => {
+        const shape = shapeOnly && sameScope && previous.loaded;
+        if (append) target.pages.push(...keys);
+        else {
+          if (target.shape) this.sidebarPages.delete(target.shape);
+          target.shape = shape ? keys[0] : undefined;
+          if (!shape) {
+            for (const key of target.pages) if (!keys.includes(key)) this.sidebarPages.delete(key);
+            target.pages = keys;
+          }
+        }
+        if (!shape) {
+          target.revision = revision;
+          target.depth = error ? Math.max(limit, target.pages.length) : target.pages.length;
+        }
+        const fresh = items.map(row => row.thread_id);
+        const ids = append ? [...new Set([...previous.items, ...fresh])] : shape ? [...new Set([...fresh, ...previous.items])] : fresh;
+        target.state.value = { filter, items: ids, nextCursor: shape ? previous.nextCursor : result.next,
+          loaded: true, loading: false, loadingMore: false, stale: revision !== this.listHint.peek(), error };
+        this.pinSidebarPages();
         this.pinRows();
+        published = true;
       });
-    } finally { for (const reservation of staged) reservation.release(); }
+    } finally { off(); release(); }
   }
 
   private async readDetail(entry: ThreadEntry, onSent: () => void): Promise<void> {

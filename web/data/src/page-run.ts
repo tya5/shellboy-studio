@@ -2,6 +2,7 @@ import { batch, signal, type ReadonlySignal } from "@preact/signals-core";
 import { Cancel } from "./operations";
 import type { ShellboyData, Handle, HintWatch } from "./store";
 import { RetainedMap, retainedStringBytes } from "./retained-budget";
+import { readPages, type PageStep } from "./page-reader";
 import type { Page } from "./protocol";
 import type { Outcome, OpError } from "./errors";
 
@@ -102,8 +103,6 @@ export class PageRun<T, H = never> {
     const current = () => this.session === session && session.read === cancel && this.data.owner.peek() === session.set.owner;
     const items = appendCursor === undefined ? [] : [...previous.items];
     const ids = new Set(items.map(this.key));
-    const cursors = new Set<string>();
-    let cursor = appendCursor;
     const staged: typeof session.keys = [];
     const pins: (() => void)[] = [];
     const release = () => batch(() => {
@@ -134,45 +133,47 @@ export class PageRun<T, H = never> {
       this.stateSignal.value = { items, header, loading: false, loadingMore: false, loaded: true, cursor: next, capped: !!error, complete: !error && next === undefined, error };
     });
     try {
-      for (let i = 0; i < pages; i++) {
-        if (cursor !== undefined) cursors.add(cursor);
-        const input = cursor;
+      const invalid: OpError = { kind: "invalid_response", message: this.invalidContinuation };
+      const read = readPages(appendCursor, pages, (input, i) => {
         const key = this.pageKey(set, input, generation);
         const cached = this.retained.peek(key);
-        const result = cached ? { ok: true as const, value: cached } : await session.load(cursor, cancel);
-        if (!current()) return;
-        if (!result.ok) {
-          // A cancelled read is not a failure: keep what was shown, as it was.
-          if (result.error.kind === "cancelled") { session.read = undefined; this.stateSignal.value = { ...previous, loading: false, loadingMore: false }; this.rerunIfNeeded(session); return; }
-          // Only Core can invalidate the continuation of the retained cut.
-          const expired = result.error.kind === "owner" && result.error.code === "cursor_expired";
-          fail(result.error, expired);
-          return;
-        }
-        const { page } = result.value;
-        if (i === 0 && appendCursor === undefined) header = result.value.header;
-        cursor = page.next_cursor;
-        if ((cursor !== undefined && cursors.has(cursor)) || page.items.some(row => ids.has(this.key(row)))) {
-          fail({ kind: "invalid_response", message: this.invalidContinuation }, false); return;
-        }
-        const bytes = 128 + retainedStringBytes(cursor ?? "")
-          + (i === 0 && appendCursor === undefined && header !== undefined ? retainedStringBytes(JSON.stringify(header)) : 0)
-          + page.items.reduce((total, row) => total + 96 + retainedStringBytes(JSON.stringify(row)) + retainedStringBytes(String(this.key(row))), 0);
-        const pin = this.retained.pin(key);
-        if (!cached && !this.retained.set(key, result.value, bytes)) {
-          pin();
-          if (staged.length) publish({ kind: "busy", message: "Retained data budget is full" }, input);
-          else this.stateSignal.value = { ...previous, capped: true, complete: false, loading: false, loadingMore: false,
-            error: { kind: "busy", message: "Retained data budget is full" } };
-          session.read = undefined;
-          return;
-        }
-        staged.push(key);
-        pins.push(pin);
-        for (const row of page.items) { ids.add(this.key(row)); items.push(row); }
-        if (cursor === undefined) break;
+        const admit = (result: Outcome<{ page: Page<T>; header?: H }>): PageStep<string> => {
+          if (!current()) return { kind: "cancelled" };
+          if (!result.ok) return result.error.kind === "cancelled" ? { kind: "cancelled" } : { kind: "failed", error: result.error };
+          const { page } = result.value;
+          if (page.items.some(row => ids.has(this.key(row)))) return { kind: "failed", error: invalid };
+          const bytes = 128 + retainedStringBytes(page.next_cursor ?? "")
+            + (result.value.header === undefined ? 0 : retainedStringBytes(JSON.stringify(result.value.header)))
+            + page.items.reduce((total, row) => total + 96 + retainedStringBytes(JSON.stringify(row)) + retainedStringBytes(String(this.key(row))), 0);
+          const pin = this.retained.pin(key);
+          if (!cached && !this.retained.set(key, result.value, bytes)) { pin(); return { kind: "pressure" }; }
+          if (i === 0 && appendCursor === undefined) header = result.value.header;
+          staged.push(key);
+          pins.push(pin);
+          for (const row of page.items) { ids.add(this.key(row)); items.push(row); }
+          return { kind: "admitted", next: page.next_cursor };
+        };
+        return cached ? admit({ ok: true, value: cached }) : session.load(input, cancel).then(admit);
+      }, invalid);
+      const result = "kind" in read ? read : await read;
+      if (!current()) return;
+      if (session.rerun && result.kind === "prefix" && result.pressure) {
+        release();
+        session.read = undefined;
+        this.rerunIfNeeded(session);
+        return;
       }
-      publish(undefined, cursor);
+      if (result.kind === "failed") {
+        fail(result.error, result.error.kind === "owner" && result.error.code === "cursor_expired");
+        return;
+      }
+      session.read = undefined;
+      if (result.kind === "cancelled") this.stateSignal.value = { ...previous, loading: false, loadingMore: false };
+      else {
+        const error = result.pressure ? { kind: "busy" as const, message: "Retained data budget is full" } : undefined;
+        if (error && !result.length) this.stateSignal.value = { ...previous, capped: true, complete: false, loading: false, loadingMore: false, error };
+        else publish(error, result.next);
+      }
       this.rerunIfNeeded(session);
     } finally { removeCancel(); release(); }
   }
