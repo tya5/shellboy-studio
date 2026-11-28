@@ -1,3 +1,4 @@
+import { HumanInbox } from "../src/human-inbox";
 import { RetainedBudget } from "../src/retained-budget";
 import type { Outcome } from "../src/errors";
 const nextOrdinal = () => { let ordinal = 0; return () => ++ordinal; };
@@ -915,6 +916,23 @@ describe("pinned set", () => {
     sidebar.close(); data.stop();
   });
 
+  it("admits the summary of a newly active Thread outside Sidebar pages under pressure", async () => {
+    const { t, data, db } = await setup();
+    const sidebar = data.trackThreadList();
+    await settle(t, db);
+    const budget = data.retainedBudget;
+    budget.setLimit(budget.usage.peek().pinned);
+    db.threads.promoted = summary("promoted", { activity: "running", archived_at: "2026-02-01T00:00:00Z" });
+    const answer = db.answer.bind(db);
+    db.answer = c => c.command === "thread.list" && !(c.args as { thread_ids?: string[] }).thread_ids
+      ? { ok: true, result: { items: [] } } : answer(c);
+    t.push({ t: "changed", config_changed: false, thread_ids: ["promoted"], list: true });
+    await settle(t, db);
+    expect(data.activeThreadIds.value).toContain("promoted");
+    expect(data.threadRows.value.get("promoted")?.activity).toBe("running");
+    sidebar.close(); data.stop();
+  });
+
   it("retires hidden bands and restores them when Needs you is cleared", async () => {
     const { t, data, db } = await setup({ capabilities: ["history.window", "thread.tags"] });
     db.threads.p = summary("p", { tags: ["pin"], archived_at: "2026-02-01T00:00:00Z" });
@@ -928,7 +946,23 @@ describe("pinned set", () => {
     expect(data.pinnedThreadIds.value).toEqual([]);
     expect(data.archivedList.value.items).toEqual([]);
     expect(data.retainedBudget.usage.peek().pinned).toBeLessThan(pinned);
-    data.setListFilter({ awaiting: undefined });
+    const hiddenPinned = data.retainedBudget.usage.peek().pinned;
+    const before = t.calls("thread.list").length;
+    data.setListFilter({ query: "p" });
+    await flush();
+    const main = t.calls("thread.list").slice(before).find(c => {
+      const args = c.args as { query?: string; archived?: string };
+      return args.query === "p" && args.archived === undefined;
+    })!;
+    db.answered.add(main.id);
+    await settle(t, db);
+    expect(data.threadList.value.filter?.awaiting).toBe("human");
+    expect(data.pinnedThreadIds.value).toEqual([]);
+    expect(data.archivedList.value.items).toEqual([]);
+    expect(data.retainedBudget.usage.peek().pinned).toBe(hiddenPinned);
+    const result = db.answer(main);
+    if (!result.ok) throw new Error(result.code);
+    t.ok(main.id, result.result);
     await settle(t, db);
     expect(data.pinnedThreadIds.value).toEqual(["p"]);
     expect(data.archivedList.value.items.map(row => row.thread_id)).toEqual(["p"]);
@@ -940,12 +974,17 @@ describe("pinned set", () => {
     const budget = data.retainedBudget;
     budget.setLimit(budget.usage.peek().pinned);
     db.threads.inbox = summary("inbox", { title: "Needs a reply" });
-    const read = data.readActiveRows(["inbox"]);
-    await settle(t, db); await read;
+    db.replies = [{ message_id: "duty", asked_by: "inbox", sender: { kind: "model", thread_id: "inbox" }, recipient: { kind: "name", name: "human" }, excerpt: "Question", created_at: "2026-01-01T00:00:00Z" }];
+    const inbox = new HumanInbox(data);
+    await settle(t, db);
     expect(data.threadRows.value.get("inbox")?.title).toBe("Needs a reply");
     expect(data.activePartial.value).toBe(false);
-    await data.readActiveRows([]);
+    db.replies = [];
+    t.push({ t: "changed", config_changed: false, thread_ids: [], list: true });
+    await settle(t, db);
+    expect(inbox.items.value).toEqual([]);
     expect(data.threadRows.value.has("inbox")).toBe(false);
+    inbox.close();
     data.stop();
   });
 
