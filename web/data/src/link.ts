@@ -33,6 +33,7 @@ export interface CallOptions {
   mutation?: boolean;
   /** Called when the call is written to the socket (it can no longer be dropped silently). */
   onSent?: () => void;
+  canSend?: () => boolean;
   onOperationId?: (operationId: string) => void;
   /**
    * A call that waits for something and holds no owner connection, such as an app's change hints. It goes
@@ -53,6 +54,7 @@ interface Pending {
   mutation: boolean;
   operationId?: string;
   onSent?: () => void;
+  canSend?: () => boolean;
   onOperationId?: (operationId: string) => void;
   sent: boolean;
   resolve: (r: CallReply) => void;
@@ -148,6 +150,7 @@ export class Link {
       resolve,
       ...(options.operationId !== undefined && { operationId: options.operationId }),
       ...(options.onSent && { onSent: options.onSent }),
+      ...(options.canSend && { canSend: options.canSend }),
       ...(options.onOperationId && { onOperationId: options.onOperationId }),
     };
     if (mutation) {
@@ -185,6 +188,10 @@ export class Link {
   private pump(): void {
     while (this.inFlight.size - this.waiting.size < MAX_IN_FLIGHT && this.queue.length > 0) {
       const p = this.queue.shift()!;
+      if (p.canSend && !p.canSend()) {
+        p.resolve({ ok: false, error: { kind: "cancelled", message: "Write cancelled before dispatch" } });
+        continue;
+      }
       this.inFlight.set(p.id, p);
       if (!this.transport.send(p.frame)) {
         // Closed between check and send: nothing reached the bridge.

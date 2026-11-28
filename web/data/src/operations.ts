@@ -496,6 +496,11 @@ function unwrap<T>(response: OwnerResponse, decode: (raw: unknown) => Outcome<T>
   return decode(response.result);
 }
 
+export interface DispatchHooks {
+  canSend(): boolean;
+  onSent(): void;
+}
+
 export class Operations {
   constructor(
     private readonly link: Link,
@@ -511,14 +516,14 @@ export class Operations {
     command: string,
     args: unknown,
     decode: (raw: unknown) => Outcome<T>,
-    mutation?: { operationId?: string; onOperationId?: (id: string) => void },
+    mutation?: { operationId?: string; onOperationId?: (id: string) => void; dispatch?: DispatchHooks },
     read?: ReadOptions,
   ): Promise<Outcome<T>> {
     const { retain, cancel, ...options } = read ?? {};
     if (retain && this.cache && !mutation) return this.cache.read(retain.scope, ownerReadKey(command, args), retain.lease,
       () => this.run(command, args, decode, undefined, { ...options, cancel }));
     let announcedId = mutation?.operationId;
-    const handle = this.link.call(command, args, mutation ? { ...(announcedId ? { operationId: announcedId } : {}), mutation: true, onOperationId: id => { announcedId = id; mutation.onOperationId?.(id); } } : options);
+    const handle = this.link.call(command, args, mutation ? { ...(announcedId ? { operationId: announcedId } : {}), mutation: true, ...mutation.dispatch, onOperationId: id => { announcedId = id; mutation.onOperationId?.(id); } } : options);
     const forget = cancel?.add(() => handle.cancel());
     const reply = await handle.promise;
     forget?.();
@@ -699,7 +704,7 @@ export class Operations {
   appsCall(name: string, op: string, args: unknown, read?: ReadOptions, instance?: string): Promise<Outcome<Record<string, unknown>>> {
     return this.run("apps.call", { name, op, args, ...(instance ? { instance } : {}) }, outcomeDecoder(decodeRecord), undefined, read);
   }
-  async mutationReceipt<T>(operationId: string, decode: Decoder<T>, send = false): Promise<Outcome<T>> {
+  async mutationReceipt<T>(operationId: string, decode: Decoder<T>, atomic = false): Promise<Outcome<T>> {
     const found = await this.operationGet(operationId);
     if (!found.ok) return { ...found, operationId };
     const receipt = found.value;
@@ -709,16 +714,16 @@ export class Operations {
       if (receipt.state === "completed" && saved.error == null && Object.hasOwn(saved, "result")) {
         return { ...outcomeDecoder(decode)(saved.result), operationId };
       }
-      // Core rolls back a refused message.send before saving its failed receipt.
-      if (send && receipt.state === "failed" && saved.result == null && isObject(saved.error)
+      // For atomic database mutations, a saved terminal failure proves no commit.
+      if (atomic && receipt.state === "failed" && saved.result == null && isObject(saved.error)
         && typeof saved.error.code === "string" && typeof saved.error.message === "string") {
         return { ok: false, error: { kind: "not_applied", message: saved.error.message }, operationId };
       }
     }
     return { ok: false, error: { kind: "invalid_response", message: "Receipt does not prove a completed mutation" }, operationId };
   }
-  forkReceipt(id: string) { return this.mutationReceipt(id, decodeDetails); }
-  rewindReceipt(id: string, args: ThreadRewindArgs) { return this.mutationReceipt(id, decodeRewind(args)); }
+  forkReceipt(id: string) { return this.mutationReceipt(id, decodeDetails, true); }
+  rewindReceipt(id: string, args: ThreadRewindArgs) { return this.mutationReceipt(id, decodeRewind(args), true); }
   sendReceipt(id: string, threadId: string) { return this.mutationReceipt(id, decodeSendFor(threadId), true); }
   replyReceipt(id: string, messageId: string) { return this.mutationReceipt(id, decodeReplyFor(messageId)); }
   cancelReceipt(id: string, messageId: string) { return this.mutationReceipt(id, decodeCancelFor(messageId)); }
@@ -731,8 +736,8 @@ export class Operations {
     return this.run("thread.create", args, outcomeDecoder(decodeDetails), { operationId });
   }
   /** Sender identity (`human`, `sender_label: "web"`) is set by the bridge, not here. */
-  messageSend(args: MessageSendArgs, operationId?: string, onOperationId?: (id: string) => void): Promise<Outcome<MessageAccepted>> {
-    return this.run("message.send", args, outcomeDecoder(decodeSendFor(args.thread_id)), { operationId, onOperationId });
+  messageSend(args: MessageSendArgs, operationId?: string, onOperationId?: (id: string) => void, dispatch?: DispatchHooks): Promise<Outcome<MessageAccepted>> {
+    return this.run("message.send", args, outcomeDecoder(decodeSendFor(args.thread_id)), { operationId, onOperationId, dispatch });
   }
   messageList(direction: ReplyDirection, cursor?: string, read?: ReadOptions): Promise<Outcome<Page<PendingReply, MessageListFilters>>> {
     const selector = "owed_by" in direction ? { owed_by_thread_id: direction.owed_by }
@@ -754,8 +759,8 @@ export class Operations {
   runRetry(runId: string, operationId?: string): Promise<Outcome<MutationResult>> {
     return this.run("run.retry", { run_id: runId }, outcomeDecoder(decodeRecord), { operationId });
   }
-  threadFork(args: ThreadForkArgs, operationId?: string, onOperationId?: (id: string) => void): Promise<Outcome<ThreadDetails>> {
-    return this.run("thread.fork", args, outcomeDecoder(decodeDetails), { operationId, onOperationId });
+  threadFork(args: ThreadForkArgs, operationId?: string, onOperationId?: (id: string) => void, dispatch?: DispatchHooks): Promise<Outcome<ThreadDetails>> {
+    return this.run("thread.fork", args, outcomeDecoder(decodeDetails), { operationId, onOperationId, dispatch });
   }
   /** `parent: ""` detaches. Needs an owner and bridge with the `thread.reparent` capability. */
   /** Needs an owner newer than v0.10.0; see `CAPABILITY_CONFIG`. */
@@ -791,8 +796,8 @@ export class Operations {
   threadTag(args: ThreadTagArgs, operationId?: string): Promise<Outcome<TagResult>> {
     return this.run("thread.tag", args, outcomeDecoder(decodeTagResult), { operationId });
   }
-  threadRewind(args: ThreadRewindArgs, operationId?: string, onOperationId?: (id: string) => void): Promise<Outcome<MutationResult>> {
-    return this.run("thread.rewind", args, outcomeDecoder(decodeRewind(args)), { operationId, onOperationId });
+  threadRewind(args: ThreadRewindArgs, operationId?: string, onOperationId?: (id: string) => void, dispatch?: DispatchHooks): Promise<Outcome<MutationResult>> {
+    return this.run("thread.rewind", args, outcomeDecoder(decodeRewind(args)), { operationId, onOperationId, dispatch });
   }
   threadUnarchive(
     threadIds: string[],
