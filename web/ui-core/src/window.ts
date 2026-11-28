@@ -109,6 +109,8 @@ function revisionIsCurrentOrNewer(candidate: number, current: number | undefined
 type AdoptedBeforeRead = { handle: ThreadHandle; epoch: number; ids: ReadonlySet<string> };
 type PreparedConversationPublication = { retiring?: ReadonlySet<string>; replacement: boolean; publication: AcceptedPublication<WindowAcceptedSnapshot, import("./conversation-input").ConversationIdentity>; binding: { handle: ThreadHandle; threadId: string; epoch: number } };
 
+type SavedViewport = { anchor: Anchor; range: { first: number; last: number }; revision: number; total: number };
+
 export class ConversationWindow {
   readonly bodies: HistoryBodies;
   private reader: WindowReader;
@@ -144,7 +146,7 @@ export class ConversationWindow {
     generation: 0, epoch: 0, disposed: false, rows: [], range: undefined,
     total: 0, revision: undefined, pending: true,
   });
-  private restoringViewport?: { recovery?: boolean; anchor: Anchor; range: { first: number; last: number }; revision: number; total: number };
+  private restoringViewport?: SavedViewport & { recovery?: boolean };
   private jumping = false;
   get pendingNavigation(): boolean { return this.jumping; }
 
@@ -860,7 +862,7 @@ export class ConversationWindow {
     const known = this.tailKnown;
     // The hint can evict the manifest while its replacement request is held.
     if (this.revision === undefined && !this.jumping && !this.restoringViewport) {
-      const saved = this.cache.find<NonNullable<typeof this.restoringViewport>>(this.scope, "history.viewport")?.peek();
+      const saved = this.cache.find<SavedViewport>(this.scope, "history.viewport")?.peek();
       if (saved) this.restoringViewport = { ...saved };
     }
     const viewport = this.restoringViewport;
