@@ -395,12 +395,11 @@ impl Hub {
     }
 }
 
-pub fn connected(instance_id: Option<String>, operation_epoch: Option<String>) -> OwnerState {
+pub fn connected(instance_id: Option<String>) -> OwnerState {
     OwnerState::Connected {
         info: OwnerInfo {
             protocol_version: shellboy::protocol::PROTOCOL_VERSION,
             instance_id,
-            operation_epoch,
             capabilities: crate::seam::owner_capabilities(),
         },
     }
@@ -478,7 +477,7 @@ mod tests {
         hub.watch(&a, vec!["t1".into()], true).unwrap();
         hub.hint(["t1"]);
         hub.set_owner(
-            connected(Some("i".into()), Some("i.0".into())),
+            connected(Some("i".into())),
             OwnerEvent::Connected,
         );
         hub.set_owner(OwnerState::Unreachable, OwnerEvent::Unreachable);

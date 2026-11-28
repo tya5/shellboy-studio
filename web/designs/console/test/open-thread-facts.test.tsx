@@ -213,7 +213,7 @@ describe("Open Thread facts (#103)", () => {
       const el = draw(model);
       await act(async () => { await settle(t, db); });
       await act(async () => {
-        t.push({ t: "hello", bridge_version: "0.0.1", data_dir: "/temp/owner-a", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i2", operation_epoch: "fixture.0", capabilities: ["history.window"] } } });
+        t.push({ t: "hello", bridge_version: "0.0.1", data_dir: "/temp/owner-a", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i2", capabilities: ["history.window"] } } });
         await settle(t, db);
       });
       expect(model.data.threadRows.value.has("broken")).toBe(true);
@@ -292,7 +292,8 @@ for (const lang of ['en', 'ja'] as const) {
           const send = model.send('Synthetic input');
           const call = t.calls('message.send').at(-1)!;
           db.answered.add(call.id);
-          requestId = call.operation_id;
+          if (state !== 'bridge_refusal') t.announce(call.id, 'core-announced-id');
+          requestId = t.announcedIds.get(call.id);
           expect(requestId).toBeTruthy();
           expect(requestId).not.toBe('owner-receipt');
           if (state === 'bridge_refusal') t.push({ t: 'result', id: call.id, error: { code: 'busy', message: 'Bridge refused admission' } });

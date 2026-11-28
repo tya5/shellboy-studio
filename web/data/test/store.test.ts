@@ -17,7 +17,7 @@ async function setup(opts: { owner?: boolean; capabilities?: string[] } = {}) {
   data.start();
   t.open();
   if (opts.owner !== false) {
-    t.push({ t: "hello", bridge_version: "0.1.0", owner: opts.capabilities ? { state: "connected", info: { protocol_version: 5, instance_id: "i1", operation_epoch: "i1.0", capabilities: opts.capabilities } } : connected });
+    t.push({ t: "hello", bridge_version: "0.1.0", owner: opts.capabilities ? { state: "connected", info: { protocol_version: 5, instance_id: "i1", capabilities: opts.capabilities } } : connected });
     await flush();
   }
   return { t, data, db };
@@ -317,27 +317,39 @@ describe("resync, restart and loss", () => {
   });
 });
 
-describe("operation ids", () => {
-  it("are minted in the connected owner's rolling operation epoch", async () => {
+describe("operation IDs", () => {
+  it("fresh sends omit browser IDs and use the matching Core announcement", async () => {
     const { t, data } = await setup();
-    void data.operations.messageSend({ thread_id: "a", text: "x" });
+    const sent = data.operations.messageSend({ thread_id: "a", text: "x" });
     await flush();
-    expect(t.calls("message.send")[0]!.operation_id).toBe("i1.0:id");
+    const call = t.calls("message.send")[0]!;
+    expect(call.operation_id).toBeUndefined();
+    t.announce(call.id, "i1:core-receipt-1");
+    t.ok(call.id, { message_id: "m", thread_id: "a" });
+    expect(await sent).toMatchObject({ ok: true, operationId: "i1:core-receipt-1" });
+    data.stop();
   });
-  it("uses a refreshed rolling epoch without changing stable owner identity", async () => {
+  it("same-socket fresh writes accept a new announced receipt without an epoch event", async () => {
     const { t, data } = await setup();
-    if (connected.state !== "connected") throw new Error("fixture owner must be connected");
-    t.push({ t: "owner", event: "connected", owner: { state: "connected", info: { ...connected.info, operation_epoch: "i1.1" } } });
-    void data.operations.messageSend({ thread_id: "a", text: "x" });
+    const sent = data.operations.messageSend({ thread_id: "a", text: "x" });
     await flush();
-    expect(t.calls("message.send")[0]!.operation_id).toBe("i1.1:id");
-    expect(data.owner.peek()).toEqual(expect.objectContaining({ state: "connected", info: expect.objectContaining({ instance_id: "i1", operation_epoch: "i1.1" }) }));
+    const call = t.calls("message.send")[0]!;
+    expect(call.operation_id).toBeUndefined();
+    t.announce(call.id, "i1.1:rolled-core-receipt");
+    t.ok(call.id, { message_id: "m", thread_id: "a" });
+    expect(await sent).toMatchObject({ ok: true, operationId: "i1.1:rolled-core-receipt" });
+    expect(data.owner.peek()).toMatchObject({ state: "connected", info: { instance_id: "i1" } });
+    data.stop();
   });
-  it("an explicit id is reused unchanged, so a retry stays the same operation", async () => {
+  it("preserves a supplied replay ID unchanged", async () => {
     const { t, data } = await setup();
-    void data.operations.messageSend({ thread_id: "a", text: "x" }, "i0:kept");
+    const sent = data.operations.messageSend({ thread_id: "a", text: "x" }, "i0:kept");
     await flush();
-    expect(t.calls("message.send")[0]!.operation_id).toBe("i0:kept");
+    const call = t.calls("message.send")[0]!;
+    expect(call.operation_id).toBe("i0:kept");
+    t.ok(call.id, { message_id: "m", thread_id: "a" });
+    expect(await sent).toMatchObject({ ok: true, operationId: "i0:kept" });
+    data.stop();
   });
 });
 
@@ -673,7 +685,7 @@ describe("diagnostics", () => {
     t.push({
       t: "owner",
       event: "connected",
-      owner: { state: "connected", info: { protocol_version: 5, instance_id: "i2", operation_epoch: "i2.0", capabilities: ["live_text"] } },
+      owner: { state: "connected", info: { protocol_version: 5, instance_id: "i2", capabilities: ["live_text"] } },
     });
     expect(data.capabilities.value).toEqual(["live_text"]);
     expect(data.bridgeVersion.value).toBe("0.1.0");

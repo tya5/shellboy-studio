@@ -8,7 +8,9 @@ function setup() {
   const link = new Link(t);
   link.start();
   t.open();
-  let n = 0;
+  let n = 0, receipt = 0;
+  const mutations = new Set(["config.set", "credentials.set", "credentials.clear", "message.send", "message.reply", "message.cancel", "owner.shutdown", "run.retry", "run.stop", "schedule.enable", "schedule.disable", "schedule.remove", "service.start", "service.stop", "shell.background", "shell.stop", "thread.archive", "thread.create", "thread.delete", "thread.delete_set", "thread.fork", "thread.rewind", "thread.set", "thread.tag", "thread.unarchive", "turn.interrupt"]);
+  t.onCall = call => { if (mutations.has(call.command) && call.operation_id === undefined) t.announce(call.id, `i1:fixture-${++receipt}`); };
   return { t, ops: new Operations(link, () => `uuid-${++n}`, () => true) };
 }
 
@@ -205,7 +207,7 @@ describe("Operations", () => {
     for (const r of await Promise.all([a, b, c])) expect(r).toMatchObject({ ok: false, error: { kind: "invalid_response" } });
   });
 
-  it("mutations carry an operation id, reuse a given one, and report it back", async () => {
+  it("fresh mutations omit browser IDs, preserve explicit replay IDs, and report announcements", async () => {
     const { t, ops } = setup();
     const send = ops.messageSend({ thread_id: "a", text: "hi", deliver: "complete" });
     const stop = ops.runStop("run-1");
@@ -213,16 +215,17 @@ describe("Operations", () => {
     const arch = ops.threadArchive(["a", "b"], { descendants: true });
     const cmds = t.calls();
     expect(cmds.map((c) => [c.command, c.operation_id])).toEqual([
-      ["message.send", "uuid-1"],
-      ["run.stop", "uuid-2"],
+      ["message.send", undefined],
+      ["run.stop", undefined],
       ["run.retry", "mine"],
-      ["thread.archive", "uuid-3"],
+      ["thread.archive", undefined],
     ]);
+    expect(cmds.filter(c => c.operation_id === undefined).map(c => t.announcedIds.get(c.id))).toEqual(["i1:fixture-1", "i1:fixture-2", "i1:fixture-3"]);
     expect(cmds[0]!.args).toEqual({ thread_id: "a", text: "hi", deliver: "complete" }); // bridge sets human/sender_label
     expect(cmds[3]!.args).toEqual({ thread_ids: ["a", "b"], descendants: true });
     for (const c of cmds) t.ok(c.id, c.command === "message.send" ? {message_id:"accepted-message",thread_id:"a"} : { done: true });
     await flush();
-    expect(await send).toEqual({ ok: true, ownerOperationId: "op", value: {message_id:"accepted-message",thread_id:"a"}, operationId: "uuid-1" });
+    expect(await send).toEqual({ ok: true, ownerOperationId: "op", value: {message_id:"accepted-message",thread_id:"a"}, operationId: "i1:fixture-1" });
     expect(await retry).toMatchObject({ operationId: "mine" });
     expect(await stop).toMatchObject({ ok: true });
     expect(await arch).toMatchObject({ ok: true });
@@ -267,7 +270,8 @@ describe("Operations", () => {
     const cwds = ops.threadCwds({ limit: 200, cursor: "c" });
     const list = ops.threadList({ limit: 100, tags: ["x", "y"], cwd: "/w" });
     const cmds = t.calls();
-    expect(cmds.map((c) => [c.command, c.operation_id])).toEqual([["thread.tag", "uuid-1"], ["thread.tags", undefined], ["thread.cwds", undefined], ["thread.list", undefined]]);
+    expect(cmds.map((c) => [c.command, c.operation_id])).toEqual([["thread.tag", undefined], ["thread.tags", undefined], ["thread.cwds", undefined], ["thread.list", undefined]]);
+    expect(t.announcedIds.get(cmds[0]!.id)).toBe("i1:fixture-1");
     expect(cmds[0]!.args).toEqual({ thread_ids: ["a"], add: ["x"] });
     expect(cmds[3]!.args).toEqual({ limit: 100, tags: ["x", "y"], cwd: "/w" });
     t.ok(cmds[0]!.id, { changed: ["a"], unchanged: [], not_found: [], add: ["x"], remove: [] });
@@ -281,17 +285,20 @@ describe("Operations", () => {
     expect(await list).toMatchObject({ ok: false });
   });
 
-  it("a lost mutation reply is unconfirmed and retrying reuses the operation id", async () => {
+  it("a known-ID lost reply stays uncertain and checks only that receipt", async () => {
     const { t, ops } = setup();
     const first = ops.messageSend({ thread_id: "a", text: "hi" });
+    const call = t.calls("message.send")[0]!;
+    const operationId = t.announcedIds.get(call.id)!;
     t.drop();
-    const r = await first;
-    expect(r).toMatchObject({ ok: false, error: { kind: "unconfirmed", operationId: "uuid-1" }, operationId: "uuid-1" });
+    const out = await first;
+    expect(out).toMatchObject({ ok: false, error: { kind: "unconfirmed", operationId }, operationId });
     t.open();
-    const again = ops.messageSend({ thread_id: "a", text: "hi" }, "uuid-1");
-    expect(t.calls().at(-1)!.operation_id).toBe("uuid-1");
-    t.ok(t.calls().at(-1)!.id, { message_id:"accepted-message",thread_id:"a",receipt: "same" });
-    expect(await again).toMatchObject({ ok: true });
+    const lookup = ops.operationGet(operationId);
+    expect(t.calls("operation.get")[0]).toMatchObject({ args: { operation_id: operationId } });
+    t.ownerError(t.calls("operation.get")[0]!.id, "busy", "receipt unavailable");
+    expect(await lookup).toMatchObject({ ok: false });
+    expect(t.calls("message.send")).toHaveLength(1);
   });
 
   it("operation.get looks a receipt up", async () => {
@@ -336,13 +343,14 @@ describe("Operations added for the presentation", () => {
     expect(out.ok && out.value.stderr).toEqual(valid ? [{ start: 2, end: 3 }] : undefined);
   });
 
-  it("thread.create is a mutation with an operation id", async () => {
+  it("thread.create omits a client ID and returns the Core announcement", async () => {
     const { t, ops } = setup();
     const made = ops.threadCreate({ cwd: "/w" });
     const call = t.calls("thread.create")[0]!;
-    expect(call.operation_id).toBe("uuid-1");
+    expect(call.operation_id).toBeUndefined();
+    expect(t.announcedIds.get(call.id)).toBe("i1:fixture-1");
     t.ok(call.id, details("a"));
-    expect(await made).toMatchObject({ ok: true, value: { thread_id: "a" }, operationId: "uuid-1" });
+    expect(await made).toMatchObject({ ok: true, value: { thread_id: "a" }, operationId: "i1:fixture-1" });
   });
 
   it("an undecodable shell entry is a loud invalid_response", async () => {
@@ -459,9 +467,11 @@ describe("Reads and mutations for Branches and Threads", () => {
     expect(preview).toMatchObject({ command: "thread.rewind", args: { thread_id: "a", node_id: "n", dry_run: true } });
     expect(preview!.operation_id).toBeUndefined();
     expect(rewind!.args).toEqual({ thread_id: "a", node_id: "n" });
-    expect(rewind!.operation_id).toBeTruthy();
+    expect(rewind!.operation_id).toBeUndefined();
+    expect(t.announcedIds.has(rewind!.id)).toBe(true);
     expect(fork).toMatchObject({ command: "thread.fork", args: { thread_id: "a", node_id: "n" } });
-    expect(fork!.operation_id).toBeTruthy();
+    expect(fork!.operation_id).toBeUndefined();
+    expect(t.announcedIds.has(fork!.id)).toBe(true);
     expect(unarchive).toMatchObject({ command: "thread.unarchive", args: { thread_ids: ["a"], descendants: true } });
   });
   it("branches sends the owner's argument names", async () => {
@@ -536,7 +546,8 @@ it("sends Core v0.16 shell and interrupt commands with their typed protocol targ
   for (const [command,invoke,args] of cases) {
     const promise=invoke();
     const call=t.calls().at(-1)!;
-    expect(call).toMatchObject({command,args,operation_id:expect.any(String)});
+    expect(call).toMatchObject({command,args});
+    expect(call.operation_id).toBeUndefined();
     t.ok(call.id,{});
     await expect(promise).resolves.toMatchObject({ok:true,value:{}});
   }
