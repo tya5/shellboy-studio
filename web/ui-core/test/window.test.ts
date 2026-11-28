@@ -189,6 +189,7 @@ describe("keeping position", () => {
     await older(r);
     r.w.view(200, VIEW, false);
     const anchor = r.w.anchor(200);
+    const anchorKind = r.w.itemAt(anchor.ordinal)!.kind;
     const budget = r.data.retainedBudget;
     r.w.dispose();
     // Keep the small locator resident while evicting the unpinned payload.
@@ -203,24 +204,49 @@ describe("keeping position", () => {
     await flush();
     let [held] = r.since(mark);
     expect(args(held!)).toMatchObject({ ordinal: anchor.ordinal });
+    let moved = anchor.ordinal;
     if (phase === "anchor recovery") {
+      const answer = r.owner.answer.bind(r.owner);
+      r.owner.decorate = (ordinal, item) => ordinal === moved ? { ...item, node_id: anchor.nodeId, kind: anchorKind } : item;
+      r.owner.answer = call => args(call).node_id === anchor.nodeId
+        ? answer({ ...call, args: { ...args(call), node_id: undefined, ordinal: moved } }) : answer(call);
       r.owner.rewrite(r.owner.total);
+      moved = anchor.ordinal - 25;
       const stale = r.owner.answer(held!);
       if (stale.ok) throw new Error("fixture did not expire the ordinal restore");
       r.owner.answered.add(held!.id);
       r.t.ownerError(held!.id, stale.code, stale.code, stale.details);
       await flush();
       held = r.since(mark)[1];
-      expect(args(held!)).toMatchObject({ node_id: anchor.nodeId });
+      expect(args(held!).node_id).toBe(anchor.nodeId);
     }
     r.owner.answered.add(held!.id);
+    const heldRevision = r.owner.revision;
     const reply = r.owner.answer(held!);
-    r.owner.append(1);
+    if (!reply.ok) throw new Error(`expected a successful held ${phase} reply: ${reply.code}`);
+    const publishedRevisions: (number | undefined)[] = [];
+    const stopPublishing = restored.acceptedView.subscribe(view => publishedRevisions.push(view.revision));
+    const beforeHint = r.calls().length;
+    if (phase === "anchor recovery") {
+      r.owner.rewrite(r.owner.total);
+      moved -= 25;
+    } else {
+      r.owner.append(1);
+    }
     r.t.push({ t: "changed", config_changed: false, thread_ids: [r.handle.threadId], list: false });
-    if (reply.ok) r.t.ok(held!.id, reply.result);
-    else r.t.ownerError(held!.id, reply.code, reply.code, reply.details);
+    r.t.ok(held!.id, reply.result);
+    await flush();
+    expect(publishedRevisions).not.toContain(heldRevision);
+    if (phase === "anchor recovery") {
+      const [retry] = r.since(beforeHint);
+      expect(retry && args(retry).node_id, "first retry targets the surviving node, not an ordinal or the tail").toBe(anchor.nodeId);
+    }
     await r.settle();
-    expect(restored.itemAt(anchor.ordinal)?.node_id).toBe(r.owner.nodeId(anchor.ordinal));
+    stopPublishing();
+    expect(publishedRevisions).not.toContain(heldRevision);
+    // The scroller can resolve the saved pixel offset once the replacement rows are measured.
+    paint({ ...r, w: restored });
+    expect(restored.anchor(restored.scrollTop)).toEqual({ ...anchor, ordinal: moved });
     expect(restored.following.value).toBe(false);
     expect(restored.acceptedView.peek().revision).toBe(r.owner.revision);
     expect(restored.acceptedView.peek().range?.last).toBeLessThan(r.owner.total - 1);
