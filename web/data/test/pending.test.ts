@@ -96,15 +96,20 @@ describe("bounded named reply inbox", () => {
     f.t.ok(reply.id, replyResult(reply)); await first; expect(f.t.calls("message.list")).toHaveLength(1); const list = await reread(f); f.t.ok(list.id, { items: [] }); await flush();
     expect((await first).ok).toBe(true); expect((await duplicate).ok).toBe(true); expect(f.inbox.items.value).toEqual([]); f.close();
   });
-  it("reuses an unconfirmed receipt and rejects changed retry text", async () => {
+  it("keeps an unannounced reply, refuses ordinary retry, and restarts only explicitly", async () => {
     const f = await fixture(); await fill(f);
-    const first = f.inbox.answer("h", "answer"); await flush(); const sent = f.t.calls("message.reply")[0]!;
-    f.t.drop(); await flush(); await first;
-    f.t.open(); f.t.push({ t: "hello", bridge_version: "test", data_dir: "/synthetic", owner: connected }); await flush();
-    const base = f.t.calls("thread.list").filter(c => !(c.args as Record<string, unknown>).awaiting).at(-1)!; f.t.ok(base.id, { items: [] }); await flush(); await fill(f);
+    const first = f.inbox.answer("h", "answer");
+    f.t.drop(); expect((await first).ok).toBe(false);
+    f.t.open(); f.t.push({ t: "hello", bridge_version: "test", data_dir: "/synthetic", owner: connected });
+    await flush(); await fill(f);
+    expect(f.inbox.recovery("h")).toBe("restart");
     expect((await f.inbox.answer("h", "different")).ok).toBe(false);
-    const retry = f.inbox.answer("h", "answer"); await flush(); const resent = f.t.calls("message.reply").at(-1)!;
-    expect(resent.operation_id).toBe(sent.operation_id); f.t.ok(resent.id, replyResult(resent)); await flush(); f.t.ok(f.t.calls("message.list").at(-1)!.id, { items: [] }); await retry; f.close();
+    expect((await f.inbox.answer("h", "answer")).ok).toBe(false);
+    expect(f.t.calls("message.reply")).toHaveLength(1);
+    const retry = f.inbox.recover("h"), resent = f.t.calls("message.reply").at(-1)!;
+    expect(resent.operation_id).toBeUndefined();
+    expect(resent.args).toEqual({ message_id: "h", text: "answer" });
+    f.t.ok(resent.id, replyResult(resent)); expect((await retry).ok).toBe(true); f.close();
   });
   it("reports expired cursors instead of silently scanning/restarting, keeps the loaded questions, and cancels on close", async () => {
     const f = await fixture(); await fill(f); const more = f.inbox.more(); await flush();
@@ -294,13 +299,24 @@ it("page-two answer waits for a hint, which re-reads from the first page",async(
  expect(humanCalls(f)).toHaveLength(before); await reread(f); expect(humanCalls(f)).toHaveLength(before+1);expect((humanCalls(f).at(-1)!.args as Record<string,unknown>).cursor).toBeUndefined();
  f.t.ok(humanCalls(f).at(-1)!.id,{items:[]});await flush();await answer;f.close();
 });
-it("explicit same-owner reconnect retry dispatches a new call with the ORIGINAL operation ID",async()=>{
- const f=await fixture();await fill(f);const answer=f.inbox.answer("h","exact text");const original=f.t.calls("message.reply").at(-1)!;
- f.t.drop();await flush();await answer;f.t.open();f.t.push({t:"hello",bridge_version:"test",data_dir:"/synthetic",owner:connected});
- await flush();await fill(f);
- const before=f.t.calls("message.reply").length;const retry=f.inbox.answer("h","exact text");await flush();
- expect(f.t.calls("message.reply")).toHaveLength(before+1);const next=f.t.calls("message.reply").at(-1)!;expect(next.id).not.toBe(original.id);expect(next.operation_id).toBe(original.operation_id);expect(next.args).toEqual(original.args);
- f.t.ownerError(next.id,"delivery_unconfirmed");await flush();f.t.ok(humanCalls(f).at(-1)!.id,{items:[]});await flush();await retry;f.close();
+it("checks the exact Inbox receipt repeatedly after busy and malformed results, without writing", async () => {
+  const f = await fixture(); await fill(f);
+  const answer = f.inbox.answer("h", "exact text"), original = f.t.calls("message.reply").at(-1)!;
+  f.t.announce(original.id, "original-owner:receipt");
+  f.t.ownerError(original.id, "delivery_unconfirmed", "unconfirmed", { request_may_have_been_applied: true });
+  expect((await answer).ok).toBe(false);
+  for (const result of ["busy", "malformed", "accepted"] as const) {
+    expect(f.inbox.recovery("h")).toBe("check");
+    const checking = f.inbox.recover("h"), read = f.t.calls("operation.get").at(-1)!;
+    expect(read.args).toEqual({ operation_id: "original-owner:receipt" });
+    if (result === "busy") f.t.push({ t: "result", id: read.id, error: { code: "busy", message: "busy" } });
+    else f.t.okRaw(read.id, { operation_id: "original-owner:receipt", instance_id: "original-owner", created_at: "date",
+      current_instance: true, state: "completed", replay_policy: "return_saved_outcome", targets: {},
+      result_uncertain: false, result_expired: false, outcome: result === "accepted" ? replyResult(original) : {} });
+    expect((await checking).ok).toBe(result === "accepted");
+    expect(f.t.calls("message.reply")).toHaveLength(1);
+  }
+  f.close();
 });
 it.each(["owner","query"])("page-two completion reset callback %s change cannot be recaptured as a fresh first-page intent",async transition=>{
  const f=await fixture();await flush();f.t.ok(humanCalls(f).at(-1)!.id,{items:[human("h", "a")],next_cursor:"p2"});await flush();

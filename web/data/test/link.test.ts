@@ -17,7 +17,7 @@ describe("Link", () => {
     const call = t.calls("message.send")[0]!;
     if (announced) t.announce(call.id, "core-announced");
     t.push({ t: "result", id: call.id, error: {
-      code: "owner_call_unconfirmed", message: "uncertain",
+      code: "owner_call_failed", message: "uncertain",
       owner_error: { code: "invalid_state", message: "uncertain", details: { operation_id: "other-id", request_may_have_been_applied: true } },
     } });
     expect(await pending.promise).toEqual({ ok: false, error: {

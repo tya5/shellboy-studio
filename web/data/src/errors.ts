@@ -42,15 +42,8 @@ export const fromApiError = (e: ApiError): OpError => ({
   ...(e.details !== undefined && { details: e.details }),
 });
 
-export function fromBridgeError(e: BridgeError, announcedOperationId?: string): OpError {
+export function fromBridgeError(e: BridgeError): OpError {
   if (e.code === "busy") return { kind: "busy", message: e.message };
-  if (e.owner_error) {
-    const details = e.owner_error.details;
-    if (e.code === "owner_call_unconfirmed" || (details && typeof details === "object" && "request_may_have_been_applied" in details && details.request_may_have_been_applied === true)) {
-      const operationId = announcedOperationId;
-      return { kind: "unconfirmed", message: e.owner_error.message, ...(operationId ? { operationId } : {}) };
-    }
-    return fromApiError(e.owner_error);
-  }
+  if (e.owner_error) return fromApiError(e.owner_error);
   return { kind: "bridge", code: e.code, message: e.message };
 }

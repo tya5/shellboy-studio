@@ -58,6 +58,10 @@ interface Pending {
   resolve: (r: CallReply) => void;
 }
 
+function unconfirmed(pending: Pending, message: string): OpError {
+  return { kind: "unconfirmed", message, ...(pending.operationId ? { operationId: pending.operationId } : {}) };
+}
+
 export class Link {
   private nextId = 1;
   private queue: Pending[] = [];
@@ -205,7 +209,12 @@ export class Link {
     if (!p) return; // cancelled or unknown: discard
     this.inFlight.delete(frame.id);
     this.waiting.delete(frame.id);
-    if (frame.error) p.resolve({ ok: false, error: fromBridgeError(frame.error, p.operationId) });
+    const ownerError = frame.error?.owner_error ?? frame.response?.error;
+    const details = ownerError?.details;
+    if (p.mutation && p.sent && ownerError && details && typeof details === "object"
+      && "request_may_have_been_applied" in details && details.request_may_have_been_applied === true) {
+      p.resolve({ ok: false, error: unconfirmed(p, ownerError.message) });
+    } else if (frame.error) p.resolve({ ok: false, error: fromBridgeError(frame.error) });
     else if (frame.response) p.resolve({ ok: true, response: frame.response });
     else
       p.resolve({
@@ -228,11 +237,7 @@ export class Link {
         ok: false,
         error:
           p.mutation && p.sent
-            ? {
-                kind: "unconfirmed",
-                message: "connection lost after sending; the mutation may have been applied",
-                ...(p.operationId ? { operationId: p.operationId } : {}),
-              }
+            ? unconfirmed(p, "connection lost after sending; the mutation may have been applied")
             : { kind: "connection_lost", message: "connection lost before the reply" },
       });
     for (const p of queued)

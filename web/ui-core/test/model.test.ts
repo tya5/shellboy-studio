@@ -992,12 +992,12 @@ it('publishes accepted ownership and pending removal in one ACK frame for the ex
   f.t.ok(call.id,{thread_id:'lead',message_id:'exact-saved-node'});expect(await sent).toBe(true);
   expect(frames.some(frame=>frame.pending&&frame.accepted>0)).toBe(false);
   expect(frames.filter(frame=>frame.accepted>0).every(frame=>frame.rows===1&&frame.phase==='idle')).toBe(true);
-  expect(f.model.acceptedOwnMessages.peek()[0]).toMatchObject({operationId:f.t.announcedIds.get(call.id),messageId:'exact-saved-node',text:'Original owned draft'});
+  expect(f.model.acceptedOwnMessages.peek()[0]).toMatchObject({receiptId:f.t.announcedIds.get(call.id),messageId:'exact-saved-node',text:'Original owned draft'});
  }finally{stopAccepted();stopPending();f.model.dispose();f.data.stop();}
 });
 it.each(['reserve-next','invalidate-route','invalidate-owner'] as const)('ACK subscribers see a complete ownership commit before synchronous %s reentry',async mode=>{
  const f=await fixtureModel();let entered=false,observed:unknown,next:Promise<boolean>|undefined;
- let operation=0;f.model.ops.mutationId=()=>`i1:reentry-${++operation}`;
+ let operation=0;f.model.ops.localMutationKey=()=>`i1:reentry-${++operation}`;
  const stop=f.model.acceptedOwnMessages.subscribe(rows=>{
   if(!rows.length||entered)return;entered=true;
   observed={pending:f.model.pendingOwnMessage.peek(),phase:f.model.sendState.peek().kind};
@@ -1010,7 +1010,7 @@ it.each(['reserve-next','invalidate-route','invalidate-owner'] as const)('ACK su
   f.t.ok(first.id,{thread_id:'lead',message_id:'first-exact-node'});await sent;await flush();
   expect(observed).toEqual({pending:undefined,phase:'idle'});
   if(mode==='reserve-next'){
-   const second=f.t.calls('message.send').at(-1)!;expect(second.operation_id).not.toBe(first.operation_id);
+   const second=f.t.calls('message.send').at(-1)!;expect(f.t.announcedIds.get(second.id)).not.toBe(f.t.announcedIds.get(first.id));
    expect(f.model.pendingOwnMessage.peek()?.text).toBe('Next original operation');expect(f.model.sendState.peek().kind).toBe('sending');
    f.t.ownerError(second.id,'temporary_failure');await next;
   }else expect(f.t.calls('message.send')).toHaveLength(1);

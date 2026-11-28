@@ -849,17 +849,18 @@ async fn hints_and_restart_against_a_real_owner() {
     // A mutation through the proxy produces a hint for the list tab.
     let started = std::time::Instant::now();
     ws.send(Message::Text(
-        json!({"t":"call","id":1,"command":"thread.create","args":{"cwd": root.to_str().unwrap()},"operation_id": format!("{first_instance}:web-it-1")})
-            .to_string().into(),
+        json!({"t":"call","id":1,"command":"thread.create","args":{"cwd": root.to_str().unwrap()}})
+            .to_string()
+            .into(),
     ))
     .await
     .unwrap();
     // The hint can overtake the reply (the owner answers the poll and the call independently),
     // so take both in whichever order they come.
     // Protocol 7 can deliver a config-only changed frame independently of the list hint.
-    let (mut created, mut changed) = (None, None);
+    let (mut created, mut changed, mut announced) = (None, None, None);
     let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
-    while created.is_none() || changed.is_none() {
+    while created.is_none() || changed.is_none() || announced.is_none() {
         let message = tokio::time::timeout_at(deadline, ws.next())
             .await
             .expect("result and changed in time")
@@ -871,12 +872,17 @@ async fn hints_and_restart_against_a_real_owner() {
         let frame: Value = serde_json::from_str(text.as_str()).unwrap();
         match frame["t"].as_str() {
             Some("result") => created = Some(frame),
+            Some("operation_id") if frame["id"] == 1 => announced = Some(frame),
             Some("changed") if frame["list"] == true => changed = Some(frame),
             _ => {}
         }
     }
     let (created, changed) = (created.unwrap(), changed.unwrap());
     assert_eq!(created["response"]["ok"], true, "{created}");
+    let first_id = announced.unwrap()["operation_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     let thread_id = created["response"]["result"]["thread_id"]
         .as_str()
         .expect("thread id")
@@ -998,9 +1004,130 @@ async fn hints_and_restart_against_a_real_owner() {
     );
     next_t(&mut ws, "resync").await;
 
+    // The browser keeps its socket; only the independent owner changes.
+    ws.send(Message::Text(
+        json!({"t":"call","id":201,"command":"thread.create","args":{"cwd": root.to_str().unwrap()}})
+            .to_string().into(),
+    ))
+    .await
+    .unwrap();
+    let fresh = next_t(&mut ws, "operation_id").await;
+    assert_eq!(fresh["id"], 201);
+    let fresh_id = fresh["operation_id"].as_str().unwrap();
+    assert_ne!(
+        fresh_id.split_once(':').unwrap().0,
+        first_id.split_once(':').unwrap().0
+    );
+    let created = next_t(&mut ws, "result").await;
+    assert_eq!(created["id"], 201);
+    assert_eq!(created["response"]["ok"], true, "{created}");
+
     cancel.cancel();
     stop_owner(&bin, &data, second).await;
     let _ = std::fs::remove_dir_all(&root);
+}
+
+// Use Core's disposable pressure fixture, but cross the real IPC and browser socket boundaries.
+#[tokio::test]
+async fn fresh_websocket_write_uses_the_new_epoch_on_the_same_running_owner() {
+    use shellboy::{
+        app::DataOwner,
+        control::{Control, EpochPressureFixture},
+        ipc::{self, LocalServer},
+        protocol::StatusArgs,
+    };
+    let root = temp_root();
+    let data = root.join("data");
+    let config = root.join("config.toml");
+    std::fs::write(&config, "default_connection='fixture'\ndefault_model='fixture'\n[connections.fixture]\nbase_url='http://127.0.0.1:1/v1'\n").unwrap();
+    let core = DataOwner::start(Some(config), Some(data.clone()), root.clone())
+        .await
+        .unwrap();
+    let control = Control::new(&core, root.clone());
+    control.start().await.unwrap();
+    let (send, receive) = tokio::sync::mpsc::channel(8);
+    let server = LocalServer::bind(&core, send).await.unwrap();
+    let serving = tokio::spawn(control.serve(receive));
+    let (addr, studio, cancel) = start(Arc::new(IpcOwner::new(data.clone())), true).await;
+    let cookie = login(addr, &studio).await;
+    let mut request = format!("ws://{addr}/ws").into_client_request().unwrap();
+    request
+        .headers_mut()
+        .insert("origin", format!("http://{addr}").parse().unwrap());
+    request
+        .headers_mut()
+        .insert("cookie", cookie.parse().unwrap());
+    let (mut ws, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+    next_t(&mut ws, "hello").await;
+
+    let status = || async {
+        ipc::call(
+            &data,
+            CoreCommand::Status(StatusArgs::default()),
+            None,
+            None,
+        )
+        .await
+        .unwrap()
+        .result
+        .unwrap()
+    };
+    let before = status().await;
+    let epoch = before["operation_epoch"].as_str().unwrap().to_owned();
+    let instance = before["instance_id"].as_str().unwrap().to_owned();
+    let pressure = core
+        .db
+        .call(move |db| Ok(EpochPressureFixture::seed(db, &epoch, &instance)?))
+        .await
+        .unwrap();
+    let rolled = ipc::call(
+        &data,
+        serde_json::from_value(json!({"command":"thread.create","args":{}})).unwrap(),
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        rolled.error.unwrap().details.unwrap()["reason"],
+        "operation_epoch_rolled"
+    );
+    core.db
+        .call(move |db| Ok(pressure.clear(db)?))
+        .await
+        .unwrap();
+    let after = status().await;
+    assert_eq!(after["instance_id"], before["instance_id"]);
+    assert_ne!(after["operation_epoch"], before["operation_epoch"]);
+
+    ws.send(Message::Text(
+        json!({"t":"call","id":1,"command":"thread.create","args":{"cwd":root.to_str().unwrap()}})
+            .to_string()
+            .into(),
+    ))
+    .await
+    .unwrap();
+    let minted = next_t(&mut ws, "operation_id").await;
+    assert_eq!(minted["id"], 1);
+    assert_eq!(
+        minted["operation_id"]
+            .as_str()
+            .unwrap()
+            .split_once(':')
+            .unwrap()
+            .0,
+        after["operation_epoch"].as_str().unwrap()
+    );
+    let result = next_t(&mut ws, "result").await;
+    assert_eq!(result["id"], 1);
+    assert_eq!(result["response"]["ok"], true, "{result}");
+    assert_eq!(result["response"]["operation_id"], minted["operation_id"]);
+    ws.close(None).await.unwrap();
+    server.shutdown().await.unwrap();
+    serving.abort();
+    let _ = serving.await;
+    core.shutdown().await.unwrap();
+    cancel.cancel();
 }
 
 /// A loopback stand-in for a Responses endpoint: every request gets one finished reply. No network

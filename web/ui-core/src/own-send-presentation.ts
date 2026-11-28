@@ -53,7 +53,7 @@ function placementIndex(rows: readonly HistoryItem[], projection?: SavedItemProj
 
 export function ownSendPresentation(scope: string, cohort: readonly PendingOwnMessage[], rows: readonly HistoryItem[], live: readonly OwnSendTailRow[], projection?: SavedItemProjection): OwnSendLocalRegion {
   const { saved, positions, last, afterByPosition } = placementIndex(rows, projection);
-  const retire = cohort.filter(row => row.plainMessageSend === true && saved.has(row.operationId));
+  const retire = cohort.filter(row => row.plainMessageSend === true && row.receiptId !== undefined && saved.has(row.receiptId));
   const retiring = new Set(retire.map(row => row.operationId));
   const localRows = cohort.filter(row => !retiring.has(row.operationId));
   const placed = live.flatMap(row => {

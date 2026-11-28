@@ -112,9 +112,41 @@ it("shows mixed partial prose as unavailable without a dead body action", async 
  }finally{render(null,host);host.remove();f.model.dispose();f.data.stop();}
 });
 
-it('keeps a lost-announcement draft and sends it again only on explicit action', async () => {
- const f = await fixtureModel({ route:'conversation', threadId:'lead', announceMutations:false });
+it('publishes typed receipt acceptance while canonical History is still held', async () => {
+ const f = await fixtureModel({ route:'conversation', threadId:'lead' });
  try {
+  const send = f.model.send('Held until canonical History'), call = f.t.calls('message.send').at(-1)!;
+  const key = f.model.pendingOwnMessage.peek()!.operationId, id = receiptId(f.t, call)!;
+  f.t.ownerError(call.id, 'lost_reply', 'lost reply', { request_may_have_been_applied: true });
+  expect(await send).toBe(false);
+  const checking = f.model.checkSendReceipt(), read = f.t.calls('operation.get').at(-1)!;
+  f.t.okRaw(read.id, {operation_id:id,instance_id:'i1',created_at:'date',current_instance:true,state:'completed',
+   replay_policy:'return_saved_outcome',targets:{},result_uncertain:false,result_expired:false,
+   outcome:{thread_id:'lead',message_id:'not-in-history-yet',delivery_status:'held',hint:'Held by the owner'}});
+  expect(await checking).toBe(true);
+  await flush();
+  expect(f.model.ownMutationRows(f.model.ownMutationScope())).toMatchObject([
+   {operationId:key,receiptId:id,text:'Held until canonical History',phase:'accepted',heldAtAcceptance:{hint:'Held by the owner'}}]);
+  expect(f.t.calls('message.send')).toHaveLength(1);
+ } finally { f.model.dispose(); f.data.stop(); }
+});
+
+it('keeps a lost-announcement draft and sends it again only on explicit action', async () => {
+ const f = await fixtureModel({ route:'conversation', threadId:'lead', announceMutations:false, capabilities:['history.window'] });
+ try {
+  const applied: HistoryItem[] = [];
+  const answer = f.db.answer.bind(f.db);
+  f.db.answer = call => call.command === 'history.window' && (call.args as {thread_id?: string}).thread_id === 'lead'
+   ? {ok:true,result:{thread_id:'lead',revision:2,total:applied.length,items:applied}} : answer(call);
+  f.t.onCall = call => {
+   if (call.command !== 'message.send') return;
+   const {text} = call.args as {text:string};
+   const node = `applied-${call.id}`;
+   applied.push({node_id:node,kind:'user',selection:{ordinal:applied.length},
+    provenance:{sender:{kind:'human'},client_operation_id:`unheard:${call.id}`},
+    items:[{kind:'text',item_identity:node,text,text_complete:true}]});
+   f.db.answered.add(call.id);
+  };
   const initial = f.model.send('Draft retained across a lost announcement');
   const first = f.t.calls('message.send').at(-1)!;
   f.db.answered.add(first.id);
@@ -125,7 +157,12 @@ it('keeps a lost-announcement draft and sends it again only on explicit action',
   f.t.open();
   f.t.push({t:'hello',bridge_version:'0.0.1',data_dir:'/temp/owner-a',owner});
   await settle(f.t,f.db);
-  expect(f.model.pendingOwnMessage.peek()?.text).toBe('Draft retained across a lost announcement');
+  expect(f.model.pendingOwnMessage.peek()).toMatchObject({phase:'unconfirmed',text:'Draft retained across a lost announcement'});
+  expect(f.model.pendingOwnMessage.peek()?.receiptId).toBeUndefined();
+  const reading = f.model.ops.historyWindow({thread_id:'lead'});
+  await settle(f.t,f.db);
+  const canonical = await reading;
+  expect(canonical).toMatchObject({ok:true,value:{items:[{node_id:`applied-${first.id}`}]}});
   expect(f.t.calls('message.send')).toHaveLength(1);
   const explicit = f.model.resend();
   const next = f.t.calls('message.send').at(-1)!;
@@ -191,7 +228,7 @@ for(const outcome of ['ack first','late ACK','late error','lost ACK'] as const)i
   expect(composer.value).toBe('Own submitted message');
   await act(async()=>{composer.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));await flush(4);});
   expect(f.t.calls('message.send')).toHaveLength(2);expect(composer.value).toBe('');
-  expect(f.model.pendingOwnMessage.peek()).toMatchObject({text:'Own submitted message',operationId:receiptId(f.t,f.t.calls('message.send').at(-1)!)});
+  expect(f.model.pendingOwnMessage.peek()).toMatchObject({text:'Own submitted message',receiptId:receiptId(f.t,f.t.calls('message.send').at(-1)!)});
   await act(async()=>{composer.value='Third draft';composer.dispatchEvent(new Event('input',{bubbles:true}));});
   const next=f.t.calls('message.send').at(-1)!;expect(receiptId(f.t,next)!).not.toBe(receiptId(f.t,call)!);f.db.answered.add(next.id);
   await act(async()=>{f.t.ok(next.id,{message_id:'second-canonical',thread_id:'t'});await flush(8);});
@@ -201,7 +238,7 @@ for(const outcome of ['ack first','late ACK','late error','lost ACK'] as const)i
   rows=[{...equalText,selection:{ordinal:0},provenance:{client_operation_id:receiptId(f.t,next)!+'-unrelated'}}];f.db.history.t=rows;
   await act(async()=>{f.t.push({t:'changed', config_changed: false,thread_ids:['t'],list:false});await settle(f.t,f.db);});
   expect(host.querySelectorAll('[data-pending-own-message]')).toHaveLength(2);
-  expect(f.model.acceptedOwnMessages.peek().map(row=>row.operationId)).toEqual([receiptId(f.t,call)!,receiptId(f.t,next)!]);
+  expect(f.model.acceptedOwnMessages.peek().map(row=>row.receiptId)).toEqual([receiptId(f.t,call)!,receiptId(f.t,next)!]);
   rows=[{...equalText,node_id:'canonical-own',selection:{ordinal:0},provenance:{client_operation_id:receiptId(f.t,call)!}}];f.db.history.t=rows;
   await act(async()=>{f.t.push({t:'changed', config_changed: false,thread_ids:['t'],list:false});await settle(f.t,f.db);});
   expect([...host.querySelectorAll('[data-pending-own-message]')].map(row=>row.textContent)).toEqual([expect.stringContaining('Own submitted message')]);
@@ -251,11 +288,11 @@ it.each(['accepted', 'failed', 'scope ended'] as const)('settles an off-screen s
   let sent!:Promise<boolean>;
   await act(async () => { sent=f.model.send('sent off-screen'); await flush(); });
   const call=f.t.calls('message.send').at(-1)!; f.db.answered.add(call.id);
-  expect(f.model.pendingOwnMessage.peek()?.operationId).toBe(receiptId(f.t,call)!);
+  expect(f.model.pendingOwnMessage.peek()?.receiptId).toBe(receiptId(f.t,call)!);
   expect(host.querySelector('[data-pending-own-message]')).toBeNull();
   const earlier = node('earlier-answer','assistant_response');
   save(earlier); await mark();
-  expect(f.model.pendingOwnMessage.peek()?.operationId).toBe(receiptId(f.t,call)!);
+  expect(f.model.pendingOwnMessage.peek()?.receiptId).toBe(receiptId(f.t,call)!);
   await act(async () => {
    if (outcome==='scope ended') f.model.navigate({view:'conversation',threadId:'stream'});
    if (outcome==='failed') f.t.ownerError(call.id,'busy');
@@ -265,7 +302,7 @@ it.each(['accepted', 'failed', 'scope ended'] as const)('settles an off-screen s
   if (outcome==='accepted') {
    save(earlier,node('accepted-node','user',receiptId(f.t,call)!),node('new-answer','assistant_response')); await mark();
    expect(win.following.peek()).toBe(false);
-   expect(f.model.acceptedOwnMessages.peek()).toMatchObject([{operationId:receiptId(f.t,call)!}]);
+   expect(f.model.acceptedOwnMessages.peek()).toMatchObject([{receiptId:receiptId(f.t,call)!}]);
    expect(host.querySelector('[data-node="accepted-node"]')).toBeNull();
   }
   if (outcome!=='scope ended') {
@@ -291,14 +328,14 @@ it.each(['accepted', 'failed', 'scope ended'] as const)('settles an off-screen s
     f.db.answered.add(held.id);
     await scroll(1);
     expect(win.following.peek()).toBe(false);
-    expect(f.model.acceptedOwnMessages.peek()).toMatchObject([{operationId:receiptId(f.t,call)!}]);
+    expect(f.model.acceptedOwnMessages.peek()).toMatchObject([{receiptId:receiptId(f.t,call)!}]);
     await scroll(9880);
     expect(f.t.calls('history.window')).toHaveLength(windowReads+2);
     const obsolete=f.db.answer(held);
     if (!obsolete.ok) throw new Error('Expected a saved tail for the cancelled read');
     await act(async () => { f.t.ok(held.id,obsolete.result); await flush(); });
     expect(win.newer.peek()).toBe(true);
-    expect(f.model.acceptedOwnMessages.peek()).toMatchObject([{operationId:receiptId(f.t,call)!}]);
+    expect(f.model.acceptedOwnMessages.peek()).toMatchObject([{receiptId:receiptId(f.t,call)!}]);
    }
    await act(async () => { await settle(f.t,f.db); });
    expect(win.newer.peek()).toBe(false);
