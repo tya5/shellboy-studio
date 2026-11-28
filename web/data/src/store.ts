@@ -1,4 +1,4 @@
-import { readPages, type PageStep } from "./page-reader";
+import { pageStage, PageQualification, readPages, type PageStep } from "./page-reader";
 import { RetainedBudget, RetainedMap, retainedStringBytes, type RetainedReservation } from "./retained-budget";
 import type { DefinitionKind, ShellDefinition } from "./schedules";
 import type { HistoryWindowInput } from './history-input';
@@ -84,7 +84,7 @@ interface ListPages {
   pages: symbol[];
   shape?: symbol;
   depth?: number;
-  revision?: number;
+  qualification: PageQualification;
   readonly state: Signal<ThreadListState>;
   gen: number;
   cancel: Cancel | undefined;
@@ -256,9 +256,9 @@ export class ShellboyData {
   private readonly invalidSig = signal<{ count: number; last: string | undefined }>({ count: 0, last: undefined });
   private readonly bridgeErrorSig = signal<{ code: string; message: string } | undefined>(undefined);
   private readonly listSig = signal<ThreadListState>(emptyPaged());
-  private readonly listPages: ListPages = { state: this.listSig, pages: [], gen: 0, cancel: undefined, args: listArgs };
+  private readonly listPages: ListPages = { state: this.listSig, pages: [], qualification: new PageQualification(() => this.listHint.peek()), gen: 0, cancel: undefined, args: listArgs };
   /** The Archive band: the same filter with `archived: "only"`, in pages like the list. */
-  private readonly archivePages: ListPages = { state: signal<ThreadListState>(emptyPaged()), pages: [], gen: 0, cancel: undefined, args: filter => listArgs({ ...filter, archived: "only" }) };
+  private readonly archivePages: ListPages = { state: signal<ThreadListState>(emptyPaged()), pages: [], qualification: new PageQualification(() => this.listHint.peek()), gen: 0, cancel: undefined, args: filter => listArgs({ ...filter, archived: "only" }) };
   private readonly retainedRows: RetainedMap<string, ThreadSummary>;
   private readonly sidebarPages: RetainedMap<symbol, SidebarPage>;
   private readonly threadRowsSig = signal<ReadonlyMap<string, ThreadSummary>>(new Map());
@@ -438,8 +438,8 @@ export class ShellboyData {
       this.pinSidebarPages();
       this.scheduleWatch();
       if (this.canRead()) {
-        if (!this.listSig.peek().loaded || this.listSig.peek().stale || this.listPages.revision !== this.listHint.peek()) void this.refresher.request("list");
-        if (!this.archivePages.state.peek().loaded || this.archivePages.state.peek().stale || this.archivePages.revision !== this.listHint.peek()) void this.refresher.request("archive");
+        if (!this.listSig.peek().loaded || this.listSig.peek().stale || this.listPages.qualification.pending()) void this.refresher.request("list");
+        if (!this.archivePages.state.peek().loaded || this.archivePages.state.peek().stale || this.archivePages.qualification.pending()) void this.refresher.request("archive");
         void this.refresher.request("active");
         if (this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS)) void this.refresher.request("pinned");
       }
@@ -500,7 +500,7 @@ export class ShellboyData {
   private loadMore(target: ListPages): Promise<void> {
     const state = target.state.peek();
     if (!state.nextCursor || state.loading || state.loadingMore) return Promise.resolve();
-    return this.readList(target, undefined, false, target.revision === this.listHint.peek() ? state.nextCursor : undefined);
+    return this.readList(target, undefined, false, !target.qualification.pending() ? state.nextCursor : undefined);
   }
 
   private closeSnapshotWatch(id: string): void {
@@ -1167,9 +1167,9 @@ export class ShellboyData {
     const filter = this.filterSig.peek();
     const epoch = this.readQualificationEpoch;
     const previous = target.state.peek();
-    const revision = this.listHint.peek();
+    const revision = target.qualification.capture();
     const sameScope = previous.filter === filter;
-    const repair = !shapeOnly && previous.stale && sameScope && target.revision === revision;
+    const repair = !shapeOnly && previous.stale && sameScope && !target.qualification.pending();
     const resident = new Map(repair ? target.pages.flatMap(key => {
       const page = this.sidebarPages.peek(key);
       return page ? [[page.input, { ...page, key }] as const] : [];
@@ -1178,18 +1178,8 @@ export class ShellboyData {
     target.state.value = { ...previous, loading: append === undefined, loadingMore: append !== undefined };
     const cancel = target.cancel = new Cancel();
     const current = () => this.listRefs > 0 && target.gen === gen && filter === this.filterSig.peek() && epoch === this.readQualificationEpoch && !cancel.cancelled;
-    const keys: symbol[] = [];
-    const pins = new Map<symbol, () => void>();
-    let published = false;
+    const staged = pageStage<symbol>(cancel);
     let items: ThreadSummary[] = [];
-    const release = () => {
-      for (const [key, unpin] of pins) {
-        if (!published && !target.pages.includes(key)) this.sidebarPages.delete(key);
-        unpin();
-      }
-      pins.clear();
-    };
-    const off = cancel.add(release);
     try {
       const result = await readPages(append, limit, async (input): Promise<PageStep<string>> => {
         const cached = resident.get(input);
@@ -1210,8 +1200,11 @@ export class ShellboyData {
           for (const releaseRow of unpinRows) releaseRow();
           return { kind: "pressure" };
         }
-        pins.set(key, () => { unpin(); for (const releaseRow of unpinRows) releaseRow(); });
-        keys.push(key);
+        staged.add(key, published => {
+          if (!published && !reuse) this.sidebarPages.delete(key);
+          unpin();
+          for (const releaseRow of unpinRows) releaseRow();
+        });
         items = mergeRows(items, out.value.items);
         return { kind: "admitted", next: cursor };
       }, { kind: "owner", code: "invalid_cursor", message: "Thread continuation did not advance" });
@@ -1221,7 +1214,7 @@ export class ShellboyData {
         target.state.value = { ...previous, stale: previous.loaded, loading: false, loadingMore: false, error };
         return;
       }
-      batch(() => {
+      staged.publish(keys => batch(() => {
         const shape = shapeOnly && sameScope && previous.loaded;
         if (append) target.pages.push(...keys);
         else {
@@ -1233,18 +1226,17 @@ export class ShellboyData {
           }
         }
         if (!shape) {
-          target.revision = revision;
+          target.qualification.commit(revision);
           target.depth = error ? Math.max(limit, target.pages.length) : target.pages.length;
         }
         const fresh = items.map(row => row.thread_id);
         const ids = append ? [...new Set([...previous.items, ...fresh])] : shape ? [...new Set([...fresh, ...previous.items])] : fresh;
         target.state.value = { filter, items: ids, nextCursor: shape ? previous.nextCursor : result.next,
-          loaded: true, loading: false, loadingMore: false, stale: revision !== this.listHint.peek(), error };
+          loaded: true, loading: false, loadingMore: false, stale: target.qualification.pending(revision), error };
         this.pinSidebarPages();
         this.pinRows();
-        published = true;
-      });
-    } finally { off(); release(); }
+      }));
+    } finally { staged.close(); }
   }
 
   private async readDetail(entry: ThreadEntry, onSent: () => void): Promise<void> {

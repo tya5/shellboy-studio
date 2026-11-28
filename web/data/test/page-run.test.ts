@@ -146,6 +146,38 @@ describe("PageRun continuation", () => {
     pages.close();
   });
 
+  it("requalifies a retained prefix when leaving cancels a held hint refresh", async () => {
+    const budget = new RetainedBudget();
+    const pages = new PageRun<number>(new ShellboyData({ retainedBudget: budget, transport: new FakeTransport() }), n => n, "bad cursor");
+    let hint = () => {};
+    let release = () => {};
+    let fresh = false;
+    let hold = false;
+    const reads: (string | undefined)[] = [];
+    const open = () => pages.observe(notify => { hint = notify; return { close() {} }; }, async cursor => {
+      reads.push(cursor);
+      if (hold) await new Promise<void>(resolve => { release = resolve; });
+      return { ok: true, value: { page: cursor ? { items: [fresh ? 4 : 2] } : { items: [fresh ? 3 : 1], next_cursor: fresh ? "new" : "old" } } };
+    }, "scope");
+    const leave = open();
+    await flush();
+    await pages.more();
+    expect(pages.state.peek()).toMatchObject({ items: [1, 2], complete: true });
+    hold = true;
+    hint();
+    leave();
+    expect(budget.usage.peek().used).toBeGreaterThan(0);
+    expect(budget.usage.peek().pinned).toBe(0);
+    hold = false;
+    fresh = true;
+    open();
+    release();
+    await flush();
+    expect(pages.state.peek()).toMatchObject({ items: [3, 4], complete: true });
+    expect(reads).toEqual([undefined, "old", undefined, undefined, "new"]);
+    pages.close();
+  });
+
   it("replays the full loaded prefix after more crosses 128 empty pages", async () => {
     const pages = new PageRun<number>(new ShellboyData({ retainedBudget: new RetainedBudget(), transport: new FakeTransport() }), n => n, "bad cursor");
     let hint = () => {};

@@ -1,3 +1,4 @@
+import type { Cancel } from "./operations";
 import type { OpError } from "./errors";
 
 export type PageStep<C> = { kind: "admitted"; next?: C } | { kind: "pressure" } | { kind: "failed"; error: OpError } | { kind: "cancelled" };
@@ -25,4 +26,30 @@ export function readPages<C>(first: C | undefined, limit: number, step: (cursor:
     return { kind: "prefix", length: limit, next: cursor, pressure: false };
   };
   return walk(0, first);
+}
+
+/** Hold the admitted prefix until the adapter can publish it under its current lease. */
+export function pageStage<K>(cancel: Cancel) {
+  const keys: K[] = [];
+  const releases: ((published: boolean) => void)[] = [];
+  let published = false;
+  const release = () => { for (const dispose of releases.splice(0)) dispose(published); };
+  const off = cancel.add(release);
+  return {
+    add(key: K, dispose: (published: boolean) => void) { keys.push(key); releases.push(dispose); },
+    publish(commit: (prefix: K[]) => boolean | void) { return published = commit(keys) !== false; },
+    discard: release,
+    close() { off(); release(); },
+  };
+}
+
+/** Only the hint generation captured by a committed owner read is consumed. */
+export class PageQualification {
+  private consumed = 0;
+  constructor(private readonly source: () => number = () => this.issued) {}
+  private issued = 0;
+  invalidate(): void { this.issued++; }
+  capture(): number { return this.source(); }
+  pending(at = this.consumed): boolean { return at !== this.source(); }
+  commit(at: number): void { this.consumed = at; }
 }
