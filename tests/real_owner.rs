@@ -524,7 +524,9 @@ async fn desktop_start_registers_guide_without_an_existing_owner() {
     let mut desktop = Desktop(
         isolated_command(&desktop_bin, &home)
             .process_group(0)
-            .args(["bundle-server", "--data-dir", "../data", "--config"])
+            .args(["bundle-server", "--data-dir"])
+            .arg(root.join("data"))
+            .arg("--config")
             .arg(&config)
             .stdout(Stdio::piped())
             .spawn()
