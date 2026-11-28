@@ -48,7 +48,7 @@ async function settleHoldingStatus(t: Parameters<typeof settle>[0], db: Paramete
  }
 }
 
-async function setup(capabilities?: string[], holdStatus=false) {
+async function setup(capabilities?: string[], holdStatus=false, configure?: Parameters<typeof fixtureModel>[0]) {
  const f=await fixtureModel({route:'conversation',threadId:'lead',lang:'ja',capabilities,settle:!holdStatus,configure(db){
   db.threads={lead:summary('lead')};
   db.details.child=details("child",{title:"Child review Thread"});
@@ -58,6 +58,7 @@ async function setup(capabilities?: string[], holdStatus=false) {
   db.replies[0]!.created_at = "2026-11-07T10:19:57.600Z";
   db.work.lead=[{kind:'shell',id:'shell-running',thread_id:'lead',run_id:'run-1',execution_id:'shell-running',state:'running',started_at:'2026-11-21T00:00:00Z'}];
   db.shells.lead=[{execution_id:'shell-running',state:'running',description:'Current verification',command_excerpt:'npm test'}];
+  configure?.configure?.(db);
  }});
  const stored:{value:string|null}={value:null};
  const store:PrefStore={read:()=>stored.value,write:value=>{stored.value=value;}};
@@ -223,7 +224,7 @@ describe('right panel purpose',()=>{
    const sections=[...list.querySelectorAll('section')];
    const heads=sections.map(section=>section.querySelector('.group-label')?.textContent??'');
    expect(order.map(label=>heads.findIndex(head=>head.includes(label)))).toEqual([0,1,2,3]);
-   expect(list.textContent).not.toContain('Finished one-shot schedules disappear here.');
+   if (state.schedules) expect(sections[3]!.querySelectorAll(':scope > p')).toHaveLength(0);
    const hasRows=[state.running,false,state.services,state.schedules];
    const rowsIn=[
     (section:Element)=>section.querySelector('[data-panel-row-id="shell-running"]'),
@@ -236,6 +237,43 @@ describe('right panel purpose',()=>{
     expect(rowsIn[index]!(section)!==null).toBe(hasRows[index]);
     expect(empty).toBe(!hasRows[index]);
    });
+  } finally {f.model.dispose();f.data.stop();vi.unstubAllGlobals();}
+ });
+
+ it('shows Loading on the first successful retry of Services and Schedules',async()=>{
+  const original = ResizeObserver;
+  vi.stubGlobal('ResizeObserver', class extends original {
+   constructor(private readonly reveal: ResizeObserverCallback) { super(reveal); }
+   override observe(node: Element) { if (node.matches('[data-panel-root]')) this.reveal([], this); }
+  });
+  const commands=['service.list','schedule.list'];
+  const f=await setup(undefined,false,{configure(db){
+   const answer=db.answer.bind(db);
+   db.answer=call=>commands.includes(call.command)?{ok:false,code:'internal'}:answer(call);
+  }});
+  const t=f.model.t.value;
+  const statuses=()=>[...f.host.querySelectorAll('[data-panel-list="work"] section')].slice(2).map(section=>section.querySelector('[role="status"]')?.textContent);
+  try {
+   const answer=f.db.answer.bind(f.db);
+   await act(async()=>{await settle(f.t,f.db);});
+   expect(statuses()).toEqual(commands.map(()=>t('schedule.stale')));
+   await act(async()=>{
+    void f.model.handle.peek()!.refresh();
+    for(let i=0;i<10;i++) {
+     await flush(32);
+     for(const call of f.t.calls().filter(call=>!commands.includes(call.command)&&!f.db.answered.has(call.id))) {
+      f.db.answered.add(call.id);
+      const response=f.db.answer(call);
+      if(response.ok) f.t.ok(call.id,response.result); else f.t.ownerError(call.id,response.code);
+     }
+    }
+   });
+   expect(commands.map(command=>f.t.calls(command).filter(call=>!f.db.answered.has(call.id)).length)).toEqual([1,1]);
+   expect(statuses()).toEqual(commands.map(()=>t('common.loading')));
+   f.db.answer=call=>commands.includes(call.command)?{ok:true,result:{thread_id:'lead',items:[]}}:answer(call);
+   await act(async()=>{await settle(f.t,f.db);});
+   expect(statuses()).toEqual([undefined,undefined]);
+   expect([...f.host.querySelectorAll('[data-panel-list="work"] section')].slice(2).map(section=>section.querySelector('p')?.textContent)).toEqual(commands.map(()=>t('schedule.none')));
   } finally {f.model.dispose();f.data.stop();vi.unstubAllGlobals();}
  });
 

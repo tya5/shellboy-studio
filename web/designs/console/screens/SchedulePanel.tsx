@@ -82,7 +82,7 @@ export function SchedulePanel({ model, kind, open, detailId }: {
     {confirmation}
   </PanelSection>;
   if (!resource) return null;
-  const load = resource.stale ? t("schedule.stale") : resource.loading && resource.value === undefined ? t("common.loading") : undefined;
+  const load = resource.loading && resource.value === undefined ? t("common.loading") : resource.stale ? t("schedule.stale") : undefined;
   return <ScheduleLayout>
     {load ? <p class="caption muted" role="status">{load}</p> : null}
     {feedbackLine}
