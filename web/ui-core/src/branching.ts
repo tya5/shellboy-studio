@@ -523,25 +523,16 @@ export class Branches {
     if (!target) return;
     const draft = this.requestDraft("rewind", target);
     const request = text ?? draft;
-    const matches = (attempt: BranchAttempt) => sameTarget(target, attempt.target) &&
-      ((!draft && attempt.send?.outcome?.ok) || request.trim() === attempt.text.trim());
-    if (held && (held.uncertain || held.running) && !matches(held)) {
+    if (held?.running && sameTarget(target, held.target) && request.trim() === held.text.trim()) return held.running;
+    if (held && (held.uncertain || held.running)) {
       this.refusal(`Resolve the original rewind/request outcome (${held.send?.operationId ?? held.receipt.operationId ?? "unknown"}) before changing its owner, target or text`); return;
     }
-    let attempt = held;
-    if (!attempt || !matches(attempt) || (draft && text === undefined && !attempt.running && !attempt.uncertain)) {
-      if ((s.kind !== "ready" && s.kind !== "failed") || this.superseded(target) || this.state.peek().error) return;
-      if (!this.owner()) { this.refusal("No current owner; rewind was not sent"); return; }
-      attempt = { owner: this.owner(), target: { ...target }, text: request, facts: s.facts, uncertain: true, receipt: {} };
-      this.rewindAttempt = attempt;
-      batch(() => {
-        if (text === undefined || draft === text) this.writeRequestDraft("rewind", target, "");
-        this.retainRequest("rewind", request);
-      });
-    }
-    if (attempt.running) return attempt.running;
+    if ((s.kind !== "ready" && s.kind !== "failed") || this.superseded(target) || this.state.peek().error) return;
+    if (!this.owner()) { this.refusal("No current owner; rewind was not sent"); return; }
+    const attempt = { owner: this.owner(), target: { ...target }, text: request, facts: s.facts, uncertain: false, receipt: {} };
+    this.rewindAttempt = attempt;
     const token = this.invocation(target);
-    return this.runOnce(attempt, () => this.runRewind(attempt, token));
+    return this.submitBranch("rewind", attempt, text === undefined || draft === text, () => this.runRewind(attempt, token));
   }
   canRetryRewind(): boolean { return !!this.rewindAttempt?.uncertain && !this.rewindAttempt.running && sameTarget(this.target.peek(), this.rewindAttempt.target); }
   heldActions() {
@@ -591,10 +582,27 @@ export class Branches {
       : this.runOnce(attempt, () => this.runRewind(attempt as RewindAttempt, token, checking));
   }
 
+  private submitBranch(kind: "fork" | "rewind", attempt: BranchAttempt, clearDraft: boolean, run: () => Promise<void>): Promise<void> {
+    return this.runOnce(attempt, async () => {
+      batch(() => {
+        if (clearDraft) this.writeRequestDraft(kind, attempt.target, "");
+        this.retainRequest(kind, attempt.text);
+      });
+      await run();
+      // A synchronous view/owner change can cancel submission before dispatch.
+      if (!attempt.receipt.outcome && !attempt.receipt.operationId) this.returnBranchRequest(kind, attempt);
+    });
+  }
+
   private retireInitialRefusal(kind: "fork" | "rewind", attempt: BranchAttempt, out: Outcome<unknown>): void {
     if ((kind === "fork" ? this.forkAttempt : this.rewindAttempt) !== attempt
       || out.ok || (out.error.kind !== "busy" && out.error.kind !== "not_connected")
       || attempt.receipt.outcome !== out || attempt.uncertain) return;
+    this.returnBranchRequest(kind, attempt);
+  }
+
+  private returnBranchRequest(kind: "fork" | "rewind", attempt: BranchAttempt): void {
+    if ((kind === "fork" ? this.forkAttempt : this.rewindAttempt) !== attempt) return;
     if (kind === "fork") this.forkAttempt = undefined;
     else this.rewindAttempt = undefined;
     const text = attempt.text;
@@ -643,28 +651,20 @@ export class Branches {
     const token = this.invocation(target);
     const draft = this.requestDraft("fork", target);
     const request = text ?? draft;
-    const matches = (attempt: BranchAttempt) => sameTarget(target, attempt.target) &&
-      ((!draft && attempt.send?.outcome?.ok) || request.trim() === attempt.text.trim());
     const original = this.forkAttempt;
     if (original && holdsUnsentFollowUp(original)) return;
-    if (!(original && matches(original) && original.owner !== this.owner()) && !this.visible({ owner: this.owner() }, token)) return;
-    let attempt = this.forkAttempt;
-    if (attempt && (attempt.uncertain || attempt.running) && !matches(attempt)) {
-      this.refusal(`Resolve the original fork/request outcome (${attempt.send?.operationId ?? attempt.receipt.operationId ?? "unknown"}) before changing its target or text`);
+    if (!this.visible({ owner: this.owner() }, token)) return;
+    if (original?.running && sameTarget(target, original.target) && request.trim() === original.text.trim()) return original.running;
+    if (original && (original.uncertain || original.running)) {
+      this.refusal(`Resolve the original fork/request outcome (${original.send?.operationId ?? original.receipt.operationId ?? "unknown"}) before changing its target or text`);
       return;
     }
-    if (!attempt || !matches(attempt) || (draft && text === undefined && !attempt.running && !attempt.uncertain)) {
-      if (this.state.peek().error || this.superseded(target)) return;
-      if (!this.owner()) { this.refusal("No current owner; fork was not sent"); return; }
-      attempt = { owner: this.owner(), target: { ...target }, text: request,
-        uncertain: true, receipt: {} };
-      this.forkAttempt = attempt;
-      batch(() => {
-        if (text === undefined || draft === text) this.writeRequestDraft("fork", target, "");
-        this.retainRequest("fork", request);
-      });
-    }
-    return this.runOnce(attempt, () => this.runFork(attempt, token));
+    if (this.state.peek().error || this.superseded(target)) return;
+    if (!this.owner()) { this.refusal("No current owner; fork was not sent"); return; }
+    const attempt = { owner: this.owner(), target: { ...target }, text: request,
+      uncertain: false, receipt: {} };
+    this.forkAttempt = attempt;
+    return this.submitBranch("fork", attempt, text === undefined || draft === text, () => this.runFork(attempt, token));
   }
   private async runFork(attempt: ForkAttempt, token: Invocation, checking = false): Promise<void> {
     if (!checking && attempt.owner === this.owner() && !this.visible(attempt, token)) return;

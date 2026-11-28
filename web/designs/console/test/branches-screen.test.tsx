@@ -484,6 +484,20 @@ describe("Branches screen", () => {
     expect(el.querySelectorAll(".branch-line")).toHaveLength(4);
   });
 
+  it("creates a fresh empty fork at the same point after a request was accepted", async () => {
+    const { el, point, button, flush, t } = await open();
+    await act(async () => { point("Retries drop the chunks")!.click(); });
+    const field = el.querySelector<HTMLInputElement>(".lanes-actions input")!;
+    act(() => { field.value = "Try a ring buffer"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { button("New branch from here")!.click(); });
+    await flush();
+    expect(el.querySelector('[href="#/conversation/fork-1"]')).not.toBeNull();
+    await act(async () => { button("New branch from here")!.click(); });
+    await flush();
+    expect(el.querySelector('.lanes-actions [href="#/conversation/fork-2"]')).not.toBeNull();
+    expect(t.calls("message.send").map(call => call.args)).toEqual([{ thread_id: "fork-1", text: "Try a ring buffer" }]);
+  });
+
   it("Rewind to here marks the rows that would leave and shows the dry-run facts; only the second press rewinds", async () => {
     const { el, row, point, button, flush, t } = await open();
     await act(async () => { point("Compare provider behavior")!.click(); });

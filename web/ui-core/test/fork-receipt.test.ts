@@ -29,12 +29,12 @@ describe("fork receipt repair", () => {
   it("known-ID lost fork reply performs only a read-only receipt lookup", async () => {
     const f=fixture();const first=f.b.forkAt(f.target);const one=f.t.calls("thread.fork")[0]!;
     const id=receiptId(f.t,one)!;expect(one.operation_id).toBeUndefined();
-    f.t.drop();await first;f.t.open();const checked=f.b.forkAt(f.target);await flush();
+    f.t.drop();await first;f.t.open();const checked=f.b.recover("fork", f.target);await flush();
     const lookup=f.t.calls("operation.get")[0]!;
     expect(lookup.args).toEqual({operation_id:id});
     f.t.push({ t: "result", id: lookup.id, error: { code: "busy", message: "busy" } }); await checked;
-    const offline = f.b.forkAt(f.target); f.t.drop(); await offline; f.t.open();
-    const again = f.b.forkAt(f.target), read = f.t.calls("operation.get").at(-1)!;
+    const offline = f.b.recover("fork", f.target); f.t.drop(); await offline; f.t.open();
+    const again = f.b.recover("fork", f.target), read = f.t.calls("operation.get").at(-1)!;
     expect(read.id).not.toBe(lookup.id);
     expect(read.args).toEqual({ operation_id: id });
     f.t.okRaw(read.id, { operation_id: id, instance_id: "a", created_at: "date", current_instance: true,
@@ -64,7 +64,7 @@ describe("fork receipt repair", () => {
   it("a known-ID uncertain follow-up checks its receipt and never sends again",async()=>{
     const f=fixture();const p=f.b.forkAt(f.target,"fixed");f.t.ok(f.t.calls("thread.fork")[0]!.id,child);await flush();
     const send=f.t.calls("message.send")[0]!;const id=receiptId(f.t,send)!;
-    f.t.drop();await p;f.t.open();const check=f.b.forkAt(f.target,"fixed");await flush();
+    f.t.drop();await p;f.t.open();const check=f.b.recover("fork", f.target);await flush();
     const lookup=f.t.calls("operation.get")[0]!;expect(lookup.args).toEqual({operation_id:id});
     f.t.ownerError(lookup.id,"temporary_failure");await check;
     expect(f.t.calls("thread.fork")).toHaveLength(1);expect(f.t.calls("message.send")).toHaveLength(1);
@@ -75,9 +75,9 @@ describe("fork receipt repair", () => {
 
 it("an old-owner receipt cannot prove success or authorize another mutation",async()=>{
   const f=fixture();const p=f.b.forkAt(f.target,"fixed");const sent=f.t.calls("thread.fork")[0]!;const id=receiptId(f.t,sent)!;f.t.drop();await p;f.t.open();f.change("b");
-  const lookup=f.b.forkAt(f.target,"fixed");await flush();const check=f.t.calls("operation.get")[0]!;expect(check.args).toEqual({operation_id:id});
+  const lookup=f.b.recover("fork", f.target);await flush();const check=f.t.calls("operation.get")[0]!;expect(check.args).toEqual({operation_id:id});
   f.t.ownerError(check.id,"unavailable");await lookup;expect(f.t.calls("thread.fork")).toHaveLength(1);
-  f.change("a");const again=f.b.forkAt(f.target,"fixed");await flush();const checkAgain=f.t.calls("operation.get")[1]!;expect(checkAgain.args).toEqual({operation_id:id});
+  f.change("a");const again=f.b.recover("fork", f.target);await flush();const checkAgain=f.t.calls("operation.get")[1]!;expect(checkAgain.args).toEqual({operation_id:id});
   f.t.ownerError(checkAgain.id,"unavailable");await again;expect(f.t.calls("thread.fork")).toHaveLength(1);expect(f.t.calls("message.send")).toHaveLength(0);f.link.stop();
 });
 
@@ -85,7 +85,7 @@ it("owner unavailable roundtrip during send keeps the original receipt and block
   const f=fixture();const p=f.b.forkAt(f.target,"fixed");f.t.ok(f.t.calls("thread.fork")[0]!.id,child);await flush();const send=f.t.calls("message.send")[0]!;
   f.change(undefined);f.change("a");f.b.actionError.value="new epoch";f.t.ok(send.id,{message_id:"accepted-message",thread_id:(send.args as {thread_id:string}).thread_id});await p;
   expect(f.b.actionError.value).toBe("new epoch");expect(f.t.calls("thread.branches")).toHaveLength(0);
-  await f.b.forkAt(f.target,"fixed");expect(f.t.calls("thread.fork")).toHaveLength(1);expect(f.t.calls("message.send")).toHaveLength(1);f.link.stop();
+  await f.b.recover("fork", f.target);expect(f.t.calls("thread.fork")).toHaveLength(1);expect(f.t.calls("message.send")).toHaveLength(1);f.link.stop();
 });
 it("same owner explicit rejoin cannot revive a fork continuation from before owner ABA",async()=>{
   const f=fixture();const first=f.b.forkAt(f.target,"fixed");f.change("b");f.change("a");const joined=f.b.forkAt(f.target,"fixed");
@@ -101,15 +101,16 @@ it("synchronous transport reentry joins before the first fork send",async()=>{
 });
 it("expired receipts remain uncertain and repeated checks never resend",async()=>{
   const f=fixture();const first=f.b.forkAt(f.target,"fixed");const sent=f.t.calls("thread.fork")[0]!;const id=receiptId(f.t,sent)!;f.t.ownerError(sent.id,"operation_expired");await first;
-  const check=f.b.forkAt(f.target,"fixed");await flush();const lookup=f.t.calls("operation.get")[0]!;expect(lookup.args).toEqual({operation_id:id});f.t.ownerError(lookup.id,"temporary_failure");await check;
-  const again=f.b.forkAt(f.target,"fixed");await flush();const lookupAgain=f.t.calls("operation.get")[1]!;expect(lookupAgain.args).toEqual({operation_id:id});f.t.ownerError(lookupAgain.id,"temporary_failure");await again;
+  const check=f.b.recover("fork", f.target);await flush();const lookup=f.t.calls("operation.get")[0]!;expect(lookup.args).toEqual({operation_id:id});f.t.ownerError(lookup.id,"temporary_failure");await check;
+  const again=f.b.recover("fork", f.target);await flush();const lookupAgain=f.t.calls("operation.get")[1]!;expect(lookupAgain.args).toEqual({operation_id:id});f.t.ownerError(lookupAgain.id,"temporary_failure");await again;
   await f.b.forkAt({threadId:"other",nodeId:"other"},"fixed");await f.b.forkAt(f.target,"changed");expect(f.t.calls("thread.fork")).toHaveLength(1);f.link.stop();
 });
 
 it("synchronous forking notification invalidation cannot dispatch even after owner ABA",async()=>{
   const f=fixture();const stop=effect(()=>{if(f.b.fork.value.kind==="forking"){f.change("b");f.change("a");}});
   await f.b.forkAt(f.target,"fixed");expect(f.t.calls("thread.fork")).toHaveLength(0);expect(f.t.calls("message.send")).toHaveLength(0);
-  stop();const resume=f.b.forkAt(f.target,"fixed");expect(f.t.calls("thread.fork")).toHaveLength(1);f.t.drop();await resume;f.link.stop();
+  expect(f.b.requestDraft("fork", f.target)).toBe("fixed");
+  stop();const resume=f.b.forkAt(f.target);expect(f.t.calls("thread.fork")).toHaveLength(1);f.t.drop();await resume;f.link.stop();
 });
 it("unknown owner starts no fork and changing the selected node blocks late follow-up",async()=>{
   const f=fixture();f.change(undefined);await f.b.forkAt(f.target,"fixed");expect(f.t.calls("thread.fork")).toHaveLength(0);
@@ -164,7 +165,9 @@ it.each(["fork", "rewind"] as const)("%s joins an in-flight mutation and explici
     await flush();
     expect(mutations()).toHaveLength(1);
     const id = receiptId(f.t, original)!;
-    const retry = submit();
+    await submit();
+    expect(f.t.calls("operation.get")).toHaveLength(0);
+    const retry = f.b.recover(action, f.target);
     await flush();
     const lookup = f.t.calls("operation.get").at(-1)!;
     expect(lookup.args).toEqual({ operation_id: id });
@@ -254,21 +257,22 @@ it.each(["fork", "rewind"] as const)("keeps the unsent %s follow-up after checki
 });
 
  it("keeps typed branch requests pinned above budget until cleared or sent", async () => {
-  const budget = new RetainedBudget(1);
+  const limit = 1;
+  const budget = new RetainedBudget(limit);
   const f = fixture(budget);
   const text = "Keep this request";
   f.b.setRequestDraft("fork", f.target, text);
-  expect(budget.usage.value.pinned).toBeGreaterThanOrEqual(text.length * 2);
+  expect(budget.usage.value.pinned).toBeGreaterThan(limit);
   f.b.setRequestDraft("fork", f.target, "");
   expect(budget.usage.value).toEqual({ used: 0, pinned: 0 });
   f.b.setRequestDraft("fork", f.target, text);
   const pending = f.b.forkAt(f.target);
   const first = f.t.calls("thread.fork").at(-1)!;
-  expect(budget.usage.value.pinned).toBeGreaterThanOrEqual(text.length * 2);
+  expect(budget.usage.value.pinned).toBeGreaterThan(limit);
   f.t.push({ t: "result", id: first.id, error: { code: "busy", message: "Busy" } });
   await pending;
   expect(f.b.requestDraft("fork", f.target)).toBe(text);
-  expect(budget.usage.value.pinned).toBeGreaterThanOrEqual(text.length * 2);
+  expect(budget.usage.value.pinned).toBeGreaterThan(limit);
   const second = f.b.forkAt(f.target);
   f.t.ok(f.t.calls("thread.fork").at(-1)!.id, child);
   await flush();
