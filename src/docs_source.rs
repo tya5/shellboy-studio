@@ -19,7 +19,8 @@ pub async fn install_and_register(
     if marker.try_exists()? {
         return Ok(());
     }
-    let path = folder
+    let absolute_folder = std::path::absolute(&folder)?;
+    let path = absolute_folder
         .to_str()
         .ok_or("Studio docs source path is not Unicode")?;
     let listed = owner
