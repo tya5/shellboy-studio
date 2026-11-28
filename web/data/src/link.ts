@@ -1,7 +1,7 @@
 // One shared bridge connection: call correlation, a bounded call scheduler, frame fan-out.
 // No view logic here; the store (store.ts) interprets frames.
 import { signal, type ReadonlySignal } from "@preact/signals-core";
-import { fromBridgeError, type OpError } from "./errors";
+import { fromApiError, fromBridgeError, type OpError } from "./errors";
 import type { ClientFrame, OwnerResponse, ServerFrame } from "./protocol";
 import type { Transport } from "./transport";
 
@@ -19,7 +19,7 @@ export type ConnectionState = "connecting" | "open" | "closed";
 export type LinkEvent =
   | { kind: "open" }
   | { kind: "closed" }
-  | { kind: "frame"; frame: Exclude<ServerFrame, { t: "result" }> }
+  | { kind: "frame"; frame: Exclude<ServerFrame, { t: "result" | "operation_id" }> }
   | { kind: "invalid_frame"; reason: string };
 
 export type CallReply =
@@ -33,6 +33,7 @@ export interface CallOptions {
   mutation?: boolean;
   /** Called when the call is written to the socket (it can no longer be dropped silently). */
   onSent?: () => void;
+  onOperationId?: (operationId: string) => void;
   /**
    * A call that waits for something and holds no owner connection, such as an app's change hints. It goes
    * out at once and doesn't take one of the `MAX_IN_FLIGHT` slots, which would starve ordinary reads.
@@ -52,6 +53,7 @@ interface Pending {
   mutation: boolean;
   operationId?: string;
   onSent?: () => void;
+  onOperationId?: (operationId: string) => void;
   sent: boolean;
   resolve: (r: CallReply) => void;
 }
@@ -97,6 +99,7 @@ export class Link {
       onInvalidFrame: (reason) => this.emit({ kind: "invalid_frame", reason }),
       onFrame: (frame) => {
         if (frame.t === "result") this.onResult(frame);
+        else if (frame.t === "operation_id") this.onOperationId(frame);
         else this.emit({ kind: "frame", frame });
       },
     });
@@ -141,6 +144,7 @@ export class Link {
       resolve,
       ...(options.operationId !== undefined && { operationId: options.operationId }),
       ...(options.onSent && { onSent: options.onSent }),
+      ...(options.onOperationId && { onOperationId: options.onOperationId }),
     };
     if (mutation) {
       // Behind earlier queued mutations, ahead of reads.
@@ -189,12 +193,28 @@ export class Link {
     }
   }
 
+  private onOperationId(frame: Extract<ServerFrame, { t: "operation_id" }>): void {
+    const pending = this.inFlight.get(frame.id);
+    if (!pending || !pending.mutation || pending.operationId !== undefined) return;
+    pending.operationId = frame.operation_id;
+    pending.onOperationId?.(frame.operation_id);
+  }
+
   private onResult(frame: Extract<ServerFrame, { t: "result" }>): void {
     const p = this.inFlight.get(frame.id);
     if (!p) return; // cancelled or unknown: discard
     this.inFlight.delete(frame.id);
     this.waiting.delete(frame.id);
-    if (frame.error) p.resolve({ ok: false, error: fromBridgeError(frame.error, p.operationId) });
+    if (frame.error) {
+      const api = frame.error.owner_error;
+      const details = api?.details;
+      const uncertain = api && details && typeof details === "object" && "request_may_have_been_applied" in details && details.request_may_have_been_applied === true;
+      const operationId = details && typeof details === "object" && "operation_id" in details && typeof details.operation_id === "string" ? details.operation_id : p.operationId;
+      const error = uncertain && api
+        ? { kind: "unconfirmed" as const, message: api.message, ...(operationId ? { operationId } : {}) }
+        : fromBridgeError(frame.error);
+      p.resolve({ ok: false, error });
+    }
     else if (frame.response) p.resolve({ ok: true, response: frame.response });
     else
       p.resolve({

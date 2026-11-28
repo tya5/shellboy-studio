@@ -430,14 +430,16 @@ fn handle_frame<O: Owner>(
                         response: serde_json::to_value(&response).ok(),
                         error: None,
                     },
-                    Err(api) => result_error(
-                        id,
-                        BridgeError {
-                            code: "owner_call_failed",
-                            message: api.message.clone(),
-                            owner_error: Some(Box::new(api)),
-                        },
-                    ),
+                    Err(api) => {
+                        result_error(
+                            id,
+                            BridgeError {
+                                code: "owner_call_failed",
+                                message: api.message.clone(),
+                                owner_error: Some(Box::new(api)),
+                            },
+                        )
+                    },
                 };
                 let _ = tx.send(frame).await;
             });

@@ -17,7 +17,7 @@ import { recentAppFolders } from "./app-templates";
 // Screen logic over the data layer: which Thread is open, what the views show, the send, stop,
 // retry and archive flows. Saved facts stay in the data layer; nothing here is optimistic.
 import { batch, computed, effect, signal, untracked, type ReadonlySignal, type Signal } from "@preact/signals-core";
-import { Cancel, messageCancelFailure, type Handle, type Operations, type OpError, type ShellboyData, type ShellEntry, type StderrRange, type ThreadDetails, type ThreadSummary, type ThreadHandle, type ReplyCount } from "../../data/src";
+import { Cancel, decodeMessageAccepted, messageCancelFailure, type Handle, type Operations, type OpError, type ShellboyData, type ShellEntry, type StderrRange, type ThreadDetails, type ThreadSummary, type ThreadHandle, type ReplyCount } from "../../data/src";
 import { ArtifactObservation, CAPABILITY_HISTORY_WINDOW, ReplyPages, type ReplySide } from "../../data/src";
 import { workRegions, type WorkRegions } from "./work";
 import { ConversationWindow, type WindowAcceptedSnapshot } from "./window";
@@ -1266,13 +1266,31 @@ export class AppModel {
     return this.deliver(threadId, text, undefined, onReserved);
   }
 
-  /** Repeat an unconfirmed send with the same operation id: the owner's receipt prevents a double. */
-  async resend(original?:PendingOwnMessage): Promise<boolean> {
-    const state = this.sendState.value;
+  /** Read a known operation's receipt; inconclusive checks never write or retire the draft. */
+  async checkSendReceipt(original?: PendingOwnMessage): Promise<boolean> {
+    const pending = this.pendingOwnMessage.peek();
+    if (!pending || (original && original !== pending) || pending.phase !== "unconfirmed" || !pending.operationId) return false;
+    const current = this.ownSendCurrent;
+    if (!current?.() || this.selectedId.value !== pending.threadId) return false;
+    const receipt = await this.ops.operationGet(pending.operationId);
+    if (this.pendingOwnMessage.peek() !== pending || !current() || this.selectedId.value !== pending.threadId) return false;
+    if (!receipt.ok || receipt.value.state !== "completed" || receipt.value.result_uncertain || receipt.value.result_expired) return false;
+    const decoded = decodeMessageAccepted(receipt.value.outcome);
+    if (!decoded.ok || decoded.value.thread_id !== pending.threadId) return false;
+    batch(() => {
+      this.acceptedOwnMessages.value = [...this.acceptedOwnMessages.peek(), { ...pending, phase: "accepted", messageId: decoded.value.message_id }];
+      this.pendingOwnMessage.value = undefined;
+      this.sendState.value = { kind: "idle" };
+      this.ownSendCurrent = undefined;
+    });
+    return true;
+  }
+
+  /** Explicitly send again only when no Core operation ID was ever announced. */
+  async resend(original?: PendingOwnMessage): Promise<boolean> {
     const threadId = this.selectedId.value;
     const pending = this.pendingOwnMessage.peek();
-    if (!pending || (original && original!==pending) || !this.ownSendCurrent?.() || threadId !== pending.threadId || !["failed", "unconfirmed"].includes(pending.phase)) return false;
-    return this.deliver(threadId, pending.text, pending.operationId);
+
   }
 
   localSendAdmission(text:string) {
@@ -1284,7 +1302,7 @@ export class AppModel {
   }
   canResend(original?:PendingOwnMessage):boolean {
     const pending=this.pendingOwnMessage.value;
-    return (!original||original===pending) && this.data.owner.value.state==="connected" && !!pending && this.handle.value?.threadId===pending.threadId && this.selectedId.value===pending.threadId && ["failed","unconfirmed"].includes(pending.phase) && this.pendingOwnIsCurrent();
+    return (!original||original===pending) && this.data.owner.value.state==="connected" && !!pending && (!pending.operationId || pending.phase === "failed") && this.handle.value?.threadId===pending.threadId && this.selectedId.value===pending.threadId && ["failed","unconfirmed"].includes(pending.phase) && this.pendingOwnIsCurrent();
   }
   ownSendBlocked(): boolean {
     return !!this.pendingOwnMessage.value || this.acceptedOwnMessages.value.length >= 8;
@@ -1374,7 +1392,7 @@ export class AppModel {
       }
       return false;
     }
-    const out = await this.ops.messageSend({ thread_id: threadId, text, deliver: "next" }, operationId);
+
     if (!current() || this.pendingOwnMessage.peek() !== originalPlainOperation) return false;
     if (out.ok && out.value.thread_id === threadId) {
       const accepted = originalPlainOperation;

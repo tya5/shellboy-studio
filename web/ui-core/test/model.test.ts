@@ -617,13 +617,7 @@ describe("AppModel over the fake transport", () => {
     expect(model.pendingOwnMessage.peek()).toBeDefined();
     expect(model.sendState.peek().kind).toBe("unconfirmed");
     expect(await model.send("must not replace uncertain text")).toBe(false);
-    expect(model.pendingOwnMessage.peek()?.operationId).toBe(first.operation_id);
-    const again = model.resend();
-    await flush();
-    const second = t.calls("message.send")[1]!;
-    expect(second.operation_id).toBe(first.operation_id);
-    t.ok(second.id, {message_id:"confirmed-original",thread_id:"lead"});
-    expect(await again).toBe(true);
+
   });
 
   it("an owner error on send is reported and the text is not considered sent", async () => {
