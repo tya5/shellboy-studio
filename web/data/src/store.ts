@@ -259,6 +259,8 @@ export class ShellboyData {
   private readonly retainedRows: RetainedMap<string, ThreadSummary>;
   private listCacheWatch?: () => void;
   private readonly threadRowsSig = signal<ReadonlyMap<string, ThreadSummary>>(new Map());
+  private pinnedDisplay?: ReadLease;
+  private pinnedCancel?: Cancel;
   private readonly pinnedThreadIdsSig = signal<readonly string[]>([]);
   private readonly pinnedMoreSig = signal(false);
   private readonly pinnedErrorSig = signal<OpError | undefined>(undefined);
@@ -446,6 +448,9 @@ export class ShellboyData {
             target.state.value = { ...emptyPaged(), filter: target.state.peek().filter };
             for (const lease of target.displayed.splice(0)) lease.close();
           }
+          this.pinnedCancel?.cancel();
+          this.pinnedDisplay?.close(); this.pinnedDisplay = undefined;
+          this.pinnedThreadIdsSig.value = [];
           this.pinRows(); this.scheduleWatch();
         }
       },
@@ -458,6 +463,7 @@ export class ShellboyData {
     this.filterSig.value = { ...next };
     this.listPages.cancel?.cancel();
     this.archivePages.cancel?.cancel();
+    this.pinnedCancel?.cancel();
     if (this.listRefs > 0 && this.canRead()) { void this.refresher.requestFresh("list"); void this.refresher.requestFresh("archive"); }
     if (this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS)) void this.refresher.requestFresh("pinned");
   }
@@ -792,6 +798,8 @@ export class ShellboyData {
       this.discardAllPreviews("owner_restarted");
       this.retainedRows.clear();
       for (const target of [this.listPages, this.archivePages]) for (const lease of target.displayed.splice(0)) lease.close();
+      this.pinnedCancel?.cancel();
+      this.pinnedDisplay?.close(); this.pinnedDisplay = undefined;
       this.activeIdHold?.release(); this.activeIdHold = undefined;
       this.inboxIdHold?.release(); this.inboxIdHold = undefined;
       this.activePartialSig.value = false;
@@ -1075,58 +1083,41 @@ export class ShellboyData {
     }
   }
 
-  /** Walk the pin filter until the owner is exhausted or staging reaches the byte budget. */
-  private stageSummaryPage(staged: RetainedReservation[], rows: readonly ThreadSummary[], cursor: string | undefined): boolean {
-    const hold = this.retainedBudget.reserve(rows.reduce((total, row) => total + rowBytes(row), retainedStringBytes(cursor ?? "")), () => {});
-    if (!hold) return false;
-    hold.pin();
-    staged.push(hold);
-    return true;
-  }
-
   private async readPinned(onSent: () => void): Promise<void> {
-    if (this.listRefs === 0 || !this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS)) return;
-    const epoch = this.readQualificationEpoch;
-    const filter = this.filterSig.value;
-    if (filter.awaiting) {
-      this.pinnedErrorSig.value = undefined;
-      return;
-    }
-    let rows: ThreadSummary[] = [];
-    let cursor: string | undefined;
-    const staged: RetainedReservation[] = [];
+    if (!this.listRefs || !this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS)) return;
+    const epoch = this.readQualificationEpoch, filter = this.filterSig.peek();
+    if (filter.awaiting) { this.pinnedErrorSig.value = undefined; return; }
+    this.pinnedCancel?.cancel();
+    const cancel = this.pinnedCancel = new Cancel(), lease = new ReadLease();
+    const off = cancel.add(() => lease.close());
+    const args = listArgs({ ...filter, archived: "include", tags: [...(filter.tags ?? []), "pin"] });
+    let rows: ThreadSummary[] = [], cursor: string | undefined;
+    const seen = new Set<string>();
     try {
       do {
-        // The pinned read keeps archived Threads only to feed the Archive band; the sidebar row filter hides them everywhere else.
-        const out = await this.operations.threadList({ ...listArgs({ ...filter, archived: "include", tags: [...(filter.tags ?? []), "pin"] }), ...(cursor ? { cursor } : {}) }, { onSent });
-        // A changed filter has already asked for a fresh read; keep the previous set until it lands.
-        if (!out.ok) {
-          if (epoch === this.readQualificationEpoch && this.listRefs > 0 && filter === this.filterSig.value) this.pinnedErrorSig.value = out.error;
-          return;
-        }
-        if (epoch !== this.readQualificationEpoch || this.listRefs === 0 || filter !== this.filterSig.value) return;
-        if (cursor && cursor === out.value.next_cursor) {
+        if (cursor !== undefined) seen.add(cursor);
+        const out = await this.operations.threadList({ ...args, ...(cursor ? { cursor } : {}) }, { onSent, cancel, retain: { scope: LIST_READ_SCOPE, lease } });
+        if (cancel.cancelled || epoch !== this.readQualificationEpoch || filter !== this.filterSig.peek() || !this.listRefs) return;
+        if (!out.ok) { if (out.error.kind !== "cancelled") this.pinnedErrorSig.value = out.error; return; }
+        cursor = out.value.next_cursor;
+        if (cursor !== undefined && seen.has(cursor)) {
           this.pinnedErrorSig.value = { kind: "owner", code: "invalid_cursor", message: "Thread continuation did not advance" };
           return;
         }
-        if (!this.stageSummaryPage(staged, out.value.items, out.value.next_cursor)) {
-          this.pinnedMoreSig.value = true;
-          this.pinnedErrorSig.value = budgetBusy();
-          return;
-        }
         rows = mergeRows(rows, out.value.items);
-        cursor = out.value.next_cursor;
-      } while (cursor);
+      } while (cursor !== undefined);
       batch(() => {
-        for (const reservation of staged) reservation.release();
-        if (!this.admitRows(rows)) { this.pinnedMoreSig.value = true; this.pinnedErrorSig.value = budgetBusy(); return; }
+        const prior = this.pinnedDisplay;
+        this.pinnedDisplay = lease;
         const ids = rows.map(row => row.thread_id);
         if (!sameIds(ids, this.pinnedThreadIdsSig.peek())) this.pinnedThreadIdsSig.value = ids;
         this.pinnedErrorSig.value = undefined;
-        this.pinnedMoreSig.value = cursor !== undefined;
+        this.pinnedMoreSig.value = false;
         this.pinRows();
+        this.admitRows(rows, true);
+        prior?.close();
       });
-    } finally { for (const reservation of staged) reservation.release(); }
+    } finally { off(); if (this.pinnedDisplay !== lease) lease.close(); }
   }
 
   private async readList(target: ListPages, onSent?: () => void, shapeOnly = false, append?: string): Promise<void> {
@@ -1137,8 +1128,8 @@ export class ShellboyData {
     const shape = shapeOnly && sameScope && previous.loaded;
     const limit = append || shapeOnly || !sameScope ? 1 : target.depth;
     const cancel = target.cancel = new Cancel();
-    const lease = new ReadLease();
-    const off = cancel.add(() => lease.close());
+    const pages: ReadLease[] = [];
+    const off = cancel.add(() => { for (const page of pages) page.close(); });
     const current = () => this.listRefs > 0 && target.cancel === cancel && filter === this.filterSig.peek() && epoch === this.readQualificationEpoch && !cancel.cancelled;
     target.state.value = { ...previous, loading: !append, loadingMore: !!append };
     let items: ThreadSummary[] = [], cursor = append, depth = 0;
@@ -1146,6 +1137,8 @@ export class ShellboyData {
     try {
       for (; depth < limit; depth++) {
         if (cursor !== undefined) seen.add(cursor);
+        const lease = new ReadLease();
+        pages.push(lease);
         const out = await this.operations.threadList({ ...target.args(filter), ...(cursor ? { cursor } : {}) }, { onSent, cancel, retain: { scope: LIST_READ_SCOPE, lease } });
         if (!current()) return;
         cursor = out.ok ? out.value.next_cursor : undefined;
@@ -1158,8 +1151,9 @@ export class ShellboyData {
         if (cursor === undefined) { depth++; break; }
       }
       batch(() => {
-        const replaced = append || shape ? [] : target.displayed.splice(0);
-        target.displayed.push(lease);
+        const index = append ? target.displayed.length : 0;
+        const replaced = target.displayed.splice(index, append ? 0 : shape ? 1 : target.displayed.length, ...pages);
+        pages.length = 0;
         if (!shape) target.depth = append ? target.depth + depth : depth;
         const fresh = items.map(row => row.thread_id);
         const ids = append ? [...new Set([...previous.items, ...fresh])] : shape ? [...new Set([...fresh, ...previous.items])] : fresh;
@@ -1169,7 +1163,7 @@ export class ShellboyData {
         this.admitRows(items, true);
         for (const old of replaced) old.close();
       });
-    } finally { off(); if (!target.displayed.includes(lease)) lease.close(); }
+    } finally { off(); for (const page of pages) page.close(); }
   }
 
   private async readDetail(entry: ThreadEntry, onSent: () => void): Promise<void> {

@@ -90,15 +90,14 @@ is unnecessary; private code still needs the actual cancellation identity.
 A lease is an actual read job, not a version clock. A receipt is an exact source
 observation or transfer fact, not a version clock. A physical page is part of its
 owned selected read, not a new independent read authority. Preserve the existing
-bounds: 200 rows per page, eight markers, two leases, eight bounded pages for a
-1,600-row selected cut, original dispatch-start budget, depth 64 and 65,536 input
-visits. A logical selected dispatch is charged once; its independent successor is
+bounds: 200 rows per page, eight markers, two leases, the original dispatch-start
+budget, depth 64 and 65,536 input visits. Replacement reads cover the selected
+viewport and its render margin. A logical selected dispatch is charged once; its independent successor is
 charged separately. Physical RPC counts are reported separately, never hidden.
 
 Selected coverage means the accepted contiguous range plus exact public attempt
-refs at one revision/current owner. It is not the whole Thread. The first 200
-rows of a 201/1,600-row successor remain private input until all required pages
-qualify. Revoke, cancel, a newer local owner, a gap, or a mixed revision prevents
+refs at one revision/current owner. It is not the whole Thread. Earlier pages of a
+multi-page successor remain private input until all required pages qualify. Revoke, cancel, a newer local owner, a gap, or a mixed revision prevents
 the entire candidate swap. The previous current display remains unchanged.
 
 ## Bound Failure and Minimal Diagnostics
