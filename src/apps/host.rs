@@ -136,7 +136,7 @@ pub struct DataSnapshot {
     truncated: bool,
 }
 
-/// Sizes and times of `data/`. Bounded in entries and depth; doesn't follow links; skips the temp
+/// Sizes and times of `data/`. Bounded by entry work; doesn't follow links; skips the temp
 /// files of a write in progress. A blocking walk, so it runs on the blocking pool.
 fn scan_data(root: &Path) -> (BTreeMap<String, (u64, Option<SystemTime>)>, bool) {
     let mut files = BTreeMap::new();

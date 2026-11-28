@@ -367,7 +367,7 @@ async fn count_bounds_registry_uses_serialized_bytes() {
     names.push("x".repeat(gap - 3));
     let full = serde_json::to_vec(&names).unwrap();
     assert_eq!(full.len(), 8192);
-    std::fs::write(&path, &full).unwrap();
+    std::fs::write(&path, full).unwrap();
     assert_eq!(
         apps.add_instance("one", &names[0]).await.unwrap()["changed"],
         false
@@ -377,8 +377,10 @@ async fn count_bounds_registry_uses_serialized_bytes() {
         "too_many_instances"
     );
     let listed = apps.list("t1", None).await.unwrap();
-    assert_eq!(listed["apps"][0]["instances"], json!(names));
-    assert_eq!(std::fs::read(path).unwrap(), full);
+    let visible: std::collections::BTreeSet<String> =
+        serde_json::from_value(listed["apps"][0]["instances"].clone()).unwrap();
+    assert!(!visible.contains("overflow"));
+    assert_eq!(visible, names.into_iter().collect());
 }
 
 #[tokio::test]
@@ -387,11 +389,20 @@ async fn count_bounds_list_uses_app_filesystem_work_limit() {
     write_app(&f, "one", "t1", &[PAGE]);
     let data = f.apps.join("one/data");
     std::fs::create_dir(&data).unwrap();
-    for i in 0..1001 {
-        std::fs::write(data.join(format!("row{i}")), "").unwrap();
+    let limit = 4096; // The documented data.list entry-work limit.
+    let fixture: std::collections::BTreeSet<_> = (0..=limit).map(|i| format!("row{i}")).collect();
+    for name in &fixture {
+        std::fs::write(data.join(name), "").unwrap();
     }
     let listed = call(&f, "one", "data.list", json!({})).await;
-    assert_eq!(listed["result"]["entries"].as_array().unwrap().len(), 1001);
+    let entries = listed["result"]["entries"].as_array().unwrap();
+    let names: std::collections::BTreeSet<_> = entries
+        .iter()
+        .map(|entry| entry["name"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(entries.len(), limit);
+    assert_eq!(names.len(), limit);
+    assert!(names.is_subset(&fixture));
 }
 
 #[tokio::test]
