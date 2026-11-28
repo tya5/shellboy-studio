@@ -400,7 +400,7 @@ const decodeModelList: Decoder<ModelListResult> = (v) =>
     ? { ok: true, value: v as unknown as ModelListResult }
     : { ok: false, reason: "model.list result lacks connection or models" };
 
-const decodeMessageAccepted: Decoder<MessageAccepted> = value =>
+export const decodeMessageAccepted: Decoder<MessageAccepted> = value =>
   isObject(value) && typeof value.message_id === "string" && value.message_id.length > 0
     && typeof value.thread_id === "string" && value.thread_id.length > 0
     ? { ok: true, value: value as MessageAccepted }
@@ -486,19 +486,22 @@ export class Operations {
   ) {}
 
   /** Reserve a receipt before publishing an in-flight model attempt. */
-  mutationId(): string { return this.newId(); }
+  /** Client-local reservation only; the bridge replaces it with Core's announced ID. */
+  mutationId(): string { return `studio-pending:${this.newId()}`; }
 
   private async run<T>(
     command: string,
     args: unknown,
     decode: (raw: unknown) => Outcome<T>,
-    mutation?: { operationId: string },
+    mutation?: { operationId?: string; onOperationId?: (id: string) => void },
     read?: ReadOptions,
   ): Promise<Outcome<T>> {
     const { retain, cancel, ...options } = read ?? {};
     if (retain && this.cache && !mutation) return this.cache.read(retain.scope, ownerReadKey(command, args), retain.lease,
       () => this.run(command, args, decode, undefined, { ...options, cancel }));
-    const handle = this.link.call(command, args, mutation ? { operationId: mutation.operationId, mutation: true } : options);
+    const pendingId = mutation?.operationId;
+    const local = pendingId?.startsWith("studio-pending:") ?? false;
+    const handle = this.link.call(command, args, mutation ? { ...(!local && pendingId ? { operationId: pendingId } : {}), mutation: true, ...(mutation.onOperationId ? { onOperationId: mutation.onOperationId } : {}) } : options);
     const forget = cancel?.add(() => handle.cancel());
     const reply = await handle.promise;
     forget?.();
@@ -680,14 +683,15 @@ export class Operations {
     return this.run("apps.call", { name, op, args, ...(instance ? { instance } : {}) }, outcomeDecoder(decodeRecord), undefined, read);
   }
   /** Look up a mutation's receipt, e.g. after an `unconfirmed` error. */
-  /** Opaque saved outcomes are diagnostic only, never mutation acknowledgments. */
+  /** Resolve a known branch mutation only from exact, current, settled owner receipt evidence. */
   async branchReceipt(operationId: string): Promise<Outcome<unknown>> {
     const found = await this.operationGet(operationId);
     if (!found.ok) return { ...found, operationId };
-    const v = found.value;
-    const known = v.operation_id === operationId && ["completed", "failed", "pending"].includes(String(v.state)) &&
-      ["return_saved_outcome", "do_not_reexecute"].includes(String(v.replay_policy));
-    return { ok: false, error: { kind: "invalid_response", message: known ? "Opaque original receipt remains unconfirmed" : "Receipt identity, state or policy is invalid" }, operationId };
+    const receipt = found.value;
+    if (receipt.operation_id !== operationId || !receipt.current_instance || receipt.result_uncertain || receipt.result_expired || receipt.state !== "completed" || receipt.replay_policy !== "return_saved_outcome" || !receipt.outcome || typeof receipt.outcome !== "object") {
+      return { ok: false, error: { kind: "invalid_response", message: "Receipt does not prove a completed mutation" }, operationId };
+    }
+    return { ok: true, value: receipt.outcome, operationId };
   }
   operationGet(operationId: string): Promise<Outcome<OperationReceiptDetails>> {
     return this.run("operation.get", { operation_id: operationId }, outcomeDecoder(decodeOperationReceipt(operationId)));
@@ -698,8 +702,8 @@ export class Operations {
     return this.run("thread.create", args, outcomeDecoder(decodeDetails), { operationId });
   }
   /** Sender identity (`human`, `sender_label: "web"`) is set by the bridge, not here. */
-  messageSend(args: MessageSendArgs, operationId = this.newId()): Promise<Outcome<MessageAccepted>> {
-    return this.run("message.send", args, outcomeDecoder(decodeMessageAccepted), { operationId });
+  messageSend(args: MessageSendArgs, operationId = this.mutationId(), onOperationId?: (id: string) => void): Promise<Outcome<MessageAccepted>> {
+    return this.run("message.send", args, outcomeDecoder(decodeMessageAccepted), { operationId, onOperationId });
   }
   messageList(direction: ReplyDirection, cursor?: string, read?: ReadOptions): Promise<Outcome<Page<PendingReply, MessageListFilters>>> {
     const selector = "owed_by" in direction ? { owed_by_thread_id: direction.owed_by }

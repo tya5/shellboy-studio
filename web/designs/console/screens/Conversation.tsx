@@ -1122,7 +1122,7 @@ export function Conversation({ model, panelCollapsed = false, rightPanelWidth, o
         {handle ? <div class="dock">
           {send.kind === "failed" ? <Notice tone="bad" actions={send.configuration ? <ConnectionRecovery model={model} /> : undefined}><OwnerDiagnostic t={t} {...send.diagnostic} message={t("composer.failed", { message: send.message })} /></Notice> : null}
           {send.kind === "unconfirmed" ? (
-            <Notice tone="wait" actions={<Button variant="warn" disabled={!model.canResend()} onClick={() => void model.resend(pendingOwn)}>{t("composer.retry")}</Button>}>
+            <Notice tone="wait" actions={<><Button variant="warn" disabled={pendingOwn?.operationId ? false : !model.canResend(pendingOwn)} onClick={() => void (pendingOwn?.operationId ? model.checkSendReceipt(pendingOwn) : model.resend(pendingOwn))}>{pendingOwn?.operationId ? t("composer.checkReceipt") : t("composer.retry")}</Button><Button variant="outline" onClick={() => model.discardUnconfirmed()}>{t("composer.discard")}</Button></>}>
               {t("composer.unconfirmed")}{!model.canResend()?<div>{t("composer.retryUnavailable")}</div>:null}
             </Notice>
           ) : null}
