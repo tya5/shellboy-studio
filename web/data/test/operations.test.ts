@@ -9,7 +9,7 @@ function setup() {
   link.start();
   t.open();
   let n = 0;
-  return { t, ops: new Operations(link, () => `uuid-${++n}`, () => true) };
+  return { t, ops: new Operations(link, () => true) };
 }
 
 describe("Operations", () => {
@@ -124,7 +124,7 @@ describe("Operations", () => {
     const t = new FakeTransport();
     const link = new Link(t);
     link.start(); t.open();
-    const ops = new Operations(link, () => "unsupported-owner");
+    const ops = new Operations(link);
     const result = await ops.historyWindow({ thread_id: "a", before: 0, after: 0 });
     expect(result).toMatchObject({ ok: false, error: { kind: "invalid_response" } });
     expect(t.calls("history.window")).toHaveLength(0);
@@ -477,7 +477,7 @@ describe('302 optional notification across public history routes',()=>{
  for(const route of ['get','window'] as const){
   it(`admits five variants and quarantines only invalid notification on history.${route}`,async()=>{
    for(const notification of [...valid,undefined,null,{kind:'future'},{kind:'turn_started',extra:'PRIVATE'}]){
-    const t=new FakeTransport();const link=new Link(t);link.start();t.open();const ops=new Operations(link,()=> 'notification-case', () => true);
+    const t=new FakeTransport();const link=new Link(t);link.start();t.open();const ops=new Operations(link, () => true);
     const rawNode={node_id:'canonical',kind:'event',text:'body remains',selection:{ordinal:0},provenance:{sender:{kind:'system'},message:{expect_reply:false},independent:'kept',...(notification===undefined?{}:{notification})}};
     const pending=route==='get'?ops.historyGet({node_id:'canonical'}):ops.historyWindow({thread_id:'thread'});
     const response=route==='get'?rawNode:{thread_id:'thread',revision:'r',total:1,items:[rawNode]};

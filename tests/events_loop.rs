@@ -113,6 +113,7 @@ async fn resync_required_resyncs_every_tab_and_continues_with_the_new_cursor() {
 #[tokio::test]
 async fn unreachable_owner_backs_off_restarts_from_baseline_and_resyncs() {
     let (owner, tx) = mock(|_| None);
+    owner.welcome_instances.lock().unwrap().extend(std::iter::repeat_n("inst1".to_owned(), 10));
     let hub = Hub::new();
     let (tab, _) = hub.register().unwrap();
     let cancel = start_loop(owner.clone(), hub.clone());
@@ -148,6 +149,7 @@ async fn unreachable_owner_backs_off_restarts_from_baseline_and_resyncs() {
 #[tokio::test]
 async fn a_new_owner_instance_is_reported_as_restarted() {
     let (owner, tx) = mock(|_| None);
+    owner.welcome_instances.lock().unwrap().extend(["inst1".into(), "inst2".into()]);
     let hub = Hub::new();
     let (tab, _) = hub.register().unwrap();
     let cancel = start_loop(owner.clone(), hub.clone());
@@ -158,17 +160,9 @@ async fn a_new_owner_instance_is_reported_as_restarted() {
     })
     .await;
     let _ = hub.take(&tab);
-    tx.send(unreachable_owner()).unwrap();
-    until("unreachable seen", || {
-        matches!(hub.owner_state(), OwnerState::Unreachable)
-    })
-    .await;
     tx.send(events("inst2", "baseline", "d1", &[], false))
         .unwrap();
-    until("reconnected", || {
-        matches!(hub.owner_state(), OwnerState::Connected { .. })
-    })
-    .await;
+    until("new owner Welcome applied", || matches!(hub.owner_state(), OwnerState::Connected { info } if info.instance_id.as_deref() == Some("inst2"))).await;
     let (pending, state) = hub.take(&tab);
     assert_eq!(pending.owner, Some(OwnerEvent::Restarted));
     assert!(pending.resync);

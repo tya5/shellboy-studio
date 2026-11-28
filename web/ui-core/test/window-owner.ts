@@ -1,5 +1,3 @@
-import { RetainedBudget } from "../../data/src/retained-budget";
-import type { Outcome } from "../../data/src/errors";
 const nextOrdinal = () => { let ordinal = 0; return () => ++ordinal; };
 // An owner double for `history.window`, behind the data layer's fake transport.
 import { connected, FakeTransport, flush, type CallFrame } from "../../data/test/harness";
@@ -82,9 +80,9 @@ export function createBoundWindow(
   reader: ConstructorParameters<typeof ConversationWindow>[0],
   handle: ThreadHandle,
   input: BoundWindowInput,
-  options: Partial<WindowOptions> = {},
+  options: WindowOptions = {},
 ): ConversationWindow {
-  const window = new ConversationWindow(reader, { budget: new RetainedBudget(), cache: handle.readCache, scope: handle.threadId, ...options });
+  const window = new ConversationWindow(reader, options);
   if (!window.bindCurrentThread(handle)) throw new Error("window owner binding failed");
   if (!window.bindConversationInput(input.capture)) throw new Error("window semantic binding failed");
   boundInputs.set(window, input);
@@ -97,7 +95,6 @@ export interface Rig {
   handle: ThreadHandle;
   data: ShellboyData;
   w: ConversationWindow;
-  reopen: () => ConversationWindow;
   /** Fire the pause timer, if one is armed. */
   pause(): void;
   /** Answer every unanswered call from the owner. */
@@ -115,7 +112,7 @@ export async function rig(total: number, options: { capability?: boolean; thread
     liveQueue.add(callback);
     queueMicrotask(() => { if (liveQueue.delete(callback)) callback(); });
   });
-  const data = new ShellboyData({ retainedBudget: new RetainedBudget(), transport: t, newId: () => "id", schedule });
+  const data = new ShellboyData({ transport: t, schedule });
   data.start();
   t.open();
   if (connected.state !== "connected") throw new Error("fixture");
@@ -124,12 +121,9 @@ export async function rig(total: number, options: { capability?: boolean; thread
   await flush();
   const owner = new WindowOwner(total);
   if (options.decorate) owner.decorate = options.decorate;
-  const handle = mustOpen(data.openThread(options.threadId ?? "t", nextOrdinal()));
+  const handle = data.openThread(options.threadId ?? "t", nextOrdinal());
   let armed: (() => void) | undefined;
   const opts: WindowOptions = {
-    budget: data.retainedBudget,
-    cache: data.reads,
-    scope: handle.threadId,
     setTimer: (fn) => {
       armed = fn;
       return () => {
@@ -142,15 +136,12 @@ export async function rig(total: number, options: { capability?: boolean; thread
     t.push({ t: "live", thread_id: handle.threadId, attempt_id: attemptId, gap: false, deltas: [{ offset, reasoning: false, text }] });
     drainLive();
   } };
-  const openWindow = () => {
-    let windowRef: ConversationWindow;
-    windowRef = createBoundWindow({ read: (a, c) => handle.readWindow(a, c) }, handle, { state: producer, capture: (snapshot, _replacement, retiring) => {
-      const capability = windowRef.acceptedView.currentCapability;
-      return captureConversationInput(snapshot, { scope: handle.threadId, threadId: handle.threadId, records: handle.handoff.value, retiring, work: captureCurrentWork(handle.threadId, handle.work.value.value), current: () => windowRef.isCurrentThread(handle) && windowRef.acceptedView.currentCapability === capability });
-    } }, opts);
-    return windowRef;
-  };
-  const w = openWindow();
+  let windowRef: ConversationWindow;
+  windowRef = createBoundWindow({ read: (a, c) => handle.readWindow(a, c) }, handle, { state: producer, capture: (snapshot, _replacement, retiring) => {
+    const capability = windowRef.acceptedView.currentCapability;
+    return captureConversationInput(snapshot, { scope: handle.threadId, threadId: handle.threadId, records: handle.handoff.value, retiring, work: captureCurrentWork(handle.threadId, handle.work.value.value), current: () => windowRef.isCurrentThread(handle) && windowRef.acceptedView.currentCapability === capability });
+  } }, opts);
+  const w = windowRef;
   const calls = () => t.calls("history.window");
   const settle = async (done?: () => boolean) => {
     if (!done) {
@@ -185,7 +176,6 @@ export async function rig(total: number, options: { capability?: boolean; thread
   };
   return {
     t, owner, handle, data, w, producer,
-    reopen: () => { w.dispose(); return openWindow(); },
     pause: () => {
       const f = armed;
       armed = undefined;
@@ -195,9 +185,4 @@ export async function rig(total: number, options: { capability?: boolean; thread
     calls,
     since: (mark) => calls().slice(mark),
   };
-}
-
-function mustOpen<T>(result: Outcome<T>): T {
-  if (!result.ok) throw new Error(result.error.message);
-  return result.value;
 }
