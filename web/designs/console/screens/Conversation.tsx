@@ -710,13 +710,18 @@ function panelOperationError(model: AppModel, id: string): string | undefined {
   return state && state.disposition !== "pending" ? model.t.value(state.kind === "answer" ? "inbox.answerFailed" : "work.cancelFailed", { message: state.error }) : undefined;
 }
 
-function ContextCommands({ model }: { model: AppModel }) {
+function contextCommandReadStatus(model: AppModel) {
   const t = model.t.value;
   const state = model.contextCommands.state.value;
-  const disconnected = model.data.owner.value.state !== "connected";
   const error = state.error ? t("common.readError", { message: state.error.message })
-    : disconnected ? t("contextCommands.listUnavailable") : undefined;
+    : model.data.owner.value.state !== "connected" ? t("contextCommands.listUnavailable") : undefined;
   const freshnessStatus = [state.stale ? t("work.stale") : undefined, error].filter(Boolean).join(" ");
+  return { state, error, freshnessStatus };
+}
+
+function ContextCommands({ model }: { model: AppModel }) {
+  const t = model.t.value;
+  const { state, error, freshnessStatus } = contextCommandReadStatus(model);
   return <PanelSection label={t("contextCommands.heading")} count={state.loaded ? state.items.length : undefined}
     resource={{ value: state.loaded ? state.items : undefined, loading: state.loading, stale: !!state.stale, error }}
     partial={state.cursor !== undefined}
@@ -900,9 +905,11 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
   const back = <Button buttonRef={backRef} variant="ghost" aria-label={t("panel.backToTab", { tab: tabLabel })} data-panel-back onClick={onBack}><Icon role="panel.back" size="small" />{tabLabel}</Button>;
   if (!detail) return null;
   if (detail.kind === "context-command") {
-    const row = model.contextCommands.state.value.items.find(item => item.name === detail.id);
+    const { state, freshnessStatus } = contextCommandReadStatus(model);
+    const row = state.items.find(item => item.name === detail.id);
     return <section class="panel-detail" data-panel-detail="">
       <div class="panel-detail-head">{back}<h3>{row?.name ?? t("contextCommands.heading")}</h3></div>
+      {freshnessStatus ? <p class="caption muted" role="status">{freshnessStatus}</p> : null}
       {row ? <KeyValue rows={[
         { key: t("schedule.command"), value: <code>{row.command}</code> },
         { key: t("contextCommands.timeout"), value: t("contextCommands.timeoutMs", { ms: row.timeout_ms }) },

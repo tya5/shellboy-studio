@@ -17,8 +17,10 @@ import { App } from '../screens/App';
 const layoutCss=readFileSync('designs/console/system/layout.css','utf8').replace(/\/\*[\s\S]*?\*\//g,'');
 /** layout.css as a browser applies it in a container of `width`; happy-dom does not evaluate container queries. */
 const activityPanel = (host: HTMLElement) => host.querySelector('[data-panel-list="work"]')!;
+const activityHeadings = (host: HTMLElement) => [...activityPanel(host).querySelectorAll('h3')];
+const groupLabel = (heading: HTMLElement) => heading.textContent?.trim().replace(/\s*\d+$/, '') ?? '';
 const activityGroup = (host: HTMLElement, heading: string) => {
- const group = [...activityPanel(host).querySelectorAll('h3 > span:first-child')].find(node => node.textContent === heading)?.closest('section');
+ const group = activityHeadings(host).find(node => groupLabel(node) === heading)?.closest('section');
  if (!group) throw new Error(`Missing Activity group: ${heading}`);
  return group;
 };
@@ -239,10 +241,28 @@ describe('right panel purpose',()=>{
    expect(detail()?.textContent).toContain('./scripts/project-notes');
    expect(detail()?.textContent).toContain('500 ms');
    if(width===390) expect(detail()?.closest('[data-phone-panel]')).not.toBeNull();
+   const hint=()=>f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false});
+   const onCall=f.t.onCall;
+   f.t.onCall=call=>{
+    if(call.command==='context.list') f.db.answered.add(call.id);
+    else onCall?.(call);
+   };
+   await pump(hint);
+   const status=()=>detail()?.querySelector('[role="status"]')?.textContent;
+   expect(status() ?? '').toContain(t('work.stale'));
+   expect(detail()?.textContent).toContain('./scripts/project-notes');
+   expect(detail()?.textContent).toContain('500 ms');
+   await pump(()=>f.t.ownerError(f.t.calls('context.list').at(-1)!.id,'internal','Replacement failed'));
+   expect(status() ?? '').toContain(t('work.stale'));
+   expect(status() ?? '').toContain('Replacement failed');
+   expect(detail()?.textContent).toContain('./scripts/project-notes');
+   expect(detail()?.textContent).toContain('500 ms');
+   f.t.onCall=onCall;
    definitions=[definitions[0]!,{name:'Project notes',command:'./scripts/updated-notes',timeout_ms:750}];
    await pump(()=>f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false}));
    expect(detail()?.textContent).toContain('./scripts/updated-notes');
    expect(detail()?.textContent).toContain('750 ms');
+   expect(status()).toBeUndefined();
    await pump(()=>panel().querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
    expect(document.activeElement).toBe(opener);
    await pump(()=>opener.click());
@@ -332,7 +352,7 @@ describe('right panel purpose',()=>{
   try {
    await act(async()=>{hint();await settle(f.t,f.db);});
    const expected = [t('work.running'), t('panel.pending'), t('service.heading'), t('schedule.heading'), t('contextCommands.heading')];
-   const headings = [...activityPanel(f.host).querySelectorAll('h3 > span:first-child')].map(heading => heading.textContent ?? '');
+   const headings = activityHeadings(f.host).map(groupLabel);
    expect(headings.filter(heading => expected.includes(heading))).toEqual(expected);
    expect(headings[headings.indexOf(t('schedule.heading')) + 1]).toBe(t('contextCommands.heading'));
    for (const [heading, populated, row] of [
