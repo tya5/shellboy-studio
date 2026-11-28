@@ -27,6 +27,7 @@ export interface WindowReader {
 export interface WindowOptions {
   bodyStore?: RetainedBodies;
   budget: RetainedBudget;
+  deferInitialRead?: boolean;
   /** Defaults to `setTimeout`; returns the canceller. */
   setTimer?: (fn: () => void, ms: number) => () => void;
 }
@@ -72,6 +73,14 @@ class Bucket {
   rowBytes = new Map<number, number>();
   items: (HistoryItem | undefined)[] = new Array(WINDOW_NODES).fill(undefined);
   filled = 0;
+}
+
+export interface WindowSeed {
+  readonly buckets: ReadonlyMap<number, Bucket>;
+  readonly range: WindowAcceptedSnapshot["range"];
+  readonly total: number;
+  readonly revision: number | undefined;
+  readonly bytes: number;
 }
 
 /** Sparse measurements: storage and all scans are bounded by the held windows, not total. */
@@ -175,7 +184,58 @@ export class ConversationWindow {
         const id = setTimeout(fn, ms);
         return () => clearTimeout(id);
       });
-    void this.readTail();
+    if (!options.deferInitialRead) void this.readTail();
+  }
+
+  /** Only saved rows cross the view lifetime; publication leases and live state do not. */
+  seed(): WindowSeed | undefined {
+    const accepted = this.acceptedView.peek();
+    if (this.disposed || this.status.peek() !== "ready" || this.tailCancel || this.verifying || this.newer.peek() || !this.following.peek()
+      || accepted.pending || accepted.revision !== this.revision || accepted.total !== this.total) return;
+    const buckets = new Map<number, Bucket>();
+    let bytes = 256;
+    for (const [index, bucket] of this.buckets) {
+      buckets.set(index, Object.assign(new Bucket(), { bytes: bucket.bytes, rowBytes: bucket.rowBytes, items: bucket.items, filled: bucket.filled }));
+      bytes += bucket.bytes + 96;
+    }
+    return { buckets, range: accepted.range, total: accepted.total, revision: accepted.revision, bytes };
+  }
+
+  start(seed: WindowSeed): void {
+    const capability = this.acceptedView.currentCapability;
+    const before = this.acceptedView.peek();
+    const rows: HistoryItem[] = [];
+    if (seed.range) for (let ordinal = seed.range.first; ordinal <= seed.range.last; ordinal++) {
+      const row = seed.buckets.get(Math.floor(ordinal / WINDOW_NODES))?.items[ordinal % WINDOW_NODES];
+      if (!row?.node_id) { void this.readTail(); return; }
+      rows.push(row);
+    }
+    const snapshot = this.snapshotForSelection({ generation: this.nextAcceptedGeneration(), epoch: this.epoch, rows, range: seed.range,
+      total: seed.total, revision: seed.revision, pending: false }, capability);
+    const candidate = this.prepareAccepted(snapshot, capability, false);
+    if (!candidate) { void this.readTail(); return; }
+    const buckets = new Map(seed.buckets);
+    for (const [index, bucket] of buckets) {
+      if (!this.reserveBucket(index, bucket, buckets)) {
+        for (const staged of buckets.values()) this.releaseBucket(staged);
+        void this.readTail();
+        return;
+      }
+      bucket.unpin = this.retainedBuckets.pin(bucket.token!);
+    }
+    const positions = new Map(rows.map(row => [row.node_id!, ordinalOf(row)!]));
+    if (!this.commitSelectedPublication(candidate, buckets, positions, before, capability, () => {
+      const last = rows.at(-1);
+      this.tailKnown = last ? { ordinal: ordinalOf(last)!, nodeId: last.node_id! } : undefined;
+      this.scrollRequest = Number.MAX_SAFE_INTEGER;
+    })) {
+      for (const bucket of buckets.values()) this.releaseBucket(bucket);
+      void this.readTail();
+      return;
+    }
+    this.status.value = "ready";
+    this.updateBucketPins();
+    this.version.value++;
   }
 
   // ---- reading what's held ----

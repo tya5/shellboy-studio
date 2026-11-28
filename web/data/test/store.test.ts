@@ -22,6 +22,38 @@ async function setup(opts: { owner?: boolean; capabilities?: string[] } = {}) {
   return { t, data, db };
 }
 
+it("keeps the sidebar page and its retry cursor when a new cursor exceeds the budget", async () => {
+  const { data, t, db } = await setup({ capabilities: [] });
+  const original = db.answer.bind(db);
+  let large = true;
+  const cursors: string[] = [];
+  db.answer = call => {
+    const args = call.args as { cursor?: string; order?: string; archived?: string; state?: string };
+    if (call.command !== "thread.list" || args.order !== "created" || args.archived === "only" || args.state) return original(call);
+    if (!args.cursor) return { ok: true, result: { items: [summary("first-page")], next_cursor: "next" } };
+    cursors.push(args.cursor);
+    return { ok: true, result: { items: [], ...(large && { next_cursor: "x".repeat(32_768) }) } };
+  };
+  const list = data.trackThreadList();
+  try {
+    await settle(t, db);
+    expect(data.listThreadIds.peek()).toEqual(["first-page"]);
+    const budget = data.retainedBudget;
+    budget.setLimit(budget.usage.peek().pinned + 1024);
+    let more = data.loadMoreThreads();
+    await settle(t, db);
+    await more;
+    expect(data.listThreadIds.peek()).toEqual(["first-page"]);
+    expect(data.threadListMeta.peek()).toMatchObject({ nextCursor: "next", error: { kind: "busy" } });
+    large = false;
+    more = data.loadMoreThreads();
+    await settle(t, db);
+    await more;
+    expect(cursors).toEqual(["next", "next"]);
+    expect(data.threadListMeta.peek().nextCursor).toBeUndefined();
+  } finally { list.close(); data.stop(); }
+});
+
 describe("deferred Inbox row refresh IDs", () => {
   it("coalesces an in-flight read to the latest displayed ID set", async () => {
     const { t, data, db } = await setup();
