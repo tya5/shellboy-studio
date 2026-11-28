@@ -57,6 +57,7 @@ export class UsageWalk {
   /** Stopped because nobody is looking, not by the person: reading continues on return. */
   private paused = false;
   private lease = new ReadLease();
+  private aggregateKey: string | undefined;
 
   constructor(
     private readonly ops: Operations,
@@ -73,11 +74,21 @@ export class UsageWalk {
     this.cursor = undefined;
     this.lease.close();
     this.lease = new ReadLease();
+    this.aggregateKey = undefined;
     this.state.value = emptyWalk;
   }
 
   start(): Promise<void> {
     this.reset();
+    const key = this.key();
+    const cached = this.cache?.find<WalkState>(LIST_READ_SCOPE, key);
+    const value = cached?.peek();
+    if (value?.status === "done") {
+      this.aggregateKey = key;
+      this.lease.hold(cached as object, () => cached!.pin());
+      this.state.value = value;
+      return Promise.resolve();
+    }
     return this.run();
   }
 
@@ -91,13 +102,20 @@ export class UsageWalk {
 
   /** Leaving what shows this: stop, keep what's read, and carry on from the same place on return. */
   pause(): void {
-    if (this.state.peek().status !== "loading") return;
-    this.stop();
-    this.paused = true;
+    if (this.state.peek().status === "loading") {
+      this.stop();
+      this.paused = true;
+    }
+    this.lease.close();
+    this.lease = new ReadLease();
   }
 
   /** If the walk was paused, carries on. */
   resume(): void {
+    if (this.aggregateKey) {
+      const cached = this.cache?.find<WalkState>(LIST_READ_SCOPE, this.aggregateKey);
+      if (cached) this.lease.hold(cached as object, () => cached.pin());
+    }
     if (!this.paused) return;
     this.paused = false;
     void this.run();
@@ -108,14 +126,21 @@ export class UsageWalk {
     return this.state.peek().canContinue ? this.run() : Promise.resolve();
   }
 
+  private key(p = this.period()): string {
+    return `analytics-usage:${JSON.stringify([this.groupBy, this.threadId ?? null, p.since, p.until, p.zone])}`;
+  }
+
   private async run(): Promise<void> {
     const generation = ++this.generation;
     this.cancel = new Cancel();
     const cancel = this.cancel;
     const p = this.period();
+    const key = this.key(p);
     this.state.value = { ...this.state.peek(), status: "loading", error: undefined, canContinue: false };
     for (let read = 0; read < MAX_WINDOWS; read++) {
-      const out = await this.ops.usageGet({ group_by: this.groupBy, ...(this.threadId !== undefined && { thread_id: this.threadId }), timezone: p.zone, since: p.since, until: p.until, limit: GROUP_LIMIT, ...(this.cursor !== undefined && { cursor: this.cursor }) }, { cancel, ...(this.cache ? { retain: { scope: LIST_READ_SCOPE, lease: this.lease } } : {}) });
+      const pageLease = new ReadLease();
+      const out = await this.ops.usageGet({ group_by: this.groupBy, ...(this.threadId !== undefined && { thread_id: this.threadId }), timezone: p.zone, since: p.since, until: p.until, limit: GROUP_LIMIT, ...(this.cursor !== undefined && { cursor: this.cursor }) }, { cancel, ...(this.cache ? { retain: { scope: LIST_READ_SCOPE, lease: pageLease } } : {}) });
+      pageLease.close();
       if (generation !== this.generation) return;
       if (!out.ok) {
         // A cursor doesn't survive an owner restart: continuing can't help, only a new walk can.
@@ -142,7 +167,16 @@ export class UsageWalk {
         return;
       }
       this.state.value = { status: more ? "loading" : "done", groups, coverage, error: undefined, canContinue: false };
-      if (!more) return;
+      if (!more) {
+        this.aggregateKey = key;
+        if (this.cache) {
+          const stored = this.cache.store(LIST_READ_SCOPE, key, this.state.peek(), 0);
+          stored.release();
+          const ref = this.cache.find<WalkState>(LIST_READ_SCOPE, key);
+          if (ref) this.lease.hold(ref as object, () => ref.pin());
+        }
+        return;
+      }
     }
     this.state.value = { ...this.state.peek(), status: "stopped", canContinue: true };
   }

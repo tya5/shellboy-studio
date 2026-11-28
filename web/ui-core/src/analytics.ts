@@ -421,18 +421,43 @@ export function periodTotals(groups: ReadonlyMap<string, UsageGroup>, w: Weights
 }
 
 /** Raw token parts without overlaps. Unknown counters are not zero. */
+export interface RankingTotal {
+  value: number | undefined;
+  lowerBound: boolean;
+  excludedRequests: number;
+}
+
+/** Sums only contributions that are valid lower bounds for a selected visible metric. */
+export function rankingTotal(group: UsageGroup, selected: readonly number[], coverageComplete: boolean): RankingTotal {
+  const parts = rankingParts(group);
+  const applicable = selected.filter(index => index === 2 ? group.summaryRequests > 0 : group.requests > 0);
+  const values = applicable.flatMap(index => parts[index] === undefined ? [] : [parts[index]!]);
+  const value = values.length ? values.reduce((sum, part) => sum + part, 0) : undefined;
+  const incomplete = applicable.some(index => index === 2
+    ? parts[2] === undefined || parts[2] !== undefined && (group.summary.input.unknown > 0 || group.summary.output.unknown > 0)
+    : index === 1 ? parts[1] === undefined || group.conversation.cached.unknown > 0
+    : parts[0] === undefined || group.conversation.input.unknown > 0 || group.conversation.cached.unknown > 0 || group.conversation.output.unknown > 0 || group.unknownPairs > 0);
+  const excludedRequests = applicable.reduce((total, index) => total + (
+    index === 2 ? (group.summaryRequests > 0 && (parts[2] === undefined || group.summary.input.unknown > 0 || group.summary.output.unknown > 0) ? group.summaryRequests : 0)
+    : group.requests > 0 && (index === 1 ? parts[1] === undefined || group.conversation.cached.unknown > 0 : parts[0] === undefined || group.conversation.input.unknown > 0 || group.conversation.cached.unknown > 0 || group.conversation.output.unknown > 0 || group.unknownPairs > 0) ? group.requests : 0
+  ), 0);
+  return { value, lowerBound: incomplete || !coverageComplete, excludedRequests };
+}
+
 export function rankingParts(group: UsageGroup): readonly [number | undefined, number | undefined, number | undefined] {
-  const exact = (s: Sum) => !s.overflow && s.known !== undefined && s.known >= 0 ? s.known : undefined;
+  const exact = (sum: Sum) => !sum.overflow && sum.known !== undefined && sum.known >= 0 ? sum.known : undefined;
   const add = (a: number | undefined, b: number | undefined) =>
     a !== undefined && b !== undefined && Number.isSafeInteger(a + b) ? a + b : undefined;
   const { conversation, summary } = group;
   const input = exact(conversation.input);
   const cached = exact(conversation.cached);
   const pair = input !== undefined && cached !== undefined && cached <= input;
-  const other = pair ? input - cached : input;
-  return [group.requests === 0 ? 0 : add(other, exact(conversation.output)),
-    group.requests === 0 ? 0 : cached,
-    group.summaryRequests === 0 ? 0 : add(exact(summary.input), exact(summary.output))];
+  const uncached = pair ? input - cached : undefined;
+  const output = exact(conversation.output);
+  const other = uncached === undefined ? output : output === undefined ? uncached : add(uncached, output);
+  return [group.requests === 0 ? undefined : other,
+    group.requests === 0 ? undefined : cached,
+    group.summaryRequests === 0 ? undefined : add(exact(summary.input), exact(summary.output))];
 }
 
 const HOUR_MS = 3_600_000;

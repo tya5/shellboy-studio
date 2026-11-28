@@ -387,6 +387,7 @@ export class AppModel {
   constructor(options: AppModelOptions) {
     this.unreadPreferences = options.unreadPreferences;
     this.data = options.data;
+    this.retainedOutputs = new RetainedMap(this.data.retainedBudget, id => this.writeOutput(id), true);
     this.retainedBodies = new RetainedBodies(this.data.retainedBudget);
     this.disposers.push(() => { this.retainedBodies.clear(); this.clearOutputs(); });
     let bodyOwner: string | undefined;
@@ -454,7 +455,6 @@ export class AppModel {
     this.guideRegistration = new GuideRegistration(this.ops);
     this.setup = new ConnectionSetup(this.ops);
     this.embedding = new EmbeddingSetup(this.ops, this.setup);
-    this.retainedOutputs = new RetainedMap(this.data.retainedBudget, id => this.writeOutput(id), true);
     this.ownSendHolds = new RetainedMap(this.data.retainedBudget);
     this.apps = new AppsModel(this.ops);
     this.appFolders = computed(() => recentAppFolders(this.apps.folders.value.names, this.data.threadList.value.items.map((item) => item.cwd)));

@@ -51,11 +51,13 @@ it("ranks by the selected metric and scales only its decorative segments", async
   } finally { f.done(); }
 });
 
-it("keeps known Thread ranks visible when coverage excludes records", async () => {
+it("keeps known Thread ranks visible with a lower-bound value and an exclusion count", async () => {
   const f = await mounted(true);
   try {
-    expect(f.host.querySelector("table[data-compact]")).not.toBeNull();
-    expect(f.host.textContent).toContain("Left out: 1 requests with an unusable start time");
+    const row = [...f.host.querySelectorAll<HTMLTableRowElement>("table tbody tr")].find(candidate => candidate.textContent?.includes("Improve history search"));
+    expect(row).toBeDefined();
+    expect(row?.textContent).toContain("At least");
+    expect(f.host.textContent).toContain(f.model.t.value("analytics.metricExcluded", { n: "1" }));
   } finally { f.done(); }
 });
 
