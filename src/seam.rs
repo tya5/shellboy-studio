@@ -34,6 +34,7 @@ pub fn events_args(after: Option<String>, timeout_ms: u64) -> EventsWaitArgs {
         after,
         thread_ids: Vec::new(),
         timeout_ms,
+        include_output: false,
         #[cfg(feature = "next-shellboy")]
         include_text: true,
         #[cfg(feature = "next-shellboy")]

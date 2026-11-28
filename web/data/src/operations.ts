@@ -485,7 +485,6 @@ export class Operations {
     private readonly cache?: ReadCache,
   ) {}
 
-  /** Reserve a receipt before publishing an in-flight model attempt. */
   /** Client-local reservation only; the bridge replaces it with Core's announced ID. */
   mutationId(): string { return `studio-pending:${this.newId()}`; }
 
@@ -636,11 +635,11 @@ export class Operations {
   }
   /** One field at a time. In particular, cwd and title must be standalone owner calls. */
   setThreadSetting(threadId: string, field: "title" | "cwd" | "agents" | "connection" | "model" | "effort" | "max_tokens" | "auto_compact_at" | "auto_compact_target_percent" | "summary_max_chars" | "spill", value: string): Promise<Outcome<ThreadDetails>> {
-    return this.run("thread.set", { thread_id: threadId, [field]: value }, outcomeDecoder(decodeDetails), { operationId: this.newId() });
+    return this.run("thread.set", { thread_id: threadId, [field]: value }, outcomeDecoder(decodeDetails), {});
   }
   /** Update only model settings for this Thread; owner validates values. */
   setThreadModel(threadId: string, changes: { model?: string; connection?: string; effort?: string; agents?: string; auto_compact_at?: string; max_tokens?: string }): Promise<Outcome<ThreadDetails>> {
-    return this.run("thread.set", { thread_id: threadId, ...changes }, outcomeDecoder(decodeDetails), { operationId: this.newId() });
+    return this.run("thread.set", { thread_id: threadId, ...changes }, outcomeDecoder(decodeDetails), {});
   }
   /** One page of a Thread's family: ancestors, then breadth first. */
   threadBranches(args: ThreadBranchesArgs, read?: ReadOptions): Promise<Outcome<Record<string, unknown>>> {

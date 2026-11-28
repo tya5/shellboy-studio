@@ -1275,7 +1275,7 @@ export class AppModel {
     if (!current?.() || this.selectedId.value !== pending.threadId) return false;
     const receipt = await this.ops.operationGet(pending.operationId);
     if (this.pendingOwnMessage.peek() !== pending || !current() || this.selectedId.value !== pending.threadId) return false;
-    if (!receipt.ok || receipt.value.state !== "completed" || receipt.value.result_uncertain || receipt.value.result_expired) return false;
+    if (!receipt.ok || !receipt.value.current_instance || receipt.value.replay_policy !== "return_saved_outcome" || receipt.value.state !== "completed" || receipt.value.result_uncertain || receipt.value.result_expired) return false;
     const decoded = decodeMessageAccepted(receipt.value.outcome);
     if (!decoded.ok || decoded.value.thread_id !== pending.threadId) return false;
     batch(() => {
@@ -1293,13 +1293,14 @@ export class AppModel {
     const pending = this.pendingOwnMessage.peek();
     if (!pending || (original && original !== pending) || !this.ownSendCurrent?.() || threadId !== pending.threadId || !["failed", "unconfirmed"].includes(pending.phase)) return false;
     if (pending.phase === "unconfirmed" && !pending.operationId.startsWith("studio-pending:")) return false;
-    // Only an uncertain attempt without a Core ID needs a fresh operation identity.
-    const operationId = pending.phase === "unconfirmed" ? this.ops.mutationId() : pending.operationId;
-    return this.deliver(threadId, pending.text, operationId);
+    // A local pending key is not sent to Core; Send again gets a fresh Core ID.
+    return this.deliver(threadId, pending.text, pending.operationId);
   }
 
   discardUnconfirmed(): boolean {
-    if (this.pendingOwnMessage.peek()?.phase !== "unconfirmed") return false;
+    const pending = this.pendingOwnMessage.peek();
+    if (pending?.phase !== "unconfirmed") return false;
+    this.releaseOwnSends([pending.operationId]);
     batch(() => {
       this.pendingOwnMessage.value = undefined;
       this.sendState.value = { kind: "idle" };
@@ -1382,7 +1383,7 @@ export class AppModel {
     this.ownSendCapacityReason.value=false;
     const owner = this.data.owner.peek(), scope = "history";
     if (owner.state !== "connected") return false;
-    const reservationId = operationId;
+    const reservationId = [...this.ownSendReceiptIds].find(([, receipt]) => receipt === operationId)?.[0] ?? operationId;
     if (!old) {
       const release = this.ownSendHolds.pin(operationId);
       if (!this.ownSendHolds.set(operationId, release, 512 + retainedStringBytes(threadId) + retainedStringBytes(operationId) + retainedStringBytes(text))) {
@@ -1419,11 +1420,6 @@ export class AppModel {
       this.pendingOwnMessage.value = originalPlainOperation;
     });
     if (!current() || this.pendingOwnMessage.peek() !== originalPlainOperation) return false;
-    if (!out.ok && out.error.kind === "unconfirmed" && out.error.operationId && out.error.operationId !== operationId) {
-      operationId = out.error.operationId;
-      originalPlainOperation = { ...originalPlainOperation!, operationId };
-      this.pendingOwnMessage.value = originalPlainOperation;
-    }
     if (out.ok && out.value.thread_id === threadId) {
       const accepted = originalPlainOperation;
       batch(() => {

@@ -161,10 +161,7 @@ pub async fn run_with_guide<O: Owner>(
             } else {
                 OwnerEvent::Connected
             };
-            Some((
-                connected(instance.clone()),
-                event,
-            ))
+            Some((connected(instance.clone()), event))
         } else {
             None
         };

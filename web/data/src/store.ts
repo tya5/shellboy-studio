@@ -134,7 +134,7 @@ export interface ThreadHandle extends Handle {
 export interface DataOptions {
   transport: Transport;
   retainedBudget: RetainedBudget;
-  /** UUID v4 source for operation ids. Defaults to `crypto.randomUUID`. */
+  /** UUID source for client-local pending keys. Defaults to `crypto.randomUUID`. */
   newId?: () => string;
   /** When live text is shown: called once per burst of frames. The app passes an animation frame. */
   schedule?: Schedule;
@@ -339,7 +339,7 @@ export class ShellboyData {
     this.link = new Link(options.transport);
     this.schedule = options.schedule ?? microtaskSchedule;
     const newId = options.newId ?? defaultNewId;
-    this.operations = new Operations(this.link, () => withInstance(this.ownerSig.peek(), newId()), () => this.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW), this.reads);
+    this.operations = new Operations(this.link, newId, () => this.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW), this.reads);
     this.refresher = new Refresher((key, onSent) => this.read(key, onSent));
     this.connection = this.link.connection;
     this.failedAttempts = this.link.failedAttempts;
@@ -1314,11 +1314,6 @@ function listArgs(filter: ListFilter): ThreadListArgs {
     ...(!constrained ? { order: "created" as const } : {}),
     limit: PAGE_LIMIT,
   };
-}
-
-/** Client-only key for retaining an in-flight mutation draft; never sent to Core. */
-function withInstance(_owner: OwnerView, id: string): string {
-  return id.startsWith("studio-pending:") ? id : `studio-pending:${id}`;
 }
 
 function defaultNewId(): string {

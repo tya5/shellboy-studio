@@ -447,16 +447,25 @@ fn handle_frame<O: Owner>(
                         error: None,
                     },
                     Err(api) => {
-                        let uncertain = api.details.as_ref().and_then(|details| details.get("request_may_have_been_applied")).and_then(Value::as_bool) == Some(true);
+                        let uncertain = api
+                            .details
+                            .as_ref()
+                            .and_then(|details| details.get("request_may_have_been_applied"))
+                            .and_then(Value::as_bool)
+                            == Some(true);
                         result_error(
                             id,
                             BridgeError {
-                                code: if uncertain { "owner_call_unconfirmed" } else { "owner_call_failed" },
+                                code: if uncertain {
+                                    "owner_call_unconfirmed"
+                                } else {
+                                    "owner_call_failed"
+                                },
                                 message: api.message.clone(),
                                 owner_error: Some(Box::new(api)),
                             },
                         )
-                    },
+                    }
                 };
                 let _ = tx.send(frame).await;
             });

@@ -158,17 +158,11 @@ async fn a_new_owner_instance_is_reported_as_restarted() {
     })
     .await;
     let _ = hub.take(&tab);
-    tx.send(unreachable_owner()).unwrap();
-    until("unreachable seen", || {
-        matches!(hub.owner_state(), OwnerState::Unreachable)
-    })
-    .await;
     tx.send(events("inst2", "baseline", "d1", &[], false))
         .unwrap();
-    until("reconnected", || {
-        matches!(hub.owner_state(), OwnerState::Connected { .. })
-    })
-    .await;
+    until("new Welcome on successful wait", || {
+        matches!(hub.owner_state(), OwnerState::Connected { info } if info.instance_id.as_deref() == Some("inst2"))
+    }).await;
     let (pending, state) = hub.take(&tab);
     assert_eq!(pending.owner, Some(OwnerEvent::Restarted));
     assert!(pending.resync);
@@ -280,8 +274,8 @@ mod live_text {
     use serde_json::Value;
     use shellboy_studio::live::Out;
 
-    fn text(status: &str, cursor: &str, live: Value, more: bool) -> Reply {
-        ok(
+    fn text(status: &str, cursor: &str, live: Value, more: bool) -> EventReply {
+        event_reply(
             "inst1",
             json!({"status": status, "cursor": cursor, "changes": [], "more": more, "config_changed": false, "live_text": live}),
         )
@@ -384,7 +378,7 @@ mod live_text {
         let cancel = start_loop(owner.clone(), hub.clone());
         tx.send(text("baseline", "b", json!([]), false)).unwrap();
         let _ = drain_initial_resync(&owner, &hub, &tab).await;
-        tx.send(ok("inst1", json!({"status":"text","cursor":"c","changes":[],"more":false,"config_changed":false,
+        tx.send(event_reply("inst1", json!({"status":"text","cursor":"c","changes":[],"more":false,"config_changed":false,
             "attempt_ends":[{"thread_id":"t1","attempt_id":"r0","outcome":"not_adopted","seq":2}],
             "live_text":[{"thread_id":"t1","attempt_id":"r1","input_through_node_id":"p","gap":false,"deltas":[delta(0,"next")]}]}))).unwrap();
         until("3 polls", || owner.event_args.lock().unwrap().len() == 3).await;
@@ -479,8 +473,15 @@ mod guide_startup {
         fail: bool,
     }
     impl Owner for ConfigGate {
-        async fn owner_facts(&self) -> Option<(String, String)> {
-            self.inner.owner_facts().await
+        async fn call_with_welcome(
+            &self,
+            command: Command,
+            operation_id: Option<String>,
+            origin: Option<Origin>,
+        ) -> EventReply {
+            self.inner
+                .call_with_welcome(command, operation_id, origin)
+                .await
         }
 
         async fn call(

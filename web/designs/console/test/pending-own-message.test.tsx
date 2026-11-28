@@ -112,6 +112,32 @@ it("shows mixed partial prose as unavailable without a dead body action", async 
  }finally{render(null,host);host.remove();f.model.dispose();f.data.stop();}
 });
 
+it('keeps a lost-announcement draft and sends it again only on explicit action', async () => {
+ const f = await fixtureModel({ route:'conversation', threadId:'lead', announceMutations:false });
+ try {
+  const initial = f.model.send('Draft retained across a lost announcement');
+  const first = f.t.calls('message.send').at(-1)!;
+  f.db.answered.add(first.id);
+  const owner = f.data.owner.peek();
+  if (owner.state !== "connected") throw new Error("Expected connected fixture owner");
+  f.t.drop();
+  expect(await initial).toBe(false);
+  f.t.open();
+  f.t.push({t:'hello',bridge_version:'0.0.1',data_dir:'/temp/owner-a',owner});
+  await settle(f.t,f.db);
+  expect(f.model.pendingOwnMessage.peek()?.text).toBe('Draft retained across a lost announcement');
+  expect(f.t.calls('message.send')).toHaveLength(1);
+  const explicit = f.model.resend();
+  const next = f.t.calls('message.send').at(-1)!;
+  expect(next.id).not.toBe(first.id);
+  expect(next).not.toHaveProperty('operation_id');
+  f.t.announce(next.id, 'core-new-attempt');
+  f.t.ok(next.id,{message_id:'new-accepted',thread_id:'lead'});
+  expect(await explicit).toBe(true);
+  expect(f.model.pendingOwnMessage.peek()).toBeUndefined();
+ } finally { f.model.dispose(); f.data.stop(); }
+});
+
 for(const outcome of ['ack first','late ACK','late error','lost ACK'] as const)it(`saved operation retires the mounted send: ${outcome}`,async()=>{
  let rows:HistoryItem[]=[];
  const f=await fixtureModel({capabilities:['history.window'],configure(db){

@@ -1,7 +1,7 @@
 // One shared bridge connection: call correlation, a bounded call scheduler, frame fan-out.
 // No view logic here; the store (store.ts) interprets frames.
 import { signal, type ReadonlySignal } from "@preact/signals-core";
-import { fromApiError, fromBridgeError, type OpError } from "./errors";
+import { fromBridgeError, type OpError } from "./errors";
 import type { ClientFrame, OwnerResponse, ServerFrame } from "./protocol";
 import type { Transport } from "./transport";
 
@@ -205,16 +205,7 @@ export class Link {
     if (!p) return; // cancelled or unknown: discard
     this.inFlight.delete(frame.id);
     this.waiting.delete(frame.id);
-    if (frame.error) {
-      const api = frame.error.owner_error;
-      const details = api?.details;
-      const uncertain = api && details && typeof details === "object" && "request_may_have_been_applied" in details && details.request_may_have_been_applied === true;
-      const operationId = details && typeof details === "object" && "operation_id" in details && typeof details.operation_id === "string" ? details.operation_id : p.operationId;
-      const error = uncertain && api
-        ? { kind: "unconfirmed" as const, message: api.message, ...(operationId ? { operationId } : {}) }
-        : fromBridgeError(frame.error);
-      p.resolve({ ok: false, error });
-    }
+    if (frame.error) p.resolve({ ok: false, error: fromBridgeError(frame.error, p.operationId) });
     else if (frame.response) p.resolve({ ok: true, response: frame.response });
     else
       p.resolve({

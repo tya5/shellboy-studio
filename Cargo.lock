@@ -2977,7 +2977,7 @@ dependencies = [
 [[package]]
 name = "shellboy"
 version = "0.17.0"
-source = "git+https://github.com/tya5/shellboy?rev=3a2d5f2#3a2d5f27f872f55c8e79d42a0c4775ca899def26"
+source = "git+https://github.com/tya5/shellboy?rev=41f9f9d88fde7e71139ebfcd40f76c58318517bf#41f9f9d88fde7e71139ebfcd40f76c58318517bf"
 dependencies = [
  "arboard",
  "base64 0.23.1",

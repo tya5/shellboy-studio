@@ -476,10 +476,7 @@ mod tests {
         assert_eq!(start, OwnerState::Unreachable);
         hub.watch(&a, vec!["t1".into()], true).unwrap();
         hub.hint(["t1"]);
-        hub.set_owner(
-            connected(Some("i".into())),
-            OwnerEvent::Connected,
-        );
+        hub.set_owner(connected(Some("i".into())), OwnerEvent::Connected);
         hub.set_owner(OwnerState::Unreachable, OwnerEvent::Unreachable);
         hub.apply_events(
             None,
