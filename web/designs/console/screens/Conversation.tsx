@@ -1,5 +1,6 @@
 import { HistoryBodies } from "../../../ui-core/src/history-bodies";
 import { ClockElapsed, useClockText } from "./clock-display";
+import { PanelSection } from "./PanelSection";
 import { SchedulePanel } from "./SchedulePanel";
 import { OwnerDiagnostic } from "./OwnerDiagnostic";
 import { ReplyAnnouncement } from "./ReplyAnnouncement";
@@ -711,21 +712,20 @@ function PanelActivity({ model, visible }: { model: AppModel; visible: boolean }
   const selected = model.panelOpener.value.work;
   const runId = model.details.value?.run_id;
   const runStopAvailable = !!runId;
-  // Empty Running/Pending line from the work resource: first read in flight shows loading, a complete settled empty read shows None,
-  // a partial or stale snapshot shows neither (the partial and stale notes below say why), and a refresh in flight keeps the snapshot.
   const resource = model.handle.value?.work.value;
-  const workEmpty = work.partial || resource?.stale ? null : resource?.value === undefined ? resource?.loading ? <p class="caption muted" role="status">{t("common.loading")}</p> : null : <p class="caption muted">{t("schedule.none")}</p>;
   return <div class="panel-list" data-panel-list="work">
     {activitySections.map(section => {
       if (section.key === "service" || section.key === "schedule") {
         const kind = section.kind;
-        return model.handle.value ? <SchedulePanel key={`${model.handle.value.threadId}:${kind}`} model={model} kind={kind} open={(id, opener) => model.openInPanel({ kind, id }, panelFocusReturn(opener), true)} /> : null;
+        return <SchedulePanel key={`${model.handle.value?.threadId}:${kind}`} model={model} kind={kind} open={(id, opener) => model.openInPanel({ kind, id }, panelFocusReturn(opener), true)} />;
       }
       const rows = work[section.key];
       const showRunStop = section.key === "running" && runStopAvailable;
-      return <section key={section.key}>{showRunStop
-        ? <ListDivider label={t(section.label)} count={rows.length} action={<Button variant="stop" onClick={event => { const targetRunId = model.details.value?.run_id; if (targetRunId) setRunStopConfirm({ runId: targetRunId, opener: event.currentTarget }); }}>{t("action.stopEverything")}</Button>} description={t("action.stopEverythingDescription")} />
-        : <ListDivider label={t(section.label)} count={rows.length} />}{rows.map(row => {
+      return <PanelSection key={section.key} label={t(section.label)} count={rows.length} resource={resource} partial={work.partial}
+        loadingLabel={t("common.loading")} emptyLabel={t("schedule.none")}
+        action={showRunStop ? <Button variant="stop" onClick={event => { const targetRunId = model.details.value?.run_id; if (targetRunId) setRunStopConfirm({ runId: targetRunId, opener: event.currentTarget }); }}>{t("action.stopEverything")}</Button> : undefined}
+        description={showRunStop ? t("action.stopEverythingDescription") : undefined}>
+        {rows.map(row => {
         const state = row.state === "accepted" ? t("work.accepted") : t("work.held");
         const command = section.kind === "step" ? row.command : undefined;
         // The Work projection already uses toolLabel for the owner description.
@@ -743,7 +743,7 @@ function PanelActivity({ model, visible }: { model: AppModel; visible: boolean }
           actions={section.kind === "message" ? [panelCancel(model, row.id)] : shellRunning ? shellActionEntries(model, row.id, command ?? row.label, requestStop, placement !== "foreground") : undefined} error={panelOperationError(model, row.id)}>
           {placement ? <StatusMark shell status="running" label={t(`work.${placement}`)} /> : null}
         </ListRow>;
-      })}{rows.length ? null : workEmpty}</section>;
+      })}</PanelSection>;
     })}
     {work.partial ? <div class="caption muted">{t("work.partial")}</div> : null}
     {resource?.stale ? <div class="caption muted" data-work-stale="">{t("work.stale")}{resource?.error ? ` ${t("common.readError", { message: resource.error.message })}` : ""}</div> : null}

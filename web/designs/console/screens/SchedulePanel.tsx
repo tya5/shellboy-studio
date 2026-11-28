@@ -5,7 +5,7 @@ import { activityStatusLabel } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { Icon } from "../system/components/Icon";
 import { KeyValue } from "../system/components/KeyValue";
-import { ListDivider } from "../system/components/ListDivider";
+import { PanelSection } from "./PanelSection";
 import { ListRow } from "../system/components/ListRow";
 import { LogBlock } from "../system/components/LogBlock";
 import { StatusMark } from "../system/components/StatusMark";
@@ -34,8 +34,8 @@ export function SchedulePanel({ model, kind, open, detailId }: {
   const [feedback, setNotice] = useState<{ id: string; key: "schedule.unconfirmed" | "schedule.failed" }>();
   const busy = useRef<string>();
   const [pending, setPending] = useState<string>();
-  if (!handle || !resource) return null;
   const current = (id: string) => {
+    if (!handle) return;
     const facts = handle.definitions[kind].peek();
     return model.handle.peek() === handle && model.data.owner.peek().state === "connected" && !facts.stale && !facts.loading && !facts.error ? facts.value?.get(id) : undefined;
   };
@@ -64,18 +64,29 @@ export function SchedulePanel({ model, kind, open, detailId }: {
       {kind === "schedule" ? <ScheduleControl remove><Button variant="ghost" icon={compact} label={t("schedule.removeNamed", { name: nameOf(row) })} disabled={disabled} onClick={event => setConfirm({ id: row.id, opener: event.currentTarget })}><Icon role="action.delete" size="small" />{compact ? null : t("schedule.remove")}</Button></ScheduleControl> : null}
     </>;
   };
-  const detail = detailId ? resource.value?.get(detailId) : undefined;
-  const target = confirm ? resource.value?.get(confirm.id) : undefined;
+  const detail = detailId ? resource?.value?.get(detailId) : undefined;
+  const target = confirm ? resource?.value?.get(confirm.id) : undefined;
   const title = t(kind === "schedule" ? "schedule.heading" : "service.heading");
-  const load = resource.loading && resource.value === undefined ? t("common.loading") : resource.stale ? t("schedule.stale") : undefined;
-  return <ScheduleLayout>
-    {open ? <ListDivider label={title} count={resource.value?.size} /> : null}
-    {load ? <p class="caption muted" role="status">{load}</p> : null}
-    {feedback ? <p role="alert">{t(feedback.key)}</p> : null}
-    {open ? [...resource.value?.values() ?? []].map(row => <ScheduleRow key={row.id} kind={kind}>
+  const notice = feedback ? <p role="alert">{t(feedback.key)}</p> : null;
+  const confirmation = confirm ? <WorkSheet open role="alertdialog" dismissOnOutside={false} focusCloseOnOpen title={t("schedule.confirm")} closeLabel={t("threadSettings.cancel")} getReturnFocusTarget={() => confirm.opener.isConnected ? confirm.opener : null} onClose={() => setConfirm(undefined)}>
+    <p>{target ? t("schedule.removeCopy", { name: nameOf(target) }) : t("schedule.none")}</p>
+    <Button variant="warn" disabled={!target || !current(target.id) || pending !== undefined} onClick={() => { if (target && current(target.id) === target) { setConfirm(undefined); void act(target, "remove"); } }}>{t("schedule.remove")}</Button>
+  </WorkSheet> : null;
+  if (open) return <PanelSection className="schedule-section" label={title} count={resource?.value?.size} resource={resource}
+    loadingLabel={t("common.loading")} emptyLabel={t("schedule.none")} staleLabel={t("schedule.stale")}>
+    {notice}
+    {[...resource?.value?.values() ?? []].map(row => <ScheduleRow key={row.id} kind={kind}>
       <ListRow id={row.id} title={nameOf(row)} subtitle={kind === "schedule" ? time(row.next, true) : state(row)} onSelect={opener => open(row.id, opener)}>{status(row, false)}</ListRow>
       {controls(row, true)}
-    </ScheduleRow>) : detail ? <ScheduleDetailLayout>
+    </ScheduleRow>)}
+    {confirmation}
+  </PanelSection>;
+  if (!resource) return null;
+  const load = resource.stale ? t("schedule.stale") : resource.loading && resource.value === undefined ? t("common.loading") : undefined;
+  return <ScheduleLayout>
+    {load ? <p class="caption muted" role="status">{load}</p> : null}
+    {notice}
+    {detail ? <ScheduleDetailLayout>
       <h3>{nameOf(detail)}</h3>
       <KeyValue rows={[
         { key: t("schedule.kind"), value: t(kind === "service" ? "service.heading" : detail.cron ? "schedule.cron" : "schedule.once") },
@@ -88,11 +99,6 @@ export function SchedulePanel({ model, kind, open, detailId }: {
       {detail.latest?.output ? <><h4>{t("schedule.output")}</h4><LogBlock text={detail.latest.output} boxed /></> : null}
       <ScheduleActions>{controls(detail, false)}</ScheduleActions>
     </ScheduleDetailLayout> : !load ? <p class="muted caption">{t("schedule.gone")}</p> : null}
-    {open && resource.value?.size === 0 && !load ? <p class="caption muted">{t("schedule.none")}</p> : null}
-    {open && kind === "schedule" && resource.value?.size ? <p class="caption muted">{t("schedule.onceNote")}</p> : null}
-    {confirm ? <WorkSheet open role="alertdialog" dismissOnOutside={false} focusCloseOnOpen title={t("schedule.confirm")} closeLabel={t("threadSettings.cancel")} getReturnFocusTarget={() => confirm.opener.isConnected ? confirm.opener : null} onClose={() => setConfirm(undefined)}>
-      <p>{target ? t("schedule.removeCopy", { name: nameOf(target) }) : t("schedule.none")}</p>
-      <Button variant="warn" disabled={!target || !current(target.id) || pending !== undefined} onClick={() => { if (target && current(target.id) === target) { setConfirm(undefined); void act(target, "remove"); } }}>{t("schedule.remove")}</Button>
-    </WorkSheet> : null}
+    {confirmation}
   </ScheduleLayout>;
 }

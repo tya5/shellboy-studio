@@ -223,6 +223,7 @@ describe('right panel purpose',()=>{
    const sections=[...list.querySelectorAll('section')];
    const heads=sections.map(section=>section.querySelector('.group-label')?.textContent??'');
    expect(order.map(label=>heads.findIndex(head=>head.includes(label)))).toEqual([0,1,2,3]);
+   expect(list.textContent).not.toContain('Finished one-shot schedules disappear here.');
    const hasRows=[state.running,false,state.services,state.schedules];
    const rowsIn=[
     (section:Element)=>section.querySelector('[data-panel-row-id="shell-running"]'),
