@@ -127,6 +127,11 @@ it('publishes typed receipt acceptance while canonical History is still held', a
   await flush();
   expect(f.model.ownMutationRows(f.model.ownMutationScope())).toMatchObject([
    {operationId:key,receiptId:id,text:'Held until canonical History',phase:'accepted',heldAtAcceptance:{hint:'Held by the owner'}}]);
+  const owner = f.data.owner.peek();
+  if (owner.state !== 'connected') throw new Error('Expected connected owner');
+  f.t.push({t:'owner', event:'connected', owner:{...owner, info:{...owner.info, version:'fixture-refresh'}}});
+  await settle(f.t,f.db);
+  expect(f.model.ownMutationRows(f.model.ownMutationScope())).toMatchObject([{operationId:key,phase:'accepted'}]);
   expect(f.t.calls('message.send')).toHaveLength(1);
  } finally { f.model.dispose(); f.data.stop(); }
 });
