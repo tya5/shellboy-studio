@@ -297,23 +297,6 @@ describe("resync, restart and loss", () => {
     expect(h.detail.value.value).toMatchObject({ thread_id: "a" });
   });
 
-  it("reissues a still-observed History bucket after a Thread hint", async () => {
-    const { t, data, db } = await setup({ capabilities: ["history.window"] });
-    db.details.a = details("a");
-    const h = mustOpen(data.openThread("a", nextOrdinal()));
-    const pending = h.readWindow({ ordinal: 0, before: 0, after: 0 }, new Cancel());
-    await flush();
-    const held = t.calls("history.window")[0]!;
-    t.push({ t: "changed", thread_ids: ["a"], list: false, config_changed: false });
-    t.ok(held.id, { thread_id: "a", revision: 1, total: 0, items: [] });
-    await flush();
-    const replacement = t.calls("history.window").slice(1);
-    expect(replacement.map(call => call.args)).toEqual([held.args]);
-    t.ok(replacement[0]!.id, { thread_id: "a", revision: 2, total: 0, items: [] });
-    expect(await pending).toMatchObject({ ok: true, value: { revision: 2 } });
-    h.close();
-  });
-
   it("closing a Thread drops its late read results and queued reads", async () => {
     const { t, data, db } = await setup({ capabilities: ["history.window", "thread.tags"] });
     db.details.a = details("a");
@@ -729,7 +712,10 @@ describe("the Thread list stays bounded however many Threads exist", () => {
     db.threads.old = summary("old");
     const sidebar = data.trackThreadList();
     await flush();
-    const first = t.calls("thread.list").find(call => JSON.stringify(call.args) === JSON.stringify({ order: "created", limit: PAGE_LIMIT }))!;
+    const first = t.calls("thread.list").find(call => {
+      const args = call.args as { archived?: string; state?: string; cursor?: string; thread_ids?: string[] };
+      return !args.archived && !args.state && !args.cursor && !args.thread_ids;
+    })!;
     db.answered.add(first.id);
     delete db.threads.old;
     db.threads.fresh = summary("fresh");
@@ -739,6 +725,40 @@ describe("the Thread list stays bounded however many Threads exist", () => {
     t.ok(first.id, { items: [summary("old")] });
     await settle(t, db);
     expect(data.threadList.value.items.map(row => row.thread_id)).toEqual(["fresh"]);
+    sidebar.close();
+  });
+  it.each(["Main", "Archive"])("keeps accepted %s Show more across a list-only hint", async band => {
+    const { data, t, db } = await setup();
+    const answer = db.answer.bind(db);
+    const archive = band === "Archive";
+    const isBand = (call: ReturnType<typeof t.calls>[number]) => {
+      const args = call.args as { archived?: string; state?: string; thread_ids?: string[] };
+      return call.command === "thread.list" && !args.state && !args.thread_ids && (archive ? args.archived === "only" : !args.archived);
+    };
+    let refreshed = false;
+    db.answer = call => {
+      if (!isBand(call)) return answer(call);
+      const { cursor } = call.args as { cursor?: string };
+      const next = refreshed ? "fresh-cursor" : "old-cursor";
+      return cursor === undefined ? { ok: true, result: { items: [summary("first")], next_cursor: next } }
+        : cursor === next ? { ok: true, result: { items: [summary("second")] } }
+        : { ok: false, code: "cursor_expired" };
+    };
+    const sidebar = data.trackThreadList();
+    await settle(t, db);
+    const state = archive ? data.archivedList : data.threadList;
+    expect(state.value.items.map(row => row.thread_id)).toEqual(["first"]);
+    const more = archive ? data.loadMoreArchived() : data.loadMoreThreads();
+    await flush();
+    const held = t.calls("thread.list").filter(isBand).at(-1)!;
+    db.answered.add(held.id);
+    refreshed = true;
+    t.push({ t: "changed", list: true, config_changed: false, thread_ids: [] });
+    await settle(t, db);
+    expect(state.value.items.map(row => row.thread_id)).toEqual(["first", "second"]);
+    t.ok(held.id, { items: [summary("obsolete")] });
+    await more;
+    expect(state.value.items.map(row => row.thread_id)).toEqual(["first", "second"]);
     sidebar.close();
   });
   it("a hint refreshes the loaded prefix without adding more pages", async () => {

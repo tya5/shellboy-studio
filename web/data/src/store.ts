@@ -81,6 +81,7 @@ interface ThreadListState extends PagedState<string> {
 /** One paged `thread.list` read into the row cache: the sidebar's All list or its Archive band. */
 interface ListPages {
   depth: number;
+  moreFor?: Readonly<ListFilter>;
   displayed: ReadLease[];
   readonly state: Signal<ThreadListState>;
   gen: number;
@@ -448,6 +449,7 @@ export class ShellboyData {
   }
 
   private retireList(target: ListPages): void {
+    target.moreFor = undefined;
     target.cancel?.cancel();
     target.state.value = { ...emptyPaged(), filter: target.state.peek().filter };
     for (const lease of target.displayed.splice(0)) lease.close();
@@ -516,7 +518,8 @@ export class ShellboyData {
 
   private loadMore(target: ListPages): Promise<void> {
     const state = target.state.peek();
-    if (!state.nextCursor || state.loading || state.loadingMore) return Promise.resolve();
+    if (!state.filter || !state.nextCursor || state.loading || state.loadingMore) return Promise.resolve();
+    target.moreFor = state.filter;
     return this.readList(target, undefined, false, state.stale ? undefined : state.nextCursor);
   }
 
@@ -599,17 +602,13 @@ export class ShellboyData {
       readWindow: async (args, cancel) => {
         if (e.closed || e.paused) return Promise.resolve({ ok: false, error: { kind: "cancelled", message: "thread is not being read" } });
         if (!this.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW)) return Promise.resolve({ ok: false, error: { kind: "invalid_response", message: "owner does not advertise history.window" } });
-        const epoch = e.live.epoch, readEpoch = this.readQualificationEpoch;
-        const current = () => !closed && !e.closed && !e.paused && !cancel.cancelled && epoch === e.live.epoch && readEpoch === this.readQualificationEpoch && this.canRead();
-        while (current()) {
-          const hint = e.historyHint;
-          const out = await this.operations.historyWindow({ thread_id: threadId, ...args }, { cancel });
-          if (!current()) break;
-          if (hint !== e.historyHint) continue;
-          if (!out.ok || out.value.thread_id === threadId) return out;
-          return { ok: false, error: { kind: "cancelled", message: "window Thread mismatch" } };
+        const epoch = e.live.epoch, readEpoch = this.readQualificationEpoch, hint = e.historyHint;
+        const out = await this.operations.historyWindow({ thread_id: threadId, ...args }, { cancel });
+        if (hint !== e.historyHint || closed || e.closed || e.paused || cancel.cancelled || epoch !== e.live.epoch || readEpoch !== this.readQualificationEpoch || !this.canRead()) {
+          return { ok: false, error: { kind: "cancelled", message: "window owner changed" } };
         }
-        return { ok: false, error: { kind: "cancelled", message: "window owner changed" } };
+        if (out.ok && out.value.thread_id !== threadId) return { ok: false, error: { kind: "cancelled", message: "window Thread mismatch" } };
+        return out;
       },
       cancelReads: () => batch(() => { e.live.advanceEpoch(); e.cancel.cancel(); }),
       refresh: () => { this.invalidateThreadReads(threadId); return this.requestThread(threadId); },
@@ -1119,8 +1118,10 @@ export class ShellboyData {
     if (!this.listRefs || !filter) return;
     target.cancel?.cancel();
     const previous = target.state.peek(), sameScope = previous.filter === filter;
-    const shape = shapeOnly && sameScope && previous.loaded;
-    const limit = append || shapeOnly || !sameScope ? 1 : target.depth;
+    if (target.moreFor !== filter) target.moreFor = undefined;
+    const more = target.moreFor === filter;
+    const shape = shapeOnly && sameScope && previous.loaded && !more;
+    const limit = append || shape || !sameScope ? 1 : target.depth + Number(more);
     const cancel = target.cancel = new Cancel();
     const pages: ReadLease[] = [];
     const off = cancel.add(() => { for (const page of pages) page.close(); });
@@ -1137,6 +1138,7 @@ export class ShellboyData {
         if (!current()) return;
         cursor = out.ok ? out.value.next_cursor : undefined;
         if (!out.ok || cursor !== undefined && seen.has(cursor)) {
+          if (out.ok || out.error.kind !== "cancelled") target.moreFor = undefined;
           target.state.value = { ...previous, loading: false, loadingMore: false, stale: previous.loaded,
             error: out.ok ? { kind: "owner", code: "invalid_cursor", message: "Thread continuation did not advance" } : out.error.kind === "cancelled" ? undefined : out.error };
           return;
@@ -1148,6 +1150,7 @@ export class ShellboyData {
         const index = append ? target.displayed.length : 0;
         const replaced = target.displayed.splice(index, append ? 0 : shape ? 1 : target.displayed.length, ...pages);
         pages.length = 0;
+        target.moreFor = undefined;
         if (!shape) target.depth = append ? target.depth + depth : depth;
         const fresh = items.map(row => row.thread_id);
         const ids = append ? [...new Set([...previous.items, ...fresh])] : shape ? [...new Set([...fresh, ...previous.items])] : fresh;
