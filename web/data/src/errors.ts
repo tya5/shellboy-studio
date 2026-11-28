@@ -6,7 +6,7 @@ export type OpError =
   | { kind: "not_connected"; message: string }
   /** A read was sent and the socket closed before the reply. Re-read. */
   | { kind: "connection_lost"; message: string }
-  /** A mutation was sent and the reply is lost. Check `operation.get` or retry with the same operationId. */
+  /** A mutation was sent and the reply is lost. Check `operation.get` if Link knows the ID. */
   | { kind: "unconfirmed"; message: string; operationId?: string }
   /** The data layer's own queue bound or the bridge's `busy`; retry on user action. */
   | { kind: "busy"; message: string }
@@ -47,8 +47,7 @@ export function fromBridgeError(e: BridgeError, announcedOperationId?: string): 
   if (e.owner_error) {
     const details = e.owner_error.details;
     if (e.code === "owner_call_unconfirmed" || (details && typeof details === "object" && "request_may_have_been_applied" in details && details.request_may_have_been_applied === true)) {
-      const facts = details as Record<string, unknown>;
-      const operationId = typeof facts.operation_id === "string" ? facts.operation_id : announcedOperationId;
+      const operationId = announcedOperationId;
       return { kind: "unconfirmed", message: e.owner_error.message, ...(operationId ? { operationId } : {}) };
     }
     return fromApiError(e.owner_error);

@@ -142,6 +142,9 @@ pub fn access(command: &Command) -> Access {
         | Command::ContextGet(..)
         | Command::ContextSet(..)
         | Command::ContextRemove(..)
+        | Command::DraftList(..)
+        | Command::OperationCancel(..)
+        | Command::AttachmentReload(..)
         | Command::ArtifactRead(..) => Access::Denied,
     }
 }

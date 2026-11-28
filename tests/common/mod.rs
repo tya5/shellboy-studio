@@ -19,6 +19,7 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 pub type Reply = Result<Response<Value>, ApiError>;
+pub type EventReply = Result<(shellboy::ipc::Welcome, Response<Value>), ApiError>;
 
 pub fn ok(instance: &str, result: Value) -> Reply {
     Ok(Response::success(
@@ -32,7 +33,13 @@ pub fn ok_reply(result: Value) -> Option<Reply> {
     Some(ok("inst1", result))
 }
 
-pub fn events(instance: &str, status: &str, cursor: &str, changes: &[&str], more: bool) -> Reply {
+pub fn events(
+    instance: &str,
+    status: &str,
+    cursor: &str,
+    changes: &[&str],
+    more: bool,
+) -> EventReply {
     events_with_config(instance, status, cursor, changes, more, false)
 }
 
@@ -43,19 +50,32 @@ pub fn events_with_config(
     changes: &[&str],
     more: bool,
     config_changed: bool,
-) -> Reply {
+) -> EventReply {
     let changes: Vec<Value> = changes
         .iter()
         .enumerate()
         .map(|(i, t)| json!({"thread_id": t, "seq": i + 1}))
         .collect();
-    ok(
+    event_reply(
         instance,
         json!({"status": status, "cursor": cursor, "changes": changes, "more": more, "config_changed": config_changed}),
     )
 }
 
-pub fn unreachable_owner() -> Reply {
+pub fn event_reply(instance: &str, result: Value) -> EventReply {
+    Ok((
+        shellboy::ipc::Welcome {
+            protocol_version: shellboy::protocol::PROTOCOL_VERSION,
+            instance_id: instance.into(),
+            operation_epoch: format!("{instance}.0"),
+            capabilities: Vec::new(),
+            owner_version: None,
+        },
+        ok("response-is-not-owner-identity", result)?,
+    ))
+}
+
+pub fn unreachable_owner() -> EventReply {
     Err(ApiError::new(
         shellboy::protocol::ErrorCode::AppNotRunning,
         "no owner",
@@ -65,7 +85,7 @@ pub fn unreachable_owner() -> Reply {
 type Handler = dyn Fn(&Command) -> Option<Reply> + Send + Sync;
 
 pub struct MockOwner {
-    events_rx: tokio::sync::Mutex<mpsc::UnboundedReceiver<Reply>>,
+    events_rx: tokio::sync::Mutex<mpsc::UnboundedReceiver<EventReply>>,
     pub event_args: Mutex<Vec<EventsWaitArgs>>,
     pub other_calls: Mutex<Vec<Command>>,
     handler: Box<Handler>,
@@ -73,14 +93,14 @@ pub struct MockOwner {
 
 pub fn mock(
     handler: impl Fn(&Command) -> Option<Value> + Send + Sync + 'static,
-) -> (Arc<MockOwner>, mpsc::UnboundedSender<Reply>) {
+) -> (Arc<MockOwner>, mpsc::UnboundedSender<EventReply>) {
     mock_replies(move |command| handler(command).map(|result| ok("inst1", result)))
 }
 
 /// Like `mock`, but the handler may answer with an owner error as well as a result.
 pub fn mock_replies(
     handler: impl Fn(&Command) -> Option<Reply> + Send + Sync + 'static,
-) -> (Arc<MockOwner>, mpsc::UnboundedSender<Reply>) {
+) -> (Arc<MockOwner>, mpsc::UnboundedSender<EventReply>) {
     let (tx, rx) = mpsc::unbounded_channel();
     (
         Arc::new(MockOwner {
@@ -100,14 +120,15 @@ impl Owner for MockOwner {
         operation_id: Option<String>,
         origin: Option<Origin>,
     ) -> Result<(shellboy::ipc::Welcome, Response<Value>), ApiError> {
-        let response = self.call(command, operation_id, origin).await?;
-        Ok((shellboy::ipc::Welcome {
-            protocol_version: shellboy::protocol::PROTOCOL_VERSION,
-            instance_id: "mock-instance".into(),
-            operation_epoch: "mock-instance.0".into(),
-            capabilities: Vec::new(),
-            owner_version: None,
-        }, response))
+        let Command::EventsWait(args) = command else {
+            let _ = (operation_id, origin);
+            panic!("fixture Welcome requested outside events.wait");
+        };
+        self.event_args.lock().unwrap().push(args);
+        match self.events_rx.lock().await.recv().await {
+            Some(reply) => reply,
+            None => pending().await,
+        }
     }
 
     async fn call_announcing(
@@ -122,13 +143,10 @@ impl Owner for MockOwner {
     }
 
     async fn call(&self, command: Command, _op: Option<String>, _origin: Option<Origin>) -> Reply {
-        if let Command::EventsWait(args) = &command {
-            self.event_args.lock().unwrap().push(args.clone());
-            return match self.events_rx.lock().await.recv().await {
-                Some(reply) => reply,
-                None => pending().await,
-            };
-        }
+        assert!(
+            !matches!(command, Command::EventsWait(_)),
+            "events.wait must use its Welcome"
+        );
         self.other_calls.lock().unwrap().push(command.clone());
         match (self.handler)(&command) {
             Some(reply) => reply,

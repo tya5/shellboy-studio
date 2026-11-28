@@ -11,6 +11,20 @@ function setup() {
 }
 
 describe("Link", () => {
+  it.each([false, true])("uses only the announced identity for an uncertain gateway error (announced: %s)", async announced => {
+    const { t, link } = setup();
+    const pending = link.call("message.send", { text: "draft" }, { mutation: true });
+    const call = t.calls("message.send")[0]!;
+    if (announced) t.announce(call.id, "core-announced");
+    t.push({ t: "result", id: call.id, error: {
+      code: "owner_call_unconfirmed", message: "uncertain",
+      owner_error: { code: "invalid_state", message: "uncertain", details: { operation_id: "other-id", request_may_have_been_applied: true } },
+    } });
+    expect(await pending.promise).toEqual({ ok: false, error: {
+      kind: "unconfirmed", message: "uncertain", ...(announced ? { operationId: "core-announced" } : {}),
+    } });
+  });
+
   it("fails fast with not_connected when the socket is closed", async () => {
     const t = new FakeTransport();
     const link = new Link(t);

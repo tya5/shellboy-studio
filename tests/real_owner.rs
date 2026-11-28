@@ -472,6 +472,7 @@ async fn run_shell_report(owner: &IpcOwner, thread_id: &str, run_id: &str) -> St
         let read = owner
             .call(
                 CoreCommand::ShellRead(ShellReadArgs {
+                    expected_owner: None,
                     tail: false,
                     execution_id: shell["execution_id"].as_str().unwrap_or_default().into(),
                     segments: true,
@@ -542,6 +543,7 @@ async fn saved_shell_result(owner: &IpcOwner, thread_id: &str, command: &str) ->
     let output = owner
         .call(
             CoreCommand::ShellRead(ShellReadArgs {
+                expected_owner: None,
                 tail: false,
                 execution_id: items[0]["execution_id"].as_str().unwrap().into(),
                 segments: true,
@@ -1126,6 +1128,7 @@ impl Client {
         let response = owner
             .call(
                 shellboy::protocol::Command::EventsWait(shellboy::protocol::EventsWaitArgs {
+                    include_output: false,
                     after: None,
                     thread_ids: vec![],
                     timeout_ms: 0,
@@ -1147,6 +1150,7 @@ impl Client {
         let response = owner
             .call(
                 shellboy::protocol::Command::EventsWait(shellboy::protocol::EventsWaitArgs {
+                    include_output: false,
                     after: Some(cursor.clone()),
                     thread_ids: vec![thread.to_owned()],
                     timeout_ms: 10_000,
@@ -1652,6 +1656,8 @@ async fn branches_fork_rewind_and_unarchive_against_a_real_owner() {
     let head = window(
         json!({"thread_id":fork,"node_id":point,"before":0,"after":1,"excerpt_chars":160}),
         shellboy::protocol::HistoryWindowArgs {
+            include_observation: false,
+            observe_node_ids: Vec::new(),
             thread_id: fork.clone(),
             items: false,
             ordinal: None,
@@ -1669,6 +1675,8 @@ async fn branches_fork_rewind_and_unarchive_against_a_real_owner() {
     let origin = window(
         json!({"thread_id":thread,"ordinal":0,"before":0,"after":0,"excerpt_chars":160}),
         shellboy::protocol::HistoryWindowArgs {
+            include_observation: false,
+            observe_node_ids: Vec::new(),
             thread_id: thread.clone(),
             items: false,
             ordinal: Some(0),
@@ -1686,6 +1694,8 @@ async fn branches_fork_rewind_and_unarchive_against_a_real_owner() {
     let node = window(
         json!({"thread_id":thread,"node_id":point,"before":0,"after":0,"excerpt_chars":160}),
         shellboy::protocol::HistoryWindowArgs {
+            include_observation: false,
+            observe_node_ids: Vec::new(),
             thread_id: thread.clone(),
             items: false,
             ordinal: None,
@@ -1701,6 +1711,8 @@ async fn branches_fork_rewind_and_unarchive_against_a_real_owner() {
     let more = window(
         json!({"thread_id":thread,"ordinal":0,"expect_node_id":first,"before":0,"after":2,"excerpt_chars":160}),
         shellboy::protocol::HistoryWindowArgs {
+            include_observation: false,
+            observe_node_ids: Vec::new(),
             thread_id: thread.clone(),
             items: false,
             ordinal: Some(0),
@@ -2648,7 +2660,7 @@ async fn core_management_status_and_shutdown_are_instance_bound() {
     let accepted = owner
         .call(
             Command::OwnerShutdown(OwnerShutdownArgs {
-                instance_id: serve.instance.clone().into(),
+                instance_id: serve.instance.clone(),
             }),
             Some(format!("{}:correct-shutdown", serve.instance)),
             None,
@@ -2783,6 +2795,7 @@ async fn message_delivered_wait_and_operation_receipt_match_the_exact_pinned_own
     let message = owner
         .call(
             CoreCommand::MessageGet(shellboy::protocol::MessageTarget {
+                source_thread_id: None,
                 message_id: message_id.clone(),
             }),
             None,
@@ -2925,6 +2938,7 @@ async fn intervention_commands_reach_the_pinned_owner() {
     let tail = owner
         .call(
             CoreCommand::ShellRead(shellboy::protocol::ShellReadArgs {
+                expected_owner: None,
                 execution_id: execution.clone(),
                 tail: true,
                 segments: false,
@@ -2963,6 +2977,7 @@ async fn intervention_commands_reach_the_pinned_owner() {
     let message = owner
         .call(
             CoreCommand::MessageGet(shellboy::protocol::MessageTarget {
+                source_thread_id: None,
                 message_id: message_id.clone(),
             }),
             None,

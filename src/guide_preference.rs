@@ -82,7 +82,7 @@ pub async fn register<O: crate::owner::Owner>(
     let response = owner
         .call(
             Command::ConfigSet(ConfigSetArgs {
-                expected_hash: hash.into(),
+                expected_hash: Some(hash.into()),
                 changes,
             }),
             Some(format!("{}:{}", instance, uuid::Uuid::new_v4())),

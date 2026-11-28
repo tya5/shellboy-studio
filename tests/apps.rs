@@ -200,7 +200,11 @@ async fn fixture() -> Fixture {
                 .lock()
                 .unwrap()
                 .iter()
-                .filter(|(_, found)| found.thread == args.thread_id)
+                .filter(|(_, found)| {
+                    args.thread_id
+                        .as_deref()
+                        .is_none_or(|id| found.thread == id)
+                })
                 .map(|(id, found)| summary(id, found))
                 .collect();
             let from: usize = args.cursor.as_deref().map_or(0, |c| c.parse().unwrap());
