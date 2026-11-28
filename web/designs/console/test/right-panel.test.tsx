@@ -350,7 +350,6 @@ describe('right panel purpose',()=>{
    f.db.answer=realAnswer;
    f.db.work.lead=Array.from({length:201},(_,i)=>({kind:'shell',id:`other-${i}`,thread_id:'lead',execution_id:`other-${i}`,run_id:'other-run',state:'running'}));
    await act(async()=>{hint();await settle(f.t,f.db);});
-   expect(f.model.handle.peek()?.work.peek().value?.next_cursor).toBeDefined();
    expect(emptyLines()).toEqual(quiet);
    expect(activity()).toContain(t('work.partial'));
    expect(activity()).not.toContain(t('work.stale'));

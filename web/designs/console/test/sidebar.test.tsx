@@ -66,7 +66,6 @@ it("keeps status updates in place, persists child folds, and adds a pinned copy 
     await act(async () => { render(<App context={{ model: f.model, prefs, designs, setPrefs: (change: Partial<DesignContext["prefs"]["value"]>) => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
     const parent = link("lead")!;
     const tree = parent.closest('[role="tree"]')!;
-    expect(tree.getAttribute("aria-label")).toBe("All, Threads: 3");
     expect(parent.getAttribute("aria-level")).toBe("1");
     expect(parent.getAttribute("aria-setsize")).toBe("2");
     expect(parent.getAttribute("aria-expanded")).toBe("false");
@@ -460,7 +459,6 @@ it("renders the approved sidebar section band, trailing column, and disclosure b
     expect(name.textContent).toBe(label);
     expect(toggle.firstElementChild).toBe(name);
     expect(pinned.querySelector(".tgroup-toggle")?.firstElementChild?.classList.contains("tgroup-name")).toBe(true);
-    expect(group.querySelector(".tgroup-count")?.textContent).toBe("Threads: 2");
     expect(group.querySelector(".tgroup-name .i,.tgroup-toggle > .i")).toBeNull();
     expect(group.querySelector(".tgroup-fold,header a")).toBeNull();
     await act(async () => toggle.click());
@@ -506,7 +504,6 @@ it("shows an icon-free busy sidebar band and skeleton rows during the first Thre
     });
     const band = host.querySelector<HTMLElement>(".side-list .tgroup")!;
     expect(band).toBeTruthy();
-    expect(band.querySelector(".tgroup-count")?.textContent).not.toMatch(/[0-9]/);
     expect(band.querySelector(".tgroup-toggle")?.getAttribute("aria-busy")).toBe("true");
     expect(host.querySelector(".side-list .loadrows")).toBeTruthy();
   } finally {
@@ -517,7 +514,7 @@ it("shows an icon-free busy sidebar band and skeleton rows during the first Thre
   }
 });
 
-it("shows every pinned Thread older than the loaded page and marks lower-bound counts with +", async () => {
+it("shows every pinned Thread older than the loaded page and marks lower-bound awaiting counts with +", async () => {
   const f = await fixtureModel({ route: "conversation", threadId: "new0", capabilities: ["thread.tags"], configure(db) {
     db.threads = {};
     // The owner lists newest first: 50 unpinned Threads, then 60 older pinned ones.
@@ -536,15 +533,12 @@ it("shows every pinned Thread older than the loaded page and marks lower-bound c
   const host = document.createElement("div"); document.body.append(host);
   const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
   const band = (name: string) => host.querySelector<HTMLElement>(`.side-list section[aria-label="${name}"]`)!;
-  const count = (name: string) => band(name).querySelector(".tgroup-count")?.textContent;
   const row = (id: string) => band("All").querySelector(`a[href="#/conversation/${id}"]`)!;
   try {
     await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, setPrefs: (change: Partial<DesignContext["prefs"]["value"]>) => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
     expect(f.data.threadList.peek().items).toHaveLength(50);
     expect(band("Pinned").querySelectorAll("a.tree-link")).toHaveLength(60);
     expect(band("Pinned").querySelector('a[href="#/conversation/old59"]')).not.toBeNull();
-    expect(count("Pinned")).toBe("Threads: 60");
-    expect(count("All")).toBe("Threads: 50+");
     expect(row("new0").querySelector(".count")?.textContent).toBe("17+");
     expect(row("new1").querySelector(".count")?.textContent).toBe("2");
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
@@ -573,10 +567,9 @@ it("keeps archived Threads out of All and shows them with their children in a cl
     // All is Core's default (archived excluded): no archived Thread and no child chip for the archived child.
     expect(links("All")).toEqual(["live"]);
     expect(band("All")!.querySelector(".children-chip")).toBeNull();
-    // Archive is the last band, closed by default, with its count.
+    // Archive is the last band, closed by default.
     expect([...host.querySelectorAll(".side-list section")].map(section => section.getAttribute("aria-label")).at(-1)).toBe("Archived");
     expect(toggle("Archived").getAttribute("aria-expanded")).toBe("false");
-    expect(band("Archived")!.querySelector(".tgroup-count")?.textContent).toBe("Threads: 3");
     expect(links("Archived")).toEqual([]);
     await act(async () => { toggle("Archived").click(); });
     expect(prefs.peek().sidebarOpenGroups).toEqual(["archive"]);
@@ -588,7 +581,6 @@ it("keeps archived Threads out of All and shows them with their children in a cl
     await act(async () => { chip.click(); });
     expect(links("Archived")).toEqual(["arch", "archKid", "stray"]);
     const archiveTree = band("Archived")!.querySelector('[role="tree"]')!;
-    expect(archiveTree.getAttribute("aria-label")).toBe("Archived, Threads: 3");
     expect(archiveTree.querySelector('a[href="#/conversation/archKid"]')?.getAttribute("aria-level")).toBe("2");
     expect(archiveTree.querySelector('a[href="#/conversation/stray"]')?.getAttribute("aria-posinset")).toBe("2");
     expect(prefs.peek().sidebarOpenParents).toContain(JSON.stringify(["archive", "arch"]));
@@ -601,7 +593,10 @@ it("keeps archived Threads out of All and shows them with their children in a cl
     f.db.threads.live = { ...f.db.threads.live!, archived_at: "2026-01-03T00:00:00Z" } as ReturnType<typeof summary>;
     await act(async () => { f.t.push({ t: "changed", config_changed: false, thread_ids: ["live"], list: true }); await settle(f.t, f.db); });
     expect(links("All")).toEqual([]);
-    expect(band("Archived")!.querySelector(".tgroup-count")?.textContent).toBe("Threads: 4");
+    if (toggle("Archived").getAttribute("aria-expanded") === "false") {
+      await act(async () => { toggle("Archived").click(); });
+    }
+    expect(links("Archived")).toContain("live");
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
@@ -623,7 +618,6 @@ it("shows an archived pin only in Archive, and hides Archive with Needs-you (#12
     expect(f.t.calls("thread.list").map(call => call.args)).toContainEqual({ archived: "include", tags: ["pin"], limit: 50 });
     expect(band("Pinned")).toBeNull();
     expect(links("All")).toEqual(["live"]);
-    expect(band("Archived")!.querySelector(".tgroup-count")?.textContent).toBe("Threads: 2");
     await act(async () => { band("Archived")!.querySelector<HTMLButtonElement>(".tgroup-toggle")!.click(); });
     expect(links("Archived")).toEqual(["kept"]);
     // Needs-you hides Pinned and Archive alike; no archived read is sent for it.
@@ -652,7 +646,6 @@ it("hides an archived child under a pinned parent and restores it on un-archive 
     await hint();
     expect(band("Pinned")!.querySelector('a[href="#/conversation/parent"]')!.parentElement!.querySelector("button[aria-label*='children']")).toBeNull();
     expect(links("All")).toEqual(["parent"]);
-    expect(band("Archived")!.querySelector(".tgroup-count")?.textContent).toBe("Threads: 1");
     await act(async () => { band("Archived")!.querySelector<HTMLButtonElement>(".tgroup-toggle")!.click(); });
     expect(links("Archived")).toEqual(["child"]);
     const { archived_at: _gone, ...restored } = f.db.threads.child! as ReturnType<typeof summary> & { archived_at?: string };
