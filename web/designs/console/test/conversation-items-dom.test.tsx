@@ -70,7 +70,7 @@ describe('flat authoritative output-item DOM contract (normalized scaffold)',()=
 
   it('retains an existing empty execution output DOM/cache entry while summary chrome changes',async()=>{
     const Items=await renderer();const fixture=await fixtureModel();host=document.createElement('div');document.body.append(host);
-    const cached={text:'',loading:false,cutOff:false,error:undefined};fixture.model.outputs.value=new Map([['exec-A:1',cached]]);
+    const cached={text:'',loading:false,error:undefined};fixture.model.outputs.value=new Map([['exec-A:1',cached]]);
     const tools=[item('A:1','A','tool')];
     const paint=async(anchorKey:string)=>act(async()=>render(<Items items={tools} toolSummaries={[{anchorKey,memberKeys:['A:1'],executionIds:['exec-A:1']}]} renderHeading={()=>'Tools'} renderItem={()=><Output model={fixture.model} id="exec-A:1" command="" complete/>}/>,host!));
     try{

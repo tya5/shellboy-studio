@@ -1,20 +1,18 @@
 import { Cancel } from "../../data/src";
 import { RetainedMap, retainedStringBytes, type RetainedBudget } from "../../data/src/retained-budget";
-import { signal } from "@preact/signals-core";
 
 export interface BodyState {
   text: string | undefined;
   loading: boolean;
   error: string | undefined;
   continuation?: string;
-  budgetLimited?: boolean;
 }
 
 export interface BodyLocation { nodeId: string; ordinal: number | undefined }
 
 export class RetainedBodies {
   private readonly entries: RetainedMap<string, BodyState>;
-  constructor(budget: RetainedBudget) { this.entries = new RetainedMap(budget); }
+  constructor(budget: RetainedBudget) { this.entries = new RetainedMap(budget, undefined, true); }
   get(key: string) { return this.entries.get(key); }
   peek(key: string) { return this.entries.peek(key); }
   touch(key: string) { this.entries.touch(key); }
@@ -30,19 +28,12 @@ export class RetainedBodies {
 /** Per-view read lifetime; saved bodies are shared across window and detail views. */
 export class HistoryBodies {
   readonly reads = new Map<string, { position: BodyLocation; manualAuthorized: boolean; cancel: Cancel }>();
-  // Feedback must remain representable when the payload ledger refuses even the first page.
-  private readonly refused = signal<string | undefined>(undefined);
-  private static readonly pressure: BodyState = { text: undefined, loading: false, error: undefined, budgetLimited: true };
   private closed = false;
   constructor(private readonly store: RetainedBodies) {}
   static key(nodeId: string, variant?: string) { return JSON.stringify([nodeId, variant]); }
   get(nodeId: string, variant?: string) {
-    const key = HistoryBodies.key(nodeId, variant);
-    const body = this.store.get(key);
-    return this.refused.value === key ? { ...HistoryBodies.pressure, ...body, budgetLimited: true } : body;
+    return this.store.get(HistoryBodies.key(nodeId, variant));
   }
-  refuse(key: string) { if (!this.closed) this.refused.value = key; }
-  clearRefusal(key: string) { if (this.refused.peek() === key) this.refused.value = undefined; }
   peek(key: string) { return this.store.peek(key); }
   touch(key: string) { this.store.touch(key); }
   pin(key: string) { return this.store.pin(key); }

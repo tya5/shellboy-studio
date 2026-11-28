@@ -79,8 +79,6 @@ export interface OutputState {
   stderr?: readonly StderrRange[];
   loading: boolean;
   /** More output exists than this view reads. */
-  cutOff: boolean;
-  continuation?: string;
   expired?: boolean;
   error: string | undefined;
 }
@@ -456,7 +454,7 @@ export class AppModel {
     this.guideRegistration = new GuideRegistration(this.ops);
     this.setup = new ConnectionSetup(this.ops);
     this.embedding = new EmbeddingSetup(this.ops, this.setup);
-    this.retainedOutputs = new RetainedMap(this.data.retainedBudget, id => this.writeOutput(id));
+    this.retainedOutputs = new RetainedMap(this.data.retainedBudget, id => this.writeOutput(id), true);
     this.ownSendHolds = new RetainedMap(this.data.retainedBudget);
     this.apps = new AppsModel(this.ops);
     this.appFolders = computed(() => recentAppFolders(this.apps.folders.value.names, this.data.threadList.value.items.map((item) => item.cwd)));
@@ -1076,7 +1074,7 @@ export class AppModel {
       watch = { count: 1, state: this.shells.peek().get(executionId)?.state, unpin: this.retainedOutputs.pin(executionId) };
       this.watchedOutputs.set(executionId, watch);
       const retained = this.retainedOutputs.get(executionId);
-      if (retained?.completeAt !== this.outputStamp() && !this.outputs.peek().get(executionId)?.cutOff) void this.readOutput(executionId);
+      if (retained?.completeAt !== this.outputStamp()) void this.readOutput(executionId);
     }
     let released = false;
     return () => {
@@ -1088,31 +1086,25 @@ export class AppModel {
     };
   }
 
-  continueOutput(executionId: string): void {
-    if (this.watchedOutputs.has(executionId) && !this.outputReads.has(executionId)) void this.readOutput(executionId, true);
-  }
-
-  private async readOutput(executionId: string, resume = false): Promise<void> {
+  private async readOutput(executionId: string): Promise<void> {
     const previous = this.outputReads.get(executionId);
     const cancel = new Cancel();
     this.outputReads.set(executionId, cancel);
     previous?.cancel();
     const forget = this.threadReads.add(() => cancel.cancel());
     try {
-      await this.readOutputPages(executionId, cancel, resume);
+      await this.readOutputPages(executionId, cancel);
     } finally {
       forget();
       if (this.outputReads.get(executionId) === cancel) this.outputReads.delete(executionId);
     }
   }
 
-  private async readOutputPages(id: string, cancel: Cancel, resume: boolean): Promise<void> {
+  private async readOutputPages(id: string, cancel: Cancel): Promise<void> {
     const cur = this.outputs.peek().get(id);
-    const prefix = resume && cur?.continuation !== undefined ? cur : undefined;
-    let text = prefix?.text ?? "";
-    let stderr = [...(prefix?.stderr ?? [])];
-    let cursor = prefix?.continuation;
-    let cutOff = false;
+    let text = "";
+    let stderr: StderrRange[] = [];
+    let cursor: string | undefined;
     let error: string | undefined;
     let expired = false;
     let complete = false;
@@ -1120,19 +1112,13 @@ export class AppModel {
     const current = () => !cancel.cancelled && this.outputReads.get(id) === cancel;
     const bytes = (payload: string, ranges: readonly StderrRange[], next?: string) =>
       96 + retainedStringBytes(id) + retainedStringBytes(payload) + ranges.length * 48 + (next === undefined ? 0 : retainedStringBytes(next));
-    const reservation = this.data.retainedBudget.reserve(bytes(text, stderr, cursor), () => {});
-    if (!reservation) {
-      if (!this.watchedOutputs.has(id) || cur && !cur.cutOff) return;
-      this.writeOutput(id, { text: cur?.text ?? "", stderr: cur?.stderr, loading: false, cutOff: true, continuation: cur?.continuation, error: undefined });
-      return;
-    }
-    reservation.pin();
+    const reservation = this.data.retainedBudget.reserve(bytes(text, stderr, cursor), () => {}, true)!;
     const releaseOnCancel = cancel.add(() => {
       reservation.release();
       if (this.outputReads.get(id) === cancel && this.outputs.peek().get(id)?.loading) this.writeOutput(id);
     });
     try {
-      if (!cur) this.writeOutput(id, { text: "", loading: true, cutOff: false, error: undefined });
+      if (!cur) this.writeOutput(id, { text: "", loading: true, error: undefined });
       while (current()) {
         const out = await this.ops.shellRead({ execution_id: id, segments: true, ...(cursor !== undefined && { cursor }) }, { cancel });
         if (!current()) return;
@@ -1147,10 +1133,7 @@ export class AppModel {
         const chunk = out.value.text;
         if (chunk && next !== undefined && next === cursor) { error = "Shell output continuation did not advance"; break; }
         const ranges = out.value.stderr ?? [];
-        if (!reservation.resize(bytes(text, stderr, next) + retainedStringBytes(chunk) + ranges.length * 48)) {
-          cutOff = true;
-          break;
-        }
+        reservation.resize(bytes(text, stderr, next) + retainedStringBytes(chunk) + ranges.length * 48);
         stderr.push(...ranges.map(({ start, end }) => ({ start: text.length + start, end: text.length + end })));
         text += chunk;
         complete = out.value.output_complete === true;
@@ -1163,18 +1146,16 @@ export class AppModel {
         stderr = expired ? [] : [...(cur?.stderr ?? [])];
         cursor = undefined;
       }
-      const completeAt = complete && !cutOff && error === undefined ? stamp : undefined;
+      const completeAt = complete && error === undefined ? stamp : undefined;
       const ranges = stderr.length ? stderr : undefined;
-      const next: OutputState = { text, loading: false, cutOff, error, ...(ranges && { stderr: ranges }), ...(expired && { expired }), ...(cutOff && cursor !== undefined && { continuation: cursor }) };
-      if (cur && cur.text === next.text && !cur.loading && cur.cutOff === next.cutOff && cur.continuation === next.continuation && cur.error === next.error && cur.expired === next.expired &&
+      const next: OutputState = { text, loading: false, error, ...(ranges && { stderr: ranges }), ...(expired && { expired }) };
+      if (cur && cur.text === next.text && !cur.loading && cur.error === next.error && cur.expired === next.expired &&
           cur.stderr?.length === ranges?.length && (!ranges || ranges.every(({ start, end }, i) => cur.stderr?.[i]?.start === start && cur.stderr?.[i]?.end === end))) {
         const retained = this.retainedOutputs.get(id);
         if (retained) retained.completeAt = completeAt;
         return;
       }
-      if (cutOff && cur && !cur.cutOff && !text) return;
-      const finalBytes = bytes(text, stderr, next.continuation) + (error ? retainedStringBytes(error) : 0);
-      if (!reservation.resize(finalBytes)) return;
+      const finalBytes = bytes(text, stderr) + (error ? retainedStringBytes(error) : 0);
       batch(() => {
         // The staged bytes become the published result, without charging both.
         reservation.release();
@@ -1209,7 +1190,7 @@ export class AppModel {
       if (!row || !row.items || row.items.length === 0 || !row.items.every(item => item.kind === "text") || expected.handle !== undefined && !autoQualified()) return;
     }
     const cached = bodies.peek(cacheKey);
-    if (cached?.text !== undefined && !cached.loading && cached.error === undefined && cached.continuation === undefined && !cached.budgetLimited) {
+    if (cached?.text !== undefined && !cached.loading && cached.error === undefined && cached.continuation === undefined) {
       bodies.touch(cacheKey);
       return;
     }
@@ -1244,11 +1225,7 @@ export class AppModel {
       unpin();
     });
     try {
-      if (!set({ text: cached?.text, loading: true, error: undefined, continuation: cursor })) {
-        bodies.refuse(cacheKey);
-        return;
-      }
-      bodies.clearRefusal(cacheKey);
+      set({ text: cached?.text, loading: true, error: undefined, continuation: cursor });
       for (;;) {
         if (token.cancel.cancelled || !current() || !qualified() || tokens.get(cacheKey) !== token) return;
         const out = await this.ops.historyGet({ node_id: nodeId, ...(cursor !== undefined && { cursor }) }, { cancel: token.cancel });
@@ -1263,10 +1240,7 @@ export class AppModel {
         }
         const next = text + out.value.text;
         const continuation = out.value.next_cursor;
-        if (!set({ text: next, loading: continuation !== undefined, error: undefined, continuation })) {
-          if (!set({ text: cursor === undefined ? undefined : text, loading: false, error: undefined, continuation: cursor, budgetLimited: true })) bodies.refuse(cacheKey);
-          return;
-        }
+        set({ text: next, loading: continuation !== undefined, error: undefined, continuation });
         text = next;
         if (continuation === undefined) return;
         if (continuation === cursor) {

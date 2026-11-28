@@ -418,8 +418,8 @@ function useOutputBody({ model, id, command, complete, boxed }: OutputProps, inl
   const output = useMemo(() => computed(() => model.outputs.value.get(id)), [model, id]);
   const out = output.value;
   const formatted = useMemo(() => !out || out.expired || out.error ? undefined : renderOutput({
-    command, text: out.text, complete: complete && !out.loading && !out.cutOff,
-  }), [command, out?.text, complete, out?.loading, out?.cutOff, out?.error, out?.expired]);
+    command, text: out.text, complete: complete && !out.loading,
+  }), [command, out?.text, complete, out?.loading, out?.error, out?.expired]);
   const stderr = inline && !out?.expired ? out?.stderr : undefined;
   const projection = useMemo(() => out && stderr ? projectStderrLines(out.text, stderr, formatted) : undefined,
     [out?.text, stderr, formatted]);
@@ -432,7 +432,6 @@ function useOutputBody({ model, id, command, complete, boxed }: OutputProps, inl
     : <>
       <div class={`output-log${wrap ? " output-wrapped" : ""}`}>{lines && !raw ? <OutputLines lines={lines} boxed={boxed ?? false} /> : <LogBlock text={out.text || t("details.outputEmpty")} boxed={boxed ?? false} />}</div>
       {out.error ? <div class="caption muted">{t("details.outputError", { message: out.error })}</div> : null}
-      {out.cutOff ? <div class="caption muted" role="note">{t("details.outputMore")} <Button variant="ghost" onClick={() => model.continueOutput(id)}>{t("action.retry")}</Button></div> : null}
     </>;
   return { out, available, body, wrap, setWrap, raw, setRaw, lines, loading, stderrCount: projection?.stderrCount ?? 0 };
 }
@@ -465,7 +464,7 @@ const InlineShellOutput = memo(function InlineShellOutput({ onDetails, ...props 
   const { out, available, body, wrap, setWrap, raw, setRaw, lines, loading, stderrCount } = useOutputBody(props, true);
   const text = available ? out?.text ?? "" : "";
   const count = useMemo(() => text ? (text.match(/\n/g)?.length ?? 0) + (text.endsWith("\n") ? 0 : 1) : 0, [text]);
-  if (out && !loading && !available && !out.expired && !out.error && !out.cutOff) return null;
+  if (out && !loading && !available && !out.expired && !out.error) return null;
   const number = new Intl.NumberFormat(props.model.lang.value);
   const title = !available ? props.model.t.value("details.output") : count === 1 ? props.model.t.value("output.line") : props.model.t.value("output.lines", { n: number.format(count) });
   const stderrLabel = stderrCount > 0 ? props.model.t.value("output.stderrLines", { n: number.format(stderrCount) }) : undefined;
@@ -565,13 +564,20 @@ function allProseNode(node: HistoryItem): boolean {
   return node.items !== null && node.items !== undefined && node.items.length > 0 && node.items.every(item => item.kind === "text");
 }
 
+function useDisplayedBody(model: AppModel, nodeId: string, identity?: string) {
+  const bodies = model.longReader.value?.bodies;
+  useLayoutEffect(() => bodies?.pin(HistoryBodies.key(nodeId, identity)), [bodies, nodeId, identity]);
+  return bodies?.get(nodeId, identity);
+}
+
 function BodyReadMessage({model,node,displayText}:{model:AppModel;node:HistoryItem;displayText:string|undefined}) {
   const nodeAuthoritative = allProseNode(node);
   const itemIdentity = nodeAuthoritative ? undefined : node.items?.find(item => item.kind === "text")?.item_identity;
+  const body = useDisplayedBody(model, node.node_id!, itemIdentity);
   const t = model.t.value;
   const speaker = speakerOf(node);
   const sender = speakerDisplay(speaker, model);
-  return <Message bot={speaker.kind === "shellboy"} who={sender.header ? { ...sender.header, role: t("convo.modelSender") } : sender.label} at={formatClock(node.provenance?.created_at)} text={model.bodyState(node.node_id!, itemIdentity)?.text ?? displayText ?? ""} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")}>
+  return <Message bot={speaker.kind === "shellboy"} who={sender.header ? { ...sender.header, role: t("convo.modelSender") } : sender.label} at={formatClock(node.provenance?.created_at)} text={body?.text ?? displayText ?? ""} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")}>
     <MessageRelation relationship={messageRelationship(node.provenance?.message, node.node_id)} t={t} />
     {sender.claim ? <div class="caption">{sender.claim}</div> : null}
     <BodyReadButton model={model} nodeId={node.node_id!} itemIdentity={itemIdentity} typedNode={nodeAuthoritative} unavailable={!nodeAuthoritative && node.items !== null} />
@@ -606,7 +612,7 @@ function ProjectedMessage({ model, row, authorizedText, relationship, bodyPartia
   const mark = found && threadId !== undefined ? <BranchMark href={formatRoute({ view: "branches", threadId, nodeId: found.nodeId })} label={found.branches === 1 ? t("branches.markOne") : t("branches.mark", { n: found.branches })} /> : null;
   const senderDisplay = speakerDisplay(row.speaker, model);
   const header = senderDisplay.header ? {...senderDisplay.header,role:t("convo.modelSender")} : senderDisplay.label;
-  const body = model.bodyState(row.id, row.itemIdentity);
+  const body = useDisplayedBody(model, row.id, row.itemIdentity);
   const renderedText = body?.text ?? authorizedText;
   return (
     <Message bot={row.speaker.kind === "shellboy"} who={header} at={formatClock(row.at)} text={renderedText} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")}>
@@ -614,7 +620,7 @@ function ProjectedMessage({ model, row, authorizedText, relationship, bodyPartia
       {row.speaker.kind === "model" ? <div class="caption sender-fact">
         {senderDisplay.claim ? <div>{senderDisplay.claim}</div> : null}
       </div> : senderDisplay.claim ? <div class="caption">{senderDisplay.claim}</div> : null}
-      {((row.truncated || bodyPartial) && body?.text === undefined || body?.budgetLimited) ? (
+      {((row.truncated || bodyPartial) && body?.text === undefined) ? (
         <span class="more">
           {bodyUnavailable ? <span class="muted caption" data-body-unavailable="">{t("work.textUnavailable")}</span> : <Button variant="ghost" onClick={() => void model.loadBody(row.id, nodeAuthoritative ? { kind: "typed", identity: undefined } : row.itemIdentity === undefined ? undefined : { kind: "typed", identity: row.itemIdentity })}>
             {body?.loading ? t("convo.loadingBody") : t("convo.fullMessage")}
@@ -659,7 +665,6 @@ function PanelPossessions({ model, platform }: { model: AppModel; platform: Retu
     {state.error ? <p role="alert">{t("panel.attachmentsFailed")}</p> : null}
     {!state.items.length && !(state.loading && !state.loaded) && !state.error ? <EmptyState compact role="empty.panelAttachments" title={t("panel.empty.attachments")} body={t("panel.empty.attachmentsBody")} /> : null}
     {state.cursor !== undefined ? <Button disabled={state.loading} onClick={() => model.attachmentSection.more()}>{t("panel.attachmentsMore")}</Button> : null}
-    {state.capped ? <p class="muted caption">{t("panel.attachmentsCapped")}</p> : null}
   </div>;
 }
 

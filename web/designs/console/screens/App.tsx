@@ -165,8 +165,7 @@ export function App({ context }: { context: DesignContext }) {
   }, [list.items, archived, pinned, model.data.threadRows.value]);
   const groups = useMemo(() => sidebarGroups(sidebarRows, pinnedIds, sidebarSelected, flat, list.items.map(row => model.data.threadRows.value.get(row.thread_id) ?? row), archived),
     [sidebarRows, pinnedIds, sidebarSelected, flat, list.items, archived, model.data.threadRows.value]);
-  // Core's continuation facts: more listed pages, or a pinned read stopped at its bound.
-  const lowerBound = { pins: model.data.pinnedMore.value, all: list.nextCursor !== undefined, archive: archive.nextCursor !== undefined };
+  const lowerBound = { pins: false, all: list.nextCursor !== undefined, archive: archive.nextCursor !== undefined };
   // Pinned and All start open and remember a close; Archive starts closed and remembers an open.
   const startsClosed = (key: string) => key === "archive";
   const revealGroups = JSON.stringify(groups.filter(group => group.rows.some(row => row.summary.thread_id === sidebarSelected)).map(group => group.key));

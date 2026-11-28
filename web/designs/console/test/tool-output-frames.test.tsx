@@ -26,7 +26,7 @@ for (const saved of ["", "Synthetic saved body"]) it(`keeps validated ${saved ==
   try {
     const renderedLog = host.querySelector(".log");
     format.mockClear();
-    act(() => { model.outputs.value = new Map(model.outputs.peek()).set("unrelated-execution", { text: "other", loading: false, cutOff: false, error: undefined }); });
+    act(() => { model.outputs.value = new Map(model.outputs.peek()).set("unrelated-execution", { text: "other", loading: false, error: undefined }); });
     expect(format).not.toHaveBeenCalled();
     expect(host.querySelector(".log")).toBe(renderedLog);
     const unwatch = effect(() => { model.outputs.value; changes++; }); const before = changes;
@@ -225,12 +225,11 @@ it('keeps execution facts and details when Core reports reclaimed output', async
   expect(row.querySelector<HTMLButtonElement>('button[aria-label="Open execution details"]')?.disabled).toBe(false);
 });
 
-it('counts the retained lines and labels cut-off output without tagging unknown streams', async () => {
+it('counts the retained lines without tagging unknown streams', async () => {
   const r = await toolFixture('running');
   const row = await r.expand();
-  await act(async () => { r.model.outputs.value = new Map(r.model.outputs.peek()).set('exec-1', { text: 'one\n\ntwo\n', loading: false, cutOff: true, error: undefined }); });
+  await act(async () => { r.model.outputs.value = new Map(r.model.outputs.peek()).set('exec-1', { text: 'one\n\ntwo\n', loading: false, error: undefined }); });
   expect(row.querySelector('.output-heading')?.textContent).toBe('Output · 3 lines');
-  expect(row.querySelector('[role="note"]')?.textContent).toContain('cut off');
   expect(row.querySelector('.output-log')?.textContent).toBe('one\n\ntwo\n');
   expect(row.querySelector('[data-stream]')).toBeNull();
 });

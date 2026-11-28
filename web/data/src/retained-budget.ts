@@ -45,9 +45,9 @@ export class RetainedBudget {
     });
   }
 
-  reserve(bytes: number, evict: () => void, pinned = false): RetainedReservation | undefined {
+  reserve(bytes: number, evict: () => void, pinned = false, display = pinned): RetainedReservation | undefined {
     this.check(bytes);
-    const entry: Entry = { bytes: bytes + ENTRY_BYTES, pins: pinned ? 1 : 0, live: true, display: pinned, evict };
+    const entry: Entry = { bytes: bytes + ENTRY_BYTES, pins: pinned ? 1 : 0, live: true, display, evict };
     return batch(() => {
       if (!pinned && !this.makeRoom(entry.bytes)) return;
       this.used += entry.bytes;
@@ -176,7 +176,7 @@ export class RetainedMap<K, V> {
           this.entries.delete(key);
           this.version.value++;
           this.evicted?.(key, evicted.value);
-        }, this.visibleReads && pin !== undefined);
+        }, this.visibleReads && pin !== undefined, this.visibleReads);
         if (!hold) return false;
         this.entries.set(key, { value, hold });
         if (pin) pin.release = hold.unpinInitial ?? hold.pin();

@@ -111,7 +111,6 @@ export function ArtifactList(props: ArtifactListProps) {
     {page.error ? <p role="alert">{t("artifact.failed")}</p> : null}
     {!page.items.length && !(page.loading && !page.loaded) && !page.error ? <p class="muted caption">{t("artifact.empty")}</p> : null}
     {page.cursor !== undefined ? <Button variant="ghost" disabled={page.loading} onClick={() => model.artifacts.list.more()}>{t("panel.attachmentsMore")}</Button> : null}
-    {page.capped ? <p class="muted caption">{t("artifact.capped")}</p> : null}
   </section>;
 }
 
@@ -227,7 +226,6 @@ export function ArtifactDetail({ model, platform }: { model: AppModel; platform:
         onSelect={() => { if (selection !== item.version) { setLoaded(undefined); setSelection(item.version); } }} />)}
       {cut.error ? <p role="alert">{t("artifact.failed")}</p> : null}
       {cut.cursor !== undefined ? <Button variant="ghost" disabled={cut.loading} onClick={() => model.artifacts.history.more()}>{t("panel.attachmentsMore")}</Button> : null}
-      {cut.capped ? <p class="muted caption">{t("artifact.capped")}</p> : null}
     </Disclosure> : null}
   </>;
 }

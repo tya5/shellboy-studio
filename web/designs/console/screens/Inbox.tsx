@@ -47,7 +47,6 @@ export function Inbox({ model }: { model: AppModel }) {
         {model.pending.stale?.value ? <p class="muted caption">{t("work.stale")}</p> : null}
         {model.pending.error?.value ? <p role="alert">{errorMessage(model.pending.error.value)}</p> : null}
         {model.pending.hasMore?.value ? <Button variant="ghost" disabled={model.pending.loading?.value} onClick={() => void model.pending.more?.()}>{t("inbox.more")}</Button> : null}
-        {model.pending.capped?.value ? <p class="muted caption">{t("inbox.capped")}</p> : null}
         {others.length > 0 ? (
           <div class="other">
             <h2 class="group-label">{t("inbox.other")}</h2>
