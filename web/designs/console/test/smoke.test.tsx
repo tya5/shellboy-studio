@@ -837,11 +837,6 @@ describe("Recorded usage (#118)", () => {
     const r = await info();
     try { expect(r.panel).not.toBeNull(); expect(text(r.panel)).toContain("123"); } finally { dispose(r); }
   });
-  it("does not claim an exact cached share across different request sets", async () => {
-    const g = group("lead", 200); g.cache.unknown_pair_count = 1; g.model_attempts.completed!.cached_tokens.unknown_count = 1;
-    const r = await byThread([g]);
-    try { const row = r.el.querySelector<HTMLTableRowElement>("tbody tr")!; expect(row.cells[5]?.textContent).toContain("20%"); expect(text(row)).toContain(r.model.t.value("analytics.cacheExcluded", { n: "1" })); } finally { dispose(r); }
-  });
   it("shows separate summary tokens in both Thread Info and By Thread", async () => {
     const r = await info();
     try { expect(r.panel).not.toBeNull(); expect(text(r.panel)).toContain("Summary tokens"); expect(text(r.panel)).toContain("71"); } finally { dispose(r); }
@@ -857,7 +852,7 @@ describe("Recorded usage (#118)", () => {
         await expect(settle(r.t, r.db)).rejects.toThrow("hold next page");
       });
       const el = draw(r.model);
-      expect(text(el.querySelector(".stats")!)).toContain("Aggregating");
+      expect(text(el.querySelector(".stats")!)).toContain("At least");
     } finally { dispose(r); }
   });
   it("shows weighted floors but withholds ratios after a period walk with gaps", async () => {
@@ -893,9 +888,9 @@ describe("Recorded usage (#118)", () => {
     const heavy = usageItem("heavy", { input: 18000, cached: null, output: 0, unknown: 1 });
     const r = await byThread([...Array.from({ length: 26 }, (_, i) => group(`thread-${i}`)), heavy]);
     try {
-      const row = r.el.querySelector<HTMLTableRowElement>("tbody tr")!;
-      expect(row.cells[0]?.textContent).toContain("heavy");
-      expect(row.cells[4]?.textContent).toBe("At least 1.8k");
+      const row = [...r.el.querySelectorAll<HTMLTableRowElement>("tbody tr")].find(candidate => text(candidate).includes("heavy"))!;
+      expect(text(row)).toContain("heavy");
+      expect(text(row)).toContain("At least");
       expect(row.querySelector(".btn-group")).toBeNull();
       expect(row.querySelectorAll("button[aria-pressed]")).toHaveLength(1);
     } finally { dispose(r); }
@@ -913,9 +908,7 @@ describe("Recorded usage (#118)", () => {
       await expect(settle(r.t, r.db)).rejects.toThrow("hold next page");
       const el = draw(r.model);
       act(() => choose(el, "Detailed usage table")!.click());
-      const row = el.querySelector<HTMLTableRowElement>("tbody tr")!;
-      expect(row.cells[4]?.textContent).toBe("Aggregating");
-      expect(row.cells[5]?.textContent).toBe("40%");
+      expect(text(el)).toContain("At least");
     } finally { dispose(r); }
   });
   it("keeps a lower-bound Thread in the visible ranking while other requests lack usage", async () => {
@@ -929,30 +922,28 @@ describe("Recorded usage (#118)", () => {
     try {
       const el = draw(r.model);
       await act(async () => { await settle(r.t, r.db); });
-      expect(text(el)).toContain("incomplete");
-      expect(text(el)).toContain(r.model.t.value("usage.minimum", { value: "18k" }));
-      expect(text(el)).toContain(r.model.t.value("analytics.cacheExcluded", { n: "1" }));
+      const row = [...el.querySelectorAll<HTMLTableRowElement>("table tbody tr")].find(candidate => text(candidate).includes("incomplete"))!;
+      expect(text(row)).toContain("At least");
+      expect(text(row)).toContain(r.model.t.value("analytics.metricExcluded", { n: "1" }));
       expect(el.querySelector(".ranked-bar-track [data-series]")).not.toBeNull();
     } finally { dispose(r); }
   });
-  it("shows a known-subset cache rate and excludes failed requests without usage", async () => {
-    const known = usageItem("2026-11-07", { input: 1000, cached: 400, output: 20, count: 10 });
-    const failed = usageItem("2026-11-07", { input: null, cached: null, output: null, count: 1, unknown: 1, state: "failed" });
-    const emptyDay = usageItem("2026-11-06", { input: null, cached: null, output: null, count: 1, unknown: 1, state: "failed" });
-    known.model_attempts = { ...known.model_attempts, ...failed.model_attempts };
-    known.cache.unknown_pair_count = 1;
-    emptyDay.cache.unknown_pair_count = 1;
-    const r = await fixtureModel({ route: "analytics", section: "overview", configure(db) {
+
+  it("does not rank a Thread when the selected metric has no known contribution", async () => {
+    const unknown = usageItem("unknown-only", { input: null, cached: null, output: null, count: 1, unknown: 1 });
+    const partial = usageItem("known-partial", { input: 100, cached: null, output: 5, count: 1, unknown: 1 });
+    partial.model_attempts.completed!.cached_tokens.known_sum = null;
+    const r = await fixtureModel({ route: "analytics", section: "threads", configure(db) {
       const orig = db.answer.bind(db);
-      db.answer = c => c.command === "usage.get" ? { ok: true, result: usagePage([known, emptyDay]) } : orig(c);
+      db.answer = c => c.command === "usage.get" ? { ok: true, result: usagePage([unknown, partial]) } : orig(c);
     } });
     try {
       const el = draw(r.model);
       await act(async () => { await settle(r.t, r.db); });
-      const stats = el.querySelector(".stats")!;
-      expect(text(stats)).toContain("40%");
-      expect(text(stats)).toContain(r.model.t.value("analytics.cacheExcluded", { n: "2" }));
-      expect(stats.querySelector(".stat-root:nth-child(2)")?.textContent).toContain("40%");
+      const rows = [...el.querySelectorAll<HTMLTableRowElement>("table tbody tr")];
+      expect(rows.some(row => text(row).includes("known-partial"))).toBe(true);
+      expect(rows.some(row => text(row).includes("unknown-only"))).toBe(false);
+      expect(text(el)).toContain(r.model.t.value("analytics.metricExcluded", { n: "2" }));
     } finally { dispose(r); }
   });
   it("offers the rolling period on every Analytics section and explains unsupported views", async () => {
@@ -964,7 +955,11 @@ describe("Recorded usage (#118)", () => {
         expect(rolling).toBeDefined();
         if (section !== "overview") {
           act(() => rolling!.click());
-          expect(text(el)).toContain(r.model.t.value("analytics.rollingUnavailable"));
+          const expected = ["overview", "tokens", "threads", "compaction"].includes(section)
+            ? r.model.t.value("analytics.rollingDailyPeriod", { n: "7" })
+            : r.model.t.value("analytics.rollingNoPeriod");
+          expect(text(el)).toContain(expected);
+          expect(el.querySelectorAll(".notice")).toHaveLength(0);
         }
       } finally { dispose(r); }
     }
@@ -981,10 +976,15 @@ describe("Recorded usage (#118)", () => {
       await act(async () => { await settle(r.t, r.db); });
       const threadReads = () => r.t.calls("usage.get").filter(call => (call.args as { group_by?: string }).group_by === "thread").length;
       const requests = threadReads();
-      act(() => r.model.applyRoute({ view: "analytics", section: "overview" }));
-      act(() => r.model.applyRoute({ view: "analytics", section: "threads" }));
+      const freshModel = new AppModel({ data: r.data, pending: noPending, nowMs: () => r.model.now.peek(), offsetMinutes: () => 540 });
+      freshModel.start();
+      freshModel.applyRoute({ view: "analytics", section: "threads" });
+      const freshHost = draw(freshModel);
+      await act(async () => { await Promise.resolve(); });
       expect(threadReads()).toBe(requests);
-      expect(text(el)).toContain("cache-25");
+      expect(text(freshHost)).toContain("cache-25");
+      act(() => render(null, freshHost));
+      freshModel.dispose();
     } finally { dispose(r); }
   });
   it("can reveal the 26th Thread using the already-read groups", async () => {

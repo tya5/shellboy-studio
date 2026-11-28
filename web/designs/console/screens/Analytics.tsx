@@ -1,7 +1,7 @@
 import { Fragment } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
-  ANALYTICS_SECTIONS, analyticsSection, cacheRate, COMPACTION_ROWS, dayFacts, DEFAULT_WEIGHTS, effectiveTokens, formatClock, formatDuration, formatRoute, formatTokens, groupEffective, groupIncomplete, meanInput, rankingParts, periodTotals, PERIODS, readWeights, shortDay,
+  ANALYTICS_SECTIONS, analyticsSection, cacheRate, COMPACTION_ROWS, dayFacts, DEFAULT_WEIGHTS, effectiveTokens, formatClock, formatDuration, formatRoute, formatTokens, groupEffective, groupIncomplete, meanInput, rankingParts, rankingTotal, periodTotals, PERIODS, readWeights, shortDay,
   splitParts, type AnalyticsSection, type AppModel, type CompactionEvent, type DayFacts, type DesignContext, type Translate, type UsageGroup, type WalkState, type Weights,
 } from "../../../ui-core/src";
 import { Button, IconButton } from "../system/components/Button";
@@ -136,16 +136,16 @@ function ByThread({ model, weights }: { model: AppModel; weights: Weights }) {
   const metric = RANK_METRICS[choice]!;
   const included: readonly number[] = metric.parts;
   const nameOf = (key: string) => threadRows.get(key)?.summary.title || key;
+  const coverageComplete = walkComplete(walk);
   const rows = [...walk.groups.values()].flatMap(group => {
     const values = rankingParts(group);
-    const parts = values.map((value, index) => included.includes(index) ? value : 0);
-    const known = parts.filter((value): value is number => value !== undefined);
-    if (!known.length) return [];
-    const sum = known.reduce((n, value) => n + value, 0);
-    return [{ key: group.key, title: nameOf(group.key), parts, sum, values }];
+    const totals = rankingTotal(group, included, coverageComplete);
+    if (totals.value === undefined) return [];
+    const parts = values.map((value, index) => included.includes(index) ? value : undefined);
+    return [{ key: group.key, title: nameOf(group.key), parts, sum: totals.value, values, lowerBound: totals.lowerBound, excludedRequests: totals.excludedRequests }];
   }).sort((a, b) => b.sum - a.sum || a.key.localeCompare(b.key));
   const total = rows.reduce((n, row) => n + row.sum, 0);
-  const excludedRequests = [...walk.groups.values()].reduce((count, group) => count + group.unknownPairs, 0);
+  const excludedRequests = walk.coverage.excludedTime + [...walk.groups.values()].reduce((count, group) => count + rankingTotal(group, included, coverageComplete).excludedRequests, 0);
   const top = Math.max(1, rows[0]?.sum ?? 0);
   const detail = rows.find(row => row.key === selected);
   const number = (value: number) => formatTokens(value);
@@ -178,10 +178,10 @@ function ByThread({ model, weights }: { model: AppModel; weights: Weights }) {
           <DataTable flat centerRows compact caption={t(metric.label)} columns={[
             { label: t("ranking.rank"), numeric: true }, { label: t("threads.thread") },
             { label: t("ranking.tokens"), numeric: true }, { label: t("ranking.share"), numeric: true },
-          ]} rows={rows.slice(0, limit).map(({ key, title, parts, sum }, index) => ({ key, cells: [index + 1,
+          ]} rows={rows.slice(0, limit).map(({ key, title, parts, sum, lowerBound }, index) => ({ key, cells: [index + 1,
             <Button variant="ghost" aria-label={t("ranking.open", { title })} title={title} buttonRef={node => { if (node) buttons.current.set(key, node); else buttons.current.delete(key); }}
               onClick={() => { returnTo.current = key; select(key); }}><RankedBar name={title} parts={parts.map(value => value ?? 0)} max={top} /></Button>,
-            groupIncomplete(walk.groups.get(key)!) ? <span title={sum.toLocaleString("en-US")}>{t("usage.minimum", { value: formatTokens(sum) })}</span> : <span title={sum.toLocaleString("en-US")}>{formatTokens(sum)}</span>, total === 0 ? t("analytics.noValue") : sum === 0 ? "0%" : `${shareText(sum / total)}%`,
+            <>{lowerBound ? <span title={sum.toLocaleString("en-US")}>{t("usage.minimum", { value: formatTokens(sum) })}</span> : <span title={sum.toLocaleString("en-US")}>{formatTokens(sum)}</span>}{excludedRequests > 0 && lowerBound ? <div class="muted caption">{t("analytics.metricExcluded", { n: String(excludedRequests) })}</div> : null}</>, total === 0 ? t("analytics.noValue") : sum === 0 ? "0%" : `${shareText(sum / total)}%`,
           ] }))} />
           {rows.length > limit ? <Button variant="ghost" onClick={() => setLimit(limit + 25)}>{t("usage.moreRows")}</Button> : null}
         </>}
@@ -220,7 +220,7 @@ function ThreadUsageDetails({ model, weights }: { model: AppModel; weights: Weig
           return { key: g.key, cells: [
             <>{threadRows.has(g.key) ? <a class="nav-link" href={formatRoute({ view: "conversation", threadId: g.key })}>{nameOf(g.key)}</a> : <span class="mono">{nameOf(g.key)}</span>}
               {groupIncomplete(g) ? <div class="muted caption">{t("common.incomplete")}</div> : null}</>,
-            ...usageCells(t, g.conversation, !complete), walk.status === "loading" || effective.value === undefined ? placeholder : effectiveLabel(t, effective.value, effective.lowerBound || !complete), rate === undefined ? placeholder : <>{percent(rate)}{g.unknownPairs > 0 ? <div class="muted caption">{t("analytics.cacheExcluded", { n: g.unknownPairs.toLocaleString("en-US") })}</div> : null}</>, summary,
+            ...usageCells(t, g.conversation, !complete), effective.value === undefined ? placeholder : effectiveLabel(t, effective.value, effective.lowerBound || !complete), rate === undefined ? placeholder : <>{percent(rate)}{g.unknownPairs > 0 ? <div class="muted caption">{t("analytics.cacheExcluded", { n: g.unknownPairs.toLocaleString("en-US") })}</div> : null}</>, summary,
             mean !== undefined ? <span title={Math.round(mean).toLocaleString("en-US")}>{formatTokens(Math.round(mean))}</span> : t("analytics.noValue"),
             g.inputMax !== undefined ? <span title={g.inputMax.toLocaleString("en-US")}>{formatTokens(g.inputMax)}</span> : t("analytics.noValue"), g.compactions,
             <><Button variant="ghost" aria-pressed={selected === g.key} aria-label={`${t("usage.showModels")}: ${nameOf(g.key)}`} onClick={() => select(selected === g.key ? undefined : g.key)}>{t("usage.showModels")}</Button>
@@ -310,8 +310,12 @@ function PeriodHead({ model, section }: { model: AppModel; section: AnalyticsSec
   const rolling = i.rolling.enabled.value;
   const periodBased = section === "overview" || section === "tokens" || section === "compaction" || section === "threads";
   const walk = section === "threads" ? i.byThread.state.value : i.daily.state.value;
+  const description = rolling && section !== "overview"
+    ? periodBased ? t("analytics.rollingDailyPeriod", { n: i.periodDays.value }) : t("analytics.rollingNoPeriod")
+    : !periodBased ? t("analytics.periodUnavailable")
+    : rolling ? undefined : `${t(`ana.sub.${section}`)} ${t("analytics.subtitle", { zone: i.period.value.zone })}`;
   return (
-    <PageHeader title={t(`ana.section.${section}`)} description={rolling && section !== "overview" ? t("analytics.rollingUnavailable") : !periodBased ? t("analytics.periodUnavailable") : rolling ? undefined : `${t(`ana.sub.${section}`)} ${t("analytics.subtitle", { zone: i.period.value.zone })}`} toolbar={
+    <PageHeader title={t(`ana.section.${section}`)} description={description} toolbar={
       <div class="choice-row">
         <ButtonGroup label={t("analytics.period")}>
           {PERIODS.map((p) => (
@@ -371,7 +375,7 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
   const summaryStat = (
     <Stat
       label={t("stat.summary")}
-      value={walk.status !== "loading" && totals.summaryEffective !== undefined ? effectiveLabel(t, totals.summaryEffective, totals.summaryEffectiveLowerBound || !complete) : periodValue}
+      value={totals.summaryEffective !== undefined ? effectiveLabel(t, totals.summaryEffective, totals.summaryEffectiveLowerBound || !complete) : periodValue}
       note={complete && !totals.effectiveLowerBound && totals.summaryEffective !== undefined && totals.effective ? t("stat.summaryNote", { share: shareText(totals.summaryEffective / totals.effective), n: totals.summaryRequests.toLocaleString("en-US") }) : undefined}
     />
   );
@@ -386,7 +390,7 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
       {section === "overview" ? (
         <>
           <div class="stats">
-            <Stat label={t("stat.effective")} value={walk.status !== "loading" && totals.effective !== undefined ? effectiveLabel(t, totals.effective, totals.effectiveLowerBound || !complete) : periodValue} note={totals.incomplete ? t("common.incomplete") : t("stat.effectiveNote")} />
+            <Stat label={t("stat.effective")} value={totals.effective !== undefined ? effectiveLabel(t, totals.effective, totals.effectiveLowerBound || !complete) : periodValue} note={totals.incomplete ? t("common.incomplete") : t("stat.effectiveNote")} />
             <Stat label={t("stat.cacheRate")} value={totals.rate !== undefined ? percent(totals.rate) : periodValue} note={totals.excludedRequests > 0 ? `${t("stat.cacheRateNote")} · ${t("analytics.cacheExcluded", { n: totals.excludedRequests.toLocaleString("en-US") })}` : t("stat.cacheRateNote")} />
             {summaryStat}
             {eventsStat}
@@ -397,10 +401,10 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
             title={t("chart.effective")}
             sub={t("chart.effectiveSub")}
             series={[{ id: "effective", label: t("series.effective"), tone: "neutral" }]}
-            points={complete ? days.map(d => ({ ...point(d, { effective: d.effective }), note: d.effectiveLowerBound && d.effective !== undefined ? effectiveLabel(t, d.effective, true) : noteOf(t, d) })) : []}
+            points={days.map(d => ({ ...point(d, { effective: d.effective }), note: d.effective !== undefined && (!complete || d.effectiveLowerBound) ? effectiveLabel(t, d.effective, true) : noteOf(t, d) }))}
             format={tokens}
             exactFormat={exactTokens}
-            ariaSummary={t("chart.effectiveAria", { summary: peakSummary(t, days.length, complete ? days.map(d => d.effective) : [], tokens, days.some(d => d.effectiveLowerBound)) })}
+            ariaSummary={t("chart.effectiveAria", { summary: peakSummary(t, days.length, days.map(d => d.effective), tokens, !complete || days.some(d => d.effectiveLowerBound)) })}
             source={<>{source("usage.get group_by=day")}, {t("chart.effectiveLocal")}</>}
             {...common}
           />
@@ -486,7 +490,6 @@ export function Analytics({ context }: { context: DesignContext }) {
     >
       <>
       <PeriodHead model={model} section={section} />
-      {model.insights.rolling.enabled.value && section !== "overview" ? <Notice tone="wait">{t("analytics.rollingUnavailable")}</Notice> : null}
       {section === "overview" || section === "tokens" || section === "compaction" ? (
         section === "overview" && model.insights.rolling.enabled.value ? <>
           <RollingOverview context={context} />
