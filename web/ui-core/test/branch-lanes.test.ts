@@ -1,3 +1,4 @@
+import { RetainedBudget } from "../../data/src/retained-budget";
 // The Branches lane graph and its bounded reads (#138): stable keys from Core IDs, counts from the owner's
 // ordinals, columns reused once a lane ends, and reads that a re-read never repeats or clears.
 import { describe, expect, it } from "vitest";
@@ -103,7 +104,7 @@ describe("lane reads", () => {
     link.start();
     t.open();
     const ops = new Operations(link, () => "op", () => true);
-    const b = new Branches(ops, undefined, undefined, () => supported);
+    const b = new Branches(ops, new RetainedBudget(), undefined, undefined, () => supported);
     b.state.value = { threadId: "lead", loading: false, family: family(), error: undefined };
     return { t, b, reader: b.lanes };
   };

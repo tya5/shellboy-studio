@@ -53,7 +53,8 @@ The Activity panel observes the open Thread through `store.ts`. One coalesced re
   retirement whether it comes from a normal reply or a receipt in the current conversation.
   A fork or rewind refused as Busy or Not connected, on initial submission or explicit
   restart, retires the branch attempt and returns its text to the model draft for that
-  branch point, even if the submitting form has unmounted. A confirmed branch instead holds an unsent
+  branch point, even if the submitting form has unmounted. Nonempty branch drafts
+  and held requests are pinned in the shared ledger without an admission limit. A confirmed branch instead holds an unsent
   follow-up until explicit Send or Discard.
   Discard is local, including after an owner change or when a question leaves the Inbox list.
   If no ID was announced, a new attempt requires explicit action and write eligibility.

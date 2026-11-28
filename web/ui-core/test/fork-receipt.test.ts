@@ -1,3 +1,4 @@
+import { RetainedBudget } from "../../data/src/retained-budget";
 // Repair assertions; unresolved baseline diagnostics are preserved at b5d1019.
 import { effect } from "@preact/signals-core";
 import { describe, expect, it } from "vitest";
@@ -6,10 +7,10 @@ import { Operations } from "../../data/src/operations";
 import { FakeTransport, flush } from "../../data/test/harness";
 import { Branches } from "../src/branching";
 
-function fixture() {
+function fixture(budget = new RetainedBudget()) {
   const t = new FakeTransport(), link = new Link(t); link.start(); t.open();
   let owner: string | undefined = "a", seq = 0;
-  const b = new Branches(new Operations(link, () => `${owner}:${++seq}`, () => true), () => owner);
+  const b = new Branches(new Operations(link, () => `${owner}:${++seq}`, () => true), budget, () => owner);
   b.ownerChanged(owner);
   const priorCall = t.send.bind(t);
   t.send = frame => {
@@ -251,3 +252,30 @@ it.each(["fork", "rewind"] as const)("keeps the unsent %s follow-up after checki
     expect(f.b.heldActions()).toEqual([]);
   } finally { f.link.stop(); }
 });
+
+ it("keeps typed branch requests pinned above budget until cleared or sent", async () => {
+  const budget = new RetainedBudget(1);
+  const f = fixture(budget);
+  const text = "Keep this request";
+  f.b.setRequestDraft("fork", f.target, text);
+  expect(budget.usage.value.pinned).toBeGreaterThanOrEqual(text.length * 2);
+  f.b.setRequestDraft("fork", f.target, "");
+  expect(budget.usage.value).toEqual({ used: 0, pinned: 0 });
+  f.b.setRequestDraft("fork", f.target, text);
+  const pending = f.b.forkAt(f.target);
+  const first = f.t.calls("thread.fork").at(-1)!;
+  expect(budget.usage.value.pinned).toBeGreaterThanOrEqual(text.length * 2);
+  f.t.push({ t: "result", id: first.id, error: { code: "busy", message: "Busy" } });
+  await pending;
+  expect(f.b.requestDraft("fork", f.target)).toBe(text);
+  expect(budget.usage.value.pinned).toBeGreaterThanOrEqual(text.length * 2);
+  const second = f.b.forkAt(f.target);
+  f.t.ok(f.t.calls("thread.fork").at(-1)!.id, child);
+  await flush();
+  const send = f.t.calls("message.send").at(-1)!;
+  expect(send.args).toEqual({ thread_id: "child", text });
+  f.t.ok(send.id, { message_id: "accepted", thread_id: "child" });
+  await second;
+  expect(budget.usage.value).toEqual({ used: 0, pinned: 0 });
+  f.link.stop();
+ });

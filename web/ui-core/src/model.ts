@@ -411,7 +411,7 @@ export class AppModel {
       offsetMinutes: options.offsetMinutes ?? (() => -new Date(this.nowMs()).getTimezoneOffset()),
     });
     this.t = computed(() => translator(this.lang.value));
-    this.branches = new Branches(this.ops, () => { const owner = this.data.owner.peek(); return owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined; }, () => this.selectedId.peek(), () => this.data.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW));
+    this.branches = new Branches(this.ops, this.data.retainedBudget, () => { const owner = this.data.owner.peek(); return owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined; }, () => this.selectedId.peek(), () => this.data.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW));
     this.threadActions = new ThreadActions(this.ops);
     this.disposers.push(effect(() => {
       const owner = this.data.owner.value;
@@ -731,7 +731,7 @@ export class AppModel {
     this.closeModelPicker();
     this.senderTitles.close();
     this.branchCompare.leave();
-    this.branches.leave();
+    this.branches.dispose();
     this.insights.dispose();
     this.pending.close?.();
     this.modelListCancel.cancel();
