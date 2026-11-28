@@ -677,12 +677,46 @@ describe("AppModel over the fake transport", () => {
     expect(model.canRetry.value).toBe(true);
   });
 
-  it("switching Threads closes the old one: one watch at a time from this view", async () => {
+  it("switching Threads keeps only passive hints for the cold work snapshot", async () => {
     const { model, t, db } = await fixtureModel();
+    const workReads = (thread: string) => t.calls("status").filter(call => (call.args as { thread_id?: string }).thread_id === thread).length;
+    const before = workReads("lead");
+    expect(before).toBeGreaterThan(0);
     model.openThread("broken");
     await settle(t, db);
-    await flush();
-    expect(t.watches().at(-1)).toMatchObject({ thread_ids: ["broken"], list: true });
+    expect(t.watches().at(-1)).toMatchObject({ thread_ids: ["broken", "lead"], list: true });
+    expect(workReads("lead")).toBe(before);
+    model.openThread("lead");
+    await settle(t, db);
+    expect(workReads("lead")).toBe(before);
+  });
+
+  it("reuses saved window buckets with new publication authority until an owner hint", async () => {
+    const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["history.window"] });
+    try {
+      const calls = () => t.calls("history.window").filter(call => (call.args as { thread_id?: string }).thread_id === "lead").length;
+      const reader = model.longReader.peek()!;
+      expect(reader.status.peek()).toBe("ready");
+      const rows = reader.acceptedView.peek().rows.map(row => row.node_id);
+      expect(rows.length).toBeGreaterThan(0);
+      const before = calls();
+      model.openThread("broken");
+      await settle(t, db);
+      expect(reader.acceptedView.peek().disposed).toBe(true);
+      model.openThread("lead");
+      await settle(t, db);
+      expect(model.longReader.peek()).not.toBe(reader);
+      expect(model.longReader.peek()?.acceptedView.peek().rows.map(row => row.node_id)).toEqual(rows);
+      expect(calls()).toBe(before);
+      model.openThread("broken");
+      await settle(t, db);
+      t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false });
+      await settle(t, db);
+      expect(calls()).toBe(before);
+      model.openThread("lead");
+      await settle(t, db);
+      expect(calls()).toBeGreaterThan(before);
+    } finally { model.dispose(); }
   });
 
   it("the connection view distinguishes owner down from a browser the bridge refuses", async () => {

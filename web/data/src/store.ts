@@ -144,12 +144,17 @@ const emptyPaged = <T>(): PagedState<T> => ({
   error: undefined,
 });
 
+type WorkSnapshot = { value: Page<WorkItem>; bodies: Map<string, string>; bytes: number };
+type DefinitionSnapshot = { value: ReadonlyMap<string, ShellDefinition>; bytes: number };
+type ThreadSnapshots = { work?: WorkSnapshot; schedule?: DefinitionSnapshot; service?: DefinitionSnapshot };
+
 class ThreadEntry {
   readonly retained: RetainedMap<string, true>;
   refs = 0;
   closed = false;
   detailOwnerEpoch = -1;
   unpinDetail?: () => void;
+  unpinSnapshots?: () => void;
   detail = signal<Resource<ThreadDetails>>({ value: undefined, loading: false, stale: false, error: undefined });
   work = signal<Resource<Page<WorkItem>>>({ value: undefined, loading: false, stale: false, error: undefined });
   workRefs = 0;
@@ -246,6 +251,8 @@ export class ShellboyData {
   /** The Archive band: the same filter with `archived: "only"`, in pages like the list. */
   private readonly archivePages: ListPages = { state: signal<ThreadListState>(emptyPaged()), gen: 0, cancel: undefined, args: filter => listArgs({ ...filter, archived: "only" }) };
   private readonly rowAllocations = new Map<string, { reservation: RetainedReservation; unpin?: () => void }>();
+  private readonly sidebarPages: RetainedMap<ListPages, number>;
+  private sidebarPagePins: (() => void)[] = [];
   private readonly threadRowsSig = signal<ReadonlyMap<string, ThreadSummary>>(new Map());
   private readonly pinnedThreadIdsSig = signal<readonly string[]>([]);
   private readonly pinnedMoreSig = signal(false);
@@ -269,6 +276,8 @@ export class ShellboyData {
   private listRefs = 0;
   private entries = new Map<string, ThreadEntry>();
   private readonly details: RetainedMap<string, ThreadDetails>;
+  private readonly snapshots: RetainedMap<string, ThreadSnapshots>;
+  private readonly coldSnapshotWatches = new Map<string, Handle>();
   private watchQueued = false;
   private readonly deletionHint = signal<{ ids?: readonly string[] }>({});
   /** A hint without IDs invalidates every open deletion preview. */
@@ -313,6 +322,11 @@ export class ShellboyData {
   constructor(options: DataOptions) {
     this.retainedBudget = options.retainedBudget;
     this.details = new RetainedMap(this.retainedBudget);
+    this.sidebarPages = new RetainedMap(this.retainedBudget, target => {
+      target.cancel?.cancel();
+      target.state.value = emptyPaged();
+    });
+    this.snapshots = new RetainedMap(this.retainedBudget, id => this.closeSnapshotWatch(id));
     this.link = new Link(options.transport);
     this.schedule = options.schedule ?? microtaskSchedule;
     const newId = options.newId ?? defaultNewId;
@@ -352,6 +366,7 @@ export class ShellboyData {
   }
   stop(): void {
     ++this.readQualificationEpoch;
+    for (const id of this.coldSnapshotWatches.keys()) { this.closeSnapshotWatch(id); this.snapshots.delete(id); }
     this.link.stop();
   }
 
@@ -383,6 +398,7 @@ export class ShellboyData {
   trackThreadList(): Handle {
     this.listRefs++;
     if (this.listRefs === 1) {
+      this.sidebarPagePins = [this.listPages, this.archivePages].map(target => this.sidebarPages.pin(target));
       this.scheduleWatch();
       if (this.canRead()) {
         void this.refresher.request("list");
@@ -402,6 +418,7 @@ export class ShellboyData {
           for (const { state } of [this.listPages, this.archivePages]) {
             state.value = { ...state.peek(), loading: false, loadingMore: false, stale: state.peek().loaded };
           }
+          for (const unpin of this.sidebarPagePins.splice(0)) unpin();
           this.pinRows(); this.scheduleWatch();
         }
       },
@@ -439,6 +456,17 @@ export class ShellboyData {
     return this.loadMore(this.archivePages);
   }
 
+  private admitSidebarPage(target: ListPages, ids: readonly string[], cursor: string | undefined, rows: readonly ThreadSummary[]): boolean {
+    // Row payloads are shared by the Sidebar, Inbox and open Thread. Charge page references separately.
+    const bytes = 128 * Math.max(1, Math.ceil(ids.length / PAGE_LIMIT)) + ids.length * 16 + retainedStringBytes(cursor ?? "");
+    const old = this.sidebarPages.peek(target);
+    if (!this.sidebarPages.set(target, bytes, Math.max(old ?? 0, bytes))) return false;
+    if (this.admitRows(rows, true)) return this.sidebarPages.set(target, bytes, bytes);
+    if (old === undefined) this.sidebarPages.delete(target);
+    else this.sidebarPages.set(target, old, old);
+    return false;
+  }
+
   private async loadMore(pages: ListPages): Promise<void> {
     const cur = pages.state.value;
     const filter = cur.filter;
@@ -456,24 +484,45 @@ export class ShellboyData {
       return;
     }
     batch(() => {
-      const admit = this.admitRows(out.value.items, true);
-      if (!admit) { pages.state.value = { ...now, loadingMore: false, error: budgetBusy() }; return; }
-      pages.state.value = { ...now, items: [...new Set([...now.items, ...out.value.items.map(row => row.thread_id)])], nextCursor: out.value.next_cursor, loadingMore: false, error: undefined };
+      const items = [...new Set([...now.items, ...out.value.items.map(row => row.thread_id)])];
+      const cursor = out.value.next_cursor;
+      if (!this.admitSidebarPage(pages, items, cursor, out.value.items)) {
+        pages.state.value = { ...now, loadingMore: false, error: budgetBusy() };
+        return;
+      }
+      pages.state.value = { ...now, items, nextCursor: cursor, loadingMore: false, error: undefined };
       this.pinRows();
     });
+  }
+
+  private closeSnapshotWatch(id: string): void {
+    const watch = this.coldSnapshotWatches.get(id);
+    this.coldSnapshotWatches.delete(id);
+    watch?.close();
+  }
+
+  private retainSnapshot<K extends keyof ThreadSnapshots>(id: string, kind: K, value: NonNullable<ThreadSnapshots[K]>): boolean {
+    const snapshots = { ...this.snapshots.peek(id), [kind]: value };
+    return this.snapshots.set(id, snapshots, 128 + Object.values(snapshots).reduce((bytes, slot) => bytes + slot.bytes, 0));
   }
 
   /** Track one Thread (detail, history, live preview). */
   openThread(threadId: string, nextOrdinal: () => number): Outcome<ThreadHandle> {
     let entry = this.entries.get(threadId);
     if (!entry) {
-      if (!this.hintWatchers.has(threadId) && new Set([...this.entries.keys(), ...this.hintWatchers.keys()]).size >= MAX_WATCHED_THREADS)
-        return { ok: false, error: { kind: "busy", message: `At most ${MAX_WATCHED_THREADS} Threads can be watched at once` } };
+      if (!this.hintWatchers.has(threadId) && new Set([...this.entries.keys(), ...this.hintWatchers.keys()]).size >= MAX_WATCHED_THREADS) {
+        const cold = this.coldSnapshotWatches.keys().next().value;
+        if (cold !== undefined) { this.closeSnapshotWatch(cold); this.snapshots.delete(cold); }
+        if (new Set([...this.entries.keys(), ...this.hintWatchers.keys()]).size >= MAX_WATCHED_THREADS)
+          return { ok: false, error: { kind: "busy", message: `At most ${MAX_WATCHED_THREADS} Threads can be watched at once` } };
+      }
       entry = new ThreadEntry(threadId, this.schedule, nextOrdinal, this.retainedBudget);
       const cached = this.details.peek(threadId);
       const unpin = this.details.pin(threadId);
+      const unpinSnapshots = this.snapshots.pin(threadId);
       if (!entry.admit("handle", 768 + retainedStringBytes(threadId))) {
         unpin();
+        unpinSnapshots();
         return { ok: false, error: budgetBusy() };
       }
       entry.unpinDetail = unpin;
@@ -481,9 +530,20 @@ export class ShellboyData {
         entry.detailOwnerEpoch = this.readQualificationEpoch;
         entry.detail.value = { value: cached, loading: false, stale: true, error: undefined };
       }
+      entry.unpinSnapshots = unpinSnapshots;
+      const snapshots = this.snapshots.peek(threadId);
+      if (snapshots?.work) {
+        entry.workBodies = snapshots.work.bodies;
+        entry.work.value = { value: snapshots.work.value, loading: false, stale: false, error: undefined };
+      }
+      for (const kind of ["schedule", "service"] as const) {
+        const snapshot = snapshots?.[kind];
+        if (snapshot) entry.definitions[kind].value = { value: snapshot.value, loading: false, stale: false, error: undefined };
+      }
       this.entries.set(threadId, entry);
+      this.closeSnapshotWatch(threadId);
       this.scheduleWatch();
-      if (this.canRead()) { this.requestThread(threadId); void this.refreshThreadRows([threadId], false); }
+      if (this.canRead()) { this.requestThread(threadId, false); void this.refreshThreadRows([threadId], false); }
       else batch(() => {
         entry!.detail.value = { ...entry!.detail.value, stale: true };
       });
@@ -497,7 +557,7 @@ export class ShellboyData {
       if (closed || watchingWork === active) return;
       watchingWork = active;
       e.workRefs += active ? 1 : -1;
-      if (active && e.workRefs === 1 && !e.paused && this.canRead()) void this.refresher.request(`work:${threadId}`);
+      if (active && e.workRefs === 1 && (!e.work.peek().value || e.work.peek().stale) && !e.paused && this.canRead()) void this.refresher.request(`work:${threadId}`);
     };
     const readable = () => !closed && !e.closed && !e.paused && !e.cancel.cancelled && this.entries.get(threadId) === e && this.canRead();
     const handle: ThreadHandle = {
@@ -516,13 +576,16 @@ export class ShellboyData {
       definitions: e.definitions,
       observeDefinitions: () => {
         if (closed) return () => {};
-        if (++e.definitionRefs === 1 && readable()) this.requestDefinitions(threadId);
+        if (++e.definitionRefs === 1 && readable()) for (const kind of ["schedule", "service"] as const) {
+          const state = e.definitions[kind].peek();
+          if (!state.value || state.stale) void this.refresher.request(`${kind}:${threadId}`);
+        }
         let observing = true;
         return () => {
           if (!observing) return;
           observing = false;
           if (--e.definitionRefs === 0) for (const rows of Object.values(e.definitions))
-            rows.value = { ...rows.peek(), stale: true, loading: false };
+            rows.value = { ...rows.peek(), loading: false };
         };
       },
       preview: e.preview,
@@ -562,14 +625,23 @@ export class ShellboyData {
           e.closed = true;
           e.live.discard("connection_closed");
           e.cancel.cancel();
+          const snapshots = this.snapshots.peek(threadId);
+          const current = !e.paused && this.canRead() && (!snapshots?.work || (!e.work.peek().stale && !e.work.peek().loading))
+            && (!snapshots?.schedule || (!e.definitions.schedule.peek().stale && !e.definitions.schedule.peek().loading)) && (!snapshots?.service || (!e.definitions.service.peek().stale && !e.definitions.service.peek().loading));
+          if (snapshots && current) this.coldSnapshotWatches.set(threadId, this.watchHints(threadId, () => {
+            this.closeSnapshotWatch(threadId);
+            this.snapshots.delete(threadId);
+          }));
+          else this.snapshots.delete(threadId);
           this.entries.delete(threadId);
+          e.unpinSnapshots?.();
           this.pinRows();
           if (!this.canRead() || e.detailOwnerEpoch !== this.readQualificationEpoch) this.details.delete(threadId);
           e.unpinDetail?.();
           e.retained.clear();
           e.detail.value = { value: undefined, loading: false, stale: true, error: undefined };
           e.work.value = { value: undefined, loading: false, stale: true, error: undefined };
-          e.workBodies.clear();
+          e.workBodies = new Map();
           for (const resource of Object.values(e.definitions)) resource.value = { value: undefined, loading: false, stale: true, error: undefined };
           this.scheduleWatch();
         }
@@ -583,6 +655,8 @@ export class ShellboyData {
     if (entry.paused || entry.closed) return;
     batch(() => {
       entry.paused = true;
+      entry.work.value = { ...entry.work.peek(), stale: true, loading: false };
+      for (const rows of Object.values(entry.definitions)) rows.value = { ...rows.peek(), stale: true, loading: false };
       entry.live.advanceEpoch();
       entry.cancel.cancel();
       this.scheduleWatch();
@@ -708,7 +782,11 @@ export class ShellboyData {
           if (rows.length) void this.refreshThreadRows(rows, f.list); }
         for (const id of f.thread_ids) {
           const entry = this.entries.get(id);
-          if (entry) entry.detailOwnerEpoch = -1;
+          if (entry) {
+            entry.detailOwnerEpoch = -1;
+            if (!entry.workRefs) entry.work.value = { ...entry.work.peek(), stale: true };
+            if (!entry.definitionRefs) for (const rows of Object.values(entry.definitions)) rows.value = { ...rows.peek(), stale: true };
+          }
           else this.details.delete(id);
           for (const notify of this.hintWatchers.get(id) ?? []) notify();
           if (this.entries.has(id)) void this.requestThread(id);
@@ -831,6 +909,10 @@ export class ShellboyData {
     batch(() => {
       ++this.readQualificationEpoch;
       this.activeWalk = undefined;
+      for (const id of this.coldSnapshotWatches.keys()) {
+        this.closeSnapshotWatch(id);
+        this.snapshots.delete(id);
+      }
       for (const id of this.details.keys()) if (!this.entries.has(id)) this.details.delete(id);
       for (const e of this.entries.values()) {
         if (reason !== "resync") e.live.advanceEpoch();
@@ -901,7 +983,7 @@ export class ShellboyData {
       rows.value = { ...rows.peek(), loading: true };
       const out = await this.operations.definitions(kind, entry.id, { onSent, cancel });
       if (!valid()) return;
-      if (out.ok && !entry.admit(kind, 128 + retainedStringBytes(JSON.stringify([...out.value])))) {
+      if (out.ok && !this.retainSnapshot(entry.id, kind, { value: out.value, bytes: 128 + retainedStringBytes(JSON.stringify([...out.value])) })) {
         rows.value = { ...rows.peek(), loading: false, stale: true, error: budgetBusy() };
         return;
       }
@@ -1122,11 +1204,13 @@ export class ShellboyData {
       const published = shapeOnly && previous.filter === filter ? mergeRows(items, previous.items.flatMap(id => { const row = this.threadRowsSig.peek().get(id); return row ? [row] : []; })) : items;
       batch(() => {
         for (const reservation of staged) reservation.release();
-        if (!this.admitRows(items, true)) {
+        const ids = published.map(row => row.thread_id);
+        const nextCursor = shapeOnly ? previous.nextCursor : cursor;
+        if (!this.admitSidebarPage(target, ids, nextCursor, items)) {
           target.state.value = { ...previous, loading: false, loadingMore: false, stale: previous.loaded, error: budgetBusy() };
           return;
         }
-        target.state.value = { filter, items: published.map(row => row.thread_id), nextCursor: shapeOnly ? previous.nextCursor : cursor, loaded: true, loading: false, loadingMore: false, stale: false, error: undefined };
+        target.state.value = { filter, items: ids, nextCursor, loaded: true, loading: false, loadingMore: false, stale: false, error: undefined };
         this.pinRows();
       });
     } finally { for (const reservation of staged) reservation.release(); }
@@ -1250,7 +1334,7 @@ export class ShellboyData {
       entry.work.value = { ...cur, loading: false };
       return;
     }
-    if (out.ok && !entry.admit("work", 128 + retainedStringBytes(JSON.stringify(value)) + retainedStringBytes(JSON.stringify([...workBodies])))) {
+    if (out.ok && !this.retainSnapshot(entry.id, "work", { value: value!, bodies: workBodies, bytes: 128 + retainedStringBytes(JSON.stringify(value)) + retainedStringBytes(JSON.stringify([...workBodies])) })) {
       entry.work.value = { ...cur, loading: false, stale: true, error: budgetBusy() };
       return;
     }
