@@ -20,6 +20,7 @@ export interface PendingItem {
 }
 export interface HeldInboxAction extends PendingItem {
   text: string | undefined;
+  discardable: boolean;
   choice: "check" | "restart" | undefined;
 }
 
@@ -150,7 +151,7 @@ export class HumanInbox implements PendingAdapter {
     const displayed = new Set(this.items.value.map(item => item.id));
     const owner = this.currentScope()?.info.instance_id;
     return [...this.attempts.values()].flatMap(attempt => attempt.uncertain ? [{
-      ...attempt.item, text: attempt.text,
+      ...attempt.item, text: attempt.text, discardable: attempt.settled === true,
       choice: attempt.operationId ? "check" : owner === attempt.owner && displayed.has(attempt.item.id) ? "restart" : undefined,
     }] : []);
   }
@@ -161,7 +162,7 @@ export class HumanInbox implements PendingAdapter {
   }
   discard(id: string): void {
     const attempt = this.attempts.get(id);
-    if (!attempt?.uncertain) return;
+    if (!attempt?.uncertain || !attempt.settled) return;
     this.attempts.delete(id);
     this.recoveryRevision.value++;
   }
@@ -190,6 +191,7 @@ export class HumanInbox implements PendingAdapter {
     }
     const entry = attempt;
     if (!check && !authorized()) return fail("human inbox scope changed");
+    entry.settled = false;
     const operation = check
       ? text === undefined ? this.data.operations.cancelReceipt(check, id) : this.data.operations.replyReceipt(check, id)
       : text === undefined ? this.data.operations.messageCancel(id) : this.data.operations.messageReply(id, text);
@@ -218,6 +220,7 @@ export class HumanInbox implements PendingAdapter {
       }
       return out;
     });
+    this.recoveryRevision.value++;
     return entry.result;
   }
   close(): void { this.closed = true; ++this.scopeEpoch; this.scope = undefined; this.stop(); this.stopSession(); this.stopRows(); this.pages.close(); this.attempts.clear(); }

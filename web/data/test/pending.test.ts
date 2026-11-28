@@ -109,7 +109,15 @@ describe("bounded named reply inbox", () => {
     const retry = f.inbox.recover("h"), resent = f.t.calls("message.reply").at(-1)!;
     expect(resent.operation_id).toBeUndefined();
     expect(resent.args).toEqual({ message_id: "h", text: "answer" });
-    f.t.ok(resent.id, replyResult(resent)); expect((await retry).ok).toBe(true); f.close();
+    expect(f.inbox.held()).toMatchObject([{ text: "answer", discardable: false }]);
+    f.inbox.discard("h");
+    f.t.announce(resent.id, "owner:replacement");
+    f.t.ownerError(resent.id, "delivery_unconfirmed", "uncertain", { request_may_have_been_applied: true });
+    expect((await retry).ok).toBe(false);
+    expect(f.inbox.held()).toMatchObject([{ text: "answer", choice: "check", discardable: true }]);
+    f.inbox.discard("h");
+    expect(f.inbox.held()).toEqual([]);
+    f.close();
   });
   it("reports expired cursors instead of silently scanning/restarting, keeps the loaded questions, and cancels on close", async () => {
     const f = await fixture(); await fill(f); const more = f.inbox.more(); await flush();

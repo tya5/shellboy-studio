@@ -57,7 +57,7 @@ describe("fork receipt repair", () => {
   it("leave invalidates late result but explicit return recovers the known child without refork",async()=>{
     const f=fixture();const p=f.b.forkAt(f.target,"fixed");f.b.leave();f.t.ok(f.t.calls("thread.fork")[0]!.id,child);await p;
     expect(f.t.calls("message.send")).toHaveLength(0);expect(f.t.calls("thread.branches")).toHaveLength(0);
-    const retry=f.b.forkAt(f.target,"fixed");await flush();expect(f.t.calls("thread.fork")).toHaveLength(1);
+    const retry=f.b.recover("fork",f.target);await flush();expect(f.t.calls("thread.fork")).toHaveLength(1);
     f.t.ok(f.t.calls("message.send")[0]!.id,{message_id:"accepted-message",thread_id:(f.t.calls("message.send")[0]!.args as {thread_id:string}).thread_id});await retry;f.link.stop();
   });
   it("a known-ID uncertain follow-up checks its receipt and never sends again",async()=>{
@@ -90,7 +90,7 @@ it("same owner explicit rejoin cannot revive a fork continuation from before own
   const f=fixture();const first=f.b.forkAt(f.target,"fixed");f.change("b");f.change("a");const joined=f.b.forkAt(f.target,"fixed");
   f.b.actionError.value="new epoch";f.t.ok(f.t.calls("thread.fork")[0]!.id,child);await first;await joined;
   expect(f.t.calls("message.send")).toHaveLength(0);expect(f.b.actionError.value).toBe("new epoch");
-  const explicit=f.b.forkAt(f.target,"fixed");await flush();expect(f.t.calls("message.send")).toHaveLength(1);
+  const explicit=f.b.recover("fork",f.target);await flush();expect(f.t.calls("message.send")).toHaveLength(1);
   f.t.ok(f.t.calls("message.send")[0]!.id,{message_id:"accepted-message",thread_id:(f.t.calls("message.send")[0]!.args as {thread_id:string}).thread_id});await explicit;f.link.stop();
 });
 it("synchronous transport reentry joins before the first fork send",async()=>{
@@ -210,4 +210,44 @@ it("checks a follow-up receipt against the fork's destination, not any accepted 
   }
   expect(f.b.heldActions()).toEqual([]);
   f.link.stop();
+});
+
+it.each(["fork", "rewind"] as const)("keeps the unsent %s follow-up after checking a successful initial receipt", async kind => {
+  const f = fixture();
+  try {
+    f.b.state.value = { ...f.b.state.peek(), threadId: "parent" };
+    const command = kind === "fork" ? "thread.fork" : "thread.rewind";
+    const outcome = kind === "fork" ? child : { thread_id: "parent", node_id: "point" };
+    if (kind === "rewind") {
+      const preview = f.b.previewRewind(f.target);
+      f.t.ok(f.t.calls(command)[0]!.id, { ...outcome, dry_run: true });
+      await preview;
+    }
+    const submit = () => kind === "fork" ? f.b.forkAt(f.target, "held draft") : f.b.confirmRewind("held draft");
+    const lost = submit();
+    const original = f.t.calls(command).at(-1)!, id = receiptId(f.t, original)!;
+    const branchCalls = f.t.calls(command).length;
+    f.t.drop(); await lost; f.t.open();
+    const checking = f.b.recover(kind, f.target);
+    const read = f.t.calls("operation.get").at(-1)!;
+    f.t.okRaw(read.id, { operation_id: id, instance_id: "a", created_at: "date", current_instance: true,
+      state: "completed", replay_policy: "return_saved_outcome", targets: {}, result_uncertain: false, result_expired: false, outcome });
+    await checking;
+    expect(f.b.heldActions()).toMatchObject([{ kind, text: "held draft", choice: "send" }]);
+    await submit();
+    expect(f.t.calls("message.send")).toEqual([]);
+    if (kind === "rewind") {
+      f.b.recover(kind, f.target, true);
+      expect(f.t.calls("message.send")).toEqual([]);
+    } else {
+      const continuation = f.b.recover(kind, f.target);
+      await flush();
+      const send = f.t.calls("message.send").at(-1)!;
+      expect(send.args).toMatchObject({ thread_id: outcome.thread_id, text: "held draft" });
+      f.t.ok(send.id, { thread_id: outcome.thread_id, message_id: "accepted" });
+      await continuation;
+    }
+    expect(f.t.calls(command)).toHaveLength(branchCalls);
+    expect(f.b.heldActions()).toEqual([]);
+  } finally { f.link.stop(); }
 });
