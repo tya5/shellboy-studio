@@ -65,7 +65,7 @@ fn thread_details_have_directional_reply_counts_and_awaiting_own_ask() {
 }
 
 #[test]
-fn exact_protocol_44_status_run_item_carries_stop_settlement_failure() {
+fn status_run_item_carries_stop_settlement_failure() {
     use shellboy::{protocol::RunStopSettlementFailure, status::WorkItem};
     let row = |failure: Option<serde_json::Value>| {
         let mut row = json!({"kind":"run","id":"run-s","state":"stopping","thread_id":"t",
