@@ -1,7 +1,7 @@
 // Apps: the list, the open tabs, and what an app's page reports. Tabs live here, so an app keeps
 // running while other views show. Everything an app sends is treated as text from an untrusted page.
 import { signal, type Signal } from "@preact/signals-core";
-import { Cancel, type Operations, type OpError } from "../../data/src";
+import { Cancel, type Operations, type OpError, type Outcome } from "../../data/src";
 import { validAppInstance } from "./route";
 
 /** An app is an artifact, so `name` is its artifact ID and `thread` its owner Thread. */
@@ -9,6 +9,7 @@ export interface AppInfo {
   name: string;
   title: string;
   thread: string | undefined;
+  instances: readonly string[];
 }
 
 export interface AppListState {
@@ -57,12 +58,14 @@ export const appTabKey = (name: string, instance?: string): string => `${name}\0
 
 const str = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined);
 
+const readInstances = (items: unknown): readonly string[] => Array.isArray(items) ? items.filter((item): item is string => typeof item === "string" && validAppInstance(item)) : [];
+
 const readApp = (v: unknown): AppInfo | undefined => {
   if (typeof v !== "object" || v === null) return undefined;
   const o = v as Record<string, unknown>;
   const name = str(o.name);
   if (!name) return undefined;
-  return { name, title: str(o.title) ?? name, thread: str(o.thread) };
+  return { name, title: str(o.title) ?? name, thread: str(o.thread), instances: readInstances(o.instances) };
 };
 
 const readApps = (value: Record<string, unknown>): AppInfo[] => (Array.isArray(value.apps) ? value.apps.flatMap((a) => readApp(a) ?? []) : []);
@@ -87,10 +90,20 @@ export function errorReportText(app: Pick<OpenApp, "name" | "title">, errors: re
   return text.length > MAX_REPORT_CHARS ? text.slice(0, MAX_REPORT_CHARS) : text;
 }
 
+function acceptCataloguePage(out: Outcome<Record<string, unknown>>, apps: Map<string, AppInfo>, cursors: Set<string>): Outcome<string | undefined> {
+  if (!out.ok) return out;
+  const next = str(out.value.next_cursor);
+  if (next !== undefined) {
+    if (cursors.has(next)) return { ok: false, error: { kind: "invalid_response", message: "App catalogue continuation did not advance" } };
+    cursors.add(next);
+  }
+  for (const app of readApps(out.value)) if (!apps.has(app.name)) apps.set(app.name, app);
+  return { ok: true, value: next };
+}
+
 export class AppsModel {
   readonly list: Signal<AppListState> = signal({ loading: false, loaded: false, thread: undefined, apps: [], next: undefined, loadingMore: false, error: undefined });
   readonly tabs: Signal<readonly OpenApp[]> = signal([]);
-  readonly instances: Signal<Readonly<Record<string, readonly string[]>>> = signal({});
   readonly openError: Signal<{ name: string; message: string } | undefined> = signal(undefined);
   /** One bounded page of folders, owned by the new-app panel and cancelled when it closes. */
   readonly folders = signal<{ names: string[]; loading: boolean; truncated?: boolean; error?: string }>({ names: [], loading: false });
@@ -110,12 +123,19 @@ export class AppsModel {
   /** Cancels an app's outstanding calls when its tab closes or reloads. */
   private calls = new Map<string, { cancel: Cancel; count: number }>();
 
+  private catalogueRead = new Cancel();
+  private catalogueDepth = 0;
+  private catalogueCursors = new Set<string>();
+
   constructor(private readonly ops: Operations) {}
 
   /** Reads the Thread's apps once per Thread; `refresh` reads again. */
   ensure(thread: string | undefined): void {
     const s = this.list.peek();
     if (thread === undefined) {
+      this.catalogueRead.cancel();
+      this.catalogueDepth = 0;
+      this.catalogueCursors.clear();
       if (s.thread !== undefined || s.loaded) this.list.value = { loading: false, loaded: false, thread: undefined, apps: [], next: undefined, loadingMore: false, error: undefined };
       return;
     }
@@ -123,48 +143,66 @@ export class AppsModel {
   }
 
   /** Reads the Thread's `shellboy-app:` artifacts through the gateway, so a new one shows at once. */
-  async refresh(thread: string): Promise<void> {
+  refresh(thread: string): Promise<void> { return this.readCatalogue(thread, 1); }
+
+  private async readCatalogue(thread: string, depth: number): Promise<void> {
     // The list belongs to the Thread it was read for: another Thread's cards never wait under this one.
     const before = this.list.peek();
+    if (before.thread !== thread) this.catalogueDepth = 0;
     this.list.value = before.thread === thread ? { ...before, loading: true, loadingMore: false } : { loading: true, loaded: false, thread, apps: [], next: undefined, loadingMore: false, error: undefined };
-    const out = await this.ops.appsList(thread);
-    if (this.list.peek().thread !== thread) return;
-    if (!out.ok) {
-      this.list.value = { ...this.list.peek(), loading: false, error: out.error };
-      return;
-    }
-    this.list.value = { loading: false, loaded: true, thread, apps: readApps(out.value), next: str(out.value.next_cursor), loadingMore: false, error: undefined };
+    this.catalogueRead.cancel();
+    const cancel = this.catalogueRead = new Cancel();
+    const apps = new Map<string, AppInfo>();
+    const seen = new Set<string>();
+    let next: string | undefined;
+    let pages = 0;
+    do {
+      const out = await this.ops.appsList(thread, next, { cancel });
+      if (cancel.cancelled) return;
+      const page = acceptCataloguePage(out, apps, seen);
+      if (!page.ok) {
+        this.list.value = { ...this.list.peek(), loading: false, error: page.error };
+        return;
+      }
+      next = page.value;
+      pages++;
+    } while (next !== undefined && pages < depth);
+    this.catalogueDepth = pages;
+    this.catalogueCursors = seen;
+    this.list.value = { loading: false, loaded: true, thread, apps: [...apps.values()], next, loadingMore: false, error: undefined };
+  }
+
+  canLoadMore(state: AppListState): state is AppListState & { thread: string; next: string } {
+    return state.thread !== undefined && state.next !== undefined && !state.loading && !state.loadingMore;
   }
 
   /** The next Core page, added after the apps already shown. */
   async more(): Promise<void> {
     const before = this.list.peek();
+    if (!this.canLoadMore(before)) return;
     const { thread, next } = before;
-    if (thread === undefined || next === undefined || before.loading || before.loadingMore) return;
     this.list.value = { ...before, loadingMore: true, error: undefined };
-    const out = await this.ops.appsList(thread, next);
+    const cancel = this.catalogueRead;
+    const out = await this.ops.appsList(thread, next, { cancel });
+    if (cancel.cancelled) return;
     const now = this.list.peek();
-    if (now.thread !== thread || now.next !== next) return;
-    if (!out.ok) {
-      this.list.value = { ...now, loadingMore: false, error: out.error };
+    const apps = new Map(now.apps.map(app => [app.name, app]));
+    const page = acceptCataloguePage(out, apps, this.catalogueCursors);
+    if (!page.ok) {
+      this.list.value = { ...now, loadingMore: false, error: page.error };
       return;
     }
-    const seen = new Set(now.apps.map((a) => a.name));
-    this.list.value = { ...now, loadingMore: false, apps: [...now.apps, ...readApps(out.value).filter((a) => !seen.has(a.name))], next: str(out.value.next_cursor) };
-  }
-
-  async loadInstances(name: string): Promise<void> {
-    const out = await this.ops.appsInstances(name);
-    if (out.ok && Array.isArray(out.value.items)) {
-      this.instances.value = { ...this.instances.peek(), [name]: out.value.items.filter((x): x is string => typeof x === "string" && validAppInstance(x)).slice(0, 128) };
-    }
+    this.catalogueDepth++;
+    this.list.value = { ...now, loadingMore: false, apps: [...apps.values()], next: page.value };
   }
 
   async createInstance(name: string, instance: string): Promise<boolean> {
     if (!validAppInstance(instance)) return false;
     const out = await this.ops.appsCreateInstance(name, instance);
     if (!out.ok) { this.openError.value = { name, message: out.error.message }; return false; }
-    await this.loadInstances(name);
+    if (out.value.changed && this.list.peek().thread === out.value.thread) {
+      void this.readCatalogue(out.value.thread, Math.max(1, this.catalogueDepth));
+    }
     return true;
   }
 
