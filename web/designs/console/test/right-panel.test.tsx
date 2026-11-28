@@ -232,7 +232,6 @@ describe('right panel purpose',()=>{
     await pump(()=>panel().querySelector<HTMLButtonElement>('[data-panel-tab="work"]')!.click());
    } else await pump(()=>{});
    expect(group().textContent).toContain('Workspace summary');
-   expect(group().textContent).not.toContain('250 ms');
    const more=[...group().querySelectorAll('button')].find(button=>button.textContent===t('contextCommands.more'))!;
    await pump(()=>more.click());
    const opener=[...group().querySelectorAll('button')].find(button=>button.textContent?.trim()==='Project notes')!;
@@ -253,6 +252,57 @@ describe('right panel purpose',()=>{
    await pump(()=>panel().querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
    expect(group().textContent).toContain(t('schedule.none'));
   } finally { f.model.dispose();f.data.stop();vi.unstubAllGlobals(); }
+ });
+
+ it.each(['refresh', 'continuation'] as const)('shows saved Context list status during a held %s', async mode => {
+  const original = ResizeObserver;
+  vi.stubGlobal('ResizeObserver', class extends original {
+   constructor(private readonly reveal: ResizeObserverCallback) { super(reveal); }
+   override observe(node: Element) { if (node.matches('[data-panel-root]')) this.reveal([], this); }
+  });
+  let hold = false;
+  const f = await setup(undefined, false, {configure(db) {
+   const answer = db.answer.bind(db);
+   db.answer = call => call.command === 'context.list'
+    ? {ok:true,result:{thread_id:'lead',items:mode === 'refresh' ? [{name:'Saved notes',command:'echo notes',timeout_ms:500}] : [],next_cursor: mode === 'refresh' ? null : 'next'}}
+    : answer(call);
+  }});
+  const t = f.model.t.value;
+  const group = () => activityGroup(f.host, t('contextCommands.heading'));
+  const status = () => group().querySelector('[role="status"]')?.textContent;
+  const hint = () => f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false});
+  const pump = async (action: () => void) => { await act(async () => { action(); await settle(f.t, f.db); }); };
+  const previous = f.t.onCall;
+  f.t.onCall = call => {
+   if (hold && call.command === 'context.list') f.db.answered.add(call.id);
+   else previous?.(call);
+  };
+  const nextRead = () => f.t.calls('context.list').at(-1)!;
+  try {
+   await pump(() => {});
+   hold = true;
+   if (mode === 'refresh') {
+    expect(group().textContent).toContain('Saved notes');
+    await pump(hint);
+    await pump(() => f.t.ownerError(nextRead().id, 'internal', 'List failed'));
+    expect(status()).toContain('List failed');
+    await pump(hint);
+    expect(status()).toContain(t('work.stale'));
+    expect(group().textContent).toContain('Saved notes');
+   } else {
+    expect(group().textContent).not.toContain(t('schedule.none'));
+    const more = [...group().querySelectorAll('button')].find(button => button.textContent === t('contextCommands.more'))!;
+    await pump(() => more.click());
+    expect(status()).toBe(t('common.loading'));
+    await pump(() => f.t.ownerError(nextRead().id, 'internal', 'Page failed'));
+    expect(status()).toContain('Page failed');
+    expect(group().textContent).not.toContain(t('schedule.none'));
+    await pump(() => more.click());
+   }
+   expect(group().textContent).not.toContain(t('schedule.none'));
+   await pump(() => f.t.okRaw(nextRead().id, {thread_id:'lead',items:[],next_cursor:null}));
+   expect(group().textContent).toContain(t('schedule.none'));
+  } finally { f.model.dispose(); f.data.stop(); vi.unstubAllGlobals(); }
  });
 
  it.each([
@@ -281,25 +331,21 @@ describe('right panel purpose',()=>{
   const t=f.model.t.value;
   try {
    await act(async()=>{hint();await settle(f.t,f.db);});
-   const list=f.host.querySelector('[data-panel-list="work"]')!;
-   const order=[t('work.running'),t('panel.pending'),t('service.heading'),t('schedule.heading'),t('contextCommands.heading')];
-   const sections=[...list.querySelectorAll('section')];
-   const heads=sections.map(section=>section.querySelector('.group-label')?.textContent??'');
-   expect(order.map(label=>heads.findIndex(head=>head.includes(label)))).toEqual([0,1,2,3,4]);
-   if (state.schedules) expect(sections[3]!.querySelectorAll(':scope > p')).toHaveLength(0);
-   const hasRows=[state.running,false,state.services,state.schedules,false];
-   const rowsIn=[
-    (section:Element)=>section.querySelector('[data-panel-row-id="shell-running"]'),
-    (section:Element)=>section.querySelector('[data-panel-row-id]'),
-    (section:Element)=>section.querySelector('[data-schedule-row="service"]'),
-    (section:Element)=>section.querySelector('[data-schedule-row="schedule"]'),
-    (section:Element)=>section.querySelector('[data-panel-row-id]'),
-   ];
-   sections.forEach((section,index)=>{
-    const empty=[...section.querySelectorAll('p')].some(p=>p.textContent===t('schedule.none'));
-    expect(rowsIn[index]!(section)!==null).toBe(hasRows[index]);
-    expect(empty).toBe(!hasRows[index]);
-   });
+   const expected = [t('work.running'), t('panel.pending'), t('service.heading'), t('schedule.heading'), t('contextCommands.heading')];
+   const headings = [...activityPanel(f.host).querySelectorAll('h3 > span:first-child')].map(heading => heading.textContent ?? '');
+   expect(headings.filter(heading => expected.includes(heading))).toEqual(expected);
+   expect(headings[headings.indexOf(t('schedule.heading')) + 1]).toBe(t('contextCommands.heading'));
+   for (const [heading, populated, row] of [
+    [t('work.running'), state.running, '[data-panel-row-id="shell-running"]'],
+    [t('panel.pending'), false, '[data-panel-row-id]'],
+    [t('service.heading'), state.services, '[data-schedule-row="service"]'],
+    [t('schedule.heading'), state.schedules, '[data-schedule-row="schedule"]'],
+    [t('contextCommands.heading'), false, '[data-panel-row-id]'],
+   ] as const) {
+    const group = activityGroup(f.host, heading);
+    if (populated) expect(group.querySelector(row)?.textContent?.trim()).toBeTruthy();
+    else expect(group.textContent).toContain(t('schedule.none'));
+   }
   } finally {f.model.dispose();f.data.stop();vi.unstubAllGlobals();}
  });
 

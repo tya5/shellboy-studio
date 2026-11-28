@@ -9,6 +9,6 @@ the caller's unavailable notice. Groups that share a resource can supply that
 notice to just one section. Partial data also suppresses None. An already loaded,
 complete, fresh empty snapshot shows None, even during a routine refresh.
 
-Use PanelSection for Activity lists, including the future Context commands group.
+Use PanelSection for Activity lists, including the Context commands group.
 Use ScheduleLayout and ScheduleDetailLayout for an individual Schedule or Service
 record: its loading, unavailable, and action feedback are detail behavior.
