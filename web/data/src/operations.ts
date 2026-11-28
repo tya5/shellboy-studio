@@ -407,6 +407,12 @@ export const decodeMessageAccepted: Decoder<MessageAccepted> = value =>
     : { ok: false, reason: "expected MessageAccepted with nonempty message_id and thread_id" };
 // Ask is registered by the pinned Core as the same acceptance result as Send.
 
+const decodeSendFor = (threadId: string | undefined): Decoder<MessageAccepted> => value => {
+  const decoded = decodeMessageAccepted(value);
+  return decoded.ok && threadId !== undefined && decoded.value.thread_id !== threadId
+    ? { ok: false, reason: "send result belongs to a different Thread" } : decoded;
+};
+
 const decodeRewind = (args: ThreadRewindArgs): Decoder<MutationResult> => value =>
   isObject(value) && value.thread_id === args.thread_id && value.node_id === args.node_id
     ? { ok: true, value } : { ok: false, reason: "rewind result lacks the selected Thread and node" };
@@ -704,7 +710,7 @@ export class Operations {
   }
   forkReceipt(id: string) { return this.mutationReceipt(id, decodeDetails); }
   rewindReceipt(id: string, args: ThreadRewindArgs) { return this.mutationReceipt(id, decodeRewind(args)); }
-  sendReceipt(id: string) { return this.mutationReceipt(id, decodeMessageAccepted); }
+  sendReceipt(id: string, threadId: string) { return this.mutationReceipt(id, decodeSendFor(threadId)); }
   replyReceipt(id: string, messageId: string) { return this.mutationReceipt(id, decodeReplyFor(messageId)); }
   cancelReceipt(id: string, messageId: string) { return this.mutationReceipt(id, decodeCancelFor(messageId)); }
   operationGet(operationId: string): Promise<Outcome<OperationReceiptDetails>> {
@@ -717,7 +723,7 @@ export class Operations {
   }
   /** Sender identity (`human`, `sender_label: "web"`) is set by the bridge, not here. */
   messageSend(args: MessageSendArgs, operationId?: string, onOperationId?: (id: string) => void): Promise<Outcome<MessageAccepted>> {
-    return this.run("message.send", args, outcomeDecoder(decodeMessageAccepted), { operationId, onOperationId });
+    return this.run("message.send", args, outcomeDecoder(decodeSendFor(args.thread_id)), { operationId, onOperationId });
   }
   messageList(direction: ReplyDirection, cursor?: string, read?: ReadOptions): Promise<Outcome<Page<PendingReply, MessageListFilters>>> {
     const selector = "owed_by" in direction ? { owed_by_thread_id: direction.owed_by }

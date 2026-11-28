@@ -4,6 +4,7 @@ import { errorMessage, formatCount, formatRoute, statusLabel, STATUS_KEYS, type 
 import { Button } from "../system/components/Button";
 import { EmptyState } from "../system/components/EmptyState";
 import { Icon } from "../system/components/Icon";
+import { Notice } from "../system/components/Notice";
 import { PageHeader } from "../system/components/PageHeader";
 import { QuestionCard } from "../system/components/QuestionCard";
 import { QuestionItem } from "../system/components/QuestionItem";
@@ -21,7 +22,8 @@ export function Inbox({ model }: { model: AppModel }) {
   const previous = useRef<string | undefined>(undefined);
   const current = items.find((p) => p.id === picked) ?? items.find(p => p.id === previous.current) ?? items[0];
   previous.current = current?.id;
-  const recovery = current && model.pending.recovery?.(current.id);
+  const held = model.pending.held?.() ?? [];
+  const recovery = held.find(item => item.id === current?.id);
   const actOn = async (id: string, operation: () => ReturnType<typeof model.pending.answer>, kind: "inbox.answerFailed" | "work.cancelFailed") => {
     if (running.current !== undefined) return;
     running.current = id;
@@ -61,7 +63,16 @@ export function Inbox({ model }: { model: AppModel }) {
         ) : null}
       </div>
       <div class="qdetail">
-        {current ? (
+        {held.map(item => <Notice key={`held-${item.id}`} tone="wait" actions={<>
+          {item.choice && model.pending.recover ? <Button variant="warn" disabled={busy !== undefined} onClick={() => void actOn(item.id, () => model.pending.recover!(item.id), item.text === undefined ? "work.cancelFailed" : "inbox.answerFailed")}>{item.choice === "check" ? t("composer.checkReceipt") : t("branches.tryAgain")}</Button> : null}
+          <Button variant="outline" onClick={() => { model.pending.discard?.(item.id); setFailure(undefined); }}>{t("composer.discard")}</Button>
+        </>}>
+          <div>{item.question}</div>
+          <div>{item.text === undefined ? t("work.cancel") : t("inbox.answer")}</div>
+          {item.text === undefined ? null : <div>{item.text}</div>}
+          {failure?.id === item.id ? <div role="alert">{failure.message}</div> : null}
+        </Notice>)}
+        {current && !recovery ? (
           <QuestionCard
             key={current.id}
             id={current.id}
@@ -71,19 +82,17 @@ export function Inbox({ model }: { model: AppModel }) {
             answerLabel={t("inbox.answer")}
             submitLabel={t("inbox.answerResume")}
             error={failure?.id === current.id ? failure.message : undefined}
-            busy={busy !== undefined || !!recovery}
+            busy={busy !== undefined}
             onAnswer={(text) => { void actOn(current.id, () => model.pending.answer(current.id, text), "inbox.answerFailed"); }}
             extra={<>
-              {recovery && model.pending.recover ? <Button variant="warn" disabled={busy !== undefined} onClick={() => void actOn(current.id, () => model.pending.recover!(current.id), "inbox.answerFailed")}>{recovery === "check" ? t("composer.checkReceipt") : t("branches.tryAgain")}</Button> : null}
-              {recovery === "restart" ? <Button variant="outline" disabled={busy !== undefined} onClick={() => { model.pending.discard?.(current.id); setFailure(undefined); }}>{t("composer.discard")}</Button> : null}
-              {!recovery && model.pending.cancel ? <Button variant="ghost" disabled={busy !== undefined} onClick={() => void actOn(current.id, () => model.pending.cancel!(current.id), "work.cancelFailed")}>{t("work.cancel")}</Button> : null}
+              {model.pending.cancel ? <Button variant="ghost" disabled={busy !== undefined} onClick={() => void actOn(current.id, () => model.pending.cancel!(current.id), "work.cancelFailed")}>{t("work.cancel")}</Button> : null}
               <a class="nav-link" href={formatRoute({ view: "conversation", threadId: current.threadId })}>
                 {t("common.openConversation")}
                 <Icon role="inbox.openConversation" size="small" />
               </a>
             </>}
           />
-        ) : model.pending.error?.value || (model.pending.loading?.value && !model.pending.loaded?.value) || model.pending.stale?.value ? null : (
+        ) : held.length || model.pending.error?.value || (model.pending.loading?.value && !model.pending.loaded?.value) || model.pending.stale?.value ? null : (
           <EmptyState role="empty.inbox" title={t("inbox.emptyTitle")} body={t("inbox.emptyBody")} />
         )}
       </div>

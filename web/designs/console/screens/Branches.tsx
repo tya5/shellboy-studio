@@ -74,14 +74,9 @@ function PointActions({ model, target, lane, ordinal, at }: { model: AppModel; t
   const rewind = b.rewind.value;
   const fork = b.fork.value;
   const error = b.actionError.value;
-  const recovery = (kind: "fork" | "rewind") => {
-    const choice = b.recovery(kind, target);
-    if (!choice) return;
-    return <><Button variant="warn" onClick={() => void b.recover(kind, target)}>{choice === "check" ? t("composer.checkReceipt") : t("branches.tryAgain")}</Button>
-      {choice === "restart" ? <Button variant="outline" onClick={() => b.recover(kind, target, true)}>{t("composer.discard")}</Button> : null}</>;
-  };
-  const rewindRecovery = recovery("rewind");
-  const forkRecovery = recovery("fork");
+  const held = b.heldActions();
+  const rewindHeld = held.some(action => action.kind === "rewind");
+  const forkHeld = held.some(action => action.kind === "fork");
   const previewShown = rewind.kind === "ready" || rewind.kind === "rewinding" || rewind.kind === "failed" || (rewind.kind === "done" && b.canRetryRewind());
   if (previewShown) {
     return <>
@@ -89,7 +84,7 @@ function PointActions({ model, target, lane, ordinal, at }: { model: AppModel; t
       <RewindFactsView t={t} facts={rewind.facts} lane={lane} ordinal={ordinal} at={at} />
       {rewind.kind === "failed" ? <Notice tone="bad">{t("branches.rewindFailed", { message: rewind.error.message })}</Notice> : null}
       <div class="branch-buttons">
-        {rewindRecovery ?? <Button variant="warn" disabled={rewind.kind === "rewinding"} onClick={() => void b.confirmRewind()}>{t("branches.rewindConfirm", { lane })}</Button>}
+        {!rewindHeld && <Button variant="warn" disabled={rewind.kind === "rewinding"} onClick={() => void b.confirmRewind()}>{t("branches.rewindConfirm", { lane })}</Button>}
         <Button variant="ghost" disabled={rewind.kind === "rewinding"} onClick={() => b.clearActions()}>{t("branches.cancel")}</Button>
       </div>
     </>;
@@ -97,7 +92,7 @@ function PointActions({ model, target, lane, ordinal, at }: { model: AppModel; t
   return <>
     <Field label={t("branches.forkRequest")} value={prompt} onInput={(e) => setPrompt(e.currentTarget.value)} />
     <div class="branch-buttons">
-      {forkRecovery ?? <Button variant="primary" disabled={fork.kind === "forking"} onClick={() => void b.forkAt(target, prompt)}><Icon role="branch.mark" size="small" />{t("branches.forkHere")}</Button>}
+      {!forkHeld && <Button variant="primary" disabled={fork.kind === "forking"} onClick={() => void b.forkAt(target, prompt)}><Icon role="branch.mark" size="small" />{t("branches.forkHere")}</Button>}
       <Button variant="ghost" disabled={rewind.kind === "previewing"} aria-busy={rewind.kind === "previewing" || undefined} onClick={() => void b.previewRewind(target)}>{t("branches.rewindHere", { lane })}</Button>
     </div>
     <p class="caption muted">{t("branches.forkNote", { n: ordinal !== undefined ? ordinal + 1 : "?", lane })}</p>
@@ -249,8 +244,15 @@ export function Branches({ model }: { model: AppModel }) {
   }, [phoneView]);
   const openCompare = () => { savedScroll.current = scroller.current?.scrollTop ?? 0; setPhoneView("compare"); if (scroller.current) scroller.current.scrollTop = 0; };
 
+  const heldActions = b.heldActions().map(action => <Notice key={action.kind} tone="wait" actions={<>
+    {action.choice ? <Button variant="warn" disabled={action.running} onClick={() => void b.recover(action.kind, action.target)}>{action.choice === "check" ? t("composer.checkReceipt") : t("branches.tryAgain")}</Button> : null}
+    <Button variant="outline" disabled={action.running} onClick={() => b.recover(action.kind, action.target, true)}>{t("composer.discard")}</Button>
+  </>}>
+    <div>{(action.kind === "fork" ? t("branches.forkHere") : t("branches.rewindHere", { lane: action.target.threadId }))}</div>
+    {action.text ? <div>{action.text}</div> : null}
+  </Notice>);
   if (threadId === undefined)
-    return <div class="branches"><div class="branches-main"><EmptyState role="empty.branches" title={t("branches.noThread")} body={t("branches.noThreadBody")} /></div></div>;
+    return <div class="branches"><div class="branches-main">{heldActions}<EmptyState role="empty.branches" title={t("branches.noThread")} body={t("branches.noThreadBody")} /></div></div>;
 
   const current = family?.items.find((i) => i.threadId === family.threadId);
   const title = current ? name(current) : (rowsById.get(threadId)?.summary.title ?? threadId.slice(0, 8));
@@ -313,6 +315,7 @@ export function Branches({ model }: { model: AppModel }) {
 
   return <div class="branches" data-phone-view={phoneView}>
     <div class="branches-main" ref={scroller}>
+      {heldActions}
       <div class="branches-family">
         <PageHeader title={t("view.branches")} description={lanes.length > 1 ? t("branches.intro", { title, n: lanes.length }) : lanes.length === 1 ? t("branches.introOne", { title }) : undefined} />
         {state.error ? <Notice tone="bad" actions={<Button variant="ghost" onClick={() => void b.read(threadId)}>{t("common.refresh")}</Button>}>{t("common.readError", { message: state.error.message })}</Notice> : null}
