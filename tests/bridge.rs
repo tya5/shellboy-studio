@@ -346,6 +346,92 @@ async fn proxies_calls_enforces_the_allowlist_and_marks_web_sends() {
 }
 
 #[tokio::test]
+async fn fresh_writes_follow_the_current_owner_epoch_on_the_same_websocket() {
+    use std::sync::atomic::Ordering;
+    let (owner, _events) = mock(list_handler);
+    let (addr, state, cancel) = start(owner.clone(), false).await;
+    let cookie = login(addr, &state).await;
+    let mut ws = connect(addr, Some(&cookie), Some(&format!("http://{addr}")))
+        .await
+        .unwrap();
+    next_t(&mut ws, "hello").await;
+    for epoch in [0, 1] {
+        owner.operation_epoch.store(epoch, Ordering::SeqCst);
+        let id = epoch + 1;
+        put(
+            &mut ws,
+            json!({"t":"call","id":id,"command":"thread.create","args":{}}),
+        )
+        .await;
+        let announcement = next(&mut ws).await;
+        assert_eq!(announcement["t"], "operation_id");
+        assert_eq!(announcement["id"], id);
+        assert!(
+            announcement["operation_id"]
+                .as_str()
+                .unwrap()
+                .starts_with(&format!("mock-instance.{epoch}:"))
+        );
+        assert_eq!(
+            next_t(&mut ws, "result").await["response"]["result"]["thread_id"],
+            "t-new"
+        );
+    }
+    cancel.cancel();
+}
+
+#[tokio::test]
+async fn a_lost_websocket_announcement_does_not_undo_or_repeat_the_owner_write() {
+    use shellboy::protocol::Command;
+    let saved = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let applied = std::sync::Arc::new(tokio::sync::Notify::new());
+    let (owner, _events) = mock({
+        let saved = saved.clone();
+        let applied = applied.clone();
+        move |command| match command {
+            Command::ThreadCreate(_) => {
+                saved
+                    .lock()
+                    .unwrap()
+                    .push(json!({"thread_id":"created-once"}));
+                applied.notify_one();
+                Some(json!({"thread_id":"created-once"}))
+            }
+            Command::ThreadList(_) => Some(json!({"items": *saved.lock().unwrap()})),
+            _ => None,
+        }
+    });
+    let (addr, state, cancel) = start(owner, false).await;
+    let cookie = login(addr, &state).await;
+    let origin = format!("http://{addr}");
+    let mut failed_delivery = connect(addr, Some(&cookie), Some(&origin)).await.unwrap();
+    next_t(&mut failed_delivery, "hello").await;
+    put(
+        &mut failed_delivery,
+        json!({"t":"call","id":1,"command":"thread.create","args":{}}),
+    )
+    .await;
+    // The recipient loses the transport without consuming the queued announcement or result.
+    tokio::time::timeout(std::time::Duration::from_secs(5), applied.notified())
+        .await
+        .unwrap();
+    drop(failed_delivery);
+    let mut reconnected = connect(addr, Some(&cookie), Some(&origin)).await.unwrap();
+    next_t(&mut reconnected, "hello").await;
+    put(
+        &mut reconnected,
+        json!({"t":"call","id":2,"command":"thread.list","args":{}}),
+    )
+    .await;
+    let listed = next_t(&mut reconnected, "result").await;
+    assert_eq!(
+        listed["response"]["result"]["items"],
+        json!([{"thread_id":"created-once"}])
+    );
+    cancel.cancel();
+}
+
+#[tokio::test]
 async fn rejected_requests_do_not_echo_input_in_decode_errors() {
     let (owner, _tx) = mock(list_handler);
     let (addr, state, cancel) = start(owner.clone(), false).await;

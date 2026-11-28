@@ -12,7 +12,10 @@ use shellboy_studio::{
 };
 use std::{
     future::pending,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::Duration,
 };
 use tokio::sync::mpsc;
@@ -89,6 +92,7 @@ pub struct MockOwner {
     pub event_args: Mutex<Vec<EventsWaitArgs>>,
     pub other_calls: Mutex<Vec<Command>>,
     handler: Box<Handler>,
+    pub operation_epoch: AtomicUsize,
 }
 
 pub fn mock(
@@ -108,6 +112,7 @@ pub fn mock_replies(
             event_args: Mutex::new(Vec::new()),
             other_calls: Mutex::new(Vec::new()),
             handler: Box::new(handler),
+            operation_epoch: AtomicUsize::new(0),
         }),
         tx,
     )
@@ -137,7 +142,11 @@ impl Owner for MockOwner {
         origin: Option<Origin>,
         announce: &mut (dyn FnMut(&str) + Send),
     ) -> Reply {
-        let operation_id = format!("mock-instance:{}", uuid::Uuid::new_v4());
+        let operation_id = format!(
+            "mock-instance.{}:{}",
+            self.operation_epoch.load(Ordering::SeqCst),
+            uuid::Uuid::new_v4()
+        );
         announce(&operation_id);
         self.call(command, Some(operation_id), origin).await
     }
