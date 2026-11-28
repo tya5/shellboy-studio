@@ -3,24 +3,28 @@ use crate::owner::Owner;
 use shellboy::protocol::{
     Command, DocsSourceAddArgs, DocsSourceListArgs, DocsSourceListResult, ErrorCode,
 };
-use std::{fs, io, path::Path};
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
 
-pub async fn install_and_register(
-    owner: &impl Owner,
-    config_dir: &Path,
-    data_dir: &Path,
-    guide: &str,
-) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let folder = data_dir.join("studio").join("docs");
+pub fn install(data_dir: &Path, guide: &str) -> io::Result<PathBuf> {
+    let folder = std::path::absolute(data_dir.join("studio").join("docs"))?;
     fs::create_dir_all(&folder)?;
     fs::write(folder.join("user-guide.md"), guide)?;
+    Ok(folder)
+}
 
+pub async fn register(
+    owner: &impl Owner,
+    config_dir: &Path,
+    folder: &Path,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let marker = config_dir.join("studio-docs-source.json");
     if marker.try_exists()? {
         return Ok(());
     }
-    let absolute_folder = std::path::absolute(&folder)?;
-    let path = absolute_folder
+    let path = folder
         .to_str()
         .ok_or("Studio docs source path is not Unicode")?;
     let listed = owner
@@ -46,9 +50,19 @@ pub async fn install_and_register(
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Ok(()),
         Err(error) => return Err(error.into()),
     };
-    reservation.sync_all()?;
+    let synced = reservation.sync_all();
     drop(reservation);
-    sync_directory(config_dir)?;
+    if let Err(error) = synced.and_then(|()| sync_directory(config_dir)) {
+        clear_marker(&marker, config_dir).map_err(|cleanup| {
+            io::Error::new(
+                cleanup.kind(),
+                format!(
+                    "cannot reserve docs registration: {error}; cannot roll back marker: {cleanup}"
+                ),
+            )
+        })?;
+        return Err(error.into());
+    }
     let outcome = owner
         .call(
             Command::DocsSourceAdd(DocsSourceAddArgs {
@@ -89,10 +103,14 @@ pub async fn install_and_register(
                     | ErrorCode::InputLimit
             ));
     if may_have_applied == Some(false) || (may_have_applied.is_none() && refused) {
-        fs::remove_file(marker)?;
-        sync_directory(config_dir)?;
+        clear_marker(&marker, config_dir)?;
     }
     Err(error.into())
+}
+
+fn clear_marker(marker: &Path, directory: &Path) -> io::Result<()> {
+    fs::remove_file(marker)?;
+    sync_directory(directory)
 }
 
 fn sync_directory(directory: &Path) -> io::Result<()> {
