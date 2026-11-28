@@ -245,7 +245,7 @@ export function Branches({ model }: { model: AppModel }) {
   const openCompare = () => { savedScroll.current = scroller.current?.scrollTop ?? 0; setPhoneView("compare"); if (scroller.current) scroller.current.scrollTop = 0; };
 
   const heldActions = b.heldActions().map(action => <Notice key={action.kind} tone="wait" actions={<>
-    {action.choice ? <Button variant="warn" disabled={action.running} onClick={() => void b.recover(action.kind, action.target)}>{action.choice === "check" ? t("composer.checkReceipt") : t("branches.tryAgain")}</Button> : null}
+    {action.choice ? <Button variant="warn" disabled={action.running} onClick={() => void b.recover(action.kind, action.target)}>{action.choice === "check" ? t("composer.checkReceipt") : action.choice === "send" ? t("composer.send") : t("branches.tryAgain")}</Button> : null}
     <Button variant="outline" disabled={action.running} onClick={() => b.recover(action.kind, action.target, true)}>{t("composer.discard")}</Button>
   </>}>
     <div>{(action.kind === "fork" ? t("branches.forkHere") : t("branches.rewindHere", { lane: action.target.threadId }))}</div>

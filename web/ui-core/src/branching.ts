@@ -84,6 +84,9 @@ interface BranchAttempt {
   send?: BranchReceipt<unknown>;
   running?: Promise<void>;
 }
+const holdsUnsentFollowUp = (attempt: BranchAttempt) =>
+  !!attempt.receipt.outcome?.ok && !!attempt.text && !attempt.send?.outcome;
+
 interface RewindAttempt extends BranchAttempt { facts: RewindFacts }
 interface ForkAttempt extends BranchAttempt { child?: { threadId: string; title: string } }
 const uncertainOutcome = (out: Outcome<unknown>): boolean => !out.ok && !["not_connected", "busy"].includes(out.error.kind);
@@ -473,6 +476,7 @@ export class Branches {
     text = text.trim();
     const s = this.rewind.peek();
     const held = this.rewindAttempt;
+    if (held && holdsUnsentFollowUp(held)) return;
     const target = s.kind === "ready" || s.kind === "failed" ? s.target : this.target.peek() ?? held?.target;
     if (!target) return;
     const key = JSON.stringify({ thread_id: target.threadId, node_id: target.nodeId, text });
@@ -497,10 +501,13 @@ export class Branches {
     return (["fork", "rewind"] as const).flatMap(kind => {
       const attempt = kind === "fork" ? this.forkAttempt : this.rewindAttempt;
       const slot = attempt?.receipt.outcome?.ok ? attempt.send : attempt?.receipt;
-      if (!attempt || !slot?.outcome || !uncertainOutcome(slot.outcome)) return [];
+      if (!attempt) return [];
+      const unsent = holdsUnsentFollowUp(attempt);
+      if (!unsent && (!slot?.outcome || !uncertainOutcome(slot.outcome))) return [];
+      const canWrite = !!this.owner() && attempt.owner === this.owner();
       return [{ kind, target: attempt.target, text: attempt.text, running: !!attempt.running,
-        choice: slot.operationId ? "check" as const : this.owner() && attempt.owner === this.owner()
-          && sameTarget(selected, attempt.target) ? "restart" as const : undefined }];
+        choice: unsent ? canWrite ? "send" as const : undefined : slot?.operationId ? "check" as const
+          : canWrite && sameTarget(selected, attempt.target) ? "restart" as const : undefined }];
     });
   }
 
@@ -509,7 +516,12 @@ export class Branches {
     const attempt = kind === "fork" ? this.forkAttempt : this.rewindAttempt;
     if (!attempt || !held || held.running) return;
     if (discard) {
-      if (kind === "fork") this.forkAttempt = undefined;
+      if (attempt.receipt.outcome?.ok) {
+        attempt.text = "";
+        attempt.key = JSON.stringify({ thread_id: target.threadId, node_id: target.nodeId, text: "" });
+        attempt.send = undefined;
+        attempt.uncertain = false;
+      } else if (kind === "fork") this.forkAttempt = undefined;
       else this.rewindAttempt = undefined;
       this.actionError.value = undefined;
       this.clearActions();
@@ -521,12 +533,12 @@ export class Branches {
       const slot = attempt.receipt.outcome?.ok ? attempt.send! : attempt.receipt;
       slot.outcome = undefined;
       attempt.uncertain = false;
-      return kind === "fork" ? this.forkAt(target, attempt.text) : this.confirmRewind(attempt.text);
     }
-    const token = this.invocation(target);
+    const checking = held.choice === "check";
+    const token = this.invocation(held.choice === "send" ? undefined : target);
     return kind === "fork"
-      ? this.runOnce(attempt, () => this.runFork(attempt as ForkAttempt, token, true))
-      : this.runOnce(attempt, () => this.runRewind(attempt as RewindAttempt, token, true));
+      ? this.runOnce(attempt, () => this.runFork(attempt as ForkAttempt, token, checking))
+      : this.runOnce(attempt, () => this.runRewind(attempt as RewindAttempt, token, checking));
   }
 
   private async runRewind(attempt: RewindAttempt, token: Invocation, checking = false): Promise<void> {
@@ -567,6 +579,7 @@ export class Branches {
     text = text.trim();
     const key = JSON.stringify({ thread_id: target.threadId, node_id: target.nodeId, text });
     const original = this.forkAttempt;
+    if (original && holdsUnsentFollowUp(original)) return;
     if (!(original?.key === key && original.owner !== this.owner()) && !this.visible({ owner: this.owner() }, token)) return;
     let attempt = this.forkAttempt;
     if (attempt && (attempt.uncertain || attempt.running) && attempt.key !== key) {

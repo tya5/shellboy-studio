@@ -103,6 +103,9 @@ jobs:
       - name: Owner-free Rust tests (explicit owner suite runs separately)
         if: ${{ !cancelled() }}
         run: cargo +1.99.1 test --locked
+      - name: Gateway disconnect and client escrow
+        if: ${{ !cancelled() }}
+        run: cargo +1.99.1 test --locked --test bridge lost_gateway_announcement_reaches_client_escrow -- --ignored --exact
       - name: Check Windows desktop entry point
         if: runner.os == 'Windows'
         run: cargo +1.99.1 clippy --locked --features windows-desktop --bin shellboy-studio-desktop -- -D warnings
