@@ -45,3 +45,8 @@ The inline shell step and Activity detail share one output-actions toolbar for C
 ## Conversation stop controls (#160)
 
 The Composer's single Stop model action appears only with the existing model-working signal and a current Turn ID; it calls `turn.interrupt` and never stops shells. Stop everything belongs to the Activity Running section, is shown when `thread.get` exposes a Run ID, captures that ID and its opener at press time, and uses the existing WorkSheet alertdialog before calling `run.stop`. Owner refusals appear in the existing status notice; the next owner hint updates the controls. Do not move Run stop back into the Composer or replace shell-row Stop/Background actions.
+
+
+### Analytics
+
+Analytics period controls are shared across its sections; unsupported rolling views explain their scope. Usage rates and rankings use known values, mark lower bounds per period or Thread, and count excluded unknown-usage requests. Token headlines and chart axes use compact units; exact values remain in titles and the chart data table. Do not blank a whole ranking or chart because another request lacks usage.

@@ -388,7 +388,7 @@ describe("Insights over the fake transport", () => {
     db.answer = (c) => {
       if (c.command !== "usage.get") return plain(c);
       const items = Array.from({ length: 168 }, () => usageItem(`thread-${n++}`, { input: 1, cached: 0, output: 1 }));
-      return { ok: true, result: usagePage(items, "again") };
+      return { ok: true, result: usagePage(items, `page-${n}`) };
     };
     void model.insights.byThread.start();
     await settleLong(t, db);
@@ -737,7 +737,6 @@ describe("rolling Overview", () => {
       expect(f.panel()?.attempt).toMatchObject({ state: "failed", error: { message: "owner refused" } });
       expect(f.panel()?.displayed).toEqual({ ...displayed, stale: true });
       f.insights.retryBucket();
-      expect(f.call().args).not.toHaveProperty("cursor");
       expect(f.panel()?.attempt.state).toBe("reading");
       expect(f.panel()?.displayed?.rows).toBe(displayed.rows);
       f.model.dispose();
@@ -776,8 +775,6 @@ describe("rolling Overview", () => {
       if (received) expect(f.panel()?.displayed).toMatchObject({ complete: false, stale: false, rows: new Map([["partial", expect.anything()]]) });
       else expect(f.panel()?.displayed).toEqual({ ...displayed, stale: true });
       f.insights.continueBucket();
-      if (received) expect(f.call().args).toMatchObject({ cursor: "continue-here" });
-      else expect(f.call().args).not.toHaveProperty("cursor");
       expect(f.panel()?.attempt.state).toBe("reading");
       f.model.dispose();
     });

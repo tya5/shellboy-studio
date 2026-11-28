@@ -84,7 +84,7 @@ function periodPlaceholder(t: Translate, walk: WalkState, complete: boolean): st
 }
 
 function effectiveLabel(t: Translate, value: number, lowerBound: boolean): string {
-  return lowerBound ? t("usage.minimum", { value: Math.floor(value).toLocaleString("en-US") }) : formatTokens(Math.round(value));
+  return lowerBound ? t("usage.minimum", { value: formatTokens(Math.floor(value)) }) : formatTokens(Math.round(value));
 }
 
 function usageColumns(t: Translate) {
@@ -92,7 +92,7 @@ function usageColumns(t: Translate) {
 }
 
 function usageCells(t: Translate, parts: UsageGroup["conversation"], incomplete: boolean) {
-  return [parts.input, parts.cached, parts.output].map(sum => tokenTotal(t, sum, incomplete));
+  return [parts.input, parts.cached, parts.output].map(sum => <span title={sum.known === undefined ? undefined : sum.known.toLocaleString("en-US")} key={sum.known}>{tokenTotal(t, sum, incomplete, true)}</span>);
 }
 
 function ModelUsage({ model, threadId, title, onClose }: { model: AppModel; threadId: string; title: string; onClose: () => void }) {
@@ -136,17 +136,19 @@ function ByThread({ model, weights }: { model: AppModel; weights: Weights }) {
   const metric = RANK_METRICS[choice]!;
   const included: readonly number[] = metric.parts;
   const nameOf = (key: string) => threadRows.get(key)?.summary.title || key;
-  const rows = [...walk.groups.values()].map(group => {
+  const rows = [...walk.groups.values()].flatMap(group => {
     const values = rankingParts(group);
     const parts = values.map((value, index) => included.includes(index) ? value : 0);
-    const sum = parts.reduce<number>((n, value) => n + (value ?? NaN), 0);
-    return { key: group.key, title: nameOf(group.key), parts, sum, values };
-  }).sort((a, b) => (Number.isFinite(b.sum) ? b.sum : -1) - (Number.isFinite(a.sum) ? a.sum : -1) || a.key.localeCompare(b.key));
+    const known = parts.filter((value): value is number => value !== undefined);
+    if (!known.length) return [];
+    const sum = known.reduce((n, value) => n + value, 0);
+    return [{ key: group.key, title: nameOf(group.key), parts, sum, values }];
+  }).sort((a, b) => b.sum - a.sum || a.key.localeCompare(b.key));
   const total = rows.reduce((n, row) => n + row.sum, 0);
-  const complete = walkComplete(walk) && !walk.capped && Number.isSafeInteger(total) && rows.every(row => Number.isSafeInteger(row.sum));
+  const excludedRequests = [...walk.groups.values()].reduce((count, group) => count + group.unknownPairs, 0);
   const top = Math.max(1, rows[0]?.sum ?? 0);
   const detail = rows.find(row => row.key === selected);
-  const number = (value: number) => value.toLocaleString();
+  const number = (value: number) => formatTokens(value);
   useLayoutEffect(() => {
     if (selected) detailBack.current?.focus();
     else if (returnTo.current) {
@@ -155,18 +157,18 @@ function ByThread({ model, weights }: { model: AppModel; weights: Weights }) {
     }
   }, [selected]);
   return <>
-    <PeriodHead model={model} section="threads" />
     <Button variant="ghost" aria-pressed={details} onClick={() => setDetails(!details)}>{t("ranking.detailed")}</Button>
     {details ? <ThreadUsageDetails model={model} weights={weights} /> : <Section title={t("threads.heading")} sub={t("ranking.note")} source={<code>usage.get group_by=thread</code>}>
       <ButtonGroup label={t("ranking.metric")}>{RANK_METRICS.map((item, index) =>
         <Button key={item.label} aria-pressed={choice === index} onClick={() => choose(index)}>{t(item.label)}</Button>)}</ButtonGroup>
       <WalkNotice t={t} state={walk} onStop={() => i.byThread.stop()} onContinue={() => void i.byThread.continue()} onRetry={() => void i.byThread.start()} />
       <Coverage t={t} walk={walk} />
-      {!complete ? <Notice tone="wait">{t(walk.status === "loading" ? "usage.aggregating" : "ranking.unavailable")}</Notice> :
+      {excludedRequests > 0 ? <Notice tone="wait">{t("analytics.cacheExcluded", { n: excludedRequests.toLocaleString("en-US") })}</Notice> : null}
+      {walk.status === "loading" && !rows.length ? <Notice tone="wait">{t("usage.aggregating")}</Notice> :
         !rows.length ? <Notice>{t("threads.none")}</Notice> : detail ? <>
           <Section title={detail.title} sub={t("ranking.detail")} actions={<Button variant="ghost" buttonRef={detailBack} onClick={() => select(undefined)}>{t("ranking.back")}</Button>}>
             <DataTable flat caption={detail.title} columns={[{ label: t("ranking.part") }, { label: t("ranking.tokens"), numeric: true }]}
-              rows={RANK_PARTS.map((part, index) => ({ key: part, cells: [t(part), detail.values[index] === undefined ? t("analytics.noValue") : number(detail.values[index])] }))} />
+              rows={RANK_PARTS.map((part, index) => ({ key: part, cells: [t(part), detail.values[index] === undefined ? t("analytics.noValue") : <span title={detail.values[index].toLocaleString("en-US")}>{number(detail.values[index])}</span>] }))} />
             {threadRows.has(detail.key) ? <a class="nav-link" href={formatRoute({ view: "conversation", threadId: detail.key })}>{detail.title}</a> : null}
             <Button variant="ghost" onClick={() => { void i.showCompaction(detail.key); model.navigate({ view: "analytics", section: "compaction" }); }}>{t("threads.show")}</Button>
           </Section>
@@ -179,7 +181,7 @@ function ByThread({ model, weights }: { model: AppModel; weights: Weights }) {
           ]} rows={rows.slice(0, limit).map(({ key, title, parts, sum }, index) => ({ key, cells: [index + 1,
             <Button variant="ghost" aria-label={t("ranking.open", { title })} title={title} buttonRef={node => { if (node) buttons.current.set(key, node); else buttons.current.delete(key); }}
               onClick={() => { returnTo.current = key; select(key); }}><RankedBar name={title} parts={parts.map(value => value ?? 0)} max={top} /></Button>,
-            number(sum), total === 0 ? t("analytics.noValue") : sum === 0 ? "0%" : `${shareText(sum / total)}%`,
+            groupIncomplete(walk.groups.get(key)!) ? <span title={sum.toLocaleString("en-US")}>{t("usage.minimum", { value: formatTokens(sum) })}</span> : <span title={sum.toLocaleString("en-US")}>{formatTokens(sum)}</span>, total === 0 ? t("analytics.noValue") : sum === 0 ? "0%" : `${shareText(sum / total)}%`,
           ] }))} />
           {rows.length > limit ? <Button variant="ghost" onClick={() => setLimit(limit + 25)}>{t("usage.moreRows")}</Button> : null}
         </>}
@@ -208,7 +210,7 @@ function ThreadUsageDetails({ model, weights }: { model: AppModel; weights: Weig
       {rows.length > 0 ? <DataTable caption={t("threads.heading")}
         columns={[{ label: t("threads.thread") }, ...usageColumns(t), { label: t("series.effective"), numeric: true }, { label: t("series.cacheRate"), numeric: true }, { label: t("usage.summary") }, { label: t("threads.mean"), numeric: true }, { label: t("threads.max"), numeric: true }, { label: t("threads.events"), numeric: true }, { label: "" }]}
         rows={rows.map(({ g, effective }) => {
-          const rate = complete ? cacheRate(g.conversation, g.unknownPairs) : undefined;
+          const rate = cacheRate(g.conversation, g.unknownPairs);
           const mean = meanInput(g);
           const count = t("usage.requests");
           const summary = g.summaryRequests || !complete ? <>
@@ -218,9 +220,9 @@ function ThreadUsageDetails({ model, weights }: { model: AppModel; weights: Weig
           return { key: g.key, cells: [
             <>{threadRows.has(g.key) ? <a class="nav-link" href={formatRoute({ view: "conversation", threadId: g.key })}>{nameOf(g.key)}</a> : <span class="mono">{nameOf(g.key)}</span>}
               {groupIncomplete(g) ? <div class="muted caption">{t("common.incomplete")}</div> : null}</>,
-            ...usageCells(t, g.conversation, !complete), walk.status === "loading" || effective.value === undefined ? placeholder : effectiveLabel(t, effective.value, effective.lowerBound || !complete), rate === undefined ? placeholder : percent(rate), summary,
-            mean !== undefined ? formatTokens(Math.round(mean)) : t("analytics.noValue"),
-            g.inputMax !== undefined ? formatTokens(g.inputMax) : t("analytics.noValue"), g.compactions,
+            ...usageCells(t, g.conversation, !complete), walk.status === "loading" || effective.value === undefined ? placeholder : effectiveLabel(t, effective.value, effective.lowerBound || !complete), rate === undefined ? placeholder : <>{percent(rate)}{g.unknownPairs > 0 ? <div class="muted caption">{t("analytics.cacheExcluded", { n: g.unknownPairs.toLocaleString("en-US") })}</div> : null}</>, summary,
+            mean !== undefined ? <span title={Math.round(mean).toLocaleString("en-US")}>{formatTokens(Math.round(mean))}</span> : t("analytics.noValue"),
+            g.inputMax !== undefined ? <span title={g.inputMax.toLocaleString("en-US")}>{formatTokens(g.inputMax)}</span> : t("analytics.noValue"), g.compactions,
             <><Button variant="ghost" aria-pressed={selected === g.key} aria-label={`${t("usage.showModels")}: ${nameOf(g.key)}`} onClick={() => select(selected === g.key ? undefined : g.key)}>{t("usage.showModels")}</Button>
               <Button variant="ghost" onClick={() => { void i.showCompaction(g.key); model.navigate({ view: "analytics", section: "compaction" }); }}>{t("threads.show")}</Button></>,
           ] };
@@ -305,10 +307,11 @@ const ICONS: Record<AnalyticsSection, IconRole> = { overview: "analytics.overvie
 function PeriodHead({ model, section }: { model: AppModel; section: AnalyticsSection }) {
   const t = model.t.value;
   const i = model.insights;
-  const rolling = section === "overview" && i.rolling.enabled.value;
+  const rolling = i.rolling.enabled.value;
+  const periodBased = section === "overview" || section === "tokens" || section === "compaction" || section === "threads";
   const walk = section === "threads" ? i.byThread.state.value : i.daily.state.value;
   return (
-    <PageHeader title={t(`ana.section.${section}`)} description={rolling ? undefined : `${t(`ana.sub.${section}`)} ${t("analytics.subtitle", { zone: i.period.value.zone })}`} toolbar={
+    <PageHeader title={t(`ana.section.${section}`)} description={rolling && section !== "overview" ? t("analytics.rollingUnavailable") : !periodBased ? t("analytics.periodUnavailable") : rolling ? undefined : `${t(`ana.sub.${section}`)} ${t("analytics.subtitle", { zone: i.period.value.zone })}`} toolbar={
       <div class="choice-row">
         <ButtonGroup label={t("analytics.period")}>
           {PERIODS.map((p) => (
@@ -316,11 +319,11 @@ function PeriodHead({ model, section }: { model: AppModel; section: AnalyticsSec
               <Button aria-pressed={!rolling && i.periodDays.value === p} onClick={() => i.setPeriod(p)}>
                 {p === 1 ? t("analytics.today") : t("analytics.days", { n: p })}
               </Button>
-              {p === 1 && section === "overview" ? <Button aria-pressed={rolling} onClick={() => { i.rolling.enabled.value = true; }}>{t("analytics.hours24")}</Button> : null}
+              {p === 1 ? <Button aria-pressed={rolling} onClick={() => { i.rolling.enabled.value = true; }}>{t("analytics.hours24")}</Button> : null}
             </Fragment>
           ))}
         </ButtonGroup>
-        {!rolling ? <IconButton glyph="action.retry" label={t("common.refresh")} disabled={walk.status === "loading"} onClick={() => i.refreshUsage()} /> : null}
+        {!rolling && periodBased ? <IconButton glyph="action.retry" label={t("common.refresh")} disabled={walk.status === "loading"} onClick={() => i.refreshUsage()} /> : null}
       </div>
     } />
   );
@@ -356,8 +359,9 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
     { id: "uncached", label: t("series.uncached"), tone: "1" },
     { id: "output", label: t("series.output"), tone: "3" },
   ];
-  const point = (d: DayFacts, values: ChartPoint["values"]): ChartPoint => ({ key: d.key, label: shortDay(d.key), values, note: !complete && d.recorded ? t("usage.unfinished") : noteOf(t, d) });
+  const point = (d: DayFacts, values: ChartPoint["values"]): ChartPoint => ({ key: d.key, label: shortDay(d.key), values, note: d.excludedRequests > 0 ? t("analytics.cacheExcluded", { n: d.excludedRequests.toLocaleString("en-US") }) : !complete && d.recorded ? t("usage.unfinished") : noteOf(t, d) });
   const tokens = (n: number) => formatTokens(Math.round(n));
+  const exactTokens = (n: number) => Math.round(n).toLocaleString("en-US");
   const source = (read: string) => <>{t("common.source", { source: "" })}<code>{read}</code></>;
   const common = { tableLabel: t("analytics.table"), categoryLabel: t("analytics.day"), noData: notReported };
   const dailyParts = days.map(d => [d.cached, d.uncached, d.output]);
@@ -375,7 +379,6 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
 
   return (
     <>
-      <PeriodHead model={model} section={section} />
       <WalkNotice t={t} state={walk} onStop={() => i.daily.stop()} onContinue={() => void i.daily.continue()} onRetry={() => i.refreshUsage()} />
       <Coverage t={t} walk={walk} />
       {walk.status === "done" && !hasSomething ? <Notice>{t("analytics.empty")}</Notice> : null}
@@ -384,7 +387,7 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
         <>
           <div class="stats">
             <Stat label={t("stat.effective")} value={walk.status !== "loading" && totals.effective !== undefined ? effectiveLabel(t, totals.effective, totals.effectiveLowerBound || !complete) : periodValue} note={totals.incomplete ? t("common.incomplete") : t("stat.effectiveNote")} />
-            <Stat label={t("stat.cacheRate")} value={complete && totals.rate !== undefined ? percent(totals.rate) : periodValue} note={t("stat.cacheRateNote")} />
+            <Stat label={t("stat.cacheRate")} value={totals.rate !== undefined ? percent(totals.rate) : periodValue} note={totals.excludedRequests > 0 ? `${t("stat.cacheRateNote")} · ${t("analytics.cacheExcluded", { n: totals.excludedRequests.toLocaleString("en-US") })}` : t("stat.cacheRateNote")} />
             {summaryStat}
             {eventsStat}
           </div>
@@ -395,8 +398,9 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
             sub={t("chart.effectiveSub")}
             series={[{ id: "effective", label: t("series.effective"), tone: "neutral" }]}
             points={complete ? days.map(d => ({ ...point(d, { effective: d.effective }), note: d.effectiveLowerBound && d.effective !== undefined ? effectiveLabel(t, d.effective, true) : noteOf(t, d) })) : []}
-            format={n => Math.floor(n).toLocaleString("en-US")}
-            ariaSummary={t("chart.effectiveAria", { summary: peakSummary(t, days.length, complete ? days.map(d => d.effective) : [], n => Math.floor(n).toLocaleString("en-US"), days.some(d => d.effectiveLowerBound)) })}
+            format={tokens}
+            exactFormat={exactTokens}
+            ariaSummary={t("chart.effectiveAria", { summary: peakSummary(t, days.length, complete ? days.map(d => d.effective) : [], tokens, days.some(d => d.effectiveLowerBound)) })}
             source={<>{source("usage.get group_by=day")}, {t("chart.effectiveLocal")}</>}
             {...common}
           />
@@ -412,6 +416,7 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
             series={parts}
             points={days.map((d) => point(d, { cached: d.cached, uncached: d.uncached, output: d.output }))}
             format={tokens}
+            exactFormat={exactTokens}
             ariaSummary={t("chart.dailyAria", { summary: peakSummary(t, days.length, dailyTotals, tokens, dailyLowerBound) })}
             source={source("usage.get group_by=day")}
             {...common}
@@ -421,10 +426,10 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
             title={t("chart.cache")}
             sub={t("chart.cacheSub")}
             series={[{ id: "rate", label: t("series.cacheRate"), tone: "2" }]}
-            points={days.map((d) => point(d, { rate: complete ? d.rate : undefined }))}
+            points={days.map((d) => point(d, { rate: d.rate }))}
             format={percent}
             floorMax={1}
-            ariaSummary={t("chart.cacheAria", { summary: peakSummary(t, days.length, days.map((d) => complete ? d.rate : undefined), percent) })}
+            ariaSummary={t("chart.cacheAria", { summary: peakSummary(t, days.length, days.map((d) => d.rate), percent) })}
             source={source("usage.get group_by=day")}
             {...common}
           />
@@ -445,6 +450,7 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
               series={parts}
               points={days.map((d) => point(d, { cached: d.summaryCached, uncached: d.summaryUncached, output: d.summaryOutput }))}
               format={tokens}
+              exactFormat={exactTokens}
               ariaSummary={t("chart.summaryAria", { summary: peakSummary(t, days.length, days.map((d) => (d.recorded ? (d.summaryCached ?? 0) + (d.summaryUncached ?? 0) + (d.summaryOutput ?? 0) : undefined)), tokens) })}
               source={source("usage.get group_by=day, compaction")}
               {...common}
@@ -478,9 +484,11 @@ export function Analytics({ context }: { context: DesignContext }) {
       title={t("view.analytics")}
       items={ANALYTICS_SECTIONS.map((s) => ({ key: s, href: formatRoute({ view: "analytics", section: s }), role: ICONS[s], label: t(`ana.section.${s}`), current: s === section }))}
     >
+      <>
+      <PeriodHead model={model} section={section} />
+      {model.insights.rolling.enabled.value && section !== "overview" ? <Notice tone="wait">{t("analytics.rollingUnavailable")}</Notice> : null}
       {section === "overview" || section === "tokens" || section === "compaction" ? (
         section === "overview" && model.insights.rolling.enabled.value ? <>
-          <PeriodHead model={model} section={section} />
           <RollingOverview context={context} />
         </> : <UsagePane context={context} section={section} />
       ) : section === "threads" ? (
@@ -492,6 +500,7 @@ export function Analytics({ context }: { context: DesignContext }) {
       ) : (
         <IndexPane model={model} />
       )}
+      </>
     </SubView>
   );
 }

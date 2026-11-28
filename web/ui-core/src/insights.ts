@@ -1,7 +1,7 @@
 // Screen logic of Analytics, Resources and Settings: which owner reads run, and when. Reads run on
 // opening a view or on request, never per render, and each has a stated bound.
 import { batch, computed, effect, signal, type Signal } from "@preact/signals-core";
-import { Cancel, lostConnection, memoryReadIssue, type MemoryFacts, type ModelListResult, type Operations, type OpError, type Outcome, type ReadOptions } from "../../data/src";
+import { Cancel, lostConnection, memoryReadIssue, type MemoryFacts, type ModelListResult, type Operations, type OpError, type Outcome, type ReadOptions, ReadCache, ReadLease, LIST_READ_SCOPE } from "../../data/src";
 import {
   addCoverage,
   EMPTY_COVERAGE,
@@ -56,12 +56,14 @@ export class UsageWalk {
   private cancel = new Cancel();
   /** Stopped because nobody is looking, not by the person: reading continues on return. */
   private paused = false;
+  private lease = new ReadLease();
 
   constructor(
     private readonly ops: Operations,
     private readonly groupBy: "day" | "hour" | "thread" | "model",
     private readonly period: () => Pick<Period, "since" | "until" | "zone">,
     private readonly threadId?: string,
+    private readonly cache?: ReadCache,
   ) {}
 
   reset(): void {
@@ -69,6 +71,8 @@ export class UsageWalk {
     this.cancel.cancel();
     this.paused = false;
     this.cursor = undefined;
+    this.lease.close();
+    this.lease = new ReadLease();
     this.state.value = emptyWalk;
   }
 
@@ -111,7 +115,7 @@ export class UsageWalk {
     const p = this.period();
     this.state.value = { ...this.state.peek(), status: "loading", error: undefined, canContinue: false };
     for (let read = 0; read < MAX_WINDOWS; read++) {
-      const out = await this.ops.usageGet({ group_by: this.groupBy, ...(this.threadId !== undefined && { thread_id: this.threadId }), timezone: p.zone, since: p.since, until: p.until, limit: GROUP_LIMIT, ...(this.cursor !== undefined && { cursor: this.cursor }) }, { cancel });
+      const out = await this.ops.usageGet({ group_by: this.groupBy, ...(this.threadId !== undefined && { thread_id: this.threadId }), timezone: p.zone, since: p.since, until: p.until, limit: GROUP_LIMIT, ...(this.cursor !== undefined && { cursor: this.cursor }) }, { cancel, ...(this.cache ? { retain: { scope: LIST_READ_SCOPE, lease: this.lease } } : {}) });
       if (generation !== this.generation) return;
       if (!out.ok) {
         // A cursor doesn't survive an owner restart: continuing can't help, only a new walk can.
@@ -203,8 +207,8 @@ export class RollingComparison {
   readonly interval = signal<RollingPeriod | undefined>(undefined);
   readonly walk: UsageWalk;
 
-  constructor(ops: Operations) {
-    this.walk = new UsageWalk(ops, "hour", () => this.interval.peek()!);
+  constructor(ops: Operations, cache?: ReadCache) {
+    this.walk = new UsageWalk(ops, "hour", () => this.interval.peek()!, undefined, cache);
   }
 
   align(current: RollingPeriod | undefined): void {
@@ -246,9 +250,9 @@ export class RollingUsage {
     return { interval, walk, stale: retained !== undefined, selection, partial };
   });
 
-  constructor(ops: Operations, private readonly options: InsightsOptions) {
-    this.walk = new UsageWalk(ops, "hour", () => this.interval.peek()!);
-    this.comparison = new RollingComparison(ops);
+  constructor(ops: Operations, private readonly options: InsightsOptions, cache?: ReadCache) {
+    this.walk = new UsageWalk(ops, "hour", () => this.interval.peek()!, undefined, cache);
+    this.comparison = new RollingComparison(ops, cache);
   }
 
   observe(owner: string | undefined, hint: number): void {
@@ -427,12 +431,13 @@ export class Insights {
 
   constructor(
     private readonly ops: Operations,
+    private readonly readCache: ReadCache,
     private readonly options: InsightsOptions,
   ) {
     this.period = signal(this.computePeriod(7));
-    this.rolling = new RollingUsage(ops, options);
-    this.daily = new UsageWalk(ops, "day", () => this.period.peek());
-    this.byThread = new UsageWalk(ops, "thread", () => this.period.peek());
+    this.rolling = new RollingUsage(ops, options, readCache);
+    this.daily = new UsageWalk(ops, "day", () => this.period.peek(), undefined, readCache);
+    this.byThread = new UsageWalk(ops, "thread", () => this.period.peek(), undefined, readCache);
     this.disposeDrilldown = effect(() => {
       const owner = this.drilldownOwner.value;
       const admitted = this.rolling.admitted.value;
@@ -529,7 +534,7 @@ export class Insights {
   }
 
   modelWalk(threadId: string, period: Period): UsageWalk {
-    return new UsageWalk(this.ops, "model", () => period, threadId);
+    return new UsageWalk(this.ops, "model", () => period, threadId, this.readCache);
   }
 
   /** Synchronize owner identity and the same hint that invalidates the rolling walk. */
@@ -568,6 +573,8 @@ export class Insights {
     this.disposeDrilldown();
     this.clearBucketThreads();
     this.rolling.leave();
+    this.daily.reset();
+    this.byThread.reset();
   }
 
   retryBucket(): void {
@@ -591,7 +598,7 @@ export class Insights {
     const bounds = panel.key.admitted?.bounds;
     if (!bounds) return;
     const { threadId } = panel.key;
-    const walk = continuation ?? new UsageWalk(this.ops, threadId === undefined ? "thread" : "model", () => bounds, threadId);
+    const walk = continuation ?? new UsageWalk(this.ops, threadId === undefined ? "thread" : "model", () => bounds, threadId, this.readCache);
     const attempt: BucketReading = { state: "reading", walk };
     this.bucketPanel.value = { ...panel, displayed: this.staleRanking(panel.displayed), attempt };
     void (continuation ? walk.continue() : walk.start()).then(() => this.settleBucket(attempt));

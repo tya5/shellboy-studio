@@ -1,10 +1,23 @@
 // Formatting of measured values. No estimates: an absent value stays absent for the caller.
 
 export function formatTokens(n: number): string {
-  if (n < 1000) return String(n);
-  if (n < 10_000) return `${trim(n / 1000)}k`;
-  if (n < 1_000_000) return `${Math.round(n / 1000)}k`;
-  return `${trim(n / 1_000_000)}M`;
+  if (Math.abs(n) < 1000) return String(Math.round(n));
+  const units = ["k", "M", "B", "T"];
+  let value = n;
+  let unit = -1;
+  while (Math.abs(value) >= 1000 && unit < units.length - 1) {
+    value /= 1000;
+    unit++;
+  }
+  let digits = Math.max(0, 2 - Math.floor(Math.log10(Math.abs(value))));
+  let rounded = Number(value.toFixed(digits));
+  if (Math.abs(rounded) >= 1000 && unit < units.length - 1) {
+    value /= 1000;
+    unit++;
+    digits = Math.max(0, 2 - Math.floor(Math.log10(Math.abs(value))));
+    rounded = Number(value.toFixed(digits));
+  }
+  return `${rounded}${units[unit]}`;
 }
 
 const trim = (x: number): string => {

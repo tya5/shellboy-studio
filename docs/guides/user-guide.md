@@ -91,16 +91,16 @@ The screen updates in place as Threads change: rows, your selected message and t
 
 ## Inspect usage and cost
 
-In **Analytics > Overview**, choose **24 hours** under **Period** to see hourly request bars for the last 24 hours across all Threads. Select a bar or use **Previous bucket** and **Next bucket** to move between hours. Open **Show values as a table** for exact counts.
+In any **Analytics** section, the **Period** choices stay available. Choose **24 hours** for the rolling hourly view on **Overview**; sections that do not display that view explain why. Under **Tokens**, **Threads**, and **Compaction**, choose a day period for that section. Select a bar or use **Previous bucket** and **Next bucket** to move between hours. Open **Show values as a table** for exact counts.
 
 **Compare with previous 24 hours** starts off, and Studio remembers your choice in this browser. The earlier period appears as outlines behind the current bars. Differences are shown only when both periods are complete and both values are available. When the previous count is zero, you can still see the count difference, but not a percentage change.
 
 Select an hour to see its Threads ranked by requests. **Open conversation** opens that Thread without scrolling to the selected hour. Use **Show models for Thread** to see the selected hour's requests by model for one Thread. The Overview chart and totals still cover all Threads.
 
-Open the global **Analytics** screen and choose a **Period**. Under **By Thread**, compare **Excl. cached** (conversation other plus all summaries), **Total**, **Cached input** (conversation only), or **Summary tokens**. The bars and shares follow the selected metric. An incomplete scan does not show rankings. Open a Thread row for its exact breakdown and model usage in the same period; **Back to ranking** returns to that row. **Detailed usage table** keeps the recorded counters, cache rates and weighted values available. Summary usage is separate and is not attributed to models. **Show more usage rows** reveals more rows already read. Incomplete totals can be lower bounds; a missing value is not zero. **Cache rate** is the cached share of conversation input where the counters support a comparison. **Effective tokens** uses editable cached-input and output weights stored in this browser. Neither that value nor **Summary cost** is a currency amount or a provider bill.
+Open the global **Analytics** screen and choose a **Period**. Under **By Thread**, compare **Excl. cached** (conversation other plus all summaries), **Total**, **Cached input** (conversation only), or **Summary tokens**. The bars and shares follow the selected metric. Known values remain ranked during an incomplete scan; a Thread with incomplete usage is marked **At least**, and requests without usage are called out separately. A missing value is not zero. Open a Thread row for its exact breakdown and model usage in the same period; **Back to ranking** returns to that row. **Detailed usage table** keeps the recorded counters, cache rates and weighted values available. Summary usage is separate and is not attributed to models. **Show more usage rows** reveals more rows already read. Incomplete totals can be lower bounds; a missing value is not zero. Token amounts in Analytics use compact units (k, M, B); the exact number is available from the value table or a table-cell title. **Cache rate** is the cached share of known conversation input; requests without usage are excluded and counted in a note, never treated as zero. A period with no known input has no cache-rate point. **Effective tokens** uses editable cached-input and output weights stored in this browser. Neither that value nor **Summary cost** is a currency amount or a provider bill.
 
 
-**By Thread** includes **Comparison metric**: **Excl. cached** (default; other conversation tokens plus all summary tokens), **Total**, **Cached input** (conversation only), and **Summary tokens**. Rank, bars, exact counts and shares follow the selected metric. An incomplete scan does not show a ranking. Open a Thread's breakdown for the same **Period**, then use **Back to ranking**. The older counters and model breakdowns remain under **Detailed usage table**.
+**By Thread** includes **Comparison metric**: **Excl. cached** (default; other conversation tokens plus all summary tokens), **Total**, **Cached input** (conversation only), and **Summary tokens**. Rank, bars, exact counts and shares follow the selected metric. Known values remain ranked during an incomplete scan; Threads with incomplete usage are marked **At least**, and requests without usage are counted in a separate note. Open a Thread's breakdown for the same **Period**, then use **Back to ranking**. The older counters and model breakdowns remain under **Detailed usage table**.
 
 ## Studio retained data
 
@@ -262,16 +262,16 @@ Tab または Shift+Tab で行メニューから出ると、その行の外の�
 
 ### 使用量とコストを確認する
 
-全体の **分析 > 概要** で **期間** を **24 時間** にすると、直近 24 時間のリクエスト数を 1 時間ごとの棒で確認できます。棒を選ぶか、**前の区間** と **次の区間** で表示する時間帯を切り替えます。正確な件数は **値を表で表示** で確認できます。
+どの **分析** セクションでも **期間** の選択肢を表示します。**24 時間** を選ぶと **概要** で直近 24 時間の時間別グラフを確認できます。表示できないセクションでは理由を説明します。**トークン**、**スレッド別**、**圧縮** では日単位の期間を選べます。棒を選ぶか、**前の区間** と **次の区間** で表示する時間帯を切り替えます。正確な件数は **値を表で表示** で確認できます。
 
 **前の 24 時間と比べる** は初めはオフで、選んだ設定はこのブラウザに保存されます。前の期間の件数は、今回の棒の背後に輪郭で表示されます。両方の期間の集計が完了し、両方の値がそろっているときだけ差が表示されます。前の件数がゼロなら件数の差は表示されますが、増減率は表示されません。
 
 時間帯を選ぶと、その時間帯のリクエスト数が多い順にスレッドが並びます。**会話を開く** でそのスレッドを開けますが、選んだ時間帯までは移動しません。**Thread のモデルを表示** でスレッドを 1 つ選ぶと、その時間帯のリクエスト数をモデル別に確認できます。概要のグラフと合計は引き続き全スレッドが対象です。
 
-全体の **分析** で **期間** を選び、**スレッド別** で **キャッシュを除く**（会話のその他と要約全体）、**合計**、**キャッシュ済み入力**（会話のみ）、**要約のトークン** を比較できます。棒と割合は選択項目に対応し、集計が不完全なときは順位を表示しません。行を開くと同じ期間の内訳とモデル別使用量を確認でき、**ランキングに戻る** で元の行に戻ります。**詳細な使用量の表** では記録済みの内訳、キャッシュ率、実効トークンを引き続き確認できます。要約は別集計で、モデル別には配分しません。**使用量の続きを表示** は読み込み済みの行を追加で表示します。集計が不完全な場合は下限になり、値がない場合はゼロとは限りません。**キャッシュ率** は比較できる会話入力のうちキャッシュを使った割合です。**実効トークン** のキャッシュ入力と出力の重みはブラウザに保存されます。実効トークンも **要約コスト** も金額ではありません。
+全体の **分析** で **期間** を選び、**スレッド別** で **キャッシュを除く**（会話のその他と要約全体）、**合計**、**キャッシュ済み入力**（会話のみ）、**要約のトークン** を比較できます。棒と割合は選択項目に対応し、集計が不完全でも、わかっている値で順位を表示します。使用量が不完全なスレッドには **少なくとも** と表示し、使用量が不明なリクエスト数を別に示します。値がない場合はゼロとは限りません。行を開くと同じ期間の内訳とモデル別使用量を確認でき、**ランキングに戻る** で元の行に戻ります。**詳細な使用量の表** では記録済みの内訳、キャッシュ率、実効トークンを引き続き確認できます。要約は別集計で、モデル別には配分しません。**使用量の続きを表示** は読み込み済みの行を追加で表示します。集計が不完全な場合は下限になり、値がない場合はゼロとは限りません。分析のトークン数は k、M、B、T で短く表示します。正確な値はグラフの値表または表のセルのタイトルで確認できます。**キャッシュ率** は使用量がわかっている会話入力に対する割合です。使用量が不明なリクエストはゼロとして扱わず、除外数を注記します。既知の入力がない期間にはキャッシュ率の点を表示しません。**実効トークン** のキャッシュ入力と出力の重みはブラウザに保存されます。実効トークンも **要約コスト** も金額ではありません。
 
 
-**スレッド別** の **比較する項目** で **キャッシュを除く**（既定。会話のその他と要約全体）、**合計**、**キャッシュ済み入力**（会話のみ）、**要約のトークン** を選べます。順位、棒、件数、割合は選んだ項目に対応します。集計が不完全な場合は順位を表示しません。行を開くと同じ **期間** の内訳を確認でき、**ランキングに戻る** で元の行に戻ります。従来の使用量やモデル別の内訳は **詳細な使用量の表** にあります。
+**スレッド別** の **比較する項目** で **キャッシュを除く**（既定。会話のその他と要約全体）、**合計**、**キャッシュ済み入力**（会話のみ）、**要約のトークン** を選べます。順位、棒、件数、割合は選んだ項目に対応します。集計が不完全でも、わかっている値で順位を表示します。不完全なスレッドには **少なくとも** と表示します。行を開くと同じ **期間** の内訳を確認でき、**ランキングに戻る** で元の行に戻ります。従来の使用量やモデル別の内訳は **詳細な使用量の表** にあります。
 
 ### 設定を共有する
 

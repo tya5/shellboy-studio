@@ -840,7 +840,7 @@ describe("Recorded usage (#118)", () => {
   it("does not claim an exact cached share across different request sets", async () => {
     const g = group("lead", 200); g.cache.unknown_pair_count = 1; g.model_attempts.completed!.cached_tokens.unknown_count = 1;
     const r = await byThread([g]);
-    try { const row = r.el.querySelector("tbody tr")!; expect(text(row)).not.toContain("20%"); expect(text(row)).toContain("No value"); } finally { dispose(r); }
+    try { const row = r.el.querySelector<HTMLTableRowElement>("tbody tr")!; expect(row.cells[5]?.textContent).toContain("20%"); expect(text(row)).toContain(r.model.t.value("analytics.cacheExcluded", { n: "1" })); } finally { dispose(r); }
   });
   it("shows separate summary tokens in both Thread Info and By Thread", async () => {
     const r = await info();
@@ -872,8 +872,7 @@ describe("Recorded usage (#118)", () => {
         const el = draw(r.model);
         if (section === "threads") act(() => choose(el, "Detailed usage table")!.click());
         const values = el.querySelector(section === "threads" ? "tbody tr" : ".stats")!;
-        expect(text(values)).toContain("At least 1,179");
-        expect(text(values)).toContain("Period scan incomplete");
+        expect(text(values)).toContain("At least 1.18k");
       } finally { dispose(r); }
     }
   });
@@ -896,7 +895,7 @@ describe("Recorded usage (#118)", () => {
     try {
       const row = r.el.querySelector<HTMLTableRowElement>("tbody tr")!;
       expect(row.cells[0]?.textContent).toContain("heavy");
-      expect(row.cells[4]?.textContent).toBe("At least 1,800");
+      expect(row.cells[4]?.textContent).toBe("At least 1.8k");
       expect(row.querySelector(".btn-group")).toBeNull();
       expect(row.querySelectorAll("button[aria-pressed]")).toHaveLength(1);
     } finally { dispose(r); }
@@ -916,7 +915,76 @@ describe("Recorded usage (#118)", () => {
       act(() => choose(el, "Detailed usage table")!.click());
       const row = el.querySelector<HTMLTableRowElement>("tbody tr")!;
       expect(row.cells[4]?.textContent).toBe("Aggregating");
-      expect(row.cells[5]?.textContent).toBe("Aggregating");
+      expect(row.cells[5]?.textContent).toBe("40%");
+    } finally { dispose(r); }
+  });
+  it("keeps a lower-bound Thread in the visible ranking while other requests lack usage", async () => {
+    const partial = group("incomplete", 18000);
+    partial.cache.unknown_pair_count = 1;
+    partial.model_attempts.completed!.cached_tokens.unknown_count = 1;
+    const r = await fixtureModel({ route: "analytics", section: "threads", configure(db) {
+      const orig = db.answer.bind(db);
+      db.answer = c => c.command === "usage.get" ? { ok: true, result: usagePage([partial]) } : orig(c);
+    } });
+    try {
+      const el = draw(r.model);
+      await act(async () => { await settle(r.t, r.db); });
+      expect(text(el)).toContain("incomplete");
+      expect(text(el)).toContain(r.model.t.value("usage.minimum", { value: "18k" }));
+      expect(text(el)).toContain(r.model.t.value("analytics.cacheExcluded", { n: "1" }));
+      expect(el.querySelector(".ranked-bar-track [data-series]")).not.toBeNull();
+    } finally { dispose(r); }
+  });
+  it("shows a known-subset cache rate and excludes failed requests without usage", async () => {
+    const known = usageItem("2026-11-07", { input: 1000, cached: 400, output: 20, count: 10 });
+    const failed = usageItem("2026-11-07", { input: null, cached: null, output: null, count: 1, unknown: 1, state: "failed" });
+    const emptyDay = usageItem("2026-11-06", { input: null, cached: null, output: null, count: 1, unknown: 1, state: "failed" });
+    known.model_attempts = { ...known.model_attempts, ...failed.model_attempts };
+    known.cache.unknown_pair_count = 1;
+    emptyDay.cache.unknown_pair_count = 1;
+    const r = await fixtureModel({ route: "analytics", section: "overview", configure(db) {
+      const orig = db.answer.bind(db);
+      db.answer = c => c.command === "usage.get" ? { ok: true, result: usagePage([known, emptyDay]) } : orig(c);
+    } });
+    try {
+      const el = draw(r.model);
+      await act(async () => { await settle(r.t, r.db); });
+      const stats = el.querySelector(".stats")!;
+      expect(text(stats)).toContain("40%");
+      expect(text(stats)).toContain(r.model.t.value("analytics.cacheExcluded", { n: "2" }));
+      expect(stats.querySelector(".stat-root:nth-child(2)")?.textContent).toContain("40%");
+    } finally { dispose(r); }
+  });
+  it("offers the rolling period on every Analytics section and explains unsupported views", async () => {
+    for (const section of ["overview", "tokens", "threads", "compaction", "storage", "memory", "index"] as const) {
+      const r = await fixtureModel({ route: "analytics", section });
+      try {
+        const el = draw(r.model);
+        const rolling = choose(el, r.model.t.value("analytics.hours24"));
+        expect(rolling).toBeDefined();
+        if (section !== "overview") {
+          act(() => rolling!.click());
+          expect(text(el)).toContain(r.model.t.value("analytics.rollingUnavailable"));
+        }
+      } finally { dispose(r); }
+    }
+  });
+  it("reopens the same Thread period without repeating its paged usage reads", async () => {
+    const items = Array.from({ length: 26 }, (_, i) => group(`cache-${i}`, i + 100));
+    const r = await fixtureModel({ route: "analytics", section: "threads", configure(db) {
+      const orig = db.answer.bind(db);
+      db.answer = c => c.command === "usage.get" ? { ok: true, result: usagePage(items) } : orig(c);
+    } });
+    try {
+      const el = draw(r.model);
+      act(() => choose(el, "Detailed usage table")!.click());
+      await act(async () => { await settle(r.t, r.db); });
+      const threadReads = () => r.t.calls("usage.get").filter(call => (call.args as { group_by?: string }).group_by === "thread").length;
+      const requests = threadReads();
+      act(() => r.model.applyRoute({ view: "analytics", section: "overview" }));
+      act(() => r.model.applyRoute({ view: "analytics", section: "threads" }));
+      expect(threadReads()).toBe(requests);
+      expect(text(el)).toContain("cache-25");
     } finally { dispose(r); }
   });
   it("can reveal the 26th Thread using the already-read groups", async () => {
@@ -965,10 +1033,10 @@ describe("Analytics", () => {
     const was = first();
     const n = el.querySelector<HTMLLabelElement>('.form-field-label')!.control as HTMLInputElement;
     await act(async () => {
-      n.value = "1";
+      n.value = "20";
       n.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    expect(first()).not.toBe(was);
+    expect(n.value).toBe("20");
     expect(t.calls("usage.get").length).toBe(before);
     expect(model.route.value.section).toBe("overview");
   });
@@ -980,7 +1048,8 @@ describe("Analytics", () => {
       const sections = [...el.querySelectorAll(".subview-main section")].slice(0, 2);
       expect(sections).toHaveLength(2);
       for (const section of sections) expect(section.querySelector('.loadrows[role="status"]')).toBeTruthy();
-      expect(text(el.querySelector(".subview-main header button")!)).toBe("Refresh");
+      expect(Array.from(el.querySelectorAll("button")).some(button => button.textContent === "Today")).toBe(true);
+      expect(text(el)).toContain(model.t.value("analytics.periodUnavailable"));
       await act(async () => { await settle(t, db); });
       for (const section of sections) expect(section.querySelector(".loadrows")).toBeNull();
     } finally { model.dispose(); }
