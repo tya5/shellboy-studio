@@ -102,6 +102,10 @@ Open the global **Analytics** screen and choose a **Period**. Under **By Thread*
 
 **By Thread** includes **Comparison metric**: **Excl. cached** (default; other conversation tokens plus all summary tokens), **Total**, **Cached input** (conversation only), and **Summary tokens**. Rank, bars, exact counts and shares follow the selected metric. An incomplete scan does not show a ranking. Open a Thread's breakdown for the same **Period**, then use **Back to ranking**. The older counters and model breakdowns remain under **Detailed usage table**.
 
+## Studio retained data
+
+In Settings > Studio > Application information, **Retained data budget (MiB)** sets how much reusable data each Studio tab keeps. The default is 64 MiB, saved in this browser independently of Core settings. Studio always keeps data on screen, even when it exceeds the setting. Under pressure, it evicts the least recently used unpinned data first. The totals show the data Studio accounts for, not how much memory the browser uses.
+
 ## Share settings with a colleague
 
 1. In global **Settings > Connections > Share settings**, choose **Export file**. The `shellboy-settings.toml` download contains portable settings, model filters and defaults, not API key values, custom headers or request bodies, or local paths. Studio names connections omitted from the export.
@@ -325,11 +329,6 @@ Studio はループバックのまま、別の端末から届くプライベー�
 
 Core に接続できない場合は、同じ OS アカウントで起動したか、データディレクトリが一致するか、リリースノートどおりの組み合わせかを確認します。古いプロトコルへの切り替えはありません。不一致を解消するためにデータを初期化したり、作業中のオーナーを無断で再起動したりしないでください。配布物があるだけでは実機検証済みとはいえません。検証範囲はリリースノートを参照してください。
 
-### Studio retained data
+### Studio の保持データ
 
-In Settings > Studio > Application information, **Retained data budget (MiB)**
-sets how much reusable data each Studio tab can keep. The default is 64 MiB.
-The preference is saved in this browser, independently of Core settings.
-Studio keeps data that is in use pinned and evicts the least recently used
-unpinned data first. The displayed accounted and pinned totals estimate retained
-data; they are not measurements of the browser's memory use.
+設定 > Studio > アプリの情報の **保持データの上限 (MiB)** で、タブごとに再利用のために保持するデータ量を設定します。初期値は 64 MiB です。この設定は Core の設定とは別にブラウザーに保存されます。表示中のデータは常に保持され、その量が設定値を超える場合があります。上限を超える場合、表示などに使われていないデータを、最後に使われた時刻が古い順に削除します。表示される使用量は Studio が計上したデータ量で、ブラウザーのメモリー使用量ではありません。

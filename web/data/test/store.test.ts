@@ -759,6 +759,26 @@ describe("the Thread list stays bounded however many Threads exist", () => {
     expect(x.t.calls("thread.list")).toHaveLength(before + 1);
     expect(budget.usage.peek().pinned).toBeGreaterThan(limit);
   });
+  it("replaces the first-page pin on repeated shape hints", async () => {
+    const x = await listed(3);
+    await more(x);
+    const ids = x.data.listThreadIds.peek();
+    const pinned = x.data.retainedBudget.usage.peek().pinned;
+    const shapeReads = () => x.t.calls("thread.list").filter(call => {
+      const args = call.args as { thread_ids?: string[]; cursor?: string; order?: string; archived?: string };
+      return args.archived === undefined && args.order === "created" && !args.thread_ids && args.cursor === undefined;
+    }).length;
+    const before = shapeReads();
+    for (const parent of ["t1", undefined, "t1", undefined]) {
+      x.all[3] = summary("t3", { parent_thread_id: parent });
+      x.t.push({ t: "changed", config_changed: false, thread_ids: ["t3"], list: true });
+      await settle(x.t, x.db);
+      expect(x.data.listThreadIds.peek()).toEqual(ids);
+    }
+    expect(shapeReads()).toBe(before + 4);
+    expect(x.data.retainedBudget.usage.peek().pinned).toBe(pinned);
+  });
+
   it("a hint that changed nothing keeps the rows, the active list and the list as they were (#171)", async () => {
     const x = await listed(1);
     x.all[3] = summary("t3", { activity: "tools" });
@@ -867,6 +887,21 @@ describe("pinned set", () => {
     for (let round = 0; round < 4; round++) await settle(t, db).catch(() => undefined);
     expect(data.pinnedThreadIds.value).toHaveLength(MAX_LIST_ROWS);
     expect(data.pinnedMore.value).toBe(false);
+  });
+
+  it("displays the tagged band even when it exceeds the budget", async () => {
+    const { t, data, db } = await setup({ capabilities: ["history.window", "thread.tags"] });
+    db.threads.p = summary("p", { tags: ["pin"], title: "Pinned Thread" });
+    const budget = data.retainedBudget;
+    const limit = budget.usage.peek().pinned;
+    budget.setLimit(limit);
+    const sidebar = data.trackThreadList();
+    await settle(t, db);
+    expect(data.pinnedThreads.value.map(row => row.title)).toEqual(["Pinned Thread"]);
+    expect(data.pinnedError.value).toBeUndefined();
+    expect(budget.usage.peek().pinned).toBeGreaterThan(limit);
+    sidebar.close();
+    data.stop();
   });
 
   it("preserves known pins and exposes a failed constrained read", async () => {
