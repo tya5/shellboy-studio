@@ -191,6 +191,7 @@ async fn run_bundle_server(
         Some(launch.control.clone()),
     );
     let signals = cancel_on_signal(cancel.clone());
+    let installed = install_guides(&state.config.data_dir);
     let initial_owner = launch.start_initial().await;
     let setup = async {
         if let Some(mut ready) = initial_owner {
@@ -204,7 +205,7 @@ async fn run_bundle_server(
             }
         }
         if !cancel.is_cancelled() {
-            setup_guides(&state).await;
+            register_guides(&state, installed.as_deref()).await;
             println!(
                 "{}",
                 startup_line(state.config.listen, false, &state.auth, false)
@@ -238,16 +239,28 @@ fn bridge_state(
     state
 }
 
-async fn setup_guides(state: &shellboy_studio::server::AppState<IpcOwner>) {
-    let data_dir = &state.config.data_dir;
+fn install_guides(data_dir: &std::path::Path) -> Option<PathBuf> {
     if let Err(error) = install_agent_guide(data_dir) {
         eprintln!("shellboy-studio: cannot install the agent guide: {error}");
     }
-    if let Err(error) = shellboy_studio::docs_source::install_and_register(
+    match shellboy_studio::docs_source::install(data_dir, USER_GUIDE) {
+        Ok(folder) => Some(folder),
+        Err(error) => {
+            eprintln!("shellboy-studio: cannot install the Studio user guide: {error}");
+            None
+        }
+    }
+}
+
+async fn register_guides(
+    state: &shellboy_studio::server::AppState<IpcOwner>,
+    folder: Option<&std::path::Path>,
+) {
+    let Some(folder) = folder else { return };
+    if let Err(error) = shellboy_studio::docs_source::register(
         state.owner.as_ref(),
         &state.config.config_dir,
-        data_dir,
-        USER_GUIDE,
+        folder,
     )
     .await
     {
@@ -338,10 +351,11 @@ async fn run(args: Args) -> Result<(), String> {
         debug: args.debug,
     };
     let state = bridge_state(config, auth, cancel.clone(), None);
+    let installed = install_guides(&state.config.data_dir);
     if let Err(error) = startup_probe(state.owner.as_ref()).await {
         eprintln!("{}", owner_problem(&state.config.data_dir, &error));
     }
-    setup_guides(&state).await;
+    register_guides(&state, installed.as_deref()).await;
     let terminal = std::io::stdout().is_terminal();
     println!("{}", startup_line(addr, false, &state.auth, terminal));
     if args.debug {
