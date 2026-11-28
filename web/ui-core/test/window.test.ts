@@ -184,7 +184,7 @@ describe("keeping position", () => {
     expect(r.w.offsetOf(anchor.ordinal) - r.w.scrollTop).toBe(102);
     close(r);
   });
-  it("restores an evicted parked viewport when a hint revokes its replacement read", async () => {
+  it.each(["ordinal restore", "anchor recovery"])("restores an evicted parked viewport after a hint during %s", async (phase) => {
     const r = await open(500);
     await older(r);
     r.w.view(200, VIEW, false);
@@ -201,15 +201,26 @@ describe("keeping position", () => {
     const initialTick = r.handle.historyTick.peek();
     const stop = r.handle.historyTick.subscribe(tick => { if (tick !== initialTick) restored.changed(); });
     await flush();
-    const [held] = r.since(mark);
+    let [held] = r.since(mark);
     expect(args(held!)).toMatchObject({ ordinal: anchor.ordinal });
+    if (phase === "anchor recovery") {
+      r.owner.rewrite(r.owner.total);
+      const stale = r.owner.answer(held!);
+      if (stale.ok) throw new Error("fixture did not expire the ordinal restore");
+      r.owner.answered.add(held!.id);
+      r.t.ownerError(held!.id, stale.code, stale.code, stale.details);
+      await flush();
+      held = r.since(mark)[1];
+      expect(args(held!)).toMatchObject({ node_id: anchor.nodeId });
+    }
     r.owner.answered.add(held!.id);
     const reply = r.owner.answer(held!);
     r.owner.append(1);
     r.t.push({ t: "changed", config_changed: false, thread_ids: [r.handle.threadId], list: false });
     if (reply.ok) r.t.ok(held!.id, reply.result);
+    else r.t.ownerError(held!.id, reply.code, reply.code, reply.details);
     await r.settle();
-    expect(restored.itemAt(anchor.ordinal)?.node_id).toBe(anchor.nodeId);
+    expect(restored.itemAt(anchor.ordinal)?.node_id).toBe(r.owner.nodeId(anchor.ordinal));
     expect(restored.following.value).toBe(false);
     expect(restored.acceptedView.peek().revision).toBe(r.owner.revision);
     expect(restored.acceptedView.peek().range?.last).toBeLessThan(r.owner.total - 1);

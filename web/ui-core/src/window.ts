@@ -144,7 +144,7 @@ export class ConversationWindow {
     generation: 0, epoch: 0, disposed: false, rows: [], range: undefined,
     total: 0, revision: undefined, pending: true,
   });
-  private restoringViewport?: { anchor: Anchor; range: { first: number; last: number }; revision: number; total: number };
+  private restoringViewport?: { recovery?: boolean; anchor: Anchor; range: { first: number; last: number }; revision: number; total: number };
   private jumping = false;
   get pendingNavigation(): boolean { return this.jumping; }
 
@@ -367,7 +367,10 @@ export class ConversationWindow {
   changed(): void {
     if (this.disposed) return;
     this.failed.clear();
-    if (this.restoringViewport) this.tailAgain = true;
+    if (this.restoringViewport) {
+      this.tailAgain = true;
+      this.drainTailHint();
+    }
     if (this.following.peek()) void this.readTail();
     else if (!this.newer.peek()) this.newer.value = true;
   }
@@ -381,13 +384,23 @@ export class ConversationWindow {
     this.inflight.clear();
     this.following.value = true;
     this.jumping = true;
-    this.restoringViewport = undefined;
+    if (this.restoringViewport) {
+      this.restoringViewport = undefined;
+      this.tailCancel?.cancel();
+      this.tailCancel = undefined;
+      this.tailAgain = false;
+    }
     this.scrollRequest = undefined;
     void this.readTail();
     this.bump();
   }
 
   retry(): void {
+    if (this.restoringViewport) {
+      this.tailAgain = true;
+      this.drainTailHint();
+      return;
+    }
     if (this.tailFailed) { this.tailFailed = false; this.jumpToEnd(); return; }
     this.failed.clear();
     if (this.status.peek() === "error" && this.total === 0) void this.readTail();
@@ -598,7 +611,8 @@ export class ConversationWindow {
       return ok;
     };
     const range=expected.range,rows:HistoryItem[]=[];let revision:number|undefined,total:number|undefined;
-    const anchor = follow ? this.tailKnown : this.lastAnchor ?? this.anchor(this.viewTop);
+    const restore = this.restoringViewport;
+    const anchor = follow ? this.tailKnown : restore?.anchor ?? this.lastAnchor ?? this.anchor(this.viewTop);
     let anchorLost = false;
     try{
       if (rewrite) {
@@ -713,6 +727,7 @@ export class ConversationWindow {
         return;
       }
       if (!this.commitSelectedPublication(staged,replacement,positions,commitExpected,capability,()=>{
+        if (this.restoringViewport === restore) this.restoringViewport = undefined;
         this.heights=nextHeights; this.tailKnown=nextTailKnown; this.lastAnchor=nextLastAnchor;
         this.scrollRequest = follow ? Number.MAX_SAFE_INTEGER : rewrite && nextLastAnchor ? this.scrollFor(nextLastAnchor) : old.scroll;
         if (rewrite && !follow && this.scrollRequest !== undefined) this.viewTop = this.scrollRequest;
@@ -844,8 +859,9 @@ export class ConversationWindow {
     }
     const known = this.tailKnown;
     // The hint can evict the manifest while its replacement request is held.
-    if (this.revision === undefined && !this.jumping) {
-      this.restoringViewport ??= this.cache.find<NonNullable<typeof this.restoringViewport>>(this.scope, "history.viewport")?.peek();
+    if (this.revision === undefined && !this.jumping && !this.restoringViewport) {
+      const saved = this.cache.find<NonNullable<typeof this.restoringViewport>>(this.scope, "history.viewport")?.peek();
+      if (saved) this.restoringViewport = { ...saved };
     }
     const viewport = this.restoringViewport;
     if (viewport) { this.lastAnchor = viewport.anchor; this.following.value = false; }
@@ -867,7 +883,7 @@ export class ConversationWindow {
     this.tailCancel = undefined;
     if (!out.ok) {
       if (out.error.kind === "owner" && (out.error.code === "cursor_expired" || out.error.code === "path_changed")) {
-        this.restoringViewport = undefined;
+        if (viewport) viewport.recovery = true;
         void this.refreshSelection(this.revision ?? 0, true); return;
       }
       else if (out.error.kind === "cancelled") this.drainTailHint();
@@ -896,7 +912,11 @@ export class ConversationWindow {
     }
     const last = out.value.items.at(-1);
     const adoptedAtTail = out.value.total === 0 || (last && ordinalOf(last) === out.value.total - 1) ? adopted : undefined;
-    if (!this.install(out.value, capability, adoptedAtTail)) {
+    if (!this.install(out.value, capability, adoptedAtTail, viewport ? () => {
+      if (this.restoringViewport !== viewport) return;
+      this.restoringViewport = undefined;
+      if (this.lastAnchor) this.scrollRequest = this.viewTop = this.scrollFor(this.lastAnchor);
+    } : undefined)) {
       this.tailFailed = true;
       this.jumping = false;
       return;
@@ -908,8 +928,6 @@ export class ConversationWindow {
       manifest.release();
     }
 
-    this.restoringViewport = undefined;
-    if (viewport && this.lastAnchor) this.scrollRequest = this.viewTop = this.scrollFor(this.lastAnchor);
     if (this.following.peek()) {
       this.lastAnchor = undefined;
       this.jumping = false;
@@ -931,7 +949,8 @@ export class ConversationWindow {
   private drainTailHint(): void {
     if (!this.tailAgain || this.disposed || this.tailCancel || this.verifying) return;
     this.tailAgain = false;
-    if (this.restoringViewport || this.following.peek()) void this.readTail();
+    if (this.restoringViewport?.recovery) void this.refreshSelection(this.revision ?? 0, true);
+    else if (this.restoringViewport || this.following.peek()) void this.readTail();
     else this.newer.value = true;
   }
 
@@ -1035,7 +1054,7 @@ export class ConversationWindow {
     for (let i = b * WINDOW_NODES; i < (b + 1) * WINDOW_NODES; i++) this.heights.clear(i);
   }
 
-  private install(result: HistoryWindowResult, capability = this.acceptedView.currentCapability, adopted?: AdoptedBeforeRead): boolean {
+  private install(result: HistoryWindowResult, capability = this.acceptedView.currentCapability, adopted?: AdoptedBeforeRead, afterCommit?: () => void): boolean {
     if (capability !== this.acceptedView.currentCapability || this.disposed) return false;
     this.applyHeights(() => {
       const staged = new Map<number, Bucket>();
@@ -1072,7 +1091,7 @@ export class ConversationWindow {
       this.reconcileBodyPositions();
       this.status.value = "ready";
       this.error.value = undefined;
-      this.bump(capability, true, undefined, adopted);
+      this.bump(capability, true, afterCommit, adopted);
     });
     return true;
   }

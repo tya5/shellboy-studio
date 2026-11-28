@@ -84,7 +84,6 @@ interface ListPages {
   moreFor?: Readonly<ListFilter>;
   displayed: ReadLease[];
   readonly state: Signal<ThreadListState>;
-  gen: number;
   cancel: Cancel | undefined;
   readonly args: (filter: ListFilter) => ThreadListArgs;
 }
@@ -248,9 +247,9 @@ export class ShellboyData {
   private readonly invalidSig = signal<{ count: number; last: string | undefined }>({ count: 0, last: undefined });
   private readonly bridgeErrorSig = signal<{ code: string; message: string } | undefined>(undefined);
   private readonly listSig = signal<ThreadListState>(emptyPaged());
-  private readonly listPages: ListPages = { state: this.listSig, depth: 1, displayed: [], gen: 0, cancel: undefined, args: listArgs };
+  private readonly listPages: ListPages = { state: this.listSig, depth: 1, displayed: [], cancel: undefined, args: listArgs };
   /** The Archive band: the same filter with `archived: "only"`, in pages like the list. */
-  private readonly archivePages: ListPages = { state: signal<ThreadListState>(emptyPaged()), depth: 1, displayed: [], gen: 0, cancel: undefined, args: filter => listArgs({ ...filter, archived: "only" }) };
+  private readonly archivePages: ListPages = { state: signal<ThreadListState>(emptyPaged()), depth: 1, displayed: [], cancel: undefined, args: filter => listArgs({ ...filter, archived: "only" }) };
   private readonly retainedRows: RetainedMap<string, ThreadSummary>;
   private nextListRead?: "shape" | "full";
   private listCacheWatch?: () => void;
