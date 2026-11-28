@@ -699,18 +699,27 @@ export class Operations {
   appsCall(name: string, op: string, args: unknown, read?: ReadOptions, instance?: string): Promise<Outcome<Record<string, unknown>>> {
     return this.run("apps.call", { name, op, args, ...(instance ? { instance } : {}) }, outcomeDecoder(decodeRecord), undefined, read);
   }
-  async mutationReceipt<T>(operationId: string, decode: Decoder<T>): Promise<Outcome<T>> {
+  async mutationReceipt<T>(operationId: string, decode: Decoder<T>, send = false): Promise<Outcome<T>> {
     const found = await this.operationGet(operationId);
     if (!found.ok) return { ...found, operationId };
     const receipt = found.value;
-    if (!receipt.current_instance || receipt.result_uncertain || receipt.result_expired || receipt.state !== "completed" || receipt.replay_policy !== "return_saved_outcome") {
-      return { ok: false, error: { kind: "invalid_response", message: "Receipt does not prove a completed mutation" }, operationId };
+    const saved = receipt.outcome;
+    if (receipt.current_instance && !receipt.result_uncertain && !receipt.result_expired
+      && receipt.replay_policy === "return_saved_outcome" && isObject(saved)) {
+      if (receipt.state === "completed" && saved.error == null && Object.hasOwn(saved, "result")) {
+        return { ...outcomeDecoder(decode)(saved.result), operationId };
+      }
+      // Core rolls back a refused message.send before saving its failed receipt.
+      if (send && receipt.state === "failed" && saved.result == null && isObject(saved.error)
+        && typeof saved.error.code === "string" && typeof saved.error.message === "string") {
+        return { ok: false, error: { kind: "not_applied", message: saved.error.message }, operationId };
+      }
     }
-    return { ...outcomeDecoder(decode)(receipt.outcome), operationId };
+    return { ok: false, error: { kind: "invalid_response", message: "Receipt does not prove a completed mutation" }, operationId };
   }
   forkReceipt(id: string) { return this.mutationReceipt(id, decodeDetails); }
   rewindReceipt(id: string, args: ThreadRewindArgs) { return this.mutationReceipt(id, decodeRewind(args)); }
-  sendReceipt(id: string, threadId: string) { return this.mutationReceipt(id, decodeSendFor(threadId)); }
+  sendReceipt(id: string, threadId: string) { return this.mutationReceipt(id, decodeSendFor(threadId), true); }
   replyReceipt(id: string, messageId: string) { return this.mutationReceipt(id, decodeReplyFor(messageId)); }
   cancelReceipt(id: string, messageId: string) { return this.mutationReceipt(id, decodeCancelFor(messageId)); }
   operationGet(operationId: string): Promise<Outcome<OperationReceiptDetails>> {

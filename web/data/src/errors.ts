@@ -4,6 +4,7 @@ import type { ApiError, BridgeError } from "./protocol";
 export type OpError =
   /** Nothing was sent: no open socket. Safe to retry, also for mutations. */
   | { kind: "not_connected"; message: string }
+  | { kind: "not_applied"; message: string }
   /** A read was sent and the socket closed before the reply. Re-read. */
   | { kind: "connection_lost"; message: string }
   /** A mutation was sent and the reply is lost. Check `operation.get` if Link knows the ID. */
