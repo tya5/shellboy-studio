@@ -1616,6 +1616,33 @@ describe("Apps", () => {
     expect([...el.querySelectorAll(".card h2")].map(text)).toEqual(["Board", "Later"]);
     expect(link()).toBeTruthy();
   });
+  it("keeps the accepted catalogue extent when Show more repeats its cursor", async () => {
+    const { model, t, db } = await fixtureModel({ route: "inbox" });
+    const plain = db.answer;
+    let saved = false;
+    db.answer = c => {
+      if (c.command === "apps.instance.create") {
+        saved = true;
+        return { ok: true, result: { changed: true, thread: "lead" } };
+      }
+      if (c.command !== "apps.list") return plain(c);
+      if ((c.args as { cursor?: string }).cursor === "next") return { ok: true, result: {
+        apps: [{ name: "extra", title: "Extra" }], ...(saved ? {} : { next_cursor: "next" }),
+      } };
+      return { ok: true, result: { apps: [{ name: "board", title: "Board", instances: saved ? ["alpha"] : [] }], next_cursor: "next" } };
+    };
+    const el = draw(model);
+    const titles = () => [...el.querySelectorAll(".card h2")].map(text);
+    await act(async () => { model.applyRoute({ view: "apps", threadId: "lead" }); await settle(t, db); });
+    await act(async () => {
+      [...el.querySelectorAll("button")].find(b => b.textContent === model.t.value("apps.more"))!.click();
+      await settle(t, db);
+    });
+    expect(titles()).toEqual(["Board"]);
+    await act(async () => { void model.apps.createInstance("board", "alpha"); await settle(t, db); });
+    expect(el.querySelector('.card .app-names a[href="#/apps/board/alpha"]')).toBeTruthy();
+    expect(titles()).toEqual(["Board"]);
+  });
   it("reconciles the affected catalogue after a held acknowledgement across a Thread switch", async () => {
     const { model, t, db } = await fixtureModel({ route: "inbox" });
     const plain = db.answer;

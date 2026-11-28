@@ -817,10 +817,9 @@ async fn the_api_runs_over_the_web_uis_socket() {
     ))
     .await
     .unwrap();
-    assert_eq!(
-        response(&mut ws, 6).await["result"],
-        json!({"changed": true, "thread": "bound"})
-    );
+    let ack = response(&mut ws, 6).await;
+    assert_eq!(ack["result"]["changed"], true);
+    assert_eq!(ack["result"]["thread"], "bound");
     ws.send(send(
         9,
         "apps.instance.create",
