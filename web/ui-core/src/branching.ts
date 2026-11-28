@@ -486,7 +486,7 @@ export class Branches {
     const token = this.invocation(target);
     if (!this.visible(token, token) || this.superseded(target) || this.state.peek().error) return;
     const draft = this.requestDraft(kind, target);
-    const request = text ?? draft;
+    const request = (text ?? draft).trim();
     const active = [...this.attempts.values()].find(a => a.kind === kind && a.running && a.state.kind === "branch_write" && sameTarget(target, a.target));
     if (active) return active.running;
     const attempt: BranchAttempt = {
@@ -569,7 +569,7 @@ export class Branches {
     const destination = attempt.destination;
     const args = { thread_id: target.threadId, node_id: target.nodeId };
     const out = !canSend() ? { ok: false as const, error: { kind: "cancelled" as const, message: "Write cancelled before dispatch" } }
-      : followUp ? await this.ops.messageSend({ thread_id: destination!, text: (this.requests.get(id) ?? "").trim() }, undefined, announce, dispatch)
+      : followUp ? await this.ops.messageSend({ thread_id: destination!, text: this.requests.get(id)! }, undefined, announce, dispatch)
       : kind === "fork" ? await this.ops.threadFork(args, undefined, announce, dispatch)
       : await this.ops.threadRewind(args, undefined, announce, dispatch);
     if (!this.attempts.has(id)) return;
