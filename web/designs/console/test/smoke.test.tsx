@@ -1561,7 +1561,7 @@ describe("Apps", () => {
     db.answered.add(older.id);
     let created = false;
     db.answer = (c) => {
-      if (c.command === "apps.instance.create") { created = true; return { ok: true, result: { changed: true } }; }
+      if (c.command === "apps.instance.create") { created = true; return { ok: true, result: { changed: true, thread: "lead" } }; }
       if (c.command === "apps.list" && created) return { ok: true, result: { apps: [{ name: "board", title: "Board", instances: ["alpha"] }] } };
       return plain(c);
     };
@@ -1587,7 +1587,7 @@ describe("Apps", () => {
     db.answer = c => {
       if (c.command === "apps.instance.create") {
         saved = true;
-        return { ok: true, result: { changed } };
+        return { ok: true, result: changed ? { changed, thread: "lead" } : { changed } };
       }
       if (c.command === "apps.list") {
         return (c.args as { cursor?: string }).cursor === undefined
@@ -1615,6 +1615,28 @@ describe("Apps", () => {
     if (!changed) expect(t.calls("apps.list")).toHaveLength(before);
     expect([...el.querySelectorAll(".card h2")].map(text)).toEqual(["Board", "Later"]);
     expect(link()).toBeTruthy();
+  });
+  it("reconciles the affected catalogue after a held acknowledgement across a Thread switch", async () => {
+    const { model, t, db } = await fixtureModel({ route: "inbox" });
+    const plain = db.answer;
+    db.answer = c => c.command === "apps.list"
+      ? { ok: true, result: { apps: [{ name: "board", title: "Board" }], next_cursor: "next" } }
+      : plain(c);
+    const el = draw(model);
+    const more = () => [...el.querySelectorAll("button")].find(b => b.textContent === model.t.value("apps.more"));
+    await act(async () => { model.applyRoute({ view: "apps", threadId: "lead" }); await settle(t, db); });
+    const created = model.apps.createInstance("board", "alpha");
+    const write = t.calls("apps.instance.create").at(-1)!;
+    db.answered.add(write.id);
+    await act(async () => { model.applyRoute({ view: "apps", threadId: "other" }); await settle(t, db); });
+    expect(more()?.disabled).toBe(false);
+    const before = t.calls("apps.list").length;
+    await act(async () => { t.ok(write.id, { changed: true, thread: "other" }); await created; });
+    const reads = t.calls("apps.list").slice(before);
+    expect(reads.map(c => c.args)).toEqual([{ thread: "other" }]);
+    expect(more()?.disabled).toBe(true);
+    await act(async () => { await settle(t, db); });
+    expect(more()?.disabled).toBe(false);
   });
   it("manually reloads the open app with a fresh file session", async () => {
     const { el, model, t, db } = await open("board");

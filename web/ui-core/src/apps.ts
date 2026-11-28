@@ -163,11 +163,15 @@ export class AppsModel {
     this.list.value = { loading: false, loaded: true, thread, apps: [...apps.values()], next, loadingMore: false, error: undefined };
   }
 
+  canLoadMore(state: AppListState): state is AppListState & { thread: string; next: string } {
+    return state.thread !== undefined && state.next !== undefined && !state.loading && !state.loadingMore;
+  }
+
   /** The next Core page, added after the apps already shown. */
   async more(): Promise<void> {
     const before = this.list.peek();
+    if (!this.canLoadMore(before)) return;
     const { thread, next } = before;
-    if (thread === undefined || next === undefined || before.loading || before.loadingMore) return;
     this.list.value = { ...before, loadingMore: true, error: undefined };
     const cancel = this.catalogueRead;
     const out = await this.ops.appsList(thread, next, { cancel });
@@ -184,11 +188,10 @@ export class AppsModel {
 
   async createInstance(name: string, instance: string): Promise<boolean> {
     if (!validAppInstance(instance)) return false;
-    const { thread } = this.list.peek();
     const out = await this.ops.appsCreateInstance(name, instance);
     if (!out.ok) { this.openError.value = { name, message: out.error.message }; return false; }
-    if (out.value.changed && thread !== undefined && this.list.peek().thread === thread) {
-      void this.readCatalogue(thread, Math.max(1, this.catalogueDepth));
+    if (out.value.changed && this.list.peek().thread === out.value.thread) {
+      void this.readCatalogue(out.value.thread, Math.max(1, this.catalogueDepth));
     }
     return true;
   }

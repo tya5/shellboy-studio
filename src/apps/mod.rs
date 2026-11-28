@@ -220,7 +220,7 @@ impl<O: Owner> Apps<O> {
             return Err(("invalid_instance", "Invalid instance name".into()));
         }
         let _guard = self.instance_writes.lock().await;
-        let (host, _) = self.host(name).await?;
+        let (host, latest) = self.host(name).await?;
         let mut names = Self::read_instances(&host.dir).await?;
         if names.iter().any(|n| n == instance) {
             return Ok(json!({"changed": false}));
@@ -240,7 +240,7 @@ impl<O: Owner> Apps<O> {
             let _ = tokio::fs::remove_file(&tmp).await;
             return Err(("io_failed", e.to_string()));
         }
-        Ok(json!({"changed": true}))
+        Ok(json!({"changed": true, "thread": latest.thread}))
     }
 
     /// A relative URL that serves the artifact's latest version: a fresh session in the path. An app
