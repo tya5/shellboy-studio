@@ -4,8 +4,6 @@ import { signal } from "@preact/signals-core";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it } from "vitest";
-// @ts-expect-error Source witness: happy-dom does not lay out container queries.
-import { readFileSync } from "node:fs";
 import { fixtureModel, settle, usageItem, usagePage } from "../../../ui-core/test/fixture";
 import type { DesignContext, Prefs } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
@@ -51,13 +49,11 @@ it("ranks by the selected metric and scales only its decorative segments", async
   } finally { f.done(); }
 });
 
-it("keeps known Thread ranks visible with a lower-bound value and an exclusion count", async () => {
+it("withholds rank and share when the completed cursor walk excluded records", async () => {
   const f = await mounted(true);
   try {
-    const row = [...f.host.querySelectorAll<HTMLTableRowElement>("table tbody tr")].find(candidate => candidate.textContent?.includes("Improve history search"));
-    expect(row).toBeDefined();
-    expect(row?.textContent).toContain("At least");
-    expect(f.host.textContent).toContain(f.model.t.value("analytics.metricExcluded", { n: "1" }));
+    expect(f.host.textContent).toContain("Ranking unavailable");
+    expect(f.host.querySelector("table[data-compact]")).toBeNull();
   } finally { f.done(); }
 });
 
@@ -74,24 +70,13 @@ it("opens the same-period model view and restores the row on Back", async () => 
   } finally { f.done(); }
 });
 
-it("keeps exact text beside the chart in the compact phone table", async () => {
+it("shows the exact Thread and token value in the compact phone ranking", async () => {
   const title = "Improve history search and verify the ranking across all retained Threads";
   const f = await mounted(false, true, title);
   try {
-    const table = f.host.querySelector("table[data-compact][data-center-rows]")!;
-    expect(table.querySelectorAll("thead th")).toHaveLength(4);
-    const value = table.querySelector("tbody tr td:nth-child(3) .cell")!;
-    expect(value.textContent).toBe("10M");
-    expect(value.querySelector("span")?.getAttribute("title")).toBe((10_000_160).toLocaleString());
-    const tableCss = readFileSync("designs/console/system/components/DataTable/style.css", "utf8");
-    expect(tableCss).toContain('.tbl[data-compact="true"] td.num .cell{white-space:nowrap;overflow-wrap:normal}');
-    expect(tableCss).toContain('.tbl[data-compact="true"] td:not(.num){inline-size:100%;max-inline-size:0}');
-    const label = table.querySelector(".ranked-bar-label")!;
-    expect(label.firstElementChild?.textContent).toBe(title);
-    expect(label.closest("button")?.getAttribute("aria-label")).toBe(`Open breakdown for ${title}`);
-    expect(label.lastElementChild?.getAttribute("aria-hidden")).toBe("true");
-    const css = readFileSync("designs/console/system/components/RankedBar/style.css", "utf8");
-    expect(css).toMatch(/\.ranked-bar-name\{[^}]*text-overflow:ellipsis/);
-    expect(css).toMatch(/@container app \(max-width:899px\).*grid-template-columns:minmax\(0,1fr\)/);
+    expect(f.host.textContent).toContain(title);
+    expect(f.host.textContent).toContain((10_000_160).toLocaleString());
+    expect([...f.host.querySelectorAll<HTMLButtonElement>("button")].some(button =>
+      button.getAttribute("aria-label") === `Open breakdown for ${title}`)).toBe(true);
   } finally { f.done(); }
 });

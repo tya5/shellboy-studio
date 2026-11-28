@@ -1,7 +1,7 @@
 // Screen logic of Analytics, Resources and Settings: which owner reads run, and when. Reads run on
 // opening a view or on request, never per render, and each has a stated bound.
 import { batch, computed, effect, signal, type Signal } from "@preact/signals-core";
-import { Cancel, lostConnection, memoryReadIssue, type MemoryFacts, type ModelListResult, type Operations, type OpError, type Outcome, type ReadOptions, ReadCache, ReadLease, LIST_READ_SCOPE } from "../../data/src";
+import { Cancel, lostConnection, memoryReadIssue, type MemoryFacts, type ModelListResult, type Operations, type OpError, type Outcome, type ReadOptions, ReadCache, ReadLease, LIST_READ_SCOPE, USAGE_READ_SCOPE } from "../../data/src";
 import {
   addCoverage,
   EMPTY_COVERAGE,
@@ -44,6 +44,8 @@ export interface WalkState {
   canContinue: boolean;
   /** Stopped at `MAX_GROUPS`, so some groups aren't counted. */
   capped?: boolean;
+  /** Cursor paired with a retained partial aggregate. */
+  cursor?: string;
 }
 
 const emptyWalk: WalkState = { status: "idle", groups: new Map(), coverage: EMPTY_COVERAGE, error: undefined, canContinue: false };
@@ -58,6 +60,8 @@ export class UsageWalk {
   private paused = false;
   private lease = new ReadLease();
   private aggregateKey: string | undefined;
+  private removeEvictionWatch: (() => void) | undefined;
+  private readonly aggregatePinKey = {};
 
   constructor(
     private readonly ops: Operations,
@@ -74,6 +78,8 @@ export class UsageWalk {
     this.cursor = undefined;
     this.lease.close();
     this.lease = new ReadLease();
+    this.removeEvictionWatch?.();
+    this.removeEvictionWatch = undefined;
     this.aggregateKey = undefined;
     this.state.value = emptyWalk;
   }
@@ -81,12 +87,13 @@ export class UsageWalk {
   start(): Promise<void> {
     this.reset();
     const key = this.key();
-    const cached = this.cache?.find<WalkState>(LIST_READ_SCOPE, key);
+    const cached = this.cache?.find<WalkState>(USAGE_READ_SCOPE, key);
     const value = cached?.peek();
-    if (value?.status === "done") {
-      this.aggregateKey = key;
-      this.lease.hold(cached as object, () => cached!.pin());
-      this.state.value = value;
+    if (value && value.status !== "idle") {
+      this.adoptAggregate(key, cached!);
+      this.cursor = value.cursor;
+      this.state.value = value.status === "loading" ? { ...value, status: "stopped", canContinue: true } : value;
+      if (this.state.peek().canContinue) return this.run();
       return Promise.resolve();
     }
     return this.run();
@@ -113,21 +120,73 @@ export class UsageWalk {
   /** If the walk was paused, carries on. */
   resume(): void {
     if (this.aggregateKey) {
-      const cached = this.cache?.find<WalkState>(LIST_READ_SCOPE, this.aggregateKey);
-      if (cached) this.lease.hold(cached as object, () => cached.pin());
+      const cached = this.cache?.find<WalkState>(USAGE_READ_SCOPE, this.aggregateKey);
+      if (cached?.peek()) {
+        this.lease.hold(this.aggregatePinKey, () => cached.pin());
+      } else {
+        this.removeEvictionWatch?.();
+        this.removeEvictionWatch = undefined;
+        this.aggregateKey = undefined;
+        this.state.value = emptyWalk;
+      }
     }
-    if (!this.paused) return;
+    if (!this.paused && this.state.peek().status !== "idle") return;
     this.paused = false;
     void this.run();
   }
 
   /** Reads further windows from where the walk stopped. */
   continue(): Promise<void> {
-    return this.state.peek().canContinue ? this.run() : Promise.resolve();
+    if (!this.state.peek().canContinue) return Promise.resolve();
+    if (this.lease.closed) {
+      this.lease = new ReadLease();
+      const cached = this.aggregateKey ? this.cache?.find<WalkState>(USAGE_READ_SCOPE, this.aggregateKey) : undefined;
+      if (cached?.peek()) this.lease.hold(this.aggregatePinKey, () => cached.pin());
+      else if (this.aggregateKey) {
+        this.removeEvictionWatch?.();
+        this.removeEvictionWatch = undefined;
+        this.aggregateKey = undefined;
+        this.cursor = undefined;
+        this.state.value = emptyWalk;
+      }
+    }
+    return this.run();
+  }
+
+  private adoptAggregate(key: string, ref: NonNullable<ReturnType<ReadCache["find"]>>): void {
+    this.removeEvictionWatch?.();
+    this.aggregateKey = key;
+    this.lease.hold(this.aggregatePinKey, () => ref.pin());
+    this.removeEvictionWatch = ref.onEvict(() => {
+      if (this.aggregateKey !== key) return;
+      this.lease.close();
+      this.lease = new ReadLease();
+      this.removeEvictionWatch?.();
+      this.removeEvictionWatch = undefined;
+      this.aggregateKey = undefined;
+      this.state.value = emptyWalk;
+    });
   }
 
   private key(p = this.period()): string {
     return `analytics-usage:${JSON.stringify([this.groupBy, this.threadId ?? null, p.since, p.until, p.zone])}`;
+  }
+
+  private retain(state: WalkState): void {
+    if (!this.cache) return;
+    const key = this.key();
+    const stored = this.cache.store(USAGE_READ_SCOPE, key, state, 0);
+    if (stored.ref.peek() === undefined) {
+      this.lease.close();
+      this.lease = new ReadLease();
+      this.removeEvictionWatch?.();
+      this.removeEvictionWatch = undefined;
+      this.aggregateKey = undefined;
+      this.state.value = emptyWalk;
+    } else {
+      this.adoptAggregate(key, stored.ref);
+    }
+    stored.release();
   }
 
   private async run(): Promise<void> {
@@ -163,20 +222,14 @@ export class UsageWalk {
       const coverage = addCoverage(this.state.peek().coverage, page);
       if (groups.size >= MAX_GROUPS && more) {
         this.cursor = undefined;
-        this.state.value = { status: "stopped", groups, coverage, error: undefined, canContinue: false, capped: true };
+        const capped: WalkState = { status: "stopped", groups, coverage, error: undefined, canContinue: false, capped: true };
+        this.state.value = capped;
+        this.retain(capped);
         return;
       }
-      this.state.value = { status: more ? "loading" : "done", groups, coverage, error: undefined, canContinue: false };
-      if (!more) {
-        this.aggregateKey = key;
-        if (this.cache) {
-          const stored = this.cache.store(LIST_READ_SCOPE, key, this.state.peek(), 0);
-          stored.release();
-          const ref = this.cache.find<WalkState>(LIST_READ_SCOPE, key);
-          if (ref) this.lease.hold(ref as object, () => ref.pin());
-        }
-        return;
-      }
+      this.state.value = { status: more ? "loading" : "done", groups, coverage, error: undefined, canContinue: false, cursor: this.cursor };
+      this.retain(this.state.peek());
+      if (!more) return;
     }
     this.state.value = { ...this.state.peek(), status: "stopped", canContinue: true };
   }
@@ -644,6 +697,7 @@ export class Insights {
     const bounds = panel.key.admitted!.bounds;
     const walk = attempt.walk.state.peek();
     if (walk.status === "failed") {
+      attempt.walk.pause();
       this.bucketPanel.value = { ...panel, displayed: this.staleRanking(panel.displayed), attempt: { state: "failed", error: walk.error } };
       return;
     }
@@ -652,6 +706,7 @@ export class Insights {
     const complete = walk.status === "done" && !scopeIncomplete && !excludedTime && !unknownTimeCompactions && !malformedCompactions && !walk.capped;
     const displayed = walk.status === "done" || walk.groups.size
       ? { bounds, rows: walk.groups, complete, stale: false } : panel.displayed;
+    attempt.walk.pause();
     this.bucketPanel.value = { ...panel, displayed, attempt: {
       state: "settled", windows, stopped: walk.status === "stopped", continuation: walk.canContinue ? attempt.walk : undefined,
     } };

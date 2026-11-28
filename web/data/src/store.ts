@@ -1,4 +1,4 @@
-import { LIST_READ_SCOPE, ReadCache, ReadLease } from "./read-cache";
+import { LIST_READ_SCOPE, USAGE_READ_SCOPE, ReadCache, ReadLease } from "./read-cache";
 import { RetainedBudget, RetainedMap, retainedStringBytes, type RetainedReservation } from "./retained-budget";
 import type { DefinitionKind, ShellDefinition } from "./schedules";
 import type { HistoryWindowInput } from './history-input';
@@ -320,6 +320,7 @@ export class ShellboyData {
   constructor(options: DataOptions) {
     this.retainedBudget = options.retainedBudget;
     this.reads = new ReadCache(this.retainedBudget, (scope, invalidate) => {
+      if (scope === USAGE_READ_SCOPE) return { cool() {}, close() {} };
       if (scope !== LIST_READ_SCOPE) return this.watchHints(scope, invalidate);
       this.listCacheWatch = invalidate;
       this.scheduleWatch();

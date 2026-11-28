@@ -1906,7 +1906,7 @@ const ja: Record<MessageKey, string> = {
   "analytics.failed": "読み込みが止まりました: {message}。ここまでの値を表示しており、不完全です。",
   "analytics.covered": "{windows} ページを {ms} で読み込みました。リクエスト {requests} 件、圧縮記録 {compactions} 件。",
   "analytics.excluded": "除外: 開始時刻が使えない要求 {time} 件、時刻のない圧縮記録 {unknown} 件、壊れた記録 {malformed} 件。",
-  "analytics.metricExcluded": "この順位指標から除外された要求: {n} 件。",
+  "analytics.metricExcluded": "Excluded from this ranking metric: {n} requests.",
   "analytics.empty": "この期間に保存済みの使用量はありません。",
   "analytics.noValue": "値なし",
   "analytics.table": "値を表で表示",
