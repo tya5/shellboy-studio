@@ -899,6 +899,22 @@ it("output first load is loading, unchanged refresh is silent and real changes s
   next(); stop(); model.dispose();
 });
 
+it("clears first-admission shell pressure when the last watcher leaves", async () => {
+  const { model, data, t } = await fixtureModel();
+  try {
+    const budget = data.retainedBudget;
+    budget.setLimit(budget.usage.peek().pinned);
+    const before = t.calls("shell.read").length;
+    for (const id of ["one", "two"]) {
+      const close = model.watchOutput(id);
+      expect(model.outputs.peek().get(id)).toMatchObject({ cutOff: true });
+      close();
+      expect(model.outputs.peek().has(id)).toBe(false);
+    }
+    expect(t.calls("shell.read")).toHaveLength(before);
+  } finally { model.dispose(); }
+});
+
 it("reuses owner-confirmed complete output until a cold result is evicted", async () => {
   const { model, data, t, db } = await fixtureModel();
   const budget = data.retainedBudget;

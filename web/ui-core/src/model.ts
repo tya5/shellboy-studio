@@ -1079,7 +1079,7 @@ export class AppModel {
   private releaseOutput(id: string): void {
     const cancel = this.outputReads.get(id);
     this.outputReads.delete(id);
-    if (this.outputs.peek().get(id)?.loading) this.writeOutput(id);
+    if (!this.retainedOutputs.peek(id)) this.writeOutput(id);
     cancel?.cancel();
     this.watchedOutputs.get(id)?.unpin();
   }
@@ -1108,7 +1108,7 @@ export class AppModel {
       watch = { count: 1, state: this.shells.peek().get(executionId)?.state, unpin: this.retainedOutputs.pin(executionId) };
       this.watchedOutputs.set(executionId, watch);
       const retained = this.retainedOutputs.get(executionId);
-      if (!this.outputs.peek().get(executionId)?.cutOff && retained?.completeAt !== this.outputStamp()) void this.readOutput(executionId);
+      if (retained?.completeAt !== this.outputStamp() && !this.outputs.peek().get(executionId)?.cutOff) void this.readOutput(executionId);
     }
     let released = false;
     return () => {
@@ -1154,7 +1154,7 @@ export class AppModel {
       96 + retainedStringBytes(id) + retainedStringBytes(payload) + ranges.length * 48 + (next === undefined ? 0 : retainedStringBytes(next));
     const reservation = this.data.retainedBudget.reserve(bytes(text, stderr, cursor), () => {});
     if (!reservation) {
-      if (cur && !cur.cutOff) return;
+      if (!this.watchedOutputs.has(id) || cur && !cur.cutOff) return;
       this.writeOutput(id, { text: cur?.text ?? "", stderr: cur?.stderr, loading: false, cutOff: true, continuation: cur?.continuation, error: undefined });
       return;
     }

@@ -78,10 +78,11 @@ interface ThreadListState extends PagedState<string> {
 }
 
 /** One paged `thread.list` read into the row cache: the sidebar's All list or its Archive band. */
-type SidebarPage = { ids: string[]; cursor?: string };
+type SidebarPage = { ids: string[]; input?: string; cursor?: string; key?: symbol };
 interface ListPages {
   pages: symbol[];
   shape?: symbol;
+  revision?: number;
   readonly state: Signal<ThreadListState>;
   gen: number;
   cancel: Cancel | undefined;
@@ -496,21 +497,24 @@ export class ShellboyData {
 
   private admitSidebarPages(target: ListPages, pages: SidebarPage[], rows: readonly ThreadSummary[], mode: "append" | "replace" | "shape"): boolean {
     const staged = new Map<symbol, () => void>();
+    const keys: symbol[] = [];
     let published = false;
     try {
       for (const page of pages) {
+        if (page.key) { keys.push(page.key); continue; }
         const key = Symbol();
+        keys.push(key);
         staged.set(key, this.sidebarPages.pin(key));
-        if (!this.sidebarPages.set(key, page, 128 + page.ids.length * 16 + retainedStringBytes(page.cursor ?? ""))) return false;
+        if (!this.sidebarPages.set(key, page, 128 + page.ids.length * 16 + retainedStringBytes(page.input ?? "") + retainedStringBytes(page.cursor ?? ""))) return false;
       }
       if (!this.admitRows(rows)) return false;
       if (mode !== "append" && target.shape) this.sidebarPages.delete(target.shape);
       if (mode === "shape") target.shape = staged.keys().next().value;
       else if (mode === "replace") {
-        for (const key of target.pages) this.sidebarPages.delete(key);
-        target.pages = [...staged.keys()];
+        for (const key of target.pages) if (!keys.includes(key)) this.sidebarPages.delete(key);
+        target.pages = keys;
         target.shape = undefined;
-      } else target.pages.push(...staged.keys());
+      } else target.pages.push(...keys);
       this.pinSidebarPages();
       return published = true;
     } finally {
@@ -540,7 +544,7 @@ export class ShellboyData {
     batch(() => {
       const items = [...new Set([...now.items, ...out.value.items.map(row => row.thread_id)])];
       const cursor = out.value.next_cursor;
-      if (!this.admitSidebarPages(pages, [{ ids: out.value.items.map(row => row.thread_id), cursor }], out.value.items, "append")) {
+      if (!this.admitSidebarPages(pages, [{ ids: out.value.items.map(row => row.thread_id), input: cur.nextCursor, cursor }], out.value.items, "append")) {
         pages.state.value = { ...now, loadingMore: false, error: budgetBusy() };
         return;
       }
@@ -1212,6 +1216,12 @@ export class ShellboyData {
     const filter = this.filterSig.value;
     const epoch = this.readQualificationEpoch;
     const previous = target.state.value;
+    const revision = this.listHint.peek();
+    const repair = !shapeOnly && previous.stale && previous.filter === filter && target.revision === revision;
+    const resident = new Map(repair ? target.pages.flatMap(key => {
+      const page = this.sidebarPages.peek(key);
+      return page ? [[page.input, { ...page, key }] as const] : [];
+    }) : []);
     const pages = shapeOnly || previous.filter !== filter ? 1 : Math.max(1, target.pages.length);
     target.state.value = { ...previous, loading: true, loadingMore: false };
     const cancel = target.cancel = new Cancel();
@@ -1220,9 +1230,13 @@ export class ShellboyData {
     const staged: RetainedReservation[] = [];
     const indexes: SidebarPage[] = [];
     try {
-      // Rebuild the already loaded prefix from fresh cursors; do not publish an old tail as current.
+      // Repair holes on the current chain; owner hints require a new chain.
       for (let page = 0; page < pages; page++) {
-        const out = await this.operations.threadList({ ...target.args(filter), ...(cursor ? { cursor } : {}) }, { onSent, cancel });
+        const cached = resident.get(cursor);
+        const rows = cached?.ids.flatMap(id => { const row = this.retainedRows.peek(id); return row ? [row] : []; });
+        const reuse = cached && rows?.length === cached.ids.length ? cached : undefined;
+        const out = reuse && rows ? { ok: true as const, value: { items: rows, next_cursor: reuse.cursor } }
+          : await this.operations.threadList({ ...target.args(filter), ...(cursor ? { cursor } : {}) }, { onSent, cancel });
         if (gen !== target.gen || filter !== this.filterSig.value || cancel.cancelled) return;
         if (epoch !== this.readQualificationEpoch) {
           target.state.value = { ...target.state.value, loading: false, stale: previous.loaded };
@@ -1233,11 +1247,11 @@ export class ShellboyData {
           return;
         }
         const repeated = cursor && out.value.next_cursor === cursor;
-        if (repeated || !this.stageSummaryPage(staged, out.value.items, out.value.next_cursor)) {
+        if (repeated || !reuse && !this.stageSummaryPage(staged, out.value.items, out.value.next_cursor)) {
           target.state.value = { ...previous, loading: false, loadingMore: false, stale: previous.loaded, error: repeated ? { kind: "owner", code: "invalid_cursor", message: "Thread continuation did not advance" } : budgetBusy() };
           return;
         }
-        indexes.push({ ids: out.value.items.map(row => row.thread_id), cursor: out.value.next_cursor });
+        indexes.push(reuse ?? { ids: out.value.items.map(row => row.thread_id), input: cursor, cursor: out.value.next_cursor });
         items = mergeRows(items, out.value.items);
         cursor = out.value.next_cursor;
         if (!cursor) break;
@@ -1251,6 +1265,7 @@ export class ShellboyData {
           target.state.value = { ...previous, loading: false, loadingMore: false, stale: previous.loaded, error: budgetBusy() };
           return;
         }
+        if (!shapeOnly) target.revision = revision;
         target.state.value = { filter, items: ids, nextCursor, loaded: true, loading: false, loadingMore: false, stale: false, error: undefined };
         this.pinRows();
       });
