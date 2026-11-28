@@ -52,6 +52,7 @@ function AppList({ context }: { context: DesignContext }) {
   const t = model.t.value;
   const apps = model.apps;
   const list = apps.list.value;
+  const cards = list.apps;
   const rows = model.rowById.value;
   const failed = apps.openError.value;
   const [creating, setCreating] = useState(false);
@@ -74,10 +75,10 @@ function AppList({ context }: { context: DesignContext }) {
       {creating && apps.folders.value.error ? <Notice tone="bad">{t("apps.folderReadError", { message: apps.folders.value.error })}</Notice> : null}
       {failed ? <Notice tone="bad">{t("apps.openFailed", { name: failed.name, message: failed.message })}</Notice> : null}
       {list.error ? <Notice tone="bad">{t("common.readError", { message: list.error.message })}</Notice> : null}
-      {list.loaded && list.apps.length === 0 && list.next === undefined ? <><EmptyState role="empty.apps" title={t("apps.empty")} body={t("apps.emptyBody")} /><div>{t("apps.templates")}<div class="app-templates">{templates.map((item) => <Button key={item.id} variant="ghost" onClick={() => { setDraft(item.draft); setCreating(true); }}>{item.title}</Button>)}</div></div></> : null}
-      {list.apps.length > 0 ? (
+      {list.loaded && !list.error && cards.length === 0 && list.next === undefined ? <><EmptyState role="empty.apps" title={t("apps.empty")} body={t("apps.emptyBody")} /><div>{t("apps.templates")}<div class="app-templates">{templates.map((item) => <Button key={item.id} variant="ghost" onClick={() => { setDraft(item.draft); setCreating(true); }}>{item.title}</Button>)}</div></div></> : null}
+      {cards.length > 0 ? (
         <div class="grid">
-          {list.apps.map((a) => (
+          {cards.map((a) => (
             <AppCard key={a.name}
               title={a.title}
               name={a.name}

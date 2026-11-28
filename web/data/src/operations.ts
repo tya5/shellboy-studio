@@ -1,3 +1,4 @@
+import { decodeAppPage, type AppPage } from "./app-catalogue";
 import type { ReadCache, ReadLease, ReadScope } from "./read-cache";
 import { recordFilters, validPageFacts, type ArtifactScopeFilter, type MessageListFilters, type NameListFilters, type ShellListFilters, type StatusFilters, type ThreadListFilters, type ThreadScopeFilter } from "./record-pages";
 import {HistoryWindowInput} from './history-input';
@@ -698,8 +699,8 @@ export class Operations {
     return this.run("bridge.memory", {}, outcomeDecoder(decodeRecord), undefined, read);
   }
   /** The gateway's own: one Core page of a Thread's `shellboy-app:` artifacts, read through the owner. */
-  appsList(thread: string | undefined, cursor?: string, read?: ReadOptions): Promise<Outcome<Record<string, unknown>>> {
-    return this.run("apps.list", { ...(thread === undefined ? {} : { thread }), ...(cursor === undefined ? {} : { cursor }) }, outcomeDecoder(decodeRecord), undefined, read);
+  appsList(thread: string | undefined, cursor?: string, read?: ReadOptions): Promise<Outcome<AppPage>> {
+    return this.run("apps.list", { ...(thread === undefined ? {} : { thread }), ...(cursor === undefined ? {} : { cursor }) }, outcomeDecoder(decodeAppPage), undefined, read);
   }
   appsCreateInstance(name: string, instance: string): Promise<Outcome<{ changed: false } | { changed: true; thread: string }>> {
     return this.run("apps.instance.create", { name, instance }, outcomeDecoder<{ changed: false } | { changed: true; thread: string }>(v =>

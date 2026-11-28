@@ -1,18 +1,11 @@
 // Apps: the list, the open tabs, and what an app's page reports. Tabs live here, so an app keeps
 // running while other views show. Everything an app sends is treated as text from an untrusted page.
-import { signal, type Signal } from "@preact/signals-core";
-import { Cancel, type Operations, type OpError, type Outcome, type ShellboyData, type HintWatch } from "../../data/src";
+import { computed, signal, type Signal } from "@preact/signals-core";
+import { Cancel, type Operations, type OpError, type ShellboyData, type HintWatch } from "../../data/src";
 import { LIST_READ_SCOPE, ReadLease } from "../../data/src/read-cache";
 import { validAppInstance } from "./route";
 
-/** An app is an artifact, so `name` is its artifact ID and `thread` its owner Thread. */
-export interface AppInfo {
-  name: string;
-  title: string;
-  thread: string | undefined;
-  instances: readonly string[];
-  threadTitle: string | undefined;
-}
+import type { AppInfo, AppPage } from "../../data/src/app-catalogue";
 
 export interface AppListState {
   loading: boolean;
@@ -60,18 +53,6 @@ export const appTabKey = (name: string, instance?: string): string => `${name}\0
 
 const str = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined);
 
-const readInstances = (items: unknown): readonly string[] => Array.isArray(items) ? items.filter((item): item is string => typeof item === "string" && validAppInstance(item)) : [];
-
-const readApp = (v: unknown): AppInfo | undefined => {
-  if (typeof v !== "object" || v === null) return undefined;
-  const o = v as Record<string, unknown>;
-  const name = str(o.name);
-  if (!name) return undefined;
-  return { name, title: str(o.title) ?? name, thread: str(o.thread), instances: readInstances(o.instances), threadTitle: str(o.thread_title) };
-};
-
-const readApps = (value: Record<string, unknown>): AppInfo[] => (Array.isArray(value.apps) ? value.apps.flatMap((a) => readApp(a) ?? []) : []);
-
 /** A file's address holds the app's file session, which has no place in a message to a Thread. */
 const withoutSession = (text: string): string => text.replace(/https?:\/\/[^\s/]+\/a\/[0-9a-f]{32}\//g, "");
 
@@ -92,25 +73,25 @@ export function errorReportText(app: Pick<OpenApp, "name" | "title">, errors: re
   return text.length > MAX_REPORT_CHARS ? text.slice(0, MAX_REPORT_CHARS) : text;
 }
 
-function acceptCataloguePage(out: Outcome<Record<string, unknown>>, apps: Map<string, AppInfo>, cursors: Set<string>): Outcome<string | undefined> {
-  if (!out.ok) return out;
-  const next = str(out.value.next_cursor);
-  if (next !== undefined) {
-    if (cursors.has(next)) return { ok: false, error: { kind: "invalid_response", message: "App catalogue continuation did not advance" } };
-    cursors.add(next);
-  }
-  for (const app of readApps(out.value)) if (!apps.has(app.name)) apps.set(app.name, app);
-  return { ok: true, value: next };
-}
-
 type CatalogReader = {
   thread?: string; hint?: number; busy: boolean; dirty: boolean; wantMore: boolean;
-  depth: number; cursors: Set<string>; leases: ReadLease[]; cancel: Cancel; watch?: HintWatch; pending?: ReadLease;
+  leases: ReadLease[]; cancel: Cancel; watch?: HintWatch; pending?: ReadLease;
 };
-const emptyCatalogue = (thread: string | undefined): AppListState => ({ loading: false, loaded: false, thread, apps: [], next: undefined, canRefresh: false, canShowMore: false, error: undefined });
+type Catalogue = Omit<AppListState, "apps"> & { pages: readonly AppPage[] };
+const emptyCatalogue = (thread: string | undefined): Catalogue => ({ loading: false, loaded: false, thread, pages: [], next: undefined, canRefresh: false, canShowMore: false, error: undefined });
+
+function displayApps(pages: readonly AppPage[]): AppInfo[] {
+  const apps = new Map<string, AppInfo>();
+  for (const page of pages) for (const app of page.apps) if (!apps.has(app.name)) apps.set(app.name, app);
+  return [...apps.values()];
+}
 
 export class AppsModel {
-  readonly list: Signal<AppListState> = signal(emptyCatalogue(undefined));
+  private readonly catalogue = signal(emptyCatalogue(undefined));
+  readonly list = computed<AppListState>(() => {
+    const { pages, ...state } = this.catalogue.value;
+    return { ...state, get apps() { return displayApps(pages); } };
+  });
   readonly tabs: Signal<readonly OpenApp[]> = signal([]);
   readonly openError: Signal<{ name: string; message: string } | undefined> = signal(undefined);
   /** One bounded page of folders, owned by the new-app panel and cancelled when it closes. */
@@ -143,7 +124,7 @@ export class AppsModel {
     reader.cancel.cancel();
     reader.pending?.close();
     for (const lease of reader.leases) lease.close();
-    this.list.value = emptyCatalogue(undefined);
+    this.catalogue.value = emptyCatalogue(undefined);
   }
 
   ensure(thread: string | undefined, hint?: number): void {
@@ -156,10 +137,10 @@ export class AppsModel {
       return;
     }
     this.leaveCatalogue();
-    const reader: CatalogReader = { thread, hint, busy: false, dirty: false, wantMore: false, depth: 0, cursors: new Set(), leases: [], cancel: new Cancel() };
+    const reader: CatalogReader = { thread, hint, busy: false, dirty: false, wantMore: false, leases: [], cancel: new Cancel() };
     this.reader = reader;
     if (thread !== undefined) reader.watch = this.data.watchHints(thread, () => void this.queueCatalogue(reader));
-    this.list.value = emptyCatalogue(thread);
+    this.catalogue.value = emptyCatalogue(thread);
     void this.queueCatalogue(reader);
   }
 
@@ -172,7 +153,7 @@ export class AppsModel {
 
   async more(): Promise<void> {
     const reader = this.reader;
-    if (!reader || reader.busy || this.list.peek().next === undefined) return;
+    if (!reader || reader.busy || this.catalogue.peek().next === undefined) return;
     reader.wantMore = true;
     await this.drain(reader);
   }
@@ -190,45 +171,46 @@ export class AppsModel {
       const append = !reader.dirty && reader.wantMore;
       const wanted = reader.wantMore;
       reader.dirty = false;
-      const before = this.list.peek();
-      const target = append ? 1 : Math.max(1, depth ?? reader.depth) + Number(wanted);
+      const before = this.catalogue.peek();
+      const target = append ? 1 : Math.max(1, depth ?? before.pages.length) + Number(wanted);
       depth = undefined;
-      this.list.value = { ...before, loading: !append, canRefresh: false, canShowMore: false, error: pagingError };
-      const apps = new Map(append ? before.apps.map(app => [app.name, app] as const) : []);
-      const cursors = new Set(append ? reader.cursors : []);
+      this.catalogue.value = { ...before, loading: !append, canRefresh: false, canShowMore: false, error: pagingError };
+      const pages = append ? [...before.pages] : [];
       const lease = reader.pending = new ReadLease();
       let next = append ? before.next : undefined;
-      let pages = 0;
       let error: OpError | undefined;
-      do {
+      for (let remaining = target; remaining > 0; remaining--) {
         const out = await this.ops.appsList(reader.thread, next, { retain: { scope: reader.thread ?? LIST_READ_SCOPE, lease, preserveFailure: true }, cancel: reader.cancel });
         if (this.reader !== reader) { lease.close(); return; }
-        const page = acceptCataloguePage(out, apps, cursors);
-        if (!page.ok) { error = page.error; break; }
-        next = page.value;
-        pages++;
-      } while (next !== undefined && pages < target && !reader.dirty);
+        if (!out.ok) { error = out.error; break; }
+        next = out.value.next;
+        if (next !== undefined && pages.some(page => page.next === next)) {
+          error = { kind: "invalid_response", message: "App catalogue continuation did not advance" };
+          break;
+        }
+        pages.push(out.value);
+        if (next === undefined || reader.dirty) break;
+      }
       reader.pending = undefined;
       if (reader.dirty && (!error || error.kind === "cancelled")) { lease.close(); continue; }
       reader.wantMore = false;
       if (error) {
         lease.close();
         if (wanted) pagingError = error;
-        this.list.value = { ...this.list.peek(), error };
+        // A failed replacement may leave the old cards visible, but not its cursor.
+        this.catalogue.value = { ...before, next: append && !reader.dirty ? before.next : undefined, error };
       } else {
         if (!append) {
           for (const old of reader.leases) old.close();
           reader.leases = [];
         }
         reader.leases.push(lease);
-        reader.depth = (append ? reader.depth : 0) + pages;
-        reader.cursors = cursors;
-        this.list.value = { loading: false, loaded: true, thread: reader.thread, apps: [...apps.values()], next, canRefresh: false, canShowMore: false, error: pagingError };
+        this.catalogue.value = { loading: false, loaded: true, thread: reader.thread, pages, next, canRefresh: false, canShowMore: false, error: pagingError };
       }
     } while (reader.dirty);
     reader.busy = false;
-    const state = this.list.peek();
-    this.list.value = { ...state, loading: false, canRefresh: reader.thread !== undefined, canShowMore: state.next !== undefined };
+    const state = this.catalogue.peek();
+    this.catalogue.value = { ...state, loading: false, canRefresh: reader.thread !== undefined, canShowMore: state.next !== undefined };
   }
 
   async createInstance(name: string, instance: string): Promise<boolean> {
