@@ -251,6 +251,7 @@ export class ShellboyData {
   /** The Archive band: the same filter with `archived: "only"`, in pages like the list. */
   private readonly archivePages: ListPages = { state: signal<ThreadListState>(emptyPaged()), depth: 1, displayed: [], gen: 0, cancel: undefined, args: filter => listArgs({ ...filter, archived: "only" }) };
   private readonly retainedRows: RetainedMap<string, ThreadSummary>;
+  private nextListRead?: "shape" | "full";
   private listCacheWatch?: () => void;
   private readonly threadRowsSig = signal<ReadonlyMap<string, ThreadSummary>>(new Map());
   private pinnedDisplay?: ReadLease;
@@ -407,6 +408,13 @@ export class ShellboyData {
     };
   }
 
+  private invalidateThreadReads(id: string): void {
+    this.reads.invalidate(id);
+    const entry = this.entries.get(id);
+    if (entry) entry.historyHint++;
+    for (const notify of [...this.hintWatchers.get(id)?.keys() ?? []]) notify();
+  }
+
   private notifyHints(): void {
     for (const notify of [...this.hintWatchers.values()].flatMap(listeners => [...listeners.keys()])) notify();
   }
@@ -459,12 +467,34 @@ export class ShellboyData {
     const next = normalizeFilter(this.filterSig.peek(), filter);
     this.filterSig.value = { ...next };
     this.listPages.cancel?.cancel();
-    if (this.listRefs > 0 && this.canRead()) void this.refresher.requestFresh("list");
+    if (this.listRefs > 0 && this.canRead()) void this.requestList();
+  }
+
+  private requestList(shape = false): Promise<void> {
+    if (!shape || this.nextListRead === undefined) this.nextListRead = shape ? "shape" : "full";
+    return this.refresher.requestFresh("list");
   }
 
   refreshThreadList(): Promise<void> {
     this.reads.invalidate(LIST_READ_SCOPE);
-    return this.refresher.request("list");
+    this.replaceBandReads(false);
+    this.listPages.cancel?.cancel();
+    return this.requestList();
+  }
+
+  private replaceBandReads(all: boolean): boolean {
+    if (!this.bandFilter()) return false;
+    const archive = this.archivePages.state.peek();
+    const replaceArchive = all || archive.loading || archive.loadingMore;
+    if (replaceArchive) {
+      this.archivePages.cancel?.cancel();
+      void this.refresher.requestFresh("archive");
+    }
+    if (this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS)) {
+      this.pinnedCancel?.cancel();
+      void this.refresher.requestFresh("pinned");
+    }
+    return replaceArchive;
   }
 
   /** Whether "show more" can do anything: more exist, and the bound isn't reached. */
@@ -569,19 +599,20 @@ export class ShellboyData {
       readWindow: async (args, cancel) => {
         if (e.closed || e.paused) return Promise.resolve({ ok: false, error: { kind: "cancelled", message: "thread is not being read" } });
         if (!this.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW)) return Promise.resolve({ ok: false, error: { kind: "invalid_response", message: "owner does not advertise history.window" } });
-        const epoch = e.live.epoch;
-        const readEpoch = this.readQualificationEpoch, hint = e.historyHint;
-        const valid = () => hint === e.historyHint && !closed && !e.closed && !e.paused && !cancel.cancelled && epoch === e.live.epoch && readEpoch === this.readQualificationEpoch && this.canRead();
-        const out = await this.operations.historyWindow({ thread_id: threadId, ...args }, { cancel });
-        if (!out.ok || !valid()) return out.ok ? { ok: false, error: { kind: "cancelled", message: "window owner changed" } } : out;
-        if (out.value.thread_id !== threadId) return { ok: false, error: { kind: "cancelled", message: "window Thread mismatch" } };
-        // Saved ordinary nodes are independent of overlay/publication evidence.
-        const saved = out.value;
-        if (!valid()) return { ok: false, error: { kind: "cancelled", message: "window owner changed while materializing" } };
-        return { ok: true, value: saved };
+        const epoch = e.live.epoch, readEpoch = this.readQualificationEpoch;
+        const current = () => !closed && !e.closed && !e.paused && !cancel.cancelled && epoch === e.live.epoch && readEpoch === this.readQualificationEpoch && this.canRead();
+        while (current()) {
+          const hint = e.historyHint;
+          const out = await this.operations.historyWindow({ thread_id: threadId, ...args }, { cancel });
+          if (!current()) break;
+          if (hint !== e.historyHint) continue;
+          if (!out.ok || out.value.thread_id === threadId) return out;
+          return { ok: false, error: { kind: "cancelled", message: "window Thread mismatch" } };
+        }
+        return { ok: false, error: { kind: "cancelled", message: "window owner changed" } };
       },
       cancelReads: () => batch(() => { e.live.advanceEpoch(); e.cancel.cancel(); }),
-      refresh: () => { this.reads.invalidate(threadId); return this.requestThread(threadId); },
+      refresh: () => { this.invalidateThreadReads(threadId); return this.requestThread(threadId); },
       pause: () => this.pauseEntry(e),
       resume: () => this.resumeEntry(e),
       close: () => {
@@ -737,24 +768,31 @@ export class ShellboyData {
         if (f.thread_ids.length) this.deletionHint.value = { ids: f.thread_ids };
         // Hints are not data: re-read the saved facts. Untracked Threads are ignored.
         if (f.config_changed) this.configChanged.value++;
+        let replaceMain = false, replaceArchive = false;
         if (f.list) {
           this.listCacheWatch?.();
           if (!this.listRefs) this.markListsStale();
+          else {
+            const list = this.listPages.state.peek(), listOnly = !f.thread_ids.length;
+            replaceMain = listOnly || !list.loaded || list.loading || list.loadingMore;
+            if (replaceMain) {
+              this.listPages.cancel?.cancel();
+              void this.requestList();
+            }
+            replaceArchive = this.replaceBandReads(listOnly);
+          }
           this.listHint.value++;
-          if (this.listRefs > 0 && this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS)) void this.refresher.request("pinned");
         }
         { const rows = f.list ? f.thread_ids : f.thread_ids.filter(id => this.entries.has(id));
-          if (rows.length) void this.refreshThreadRows(rows, f.list); }
+          if (rows.length) void this.refreshThreadRows(rows, f.list, replaceMain, replaceArchive); }
         for (const id of f.thread_ids) {
-          this.reads.invalidate(id);
+          this.invalidateThreadReads(id);
           const entry = this.entries.get(id);
           if (entry) {
             entry.detailOwnerEpoch = -1;
-            entry.historyHint++;
             if (!entry.workRefs) entry.work.value = { ...entry.work.peek(), stale: true };
             if (!entry.definitionRefs) for (const rows of Object.values(entry.definitions)) rows.value = { ...rows.peek(), stale: true };
           }
-          for (const notify of [...this.hintWatchers.get(id)?.keys() ?? []]) notify();
           if (this.entries.has(id)) void this.requestThread(id);
         }
         break;
@@ -770,8 +808,7 @@ export class ShellboyData {
         if (!entry) break;
         entry.live.finish();
         if (entry.live.overflow.peek()) {
-          entry.historyHint++;
-          this.reads.invalidate(f.thread_id);
+          this.invalidateThreadReads(f.thread_id);
           entry.historyTick.value++;
         }
         void this.requestThread(f.thread_id, false); // history ownership is reconciled separately
@@ -904,7 +941,11 @@ export class ShellboyData {
     if (key === "pinned") return this.readPinned(onSent);
     if (key === "active") return this.readActive(onSent);
     if (key === "archive") return this.readList(this.archivePages, onSent);
-    if (key.startsWith("list")) return this.readList(this.listPages, onSent, key === "list-shape");
+    if (key === "list") {
+      const shape = this.nextListRead === "shape";
+      this.nextListRead = undefined;
+      return this.readList(this.listPages, onSent, shape);
+    }
     const sep = key.indexOf(":");
     const kind = key.slice(0, sep);
     const entry = this.entries.get(key.slice(sep + 1));
@@ -1147,7 +1188,7 @@ export class ShellboyData {
       : { ...cur, loading: false, stale: cur.value !== undefined, error: out.error };
   }
 
-  private async refreshThreadRows(ids: readonly string[], listChanged: boolean): Promise<void> {
+  private async refreshThreadRows(ids: readonly string[], listChanged: boolean, mainReplaced = false, archiveReplaced = false): Promise<void> {
     if (!ids.length || !this.canRead()) return;
     const epoch = this.readQualificationEpoch;
     const before = this.threadRowsSig.peek();
@@ -1202,8 +1243,8 @@ export class ShellboyData {
         this.threadRowsSig.value = next;
       }
     });
-    if (listChanged && (shapeChanged || filterMembershipMayChange) && this.listRefs > 0) void this.refresher.requestFresh(shapeChanged ? "list-shape" : "list");
-    if (listChanged && archiveMayChange && this.listRefs > 0) void this.refresher.requestFresh("archive");
+    if (listChanged && !mainReplaced && (shapeChanged || filterMembershipMayChange) && this.listRefs > 0) void this.requestList(shapeChanged);
+    if (listChanged && !archiveReplaced && archiveMayChange && this.listRefs > 0) void this.refresher.requestFresh("archive");
   }
 
   /** ADR-C1: one resolver, at most eight starts until explicit retry/open. Hints never refill. */

@@ -297,6 +297,23 @@ describe("resync, restart and loss", () => {
     expect(h.detail.value.value).toMatchObject({ thread_id: "a" });
   });
 
+  it("reissues a still-observed History bucket after a Thread hint", async () => {
+    const { t, data, db } = await setup({ capabilities: ["history.window"] });
+    db.details.a = details("a");
+    const h = mustOpen(data.openThread("a", nextOrdinal()));
+    const pending = h.readWindow({ ordinal: 0, before: 0, after: 0 }, new Cancel());
+    await flush();
+    const held = t.calls("history.window")[0]!;
+    t.push({ t: "changed", thread_ids: ["a"], list: false, config_changed: false });
+    t.ok(held.id, { thread_id: "a", revision: 1, total: 0, items: [] });
+    await flush();
+    const replacement = t.calls("history.window").slice(1);
+    expect(replacement.map(call => call.args)).toEqual([held.args]);
+    t.ok(replacement[0]!.id, { thread_id: "a", revision: 2, total: 0, items: [] });
+    expect(await pending).toMatchObject({ ok: true, value: { revision: 2 } });
+    h.close();
+  });
+
   it("closing a Thread drops its late read results and queued reads", async () => {
     const { t, data, db } = await setup({ capabilities: ["history.window", "thread.tags"] });
     db.details.a = details("a");
@@ -707,6 +724,23 @@ describe("the Thread list stays bounded however many Threads exist", () => {
     await settle(x.t, x.db);
     await p;
   };
+  it("replaces a held initial Sidebar read on a list-only hint", async () => {
+    const { data, t, db } = await setup();
+    db.threads.old = summary("old");
+    const sidebar = data.trackThreadList();
+    await flush();
+    const first = t.calls("thread.list").find(call => JSON.stringify(call.args) === JSON.stringify({ order: "created", limit: PAGE_LIMIT }))!;
+    db.answered.add(first.id);
+    delete db.threads.old;
+    db.threads.fresh = summary("fresh");
+    t.push({ t: "changed", list: true, config_changed: false, thread_ids: [] });
+    await settle(t, db);
+    expect(data.threadList.value.items.map(row => row.thread_id)).toEqual(["fresh"]);
+    t.ok(first.id, { items: [summary("old")] });
+    await settle(t, db);
+    expect(data.threadList.value.items.map(row => row.thread_id)).toEqual(["fresh"]);
+    sidebar.close();
+  });
   it("a hint refreshes the loaded prefix without adding more pages", async () => {
     const x = await listed(4);
     await more(x);
@@ -931,6 +965,28 @@ describe("pinned set", () => {
     expect(data.activeThreadIds.value).toContain("promoted");
     expect(data.threadRows.value.get("promoted")?.activity).toBe("running");
     sidebar.close(); data.stop();
+  });
+
+  it("replaces held Archive and Pinned reads on a list-only hint", async () => {
+    const { t, data, db } = await setup({ capabilities: ["thread.tags"] });
+    const sidebar = data.trackThreadList();
+    await flush();
+    const main = t.calls("thread.list").find(c => (c.args as { order?: string }).order === "created")!;
+    db.answered.add(main.id);
+    t.ok(main.id, { items: [] });
+    await flush();
+    const bands = t.calls("thread.list").filter(c => {
+      const args = c.args as { archived?: string; tags?: string[] };
+      return args.archived === "only" || args.tags?.includes("pin");
+    });
+    expect(bands).toHaveLength(2);
+    for (const c of bands) db.answered.add(c.id);
+    db.threads.fresh = summary("fresh", { tags: ["pin"], archived_at: "2026-02-01T00:00:00Z" });
+    t.push({ t: "changed", thread_ids: [], list: true, config_changed: false });
+    await settle(t, db);
+    expect(data.archivedList.value.items.map(row => row.thread_id)).toEqual(["fresh"]);
+    expect(data.pinnedThreadIds.value).toEqual(["fresh"]);
+    sidebar.close();
   });
 
   it("retires hidden bands and restores them when Needs you is cleared", async () => {
