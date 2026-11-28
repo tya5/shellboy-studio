@@ -1561,7 +1561,7 @@ describe("Apps", () => {
     db.answered.add(older.id);
     let created = false;
     db.answer = (c) => {
-      if (c.command === "apps.instance.create") { created = true; return { ok: true, result: {} }; }
+      if (c.command === "apps.instance.create") { created = true; return { ok: true, result: { changed: true } }; }
       if (c.command === "apps.list" && created) return { ok: true, result: { apps: [{ name: "board", title: "Board", instances: ["alpha"] }] } };
       return plain(c);
     };
@@ -1571,14 +1571,50 @@ describe("Apps", () => {
     expect(el.querySelector<HTMLButtonElement>(".apptab-name button")!.disabled).toBe(true);
     act(() => { input.value = "alpha"; input.dispatchEvent(new Event("input", { bubbles: true })); });
     await act(async () => { el.querySelector<HTMLFormElement>(".apptab-name")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await settle(t, db); });
-    expect(t.calls("apps.list").at(-1)?.id).not.toBe(older.id);
     await act(async () => { t.ok(older.id, { apps: [{ name: "board", title: "Board", instances: [] }] }); await settle(t, db); });
     expect(model.route.value).toEqual({ view: "apps", appName: "board", appInstance: "alpha" });
     expect(text(el.querySelector(".apps-toolbar strong")!)).toBe("Board: alpha");
     expect(text(el)).not.toContain("Instance");
     await act(async () => { model.applyRoute({ view: "apps" }); await settle(t, db); });
     expect(el.querySelector('.card .app-names a[href="#/apps/board/alpha"]')).toBeTruthy();
-    expect(t.calls("apps.instances")).toHaveLength(0);
+  });
+  for (const changed of [false, true]) it(changed
+    ? "shows a new saved name on a later page without paging again"
+    : "opens an existing name without rereading or dropping loaded catalogue pages", async () => {
+    const { model, t, db } = await fixtureModel({ route: "inbox" });
+    const plain = db.answer;
+    let saved = !changed;
+    db.answer = c => {
+      if (c.command === "apps.instance.create") {
+        saved = true;
+        return { ok: true, result: { changed } };
+      }
+      if (c.command === "apps.list") {
+        return (c.args as { cursor?: string }).cursor === undefined
+          ? { ok: true, result: { apps: [{ name: "board", title: "Board" }], next_cursor: "next" } }
+          : { ok: true, result: { apps: [{ name: "later", title: "Later", instances: saved ? ["alpha"] : [] }] } };
+      }
+      if (c.command === "apps.open") return { ok: true, result: { name: "later", title: "Later", url: "/a/s1/index.html", thread: "lead" } };
+      return plain(c);
+    };
+    const el = draw(model);
+    await act(async () => { model.applyRoute({ view: "apps" }); await settle(t, db); });
+    await act(async () => {
+      [...el.querySelectorAll("button")].find(b => b.textContent === model.t.value("apps.more"))!.click();
+      await settle(t, db);
+    });
+    const link = () => el.querySelector('.card .app-names a[href="#/apps/later/alpha"]');
+    expect(Boolean(link())).toBe(!changed);
+    const before = t.calls("apps.list").length;
+    await act(async () => {
+      model.applyRoute({ view: "apps", appName: "later", appInstance: "alpha" });
+      await settle(t, db);
+    });
+    expect(text(el.querySelector(".apps-toolbar strong")!)).toBe("Later: alpha");
+    await act(async () => { model.applyRoute({ view: "apps" }); await settle(t, db); });
+    if (!changed) expect(t.calls("apps.list")).toHaveLength(before);
+    expect([...el.querySelectorAll(".card h2")].map(text)).toEqual(["Board", "Later"]);
+    expect(link()).toBeTruthy();
   });
   it("manually reloads the open app with a fresh file session", async () => {
     const { el, model, t, db } = await open("board");

@@ -113,6 +113,7 @@ export class AppsModel {
   private calls = new Map<string, { cancel: Cancel; count: number }>();
 
   private catalogueRead = new Cancel();
+  private catalogueDepth = 0;
 
   constructor(private readonly ops: Operations) {}
 
@@ -121,6 +122,7 @@ export class AppsModel {
     const s = this.list.peek();
     if (thread === undefined) {
       this.catalogueRead.cancel();
+      this.catalogueDepth = 0;
       if (s.thread !== undefined || s.loaded) this.list.value = { loading: false, loaded: false, thread: undefined, apps: [], next: undefined, loadingMore: false, error: undefined };
       return;
     }
@@ -128,19 +130,37 @@ export class AppsModel {
   }
 
   /** Reads the Thread's `shellboy-app:` artifacts through the gateway, so a new one shows at once. */
-  async refresh(thread: string): Promise<void> {
+  refresh(thread: string): Promise<void> { return this.readCatalogue(thread, 1); }
+
+  private async readCatalogue(thread: string, depth: number): Promise<void> {
     // The list belongs to the Thread it was read for: another Thread's cards never wait under this one.
     const before = this.list.peek();
+    if (before.thread !== thread) this.catalogueDepth = 0;
     this.list.value = before.thread === thread ? { ...before, loading: true, loadingMore: false } : { loading: true, loaded: false, thread, apps: [], next: undefined, loadingMore: false, error: undefined };
     this.catalogueRead.cancel();
     const cancel = this.catalogueRead = new Cancel();
-    const out = await this.ops.appsList(thread, undefined, { cancel });
-    if (cancel.cancelled) return;
-    if (!out.ok) {
-      this.list.value = { ...this.list.peek(), loading: false, error: out.error };
-      return;
-    }
-    this.list.value = { loading: false, loaded: true, thread, apps: readApps(out.value), next: str(out.value.next_cursor), loadingMore: false, error: undefined };
+    const apps = new Map<string, AppInfo>();
+    const seen = new Set<string>();
+    let next: string | undefined;
+    let pages = 0;
+    do {
+      const out = await this.ops.appsList(thread, next, { cancel });
+      if (cancel.cancelled) return;
+      if (!out.ok) {
+        this.list.value = { ...this.list.peek(), loading: false, error: out.error };
+        return;
+      }
+      for (const app of readApps(out.value)) if (!apps.has(app.name)) apps.set(app.name, app);
+      next = str(out.value.next_cursor);
+      if (next !== undefined && seen.has(next)) {
+        this.list.value = { ...this.list.peek(), loading: false, error: { kind: "invalid_response", message: "App catalogue continuation did not advance" } };
+        return;
+      }
+      if (next !== undefined) seen.add(next);
+      pages++;
+    } while (next !== undefined && pages < depth);
+    this.catalogueDepth = pages;
+    this.list.value = { loading: false, loaded: true, thread, apps: [...apps.values()], next, loadingMore: false, error: undefined };
   }
 
   /** The next Core page, added after the apps already shown. */
@@ -157,16 +177,19 @@ export class AppsModel {
       this.list.value = { ...now, loadingMore: false, error: out.error };
       return;
     }
+    this.catalogueDepth++;
     const seen = new Set(now.apps.map((a) => a.name));
     this.list.value = { ...now, loadingMore: false, apps: [...now.apps, ...readApps(out.value).filter((a) => !seen.has(a.name))], next: str(out.value.next_cursor) };
   }
 
   async createInstance(name: string, instance: string): Promise<boolean> {
     if (!validAppInstance(instance)) return false;
+    const { thread } = this.list.peek();
     const out = await this.ops.appsCreateInstance(name, instance);
     if (!out.ok) { this.openError.value = { name, message: out.error.message }; return false; }
-    const { thread } = this.list.peek();
-    if (thread !== undefined) void this.refresh(thread);
+    if (out.value.changed && thread !== undefined && this.list.peek().thread === thread) {
+      void this.readCatalogue(thread, Math.max(1, this.catalogueDepth));
+    }
     return true;
   }
 

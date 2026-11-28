@@ -817,7 +817,15 @@ async fn the_api_runs_over_the_web_uis_socket() {
     ))
     .await
     .unwrap();
-    assert_eq!(response(&mut ws, 6).await["ok"], true);
+    assert_eq!(response(&mut ws, 6).await["result"]["changed"], true);
+    ws.send(send(
+        9,
+        "apps.instance.create",
+        json!({"name":"one","instance":"alpha"}),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(response(&mut ws, 9).await["result"]["changed"], false);
     ws.send(send(7, "apps.list", json!({"thread":"bound"})))
         .await
         .unwrap();
