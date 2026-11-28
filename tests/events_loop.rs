@@ -277,7 +277,7 @@ mod live_text {
     fn text(status: &str, cursor: &str, live: Value, more: bool) -> EventReply {
         event_reply(
             "inst1",
-            json!({"status": status, "cursor": cursor, "changes": [], "more": more, "config_changed": false, "live_text": live}),
+            json!({"status": status, "cursor": cursor, "changes": [], "more": more, "config_changed": false, "index_changed": false, "retention_changed": false, "live_text": live}),
         )
     }
     fn entry(thread: &str, attempt: &str, gap: bool, deltas: Value) -> Value {
@@ -378,7 +378,7 @@ mod live_text {
         let cancel = start_loop(owner.clone(), hub.clone());
         tx.send(text("baseline", "b", json!([]), false)).unwrap();
         let _ = drain_initial_resync(&owner, &hub, &tab).await;
-        tx.send(event_reply("inst1", json!({"status":"text","cursor":"c","changes":[],"more":false,"config_changed":false,
+        tx.send(event_reply("inst1", json!({"status":"text","cursor":"c","changes":[],"more":false,"config_changed":false,"index_changed":false,"retention_changed":false,
             "attempt_ends":[{"thread_id":"t1","attempt_id":"r0","outcome":"not_adopted","seq":2}],
             "live_text":[{"thread_id":"t1","attempt_id":"r1","input_through_node_id":"p","gap":false,"deltas":[delta(0,"next")]}]}))).unwrap();
         until("3 polls", || owner.event_args.lock().unwrap().len() == 3).await;
