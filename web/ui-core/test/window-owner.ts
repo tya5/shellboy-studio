@@ -97,6 +97,7 @@ export interface Rig {
   handle: ThreadHandle;
   data: ShellboyData;
   w: ConversationWindow;
+  reopen: () => ConversationWindow;
   /** Fire the pause timer, if one is armed. */
   pause(): void;
   /** Answer every unanswered call from the owner. */
@@ -141,12 +142,15 @@ export async function rig(total: number, options: { capability?: boolean; thread
     t.push({ t: "live", thread_id: handle.threadId, attempt_id: attemptId, gap: false, deltas: [{ offset, reasoning: false, text }] });
     drainLive();
   } };
-  let windowRef: ConversationWindow;
-  windowRef = createBoundWindow({ read: (a, c) => handle.readWindow(a, c) }, handle, { state: producer, capture: (snapshot, _replacement, retiring) => {
-    const capability = windowRef.acceptedView.currentCapability;
-    return captureConversationInput(snapshot, { scope: handle.threadId, threadId: handle.threadId, records: handle.handoff.value, retiring, work: captureCurrentWork(handle.threadId, handle.work.value.value), current: () => windowRef.isCurrentThread(handle) && windowRef.acceptedView.currentCapability === capability });
-  } }, opts);
-  const w = windowRef;
+  const openWindow = () => {
+    let windowRef: ConversationWindow;
+    windowRef = createBoundWindow({ read: (a, c) => handle.readWindow(a, c) }, handle, { state: producer, capture: (snapshot, _replacement, retiring) => {
+      const capability = windowRef.acceptedView.currentCapability;
+      return captureConversationInput(snapshot, { scope: handle.threadId, threadId: handle.threadId, records: handle.handoff.value, retiring, work: captureCurrentWork(handle.threadId, handle.work.value.value), current: () => windowRef.isCurrentThread(handle) && windowRef.acceptedView.currentCapability === capability });
+    } }, opts);
+    return windowRef;
+  };
+  const w = openWindow();
   const calls = () => t.calls("history.window");
   const settle = async (done?: () => boolean) => {
     if (!done) {
@@ -181,6 +185,7 @@ export async function rig(total: number, options: { capability?: boolean; thread
   };
   return {
     t, owner, handle, data, w, producer,
+    reopen: () => { w.dispose(); return openWindow(); },
     pause: () => {
       const f = armed;
       armed = undefined;

@@ -144,6 +144,7 @@ export class ConversationWindow {
     generation: 0, epoch: 0, disposed: false, rows: [], range: undefined,
     total: 0, revision: undefined, pending: true,
   });
+  private restoringViewport?: { anchor: Anchor; range: { first: number; last: number }; revision: number; total: number };
   private jumping = false;
   get pendingNavigation(): boolean { return this.jumping; }
 
@@ -366,6 +367,7 @@ export class ConversationWindow {
   changed(): void {
     if (this.disposed) return;
     this.failed.clear();
+    if (this.restoringViewport) this.tailAgain = true;
     if (this.following.peek()) void this.readTail();
     else if (!this.newer.peek()) this.newer.value = true;
   }
@@ -379,6 +381,7 @@ export class ConversationWindow {
     this.inflight.clear();
     this.following.value = true;
     this.jumping = true;
+    this.restoringViewport = undefined;
     this.scrollRequest = undefined;
     void this.readTail();
     this.bump();
@@ -412,6 +415,7 @@ export class ConversationWindow {
       this.failed.clear();
       this.scrollRequest = this.scrollHandle = undefined;
       this.lastAnchor = this.tailKnown = undefined;
+      this.restoringViewport = undefined;
       this.total = 0;
       this.bodies.dispose();
       this.acceptedView.dispose({ generation: this.acceptedGeneration, epoch: this.epoch, disposed: true,
@@ -839,7 +843,11 @@ export class ConversationWindow {
       return;
     }
     const known = this.tailKnown;
-    const viewport = this.revision === undefined ? this.cache.find<{ anchor: Anchor; range: { first: number; last: number }; revision: number; total: number }>(this.scope, "history.viewport")?.peek() : undefined;
+    // The hint can evict the manifest while its replacement request is held.
+    if (this.revision === undefined && !this.jumping) {
+      this.restoringViewport ??= this.cache.find<NonNullable<typeof this.restoringViewport>>(this.scope, "history.viewport")?.peek();
+    }
+    const viewport = this.restoringViewport;
     if (viewport) { this.lastAnchor = viewport.anchor; this.following.value = false; }
     const args: WindowReadArgs = viewport
       ? { ordinal: viewport.anchor.ordinal, before: WINDOW_NODES / 2, after: WINDOW_NODES / 2 - 1, expect_node_id: viewport.anchor.nodeId, excerpt_chars: HISTORY_WINDOW_EXCERPT_CHARS, items: true }
@@ -859,6 +867,7 @@ export class ConversationWindow {
     this.tailCancel = undefined;
     if (!out.ok) {
       if (out.error.kind === "owner" && (out.error.code === "cursor_expired" || out.error.code === "path_changed")) {
+        this.restoringViewport = undefined;
         void this.refreshSelection(this.revision ?? 0, true); return;
       }
       else if (out.error.kind === "cancelled") this.drainTailHint();
@@ -899,6 +908,7 @@ export class ConversationWindow {
       manifest.release();
     }
 
+    this.restoringViewport = undefined;
     if (viewport && this.lastAnchor) this.scrollRequest = this.viewTop = this.scrollFor(this.lastAnchor);
     if (this.following.peek()) {
       this.lastAnchor = undefined;
@@ -921,7 +931,7 @@ export class ConversationWindow {
   private drainTailHint(): void {
     if (!this.tailAgain || this.disposed || this.tailCancel || this.verifying) return;
     this.tailAgain = false;
-    if (this.following.peek()) void this.readTail();
+    if (this.restoringViewport || this.following.peek()) void this.readTail();
     else this.newer.value = true;
   }
 

@@ -184,6 +184,45 @@ describe("keeping position", () => {
     expect(r.w.offsetOf(anchor.ordinal) - r.w.scrollTop).toBe(102);
     close(r);
   });
+  it("restores an evicted parked viewport when a hint revokes its replacement read", async () => {
+    const r = await open(500);
+    await older(r);
+    r.w.view(200, VIEW, false);
+    const anchor = r.w.anchor(200);
+    const budget = r.data.retainedBudget;
+    r.w.dispose();
+    // Keep the small locator resident while evicting the unpinned payload.
+    const release = r.handle.readCache.find(r.handle.threadId, "history.viewport")!.pin();
+    budget.setLimit(budget.usage.peek().pinned);
+    budget.setLimit(DEFAULT_RETAINED_BYTES);
+    release();
+    const mark = r.calls().length;
+    const restored = r.reopen();
+    const initialTick = r.handle.historyTick.peek();
+    const stop = r.handle.historyTick.subscribe(tick => { if (tick !== initialTick) restored.changed(); });
+    await flush();
+    const [held] = r.since(mark);
+    expect(args(held!)).toMatchObject({ ordinal: anchor.ordinal });
+    r.owner.answered.add(held!.id);
+    const reply = r.owner.answer(held!);
+    r.owner.append(1);
+    r.t.push({ t: "changed", config_changed: false, thread_ids: [r.handle.threadId], list: false });
+    if (reply.ok) r.t.ok(held!.id, reply.result);
+    await r.settle();
+    expect(restored.itemAt(anchor.ordinal)?.node_id).toBe(anchor.nodeId);
+    expect(restored.following.value).toBe(false);
+    expect(restored.acceptedView.peek().revision).toBe(r.owner.revision);
+    expect(restored.acceptedView.peek().range?.last).toBeLessThan(r.owner.total - 1);
+    const published = r.calls().length;
+    r.owner.append(1);
+    r.t.push({ t: "changed", config_changed: false, thread_ids: [r.handle.threadId], list: false });
+    await r.settle();
+    expect(restored.newer.value).toBe(true);
+    expect(r.calls()).toHaveLength(published);
+    stop();
+    restored.dispose();
+    close(r);
+  });
   it("retains the anchor during opposite-edge eviction", async () => {
     const r = await open(5000);
     const budget = r.data.retainedBudget;
