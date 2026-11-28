@@ -472,7 +472,6 @@ fn apps_call<O: Owner>(
                 apps.list(&text("thread"), cursor).await
             }
             "open" => apps.open(&text("name")).await,
-            "instances" => apps.instances(&text("name")).await.map(|items| json!({"items": items})),
             "instance.create" => apps.add_instance(&text("name"), &text("instance")).await,
             "call" => {
                 let inner = args.as_ref().and_then(|a| a.get("args")).cloned().unwrap_or_else(|| json!({}));

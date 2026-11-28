@@ -159,7 +159,7 @@ impl<O: Owner> Apps<O> {
         .await
         .map_err(owner_fail)?;
         for app in &mut apps {
-            app.instances = Self::read_instances(&app.folder).await.unwrap_or_default();
+            app.instances = Self::read_instances(&app.folder).await?;
         }
         Ok(json!({"apps": apps, "next_cursor": next_cursor}))
     }
@@ -191,12 +191,6 @@ impl<O: Owner> Apps<O> {
         Ok((host, latest))
     }
 
-    /// Persist a bounded list independently of app data; names are never paths supplied verbatim.
-    pub async fn instances(self: &Arc<Self>, name: &str) -> Result<Vec<String>, Fail> {
-        let (host, _) = self.host(name).await?;
-        Self::read_instances(&host.dir).await
-    }
-
     async fn read_instances(folder: &std::path::Path) -> Result<Vec<String>, Fail> {
         let path = folder.join(".instances.json");
         use tokio::io::AsyncReadExt;
@@ -226,14 +220,14 @@ impl<O: Owner> Apps<O> {
             return Err(("invalid_instance", "Invalid instance name".into()));
         }
         let _guard = self.instance_writes.lock().await;
-        let mut names = self.instances(name).await?;
+        let (host, _) = self.host(name).await?;
+        let mut names = Self::read_instances(&host.dir).await?;
         if !names.iter().any(|n| n == instance) {
             if names.len() >= MAX_INSTANCES {
                 return Err(("too_many_instances", "Too many instances".into()));
             }
             names.push(instance.to_owned());
             names.sort();
-            let (host, _) = self.host(name).await?;
             let path = host.dir.join(".instances.json");
             let tmp = host.dir.join(format!(".{}.tmp", uuid::Uuid::new_v4()));
             let bytes = serde_json::to_vec(&names).map_err(|e| ("io_failed", e.to_string()))?;
@@ -245,7 +239,7 @@ impl<O: Owner> Apps<O> {
                 return Err(("io_failed", e.to_string()));
             }
         }
-        Ok(json!({"items": names}))
+        Ok(json!({}))
     }
 
     /// A relative URL that serves the artifact's latest version: a fresh session in the path. An app

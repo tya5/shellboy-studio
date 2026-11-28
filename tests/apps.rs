@@ -325,14 +325,20 @@ async fn instance_registry_is_bounded_validated_and_survives_host_recreation() {
     assert!(apps.add_instance("one", "../bad").await.is_err());
     assert!(apps.add_instance("one", "alpha").await.is_ok());
     assert!(apps.add_instance("one", "alpha").await.is_ok());
-    assert_eq!(apps.instances("one").await.unwrap(), vec!["alpha"]);
+    assert_eq!(
+        apps.list("t1", None).await.unwrap()["apps"][0]["instances"],
+        json!(["alpha"])
+    );
     let other = shellboy_studio::apps::Apps::new(
         f.owner.clone(),
         shellboy_studio::hub::Hub::new(),
         std::sync::Arc::new(tokio::sync::Semaphore::new(8)),
         CancellationToken::new(),
     );
-    assert_eq!(other.instances("one").await.unwrap(), vec!["alpha"]);
+    assert_eq!(
+        other.list("t1", None).await.unwrap()["apps"][0]["instances"],
+        json!(["alpha"])
+    );
 }
 
 #[tokio::test]
@@ -761,7 +767,6 @@ async fn an_app_page_cant_reach_the_web_ui() {
 async fn the_api_runs_over_the_web_uis_socket() {
     let f = fixture().await;
     write_app(&f, "one", "bound", &[PAGE]);
-    f.state.apps.add_instance("one", "alpha").await.unwrap();
     let cookie = login(f.addr, &f.state).await;
     let mut request = format!("ws://{}/ws", f.addr).into_client_request().unwrap();
     request
@@ -771,7 +776,7 @@ async fn the_api_runs_over_the_web_uis_socket() {
         .headers_mut()
         .insert("cookie", cookie.parse().unwrap());
     let (mut ws, _) = tokio_tungstenite::connect_async(request).await.unwrap();
-    async fn result(
+    async fn response(
         ws: &mut (
                  impl futures_util::Stream<Item = Result<Message, tokio_tungstenite::tungstenite::Error>>
                  + Unpin
@@ -787,7 +792,7 @@ async fn the_api_runs_over_the_web_uis_socket() {
             if let Message::Text(text) = message {
                 let v: Value = serde_json::from_str(text.as_str()).unwrap();
                 if v["t"] == "result" && v["id"] == id {
-                    return v["response"]["result"].clone();
+                    return v["response"].clone();
                 }
             }
         }
@@ -802,14 +807,29 @@ async fn the_api_runs_over_the_web_uis_socket() {
     ws.send(send(1, "apps.list", json!({"thread":"bound"})))
         .await
         .unwrap();
-    let page = result(&mut ws, 1).await;
+    let page = response(&mut ws, 1).await["result"].clone();
     assert_eq!(page["apps"][0]["title"], "one");
-    assert_eq!(page["apps"][0]["instances"], json!(["alpha"]));
+    assert_eq!(page["apps"][0]["instances"], json!([]));
+    ws.send(send(
+        6,
+        "apps.instance.create",
+        json!({"name":"one","instance":"alpha"}),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(response(&mut ws, 6).await["ok"], true);
+    ws.send(send(7, "apps.list", json!({"thread":"bound"})))
+        .await
+        .unwrap();
+    assert_eq!(
+        response(&mut ws, 7).await["result"]["apps"][0]["instances"],
+        json!(["alpha"])
+    );
     ws.send(send(2, "apps.open", json!({"name":"one"})))
         .await
         .unwrap();
     assert!(
-        result(&mut ws, 2).await["url"]
+        response(&mut ws, 2).await["result"]["url"]
             .as_str()
             .unwrap()
             .starts_with("/a/")
@@ -821,7 +841,10 @@ async fn the_api_runs_over_the_web_uis_socket() {
     ))
     .await
     .unwrap();
-    assert_eq!(result(&mut ws, 3).await["result"]["thread"], "bound");
+    assert_eq!(
+        response(&mut ws, 3).await["result"]["result"]["thread"],
+        "bound"
+    );
     // A write past the old 1 MiB frame, as an app's data.write can be.
     let large = "x".repeat(4 * 1024 * 1024);
     ws.send(send(
@@ -831,7 +854,7 @@ async fn the_api_runs_over_the_web_uis_socket() {
     ))
     .await
     .unwrap();
-    assert_eq!(result(&mut ws, 4).await["ok"], true);
+    assert_eq!(response(&mut ws, 4).await["result"]["ok"], true);
     assert_eq!(
         std::fs::metadata(f.apps.join("one/data/big.txt"))
             .unwrap()
@@ -851,7 +874,10 @@ async fn the_api_runs_over_the_web_uis_socket() {
     ws.send(send(5, "apps.list", json!({"thread":"bound"})))
         .await
         .unwrap();
-    assert_eq!(result(&mut ws, 5).await["apps"][0]["name"], "one");
+    assert_eq!(
+        response(&mut ws, 5).await["result"]["apps"][0]["name"],
+        "one"
+    );
     for id in 10..16u64 {
         ws.send(Message::Text(
             json!({"t":"cancel","id":id}).to_string().into(),
@@ -859,6 +885,13 @@ async fn the_api_runs_over_the_web_uis_socket() {
         .await
         .unwrap();
     }
+    std::fs::write(f.apps.join("one/.instances.json"), "not JSON").unwrap();
+    ws.send(send(8, "apps.list", json!({"thread":"bound"})))
+        .await
+        .unwrap();
+    let invalid = response(&mut ws, 8).await;
+    assert_eq!(invalid["ok"], false);
+    assert_eq!(invalid["error"]["code"], "invalid_instances");
 }
 
 #[tokio::test]

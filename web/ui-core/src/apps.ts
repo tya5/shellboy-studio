@@ -58,7 +58,7 @@ export const appTabKey = (name: string, instance?: string): string => `${name}\0
 
 const str = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined);
 
-const readInstances = (items: unknown): readonly string[] => Array.isArray(items) ? items.filter((item): item is string => typeof item === "string" && validAppInstance(item)).slice(0, 128) : [];
+const readInstances = (items: unknown): readonly string[] => Array.isArray(items) ? items.filter((item): item is string => typeof item === "string" && validAppInstance(item)) : [];
 
 const readApp = (v: unknown): AppInfo | undefined => {
   if (typeof v !== "object" || v === null) return undefined;
@@ -112,12 +112,15 @@ export class AppsModel {
   /** Cancels an app's outstanding calls when its tab closes or reloads. */
   private calls = new Map<string, { cancel: Cancel; count: number }>();
 
+  private catalogueRead = new Cancel();
+
   constructor(private readonly ops: Operations) {}
 
   /** Reads the Thread's apps once per Thread; `refresh` reads again. */
   ensure(thread: string | undefined): void {
     const s = this.list.peek();
     if (thread === undefined) {
+      this.catalogueRead.cancel();
       if (s.thread !== undefined || s.loaded) this.list.value = { loading: false, loaded: false, thread: undefined, apps: [], next: undefined, loadingMore: false, error: undefined };
       return;
     }
@@ -129,8 +132,10 @@ export class AppsModel {
     // The list belongs to the Thread it was read for: another Thread's cards never wait under this one.
     const before = this.list.peek();
     this.list.value = before.thread === thread ? { ...before, loading: true, loadingMore: false } : { loading: true, loaded: false, thread, apps: [], next: undefined, loadingMore: false, error: undefined };
-    const out = await this.ops.appsList(thread);
-    if (this.list.peek().thread !== thread) return;
+    this.catalogueRead.cancel();
+    const cancel = this.catalogueRead = new Cancel();
+    const out = await this.ops.appsList(thread, undefined, { cancel });
+    if (cancel.cancelled) return;
     if (!out.ok) {
       this.list.value = { ...this.list.peek(), loading: false, error: out.error };
       return;
@@ -144,9 +149,10 @@ export class AppsModel {
     const { thread, next } = before;
     if (thread === undefined || next === undefined || before.loading || before.loadingMore) return;
     this.list.value = { ...before, loadingMore: true, error: undefined };
-    const out = await this.ops.appsList(thread, next);
+    const cancel = this.catalogueRead;
+    const out = await this.ops.appsList(thread, next, { cancel });
+    if (cancel.cancelled) return;
     const now = this.list.peek();
-    if (now.thread !== thread || now.next !== next) return;
     if (!out.ok) {
       this.list.value = { ...now, loadingMore: false, error: out.error };
       return;
@@ -159,8 +165,8 @@ export class AppsModel {
     if (!validAppInstance(instance)) return false;
     const out = await this.ops.appsCreateInstance(name, instance);
     if (!out.ok) { this.openError.value = { name, message: out.error.message }; return false; }
-    const list = this.list.peek();
-    this.list.value = { ...list, apps: list.apps.map(app => app.name === name ? { ...app, instances: readInstances(out.value.items) } : app) };
+    const { thread } = this.list.peek();
+    if (thread !== undefined) void this.refresh(thread);
     return true;
   }
 
