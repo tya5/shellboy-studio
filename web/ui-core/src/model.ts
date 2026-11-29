@@ -1,3 +1,4 @@
+import type { DefinitionAction, DefinitionKind, ShellDefinition } from "../../data/src/schedules";
 import { PageRun } from "../../data/src/page-run";
 import type { ContextCommand } from "../../data/src/protocol";
 import { RetainedMap, retainedStringBytes } from "../../data/src/retained-budget";
@@ -1561,6 +1562,15 @@ export class AppModel {
     if (next) this.panelOperations.value = next;
   }
 
+  async runDefinitionAction(kind: DefinitionKind, row: ShellDefinition, action: DefinitionAction) {
+    const handle = this.handle.peek();
+    const facts = handle?.definitions[kind].peek();
+    if (this.data.owner.peek().state !== "connected" || !facts || facts.stale || facts.loading || facts.error || facts.value?.get(row.id) !== row) {
+      return { ok: false, error: { kind: "invalid_response" } } as const;
+    }
+    return action === "start" || action === "stop" ? this.ops.serviceAction(action, row.id) : this.ops.scheduleAction(action, row.id);
+  }
+
   async runPanelOperation(id: string, action: { kind: "cancel"; target: "pending" | "reply" } | { kind: "answer"; text: string; side?: ReplySide }): Promise<void> {
     const next = new Map(this.panelOperations.peek());
     const previous = next.get(id);
@@ -1579,7 +1589,11 @@ export class AppModel {
     const state = source === "pending"
       ? facts.pending?.items.find(row => row.kind === "message" && row.message_id === id)?.state
       : reply ? "pending" : undefined;
-    if (state === undefined) return;
+    if (state === undefined) {
+      next.set(id, { kind: action.kind, disposition: "failed", error: this.t.peek()("activity.actionRefused") });
+      this.panelOperations.value = next;
+      return;
+    }
     const pending: PanelOperation = { kind: action.kind, disposition: "pending", source, state };
     next.set(id, pending);
     this.panelOperations.value = next;

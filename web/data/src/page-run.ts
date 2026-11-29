@@ -14,7 +14,7 @@ export type HintSource = string | ((notify: () => void) => Handle);
 export class PageRun<T, H = never> {
   private readonly stateSignal = signal<Section<T, H>>({ items: [], loading: false });
   readonly state: ReadonlySignal<Section<T, H>> = this.stateSignal;
-  private session?: { load: Load<T, H>; owner: ReturnType<ShellboyData["owner"]["peek"]>; watch?: Handle; read?: Cancel; displayed: ReadLease[]; pages: number; queued: boolean };
+  private session?: { load: Load<T, H>; owner: ReturnType<ShellboyData["owner"]["peek"]>; watch?: Handle; read?: Cancel; displayed: ReadLease[]; pages: number; queued: boolean; more?: () => void };
 
   constructor(private readonly data: ShellboyData, private readonly key: (row: T) => string | number, private readonly invalidContinuation: string) {}
 
@@ -26,7 +26,7 @@ export class PageRun<T, H = never> {
       else void this.read();
     };
     const watch = typeof hints === "string" ? this.data.watchHints(hints, notify) : hints(notify);
-    const session: { load: Load<T, H>; owner: ReturnType<ShellboyData["owner"]["peek"]>; watch?: Handle; read?: Cancel; displayed: ReadLease[]; pages: number; queued: boolean } = { load, owner: this.data.owner.peek(), watch, displayed: [], pages: 1, queued: false };
+    const session: { load: Load<T, H>; owner: ReturnType<ShellboyData["owner"]["peek"]>; watch?: Handle; read?: Cancel; displayed: ReadLease[]; pages: number; queued: boolean; more?: () => void } = { load, owner: this.data.owner.peek(), watch, displayed: [], pages: 1, queued: false };
     this.session = session;
     void this.read();
     return () => { if (this.session === session) this.close(); };
@@ -41,12 +41,16 @@ export class PageRun<T, H = never> {
     session.watch?.close();
     for (const lease of session.displayed) lease.close();
     session.read?.cancel();
+    session.more?.();
   }
 
   /** Append the next page; resolves when that read settles. */
   more(): Promise<void> {
+    const session = this.session;
     const { cursor } = this.stateSignal.peek();
-    return cursor !== undefined && this.session && !this.session.read ? this.read(cursor) : Promise.resolve();
+    if (!session || cursor === undefined || session.more) return Promise.resolve();
+    if (!session.read) return this.read(cursor);
+    return new Promise(resolve => { session.more = resolve; });
   }
 
   private async read(appendCursor?: string): Promise<void> {
@@ -105,7 +109,16 @@ export class PageRun<T, H = never> {
     } finally {
       off();
       if (!session.displayed.includes(lease)) lease.close();
-      if (this.session === session && session.queued && !session.read) { session.queued = false; void this.read(); }
+      if (this.session === session && !session.read) {
+        if (session.queued) { session.queued = false; void this.read(); }
+        else if (session.more) {
+          const done = session.more;
+          session.more = undefined;
+          const { cursor } = this.stateSignal.peek();
+          if (cursor !== undefined) void this.read(cursor).finally(done);
+          else done();
+        }
+      }
     }
   }
 }
