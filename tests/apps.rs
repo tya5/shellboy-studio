@@ -148,7 +148,7 @@ const PAGE: (&str, &str) = (
 
 fn summary(id: &str, known: &Registered) -> Value {
     json!({"artifact_id": id, "thread_id": known.thread, "created_at": "now", "updated_at": known.updated,
-        "latest": {"version": known.version, "uri": known.uri, "title": known.title, "mime": known.mime, "created_at": "now"}})
+        "owner_title": format!("Thread {}", known.thread), "latest": {"version": known.version, "uri": known.uri, "title": known.title, "mime": known.mime, "created_at": "now"}})
 }
 
 fn refused(code: ErrorCode, message: &str) -> Option<common::Reply> {
@@ -198,18 +198,7 @@ async fn fixture() -> Fixture {
             json!({"thread_id": args.thread_id, "title": format!("Thread {}", args.thread_id.as_deref().unwrap_or_default())}),
         ),
         Command::HistoryList(_) => common::ok_reply(json!({"items": []})),
-        Command::ThreadList(args) => {
-            let Some(ids) = &args.thread_ids else {
-                return common::ok_reply(json!({"items": [{"thread_id": "t1"}]}));
-            };
-            let items: Vec<_> = ids
-                .iter()
-                .rev()
-                .filter(|id| id.as_str() != "missing-owner")
-                .map(|id| json!({"thread_id":id,"title":format!("Thread {id}")}))
-                .collect();
-            common::ok_reply(json!({"items":items}))
-        }
+        Command::ThreadList(_) => common::ok_reply(json!({"items": [{"thread_id": "t1"}]})),
         Command::ArtifactGet(args) => match known.lock().unwrap().get(&args.artifact_id) {
             Some(found) => common::ok_reply(summary(&args.artifact_id, found)),
             None => refused(ErrorCode::TargetUnavailable, "no such artifact"),
@@ -242,7 +231,13 @@ async fn fixture() -> Fixture {
             ordered.sort_by_key(|(_, found)| std::cmp::Reverse(found.updated));
             let all: Vec<Value> = ordered
                 .iter()
-                .map(|(id, found)| summary(id, found))
+                .map(|(id, found)| {
+                    let mut row = summary(id, found);
+                    if args.thread_id.is_some() || found.thread == "deleted-owner" {
+                        row.as_object_mut().unwrap().remove("owner_title");
+                    }
+                    row
+                })
                 .collect();
             let from: usize = args.cursor.as_deref().map_or(0, |c| {
                 c.strip_prefix("owner-page-").unwrap().parse().unwrap()
@@ -984,8 +979,6 @@ async fn the_api_runs_over_the_web_uis_socket() {
         json!(["alpha"])
     );
     write_app(&f, "two", "other", &[PAGE]);
-    write_app(&f, "three", "other", &[PAGE]);
-    write_app(&f, "orphan", "missing-owner", &[PAGE]);
     ws.send(send(20, "apps.list", json!({}))).await.unwrap();
     let page = response(&mut ws, 20).await["result"].clone();
     assert!(
@@ -997,24 +990,8 @@ async fn the_api_runs_over_the_web_uis_socket() {
             .any(|command| matches!(command, Command::ThreadGet(_))),
         "scheme page titles must not trigger separate Thread reads"
     );
-    assert_eq!(page["apps"][0]["name"], "orphan", "{page}");
-    assert!(page["apps"][0].get("thread_title").is_none());
-    assert_eq!(page["apps"][1]["thread_title"], "Thread other");
-    assert_eq!(page["apps"][2]["thread_title"], "Thread other");
-    assert_eq!(page["apps"][3]["thread_title"], "Thread bound");
-    let batches = || {
-        f.owner
-            .other_calls
-            .lock()
-            .unwrap()
-            .iter()
-            .filter_map(|cmd| match cmd {
-                Command::ThreadList(args) => args.thread_ids.clone(),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(batches(), vec![vec!["bound", "missing-owner", "other"]]);
+    assert_eq!(page["apps"][0]["thread_title"], "Thread other");
+    assert_eq!(page["apps"][1]["thread_title"], "Thread bound");
 
     for i in 0..34 {
         write_app(
@@ -1025,9 +1002,12 @@ async fn the_api_runs_over_the_web_uis_socket() {
         );
     }
     write_app(&f, "archived-app", "archived-owner", &[PAGE]);
+    write_app(&f, "orphan", "deleted-owner", &[PAGE]);
     ws.send(send(21, "apps.list", json!({}))).await.unwrap();
     let first_page = response(&mut ws, 21).await["result"].clone();
-    assert_eq!(first_page["apps"][0]["name"], "page-33");
+    assert_eq!(first_page["apps"][0]["name"], "orphan");
+    assert!(first_page["apps"][0].get("thread_title").is_none());
+    assert_eq!(first_page["apps"][1]["name"], "page-33");
     let opaque = first_page["next_cursor"].as_str().unwrap();
     assert!(
         !first_page["apps"]
@@ -1049,16 +1029,6 @@ async fn the_api_runs_over_the_web_uis_socket() {
     assert!(later.contains(&"one"));
     assert!(later.contains(&"two"));
     assert!(!later.contains(&"archived-app"));
-    let batches = batches();
-    assert_eq!(batches.len(), 3, "exactly one title lookup per global page");
-    assert_eq!(
-        batches[1],
-        (2..34).map(|i| format!("owner-{i:02}")).collect::<Vec<_>>()
-    );
-    assert_eq!(
-        batches[2],
-        ["bound", "missing-owner", "other", "owner-00", "owner-01"]
-    );
 
     ws.send(send(2, "apps.open", json!({"name":"one"})))
         .await
