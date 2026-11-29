@@ -9,3 +9,7 @@
 .shell-footer-right{justify-content:flex-end}
 .shell-footer .shell-toggle{width:var(--size-shell-column);height:var(--size-shell-footer)}
 .shell-footer .shell-toggle svg{width:var(--size-shell-toggle-icon);height:var(--size-shell-toggle-icon)}
+@media (any-pointer:coarse){
+  .shell-footer,.shell-footer .shell-toggle{height:var(--size-touch);min-height:var(--size-touch)}
+  .shell-toggle{min-width:var(--size-touch);min-height:var(--size-touch)}
+}

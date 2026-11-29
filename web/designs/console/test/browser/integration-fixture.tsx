@@ -26,6 +26,12 @@ const { model, t, db } = await fixtureModel({ ...fixtureOptions, ...(holdAnalyti
     db.threads.done = { ...db.threads.done!, title: 'Completed — inspect storage' };
     db.replies = [pendingReply('mark-question', 'child', {kind:'name',name:'human'}, 'Review query path?')];
   }
+  if (params.get('shot') === 'app') {
+    const answer = db.answer;
+    const title = 'Long app title that must fit beside the Reload button even on a very narrow screen';
+    db.answer = call => call.command === 'apps.list' ? { ok: true, result: { apps: [{ name: 'board', title, thread: 'lead' }] } }
+      : call.command === 'apps.open' ? { ok: true, result: { name: 'board', title, url: '/a/s1/index.html', thread: 'lead' } } : answer(call);
+  }
   if (analyticsDrilldownFixture) {
     const answer = db.answer.bind(db);
     db.threads = { lead: summary('lead', {title:'Core worker | sol'}), other: summary('other', {title:'Studio worker | sol'}) };
@@ -200,6 +206,7 @@ effect(() => { document.documentElement.dataset.ds = prefs.value.theme; });
 if (params.get('view') === 'analytics-24h') effect(() => model.insights.rolling.setComparison(prefs.value.analyticsCompare === true));
 mount(document.getElementById('app')!, { model, designs: DESIGNS, prefs, setPrefs: (change) => { prefs.value = { ...prefs.value, ...change }; if (resizeStore) savePrefs(resizeStore, prefs.value); }, submitToken: async () => true });
 addEventListener('hashchange', () => model.applyRoute(parseRoute(location.hash)));
+if (params.get('shot') === 'app') { model.applyRoute(initialRoute); await settle(t, db); }
 
 // Synthetic-only theme control; production App preferences still use the existing settings surface.
 (window as unknown as { setFixtureTheme: (theme: 'console' | 'light' | 'terminal' | 'auto') => void }).setFixtureTheme = theme => {

@@ -16,3 +16,10 @@
 /* Sidebar rows own their target geometry at both touch breakpoints. */
 [data-sidebar-row] .row-menu-trigger>.btn{width:var(--sidebar-action-size,var(--size-row-action));height:var(--sidebar-action-size,var(--size-row-action));min-width:var(--sidebar-action-size,var(--size-row-action));min-height:var(--sidebar-action-size,var(--size-row-action))}
 [data-sidebar-row] .row-menu-trigger>.btn::after{inset:var(--sidebar-action-hit-inset,calc(-1 * var(--space-8)))}
+
+@media (any-pointer:coarse){
+  :where([data-row-menu-owner], .row-menu-trigger:not([data-row-menu-owner] *)) {
+    --row-action-hit-inset:calc((var(--row-action-button-size) - var(--size-touch))/2);
+  }
+  [data-sidebar-row] .row-menu-trigger>.btn::after{inset:var(--sidebar-action-hit-inset,calc((var(--size-row-action) - var(--size-touch))/2))}
+}

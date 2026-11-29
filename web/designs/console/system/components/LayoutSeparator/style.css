@@ -8,5 +8,5 @@
   .layout-separator[data-edge="right"]{display:block;right:var(--size-right-panel);transform:translateX(50%);touch-action:none}
 }
 @media (any-pointer:coarse){
-  .layout-separator[data-edge="right"]{width:var(--size-touch)}
+  .layout-separator{width:var(--size-touch);touch-action:none}
 }
