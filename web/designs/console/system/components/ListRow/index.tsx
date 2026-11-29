@@ -1,6 +1,6 @@
 import { Component, type ComponentChildren, type JSX } from "preact";
 import { useRowMenu } from "../useRowMenu";
-import type { MenuEntry } from "../Menu";
+import type { MenuEntry, MenuItem } from "../Menu";
 import { Icon, type IconRole } from "../Icon";
 
 type PanelRow = {
@@ -18,7 +18,7 @@ type PanelRow = {
   readonly icon?: IconRole;
   readonly waiting?: boolean;
   readonly menuLabel?: string;
-  readonly actions?: readonly { readonly key: string; readonly label: string; readonly icon: IconRole; readonly destructive?: boolean; readonly run?: () => void; readonly href?: string; readonly disabled?: boolean }[];
+  readonly actions?: readonly { readonly key: string; readonly label: string; readonly icon: IconRole; readonly destructive?: boolean; readonly run?: MenuItem["onSelect"]; readonly href?: string; readonly disabled?: boolean }[];
   readonly error?: string;
   readonly feedback?: ComponentChildren;
   readonly afterActions?: ComponentChildren;
