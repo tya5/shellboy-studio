@@ -272,7 +272,7 @@ const fixtureUsagePages: Record<string, ReturnType<typeof usagePage>> = {
   second: usagePage([usageItem("2026-11-06", { input: 1000000, cached: 500000, output: 10000 }), usageItem("2026-11-07", { input: 500000, cached: 100000, output: 5000, compactions: 1, summary: [1000, 0, 100] })]),
 };
 
-export function answerInsights(db: FakeOwnerDb, usage: Record<string, unknown> = fixtureUsagePages, distinctRangeUsage = false): void {
+export function answerInsights(db: FakeOwnerDb, usage: Record<string, unknown> = fixtureUsagePages): void {
   const plain = db.answer.bind(db);
   db.answer = (c) => {
     const a = (c.args ?? {}) as Record<string, unknown>;
@@ -308,14 +308,6 @@ export function answerInsights(db: FakeOwnerDb, usage: Record<string, unknown> =
           } },
         } };
         if (a.group_by === "thread") return { ok: true, result: usagePage([usageItem("lead", { input: 3000000, cached: 2000000, output: 40000, compactions: 3, summary: [4200, 320, 500] }), usageItem("gone-thread", { input: 1000, cached: 0, output: 10 })]) };
-        if (distinctRangeUsage && a.group_by === "day" && typeof a.since === "string" && Date.parse(a.since) > Date.parse("2026-11-05T00:00:00Z")) {
-          const rolling = Date.parse(String(a.until)) - Date.parse(a.since) <= 86_400_000;
-          const hinted = Date.parse(String(a.until)) >= Date.parse("2026-11-07T11:20:00Z");
-          const items = rolling
-            ? [usageItem("2026-11-06", { input: hinted ? 3000 : 2000, cached: 1000, output: 20 }), usageItem("2026-11-07", { input: 1000, cached: 500, output: 10 })]
-            : [usageItem("2026-11-05", { input: 1000000, cached: 750000, output: 20000 }), usageItem("2026-11-06", { input: 2000, cached: 1000, output: 20 }), usageItem("2026-11-07", { input: 1000, cached: 500, output: 10 })];
-          return { ok: true, result: usagePage(items) };
-        }
         return { ok: true, result: usage[String(a.cursor ?? "first")] };
       case "compact.list":
         return { ok: true, result: { ...fixtureCompaction, limit: a.limit, filters: { thread_id: a.thread_id } } };
@@ -335,10 +327,10 @@ export function answerInsights(db: FakeOwnerDb, usage: Record<string, unknown> =
   };
 }
 
-export async function fixtureModel(options: { nowMs?: () => number; unreadPreferences?: import("../src/model").AppModelOptions["unreadPreferences"]; realPending?: boolean; pending?: PendingAdapter; route?: ViewName; threadId?: string; section?: Route["section"]; lang?: Lang; usage?: Record<string, unknown>; distinctRangeUsage?: boolean; capabilities?: string[]; configure?: (db: FakeOwnerDb) => void; configureData?: (data: ShellboyData) => void; schedule?: (publish: () => void) => void; settle?: boolean; announceMutations?: boolean } = {}) {
+export async function fixtureModel(options: { nowMs?: () => number; unreadPreferences?: import("../src/model").AppModelOptions["unreadPreferences"]; realPending?: boolean; pending?: PendingAdapter; route?: ViewName; threadId?: string; section?: Route["section"]; lang?: Lang; usage?: Record<string, unknown>; capabilities?: string[]; configure?: (db: FakeOwnerDb) => void; configureData?: (data: ShellboyData) => void; schedule?: (publish: () => void) => void; settle?: boolean; announceMutations?: boolean } = {}) {
   const t = new FakeTransport();
   const db = fixtureDb();
-  answerInsights(db, options.usage, options.distinctRangeUsage);
+  answerInsights(db, options.usage);
   options.configure?.(db);
   let operationSequence = 0;
   const data = new ShellboyData({ retainedBudget: new RetainedBudget(), transport: t, schedule: options.schedule, newId: () => `op-${++operationSequence}` });

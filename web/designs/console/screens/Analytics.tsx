@@ -99,7 +99,7 @@ function ModelUsage({ model, threadId, title, onClose }: { model: AppModel; thre
   const t = model.t.value;
   const i = model.insights;
   const period = i.period.value;
-  const walk = useMemo(() => i.modelWalk(threadId, period), [i, threadId, period]);
+  const walk = useMemo(() => i.modelWalk(threadId, period), [i, threadId, period, i.usageEpoch]);
   useEffect(() => { void walk.start(); return () => walk.reset(); }, [walk]);
   const state = walk.state.value;
   const label = t("usage.models", { thread: title });
@@ -168,7 +168,7 @@ function ByThread({ model, weights }: { model: AppModel; weights: Weights }) {
             <DataTable flat caption={detail.title} columns={[{ label: t("ranking.part") }, { label: t("ranking.tokens"), numeric: true }]}
               rows={RANK_PARTS.map((part, index) => ({ key: part, cells: [t(part), detail.values[index] === undefined ? t("analytics.noValue") : number(detail.values[index])] }))} />
             {threadRows.has(detail.key) ? <a class="nav-link" href={formatRoute({ view: "conversation", threadId: detail.key })}>{detail.title}</a> : null}
-            <Button variant="ghost" onClick={() => { void i.showCompaction(detail.key); model.navigate({ view: "analytics", section: "compaction" }); }}>{t("threads.show")}</Button>
+            <Button variant="ghost" onClick={() => { i.selectCompactionThread(detail.key); model.navigate({ view: "analytics", section: "compaction" }); }}>{t("threads.show")}</Button>
           </Section>
           <ModelUsage model={model} threadId={detail.key} title={detail.title} onClose={() => select(undefined)} />
         </> : <>
@@ -222,7 +222,7 @@ function ThreadUsageDetails({ model, weights }: { model: AppModel; weights: Weig
             mean !== undefined ? formatTokens(Math.round(mean)) : t("analytics.noValue"),
             g.inputMax !== undefined ? formatTokens(g.inputMax) : t("analytics.noValue"), g.compactions,
             <><Button variant="ghost" aria-pressed={selected === g.key} aria-label={`${t("usage.showModels")}: ${nameOf(g.key)}`} onClick={() => select(selected === g.key ? undefined : g.key)}>{t("usage.showModels")}</Button>
-              <Button variant="ghost" onClick={() => { void i.showCompaction(g.key); model.navigate({ view: "analytics", section: "compaction" }); }}>{t("threads.show")}</Button></>,
+              <Button variant="ghost" onClick={() => { i.selectCompactionThread(g.key); model.navigate({ view: "analytics", section: "compaction" }); }}>{t("threads.show")}</Button></>,
           ] };
         })} /> : walk.status === "done" ? <div class="muted">{t("threads.none")}</div> : null}
       {walk.groups.size > limit ? <Button variant="ghost" onClick={() => setLimit(limit + 25)}>{t("usage.moreRows")}</Button> : null}
@@ -305,9 +305,10 @@ const ICONS: Record<AnalyticsSection, IconRole> = { overview: "analytics.overvie
 function PeriodHead({ model, section }: { model: AppModel; section: AnalyticsSection }) {
   const t = model.t.value;
   const i = model.insights;
-  const rolling = section === "overview" && i.rolling.enabled.value;
+  const rolling = i.period.value.kind === "rolling";
   const periodBased = section === "overview" || section === "tokens" || section === "compaction" || section === "threads";
-  const walk = section === "threads" ? i.byThread.state.value : i.daily.state.value;
+  const walk = section === "threads" ? i.byThread.state.value
+    : section === "overview" && rolling ? i.rolling.walk.state.value : i.daily.state.value;
   const description = !periodBased ? t("analytics.periodUnavailable")
     : rolling ? undefined : `${t(`ana.sub.${section}`)} ${t("analytics.subtitle", { zone: i.period.value.zone })}`;
   return (
@@ -316,14 +317,14 @@ function PeriodHead({ model, section }: { model: AppModel; section: AnalyticsSec
         <ButtonGroup label={t("analytics.period")}>
           {PERIODS.map((p) => (
             <Fragment key={p}>
-              <Button aria-pressed={!rolling && i.periodDays.value === p} onClick={() => i.setPeriod(p)}>
+              <Button aria-pressed={!rolling && i.period.value.days === p} onClick={() => i.setPeriod(p)}>
                 {p === 1 ? t("analytics.today") : t("analytics.days", { n: p })}
               </Button>
-              {p === 1 && section === "overview" ? <Button aria-pressed={rolling} onClick={() => { i.rolling.enabled.value = true; }}>{t("analytics.hours24")}</Button> : null}
+              {p === 1 ? <Button aria-pressed={rolling} onClick={() => i.setRollingPeriod()}>{t("analytics.hours24")}</Button> : null}
             </Fragment>
           ))}
         </ButtonGroup>
-        {!rolling ? <IconButton glyph="action.retry" label={t("common.refresh")} disabled={walk.status === "loading"} onClick={() => i.refreshUsage()} /> : null}
+        <IconButton glyph="action.retry" label={t("common.refresh")} disabled={walk.status === "loading"} onClick={() => i.refreshUsage()} />
       </div>
     ) : undefined} />
   );
@@ -482,7 +483,7 @@ export function Analytics({ context }: { context: DesignContext }) {
       items={ANALYTICS_SECTIONS.map((s) => ({ key: s, href: formatRoute({ view: "analytics", section: s }), role: ICONS[s], label: t(`ana.section.${s}`), current: s === section }))}
     >
       {section === "overview" || section === "tokens" || section === "compaction" ? (
-        section === "overview" && model.insights.rolling.enabled.value ? <>
+        section === "overview" && model.insights.period.value.kind === "rolling" ? <>
           <PeriodHead model={model} section={section} />
           <RollingOverview context={context} />
         </> : <UsagePane context={context} section={section} />

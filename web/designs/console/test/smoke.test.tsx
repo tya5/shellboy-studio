@@ -937,29 +937,96 @@ describe("Recorded usage (#118)", () => {
       expect(r.t.calls("usage.get")).toHaveLength(before);
     } finally { dispose(r); }
   });
-  it("keeps 24 hours in Overview and shows the selected daily period in the other usage sections", async () => {
-    const r = await fixtureModel({ route: "analytics", section: "overview" });
+  it("shows the shared rolling window through the Analytics navigation and updates it on a hint", async () => {
+    const start = Date.parse("2026-11-07T10:20:00Z");
+    const hinted = "2026-11-07T11:20:00.000Z";
+    let now = start;
+    const r = await fixtureModel({ route: "analytics", section: "overview", nowMs: () => now, configure(db) {
+      const answer = db.answer;
+      db.answer = call => {
+        if (call.command !== "usage.get") return answer(call);
+        const { since, until, group_by } = call.args as { since: string; until: string; group_by: string };
+        const rolling = Date.parse(until) - Date.parse(since) === 86_400_000;
+        const count = until === hinted ? 13 : 7;
+        const parts = { input: count === 13 ? 3000 : 2000, cached: 1000, output: 20 };
+        if (group_by === "hour") return { ok: true, result: usagePage(rolling ? [usageItem("2026-11-07T18:00:00+09:00", { ...parts, count })] : []) };
+        if (group_by === "thread") return { ok: true, result: usagePage([usageItem("lead", { ...parts, input: rolling ? 2000 : 800000 })]) };
+        if (group_by !== "day") return answer(call);
+        const items = [usageItem("2026-11-07", { ...parts, summary: [4000, rolling ? 3000 : 1000, 1] })];
+        if (!rolling) items.push(usageItem("2026-11-05", { input: 1000000, cached: 750000, output: 20000 }));
+        return { ok: true, result: usagePage(items) };
+      };
+    } });
+    const previousUrl = location.href;
+    history.replaceState(null, "", "#/analytics/overview");
+    const applyHash = () => r.model.applyRoute(parseRoute(location.hash));
+    addEventListener("hashchange", applyHash);
     try {
       const el = draw(r.model);
-      const hours = r.model.t.value("analytics.hours24");
-      act(() => choose(el, "14 days")!.click());
-      act(() => choose(el, hours)!.click());
+      const t = r.model.t.value;
+      const click = async (label: string) => {
+        await act(async () => { choose(el, label)!.click(); await settle(r.t, r.db); });
+      };
+      const go = async (section: AnalyticsSection) => {
+        const link = [...el.querySelectorAll<HTMLAnchorElement>("a[href]")]
+          .find(a => a.getAttribute("href") === `#/analytics/${section}` && text(a).trim() === t(`ana.section.${section}`));
+        expect(link, section).toBeDefined();
+        await act(async () => {
+          const changed = new Promise<void>(resolve => addEventListener("hashchange", () => resolve(), { once: true }));
+          link!.click();
+          await changed;
+          await settle(r.t, r.db);
+        });
+      };
+      const cells = (title: string, row: (label: string) => boolean) => {
+        const table = [...el.querySelectorAll<HTMLTableElement>("table")].find(table => table.caption?.textContent === title);
+        expect(table, title).toBeDefined();
+        const disclosure = table!.closest("details");
+        if (disclosure && !disclosure.open) disclosure.querySelector("summary")!.click();
+        const found = [...table!.querySelectorAll("tbody tr")].find(tr => row(tr.firstElementChild?.textContent ?? ""));
+        return found && [...found.children].slice(1).map(text);
+      };
+      const daily = (date: string) => cells(t("chart.daily"), label => label === date);
+      const hourly = () => cells(t("analytics.hourlyRequests"), label => label.startsWith("2026-11-07 18:00"));
+      const hours = t("analytics.hours24");
+      const days = t("analytics.days", { n: 7 });
+      await click(hours);
+      expect(hourly()).toEqual(["7"]);
+      await go("tokens");
+      expect(daily("2026-11-07")).toContain("1k");
+      expect(daily("2026-11-05")).toBeUndefined();
+      await click(days);
+      expect(daily("2026-11-05")).toContain("750k");
+      await click(hours);
+      expect(daily("2026-11-05")).toBeUndefined();
+      now += 3_600_000;
+      await act(async () => { r.t.push({ t: "resync" }); await settle(r.t, r.db); });
+      expect(daily("2026-11-07")).toContain("2k");
+      now += 3_600_000; // Merely reopening Overview must not recapture at this time.
+      await go("overview");
+      expect(hourly()).toEqual(["13"]);
+      await go("compaction");
+      const summary = () => cells(t("chart.summary"), label => label === "2026-11-07");
+      expect(summary()).toContain("3k");
+      await click(days);
+      expect(summary()).toContain("1k");
+      await go("threads");
+      await click(hours);
       expect(choose(el, hours)?.getAttribute("aria-pressed")).toBe("true");
-      for (const section of ["tokens", "threads", "compaction", "storage", "memory", "index"] as const) {
-        act(() => r.model.applyRoute({ view: "analytics", section }));
+      const thread = () => cells(t("ranking.excluding"), label => label === "1");
+      expect(thread()?.[1]).toBe("1,020");
+      await click(days);
+      expect(thread()?.[1]).toBe("799,020");
+      for (const section of ["storage", "memory", "index"] as const) {
+        await go(section);
         expect(choose(el, hours), section).toBeUndefined();
-        const period = el.querySelector('[role="group"][aria-label="Period"]');
-        if (section === "tokens" || section === "threads" || section === "compaction") {
-          expect(period, section).not.toBeNull();
-          expect(choose(el, "14 days")?.getAttribute("aria-pressed"), section).toBe("true");
-          expect(text(el)).toContain(r.model.t.value(`ana.sub.${section}`));
-        } else {
-          expect(period, section).toBeNull();
-        }
+        expect(choose(el, days), section).toBeUndefined();
       }
-      act(() => r.model.applyRoute({ view: "analytics", section: "overview" }));
-      expect(choose(el, hours)?.getAttribute("aria-pressed")).toBe("true");
-    } finally { dispose(r); }
+    } finally {
+      removeEventListener("hashchange", applyHash);
+      history.replaceState(null, "", previousUrl);
+      dispose(r);
+    }
   });
 
 });
