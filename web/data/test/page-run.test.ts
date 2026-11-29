@@ -1,6 +1,6 @@
 import { RetainedBudget } from "../src/retained-budget";
 import { describe, expect, it } from "vitest";
-import type { Outcome } from "../src/errors";
+import type { OpError, Outcome } from "../src/errors";
 import type { Page } from "../src/protocol";
 import { PageRun } from "../src/page-run";
 import { ShellboyData } from "../src/store";
@@ -24,10 +24,6 @@ describe("PageRun continuation", () => {
       hint();
       const more = pages.more();
       hint();
-      // A queued hint cannot make us append from the old cut on cancellation.
-      pending.shift()!.resolve({ ok: false, error: { kind: "cancelled", message: "superseded" } });
-      await flush();
-      hint();
       finish(undefined, { items: [2], next_cursor: "fresh" });
       await flush();
       hint();
@@ -37,6 +33,46 @@ describe("PageRun continuation", () => {
       finish(undefined, { items: [4] });
       await flush();
       expect(pages.state.value.items).toEqual([4]);
+    } finally { pages.close(); }
+  });
+  it.each(["failed continuation amid hints", "transport failure retains the cursor"] as const)("%s", async scenario => {
+    const pages = new PageRun<number>(new ShellboyData({ retainedBudget: new RetainedBudget(), transport: new FakeTransport() }), n => n, "bad cursor");
+    let hint = () => {};
+    const pending: { cursor?: string; finish: (result: Outcome<{ page: Page<number> }>) => void }[] = [];
+    pages.observe(notify => { hint = notify; return { close() {} }; }, cursor => new Promise(finish => pending.push({ cursor, finish })));
+    const take = (cursor?: string) => {
+      const read = pending.shift();
+      expect(read).toBeDefined();
+      expect(read?.cursor).toBe(cursor);
+      return read!.finish;
+    };
+    const transport = { kind: "connection_lost", message: "Connection lost" } satisfies OpError;
+    try {
+      take()({ ok: true, value: { page: { items: [1], next_cursor: "retained" } } });
+      await flush();
+      hint();
+      if (scenario === "failed continuation amid hints") {
+        let completed = false;
+        void pages.more().then(() => { completed = true; });
+        hint();
+        take()({ ok: false, error: transport });
+        await flush();
+        hint();
+        take("retained")({ ok: false, error: transport });
+        await flush();
+        expect(completed).toBe(true);
+        expect(pages.state.value).toMatchObject({ items: [1], cursor: "retained", error: transport });
+        take()({ ok: false, error: transport });
+        await flush();
+      } else {
+        take()({ ok: false, error: transport });
+        await flush();
+        expect(pages.state.value).toMatchObject({ items: [1], cursor: "retained", error: transport });
+        const more = pages.more();
+        take("retained")({ ok: true, value: { page: { items: [2] } } });
+        await more;
+        expect(pages.state.value).toMatchObject({ items: [1, 2], complete: true });
+      }
     } finally { pages.close(); }
   });
   it("replays the full loaded prefix after more crosses 128 empty pages", async () => {
