@@ -911,6 +911,18 @@ describe("Recorded usage (#118)", () => {
       } finally { dispose(r); }
     }
   });
+  it("replaces token charts only after a complete empty period", async () => {
+    const { model, t, db } = await fixtureModel({ route: "analytics", section: "tokens", settle: false, configure(db) {
+      const answer = db.answer.bind(db);
+      db.answer = call => call.command === "usage.get" ? { ok: true, result: usagePage([]) } : answer(call);
+    } });
+    const el = draw(model);
+    expect(text(el)).toContain(model.t.value("chart.daily"));
+    expect(text(el)).not.toContain(model.t.value("analytics.empty"));
+    await act(async () => { await settle(t, db); });
+    expect(text(el)).toContain(model.t.value("analytics.empty"));
+    expect(text(el)).not.toContain(model.t.value("chart.daily"));
+  });
   it("shows a summary-only weighted floor when some summary counters are unknown", async () => {
     const g = usageItem("lead", { input: 100, cached: 0, output: 0, compactions: 2, summary: [71, 16, 8] });
     g.compaction.output_tokens.unknown_count = 1;
@@ -1728,17 +1740,18 @@ describe("Apps", () => {
     });
     expect([...el.querySelectorAll(".card h2")].map(text)).toEqual(["Later"]);
   });
-  it("says what to do when there are none, and ships nothing of its own", async () => {
+  it("distinguishes the first app read from a settled empty catalogue", async () => {
     const { model, t, db } = await fixtureModel({ route: "inbox" });
     const plain = db.answer;
-    db.answer = (c) => (c.command === "apps.list" ? { ok: true, result: { apps: [] } } : plain(c));
+    db.answer = c => c.command === "apps.list" ? { ok: true, result: { apps: [] } } : plain(c);
     const el = draw(model);
-    await act(async () => {
-      model.applyRoute({ view: "apps" });
-      await settle(t, db);
-    });
-    expect(text(el)).toContain("No apps yet");
-    expect(el.querySelector(".card")).toBeNull();
+    const loading = () => [...el.querySelectorAll('[role="status"]')].some(node => node.getAttribute("aria-label") === model.t.value("common.loading"));
+    act(() => model.applyRoute({ view: "apps" }));
+    expect(loading()).toBe(true);
+    expect(text(el)).not.toContain(model.t.value("apps.empty"));
+    await act(async () => { await settle(t, db); });
+    expect(loading()).toBe(false);
+    expect(text(el)).toContain(model.t.value("apps.empty"));
   });
   it("opens sandboxed in a tab, with no same-origin, and stays mounted while other views show", async () => {
     const { el, model } = await open("board");
@@ -1966,6 +1979,22 @@ describe("Phone tabs", () => {
 });
 
 describe("Settings", () => {
+  it("shows first-read feedback on owner settings, not browser appearance", async () => {
+    const { model, t, db } = await fixtureModel({ route: "inbox", capabilities: ["config.edit"], configure(db) {
+      const answer = db.answer.bind(db);
+      const file = { present: true, valid: true, content_hash: "empty", values: {} };
+      db.answer = call => call.command === "config.get" ? { ok: true, result: { file, loaded: file } } : answer(call);
+    } });
+    const el = draw(model);
+    const loading = () => [...el.querySelectorAll('[role="status"]')].some(node => text(node) === model.t.value("common.loading"));
+    act(() => model.applyRoute({ view: "settings", section: "connections" }));
+    expect(loading()).toBe(true);
+    act(() => model.applyRoute({ view: "settings", section: "appearance" }));
+    expect(loading()).toBe(false);
+    act(() => model.applyRoute({ view: "settings", section: "connections" }));
+    await act(async () => { await settle(t, db); });
+    expect(loading()).toBe(false);
+  });
   const open = async (section: "connections" | "general" | "index" | "storage" | "compaction" | "studio" | "agent" | "appearance") => {
     const { model, t, db } = await fixtureModel({ route: "settings" });
     const el = draw(model);

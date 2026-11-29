@@ -4,7 +4,7 @@ import { Button } from "../system/components/Button";
 import { ButtonGroup } from "../system/components/ButtonGroup";
 
 const APPEARANCE = {
-  theme: { id: "appearance.theme", label: "settings.appearance" },
+  theme: { id: "appearance.theme", label: "settings.theme" },
   design: { id: "appearance.design", label: "settings.design" },
   language: { id: "appearance.language", label: "settings.language" },
 } as const;

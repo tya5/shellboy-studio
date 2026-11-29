@@ -10,3 +10,6 @@ One app in the app list: title, folder name, and its bound Thread. Design system
 Styles: style.css in this directory
 
 The Open link icon and label follow [Icon alignment](../Icon/README.md).
+
+Show the folder name only when it differs from the app title ignoring case.
+Keep distinct folder names and bound Thread context visible.

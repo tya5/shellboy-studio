@@ -304,17 +304,17 @@ function CompactionEffect({ model, weights }: { model: AppModel; weights: Weight
 
 const ICONS: Record<AnalyticsSection, IconRole> = { overview: "analytics.overview", tokens: "analytics.tokens", compaction: "analytics.compaction", threads: "analytics.threads", storage: "analytics.storage", memory: "analytics.memory", index: "analytics.index" };
 
-function PeriodHead({ model, section }: { model: AppModel; section: AnalyticsSection }) {
+type PeriodSection = Extract<AnalyticsSection, "overview" | "tokens" | "compaction" | "threads">;
+
+function PeriodHead({ model, section }: { model: AppModel; section: PeriodSection }) {
   const t = model.t.value;
   const i = model.insights;
   const rolling = i.period.value.kind === "rolling";
-  const periodBased = section === "overview" || section === "tokens" || section === "compaction" || section === "threads";
   const walk = section === "threads" ? i.byThread.state.value
     : section === "overview" && rolling ? i.rolling.walk.state.value : i.daily.state.value;
-  const description = !periodBased ? t("analytics.periodUnavailable")
-    : rolling ? undefined : `${t(`ana.sub.${section}`)} ${t("analytics.subtitle", { zone: i.period.value.zone })}`;
+  const description = rolling ? undefined : `${t(`ana.sub.${section}`)} ${t("analytics.subtitle", { zone: i.period.value.zone })}`;
   return (
-    <PageHeader title={t(`ana.section.${section}`)} description={description} toolbar={periodBased ? (
+    <PageHeader title={t(`ana.section.${section}`)} description={description} toolbar={(
       <div class="choice-row">
         <ButtonGroup label={t("analytics.period")}>
           {PERIODS.map((p) => (
@@ -328,7 +328,7 @@ function PeriodHead({ model, section }: { model: AppModel; section: AnalyticsSec
         </ButtonGroup>
         <IconButton glyph="action.retry" label={t("common.refresh")} disabled={walk.status === "loading"} onClick={() => i.refreshUsage()} />
       </div>
-    ) : undefined} />
+    )} />
   );
 }
 
@@ -412,7 +412,7 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
         </>
       ) : null}
 
-      {section === "tokens" ? (
+      {section === "tokens" && !(complete && !hasSomething) ? (
         <>
           <Chart
             kind="columns"
@@ -491,11 +491,11 @@ export function Analytics({ context }: { context: DesignContext }) {
       ) : section === "threads" ? (
         <ByThread model={model} weights={context.prefs.value.weights} />
       ) : section === "storage" ? (
-        <><PeriodHead model={model} section={section} /><StoragePane model={model} /></>
+        <StoragePane model={model} />
       ) : section === "memory" ? (
-        <><PeriodHead model={model} section={section} /><MemoryPane model={model} /></>
+        <MemoryPane model={model} />
       ) : (
-        <><PeriodHead model={model} section={section} /><IndexPane model={model} /></>
+        <IndexPane model={model} />
       )}
     </SubView>
   );
