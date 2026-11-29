@@ -20,7 +20,11 @@ export class SenderTitles {
   private closed = false;
   private pumping = false;
   constructor(private readonly ops: Pick<Operations, 'threadGet'>, budget = new RetainedBudget()) {
-    this.entries = new RetainedMap(budget, undefined, true);
+    this.entries = new RetainedMap(budget, (_id, entry) => {
+      const flight = this.flight;
+      // Eviction runs inside a budget batch; cancel only after that mutation finishes.
+      if (flight?.entry === entry) void Promise.resolve().then(() => flight.cancel.cancel());
+    }, true);
   }
   get candidateCount(): number { return this.history.size; }
   get attemptCount(): number { return this.attempts; }
@@ -45,11 +49,6 @@ export class SenderTitles {
     this.candidates = next;
     this.entries.select(next);
     for (const id of next) if (!this.entries.peek(id)) this.keep({ cacheVersion: 0, id, attempted: false, title: { state: 'unresolved' } });
-    if (this.flight && this.lookup(this.flight.entry.id) !== this.flight.entry) {
-      if (this.entries.peek(this.flight.entry.id) === this.flight.entry) this.write(this.flight.entry, { state: 'unresolved' });
-      this.flight.cancel.cancel();
-      if (!current()) return;
-    }
     if (scope === undefined) { this.publish(); return; }
     for (const id of this.candidates) {
       const entry = this.lookup(id);
@@ -74,7 +73,7 @@ export class SenderTitles {
     if (!this.keep(entry)) entry.title = old;
   }
   private valid(f: Flight): boolean {
-    return !this.closed && this.flight === f && !f.cancel.cancelled && this.scope === f.scope && this.lifetime === f.lifetime && this.lookup(f.entry.id) === f.entry;
+    return !this.closed && this.flight === f && !f.cancel.cancelled && this.scope === f.scope && this.lifetime === f.lifetime && this.entries.peek(f.entry.id) === f.entry;
   }
   private pump(): void {
     if (this.pumping || this.closed || !this.scope || this.flight) return;
@@ -94,8 +93,8 @@ export class SenderTitles {
       if (!this.valid(f) || entry.cacheVersion !== f.cacheVersion) return;
       this.write(entry, result.ok && result.value.thread_id === entry.id && typeof result.value.title === 'string'
         ? { state: 'ready', title: result.value.title } : { state: 'unresolved' });
-      this.publish();
-    }).catch(() => { if (this.valid(f) && entry.cacheVersion === f.cacheVersion) { this.write(entry, { state: 'unresolved' }); this.publish(); } }).finally(() => {
+      if (this.candidates.has(entry.id)) this.publish();
+    }).catch(() => { if (this.valid(f) && entry.cacheVersion === f.cacheVersion) { this.write(entry, { state: 'unresolved' }); if (this.candidates.has(entry.id)) this.publish(); } }).finally(() => {
       if (this.flight === f) this.flight = undefined;
       this.pump();
     });

@@ -42,6 +42,21 @@ describe('bounded current sender title resolution',()=>{
     expect(r.resolver.values.value.get('party')).toEqual({state:'ready',title:'Current title'});
     expect(r.calls).toHaveLength(1);
   });
+  it.each(['before', 'after'])('reopens the card %s the original reply settles without a second read', async when => {
+    const r = rig();
+    r.resolver.update('view', [], [], ['party']); await flush();
+    r.resolver.update('view', []);
+    expect(r.calls[0]!.cancel?.cancelled).toBe(false);
+    const hidden = r.resolver.values.value;
+    if (when === 'before') r.resolver.update('view', [], [], ['party']);
+    r.ok(0); await flush();
+    if (when === 'after') {
+      expect(r.resolver.values.value).toBe(hidden);
+      r.resolver.update('view', [], [], ['party']);
+    }
+    expect(r.resolver.values.value.get('party')).toEqual({state:'ready', title:'Current title'});
+    expect(r.calls).toHaveLength(1);
+  });
   it.each(['in flight','resolved'])('preserves the %s title when History admits a detail party',async state=>{
     const r=rig();r.resolver.update('view',[],[],['party']); await flush();
     if(state==='resolved'){r.ok(0);await flush();}
@@ -65,10 +80,11 @@ describe('bounded current sender title resolution',()=>{
     await flush();expect(r.calls).toHaveLength(1);expect(r.calls[0]!.cancel?.cancelled).toBe(true);r.ok(0);await flush();
     expect(r.resolver.values.value.get('one')).toBeUndefined();if(mode!=='close'&&mode!=='leave'){expect(r.calls).toHaveLength(2);r.ok(1);await flush();}
   });
-  it('candidate removal rejects late data without refilling consumed attempts',async()=>{
+  it('candidate removal keeps late data hidden without refilling consumed attempts',async()=>{
     const r=rig();r.resolver.update('owner/view',['one']);await flush();r.resolver.update('owner/view',['two']);r.ok(0);await flush();
     expect(r.resolver.values.value.get('one')).toBeUndefined();expect(r.resolver.attemptCount).toBe(2);r.ok(1);await flush();
     r.resolver.update('owner/view',['one']);await flush();expect(r.calls).toHaveLength(2);
+    expect(r.resolver.values.value.get('one')).toEqual({state:'ready',title:'Current title'});
   });
   it('a fresh cached rename wins over an older in-flight response',async()=>{
     const r=rig();r.resolver.update('owner/view',['one']);await flush();r.resolver.update('owner/view',['one'],[{thread_id:'one',title:'Fresh'} as ThreadSummary]);
@@ -87,33 +103,23 @@ it('does not free candidate slots merely because background membership churned',
   r.resolver.update('view-page2',['seventeenth']);await flush();expect(r.calls).toHaveLength(1);r.ok(0);await flush();
 });
 
-it.each(['scope','membership'])('cancel reentrancy gives the newest %s update ownership of candidates and cache',async mode=>{
+it.each(['scope','eviction'])('cancel reentrancy gives the newest %s update ownership of candidates and cache',async mode=>{
   let cancelAction:(()=>void)|undefined;
   let finish!: (out:Outcome<ThreadDetails>)=>void;
+  const budget = new RetainedBudget();
   const resolver=new SenderTitles({threadGet:(_id,options)=>{
     options!.cancel!.add(()=>cancelAction?.());
     return new Promise(resolve=>{finish=resolve;});
-  }});
+  }}, budget);
   resolver.update('A',['pending']);await flush();
   cancelAction=()=>resolver.update('C',['winner'],[{thread_id:'winner',title:'Winner title'} as ThreadSummary]);
   resolver.update(mode==='scope'?'B':'A',['stale'],[{thread_id:'stale',title:'Stale title'} as ThreadSummary]);
+  if (mode === 'eviction') { budget.setLimit(0); await flush(); }
   expect([...resolver.values.value.keys()]).toEqual(['winner']);
   expect(resolver.values.value.get('winner')).toEqual({state:'ready',title:'Winner title'});
   expect(resolver.inFlight).toBe(1);
   finish({ok:true,value:{thread_id:'pending',title:'Late'} as ThreadDetails});await flush();
   expect([...resolver.values.value.keys()]).toEqual(['winner']);expect(resolver.inFlight).toBe(0);
-});
-
-it('same-scope nested update supersedes the old cache without refilling consumed attempts',async()=>{
-  let finish!:(out:Outcome<ThreadDetails>)=>void;
-  const resolver=new SenderTitles({threadGet:(_id,options)=>{
-    options!.cancel!.add(()=>resolver.update('A',['shared'],[{thread_id:'shared',title:'Winner'} as ThreadSummary]));
-    return new Promise(resolve=>{finish=resolve;});
-  }});
-  resolver.update('A',['pending']);await flush();
-  resolver.update('A',['shared'],[{thread_id:'shared',title:'Stale'} as ThreadSummary]);
-  expect(resolver.values.value.get('shared')).toEqual({state:'ready',title:'Winner'});expect(resolver.attemptCount).toBe(1);
-  finish({ok:true,value:{thread_id:'pending',title:'Late'} as ThreadDetails});await flush();expect(resolver.attemptCount).toBe(1);
 });
 
 it.each(['ABA','leave','close'])('cancel callback %s cannot be overwritten by outer update or start a second RPC',async mode=>{
@@ -128,17 +134,6 @@ it.each(['ABA','leave','close'])('cancel callback %s cannot be overwritten by ou
   expect(observed).not.toContain('Stale');expect(calls).toBe(1);expect(resolver.inFlight).toBe(1);
   if(mode==='ABA')expect(resolver.values.value.get('winner')).toEqual({state:'ready',title:'Winner'});else expect(resolver.values.value.size).toBe(0);
   finish({ok:true,value:{thread_id:'pending',title:'Late'} as ThreadDetails});await flush();expect(calls).toBe(1);expect(resolver.inFlight).toBe(0);stop();
-});
-
-it('same-scope cancellation replacement keeps one occupied RPC and consumed candidate/attempt budget',async()=>{
-  let resolver:SenderTitles,calls=0,finish!:(out:Outcome<ThreadDetails>)=>void;
-  resolver=new SenderTitles({threadGet:(_id,options)=>{
-    calls++;options!.cancel!.add(()=>resolver.update('A',['winner'],[{thread_id:'winner',title:'Winner'} as ThreadSummary]));
-    return new Promise(resolve=>{finish=resolve;});
-  }});
-  resolver.update('A',['pending']);await flush();resolver.update('A',['discarded']);
-  expect(resolver.attemptCount).toBe(1);expect(resolver.candidateCount).toBe(3);expect(calls).toBe(1);
-  finish({ok:true,value:{thread_id:'pending',title:'Late'} as ThreadDetails});await flush();expect(calls).toBe(1);expect(resolver.attemptCount).toBe(1);
 });
 
 it('publish callbacks can close or replace the scope before any queued RPC enters transport',async()=>{
