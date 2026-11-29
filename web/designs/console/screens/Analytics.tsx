@@ -19,7 +19,7 @@ import { Stat } from "../system/components/Stat";
 import { SubView } from "../system/components/SubView";
 import { type IconRole } from "../system/components/Icon";
 import { IndexPane, MemoryPane, StoragePane } from "./Resources";
-import { tokenTotal } from "./usage-label";
+import { excludedUsageLabel, tokenTotal } from "./usage-label";
 import { ClockTime } from "./clock-display";
 
 import { RollingOverview } from "./RollingOverview";
@@ -27,7 +27,7 @@ import { RollingOverview } from "./RollingOverview";
 const percent = (v: number): string => `${Math.round(v * 100)}%`;
 /** A share too small to round to 0.1% says so, rather than reading as none. */
 const shareText = (fraction: number): string => (fraction > 0 && fraction < 0.001 ? "<0.1" : String(Math.round(fraction * 1000) / 10));
-const excludedNote = (t: Translate, n: number) => n ? t("usage.excluded", { n }) : undefined;
+const excludedNote = (t: Translate, n: number) => n ? excludedUsageLabel(t, n) : undefined;
 const noteOf = (t: Translate, d: DayFacts): string | undefined => d.inconsistent ? t("common.inconsistent") : excludedNote(t, d.excluded) ?? (d.incomplete ? t("common.incomplete") : undefined);
 
 function peakSummary(t: Translate, buckets: number, values: (number | undefined)[], format: (n: number) => string, lowerBound = false, hourly = false): string {
