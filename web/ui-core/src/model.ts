@@ -296,6 +296,10 @@ export class AppModel {
   private panelPreference?: PanelPreference;
   readonly panelOperations: Signal<ReadonlyMap<string, PanelOperation>> = signal(new Map());
   readonly panelDetail: Signal<RightPanelDetail | undefined> = signal(undefined);
+  readonly selectedReply = computed(() => {
+    const detail = this.panelDetail.value;
+    return detail?.kind === "reply" ? this.replyPages[detail.replySide ?? "asked_by"].value.items.find(row => row.message_id === detail.id) : undefined;
+  });
   readonly selectedStepId: ReadonlySignal<string | undefined> = computed(() => this.panelDetail.value?.kind === "step" ? this.panelDetail.value.id : undefined);
   readonly selectedStep: ReadonlySignal<StepRow | undefined>;
   private nextTailOrdinal = () => 0;
@@ -438,7 +442,7 @@ export class AppModel {
       // Choosing a message (route nodeId) keeps the comparison; another Thread or owner starts over.
       this.branchCompare.context(JSON.stringify([id, route.view, route.threadId]), connected && this.data.connection.value === "open" && !!id && route.view === "branches" && this.data.capabilities.value.includes(CAPABILITY_HISTORY_WINDOW));
     }));
-    this.senderTitles = new SenderTitles(this.ops);
+    this.senderTitles = new SenderTitles(this.ops, this.data.retainedBudget);
     this.config = new ConfigEditor(this.ops);
     this.ops.onConfigWrite = fields => this.config.trackConfigWrite(fields);
     this.disposers.push(() => { this.ops.onConfigWrite = undefined; });
@@ -590,8 +594,7 @@ export class AppModel {
       const route = this.route.value;
       const connected = this.data.connection.value === "open" && owner.state === "connected" && typeof owner.info.instance_id === "string" && owner.info.instance_id !== "";
       const page = this.senderPage.value;
-      const detail = this.panelDetail.value;
-      const reply = detail?.kind === "reply" ? this.replyPages[detail.replySide ?? "asked_by"].value.items.find(row => row.message_id === detail.id) : undefined;
+      const reply = this.selectedReply.value;
       const detailIds = reply ? [reply.sender.thread_id, reply.recipient.kind === "thread" ? reply.recipient.thread_id : undefined]
         .filter((id): id is string => typeof id === "string") : [];
       const win = this.longReader.value;

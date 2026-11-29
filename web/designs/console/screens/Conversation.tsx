@@ -985,9 +985,9 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
     </section>;
   }
   const side = detail.replySide ?? "asked_by";
-  const reply = model.replyPages[side].value.items.find(row => row.message_id === detail.id);
+  const reply = model.selectedReply.value;
   const body = detailBody;
-  const senderSpeaker = reply ? speakerDisplay(speakerOf({ kind: "message", provenance: { sender: reply.sender } }), model) : undefined;
+  const senderSpeaker = reply && !reply.sender.thread_id ? speakerDisplay(speakerOf({ kind: "message", provenance: { sender: reply.sender } }), model) : undefined;
   const senderName = senderSpeaker?.header
     ? `${senderSpeaker.header.label}${senderSpeaker.header.fallbackId ? ` ${senderSpeaker.header.fallbackId}` : ""}${senderSpeaker.claim ? ` · ${senderSpeaker.claim}` : ""}`
     : [senderSpeaker?.label, senderSpeaker?.claim].filter(Boolean).join(" · ");

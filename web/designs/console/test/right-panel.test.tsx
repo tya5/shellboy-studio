@@ -789,15 +789,10 @@ describe('right panel purpose',()=>{
   } finally {f.model.dispose();f.data.stop();}
  });
 
- it('resolves the opened off-list recipient after History uses its title budget', async () => {
-  const f = await setup(['history.window'], false, {configure(db) {
-   const items = Array.from({length: 16}, (_, ordinal) => ({node_id:`history-${ordinal}`, kind:'user', excerpt:'Synthetic History', selection:{ordinal}, provenance:{sender:{kind:'model',thread_id:`history-sender-${ordinal}`}}}));
-   const answer = db.answer.bind(db);
-   db.answer = call => call.command === 'history.window' ? {ok:true,result:{thread_id:'lead',revision:1,total:items.length,items}} : answer(call);
-  }});
+ it('keeps the known party visible while resolving an off-list recipient', async () => {
+  const f = await setup();
   try {
    const getId = (call: ReturnType<typeof f.t.calls>[number]) => (call.args as {thread_id:string}).thread_id;
-   expect(f.t.calls('thread.get').filter(call => getId(call).startsWith('history-sender-'))).toHaveLength(16);
    expect(f.t.calls('thread.get').some(call => getId(call) === 'remote')).toBe(false);
    const t = f.model.t.value;
    const previous = f.t.onCall;
