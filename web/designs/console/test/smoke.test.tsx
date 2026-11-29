@@ -1994,6 +1994,8 @@ describe("Settings", () => {
       expect(loading()).toBe(true);
       expect(text(el)).not.toContain(model.t.value("config.cardUnavailable"));
     }
+    act(() => model.applyRoute({ view: "settings", section: "general" }));
+    expect(text(el)).toContain(model.t.value("set.models.defaults"));
     act(() => model.applyRoute({ view: "settings", section: "storage" }));
     expect([...el.querySelectorAll("a")].some(link => text(link) === model.t.value("set.store.open"))).toBe(true);
     act(() => model.applyRoute({ view: "settings", section: "appearance" }));
