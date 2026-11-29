@@ -1,4 +1,5 @@
 import { ANALYTICS_NOW, analyticsPeriodFixture } from "../../../ui-core/test/analytics-period-fixture";
+import { namedInput, selectProvider } from "./setup-controls";
 import { pendingReply } from "../../../data/test/harness";
 import type { Signal } from "@preact/signals-core";
 // @vitest-environment happy-dom
@@ -2309,8 +2310,7 @@ describe("Setup", () => {
     await pump();
     expect(el.querySelector('a[href="#/setup"]')).toBeTruthy();
     await pump(() => model.applyRoute({ view: "setup" }));
-    expect(el.querySelectorAll(".choice-list-option")).toHaveLength(6);
-    await pump(() => click(el.querySelectorAll(".choice-list-option input")[1]));
+    await pump(() => selectProvider(el, "openai"));
     const field = el.querySelector<HTMLInputElement>('input[type="password"]')!;
     expect(text(el)).toContain("An API key is required");
     expect(el.querySelector('a[href="https://platform.openai.com/api-keys"]')).toBeTruthy();
@@ -2322,7 +2322,7 @@ describe("Setup", () => {
     expect(text(el)).toContain("The model list was fetched: 2 models (HTTP 200).");
     expect(el.querySelector('input[type="password"]')).toBeNull();
     expect(el.innerHTML).not.toContain(KEY);
-    await pump(() => click([...el.querySelectorAll(".choice-list-root")].at(-1)!.querySelector("input")));
+    await pump(() => click([...el.querySelectorAll("label")].find(label => label.textContent?.trim() === "model-a")?.querySelector("input")));
     await pump(() => click(button(el, "Save and use this connection")));
     expect(text(el)).toContain("Saved");
     expect(text(el)).toContain("/owner-reported/credentials.toml");
@@ -2361,10 +2361,10 @@ describe("Setup", () => {
     const el = draw(model, { lang: "en" });
     await act(async () => void (await settle(t, db)));
     await act(async () => {
-      click(el.querySelectorAll(".choice-list-option input")[4]);
+      selectProvider(el, "local");
       await settle(t, db);
     });
-    expect(el.querySelector<HTMLInputElement>('input[aria-label="Address"]')!.value).toBe("http://localhost:11434/v1");
+    expect(namedInput(el, "Address")!.value).toBe("http://localhost:11434/v1");
     await act(async () => {
       click(button(el, "Test connection"));
       await settle(t, db);
@@ -2404,10 +2404,10 @@ describe("Setup", () => {
       const el = draw(model);
       const pump = pumpOf(t as never, db as never);
       await pump();
-      await pump(() => click(el.querySelectorAll(".choice-list-option input")[4]));
+      await pump(() => selectProvider(el, "local"));
       await pump(() => click(button(el, "Test connection")));
       expect(text(el)).toContain("Make this the default connection and model");
-      const name = el.querySelector<HTMLInputElement>('input[aria-label="Connection name"]')!;
+      const name = namedInput(el, "Connection name")!;
       expect(name.value).toBe("local");
       await pump(() => {
         name.value = "proxy";
