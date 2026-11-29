@@ -168,7 +168,7 @@ export function Chart({
   };
 
   return (
-    <figure class="chart-figure">
+    <figure role="figure" aria-label={title} class="chart-figure">
       <figcaption class="chart-head">
         <h3>{title}</h3>
         {sub ? <div class="muted caption">{sub}</div> : null}

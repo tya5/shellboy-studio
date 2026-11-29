@@ -917,13 +917,13 @@ describe("Recorded usage (#118)", () => {
       db.answer = call => call.command === "usage.get" ? { ok: true, result: usagePage([]) } : answer(call);
     } });
     const el = draw(model);
-    const charts = () => [...el.querySelectorAll("figure > figcaption")].map(text);
+    const charts = () => [...el.querySelectorAll('[role="figure"][aria-label]')].map(figure => figure.getAttribute("aria-label"));
     const titles = [model.t.value("chart.daily"), model.t.value("chart.cache")];
-    for (const title of titles) expect(charts().some(name => name.startsWith(title))).toBe(true);
+    for (const title of titles) expect(charts().includes(title)).toBe(true);
     expect(text(el)).not.toContain(model.t.value("analytics.empty"));
     await act(async () => { await settle(t, db); });
     expect(text(el)).toContain(model.t.value("analytics.empty"));
-    for (const title of titles) expect(charts().some(name => name.startsWith(title))).toBe(false);
+    for (const title of titles) expect(charts().includes(title)).toBe(false);
   });
   it("shows a summary-only weighted floor when some summary counters are unknown", async () => {
     const g = usageItem("lead", { input: 100, cached: 0, output: 0, compactions: 2, summary: [71, 16, 8] });
@@ -1994,6 +1994,8 @@ describe("Settings", () => {
       expect(loading()).toBe(true);
       expect(text(el)).not.toContain(model.t.value("config.cardUnavailable"));
     }
+    act(() => model.applyRoute({ view: "settings", section: "storage" }));
+    expect([...el.querySelectorAll("a")].some(link => text(link) === model.t.value("set.store.open"))).toBe(true);
     act(() => model.applyRoute({ view: "settings", section: "appearance" }));
     expect(loading()).toBe(false);
     act(() => model.applyRoute({ view: "settings", section: "connections" }));
