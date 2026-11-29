@@ -229,7 +229,7 @@ async fn fixture() -> Fixture {
         {
             refused(ErrorCode::IoFailed, "Thread titles unavailable")
         }
-        Command::ThreadList(args) => match args.thread_ids {
+        Command::ThreadList(args) => match &args.thread_ids {
             Some(ids) => common::ok_reply(json!({"items": ids.iter()
                 .filter(|id| id.as_str() != "deleted-owner")
                 .map(|id| json!({"thread_id": id, "title": format!("Thread {id}")}))
