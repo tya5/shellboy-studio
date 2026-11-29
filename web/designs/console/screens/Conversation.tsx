@@ -450,9 +450,9 @@ function OutputActions({ model, text, available, wrap, setWrap, raw, setRaw, lin
   const t = model.t.value;
   return <div class={`output-actions${title || onDetails ? " output-header" : ""}`}>
     {title ? <span class="output-heading">{title}</span> : null}
-    <IconButton glyph="output.wrap" label={t("output.wrapLines")} aria-pressed={wrap} disabled={!available} onClick={() => setWrap(value => !value)} />
+    <IconButton glyph="output.wrap" label={t("output.wrapLines")} tooltip={t(wrap ? "output.wrapOn" : "output.wrapOff")} aria-pressed={wrap} disabled={!available} onClick={() => setWrap(value => !value)} />
     <CopyButton text={available ? text : ""} label={t("output.copyOutput")} copiedLabel={t("code.copied")} failedLabel={t("output.copyFailed")} />
-    {available && lines ? <IconButton glyph="output.format" label={t("output.formatted")} aria-pressed={!raw} onClick={() => setRaw(value => !value)} /> : null}
+    {available && lines ? <IconButton glyph="output.format" label={t("output.formatted")} tooltip={t(raw ? "output.formattedOff" : "output.formattedOn")} aria-pressed={!raw} onClick={() => setRaw(value => !value)} /> : null}
     {onDetails ? <IconButton glyph="output.openDetails" label={t("output.openDetails")} onClick={event => onDetails(event.currentTarget)} /> : null}
   </div>;
 }
@@ -771,13 +771,11 @@ function PanelActivity({ model, visible }: { model: AppModel; visible: boolean }
         const shellRunning = shell?.state === "running";
         // Only Core's typed foreground fact on a running shell; absent or null shows no word.
         const placement = shellRunning && typeof shell?.foreground === "boolean" ? shell.foreground ? "foreground" : "background" : undefined;
-        return <ListRow key={row.id} id={row.id} title={label} command={command?.trim() !== label ? command : undefined}
+        return <ListRow key={row.id} id={row.id} title={label} stacked={shellRunning} command={command?.trim() !== label ? command : undefined}
           subtitle={panelSubtitle(model, section.kind === "step" ? [] : [state], visible ? row.startedAt : undefined)} icon={section.icon}
           selected={selected?.kind === section.kind && selected.id === row.id}
           onSelect={opener => model.openInPanel({ kind: section.kind, id: row.id }, panelFocusReturn(opener), true)} menuLabel={t("panel.rowActions")}
-          // The Turn waits on a foreground shell: its exact-execution Background action moves out of the menu onto the row.
-          afterActions={placement === "foreground" ? <Button variant="primary" onClick={() => void model.backgroundShell(row.id)}>{t("action.shellBackground")}</Button> : undefined}
-          actions={section.kind === "message" ? [panelCancel(model, row.id)] : shellRunning ? shellActionEntries(model, row.id, command ?? row.label, requestStop, placement !== "foreground") : undefined} error={panelOperationError(model, row.id)}>
+          actions={section.kind === "message" ? [panelCancel(model, row.id)] : shellRunning ? shellActionEntries(model, row.id, command ?? row.label, requestStop) : undefined} error={panelOperationError(model, row.id)}>
           {placement ? <StatusMark shell status="running" label={t(`work.${placement}`)} /> : null}
         </ListRow>;
       })}</PanelSection>;
@@ -869,10 +867,10 @@ function deliveryStateLabel(t: AppModel["t"]["value"], state: string): string {
     : state === "applied" ? t("work.applied") : state === "cancelled" ? t("work.cancelled") : state;
 }
 
-function shellActionEntries(model: AppModel, executionId: string, command: string, requestStop: (target: { executionId: string; command: string }) => void, background = true) {
+function shellActionEntries(model: AppModel, executionId: string, command: string, requestStop: (target: { executionId: string; command: string }) => void) {
   const t=model.t.value;
   return [
-    ...(background ? [{key:"background",label:t("action.shellBackground"),icon:"action.shellBackground" as const,run:()=>void model.backgroundShell(executionId)}] : []),
+    {key:"background",label:t("action.shellBackground"),icon:"action.shellBackground" as const,run:()=>void model.backgroundShell(executionId)},
     {key:"stop",label:t("action.shellStop"),icon:"action.stop" as const,destructive:true,run:()=>requestStop({executionId,command})},
   ];
 }

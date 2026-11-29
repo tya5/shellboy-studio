@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Studio #167 (Core #437): running shells in Activity say Foreground or Background from the typed
-// `foreground` fact on shell.list only, and the foreground row shows its exact-execution Background action.
+// `foreground` fact on shell.list only, and the row menu acts on the exact shell execution.
 import "@preact/signals";
 import { useState } from "preact/hooks";
 import { render } from "preact";
@@ -49,54 +49,24 @@ async function confirmBackground(f: Awaited<ReturnType<typeof open>>) {
 
 const row = (id: string) => host!.querySelector<HTMLElement>(`[data-panel-row-id="${id}"]`)!;
 const mark = (id: string) => row(id).querySelector(".panel-list-main [data-status]")?.textContent ?? "";
-const visibleButtons = (id: string) => [...row(id).querySelectorAll<HTMLButtonElement>(":scope > button:not(.panel-list-main)")];
-async function menuItems(id: string): Promise<string[]> {
-  await act(async () => { row(id).querySelector<HTMLButtonElement>(".list-row-action button")!.click(); await flush(); });
-  const items = [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].map(item => item.textContent?.trim() ?? "");
-  await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await flush(); });
-  return items;
+async function openActions(container: HTMLElement) {
+  const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Item actions"]')!;
+  await act(async () => { trigger.click(); await flush(); });
+  return [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
 }
 
-it("labels running shells from the typed foreground fact and puts Background on the foreground row", async () => {
+it("labels running shells from the typed foreground fact and puts shell actions in the row menu", async () => {
   const f = await open();
   try {
     expect(mark("exec-fg")).toBe("Foreground");
     expect(mark("exec-bg")).toBe("Background");
-    expect(row("exec-unknown").querySelector(".panel-list-main [data-status]")).toBeNull();
-    const fgButtons = visibleButtons("exec-fg");
-    expect(fgButtons[0]).toBeDefined();
-    expect(visibleButtons("exec-bg")).toEqual([]);
-    expect(visibleButtons("exec-unknown")).toEqual([]);
-    // The same action, not a second one: it leaves the foreground row's menu and stays in the others.
-    expect(await menuItems("exec-fg")).not.toContain("Move to background");
-    expect(await menuItems("exec-unknown")).toContain("Move to background");
-    await act(async () => { fgButtons[0]!.click(); await flush(8); await settle(f.t, f.db); });
+    expect(mark("exec-unknown")).toBe("");
+    const items = await openActions(row("exec-fg"));
+    expect(items.map(item => item.textContent?.trim())).toEqual(["Move to background", "Stop this shell"]);
+    await act(async () => { items[0]!.click(); await settle(f.t, f.db); });
     expect(f.t.calls("shell.background").at(-1)?.args).toEqual({ execution_id: "exec-fg" });
-    // The owner confirms: the shell keeps running in the background, reported on its ordinary hint.
-    fgButtons[0]!.focus();
-    expect(document.activeElement).toBe(fgButtons[0]);
     await confirmBackground(f);
     expect(mark("exec-fg")).toBe("Background");
-    // The removed action held focus, so the row hands it to its own selection button.
-    expect(document.activeElement).toBe(row("exec-fg").querySelector(".panel-list-main"));
-    expect(visibleButtons("exec-fg")).toEqual([]);
-    expect(await menuItems("exec-fg")).toContain("Move to background");
-  } finally { f.model.dispose(); f.data.stop(); }
-});
-
-it.each([
-  ["another button", () => row("exec-bg").querySelector<HTMLButtonElement>(".panel-list-main")!],
-  ["the page body", () => document.body],
-] as const)("does not move focus that is on %s when the action is removed", async (_name, where) => {
-  const f = await open();
-  try {
-    visibleButtons("exec-fg")[0]!.focus();
-    const target = where();
-    if (target === document.body) (document.activeElement as HTMLElement).blur(); else target.focus();
-    expect(document.activeElement).toBe(target);
-    await confirmBackground(f);
-    expect(visibleButtons("exec-fg")).toEqual([]);
-    expect(document.activeElement).toBe(target);
   } finally { f.model.dispose(); f.data.stop(); }
 });
 
@@ -150,7 +120,8 @@ it("links a held own message to the exact Activity shell and clears the line aft
     const activityShell = () => [...sheet.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent?.includes('cargo build'));
     const target = activityShell()!;
     expect(document.activeElement).toBe(target);
-    const action = [...target.parentElement!.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent?.trim() === f.model.t.value('action.shellBackground'))!;
+    const actions = await openActions(target.parentElement!);
+    const action = actions.find(item => item.textContent?.trim() === f.model.t.value('action.shellBackground'))!;
     await act(async () => { action.click(); await flush(8); await settle(f.t, f.db); });
     expect(f.t.calls("shell.background").at(-1)?.args).toEqual({ execution_id: "exec-fg" });
     // Hold the old foreground reply across the hint that publishes Background.
