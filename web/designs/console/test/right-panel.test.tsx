@@ -177,9 +177,12 @@ describe('right panel purpose',()=>{
    await pump(()=>click(`${serviceRow} button[aria-label="Service fixture を停止"]`));
    expect(f.t.calls('service.stop').at(-1)?.args).toEqual({service_id:'svc'});
    await choose('スケジュールを削除');
-   expect(f.host.querySelector('[role="alertdialog"]')?.textContent).toContain('実行中の場合はシェルを停止');
+   const dialog=f.host.querySelector('[role="alertdialog"]')!;
+   expect(dialog.textContent).toContain('実行中の場合はシェルを停止');
    expect(f.t.calls('schedule.remove')).toHaveLength(0);
-   await pump(()=>click('[role="alertdialog"] .work-sheet-body button'));
+   const remove=[...dialog.querySelectorAll('button')].find(button=>(button.getAttribute('aria-label') ?? button.textContent?.trim())==='スケジュールを削除');
+   expect(remove).toBeDefined();
+   await pump(()=>remove!.click());
    expect(f.t.calls('schedule.remove').at(-1)?.args).toEqual({schedule_id:'sched'});
    await pump(()=>opener.click());
    schedules=[]; await pump(hint);
