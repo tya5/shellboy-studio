@@ -18,3 +18,5 @@ Use a 15 px box. Static ring shapes use a 1.5 px non-scaling stroke. The running
 The running arc transform targets the existing same-size `.mark` HTML span rather than the SVG root (Studio #144; compositor-friendly transform pattern from the web.dev Animations guide). It adds no wrapper or layout box; `will-change` is present only while running and only under no-preference motion.
 
 Styles: style.css in this directory
+
+Use `idleWord` alongside the usual status words in summaries where idle has its own labelled row.

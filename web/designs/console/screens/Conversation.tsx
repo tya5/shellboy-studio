@@ -724,7 +724,7 @@ function ContextCommands({ model }: { model: AppModel }) {
   return <PanelSection label={t("contextCommands.heading")} count={state.loaded ? state.items.length : undefined}
     resource={{ value: state.loaded ? state.items : undefined, loading: state.loading, stale: !!state.stale, error }}
     partial={state.cursor !== undefined}
-    loadingLabel={t("common.loading")} emptyLabel={t("schedule.none")} unavailableLabel={freshnessStatus}>
+    loadingLabel={t("common.loading")} emptyLabel={t("contextCommands.empty")} unavailableLabel={freshnessStatus}>
     {state.items.map(row => <ListRow key={row.name} id={row.name} title={row.name}
       onSelect={opener => model.openInPanel({ kind: "context-command", id: row.name }, panelFocusReturn(opener), true)} />)}
     {state.loadingMore ? <p role="status">{t("common.loading")}</p> : null}

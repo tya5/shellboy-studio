@@ -8,13 +8,13 @@ const MARK: Record<StatusKey | ShellStatusKey | FeedbackStatus, [string, IconRol
   recovery: ["bad", undefined], completed: ["ok", "status.complete"], failed: ["fail", "status.failed"], stopped: ["halt", undefined],
 };
 
-type Props = { label: string; word?: boolean } & ({ status: StatusKey; shell?: false; feedback?: false } | { status: ShellStatusKey; shell: true; feedback?: false } | { status: FeedbackStatus; feedback: true; shell?: false });
+type Props = { label: string; word?: boolean; idleWord?: boolean } & ({ status: StatusKey; shell?: false; feedback?: false } | { status: ShellStatusKey; shell: true; feedback?: false } | { status: FeedbackStatus; feedback: true; shell?: false });
 
 /** Shape and colour both carry the state. Without `word` the label is for screen readers only. */
-export function StatusMark({ status, label, word = true }: Props) {
+export function StatusMark({ status, label, word = true, idleWord = false }: Props) {
   const [tone, role] = MARK[status];
   const arc = status === "running";
-  const showWord = word && status !== "idle";
+  const showWord = word && (status !== "idle" || idleWord);
   return (
     <span class={`st ${tone}`} {...(showWord ? {} : { role: "img", "aria-label": label, title: label })} data-status={status}>
       <span class="mark status-shape" data-running-arc={arc || undefined}>

@@ -77,7 +77,7 @@ export function SettingsView({ context }: { context: DesignContext }) {
       case "core": return <CoreSettings model={model} />;
       case "general":
         return <>
-          <Section title={t("set.models.defaults")}><FactList missing={missing} facts={[
+          <Section title={t("set.models.defaults")}><FactList missing={missing} unavailable={t("config.cardUnavailable")} facts={[
             ...(editable ? [{ ...search("default_model", "set.models.defaultModel", ["set.models.modelNote"]), note: t("set.models.modelNote"), control: <ConnectionModelRow model={model} path={["default_connection"]} modelPath={["default_model"]} label={t("set.models.defaultConn")} /> }] : [fileFact("set.models.defaultConn", "default_connection"), fileFact("set.models.defaultModel", "default_model")]),
             effort,
             {
@@ -93,12 +93,12 @@ export function SettingsView({ context }: { context: DesignContext }) {
           {canEdit && facts && !model.config.read.value.error ? connectionCards(model, search) : null}
         </>;
       case "compaction":
-        return <Section title={t("set.compact.file")} sub={t("set.threadSettings")}><FactList missing={missing} facts={[
+        return <Section title={t("set.compact.file")} sub={t("set.threadSettings")}><FactList missing={missing} unavailable={t("config.cardUnavailable")} facts={[
           fileFact("set.compact.autoAt", "compaction.auto_at_tokens", "set.compact.autoNote"),
           fileFact("set.compact.maxChars", "compaction.summary_max_chars"),
         ]} /></Section>;
       case "storage":
-        return <Section title={t("set.store.file")} sub={t("set.store.see")} actions={<a class="nav-link" href={formatRoute({ view: "analytics", section: "storage" })}>{t("set.store.open")}</a>}><FactList missing={missing} facts={[
+        return <Section title={t("set.store.file")} sub={t("set.store.see")} actions={<a class="nav-link" href={formatRoute({ view: "analytics", section: "storage" })}>{t("set.store.open")}</a>}><FactList missing={missing} unavailable={t("config.cardUnavailable")} facts={[
           fileFact("set.store.warnBytes", "limits.data_warning_bytes"),
           fileFact("set.store.maxBytes", "limits.data_max_bytes"),
           fileFact("set.store.freeBytes", "limits.disk_free_min_bytes"),
@@ -131,15 +131,15 @@ export function SettingsView({ context }: { context: DesignContext }) {
               return <div key={host}><p><code>{host}</code></p>{link ? <><PairingQr value={link.url} label={t("pair.qr")} url={link.url} /><p>{t("pair.expires", { time: new Date(link.expires).toLocaleTimeString() })}</p><CopyButton text={link.url} label={t("pair.copy")} copiedLabel={t("code.copied")} failedLabel={t("output.copyFailed")} /></> : null}<Button variant="ghost" onClick={() => void model.createPairing(host)}>{t(link ? "pair.reissue" : "pair.create")}</Button></div>;
             })}
           </Section>
-          <Section settingId={search("studio.remote", "studio.remote", ["studio.remoteGuide"]).settingId} title={t("studio.remote")} sub={t("studio.remoteGuide")}><FactList missing={missing} facts={[{ ...search("studio.fact.listen", "studio.listen"), value: model.data.listen.value, mono: true }]} /><p><code>shellboy-studio guide user</code></p><p><code>shellboy-studio --allow-host HOSTNAME</code></p><p>{t("studio.hostGuide")}</p></Section>
+          <Section settingId={search("studio.remote", "studio.remote", ["studio.remoteGuide"]).settingId} title={t("studio.remote")} sub={t("studio.remoteGuide")}><FactList missing={missing} unavailable={t("config.cardUnavailable")} facts={[{ ...search("studio.fact.listen", "studio.listen"), value: model.data.listen.value, mono: true }]} /><p><code>shellboy-studio guide user</code></p><p><code>shellboy-studio --allow-host HOSTNAME</code></p><p>{t("studio.hostGuide")}</p></Section>
           <Section settingId={search("studio.token", "studio.token", ["studio.tokenGuide"]).settingId} title={t("studio.token")}><p>{t("studio.tokenGuide")}</p></Section>
-          <Section settingId={search("studio.info", "studio.info").settingId} title={t("studio.info")}><RetainedBudgetSetting context={context} settingId={retained.settingId} /><FactList missing={missing} facts={[{ ...search("studio.fact.version", "studio.version"), value: model.data.bridgeVersion.value, mono: true }, { ...search("studio.fact.ownerVersion", "studio.ownerVersion") }]} /></Section>
+          <Section settingId={search("studio.info", "studio.info").settingId} title={t("studio.info")}><RetainedBudgetSetting context={context} settingId={retained.settingId} /><FactList missing={missing} unavailable={t("config.cardUnavailable")} facts={[{ ...search("studio.fact.version", "studio.version"), value: model.data.bridgeVersion.value, mono: true }, { ...search("studio.fact.ownerVersion", "studio.ownerVersion") }]} /></Section>
         </>;
       }
       case "index":
         return <>
         <Notice tone="wait">{t("set.index.cost")}</Notice>
-        <Section title={t("set.embed.file")}><FactList missing={missing} facts={[
+        <Section title={t("set.embed.file")}><FactList missing={missing} unavailable={t("config.cardUnavailable")} facts={[
           ...(editable ? [{ ...search("embedding.model", "set.conn.model", ["set.embed.modelNote"]), note: t("set.embed.modelNote"), control: <ConnectionModelRow model={model} path={["embedding", "connection"]} modelPath={["embedding", "model"]} label={t("set.conn.model")} /> }] : [fileFact("set.models.defaultConn", "embedding.connection"), fileFact("set.conn.model", "embedding.model", "set.embed.modelNote")]),
         ]} /></Section>
         <Section title={t("set.section.index")}><FactList missing={missing} facts={[
