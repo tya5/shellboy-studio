@@ -1415,7 +1415,7 @@ async fn fresh_websocket_write_uses_the_new_epoch_on_the_same_running_owner() {
     let root = temp_root();
     let data = root.join("data");
     let config = root.join("config.toml");
-    std::fs::write(&config, "default_connection='fixture'\ndefault_model='fixture'\n[connections.fixture]\nbase_url='http://127.0.0.1:1/v1'\n").unwrap();
+    std::fs::write(&config, "default_connection='fixture'\ndefault_model='fixture'\nextra_instructions=[]\n[connections.fixture]\nbase_url='http://127.0.0.1:1/v1'\n").unwrap();
     let core = DataOwner::start(Some(config), Some(data.clone()), root.clone())
         .await
         .unwrap();
@@ -1449,6 +1449,21 @@ async fn fresh_websocket_write_uses_the_new_epoch_on_the_same_running_owner() {
         .unwrap()
     };
     let before = status().await;
+    let guide_config_dir = root.join("studio-config");
+    let guide_data_dir = root.join("studio-data");
+    let guide_pointer = guide_data_dir.join("studio").join("agent-pointer.md");
+    std::fs::create_dir_all(guide_pointer.parent().unwrap()).unwrap();
+    std::fs::write(
+        &guide_pointer,
+        "Synthetic guide pointer for registration test.\n",
+    )
+    .unwrap();
+    shellboy_studio::guide_preference::set_enabled(&guide_config_dir, false).unwrap();
+    let owner = IpcOwner::new(data.clone());
+    shellboy_studio::guide_preference::register(&owner, &guide_config_dir, &guide_data_dir)
+        .await
+        .expect("first start with guide preference disabled succeeds without writing");
+
     let epoch = before["operation_epoch"].as_str().unwrap().to_owned();
     let instance = before["instance_id"].as_str().unwrap().to_owned();
     let pressure = core
@@ -1475,6 +1490,39 @@ async fn fresh_websocket_write_uses_the_new_epoch_on_the_same_running_owner() {
     let after = status().await;
     assert_eq!(after["instance_id"], before["instance_id"]);
     assert_ne!(after["operation_epoch"], before["operation_epoch"]);
+
+    shellboy_studio::guide_preference::set_enabled(&guide_config_dir, true).unwrap();
+    shellboy_studio::guide_preference::register(&owner, &guide_config_dir, &guide_data_dir)
+        .await
+        .expect("registration write after the independent same-instance epoch roll is accepted");
+    let config_after_registration = ipc::call(
+        &data,
+        CoreCommand::ConfigGet(shellboy::protocol::ConfigGetArgs {}),
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(
+        config_after_registration.ok,
+        "{config_after_registration:?}"
+    );
+    let persisted_config = config_after_registration.result.unwrap();
+    let registered = persisted_config
+        .pointer("/file/values/extra_instructions")
+        .and_then(Value::as_array)
+        .expect("Core persisted extra_instructions");
+    assert_eq!(
+        registered
+            .iter()
+            .filter(|path| path.as_str() == guide_pointer.to_str())
+            .count(),
+        1,
+        "the owner accepted and persisted one guide pointer"
+    );
+    shellboy_studio::guide_preference::register(&owner, &guide_config_dir, &guide_data_dir)
+        .await
+        .expect("second start observes the already registered pointer");
 
     ws.send(Message::Text(
         json!({"t":"call","id":1,"command":"thread.create","args":{"cwd":root.to_str().unwrap()}})
