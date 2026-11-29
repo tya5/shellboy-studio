@@ -35,7 +35,8 @@ def main():
         parser.error("expected stable Studio version tag")
     entries = {"Shellboy Studio.exe": args.studio_bin, "shellboy.exe": args.core_bin,
                "README.txt": Path("docs/guides/windows-desktop.txt")}
-    entries.update(desktop_services.package_entries(args.services, TARGET, "", ""))
+    services = desktop_services.package_entries(args.services, TARGET, "", "")
+    entries.update(services)
     args.out.mkdir(parents=True, exist_ok=True)
     build = args.release_tag or f"candidate-{args.studio}-core-{args.core}"
     path = args.out / f"shellboy-studio-desktop-{build}-x86_64-pc-windows-msvc.zip"
@@ -48,8 +49,9 @@ def main():
                 raise ValueError("bad desktop ZIP layout or CRC")
             check_pe(archive.read("Shellboy Studio.exe"), 2)
             check_pe(archive.read("shellboy.exe"), 3)
-            for name in desktop_services.binary_names(TARGET):
-                check_pe(archive.read(name), 3)
+            for name in services:
+                if desktop_services.is_tool(name, TARGET):
+                    check_pe(archive.read(name), 3)
     except Exception:
         path.unlink()
         raise

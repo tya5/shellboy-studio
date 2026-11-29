@@ -12,12 +12,11 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = ('aarch64-apple-darwin', 'x86_64-pc-windows-msvc', 'x86_64-unknown-linux-gnu')
 RECIPES = 'shellboy-services-recipes.tar.gz'
-BINS = ('shellboy-cgi', 'shellboy-login', 'shellboy-mcp', 'shellboy-team', 'shellboy-trigger')
 
 
-def binary_names(target):
-    suffix = '.exe' if target == 'x86_64-pc-windows-msvc' else ''
-    return {name + suffix for name in BINS}
+def is_tool(name, target):
+    suffix = r'\.exe' if target == 'x86_64-pc-windows-msvc' else ''
+    return re.fullmatch(r'shellboy-[a-z0-9]+(?:-[a-z0-9]+)*' + suffix, name) is not None
 
 
 def binary_archive(target):
@@ -36,7 +35,7 @@ def checksums(path):
     return result
 
 
-def extract(archive, destination, names=None):
+def extract(archive, destination, target=None):
     files = set()
     with tarfile.open(archive, 'r:gz') as tar:
         for item in tar:
@@ -50,24 +49,26 @@ def extract(archive, destination, names=None):
             if not item.isfile():
                 raise ValueError(f'non-regular services archive entry: {item.name}')
             name = path.as_posix()
-            if names is not None:
-                keep = name in names or name == 'LICENSE'
-            else:
-                keep = name == 'LICENSE' or path.parts[:1] == ('recipes',)
-            if not keep:
-                if names is not None:
+            tool = target is not None and is_tool(name, target)
+            if target is not None:
+                if not tool and name != 'LICENSE':
                     raise ValueError(f'unexpected services binary archive entry: {name}')
+            elif name != 'LICENSE' and path.parts[:1] not in (('recipes',), ('docs',)):
                 continue
-            target = destination.joinpath(*path.parts)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            with target.open('xb') as output, tar.extractfile(item) as source:
+            if tool and not item.mode & 0o111 and target != 'x86_64-pc-windows-msvc':
+                raise ValueError(f'non-executable services binary archive entry: {name}')
+            output_path = destination.joinpath(*path.parts)
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            with output_path.open('xb') as output, tar.extractfile(item) as source:
                 shutil.copyfileobj(source, output)
-            target.chmod(0o755 if names is not None and name in names else item.mode & 0o755)
+            output_path.chmod(0o755 if tool else item.mode & 0o755)
             files.add(name)
-    if names is not None and files != names | {'LICENSE'}:
-        raise ValueError('missing services binaries or license')
-    if names is None and ('LICENSE' not in files or not any(n.endswith('/SKILL.md') for n in files)):
-        raise ValueError('missing services recipes or license')
+    if 'LICENSE' not in files:
+        raise ValueError('missing services license')
+    if target is not None and not (files - {'LICENSE'}):
+        raise ValueError('missing services binaries')
+    if target is None and not any(n.startswith('recipes/') and n.endswith('/SKILL.md') for n in files):
+        raise ValueError('missing services recipes')
 
 
 def stage(assets, target, destination, lock):
@@ -79,7 +80,7 @@ def stage(assets, target, destination, lock):
         with (assets / name).open('rb') as archive:
             if hashlib.file_digest(archive, 'sha256').hexdigest() != pinned[name]:
                 raise ValueError(f'services checksum mismatch: {name}')
-    extract(assets / binary, destination / 'bin', binary_names(target))
+    extract(assets / binary, destination / 'bin', target)
     extract(assets / RECIPES, destination)
 
 
@@ -98,11 +99,15 @@ def fetch(target, destination):
 
 def package_entries(payload, target, bin_prefix, resource_prefix):
     """Put tools beside Core so the existing supervised-owner PATH finds them."""
-    entries = {bin_prefix + name: payload / 'bin' / name for name in sorted(binary_names(target))}
+    entries = {bin_prefix + path.name: path for path in sorted((payload / 'bin').iterdir())
+               if is_tool(path.name, target)}
+    if not entries:
+        raise ValueError('missing staged services binaries')
     entries[resource_prefix + 'shellboy-services-LICENSE'] = payload / 'LICENSE'
-    for path in sorted((payload / 'recipes').rglob('*')):
-        if path.is_file():
-            entries[resource_prefix + path.relative_to(payload).as_posix()] = path
+    for folder in ('recipes', 'docs'):
+        for path in sorted((payload / folder).rglob('*')):
+            if path.is_file():
+                entries[resource_prefix + path.relative_to(payload).as_posix()] = path
     return entries
 
 

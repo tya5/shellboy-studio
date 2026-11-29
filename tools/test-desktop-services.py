@@ -7,7 +7,7 @@ import tarfile
 import tempfile
 import unittest
 
-from desktop_services import RECIPES, TARGETS, binary_archive, binary_names, stage
+from desktop_services import RECIPES, TARGETS, binary_archive, stage
 
 
 def archive(path, entries):
@@ -15,6 +15,7 @@ def archive(path, entries):
         for name, content in entries.items():
             member = tarfile.TarInfo(name)
             member.size = len(content)
+            member.mode = 0o755 if name.startswith("shellboy-") else 0o644
             tar.addfile(member, io.BytesIO(content))
 
 
@@ -26,9 +27,9 @@ class DesktopServices(unittest.TestCase):
             assets.mkdir()
             recipe = 'recipes/demo/SKILL.md'
             helper = 'recipes/demo/example.sh'
-            archive(assets / RECIPES, {'LICENSE': b'MIT', recipe: b'# Demo', helper: b'example'})
+            archive(assets / RECIPES, {'LICENSE': b'MIT', recipe: b'# Demo', helper: b'example', 'docs/companion.md': b'companion'})
             for target in TARGETS:
-                files = {name: target.encode() for name in binary_names(target)}
+                files = {'shellboy-new-tool' + ('.exe' if 'windows' in target else ''): target.encode()}
                 archive(assets / binary_archive(target), {'LICENSE': b'MIT', **files})
             manifest = ''.join(f'{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n' for p in sorted(assets.iterdir()))
             lock = root / 'lock'
@@ -39,12 +40,13 @@ class DesktopServices(unittest.TestCase):
                 out = root / target
                 stage(assets, target, out, lock)
                 suffix = '.exe' if 'windows' in target else ''
-                tool = out / 'bin' / f'shellboy-team{suffix}'
+                tool = out / 'bin' / f'shellboy-new-tool{suffix}'
                 self.assertEqual(tool.read_bytes(), target.encode())
                 if os.name != 'nt':
                     self.assertTrue(os.access(tool, os.X_OK))
                 self.assertEqual((out / recipe).read_bytes(), b'# Demo')
                 self.assertEqual((out / helper).read_bytes(), b'example')
+                self.assertEqual((out / 'docs/companion.md').read_bytes(), b'companion')
             rejected = root / 'rejected'
             (assets / RECIPES).write_bytes(b'corrupt')
             with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
