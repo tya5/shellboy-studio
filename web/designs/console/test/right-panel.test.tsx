@@ -754,10 +754,12 @@ describe('right panel purpose',()=>{
    };
    const {panel:owed}=await open(t('panel.tab.reply_needed'),t('panel.heading.reply_needed'),'Waiting for the child Thread');
    expect(owed.textContent).toContain('Waiting for the child Thread');
+   expect(owed.textContent).toContain('受けた依頼');
    expect(owed.querySelector('[role=img][aria-label="あなた待ち"]')).toBeNull();
    expect(owed.textContent).not.toContain('返信待ち');
    const {panel:asked}=await open(t('panel.tab.awaiting_reply'),t('panel.heading.awaiting_reply'),'Need an answer from this conversation');
    expect(asked.textContent).toContain('Need an answer from this conversation');
+   expect(asked.textContent).toContain('出した依頼');
    expect(asked.querySelector('[role=img][aria-label="あなた待ち"]')).not.toBeNull();
    const {panel:pending}=await open(t('panel.tab.work'),t('panel.pending'),t('work.textUnavailable'));
    expect(pending.textContent).toContain('受付済み');
