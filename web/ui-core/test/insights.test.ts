@@ -34,9 +34,9 @@ describe("usage sums", () => {
     expect(splitParts(parts(100, 75, 10))).toEqual({ uncached: 25, cached: 75, output: 10, inconsistent: false });
     expect(splitParts(parts(100, 150, 10))).toMatchObject({ uncached: undefined, inconsistent: true });
     expect(splitParts(parts(100, null, 10))).toMatchObject({ uncached: undefined, inconsistent: false });
-    expect(cacheRate(parts(100, 150, 10))).toBeUndefined();
-    expect(cacheRate(parts(0, 0, 0))).toBeUndefined();
-    expect(cacheRate(parts(null, 10, 0))).toBeUndefined();
+    expect(cacheRate(parts(100, 150, 10)).value).toBeUndefined();
+    expect(cacheRate(parts(0, 0, 0)).value).toBeUndefined();
+    expect(cacheRate(parts(null, 10, 0)).value).toBeUndefined();
   });
   it("effective tokens: uncached + cached x n + output x m, unknown stays unknown", () => {
     expect(effectiveTokens(parts(1000, 750, 20), WEIGHTS)).toBeCloseTo(250 + 75 + 100);
@@ -559,8 +559,8 @@ describe("what the charts draw", () => {
   const group = (key: string, f: Parameters<typeof usageItem>[1]) => readGroup(usageItem(key, f))!;
   it("a day the owner didn't return is absent, not zero", () => {
     const days = dayFacts(["2026-11-05", "2026-11-06"], new Map([["2026-11-06", group("2026-11-06", { input: 1000, cached: 750, output: 20 })]]), WEIGHTS);
-    expect(days[0]).toMatchObject({ recorded: false, uncached: undefined, effective: undefined, rate: undefined });
-    expect(days[1]).toMatchObject({ recorded: true, uncached: 250, cached: 750, output: 20, rate: 0.75 });
+    expect(days[0]).toMatchObject({ recorded: false, uncached: undefined, effective: undefined, rate: { value: undefined } });
+    expect(days[1]).toMatchObject({ recorded: true, uncached: 250, cached: 750, output: 20, rate: { value: 0.75 } });
     expect(days[1]!.effective).toBeCloseTo(425);
   });
   it("adds summary requests to effective tokens and keeps them readable apart", () => {
@@ -587,7 +587,7 @@ describe("what the charts draw", () => {
   it("marks a day whose counters have unknowns or disagree", () => {
     expect(dayFacts(["d"], new Map([["d", group("d", { input: 100, cached: 50, output: 1, unknown: 2 })]]), WEIGHTS)[0]!.incomplete).toBe(true);
     const bad = dayFacts(["d"], new Map([["d", group("d", { input: 100, cached: 150, output: 1 })]]), WEIGHTS)[0]!;
-    expect(bad).toMatchObject({ inconsistent: true, uncached: undefined, rate: undefined });
+    expect(bad).toMatchObject({ inconsistent: true, uncached: undefined, rate: { value: undefined } });
   });
   it("the period's rate comes from summed counters, never from an average of daily ratios", () => {
     const groups = new Map([
@@ -595,7 +595,7 @@ describe("what the charts draw", () => {
       ["b", group("b", { input: 9000, cached: 0, output: 0 })],
     ]);
     const t = periodTotals(groups, WEIGHTS);
-    expect(t.rate).toBeCloseTo(0.1);
+    expect(t.rate.value).toBeCloseTo(0.1);
     expect(t.days).toBe(2);
     expect(periodTotals(new Map(), WEIGHTS)).toMatchObject({ effective: undefined, days: 0 });
   });
@@ -623,13 +623,13 @@ describe("rolling Overview", () => {
 
   it("sums reported pairs, not ratios, and refuses missing or inconsistent input", () => {
     const g = (key: string, input: number | null, cached: number | null) => readGroup(usageItem(key, { input, cached, output: null }))!;
-    expect(hourlyTotals([g("a", 100, 50), g("b", 900, 250)])).toEqual({ requests: 20, uncached: 700, share: 0.3 });
-    expect(hourlyTotals([g("a", 5, 10), g("b", 900, 250)])).toEqual({ requests: 20, uncached: undefined, share: undefined });
+    expect(hourlyTotals([g("a", 100, 50), g("b", 900, 250)])).toMatchObject({ requests: 20, uncached: 700, share: 0.3 });
+    expect(hourlyTotals([g("a", 5, 10), g("b", 900, 250)])).toMatchObject({ requests: 20, uncached: undefined, share: undefined });
     expect(hourlyTotals([g("a", 10, null)]).uncached).toBeUndefined();
     expect(hourlyTotals([]).requests).toBeUndefined();
   });
 
-  it("retires a held hourly read when Overview closes, and does not restart it on a hidden Refresh", async () => {
+  it("retires a held hourly read when period charts close, and does not restart it on a hidden Refresh", async () => {
     let now = NOW;
     const { model, t, db, data } = await fixtureModel({ route: "analytics", section: "overview", nowMs: () => now });
     const hourly = () => t.calls("usage.get").filter(c => (c.args as { group_by: string }).group_by === "hour");
@@ -637,7 +637,7 @@ describe("rolling Overview", () => {
       model.insights.setRollingPeriod();
       const held = hourly().at(-1)!;
       db.answered.add(held.id);
-      model.applyRoute({ view: "analytics", section: "tokens" });
+      model.applyRoute({ view: "analytics", section: "storage" });
       expect(t.cancels()).toContain(held.id);
       now += 60_000;
       model.insights.refreshUsage();
@@ -915,7 +915,7 @@ describe("rolling Overview", () => {
     expect(rolling.displayed.peek()?.selection?.key).toBe(newHour.key);
     model.insights.setPeriod(1);
     await settle(t, db);
-    expect([...t.calls("usage.get")].reverse().find(c => (c.args as { group_by?: string }).group_by === "day")?.args).toMatchObject({ group_by: "day", since: periodOf(1, now, 540).since });
+    expect([...t.calls("usage.get")].reverse().find(c => (c.args as { group_by?: string }).group_by === "hour")?.args).toMatchObject({ group_by: "hour", since: periodOf(1, now, 540).since });
     expect(rolling.displayed.peek()).toBeUndefined();
     model.dispose();
   });

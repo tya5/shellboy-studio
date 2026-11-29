@@ -1,3 +1,4 @@
+import { ANALYTICS_NOW, analyticsPeriodFixture } from "../../../ui-core/test/analytics-period-fixture";
 import { pendingReply } from "../../../data/test/harness";
 import type { Signal } from "@preact/signals-core";
 // @vitest-environment happy-dom
@@ -837,10 +838,10 @@ describe("Recorded usage (#118)", () => {
     const r = await info();
     try { expect(r.panel).not.toBeNull(); expect(text(r.panel)).toContain("123"); } finally { dispose(r); }
   });
-  it("does not claim an exact cached share across different request sets", async () => {
+  it("shows the cache rate of known pairs and the excluded request count", async () => {
     const g = group("lead", 200); g.cache.unknown_pair_count = 1; g.model_attempts.completed!.cached_tokens.unknown_count = 1;
     const r = await byThread([g]);
-    try { const row = r.el.querySelector("tbody tr")!; expect(text(row)).not.toContain("20%"); expect(text(row)).toContain("No value"); } finally { dispose(r); }
+    try { const row = r.el.querySelector("tbody tr")!; expect(text(row)).toContain("20%"); expect(text(row)).toContain(r.model.t.value("usage.excluded", { n: 1 })); expect(text(row)).not.toContain("No value"); } finally { dispose(r); }
   });
   it("shows separate summary tokens in both Thread Info and By Thread", async () => {
     const r = await info();
@@ -933,8 +934,8 @@ describe("Recorded usage (#118)", () => {
     } });
     try {
       const stats = draw(r.model).querySelector(".stats")!;
-      expect(text(stats)).toMatch(/Summary cost\s*At least 47/);
-      expect(text(stats)).toMatch(/Effective tokens\s*At least 147/);
+      expect(text(stats)).toMatch(/Summary cost\s*At least 96/);
+      expect(text(stats)).toMatch(/Effective tokens\s*At least 196/);
     } finally { dispose(r); }
   });
   it("ranks a heavy Thread by the same safe lower bound it displays, with independent row actions", async () => {
@@ -984,6 +985,49 @@ describe("Recorded usage (#118)", () => {
       expect(r.t.calls("usage.get")).toHaveLength(before);
     } finally { dispose(r); }
   });
+  it("shows hourly or daily known usage and keeps the same Overview totals across periods", async () => {
+    const r = await fixtureModel({ route: "analytics", section: "overview", nowMs: () => ANALYTICS_NOW, configure: analyticsPeriodFixture });
+    try {
+      const el = draw(r.model);
+      const t = r.model.t.value;
+      const click = async (name: string) => { await act(async () => { choose(el, name)!.click(); await settle(r.t, r.db); }); };
+      const go = async (section: AnalyticsSection) => { await act(async () => { r.model.applyRoute({ view: "analytics", section }); await settle(r.t, r.db); }); };
+      const tables = () => [...el.querySelectorAll("table")];
+      const table = (name: string) => tables().find(table => table.caption?.textContent === name);
+      const rows = (name: string) => [...(table(name)?.querySelectorAll<HTMLTableRowElement>("tbody tr") ?? [])];
+      const stat = (name: string) => [...el.querySelectorAll('[role="group"][aria-labelledby]')].find(group => el.querySelector(`#${group.getAttribute("aria-labelledby")}`)?.textContent === name);
+      const totalNames = ["stat.effective", "stat.cacheRate", "stat.summary", "stat.compactions"] as const;
+      for (const period of [t("analytics.hours24"), t("analytics.days", { n: 7 }), t("analytics.today")]) {
+        const multiDay = period === t("analytics.days", { n: 7 });
+        const prefix = multiDay ? "chart" : "chart.hour";
+        const bucketCount = multiDay ? 7 : period === t("analytics.today") ? 20 : 24;
+        await go("overview");
+        await click(period);
+        for (const name of totalNames) {
+          expect(stat(t(name))).toBeDefined();
+          expect(text(stat(t(name))!)).not.toContain(t("analytics.noValue"));
+        }
+        expect(text(stat(t("stat.cacheRate"))!)).toMatch(/\d+%/);
+        expect(text(stat(t("stat.cacheRate"))!)).toContain(t("usage.excluded", { n: 1 }));
+        expect(rows(t(`${prefix}.effective`))).toHaveLength(bucketCount);
+        await go("tokens");
+        const tokenRows = rows(t(`${prefix}.daily`));
+        expect(tokenRows).toHaveLength(bucketCount);
+        if (period === t("analytics.today")) expect(text(tokenRows[0]!.cells[0]!)).toContain("T00:00:00");
+        const partialRow = tokenRows.find(row => text(row).includes(t("usage.excluded", { n: 1 })));
+        expect(partialRow).toBeDefined();
+        expect(text(partialRow!)).not.toContain(t("analytics.noValue"));
+        await go("compaction");
+        expect(rows(t(`${prefix}.events`))).toHaveLength(bucketCount);
+        expect(rows(t(`${prefix}.summary`)).some(row => text(row.cells[1]!) !== t("analytics.noValue"))).toBe(true);
+        await go("threads");
+        const ranked = rows(t("ranking.excluding"));
+        expect(ranked).toHaveLength(2);
+        expect(ranked.some(row => text(row).includes(t("usage.excluded", { n: 1 })))).toBe(true);
+        expect(text(el)).not.toContain(t("ranking.unavailable"));
+      }
+    } finally { dispose(r); }
+  });
   it("shows the shared rolling window through the Analytics navigation and updates it on a hint", async () => {
     const start = Date.parse("2026-11-07T10:20:00Z");
     const hinted = "2026-11-07T11:20:00.000Z";
@@ -996,7 +1040,7 @@ describe("Recorded usage (#118)", () => {
         const rolling = Date.parse(until) - Date.parse(since) === 86_400_000;
         const count = until === hinted ? 13 : 7;
         const parts = { input: count === 13 ? 3000 : 2000, cached: 1000, output: 20 };
-        if (group_by === "hour") return { ok: true, result: usagePage(rolling ? [usageItem("2026-11-07T18:00:00+09:00", { ...parts, count })] : []) };
+        if (group_by === "hour") return { ok: true, result: usagePage(rolling ? [usageItem("2026-11-07T18:00:00+09:00", { ...parts, count, compactions: 1, summary: [4000, 3000, 1] })] : []) };
         if (group_by === "thread") return { ok: true, result: usagePage([usageItem("lead", { ...parts, input: rolling ? 2000 : 800000 })]) };
         if (group_by !== "day") return answer(call);
         const items = [usageItem("2026-11-07", { ...parts, summary: [4000, rolling ? 3000 : 1000, 1] })];
@@ -1043,21 +1087,20 @@ describe("Recorded usage (#118)", () => {
       await click(hours);
       expect(hourly()).toEqual(["7"]);
       await go("tokens");
-      expect(daily("2026-11-07")).toContain("1k");
-      expect(daily("2026-11-05")).toBeUndefined();
+      expect(cells(t("chart.hour.daily"), label => label.startsWith("2026-11-07T18:00"))).toContain("1k");
       await click(days);
       expect(daily("2026-11-05")).toContain("750k");
       await click(hours);
-      expect(daily("2026-11-05")).toBeUndefined();
+      expect(cells(t("chart.hour.daily"), label => label.startsWith("2026-11-07T18:00"))).toContain("1k");
       now += 3_600_000;
       await act(async () => { r.t.push({ t: "resync" }); await settle(r.t, r.db); });
-      expect(daily("2026-11-07")).toContain("2k");
+      expect(cells(t("chart.hour.daily"), label => label.startsWith("2026-11-07T18:00"))).toContain("2k");
       now += 3_600_000; // Merely reopening Overview must not recapture at this time.
       await go("overview");
       expect(hourly()).toEqual(["13"]);
       await go("compaction");
       const summary = () => cells(t("chart.summary"), label => label === "2026-11-07");
-      expect(summary()).toContain("3k");
+      expect(cells(t("chart.hour.summary"), label => label.startsWith("2026-11-07T18:00"))).toContain("3k");
       await click(days);
       expect(summary()).toContain("1k");
       await go("threads");

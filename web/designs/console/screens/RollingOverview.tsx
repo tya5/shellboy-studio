@@ -44,8 +44,8 @@ export function RollingOverview({ context }: { context: DesignContext }) {
     return group ? [group] : [];
   })) : undefined;
   const requestsDelta = baseline ? usageChange(totals.requests, baseline.requests) : undefined;
-  const inputDelta = baseline ? usageChange(totals.uncached, baseline.uncached) : undefined;
-  const cacheDelta = totals.share === undefined || baseline?.share === undefined ? undefined : (totals.share - baseline.share) * 100;
+  const inputDelta = baseline && !baseline.excluded && !totals.excluded ? usageChange(totals.uncached, baseline.uncached) : undefined;
+  const cacheDelta = totals.excluded || baseline?.excluded || totals.share === undefined || baseline?.share === undefined ? undefined : (totals.share - baseline.share) * 100;
   const signed = (n: number, style: "percent" | "decimal") => n.toLocaleString(model.lang.value, { style, maximumFractionDigits: 1, signDisplay: "exceptZero" });
   const changeLabel = ({ difference, ratio }: NonNullable<ReturnType<typeof usageChange>>) =>
     `${signed(difference, "decimal")} (${ratio === undefined ? t("analytics.percentUnavailable") : signed(ratio, "percent")})`;
@@ -90,11 +90,11 @@ export function RollingOverview({ context }: { context: DesignContext }) {
       <summary>{t("analytics.details")}</summary>
       {t("common.source", { source: "" })}<code>usage.get group_by=hour</code>
     </Disclosure>
-    <div class="stats">
+    {comparing ? <div class="stats">
       <Stat label={t("analytics.requests")} value={count(totals.requests)} note={deltaNote(baseline?.requests, requestsDelta)} />
-      <Stat label={t("analytics.uncachedInput")} value={display(cutIncomplete ? undefined : totals.uncached)} note={deltaNote(baseline?.uncached, inputDelta)} />
-      <Stat label={t("analytics.pairedCache")} value={cutIncomplete || totals.share === undefined ? t("analytics.noValue") : totals.share.toLocaleString(model.lang.value, { style: "percent", maximumFractionDigits: 1 })} note={<>{cacheDelta === undefined ? null : <div>{t("analytics.periodPrevious")}: {baseline?.share?.toLocaleString(model.lang.value, { style: "percent", maximumFractionDigits: 1 })} · {t("analytics.changePoints", { value: signed(cacheDelta, "decimal") })}</div>}{t("analytics.reportedPairs")}</>} />
-    </div>
+      <Stat label={t("analytics.uncachedInput")} value={count(totals.uncached === undefined ? undefined : totals.uncached)} note={totals.excluded ? t("usage.excluded", { n: totals.excluded }) : deltaNote(baseline?.uncached, inputDelta)} />
+      <Stat label={t("analytics.pairedCache")} value={cutIncomplete || totals.share === undefined ? t("analytics.noValue") : totals.share.toLocaleString(model.lang.value, { style: "percent", maximumFractionDigits: 1 })} note={<>{cacheDelta === undefined ? null : <div>{t("analytics.periodPrevious")}: {baseline?.share?.toLocaleString(model.lang.value, { style: "percent", maximumFractionDigits: 1 })} · {t("analytics.changePoints", { value: signed(cacheDelta, "decimal") })}</div>}{totals.excluded ? t("usage.excluded", { n: totals.excluded }) : t("analytics.reportedPairs")}</>} />
+    </div> : null}
     <Chart kind="columns" whole title={t("analytics.hourlyRequests")} ariaSummary={t("analytics.hourlyRequests")}
       series={[{ id: "requests", label: t("analytics.requests"), tone: "neutral" }]} format={n => display(n)}
       points={facts.map(h => ({ key: h.key, label: h.label, detail: detail(h), values: { requests: h.value }, note: [h.partial && t("analytics.partialHour"), cutIncomplete && h.value !== undefined && t("usage.unfinished")].filter(Boolean).join(" · ") }))}

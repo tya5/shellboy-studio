@@ -1,7 +1,7 @@
 // Usage facts as the owner measured them, from `usage.get`. A sum the owner doesn't know is
 // absent here; nothing is estimated. Field shapes observed on the pinned revision.
 import type { ThreadDetails } from "../../data/src";
-import { cacheRate, readTokenParts, terminalUsage, type TokenParts } from "./analytics";
+import { usageCache, readTokenParts, terminalUsage, type TokenParts } from "./analytics";
 
 const obj = (v: unknown): Record<string, unknown> | undefined =>
   typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
@@ -32,6 +32,7 @@ export function contextFacts(d: ThreadDetails | undefined): ContextFacts | undef
 export interface UsageFacts {
   attempts: number;
   conversation: TokenParts;
+  cacheExcluded: number;
   cachedPercent: number | undefined;
   scopeIncomplete: boolean;
   summary: { parts: TokenParts; requests: number | undefined; incomplete: boolean } | undefined;
@@ -41,12 +42,13 @@ export function usageFacts(d: Record<string, unknown> | undefined): UsageFacts |
   if (!obj(d?.model_attempts) && !obj(d?.compaction)) return undefined;
   const { conversation, requests } = terminalUsage(d?.model_attempts);
   const scopeIncomplete = obj(d?.coverage)?.scope_complete === false;
-  const rate = scopeIncomplete ? undefined : cacheRate(conversation);
+  const rate = usageCache(conversation, d?.cache);
   const summary = obj(d?.compaction);
   return {
     attempts: requests,
     conversation,
-    cachedPercent: rate === undefined ? undefined : Math.round(rate * 100),
+    cacheExcluded: rate.excluded,
+    cachedPercent: rate.value === undefined ? undefined : Math.round(rate.value * 100),
     scopeIncomplete,
     summary: summary ? { parts: readTokenParts(summary), requests: num(summary.requests), incomplete: scopeIncomplete || (num(summary.malformed_records) ?? 0) > 0 } : undefined,
   };

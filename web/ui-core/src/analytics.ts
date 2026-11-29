@@ -76,11 +76,47 @@ export function effectiveTokens(p: TokenParts, w: Weights): number | undefined {
   return s.uncached + s.cached * w.cached + s.output * w.output;
 }
 
-/** A full-scope ratio requires complete, consistent input/cache pairs. */
-export function cacheRate(p: TokenParts, unknownPairs = 0): number | undefined {
-  const input = p.input.known;
-  const cached = p.cached.known;
-  return input === undefined || cached === undefined || input <= 0 || cached < 0 || cached > input || p.input.unknown > 0 || p.cached.unknown > 0 || p.input.overflow || p.cached.overflow || unknownPairs > 0 ? undefined : cached / input;
+/** Keep a known contribution separate from the number of requests it leaves out. */
+function knownUsage(value: number | undefined, ...unknown: number[]) {
+  return { value: value !== undefined && Number.isFinite(value) ? value : undefined, excluded: Math.max(0, ...unknown) };
+}
+
+interface CachePairs { input: bigint; cached: bigint; count: number; excluded: number; inconsistent: boolean }
+
+function readCachePairs(value: unknown): CachePairs | undefined {
+  const cache = obj(value);
+  const input = str(cache?.paired_input_tokens);
+  const cached = str(cache?.paired_cached_tokens);
+  const excluded = num(cache?.unknown_pair_count);
+  const count = num(cache?.paired_count);
+  if (count === undefined || input === undefined || cached === undefined || !/^\d{1,39}$/.test(input) || !/^\d{1,39}$/.test(cached) || excluded === undefined) return;
+  return { input: BigInt(input), cached: BigInt(cached), count, excluded, inconsistent: BigInt(cached) > BigInt(input) };
+}
+
+function pairedUsage(p: TokenParts, excluded = 0, pairs?: CachePairs) {
+  const missing = knownUsage(undefined, excluded, pairs?.excluded ?? 0, p.input.unknown, p.cached.unknown).excluded;
+  if (pairs && !pairs.count) return { input: undefined, cached: undefined, excluded: missing };
+  if (pairs) return { input: Number(pairs.input), cached: Number(pairs.cached), excluded: missing };
+  return { input: missing ? undefined : p.input.known, cached: missing ? undefined : p.cached.known, excluded: missing };
+}
+
+/** The denominator is the input of the very same requests as the numerator. */
+export function cacheRate(p: TokenParts, excluded = 0, pairs?: CachePairs) {
+  const pair = pairedUsage(p, excluded, pairs);
+  const { input, cached } = pair;
+  return knownUsage(!pairs?.inconsistent && input !== undefined && cached !== undefined && input > 0 && cached >= 0 && cached <= input ? cached / input : undefined, pair.excluded);
+}
+
+export function usageCache(p: TokenParts, cache: unknown) {
+  return cacheRate(p, num(obj(cache)?.unknown_pair_count), readCachePairs(cache));
+}
+
+function knownSplit(p: TokenParts, excluded = 0, pairs?: CachePairs) {
+  const pair = pairedUsage(p, excluded, pairs);
+  const uncached = pairs ? pairs.count && !pairs.inconsistent ? Number(pairs.input - pairs.cached) : undefined
+    : pair.input !== undefined && pair.cached !== undefined && pair.cached <= pair.input ? pair.input - pair.cached : undefined;
+  return { ...knownUsage(uncached, pair.excluded), cached: p.cached.known, output: p.output.known,
+    inconsistent: !!pairs?.inconsistent || (pair.input !== undefined && pair.cached !== undefined && pair.cached > pair.input) };
 }
 
 export interface UsageGroup {
@@ -100,6 +136,7 @@ export interface UsageGroup {
   inputMax: number | undefined;
   /** Terminal requests without a cached/input pair. */
   unknownPairs: number;
+  cachePairs?: CachePairs;
 }
 
 const TERMINAL = ["completed", "failed", "incomplete"];
@@ -143,11 +180,14 @@ export function readGroup(item: unknown): UsageGroup | undefined {
     inputMeanSum: (num(perRequest.mean) ?? 0) * inputKnown,
     inputMax: num(perRequest.max),
     unknownPairs: num(obj(it.cache)?.unknown_pair_count) ?? 0,
+    cachePairs: readCachePairs(it.cache),
   };
 }
 
 /** The same group can recur in several scan windows; counters add, percentiles and ratios don't. */
 export function mergeGroups(a: UsageGroup, b: UsageGroup): UsageGroup {
+  const aPairs = a.cachePairs;
+  const bPairs = b.cachePairs;
   return {
     key: a.key,
     conversation: addParts(a.conversation, b.conversation),
@@ -161,6 +201,7 @@ export function mergeGroups(a: UsageGroup, b: UsageGroup): UsageGroup {
     inputMeanSum: a.inputMeanSum + b.inputMeanSum,
     inputMax: a.inputMax === undefined ? b.inputMax : b.inputMax === undefined ? a.inputMax : Math.max(a.inputMax, b.inputMax),
     unknownPairs: a.unknownPairs + b.unknownPairs,
+    cachePairs: aPairs && bPairs ? { input: aPairs.input + bPairs.input, cached: aPairs.cached + bPairs.cached, count: aPairs.count + bPairs.count, inconsistent: aPairs.inconsistent || bPairs.inconsistent, excluded: aPairs.excluded + bPairs.excluded } : !a.requests ? bPairs : !b.requests ? aPairs : undefined,
   };
 }
 
@@ -226,6 +267,11 @@ export interface Period {
   offsetMinutes: number;
   /** Every calendar day of the period, oldest first. */
   dayKeys: string[];
+}
+
+/** The stored days preference does not change the length of a rolling selection. */
+export function periodBucket(period: Pick<Period, "days"> & { kind: "days" | "rolling" }): "hour" | "day" {
+  return period.kind === "rolling" || period.days === 1 ? "hour" : "day";
 }
 
 /** From the start of the first calendar day to now, in the reader's offset. Always within the owner's 31 days. */
@@ -315,32 +361,31 @@ export interface DayFacts {
   effective: number | undefined;
   effectiveLowerBound: boolean;
   summaryEffective: number | undefined;
-  rate: number | undefined;
+  rate: ReturnType<typeof cacheRate>;
   compactions: number;
   requests: number;
   /** Some records had no value, so sums are lower bounds. */
   incomplete: boolean;
+  excluded: number;
   /** A provider reported more cached than input; the split isn't drawn. */
   inconsistent: boolean;
 }
 
-function effectiveBound(p: TokenParts, w: Weights, requests: number, unpaired = false) {
-  if (requests === 0) return { value: 0, lowerBound: false };
-  const exact = unpaired ? undefined : effectiveTokens(p, w);
-  if (exact !== undefined && Number.isFinite(exact)) return { value: exact, lowerBound: false };
+function effectiveBound(p: TokenParts, w: Weights, requests: number, excluded = 0, pairs?: CachePairs) {
+  const split = knownSplit(p, excluded, pairs);
   const { input, cached, output } = p;
-  if (![input, cached, output].some(sum => sum.known !== undefined)) return { value: undefined, lowerBound: true };
-  // Without a reliable split, charge known cached input at its weight and remaining known input
-  // at the cheaper weight. Unknown output contributes nothing to this floor.
-  const c = cached.known ?? 0;
-  const value = c * w.cached + Math.max(0, (input.known ?? 0) - c) * Math.min(1, w.cached) + (output.known ?? 0) * w.output;
-  return { value: Number.isFinite(value) ? value : undefined, lowerBound: true };
+  const unweightedInput = split.value ?? (input.known === undefined ? undefined : Math.max(0, input.known - (cached.known ?? 0)) * Math.min(1, w.cached));
+  const values = [unweightedInput, cached.known, output.known];
+  const value = values.some(n => n !== undefined) ? (unweightedInput ?? 0) + (cached.known ?? 0) * w.cached + (output.known ?? 0) * w.output : undefined;
+  const known = knownUsage(value, split.excluded, output.unknown);
+  return { value: requests ? known.value : undefined, excluded: known.excluded,
+    lowerBound: requests > 0 && (known.excluded > 0 || values.some(n => n === undefined) || partsIncomplete(p)) };
 }
 
 function combineEffective(parts: readonly ReturnType<typeof effectiveBound>[]) {
   const values = parts.flatMap(part => part.value === undefined ? [] : [part.value]);
   const value = values.reduce((sum, n) => sum + n, 0);
-  return { value: values.length && Number.isFinite(value) ? value : undefined, lowerBound: parts.some(part => part.lowerBound) };
+  return { value: values.length && Number.isFinite(value) ? value : undefined, lowerBound: parts.some(part => part.lowerBound), excluded: parts.reduce((sum, part) => sum + part.excluded, 0) };
 }
 
 function summaryEffectiveOf(g: UsageGroup, w: Weights) {
@@ -349,7 +394,7 @@ function summaryEffectiveOf(g: UsageGroup, w: Weights) {
 
 export function groupEffective(g: UsageGroup, w: Weights) {
   return combineEffective([
-    effectiveBound(g.conversation, w, g.requests, g.unknownPairs > 0),
+    effectiveBound(g.conversation, w, g.requests, g.unknownPairs, g.cachePairs),
     summaryEffectiveOf(g, w),
   ]);
 }
@@ -360,26 +405,27 @@ export const groupIncomplete = (g: UsageGroup): boolean =>
 export function dayFacts(dayKeys: readonly string[], groups: ReadonlyMap<string, UsageGroup>, w: Weights): DayFacts[] {
   return dayKeys.map((key) => {
     const g = groups.get(key);
-    if (!g) return { key, recorded: false, uncached: undefined, cached: undefined, output: undefined, summaryUncached: undefined, summaryCached: undefined, summaryOutput: undefined, effective: undefined, effectiveLowerBound: false, summaryEffective: undefined, rate: undefined, compactions: 0, requests: 0, incomplete: false, inconsistent: false };
-    const c = splitParts(g.conversation);
-    const s = splitParts(g.summary);
+    if (!g) return { key, recorded: false, uncached: undefined, cached: undefined, output: undefined, summaryUncached: undefined, summaryCached: undefined, summaryOutput: undefined, effective: undefined, effectiveLowerBound: false, summaryEffective: undefined, rate: knownUsage(undefined), compactions: 0, requests: 0, incomplete: false, excluded: 0, inconsistent: false };
+    const c = knownSplit(g.conversation, g.unknownPairs, g.cachePairs);
+    const s = knownSplit(g.summary);
     const effective = groupEffective(g, w);
     return {
       key,
       recorded: true,
-      uncached: c.uncached,
+      uncached: c.value,
       cached: c.cached,
       output: c.output,
-      summaryUncached: s.uncached,
+      summaryUncached: s.value,
       summaryCached: s.cached,
       summaryOutput: s.output,
       effective: effective.value,
       effectiveLowerBound: effective.lowerBound,
-      summaryEffective: summaryEffectiveOf(g, w).value,
-      rate: cacheRate(g.conversation, g.unknownPairs),
+      summaryEffective: g.summaryRequests ? summaryEffectiveOf(g, w).value : 0,
+      rate: cacheRate(g.conversation, g.unknownPairs, g.cachePairs),
       compactions: g.compactions,
       requests: g.requests,
       incomplete: groupIncomplete(g),
+      excluded: effective.excluded,
       inconsistent: c.inconsistent || s.inconsistent,
     };
   });
@@ -390,18 +436,19 @@ export interface PeriodTotals {
   effectiveLowerBound: boolean;
   summaryEffective: number | undefined;
   summaryEffectiveLowerBound: boolean;
-  rate: number | undefined;
+  rate: ReturnType<typeof cacheRate>;
   compactions: number;
   summaryRequests: number;
   requests: number;
   incomplete: boolean;
+  excluded: number;
   days: number;
 }
 
 export function periodTotals(groups: ReadonlyMap<string, UsageGroup>, w: Weights): PeriodTotals {
   const all = [...groups.values()];
   const total = totalGroups(all);
-  if (!total) return { effective: undefined, effectiveLowerBound: false, summaryEffective: undefined, summaryEffectiveLowerBound: false, rate: undefined, compactions: 0, summaryRequests: 0, requests: 0, incomplete: false, days: 0 };
+  if (!total) return { effective: undefined, effectiveLowerBound: false, summaryEffective: undefined, summaryEffectiveLowerBound: false, rate: knownUsage(undefined), compactions: 0, summaryRequests: 0, requests: 0, incomplete: false, excluded: 0, days: 0 };
   const effective = combineEffective(all.map(group => groupEffective(group, w)));
   const summary = combineEffective(all.map(group => summaryEffectiveOf(group, w)));
   return {
@@ -409,27 +456,27 @@ export function periodTotals(groups: ReadonlyMap<string, UsageGroup>, w: Weights
     effectiveLowerBound: effective.lowerBound,
     summaryEffective: summary.value,
     summaryEffectiveLowerBound: summary.lowerBound,
-    rate: cacheRate(total.conversation, total.unknownPairs),
+    rate: cacheRate(total.conversation, total.unknownPairs, total.cachePairs),
     compactions: total.compactions,
     summaryRequests: total.summaryRequests,
     requests: total.requests,
     incomplete: all.some(groupIncomplete),
+    excluded: effective.excluded,
     days: all.length,
   };
 }
 
 /** Raw token parts without overlaps. Unknown counters are not zero. */
-export function rankingParts(group: UsageGroup): readonly [number | undefined, number | undefined, number | undefined] {
-  const exact = (s: Sum) => s.unknown === 0 && !s.overflow && s.known !== undefined && s.known >= 0 ? s.known : undefined;
-  const add = (a: number | undefined, b: number | undefined) =>
-    a !== undefined && b !== undefined && Number.isSafeInteger(a + b) ? a + b : undefined;
-  const { conversation, summary } = group;
-  const input = exact(conversation.input);
-  const cached = exact(conversation.cached);
-  const pair = input !== undefined && cached !== undefined && cached <= input && group.unknownPairs === 0;
-  return [group.requests === 0 ? 0 : pair ? add(input - cached, exact(conversation.output)) : undefined,
-    group.requests === 0 ? 0 : pair ? cached : undefined,
-    group.summaryRequests === 0 ? 0 : add(exact(summary.input), exact(summary.output))];
+export function rankingParts(group: UsageGroup) {
+  const c = knownSplit(group.conversation, group.unknownPairs, group.cachePairs);
+  const s = group.summary;
+  const sum = (a: number | undefined, b: number | undefined) => {
+    const n = (a ?? 0) + (b ?? 0);
+    return (a !== undefined || b !== undefined) && Number.isSafeInteger(n) ? n : undefined;
+  };
+  return [knownUsage(group.requests ? sum(c.value, c.output) : 0, c.excluded, group.conversation.output.unknown),
+    knownUsage(group.requests ? c.cached : 0, group.conversation.cached.unknown),
+    knownUsage(group.summaryRequests ? sum(s.input.known, s.output.known) : 0, s.input.unknown, s.output.unknown)] as const;
 }
 
 const HOUR_MS = 3_600_000;
@@ -471,17 +518,9 @@ export function rollingUsagePeriod(untilMs: number, offsetMinutes: number, days:
 
 export function hourlyTotals(groups: readonly UsageGroup[]) {
   const total = totalGroups(groups);
-  const hasPair = (g: UsageGroup) => {
-    const { input, cached } = g.conversation;
-    return input.known !== undefined && cached.known !== undefined && cached.known >= 0 && cached.known <= input.known &&
-      !input.unknown && !cached.unknown && !input.overflow && !cached.overflow && g.unknownPairs === 0;
-  };
-  const input = total?.conversation.input;
-  const cached = total?.conversation.cached;
-  const uncached = total && input?.known !== undefined && cached?.known !== undefined && hasPair(total) &&
-    groups.every(g => !g.requests || hasPair(g)) ? input.known - cached.known : undefined;
+  const split = total && knownSplit(total.conversation, total.unknownPairs, total.cachePairs);
   return { requests: total && Number.isSafeInteger(total.requests) ? total.requests : undefined,
-    uncached, share: total && uncached !== undefined ? cacheRate(total.conversation, total.unknownPairs) : undefined };
+    uncached: split?.value, share: total && cacheRate(total.conversation, total.unknownPairs, total.cachePairs).value, excluded: split?.excluded ?? 0 };
 }
 
 /** Exact change needs a reported pair; only the relative change needs a nonzero baseline. */
