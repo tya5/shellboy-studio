@@ -2,6 +2,7 @@
 // Studio #167 (Core #437): running shells in Activity say Foreground or Background from the typed
 // `foreground` fact on shell.list only, and the foreground row shows its exact-execution Background action.
 import "@preact/signals";
+import { useState } from "preact/hooks";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it } from "vitest";
@@ -20,7 +21,7 @@ afterEach(() => {
 const started = "2026-11-07T10:20:00Z";
 const work = (id: string) => ({ kind: "shell", id: `work-${id}`, thread_id: "lead", run_id: "run-1", execution_id: id, state: "running", turn_id: "turn-1", started_at: started });
 
-async function open(lang: Lang = "en") {
+async function open(lang: Lang = "en", phone = false) {
   const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["history.window"], lang, configure(db) {
     db.details.lead = details("lead", { run_id: "run-1", turn_id: "turn-1" });
     db.work.lead = [work("exec-fg"), work("exec-bg"), work("exec-unknown")];
@@ -32,7 +33,11 @@ async function open(lang: Lang = "en") {
   } });
   host = document.createElement("div");
   document.body.append(host);
-  await act(async () => { render(<Conversation model={f.model} />, host!); await settle(f.t, f.db); });
+  const View = () => {
+    const [opened, setOpened] = useState(false);
+    return <><style>{phone ? "[data-panel-root]:not([data-phone-panel]){display:none}" : ""}</style><Conversation model={f.model} phonePanel={opened} onOpenPhonePanel={() => setOpened(true)} onClosePhonePanel={() => setOpened(false)} /></>;
+  };
+  await act(async () => { render(<View />, host!); await settle(f.t, f.db); });
   return f;
 }
 
@@ -104,12 +109,11 @@ it("uses the Japanese words 前面 and 裏", async () => {
 });
 
 it("links a held own message to the exact Activity shell and clears the line after Background", async () => {
-  const f = await open();
+  const f = await open("en", true);
   try {
-    f.db.work.lead = [work("exec-fg")];
-    f.db.shells.lead = f.db.shells.lead!.filter(shell => shell.execution_id === "exec-fg");
+    f.db.work.lead = [work("exec-bg"), work("exec-fg")];
     let sequence = 0;
-    let blocker = { kind: "foreground_shell", execution_id: "exec-fg" };
+    let blocker = { kind: "response_generation", execution_id: "exec-fg" };
     const respond = f.db.answer.bind(f.db);
     f.db.answer = call => {
       const response = respond(call);
@@ -129,19 +133,42 @@ it("links a held own message to the exact Activity shell and clears the line aft
       await settle(f.t, f.db);
     });
     const pending = () => host!.querySelector('[data-pending-own-message]')!;
+    expect(pending().textContent).not.toContain("Waiting for the shell to finish");
+    blocker = { kind: "foreground_shell", execution_id: "exec-fg" };
+    const hint = () => f.t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
+    await act(async () => { hint(); await settle(f.t, f.db); });
     expect(pending().textContent).toContain("Waiting for the shell to finish");
     const link = [...pending().querySelectorAll('button')].find(button => button.textContent === "Open shell in Activity")!;
     await act(async () => { link.click(); await settle(f.t, f.db); });
-    const detail = host!.querySelector('[data-panel-detail]')!;
+    const sheet = host!.querySelector<HTMLDialogElement>('dialog[open]')!;
+    const detail = sheet.querySelector('[data-panel-detail]')!;
     expect(detail.textContent).toContain("cargo build");
     expect(f.t.calls("shell.read").at(-1)?.args).toMatchObject({ execution_id: "exec-fg" });
-    await act(async () => { visibleButtons("exec-fg")[0]!.click(); await settle(f.t, f.db); });
+    const back = sheet.querySelector<HTMLButtonElement>('button[data-panel-back]')!;
+    expect(document.activeElement).toBe(sheet.querySelector(".work-sheet-head button"));
+    await act(async () => { back.click(); await settle(f.t, f.db); });
+    const target = sheet.querySelector<HTMLButtonElement>('[data-panel-row-id="exec-fg"] .panel-list-main')!;
+    expect(document.activeElement).toBe(target);
+    const action = [...target.parentElement!.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent?.trim() === f.model.t.value('action.shellBackground'))!;
+    await act(async () => { action.click(); await flush(8); await settle(f.t, f.db); });
     expect(f.t.calls("shell.background").at(-1)?.args).toEqual({ execution_id: "exec-fg" });
-    // Even if an independent window still reports the hold, the flag must agree.
-    await confirmBackground(f);
+    // A held authoritative shell read must not let the new window join an old foreground flag.
+    f.db.shells.lead = f.db.shells.lead!.map(shell => shell.execution_id === "exec-fg" ? { ...shell, foreground: false } : shell);
+    const prior = f.t.calls('shell.list').length;
+    let delayed: ReturnType<typeof f.t.calls>[number] | undefined;
+    await act(async () => {
+      hint();
+      for (let i = 0; i < 12 && !delayed; i++) {
+        await flush();
+        delayed = f.t.calls('shell.list')[prior];
+      }
+      if (delayed) f.db.answered.add(delayed.id);
+      await settle(f.t, f.db);
+    });
+    expect(delayed).toBeDefined();
     expect(pending().textContent).not.toContain("Waiting for the shell to finish");
-    blocker = { kind: "response_generation", execution_id: "exec-fg" };
-    await confirmBackground(f);
-    expect(pending().querySelector('.nav-link')).toBeNull();
+    await act(async () => { const result = f.db.answer(delayed!); if (!result.ok) throw new Error(result.code); f.t.ok(delayed!.id, result.result); await settle(f.t, f.db); });
+    expect(pending().querySelector('.btn-panel-link')).toBeNull();
+    expect(sheet.querySelector('[data-panel-row-id="exec-fg"]')?.textContent).toContain('Background');
   } finally { f.model.dispose(); f.data.stop(); }
 });

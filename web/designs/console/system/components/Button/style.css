@@ -12,4 +12,5 @@
 }
 
 /* An in-panel navigation target cannot be represented by a URL. */
-.btn-ghost.nav-link{color:var(--accent);background:transparent;border:0;padding-inline:0;font:inherit}
+.btn-ghost.btn-panel-link{color:var(--accent)}
+.btn-panel-link:hover,.btn-panel-link:focus-visible{text-decoration:underline}
