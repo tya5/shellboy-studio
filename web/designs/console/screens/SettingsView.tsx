@@ -90,6 +90,7 @@ export function SettingsView({ context }: { context: DesignContext }) {
         return <>
           <SettingsShare model={model} settingId={search("connections.share", "share.title", ["share.intro"]).settingId} />
           <Section settingId={search("connections.add", "setup.add", ["setup.intro"]).settingId} title={t("setup.open")} sub={t("setup.intro")}><div class="setup-actions"><a class="nav-link" href={formatRoute({ view: "setup" })} onClick={() => model.setup.beginAdd()}>{t("setup.add")}</a></div></Section>
+          <ConfigPanel model={model} />
           {canEdit && facts && !model.config.read.value.error ? connectionCards(model, search) : null}
         </>;
       case "compaction":
@@ -153,7 +154,7 @@ export function SettingsView({ context }: { context: DesignContext }) {
   const groupFor = (s: SettingsSection) => s === "general" || s === "connections" ? t("set.group.start") : s === "compaction" || s === "index" || s === "agent" ? t("set.group.agent") : s === "appearance" ? t("set.group.display") : s === "storage" ? t("set.group.data") : t("set.group.app");
   return <SubView title={t("set.title")} close={{ href: formatRoute({ view: "conversation", threadId: model.selectedId.value }), label: t("common.close") }} groupedNav searchLabel={t("set.search")} items={SETTINGS_SECTIONS.map((s) => ({ key: s, href: formatRoute({ view: "settings", section: s }), role: ICONS[s], label: t(`set.section.${s}`), description: t(`set.sub.${s}`), searchTerms: (["en", "ja"] as const).flatMap((lang) => { const translate = translator(lang); return [translate(`set.section.${s}`), translate(`set.sub.${s}`)]; }), searchRows: rows.get(s), group: groupFor(s), current: s === section }))}>
     {section !== "core" ? <PageHeader title={t(`set.section.${section}`)} description={t(`set.sub.${section}`)} /> : null}
-    {section !== "studio" && section !== "agent" && section !== "core" ? <ConfigPanel model={model} /> : null}
+    {section === "general" || section === "compaction" || section === "storage" || section === "index" ? <ConfigPanel model={model} /> : null}
     {bodies.get(section)}
   </SubView>;
 }

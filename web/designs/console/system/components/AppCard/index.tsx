@@ -6,7 +6,7 @@ export function AppCard({ title, name, note, href, openLabel, children }: { titl
   return (
     <div class="card">
       <h2>{title}</h2>
-      <div class="mono muted">{name}</div>
+      {name.toLowerCase() !== title.toLowerCase() ? <div class="mono muted">{name}</div> : null}
       <p class="excerpt">{note}</p>
       {children}
       <div class="foot">

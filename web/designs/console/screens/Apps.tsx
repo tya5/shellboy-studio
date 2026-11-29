@@ -9,6 +9,7 @@ import { AppTabs } from "../system/components/AppTabs";
 import { AppRequest } from "../system/components/AppRequest";
 import { Button, IconButton } from "../system/components/Button";
 import { EmptyState } from "../system/components/EmptyState";
+import { LoadingRows } from "../system/components/LoadingRows";
 import { Notice } from "../system/components/Notice";
 
 function Alerts({ model, tab }: { model: AppModel; tab: OpenApp }) {
@@ -26,7 +27,6 @@ function Alerts({ model, tab }: { model: AppModel; tab: OpenApp }) {
           actions={
             <>
               {tab.thread && tab.threadState !== "missing" ? <Button variant="ghost" disabled={tab.send.kind === "sending"} onClick={() => void apps.sendErrors(tab.name, tab.instance)}>{t("apps.sendErrors")}</Button> : null}
-              <Button variant="ghost" onClick={() => void apps.reload(tab.name, tab.instance)}>{t("apps.reopen")}</Button>
               <IconButton glyph="settings.close" label={t("apps.dismiss")} onClick={() => apps.dismissErrors(tab.name, tab.instance)} />
             </>
           }
@@ -75,6 +75,7 @@ function AppList({ context }: { context: DesignContext }) {
       {creating && apps.folders.value.error ? <Notice tone="bad">{t("apps.folderReadError", { message: apps.folders.value.error })}</Notice> : null}
       {failed ? <Notice tone="bad">{t("apps.openFailed", { name: failed.name, message: failed.message })}</Notice> : null}
       {list.error ? <Notice tone="bad">{t("common.readError", { message: list.error.message })}</Notice> : null}
+      {list.loading && !list.loaded && !list.error ? <LoadingRows label={t("common.loading")} /> : null}
       {list.loaded && !list.error && cards.length === 0 && list.next === undefined ? <><EmptyState role="empty.apps" title={t("apps.empty")} body={t("apps.emptyBody")} /><div>{t("apps.templates")}<div class="app-templates">{templates.map((item) => <Button key={item.id} variant="ghost" onClick={() => { setDraft(item.draft); setCreating(true); }}>{item.title}</Button>)}</div></div></> : null}
       {cards.length > 0 ? (
         <div class="grid">
