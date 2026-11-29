@@ -735,6 +735,7 @@ export class ShellboyData {
         if (f.event === "restarted") { this.notifyHints(); void this.resyncAll(); }
         break;
       case "resync":
+        this.listCacheWatch?.();
         this.coreStatusHint.value++;
         this.invalidateDeletePreviews();
         this.configChanged.value++;
