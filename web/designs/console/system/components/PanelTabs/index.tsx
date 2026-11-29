@@ -39,11 +39,14 @@ export function PanelTabs(props: {
   }, [props.rail]);
   const activeLabel = mode === "icons" ? props.items.find(item => item.id === props.selected)?.label : undefined;
   useLayoutEffect(() => { props.onSheetActiveLabel?.(activeLabel); }, [props.onSheetActiveLabel, activeLabel]);
-  const parts = (item: PanelTabItem) => <>
-    <Icon role={item.icon} size="small" />
-    <span class="panel-tab-label" data-icon-label={props.rail ? undefined : ""}>{item.label}</span>
-    {item.count ? <span class="panel-tab-count">{item.count}</span> : null}
-  </>;
+  const parts = (item: PanelTabItem) => {
+    const icon = <Icon role={item.icon} size="small" />;
+    const label = <span class="panel-tab-label" data-icon-label={props.rail ? undefined : ""}>{item.label}</span>;
+    if (props.rail) return <>{icon}{label}{item.count ? <span class="panel-tab-count">{item.count}</span> : null}</>;
+    const count = Number.parseInt(String(item.count), 10) >= 10 ? "9+" : String(item.count || "");
+    const badge = (overlay = false) => count && <span class={`panel-tab-count${overlay ? " panel-tab-overlay" : ""}`} data-single={count.length === 1}>{count}</span>;
+    return <><span class="panel-tab-icon">{icon}{badge(true)}</span>{label}<span class="panel-tab-count-slot">{badge()}</span></>;
+  };
   const measureItems = () => props.items.map(item => <span key={item.id} class="panel-tab" data-selected={props.selected === item.id}>{parts(item)}</span>);
   return <div class="panel-tabs-control" data-tab-placement={props.placement ?? "dock"}>
     {!props.rail ? <div ref={availableWidth} class="panel-tabs-measure" aria-hidden="true">
