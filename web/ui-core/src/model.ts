@@ -643,7 +643,7 @@ export class AppModel {
         const route = this.route.value;
         if (route.view !== "apps" || this.connection.value !== "connected") { this.apps.leaveCatalogue(); return; }
         const thread = route.threadId ?? this.lastThread.value;
-        this.apps.ensure(thread, thread === undefined ? this.data.listHint.value : undefined);
+        this.apps.ensure(thread, this.data.owner.value);
       }),
       effect(() => {
         const route = this.route.value;

@@ -280,7 +280,7 @@ describe('right panel purpose',()=>{
   } finally { f.model.dispose();f.data.stop();vi.unstubAllGlobals(); }
  });
 
- it.each([false, true])('keeps every Activity section identical across a held hint (rows=%s)', async populated => {
+ it.each([['activity', false], ['activity', true], ['apps', false], ['apps', true]] as const)('keeps %s identical across a held hint (rows=%s)', async (surface, populated) => {
   const original = ResizeObserver;
   vi.stubGlobal('ResizeObserver', class extends original {
    constructor(private readonly reveal: ResizeObserverCallback) { super(reveal); }
@@ -295,22 +295,25 @@ describe('right panel purpose',()=>{
     'service.list': [{...definitions,service_id:'service'}],
     'schedule.list': [{...definitions,schedule_id:'schedule',cron:'0 9 * * *'}],
    };
-   db.answer = call => Object.hasOwn(pages, call.command)
+   db.answer = call => call.command === 'apps.list' ? {ok:true,result:{apps:populated ? [{name:'board',title:'Fixture board'}] : []}}
+    : Object.hasOwn(pages, call.command)
     ? {ok:true,result:{thread_id:'lead',items:populated ? pages[call.command as keyof typeof pages] : [],next_cursor:populated && call.command === 'context.list' ? 'context-next' : null}}
     : answer(call);
   }});
-  const sections = [
+  const activitySections = [
    ['work.running', 'status'], ['panel.pending', 'status'], ['service.heading', 'service.list'],
    ['schedule.heading', 'schedule.list'], ['contextCommands.heading', 'context.list'],
   ] as const;
-  const snapshot = () => sections.map(([key]) => activityGroup(f.host, f.model.t.value(key)).textContent);
+  const sections = surface === 'apps' ? [['view.apps', 'apps.list']] as const : activitySections;
+  const snapshot = () => sections.map(([key]) => (surface === 'apps' ? f.host.querySelector('.apps-list')! : activityGroup(f.host, f.model.t.value(key))).textContent);
   const pump = async (action: () => void) => { await act(async () => { action(); await settle(f.t, f.db); }); };
   try {
-   await pump(() => {});
+   await pump(() => { if (surface === 'apps') f.model.applyRoute({view:'apps',threadId:'lead'}); });
    const before = snapshot();
    const examples = ['shell-running', 'pending', 'service', 'schedule', 'Notes'];
    const work = f.host.querySelector('[data-panel-list="work"]')!;
-   expect(examples.map(id => [...work.querySelectorAll('[data-panel-row-id]')].some(row => row.getAttribute('data-panel-row-id') === id))).toEqual(examples.map(() => populated));
+   if (surface === 'apps') expect(before[0]).toContain(populated ? 'Fixture board' : f.model.t.value('apps.empty'));
+   else expect(examples.map(id => [...work.querySelectorAll('[data-panel-row-id]')].some(row => row.getAttribute('data-panel-row-id') === id))).toEqual(examples.map(() => populated));
    const previous = f.t.onCall;
    const held = new Map<string, ReturnType<typeof f.t.calls>[number]>();
    const holdReads: typeof f.t.onCall = call => {
@@ -333,7 +336,7 @@ describe('right panel purpose',()=>{
     }
    });
    expect(snapshot()).toEqual(before);
-   if (populated) {
+   if (surface === 'activity' && populated) {
     f.t.onCall = holdReads;
     await pump(hint);
     const start = work.querySelector<HTMLButtonElement>('[data-schedule-row="service"] button:not(.panel-list-main)')!;
@@ -341,9 +344,6 @@ describe('right panel purpose',()=>{
     await pump(() => start.click());
     expect(f.t.calls('service.start')).toHaveLength(0);
     expect(activityGroup(f.host, f.model.t.value('service.heading')).querySelector('[role="alert"]')).not.toBeNull();
-    await pump(() => { void f.model.runPanelOperation('pending', {kind:'cancel',target:'pending'}); });
-    expect(f.t.calls('message.cancel')).toHaveLength(0);
-    expect(f.model.panelOperations.value.get('pending')?.disposition).toBe('failed');
     const more = [...activityGroup(f.host, f.model.t.value('contextCommands.heading')).querySelectorAll('button')].find(button => button.textContent === f.model.t.value('contextCommands.more'))!;
     expect(more.disabled).toBe(false);
     await pump(() => more.click());
@@ -625,7 +625,10 @@ describe('right panel purpose',()=>{
    expect(activity()).not.toContain(text('work.stale'));
    await act(async()=>row()!.querySelector<HTMLButtonElement>('.panel-list-main')!.click());
    const cancel=[...f.host.querySelectorAll<HTMLButtonElement>('[data-panel-detail] button')].find(item=>item.textContent===text('work.cancel'));
-   expect(cancel?.disabled).toBe(true);
+   expect(cancel?.disabled).toBe(false);
+   await act(async()=>cancel!.click());
+   expect(f.t.calls('message.cancel')).toHaveLength(0);
+   expect(f.host.querySelector('[data-panel-detail] [role="alert"]')?.textContent).toBeTruthy();
    Object.defineProperty(f.host.querySelector('.app'), 'clientWidth', {configurable:true,value:390});
    await act(async()=>f.host.querySelector<HTMLButtonElement>('.phone-panel-footer .shell-toggle-panel')!.click());
    const sheet=f.host.querySelector<HTMLDialogElement>('dialog.work-sheet[open]')!;

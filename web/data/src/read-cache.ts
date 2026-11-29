@@ -6,6 +6,8 @@ import type { HintWatch } from "./store";
 export class ReadLease {
   private readonly pins = new Map<object, () => void>();
   closed = false;
+  // A serial reader can finish its cut after a hint; the invalidated slot stays unindexed.
+  constructor(readonly settleInvalidated = false) {}
   hold(key: object, pin: () => () => void): void {
     if (!this.closed && !this.pins.has(key)) this.pins.set(key, pin());
   }
@@ -40,15 +42,14 @@ export class ReadCache {
     }, true);
   }
 
-  async read<T>(scope: ReadScope, key: string, lease: ReadLease, load: () => Promise<Outcome<T>>, preserveFailure = false): Promise<Outcome<T>> {
+  async read<T>(scope: ReadScope, key: string, lease: ReadLease, load: () => Promise<Outcome<T>>): Promise<Outcome<T>> {
     if (lease.closed) return { ok: false, error: { kind: "cancelled", message: "Read retired" } };
     const slot = this.slot(scope, key);
     lease.hold(slot, () => this.pin(slot));
     const hit = this.values.peek(slot);
     if (hit !== undefined) return { ok: true, value: hit as T };
     const out = await load();
-    if (!lease.closed && !out.ok && preserveFailure) return out;
-    if (!slot.valid || lease.closed) return { ok: false, error: { kind: "cancelled", message: "Read retired" } };
+    if (lease.closed || (!slot.valid && !lease.settleInvalidated)) return { ok: false, error: { kind: "cancelled", message: "Read retired" } };
     if (out.ok) {
       const resident = this.values.peek(slot);
       if (resident !== undefined) return { ok: true, value: resident as T };

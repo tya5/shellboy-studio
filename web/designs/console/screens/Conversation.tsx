@@ -1,7 +1,7 @@
 import { readWorkSummaryEdges, workSummaryCounts, workSummaryEdges, type WorkSummaryCounts } from "../../../ui-core/src/work-summary-counts";
 import { HistoryBodies } from "../../../ui-core/src/history-bodies";
 import { ClockElapsed, ClockTime, useClockText } from "./clock-display";
-import { PanelSection } from "./PanelSection";
+import { PanelSection, panelReadStatus } from "./PanelSection";
 import { SchedulePanel } from "./SchedulePanel";
 import { OwnerDiagnostic } from "./OwnerDiagnostic";
 import { ReplyAnnouncement } from "./ReplyAnnouncement";
@@ -926,7 +926,9 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
   if (detail.kind === "context-command") {
     const state = model.contextCommands.state.value;
     const disconnected = model.connection.value !== "connected";
-    const freshnessStatus = state.error || disconnected ? t(state.loaded ? "activity.refreshFailed" : disconnected ? "contextCommands.listUnavailable" : "activity.listReadFailed") : undefined;
+    const readStatus = panelReadStatus({ value: state.loaded ? state.items : undefined, loading: state.loading, error: state.error }, disconnected);
+    const freshnessStatus = readStatus === "refreshFailed" ? t("activity.refreshFailed")
+      : readStatus === "unavailable" ? t(disconnected ? "contextCommands.listUnavailable" : "activity.listReadFailed") : undefined;
     const row = state.items.find(item => item.name === detail.id);
     return <section class="panel-detail" data-panel-detail="">
       <div class="panel-detail-head">{back}<h3>{row?.name ?? t("contextCommands.heading")}</h3></div>
@@ -961,10 +963,9 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
   if (detail.kind === "message") {
     const row = model.work.value.pending.find(item => item.id === detail.id);
     const action = row ? panelCancel(model, row.id) : undefined;
-    const work = model.handle.value?.work.value;
     return <section class="panel-detail" data-panel-detail=""><div class="panel-detail-head">{back}<h3>{t("work.pending")}</h3></div>
       {row ? <KeyValue rows={[{ key: t("work.pending"), value: detailBody?.text ?? (row.label || t("work.textUnavailable")) }, { key: t("details.status"), value: deliveryStateLabel(t, row.state) }]} /> : <p class="muted caption">{t("work.textUnavailable")}</p>}
-      {action ? <Button disabled={action.disabled || work?.loading || work?.stale} onClick={action.run}>{action.label}</Button> : null}
+      {action ? <Button disabled={action.disabled} onClick={action.run}>{action.label}</Button> : null}
       {error ? <p role="alert">{error}</p> : null}
       {detailBody?.loading ? <p role="status">{t("convo.loadingBody")}</p> : null}
     </section>;

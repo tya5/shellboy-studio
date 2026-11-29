@@ -5,7 +5,7 @@ import { activityStatusLabel } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { Icon } from "../system/components/Icon";
 import { KeyValue } from "../system/components/KeyValue";
-import { PanelSection } from "./PanelSection";
+import { PanelSection, panelReadStatus } from "./PanelSection";
 import { ListRow } from "../system/components/ListRow";
 import { LogBlock } from "../system/components/LogBlock";
 import { StatusMark } from "../system/components/StatusMark";
@@ -79,7 +79,9 @@ export function SchedulePanel({ model, kind, open, detailId }: {
     {confirmation}
   </PanelSection>;
   if (!resource) return null;
-  const load = unavailable ? t(resource.value !== undefined ? "activity.refreshFailed" : "activity.listReadFailed") : resource.loading && resource.value === undefined ? t("common.loading") : undefined;
+  const readStatus = panelReadStatus(resource, disconnected);
+  const labels = { loading: "common.loading", unavailable: "activity.listReadFailed", refreshFailed: "activity.refreshFailed" } as const;
+  const load = readStatus ? t(labels[readStatus]) : undefined;
   return <ScheduleLayout>
     {load ? <p class="caption muted" role="status">{load}</p> : null}
     {feedbackLine}

@@ -191,12 +191,13 @@ describe("AppsModel over the fake transport", () => {
     const pending = t.calls("apps.list").at(-1)!;
     t.ownerError(pending.id, "owner_failed");
     await flush();
+    expect(model.apps.list.value.error).toBeDefined();
     const followup = t.calls("apps.list").at(-1)!;
     expect(followup.args).toEqual({});
     t.ok(followup.id, { apps: [{ name: "surviving-later" }] });
     await flush();
     expect(model.apps.list.value.apps.map((app) => app.name)).toEqual(["surviving-later"]);
-    expect(model.apps.list.value.error).toBeDefined();
+    expect(model.apps.list.value.error).toBeUndefined();
     model.dispose();
   });
   it.each(["more", "refresh"] as const)("honors %s clicked during a hint read", async action => {
@@ -223,7 +224,7 @@ describe("AppsModel over the fake transport", () => {
     expect(model.apps.list.value.apps.map(app => app.name)).toEqual(action === "more" ? ["replaced", "result"] : ["result"]);
     model.dispose();
   });
-  it("resets a multi-page catalogue when a hint supersedes explicit Refresh", async () => {
+  it("publishes a one-page Refresh before rebuilding for a queued hint", async () => {
     const { t, model } = await fixtureModel({ route: "inbox" });
     try {
       model.applyRoute({ view: "conversation", threadId: "lead" });
@@ -240,19 +241,19 @@ describe("AppsModel over the fake transport", () => {
 
       const refresh = model.apps.refresh("lead");
       await flush();
-      const superseded = latest();
+      const explicit = latest();
       t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false });
       await flush();
-      t.ok(superseded.id, { apps: [{ name: "superseded" }], next_cursor: "ignored" });
+      t.ok(explicit.id, { apps: [{ name: "explicit" }], next_cursor: "ignored" });
       await flush();
+      await refresh;
+      expect(model.apps.list.value.apps.map(app => app.name)).toEqual(["explicit"]);
       const replacement = latest();
-      expect(replacement.id).not.toBe(superseded.id);
+      expect(replacement.id).not.toBe(explicit.id);
       expect(replacement.args).toEqual({ thread: "lead" });
       t.ok(replacement.id, { apps: [{ name: "fresh" }], next_cursor: "fresh-next" });
       await flush();
-
       expect(latest().id).toBe(replacement.id);
-      await refresh;
       expect(model.apps.list.value.apps.map(app => app.name)).toEqual(["fresh"]);
       expect(model.apps.list.value.next).toBe("fresh-next");
     } finally { model.dispose(); }
@@ -302,6 +303,7 @@ describe("AppsModel over the fake transport", () => {
     expect(t.calls("apps.list")).toHaveLength(2);
     t.ok(firstPage.id, { apps: [{ name: "a1" }, { name: "a0" }], next_cursor: "opaque-later" });
     await flush();
+    expect(model.apps.list.value.apps.map(app => app.name)).toEqual(["a2", "a1", "a0"]);
     const rebuildFirst = t.calls("apps.list").at(-1)!;
     expect(rebuildFirst.args).toEqual({});
     t.ok(rebuildFirst.id, { apps: [{ name: "new" }, { name: "a2" }], next_cursor: "opaque-changed" });

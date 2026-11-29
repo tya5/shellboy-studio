@@ -465,7 +465,7 @@ export interface ArchiveResult {
 export const ownerReadKey = (command: string, args: unknown) => JSON.stringify([command, args]);
 
 export interface ReadOptions {
-  retain?: { scope: ReadScope; lease: ReadLease; preserveFailure?: boolean };
+  retain?: { scope: ReadScope; lease: ReadLease };
   onSent?: () => void;
   /** Cancels the call: dropped if queued, and a `cancel` frame if sent. */
   cancel?: Cancel;
@@ -529,7 +529,7 @@ export class Operations {
   ): Promise<Outcome<T>> {
     const { retain, cancel, ...options } = read ?? {};
     if (retain && this.cache && !mutation) return this.cache.read(retain.scope, ownerReadKey(command, args), retain.lease,
-      () => this.run(command, args, decode, undefined, { ...options, cancel }), retain.preserveFailure);
+      () => this.run(command, args, decode, undefined, { ...options, cancel }));
     let announcedId = mutation?.operationId;
     const handle = this.link.call(command, args, mutation ? { ...(announcedId ? { operationId: announcedId } : {}), mutation: true, ...mutation.dispatch, onOperationId: id => { announcedId = id; mutation.onOperationId?.(id); } } : options);
     const forget = cancel?.add(() => handle.cancel());
