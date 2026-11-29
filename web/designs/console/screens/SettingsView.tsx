@@ -76,16 +76,14 @@ export function SettingsView({ context }: { context: DesignContext }) {
     switch (section) {
       case "core": return <CoreSettings model={model} />;
       case "general":
-        return <ConfigPanel model={model}>
-          <Section title={t("set.models.defaults")}><FactList missing={missing} unavailable={t("config.cardUnavailable")} facts={[
+        return <Section title={t("set.models.defaults")}><ConfigPanel model={model}><FactList missing={missing} unavailable={t("config.cardUnavailable")} facts={[
             ...(editable ? [{ ...search("default_model", "set.models.defaultModel", ["set.models.modelNote"]), note: t("set.models.modelNote"), control: <ConnectionModelRow model={model} path={["default_connection"]} modelPath={["default_model"]} label={t("set.models.defaultConn")} /> }] : [fileFact("set.models.defaultConn", "default_connection"), fileFact("set.models.defaultModel", "default_model")]),
             effort,
             {
               ...fileFact("set.coreLanguage", "ui.language", "set.coreLanguageNote"),
               note: <>{t("set.coreLanguageNote")} <a class="nav-link" href={formatRoute({ view: "settings", section: "appearance" })}>{t("set.section.appearance")}</a></>,
             },
-          ]} /></Section>
-        </ConfigPanel>;
+          ]} /></ConfigPanel></Section>;
       case "connections":
         return <>
           <SettingsShare model={model} settingId={search("connections.share", "share.title", ["share.intro"]).settingId} />
