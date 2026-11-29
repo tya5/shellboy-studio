@@ -1,3 +1,5 @@
+/// <reference types="node" />
+
 import { readFileSync } from "node:fs";
 import { pendingReply } from "../../../data/test/harness";
 import type { Signal } from "@preact/signals-core";
@@ -873,7 +875,7 @@ describe("Recorded usage (#118)", () => {
       const card = (name: string) => [...el.querySelectorAll(".stat-label")].find(label => text(label) === name)!;
       for (const name of Object.keys(values)) {
         const label = card(name);
-        const reading = [...label.parentElement!.querySelectorAll("*")].findLast(node => text(node) === "Reading")!;
+        const reading = [...label.parentElement!.querySelectorAll("*")].reverse().find(node => text(node) === "Reading")!;
         expect(reading, name).toBeDefined();
         expect(getComputedStyle(label).fontSize).not.toBe("");
         expect(getComputedStyle(reading).fontSize).toBe(getComputedStyle(label).fontSize);
