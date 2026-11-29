@@ -1526,7 +1526,10 @@ describe("Apps", () => {
     ], next_cursor: "later" } } : plain(call);
     const el = draw(model);
     await act(async () => { model.applyRoute({ view: "apps" }); await settle(t, db); });
-    expect([...el.querySelectorAll('a[href^="#/apps/"]')].map(a => a.getAttribute("href"))).toEqual(["#/apps/one", "#/apps/two"]);
+    for (const name of ["one", "two"]) {
+      const link = el.querySelector(`a[href="#/apps/${name}"]`);
+      expect(link?.textContent).toBe(model.t.value("apps.open"));
+    }
     expect(text(el)).toContain("Live owner");
     expect(text(el)).toContain("Second board");
     expect(text(el)).not.toContain("missing-");
