@@ -695,9 +695,9 @@ function PanelPossessions({ model, platform }: { model: AppModel; platform: Retu
         onSelect={opener => model.openInPanel({ kind: section.kind, id: row.attachment_id }, panelFocusReturn(opener), true)} />)}
     </section>) : null}
     {state.loading && !state.loaded || state.loadingMore ? <p role="status">{t("panel.attachmentsLoading")}</p> : null}
-    {state.error ? <p role="alert">{t("panel.attachmentsFailed")}</p> : null}
-    {!state.items.length && !(state.loading && !state.loaded) && !state.error ? <EmptyState compact role="empty.panelAttachments" title={t("panel.empty.attachments")} body={t("panel.empty.attachmentsBody")} /> : null}
-    {state.cursor !== undefined ? <Button disabled={state.loading} onClick={() => model.attachmentSection.more()}>{t("panel.attachmentsMore")}</Button> : null}
+    {state.error || (state.loaded && model.connection.value !== "connected") ? <p role="alert">{t(state.loaded ? "activity.refreshFailed" : "panel.attachmentsFailed")}</p> : null}
+    {!state.items.length && !(state.loading && !state.loaded) && (state.loaded || !state.error) ? <EmptyState compact role="empty.panelAttachments" title={t("panel.empty.attachments")} body={t("panel.empty.attachmentsBody")} /> : null}
+    {state.cursor !== undefined ? <Button disabled={state.loadingMore} onClick={() => model.attachmentSection.more()}>{t("panel.attachmentsMore")}</Button> : null}
   </div>;
 }
 
@@ -723,14 +723,9 @@ function panelOperationBlocked(model: AppModel, id: string): boolean {
   return state !== undefined && state.disposition !== "failed";
 }
 
-function workRefreshing(model: AppModel): boolean {
-  const resource = model.handle.value?.work.value;
-  return !!(resource?.loading || resource?.stale);
-}
-
 function panelCancel(model: AppModel, id: string, target: "pending" | "reply" = "pending") {
   return { key: "cancel", label: model.t.value("work.cancel"),
-    disabled: panelOperationBlocked(model, id) || model.connection.value !== "connected" || (target === "pending" && workRefreshing(model)),
+    disabled: panelOperationBlocked(model, id) || model.connection.value !== "connected",
     run: () => { void model.runPanelOperation(id, { kind: "cancel", target }); },
   };
 }
@@ -740,26 +735,18 @@ function panelOperationError(model: AppModel, id: string): string | undefined {
   return state && state.disposition !== "pending" ? model.t.value(state.kind === "answer" ? "inbox.answerFailed" : "work.cancelFailed", { message: state.error }) : undefined;
 }
 
-function contextCommandReadStatus(model: AppModel) {
-  const t = model.t.value;
-  const state = model.contextCommands.state.value;
-  const error = state.error ? t("activity.listReadFailed")
-    : model.data.owner.value.state !== "connected" ? t("contextCommands.listUnavailable") : undefined;
-  const freshnessStatus = [state.stale ? t("work.stale") : undefined, error].filter(Boolean).join(" ");
-  return { state, error, freshnessStatus };
-}
-
 function ContextCommands({ model }: { model: AppModel }) {
   const t = model.t.value;
-  const { state, error, freshnessStatus } = contextCommandReadStatus(model);
+  const state = model.contextCommands.state.value;
+  const disconnected = model.connection.value !== "connected";
   return <PanelSection label={t("contextCommands.heading")} count={state.loaded ? state.items.length : undefined}
-    resource={{ value: state.loaded ? state.items : undefined, loading: state.loading, stale: !!state.stale, error }}
+    resource={{ value: state.loaded ? state.items : undefined, loading: state.loading, error: state.error }} disconnected={disconnected}
     partial={state.cursor !== undefined}
-    loadingLabel={t("common.loading")} emptyLabel={t("contextCommands.empty")} unavailableLabel={freshnessStatus}>
+    loadingLabel={t("common.loading")} emptyLabel={t("contextCommands.empty")} unavailableLabel={t(disconnected ? "contextCommands.listUnavailable" : "activity.listReadFailed")} refreshFailedLabel={t("activity.refreshFailed")}>
     {state.items.map(row => <ListRow key={row.name} id={row.name} title={row.name}
       onSelect={opener => model.openInPanel({ kind: "context-command", id: row.name }, panelFocusReturn(opener), true)} />)}
     {state.loadingMore ? <p role="status">{t("common.loading")}</p> : null}
-    {state.cursor !== undefined ? <Button disabled={state.loading} onClick={() => model.contextCommands.more()}>{t("contextCommands.more")}</Button> : null}
+    {state.cursor !== undefined ? <Button disabled={state.loadingMore} onClick={() => model.contextCommands.more()}>{t("contextCommands.more")}</Button> : null}
   </PanelSection>;
 }
 
@@ -773,7 +760,7 @@ function PanelActivity({ model, visible }: { model: AppModel; visible: boolean }
   const runStopAvailable = !!runId;
   const resource = model.handle.value?.work.value;
   const readError = resource?.error ? t("common.readError", { message: resource.error.message }) : undefined;
-  const workNotice = resource?.stale ? [t("work.stale"), readError].filter(Boolean).join(" ") : readError;
+  const disconnected = model.connection.value !== "connected";
   return <div class="panel-list" data-panel-list="work">
     {activitySections.map(section => {
       if (section.key === "context-command") return <ContextCommands key={section.key} model={model} />;
@@ -783,9 +770,10 @@ function PanelActivity({ model, visible }: { model: AppModel; visible: boolean }
       }
       const rows = work[section.key];
       const showRunStop = section.key === "running" && runStopAvailable;
-      return <PanelSection key={section.key} label={t(section.label)} count={rows.length} resource={resource} partial={work.partial}
+      return <PanelSection key={section.key} label={t(section.label)} count={rows.length} resource={resource} disconnected={disconnected} partial={work.partial}
         loadingLabel={t("common.loading")} emptyLabel={t("schedule.none")}
-        unavailableLabel={section.key === "running" ? workNotice : undefined}
+        unavailableLabel={section.key === "running" ? readError : undefined}
+        refreshFailedLabel={section.key === "running" ? t("activity.refreshFailed") : undefined}
         action={showRunStop ? <Button variant="stop" onClick={event => { const targetRunId = model.details.value?.run_id; if (targetRunId) setRunStopConfirm({ runId: targetRunId, opener: event.currentTarget }); }}>{t("action.stopEverything")}</Button> : undefined}
         description={showRunStop ? t("action.stopEverythingDescription") : undefined}>
         {rows.map(row => {
@@ -838,9 +826,9 @@ function PanelReplies({ model, side, visible }: { model: AppModel; visible: bool
         menuLabel={t("panel.rowActions")} actions={actions} error={panelOperationError(model, reply.message_id)} onSelect={opener => model.openInPanel({ kind: "reply", id: reply.message_id, replySide: side }, panelFocusReturn(opener), true)} />;
     })}
     {page.loading && !page.loaded || page.loadingMore ? <p role="status">{t("common.loading")}</p> : null}
-    {page.error ? <p role="alert">{errorMessage(page.error)}</p> : null}
-    {!page.items.length && !(page.loading && !page.loaded) && !page.error ? <EmptyState compact role={side === "owed_by" ? "empty.panelReplies" : "empty.panelAwaiting"} title={t(side === "owed_by" ? "panel.empty.owed" : "panel.empty.asked")} body={t(side === "owed_by" ? "panel.empty.owedBody" : "panel.empty.askedBody")} /> : null}
-    {page.cursor ? <Button disabled={page.loading} onClick={() => model.replyPages.more(side)}>{t("panel.attachmentsMore")}</Button> : null}
+    {page.loaded && (page.error || model.connection.value !== "connected") ? <p role="alert">{t("activity.refreshFailed")}</p> : page.error ? <p role="alert">{errorMessage(page.error)}</p> : null}
+    {!page.items.length && !(page.loading && !page.loaded) && (page.loaded || !page.error) ? <EmptyState compact role={side === "owed_by" ? "empty.panelReplies" : "empty.panelAwaiting"} title={t(side === "owed_by" ? "panel.empty.owed" : "panel.empty.asked")} body={t(side === "owed_by" ? "panel.empty.owedBody" : "panel.empty.askedBody")} /> : null}
+    {page.cursor ? <Button disabled={page.loadingMore} onClick={() => model.replyPages.more(side)}>{t("panel.attachmentsMore")}</Button> : null}
   </div>;
 }
 
@@ -864,10 +852,12 @@ function ThreadAnalytics({ model, threadId }: { model: AppModel; threadId: strin
   const compactions = observation?.compactions.value;
   const status = observation?.status.value;
   const unavailable = (failed: boolean | undefined) => !status || status.loading ? t("common.loading") : t(failed ? "threadSettings.infoReadFailed" : "common.notReadable");
+  const usageUnavailable = unavailable(status?.usageFailed && !status.usageLoaded);
   const unreadable = t("common.notReadable");
   return <div class="stack" data-panel-info="">
     <Section title={t("usage.conversation")} sub={t("usage.retained")} source={<code>usage.get</code>}>
-      {rows.length ? <KeyValue rows={rows} /> : <p class="muted caption">{unavailable(status?.usageFailed)}</p>}
+      {rows.length ? <KeyValue rows={rows} /> : <p class="muted caption">{usageUnavailable}</p>}
+      {status?.usageFailed && status.usageLoaded ? <p role="status" class="muted caption">{t("activity.refreshFailed")}</p> : null}
     </Section>
     <Section title={t("usage.summary")} source={<code>usage.get</code>}>
       {summary ? <KeyValue rows={[
@@ -875,13 +865,14 @@ function ThreadAnalytics({ model, threadId }: { model: AppModel; threadId: strin
         { key: t("usage.cached"), value: tokenTotal(t, summary.parts.cached, summary.incomplete), mono: true },
         { key: t("usage.output"), value: tokenTotal(t, summary.parts.output, summary.incomplete), mono: true },
         { key: t("usage.requests"), value: summary.requests === undefined ? t("analytics.noValue") : summary.incomplete ? t("usage.minimum", { value: summary.requests }) : summary.requests, mono: true },
-      ]} /> : <p class="muted caption">{unavailable(status?.usageFailed)}</p>}
+      ]} /> : <p class="muted caption">{usageUnavailable}</p>}
     </Section>
     <Section title={t("usage.recentCompaction")} source={<code>compact.list</code>}>
       {compactions?.length ? <DataTable caption={t("ana.section.compaction")} flat columns={[{ label: t("compact.at") }, { label: t("compact.kind") }, { label: t("threadSettings.inputBeforeAfter") }]}
         rows={compactions.map(event => ({ key: event.id, cells: [event.at ? <ClockTime dateKey={model.localDate} at={event.at} language={model.lang.value} seconds /> : unreadable, event.kind,
           t("threadSettings.inputRange", { before: event.triggerInput === undefined ? unreadable : formatTokens(event.triggerInput), after: event.afterInput === undefined ? unreadable : formatTokens(event.afterInput) })] }))} />
         : compactions ? <EmptyState compact role="empty.panelCompactions" title={t("panel.empty.compactions")} body={t("panel.empty.compactionsBody")} /> : <p class="muted caption">{unavailable(status?.compactionsFailed)}</p>}
+      {status?.compactionsFailed && compactions !== undefined ? <p role="status" class="muted caption">{t("activity.refreshFailed")}</p> : null}
     </Section>
   </div>;
 }
@@ -933,7 +924,9 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
   const back = <Button buttonRef={backRef} variant="ghost" aria-label={t("panel.backToTab", { tab: tabLabel })} data-panel-back onClick={onBack}><Icon role="panel.back" size="small" /><span data-icon-label="">{tabLabel}</span></Button>;
   if (!detail) return null;
   if (detail.kind === "context-command") {
-    const { state, freshnessStatus } = contextCommandReadStatus(model);
+    const state = model.contextCommands.state.value;
+    const disconnected = model.connection.value !== "connected";
+    const freshnessStatus = state.error || disconnected ? t(state.loaded ? "activity.refreshFailed" : disconnected ? "contextCommands.listUnavailable" : "activity.listReadFailed") : undefined;
     const row = state.items.find(item => item.name === detail.id);
     return <section class="panel-detail" data-panel-detail="">
       <div class="panel-detail-head">{back}<h3>{row?.name ?? t("contextCommands.heading")}</h3></div>
@@ -968,9 +961,10 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
   if (detail.kind === "message") {
     const row = model.work.value.pending.find(item => item.id === detail.id);
     const action = row ? panelCancel(model, row.id) : undefined;
+    const work = model.handle.value?.work.value;
     return <section class="panel-detail" data-panel-detail=""><div class="panel-detail-head">{back}<h3>{t("work.pending")}</h3></div>
       {row ? <KeyValue rows={[{ key: t("work.pending"), value: detailBody?.text ?? (row.label || t("work.textUnavailable")) }, { key: t("details.status"), value: deliveryStateLabel(t, row.state) }]} /> : <p class="muted caption">{t("work.textUnavailable")}</p>}
-      {action ? <Button disabled={action.disabled} onClick={action.run}>{action.label}</Button> : null}
+      {action ? <Button disabled={action.disabled || work?.loading || work?.stale} onClick={action.run}>{action.label}</Button> : null}
       {error ? <p role="alert">{error}</p> : null}
       {detailBody?.loading ? <p role="status">{t("convo.loadingBody")}</p> : null}
     </section>;

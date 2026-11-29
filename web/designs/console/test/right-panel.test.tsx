@@ -250,16 +250,15 @@ describe('right panel purpose',()=>{
    };
    await pump(hint);
    const status=()=>detail()?.querySelector('[role="status"]')?.textContent;
-   expect(status() ?? '').toContain(t('work.stale'));
+   expect(status()).toBeUndefined();
    expect(detail()?.textContent).toContain('./scripts/project-notes');
    expect(detail()?.textContent).toContain('500 ms');
    await pump(()=>f.t.okRaw(f.t.calls('context.list').at(-1)!.id, {thread_id:'child',items:[{name:'Wrong Thread command',command:'wrong',timeout_ms:500}],next_cursor:null}));
-   expect(status() ?? '').toContain(t('work.stale'));
-   expect(status() ?? '').toContain(t('activity.listReadFailed'));
+   expect(status()).toBe(t('activity.refreshFailed'));
    expect(detail()?.textContent).toContain('./scripts/project-notes');
    expect(detail()?.textContent).toContain('500 ms');
    await pump(()=>panel().querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
-   expect(group().textContent).toContain(t('activity.listReadFailed'));
+   expect(group().textContent).toContain(t('activity.refreshFailed'));
    expect(group().textContent).not.toContain('different Thread');
    expect(group().textContent).not.toContain('Wrong Thread command');
    expect(group().textContent).not.toContain(t('contextCommands.empty'));
@@ -279,6 +278,57 @@ describe('right panel purpose',()=>{
    await pump(()=>panel().querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
    expect(group().textContent).toContain(t('contextCommands.empty'));
   } finally { f.model.dispose();f.data.stop();vi.unstubAllGlobals(); }
+ });
+
+ it.each([false, true])('keeps every Activity section identical across a held hint (rows=%s)', async populated => {
+  const original = ResizeObserver;
+  vi.stubGlobal('ResizeObserver', class extends original {
+   constructor(private readonly reveal: ResizeObserverCallback) { super(reveal); }
+   override observe(node: Element) { if (node.matches('[data-panel-root]')) this.reveal([], this); }
+  });
+  const f = await setup(undefined, false, {configure(db) {
+   const answer = db.answer.bind(db);
+   db.work.lead = populated ? [...(db.work.lead ?? []), {kind:'message',id:'pending',message_id:'pending',thread_id:'lead',state:'accepted',excerpt:'Review this'}] : [];
+   const definitions = { enabled: false, cwd: '/fixture', command: 'echo fixture', latest: null };
+   const pages = {
+    'context.list': [{name:'Notes',command:'echo notes',timeout_ms:500}],
+    'service.list': [{...definitions,service_id:'service'}],
+    'schedule.list': [{...definitions,schedule_id:'schedule',cron:'0 9 * * *'}],
+   };
+   db.answer = call => Object.hasOwn(pages, call.command)
+    ? {ok:true,result:{thread_id:'lead',items:populated ? pages[call.command as keyof typeof pages] : [],next_cursor:null}}
+    : answer(call);
+  }});
+  const sections = [
+   ['work.running', 'status'], ['panel.pending', 'status'], ['service.heading', 'service.list'],
+   ['schedule.heading', 'schedule.list'], ['contextCommands.heading', 'context.list'],
+  ] as const;
+  const snapshot = () => sections.map(([key]) => activityGroup(f.host, f.model.t.value(key)).textContent);
+  const pump = async (action: () => void) => { await act(async () => { action(); await settle(f.t, f.db); }); };
+  try {
+   await pump(() => {});
+   const before = snapshot();
+   const previous = f.t.onCall;
+   const held = new Map<string, ReturnType<typeof f.t.calls>[number]>();
+   f.t.onCall = call => {
+    if (sections.some(([,command]) => command === call.command)) {
+     held.set(call.command, call);
+     f.db.answered.add(call.id);
+    } else previous?.(call);
+   };
+   await pump(() => f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false}));
+   for (const [,command] of sections) expect(held.has(command), command).toBe(true);
+   expect(snapshot()).toEqual(before);
+   f.t.onCall = previous;
+   await pump(() => {
+    for (const call of held.values()) {
+     const result = f.db.answer(call);
+     if (!result.ok) throw Error(`Fixture read failed: ${call.command}`);
+     f.t.ok(call.id, result.result);
+    }
+   });
+   expect(snapshot()).toEqual(before);
+  } finally { f.model.dispose(); f.data.stop(); vi.unstubAllGlobals(); }
  });
 
  it.each(['refresh', 'continuation'] as const)('shows saved Context list status during a held %s', async mode => {
@@ -312,17 +362,17 @@ describe('right panel purpose',()=>{
     expect(group().textContent).toContain('Saved notes');
     await pump(hint);
     await pump(() => f.t.ownerError(nextRead().id, 'internal', 'List failed'));
-    expect(status()).toContain(t('activity.listReadFailed'));
+    expect(status()).toContain(t('activity.refreshFailed'));
     await pump(hint);
-    expect(status()).toContain(t('work.stale'));
+    expect(status()).toContain(t('activity.refreshFailed'));
     expect(group().textContent).toContain('Saved notes');
    } else {
     expect(group().textContent).not.toContain(t('contextCommands.empty'));
     const more = [...group().querySelectorAll('button')].find(button => button.textContent === t('contextCommands.more'))!;
     await pump(() => more.click());
-    expect(status()).toBe(t('common.loading'));
+    expect(group().textContent).toContain(t('common.loading'));
     await pump(() => f.t.ownerError(nextRead().id, 'internal', 'Page failed'));
-    expect(status()).toContain(t('activity.listReadFailed'));
+    expect(status()).toContain(t('activity.refreshFailed'));
     expect(group().textContent).not.toContain(t('contextCommands.empty'));
     await pump(() => more.click());
    }
@@ -426,11 +476,10 @@ describe('right panel purpose',()=>{
    const notices=[...activityPanel(f.host).querySelectorAll('[role="status"]')]
     .filter(node=>!node.closest('[hidden], [aria-hidden="true"]') && node.textContent?.includes(message));
    expect(notices).toHaveLength(1);
-   if(stale) expect(notices[0]!.textContent).toContain(t('work.stale'));
-   else expect(activity()).not.toContain(t('work.stale'));
+   expect(activity()).not.toContain(t('work.stale'));
    for(const group of groups()){
     expect(group.textContent).not.toContain(t('common.loading'));
-    expect(group.textContent).not.toContain(t('schedule.none'));
+    expect(group.textContent?.includes(t('schedule.none'))).toBe(stale);
    }
   };
   const none=[[t('schedule.none')],[t('schedule.none')]];
@@ -472,11 +521,11 @@ describe('right panel purpose',()=>{
    expect(f.t.calls('status').some(call=>!f.db.answered.has(call.id))).toBe(true);
    expect(emptyLines()).toEqual(none);
    expect(activity()).not.toContain(t('work.stale'));
-   // failed refresh over the snapshot: stale notice with the error, never None or Loading
+   // failed refresh over the snapshot: refresh failure alongside the kept empty lines
    const refreshMessage='fixture status failure';
    f.db.answer=call=>call.command==='status'?{ok:false,code:'internal',message:refreshMessage}:realAnswer(call);
    await act(async()=>{await settle(f.t,f.db);});
-   expectWorkFailure(refreshMessage,true);
+   expectWorkFailure(t('activity.refreshFailed'),true);
    // partial: rows are all elsewhere, the count has a +, never None
    f.db.answer=realAnswer;
    f.db.work.lead=Array.from({length:201},(_,i)=>({kind:'shell',id:`other-${i}`,thread_id:'lead',execution_id:`other-${i}`,run_id:'other-run',state:'running'}));
@@ -903,7 +952,7 @@ describe('right panel purpose',()=>{
    expect(panel.querySelector('[data-panel-detail]')?.textContent).toContain('/fixture/first.txt');
    expect(f.t.calls('attachment.list')).toHaveLength(2);
    await act(async()=>back());
-   expect(panel.querySelector('[data-panel-list] [role="alert"]')?.textContent).toBe('添付を読み込めませんでした');
+   expect(panel.querySelector('[data-panel-list] [role="alert"]')?.textContent).toBe(f.model.t.value("activity.refreshFailed"));
    expect(more()?.disabled).toBe(false);
    mode='initial';
    await act(async()=>{more()!.click();await settle(f.t,f.db);});

@@ -30,6 +30,8 @@ export function SchedulePanel({ model, kind, open, detailId }: {
   const t = model.t.value;
   const handle = model.handle.value;
   const resource = handle?.definitions[kind].value;
+  const disconnected = model.connection.value !== "connected";
+  const unavailable = disconnected || !!resource?.error;
   const [confirm, setConfirm] = useState<{ id: string; opener: HTMLButtonElement }>();
   const [feedback, setNotice] = useState<{ id: string; key: "schedule.unconfirmed" | "schedule.failed" }>();
   const busy = useRef<string>();
@@ -56,7 +58,7 @@ export function SchedulePanel({ model, kind, open, detailId }: {
   const time = (value?: string, compact = false) => value ? new Date(value).toLocaleString(model.lang.value, { dateStyle: compact ? "short" : "medium", timeStyle: "short" }) : t("schedule.none");
   const state = (row: ShellDefinition) => shellStatus(row) === "running" ? t("work.running") : row.enabled ? t("schedule.waiting") : t("schedule.stopped");
   const controls = (row: ShellDefinition, compact: boolean) => {
-    const disabled = !current(row.id) || pending !== undefined;
+    const disabled = unavailable || pending !== undefined;
     return <>
       <ScheduleControl>{kind === "service"
         ? <Button variant="ghost" disabled={disabled} aria-label={t(row.enabled ? "service.stopNamed" : "service.startNamed", { name: nameOf(row) })} onClick={() => void act(row, row.enabled ? "stop" : "start")}>{t(row.enabled ? "service.stop" : "service.start")}</Button>
@@ -70,10 +72,10 @@ export function SchedulePanel({ model, kind, open, detailId }: {
   const feedbackLine = feedback ? <p role="alert">{t(feedback.key)}</p> : null;
   const confirmation = confirm ? <WorkSheet open role="alertdialog" dismissOnOutside={false} focusCloseOnOpen title={t("schedule.confirm")} closeLabel={t("threadSettings.cancel")} getReturnFocusTarget={() => confirm.opener.isConnected ? confirm.opener : null} onClose={() => setConfirm(undefined)}>
     <p>{target ? t("schedule.removeCopy", { name: nameOf(target) }) : t("schedule.none")}</p>
-    <Button variant="warn" disabled={!target || !current(target.id) || pending !== undefined} onClick={() => { if (target && current(target.id) === target) { setConfirm(undefined); void act(target, "remove"); } }}>{t("schedule.remove")}</Button>
+    <Button variant="warn" disabled={!target || unavailable || pending !== undefined} onClick={() => { if (target && current(target.id) === target) { setConfirm(undefined); void act(target, "remove"); } }}>{t("schedule.remove")}</Button>
   </WorkSheet> : null;
-  if (open) return <PanelSection layout={ScheduleLayout} label={title} count={resource?.value?.size} resource={resource}
-    loadingLabel={t("common.loading")} emptyLabel={t(kind === "service" ? "service.empty" : "schedule.empty")} unavailableLabel={t(resource?.error ? "activity.listReadFailed" : "schedule.stale")}>
+  if (open) return <PanelSection layout={ScheduleLayout} label={title} count={resource?.value?.size} resource={resource} disconnected={disconnected}
+    loadingLabel={t("common.loading")} emptyLabel={t(kind === "service" ? "service.empty" : "schedule.empty")} unavailableLabel={t("activity.listReadFailed")} refreshFailedLabel={t("activity.refreshFailed")}>
     {feedbackLine}
     {[...resource?.value?.values() ?? []].map(row => <ScheduleRow key={row.id} kind={kind}>
       <ListRow id={row.id} title={nameOf(row)} subtitle={kind === "schedule" ? time(row.next, true) : state(row)} onSelect={opener => open(row.id, opener)}>{status(row, false)}</ListRow>
@@ -82,7 +84,7 @@ export function SchedulePanel({ model, kind, open, detailId }: {
     {confirmation}
   </PanelSection>;
   if (!resource) return null;
-  const load = resource.loading && resource.value === undefined ? t("common.loading") : resource.stale ? t("schedule.stale") : undefined;
+  const load = unavailable ? t(resource.value !== undefined ? "activity.refreshFailed" : "activity.listReadFailed") : resource.loading && resource.value === undefined ? t("common.loading") : undefined;
   return <ScheduleLayout>
     {load ? <p class="caption muted" role="status">{load}</p> : null}
     {feedbackLine}

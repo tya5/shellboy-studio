@@ -108,9 +108,9 @@ export function ArtifactList(props: ArtifactListProps) {
     <ListDivider label={t("artifact.band")} />
     {page.items.map(row => <ArtifactRow key={row.artifact_id} {...props} row={row} />)}
     {page.loading && !page.loaded || page.loadingMore ? <p role="status">{t("artifact.loading")}</p> : null}
-    {page.error ? <p role="alert">{t("artifact.failed")}</p> : null}
-    {!page.items.length && !(page.loading && !page.loaded) && !page.error ? <p class="muted caption">{t("artifact.empty")}</p> : null}
-    {page.cursor !== undefined ? <Button variant="ghost" disabled={page.loading} onClick={() => model.artifacts.list.more()}>{t("panel.attachmentsMore")}</Button> : null}
+    {page.error || (page.loaded && model.connection.value !== "connected") ? <p role="alert">{t(page.loaded ? "activity.refreshFailed" : "artifact.failed")}</p> : null}
+    {!page.items.length && !(page.loading && !page.loaded) && (page.loaded || !page.error) ? <p class="muted caption">{t("artifact.empty")}</p> : null}
+    {page.cursor !== undefined ? <Button variant="ghost" disabled={page.loadingMore} onClick={() => model.artifacts.list.more()}>{t("panel.attachmentsMore")}</Button> : null}
   </section>;
 }
 
@@ -225,7 +225,7 @@ export function ArtifactDetail({ model, platform }: { model: AppModel; platform:
         title={`v${item.version}`} subtitle={time(item.created_at, lang)} selected={selection === item.version}
         onSelect={() => { if (selection !== item.version) { setLoaded(undefined); setSelection(item.version); } }} />)}
       {cut.error ? <p role="alert">{t("artifact.failed")}</p> : null}
-      {cut.cursor !== undefined ? <Button variant="ghost" disabled={cut.loading} onClick={() => model.artifacts.history.more()}>{t("panel.attachmentsMore")}</Button> : null}
+      {cut.cursor !== undefined ? <Button variant="ghost" disabled={cut.loadingMore} onClick={() => model.artifacts.history.more()}>{t("panel.attachmentsMore")}</Button> : null}
     </Disclosure> : null}
   </>;
 }

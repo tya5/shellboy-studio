@@ -158,12 +158,12 @@ export class AppsModel {
     await this.drain(reader);
   }
 
-  private queueCatalogue(reader: CatalogReader, depth?: number): Promise<void> {
+  private queueCatalogue(reader: CatalogReader, depth?: number, explicit = depth !== undefined): Promise<void> {
     reader.dirty = true;
-    return this.drain(reader, depth);
+    return this.drain(reader, depth, explicit);
   }
 
-  private async drain(reader: CatalogReader, depth?: number): Promise<void> {
+  private async drain(reader: CatalogReader, depth?: number, explicit = reader.wantMore): Promise<void> {
     if (reader.busy || this.reader !== reader) return;
     reader.busy = true;
     let pagingError: OpError | undefined;
@@ -174,7 +174,9 @@ export class AppsModel {
       const before = this.catalogue.peek();
       const target = append ? 1 : Math.max(1, depth ?? before.pages.length) + Number(wanted);
       depth = undefined;
-      this.catalogue.value = { ...before, loading: !append, canRefresh: false, canShowMore: false, error: pagingError };
+      if (!before.loaded || explicit) {
+        this.catalogue.value = { ...before, loading: !append, canRefresh: false, canShowMore: false };
+      }
       const pages = append ? [...before.pages] : [];
       const lease = reader.pending = new ReadLease();
       let next = append ? before.next : undefined;
@@ -205,7 +207,7 @@ export class AppsModel {
           reader.leases = [];
         }
         reader.leases.push(lease);
-        this.catalogue.value = { loading: false, loaded: true, thread: reader.thread, pages, next, canRefresh: false, canShowMore: false, error: pagingError };
+        this.catalogue.value = { loading: false, loaded: true, thread: reader.thread, pages, next, canRefresh: !explicit && reader.thread !== undefined, canShowMore: !explicit && next !== undefined, error: pagingError };
       }
     } while (reader.dirty);
     reader.busy = false;
@@ -220,7 +222,7 @@ export class AppsModel {
     if (out.value.changed) {
       this.data.reads.invalidate(out.value.thread);
       this.data.reads.invalidate(LIST_READ_SCOPE);
-      if (this.reader && (this.reader.thread === undefined || this.reader.thread === out.value.thread)) void this.queueCatalogue(this.reader);
+      if (this.reader && (this.reader.thread === undefined || this.reader.thread === out.value.thread)) void this.queueCatalogue(this.reader, undefined, true);
     }
     return true;
   }

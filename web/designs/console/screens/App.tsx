@@ -309,7 +309,7 @@ export function App({ context }: { context: DesignContext }) {
                 const treeName = count ? `${label}, ${count}` : label;
                 const positions = siblingPositions(group.rows, !!lowerBound[group.key]);
                 let hiddenBelow: number | undefined;
-                return <ThreadGroup key={group.key} label={label} count={count || (pages.loading ? <LoadingCount /> : "")} countLoading={!pages.loaded && pages.loading} fold={fold}>
+                return <ThreadGroup key={group.key} label={label} count={count || (!pages.loaded && pages.loading ? <LoadingCount /> : "")} countLoading={!pages.loaded && pages.loading} fold={fold}>
                   {open && group.rows.length ? <SidebarTree name={treeName}>
                   {group.rows.map((r, index) => {
                     if (hiddenBelow !== undefined && r.depth > hiddenBelow) return null;

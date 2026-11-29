@@ -326,7 +326,7 @@ export function Branches({ model }: { model: AppModel }) {
       {heldActions}
       <div class="branches-family">
         <PageHeader title={t("view.branches")} description={lanes.length > 1 ? t("branches.intro", { title, n: lanes.length }) : lanes.length === 1 ? t("branches.introOne", { title }) : undefined} />
-        {state.error ? <Notice tone="bad" actions={<Button variant="ghost" onClick={() => void b.read(threadId)}>{t("common.refresh")}</Button>}>{t("common.readError", { message: state.error.message })}</Notice> : null}
+        {state.error ? <Notice tone="bad" actions={<Button variant="ghost" onClick={() => void b.read(threadId)}>{t("common.refresh")}</Button>}>{family ? t("activity.refreshFailed") : t("common.readError", { message: state.error.message })}</Notice> : null}
         {!family && state.loading ? <LoadingRows label={t("common.loading")} rows={3} /> : null}
         {family?.familyTruncated ? <Notice tone="wait">{t("branches.familyTruncated", { n: family.familyThreads ?? 256 })}</Notice> : null}
         {family?.ancestorsTruncated ? <Notice tone="wait">{t("branches.ancestorsTruncated")}</Notice> : null}
