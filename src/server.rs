@@ -465,6 +465,47 @@ pub async fn serve<O: Owner>(
     poll: crate::events::PollConfig,
     cancel: tokio_util::sync::CancellationToken,
 ) -> std::io::Result<()> {
+    let app = router(state.clone()).into_make_service_with_connect_info::<SocketAddr>();
+    run_bridge(state, poll, cancel.clone(), async move {
+        axum::serve(listener, app)
+            .with_graceful_shutdown(cancel.cancelled_owned())
+            .await
+    })
+    .await
+}
+
+#[cfg(unix)]
+pub async fn serve_team_backend<O: Owner>(
+    path: &std::path::Path,
+    state: AppState<O>,
+    poll: crate::events::PollConfig,
+    cancel: CancellationToken,
+) -> std::io::Result<()> {
+    let (listener, _socket) = crate::team_socket::bind(path, 0o660)?;
+    let hub = state.hub.clone();
+    let app = router(state.clone()).route(
+        "/_team/backend-status",
+        get(move || async move {
+            match hub.owner_state() {
+                crate::envelope::OwnerState::Connected { .. } => StatusCode::NO_CONTENT,
+                crate::envelope::OwnerState::Unreachable => StatusCode::BAD_GATEWAY,
+            }
+        }),
+    );
+    run_bridge(state, poll, cancel.clone(), async move {
+        axum::serve(listener, app)
+            .with_graceful_shutdown(cancel.cancelled_owned())
+            .await
+    })
+    .await
+}
+
+async fn run_bridge<O: Owner>(
+    state: AppState<O>,
+    poll: crate::events::PollConfig,
+    cancel: CancellationToken,
+    server: impl std::future::Future<Output = std::io::Result<()>>,
+) -> std::io::Result<()> {
     // `serve` owns stopping: the same token ends the app listeners.
     let inner = state.cancel.clone();
     let linked = cancel.clone();
@@ -483,13 +524,7 @@ pub async fn serve<O: Owner>(
             state.config.data_dir.clone(),
         )),
     ));
-    let shutdown = cancel.clone();
-    let result = axum::serve(
-        listener,
-        router(state).into_make_service_with_connect_info::<SocketAddr>(),
-    )
-    .with_graceful_shutdown(async move { shutdown.cancelled().await })
-    .await;
+    let result = server.await;
     cancel.cancel();
     let _ = poller.await;
     apps.stopped().await;

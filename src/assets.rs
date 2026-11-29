@@ -57,6 +57,53 @@ pub async fn index() -> Response {
     }
 }
 
+#[cfg(unix)]
+pub(crate) fn team_entry(
+    status: StatusCode,
+    state: &str,
+    identity: &str,
+    gateway: &str,
+) -> Response {
+    fn escape(value: &str) -> String {
+        value
+            .replace('&', "&amp;")
+            .replace('"', "&quot;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+    }
+    let Some(document) =
+        find(EMBEDDED, "team-entry.html").and_then(|bytes| std::str::from_utf8(bytes).ok())
+    else {
+        return (
+            status,
+            [(header::CACHE_CONTROL, "no-store")],
+            state.to_owned(),
+        )
+            .into_response();
+    };
+    let document = document.replace(
+        "data-entry-state=\"pending\"",
+        &format!(
+            "data-entry-state=\"{}\" data-identity=\"{}\" data-gateway=\"{}\"",
+            escape(state),
+            escape(identity),
+            escape(gateway),
+        ),
+    );
+    (
+        status,
+        [
+            (header::CONTENT_TYPE, content_type("team-entry.html")),
+            (header::CACHE_CONTROL, "no-store"),
+            (header::CONTENT_SECURITY_POLICY, CSP),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (header::REFERRER_POLICY, "no-referrer"),
+        ],
+        document,
+    )
+        .into_response()
+}
+
 pub async fn asset(Path(path): Path<String>) -> Response {
     let full = format!("assets/{path}");
     match find(EMBEDDED, &full) {

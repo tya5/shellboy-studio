@@ -31,6 +31,7 @@ export default defineConfig({
   }],
   oxc: { jsx: { runtime: "automatic", importSource: "preact" } },
   build: {
+    rolldownOptions: { input: [fileURLToPath(new URL("./app/index.html", import.meta.url)), fileURLToPath(new URL("./app/team-entry.html", import.meta.url))] },
     outDir: "../dist",
     emptyOutDir: true,
     assetsDir: "assets",

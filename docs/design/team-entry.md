@@ -1,0 +1,64 @@
+# Team entry over Unix sockets (Studio #221, branch 1)
+
+This mode requires Unix; ordinary personal startup and the desktop launchers keep
+using their existing listener and authentication. OIDC is not included.
+
+Run the frontend behind an HTTPS identity-aware gateway:
+
+```sh
+shellboy-studio --team-config /etc/studio/team.json
+```
+
+```json
+{
+  "listen_socket": "/run/studio-front/gateway.sock",
+  "public_host": "studio.example.test",
+  "gateway_url": "https://gateway.example.test/",
+  "trusted_proxy": {"uid": 1201, "identity_header": "X-Team-Identity"},
+  "owner_routes": "/etc/studio/owners.json"
+}
+```
+
+The gateway preserves the configured public Host, strips incoming copies of the
+identity header, and sets its own verified stable principal on every request and
+upgrade. It must not cache owner responses or rewrite the status pages. Give the
+gateway exclusive connect access via the front socket's group and the parent
+directory. Studio also checks the configured peer UID at accept. No TCP origin
+listener or shared loopback trust is available in this mode.
+
+The admin writes `owners.json` and changes it by atomic replacement, in a
+protected directory. Give each principal its own backend socket; declare the
+backend's actual UID, not the gateway or front UID:
+
+```json
+[
+  {"identity":"alice", "backend":{"socket":"/run/studio-alice/backend.sock", "uid":1202}}
+]
+```
+
+Run the backend under Alice's OS identity, next to her Core owner:
+
+```sh
+shellboy-studio --team-backend-socket /run/studio-alice/backend.sock \
+  --data-dir /srv/studio-alice/owner --allow-host studio.example.test
+```
+
+Provision the socket parent under protected ancestors, owned by the service UID,
+with the intended peer group and mode `2750` (setgid on Linux). Only the peer
+needs group traversal. Studio creates the socket with mode `0660`; it never
+unlinks a pre-existing path to claim it. The backend uses permissions on this
+socket instead of the token. Test using the real front UID before deploying. Do
+not give models or unrelated users the front service group. The backend uses the
+usual per-owner Core IPC and existing setup flow. `GET /_team/backend-status` on
+the backend socket returns 204 for a connected owner and 502 otherwise. The
+front does not expose the endpoint. No Core transport or credentials change.
+
+No Studio user or session database. The front validates the route table at
+startup and before forwarding, and checks periodically to retire live streams
+when the file changes. Any change or invalid replacement cancels all existing
+forwards. The front stores only the admin map and active transport state. File
+loads are capped at 256 KiB and 1,024 routes; at most 128 forwards are admitted.
+The HTTP handshake/response-header deadline is five seconds. WebSockets renew
+after 15 minutes so a new handshake rechecks gateway identity. A broken socket
+returns Unreachable; an unknown verified principal returns Not ready. No owner
+picker. Model setup uses the normal personal flow through the assigned backend.
