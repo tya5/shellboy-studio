@@ -5,7 +5,7 @@ import type { HistoryWindowInput } from './history-input';
 import { Handoff, type HandoffRecord } from "./handoff";
 // The view-model: signals holding saved facts re-read through the proxy, never invented.
 // Hints (`changed`, `resync`, `owner`) are triggers only; their payloads carry no data.
-import { batch, computed, signal, type ReadonlySignal, type Signal } from "@preact/signals-core";
+import { batch, computed, effect, signal, untracked, type ReadonlySignal, type Signal } from "@preact/signals-core";
 import type { OpError, Outcome } from "./errors";
 import { Link, type ConnectionState, type LinkEvent } from "./link";
 import { microtaskSchedule, type Preview, type PreviewDiscardReason, type Schedule } from "./live";
@@ -255,7 +255,8 @@ export class ShellboyData {
     retryable: boolean;
     published: boolean;
   };
-  private readonly inboxTitleScopes: Record<"human" | "named", readonly string[]> = { human: [], named: [] };
+  private readonly inboxTitleSources = signal<ReadonlySet<() => Iterable<string>>>(new Set());
+  private stopInboxTitles?: () => void;
   private inboxIdHold?: RetainedReservation;
   private readonly activePartialSig = signal(false);
   readonly activePartial: ReadonlySignal<boolean> = this.activePartialSig;
@@ -818,7 +819,6 @@ export class ShellboyData {
       this.pinnedCancel?.cancel();
       this.pinnedDisplay?.close(); this.pinnedDisplay = undefined;
       this.activeIdHold?.release(); this.activeIdHold = undefined;
-      this.inboxTitleScopes.human = []; this.inboxTitleScopes.named = [];
       this.inboxIdHold?.release(); this.inboxIdHold = undefined;
       this.activePartialSig.value = false;
       this.threadRowsSig.value = new Map(); this.pinnedThreadIdsSig.value = []; this.pinnedErrorSig.value = undefined; this.activeThreadIdsSig.value = []; this.inboxThreadIdsSig.value = [];
@@ -1032,10 +1032,27 @@ export class ShellboyData {
     await this.refreshActiveRows(this.activeThreadIdsSig.peek(), epoch);
   }
 
-  /** The Inbox contributes its currently displayed sender IDs to the shared title cache. */
-  async readActiveRows(ids: readonly string[], scope: "human" | "named" = "human"): Promise<void> {
-    this.inboxTitleScopes[scope] = ids;
-    const unique = [...new Set([...this.inboxTitleScopes.human, ...this.inboxTitleScopes.named])];
+  /** Derive one charged read set from the Inbox owners' accepted pages. */
+  trackInboxTitles(source: () => Iterable<string>): () => void {
+    this.inboxTitleSources.value = new Set([...this.inboxTitleSources.peek(), source]);
+    this.stopInboxTitles ??= effect(() => {
+      const unique = new Set<string>();
+      for (const read of this.inboxTitleSources.value) for (const id of read()) unique.add(id);
+      untracked(() => void this.readActiveRows([...unique]));
+    });
+    return () => {
+      const sources = new Set(this.inboxTitleSources.peek());
+      sources.delete(source);
+      this.inboxTitleSources.value = sources;
+      if (!sources.size) {
+        this.stopInboxTitles?.();
+        this.stopInboxTitles = undefined;
+        untracked(() => void this.readActiveRows([]));
+      }
+    };
+  }
+
+  readActiveRows(unique: readonly string[]): Promise<void> {
     if (!sameIds(unique, this.inboxThreadIdsSig.peek())) {
       if (!unique.length) { this.inboxIdHold?.release(); this.inboxIdHold = undefined; }
       else if (this.inboxIdHold) this.inboxIdHold.resize(this.idBytes(unique));
@@ -1043,7 +1060,7 @@ export class ShellboyData {
       this.inboxThreadIdsSig.value = unique;
       this.pinRows();
     }
-    if (unique.length && this.canRead()) await this.refresher.requestFresh("inbox-rows");
+    return unique.length && this.canRead() ? this.refresher.requestFresh("inbox-rows") : Promise.resolve();
   }
 
   private async readInboxRows(): Promise<void> {

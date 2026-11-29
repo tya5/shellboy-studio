@@ -42,11 +42,13 @@ export class NamedInbox {
       const names = this.names.state.value.items;
       untracked(() => this.sync(names));
     });
-    const stopTitles = effect(() => {
-      const ids = this.names.state.value.items.flatMap(row => this.group(row.name)?.state.value.items.flatMap(item => item.asked_by ? [item.asked_by] : []) ?? []);
-      untracked(() => void this.data.readActiveRows(ids, "named"));
+    const inbox = this;
+    const stopTitles = this.data.trackInboxTitles(function* () {
+      for (const row of inbox.names.state.value.items) {
+        for (const item of inbox.group(row.name)?.state.value.items ?? []) if (item.asked_by) yield item.asked_by;
+      }
     });
-    return () => { stopTitles(); stopGroups(); stopHints(); stopScope(); void this.data.readActiveRows([], "named"); };
+    return () => { stopTitles(); stopGroups(); stopHints(); stopScope(); };
   }
 
   private sync(names: readonly NamedRecipient[]): void {

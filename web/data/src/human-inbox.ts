@@ -64,6 +64,7 @@ export class HumanInbox implements PendingAdapter {
   private stop: () => void;
   private stopSession: () => void;
   private stopRows: () => void;
+  private stopTitles: () => void;
   // At most the retained questions' duties. Keep only unconfirmed outcomes
   // across rereads; never replace their receipt with a fresh mutation identity.
   private readonly recoveryRevision = signal(0);
@@ -103,6 +104,9 @@ export class HumanInbox implements PendingAdapter {
         this.request();
       });
     });
+    this.stopTitles = data.trackInboxTitles(function* () {
+      for (const item of state.value.items) if (item.asked_by) yield item.asked_by;
+    });
     this.stopRows = effect(() => {
       const s = state.value;
       if (!s.loaded || s.loading || s.error) return;
@@ -110,8 +114,6 @@ export class HumanInbox implements PendingAdapter {
       untracked(() => {
         const ids = new Set(items.map(i => i.id));
         for (const [id, attempt] of this.attempts) if (!ids.has(id) && attempt.settled && attempt.outcomeShown && !attempt.uncertain) this.attempts.delete(id);
-        const threadIds = [...new Set(items.map(i => i.threadId))];
-        void this.data.readActiveRows(threadIds);
       });
     });
   }
@@ -223,5 +225,5 @@ export class HumanInbox implements PendingAdapter {
     this.recoveryRevision.value++;
     return entry.result;
   }
-  close(): void { this.closed = true; ++this.scopeEpoch; this.scope = undefined; this.stop(); this.stopSession(); this.stopRows(); this.pages.close(); this.attempts.clear(); }
+  close(): void { this.closed = true; ++this.scopeEpoch; this.scope = undefined; this.stop(); this.stopSession(); this.stopRows(); this.stopTitles(); this.pages.close(); this.attempts.clear(); }
 }
