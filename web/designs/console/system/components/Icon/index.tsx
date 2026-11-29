@@ -142,6 +142,7 @@ const glyphs = {
   brackets: () => <path d="m7 6-5 6 5 6m10-12 5 6-5 6m-4-13-2 14" />,
   wrap: () => <path d="M4 5h16M4 11h12a3 3 0 0 1 0 6h-4m3-3-3 3 3 3M4 17h4" />,
   openPanel: () => <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M15 5v14m-7-10 3 3-3 3" /></>,
+  listChecks: () => <><path d="m3 6 2 2 4-4M11 7h10M3 13l2 2 4-4M11 14h10M3 20h18" /></>,
   check: () => <path d="M20 6 9 17l-5-5" />,
   search: () => <><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></>,
   gear: () => <><circle cx="12" cy="12" r="3" /><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1" /></>,
@@ -181,7 +182,7 @@ type GlyphName = keyof typeof glyphs;
 
 
 const iconTheme = {
-  "action.selectThreads": "check",
+  "action.selectThreads": "listChecks",
   "action.archive": "archive",
   "action.unarchive": "archiveRestore",
   "action.stop": "square",
