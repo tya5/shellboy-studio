@@ -48,7 +48,7 @@ export function useSidebarThreadSelection(model: AppModel, getHeading: () => HTM
     } finally { setArchiveRunning(false); }
   };
   const label = t("sidebar.threadActions");
-  const menu = useRowMenu(!selecting ? { label, entries: [{ key: "select", label: t("thread.deleteSetSelect"), onSelect: () => { setSelecting(true); getHeading()?.focus(); } }] } : undefined);
+  const menu = useRowMenu(!selecting ? { label, entries: [{ key: "select", label: t("thread.deleteSetSelect"), icon: "action.selectThreads", onSelect: () => { setSelecting(true); getHeading()?.focus(); } }] } : undefined);
   return {
     // App callbacks share a render scope with this object. Keep mounted VNodes out of it.
     start: () => !selecting ? <div data-row-menu-owner><Tooltip label={label}>{menu.trigger}</Tooltip>{menu.menu}</div> : null,

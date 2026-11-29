@@ -1,6 +1,7 @@
 import type { JSX } from "preact";
 
 export const ICON_ROLES = [
+  "action.selectThreads",
   "action.archive",
   "action.unarchive",
   "action.stop",
@@ -180,6 +181,7 @@ type GlyphName = keyof typeof glyphs;
 
 
 const iconTheme = {
+  "action.selectThreads": "check",
   "action.archive": "archive",
   "action.unarchive": "archiveRestore",
   "action.stop": "square",
