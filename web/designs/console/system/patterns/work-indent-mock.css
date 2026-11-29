@@ -14,5 +14,8 @@ h2{margin:0 0 var(--space-8);font:var(--type-label);color:var(--muted)}
 .mock .step-group-list{padding-inline-start:var(--disclosure-indent)}
 .mock .step-group-list>.step>:is(.log,button,.caption){margin-inline-start:calc(var(--space-12) + var(--disclosure-indent))}
 @container app (max-width:899px){
-  #comparison{grid-template-columns:minmax(0,1fr)}
+  main{padding-block:var(--space-8)}
+  header{margin-block-end:var(--space-8)}
+  header p{display:none}
+  #comparison{grid-template-columns:minmax(0,1fr);gap:var(--space-8)}
 }
