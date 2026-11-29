@@ -447,6 +447,17 @@ export function rollingPeriod(untilMs: number, offsetMinutes: number) {
   return { since: new Date(sinceMs).toISOString(), until: new Date(untilMs).toISOString(), zone, offsetMinutes, hours };
 }
 
+/** Use the exact Overview rolling bounds for the ordinary period-based usage walks. */
+export function rollingUsagePeriod(untilMs: number, offsetMinutes: number, days: PeriodDays): Period {
+  const interval = rollingPeriod(untilMs, offsetMinutes);
+  const dayKeys: string[] = [];
+  const offsetMs = offsetMinutes * 60_000;
+  const startDay = Math.floor((Date.parse(interval.since) + offsetMs) / DAY_MS) * DAY_MS - offsetMs;
+  const endDay = Math.floor((untilMs + offsetMs) / DAY_MS) * DAY_MS - offsetMs;
+  for (let day = startDay; day <= endDay; day += DAY_MS) dayKeys.push(dayKey(day, offsetMinutes));
+  return { days, since: interval.since, until: interval.until, zone: interval.zone, dayKeys };
+}
+
 export function hourlyTotals(groups: readonly UsageGroup[]) {
   const total = totalGroups(groups);
   const hasPair = (g: UsageGroup) => {

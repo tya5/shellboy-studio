@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { flush, settle } from "../../data/test/harness";
 import {
   addSum, ANALYTICS_SECTIONS, analyticsSection, cacheRate, dayFacts, effectiveTokens, formatBytes, formatRoute, loadPrefs, savePrefs, usageChange, MAX_GROUPS, MAX_WINDOWS, meanInput, mergeGroups, niceMax, parseRoute, periodOf, periodTotals,
-  hourlyTotals, rollingPeriod, readCompactionEvent, readGroup, readIndex, readStorage, readSum, readThreadSettings, settingsSection, SETTINGS_SECTIONS, splitParts, totalGroups, zoneOf, type Prefs,
+  hourlyTotals, rollingPeriod, rollingUsagePeriod, readCompactionEvent, readGroup, readIndex, readStorage, readSum, readThreadSettings, settingsSection, SETTINGS_SECTIONS, splitParts, totalGroups, zoneOf, type Prefs,
 } from "../src";
 import { fixtureCompaction, fixtureIndex, fixtureModel, fixtureStorage, NOW, usageItem, usagePage } from "./fixture";
 
@@ -570,6 +570,9 @@ describe("rolling Overview", () => {
     expect(Date.parse(partial.until) - Date.parse(partial.since)).toBe(86_400_000);
     expect(partial.hours[0]).toMatchObject({key: "2026-11-06T15:00:00+05:30", since: "2026-11-06T15:50:00.000+05:30", partial: true});
     expect(partial.hours.at(-1)).toMatchObject({until: "2026-11-07T15:50:00.000+05:30", partial: true});
+    const usage = rollingUsagePeriod(NOW, 330, 7);
+    expect(usage).toMatchObject({ since: partial.since, until: partial.until, zone: partial.zone });
+    expect(usage.dayKeys).toEqual(["2026-11-06", "2026-11-07"]);
   });
 
   it("sums reported pairs, not ratios, and refuses missing or inconsistent input", () => {

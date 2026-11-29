@@ -937,25 +937,44 @@ describe("Recorded usage (#118)", () => {
       expect(r.t.calls("usage.get")).toHaveLength(before);
     } finally { dispose(r); }
   });
-  it("offers the same period choices and scopes the 24-hour explanation", async () => {
+  it("uses the selected rolling range for usage sections and hides period controls in Storage", async () => {
     for (const section of ["overview", "tokens", "threads", "compaction", "storage", "memory", "index"] as const) {
       const r = await fixtureModel({ route: "analytics", section });
       try {
         const el = draw(r.model);
-        for (const days of [1, 7, 14, 31] as const) {
-          expect(choose(el, r.model.t.value(days === 1 ? "analytics.today" : "analytics.days", { n: String(days) })), `${section}: ${days}`).toBeDefined();
+        if (section === "storage") {
+          expect(choose(el, r.model.t.value("analytics.hours24"))).toBeUndefined();
+          expect(choose(el, r.model.t.value("analytics.today"))).toBeUndefined();
+          continue;
         }
         const hours = choose(el, r.model.t.value("analytics.hours24"));
         expect(hours, `${section}: rolling 24 hours`).toBeDefined();
         act(() => hours!.click());
+        await settle(r.t, r.db);
         expect(choose(el, r.model.t.value("analytics.hours24"))?.getAttribute("aria-pressed")).toBe("true");
+        expect(text(el)).not.toContain("not the rolling 24 hours");
+        if (["tokens", "compaction", "threads"].includes(section)) {
+          const groupBy = section === "threads" ? "thread" : "day";
+          const call = [...r.t.calls("usage.get")].reverse().find(c => (c.args as { group_by?: string }).group_by === groupBy);
+          const rollingArgs = call?.args as { since: string; until: string } | undefined;
+          expect(rollingArgs).toBeDefined();
+          expect(Date.parse(rollingArgs!.until) - Date.parse(rollingArgs!.since)).toBe(86_400_000);
+          act(() => choose(el, r.model.t.value("analytics.days", { n: "7" }))!.click());
+          await settle(r.t, r.db);
+          const selectedArgs = r.t.calls("usage.get").at(-1)?.args as { since: string; until: string };
+          expect(Date.parse(selectedArgs.until) - Date.parse(selectedArgs.since)).toBeGreaterThan(6 * 86_400_000);
+          expect(Date.parse(selectedArgs.until) - Date.parse(selectedArgs.since)).toBeLessThanOrEqual(7 * 86_400_000);
+        }
         if (section === "overview") {
           expect(text(el)).toContain("Compare with previous 24 hours");
-        } else {
-          const explanation = r.model.t.value(["tokens", "threads", "compaction"].includes(section)
-            ? "analytics.rollingDailyPeriod" : "analytics.rollingNoPeriod", { n: String(r.model.insights.periodDays.value) });
-          expect(text(el)).toContain(explanation);
-          expect(text(el).split(explanation).length - 1).toBe(1);
+          const overviewRead = [...r.t.calls("usage.get")].reverse().find(c => (c.args as { group_by?: string }).group_by === "hour");
+          const overviewRange = overviewRead?.args as { since: string; until: string } | undefined;
+          expect(overviewRange).toBeDefined();
+          expect(Date.parse(overviewRange!.until) - Date.parse(overviewRange!.since)).toBe(86_400_000);
+          r.model.applyRoute({ view: "analytics", section: "tokens" });
+          await settle(r.t, r.db);
+          const tokensRead = [...r.t.calls("usage.get")].reverse().find(c => (c.args as { group_by?: string }).group_by === "day");
+          expect(tokensRead?.args).toMatchObject({ since: overviewRange!.since, until: overviewRange!.until });
         }
       } finally { dispose(r); }
     }

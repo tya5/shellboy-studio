@@ -308,12 +308,10 @@ function PeriodHead({ model, section }: { model: AppModel; section: AnalyticsSec
   const rolling = i.rolling.enabled.value;
   const periodBased = section === "overview" || section === "tokens" || section === "compaction" || section === "threads";
   const walk = section === "threads" ? i.byThread.state.value : i.daily.state.value;
-  const description = rolling && section !== "overview"
-    ? periodBased ? t("analytics.rollingDailyPeriod", { n: i.periodDays.value }) : t("analytics.rollingNoPeriod")
-    : !periodBased ? t("analytics.periodUnavailable")
+  const description = !periodBased ? t("analytics.periodUnavailable")
     : rolling ? undefined : `${t(`ana.sub.${section}`)} ${t("analytics.subtitle", { zone: i.period.value.zone })}`;
   return (
-    <PageHeader title={t(`ana.section.${section}`)} description={description} toolbar={
+    <PageHeader title={t(`ana.section.${section}`)} description={description} toolbar={section === "storage" ? undefined :
       <div class="choice-row">
         <ButtonGroup label={t("analytics.period")}>
           {PERIODS.map((p) => (
@@ -321,12 +319,12 @@ function PeriodHead({ model, section }: { model: AppModel; section: AnalyticsSec
               <Button aria-pressed={!rolling && i.periodDays.value === p} onClick={() => i.setPeriod(p)}>
                 {p === 1 ? t("analytics.today") : t("analytics.days", { n: p })}
               </Button>
-              {p === 1 && section === "overview" ? <Button aria-pressed={rolling} onClick={() => { i.rolling.enabled.value = true; }}>{t("analytics.hours24")}</Button> : null}
+              {p === 1 && section === "overview" ? <Button aria-pressed={rolling} onClick={() => i.setRollingPeriod()}>{t("analytics.hours24")}</Button> : null}
             </Fragment>
           ))}
         </ButtonGroup>
-        {section !== "overview" ? <Button aria-pressed={rolling} onClick={() => { i.rolling.enabled.value = true; }}>{t("analytics.hours24")}</Button> : null}
-        {!rolling && periodBased ? <IconButton glyph="action.retry" label={t("common.refresh")} disabled={walk.status === "loading"} onClick={() => i.refreshUsage()} /> : null}
+        {section !== "overview" ? <Button aria-pressed={rolling} onClick={() => i.setRollingPeriod()}>{t("analytics.hours24")}</Button> : null}
+        {periodBased && !(section === "overview" && rolling) ? <IconButton glyph="action.retry" label={t("common.refresh")} disabled={walk.status === "loading"} onClick={() => i.refreshUsage()} /> : null}
       </div>
     } />
   );
