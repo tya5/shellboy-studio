@@ -31,6 +31,14 @@ struct Args {
     /// Skip token/session checks. Only for trusted access; NEVER expose publicly (e.g. Funnel).
     #[arg(long)]
     no_auth: bool,
+    /// Serve the team entry and route requests using this JSON config.
+    #[cfg(unix)]
+    #[arg(long, conflicts_with_all = ["listen", "no_auth", "debug", "data_dir", "config_dir", "allow_host", "team_backend_socket"])]
+    team_config: Option<PathBuf>,
+    /// Serve a team backend on its provisioned Unix socket instead of TCP.
+    #[cfg(unix)]
+    #[arg(long, conflicts_with_all = ["listen", "no_auth", "debug"])]
+    team_backend_socket: Option<PathBuf>,
     /// Enable the /debug page (off by default).
     #[arg(long)]
     debug: bool,
@@ -305,6 +313,14 @@ async fn run(args: Args) -> Result<(), String> {
         }
         None => {}
     }
+    #[cfg(unix)]
+    if let Some(path) = args.team_config {
+        let cancel = CancellationToken::new();
+        let signals = cancel_on_signal(cancel.clone());
+        let result = shellboy_studio::team::serve(&path, cancel).await;
+        signals.abort();
+        return result;
+    }
     let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
     let data_dir =
         resolve_cli_data_dir(args.data_dir.as_deref(), &PathEnvironment::current(), &cwd)
@@ -324,6 +340,33 @@ async fn run(args: Args) -> Result<(), String> {
         Some(dir) => dir,
         None => default_config_dir()?,
     };
+    #[cfg(unix)]
+    if let Some(path) = args.team_backend_socket {
+        if args.allow_host.is_empty() {
+            return Err("--team-backend-socket requires the team's --allow-host".into());
+        }
+        let cancel = CancellationToken::new();
+        let config = ServerConfig {
+            listen: args.listen,
+            extra_hosts: args.allow_host,
+            data_dir,
+            config_dir,
+            debug: false,
+        };
+        let state = bridge_state(config, Auth::disabled(), cancel.clone(), None);
+        let installed = install_guides(&state.config.data_dir);
+        register_guides(&state, installed.as_deref()).await;
+        let signals = cancel_on_signal(cancel.clone());
+        let result = shellboy_studio::server::serve_team_backend(
+            &path,
+            state,
+            PollConfig::default(),
+            cancel,
+        )
+        .await;
+        signals.abort();
+        return result.map_err(|e| format!("team backend could not serve: {e}"));
+    }
     let auth = if args.no_auth {
         eprintln!(
             "shellboy-studio: WARNING: authentication disabled (--no-auth). Anyone who can reach this bridge, including other devices on your VPN and local processes, can read conversations and send messages, start or stop runs, or delete threads without signing in. Use only local or explicitly trusted private access; NEVER expose it to the public internet (for example via Tailscale Funnel). A VPN is not user authentication. Proxy/VPN exposure is NOT detected or guaranteed."
@@ -508,6 +551,27 @@ mod no_auth_tests {
     #[test]
     fn console_cli_rejects_desktop_dispatch() {
         assert!(Args::try_parse_from(["studio", "bundle-server"]).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn team_listeners_are_opt_in_and_cannot_share_personal_tcp() {
+        let defaults = Args::try_parse_from(["studio"]).unwrap();
+        assert!(defaults.team_config.is_none() && defaults.team_backend_socket.is_none());
+        for option in ["--team-config", "--team-backend-socket"] {
+            assert!(Args::try_parse_from(["studio", option, "/tmp/fixture"]).is_ok());
+            assert!(Args::try_parse_from(["studio", option, "/tmp/fixture", "--no-auth"]).is_err());
+            assert!(
+                Args::try_parse_from([
+                    "studio",
+                    option,
+                    "/tmp/fixture",
+                    "--listen",
+                    "127.0.0.1:8751"
+                ])
+                .is_err()
+            );
+        }
     }
 
     #[test]

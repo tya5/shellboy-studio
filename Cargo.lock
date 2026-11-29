@@ -3025,6 +3025,8 @@ dependencies = [
  "clap",
  "futures-util",
  "getrandom 0.3.4",
+ "hyper",
+ "hyper-util",
  "libc",
  "serde",
  "serde_json",
