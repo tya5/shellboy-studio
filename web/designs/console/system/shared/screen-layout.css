@@ -3,7 +3,7 @@
 .status .right{margin-left:auto;display:flex;gap:var(--space-16)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:var(--space-12)}
 .stack{display:flex;flex-direction:column;gap:var(--space-12);min-width:0}
-@container app (max-width:899px){
+@container app (width < 900px){
   .top .menu{display:inline-flex}
   .grid{grid-template-columns:minmax(0,1fr)}
 }

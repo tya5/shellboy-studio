@@ -179,7 +179,7 @@ try {
   await textButton('Close');
 
   await call('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
-  await call('Page.navigate', { url: `http://127.0.0.1:${appPort}/designs/console/test/browser/integration-fixture.html?view=sidebar&touch=wide#/conversation/secretary` });
+  await call('Page.navigate', { url: `http://127.0.0.1:${appPort}/designs/console/test/browser/integration-fixture.html?view=sidebar#/conversation/secretary` });
   const menuPoint = `(() => {
     const row = [...document.querySelectorAll('#thread-sidebar [data-sidebar-row]')].find(row =>
       row.querySelector('a')?.textContent.includes('Leader') && row.getClientRects().length);
@@ -198,6 +198,32 @@ try {
   await call('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [corner] });
   await call('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await until(`Array.from(document.querySelectorAll('[role="menuitem"]')).some(item => item.getClientRects().length) && location.hash === '#/conversation/secretary'`, 'tapping near the trailing edge opens the unselected Thread menu without navigating');
+  await call('Page.navigate', { url: `http://127.0.0.1:${appPort}/designs/console/test/browser/integration-fixture.html?shot=app#/apps/board` });
+  const framePoint = `(() => {
+    const frame = [...document.querySelectorAll('iframe')].find(frame => frame.title.startsWith('Long app title') && frame.getClientRects().length);
+    if (!frame) return null;
+    const {left, top} = frame.getBoundingClientRect();
+    return {x:Math.ceil(left)+4,y:Math.ceil(top)+10};
+  })()`;
+  await until(`document.title === 'Ready inside app' && !!${framePoint}`, 'open Apps page');
+  await evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))`);
+  const edge = await evaluate(framePoint);
+  await call('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [edge] });
+  await call('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await until(`document.title === 'Tapped inside app'`, 'tap at the Apps frame leading edge reaches its button');
+  await call('Page.navigate', { url: `http://127.0.0.1:${appPort}/designs/console/test/browser/integration-fixture.html?view=sidebar#/conversation/secretary` });
+  const visible = selector => `!!document.querySelector(${JSON.stringify(selector)})?.getClientRects().length`;
+  const width = value => evaluate(`document.querySelector('.app').style.width = '${value}px'`);
+  await until(`document.body.innerText.includes('Secretary')`, 'conversation remounted');
+  await width(899.5);
+  await until(visible('button[aria-label="Open thread list"]'), 'drawer opener below 900 px, including fractional widths');
+  await click('button[aria-label="Open thread list"]');
+  await until(`!!document.querySelector('#thread-sidebar:modal')`, 'drawer opens at fractional width');
+  await width(1000);
+  await until(`!document.querySelector('#thread-sidebar:modal') && ${visible('.phone-panel-footer button')} && !${visible('.details')}`, 'docked sidebar and right panel opener at 1000 px');
+  await width(1180);
+  await until(`!${visible('.phone-panel-footer button')} && ${visible('.details')}`, 'docked right panel at 1180 px');
+  console.log('Wide coarse pointer: tap reaches the Apps frame leading edge');
   console.log('Wide coarse pointer: unselected Thread menu opens near the edge of its 44 px target');
   console.log(JSON.stringify({ viewport: 390, panelTabs: '>=44x44px', narrowSheet: { viewport: narrowSheet.viewport, row: narrowSheet.width, tabs: narrowSheet.tabs.length }, selectionActions: '>=44px', tagActions: '>=44px', moveChoices: '>=44px' }));
 } finally {
