@@ -32,20 +32,25 @@ export function SchedulePanel({ model, kind, open, detailId }: {
   const handle = model.handle.value;
   const resource = handle?.definitions[kind].value;
   const disconnected = model.connection.value !== "connected";
-  const [confirm, setConfirm] = useState<{ row: ShellDefinition; opener: HTMLElement | null }>();
+  const [confirm, setConfirm] = useState<{ threadId: string; id: string; opener: HTMLElement | null }>();
   const [feedback, setNotice] = useState<{ id: string; key: "activity.actionRefused" | "schedule.unconfirmed" | "schedule.failed" }>();
   const busy = useRef<string>();
   const [pending, setPending] = useState<string>();
   const disabled = pending !== undefined;
-  const act = async (row: ShellDefinition, action: DefinitionAction) => {
+  const act = async (threadId: string, target: ShellDefinition | string, action: DefinitionAction) => {
+    const id = typeof target === "string" ? target : target.id;
     if (busy.current) return;
-    busy.current = row.id;
-    setPending(row.id);
+    busy.current = id;
+    setPending(id);
     setNotice(undefined);
-    const out = await model.runDefinitionAction(kind, row, action);
+    const out = await model.runDefinitionAction(kind, threadId, target, action);
     busy.current = undefined;
     setPending(undefined);
-    if (!out.ok) setNotice({ id: row.id, key: "refused" in out ? "activity.actionRefused" : out.error.kind === "unconfirmed" ? "schedule.unconfirmed" : "schedule.failed" });
+    if (!out.ok) setNotice({ id, key: "refused" in out ? "activity.actionRefused" : out.error.kind === "unconfirmed" ? "schedule.unconfirmed" : "schedule.failed" });
+  };
+  const actOnRow = (row: ShellDefinition, action: DefinitionAction) => handle && act(handle.threadId, row, action);
+  const confirmRemoval = (row: ShellDefinition, opener: HTMLElement | null) => {
+    if (handle) setConfirm({ threadId: handle.threadId, id: row.id, opener });
   };
   const status = (row: ShellDefinition, word: boolean) => {
     const value = shellStatus(row);
@@ -56,23 +61,24 @@ export function SchedulePanel({ model, kind, open, detailId }: {
   const controls = (row: ShellDefinition) => {
     return <>
       <ScheduleControl>{kind === "service"
-        ? <Button variant="ghost" disabled={disabled} aria-label={t(row.enabled ? "service.stopNamed" : "service.startNamed", { name: nameOf(row) })} onClick={() => void act(row, row.enabled ? "stop" : "start")}>{t(row.enabled ? "service.stop" : "service.start")}</Button>
-        : <Switch label={t("schedule.enabledNamed", { name: nameOf(row) })} stateLabel={t(row.enabled ? "schedule.on" : "schedule.off")} checked={row.enabled} disabled={disabled} onChange={checked => void act(row, checked ? "enable" : "disable")} />}</ScheduleControl>
-      {kind === "schedule" ? <ScheduleControl remove><Button variant="ghost" label={t("schedule.removeNamed", { name: nameOf(row) })} disabled={disabled} onClick={event => setConfirm({ row, opener: event.currentTarget })}><Icon role="action.delete" size="small" /><span data-icon-label="">{t("schedule.remove")}</span></Button></ScheduleControl> : null}
+        ? <Button variant="ghost" disabled={disabled} aria-label={t(row.enabled ? "service.stopNamed" : "service.startNamed", { name: nameOf(row) })} onClick={() => void actOnRow(row, row.enabled ? "stop" : "start")}>{t(row.enabled ? "service.stop" : "service.start")}</Button>
+        : <Switch label={t("schedule.enabledNamed", { name: nameOf(row) })} stateLabel={t(row.enabled ? "schedule.on" : "schedule.off")} checked={row.enabled} disabled={disabled} onChange={checked => void actOnRow(row, checked ? "enable" : "disable")} />}</ScheduleControl>
+      {kind === "schedule" ? <ScheduleControl remove><Button variant="ghost" label={t("schedule.removeNamed", { name: nameOf(row) })} disabled={disabled} onClick={event => confirmRemoval(row, event.currentTarget)}><Icon role="action.delete" size="small" /><span data-icon-label="">{t("schedule.remove")}</span></Button></ScheduleControl> : null}
     </>;
   };
   const rowActions = (row: ShellDefinition) => {
     return [
-      { key: "toggle", label: t(row.enabled ? "schedule.turnOff" : "schedule.turnOn"), icon: "action.power" as const, disabled, run: () => void act(row, row.enabled ? "disable" : "enable") },
-      { key: "remove", label: t("schedule.remove"), icon: "action.delete" as const, disabled, run: (opener: HTMLElement | null) => setConfirm({ row, opener }) },
+      { key: "toggle", label: t(row.enabled ? "schedule.turnOff" : "schedule.turnOn"), icon: "action.power" as const, disabled, run: () => void actOnRow(row, row.enabled ? "disable" : "enable") },
+      { key: "remove", label: t("schedule.remove"), icon: "action.delete" as const, disabled, run: (opener: HTMLElement | null) => confirmRemoval(row, opener) },
     ];
   };
   const detail = detailId ? resource?.value?.get(detailId) : undefined;
   const title = t(kind === "schedule" ? "schedule.heading" : "service.heading");
   const feedbackLine = feedback ? <p role="alert">{t(feedback.key)}</p> : null;
+  const target = confirm && confirm.threadId === handle?.threadId ? resource?.value?.get(confirm.id) : undefined;
   const confirmation = confirm ? <WorkSheet open role="alertdialog" dismissOnOutside={false} focusCloseOnOpen title={t("schedule.confirm")} closeLabel={t("threadSettings.cancel")} getReturnFocusTarget={() => confirm.opener?.isConnected ? confirm.opener : null} onClose={() => setConfirm(undefined)}>
-    <p>{t("schedule.removeCopy", { name: nameOf(confirm.row) })}</p>
-    <Button variant="warn" disabled={disabled} onClick={() => { setConfirm(undefined); void act(confirm.row, "remove"); }}>{t("schedule.remove")}</Button>
+    <p>{target ? t("schedule.removeCopy", { name: nameOf(target) }) : t("schedule.none")}</p>
+    <Button variant="warn" disabled={disabled} onClick={() => { setConfirm(undefined); void act(confirm.threadId, confirm.id, "remove"); }}>{t("schedule.remove")}</Button>
   </WorkSheet> : null;
   if (open) return <PanelSection label={title} count={resource?.value?.size} resource={resource} disconnected={disconnected}
     loadingLabel={t("common.loading")} emptyLabel={t(kind === "service" ? "service.empty" : "schedule.empty")} unavailableLabel={t("activity.listReadFailed")} refreshFailedLabel={t("activity.refreshFailed")}>

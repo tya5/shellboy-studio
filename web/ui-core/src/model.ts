@@ -1562,13 +1562,15 @@ export class AppModel {
     if (next) this.panelOperations.value = next;
   }
 
-  async runDefinitionAction(kind: DefinitionKind, row: ShellDefinition, action: DefinitionAction) {
+  async runDefinitionAction(kind: DefinitionKind, threadId: string, target: ShellDefinition | string, action: DefinitionAction) {
     const handle = this.handle.peek();
     const facts = handle?.definitions[kind].peek();
-    if (this.data.owner.peek().state !== "connected" || !facts || facts.stale || facts.loading || facts.error || facts.value?.get(row.id) !== row) {
+    const id = typeof target === "string" ? target : target.id;
+    const current = facts?.value?.get(id);
+    if (handle?.threadId !== threadId || this.data.owner.peek().state !== "connected" || !facts || facts.stale || facts.loading || facts.error || !current || (typeof target !== "string" && current !== target)) {
       return { ok: false, refused: true } as const;
     }
-    return action === "start" || action === "stop" ? this.ops.serviceAction(action, row.id) : this.ops.scheduleAction(action, row.id);
+    return action === "start" || action === "stop" ? this.ops.serviceAction(action, id) : this.ops.scheduleAction(action, id);
   }
 
   async runPanelOperation(id: string, action: { kind: "cancel"; target: "pending" | "reply" } | { kind: "answer"; text: string; side?: ReplySide }): Promise<void> {

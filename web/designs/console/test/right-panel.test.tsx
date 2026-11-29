@@ -199,6 +199,10 @@ describe('right panel purpose',()=>{
    const dialog=f.host.querySelector('[role="alertdialog"]')!;
    expect(dialog.textContent).toContain('実行中の場合はシェルを停止');
    expect(f.t.calls('schedule.remove')).toHaveLength(0);
+   schedules=[{...schedules[0]!,description:'Refreshed schedule'}];
+   await pump(hint);
+   expect(dialog.textContent).toContain('Refreshed schedule');
+   expect(f.t.calls('schedule.remove')).toHaveLength(0);
    const remove=[...dialog.querySelectorAll('button')].find(button=>(button.getAttribute('aria-label') ?? button.textContent?.trim())==='スケジュールを削除');
    expect(remove).toBeDefined();
    await pump(()=>remove!.click());
