@@ -1,7 +1,3 @@
-// @ts-expect-error The browser typecheck excludes Node; Vitest reads the real styles from disk.
-
-
-import { readFileSync } from "node:fs";
 import { pendingReply } from "../../../data/test/harness";
 import type { Signal } from "@preact/signals-core";
 // @vitest-environment happy-dom
@@ -853,12 +849,8 @@ describe("Recorded usage (#118)", () => {
     const t = await byThread([usageItem("lead", { input: 100, cached: 40, output: 3, compactions: 1, summary: [71, 16, 8] })]);
     try { expect(text(t.el.querySelector("tbody tr")!)).toContain("71"); } finally { dispose(t); }
   });
-  it("shows quiet placeholders in the Overview cards until the held usage page arrives", async () => {
+  it("replaces pending Overview values when the held usage page arrives", async () => {
     const r = await fixtureModel({ route: "analytics", section: "overview", settle: false });
-    const style = document.createElement("style");
-    style.textContent = ["tokens/console.css", "shared/typography.css", "components/Stat/style.css"]
-      .map(path => readFileSync(`designs/console/system/${path}`, "utf8")).join("\n");
-    document.head.append(style);
     try {
       const orig = r.db.answer.bind(r.db);
       let held: ReturnType<typeof r.t.calls>[number] | undefined;
@@ -874,30 +866,25 @@ describe("Recorded usage (#118)", () => {
       const el = draw(r.model);
       expect(choose(el, "Stop")).toBeDefined();
       const values = { "Effective tokens": "2.72M", "Cache rate": "52%", "Summary cost": "6.41k", "Compaction events": "3" };
-      const card = (name: string) => [...el.querySelectorAll(".stat-label")].find(label => text(label) === name)!;
-      for (const name of Object.keys(values)) {
-        const label = card(name);
-        const reading = [...label.parentElement!.querySelectorAll("*")].reverse().find(node => text(node) === "Reading")!;
-        expect(reading, name).toBeDefined();
-        expect(getComputedStyle(label).fontSize).not.toBe("");
-        expect(getComputedStyle(reading).fontSize).toBe(getComputedStyle(label).fontSize);
-        expect(getComputedStyle(reading).color).toBe(getComputedStyle(label).color);
-      }
+      const card = (name: string) => {
+        const group = [...el.querySelectorAll('[role="group"][aria-labelledby]')].find(group =>
+          el.querySelector(`#${group.getAttribute("aria-labelledby")}`)?.textContent === name);
+        if (!group) throw Error(`Missing ${name} card`);
+        return group;
+      };
+      const showsValue = (name: string, value: string) => [...card(name).querySelectorAll("*")].some(node => text(node) === value);
+      for (const [name, value] of Object.entries(values)) expect(showsValue(name, value), name).toBe(false);
       const reply = orig(held!);
       if (!reply?.ok) throw Error("Expected the final usage page");
       await act(async () => { r.t.ok(held!.id, reply.result); await settle(r.t, r.db); });
-      for (const [name, value] of Object.entries(values)) {
-        const displayed = card(name).nextElementSibling!;
-        expect(text(displayed), name).toBe(value);
-        expect(parseFloat(getComputedStyle(displayed).fontSize)).toBeGreaterThan(parseFloat(getComputedStyle(card(name)).fontSize));
-      }
+      for (const [name, value] of Object.entries(values)) expect(showsValue(name, value), name).toBe(true);
       const details = [...el.querySelectorAll("summary")].find(control => text(control) === "Details")!;
       expect(details).toBeDefined();
       expect(details.parentElement?.matches("[open]")).toBe(false);
       act(() => details.click());
       expect(text(details.parentElement!)).toContain("Pages read:");
       expect(text(details.parentElement!)).toContain("usage.get group_by=day");
-    } finally { style.remove(); dispose(r); }
+    } finally { dispose(r); }
   });
   it("shows weighted floors but withholds ratios after a period walk with gaps", async () => {
     for (const section of ["threads", "overview"] as const) {

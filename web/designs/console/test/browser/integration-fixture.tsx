@@ -8,6 +8,7 @@ import { DESIGNS } from '../../../registry';
 
 const params = new URLSearchParams(location.search);
 const fixtureLang = params.get('lang') === 'ja' ? 'ja' as const : 'en' as const;
+const holdAnalyticsPage = params.get('state') === 'analytics-loading';
 const analyticsDrilldownFixture = params.get('view') === 'analytics-drilldown';
 const ownSendFixture = params.get('view') === 'own-send';
 const simpleComposerFixture = params.get('view') === 'simple-composer';
@@ -17,7 +18,7 @@ const sectionGeometryFixture = params.get('view') === 'section-geometry';
 const fixtureOptions = analyticsDrilldownFixture ? { route: 'analytics' as const, section: 'overview' as const, lang: fixtureLang } : simpleComposerFixture ? { route: 'conversation' as const, threadId: 'lead' } : sectionGeometryFixture ? { route: 'inbox' as const, capabilities: ['history.window', 'thread.tags', 'thread.cwds'] } : footerFixture ? { route: 'conversation' as const, threadId: 'lead', ...(params.get('panel') === 'all-tabs' ? { capabilities: ['attachment.list.page'] } : {}) } : ownSendFixture ? { route: 'conversation' as const, threadId: 'lead', capabilities: ['history.window'] } : panelTabsFixture ? { route: 'conversation' as const, threadId: 'lead', lang: fixtureLang } : params.get('view') === 'memory' ? { route: 'analytics' as const, section: 'memory' as const, lang: fixtureLang } : params.get('view') === 'sidebar' ? { lang: fixtureLang, ...(params.get('state') === 'running' ? { realPending: true } : {}), capabilities: ['thread.tags', 'thread.cwds', 'thread.reparent', 'history.window'] } : {};
 if (params.get('view') === 'memory') document.documentElement.dataset.memoryFixture = fixtureLang;
 const initialRoute = parseRoute(location.hash);
-const { model, t, db } = await fixtureModel({ ...fixtureOptions, ...(params.get('view') === 'analytics-24h' ? { lang: fixtureLang } : {}), route: initialRoute.view, ...(initialRoute.view === 'conversation' && initialRoute.threadId ? { threadId: initialRoute.threadId } : {}), configure(db) {
+const { model, t, db } = await fixtureModel({ ...fixtureOptions, ...(holdAnalyticsPage ? { settle: false } : {}), ...(params.get('view') === 'analytics-24h' ? { lang: fixtureLang } : {}), route: initialRoute.view, ...(initialRoute.view === 'conversation' && initialRoute.threadId ? { threadId: initialRoute.threadId } : {}), configure(db) {
   if (params.get('view') === 'sidebar' && params.get('state') === 'running') {
     db.threads.lead = { ...db.threads.lead!, title: 'Running — verify indexes' };
     db.threads.broken = { ...db.threads.broken!, title: 'Error — check endpoint' };
@@ -141,6 +142,25 @@ const { model, t, db } = await fixtureModel({ ...fixtureOptions, ...(params.get(
     { execution_id: 'inspect', state: 'running', command_excerpt: 'git diff --check' },
   ];
 } });
+if (holdAnalyticsPage) {
+  let held: ReturnType<typeof t.calls>[number] | undefined;
+  const onCall = t.onCall;
+  t.onCall = call => {
+    onCall?.(call);
+    if (call.command === 'usage.get' && (call.args as { cursor?: string }).cursor) {
+      held = call;
+      db.answered.add(call.id);
+    }
+  };
+  await settle(t, db);
+  Object.assign(window, { async releaseAnalyticsPage() {
+    if (!held) throw Error('No held Analytics page');
+    const reply = db.answer(held);
+    if (!reply?.ok) throw Error('Expected an Analytics usage page');
+    t.ok(held.id, reply.result);
+    await settle(t, db);
+  } });
+}
 if (params.get('state') === 'empty') {
   db.history.lead = [];
   t.push({ t: 'changed', config_changed: false, thread_ids: ['lead'], list: false });
