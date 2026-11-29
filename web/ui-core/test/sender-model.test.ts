@@ -20,6 +20,8 @@ describe('product model sender provenance',()=>{
   it('resolves Thread parties in both reply directions', async () => {
     const r = await fixtureModel({ configure(db) {
       db.history.lead = [];
+      db.details.reviewer = { ...db.details.lead!, thread_id: "reviewer", title: "Review Thread" };
+      db.details.peer = { ...db.details.lead!, thread_id: "peer", title: "Peer Thread" };
       db.details.lead!.pending_replies = { owed_by: { count: 1, exact: true }, asked_by: { count: 1, exact: true } };
       db.replies = [
         { message_id: "owed", created_at: "2026-01-01T00:00:00Z", asked_by: "reviewer", sender: { kind: "model", thread_id: "reviewer" }, recipient: { kind: "thread", thread_id: "lead" }, excerpt: "Review" },
@@ -28,8 +30,12 @@ describe('product model sender provenance',()=>{
     } });
     await settle(r.t, r.db);
     expect(r.model.replyPages.asked_by.value.items.map(row => row.message_id)).toEqual(["asked"]);
-    expect([...r.model.senderTitles.values.value.keys()]).toEqual(["reviewer", "lead", "peer"]);
-    expect(r.t.calls("thread.get").some(call => (call.args as {thread_id:string}).thread_id === "peer")).toBe(true);
+    r.model.openInPanel({ kind: "reply", id: "owed", replySide: "owed_by" }, undefined, true);
+    await settle(r.t, r.db);
+    expect(r.model.senderTitles.values.value.get("reviewer")).toEqual({ state: "ready", title: "Review Thread" });
+    r.model.openInPanel({ kind: "reply", id: "asked", replySide: "asked_by" }, undefined, true);
+    await settle(r.t, r.db);
+    expect(r.model.senderTitles.values.value.get("peer")).toEqual({ state: "ready", title: "Peer Thread" });
     r.model.dispose();
   });
   it('uses selected-page/owner/route lifetime rather than arbitrary rendering as a refill',async()=>{
