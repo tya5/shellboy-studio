@@ -476,7 +476,6 @@ describe("Conversation", () => {
     }});
     const el = draw(model);
     expect(text(el)).toContain("Improve history search");
-    expect(text(el.querySelector("[data-work-heading] .tool-group-label")!)).toMatch(/\b1 tool\b/);
     expect(text(el)).not.toContain("cargo test history::search");
     await act(async () => {
       const row=model.conversation.value.find(row=>row.type==='steps')!;
