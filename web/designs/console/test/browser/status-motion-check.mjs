@@ -46,7 +46,9 @@ try{
    }
    assert.equal(frame.running,state==='running');
    assert.equal(frame.dots,3);
-   assert.equal(frame.width,24);assert.equal(frame.height,24);assert.equal(frame.bar,40);
+   assert.equal(frame.width,24);assert.equal(frame.height,24);
+   if(state==='running' && width===390) assert(frame.bar>=40);
+   else assert.equal(frame.bar,40);
    assert(frame.fixedFields,`${width}/${theme}/${state}: clipped fact`);
    if(state==='running'){
     assert(frame.text.includes('2+ tools') && frame.text.includes('Verify query ranking') && frame.text.includes('1m'));
@@ -62,22 +64,24 @@ try{
    console.log(JSON.stringify({width,theme,state,reduced,distinctFrames:frames.size,footerHeight:frame.bar}));
   }
  }
- // At phone width, a long description must not displace the trailing run facts.
- await call('Emulation.setDeviceMetricsOverride',{width:390,height:900,deviceScaleFactor:2,mobile:false});
- const longUrl=`${base}?state=running&long-run-description&theme=light`;
- await call('Page.navigate',{url:longUrl});
- const run=await until(()=>evaluate(`(()=>{
-   if(location.href!==${JSON.stringify(longUrl)})return;
-   const bar=document.querySelector('.conversation-status');
-   const description=bar?.querySelector('[data-status-description]');
-   if(!description?.textContent.includes('regression corpus'))return;
-   const facts=[...bar.querySelectorAll('span')].filter(el=>['2+ tools','1m 0s'].includes(el.textContent));
-   const d=description.getBoundingClientRect(), b=bar.getBoundingClientRect();
-   return {count:facts.length,truncated:description.scrollWidth>description.clientWidth,visible:facts.every(el=>{
-     const r=el.getBoundingClientRect();return r.left>=d.right && r.right<=b.right && Math.abs(r.top+r.height/2-d.top-d.height/2)<1;
-   })};
- })()`));
- assert.deepEqual(run,{count:2,truncated:true,visible:true});
+ // At narrow widths the description stays readable and the facts move below it.
+ for(const width of [390,320]) {
+  await call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:2,mobile:false});
+  const longUrl=`${base}?state=running&long-run-description&theme=light&width=${width}`;
+  await call('Page.navigate',{url:longUrl});
+  const run=await until(()=>evaluate(`(()=>{
+    if(location.href!==${JSON.stringify(longUrl)})return;
+    const bar=document.querySelector('.conversation-status');
+    const description=bar?.querySelector('[data-status-description]');
+    if(!description?.textContent.includes('regression corpus'))return;
+    const facts=[...bar.querySelectorAll('.conversation-status-facts > span')];
+    const d=description.getBoundingClientRect(), b=bar.getBoundingClientRect();
+    return {text:facts.map(el=>el.textContent),fits:description.scrollWidth<=description.clientWidth && description.scrollHeight<=description.clientHeight,below:facts.every(el=>{
+      const r=el.getBoundingClientRect();return r.top>=d.bottom-1 && r.left>=b.left && r.right<=b.right && r.bottom<=b.bottom;
+    })};
+  })()`));
+  assert.deepEqual(run,{text:['2+ tools','1m 0s'],fits:true,below:true});
+ }
  // #103: the retry charge warning is its own row under the one-line status and is never ellipsized.
  for (const width of [390,768,1280]) {
   await call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:2,mobile:false});
