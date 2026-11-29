@@ -36,17 +36,12 @@ export function SchedulePanel({ model, kind, open, detailId }: {
   const [feedback, setNotice] = useState<{ id: string; key: "schedule.unconfirmed" | "schedule.failed" }>();
   const busy = useRef<string>();
   const [pending, setPending] = useState<string>();
-  const current = (id: string) => {
-    if (!handle) return;
-    const facts = handle.definitions[kind].peek();
-    return model.handle.peek() === handle && model.data.owner.peek().state === "connected" && !facts.stale && !facts.loading && !facts.error ? facts.value?.get(id) : undefined;
-  };
   const act = async (row: ShellDefinition, action: DefinitionAction) => {
-    if (busy.current || current(row.id) !== row) return;
+    if (busy.current) return;
     busy.current = row.id;
     setPending(row.id);
     setNotice(undefined);
-    const out = action === "start" || action === "stop" ? await model.ops.serviceAction(action, row.id) : await model.ops.scheduleAction(action, row.id);
+    const out = await model.runDefinitionAction(kind, row, action);
     busy.current = undefined;
     setPending(undefined);
     if (!out.ok) setNotice({ id: row.id, key: out.error.kind === "unconfirmed" ? "schedule.unconfirmed" : "schedule.failed" });
@@ -72,7 +67,7 @@ export function SchedulePanel({ model, kind, open, detailId }: {
   const feedbackLine = feedback ? <p role="alert">{t(feedback.key)}</p> : null;
   const confirmation = confirm ? <WorkSheet open role="alertdialog" dismissOnOutside={false} focusCloseOnOpen title={t("schedule.confirm")} closeLabel={t("threadSettings.cancel")} getReturnFocusTarget={() => confirm.opener.isConnected ? confirm.opener : null} onClose={() => setConfirm(undefined)}>
     <p>{target ? t("schedule.removeCopy", { name: nameOf(target) }) : t("schedule.none")}</p>
-    <Button variant="warn" disabled={!target || unavailable || pending !== undefined} onClick={() => { if (target && current(target.id) === target) { setConfirm(undefined); void act(target, "remove"); } }}>{t("schedule.remove")}</Button>
+    <Button variant="warn" disabled={!target || unavailable || pending !== undefined} onClick={() => { if (target) { setConfirm(undefined); void act(target, "remove"); } }}>{t("schedule.remove")}</Button>
   </WorkSheet> : null;
   if (open) return <PanelSection layout={ScheduleLayout} label={title} count={resource?.value?.size} resource={resource} disconnected={disconnected}
     loadingLabel={t("common.loading")} emptyLabel={t(kind === "service" ? "service.empty" : "schedule.empty")} unavailableLabel={t("activity.listReadFailed")} refreshFailedLabel={t("activity.refreshFailed")}>

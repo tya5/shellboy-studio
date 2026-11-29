@@ -199,6 +199,30 @@ describe("AppsModel over the fake transport", () => {
     expect(model.apps.list.value.error).toBeDefined();
     model.dispose();
   });
+  it.each(["more", "refresh"] as const)("honors %s clicked during a hint read", async action => {
+    const { t, model } = await fixtureModel({ route: "inbox" });
+    model.applyRoute({ view: "conversation", threadId: "lead" });
+    model.applyRoute({ view: "apps" });
+    await flush();
+    t.ok(t.calls("apps.list").at(-1)!.id, { apps: [{ name: "before" }], next_cursor: "old" });
+    await flush();
+    t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false });
+    await flush();
+    const hint = t.calls("apps.list").at(-1)!;
+    expect(t.calls("apps.list")).toHaveLength(2);
+    expect(model.apps.list.value.canShowMore).toBe(true);
+    expect(model.apps.list.value.canRefresh).toBe(true);
+    const request = action === "more" ? model.apps.more() : model.apps.refresh("lead");
+    t.ok(hint.id, { apps: [{ name: "replaced" }], next_cursor: "fresh" });
+    await flush();
+    const explicit = t.calls("apps.list").at(-1)!;
+    expect(explicit.id).not.toBe(hint.id);
+    expect(explicit.args).toEqual(action === "more" ? { thread: "lead", cursor: "fresh" } : { thread: "lead" });
+    t.ok(explicit.id, { apps: [{ name: "result" }] });
+    await request;
+    expect(model.apps.list.value.apps.map(app => app.name)).toEqual(action === "more" ? ["replaced", "result"] : ["result"]);
+    model.dispose();
+  });
   it("disables both catalog controls during a Thread Refresh with a continuation", async () => {
     const { t, db, model } = await fixtureModel({ route: "inbox" });
     model.applyRoute({ view: "conversation", threadId: "lead" });

@@ -74,7 +74,7 @@ export function errorReportText(app: Pick<OpenApp, "name" | "title">, errors: re
 }
 
 type CatalogReader = {
-  thread?: string; hint?: number; busy: boolean; dirty: boolean; wantMore: boolean;
+  thread?: string; hint?: number; busy: boolean; dirty: boolean; wantMore: boolean; refreshRequested?: boolean; drain?: Promise<void>;
   leases: ReadLease[]; cancel: Cancel; watch?: HintWatch; pending?: ReadLease;
 };
 type Catalogue = Omit<AppListState, "apps"> & { pages: readonly AppPage[] };
@@ -146,35 +146,44 @@ export class AppsModel {
 
   async refresh(thread: string): Promise<void> {
     const reader = this.reader;
-    if (!reader || reader.thread !== thread || reader.busy) return;
+    if (!reader || reader.thread !== thread || !this.catalogue.peek().canRefresh) return;
+    reader.refreshRequested = true;
     this.data.reads.invalidate(thread);
     await this.queueCatalogue(reader, 1);
   }
 
   async more(): Promise<void> {
     const reader = this.reader;
-    if (!reader || reader.busy || this.catalogue.peek().next === undefined) return;
+    if (!reader || !this.catalogue.peek().canShowMore) return;
     reader.wantMore = true;
-    await this.drain(reader);
+    await this.runCatalogue(reader);
   }
 
   private queueCatalogue(reader: CatalogReader, depth?: number, explicit = depth !== undefined): Promise<void> {
     reader.dirty = true;
-    return this.drain(reader, depth, explicit);
+    return this.runCatalogue(reader, explicit);
   }
 
-  private async drain(reader: CatalogReader, depth?: number, explicit = reader.wantMore): Promise<void> {
+  private runCatalogue(reader: CatalogReader, explicit?: boolean): Promise<void> {
+    if (reader.busy) return reader.drain ?? Promise.resolve();
+    return reader.drain = this.drain(reader, explicit);
+  }
+
+  private async drain(reader: CatalogReader, explicit = reader.wantMore): Promise<void> {
     if (reader.busy || this.reader !== reader) return;
     reader.busy = true;
     let pagingError: OpError | undefined;
     do {
+      const refresh = reader.refreshRequested;
+      reader.refreshRequested = false;
       const append = !reader.dirty && reader.wantMore;
       const wanted = reader.wantMore;
+      reader.wantMore = false;
       reader.dirty = false;
       const before = this.catalogue.peek();
-      const target = append ? 1 : Math.max(1, depth ?? before.pages.length) + Number(wanted);
-      depth = undefined;
-      if (!before.loaded || explicit) {
+      const target = append ? 1 : Math.max(1, refresh ? 1 : before.pages.length) + Number(wanted);
+
+      if (!before.loaded || explicit || refresh || wanted) {
         this.catalogue.value = { ...before, loading: !append, canRefresh: false, canShowMore: false };
       }
       const pages = append ? [...before.pages] : [];
@@ -194,8 +203,7 @@ export class AppsModel {
         if (next === undefined || reader.dirty) break;
       }
       reader.pending = undefined;
-      if (reader.dirty && (!error || error.kind === "cancelled")) { lease.close(); continue; }
-      reader.wantMore = false;
+      if (reader.dirty && (!error || error.kind === "cancelled")) { reader.wantMore ||= wanted; lease.close(); continue; }
       if (error) {
         lease.close();
         if (wanted) pagingError = error;
@@ -209,7 +217,8 @@ export class AppsModel {
         reader.leases.push(lease);
         this.catalogue.value = { loading: false, loaded: true, thread: reader.thread, pages, next, canRefresh: !explicit && reader.thread !== undefined, canShowMore: !explicit && next !== undefined, error: pagingError };
       }
-    } while (reader.dirty);
+    } while (reader.dirty || (reader.wantMore && this.catalogue.peek().next !== undefined));
+    reader.wantMore = false;
     reader.busy = false;
     const state = this.catalogue.peek();
     this.catalogue.value = { ...state, loading: false, canRefresh: reader.thread !== undefined, canShowMore: state.next !== undefined };

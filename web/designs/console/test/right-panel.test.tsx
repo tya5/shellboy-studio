@@ -296,7 +296,7 @@ describe('right panel purpose',()=>{
     'schedule.list': [{...definitions,schedule_id:'schedule',cron:'0 9 * * *'}],
    };
    db.answer = call => Object.hasOwn(pages, call.command)
-    ? {ok:true,result:{thread_id:'lead',items:populated ? pages[call.command as keyof typeof pages] : [],next_cursor:null}}
+    ? {ok:true,result:{thread_id:'lead',items:populated ? pages[call.command as keyof typeof pages] : [],next_cursor:populated && call.command === 'context.list' ? 'context-next' : null}}
     : answer(call);
   }});
   const sections = [
@@ -308,15 +308,20 @@ describe('right panel purpose',()=>{
   try {
    await pump(() => {});
    const before = snapshot();
+   const examples = ['shell-running', 'pending', 'service', 'schedule', 'Notes'];
+   const work = f.host.querySelector('[data-panel-list="work"]')!;
+   expect(examples.map(id => [...work.querySelectorAll('[data-panel-row-id]')].some(row => row.getAttribute('data-panel-row-id') === id))).toEqual(examples.map(() => populated));
    const previous = f.t.onCall;
    const held = new Map<string, ReturnType<typeof f.t.calls>[number]>();
-   f.t.onCall = call => {
+   const holdReads: typeof f.t.onCall = call => {
     if (sections.some(([,command]) => command === call.command)) {
      held.set(call.command, call);
      f.db.answered.add(call.id);
     } else previous?.(call);
    };
-   await pump(() => f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false}));
+   f.t.onCall = holdReads;
+   const hint = () => f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false});
+   await pump(hint);
    for (const [,command] of sections) expect(held.has(command), command).toBe(true);
    expect(snapshot()).toEqual(before);
    f.t.onCall = previous;
@@ -328,6 +333,27 @@ describe('right panel purpose',()=>{
     }
    });
    expect(snapshot()).toEqual(before);
+   if (populated) {
+    f.t.onCall = holdReads;
+    await pump(hint);
+    const start = work.querySelector<HTMLButtonElement>('[data-schedule-row="service"] button:not(.panel-list-main)')!;
+    expect(start.disabled).toBe(false);
+    await pump(() => start.click());
+    expect(f.t.calls('service.start')).toHaveLength(0);
+    expect(activityGroup(f.host, f.model.t.value('service.heading')).querySelector('[role="alert"]')).not.toBeNull();
+    await pump(() => { void f.model.runPanelOperation('pending', {kind:'cancel',target:'pending'}); });
+    expect(f.t.calls('message.cancel')).toHaveLength(0);
+    expect(f.model.panelOperations.value.get('pending')?.disposition).toBe('failed');
+    const more = [...activityGroup(f.host, f.model.t.value('contextCommands.heading')).querySelectorAll('button')].find(button => button.textContent === f.model.t.value('contextCommands.more'))!;
+    expect(more.disabled).toBe(false);
+    await pump(() => more.click());
+    const refresh = held.get('context.list')!;
+    await pump(() => f.t.ok(refresh.id, {thread_id:'lead',items:[{name:'Notes',command:'echo notes',timeout_ms:500}],next_cursor:'settled-next'}));
+    const continuation = held.get('context.list')!;
+    expect(continuation.id).not.toBe(refresh.id);
+    expect(continuation.args).toMatchObject({cursor:'settled-next'});
+
+   }
   } finally { f.model.dispose(); f.data.stop(); vi.unstubAllGlobals(); }
  });
 
