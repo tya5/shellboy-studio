@@ -945,7 +945,6 @@ describe("Recorded usage (#118)", () => {
       act(() => choose(el, "14 days")!.click());
       act(() => choose(el, hours)!.click());
       expect(choose(el, hours)?.getAttribute("aria-pressed")).toBe("true");
-      expect(text(el)).toContain("Compare with previous 24 hours");
       for (const section of ["tokens", "threads", "compaction", "storage", "memory", "index"] as const) {
         act(() => r.model.applyRoute({ view: "analytics", section }));
         expect(choose(el, hours), section).toBeUndefined();

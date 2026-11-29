@@ -49,7 +49,7 @@ The Composer's single Stop model action appears only with the existing model-wor
 
 ### Analytics
 
-Analytics period controls are shared across its sections; unsupported rolling views explain their scope. Usage rates and rankings use known values, mark lower bounds per period or Thread, and count excluded unknown-usage requests. Token headlines and chart axes use compact units; exact values remain in titles and the chart data table. Do not blank a whole ranking or chart because another request lacks usage.
+Usage rates and rankings use known values, mark lower bounds per period or Thread, and count excluded unknown-usage requests. Token headlines and chart axes use compact units; exact values remain in titles and the chart data table. Do not blank a whole ranking or chart because another request lacks usage.
 
 ## Analytics period controls (#187)
 
