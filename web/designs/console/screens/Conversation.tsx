@@ -329,14 +329,7 @@ function OwnSendContent({model,snapshot,plan,trailing,openThreadSettings}: {mode
   const openPhonePanelIfHidden = useContext(OpenPhonePanelIfHidden);
   const renderLocal=(message:import("../../../ui-core/src/model").PendingOwnMessage | Extract<import("../../../ui-core/src/own-send-presentation").PositionedOwnSendRow,{kind:"live"}>)=> { if ("kind" in message) { const fact = outputLimitNoticeFacts(message.outputLimit); return fact ? <OutputLimitNotice model={model} fact={fact} openThreadSettings={openThreadSettings} /> : null; } const executionId = model.ownMessageBlockingShell(message); return <aside data-pending-own-message={message.operationId} data-pending-phase={message.phase}><Message bot={false} who={model.t.value("convo.you")} text={message.text} at={model.t.value(message.phase === "sending" || message.phase === "accepted" ? "composer.pending.waiting" : `composer.pending.${message.phase}`)} copyLabel={model.t.value("code.copy")} copiedLabel={model.t.value("code.copied")}/>
     {executionId ? <div class="caption muted">{model.t.value("composer.pending.shellWait")}{" "}<Button panelLink onClick={event => {
-      if (model.ownMessageBlockingShell(message) !== executionId) return;
-      const opener = event.currentTarget;
-      model.openInPanel({ kind: "step", id: executionId }, () => {
-        const sheet = opener.ownerDocument.querySelector('dialog[open] [data-phone-panel]');
-        const row = [...sheet?.querySelectorAll<HTMLElement>('[data-panel-row-id]') ?? []]
-          .find(candidate => candidate.dataset.panelRowId === executionId);
-        return panelFocusReturn(row?.querySelector<HTMLElement>('[data-panel-row-trigger]') ?? (sheet ? undefined : opener))?.() ?? false;
-      }, true);
+      model.openInPanel({ kind: "step", id: executionId }, panelFocusReturn(event.currentTarget), true, true);
       openPhonePanelIfHidden?.();
     }}>{model.t.value("composer.pending.openShell")}</Button></div> : null}
     {message.heldAtAcceptance ? <div class="caption muted"><OwnerDiagnostic t={model.t.value} code="held" message={model.t.value("diagnostic.heldAtAcceptance")} hint={message.heldAtAcceptance.hint} operationId={message.heldAtAcceptance.operationId} /></div> : null}
@@ -1045,18 +1038,23 @@ function RightPanel({ model, panelCollapsed = false, phone, destination, clearDe
     ? model.artifacts.observeHistory(threadId, artifactId) : undefined, [model, artifactsShown, owner, threadId, artifactId]);
   const usageThread = panelVisible && !panelCollapsed && selectedTab === "info" && !detail && owner.state === "connected" ? threadId : undefined;
   const usageKey = usageThread && owner.state === "connected" ? JSON.stringify([owner.info.instance_id, usageThread]) : undefined;
-  const focusAfterBack = useRef<{ tab: typeof model.panelTab.value; restore?: () => boolean }>();
+  const focusAfterBack = useRef<{ tab: typeof model.panelTab.value; restore?: () => boolean; rowId?: string }>();
   useLayoutEffect(() => {
     const focus = focusAfterBack.current;
     focusAfterBack.current = undefined;
-    if (focus && focus.tab === model.panelTab.peek() && !model.panelDetail.peek() && !panelCollapsed && !focus.restore?.()) {
+    if (focus && focus.tab === model.panelTab.peek() && !model.panelDetail.peek() && !panelCollapsed ) {
+      const row = focus.rowId && [...root.current?.querySelectorAll<HTMLElement>('[data-panel-row-id]') ?? []]
+        .find(candidate => candidate.dataset.panelRowId === focus.rowId);
+      if (row && panelFocusReturn(row.querySelector<HTMLElement>('[data-panel-row-trigger]') ?? undefined)?.()) return;
+      if (focus.restore?.()) return;
       root.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
     }
   }, [detail, panelCollapsed, model]);
   const closeDetail = () => {
     const tab = model.panelTab.peek();
-    const restore = model.panelDetail.peek()?.opener;
-    focusAfterBack.current = { tab, restore };
+    const target = model.panelDetail.peek();
+    const rowId = phone && target?.activityRowOnPhone ? target.id : undefined;
+    focusAfterBack.current = { tab, rowId, restore: rowId ? undefined : target?.opener };
     model.closePanelDetail();
   };
   const select = (id: string) => { clearDestination(); model.setPanelTab(id as import("../../../ui-core/src/model").RightPanelTab); };
@@ -1199,7 +1197,7 @@ export function Conversation({ model, panelCollapsed = false, rightPanelWidth, o
         width={readRightPanelWidth(rightPanelWidth)} min={RIGHT_PANEL_WIDTH_MIN} max={RIGHT_PANEL_WIDTH_MAX}
         disabled={panelCollapsed} onWidth={onPanelWidth} /> : null}
       {handle && !phonePanel ? <RightPanel key={handle.threadId} model={model} panelCollapsed={panelCollapsed} destination={destination} clearDestination={clearDestination} /> : null}
-      {handle && phonePanel ? <WorkSheet open focusCloseOnOpen title={sheetActiveLabel ? `${t("panel.title")} · ${sheetActiveLabel}` : t("panel.title")} closeLabel={t("common.close")} onClose={() => onClosePhonePanel?.()} getReturnFocusTarget={() => root.current?.querySelector<HTMLElement>(".phone-panel-footer .shell-toggle-panel") ?? null}><RightPanel key={handle.threadId} model={model} phone onSheetActiveLabel={setSheetActiveLabel} destination={destination} clearDestination={clearDestination} /></WorkSheet> : null}
+      {handle && phonePanel ? <WorkSheet open focusCloseOnOpen={model.panelDetail.value?.activityRowOnPhone} title={sheetActiveLabel ? `${t("panel.title")} · ${sheetActiveLabel}` : t("panel.title")} closeLabel={t("common.close")} onClose={() => onClosePhonePanel?.()} getReturnFocusTarget={() => root.current?.querySelector<HTMLElement>(".phone-panel-footer .shell-toggle-panel") ?? null}><RightPanel key={handle.threadId} model={model} phone onSheetActiveLabel={setSheetActiveLabel} destination={destination} clearDestination={clearDestination} /></WorkSheet> : null}
       {shellStopTarget ? <WorkSheet open role="alertdialog" dismissOnOutside={false} focusCloseOnOpen title={t("action.shellStop")} closeLabel={t("thread.deleteCancel")} describedBy="shell-stop-description" onClose={() => setShellStopTarget(undefined)} getReturnFocusTarget={() => shellStopReturnFocus.current}>
         <div class="shell-stop-confirmation"><p id="shell-stop-description">{t("action.shellStopConfirmCommand", { command: shellStopTarget.command })}</p><Button variant="stop" onClick={() => { const {executionId}=shellStopTarget; setShellStopTarget(undefined); void model.stopShell(executionId); }}>{t("action.shellStop")}</Button></div>
       </WorkSheet> : null}
