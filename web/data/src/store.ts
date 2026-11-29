@@ -664,6 +664,7 @@ export class ShellboyData {
     for (const id of this.entries.keys()) jobs.push(this.requestThread(id));
     // An open Thread's row is its own fact, read by ID whether or not a list page holds it.
     if (this.entries.size) jobs.push(this.refresher.request("open-rows"));
+    if (this.inboxThreadIdsSig.peek().length) jobs.push(this.refresher.requestFresh("inbox-rows"));
     return Promise.all(jobs).then(() => undefined);
   }
 
@@ -770,7 +771,8 @@ export class ShellboyData {
           }
           this.listHint.value++;
         }
-        { const rows = f.list ? f.thread_ids : f.thread_ids.filter(id => this.entries.has(id));
+        { const inboxIds = this.inboxThreadIdsSig.peek();
+          const rows = f.list ? f.thread_ids : f.thread_ids.filter(id => this.entries.has(id) || inboxIds.includes(id));
           if (rows.length) void this.refreshThreadRows(rows, f.list, replaceMain, replaceArchive); }
         for (const id of f.thread_ids) {
           this.invalidateThreadReads(id);
@@ -1053,13 +1055,14 @@ export class ShellboyData {
   }
 
   readActiveRows(unique: readonly string[]): Promise<void> {
-    if (!sameIds(unique, this.inboxThreadIdsSig.peek())) {
-      if (!unique.length) { this.inboxIdHold?.release(); this.inboxIdHold = undefined; }
-      else if (this.inboxIdHold) this.inboxIdHold.resize(this.idBytes(unique));
-      else this.inboxIdHold = this.retainedBudget.reserve(this.idBytes(unique), () => {}, true);
-      this.inboxThreadIdsSig.value = unique;
-      this.pinRows();
-    }
+    const prior = this.inboxThreadIdsSig.peek();
+    const next = new Set(unique);
+    if (next.size === prior.length && prior.every(id => next.has(id))) return Promise.resolve();
+    if (!unique.length) { this.inboxIdHold?.release(); this.inboxIdHold = undefined; }
+    else if (this.inboxIdHold) this.inboxIdHold.resize(this.idBytes(unique));
+    else this.inboxIdHold = this.retainedBudget.reserve(this.idBytes(unique), () => {}, true);
+    this.inboxThreadIdsSig.value = unique;
+    this.pinRows();
     return unique.length && this.canRead() ? this.refresher.requestFresh("inbox-rows") : Promise.resolve();
   }
 
