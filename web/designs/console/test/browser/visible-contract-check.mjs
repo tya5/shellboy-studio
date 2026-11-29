@@ -26,6 +26,29 @@ try {
   await cmd('Runtime.enable'); await cmd('Page.enable');
   for(const width of [1280,390]){
     await cmd('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width===390});
+    if (suite === 'analytics-loading') {
+      await cmd('Page.navigate', {url:`http://127.0.0.1:${appPort}/designs/console/test/browser/integration-fixture.html?state=analytics-loading&width=${width}#/analytics/overview`});
+      let ready = false;
+      for (let n = 0; n < 100; n++) {
+        if (await evaluate(`typeof window.releaseAnalyticsPage === 'function' && [...document.querySelectorAll('button')].some(b => b.innerText === 'Stop')`)) { ready = true; break; }
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+      assert(ready, 'Analytics displays a Stop button while its usage page is held');
+      const measure = `(() => Object.fromEntries([...document.querySelectorAll('[role="group"][aria-labelledby]')].map(card => {
+        const label = document.getElementById(card.getAttribute('aria-labelledby'));
+        const sizes = [...card.querySelectorAll('*')].filter(e => e.getClientRects().length && [...e.childNodes].some(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim())).map(e => parseFloat(getComputedStyle(e).fontSize));
+        return [label.innerText, {label:parseFloat(getComputedStyle(label).fontSize), largest:Math.max(...sizes)}];
+      })))()`;
+      const loading = await evaluate(measure);
+      await evaluate('window.releaseAnalyticsPage()');
+      const settled = await evaluate(measure);
+      for (const name of ['Effective tokens', 'Cache rate', 'Summary cost', 'Compaction events']) {
+        assert.equal(loading[name]?.largest, loading[name]?.label, `${name}: loading text does not use headline size`);
+        assert(settled[name]?.largest > loading[name]?.largest, `${name}: returned number has visual emphasis`);
+      }
+      console.log(`Analytics loading: four named cards pass relative typography at ${width}px`);
+      continue;
+    }
     await cmd('Page.navigate',{url:`http://127.0.0.1:${appPort}/designs/console/test/browser/projection24-actual-fixture.html`});
     let loaded=false;for(let n=0;n<100;n++){await new Promise(r=>setTimeout(r,50));if(await evaluate("typeof window.runActual==='function'")){loaded=true;break;}}
     assert(loaded,'normalized DOM fixture ready');let result;try{result=await evaluate('window.runActual()')}catch(error){const trace=await evaluate('window.actualTrace ?? null');await writeFile(join(out,`error-${width}.json`),JSON.stringify({error:String(error),trace},null,2));throw error;}
