@@ -6,7 +6,7 @@ Pairing: Core v0.18.0 (`4268f4796b885c7f24a4693d4920820265bb8554`, IPC 58).
 
 ### Changes since v0.4.4
 
-- **Analytics offers rolling 24-hour usage on Overview (#187).** Overview shows hourly requests across all Threads and can compare them with the previous 24 hours. Tokens, Compaction and Threads continue to use the selected N-day range; the 24 hours control is available only on Overview. Large token values use compact notation, and lower-bound counts round down so they do not overstate what is known.
+- **Analytics offers rolling 24-hour usage on Overview (#187).** Overview shows hourly requests across all Threads and can compare them with the previous 24 hours. Tokens, Compaction and By Thread continue to use the selected N-day range; the 24 hours control is available only on Overview. Large token values use compact notation, and lower-bound counts round down so they do not overstate what is known.
 - **Interrupted writes can be checked without creating a duplicate (#185).** If Studio cannot confirm whether a message or action reached Core, it retains the original attempt and offers **Check outcome** when a receipt can be checked; it does not silently retry under a new operation ID.
 - **Saved Context commands are visible in Activity (#182).** The **Context commands** group appears after **Schedules**, including in the phone sheet. Open a row to read its saved command and timeout; this panel does not run or edit commands.
 - **Studio guides are available through Core docs (#183).** Studio registers its bundled guides as the `studio` docs source during setup, so they can be found with `shellboy docs list` and read with `shellboy docs get`. If you remove the source, Studio does not add it back automatically.
@@ -25,7 +25,7 @@ Quit both Studio and Core before upgrading. Back up the entire Core data directo
 
 ### v0.4.4 からの変更
 
-- **分析の概要で直近24時間の利用状況を確認できます (#187)。** 全スレッドのリクエスト数を1時間ごとに表示し、その前の24時間と比較できます。24時間の切り替えは概要にのみ表示され、トークン、圧縮、スレッドは引き続き選択した日数を集計します。大きなトークン数は省略表記にし、下限値は実際より大きく見えないように切り捨てます。
+- **分析の概要で直近24時間の利用状況を確認できます (#187)。** 全スレッドのリクエスト数を1時間ごとに表示し、その前の24時間と比較できます。24時間の切り替えは概要にのみ表示され、トークン、圧縮、スレッド別は引き続き選択した日数を集計します。大きなトークン数は省略表記にし、下限値は実際より大きく見えないように切り捨てます。
 - **結果が不明な操作を、重複送信せずに確認できます (#185)。** メッセージや操作が Core に届いたか確認できない場合、Studio は元の試行を保持します。受付結果を照会できる場合は **結果を確認** を表示し、新しい操作 ID で自動的に再試行することはありません。
 - **動作パネルで保存済みのコンテキストコマンドを確認できます (#182)。** **スケジュール** の次に **コンテキストコマンド** が表示されます。スマホのシートでも同じ位置です。行を開いて保存済みのコマンドとタイムアウトを確認できますが、実行や編集はできません。
 - **Core の docs から Studio のガイドを読めます (#183)。** 初期設定時に同梱のガイドを `studio` ドキュメントソースとして登録します。`shellboy docs list` で探し、`shellboy docs get` で読めます。ソースを削除しても自動では再登録されません。
