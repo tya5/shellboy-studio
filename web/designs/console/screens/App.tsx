@@ -100,15 +100,17 @@ export function App({ context }: { context: DesignContext }) {
   const route = model.route.value;
   useEffect(() => { model.actionError.value = undefined; }, [model, route]);
   const [drawer, setDrawer] = useState(false);
+  const shellRef = useRef<HTMLDivElement>(null);
   const [narrow, setNarrow] = useState(false);
   const drawerOpener = useRef<HTMLButtonElement>(null);
   const drawerClose = useRef<HTMLButtonElement>(null);
   const closeDrawer = () => setDrawer(false);
   useLayoutEffect(() => {
     const app = appRef.current;
-    if (!app) return;
+    const shell = shellRef.current;
+    if (!app || !shell) return;
     const fit = () => {
-      const narrow = app.clientWidth > 0 && app.clientWidth < 900;
+      const narrow = getComputedStyle(shell).getPropertyValue("--thread-sidebar-mode").trim() === "drawer";
       setNarrow(narrow);
       if (!narrow) setDrawer(false);
     };
@@ -276,8 +278,7 @@ export function App({ context }: { context: DesignContext }) {
 
   return (
     <div class="app" ref={appRef}>
-
-      <div class={context.prefs.value.navCollapsed ? "shell nav-collapsed" : "shell"} style={layoutWidthStyle(context.prefs.value)}>
+      <div class={context.prefs.value.navCollapsed ? "shell nav-collapsed" : "shell"} style={layoutWidthStyle(context.prefs.value)} ref={shellRef}>
         <LayoutSeparator side="left" label={t("threads.resizeSidebar")} controls="thread-sidebar"
           width={readSidebarWidth(context.prefs.value.sidebarWidth)} min={SIDEBAR_WIDTH_MIN} max={SIDEBAR_WIDTH_MAX}
           disabled={context.prefs.value.navCollapsed} onWidth={sidebarWidth => context.setPrefs({ sidebarWidth })} />

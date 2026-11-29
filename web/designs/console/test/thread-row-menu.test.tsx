@@ -142,7 +142,7 @@ describe("Thread row menu and delete", () => {
       expect(link.contains(trigger)).toBe(false);
       // Happy DOM cannot do container-query hit testing. Check the sizing rules
       // for the mounted target separately from its click behavior.
-      for (const breakpoint of ["@media (hover:none)", "@container app (max-width:899px)"]) {
+      for (const breakpoint of ["@media (any-pointer:coarse)", "@container app (max-width:899px)"]) {
         const scope = listRowCss.slice(listRowCss.indexOf(breakpoint));
         expect(scope.slice(0, scope.indexOf("\n}") + 2)).toMatch(/--sidebar-action-size:\s*var\(--size-touch\);\s*--sidebar-action-hit-inset:\s*0/);
       }
@@ -319,7 +319,7 @@ describe("Thread row menu and delete", () => {
     act(() => render(<>{treeRow("One")}{treeRow("Two")}{selectRow("Three")}{selectRow("Four")}</>, host));
     expect(window.matchMedia("(hover: none)").matches).toBe(true);
     expect(window.matchMedia("(hover: hover)").matches).toBe(false);
-    expect(listRowCss).toMatch(/@media \(hover:none\)\s*\{[^]*?\.list-row-action \{\s*visibility:visible/);
+    expect(listRowCss).toMatch(/@media \(any-pointer:coarse\)\s*\{[^]*?\.list-row-action \{\s*visibility:visible/);
     expect(listRowCss).toMatch(/\[data-menu-open="true"\] > \.list-row-action \{ visibility:visible/);
     expect(listRowCss).toMatch(/\[data-row-selected="true"\] > \.list-row-action/);
     const rows = [...host.querySelectorAll<HTMLElement>("[data-thread-row]")];

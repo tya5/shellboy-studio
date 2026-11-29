@@ -165,7 +165,7 @@
   .convo > .conversation-status{padding-inline:var(--space-12)}
   .convo > .conversation-retry-note{padding-inline:var(--space-12)}
 
-  .shell{grid-template-columns:minmax(0,1fr)}
+  .shell{--thread-sidebar-mode:drawer;grid-template-columns:minmax(0,1fr)}
   .side{display:none}
   .side:modal{box-sizing:border-box;display:flex;position:fixed;inset:0 auto 0 0;margin:0;width:min(320px,85%);height:100dvh;max-height:none;max-width:none;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left);border:0;border-right:1px solid var(--line-strong);color:var(--fg)}
   .side::backdrop{background:var(--scrim)}

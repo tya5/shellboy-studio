@@ -185,7 +185,7 @@ describe("screens use the system only", () => {
       const body = text.replace(/<button type="button" class="srow-act"/g, "");
       expect(body, f).not.toMatch(/<(button|textarea|input|details|svg)\b/);
       expect(text, f).not.toMatch(/#[0-9a-fA-F]{6}\b/);
-      const styleFree = f.replaceAll("\\", "/").endsWith("screens/App.tsx") ? text.replace(/<div class=\{context\.prefs\.value\.navCollapsed \? "shell nav-collapsed" : "shell"\} style=\{layoutWidthStyle\(context\.prefs\.value\)\}>/, "") : text;
+      const styleFree = f.replaceAll("\\", "/").endsWith("screens/App.tsx") ? text.replace(/<div class=\{context\.prefs\.value\.navCollapsed \? "shell nav-collapsed" : "shell"\} style=\{layoutWidthStyle\(context\.prefs\.value\)\} ref=\{shellRef\}>/, "") : text;
       expect(styleFree, f).not.toMatch(/style=/);
     }
   });

@@ -7,7 +7,10 @@
 
 A native modal sheet, opened for the conversation right panel by the right-panel toggle
 under 1180px. `open` alone drives
-`showModal()` and `close()`. On dismissal, the sheet calls the supplied focus-target
+`showModal()` and `close()` through `useWorkSheetDialog`. The narrow Thread drawer
+uses the same hook with its own layout; it consumes the app container query
+result to choose between the modal drawer and the desktop sidebar. On dismissal,
+the hook calls the supplied focus-target
 getter then; it does not capture a DOM element during render or infer a fallback.
 `showModal()` contains modal focus. The single `html:has(dialog:modal)` rule locks
 document scrolling while the top-layer modal backdrop prevents input from reaching
