@@ -28,7 +28,7 @@ use tokio_util::sync::CancellationToken;
 
 pub use host::AppHost;
 
-const GUIDE: &str = include_str!("README.md");
+pub(crate) const GUIDE: &str = include_str!("README.md");
 const CALLS: usize = 4;
 /// Resident hosts, independent of catalogue paging (apps design: API).
 pub const MAX_HOSTED_APPS: usize = 64;

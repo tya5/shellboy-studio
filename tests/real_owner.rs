@@ -393,7 +393,7 @@ async fn cli_json(bin: &Path, root: &Path, args: &[&str]) -> Value {
     serde_json::from_slice(&output.stdout).expect("CLI JSON result")
 }
 
-async fn start_studio_for_docs(root: &Path) -> tokio::process::Child {
+async fn start_studio_for_docs(root: &Path) -> (tokio::process::Child, std::net::SocketAddr) {
     use tokio::io::AsyncBufReadExt;
 
     let bin = Path::new(env!("CARGO_BIN_EXE_shellboy-studio"));
@@ -408,17 +408,17 @@ async fn start_studio_for_docs(root: &Path) -> tokio::process::Child {
         .spawn()
         .unwrap();
     let mut lines = tokio::io::BufReader::new(child.stdout.take().unwrap()).lines();
-    tokio::time::timeout(Duration::from_secs(20), async {
+    let address = tokio::time::timeout(Duration::from_secs(20), async {
         while let Some(line) = lines.next_line().await.unwrap() {
-            if line.starts_with("open http://127.0.0.1:") {
-                return;
+            if let Some(url) = line.strip_prefix("open http://") {
+                return url.split('/').next().unwrap().parse().unwrap();
             }
         }
         panic!("Studio exited before startup");
     })
     .await
     .expect("Studio startup watchdog");
-    child
+    (child, address)
 }
 
 #[tokio::test]
@@ -427,7 +427,7 @@ async fn studio_start_installs_docs_and_restart_respects_user_removal() {
     let root = temp_root();
     let data = root.join("data");
     let owner = start_owner(&bin, &root, &data);
-    let mut studio = start_studio_for_docs(&root).await;
+    let (mut studio, address) = start_studio_for_docs(&root).await;
     let list = cli_json(&bin, &root, &["docs", "list"]).await;
     assert!(
         list["result"]["items"]
@@ -454,6 +454,74 @@ async fn studio_start_installs_docs_and_restart_respects_user_removal() {
         guide["result"]["text"].as_str(),
         Some(include_str!("../docs/guides/user-guide.md"))
     );
+    let agent_guide = std::fs::read_to_string(data.join("studio/agent-guide.md")).unwrap();
+    assert!(agent_guide.contains("shellboy docs search --source studio"));
+    assert!(agent_guide.contains("shellboy docs get"));
+    assert!(!agent_guide.contains("PORT"));
+    assert!(!agent_guide.contains("Studio's settings"));
+
+    let registered = std::fs::read_to_string(data.join("studio/docs/app-guide.md")).unwrap();
+    let response = http_get(address, "/_shellboy/guide.md").await;
+    let (headers, body) = response.split_once("\r\n\r\n").unwrap();
+    assert!(headers.starts_with("HTTP/1.1 200 "), "{headers}");
+    assert_eq!(body, registered);
+    let search = cli_json(
+        &bin,
+        &root,
+        &[
+            "docs",
+            "search",
+            "--source",
+            "studio",
+            "--query",
+            "shellboy.call",
+        ],
+    )
+    .await;
+    assert!(
+        search["result"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["id"] == "studio/app-guide.md"),
+        "{search}"
+    );
+    let app_guide = cli_json(
+        &bin,
+        &root,
+        &[
+            "docs",
+            "get",
+            "--id",
+            "studio/app-guide.md",
+            "--limit-bytes",
+            "65536",
+        ],
+    )
+    .await;
+    assert_eq!(
+        app_guide["result"]["text"].as_str(),
+        Some(registered.as_str())
+    );
+    let services = cli_json(
+        &bin,
+        &root,
+        &[
+            "docs",
+            "get",
+            "--id",
+            "studio/app-guide.md",
+            "--section",
+            "services",
+        ],
+    )
+    .await;
+    assert!(
+        services["result"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("SHELLBOY_SERVICE_ENDPOINT_FILE")
+    );
     studio.kill().await.unwrap();
 
     let removed = cli_json(
@@ -465,7 +533,7 @@ async fn studio_start_installs_docs_and_restart_respects_user_removal() {
     assert_eq!(removed["result"]["removed"], true, "{removed}");
     let path = data.join("studio/docs/user-guide.md");
     std::fs::write(&path, "# Outdated guide fixture\n").unwrap();
-    let mut restarted = start_studio_for_docs(&root).await;
+    let (mut restarted, _) = start_studio_for_docs(&root).await;
     let list = cli_json(&bin, &root, &["docs", "list"]).await;
     assert!(
         list["result"]["items"]
