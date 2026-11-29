@@ -401,11 +401,12 @@ impl Launch {
                     "shellboy-studio: bundled owner start refused or failed: {}",
                     reason.reason
                 ));
+                let message = reason.failure.message().to_owned();
                 self.state.send_modify(|state| {
                     state.phase = super::Phase::Failed;
-                    state.failure = Some(reason.failure());
+                    state.failure = Some(reason.failure);
                 });
-                self.publish_crash(reason.message().into());
+                self.publish_crash(message);
             }
         }
     }

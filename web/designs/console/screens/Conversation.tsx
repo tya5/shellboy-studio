@@ -198,18 +198,16 @@ export function SavedConversationItems({ model, projection: suppliedProjection, 
     const status = toolGroupStatus(steps, !unknown);
     const stateLabel = status ? activityStatusLabel(t, status) : group.executionIds.length || group.unknownToolCount ? t("common.notReadable") : undefined;
     const reasons = [...new Set((groupProjection.itemsByGroup.get(groupKey) ?? []).flatMap(item => item.source.kind === "unavailable" && item.source.reason ? [item.source.reason] : []))];
-    const partial = group.continuationBefore !== "closed" || group.continuationAfter !== "closed";
     const categoryLabel = [...(["Tools","Reasoning","Notifications","Problems"] as const).flatMap(category=>{
       const n=group.categoryCounts?.[category] ?? 0;
       if(!n)return [];
-      const count = partial ? `${n}+` : n;
-      const title=category==="Tools"?t(n === 1 && !partial ? "tools.countOne" : "tools.count", { n: count }):t(`work.category.${category}`,{n:count});
-      return [title+(category==="Tools"&&failures?` (${t("work.failedCount",{n:partial ? `${failures}+` : failures})})`:"")];
+      const title=category==="Tools"?t(n === 1 ? "tools.countOne" : "tools.count", { n }):t(`work.category.${category}`,{n});
+      return [title+(category==="Tools"&&failures?` (${t("work.failedCount",{n:failures})})`:"")];
     }), ...(active?[t("status.running")]:[])].join(" · ");
     const actualMemberCount = group.memberKeys.length;
     const first = planByKey.get(group.firstMemberKey)?.item;
     const headingAnchor = window?.headingVisible && !groupOpen.get(group.key) ? first : undefined;
-    const label = categoryLabel || (actualMemberCount ? `${actualMemberCount}${partial ? "+" : ""}` : t("work.textUnavailable"));
+    const label = categoryLabel || (actualMemberCount ? String(actualMemberCount) : t("work.textUnavailable"));
     return <Disclosure class="step step-group" open={groupOpen.get(group.key) ?? opened(group)} data-windowed-work={window ? "" : undefined} data-work-group={group.key} data-key={group.key} data-heading-anchor-key={group.firstMemberKey} data-heading-member-keys={JSON.stringify(group.memberKeys)} onToggle={event => {
       const open = event.currentTarget.open;
       setOpenMemberships(previous => {
@@ -235,8 +233,7 @@ export function SavedConversationItems({ model, projection: suppliedProjection, 
     const members = groupProjection.itemsByGroup.get(groupKey) ?? [];
     const missingExecution = members.some(item => item.source.kind !== "tool" || !(item.source.executionIds?.length || item.source.executionId)) || steps.length !== summary.executionIds.length;
     const status = toolGroupStatus(steps, !missingExecution);
-    const partial = summary.continuationBefore !== "closed" || summary.continuationAfter !== "closed";
-    const label = [t(summary.memberKeys.length === 1 && !partial ? "tools.countOne" : "tools.count", { n: partial ? `${summary.memberKeys.length}+` : summary.memberKeys.length }), ...(missingExecution ? [t("work.textUnavailable")] : []), ...(nonzero ? [t("tools.nonzero", { n: partial ? `${nonzero}+` : nonzero })] : []), ...(active ? [t("tools.active", { command: toolLabel(active.description, active.command) })] : [])].join(" · ");
+    const label = [t(summary.memberKeys.length === 1 ? "tools.countOne" : "tools.count", { n: summary.memberKeys.length }), ...(missingExecution ? [t("work.textUnavailable")] : []), ...((summary.continuationBefore !== "closed" || summary.continuationAfter !== "closed") ? [t("work.partial")] : []), ...(nonzero ? [t("tools.nonzero", { n: nonzero })] : []), ...(active ? [t("tools.active", { command: toolLabel(active.description, active.command) })] : [])].join(" · ");
     return <section class="steps"><StepRow group open={opened(summary)} command={label} status={status ? <StatusMark shell status={status} label={activityStatusLabel(t, status)} /> : <span class="muted caption">{t("work.textUnavailable")}</span>} onToggle={open => {
       setOpenMemberships(previous => {
         const next = new Map([...previous].filter(([key]) => memberships.has(key)));
