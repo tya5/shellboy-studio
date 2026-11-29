@@ -92,21 +92,35 @@ async function setupExposedPanel() {
 }
 
 describe('saved message clock', () => {
- it('adds the local date to a rendered message when model.now crosses midnight', async () => {
-  const sameDay = new Date(2026, 10, 7, 23, 50).toISOString();
+ it('shows today and previous-day dates, then updates the today message at local midnight', async () => {
+  const today = new Date(2026, 10, 7, 23, 50).toISOString();
+  const previousDay = new Date(2026, 10, 6, 23, 50).toISOString();
   const f = await setup(undefined, false, { configure(db) {
    const rows = db.history.lead! as Array<{ provenance: { created_at: string } }>;
-   rows[0]!.provenance.created_at = sameDay;
-   rows[rows.length - 1]!.provenance.created_at = sameDay;
+   rows[0]!.provenance.created_at = today;
+   rows.push({ ...rows[0]!, node_id: 'previous-day-witness', excerpt: 'Previous-day witness message.', provenance: { ...rows[0]!.provenance, created_at: previousDay }, selection: { ordinal: 99 } });
   }});
-  const now = new Date(2026, 10, 7, 23, 55).getTime();
-  await act(() => { f.model.now.value = now; });
-  const messageTime = f.host.querySelector('.msg .message-sender small')!;
-  expect(messageTime.textContent).toBe(`${String(new Date(sameDay).getHours()).padStart(2, '0')}:${String(new Date(sameDay).getMinutes()).padStart(2, '0')}`);
+  const timestampFor = (text: string) => {
+   const message = [...f.host.querySelectorAll('*')].find(node => node.childElementCount === 0 && node.textContent === text);
+   let parent = message?.parentElement;
+   while (parent && !parent.querySelector('small')) parent = parent.parentElement;
+   return parent?.querySelector('small') ?? undefined;
+  };
+  const todayTime = timestampFor('Improve history search and verify the changes.');
+  const previousTime = timestampFor('Previous-day witness message.');
+  expect(todayTime).toBeDefined();
+  expect(previousTime).toBeDefined();
+  const localTime = (date: string) => `${String(new Date(date).getHours()).padStart(2, '0')}:${String(new Date(date).getMinutes()).padStart(2, '0')}`;
+  expect(todayTime!.textContent).toBe(localTime(today));
+  const previousParts = new Intl.DateTimeFormat('ja', { month: 'numeric', day: 'numeric' }).formatToParts(new Date(previousDay));
+  expect(previousTime!.textContent).toContain(previousParts.map(part => part.value).join(''));
 
+  await act(() => { f.model.now.value = new Date(2026, 10, 7, 23, 55).getTime(); });
+  expect(todayTime!.textContent).toBe(localTime(today));
   await act(() => { f.model.now.value = new Date(2026, 10, 8, 0, 5).getTime(); });
-  const parts = new Intl.DateTimeFormat('ja', { month: 'numeric', day: 'numeric' }).formatToParts(new Date(sameDay));
-  expect(messageTime.textContent).toContain(parts.map(part => part.value).join(''));
+  const todayParts = new Intl.DateTimeFormat('ja', { month: 'numeric', day: 'numeric' }).formatToParts(new Date(today));
+  expect(todayTime!.textContent).toContain(todayParts.map(part => part.value).join(''));
+  expect(previousTime!.textContent).toContain(previousParts.map(part => part.value).join(''));
  });
 });
 

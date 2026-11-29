@@ -353,7 +353,7 @@ export function SavedWindowContent({ model, snapshot, openThreadSettings }: { mo
 function useStepDuration(model: AppModel, step: Step | undefined, visible: boolean) {
   const fixed = step?.durationMs;
   const start = fixed === undefined && step?.status === "running" ? parseTime(step.startedAt) : undefined;
-  return useClockText(model.now,
+  return useClockText(visible && start !== undefined ? model.now : undefined,
     now => fixed !== undefined ? formatDuration(fixed) : visible && start !== undefined ? formatDuration(now - start) : undefined,
     [visible, fixed, start]);
 }
@@ -858,7 +858,7 @@ function ThreadAnalytics({ model, threadId }: { model: AppModel; threadId: strin
     </Section>
     <Section title={t("usage.recentCompaction")} source={<code>compact.list</code>}>
       {compactions?.length ? <DataTable caption={t("ana.section.compaction")} flat columns={[{ label: t("compact.at") }, { label: t("compact.kind") }, { label: t("threadSettings.inputBeforeAfter") }]}
-        rows={compactions.map(event => ({ key: event.id, cells: [<ClockTime dateKey={model.localDate} at={event.at} language={model.lang.value} seconds />, event.kind,
+        rows={compactions.map(event => ({ key: event.id, cells: [event.at ? <ClockTime dateKey={model.localDate} at={event.at} language={model.lang.value} seconds /> : unreadable, event.kind,
           t("threadSettings.inputRange", { before: event.triggerInput === undefined ? unreadable : formatTokens(event.triggerInput), after: event.afterInput === undefined ? unreadable : formatTokens(event.afterInput) })] }))} />
         : compactions ? <EmptyState compact role="empty.panelCompactions" title={t("panel.empty.compactions")} body={t("panel.empty.compactionsBody")} /> : <p class="muted caption">{unavailable(status?.compactionsFailed)}</p>}
     </Section>

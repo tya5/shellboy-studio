@@ -4,7 +4,7 @@ import { formatAge, formatClock, formatDuration, parseTime, type Lang } from "..
 
 /** Subscribe to the formatted value, never to the raw clock in a render. */
 export function useClockText<T>(clock: ReadonlySignal<T> | undefined, format: (now: T) => string | undefined, inputs: readonly unknown[]): string | undefined {
-  return useMemo(() => computed(() => clock ? format(clock.value) : undefined), [clock, ...inputs]).value;
+  return useMemo(() => computed(() => format(clock?.value ?? (0 as T))), [clock, ...inputs]).value;
 }
 
 export function ClockTime({ dateKey, at, language, seconds = false }: { dateKey: ReadonlySignal<string>; at: string | undefined; language: Lang; seconds?: boolean }) {
