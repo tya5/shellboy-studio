@@ -124,7 +124,7 @@ describe('right panel purpose',()=>{
   const pump=async(work:()=>void)=>{await act(async()=>work());await act(async()=>{await settle(f.t,f.db);});};
   const hint=()=>f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false});
   const click=(selector:string)=>f.host.querySelector<HTMLButtonElement>(selector)!.click();
-  const schedule='[data-schedule-row="schedule"]';
+  const schedule='[data-panel-row-id="sched"]';
   const serviceRow='[data-schedule-row="service"]';
   try {
    Object.defineProperty(f.host.querySelector('.app'), 'clientWidth', {configurable:true,value:width});
@@ -158,10 +158,12 @@ describe('right panel purpose',()=>{
    expect(log?.tabIndex).toBe(0);
    await pump(()=>click('[data-panel-back]'));
    expect(document.activeElement).toBe(opener);
-   const menuButton=list.querySelector<HTMLButtonElement>(`${schedule} button[aria-haspopup="menu"]`)!;
+   const menuButton=list.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"][aria-label="Schedule fixture の操作"]')!;
    const choose=async (label:string)=>{
     await pump(()=>menuButton.click());
-    await pump(()=>[...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item=>item.textContent?.trim()===label)!.click());
+    const menu=document.getElementById(menuButton.getAttribute('aria-controls')!);
+    expect(menu?.getAttribute('role')).toBe('menu');
+    await pump(()=>[...menu!.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item=>item.textContent?.trim()===label)!.click());
    };
    expect(opener.textContent).toContain('オン');
    await choose('オフにする');
@@ -432,7 +434,7 @@ describe('right panel purpose',()=>{
     [t('work.running'), state.running, '[data-panel-row-id="shell-running"]'],
     [t('panel.pending'), false, '[data-panel-row-id]'],
     [t('service.heading'), state.services, '[data-schedule-row="service"]'],
-    [t('schedule.heading'), state.schedules, '[data-schedule-row="schedule"]'],
+    [t('schedule.heading'), state.schedules, '[data-panel-row-id]'],
     [t('contextCommands.heading'), false, '[data-panel-row-id]'],
    ] as const) {
     const group = activityGroup(f.host, heading);

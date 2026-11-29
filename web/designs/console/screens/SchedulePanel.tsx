@@ -80,15 +80,16 @@ export function SchedulePanel({ model, kind, open, detailId }: {
   if (open) return <PanelSection label={title} count={resource?.value?.size} resource={resource} disconnected={disconnected}
     loadingLabel={t("common.loading")} emptyLabel={t(kind === "service" ? "service.empty" : "schedule.empty")} unavailableLabel={t("activity.listReadFailed")} refreshFailedLabel={t("activity.refreshFailed")}>
     {feedbackLine}
-    {[...resource?.value?.values() ?? []].map(row => <SectionRow key={row.id}><ScheduleRow kind={kind}>
-      <ListRow card id={row.id} title={nameOf(row)} stacked={kind === "schedule"}
-        subtitle={kind === "schedule" ? time(row.next, true) : state(row)} onSelect={opener => open(row.id, opener)}
-        menuLabel={kind === "schedule" ? t("schedule.actions", { name: nameOf(row) }) : undefined}
-        actions={kind === "schedule" ? rowActions(row) : undefined}>
-        {kind === "schedule" ? <span class="caption muted">{t(row.enabled ? "schedule.on" : "schedule.off")}</span> : null}{status(row, false)}
-      </ListRow>
-      {kind === "service" ? controls(row) : null}
-    </ScheduleRow></SectionRow>)}
+    {[...resource?.value?.values() ?? []].map(row => <SectionRow key={row.id}>
+      {kind === "schedule" ? <ListRow card stacked id={row.id} title={nameOf(row)}
+        subtitle={time(row.next, true)} onSelect={opener => open(row.id, opener)}
+        menuLabel={t("schedule.actions", { name: nameOf(row) })} actions={rowActions(row)}>
+        <span class="caption muted">{t(row.enabled ? "schedule.on" : "schedule.off")}</span>{status(row, false)}
+      </ListRow> : <ScheduleRow kind={kind}>
+        <ListRow card id={row.id} title={nameOf(row)} subtitle={state(row)} onSelect={opener => open(row.id, opener)}>{status(row, false)}</ListRow>
+        {controls(row)}
+      </ScheduleRow>}
+    </SectionRow>)}
     {confirmation}
   </PanelSection>;
   if (!resource) return null;
