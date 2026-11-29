@@ -105,7 +105,7 @@ it("shows named groups in Core order after You, pages one group and removes the 
     act(() => (group("mika").querySelector(".qitem") as HTMLButtonElement).click());
     expect(el.querySelector(".qdetail .request-parties")?.textContent).toContain("To mika");
     expect(el.querySelector(".qdetail .request-parties a")?.getAttribute("href")).toBe("#/conversation/lead");
-    expect(el.querySelector(".qdetail .q textarea, .qdetail .q button")).toBeNull();
+    expect(el.querySelector(".qdetail .q textarea, .qdetail .q button, .qdetail .q .lab")).toBeNull();
     db.replies = db.replies.filter(reply => reply.message_id !== "mika-0");
     await act(async () => { t.push({ t: "changed", thread_ids: ["lead"], list: true, config_changed: false }); await settle(t, db); });
     expect(headers()).toEqual(["You2", "claude17"]);
