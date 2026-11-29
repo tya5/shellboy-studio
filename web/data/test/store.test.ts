@@ -1,3 +1,5 @@
+import { effect } from "@preact/signals-core";
+import { LIST_READ_SCOPE, ReadLease } from "../src/read-cache";
 import { HumanInbox } from "../src/human-inbox";
 import { RetainedBudget } from "../src/retained-budget";
 import type { Outcome } from "../src/errors";
@@ -8,7 +10,7 @@ import { MAX_LIST_ROWS, PAGE_LIMIT, MAX_WATCHED_THREADS, ShellboyData, type List
 import { Cancel } from "../src/operations";
 import type { ThreadSummary } from "../src/protocol";
 
-import { connected, details, FakeOwnerDb, FakeTransport, flush, settle, summary } from "./harness";
+import { connected, details, FakeOwnerDb, FakeTransport, flush, pendingReply, settle, summary } from "./harness";
 
 async function setup(opts: { owner?: boolean; capabilities?: string[] } = {}) {
   const t = new FakeTransport();
@@ -204,6 +206,29 @@ describe("resync, restart and loss", () => {
     expect(data.activePartial.value).toBe(false);
     data.stop();
   });
+  it("invalidates the retained list before synchronous resync observers read it", async () => {
+    const { t, data, db } = await setup();
+    const displayed = new ReadLease(true);
+    const refresh = new ReadLease(true);
+    const read = (lease: ReadLease) => data.operations.messageRecipients(undefined, { retain: { scope: LIST_READ_SCOPE, lease } });
+    const before = data.coreStatusHint.peek();
+    let reread: ReturnType<typeof read> | undefined;
+    const stop = effect(() => { if (data.coreStatusHint.value !== before) reread = read(refresh); });
+    try {
+      db.replies = [pendingReply("request", "lead", { kind: "name", name: "mika" }, "Review this")];
+      const first = read(displayed);
+      await settle(t, db);
+      const shown = await first;
+      expect(shown.ok && shown.value.items.map(row => row.name)).toEqual(["mika"]);
+
+      db.replies = [];
+      t.push({ t: "resync" });
+      await settle(t, db);
+      const refreshed = await reread;
+      expect(refreshed?.ok && refreshed.value.items).toEqual([]);
+    } finally { stop(); refresh.close(); displayed.close(); data.stop(); }
+  });
+
   it("resync re-reads everything tracked", async () => {
     const { t, data, db } = await setup();
     db.threads.a = summary("a");
