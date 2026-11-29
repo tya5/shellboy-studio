@@ -12,6 +12,7 @@ A small chart drawn as inline SVG at the frame's real width, so text stays its t
 - For a selectable chart, supply a controlled `selection` and visible, touch-sized controls in `extra` that can select every point without the plot. Pointer clicks select a mark without opening the transient tooltip. `detail` supplies the exact label in the table when the point key is not its display range.
 - `reference` overlays aligned column totals using outlines behind the bars and the same axis. Supply the reference interval labels, exact values, and caller-qualified differences for the table; the caller decides whether comparison is complete and admissible.
 - A value the owner didn't report is left out of the point: nothing is drawn and the table says so. Never pass 0 for unknown.
+- Supply the visible `title` that identifies the chart: it is the figure's accessible name, independent of caption markup.
 - Use `source` to name the read behind the numbers. Omit it when the enclosing section already shows the source under Details.
 
 Y-axis labels are measured in the rendered SVG font, including after web fonts finish loading; the plot starts after the widest label. Until measurement is available a conservative text-width fallback avoids a clipped first render. `format` is shared by plot labels and tooltip. `exactFormat` can keep the existing adjacent table exact while labels are compact. Point notes stay with the value when only part of the source data is known; absent data remains absent, never zero.
