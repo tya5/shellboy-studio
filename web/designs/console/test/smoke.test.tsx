@@ -61,7 +61,7 @@ describe("Desktop navigation", () => {
       expect(footers()[0]?.querySelector("button")?.textContent).toBe(model.t.value("launcher.exit"));
       act(() => model.applyRoute({ view: "settings", section: "general" }));
       expect(footers()).toHaveLength(1);
-      expect(footers()[0]?.textContent).toContain("/temp/owner-a");
+      expect(footers()[0]?.textContent).not.toContain("/temp/owner-a");
       expect(footers()[0]?.querySelector("button")?.textContent).toBe(model.t.value("launcher.exit"));
     } finally { model.dispose(); data.stop(); }
   });
@@ -1342,15 +1342,42 @@ describe("Branches", () => {
 });
 
 describe("Settings controls previously colocated with Threads", () => {
-  it("the status bar says which owner this is, in every view", async () => {
-    for (const route of ["conversation", "inbox", "apps", "branches", "analytics", "settings"] as const) {
-      const made = await fixtureModel({ route });
-      const el = draw(made.model);
+  it("keeps the owner data folder in Application information, not the footer", async () => {
+    const { model, data } = await fixtureModel({ route: "settings", section: "studio" });
+    try {
+      const el = draw(model);
+      expect(el.querySelector(".status")?.textContent).not.toContain("/temp/owner-a");
+      expect(el.querySelector('[data-setting-id="studio.info"]')?.textContent).toContain("Owner data folder");
+      expect(el.querySelector('[data-setting-id="studio.info"]')?.textContent).toContain("/temp/owner-a");
+    } finally { model.dispose(); data.stop(); }
+  });
+
+  it("shows reconnect, disconnect, and a version mismatch only after a typed launcher result", async () => {
+    const { model, t, data } = await fixtureModel({ route: "inbox" });
+    try {
+      t.drop();
+      const el = draw(model);
+      const footer = () => el.querySelector("footer.status")!;
+      expect(footer().textContent).toContain("Connecting");
+      const hello = (owner: typeof connected | { state: "unreachable" }) => t.push({t:"hello",bridge_version:"0.0.1",owner});
+      await act(async () => { t.open(); hello(connected); });
+      expect(footer().textContent).toContain("Connected");
+      await act(async () => { t.drop(); });
+      expect(footer().textContent).toContain("Reconnecting");
+      await act(async () => { t.open(); hello({state:"unreachable"}); });
+      expect(footer().textContent).toContain("Disconnected");
+      expect(footer().querySelector("a")?.textContent).toBe("Open connection setup");
+      await act(async () => { t.push({t:"launcher_diagnostic",message:"Version mismatch"}); });
+      expect(footer().textContent).not.toContain("Version mismatch");
       await act(async () => {
-        await settle(made.t, made.db);
+        t.push({t:"launcher_state",state:{phase:"failed",instance_id:null,ready_at_ms:null,automatic_restart_available:true,restarted_after:null,failure:"Refused",protocol_mismatch:true}});
       });
-      expect(el.querySelector(".status .owner-dir")?.textContent, route).toContain("/temp/owner-a");
-    }
+      expect(footer().textContent).toContain("Version mismatch");
+      expect(footer().querySelector("a")?.textContent).toBe("Release notes");
+      await act(async () => { hello(connected); });
+      expect(footer().textContent).toContain("Connected");
+      expect(footer().textContent).not.toContain("Version mismatch");
+    } finally { model.dispose(); data.stop(); }
   });
 
 

@@ -404,6 +404,7 @@ impl Launch {
                 self.state.send_modify(|state| {
                     state.phase = super::Phase::Failed;
                     state.failure = Some(reason.message().into());
+                    state.protocol_mismatch = reason.protocol_mismatch();
                 });
                 self.publish_crash(reason.message().into());
             }

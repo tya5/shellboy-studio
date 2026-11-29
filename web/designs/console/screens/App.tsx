@@ -234,25 +234,27 @@ export function App({ context }: { context: DesignContext }) {
   const desktopDiagnostic = model.data.desktopDiagnostic.value;
   const title = route.view === "conversation" ? (details?.title ?? row?.summary.title) : t(`view.${route.view}`);
 
-  const statusFooter = <footer class="status">
-            {desktop && model.data.coreManagement.value ? <CoreStatusLink model={model} /> : <StatusMark feedback
-              status={conn === "connected" ? "completed" : conn === "ownerDown" ? "recovery" : "waiting"}
-              label={t(conn === "connected" ? "conn.connected" : conn === "ownerDown" ? "conn.ownerDown" : "conn.connecting")}
-            />}
-            {model.data.dataDir.value ? (
-              <span class="owner-dir">
-                {t("conn.ownerDir")} <span class="mono" title={model.data.dataDir.value}><bdi>{model.data.dataDir.value}</bdi></span>
-              </span>
-            ) : null}
-            {details?.cwd ? <span class="mono cwd">{details.cwd}</span> : null}
-            <div class="right">
-              {conn === "connected" ? <span>{t("conn.live")}</span> : null}
-              {desktop ? <Button onClick={() => model.data.link.launcherAction("exit")}>{t("launcher.exit")}</Button> : null}
-            </div>
-          </footer>;
+  const [wasConnected, setWasConnected] = useState(false);
+  useEffect(() => { if (conn === "connected") setWasConnected(true); }, [conn]);
+  const launcher = model.data.launcher.value;
+  const connectionState = conn === "connected" ? "connected" : launcher?.phase === "failed" && launcher.protocol_mismatch === true ? "mismatch"
+    : conn === "ownerDown" || conn === "authNeeded" ? "disconnected" : wasConnected ? "reconnecting" : "connecting";
+  const statusFooter = <footer class={`status${connectionState === "connected" ? "" : " status-attention"}`}>
+    {connectionState === "connected" && desktop && model.data.coreManagement.value ? <CoreStatusLink model={model} /> : <StatusMark feedback
+      status={connectionState === "connected" ? "completed" : connectionState === "disconnected" || connectionState === "mismatch" ? "recovery" : "waiting"}
+      label={t(`conn.${connectionState}`)} />}
+    {connectionState === "connected" ? null : <span>{t(`conn.guidance.${connectionState}`)}</span>}
+    {connectionState === "mismatch" ? <a class="nav-link" href="https://github.com/tya5/shellboy-studio/releases">{t("conn.releaseNotes")}</a>
+      : connectionState === "disconnected" ? <a class="nav-link" href={formatRoute({ view: "setup" })}>{t("setup.openConnection")}</a> : null}
+    <div class="right">
+      {connectionState === "connected" ? <span>{t("conn.live")}</span> : null}
+      {desktop ? <Button onClick={() => model.data.link.launcherAction("exit")}>{t("launcher.exit")}</Button> : null}
+    </div>
+  </footer>;
 
   return (
     <div class="app" ref={appRef}>
+
       <div class={context.prefs.value.navCollapsed ? "shell nav-collapsed" : "shell"} style={layoutWidthStyle(context.prefs.value)}>
         <LayoutSeparator side="left" label={t("threads.resizeSidebar")} controls="thread-sidebar"
           width={readSidebarWidth(context.prefs.value.sidebarWidth)} min={SIDEBAR_WIDTH_MIN} max={SIDEBAR_WIDTH_MAX}

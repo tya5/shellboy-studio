@@ -46,6 +46,7 @@ export interface LauncherState {
   automatic_restart_available: boolean;
   restarted_after: string | null;
   failure: string | null;
+  protocol_mismatch?: boolean;
 }
 export type LauncherAction = "start" | "stop" | "restart" | "exit";
 
@@ -152,6 +153,7 @@ export function parseServerFrame(text: string): ParsedFrame {
       if (!isObject(state) || !launcherPhases.some(phase => phase === state.phase)
         || ![state.instance_id, state.restarted_after, state.failure].every(x => x === null || typeof x === "string")
         || !(state.ready_at_ms === null || Number.isSafeInteger(state.ready_at_ms))
+        || (state.protocol_mismatch !== undefined && typeof state.protocol_mismatch !== "boolean")
         || typeof state.automatic_restart_available !== "boolean") return bad("bad fields");
       return { ok: true, frame: v as unknown as ServerFrame };
     }

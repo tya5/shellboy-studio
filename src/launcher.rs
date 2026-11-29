@@ -35,6 +35,7 @@ pub struct State {
     pub automatic_restart_available: bool,
     pub restarted_after: Option<String>,
     pub failure: Option<String>,
+    pub protocol_mismatch: bool,
 }
 
 impl State {
@@ -46,6 +47,7 @@ impl State {
             automatic_restart_available: true,
             restarted_after: None,
             failure: None,
+            protocol_mismatch: false,
         }
     }
 }
@@ -100,6 +102,10 @@ mod startup {
     impl Refusal {
         pub(super) fn message(&self) -> &str {
             self.diagnostic.as_deref().unwrap_or(OWNER_FAILURE)
+        }
+
+        pub(super) fn protocol_mismatch(&self) -> bool {
+            self.diagnostic.is_some()
         }
 
         fn from_probe(error: ApiError) -> Self {
@@ -165,6 +171,7 @@ mod startup {
             );
             let refusal = probe(&owner).await.expect_err("attach must be refused");
             assert_eq!(refusal.reason, "fixture mismatch");
+            assert!(refusal.protocol_mismatch());
             let message = refusal.message();
             assert!(message.contains(&format!("protocol {PROTOCOL_VERSION} の Core")));
             assert!(message.contains(&format!(
@@ -184,6 +191,7 @@ mod startup {
                 let refusal = probe(&FakeOwner(ApiError::new(code, "fixture refusal")))
                     .await
                     .expect_err("attach must be refused");
+                assert!(!refusal.protocol_mismatch());
                 assert_eq!(refusal.message(), OWNER_FAILURE);
             }
         }
