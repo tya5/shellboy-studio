@@ -169,7 +169,7 @@ const PAGE: (&str, &str) = (
 
 fn summary(id: &str, known: &Registered) -> Value {
     json!({"artifact_id": id, "thread_id": known.thread, "created_at": "now", "updated_at": known.updated,
-        "owner_title": format!("Thread {}", known.thread), "latest": {"version": known.version, "uri": known.uri, "title": known.title, "mime": known.mime, "created_at": "now"}})
+        "owner_title": "stale artifact owner title", "latest": {"version": known.version, "uri": known.uri, "title": known.title, "mime": known.mime, "created_at": "now"}})
 }
 
 fn refused(code: ErrorCode, message: &str) -> Option<common::Reply> {
@@ -221,7 +221,13 @@ async fn fixture() -> Fixture {
             json!({"thread_id": args.thread_id, "title": format!("Thread {}", args.thread_id.as_deref().unwrap_or_default())}),
         ),
         Command::HistoryList(_) => common::ok_reply(json!({"items": []})),
-        Command::ThreadList(_) => common::ok_reply(json!({"items": [{"thread_id": "t1"}]})),
+        Command::ThreadList(args) => match args.thread_ids {
+            Some(ids) => common::ok_reply(json!({"items": ids.iter()
+                .filter(|id| id.as_str() != "deleted-owner")
+                .map(|id| json!({"thread_id": id, "title": format!("Thread {id}")}))
+                .collect::<Vec<_>>()})),
+            None => common::ok_reply(json!({"items": [{"thread_id": "t1"}]})),
+        },
         Command::ServiceEndpoint(args) => {
             let services = known_services.lock().unwrap();
             let service = match (
@@ -284,13 +290,7 @@ async fn fixture() -> Fixture {
             ordered.sort_by_key(|(_, found)| std::cmp::Reverse(found.updated));
             let all: Vec<Value> = ordered
                 .iter()
-                .map(|(id, found)| {
-                    let mut row = summary(id, found);
-                    if args.thread_id.is_some() || found.thread == "deleted-owner" {
-                        row.as_object_mut().unwrap().remove("owner_title");
-                    }
-                    row
-                })
+                .map(|(id, found)| summary(id, found))
                 .collect();
             let from: usize = args.cursor.as_deref().map_or(0, |c| {
                 c.strip_prefix("owner-page-").unwrap().parse().unwrap()
@@ -1042,8 +1042,20 @@ async fn the_api_runs_over_the_web_uis_socket() {
             .unwrap()
             .iter()
             .any(|command| matches!(command, Command::ThreadGet(_))),
-        "scheme page titles must not trigger separate Thread reads"
+        "scheme page titles must not trigger one Thread read per app"
     );
+    let batches: Vec<_> = f
+        .owner
+        .other_calls
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|command| match command {
+            Command::ThreadList(args) => args.thread_ids.clone(),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(batches, [vec!["bound".to_owned(), "other".to_owned()]]);
     assert_eq!(page["apps"][0]["thread_title"], "Thread other");
     assert_eq!(page["apps"][1]["thread_title"], "Thread bound");
 
