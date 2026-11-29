@@ -68,7 +68,7 @@ export const ICON_ROLES = [
   "analytics.previousBucket",
   "analytics.nextBucket",
 
-  "inbox.openConversation",
+  "request.direction",
   "empty.apps",
   "empty.threadArchive",
   "empty.organizationItems",
@@ -253,7 +253,7 @@ const iconTheme = {
   "analytics.storage": "database",
   "analytics.memory": "cube",
   "analytics.index": "search",
-  "inbox.openConversation": "arrow",
+  "request.direction": "arrow-right",
   "empty.apps": "apps",
   "empty.threadArchive": "tree",
   "empty.organizationItems": "tree",

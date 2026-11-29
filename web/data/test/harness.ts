@@ -14,7 +14,7 @@ function recordFixture(call: CallFrame | undefined, result: unknown): unknown {
     ({ limit: args.limit ?? defaultLimit, filters, ...page });
   switch (call.command) {
     case "thread.list": return fill(raw, {}, 50);
-    case "thread.tags": case "thread.cwds": return fill(raw, {}, 50);
+    case "thread.tags": case "thread.cwds": case "message.recipients": return fill(raw, {}, 50);
     case "message.list": return fill(raw, { owed_by_thread_id: args.owed_by_thread_id ?? null,
       asked_by_thread_id: args.asked_by_thread_id ?? null, ...(args.to !== undefined && { to_omitted: true }) }, 16);
     case "status": return args.memory ? raw : fill(raw, { all: args.all ?? false, state: args.state ?? [], thread_id: args.thread_id ?? null }, 200);
@@ -148,6 +148,12 @@ export class FakeOwnerDb {
     const a = (c.args ?? {}) as Record<string, string>;
     this.reads.push(`${c.command}${a.thread_id ? ":" + a.thread_id : ""}${a.cursor ? "@" + a.cursor : ""}`);
     switch (c.command) {
+      case "message.recipients": {
+        const counts = new Map<string, number>();
+        for (const { recipient } of this.replies) if (recipient.kind === "name")
+          counts.set(recipient.name, (counts.get(recipient.name) ?? 0) + 1);
+        return this.page([...counts.keys()].sort().map(name => ({ name, pending: { count: counts.get(name), exact: true } })), Number(a.limit), a.cursor);
+      }
       case "message.list": {
         const rows = this.replies.filter(reply => a.owed_by_thread_id !== undefined
           ? reply.recipient.kind === "thread" && reply.recipient.thread_id === a.owed_by_thread_id

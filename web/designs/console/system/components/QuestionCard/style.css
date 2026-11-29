@@ -4,3 +4,6 @@
 .q label{font:var(--type-caption);color:var(--muted)}
 .q textarea{width:100%;min-height:var(--size-question-answer-min);padding:var(--space-8);border:1px solid var(--line-strong);border-radius:var(--radius-s);background:var(--inset);color:var(--fg);resize:vertical}
 .q .acts{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:var(--space-8)}
+
+.q[data-read-only]{border-color:var(--line);background:var(--panel)}
+.q[data-read-only] .lab{color:var(--muted)}

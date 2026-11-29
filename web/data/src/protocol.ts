@@ -274,6 +274,7 @@ export interface ThreadSummary {
 }
 
 export interface ReplyCount { count: number; exact: boolean }
+export interface NamedRecipient { name: string; pending: ReplyCount }
 export interface AwaitingOwnAsk { message_id: string; blocking_message_id: string }
 export interface ReplySender {
   kind: "model" | "external_cli" | "human" | "unknown";

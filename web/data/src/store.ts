@@ -255,6 +255,7 @@ export class ShellboyData {
     retryable: boolean;
     published: boolean;
   };
+  private readonly inboxTitleScopes: Record<"human" | "named", readonly string[]> = { human: [], named: [] };
   private inboxIdHold?: RetainedReservation;
   private readonly activePartialSig = signal(false);
   readonly activePartial: ReadonlySignal<boolean> = this.activePartialSig;
@@ -816,6 +817,7 @@ export class ShellboyData {
       this.pinnedCancel?.cancel();
       this.pinnedDisplay?.close(); this.pinnedDisplay = undefined;
       this.activeIdHold?.release(); this.activeIdHold = undefined;
+      this.inboxTitleScopes.human = []; this.inboxTitleScopes.named = [];
       this.inboxIdHold?.release(); this.inboxIdHold = undefined;
       this.activePartialSig.value = false;
       this.threadRowsSig.value = new Map(); this.pinnedThreadIdsSig.value = []; this.pinnedErrorSig.value = undefined; this.activeThreadIdsSig.value = []; this.inboxThreadIdsSig.value = [];
@@ -1029,9 +1031,10 @@ export class ShellboyData {
     await this.refreshActiveRows(this.activeThreadIdsSig.peek(), epoch);
   }
 
-  /** The Inbox contributes its currently displayed awaiting-human IDs to the same cache. */
-  async readActiveRows(ids: readonly string[]): Promise<void> {
-    const unique = [...new Set(ids)];
+  /** The Inbox contributes its currently displayed sender IDs to the shared title cache. */
+  async readActiveRows(ids: readonly string[], scope: "human" | "named" = "human"): Promise<void> {
+    this.inboxTitleScopes[scope] = ids;
+    const unique = [...new Set([...this.inboxTitleScopes.human, ...this.inboxTitleScopes.named])];
     if (!sameIds(unique, this.inboxThreadIdsSig.peek())) {
       if (!unique.length) { this.inboxIdHold?.release(); this.inboxIdHold = undefined; }
       else if (this.inboxIdHold) this.inboxIdHold.resize(this.idBytes(unique));

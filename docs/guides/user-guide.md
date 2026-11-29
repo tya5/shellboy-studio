@@ -44,7 +44,7 @@ The v2 interface uses consistent headings, links, action buttons, and loading an
 
 - Use **Pin** in a Thread's row menu to put it in **Pinned**, above **All**. Pinned can include older Threads outside the loaded **All** list. Core orders **Pinned**, **All**, and **Archived** by creation time, newest first, even with filters; entries without a creation time come last.
 - **Archived**, below **All**, lists archived Threads separately. **All** excludes them; an archived Thread shows only here, pinned or not, including as a child of another Thread. To archive several Threads, select them in the sidebar and use **Archive** in the selection bar; one press applies it. **Unarchive** is available for selected archived Threads. **Include descendants** controls whether the owner applies the action to their descendants.
-- **Awaiting you** can be combined with search, tags, and a directory. The same filters apply to **Pinned**, **All**, and **Archived**. The **Awaiting you** screen also lists requests directed to you. A count with `+` is a lower bound.
+- **Awaiting you** can be combined with search, tags, and a directory. The same filters apply to **Pinned**, **All**, and **Archived**. **Requests by recipient** groups requests sent to names. Answer **You** requests in Studio; other groups are read-only. Open the asking Thread from its title in the card header. A count with `+` is a lower bound.
 - In **Conversation**, the composer sends text to the model using the default next-safe-boundary delivery. Studio does not send input to a running shell; the model writes to the shells it starts. Studio always sends messages at the next safe boundary and has no **Now** choice. Use **Move to background** and **Stop this shell** in the right panel to manage shell execution. **Stop model** interrupts the current Turn without stopping shells. To stop the Run and its shells, open the **Running** section’s ⋮ menu in **Activity**, choose **Stop everything…**, then confirm. A recovery wait does not clear a reply duty. If recovery offers **Retry**, it may incur additional usage; if unavailable, read the reason shown. Drafts stay with their Thread when you switch. A queued message that shows **Waiting for the shell to finish** links to the blocking shell in **Activity**, where you can move it to the background.
 
 ### Conversation side panel
@@ -55,7 +55,7 @@ With a keyboard, use Tab or Shift+Tab to leave a row menu and continue outside t
 
 #### Keyboard shortcuts
 
-- The number row key with `Alt` (Option on Mac) opens views: `1` **Conversation**, `3` **Awaiting you**, `4` **Analytics**, `5` **Settings**, `6` **Branches**, and `8` **Apps**. These work outside dialogs and editable fields; other digits have no view mapping.
+- The number row key with `Alt` (Option on Mac) opens views: `1` **Conversation**, `3` **Requests by recipient**, `4` **Analytics**, `5` **Settings**, `6` **Branches**, and `8` **Apps**. These work outside dialogs and editable fields; other digits have no view mapping.
 - `Cmd+B` on macOS or `Ctrl+B` elsewhere toggles desktop navigation (at desktop widths). In **Conversation** with a Thread open, the number row `9` key with `Alt` (Option on Mac) toggles the right panel, including its phone sheet.
 - In the composer, `Enter` sends; `Shift+Enter` and `Alt+Enter` insert a newline. Enter during IME composition never sends. The global shortcuts do not run while editing or composing text.
 - `Tab` and `Shift+Tab` use normal page focus order. In a row menu they leave the menu and continue outside that row. Menu buttons/filters open with `Enter`, `Space`, or (for filters) `ArrowDown`; menus use `ArrowUp`/`ArrowDown`, `Home`/`PageUp`, `End`/`PageDown`, `Enter`/`Space`, and typing to navigate or choose items. `Escape` closes the quick-settings popover and returns focus to its opener; it also closes conversation details and subviews where applicable.
@@ -219,7 +219,7 @@ If Studio cannot reach Core, check that Core is running under the same OS accoun
 
 - 行メニューの **ピン留め** で **すべて** の上にある **ピン留め** 欄に追加します。**すべて** の読み込み範囲外にある古いスレッドも表示されます。絞り込み中も、Core は **ピン留め**、**すべて**、**アーカイブ済み** を作成日時の新しい順に並べます。日時が不明なものは最後です。
 - **すべて** の下の **アーカイブ済み** にアーカイブしたスレッドが表示されます。**すべて** には表示されませんが、ピン留めの有無にかかわらず、アーカイブ済みスレッドは子としても **アーカイブ済み** にだけ表示されます。複数のスレッドを選択し、サイドバーの選択バーで **アーカイブ** を1回押します。選択したアーカイブ済みスレッドには **アーカイブ解除** を使えます。**子孫も含める** は子孫への適用を切り替えます。
-- **あなた待ち** は検索語、タグ、ディレクトリと組み合わせられます。同じ条件が **ピン留め**、**すべて**、**アーカイブ済み** に適用されます。**あなた待ち** 画面では自分宛ての依頼も確認できます。`+` 付きの件数は下限です。
+- **あなた待ち** は検索語、タグ、ディレクトリと組み合わせられます。同じ条件が **ピン留め**、**すべて**、**アーカイブ済み** に適用されます。**宛先ごとの依頼** 画面では、名前を指定した依頼を宛先ごとに確認できます。**あなた** 宛ての依頼は Studio 内で回答でき、それ以外は閲覧のみです。カード上部のタイトルから依頼元のスレッドを開けます。`+` 付きの件数は下限です。
 - **会話** の入力欄は、既定の次の安全な区切りでモデルにメッセージを送ります。Studio から実行中のシェルへ入力を送ることはできません。モデルは自分が開始したシェルに書き込みます。Studio は常に次の安全な区切りでメッセージを送り、**今すぐ** の選択肢はありません。右パネルの **バックグラウンドに移動** と **このシェルを停止** でシェルを操作します。**モデルを止める** は現在の Turn のみを中断し、シェルは停止しません。Run とそのシェルを止めるには、**動作** タブの **実行中** セクションで ⋮ メニューを開き、**すべて止める…** を選んで確認します。復旧待ちになっても返信義務は消えません。**再試行** では追加の利用量が発生する場合があります。使えないときは画面の理由を確認してください。書きかけはスレッドを切り替えても元のスレッドに残ります。送信待ちのメッセージに **シェルの終わりを待っています** と表示されたら、リンクから **動作** タブで対象のシェルを開き、バックグラウンドに移動できます。
 
 #### 右パネル
@@ -230,7 +230,7 @@ Tab または Shift+Tab で行メニューから出ると、その行の外の�
 
 #### キーボードショートカット
 
-- 数字列の各キーと `Alt`（Mac では Option）で画面を開きます。`1` は **会話**、`3` は **あなた待ち**、`4` は **分析**、`5` は **設定**、`6` は **分岐**、`8` は **アプリ** です。ダイアログ内や入力欄の編集中は動作せず、ほかの数字に画面の割り当てはありません。
+- 数字列の各キーと `Alt`（Mac では Option）で画面を開きます。`1` は **会話**、`3` は **宛先ごとの依頼**、`4` は **分析**、`5` は **設定**、`6` は **分岐**、`8` は **アプリ** です。ダイアログ内や入力欄の編集中は動作せず、ほかの数字に画面の割り当てはありません。
 - macOS では `Cmd+B`、それ以外では `Ctrl+B` でデスクトップのナビゲーションを開閉します（デスクトップ幅のみ）。**会話** でスレッドを開いているとき、数字列の `9` キーと `Alt`（Mac では Option）で右パネルを開閉します。スマートフォンではシートを切り替えます。
 - 入力欄では `Enter` で送信し、`Shift+Enter` または `Alt+Enter` で改行します。IME 変換中の Enter は送信しません。入力欄の編集中や変換中は全体のショートカットは動作しません。
 - `Tab` と `Shift+Tab` は通常のページ順にフォーカスを移します。行メニュー内ではその行の外へ移動します。メニューのボタンやフィルターは `Enter`、`Space`（フィルターでは `ArrowDown` も可）で開きます。メニュー内は `ArrowUp`/`ArrowDown`、`Home`/`PageUp`、`End`/`PageDown`、`Enter`/`Space`、文字入力で移動・選択できます。`Escape` でクイック設定のポップオーバーを閉じ、開いたボタンにフォーカスを戻します。会話の詳細やサブビューも、該当範囲で閉じます。

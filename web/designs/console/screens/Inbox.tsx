@@ -1,12 +1,14 @@
 import { clockAge } from "./clock-display";
-import { useRef, useState } from "preact/hooks";
-import { errorMessage, formatCount, formatRoute, statusLabel, STATUS_KEYS, type AppModel } from "../../../ui-core/src";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { errorMessage, formatCount, statusLabel, STATUS_KEYS, type AppModel } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { EmptyState } from "../system/components/EmptyState";
-import { Icon } from "../system/components/Icon";
+import { NamedInbox } from "../../../data/src/named-inbox";
+import { Section } from "../system/components/Section";
 import { Notice } from "../system/components/Notice";
 import { PageHeader } from "../system/components/PageHeader";
 import { QuestionCard } from "../system/components/QuestionCard";
+import { RequestParties } from "../system/components/RequestParties";
 import { QuestionItem } from "../system/components/QuestionItem";
 import { StatusMark } from "../system/components/StatusMark";
 
@@ -14,13 +16,25 @@ export function Inbox({ model }: { model: AppModel }) {
   const t = model.t.value;
   const items = model.pending.items.value;
   const counts = model.counts.value;
-  const total = formatCount(model.pendingCount.value);
+  const inbox = useMemo(() => new NamedInbox(model.data), [model]);
+  useEffect(() => inbox.observe(), [inbox]);
+  const directory = inbox.names.state.value;
+  const human = directory.items.find(row => row.name === "human");
+  const groups = directory.items.filter(row => row.name !== "human").map(row => {
+    const page = inbox.group(row.name);
+    const state = page?.state.value;
+    const items = (state?.items ?? []).map(item => ({ id: item.message_id, threadId: item.asked_by, question: item.excerpt, askedAt: item.created_at, recipient: row.name, sender: item.sender.label }));
+    return { row, page, state, items };
+  });
   const [picked, setPicked] = useState<string | undefined>(undefined);
   const [failure, setFailure] = useState<{ id: string; message: string }>();
   const [busy, setBusy] = useState<string>();
   const running = useRef<string | undefined>(undefined);
   const previous = useRef<string | undefined>(undefined);
-  const current = items.find((p) => p.id === picked) ?? items.find(p => p.id === previous.current) ?? items[0];
+  const visible = [...items.map(item => ({ ...item, recipient: "human", sender: undefined })), ...groups.flatMap(group => group.items)];
+  const current = visible.find(p => p.id === picked) ?? visible.find(p => p.id === previous.current) ?? visible[0];
+  const readOnly = current !== undefined && current.recipient !== "human";
+  const threadTitle = (id: string | null, sender?: string) => id ? model.rowById.value.get(id)?.summary.title ?? id : sender || t("inbox.unknownSender");
   previous.current = current?.id;
   const held = model.pending.held?.() ?? [];
   const recovery = held.find(item => item.id === current?.id);
@@ -34,21 +48,33 @@ export function Inbox({ model }: { model: AppModel }) {
       if (!out.ok) setFailure({ id, message: t(kind, { message: errorMessage(out.error) }) });
     } finally { running.current = undefined; setBusy(undefined); }
   };
+  const renderRow = (p: typeof visible[number]) => {
+    const summary = p.threadId ? model.rowById.value.get(p.threadId)?.summary : undefined;
+    const count = p.recipient === "human" ? summary?.awaiting_named_count : undefined;
+    const title = threadTitle(p.threadId, p.sender) + (count === undefined ? "" : ` (${formatCount({ count, exact: summary?.awaiting_named_count_exact !== false })})`);
+    return <QuestionItem key={p.id} title={title} age={clockAge(model.now, p.askedAt)} question={p.question} current={p.id === current?.id} onClick={() => setPicked(p.id)} />;
+  };
   const others = STATUS_KEYS.filter((k) => k !== "awaiting" && (counts[k] ?? 0) > 0);
   return (
     <div class="inbox">
       <PageHeader title={t("view.inbox")} />
       <div class="qlist">
-        <h2 class="group-label">{t("inbox.questions")}{total ? ` ${total}` : ""}</h2>
-        {items.map((p) => {
-          const row = model.rowById.value.get(p.threadId)?.summary;
-          const count = row?.awaiting_named_count;
-          const title = `${row?.title ?? p.threadId}${count !== undefined ? ` (${count}${row?.awaiting_named_count_exact === false ? "+" : ""})` : ""}`;
-          return <QuestionItem key={p.id} title={title} age={clockAge(model.now, p.askedAt)} question={p.question} current={p.id === current?.id} onClick={() => setPicked(p.id)} />;
-        })}
-        {model.pending.loading?.value && !model.pending.loaded?.value || model.pending.loadingMore?.value ? <p class="muted caption" role="status">{t("common.loading")}</p> : null}
-        {model.pending.error?.value ? <p role="alert">{model.pending.loaded?.value ? t("activity.refreshFailed") : errorMessage(model.pending.error.value)}</p> : null}
-        {model.pending.hasMore?.value ? <Button variant="ghost" disabled={model.pending.loadingMore?.value} onClick={() => void model.pending.more?.()}>{t("inbox.more")}</Button> : null}
+        {!directory.loaded && directory.loading ? <p class="muted caption" role="status">{t("inbox.loadingRecipients")}</p> : null}
+        {directory.error ? <p role="alert">{t(directory.loaded ? "inbox.refreshFailed" : "inbox.recipientsFailed")}</p> : null}
+        {human || items.length ? <Section title={t("inbox.recipientYou")} count={formatCount(human?.pending ?? model.pendingCount.value)}>
+          {visible.filter(p => p.recipient === "human").map(renderRow)}
+          {model.pending.loading?.value && !model.pending.loaded?.value && !model.pending.error?.value ? <p class="muted caption" role="status">{t("inbox.loadingQuestions")}</p> : null}
+
+          {model.pending.hasMore?.value ? <Button variant="ghost" disabled={model.pending.loadingMore?.value} onClick={() => void model.pending.more?.()}>{t("inbox.more")}</Button> : null}
+        </Section> : null}
+        {model.pending.error?.value ? <p role="alert">{t(model.pending.loaded?.value ? "inbox.refreshFailed" : "inbox.questionsFailed")} {!model.pending.loaded?.value ? errorMessage(model.pending.error.value) : null}</p> : null}
+        {groups.map(({ row, page, state, items }) => <Section key={row.name} title={row.name} count={formatCount(row.pending)}>
+          {items.map(renderRow)}
+          {!state?.loaded && state?.loading && !state.error ? <p class="muted caption" role="status">{t("inbox.loadingQuestions")}</p> : null}
+          {state?.error ? <p role="alert">{t(state.loaded ? "inbox.refreshFailed" : "inbox.questionsFailed")}</p> : null}
+          {state?.cursor !== undefined ? <Button variant="ghost" disabled={state.loadingMore} onClick={() => void page?.more()}>{t("inbox.more")}</Button> : null}
+        </Section>)}
+        {directory.cursor !== undefined ? <Button variant="ghost" disabled={directory.loadingMore} onClick={() => void inbox.names.more()}>{t("inbox.moreRecipients")}</Button> : null}
         {others.length > 0 ? (
           <div class="other">
             <h2 class="group-label">{t("inbox.other")}</h2>
@@ -75,23 +101,19 @@ export function Inbox({ model }: { model: AppModel }) {
           <QuestionCard
             key={current.id}
             id={current.id}
-            label={t("inbox.waitingLabel")}
-            waitingWord={statusLabel(t, "awaiting")}
+            heading={<RequestParties t={t} from={current.threadId ? { kind: "thread", id: current.threadId, title: threadTitle(current.threadId) } : { kind: "name", name: threadTitle(null, current.sender) }} to={{ kind: "name", name: current.recipient }} />}
+            label={readOnly ? current.recipient : t("inbox.waitingLabel")}
+            waitingWord={readOnly ? undefined : statusLabel(t, "awaiting")}
+            readOnlyNote={readOnly ? t("inbox.answeredOutside") : undefined}
             question={current.question}
             answerLabel={t("inbox.answer")}
             submitLabel={t("inbox.answerResume")}
             error={failure?.id === current.id ? failure.message : undefined}
             busy={busy !== undefined}
             onAnswer={(text) => { void actOn(current.id, () => model.pending.answer(current.id, text), "inbox.answerFailed"); }}
-            extra={<>
-              {model.pending.cancel ? <Button variant="ghost" disabled={busy !== undefined} onClick={() => void actOn(current.id, () => model.pending.cancel!(current.id), "work.cancelFailed")}>{t("work.cancel")}</Button> : null}
-              <a class="nav-link" data-icon-label-link="" href={formatRoute({ view: "conversation", threadId: current.threadId })}>
-                <span data-icon-label="">{t("common.openConversation")}</span>
-                <Icon role="inbox.openConversation" size="small" />
-              </a>
-            </>}
+            extra={!readOnly && model.pending.cancel ? <Button variant="ghost" disabled={busy !== undefined} onClick={() => void actOn(current.id, () => model.pending.cancel!(current.id), "work.cancelFailed")}>{t("work.cancel")}</Button> : undefined}
           />
-        ) : held.length || (!model.pending.loaded?.value && (model.pending.error?.value || model.pending.loading?.value || model.pending.stale?.value)) ? null : (
+        ) : held.length || !directory.loaded || directory.error || directory.items.length || directory.cursor !== undefined || (!model.pending.loaded?.value && (model.pending.loading?.value || model.pending.stale?.value)) ? null : (
           <EmptyState role="empty.inbox" title={t("inbox.emptyTitle")} body={t("inbox.emptyBody")} />
         )}
       </div>

@@ -35,7 +35,7 @@ it("Show more keeps the earlier questions and the badge marks the loaded count a
     const el = draw(model);
     expect(rows(el)).toHaveLength(16);
     expect(badge(el)).toBe("16+");
-    expect(el.querySelector(".inbox .qlist .group-label")?.textContent).toBe(`${model.t.value("inbox.questions")} 16+`);
+    expect(el.querySelector(".inbox .qlist .group-label")?.textContent).toBe("You16+");
     await act(async () => { moreButton(el, model)!.click(); await settle(t, db); });
     expect(rows(el).map(r => r.textContent?.match(/Question \d+/)?.[0])).toEqual(questions(20).map(q => q.excerpt));
     expect(badge(el)).toBe("20");
@@ -83,5 +83,32 @@ it("names a question's Thread that is outside the sidebar list, also during a se
     model.data.setListFilter({ query: "nothing matches" });
     await act(async () => { await settle(t, db); t.push({ t: "changed", thread_ids: [], list: true, config_changed: false }); await settle(t, db); });
     expect(rows(el)[0]?.textContent).toContain("Archived planning thread");
+  } finally { model.dispose(); }
+});
+
+it("shows named groups in Core order after You, pages one group and removes the last-answered group", async () => {
+  const named = (name: string, n: number) => Array.from({ length: n }, (_, i) => pendingReply(`${name}-${i}`, "lead", { kind: "name", name }, `${name} request ${i}`));
+  const { model, t, db } = await fixtureModel({ route: "inbox", realPending: true, configure: db => {
+    db.replies = [...questions(2), ...named("mika", 1), ...named("claude", 17), pendingReply("thread-duty", "lead", { kind: "thread", thread_id: "done" }, "Not a named request")];
+  } });
+  try {
+    const el = draw(model);
+    await act(async () => { await settle(t, db); });
+    const headers = () => [...el.querySelectorAll(".qlist section h3")].map(x => x.textContent);
+    expect(headers()).toEqual(["You2", "claude17", "mika1"]);
+    expect(badge(el)).toBe("2");
+    const group = (name: string) => [...el.querySelectorAll(".qlist section")].find(x => x.querySelector("h3 span")?.textContent === name)!;
+    expect(group("claude").querySelectorAll(".qitem")).toHaveLength(16);
+    await act(async () => { (group("claude").querySelector("button.btn") as HTMLButtonElement).click(); await settle(t, db); });
+    expect(group("claude").querySelectorAll(".qitem")).toHaveLength(17);
+    expect(group("mika").querySelectorAll(".qitem")).toHaveLength(1);
+    act(() => (group("mika").querySelector(".qitem") as HTMLButtonElement).click());
+    expect(el.querySelector(".qdetail .request-parties")?.textContent).toContain("To mika");
+    expect(el.querySelector(".qdetail .request-parties a")?.getAttribute("href")).toBe("#/conversation/lead");
+    expect(el.querySelector(".qdetail .q textarea, .qdetail .q button")).toBeNull();
+    db.replies = db.replies.filter(reply => reply.message_id !== "mika-0");
+    await act(async () => { t.push({ t: "changed", thread_ids: ["lead"], list: true, config_changed: false }); await settle(t, db); });
+    expect(headers()).toEqual(["You2", "claude17"]);
+    expect(badge(el)).toBe("2");
   } finally { model.dispose(); }
 });

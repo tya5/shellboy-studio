@@ -8,7 +8,7 @@ import { afterEach, expect, it } from "vitest";
 import { fixtureModel, fixturePendingAdapter } from "../../../ui-core/test/fixture";
 import { ShellboyData } from "../../../data/src/store";
 import { HumanInbox } from "../../../data/src/human-inbox";
-import { FakeTransport, connected, summary, details, flush } from "../../../data/test/harness";
+import { FakeTransport, connected, summary, details, flush, settle } from "../../../data/test/harness";
 import { Inbox } from "../screens/Inbox";
 import type { PendingItem } from "../../../data/src/human-inbox";
 import type { OpError } from "../../../data/src";
@@ -21,10 +21,10 @@ async function fixture() {
   const adapter = fixturePendingAdapter([]);
   const items = signal<PendingItem[]>([]), loading = signal(false), stale = signal(false), error = signal<OpError | undefined>(undefined);
   const pending = { ...adapter, items, loading, stale, error };
-  const { model } = await fixtureModel({ route: "inbox", pending }); close = () => model.dispose();
+  const { model, t, db } = await fixtureModel({ route: "inbox", pending }); close = () => model.dispose();
   host = document.createElement("div"); document.body.append(host);
   const draw = () => act(() => render(<Inbox model={model} />, host!));
-  const frame = async () => { await act(async () => { await new Promise<void>(resolve => requestAnimationFrame(() => resolve())); }); return { empty: !!host!.querySelector(".empty-state-root"), question: host!.querySelector(".q .question-card-text")?.textContent, text: host!.textContent }; };
+  const frame = async () => { await act(async () => { await settle(t, db); await new Promise<void>(resolve => requestAnimationFrame(() => resolve())); }); return { empty: !!host!.querySelector(".empty-state-root"), question: host!.querySelector(".q .question-card-text")?.textContent, text: host!.textContent }; };
   return { items, loading, stale, error, draw, frame };
 }
 for (const state of ["loading", "stale"] as const) it(`does not paint confirmed empty while ${state} before the first question`, async () => {
@@ -73,9 +73,10 @@ it("holds the successful page across several RAFs while a real synthetic transpo
   const duty = { message_id: "synthetic-reply", asked_by: "lead", sender: {kind:"model",thread_id:"lead"},
     recipient: {kind:"name",name:"human"}, excerpt: question.question, created_at: "2026-01-01T00:00:00Z" };
   transport.ok(humanPage().id, { items: [duty], next_cursor: "synthetic-next" }); await flush();
-  const { model } = await fixtureModel({ route: "inbox", pending: inbox });
+  const { model, t, db } = await fixtureModel({ route: "inbox", pending: inbox });
   close = () => { model.dispose(); inbox.close(); list.close(); data.stop(); };
   host = document.createElement("div"); document.body.append(host); act(() => render(<Inbox model={model} />, host!));
+  await act(async () => { await settle(t, db); });
   const before = inbox.items.peek();
   transport.push({ t: "changed", thread_ids: [], list: true, config_changed: false }); await flush();
   const pending = humanPage(); expect(inbox.loading.peek()).toBe(true);

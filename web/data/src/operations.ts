@@ -31,6 +31,7 @@ import type {
   OperationReceiptDetails,
   OperationReplayPolicy,
   PendingReply,
+  NamedRecipient,
   ReplyDirection,
   AttachmentDetails,
   ModelListArgs,
@@ -86,6 +87,12 @@ function pageOf<T, F>(item: (v: unknown) => string | undefined, filters: (v: unk
 }
 
 export const REPLY_PAGE_SIZE = 16;
+const recipientPage = pageOf<NamedRecipient, NameListFilters>(row => {
+  if (!isObject(row) || typeof row.name !== "string" || !row.name || !isObject(row.pending)
+    || typeof row.pending.count !== "number" || !Number.isSafeInteger(row.pending.count) || row.pending.count < 1
+    || typeof row.pending.exact !== "boolean") return "invalid named recipient";
+}, recordFilters.names);
+
 
 function replyPage(direction: ReplyDirection): Decoder<Page<PendingReply, MessageListFilters>> {
   const decode = pageOf<PendingReply, MessageListFilters>(row => {
@@ -751,6 +758,14 @@ export class Operations {
   /** Sender identity (`human`, `sender_label: "web"`) is set by the bridge, not here. */
   messageSend(args: MessageSendArgs, operationId?: string, onOperationId?: (id: string) => void, dispatch?: DispatchHooks): Promise<Outcome<MessageAccepted>> {
     return this.run("message.send", args, outcomeDecoder(decodeSendFor(args.thread_id)), { operationId, onOperationId, dispatch });
+  }
+  messageRecipients(cursor?: string, read?: ReadOptions): Promise<Outcome<Page<NamedRecipient, NameListFilters>>> {
+    return this.run("message.recipients", { limit: REPLY_PAGE_SIZE, ...(cursor === undefined ? {} : { cursor }) }, outcomeDecoder(raw => {
+      const page = recipientPage(raw);
+      if (page.ok && (page.value.items.length > REPLY_PAGE_SIZE || new Set(page.value.items.map(row => row.name)).size !== page.value.items.length))
+        return { ok: false, reason: "invalid named recipient page" };
+      return page;
+    }), undefined, read);
   }
   messageList(direction: ReplyDirection, cursor?: string, read?: ReadOptions): Promise<Outcome<Page<PendingReply, MessageListFilters>>> {
     const selector = "owed_by" in direction ? { owed_by_thread_id: direction.owed_by }
