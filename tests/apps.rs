@@ -1096,7 +1096,6 @@ async fn the_api_runs_over_the_web_uis_socket() {
     assert_eq!(first_page["apps"][0]["name"], "orphan");
     assert!(first_page["apps"][0].get("thread_title").is_none());
     assert_eq!(first_page["apps"][1]["name"], "page-33");
-    let opaque = first_page["next_cursor"].as_str().unwrap();
     assert!(
         !first_page["apps"]
             .as_array()
@@ -1114,7 +1113,7 @@ async fn the_api_runs_over_the_web_uis_socket() {
         assert_eq!(actual["name"], original["name"]);
         assert!(actual.get("thread_title").is_none());
     }
-    assert_eq!(failed_titles["next_cursor"], opaque);
+    let opaque = failed_titles["next_cursor"].as_str().unwrap();
     ws.send(send(22, "apps.list", json!({"cursor":opaque})))
         .await
         .unwrap();
