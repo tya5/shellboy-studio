@@ -79,7 +79,7 @@ export function Chart({
   kind: "columns" | "line";
   title: string;
   sub?: ComponentChildren;
-  source: ComponentChildren;
+  source?: ComponentChildren;
   series: ChartSeries[];
   points: ChartPoint[];
   format: (n: number) => string;
@@ -292,7 +292,7 @@ export function Chart({
           }))}
         />
       </details>
-      <div class="sect-source">{source}</div>
+      {source ? <div class="sect-source">{source}</div> : null}
     </figure>
   );
 }

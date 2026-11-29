@@ -1,4 +1,5 @@
-import { Fragment } from "preact";
+import { Disclosure } from "../system/components/Disclosure";
+import { Fragment, type ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
   ANALYTICS_SECTIONS, analyticsSection, cacheRate, COMPACTION_ROWS, dayFacts, DEFAULT_WEIGHTS, effectiveTokens, formatClock, formatDuration, formatRoute, formatTokens, groupEffective, groupIncomplete, meanInput, rankingParts, periodTotals, PERIODS, readWeights, shortDay,
@@ -103,9 +104,9 @@ function ModelUsage({ model, threadId, title, onClose }: { model: AppModel; thre
   useEffect(() => { void walk.start(); return () => walk.reset(); }, [walk]);
   const state = walk.state.value;
   const label = t("usage.models", { thread: title });
-  return <Section title={label} sub={t("usage.modelScope")} actions={<IconButton glyph="settings.close" label={t("usage.closeModels")} onClick={onClose} />} source={<code>usage.get group_by=model</code>}>
+  return <Section title={label} sub={t("usage.modelScope")} actions={<IconButton glyph="settings.close" label={t("usage.closeModels")} onClick={onClose} />}>
     <WalkNotice t={t} state={state} onStop={() => walk.stop()} onContinue={() => void walk.continue()} onRetry={() => void walk.start()} />
-    <Coverage t={t} walk={state} />
+    <Coverage t={t} walk={state} source="usage.get group_by=model" />
     {state.capped ? <Notice tone="wait">{t("usage.unfinished")}</Notice> : null}
     {state.groups.size ? <DataTable caption={label} columns={[{ label: t("usage.model") }, ...usageColumns(t)]}
       rows={[...state.groups.values()].map(g => ({ key: g.key, cells: [g.key, ...usageCells(t, g.conversation, !walkComplete(state))] }))} />
@@ -157,11 +158,11 @@ function ByThread({ model, weights }: { model: AppModel; weights: Weights }) {
   return <>
     <PeriodHead model={model} section="threads" />
     <Button variant="ghost" aria-pressed={details} onClick={() => setDetails(!details)}>{t("ranking.detailed")}</Button>
-    {details ? <ThreadUsageDetails model={model} weights={weights} /> : <Section title={t("threads.heading")} sub={t("ranking.note")} source={<code>usage.get group_by=thread</code>}>
+    {details ? <ThreadUsageDetails model={model} weights={weights} /> : <Section title={t("threads.heading")} sub={t("ranking.note")}>
       <ButtonGroup label={t("ranking.metric")}>{RANK_METRICS.map((item, index) =>
         <Button key={item.label} aria-pressed={choice === index} onClick={() => choose(index)}>{t(item.label)}</Button>)}</ButtonGroup>
       <WalkNotice t={t} state={walk} onStop={() => i.byThread.stop()} onContinue={() => void i.byThread.continue()} onRetry={() => void i.byThread.start()} />
-      <Coverage t={t} walk={walk} />
+      <Coverage t={t} walk={walk} source="usage.get group_by=thread" />
       {!complete ? <Notice tone="wait">{t(walk.status === "loading" ? "usage.aggregating" : "ranking.unavailable")}</Notice> :
         !rows.length ? <Notice>{t("threads.none")}</Notice> : detail ? <>
           <Section title={detail.title} sub={t("ranking.detail")} actions={<Button variant="ghost" buttonRef={detailBack} onClick={() => select(undefined)}>{t("ranking.back")}</Button>}>
@@ -200,11 +201,10 @@ function ThreadUsageDetails({ model, weights }: { model: AppModel; weights: Weig
   const complete = walkComplete(walk);
   const placeholder = periodPlaceholder(t, walk, complete);
   return <>
-    <Section title={t("threads.heading")} sub={t("threads.sub")}
-      source={<>{t("common.source", { source: "" })}<code>usage.get group_by=thread</code></>}>
+    <Section title={t("threads.heading")} sub={t("threads.sub")}>
       {walk.capped ? <Notice tone="wait">{t("threads.groupsCapped")}</Notice> : null}
       <WalkNotice t={t} state={walk} onStop={() => i.byThread.stop()} onContinue={() => void i.byThread.continue()} onRetry={() => void i.byThread.start()} />
-      <Coverage t={t} walk={walk} />
+      <Coverage t={t} walk={walk} source="usage.get group_by=thread" />
       {rows.length > 0 ? <DataTable caption={t("threads.heading")}
         columns={[{ label: t("threads.thread") }, ...usageColumns(t), { label: t("series.effective"), numeric: true }, { label: t("series.cacheRate"), numeric: true }, { label: t("usage.summary") }, { label: t("threads.mean"), numeric: true }, { label: t("threads.max"), numeric: true }, { label: t("threads.events"), numeric: true }, { label: "" }]}
         rows={rows.map(({ g, effective }) => {
@@ -258,7 +258,7 @@ function CompactionEffect({ model, weights }: { model: AppModel; weights: Weight
   const attempts = new Map<string, number>();
   for (const e of c.events) if (e.afterAttempt) attempts.set(e.afterAttempt, (attempts.get(e.afterAttempt) ?? 0) + 1);
   return (
-    <Section title={t("compact.heading")} sub={c.threadId ? t("compact.sub", { thread: name, n: COMPACTION_ROWS }) : t("compact.noThread")} actions={<a class="nav-link" href={formatRoute({ view: "analytics", section: "threads" })}>{t("compact.other")}</a>} source={<>{t("common.source", { source: "" })}<code>compact.list</code></>}>
+    <Section title={t("compact.heading")} sub={c.threadId ? t("compact.sub", { thread: name, n: COMPACTION_ROWS }) : t("compact.noThread")} actions={<a class="nav-link" href={formatRoute({ view: "analytics", section: "threads" })}>{t("compact.other")}</a>}>
       {c.error ? <Notice tone="bad">{t("common.readError", { message: c.error.message })}</Notice> : null}
       {c.status === "loading" ? <div class="muted">{t("common.loading")}</div> : null}
       {c.threadId && c.status === "idle" ? <div class="muted">{t("analytics.notRead")}</div> : null}
@@ -331,15 +331,18 @@ function PeriodHead({ model, section }: { model: AppModel; section: AnalyticsSec
   );
 }
 
-function Coverage({ t, walk }: { t: Translate; walk: WalkState }) {
+function Coverage({ t, walk, source }: { t: Translate; walk: WalkState; source: ComponentChildren }) {
   const c = walk.coverage;
-  if (walk.status !== "done") return null;
+
   return (
-    <div class="muted caption">
-      {t("analytics.covered", { windows: c.windows, ms: formatDuration(c.elapsedMs), requests: c.matchedAttempts.toLocaleString("en-US"), compactions: c.matchedCompactions.toLocaleString("en-US") })}{" "}
+    <Disclosure class="muted caption">
+      <summary>{t("analytics.details")}</summary>
+      {walk.status === "done" ? <div>{t("analytics.covered", { windows: c.windows, ms: formatDuration(c.elapsedMs), requests: c.matchedAttempts.toLocaleString("en-US"), compactions: c.matchedCompactions.toLocaleString("en-US") })}{" "}
       {c.scopeIncomplete ? t("usage.unfinished") : null}{" "}
       {c.excludedTime + c.unknownTimeCompactions + c.malformedCompactions > 0 ? t("analytics.excluded", { time: c.excludedTime, unknown: c.unknownTimeCompactions, malformed: c.malformedCompactions }) : null}
-    </div>
+      </div> : null}
+      <div>{t("common.source", { source: "" })}<code>{source}</code></div>
+    </Disclosure>
   );
 }
 
@@ -355,7 +358,7 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
   const notReported = walk.groups.size > 0 || walk.status === "done" ? t("analytics.noValue") : walk.status === "loading" ? t("common.loading") : t("analytics.notRead");
   const hasSomething = walk.groups.size > 0;
   const complete = walkComplete(walk);
-  const periodValue = periodPlaceholder(t, walk, complete);
+  const periodValue = walk.status === "loading" ? <span class="caption muted">{t("common.loading")}</span> : periodPlaceholder(t, walk, complete);
   const parts: ChartSeries[] = [
     { id: "cached", label: t("series.cached"), tone: "2" },
     { id: "uncached", label: t("series.uncached"), tone: "1" },
@@ -363,7 +366,6 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
   ];
   const point = (d: DayFacts, values: ChartPoint["values"]): ChartPoint => ({ key: d.key, label: shortDay(d.key), values, note: !complete && d.recorded ? t("usage.unfinished") : noteOf(t, d) });
   const tokens = (n: number) => formatTokens(Math.round(n));
-  const source = (read: string) => <>{t("common.source", { source: "" })}<code>{read}</code></>;
   const common = { tableLabel: t("analytics.table"), categoryLabel: t("analytics.day"), noData: notReported };
   const dailyParts = days.map(d => [d.cached, d.uncached, d.output]);
   const dailyTotals = dailyParts.map(values => values.some(v => v !== undefined) ? values.reduce<number>((sum, v) => sum + (v ?? 0), 0) : undefined);
@@ -382,7 +384,7 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
     <>
       <PeriodHead model={model} section={section} />
       <WalkNotice t={t} state={walk} onStop={() => i.daily.stop()} onContinue={() => void i.daily.continue()} onRetry={() => i.refreshUsage()} />
-      <Coverage t={t} walk={walk} />
+      <Coverage t={t} walk={walk} source={<>usage.get group_by=day{section === "overview" ? `, ${t("chart.effectiveLocal")}` : section === "compaction" ? "; compact.list" : ""}</>} />
       {walk.status === "done" && !hasSomething ? <Notice>{t("analytics.empty")}</Notice> : null}
 
       {section === "overview" ? (
@@ -402,7 +404,6 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
             points={complete ? days.map(d => ({ ...point(d, { effective: d.effective }), note: d.effectiveLowerBound && d.effective !== undefined ? effectiveLabel(t, d.effective, true) : noteOf(t, d) })) : []}
             format={n => Math.floor(n).toLocaleString("en-US")}
             ariaSummary={t("chart.effectiveAria", { summary: peakSummary(t, days.length, complete ? days.map(d => d.effective) : [], n => Math.floor(n).toLocaleString("en-US"), days.some(d => d.effectiveLowerBound)) })}
-            source={<>{source("usage.get group_by=day")}, {t("chart.effectiveLocal")}</>}
             {...common}
           />
         </>
@@ -418,7 +419,6 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
             points={days.map((d) => point(d, { cached: d.cached, uncached: d.uncached, output: d.output }))}
             format={tokens}
             ariaSummary={t("chart.dailyAria", { summary: peakSummary(t, days.length, dailyTotals, tokens, dailyLowerBound) })}
-            source={source("usage.get group_by=day")}
             {...common}
           />
           <Chart
@@ -430,7 +430,6 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
             format={percent}
             floorMax={1}
             ariaSummary={t("chart.cacheAria", { summary: peakSummary(t, days.length, days.map((d) => complete ? d.rate : undefined), percent) })}
-            source={source("usage.get group_by=day")}
             {...common}
           />
         </>
@@ -451,7 +450,6 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
               points={days.map((d) => point(d, { cached: d.summaryCached, uncached: d.summaryUncached, output: d.summaryOutput }))}
               format={tokens}
               ariaSummary={t("chart.summaryAria", { summary: peakSummary(t, days.length, days.map((d) => (d.recorded ? (d.summaryCached ?? 0) + (d.summaryUncached ?? 0) + (d.summaryOutput ?? 0) : undefined)), tokens) })}
-              source={source("usage.get group_by=day, compaction")}
               {...common}
             />
             <Chart
@@ -463,7 +461,6 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
               format={String}
               whole
               ariaSummary={t("chart.eventsAria", { summary: peakSummary(t, days.length, days.map((d) => (d.recorded ? d.compactions : undefined)), String) })}
-              source={source("usage.get group_by=day, compaction.compactions")}
               {...common}
             />
           </div>
