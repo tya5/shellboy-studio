@@ -1,3 +1,4 @@
+import { readWorkSummaryEdges, workSummaryCounts, workSummaryEdges, type WorkSummaryCounts } from "../../../ui-core/src/work-summary-counts";
 import { HistoryBodies } from "../../../ui-core/src/history-bodies";
 import { ClockElapsed, ClockTime, useClockText } from "./clock-display";
 import { PanelSection } from "./PanelSection";
@@ -130,7 +131,7 @@ function toolGroupStatus(steps: readonly Step[], completeCoverage: boolean) {
   return completeCoverage && steps.length > 0 && steps.every(step => step.status === "completed") ? "completed" : undefined;
 }
 
-export function SavedConversationItems({ model, projection: suppliedProjection, displayPlan, renderBefore, trailing, nodes,localRegion, openThreadSettings }: { model: AppModel; projection: SavedItemProjection & { sequence?: readonly ({kind: "conversation"; itemKey: string} | {kind: "work"; groupKey: string})[]; workGroups?: readonly ConversationWorkGroup[] }; displayPlan?: ConversationDisplayPlan; nodes?: readonly HistoryItem[]; renderBefore?: (item: ConversationItem) => ComponentChildren; trailing?: ComponentChildren;localRegion?: { readonly kind: "unqualified"; readonly tailRows: readonly import("../../../ui-core/src/own-send-presentation").PositionedOwnSendRow[]; readonly renderRow: (row: import("../../../ui-core/src/model").PendingOwnMessage | Extract<import("../../../ui-core/src/own-send-presentation").PositionedOwnSendRow, { kind: "live" }>) => ComponentChildren }; openThreadSettings?: OpenThreadSettings }) {
+export function SavedConversationItems({ model, projection: suppliedProjection, displayPlan, renderBefore, trailing, nodes, snapshot,localRegion, openThreadSettings }: { model: AppModel; projection: SavedItemProjection & { sequence?: readonly ({kind: "conversation"; itemKey: string} | {kind: "work"; groupKey: string})[]; workGroups?: readonly ConversationWorkGroup[] }; displayPlan?: ConversationDisplayPlan; nodes?: readonly HistoryItem[]; snapshot?: WindowAcceptedSnapshot; renderBefore?: (item: ConversationItem) => ComponentChildren; trailing?: ComponentChildren;localRegion?: { readonly kind: "unqualified"; readonly tailRows: readonly import("../../../ui-core/src/own-send-presentation").PositionedOwnSendRow[]; readonly renderRow: (row: import("../../../ui-core/src/model").PendingOwnMessage | Extract<import("../../../ui-core/src/own-send-presentation").PositionedOwnSendRow, { kind: "live" }>) => ComponentChildren }; openThreadSettings?: OpenThreadSettings }) {
   const projection = useMemo(() => displayPlan ? projectionFromDisplayPlan(displayPlan) : suppliedProjection, [displayPlan?.entries, displayPlan?.sequence, displayPlan?.workGroups, suppliedProjection]);
   const planEntries = displayPlan?.entries ?? [];
   const planByKey = useMemo(() => new Map(planEntries.map(entry => [entry.item.key, entry])), [displayPlan?.entries]);
@@ -189,25 +190,43 @@ export function SavedConversationItems({ model, projection: suppliedProjection, 
     const byKey = new Map(projection.items.map(item => [item.key, item]));
     return new Map(projection.workGroups?.map(group => [group.key, openMemberships.get(group.key) ?? group.memberKeys.some(key => byKey.get(key)?.classification?.openPolicy !== "closed")]));
   }, [projection, openMemberships]);
+  const handle = model.handle.value;
+  const reader = model.longReader.value;
+  const countScope = useMemo(() => ({}), [snapshot, displayPlan, handle, reader]);
+  const [edgeResult, setEdgeResult] = useState<{ scope: object; counts: ReadonlyMap<string, WorkSummaryCounts> | undefined }>();
+  const edges = snapshot && displayPlan ? workSummaryEdges(snapshot, displayPlan) : undefined;
+  useEffect(() => {
+    if (!snapshot || !displayPlan || !handle || !reader || !(edges?.older || edges?.newer)) return;
+    const cancel = new Cancel();
+    const current = () => model.handle.peek() === handle && reader.acceptedView.isCurrent(snapshot);
+    const publish = (counts: ReadonlyMap<string, WorkSummaryCounts> | undefined) => {
+      if (!cancel.cancelled && current()) setEdgeResult({ scope: countScope, counts });
+    };
+    void readWorkSummaryEdges(snapshot, displayPlan, handle.readWindow, cancel, current).then(publish, () => publish(undefined));
+    return () => cancel.cancel();
+  }, [snapshot, displayPlan, handle, reader]);
   const renderWorkGroup = (group: ConversationWorkGroup, children: ComponentChildren, window?: import("./ConversationItems").WindowedWorkGroup) => {
     const groupKey = membershipKey(group);
     const steps = stepsByGroup.get(groupKey) ?? [];
     const active = steps.some(step => step.status === "running");
     const failures = steps.filter(step => step.status === "failed").length;
-    const unknown = group.unknownToolCount > 0 || steps.length !== group.executionIds.length;
-    const status = toolGroupStatus(steps, !unknown);
-    const stateLabel = status ? activityStatusLabel(t, status) : group.executionIds.length || group.unknownToolCount ? t("common.notReadable") : undefined;
-    const reasons = [...new Set((groupProjection.itemsByGroup.get(groupKey) ?? []).flatMap(item => item.source.kind === "unavailable" && item.source.reason ? [item.source.reason] : []))];
-    const categoryLabel = [...(["Tools","Reasoning","Notifications","Problems"] as const).flatMap(category=>{
-      const n=group.categoryCounts?.[category] ?? 0;
-      if(!n)return [];
-      const title=category==="Tools"?t(n === 1 ? "tools.countOne" : "tools.count", { n }):t(`work.category.${category}`,{n});
-      return [title+(category==="Tools"&&failures?` (${t("work.failedCount",{n:failures})})`:"")];
-    }), ...(active?[t("status.running")]:[])].join(" · ");
-    const actualMemberCount = group.memberKeys.length;
+    const edge = edges?.older?.key === group.key || edges?.newer?.key === group.key;
+    const settled = edgeResult?.scope === countScope;
+    const counts = edge ? (settled ? edgeResult?.counts?.get(group.key) : undefined)
+      : workSummaryCounts(group, groupProjection.itemsByGroup.get(groupKey) ?? []);
+    const pending = counts === undefined ? t(settled ? "work.summary.countUnavailable" : "work.summary.counting") : undefined;
+    const { tools = 0, reasoning = 0, notifications = 0, interrupted = 0, notShown = 0 } = counts ?? {};
+    const facts = [
+      {n:tools,icon:"work.tool",label:t(tools === 1 ? "tools.countOne" : "tools.count",{n:tools})},
+      {n:reasoning,icon:"work.reasoning",label:t(reasoning === 1 ? "work.summary.reasoningOne" : "work.summary.reasoning",{n:reasoning})},
+      {n:notifications,icon:"work.notification",label:t(notifications === 1 ? "work.summary.notificationOne" : "work.summary.notification",{n:notifications})},
+      {n:interrupted,icon:"work.interruption",label:t("work.summary.interrupted",{n:interrupted}),exception:true,problem:true},
+      {n:notShown,icon:"work.unsupported",label:t("work.summary.notShown",{n:notShown}),exception:true},
+    ] as const;
+    const stateLabel = active ? t("status.running") : failures ? activityStatusLabel(t,"failed") : undefined;
+    const label = pending ?? (facts.filter(f=>f.n).map(f=>f.label).join(" · ") || t("work.textUnavailable"));
     const first = planByKey.get(group.firstMemberKey)?.item;
     const headingAnchor = window?.headingVisible && !groupOpen.get(group.key) ? first : undefined;
-    const label = categoryLabel || (actualMemberCount ? String(actualMemberCount) : t("work.textUnavailable"));
     return <Disclosure class="step step-group" open={groupOpen.get(group.key) ?? opened(group)} data-windowed-work={window ? "" : undefined} data-work-group={group.key} data-key={group.key} data-heading-anchor-key={group.firstMemberKey} data-heading-member-keys={JSON.stringify(group.memberKeys)} onToggle={event => {
       const open = event.currentTarget.open;
       setOpenMemberships(previous => {
@@ -215,7 +234,7 @@ export function SavedConversationItems({ model, projection: suppliedProjection, 
         next.set(membershipKey(group), open);
         return next;
       });
-    }}><summary ref={window?.headingRef} hidden={window !== undefined && !window.headingVisible} data-viewport-key={window?.headingRef ? `heading:${group.key}` : undefined} data-windowed-heading={window ? "" : undefined} data-item-key={headingAnchor?.key} data-node={headingAnchor?.source.nodeId} data-work-heading="" aria-label={`${t("work.group")}: ${label}${stateLabel ? ` · ${stateLabel}` : ""}`}><Icon role="work.group" /><span class="tool-group-label" data-icon-label="">{label}</span>{status ? <StatusMark shell status={status} label={activityStatusLabel(t, status)} /> : stateLabel ? <span class="muted caption">{stateLabel}</span> : null}<span class="meta" /></summary><div class="step-group-list">{children}</div></Disclosure>;
+    }}><summary ref={window?.headingRef} hidden={window !== undefined && !window.headingVisible} data-viewport-key={window?.headingRef ? `heading:${group.key}` : undefined} data-windowed-heading={window ? "" : undefined} data-item-key={headingAnchor?.key} data-node={headingAnchor?.source.nodeId} data-work-heading="" aria-label={`${t("work.group")}: ${label}${stateLabel ? ` · ${stateLabel}` : ""}`}><Icon role="work.group" /><span class="tool-group-label b4-facts">{pending ? <span class="muted">{pending}</span> : null}{facts.filter(f=>f.n && !("exception" in f)).map(f=><span key={f.icon}>{f.label}</span>)}</span><span class="b4-facts b4-exceptions">{facts.filter(f=>f.n && "exception" in f).map(f=><span key={f.icon} class={"problem" in f ? "b4-problem" : "muted"}>{f.label}</span>)}</span>{stateLabel ? <span class={failures ? "b4-problem" : "muted"}>{stateLabel}</span> : null}</summary><div class="step-group-list">{children}</div></Disclosure>;
   };
   const workRow = (item: ConversationItem) => {
     const bundle=capturedWorkElementDisplay(item, planByKey.get(item.key)?.work);
@@ -233,7 +252,7 @@ export function SavedConversationItems({ model, projection: suppliedProjection, 
     const members = groupProjection.itemsByGroup.get(groupKey) ?? [];
     const missingExecution = members.some(item => item.source.kind !== "tool" || !(item.source.executionIds?.length || item.source.executionId)) || steps.length !== summary.executionIds.length;
     const status = toolGroupStatus(steps, !missingExecution);
-    const label = [t(summary.memberKeys.length === 1 ? "tools.countOne" : "tools.count", { n: summary.memberKeys.length }), ...(missingExecution ? [t("work.textUnavailable")] : []), ...((summary.continuationBefore !== "closed" || summary.continuationAfter !== "closed") ? [t("work.partial")] : []), ...(nonzero ? [t("tools.nonzero", { n: nonzero })] : []), ...(active ? [t("tools.active", { command: toolLabel(active.description, active.command) })] : [])].join(" · ");
+    const label = [t(summary.memberKeys.length === 1 ? "tools.countOne" : "tools.count", { n: summary.memberKeys.length }), ...(missingExecution ? [t("work.textUnavailable")] : []), ...(nonzero ? [t("tools.nonzero", { n: nonzero })] : []), ...(active ? [t("tools.active", { command: toolLabel(active.description, active.command) })] : [])].join(" · ");
     return <section class="steps"><StepRow group open={opened(summary)} command={label} status={status ? <StatusMark shell status={status} label={activityStatusLabel(t, status)} /> : <span class="muted caption">{t("work.textUnavailable")}</span>} onToggle={open => {
       setOpenMemberships(previous => {
         const next = new Map([...previous].filter(([key]) => memberships.has(key)));
@@ -334,7 +353,7 @@ function OwnSendContent({model,snapshot,plan,trailing,openThreadSettings}: {mode
     }}>{model.t.value("composer.pending.openShell")}</Button></div> : null}
     {message.heldAtAcceptance ? <div class="caption muted"><OwnerDiagnostic t={model.t.value} code="held" message={model.t.value("diagnostic.heldAtAcceptance")} hint={message.heldAtAcceptance.hint} operationId={message.heldAtAcceptance.operationId} /></div> : null}
     {message.phase==="failed"?<><Button variant="ghost" disabled={!model.canResend(message)} onClick={()=>void model.resend(message)}>{model.t.value("action.retry")}</Button>{!model.canResend(message)?<span class="caption">{model.t.value("composer.retryUnavailable")}</span>:null}</>:null}</aside>; };
-  return <SavedConversationItems model={model} projection={projection} displayPlan={plan} nodes={snapshot.rows}
+  return <SavedConversationItems model={model} projection={projection} displayPlan={plan} nodes={snapshot.rows} snapshot={snapshot}
     localRegion={plan.localRegion.tailRows.length?{kind:"unqualified",tailRows:plan.localRegion.tailRows,renderRow:renderLocal}:undefined}
     trailing={trailing} openThreadSettings={openThreadSettings}/>;
 }
