@@ -1682,14 +1682,11 @@ async fn named_services_are_shared_by_pages_and_composed_by_one_page() {
 async fn a_named_service_reports_a_dead_socket_and_uses_the_next_published_endpoint() {
     let f = fixture().await;
     write_app(&f, "one", "t1", &[PAGE]);
-    let socket = tokio::net::TcpSocket::new_v4().unwrap();
-    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
-    f.service(
-        "tracker",
-        "t1",
-        "tracker",
-        Some((socket.local_addr().unwrap().port(), "old")),
-    );
+    // Darwin can leave a connect pending to a bound-but-not-listening socket.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
+    f.service("tracker", "t1", "tracker", Some((port, "old")));
     let call = || {
         ws_app_call(
             &f,
@@ -1704,7 +1701,6 @@ async fn a_named_service_reports_a_dead_socket_and_uses_the_next_published_endpo
     f.service("tracker", "t1", "tracker", Some((port, "fresh")));
     let recovered = call().await;
     assert_eq!(recovered["ok"], true, "{recovered}");
-    drop(socket);
 }
 
 #[tokio::test]

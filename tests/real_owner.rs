@@ -3501,7 +3501,7 @@ async fn two_studio_pages_share_a_real_service_and_see_it_stop() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         (listener.local_addr().unwrap(), listener)
     };
-    std::fs::write(service_dir.join("service.py"), r#"import http.server, json, os, secrets, socket, sys
+    std::fs::write(service_dir.join("service.py"), r#"import http.server, json, os, secrets, socket, socketserver, sys
 TOKEN = secrets.token_hex(16)
 class Handler(http.server.BaseHTTPRequestHandler):
  def do_POST(self):
@@ -3509,8 +3509,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
    self.send_response(401); self.end_headers(); return
   body = json.dumps({'issues': ['one']}).encode()
   self.send_response(200); self.send_header('Content-Type', 'application/json'); self.end_headers(); self.wfile.write(body)
-s = http.server.HTTPServer(('127.0.0.1', 0), Handler)
-with open(os.environ['SHELLBOY_SERVICE_ENDPOINT_FILE'], 'w') as f: json.dump({'port': s.server_port, 'token': TOKEN}, f)
+# HTTPServer calls socket.getfqdn during bind; readiness must not depend on hostname resolution.
+s = socketserver.TCPServer(('127.0.0.1', 0), Handler)
+with open(os.environ['SHELLBOY_SERVICE_ENDPOINT_FILE'], 'w') as f: json.dump({'port': s.server_address[1], 'token': TOKEN}, f)
 with socket.create_connection(('127.0.0.1', int(sys.argv[1]))) as ready:
  ready.sendall(b'ready')
 s.serve_forever()
