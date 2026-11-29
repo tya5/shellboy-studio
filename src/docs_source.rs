@@ -1,4 +1,4 @@
-//! The bundled guides and its one-time startup registration.
+//! Bundled documentation and one-time startup registration.
 use crate::owner::Owner;
 use shellboy::protocol::{
     Command, DocsSourceAddArgs, DocsSourceListArgs, DocsSourceListResult, ErrorCode,
@@ -21,13 +21,30 @@ pub async fn register(
     config_dir: &Path,
     folder: &Path,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let marker = config_dir.join("studio-docs-source.json");
+    register_source(owner, config_dir, folder, "studio").await
+}
+
+pub async fn register_recipes(
+    owner: &impl Owner,
+    config_dir: &Path,
+    folder: &Path,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    register_source(owner, config_dir, folder, "recipes").await
+}
+
+async fn register_source(
+    owner: &impl Owner,
+    config_dir: &Path,
+    folder: &Path,
+    name: &str,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let marker = config_dir.join(format!("{name}-docs-source.json"));
     if marker.try_exists()? {
         return Ok(());
     }
     let path = folder
         .to_str()
-        .ok_or("Studio docs source path is not Unicode")?;
+        .ok_or("Bundled docs source path is not Unicode")?;
     let listed = owner
         .call(Command::DocsSourceList(DocsSourceListArgs {}), None, None)
         .await?;
@@ -67,7 +84,7 @@ pub async fn register(
     let outcome = owner
         .call(
             Command::DocsSourceAdd(DocsSourceAddArgs {
-                name: "studio".into(),
+                name: name.into(),
                 path: path.into(),
                 expected_hash: listing.content_hash,
             }),

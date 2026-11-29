@@ -51,6 +51,9 @@ jobs:
           if [ "$RELEASE_APP" = true ]; then set -- --release; else set --; fi
           python tools/verify-desktop-core.py --owner "$RUNNER_TEMP/macos-owner-source" "$@"
           echo "pin=$core" >> "$GITHUB_OUTPUT"
+      - name: Verify and stage pinned services release
+        shell: bash
+        run: python tools/desktop_services.py aarch64-apple-darwin "$RUNNER_TEMP/studio-services"
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.99.1 --profile minimal
       - uses: Swatinem/rust-cache@v2
@@ -76,7 +79,7 @@ jobs:
           RELEASE_APP: ${{ inputs.release_app }}
         run: |
           if [ "$RELEASE_APP" = true ]; then set -- --release; else set --; fi
-          python tools/package-macos.py --studio-bin target/aarch64-apple-darwin/release/shellboy-studio --core-bin "$RUNNER_TEMP/macos-owner/bin/shellboy" --out app-artifact "$@"
+          python tools/package-macos.py --studio-bin target/aarch64-apple-darwin/release/shellboy-studio --core-bin "$RUNNER_TEMP/macos-owner/bin/shellboy" --services "$RUNNER_TEMP/studio-services" --out app-artifact "$@"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.release_app && 'release-app-macos-arm64' || 'candidate-app-macos-arm64' }}

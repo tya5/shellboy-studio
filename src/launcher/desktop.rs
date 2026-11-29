@@ -136,6 +136,17 @@ impl Drop for Launch {
 }
 
 impl Launch {
+    pub fn bundled_recipes(&self) -> PathBuf {
+        let bin = self
+            .owner
+            .bundled
+            .parent()
+            .expect("bundled Core has a parent");
+        #[cfg(target_os = "macos")]
+        let bin = bin.parent().expect("Core bin is in Resources");
+        bin.join("recipes")
+    }
+
     /// Only in the process that holds running.lock (`hold_running`).
     pub async fn prepare(dir: &Path, cwd: &Path, paths: CorePaths) -> Result<Self, String> {
         if RUNNING.get().is_none() {

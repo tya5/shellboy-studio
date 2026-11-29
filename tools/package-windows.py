@@ -6,6 +6,10 @@ import re
 import struct
 from zipfile import ZIP_DEFLATED, ZipFile
 
+import desktop_services
+
+TARGET = "x86_64-pc-windows-msvc"
+
 
 def check_pe(data, subsystem):
     if not data.startswith(b"MZ") or len(data) < 64:
@@ -21,7 +25,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for ref in ("studio", "core"):
         parser.add_argument(f"--{ref}", required=True)
-    for path in ("studio-bin", "core-bin", "out"):
+    for path in ("studio-bin", "core-bin", "services", "out"):
         parser.add_argument(f"--{path}", required=True, type=Path)
     parser.add_argument("--release-tag")
     args = parser.parse_args()
@@ -31,6 +35,7 @@ def main():
         parser.error("expected stable Studio version tag")
     entries = {"Shellboy Studio.exe": args.studio_bin, "shellboy.exe": args.core_bin,
                "README.txt": Path("docs/guides/windows-desktop.txt")}
+    entries.update(desktop_services.package_entries(args.services, TARGET, "", ""))
     args.out.mkdir(parents=True, exist_ok=True)
     build = args.release_tag or f"candidate-{args.studio}-core-{args.core}"
     path = args.out / f"shellboy-studio-desktop-{build}-x86_64-pc-windows-msvc.zip"
@@ -43,6 +48,8 @@ def main():
                 raise ValueError("bad desktop ZIP layout or CRC")
             check_pe(archive.read("Shellboy Studio.exe"), 2)
             check_pe(archive.read("shellboy.exe"), 3)
+            for name in desktop_services.binary_names(TARGET):
+                check_pe(archive.read(name), 3)
     except Exception:
         path.unlink()
         raise
