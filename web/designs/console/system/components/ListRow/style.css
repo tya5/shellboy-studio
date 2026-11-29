@@ -16,7 +16,7 @@
 /* Take the extra target width from the row inset, preserving the band chevron's center. */
 .list-row[data-sidebar-row]:has(> .list-row-action) { padding-inline-end:calc(var(--space-row-inset) - (var(--sidebar-action-size, var(--size-row-action)) - var(--size-row-action))/2); }
 .list-row[data-sidebar-row] > .list-row-action { width:var(--sidebar-action-size, var(--size-row-action)); }
-@media (hover:none) {
+@media (any-pointer:coarse) {
   .panel-list-main { min-height:var(--size-touch); }
   .list-row-action { visibility:visible; }
   .list-row[data-sidebar-row] { --sidebar-action-size:var(--size-touch); --sidebar-action-hit-inset:0; }
