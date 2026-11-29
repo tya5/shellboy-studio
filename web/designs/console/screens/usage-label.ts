@@ -6,3 +6,7 @@ export function tokenTotal(t: Translate, sum: Sum, incomplete: boolean, compact 
   const value = compact ? formatTokens(sum.known) : sum.known.toLocaleString("en-US");
   return incomplete || sum.unknown > 0 ? t("usage.minimum", { value }) : value;
 }
+
+export function excludedUsageLabel(t: Translate, n: number): string {
+  return t(n === 1 ? "usage.excludedOne" : "usage.excluded", { n });
+}

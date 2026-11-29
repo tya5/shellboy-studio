@@ -21,7 +21,7 @@ const fixtureOptions = panelReview ? { capabilities: ['history.window', 'attachm
 if (params.get('view') === 'memory') document.documentElement.dataset.memoryFixture = fixtureLang;
 const analyticsPeriodReview = params.get("view") === "analytics-period-review";
 const initialRoute = parseRoute(location.hash);
-const { model, t, db } = await fixtureModel({ ...fixtureOptions, ...(analyticsPeriodReview ? { nowMs: () => ANALYTICS_NOW, section: initialRoute.view === "analytics" ? initialRoute.section : undefined } : {}), ...(params.get('view') === 'recipient-wiring' ? { lang: fixtureLang, realPending: true } : {}), ...(holdAnalyticsPage ? { settle: false } : {}), ...(['analytics-24h','work-count-review','request-tabs-review'].includes(params.get('view') ?? '') ? { lang: fixtureLang } : {}), route: initialRoute.view, ...(initialRoute.view === 'conversation' && initialRoute.threadId ? { threadId: initialRoute.threadId } : {}), configure(db) {
+const { model, t, db } = await fixtureModel({ ...fixtureOptions, ...(analyticsPeriodReview ? { lang: fixtureLang, nowMs: () => ANALYTICS_NOW, section: initialRoute.view === "analytics" ? initialRoute.section : undefined } : {}), ...(params.get('view') === 'recipient-wiring' ? { lang: fixtureLang, realPending: true } : {}), ...(holdAnalyticsPage ? { settle: false } : {}), ...(['analytics-24h','work-count-review','request-tabs-review'].includes(params.get('view') ?? '') ? { lang: fixtureLang } : {}), route: initialRoute.view, ...(initialRoute.view === 'conversation' && initialRoute.threadId ? { threadId: initialRoute.threadId } : {}), configure(db) {
   if (params.get('view') === 'recipient-wiring') {
     db.threads.child = summary('child', {title:'Check app loading'});
     db.details.child = details('child');

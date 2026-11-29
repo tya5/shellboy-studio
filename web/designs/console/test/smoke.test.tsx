@@ -845,7 +845,7 @@ describe("Recorded usage (#118)", () => {
   it("shows the cache rate of known pairs and the excluded request count", async () => {
     const g = group("lead", 200); g.cache.unknown_pair_count = 1; g.model_attempts.completed!.cached_tokens.unknown_count = 1;
     const r = await byThread([g]);
-    try { const row = r.el.querySelector("tbody tr")!; expect(text(row)).toContain("20%"); expect(text(row)).toContain(r.model.t.value("usage.excluded", { n: 1 })); expect(text(row)).not.toContain("No value"); } finally { dispose(r); }
+    try { const row = r.el.querySelector("tbody tr")!; expect(text(row)).toContain("20%"); expect(text(row)).toContain(r.model.t.value("usage.excludedOne")); expect(text(row)).not.toContain("No value"); } finally { dispose(r); }
   });
   it("shows separate summary tokens in both Thread Info and By Thread", async () => {
     const r = await info();
@@ -1049,7 +1049,7 @@ describe("Recorded usage (#118)", () => {
           expect(text(stat(t(name))!)).not.toContain(t("analytics.noValue"));
         }
         expect(text(stat(t("stat.cacheRate"))!)).toMatch(/\d+%/);
-        expect(text(stat(t("stat.cacheRate"))!)).toContain(t("usage.excluded", { n: 1 }));
+        expect(text(stat(t("stat.cacheRate"))!)).toContain(t("usage.excludedOne"));
         expect(rows(t(`${prefix}.effective`))).toHaveLength(bucketCount);
         await go("tokens");
         const tokenTable = t(`${prefix}.daily`);
@@ -1065,7 +1065,7 @@ describe("Recorded usage (#118)", () => {
           }
           expect(tokenRows.filter(row => value(tokenTable, row, t("analytics.hour")).includes(t("analytics.partialHour")))).toHaveLength(2);
         }
-        const partialRow = tokenRows.find(row => text(row).includes(t("usage.excluded", { n: 1 })));
+        const partialRow = tokenRows.find(row => text(row).includes(t("usage.excludedOne")));
         expect(partialRow).toBeDefined();
         expect(value(tokenTable, partialRow!, t("series.uncached"))).not.toBe(t("analytics.noValue"));
         await go("compaction");
@@ -1078,7 +1078,7 @@ describe("Recorded usage (#118)", () => {
         const row = rows(ranking).find(row => [...row.querySelectorAll("button")].some(button => button.getAttribute("aria-label") === openThread));
         expect(row).toBeDefined();
         expect(value(ranking, row!, t("ranking.tokens"))).not.toBe(t("analytics.noValue"));
-        expect(text(row!)).toContain(t("usage.excluded", { n: 1 }));
+        expect(text(row!)).toContain(t("usage.excludedOne"));
         expect(text(el)).not.toContain(t("ranking.unavailable"));
       }
     } finally { dispose(r); }

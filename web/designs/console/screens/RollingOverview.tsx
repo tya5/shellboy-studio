@@ -1,3 +1,4 @@
+import { excludedUsageLabel } from "./usage-label";
 import { Disclosure } from "../system/components/Disclosure";
 import { formatRoute, hourlyTotals, usageChange, type AppModel, type DesignContext, type Translate } from "../../../ui-core/src";
 import { Button, IconButton } from "../system/components/Button";
@@ -84,8 +85,8 @@ export function RollingOverview({ context }: { context: DesignContext }) {
     </Disclosure>
     {comparing ? <div class="stats">
       <Stat label={t("analytics.requests")} value={count(totals.requests)} note={deltaNote(baseline?.requests, requestsDelta)} />
-      <Stat label={t("analytics.uncachedInput")} value={count(totals.uncached === undefined ? undefined : totals.uncached)} note={totals.excluded ? t("usage.excluded", { n: totals.excluded }) : deltaNote(baseline?.uncached, inputDelta)} />
-      <Stat label={t("analytics.pairedCache")} value={cutIncomplete || totals.share === undefined ? t("analytics.noValue") : totals.share.toLocaleString(model.lang.value, { style: "percent", maximumFractionDigits: 1 })} note={<>{cacheDelta === undefined ? null : <div>{t("analytics.periodPrevious")}: {baseline?.share?.toLocaleString(model.lang.value, { style: "percent", maximumFractionDigits: 1 })} · {t("analytics.changePoints", { value: signed(cacheDelta, "decimal") })}</div>}{totals.excluded ? t("usage.excluded", { n: totals.excluded }) : t("analytics.reportedPairs")}</>} />
+      <Stat label={t("analytics.uncachedInput")} value={count(totals.uncached === undefined ? undefined : totals.uncached)} note={totals.excluded ? excludedUsageLabel(t, totals.excluded) : deltaNote(baseline?.uncached, inputDelta)} />
+      <Stat label={t("analytics.pairedCache")} value={cutIncomplete || totals.share === undefined ? t("analytics.noValue") : totals.share.toLocaleString(model.lang.value, { style: "percent", maximumFractionDigits: 1 })} note={<>{cacheDelta === undefined ? null : <div>{t("analytics.periodPrevious")}: {baseline?.share?.toLocaleString(model.lang.value, { style: "percent", maximumFractionDigits: 1 })} · {t("analytics.changePoints", { value: signed(cacheDelta, "decimal") })}</div>}{totals.excluded ? excludedUsageLabel(t, totals.excluded) : t("analytics.reportedPairs")}</>} />
     </div> : null}
     <Chart kind="columns" whole title={t("analytics.hourlyRequests")} ariaSummary={t("analytics.hourlyRequests")}
       series={[{ id: "requests", label: t("analytics.requests"), tone: "neutral" }]} format={n => display(n)}

@@ -7,7 +7,7 @@ import { OwnerDiagnostic } from "./OwnerDiagnostic";
 import { ReplyAnnouncement } from "./ReplyAnnouncement";
 import { PanelPage } from "../system/components/PanelTabs/PanelPage";
 import { External, FIRST_SETUP_GUIDE } from "./SetupParts";
-import { tokenTotal } from "./usage-label";
+import { excludedUsageLabel, tokenTotal } from "./usage-label";
 import { ArtifactDetail, ArtifactList, useArtifactReveal } from "./ArtifactPanel";
 import { CAPABILITY_ARTIFACTS, CAPABILITY_ATTACHMENT_PAGE } from "../../../data/src";
 import {messageRelationship} from "../../../ui-core/src/sender-display";
@@ -840,7 +840,7 @@ function ThreadAnalytics({ model, threadId }: { model: AppModel; threadId: strin
     { key: t("usage.input"), value: tokenTotal(t, usage.conversation.input, usage.scopeIncomplete), mono: true },
     { key: t("usage.output"), value: tokenTotal(t, usage.conversation.output, usage.scopeIncomplete), mono: true },
     { key: t("usage.cached"), value: tokenTotal(t, usage.conversation.cached, usage.scopeIncomplete), mono: true },
-    { key: t("series.cacheRate"), value: usage.cachedPercent === undefined ? t("analytics.noValue") : `${usage.cachedPercent}%${usage.cacheExcluded ? ` · ${t("usage.excluded", { n: usage.cacheExcluded })}` : ""}`, mono: true },
+    { key: t("series.cacheRate"), value: usage.cachedPercent === undefined ? t("analytics.noValue") : `${usage.cachedPercent}%${usage.cacheExcluded ? ` · ${excludedUsageLabel(t, usage.cacheExcluded)}` : ""}`, mono: true },
     { key: t("usage.attempts"), value: usage.attempts, mono: true },
   ] : [];
   const summary = usage?.summary;
