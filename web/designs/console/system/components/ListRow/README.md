@@ -43,6 +43,6 @@ When a panel row has a leading icon and one title line, center the icon on
 the title's capital height. Title-plus-command rows keep their existing
 alignment: the icon centers on the text block, and neither line is trimmed.
 
-A stacked panel row places its title before supporting facts and keeps its menu visible at the row’s top trailing edge. Running shells use it for elapsed time, state, and shell actions.
+A stacked panel row places its title before supporting facts and keeps its menu visible at the row’s top trailing edge. Running shells use it for elapsed time, state, and shell actions. Schedule rows use a title of up to two lines, then the next run and muted On/Off state, with toggle and removal actions in the same top-trailing menu.
 
 Use `card` for a panel row inside a card: the row owns flush inline padding and tabular metadata.
