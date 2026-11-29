@@ -14,7 +14,6 @@ export function useSidebarThreadSelection(model: AppModel, getHeading: () => HTM
   const [reviewing, setReviewing] = useState(false);
   const [selected, setSelected] = useState<Map<string, { title: string; archived: boolean }>>(() => new Map());
   const [includeDescendants, setIncludeDescendants] = useState(true);
-  const [armed, setArmed] = useState<"archive" | "unarchive">();
   const [archiveResult, setArchiveResult] = useState<{ verb: "archive" | "unarchive"; result: { archived?: string[]; unarchived?: string[]; already?: string[]; not_found?: string[] } }>();
   const [archiveError, setArchiveError] = useState<string>();
   const [archiveRunning, setArchiveRunning] = useState(false);
@@ -25,7 +24,6 @@ export function useSidebarThreadSelection(model: AppModel, getHeading: () => HTM
   const update = (next: Map<string, { title: string; archived: boolean }>) => {
     current.current = next;
     setSelected(next);
-    setArmed(undefined);
   };
   const toggle = (id: string, title: string, archived: boolean) => {
     const next = new Map(current.current);
@@ -38,8 +36,7 @@ export function useSidebarThreadSelection(model: AppModel, getHeading: () => HTM
   const archive = async (verb: "archive" | "unarchive", ids: string[]) => {
     if (!ids.length) return;
     if (archiveRunning) return;
-    if (verb === "archive" && armed !== verb) { setArmed(verb); setArchiveError(undefined); return; }
-    setArmed(undefined); setArchiveResult(undefined); setArchiveError(undefined); setArchiveRunning(true);
+    setArchiveResult(undefined); setArchiveError(undefined); setArchiveRunning(true);
     try {
       const out = verb === "archive" ? await model.ops.threadArchive(ids, { descendants: includeDescendants }) : await model.ops.threadUnarchive(ids, { descendants: includeDescendants });
       if (!out.ok) { setArchiveError(out.error.message); return; }
@@ -52,11 +49,11 @@ export function useSidebarThreadSelection(model: AppModel, getHeading: () => HTM
     // App callbacks share a render scope with this object. Keep mounted VNodes out of it.
     start: () => !selecting ? <Button variant="ghost" onClick={() => setSelecting(true)}>{t("thread.deleteSetSelect")}</Button> : null,
     bar: () => selecting ? <>
-      <SelectionBar text={t("org.selected", { n: selected.size })} option={{ label: t("org.descendants"), checked: includeDescendants, onChange: value => { setIncludeDescendants(value); setArmed(undefined); } }}>
-      {activeIds.length ? <Button variant={armed === "archive" ? "warn" : "outline"} disabled={archiveRunning} onClick={() => void archive("archive", activeIds)}>{t(armed === "archive" ? "org.archiveConfirm" : "action.archive")}</Button> : null}
+      <SelectionBar text={t("org.selected", { n: selected.size })} option={{ label: t("org.descendants"), checked: includeDescendants, onChange: value => { setIncludeDescendants(value); } }}>
+      {activeIds.length ? <Button variant="outline" disabled={archiveRunning} onClick={() => void archive("archive", activeIds)}>{t("action.archive")}</Button> : null}
       {archivedIds.length ? <Button variant="outline" disabled={archiveRunning} onClick={() => void archive("unarchive", archivedIds)}>{t("org.unarchive")}</Button> : null}
       <Button variant="ghost" buttonRef={opener} disabled={!selected.size} onClick={() => setReviewing(true)}>{t("thread.deleteSetAction")}</Button>
-      <Button variant="ghost" onClick={() => { update(new Map()); setSelecting(false); setArmed(undefined); }}>{t("common.close")}</Button>
+      <Button variant="ghost" onClick={() => { update(new Map()); setSelecting(false); }}>{t("common.close")}</Button>
       </SelectionBar>
       {archiveError ? <Notice tone="bad">{t("org.failed", { message: archiveError })}</Notice> : null}
       {archiveResult ? <Notice>{t(archiveResult.verb === "archive" ? "org.archivedResult" : "org.unarchivedResult", { n: (archiveResult.verb === "archive" ? archiveResult.result.archived : archiveResult.result.unarchived)?.length ?? 0, already: archiveResult.result.already?.length ?? 0 })}{archiveResult.result.not_found?.length ? ` ${t("org.notFound", { n: archiveResult.result.not_found.length })}` : ""}</Notice> : null}

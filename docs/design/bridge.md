@@ -66,7 +66,7 @@ The 30 s long-poll length is the design's value, not a promise about latency.
 
 ## Behaviour of the shared long-poll
 
-One `events.wait{after, thread_ids: [], timeout_ms: 30000}` loop. `baseline`/`timeout`:
+One `events.wait{change_cursor, thread_ids: [], timeout_ms: 30000}` loop. `baseline`/`timeout`:
 keep the cursor. `changed`: list tabs receive the listed Thread IDs (including unwatched IDs),
 while tabs without list subscription receive only IDs they watch. IDs coalesce up to
 `MAX_PENDING_THREADS` (256) per list tab; overflow replaces them with one `resync`.

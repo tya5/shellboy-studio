@@ -1,21 +1,63 @@
 // @vitest-environment happy-dom
 
 import "@preact/signals";
+import type { ThreadListArgs, ThreadSummary } from "../../../data/src/protocol";
 import { signal } from "@preact/signals-core";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import type { DesignContext } from "../../../ui-core/src";
 import { summary, details, settle, flush } from "../../../data/test/harness";
-import { sidebarGroups } from "../../../ui-core/src/sidebar";
-import { loadPrefs } from "../../../ui-core/src/prefs";
+import { loadPrefs, savePrefs } from "../../../ui-core/src/prefs";
 import { DESIGNS } from "../../registry";
 import { App } from "../screens/App";
 import { StatusMark } from "../system/components/StatusMark";
 import { ThreadGroup } from "../system/components/ThreadGroup";
 
-it("re-arms bulk archive when selection or descendant scope changes", async () => {
+it("resets legacy band preferences once and keeps visible folds on reload", async () => {
+  const f = await fixtureModel({ route: "inbox", capabilities: ["thread.tags"], configure(db) {
+    db.threads = {
+      pin: summary("pin", { tags: ["pin"] }),
+      live: summary("live"),
+      archived: summary("archived", { archived_at: "2026-01-01T00:00:00Z" }),
+    };
+  } });
+  const host = document.createElement("div"); document.body.append(host);
+  let saved = JSON.stringify({ sidebarClosedGroups: ["pins", "all"], sidebarOpenGroups: ["archive"] });
+  const store = { read: () => saved, write(value: string) { saved = value; } };
+  const mount = async () => {
+    const prefs = signal(loadPrefs(store, DESIGNS));
+    const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false,
+      setPrefs(change) { prefs.value = { ...prefs.peek(), ...change }; savePrefs(store, prefs.peek()); } };
+    await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
+  };
+  const links = (name: string, id: string) => host.querySelector(`section[aria-label="${name}"] a[href="#/conversation/${id}"]`);
+  const toggle = (label: string) => {
+    const button = host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+    expect(button, label).not.toBeNull();
+    button!.click();
+  };
+  const reload = async () => { await act(async () => render(null, host)); await mount(); };
+  try {
+    await mount();
+    expect(links("Pinned", "pin")).not.toBeNull();
+    expect(links("All", "live")).not.toBeNull();
+    expect(links("Archived", "archived")).toBeNull();
+    await act(async () => { toggle("Collapse Pinned"); toggle("Collapse All"); toggle("Expand Archived"); });
+    await reload();
+    expect(links("Pinned", "pin")).toBeNull();
+    expect(links("All", "live")).toBeNull();
+    expect(links("Archived", "archived")).not.toBeNull();
+    await act(async () => { toggle("Expand Pinned"); toggle("Expand All"); });
+    await reload();
+    expect(links("Pinned", "pin")).not.toBeNull();
+    expect(links("All", "live")).not.toBeNull();
+    expect(links("Archived", "archived")).not.toBeNull();
+  } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
+});
+
+it("archives selected Threads in one press while Delete retains its preview", async () => {
   const f = await fixtureModel({ route: "conversation", threadId: "lead", configure(db) {
     db.threads = { lead: summary("lead"), other: summary("other") };
     for (const id of Object.keys(db.threads)) db.details[id] = details(id);
@@ -29,26 +71,13 @@ it("re-arms bulk archive when selection or descendant scope changes", async () =
     await act(async () => button("Select Threads").click());
     await act(async () => host.querySelector<HTMLInputElement>('input[aria-label="Select t-lead"]')!.click());
     expect(button("Archive")).toBeTruthy();
-    await act(async () => button("Archive").click());
-    expect(button("Confirm archive")).toBeTruthy();
-    await act(async () => host.querySelector<HTMLInputElement>('input[aria-label="Select t-other"]')?.click());
-    expect(button("Archive")).toBeTruthy();
-    expect(host.querySelector('button')?.textContent).not.toBe("Confirm archive");
-    await act(async () => button("Archive").click());
-    expect(button("Confirm archive")).toBeTruthy();
-    await act(async () => host.querySelector<HTMLInputElement>('.selbar-acts input[type="checkbox"]')?.click());
-    expect(button("Archive")).toBeTruthy();
-    expect(f.t.calls("thread.archive")).toHaveLength(0);
+    await act(async () => { button("Archive").click(); await settle(f.t, f.db); });
+    expect(f.t.calls("thread.archive")).toHaveLength(1);
+    // Selection clears for archived rows; a fresh selection still opens the Delete preview.
+    await act(async () => host.querySelector<HTMLInputElement>('input[aria-label="Select t-other"]')!.click());
+    await act(async () => button("Delete").click());
+    expect(host.querySelector('[role="alertdialog"]')).toBeTruthy();
   } finally { render(null, host); host.remove(); document.head.querySelector("#test-styles")?.remove(); f.model.dispose(); f.data.stop(); }
-});
-
-it("orders the complete pin band by creation time without changing filtered All order", () => {
-  const recent = summary("recent", { tags: ["pin"], created_at: "2024-01-01T00:00:00Z" });
-  const older = summary("older", { tags: ["pin"], created_at: "2020-01-01T00:00:00Z" });
-  const undated = summary("undated", { tags: ["pin"], created_at: null });
-  const groups = sidebarGroups([undated, recent, older], ["undated", "recent", "older"], undefined, true, [recent, older]);
-  expect(groups[0]!.rows.map(row => row.summary.thread_id)).toEqual(["recent", "older", "undated"]);
-  expect(groups[1]!.rows.map(row => row.summary.thread_id)).toEqual(["recent", "older"]);
 });
 
 it("keeps status updates in place, persists child folds, and adds a pinned copy only after the owner event", async () => {
@@ -159,35 +188,110 @@ it("keeps the owner's created order on status hints and inserts a new Thread at 
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
-it("keeps Needs-you and search exclusive in sidebar controls", async () => {
+it("combines visible sidebar filters and continues the owner's filtered All page", async () => {
   const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["thread.tags", "thread.cwds"], configure(db) {
-    db.threads = { lead: summary("lead", { tags: ["pin"] }) };
+    const match = { cwd: "/project", tags: ["project"], awaiting_named_count: 1 };
+    db.threads = {
+      lead: summary("lead", { ...match, title: "needle lead", tags: ["project", "pin"] }),
+      later: summary("later", { ...match, title: "needle later" }),
+      archived: summary("archived", { ...match, title: "needle archived", archived_at: "2026-01-01T00:00:00Z" }),
+      quiet: summary("quiet", { ...match, title: "needle quiet", awaiting_named_count: 0 }),
+      other: summary("other", { ...match, title: "other" }),
+      directory: summary("directory", { ...match, title: "needle elsewhere", cwd: "/elsewhere" }),
+      tag: summary("tag", { ...match, title: "needle untagged", tags: [] }),
+    };
+    db.details.lead = details("lead");
+    const answer = db.answer.bind(db);
+    db.answer = call => {
+      const args = call.args as ThreadListArgs;
+      if (call.command !== "thread.list" || args.thread_ids || args.state || !args.awaiting) return answer(call);
+      expect(args).toMatchObject({ query: "needle", cwd: "/project", awaiting: "human", order: "created" });
+      const rows: ThreadSummary[] = Object.values(db.threads);
+      const matching = rows.filter(row => row.title.startsWith(args.query!) && row.cwd === args.cwd
+        && (args.tags ?? []).every(tag => row.tags?.includes(tag)) && !!row.awaiting_named_count
+        && (args.archived === "include" || (args.archived === "only") === !!row.archived_at));
+      if (!args.archived && !args.cursor) return { ok: true, result: { items: matching.slice(0, 1), next_cursor: "owner-next" } };
+      if (!args.archived) expect(args.cursor).toBe("owner-next");
+      return { ok: true, result: { items: args.cursor ? matching.slice(1) : matching } };
+    };
+  } });
+  const host = document.createElement("div"); document.body.append(host);
+  const prefs = signal({ ...loadPrefs({ read: () => null, write() {} }, DESIGNS), sidebarClosedBands: [] });
+  const context = { model: f.model, prefs, designs: DESIGNS, setPrefs() {}, submitToken: async () => false };
+  const band = (name: string) => host.querySelector<HTMLElement>(`section[aria-label="${name}"]`)!;
+  const links = (name: string) => [...band(name).querySelectorAll<HTMLAnchorElement>('a[href^="#/conversation/"]')].map(link => link.hash.split("/").at(-1));
+  const choose = async (name: string) => {
+    await act(async () => { host.querySelector<HTMLButtonElement>('button[title="Filters"]')!.click(); });
+    await act(async () => { await settle(f.t, f.db); });
+    const option = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent?.trim() === name);
+    expect(option, name).toBeDefined();
+    await act(async () => { option!.click(); });
+  };
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
+    const search = host.querySelector<HTMLInputElement>('input[aria-label="Search threads"]')!;
+    await act(async () => { search.value = "needle"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+    await choose("Tag: project");
+    await choose("Directory: /project");
+    await choose("Awaiting you");
+    await act(async () => { await vi.runOnlyPendingTimersAsync(); await settle(f.t, f.db); });
+    expect(links("All")).toEqual(["lead"]);
+    expect(links("Pinned")).toEqual(["lead"]);
+    expect(links("Archived")).toEqual(["archived"]);
+    await act(async () => {
+      [...band("All").querySelectorAll("button")].find(button => button.textContent === "Show more threads")!.click();
+      await settle(f.t, f.db);
+    });
+    expect(links("All")).toEqual(["lead", "later"]);
+  } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); vi.useRealTimers(); }
+});
+
+it("hides previous Pinned and Archive rows while new band reads are held or refused", async () => {
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["thread.tags"], configure(db) {
+    db.threads = {
+      lead: summary("lead", { tags: ["pin"] }),
+      archived: summary("archived", { archived_at: "2024-01-01T00:00:00Z" }),
+      matching: summary("matching", { tags: ["new"] }),
+    };
     db.details.lead = details("lead");
   } });
   const host = document.createElement("div"); document.body.append(host);
   const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
-  const context = { model: f.model, prefs, designs: DESIGNS, setPrefs: (change: Partial<typeof prefs.value>) => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false };
-  const applyFilter = async () => { await new Promise(resolve => setTimeout(resolve, 230)); await act(async () => { await settle(f.t, f.db); }); };
+  prefs.value = { ...prefs.peek(), sidebarClosedBands: [] };
+  const context = { model: f.model, prefs, designs: DESIGNS, setPrefs() {}, submitToken: async () => false };
+  const row = (id: string) => host.querySelector(`.side-list a[href="#/conversation/${id}"]`);
+  const pending = () => f.t.calls("thread.list").filter(call => !f.db.answered.has(call.id));
+  const expectNewScope = () => {
+    expect(row("matching")).not.toBeNull();
+    expect.soft(row("lead")).toBeNull();
+    expect.soft(row("archived")).toBeNull();
+  };
   try {
     await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
-    const search = host.querySelector<HTMLInputElement>(".side-search input")!;
-    await act(async () => { search.value = "needle"; search.dispatchEvent(new Event("input", { bubbles: true })); });
-    expect(search.value).toBe("needle");
-    await applyFilter();
-    expect(f.data.listFilter.value.query).toBe("needle");
-    await act(async () => { host.querySelector<HTMLButtonElement>('.side-search button[aria-label="Filters"]')!.click(); });
-    const needsYou = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent?.includes("Awaiting you"))!;
-    await act(async () => { needsYou.click(); });
-    expect(search.value).toBe("");
-    await applyFilter();
-    expect(f.data.listFilter.value.awaiting).toBe("human");
-    expect(host.querySelector('.side-list section[aria-label="Pinned"]')).toBeNull();
-    await act(async () => { search.value = "again"; search.dispatchEvent(new Event("input", { bubbles: true })); });
-    expect(search.value).toBe("again");
-    expect(host.querySelector(".filter-chip-list")?.textContent ?? "").not.toContain("Awaiting you");
-    await applyFilter();
-    expect(f.data.listFilter.value.query).toBe("again");
-    expect(f.data.listFilter.value.awaiting).toBeUndefined();
+    expect(row("lead")).not.toBeNull();
+    expect(row("archived")).not.toBeNull();
+    await act(async () => {
+      f.data.setListFilter({ tags: ["new"] });
+      await flush();
+      const all = pending().find(call => (call.args as { tags?: string[] }).tags?.join() === "new")!;
+      const result = f.db.answer(all);
+      if (!result.ok) throw new Error("fixture All read failed");
+      f.db.answered.add(all.id);
+      f.t.ok(all.id, result.result);
+      await flush();
+    });
+    const bands = pending().filter(call => (call.args as { tags?: string[] }).tags?.includes("new"));
+    expect(bands.map(call => (call.args as { archived: string }).archived)).toEqual(expect.arrayContaining(["only", "include"]));
+    expectNewScope();
+    await act(async () => {
+      for (const band of bands) {
+        f.db.answered.add(band.id);
+        f.t.ownerError(band.id, "invalid_args", "Fixture refused this band");
+      }
+      await settle(f.t, f.db);
+    });
+    expectNewScope();
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
@@ -572,7 +676,6 @@ it("keeps archived Threads out of All and shows them with their children in a cl
     expect(toggle("Archived").getAttribute("aria-expanded")).toBe("false");
     expect(links("Archived")).toEqual([]);
     await act(async () => { toggle("Archived").click(); });
-    expect(prefs.peek().sidebarOpenGroups).toEqual(["archive"]);
     expect(toggle("Archived").getAttribute("aria-expanded")).toBe("true");
     // Children start collapsed under their archived parent; the stray child is a root.
     expect(links("Archived")).toEqual(["arch", "stray"]);
@@ -587,7 +690,6 @@ it("keeps archived Threads out of All and shows them with their children in a cl
     expect(band("Archived")!.querySelector('a[href="#/conversation/archKid"]')!.closest(".thread-item-child")).not.toBeNull();
     expect(band("Archived")!.querySelector('a[href="#/conversation/stray"]')!.closest(".thread-item-child")).toBeNull();
     await act(async () => { toggle("Archived").click(); });
-    expect(prefs.peek().sidebarOpenGroups).toEqual([]);
     expect(links("Archived")).toEqual([]);
     // Archiving moves a Thread on the owner's hint: out of All, into Archive.
     f.db.threads.live = { ...f.db.threads.live!, archived_at: "2026-01-03T00:00:00Z" } as ReturnType<typeof summary>;
@@ -600,7 +702,7 @@ it("keeps archived Threads out of All and shows them with their children in a cl
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
-it("shows an archived pin only in Archive, and hides Archive with Needs-you (#126, #174)", async () => {
+it("shows an archived pin only in Archive (#126)", async () => {
   const f = await fixtureModel({ route: "conversation", threadId: "live", capabilities: ["thread.tags"], configure(db) {
     db.threads = {
       live: summary("live"),
@@ -615,17 +717,11 @@ it("shows an archived pin only in Archive, and hides Archive with Needs-you (#12
   const links = (name: string) => [...band(name)?.querySelectorAll<HTMLAnchorElement>("a.tree-link") ?? []].map(link => link.getAttribute("href")!.replace("#/conversation/", ""));
   try {
     await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, setPrefs: (change: Partial<DesignContext["prefs"]["value"]>) => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
-    expect(f.t.calls("thread.list").map(call => call.args)).toContainEqual({ archived: "include", tags: ["pin"], limit: 50 });
+    expect(f.t.calls("thread.list").map(call => call.args)).toContainEqual({ archived: "include", tags: ["pin"], order: "created", limit: 50 });
     expect(band("Pinned")).toBeNull();
     expect(links("All")).toEqual(["live"]);
     await act(async () => { band("Archived")!.querySelector<HTMLButtonElement>(".tgroup-toggle")!.click(); });
     expect(links("Archived")).toEqual(["kept"]);
-    // Needs-you hides Pinned and Archive alike; no archived read is sent for it.
-    const reads = f.t.calls("thread.list").length;
-    await act(async () => { f.data.setListFilter({ awaiting: "human" }); await settle(f.t, f.db); });
-    expect(band("Pinned")).toBeNull();
-    expect(band("Archived")).toBeNull();
-    expect(f.t.calls("thread.list").slice(reads).map(call => call.args)).not.toContainEqual(expect.objectContaining({ archived: "only" }));
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
