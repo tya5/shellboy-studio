@@ -305,15 +305,13 @@ const ICONS: Record<AnalyticsSection, IconRole> = { overview: "analytics.overvie
 function PeriodHead({ model, section }: { model: AppModel; section: AnalyticsSection }) {
   const t = model.t.value;
   const i = model.insights;
-  const rolling = i.rolling.enabled.value;
+  const rolling = section === "overview" && i.rolling.enabled.value;
   const periodBased = section === "overview" || section === "tokens" || section === "compaction" || section === "threads";
   const walk = section === "threads" ? i.byThread.state.value : i.daily.state.value;
-  const description = rolling && section !== "overview"
-    ? periodBased ? t("analytics.rollingDailyPeriod", { n: i.periodDays.value }) : t("analytics.rollingNoPeriod")
-    : !periodBased ? t("analytics.periodUnavailable")
+  const description = !periodBased ? t("analytics.periodUnavailable")
     : rolling ? undefined : `${t(`ana.sub.${section}`)} ${t("analytics.subtitle", { zone: i.period.value.zone })}`;
   return (
-    <PageHeader title={t(`ana.section.${section}`)} description={description} toolbar={
+    <PageHeader title={t(`ana.section.${section}`)} description={description} toolbar={periodBased ? (
       <div class="choice-row">
         <ButtonGroup label={t("analytics.period")}>
           {PERIODS.map((p) => (
@@ -325,10 +323,9 @@ function PeriodHead({ model, section }: { model: AppModel; section: AnalyticsSec
             </Fragment>
           ))}
         </ButtonGroup>
-        {section !== "overview" ? <Button aria-pressed={rolling} onClick={() => { i.rolling.enabled.value = true; }}>{t("analytics.hours24")}</Button> : null}
-        {!rolling && periodBased ? <IconButton glyph="action.retry" label={t("common.refresh")} disabled={walk.status === "loading"} onClick={() => i.refreshUsage()} /> : null}
+        {!rolling ? <IconButton glyph="action.retry" label={t("common.refresh")} disabled={walk.status === "loading"} onClick={() => i.refreshUsage()} /> : null}
       </div>
-    } />
+    ) : undefined} />
   );
 }
 
