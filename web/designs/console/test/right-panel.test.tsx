@@ -770,7 +770,8 @@ describe('right panel purpose',()=>{
    expect(asked.textContent).toContain('Need an answer from this conversation');
    expect(asked.textContent).toContain('出した依頼');
    expect(asked.querySelector('[role=img][aria-label="あなた待ち"]')).not.toBeNull();
-   expect(partyLink(asked,'あなた')).toBeUndefined();
+   expect(asked.textContent).toContain(t("inbox.recipientYou"));
+   expect(partyLink(asked,t("inbox.recipientYou"))).toBeUndefined();
    expect(partyLink(asked,'t-lead')?.getAttribute('href')).toBe('#/conversation/lead');
    const {panel:sentThread}=await open(t('panel.tab.awaiting_reply'),t('panel.heading.awaiting_reply'),'Waiting for the remote Thread');
    expect(sentThread.textContent).toContain(`${t('inbox.to')} Remote review Thread`);
@@ -786,6 +787,41 @@ describe('right panel purpose',()=>{
     expect(document.activeElement).toBe(row);
    }
   } finally {f.model.dispose();f.data.stop();}
+ });
+
+ it('resolves the opened off-list recipient after History uses its title budget', async () => {
+  const f = await setup(['history.window'], false, {configure(db) {
+   const items = Array.from({length: 16}, (_, ordinal) => ({node_id:`history-${ordinal}`, kind:'user', excerpt:'Synthetic History', selection:{ordinal}, provenance:{sender:{kind:'model',thread_id:`history-sender-${ordinal}`}}}));
+   const answer = db.answer.bind(db);
+   db.answer = call => call.command === 'history.window' ? {ok:true,result:{thread_id:'lead',revision:1,total:items.length,items}} : answer(call);
+  }});
+  try {
+   const getId = (call: ReturnType<typeof f.t.calls>[number]) => (call.args as {thread_id:string}).thread_id;
+   expect(f.t.calls('thread.get').filter(call => getId(call).startsWith('history-sender-'))).toHaveLength(16);
+   expect(f.t.calls('thread.get').some(call => getId(call) === 'remote')).toBe(false);
+   const t = f.model.t.value;
+   const previous = f.t.onCall;
+   let held: ReturnType<typeof f.t.calls>[number] | undefined;
+   f.t.onCall = call => {
+    if (call.command === 'thread.get' && getId(call) === 'remote') { held = call; f.db.answered.add(call.id); }
+    else previous?.(call);
+   };
+   const tab = [...f.host.querySelectorAll<HTMLButtonElement>('[role=tab]')].find(button => button.getAttribute('aria-label')?.startsWith(t('panel.tab.awaiting_reply')))!;
+   await act(async () => { tab.click(); await settle(f.t,f.db); });
+   const panel = document.getElementById(tab.getAttribute('aria-controls')!)!;
+   const row = [...panel.querySelectorAll('button')].find(button => button.textContent?.includes('Waiting for the remote Thread'))!;
+   await act(async () => { row.click(); await settle(f.t,f.db); });
+   const link = (title: string) => [...panel.querySelectorAll('a')].find(a => a.textContent?.trim() === title);
+   expect(link('t-lead')?.getAttribute('href')).toBe('#/conversation/lead');
+   expect(panel.textContent).toContain(t('inbox.titleUnavailable'));
+   expect(panel.querySelector('a[href="#/conversation/remote"]')).toBeNull();
+   expect(held).toBeDefined();
+   const result = f.db.answer(held!);
+   if (!result.ok) throw Error('Missing remote fixture title');
+   await act(async () => { f.t.ok(held!.id, result.result); await settle(f.t,f.db); });
+   expect(link('Remote review Thread')?.getAttribute('href')).toBe('#/conversation/remote');
+   expect(link('t-lead')?.getAttribute('href')).toBe('#/conversation/lead');
+  } finally { f.model.dispose(); f.data.stop(); }
  });
 
  it.each(['finder', null] as const)('keeps artifact order and handles reveal capability %s', async platform => {

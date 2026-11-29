@@ -1008,7 +1008,7 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
       ? threadParty(reply.recipient.thread_id)
       : { kind: "name", name: reply.recipient.name }
     : undefined;
-  const parties = senderParty && recipientParty ? <RequestParties t={t} from={senderParty} to={recipientParty} /> : null;
+  const parties = reply ? <RequestParties t={t} from={senderParty} to={recipientParty} /> : null;
   const replyCancel = reply && side === "asked_by" ? panelCancel(model, reply.message_id, "reply") : undefined;
   const canAnswer = reply && (side === "owed_by" || reply.recipient.kind === "name" && reply.recipient.name === "human");
   return <section class="panel-detail" data-panel-detail=""><div class="panel-detail-head">{back}<h3>{tabLabel}</h3></div>
