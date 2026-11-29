@@ -5,7 +5,7 @@ import { composerAction } from "../../../../../ui-core/src";
 import { Icon } from "../Icon";
 import { Button } from "../Button";
 
-export function Composer(props: { label: string; placeholder: string; hint: string; sendLabel: string; canSend: boolean; busy: boolean; draftStatus?: (text: string) => { blocked: boolean; hint: string }; draftScope?: string; start?: ComponentChildren; context?: ComponentChildren; stop?: { label: string; run: () => void }; onSend: (text: string, onReserved?: () => void) => Promise<boolean> }) {
+export function Composer(props: { label: string; placeholder: string; hint: string; shortcutHint?: string; sendLabel: string; canSend: boolean; busy: boolean; draftStatus?: (text: string) => { blocked: boolean; hint: string }; draftScope?: string; start?: ComponentChildren; context?: ComponentChildren; stop?: { label: string; run: () => void }; onSend: (text: string, onReserved?: () => void) => Promise<boolean> }) {
   const [, renderDraft] = useState(0);
   const drafts = useRef(new Map<string | undefined, string>());
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -74,13 +74,13 @@ export function Composer(props: { label: string; placeholder: string; hint: stri
       />
       <div class="composer-row">
         {props.start}
-        <span class="composer-hint" role="status">{status?.hint ?? props.hint}</span>
+        {(status?.hint ?? props.hint) !== props.shortcutHint ? <span class="composer-hint" role="status">{status?.hint ?? props.hint}</span> : null}
         <div class="right">
           {props.context}
           {props.stop ? <Button buttonRef={stopButton} icon label={props.stop.label} title={props.stop.label} variant="stop" onClick={props.stop.run}>
             <Icon role="action.stop" size="small" />
           </Button> : null}
-          <Button icon label={props.sendLabel} variant="primary" disabled={!props.canSend || status?.blocked || props.busy || !hasContent} onClick={() => void submit()}>
+          <Button icon label={props.sendLabel} title={props.shortcutHint ? `${props.sendLabel}: ${props.shortcutHint}` : undefined} variant="primary" disabled={!props.canSend || status?.blocked || props.busy || !hasContent} onClick={() => void submit()}>
             <Icon role="composer.send" />
           </Button>
         </div>
