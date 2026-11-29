@@ -1665,44 +1665,6 @@ impl Client {
         response.result.unwrap()
     }
 
-    async fn wait_foreground_hold(
-        &mut self,
-        owner: &IpcOwner,
-        thread: &str,
-        execution: &str,
-        message: &str,
-        mut cursor: String,
-    ) -> Value {
-        loop {
-            // shell.list observes the live binding under the driver lock. message.get can
-            // report unknown while the binding is not yet observable on its read lane.
-            let listed = self
-                .ok("shell.list", json!({"thread_id":thread,"limit":20}))
-                .await;
-            let shell = listed["items"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|item| item["execution_id"] == execution)
-                .expect("known interactive execution");
-            assert_eq!(
-                shell["state"], "running",
-                "shell ended before the hold: {shell}"
-            );
-            assert_ne!(
-                shell["foreground"], false,
-                "shell left foreground before the hold: {shell}"
-            );
-            let detail = Self::owner_message(owner, message).await;
-            match detail["held_by"]["kind"].as_str() {
-                Some("foreground_shell") => return detail,
-                Some("unknown") | None if detail["delivery_status"] == "accepted" => {}
-                _ => panic!("message did not reach the expected foreground hold: {detail}"),
-            }
-            Self::wait_owner_change(owner, thread, &mut cursor).await;
-        }
-    }
-
     fn terminal_turn(turn: &Value) -> bool {
         matches!(
             turn["state"].as_str(),
@@ -3327,7 +3289,6 @@ async fn intervention_commands_reach_the_pinned_owner() {
         .as_str()
         .expect("foreground live turn")
         .to_owned();
-    let hold_cursor = Client::event_cursor(owner.as_ref()).await;
     let (queued, queued_operation) = client
         .call_with_announcement(
             "message.send",
@@ -3340,17 +3301,28 @@ async fn intervention_commands_reach_the_pinned_owner() {
         .expect("message acceptance ID")
         .to_owned();
 
-    let message = client
-        .wait_foreground_hold(
-            owner.as_ref(),
-            &thread,
-            &execution,
-            &message_id,
-            hold_cursor,
-        )
+    let message = Client::owner_message(owner.as_ref(), &message_id).await;
+    assert_eq!(message["message_id"], message_id, "{message}");
+    assert_eq!(message["delivery_status"], "accepted", "{message}");
+    // Core v0.18.0 can report unknown on read-side lock contention without a change event.
+    match message["held_by"]["kind"].as_str() {
+        Some("foreground_shell") => {
+            assert_eq!(message["held_by"]["execution_id"], execution, "{message}");
+        }
+        Some("unknown") => {}
+        _ => panic!("unexpected hold while the foreground shell runs: {message}"),
+    }
+    let shells = client
+        .ok("shell.list", json!({"thread_id":thread,"limit":20}))
         .await;
-    assert_eq!(message["held_by"]["kind"], "foreground_shell", "{message}");
-    assert_eq!(message["held_by"]["execution_id"], execution, "{message}");
+    let shell = shells["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["execution_id"] == execution)
+        .expect("known foreground execution");
+    assert_eq!(shell["state"], "running", "{shell}");
+    assert_eq!(shell["foreground"], true, "{shell}");
 
     let receipt = owner
         .call(
