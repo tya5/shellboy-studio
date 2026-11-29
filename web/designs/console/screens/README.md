@@ -51,7 +51,7 @@ The Composer's single Stop model action appears only with the existing model-wor
 
 ### Analytics
 
-Usage rates and rankings use known values, mark lower bounds per period or Thread, and count excluded unknown-usage requests. Token headlines and chart axes use compact units; exact values remain in titles and the chart data table. Do not blank a whole ranking or chart because another request lacks usage.
+Usage rates and rankings use known values, mark lower bounds per period or Thread, and count excluded unknown-usage requests. Token headlines and chart axes use compact units; exact values remain in titles and the chart data table. Do not blank a whole ranking or chart because another request lacks usage. Details lists only positive owner-reported exclusions; it does not print zeroes for counts the owner omitted.
 
 ## Analytics period controls (#188)
 
