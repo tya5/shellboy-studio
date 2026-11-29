@@ -102,3 +102,46 @@ it("uses the Japanese words 前面 and 裏", async () => {
     expect(mark("exec-bg")).toBe("裏");
   } finally { f.model.dispose(); f.data.stop(); }
 });
+
+it("links a held own message to the exact Activity shell and clears the line after Background", async () => {
+  const f = await open();
+  try {
+    f.db.work.lead = [work("exec-fg")];
+    f.db.shells.lead = f.db.shells.lead!.filter(shell => shell.execution_id === "exec-fg");
+    let sequence = 0;
+    let blocker = { kind: "foreground_shell", execution_id: "exec-fg" };
+    const respond = f.db.answer.bind(f.db);
+    f.db.answer = call => {
+      const response = respond(call);
+      if (call.command !== "history.window" || !(call.args as { include_observation?: boolean }).include_observation || !response?.ok) return response;
+      return { ...response, result: { ...response.result as object, observation: {
+        read_sequence: ++sequence, activity: { run_id: "run-1", turn_id: "turn-1" },
+        pending: { items: [{ message_id: "own-held", held_by: blocker }] },
+      } } };
+    };
+    await act(async () => {
+      void f.model.send("A queued update");
+      await flush(8);
+      const call = f.t.calls("message.send").at(-1)!;
+      f.db.answered.add(call.id);
+      f.t.ok(call.id, { message_id: "own-held", thread_id: "lead", delivery_status: "accepted" });
+      f.t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
+      await settle(f.t, f.db);
+    });
+    const pending = () => host!.querySelector('[data-pending-own-message]')!;
+    expect(pending().textContent).toContain("Waiting for the shell to finish");
+    const link = [...pending().querySelectorAll('button')].find(button => button.textContent === "Open shell in Activity")!;
+    await act(async () => { link.click(); await settle(f.t, f.db); });
+    const detail = host!.querySelector('[data-panel-detail]')!;
+    expect(detail.textContent).toContain("cargo build");
+    expect(f.t.calls("shell.read").at(-1)?.args).toMatchObject({ execution_id: "exec-fg" });
+    await act(async () => { visibleButtons("exec-fg")[0]!.click(); await settle(f.t, f.db); });
+    expect(f.t.calls("shell.background").at(-1)?.args).toEqual({ execution_id: "exec-fg" });
+    // Even if an independent window still reports the hold, the flag must agree.
+    await confirmBackground(f);
+    expect(pending().textContent).not.toContain("Waiting for the shell to finish");
+    blocker = { kind: "response_generation", execution_id: "exec-fg" };
+    await confirmBackground(f);
+    expect(pending().querySelector('.nav-link')).toBeNull();
+  } finally { f.model.dispose(); f.data.stop(); }
+});
