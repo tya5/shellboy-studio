@@ -431,7 +431,7 @@ export class ShellboyData {
         closed = true;
         if (--this.listRefs === 0) {
           this.retireList(this.listPages);
-          this.retireHiddenBands();
+          this.retireBands();
           this.pinRows(); this.scheduleWatch();
         }
       },
@@ -445,7 +445,7 @@ export class ShellboyData {
     for (const lease of target.displayed.splice(0)) lease.close();
   }
 
-  private retireHiddenBands(): void {
+  private retireBands(): void {
     this.retireList(this.archivePages);
     this.pinnedCancel?.cancel();
     this.pinnedThreadIdsSig.value = [];
@@ -1144,6 +1144,8 @@ export class ShellboyData {
         if (!shape) target.depth = append ? target.depth + depth : depth;
         const fresh = items.map(row => row.thread_id);
         const ids = append ? [...new Set([...previous.items, ...fresh])] : shape ? [...new Set([...fresh, ...previous.items])] : fresh;
+        // Band results belong to the previous applied filter until their readers replace them.
+        if (main && !sameScope) this.retireBands();
         target.state.value = { filter, items: ids, nextCursor: shape ? previous.nextCursor : cursor,
           loaded: true, loading: false, loadingMore: false, stale: false, error: undefined };
         this.pinRows();

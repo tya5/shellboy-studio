@@ -159,6 +159,54 @@ it("keeps the owner's created order on status hints and inserts a new Thread at 
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
+it("hides previous Pinned and Archive rows while new band reads are held or refused", async () => {
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["thread.tags"], configure(db) {
+    db.threads = {
+      lead: summary("lead", { tags: ["pin"] }),
+      archived: summary("archived", { archived_at: "2024-01-01T00:00:00Z" }),
+      matching: summary("matching", { tags: ["new"] }),
+    };
+    db.details.lead = details("lead");
+  } });
+  const host = document.createElement("div"); document.body.append(host);
+  const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
+  prefs.value = { ...prefs.peek(), sidebarOpenGroups: ["archive"] };
+  const context = { model: f.model, prefs, designs: DESIGNS, setPrefs() {}, submitToken: async () => false };
+  const row = (id: string) => host.querySelector(`.side-list a[href="#/conversation/${id}"]`);
+  const pending = () => f.t.calls("thread.list").filter(call => !f.db.answered.has(call.id));
+  const expectNewScope = () => {
+    expect(row("matching")).not.toBeNull();
+    expect.soft(row("lead")).toBeNull();
+    expect.soft(row("archived")).toBeNull();
+  };
+  try {
+    await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
+    expect(row("lead")).not.toBeNull();
+    expect(row("archived")).not.toBeNull();
+    await act(async () => {
+      f.data.setListFilter({ tags: ["new"] });
+      await flush();
+      const all = pending().find(call => (call.args as { tags?: string[] }).tags?.join() === "new")!;
+      const result = f.db.answer(all);
+      if (!result.ok) throw new Error("fixture All read failed");
+      f.db.answered.add(all.id);
+      f.t.ok(all.id, result.result);
+      await flush();
+    });
+    const bands = pending().filter(call => (call.args as { tags?: string[] }).tags?.includes("new"));
+    expect(bands.map(call => (call.args as { archived: string }).archived)).toEqual(expect.arrayContaining(["only", "include"]));
+    expectNewScope();
+    await act(async () => {
+      for (const band of bands) {
+        f.db.answered.add(band.id);
+        f.t.ownerError(band.id, "invalid_args", "Fixture refused this band");
+      }
+      await settle(f.t, f.db);
+    });
+    expectNewScope();
+  } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
+});
+
 it("combines Awaiting you with search in sidebar controls", async () => {
   const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["thread.tags", "thread.cwds"], configure(db) {
     db.threads = { lead: summary("lead", { tags: ["pin"] }) };

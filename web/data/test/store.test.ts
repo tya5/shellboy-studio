@@ -1083,7 +1083,7 @@ describe("pinned set", () => {
     data.stop();
   });
 
-  it("preserves known pins and exposes a failed constrained read", async () => {
+  it("retains pins on same-scope refusal but clears them after a scope change", async () => {
     const { t, data, db } = await setup({ capabilities: ["history.window", "thread.tags"] });
     db.threads.p = summary("p", { tags: ["pin"] });
     data.trackThreadList();
@@ -1093,14 +1093,19 @@ describe("pinned set", () => {
     db.answer = call => (call.command === "thread.list" && (call.args as { tags?: string[] }).tags?.includes("pin"))
       ? { ok: false, code: "invalid", message: "refused constrained list" }
       : answer(call);
+    const refreshed = data.refreshThreadList();
+    await settle(t, db);
+    await refreshed;
+    expect(data.pinnedThreadIds.value).toEqual(["p"]);
+    expect(data.pinnedError.value?.message).toBe("refused constrained list");
     data.setListFilter({ query: "p" });
     await settle(t, db);
-    expect(data.pinnedThreadIds.value).toEqual(["p"]);
+    expect(data.pinnedThreadIds.value).toEqual([]);
     expect(data.pinnedError.value?.message).toBe("refused constrained list");
     data.setListFilter({ awaiting: "human" });
     await settle(t, db);
     expect(data.pinnedError.value?.message).toBe("refused constrained list");
-    expect(data.pinnedThreadIds.value).toEqual(["p"]);
+    expect(data.pinnedThreadIds.value).toEqual([]);
     data.stop();
   });
 });
