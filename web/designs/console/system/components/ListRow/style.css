@@ -39,3 +39,7 @@
 .list-row[data-card-row] .panel-list-copy{row-gap:0}
 .list-row[data-card-row] .panel-list-copy > .caption{font:var(--type-caption)}
 .list-row[data-card-row] .panel-list-subtitle{font-variant-numeric:tabular-nums}
+
+.list-row[data-panel-row-stacked] .panel-list-request-facts { flex-wrap:nowrap; align-items:baseline; gap:var(--space-4); min-width:0; color:var(--muted); font:var(--type-caption); }
+.panel-list-party { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.list-row[data-panel-row-stacked] .panel-list-request-facts .panel-list-subtitle { margin-left:0; min-width:0; overflow:hidden; text-overflow:ellipsis; }

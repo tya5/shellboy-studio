@@ -46,3 +46,5 @@ alignment: the icon centers on the text block, and neither line is trimmed.
 A stacked panel row places its title before supporting facts and keeps its menu visible at the row’s top trailing edge. Running shells use it for elapsed time, state, and shell actions. Schedule rows use a title of up to two lines, then the next run and muted On/Off state, with toggle and removal actions in the same top-trailing menu.
 
 Use `card` for a panel row inside a card: the row owns flush inline padding and tabular metadata.
+
+Use the stacked panel-row layout when people need the title to identify an item, such as a request question. The title gets up to two lines; the muted facts line holds the other party and age. A long party label truncates independently instead of competing with the title. The overflow action stays alongside the top of the row.
