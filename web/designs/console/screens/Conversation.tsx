@@ -193,16 +193,19 @@ export function SavedConversationItems({ model, projection: suppliedProjection, 
   const handle = model.handle.value;
   const reader = model.longReader.value;
   const countScope = useMemo(() => ({}), [snapshot, displayPlan, handle, reader]);
-  const [edgeResult, setEdgeResult] = useState<{ scope: object; counts: ReadonlyMap<string, WorkSummaryCounts> | undefined }>();
+  const [edgeResult, setEdgeResult] = useState<{ scope: object; counts: ReadonlyMap<string, WorkSummaryCounts | undefined> }>();
   const edges = snapshot && displayPlan ? workSummaryEdges(snapshot, displayPlan) : undefined;
   useEffect(() => {
     if (!snapshot || !displayPlan || !handle || !reader || !(edges?.older || edges?.newer)) return;
     const cancel = new Cancel();
     const current = () => model.handle.peek() === handle && reader.acceptedView.isCurrent(snapshot);
-    const publish = (counts: ReadonlyMap<string, WorkSummaryCounts> | undefined) => {
-      if (!cancel.cancelled && current()) setEdgeResult({ scope: countScope, counts });
-    };
-    void readWorkSummaryEdges(snapshot, displayPlan, handle.readWindow, cancel, current).then(publish, () => publish(undefined));
+    void readWorkSummaryEdges(snapshot, displayPlan, handle.readWindow, model.data.retainedBudget, cancel, current, (key, counts) => {
+      setEdgeResult(previous => {
+        const next = new Map(previous?.scope === countScope ? previous.counts : undefined);
+        next.set(key, counts);
+        return { scope: countScope, counts: next };
+      });
+    });
     return () => cancel.cancel();
   }, [snapshot, displayPlan, handle, reader]);
   const renderWorkGroup = (group: ConversationWorkGroup, children: ComponentChildren, window?: import("./ConversationItems").WindowedWorkGroup) => {
@@ -211,7 +214,7 @@ export function SavedConversationItems({ model, projection: suppliedProjection, 
     const active = steps.some(step => step.status === "running");
     const failures = steps.filter(step => step.status === "failed").length;
     const edge = edges?.older?.key === group.key || edges?.newer?.key === group.key;
-    const settled = edgeResult?.scope === countScope;
+    const settled = edgeResult?.scope === countScope && edgeResult.counts.has(group.key);
     const counts = edge ? (settled ? edgeResult?.counts?.get(group.key) : undefined)
       : workSummaryCounts(group, groupProjection.itemsByGroup.get(groupKey) ?? []);
     const pending = counts === undefined ? t(settled ? "work.summary.countUnavailable" : "work.summary.counting") : undefined;
