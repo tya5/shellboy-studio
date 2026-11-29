@@ -76,7 +76,7 @@ export function SettingsView({ context }: { context: DesignContext }) {
     switch (section) {
       case "core": return <CoreSettings model={model} />;
       case "general":
-        return <>
+        return <ConfigPanel model={model}>
           <Section title={t("set.models.defaults")}><FactList missing={missing} unavailable={t("config.cardUnavailable")} facts={[
             ...(editable ? [{ ...search("default_model", "set.models.defaultModel", ["set.models.modelNote"]), note: t("set.models.modelNote"), control: <ConnectionModelRow model={model} path={["default_connection"]} modelPath={["default_model"]} label={t("set.models.defaultConn")} /> }] : [fileFact("set.models.defaultConn", "default_connection"), fileFact("set.models.defaultModel", "default_model")]),
             effort,
@@ -85,21 +85,20 @@ export function SettingsView({ context }: { context: DesignContext }) {
               note: <>{t("set.coreLanguageNote")} <a class="nav-link" href={formatRoute({ view: "settings", section: "appearance" })}>{t("set.section.appearance")}</a></>,
             },
           ]} /></Section>
-        </>;
+        </ConfigPanel>;
       case "connections":
         return <>
           <SettingsShare model={model} settingId={search("connections.share", "share.title", ["share.intro"]).settingId} />
           <Section settingId={search("connections.add", "setup.add", ["setup.intro"]).settingId} title={t("setup.open")} sub={t("setup.intro")}><div class="setup-actions"><a class="nav-link" href={formatRoute({ view: "setup" })} onClick={() => model.setup.beginAdd()}>{t("setup.add")}</a></div></Section>
-          <ConfigPanel model={model} />
-          {canEdit && facts && !model.config.read.value.error ? connectionCards(model, search) : null}
+          <ConfigPanel model={model}>{canEdit && facts && !model.config.read.value.error ? connectionCards(model, search) : null}</ConfigPanel>
         </>;
       case "compaction":
-        return <Section title={t("set.compact.file")} sub={t("set.threadSettings")}><FactList missing={missing} unavailable={t("config.cardUnavailable")} facts={[
+        return <ConfigPanel model={model}><Section title={t("set.compact.file")} sub={t("set.threadSettings")}><FactList missing={missing} unavailable={t("config.cardUnavailable")} facts={[
           fileFact("set.compact.autoAt", "compaction.auto_at_tokens", "set.compact.autoNote"),
           fileFact("set.compact.maxChars", "compaction.summary_max_chars"),
-        ]} /></Section>;
+        ]} /></Section></ConfigPanel>;
       case "storage":
-        return <Section title={t("set.store.file")} sub={t("set.store.see")} actions={<a class="nav-link" href={formatRoute({ view: "analytics", section: "storage" })}>{t("set.store.open")}</a>}><FactList missing={missing} unavailable={t("config.cardUnavailable")} facts={[
+        return <ConfigPanel model={model}><Section title={t("set.store.file")} sub={t("set.store.see")} actions={<a class="nav-link" href={formatRoute({ view: "analytics", section: "storage" })}>{t("set.store.open")}</a>}><FactList missing={missing} unavailable={t("config.cardUnavailable")} facts={[
           fileFact("set.store.warnBytes", "limits.data_warning_bytes"),
           fileFact("set.store.maxBytes", "limits.data_max_bytes"),
           fileFact("set.store.freeBytes", "limits.disk_free_min_bytes"),
@@ -113,7 +112,7 @@ export function SettingsView({ context }: { context: DesignContext }) {
           fileFact("set.store.rawBytes", "retention.tool_raw_bytes"),
           fileFact("set.store.clipDays", "retention.clipboard_days"),
           fileFact("set.store.clipBytes", "retention.clipboard_bytes"),
-        ]} /></Section>;
+        ]} /></Section></ConfigPanel>;
       case "agent":
         rows.set(section, guideSearchRows(context));
         return <GuideRegistrationView context={context} />;
@@ -140,6 +139,7 @@ export function SettingsView({ context }: { context: DesignContext }) {
       case "index":
         return <>
         <Notice tone="wait">{t("set.index.cost")}</Notice>
+        <ConfigPanel model={model}>
         <Section title={t("set.embed.file")}><FactList missing={missing} unavailable={t("config.cardUnavailable")} facts={[
           ...(editable ? [{ ...search("embedding.model", "set.conn.model", ["set.embed.modelNote"]), note: t("set.embed.modelNote"), control: <ConnectionModelRow model={model} path={["embedding", "connection"]} modelPath={["embedding", "model"]} label={t("set.conn.model")} /> }] : [fileFact("set.models.defaultConn", "embedding.connection"), fileFact("set.conn.model", "embedding.model", "set.embed.modelNote")]),
         ]} /></Section>
@@ -147,6 +147,7 @@ export function SettingsView({ context }: { context: DesignContext }) {
           fileFact("set.embed.auto", "indexing.auto_history"),
           fileFact("set.index.kinds", "indexing.auto_kinds"),
         ]} /></Section>
+        </ConfigPanel>
         </>;
     }
   };
@@ -154,7 +155,6 @@ export function SettingsView({ context }: { context: DesignContext }) {
   const groupFor = (s: SettingsSection) => s === "general" || s === "connections" ? t("set.group.start") : s === "compaction" || s === "index" || s === "agent" ? t("set.group.agent") : s === "appearance" ? t("set.group.display") : s === "storage" ? t("set.group.data") : t("set.group.app");
   return <SubView title={t("set.title")} close={{ href: formatRoute({ view: "conversation", threadId: model.selectedId.value }), label: t("common.close") }} groupedNav searchLabel={t("set.search")} items={SETTINGS_SECTIONS.map((s) => ({ key: s, href: formatRoute({ view: "settings", section: s }), role: ICONS[s], label: t(`set.section.${s}`), description: t(`set.sub.${s}`), searchTerms: (["en", "ja"] as const).flatMap((lang) => { const translate = translator(lang); return [translate(`set.section.${s}`), translate(`set.sub.${s}`)]; }), searchRows: rows.get(s), group: groupFor(s), current: s === section }))}>
     {section !== "core" ? <PageHeader title={t(`set.section.${section}`)} description={t(`set.sub.${section}`)} /> : null}
-    {section === "general" || section === "compaction" || section === "storage" || section === "index" ? <ConfigPanel model={model} /> : null}
     {bodies.get(section)}
   </SubView>;
 }
