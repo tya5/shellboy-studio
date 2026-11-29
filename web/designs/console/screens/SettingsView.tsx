@@ -98,7 +98,7 @@ export function SettingsView({ context }: { context: DesignContext }) {
           fileFact("set.compact.maxChars", "compaction.summary_max_chars"),
         ]} /></Section></ConfigPanel>;
       case "storage":
-        return <ConfigPanel model={model}><Section title={t("set.store.file")} sub={t("set.store.see")} actions={<a class="nav-link" href={formatRoute({ view: "analytics", section: "storage" })}>{t("set.store.open")}</a>}><FactList missing={missing} unavailable={t("config.cardUnavailable")} facts={[
+        return <Section title={t("set.store.file")} sub={t("set.store.see")} actions={<a class="nav-link" href={formatRoute({ view: "analytics", section: "storage" })}>{t("set.store.open")}</a>}><ConfigPanel model={model}><FactList missing={missing} unavailable={t("config.cardUnavailable")} facts={[
           fileFact("set.store.warnBytes", "limits.data_warning_bytes"),
           fileFact("set.store.maxBytes", "limits.data_max_bytes"),
           fileFact("set.store.freeBytes", "limits.disk_free_min_bytes"),
@@ -112,7 +112,7 @@ export function SettingsView({ context }: { context: DesignContext }) {
           fileFact("set.store.rawBytes", "retention.tool_raw_bytes"),
           fileFact("set.store.clipDays", "retention.clipboard_days"),
           fileFact("set.store.clipBytes", "retention.clipboard_bytes"),
-        ]} /></Section></ConfigPanel>;
+        ]} /></ConfigPanel></Section>;
       case "agent":
         rows.set(section, guideSearchRows(context));
         return <GuideRegistrationView context={context} />;
