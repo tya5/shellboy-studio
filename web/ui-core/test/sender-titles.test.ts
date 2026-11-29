@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { SenderTitles } from '../src/sender-titles';
+import { RetainedBudget } from '../../data/src/retained-budget';
+import { SenderTitles, SENDER_TITLE_LIMIT } from '../src/sender-titles';
 import type { Operations, Outcome, ThreadDetails, ThreadSummary } from '../../data/src';
 const flush=async()=>{for(let n=0;n<12;n++)await Promise.resolve();};
 function rig(){
   const calls:{id:string;resolve:(out:Outcome<ThreadDetails>)=>void;cancel?:{cancelled:boolean}}[]=[];
   const ops:Pick<Operations,'threadGet'>={threadGet:(id,options)=>new Promise(resolve=>calls.push({id,resolve,cancel:options?.cancel}))};
-  const resolver=new SenderTitles(ops);
+  const budget=new RetainedBudget();
+  const resolver=new SenderTitles(ops,budget);
   const ok=(index:number,id=calls[index]!.id,title='Current title')=>calls[index]!.resolve({ok:true,value:{thread_id:id,title} as ThreadDetails});
-  return {resolver,calls,ok};
+  return {resolver,calls,ok,budget};
 }
 describe('bounded current sender title resolution',()=>{
   it('deduplicates opaque IDs and never uses title as identity',async()=>{
@@ -26,6 +28,30 @@ describe('bounded current sender title resolution',()=>{
     for(let n=0;n<16;n++){await flush();expect(r.resolver.inFlight).toBe(1);r.ok(n);}
     await flush();for(let n=0;n<30;n++)r.resolver.update('owner/view',[`new${n}`]);await flush();
     expect(r.calls).toHaveLength(16);expect(r.resolver.candidateCount).toBe(16);expect(r.resolver.attemptCount).toBe(16);expect(r.resolver.values.value.size).toBe(0);
+  });
+  it('admits an opened party after History fills its budget and retains it across close/reopen',async()=>{
+    const r=rig(), ids=Array.from({length:SENDER_TITLE_LIMIT},(_,i)=>`history-${i}`);
+    r.resolver.update('view',ids,ids.map(thread_id=>({thread_id,title:'History'} as ThreadSummary)));
+    r.resolver.update('view',[...ids,'party'],[],['party']); await flush();
+    expect(r.calls.map(call=>call.id)).toEqual(['party']);
+    const pinned=r.budget.usage.value.pinned;
+    r.ok(0); await flush();
+    r.resolver.update('view',ids);
+    expect(r.budget.usage.value.pinned).toBeLessThan(pinned);
+    r.resolver.update('view',ids,[],['party']); await flush();
+    expect(r.resolver.values.value.get('party')).toEqual({state:'ready',title:'Current title'});
+    expect(r.calls).toHaveLength(1);
+  });
+  it.each(['in flight','resolved'])('preserves the %s title when History admits a detail party',async state=>{
+    const r=rig();r.resolver.update('view',[],[],['party']); await flush();
+    if(state==='resolved'){r.ok(0);await flush();}
+    r.resolver.update('view',['party'],[],['party']);
+    expect(r.calls[0]!.cancel?.cancelled).toBe(false);
+    if(state==='in flight')r.ok(0);
+    await flush();
+    r.resolver.update('view',['party']);
+    expect(r.resolver.values.value.get('party')).toEqual({state:'ready',title:'Current title'});
+    expect(r.calls).toHaveLength(1);
   });
   it.each(['error','mismatch'])('retains ID fallback for %s and does not retry automatically',async mode=>{
     const r=rig();r.resolver.update('owner/view',['one']);await flush();

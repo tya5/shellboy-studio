@@ -1,5 +1,6 @@
 import { signal } from '@preact/signals-core';
 import { Cancel, type Operations, type ThreadSummary } from '../../data/src';
+import { RetainedBudget, RetainedMap, retainedStringBytes } from '../../data/src/retained-budget';
 export const SENDER_TITLE_LIMIT = 16;
 export type SenderTitle = { state: 'loading' | 'unresolved'; title?: undefined } | { state: 'ready'; title: string };
 interface Entry { cacheVersion: number; id: string; attempted: boolean; title: SenderTitle }
@@ -7,8 +8,9 @@ interface Flight { entry: Entry; scope: string; lifetime: number; cacheVersion: 
 /** ADR-A285: one view-owned resolver; route/owner/explicit page alone reset the budget. */
 export class SenderTitles {
   readonly values = signal<ReadonlyMap<string, SenderTitle>>(new Map());
-  private entries = new Map<string, Entry>();
-  private detail = new Map<string, Entry>();
+  private readonly entries: RetainedMap<string, Entry>;
+  private readonly history = new Set<string>();
+  private detail: readonly string[] = [];
   private candidates = new Set<string>();
   private scope: string | undefined;
   private lifetime = 0;
@@ -17,8 +19,10 @@ export class SenderTitles {
   private flight: Flight | undefined;
   private closed = false;
   private pumping = false;
-  constructor(private readonly ops: Pick<Operations, 'threadGet'>) {}
-  get candidateCount(): number { return this.entries.size; }
+  constructor(private readonly ops: Pick<Operations, 'threadGet'>, budget = new RetainedBudget()) {
+    this.entries = new RetainedMap(budget, undefined, true);
+  }
+  get candidateCount(): number { return this.history.size; }
   get attemptCount(): number { return this.attempts; }
   get inFlight(): number { return this.flight ? 1 : 0; }
   update(scope: string | undefined, ids: readonly string[], cached: readonly ThreadSummary[] = [], detailIds: readonly string[] = []): void {
@@ -26,30 +30,23 @@ export class SenderTitles {
     const revision = ++this.updateRevision;
     const current = () => !this.closed && this.updateRevision === revision && this.scope === scope;
     if (scope !== this.scope) {
-      this.scope = scope; this.lifetime++; this.entries.clear(); this.detail.clear(); this.candidates.clear(); this.attempts = 0;
+      this.scope = scope; this.lifetime++; this.entries.clear(); this.history.clear(); this.detail = []; this.candidates.clear(); this.attempts = 0;
       const oldFlight = this.flight;
       oldFlight?.cancel.cancel();
       if (!current()) return;
     }
-    const next = new Set<string>();
+    this.detail = scope === undefined ? [] : [...new Set(detailIds.filter(id => id.trim()))];
+    const next = new Set(this.detail);
     if (scope !== undefined) for (const id of ids) {
-      if (typeof id !== 'string' || id.trim() === '') continue;
-      if (!this.entries.has(id) && this.entries.size < SENDER_TITLE_LIMIT) this.entries.set(id, { cacheVersion: 0, id, attempted: false, title: { state: 'unresolved' } });
-      if (this.entries.has(id)) next.add(id);
+      if (typeof id !== 'string' || !id.trim()) continue;
+      if (this.history.size < SENDER_TITLE_LIMIT) this.history.add(id);
+      if (this.history.has(id)) next.add(id);
     }
-    // Only the opened request gets up to two transient admissions. Reuse any
-    // existing entry and share the same transport slot with History.
-    const detail = new Map<string, Entry>();
-    if (scope !== undefined) for (const id of detailIds) {
-      if (!id.trim() || detail.has(id) || detail.size >= 2) continue;
-      const entry = this.entries.get(id) ?? this.detail.get(id) ?? { cacheVersion: 0, id, attempted: false, title: { state: 'unresolved' as const } };
-      detail.set(id, entry);
-      next.add(id);
-    }
-    this.detail = detail;
     this.candidates = next;
+    this.entries.select(next);
+    for (const id of next) if (!this.entries.peek(id)) this.keep({ cacheVersion: 0, id, attempted: false, title: { state: 'unresolved' } });
     if (this.flight && this.lookup(this.flight.entry.id) !== this.flight.entry) {
-      this.flight.entry.title = { state: 'unresolved' };
+      if (this.entries.peek(this.flight.entry.id) === this.flight.entry) this.write(this.flight.entry, { state: 'unresolved' });
       this.flight.cancel.cancel();
       if (!current()) return;
     }
@@ -57,28 +54,36 @@ export class SenderTitles {
     for (const id of this.candidates) {
       const entry = this.lookup(id);
       const hit = cached.find(row => row.thread_id === id);
-      if (entry && hit && typeof hit.title === 'string' && (entry.title.state !== 'ready' || entry.title.title !== hit.title)) { entry.cacheVersion++; entry.title = { state: 'ready', title: hit.title }; }
+      if (entry && hit && typeof hit.title === 'string' && (entry.title.state !== 'ready' || entry.title.title !== hit.title)) { entry.cacheVersion++; this.write(entry, { state: 'ready', title: hit.title }); }
     }
     this.publish(); if (current()) this.pump();
   }
   close(): void {
-    this.closed = true; this.updateRevision++; this.lifetime++; this.scope = undefined; this.entries.clear(); this.detail.clear(); this.candidates.clear();
+    this.closed = true; this.updateRevision++; this.lifetime++; this.scope = undefined; this.entries.clear(); this.history.clear(); this.detail = []; this.candidates.clear();
     this.flight?.cancel.cancel(); this.values.value = new Map();
   }
   private lookup(id: string): Entry | undefined {
-    return this.candidates.has(id) ? this.detail.get(id) ?? this.entries.get(id) : undefined;
+    return this.candidates.has(id) ? this.entries.peek(id) : undefined;
+  }
+  private keep(entry: Entry): boolean {
+    return this.entries.set(entry.id, entry, 128 + retainedStringBytes(entry.id) * 2 + retainedStringBytes(entry.title.title ?? '') * 2);
+  }
+  private write(entry: Entry, title: SenderTitle): void {
+    const old = entry.title;
+    entry.title = title;
+    if (!this.keep(entry)) entry.title = old;
   }
   private valid(f: Flight): boolean {
     return !this.closed && this.flight === f && !f.cancel.cancelled && this.scope === f.scope && this.lifetime === f.lifetime && this.lookup(f.entry.id) === f.entry;
   }
   private pump(): void {
     if (this.pumping || this.closed || !this.scope || this.flight) return;
-    const pending = (e: Entry) => !e.attempted && e.title.state !== 'ready';
-    const entry = [...this.detail.values()].find(pending) ?? (this.attempts < SENDER_TITLE_LIMIT
-      ? [...this.entries.values()].find(e => pending(e) && this.candidates.has(e.id)) : undefined);
+    const entry = [...this.detail, ...this.candidates].map(id => this.lookup(id)).find(e => e && !e.attempted && e.title.state !== 'ready'
+      && (this.detail.includes(e.id) || this.attempts < SENDER_TITLE_LIMIT));
     if (!entry) return;
     this.pumping = true;
-    entry.attempted = true; entry.title = { state: 'loading' }; if (this.entries.get(entry.id) === entry) this.attempts++;
+    entry.attempted = true; this.write(entry, { state: 'loading' });
+    if (this.history.has(entry.id)) this.attempts++;
     const f: Flight = { entry, scope: this.scope, lifetime: this.lifetime, cacheVersion: entry.cacheVersion, cancel: new Cancel() };
     this.flight = f;
     this.publish();
@@ -87,10 +92,10 @@ export class SenderTitles {
       if (!this.valid(f)) return;
       const result = await this.ops.threadGet(entry.id, { cancel: f.cancel });
       if (!this.valid(f) || entry.cacheVersion !== f.cacheVersion) return;
-      entry.title = result.ok && result.value.thread_id === entry.id && typeof result.value.title === 'string'
-        ? { state: 'ready', title: result.value.title } : { state: 'unresolved' };
+      this.write(entry, result.ok && result.value.thread_id === entry.id && typeof result.value.title === 'string'
+        ? { state: 'ready', title: result.value.title } : { state: 'unresolved' });
       this.publish();
-    }).catch(() => { if (this.valid(f) && entry.cacheVersion === f.cacheVersion) { entry.title = { state: 'unresolved' }; this.publish(); } }).finally(() => {
+    }).catch(() => { if (this.valid(f) && entry.cacheVersion === f.cacheVersion) { this.write(entry, { state: 'unresolved' }); this.publish(); } }).finally(() => {
       if (this.flight === f) this.flight = undefined;
       this.pump();
     });
@@ -98,8 +103,7 @@ export class SenderTitles {
   }
   private publish(): void {
     const visible = new Map<string, SenderTitle>();
-    for (const [id, entry] of this.entries) if (this.candidates.has(id)) visible.set(id, entry.title);
-    for (const [id, entry] of this.detail) visible.set(id, entry.title);
+    for (const id of this.candidates) { const entry = this.lookup(id); if (entry) visible.set(id, entry.title); }
     this.values.value = visible;
   }
 }

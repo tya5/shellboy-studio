@@ -34,7 +34,7 @@ export function Inbox({ model }: { model: AppModel }) {
   const visible = [...(human ? items : []).map(item => ({ ...item, recipient: "human", sender: undefined })), ...groups.flatMap(group => group.items)];
   const current = visible.find(p => p.id === picked) ?? visible.find(p => p.id === previous.current) ?? visible[0];
   const readOnly = current !== undefined && current.recipient !== "human";
-  const threadTitle = (id: string | null, sender?: string) => id ? model.rowById.value.get(id)?.summary.title ?? id : sender || t("inbox.unknownSender");
+  const threadTitle = (id: string | null, sender?: string) => id ? model.rowById.value.get(id)?.summary.title : sender || t("inbox.unknownSender");
   previous.current = current?.id;
   const held = model.pending.held?.() ?? [];
   const recovery = held.find(item => item.id === current?.id);
@@ -51,7 +51,7 @@ export function Inbox({ model }: { model: AppModel }) {
   const renderRow = (p: typeof visible[number]) => {
     const summary = p.threadId ? model.rowById.value.get(p.threadId)?.summary : undefined;
     const count = p.recipient === "human" ? summary?.awaiting_named_count : undefined;
-    const title = threadTitle(p.threadId, p.sender) + (count === undefined ? "" : ` (${formatCount({ count, exact: summary?.awaiting_named_count_exact !== false })})`);
+    const title = (threadTitle(p.threadId, p.sender) || t("inbox.titleUnavailable")) + (count === undefined ? "" : ` (${formatCount({ count, exact: summary?.awaiting_named_count_exact !== false })})`);
     return <QuestionItem key={p.id} title={title} age={clockAge(model.now, p.askedAt)} question={p.question} current={p.id === current?.id} onClick={() => setPicked(p.id)} />;
   };
   const others = STATUS_KEYS.filter((k) => k !== "awaiting" && (counts[k] ?? 0) > 0);
@@ -101,7 +101,7 @@ export function Inbox({ model }: { model: AppModel }) {
           <QuestionCard
             key={current.id}
             id={current.id}
-            heading={<RequestParties t={t} from={current.threadId ? { kind: "thread", id: current.threadId, title: threadTitle(current.threadId) } : { kind: "name", name: threadTitle(null, current.sender) }} to={{ kind: "name", name: current.recipient }} />}
+            heading={<RequestParties t={t} from={current.threadId ? { kind: "thread", id: current.threadId, title: threadTitle(current.threadId) } : { kind: "name", name: current.sender || t("inbox.unknownSender") }} to={{ kind: "name", name: current.recipient }} />}
             label={readOnly ? undefined : t("inbox.waitingLabel")}
             waitingWord={readOnly ? undefined : statusLabel(t, "awaiting")}
             readOnlyNote={readOnly ? t("inbox.answeredOutside") : undefined}
