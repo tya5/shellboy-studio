@@ -38,3 +38,7 @@ retains at most 1,000 rows (shared with the Thread list) to bound memory and
 change-hint refresh work. An incomplete cut reports unloaded detail as such.
 
 Align row action icons with the 24px section-band chevron column. Sidebar rows reserve the full 44px touch target in normal flow and reduce the end inset by half the difference to keep the icon centered on the same axis. See patterns/thread-list.md; this is not a list-level control.
+
+When a panel row has a leading icon and one title line, center the icon on
+the title's capital height. Title-plus-command rows keep their existing
+alignment: the icon centers on the text block, and neither line is trimmed.
