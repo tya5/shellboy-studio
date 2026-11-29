@@ -30,7 +30,7 @@ The desktop app opens your default browser and signs in locally. It attaches to 
 
 ### Schedules and services
 
-Open **Thread panel > Activity**. **Running** shows active work; **Schedules** and **Services** show existing definitions for this Thread (Core allows at most 64 combined). On a phone open the **Thread panel** sheet and select the **Activity** tab. Open a row for timing, command, working directory, and latest output, then go Back to **Activity**. The schedule switch controls future runs. **Remove schedule** asks for confirmation and stops the shell if it is running. For a service use **Start** or **Stop**; services have no next run time. A completed one-shot leaves the schedule list, but its shell execution remains in the Thread history.
+Open **Thread panel > Activity**. **Running** shows active work; **Schedules** and **Services** show existing definitions for this Thread (Core allows at most 64 combined). On a phone open the **Thread panel** sheet and select the **Activity** tab. Open a row for timing, command, working directory, and latest output, then go Back to **Activity**. A schedule row shows its next run and whether it is **On** or **Off**. Open the row’s **⋮** menu and choose **Turn on** or **Turn off** to control future runs. **Remove schedule** asks for confirmation and stops the shell if it is running. For a service use **Start** or **Stop**; services have no next run time. A completed one-shot leaves the schedule list, but its shell execution remains in the Thread history.
 
 Context commands are experimental. The **Context commands** group appears after **Schedules** in **Activity**, including in the phone sheet. It shows **None** if the Thread has no saved commands. Open a row to read the saved command and timeout. This panel cannot run or edit Context commands.
 
@@ -205,7 +205,7 @@ If Studio cannot reach Core, check that Core is running under the same OS accoun
 
 ### スケジュールとサービス
 
-**スレッドパネル > 動作** を開きます。**実行中** に現在の作業が、**スケジュール** と **サービス** にこのスレッドの登録内容が表示されます（Core の上限は合計64件）。スマホでは **スレッドパネル** のシートを開き、**動作** タブを選びます。行を開くと実行時刻、コマンド、作業ディレクトリ、直近の出力を確認でき、**動作** に戻れます。スイッチでスケジュールの今後の実行を切り替えます。**スケジュールを削除** は確認が必要で、実行中のシェルも停止します。サービスには次回実行時刻がなく、**開始** と **停止** で操作します。一回限りのスケジュールは完了すると一覧から消えますが、シェルの実行結果はスレッドの履歴に残ります。
+**スレッドパネル > 動作** を開きます。**実行中** に現在の作業が、**スケジュール** と **サービス** にこのスレッドの登録内容が表示されます（Core の上限は合計64件）。スマホでは **スレッドパネル** のシートを開き、**動作** タブを選びます。行を開くと実行時刻、コマンド、作業ディレクトリ、直近の出力を確認でき、**動作** に戻れます。スケジュールの行には次回実行時刻と **オン** または **オフ** が表示されます。行の **⋮** メニューで **オンにする** または **オフにする** を選ぶと、今後の実行を切り替えられます。**スケジュールを削除** は確認が必要で、実行中のシェルも停止します。サービスには次回実行時刻がなく、**開始** と **停止** で操作します。一回限りのスケジュールは完了すると一覧から消えますが、シェルの実行結果はスレッドの履歴に残ります。
 
 コンテキストコマンドは実験的な機能です。**動作** の **スケジュール** の次に **コンテキストコマンド** が表示されます。スマホのシートでも同じです。保存済みのコマンドがない場合は **なし** と表示されます。行を開くと保存済みのコマンドとタイムアウトを確認できます。このパネルではコマンドの実行や編集はできません。
 
