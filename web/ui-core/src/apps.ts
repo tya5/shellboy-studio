@@ -115,7 +115,7 @@ export class AppsModel {
   private calls = new Map<string, { cancel: Cancel; count: number }>();
 
   constructor(private readonly ops: Operations, private readonly data: ShellboyData) {
-    this.catalogue = new PageRun(data, page => page.cursor ?? "", "App catalogue continuation did not advance", { dropCursorOnFailedReplacement: true });
+    this.catalogue = new PageRun(data, page => page.cursor ?? "", "App catalogue continuation did not advance");
   }
 
   leaveCatalogue(): void {

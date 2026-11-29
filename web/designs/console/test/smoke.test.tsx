@@ -1743,7 +1743,7 @@ describe("Apps", () => {
     await act(async () => { hint(); await settle(t, db); });
     expect(links()).toEqual(["#/apps/b", "#/apps/a"]);
     expect(text(el)).toContain("Could not refresh");
-    expect(showsMore()).toBeUndefined();
+    expect(showsMore()?.disabled).toBe(false);
     refuseReplacement = false;
     await act(async () => { hint(); await settle(t, db); });
     expect(links()).toEqual(["#/apps/a", "#/apps/c"]);

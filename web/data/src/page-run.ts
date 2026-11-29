@@ -18,7 +18,7 @@ export class PageRun<T, H = never> {
   readonly state: ReadonlySignal<Section<T, H>> = this.stateSignal;
   private session?: Session<T, H>;
 
-  constructor(private readonly data: ShellboyData, private readonly key: (row: T) => string | number, private readonly invalidContinuation: string, private readonly options: { dropCursorOnFailedReplacement?: boolean } = {}) {}
+  constructor(private readonly data: ShellboyData, private readonly key: (row: T) => string | number, private readonly invalidContinuation: string) {}
 
   observe(hints: HintSource, load: Load<T, H>): () => void {
     this.close();
@@ -93,11 +93,9 @@ export class PageRun<T, H = never> {
     let readPages = 0;
     const pages = intent === undefined || intent === "reconcile" ? session.pages : 1;
     const fail = (error: OpError, invalidateCursor: boolean) => {
-      invalidateCursor ||= appendCursor === undefined && !!this.options.dropCursorOnFailedReplacement;
       this.stateSignal.value = { ...previous, cursor: invalidateCursor ? undefined : previous.cursor, complete: false, loading: false, loadingMore: false, refreshing: false, error };
       lease.close();
     };
-    let settled = false;
     try {
       for (let i = 0; i < pages; i++) {
         if (cursor !== undefined) cursors.add(cursor);
@@ -127,15 +125,13 @@ export class PageRun<T, H = never> {
       session.displayed.push(lease);
       this.stateSignal.value = { items, header, loading: false, loadingMore: false, refreshing: false, loaded: true, cursor, complete: cursor === undefined };
       for (const old of replaced) old.close();
-      settled = true;
     } finally {
       off();
       if (!session.displayed.includes(lease)) lease.close();
       if (current()) {
         session.read = undefined;
-        // A cancelled replacement has no new cut. After a successful one,
-        // serve the explicit continuation before processing coalesced hints.
-        if (session.explicit && (settled || !session.queued || session.explicit.intent !== "more")) {
+        // A queued action uses the cut that survived this read, before any hint.
+        if (session.explicit) {
           const { intent, done } = session.explicit;
           session.explicit = undefined;
           void this.read(intent).finally(done);
