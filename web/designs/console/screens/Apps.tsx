@@ -84,7 +84,9 @@ function AppList({ context }: { context: DesignContext }) {
               name={a.name}
               href={formatRoute({ view: "apps", appName: a.name })}
               openLabel={t("apps.open")}
-              note={list.thread === undefined && a.threadTitle !== undefined ? t("apps.bound", { title: a.threadTitle }) : a.thread ? boundNote(a.thread) : t("apps.unbound")}
+              note={list.thread === undefined
+                ? (a.threadTitle === undefined ? null : t("apps.bound", { title: a.threadTitle }))
+                : a.thread ? boundNote(a.thread) : t("apps.unbound")}
             ><AppNames name={a.name} names={a.instances} /></AppCard>
           ))}
         </div>
