@@ -1,7 +1,7 @@
 // Screen logic of Analytics, Resources and Settings: which owner reads run, and when. Reads run on
 // opening a view or on request, never per render, and each has a stated bound.
 import { batch, computed, effect, signal, type Signal } from "@preact/signals-core";
-import { Cancel, lostConnection, memoryReadIssue, type MemoryFacts, type ModelListResult, type Operations, type OpError, type Outcome, type ReadOptions } from "../../data/src";
+import { Cancel, lostConnection, memoryReadIssue, type MemoryFacts, type ModelListResult, type Operations, type OpError, type Outcome, type OwnerState, type ReadOptions } from "../../data/src";
 import {
   addCoverage,
   EMPTY_COVERAGE,
@@ -202,7 +202,7 @@ type ReaderKey = number | string;
 type ReadSource<T> = { state: Signal<T>; reset(): void; pause?(): void; resume?(): void };
 
 /** The current key is checked by the view too, before route reconciliation can run. */
-class EpochReader<T extends { status: WalkStatus; error: OpError | undefined }, S extends ReadSource<T>> {
+class EpochReader<T extends { status: WalkStatus }, S extends ReadSource<T>> {
   private readonly active = signal(false);
   private readonly read = signal<{ forKey: ReaderKey; source: S } | undefined>(undefined);
   private readonly current = computed(() => {
@@ -218,7 +218,7 @@ class EpochReader<T extends { status: WalkStatus; error: OpError | undefined }, 
     const read = this.read.peek();
     const key = this.key();
     const state = read?.source.state.peek();
-    if (read && (read.forKey !== key || (!active && state?.status === "loading" && !read.source.pause) || lostConnection(state?.error))) {
+    if (read && (read.forKey !== key || (!active && state?.status === "loading" && !read.source.pause))) {
       this.read.value = undefined;
       read.source.reset();
     }
@@ -368,15 +368,12 @@ export class Insights {
   readonly byThread: UsageReader;
   private readonly bucketPanel = signal<BucketPanel | undefined>(undefined);
   readonly bucketDrilldown = computed(() => this.bucketPanel.value);
-  private readonly ownerScope = signal<{ owner: string | undefined; hint: number } | undefined>(undefined);
+  private readonly ownerScope = signal<{ publication: Extract<OwnerState, { state: "connected" }>; hint: number } | undefined>(undefined);
   private readonly drilldownThread = signal<string | undefined>(undefined);
   private readonly disposeDrilldown: () => void;
   private readonly compactionThread = signal<string | undefined>(undefined);
   private readonly compactionRead: EpochReader<CompactionRows, ReadSource<CompactionRows>>;
-  readonly compaction = computed(() => {
-    const rows = this.compactionRead.state.value;
-    return { ...rows, threadId: this.compactionThread.value, loading: rows.status === "loading" };
-  });
+  readonly compaction = computed(() => ({ ...this.compactionRead.state.value, threadId: this.compactionThread.value }));
 
   readonly memory: Signal<ReadState<MemoryFacts>> = signal(nothing);
   readonly storage: Signal<ReadState<StorageFacts>> = signal(nothing);
@@ -407,12 +404,12 @@ export class Insights {
       return thread === undefined ? undefined : `${epoch()}:${thread}`;
     }, emptyCompaction, () => this.readCompaction(this.compactionThread.peek()!, this.sel.peek()));
     this.disposeDrilldown = effect(() => {
-      const owner = this.ownerScope.value;
+      const owner = this.ownerScope.value?.publication.info.instance_id;
       const epoch = this.epoch.value;
       const admitted = this.rolling.admitted.value;
       const key = this.rolling.selectedKey.value;
       const threadId = this.drilldownThread.value;
-      if (!owner?.owner || !key) {
+      if (!owner || !key) {
         this.clearBucketThreads();
         this.drilldownThread.value = undefined;
         return;
@@ -421,13 +418,13 @@ export class Insights {
       const target = hour && admitted ? { epoch, bounds: { since: hour.since, until: hour.until, zone: admitted.zone } } : undefined;
       const prior = this.bucketPanel.peek();
       const old = prior?.key.admitted;
-      const same = prior?.key.owner === owner.owner && prior.key.bucket === key && prior.key.threadId === threadId &&
+      const same = prior?.key.owner === owner && prior.key.bucket === key && prior.key.threadId === threadId &&
         old?.epoch === target?.epoch && old?.bounds.since === target?.bounds.since &&
         old?.bounds.until === target?.bounds.until && old?.bounds.zone === target?.bounds.zone;
       if (same) return;
       this.cancelBucketRead(prior);
       const next: BucketPanel = {
-        key: { bucket: key, owner: owner.owner, threadId, admitted: target },
+        key: { bucket: key, owner, threadId, admitted: target },
         displayed: undefined,
         attempt: { state: "idle" },
       };
@@ -514,13 +511,13 @@ export class Insights {
     return new UsageWalk(this.ops, "model", () => period, threadId);
   }
 
-  /** The period owner observes data freshness regardless of which section is open. */
-  observePeriodOwner(owner: string | undefined, hint: number): void {
+  /** Each published owner view starts a new read lifetime, even with the same instance ID. */
+  observePeriodOwner(publication: Extract<OwnerState, { state: "connected" }>, hint: number): void {
     const prior = this.ownerScope.peek();
-    if (prior && prior.owner === owner && prior.hint === hint) return;
+    if (prior?.publication === publication && prior.hint === hint) return;
     batch(() => {
-      this.ownerScope.value = { owner, hint };
-      if (prior?.owner !== owner) this.rolling.clearSelection();
+      this.ownerScope.value = { publication, hint };
+      if (prior?.publication.info.instance_id !== publication.info.instance_id) this.rolling.clearSelection();
       if (prior) this.refreshUsage();
     });
   }
