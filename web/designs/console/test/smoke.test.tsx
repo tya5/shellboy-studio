@@ -940,7 +940,7 @@ describe("Recorded usage (#118)", () => {
   it("uses the selected rolling range for usage sections and hides period controls in Storage", async () => {
     let clock = Date.parse("2026-11-07T10:20:00Z");
     for (const section of ["overview", "tokens", "threads", "compaction", "storage"] as const) {
-      const r = await fixtureModel({ route: "analytics", section, nowMs: () => clock });
+      const r = await fixtureModel({ route: "analytics", section, nowMs: () => clock, distinctRangeUsage: section === "overview" });
       try {
         const el = draw(r.model);
         if (section === "storage") {
@@ -959,18 +959,8 @@ describe("Recorded usage (#118)", () => {
           const rollingArgs = call?.args as { since: string; until: string } | undefined;
           expect(rollingArgs).toBeDefined();
           expect(Date.parse(rollingArgs!.until) - Date.parse(rollingArgs!.since)).toBe(86_400_000);
-          const dailyDisclosure = section === "tokens" ? el.querySelector("details") as HTMLDetailsElement | null : null;
-          if (dailyDisclosure) dailyDisclosure.open = true;
-          const rollingTable = dailyDisclosure?.querySelector("table");
-          const rollingTotal = rollingTable?.textContent;
           act(() => choose(el, r.model.t.value("analytics.days", { n: "7" }))!.click());
           await settle(r.t, r.db);
-          if (section === "tokens") {
-            const sevenDayTotal = dailyDisclosure?.querySelector("table")?.textContent;
-            expect(rollingTotal).toContain("1k");
-            expect(rollingTotal).not.toContain("1,000,000");
-            expect(sevenDayTotal).toContain("750k");
-          }
           const selectedArgs = r.t.calls("usage.get").at(-1)?.args as { since: string; until: string };
           expect(Date.parse(selectedArgs.until) - Date.parse(selectedArgs.since)).toBeGreaterThan(6 * 86_400_000);
           expect(Date.parse(selectedArgs.until) - Date.parse(selectedArgs.since)).toBeLessThanOrEqual(7 * 86_400_000);
@@ -981,16 +971,34 @@ describe("Recorded usage (#118)", () => {
           const overviewRange = overviewRead?.args as { since: string; until: string } | undefined;
           expect(overviewRange).toBeDefined();
           expect(Date.parse(overviewRange!.until) - Date.parse(overviewRange!.since)).toBe(86_400_000);
-          clock += 60 * 60_000;
-          r.t.push({ t: "resync" });
-          await settle(r.t, r.db);
-          const refreshedOverview = [...r.t.calls("usage.get")].reverse().find(c => (c.args as { group_by?: string }).group_by === "hour");
-          const hintRange = refreshedOverview?.args as { since: string; until: string } | undefined;
-          expect(hintRange?.until).not.toBe(overviewRange!.until);
           r.model.applyRoute({ view: "analytics", section: "tokens" });
           await settle(r.t, r.db);
           const tokensRead = [...r.t.calls("usage.get")].reverse().find(c => (c.args as { group_by?: string }).group_by === "day");
-          expect(tokensRead?.args).toMatchObject({ since: hintRange!.since, until: hintRange!.until });
+          expect(tokensRead?.args).toMatchObject({ since: overviewRange!.since, until: overviewRange!.until });
+          const dailyChart = [...el.querySelectorAll("figure")].find(figure => figure.querySelector("h3")?.textContent === r.model.t.value("chart.daily"));
+          const dailyDisclosure = dailyChart?.querySelector("details") as HTMLDetailsElement | undefined;
+          expect(dailyDisclosure).toBeDefined();
+          dailyDisclosure!.open = true;
+          const valueTable = () => dailyDisclosure!.querySelector("table")?.textContent ?? "";
+          expect(valueTable()).not.toContain("2026-11-05");
+          act(() => choose(el, r.model.t.value("analytics.days", { n: "7" }))!.click());
+          await settle(r.t, r.db);
+          expect(valueTable()).toContain("2026-11-05");
+          expect(valueTable()).toContain("750k");
+          act(() => choose(el, r.model.t.value("analytics.hours24"))!.click());
+          await settle(r.t, r.db);
+          expect(valueTable()).not.toContain("2026-11-05");
+          clock += 60 * 60_000;
+          r.t.push({ t: "resync" });
+          await settle(r.t, r.db);
+          const hintedTokensRead = [...r.t.calls("usage.get")].reverse().find(c => (c.args as { group_by?: string }).group_by === "day");
+          const hintRange = hintedTokensRead?.args as { since: string; until: string } | undefined;
+          expect(hintRange?.until).not.toBe(overviewRange!.until);
+          expect(valueTable()).toContain("2k");
+          r.model.applyRoute({ view: "analytics", section: "overview" });
+          await settle(r.t, r.db);
+          const refreshedOverview = [...r.t.calls("usage.get")].reverse().find(c => (c.args as { group_by?: string }).group_by === "hour");
+          expect(refreshedOverview?.args).toMatchObject({ since: hintRange!.since, until: hintRange!.until });
         }
       } finally { dispose(r); }
     }

@@ -612,17 +612,17 @@ export class AppModel {
           this.embedding.leave();
         }
         const connected = this.connection.value === "connected";
+        const owner = this.data.owner.value;
+        const hint = this.data.listHint.value;
+        const reachable = connected && owner.state === "connected";
+        const instance = reachable ? owner.info.instance_id ?? undefined : undefined;
+        this.insights.observePeriodOwner(reachable ? instance ?? "connected" : undefined, hint);
         const rolling = route.view === "analytics" && analyticsSection(route) === "overview" && this.insights.rolling.enabled.value;
         if (rolling) {
-          const owner = this.data.owner.value;
-          const hint = this.data.listHint.value;
           this.insights.showing("rolling-overview");
-          const reachable = connected && owner.state === "connected";
-          const instance = reachable ? owner.info.instance_id ?? undefined : undefined;
-          this.insights.observeRollingOwner(reachable ? instance ?? "connected" : undefined, hint, instance);
+          this.insights.observeRollingReader(reachable ? instance ?? "connected" : undefined, hint, instance);
           return;
         }
-        this.insights.observeRollingOwner(undefined, 0, undefined);
         if (!connected) return;
         const threadId = this.selectedId.value;
         if (route.view === "analytics") this.insights.ensureAnalytics(analyticsSection(route), threadId);
