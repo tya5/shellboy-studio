@@ -7,6 +7,7 @@ import { expect, it, vi } from 'vitest';
 import { fixtureModel, settle } from '../../../ui-core/test/fixture';
 import { loadPrefs } from '../../../ui-core/src/prefs';
 import { App } from '../screens/App';
+import { namedInput, selectProvider } from './setup-controls';
 import { Setup } from '../screens/Setup';
 import { Conversation } from '../screens/Conversation';
 
@@ -41,6 +42,54 @@ it('opens the shared model setup from the normal Console entry when the owner ha
   });
 });
 
+it('tests a masked key on the same screen and writes only after Save', async () => {
+  const writes: string[] = [];
+  const key = 'synthetic-studio-key';
+  const f = await fixtureModel({ route: 'setup', capabilities: ['connection.setup'], configure(db) {
+    const other = db.answer.bind(db);
+    db.answer = call => {
+      switch (call.command) {
+        case 'config.get': return { ok: true, result: { file: { present: false, valid: true, content_hash: 'fresh', values: {} } } };
+        case 'connection.test': return { ok: true, result: { ok: true, http_status: 200, models: ['fixture/model'] } };
+        case 'config.set':
+          writes.push(call.command);
+          expect(JSON.stringify(call.args)).not.toContain(key);
+          return { ok: true, result: { written: true, changes: [], restart_required: false } };
+        case 'credentials.set':
+          writes.push(call.command);
+          expect(JSON.stringify(call.args)).toContain(key);
+          return { ok: true, result: { connection: 'custom', stored: true, replaced: false } };
+        default: return other(call);
+      }
+    };
+  } });
+  await mounted(f, 'setup', async (host, step) => {
+    expect(button(host, 'Test connection')?.disabled).toBe(true);
+    expect(namedInput(host, 'Or type a model ID')).toBeNull();
+    await step(() => selectProvider(host, 'other'));
+    const address = namedInput(host, 'Address')!;
+    const credential = namedInput(host, 'API key')!;
+    expect(credential.type).toBe('password');
+    await step(() => {
+      input(address, 'https://models.example.test/v1');
+      input(credential, key);
+    });
+    expect(button(host, 'Test connection').disabled).toBe(false);
+    await step(() => button(host, 'Test connection').click());
+    expect(writes).toEqual([]);
+    expect(f.t.calls('message.send')).toEqual([]);
+    expect(namedInput(host, 'Address')?.value).toBe('https://models.example.test/v1');
+    expect(namedInput(host, 'API key')).toBeNull();
+    expect(button(host, 'Save and use this connection').disabled).toBe(true);
+    await step(() => input(namedInput(host, 'Or type a model ID')!, 'fixture/model'));
+    expect(writes).toEqual([]);
+    await step(() => button(host, 'Save and use this connection').click());
+    expect(writes).toEqual(['config.set', 'credentials.set']);
+    expect(f.t.calls('message.send')).toEqual([]);
+    expect(host.textContent).toContain('fixture/model');
+  });
+});
+
 it.each([404, 405, 200, 401, 204])('catalog HTTP %s only permits manual model save when the route is absent', async status => {
   const keepDefault = status === 204;
   const f = await fixtureModel({ route: 'setup', capabilities: ['connection.setup'], configure(db) {
@@ -56,11 +105,11 @@ it.each([404, 405, 200, 401, 204])('catalog HTTP %s only permits manual model sa
     };
   } });
   await mounted(f, 'setup', async (host, step) => {
-    await step(() => { [...host.querySelectorAll('button, label')].find(el => el.textContent?.includes('LiteLLM proxy'))?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await step(() => selectProvider(host, 'litellm'));
     const address = host.querySelector<HTMLInputElement>('input[placeholder="https://"]')!;
     await step(() => { input(address, 'https://proxy.example.test/v1'); input(host.querySelector('input[type="password"]')!, 'fixture-key'); });
     await step(() => button(host, 'Test connection').click());
-    const model = host.querySelector<HTMLInputElement>('input[aria-label="Or type a model ID"]');
+    const model = namedInput(host, 'Or type a model ID');
     if (status === 401) {
       expect(model).toBeNull();
       expect(f.t.calls('config.set')).toHaveLength(0);
@@ -71,7 +120,7 @@ it.each([404, 405, 200, 401, 204])('catalog HTTP %s only permits manual model sa
       const toggle = host.querySelector<HTMLInputElement>('input[type=checkbox]')!;
       await step(() => toggle.click());
       await step(() => toggle.click());
-      expect(host.querySelector('input[aria-label="Or type a model ID"]')).toBeNull();
+      expect(namedInput(host, 'Or type a model ID')).toBeNull();
       const save = button(host, 'Save and use this connection');
       await step(() => save.click());
       expect(f.t.calls('config.set')).toHaveLength(1);
