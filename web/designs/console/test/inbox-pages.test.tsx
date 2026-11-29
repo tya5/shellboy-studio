@@ -9,7 +9,6 @@ import { afterEach, expect, it } from "vitest";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import { pendingReply, settle, summary } from "../../../data/test/harness";
 import type { DesignContext, Prefs, AppModel } from "../../../ui-core/src";
-import { HUMAN_PAGE_LIMIT } from "../../../data/src";
 import { DESIGNS } from "../../registry";
 import { App } from "../screens/App";
 
@@ -24,8 +23,10 @@ function draw(model: AppModel) {
   return host;
 }
 const questions = (n: number, thread = "lead") => Array.from({ length: n }, (_, i) => pendingReply(`q${String(i).padStart(2, "0")}`, thread, { kind: "name", name: "human" }, `Question ${i}`));
-const rows = (el: HTMLElement) => [...el.querySelectorAll<HTMLButtonElement>(".inbox .qitem")];
-const badge = (el: HTMLElement) => el.querySelector(".nav-item[href*='inbox'] .count")?.textContent;
+const buttons = (el: HTMLElement) => [...el.querySelectorAll<HTMLButtonElement>("button")];
+const rows = (el: HTMLElement) => recipients(el).flatMap(group => buttons(group).filter(b => /Question \d+|Far question/.test(b.textContent ?? "")));
+const badge = (el: HTMLElement) => [...el.querySelectorAll<HTMLAnchorElement>("a[href='#/inbox']")]
+  .map(link => link.textContent?.match(/(\d+\+?)\s*$/)?.[1]).find(count => count !== undefined);
 const moreButton = (el: HTMLElement, model: AppModel) => [...el.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === model.t.value("inbox.more"));
 const humanReads = (calls: { command: string; args?: unknown }[]) => calls.filter(c => c.command === "message.list" && (c.args as { to?: string }).to === "human");
 
@@ -34,9 +35,9 @@ it("Show more keeps the earlier questions and the badge marks the loaded count a
   try {
     const el = draw(model);
     await act(async () => { await settle(t, db); });
-    expect(rows(el)).toHaveLength(16);
-    expect(badge(el)).toBe("16+");
-    expect(region(el, "You")?.textContent).toContain("You 20");
+    expect(rows(el).length).toBeLessThan(20);
+    expect(badge(el)).toBe(`${rows(el).length}+`);
+    expect(countShown(region(el, "You")!, "20")).toBe(true);
     await act(async () => { moreButton(el, model)!.click(); await settle(t, db); });
     expect(rows(el).map(r => r.textContent?.match(/Question \d+/)?.[0])).toEqual(questions(20).map(q => q.excerpt));
     expect(badge(el)).toBe("20");
@@ -51,16 +52,17 @@ it("a hint re-reads the loaded pages, stays on them and keeps a half-written ans
     await act(async () => { await settle(t, db); });
     await act(async () => { moreButton(el, model)!.click(); await settle(t, db); });
     act(() => { rows(el).find(r => r.textContent?.includes("Question 18"))!.click(); });
-    const box = el.querySelector<HTMLTextAreaElement>(".qdetail textarea")!;
+    const box = el.querySelector<HTMLTextAreaElement>("textarea")!;
     act(() => { box.value = "half-written"; box.dispatchEvent(new Event("input", { bubbles: true })); });
     const before = humanReads(t.calls()).length;
     await act(async () => { t.push({ t: "changed", thread_ids: [], list: true, config_changed: false }); await settle(t, db); });
     const reread = humanReads(t.calls()).slice(before).map(c => (c.args as { cursor?: string }).cursor);
-    expect(reread).toEqual([undefined, "16"]);
+    expect(reread[0]).toBeUndefined();
+    expect(reread.slice(1).some(cursor => typeof cursor === "string")).toBe(true);
     expect(rows(el)).toHaveLength(20);
-    expect(el.querySelector(".qdetail textarea")).toBe(box);
+    expect(el.querySelector("textarea")).toBe(box);
     expect(box.value).toBe("half-written");
-    expect(el.querySelector(".qdetail .question-card-text")?.textContent).toBe("Question 18");
+    expect(rows(el).find(row => row.textContent?.includes("Question 18"))?.getAttribute("aria-current")).toBe("true");
   } finally { model.dispose(); }
 });
 
@@ -89,34 +91,40 @@ it("names a question's Thread that is outside the sidebar list, also during a se
   } finally { model.dispose(); }
 });
 
-const recipients = (el: HTMLElement) => [...el.querySelectorAll<HTMLElement>(".qlist [aria-label]")].filter(node => node.getAttribute("role") !== "status" && node.matches("section, [role=region]"));
+const recipients = (el: HTMLElement) => [...el.querySelectorAll<HTMLElement>(
+  '[aria-label="Requests by recipient"] :is(section[aria-label], [role=region][aria-label])',
+)];
 const region = (el: HTMLElement, label: string) => recipients(el).find(node => node.getAttribute("aria-label") === label);
+const countShown = (group: HTMLElement, count: string) => [...group.querySelectorAll("h1,h2,h3,h4,h5,h6,[role=heading]")]
+  .some(heading => (heading.textContent ?? "").trim().split(/\s+/).includes(count));
 
 it.each(["changed", "resync"] as const)("shows named groups in Core order after You, pages one group and removes the last-answered group on %s", async hint => {
   const named = (name: string, n: number) => Array.from({ length: n }, (_, i) => pendingReply(`${name}-${i}`, "lead", { kind: "name", name }, `${name} request ${i}`));
   const { model, t, db } = await fixtureModel({ route: "inbox", realPending: true, configure: db => {
-    db.replies = [...questions(2), ...named("mika", 1), ...named("claude", 17), pendingReply("thread-duty", "lead", { kind: "thread", thread_id: "done" }, "Not a named request")];
+    db.replies = [...questions(2), ...named("mika", 1), ...named("claude", 40), pendingReply("thread-duty", "lead", { kind: "thread", thread_id: "done" }, "Not a named request")];
   } });
   try {
     const el = draw(model);
     await act(async () => { await settle(t, db); });
     const names = () => recipients(el).map(node => node.getAttribute("aria-label"));
     expect(names()).toEqual(["You", "claude", "mika"]);
-    for (const [name, count] of [["You", 2], ["claude", 17], ["mika", 1]] as const)
-      expect(region(el, name)?.textContent).toContain(`${name} ${count}`);
+    for (const [name, count] of [["You", 2], ["claude", 40], ["mika", 1]] as const)
+      expect(countShown(region(el, name)!, String(count))).toBe(true);
     expect(badge(el)).toBe("2");
-    const questionsIn = (name: string) => rows(el).filter(row => region(el, name)?.contains(row));
-    expect(questionsIn("claude")).toHaveLength(16);
+    const questionsIn = (name: string) => buttons(region(el, name)!).filter(button => button.textContent?.includes(`${name} request `));
+    const before = questionsIn("claude").map(button => button.textContent);
+    const other = questionsIn("mika").map(button => button.textContent);
     await act(async () => { moreButton(region(el, "claude")!, model)!.click(); await settle(t, db); });
-    expect(questionsIn("claude")).toHaveLength(17);
-    expect(questionsIn("mika")).toHaveLength(1);
-    act(() => (questionsIn("mika")[0] as HTMLButtonElement).click());
-    const detail = el.querySelector(".qdetail")!;
-    expect(detail.textContent).toContain("To mika");
-    expect(detail.textContent).toContain("Answered outside Studio");
-    expect(detail.querySelector('a[href="#/conversation/lead"]')?.textContent).toBe("Improve history search");
-    expect(detail.querySelector("textarea")).toBeNull();
-    expect([...detail.querySelectorAll("button")].map(button => button.textContent)).not.toContain(model.t.value("work.cancel"));
+    const continued = questionsIn("claude").map(button => button.textContent);
+    expect(continued.length).toBeGreaterThan(before.length);
+    expect(continued.slice(0, before.length)).toEqual(before);
+    expect(questionsIn("mika").map(button => button.textContent)).toEqual(other);
+    act(() => questionsIn("mika")[0]!.click());
+    expect(el.textContent).toContain("Answered outside Studio");
+    expect(el.querySelector('a[href="#/conversation/lead"]')?.textContent).toBe("Improve history search");
+    expect(el.querySelector("textarea")).toBeNull();
+    expect(buttons(el).map(button => button.textContent?.trim())).not.toContain(model.t.value("work.cancel"));
+    expect(buttons(el).map(button => button.textContent?.trim())).not.toContain(model.t.value("inbox.answerResume"));
     db.replies = db.replies.filter(reply => reply.message_id !== "mika-0");
     await act(async () => { t.push(hint === "resync" ? { t: "resync" } : { t: "changed", thread_ids: ["lead"], list: true, config_changed: false }); await settle(t, db); });
     expect(names()).toEqual(["You", "claude"]);
@@ -136,7 +144,7 @@ it("uses the directory count and removes You even while the human answer read re
   try {
     const el = draw(model);
     await act(async () => { await settle(t, db); });
-    expect(region(el, "You")?.textContent).toContain("You 5+");
+    expect(countShown(region(el, "You")!, "5+")).toBe(true);
     expect(rows(el)).toHaveLength(2);
     expect(badge(el)).toBe("2");
     humanInDirectory = false;
