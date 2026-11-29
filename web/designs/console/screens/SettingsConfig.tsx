@@ -213,12 +213,16 @@ function ConnectionActions({ model, name }: { model: AppModel; name: string }) {
   </>;
 }
 
-/** Configuration read status; field controls save directly. */
-export function ConfigPanel({ model }: { model: AppModel }) {
+/** Select the first-read status or the settled configuration content. */
+export function ConfigPanel({ model, children }: { model: AppModel; children: ComponentChildren }) {
   const t = model.t.value;
-  if (!model.data.capabilities.value.includes(CAPABILITY_CONFIG)) return <Notice><Rich text={t("config.unavailable")} /></Notice>;
+  const supported = model.data.capabilities.value.includes(CAPABILITY_CONFIG);
   const read = model.config.read.value;
   const facts = read.value;
-  if (read.loading && !facts && !read.error) return <p class="muted" role="status">{t("common.loading")}</p>;
-  return <>{read.error ? <Notice tone="bad">{t("config.readonlyError")}</Notice> : null}{facts && !facts.file.valid ? <Notice tone="bad">{t("config.invalid", { error: facts.file.error ?? "" })}</Notice> : null}</>;
+  if (supported && read.loading && !facts && !read.error) return <p class="muted" role="status">{t("common.loading")}</p>;
+  return <>
+    {!supported ? <Notice><Rich text={t("config.unavailable")} /></Notice> : read.error ? <Notice tone="bad">{t("config.readonlyError")}</Notice> : null}
+    {supported && facts && !facts.file.valid ? <Notice tone="bad">{t("config.invalid", { error: facts.file.error ?? "" })}</Notice> : null}
+    {children}
+  </>;
 }
