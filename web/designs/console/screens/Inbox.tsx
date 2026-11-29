@@ -31,7 +31,7 @@ export function Inbox({ model }: { model: AppModel }) {
   const [busy, setBusy] = useState<string>();
   const running = useRef<string | undefined>(undefined);
   const previous = useRef<string | undefined>(undefined);
-  const visible = [...items.map(item => ({ ...item, recipient: "human", sender: undefined })), ...groups.flatMap(group => group.items)];
+  const visible = [...(human ? items : []).map(item => ({ ...item, recipient: "human", sender: undefined })), ...groups.flatMap(group => group.items)];
   const current = visible.find(p => p.id === picked) ?? visible.find(p => p.id === previous.current) ?? visible[0];
   const readOnly = current !== undefined && current.recipient !== "human";
   const threadTitle = (id: string | null, sender?: string) => id ? model.rowById.value.get(id)?.summary.title ?? id : sender || t("inbox.unknownSender");
@@ -61,7 +61,7 @@ export function Inbox({ model }: { model: AppModel }) {
       <div class="qlist">
         {!directory.loaded && directory.loading ? <p class="muted caption" role="status">{t("inbox.loadingRecipients")}</p> : null}
         {directory.error ? <p role="alert">{t(directory.loaded ? "inbox.refreshFailed" : "inbox.recipientsFailed")}</p> : null}
-        {human || items.length ? <Section title={t("inbox.recipientYou")} count={formatCount(human?.pending ?? model.pendingCount.value)}>
+        {human ? <Section title={t("inbox.recipientYou")} count={formatCount(human.pending)}>
           {visible.filter(p => p.recipient === "human").map(renderRow)}
           {model.pending.loading?.value && !model.pending.loaded?.value && !model.pending.error?.value ? <p class="muted caption" role="status">{t("inbox.loadingQuestions")}</p> : null}
 

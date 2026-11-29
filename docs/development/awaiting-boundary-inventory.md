@@ -1,4 +1,4 @@
-# Awaiting You Refresh Boundaries (ADR-AW1 / ADR-R1)
+# Requests by Recipient Refresh Boundaries (ADR-AW1 / ADR-R1)
 
 Scope: the HumanInbox in `web/data/src/human-inbox.ts`, its existing Inbox
 UI, and the answer/cancel action boundary. The Core mutation contract is unchanged.

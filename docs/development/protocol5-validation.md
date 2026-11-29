@@ -168,7 +168,7 @@ Limited real-CLI/browser acceptance is **3/4, not passed**: a disposable public
 Core binary, this unpublished local Studio binary and a loopback provider pass
 protocol5 connection, synthetic send and saved assistant text rendered in
 headless Chrome. A real tool issues a synthetic human question and the bridge
-returns a human `awaiting_replies` entry, but the actual Awaiting you inbox is
+returns a human `awaiting_replies` entry, but the actual Requests by recipient inbox is
 empty because production still selects `noPending` in `web/ui-core/src/pending.ts`.
 This separate product adapter gap needs an explicit implementation/scope decision;
 neither longer timeouts nor successful full-pair tests satisfy that UI gate.
@@ -199,7 +199,7 @@ With the published Core macOS arm64 binary and an unpublished default-feature
 Studio executable, a disposable HOME/config/data directory, loopback mock
 Responses provider and real headless Chrome successfully exercise protocol5
 connection, synthetic send, saved answer DOM display, real shell-tool ask,
-Awaiting you inbox display, existing form reply and removal. No user data,
+Requests by recipient inbox display, existing form reply and removal. No user data,
 external model, runtime replacement or Serve configuration is involved.
 The public API admits 16 pending duties and returns typed `reply_limit` for
 additional asks; actual shell.read JSON verifies that error and its limit 16.
