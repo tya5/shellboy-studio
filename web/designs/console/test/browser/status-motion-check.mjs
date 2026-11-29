@@ -136,7 +136,7 @@ try{
   await until(()=>evaluate(`!!document.querySelector('.convo [aria-label="Loading conversation"]')`));
   await check('loading','');
   await evaluate('disconnectFooter()');
-  await until(()=>evaluate(`document.querySelector('.status')?.textContent.includes('Connecting')`));
+  await until(()=>evaluate(`document.querySelector('.status')?.textContent.includes('Reconnecting')`));
   await check('disconnect','');
   await evaluate('window.footerLifecycle.observer.disconnect()');
   console.log(JSON.stringify({width,sameFooter:true,footerHeight:40,lifecycle:verified}));
