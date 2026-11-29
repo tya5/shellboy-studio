@@ -162,31 +162,21 @@ where
         .collect();
     if thread.is_none() && !apps.is_empty() {
         let ids: BTreeSet<_> = apps.iter().map(|app| app.thread.clone()).collect();
-        if ids.len() <= LIST_PAGE as usize
-            && let Ok(threads) = call(Command::ThreadList(ThreadListArgs {
-                thread_ids: Some(ids.iter().cloned().collect()),
-                ..Default::default()
-            }))
-            .await
+        if let Ok(threads) = call(Command::ThreadList(ThreadListArgs {
+            thread_ids: Some(ids.into_iter().collect()),
+            ..Default::default()
+        }))
+        .await
             && let Some(rows) = threads["items"].as_array()
         {
-            // Titles are an independent observation. Missing or ambiguous rows
-            // do not erase the artifact page or reuse a bundled title.
-            let mut titles = BTreeMap::new();
-            for row in rows {
-                if let Some(id) = row["thread_id"].as_str().filter(|id| ids.contains(*id)) {
-                    titles
-                        .entry(id)
-                        .and_modify(|title| *title = None)
-                        .or_insert_with(|| row["title"].as_str());
-                }
-            }
+            let titles: BTreeMap<_, _> = rows
+                .iter()
+                .filter_map(|row| Some((row["thread_id"].as_str()?, row["title"].as_str()?)))
+                .collect();
             for app in &mut apps {
                 app.thread_title = titles
                     .get(app.thread.as_str())
-                    .copied()
-                    .flatten()
-                    .map(str::to_owned);
+                    .map(|title| (*title).to_owned());
             }
         }
     }
