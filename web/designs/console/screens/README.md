@@ -105,3 +105,12 @@ Apps uses the same PageRun owner: a hint queues a rebuild without retiring an
 admitted read. Show more consumes the accepted cut before queued hints. Explicit
 Refresh requests page one; confirmed instance changes rebuild the displayed
 prefix. Closing the view or changing its Thread or owner retires the old scope.
+
+## Conversation viewport updates (#208)
+
+Render the accepted history range and its total together. Discovering another
+history window must not change the visible range or its height before the
+replacement is accepted. The viewport measures live and saved rows by key;
+unmeasured rows use the existing fallback height so measuring a growing row
+cannot shrink unrelated spacers. Real removal, navigation, and user scrolling
+still change the range normally.

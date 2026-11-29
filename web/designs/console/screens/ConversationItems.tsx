@@ -56,6 +56,12 @@ interface Props {
   renderHeading?: (summary: ConversationToolSummary) => ComponentChildren;
 }
 
+function localKey(tail: PositionedOwnSendRow): string {
+  if (tail.kind === "live") return tail.item.key;
+  const id = tail.row.messageId;
+  return id === undefined ? `own:${tail.row.operationId}` : canonicalSavedItemKey(id, JSON.stringify([id, "/content/0"]));
+}
+
 /** Projection owns classification and membership; presentation only follows its sequence. */
 export function ConversationItems({ items, toolSummaries = [], renderItem, renderHeading, renderBefore, trailing, isItemAbsent, isItemHidden, sequence, workGroups, renderWorkGroup,localRegion, ordinalByNode, groupOpen }: Props) {
   const normalizedSequence = sequence ?? (localRegion ? items.map(item => ({ kind: "conversation" as const, itemKey: item.key })) : undefined);
@@ -101,27 +107,43 @@ export function ConversationItems({ items, toolSummaries = [], renderItem, rende
     return { byKey, units };
   }, [normalizedSequence, items]);
   const grouped = useMemo(() => new Map(normalizedGroups.map(group => [group.key, group])), [workGroups]);
-  type Slot = { key: string; position: number; item?: ConversationItem; group?: ConversationWorkGroup; container?: string; heading?: boolean; last?: boolean };
+  const tailRows = localRegion?.tailRows;
+  const localByPosition = useMemo(() => {
+    const positions = new Map<number, PositionedOwnSendRow[]>();
+    for (const tail of tailRows ?? []) {
+      const rows = positions.get(tail.afterSequenceIndex) ?? [];
+      rows.push(tail);
+      positions.set(tail.afterSequenceIndex, rows);
+    }
+    return positions;
+  }, [tailRows]);
+  type Slot = { key: string; item?: ConversationItem; group?: ConversationWorkGroup; container?: string; heading?: boolean; local?: PositionedOwnSendRow };
   const slots = useMemo(() => {
     if (!indexed || !normalizedSequence) return [];
     const result: Slot[] = [];
+    const appendLocal = (position: number, container?: string) => {
+      for (const local of localByPosition.get(position) ?? []) result.push({ key: `item:${localKey(local)}`, local, container });
+    };
+    appendLocal(-1);
     for (const unit of indexed.units) for (let position = unit.start; position <= unit.end; position++) {
       const entry = normalizedSequence[position]!;
       const container = unit.key.startsWith("answer:") ? unit.container : undefined;
       if (entry.kind === "conversation") {
         const item = indexed.byKey.get(entry.itemKey);
-        result.push({ key: `item:${entry.itemKey}`, position, item, container, last: true });
+        result.push({ key: `item:${entry.itemKey}`, item, container });
+        appendLocal(position, container);
         continue;
       }
       const group = grouped.get(entry.groupKey);
-      if (!group) continue;
+      if (!group) { appendLocal(position, container); continue; }
       const open = groupOpen?.get(group.key) ?? false;
       const first = indexed.byKey.get(group.firstMemberKey);
-      result.push({ key: `heading:${group.key}`, position, group, container, item: first, heading: true, last: !open });
-      if (open) group.memberKeys.forEach((key, index) => result.push({ key: `item:${key}`, item: indexed.byKey.get(key), position, group, container, last: index === group.memberKeys.length - 1 }));
+      result.push({ key: `heading:${group.key}`, group, container, item: first, heading: true });
+      if (open) group.memberKeys.forEach(key => result.push({ key: `item:${key}`, item: indexed.byKey.get(key), group, container }));
+      appendLocal(position, container);
     }
     return result;
-  }, [indexed, normalizedSequence, grouped, groupOpen]);
+  }, [indexed, normalizedSequence, grouped, groupOpen, localByPosition]);
   const prior = useRef<ViewportGeometry>();
   const committedGeometry = useRef<ViewportGeometry>();
   const geometry = useMemo(() => {
@@ -168,19 +190,14 @@ export function ConversationItems({ items, toolSummaries = [], renderItem, rende
         const item = byKey.get(key); return item ? content(item, true, false) : null;
       }))}</div> : null;
     };
-    const tailRows = localRegion?.tailRows ?? [];
-    const localByPosition = new Map<number, PositionedOwnSendRow[]>();
-    for (const tail of tailRows) {
-      const group = localByPosition.get(tail.afterSequenceIndex) ?? [];
-      group.push(tail);
-      localByPosition.set(tail.afterSequenceIndex, group);
-    }
-    const renderLocalAt = (position: number) => (localByPosition.get(position) ?? []).map(tail => {
-      if (tail.kind === "live") return <Fragment key={`conversation:${tail.item.key}`}>{content(tail.item, false, false)}{localRegion!.renderRow(tail)}</Fragment>;
-      const id = tail.row.messageId;
-      const key = id === undefined ? `own:${tail.row.operationId}` : canonicalSavedItemKey(id, JSON.stringify([id, "/content/0"]));
-      return <Fragment key={`conversation:${key}`}>{row(key, localRegion!.renderRow(tail.row))}</Fragment>;
-    });
+    const renderLocal = (tail: PositionedOwnSendRow, measure?: RefCallback<HTMLElement>) => {
+      const key = localKey(tail);
+      return <Fragment key={`conversation:${key}`}>
+        {tail.kind === "live" ? row(key, <>{renderItem(tail.item)}{localRegion!.renderRow(tail)}</>, tail.item, false, false, measure)
+          : row(key, localRegion!.renderRow(tail.row), undefined, false, false, measure)}
+      </Fragment>;
+    };
+    const renderLocalAt = (position: number) => (localByPosition.get(position) ?? []).map(tail => renderLocal(tail));
     const renderPosition = (position: number, hostedContainer?: string): ComponentChildren[] => {
       const entry = normalizedSequence[position]!;
       const output: ComponentChildren[] = [];
@@ -222,6 +239,7 @@ export function ConversationItems({ items, toolSummaries = [], renderItem, rende
         const index = shown[i++]!;
         if (i - 1 > from) slice.push(spacer(shown[i - 2]! + 1, index));
         const slot = slots[index]!;
+        if (slot.local) { slice.push(renderLocal(slot.local, measure(slot.key))); continue; }
         if (slot.group) {
           const group = slot.group;
           const children: ComponentChildren[] = [];
@@ -229,26 +247,21 @@ export function ConversationItems({ items, toolSummaries = [], renderItem, rende
             if (!member.heading && member.item) children.push(row(member.item.key, renderItem(member.item), member.item, true, false, measure(member.key)));
           };
           groupRow(slot);
-          let last = slot.last;
           while (i < to && slots[shown[i]!]?.group === group) {
             const previous = shown[i - 1]!, next = shown[i++]!;
             const member = slots[next]!;
             children.push(spacer(previous + 1, next));
             groupRow(member);
-            last = member.last;
           }
           slice.push(<div key={`work:${group.key}`} class="conversation-row steps">{normalizedRenderWorkGroup(group, children, { headingVisible: !!slot.heading, headingRef: slot.heading ? measure(slot.key) : undefined })}</div>);
-          if (last) slice.push(...renderLocalAt(slot.position));
           continue;
         }
         const item = slot.item;
         if (item && !isItemAbsent?.(item)) slice.push(<Fragment key={`conversation:${item.key}`}>{renderBefore?.(item)}{row(item.key, renderItem(item), item, false, !!slot.container, measure(slot.key))}</Fragment>);
-        slice.push(...renderLocalAt(slot.position));
       }
       return slice;
     };
     const views: ComponentChildren[] = [];
-    if (shown[0] === 0) views.push(...renderLocalAt(-1));
     for (let i = 0; i < shown.length;) {
       const start = shown[i]!;
       views.push(spacer(i === 0 ? 0 : shown[i - 1]! + 1, start));
