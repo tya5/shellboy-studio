@@ -1574,14 +1574,13 @@ async fn fresh_websocket_write_uses_the_new_epoch_on_the_same_running_owner() {
         config_after_second_registration.ok,
         "{config_after_second_registration:?}"
     );
-    let persisted_after_second = config_after_second_registration
-        .result
-        .unwrap()
+    let persisted_after_second_config = config_after_second_registration.result.unwrap();
+    let persisted_after_second = persisted_after_second_config
         .pointer("/file/values/extra_instructions")
         .and_then(Value::as_array)
         .expect("Core retained extra_instructions after the second start");
     assert_eq!(
-        persisted_after_second, before_second_registration,
+        persisted_after_second, &before_second_registration,
         "the already-registered start does not mutate Core config"
     );
 
