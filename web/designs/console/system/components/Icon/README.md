@@ -11,6 +11,7 @@ The module-private glyph registry stores factories, not SVG VNodes. Invoke a fac
 
 | IconRole | Meaning and use | Current glyph |
 | --- | --- | --- |
+| `action.selectThreads` | Enter Thread selection mode. | `check` |
 | `action.archive` | Archive the current Thread; row action before it is archived. | `archive` |
 | `action.unarchive` | Restore an archived Thread; archive-toggle row action. | `archiveRestore` |
 | `action.stop` | Stop the active model Turn, Run, or shell; labeled controls distinguish the scope. | `square` |
