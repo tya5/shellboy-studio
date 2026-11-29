@@ -1370,10 +1370,16 @@ describe("Settings controls previously colocated with Threads", () => {
       await act(async () => { t.push({t:"launcher_diagnostic",message:"Version mismatch"}); });
       expect(footer().textContent).not.toContain("Version mismatch");
       await act(async () => {
-        t.push({t:"launcher_state",state:{phase:"failed",instance_id:null,ready_at_ms:null,automatic_restart_available:true,restarted_after:null,failure:"Refused",protocol_mismatch:true}});
+        t.push({t:"launcher_state",state:{phase:"failed",instance_id:null,ready_at_ms:null,automatic_restart_available:true,restarted_after:null,failure:{kind:"protocol_mismatch",message:"Refused"}}});
       });
       expect(footer().textContent).toContain("Version mismatch");
       expect(footer().querySelector("a")?.textContent).toBe("Release notes");
+      await act(async () => {
+        t.push({t:"launcher_state",state:{phase:"failed",instance_id:null,ready_at_ms:null,automatic_restart_available:false,restarted_after:null,failure:{kind:"owner_failure",message:"Core exited before ready"}}});
+      });
+      expect(footer().textContent).toContain("Disconnected");
+      expect(footer().querySelector("a")?.textContent).toBe("Open connection setup");
+      expect(footer().textContent).not.toContain("Version mismatch");
       await act(async () => { hello(connected); });
       expect(footer().textContent).toContain("Connected");
       expect(footer().textContent).not.toContain("Version mismatch");

@@ -233,9 +233,9 @@ html:has(dialog:modal){overflow:hidden}
 .conversation-status>span{flex:none}
 .conversation-status>[data-status-description]{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .conversation-status>.btn{flex-shrink:0}
-.conversation-status-tools{height:auto;max-height:none;white-space:normal;flex-wrap:wrap;color:var(--muted)}
-.conversation-status-tools>[data-status-description]{flex:1 1 max-content;color:var(--fg);font-weight:600;white-space:normal;overflow:visible;overflow-wrap:anywhere}
-.conversation-status-tools>.conversation-status-facts{display:flex;justify-content:end;flex:0 1 auto;flex-wrap:wrap;gap:var(--space-8);font-variant-numeric:tabular-nums}
+.conversation-status-tools{color:var(--muted)}
+.conversation-status-tools>[data-status-description]{flex:1 1 auto;color:var(--fg);font-weight:600}
+.conversation-status-tools>.conversation-status-facts{display:flex;gap:var(--space-8);font-variant-numeric:tabular-nums}
 .conversation-announcement{position:absolute;clip-path:inset(50%);white-space:nowrap}
 /* The retry charge warning is its own row under the status line and wraps in full. */
 .conversation-retry-note{padding-bottom:var(--space-8);white-space:normal;overflow-wrap:anywhere}

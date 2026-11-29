@@ -346,7 +346,7 @@ impl Launch {
                         state.phase = Phase::Failed;
                         state.instance_id = None;
                         state.ready_at_ms = None;
-                        state.failure = Some(reason.clone());
+                        state.failure = Some(super::Failure::OwnerFailure(reason.clone()));
                     });
                     self.publish_crash(reason);
                     continue;
@@ -403,8 +403,7 @@ impl Launch {
                 ));
                 self.state.send_modify(|state| {
                     state.phase = super::Phase::Failed;
-                    state.failure = Some(reason.message().into());
-                    state.protocol_mismatch = reason.protocol_mismatch();
+                    state.failure = Some(reason.failure());
                 });
                 self.publish_crash(reason.message().into());
             }
