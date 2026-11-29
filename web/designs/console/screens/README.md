@@ -18,11 +18,12 @@ ConversationItems renders live rows at the insertion point supplied by the conve
 ## Conversation Analytics and Settings
 
 The selected Thread's Analytics panel reads ungrouped `usage.get` facts and at most
-three recent `compact.list` records. Its observer stays mounted while the panel is
-mounted, even when the Analytics tab is hidden or the panel is collapsed; changing
-Threads replaces the observer, and unmounting the panel cancels it. One change/resync
-subscription coalesces a follow-up pair while a read is in flight. The tab also works
-in the phone sheet. `thread.get` supplies bounded context facts, not usage totals.
+three recent `compact.list` records only while the panel is visible, expanded, on the
+Analytics tab, and not drilled into a detail. The panel wrapper remains mounted when
+hidden, but the observer is removed then, cancelling both reads and its change/resync
+subscription. One change/resync subscription coalesces a follow-up pair while a read
+is in flight. The tab also works in the phone sheet. `thread.get` supplies bounded
+context facts, not usage totals.
 
 The sidebar `.side-list` is a zero-inline-padding row boundary. Bands and rows fill that boundary and own their shared-token content insets; do not bleed individual rows or headers beyond the container.
 
@@ -53,6 +54,14 @@ The Composer's single Stop model action appears only with the existing model-wor
 Usage rates and rankings use known values, mark lower bounds per period or Thread, and count excluded unknown-usage requests. Token headlines and chart axes use compact units; exact values remain in titles and the chart data table. Do not blank a whole ranking or chart because another request lacks usage.
 
 ## Analytics period controls (#188)
+
+Overview, Tokens, Compaction, and By Thread share one captured period. The
+24-hour choice uses hourly buckets in Overview and the same half-open window
+for daily totals, Thread totals, and Compaction history. A hint or Refresh
+advances the read epoch; only a rolling period recaptures its bounds. Only the
+readers for the open section run, and rows from an old epoch (or an old
+Compaction Thread selection) are not displayed. Storage, Memory, and Index
+have no period controls.
 
 ## Apps
 
