@@ -328,14 +328,14 @@ function OwnSendContent({model,snapshot,plan,trailing,openThreadSettings}: {mode
   const projection = useMemo(() => projectionFromDisplayPlan(plan), [plan.entries, plan.sequence, plan.workGroups]);
   const openPhonePanelIfHidden = useContext(OpenPhonePanelIfHidden);
   const renderLocal=(message:import("../../../ui-core/src/model").PendingOwnMessage | Extract<import("../../../ui-core/src/own-send-presentation").PositionedOwnSendRow,{kind:"live"}>)=> { if ("kind" in message) { const fact = outputLimitNoticeFacts(message.outputLimit); return fact ? <OutputLimitNotice model={model} fact={fact} openThreadSettings={openThreadSettings} /> : null; } const executionId = model.ownMessageBlockingShell(message); return <aside data-pending-own-message={message.operationId} data-pending-phase={message.phase}><Message bot={false} who={model.t.value("convo.you")} text={message.text} at={model.t.value(message.phase === "sending" || message.phase === "accepted" ? "composer.pending.waiting" : `composer.pending.${message.phase}`)} copyLabel={model.t.value("code.copy")} copiedLabel={model.t.value("code.copied")}/>
-    {executionId ? <div class="caption muted">{model.t.value("composer.pending.shellWait")}{" "}<Button variant="ghost" class="btn-panel-link" onClick={event => {
+    {executionId ? <div class="caption muted">{model.t.value("composer.pending.shellWait")}{" "}<Button panelLink onClick={event => {
       if (model.ownMessageBlockingShell(message) !== executionId) return;
       const opener = event.currentTarget;
       model.openInPanel({ kind: "step", id: executionId }, () => {
         const sheet = opener.ownerDocument.querySelector('dialog[open] [data-phone-panel]');
         const row = [...sheet?.querySelectorAll<HTMLElement>('[data-panel-row-id]') ?? []]
           .find(candidate => candidate.dataset.panelRowId === executionId);
-        return panelFocusReturn(row?.querySelector<HTMLElement>('.panel-list-main') ?? (sheet ? undefined : opener))?.() ?? false;
+        return panelFocusReturn(row?.querySelector<HTMLElement>('[data-panel-row-trigger]') ?? (sheet ? undefined : opener))?.() ?? false;
       }, true);
       openPhonePanelIfHidden?.();
     }}>{model.t.value("composer.pending.openShell")}</Button></div> : null}
