@@ -1,57 +1,59 @@
 import { describe, expect, it } from "vitest";
-import { formatClock } from "../src/format";
 
-const timeParts = (date: Date, timeZone: string, seconds = false) => {
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone,
-    hour: "2-digit",
-    minute: "2-digit",
-    ...(seconds ? { second: "2-digit" as const } : {}),
-    hourCycle: "h23",
-  }).formatToParts(date);
-  return parts.filter(part => part.type === "hour" || part.type === "minute" || (seconds && part.type === "second"))
-    .map(part => part.value).join(":");
-};
-const dateParts = (date: Date, language: string, timeZone: string, year: boolean) => {
+// @ts-ignore -- Node built-in; the browser test bundle has no Node type declarations.
+import process from "node:process";
+process.env.TZ = "Asia/Tokyo";
+const { formatClock } = await import("../src/format");
+
+const dateParts = (date: Date, language: string, year: boolean) => {
   const parts = new Intl.DateTimeFormat(language, {
-    timeZone,
     month: "numeric",
     day: "numeric",
     ...(year ? { year: "numeric" as const } : {}),
   }).formatToParts(date);
+  return parts;
+};
+const timeParts = (date: Date) => {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(date);
+  return parts.filter(part => part.type === "hour" || part.type === "minute")
+    .map(part => part.value).join(":");
+};
+const expectDateParts = (date: Date, language: string, expected: [string, string] | [string, string, string]) => {
+  const parts = dateParts(date, language, expected.length === 3);
+  expect(parts.filter(part => ["year", "month", "day"].includes(part.type))
+    .map(part => [part.type, part.value])).toEqual(expected.length === 3
+      ? [["month", expected[0]], ["day", expected[1]], ["year", expected[2]]]
+      : [["month", expected[0]], ["day", expected[1]]]);
   return parts.map(part => part.value).join("");
 };
 
 describe("formatClock", () => {
   it("shows the local time today and a localized date outside today", () => {
-    const timeZone = "Asia/Tokyo";
     const now = new Date("2026-11-07T00:10:00+09:00");
     const sameDay = new Date("2026-11-07T00:02:00+09:00");
     const previousDay = new Date("2026-11-06T23:50:00+09:00");
     const earlierYear = new Date("2025-11-07T00:02:00+09:00");
 
     expect(formatClock(sameDay.toISOString(), false, now.getTime(), "en"))
-      .toBe(timeParts(sameDay, timeZone));
+      .toBe(timeParts(sameDay));
 
     const yesterday = formatClock(previousDay.toISOString(), false, now.getTime(), "ja")!;
-    expect(yesterday).toContain(dateParts(previousDay, "ja", timeZone, false));
-    expect(yesterday).toContain(timeParts(previousDay, timeZone));
+    expect(yesterday).toBe(`${expectDateParts(previousDay, "ja", ["11", "6"])} ${timeParts(previousDay)}`);
 
     const oldYear = formatClock(earlierYear.toISOString(), false, now.getTime(), "en")!;
-    expect(oldYear).toContain(dateParts(earlierYear, "en", timeZone, true));
-    expect(oldYear).toContain(timeParts(earlierYear, timeZone));
+    expect(oldYear).toBe(`${expectDateParts(earlierYear, "en", ["11", "7", "2025"])} ${timeParts(earlierYear)}`);
   });
 
   it("changes the same instant from time-only to date and time across local midnight", () => {
-    const timeZone = "Asia/Tokyo";
     const instant = new Date("2026-11-07T23:50:00+09:00");
     const beforeMidnight = new Date("2026-11-07T23:55:00+09:00");
     const afterMidnight = new Date("2026-11-08T00:05:00+09:00");
     const before = formatClock(instant.toISOString(), false, beforeMidnight.getTime(), "ja")!;
     const after = formatClock(instant.toISOString(), false, afterMidnight.getTime(), "ja")!;
 
-    expect(before).toBe(timeParts(instant, timeZone));
-    expect(after).toContain(dateParts(instant, "ja", timeZone, false));
-    expect(after).toContain(timeParts(instant, timeZone));
+    expect(before).toBe(timeParts(instant));
+    expect(after).toBe(`${expectDateParts(instant, "ja", ["11", "7"])} ${timeParts(instant)}`);
   });
 });
