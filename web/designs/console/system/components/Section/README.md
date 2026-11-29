@@ -25,3 +25,5 @@ line. With no previous result, show only the read failure. Explicit pagination
 and mutation admission are separate from these read states.
 
 Use `compactActions` for a small trailing action that stays on the same line as the title. The default header still wraps.
+
+For a divided card list, put each complete row in `SectionRow` inside `SectionBody`. Keep notices and pagination outside the row slots.

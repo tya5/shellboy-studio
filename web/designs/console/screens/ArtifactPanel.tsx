@@ -1,3 +1,4 @@
+import { SectionRow } from "../system/components/Section";
 import { artifactContent, artifactRevealPlatform, revealArtifact, Cancel, type ArtifactRevealError, type ArtifactSummary, type ArtifactRevealPlatform, type ArtifactContentTarget, type ArtifactSelected, type ArtifactVersion } from "../../../data/src";
 import { formatRoute, parseTime, type AppModel } from "../../../ui-core/src";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -93,7 +94,7 @@ type ArtifactListProps = { model: AppModel; platform: ArtifactRevealPlatform | u
 function ArtifactRow({ model, platform, onSelect, row }: ArtifactListProps & { row: ArtifactSummary }) {
   const target = { thread_id: row.thread_id, artifact_id: row.artifact_id, version: row.latest.version };
   const { action, feedback } = useRevealAction(model, target, platform && fileArtifact(row.latest.uri, platform) ? platform : undefined);
-  return <ListRow id={row.artifact_id} title={row.latest.title} icon={artifactIcon(row.latest.mime)}
+  return <ListRow card id={row.artifact_id} title={row.latest.title} icon={artifactIcon(row.latest.mime)}
     subtitle={`${row.latest.version > 1 ? `v${row.latest.version} · ` : ""}${time(row.updated_at, model.lang.value)}`}
     selected={model.panelOpener.value.possessions?.kind === "artifact" && model.panelOpener.value.possessions.id === row.artifact_id}
     afterActions={action} feedback={feedback}
@@ -107,7 +108,7 @@ export function ArtifactList(props: ArtifactListProps) {
   return <PanelSection label={t("artifact.band")} count={page.loaded ? page.items.length : undefined}
     resource={{ value: page.loaded ? page.items : undefined, loading: page.loading, error: page.error }} disconnected={model.connection.value !== "connected"}
     partial={page.cursor !== undefined} loadingLabel={t("artifact.loading")} unavailableLabel={t("artifact.failed")} refreshFailedLabel={t("activity.refreshFailed")} emptyLabel={t("artifact.empty")}>
-    {page.items.map(row => <ArtifactRow key={row.artifact_id} {...props} row={row} />)}
+    {page.items.map(row => <SectionRow key={row.artifact_id}><ArtifactRow {...props} row={row} /></SectionRow>)}
     {page.loadingMore ? <p role="status">{t("artifact.loading")}</p> : null}
     {page.cursor !== undefined ? <Button variant="ghost" disabled={page.loadingMore} onClick={() => model.artifacts.list.more()}>{t("panel.attachmentsMore")}</Button> : null}
   </PanelSection>;

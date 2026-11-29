@@ -1,3 +1,4 @@
+import { SectionRow } from "../system/components/Section";
 import { useRef, useState } from "preact/hooks";
 import type { DefinitionAction, DefinitionKind, ShellDefinition } from "../../../data/src/schedules";
 import type { AppModel } from "../../../ui-core/src/model";
@@ -72,10 +73,10 @@ export function SchedulePanel({ model, kind, open, detailId }: {
   if (open) return <PanelSection label={title} count={resource?.value?.size} resource={resource} disconnected={disconnected}
     loadingLabel={t("common.loading")} emptyLabel={t(kind === "service" ? "service.empty" : "schedule.empty")} unavailableLabel={t("activity.listReadFailed")} refreshFailedLabel={t("activity.refreshFailed")}>
     {feedbackLine}
-    {[...resource?.value?.values() ?? []].map(row => <ScheduleRow key={row.id} kind={kind}>
+    {[...resource?.value?.values() ?? []].map(row => <SectionRow key={row.id}><ScheduleRow kind={kind}>
       <ListRow card id={row.id} title={nameOf(row)} subtitle={kind === "schedule" ? time(row.next, true) : state(row)} onSelect={opener => open(row.id, opener)}>{status(row, false)}</ListRow>
       {controls(row, true)}
-    </ScheduleRow>)}
+    </ScheduleRow></SectionRow>)}
     {confirmation}
   </PanelSection>;
   if (!resource) return null;

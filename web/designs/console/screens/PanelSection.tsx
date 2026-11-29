@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { Section } from "../system/components/Section";
+import { Section, SectionBody } from "../system/components/Section";
 
 type SectionRead = { value: unknown; loading: boolean; error?: unknown };
 
@@ -20,10 +20,10 @@ export function PanelSection({ label, count, action, resource, disconnected, par
   const readStatus = panelReadStatus(resource, disconnected, partial);
   const status = readStatus === undefined ? undefined : { loading: loadingLabel, unavailable: unavailableLabel, refreshFailed: refreshFailedLabel }[readStatus];
   return <Section title={label} count={partial && count !== undefined ? `${count}+` : count} actions={action} compactActions={!!action}>
-    <div class="activity-section-body">
+    <SectionBody>
     {status ? <p class="caption muted" role="status">{status}</p> : null}
     {children}
     {!count && !partial && loaded ? typeof emptyLabel === "string" ? <p class="caption muted">{emptyLabel}</p> : emptyLabel : null}
-    </div>
+    </SectionBody>
   </Section>;
 }
