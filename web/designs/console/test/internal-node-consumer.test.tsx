@@ -29,6 +29,12 @@ it('actual shared classifier consumer: classifies internal node kinds before tex
   await act(async()=>{render(<App context={context}/>,host);await settle(f.t,f.db);});
   expect(f.model.longReader.peek()!.acceptedView.peek().rows).toEqual(nodes);
   expect(f.t.calls('history.window').every(call=>(call.args as {items?:boolean}).items===true)).toBe(true);
+  await act(async () => {
+    for (const group of host.querySelectorAll<HTMLDetailsElement>('details[data-work-group]:not([open])')) {
+      group.open = true;
+      group.dispatchEvent(new Event('toggle'));
+    }
+  });
   for(const node of nodes.slice(0,2)){
    const items=[...host.querySelectorAll(`[data-node="${node.node_id}"]`)];expect(items).toHaveLength(1);
    expect(items[0]!.closest('[data-work-group]')).not.toBeNull();

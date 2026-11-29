@@ -262,7 +262,6 @@ html:has(dialog:modal){overflow:hidden}
 
 .conversation-height-token{position:absolute;visibility:hidden;pointer-events:none;height:var(--size-touch)}
 .scroll{overflow-anchor:none}
-[data-windowed-heading][hidden]{display:none}
 
 .rolling-overview{display:grid;min-inline-size:0;gap:var(--space-12)}
 .rolling-stepper{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:var(--space-8);text-align:center}

@@ -5,12 +5,13 @@ export interface MountedViewport {
   geometry: ViewportGeometry;
   first: number;
   end: number;
+  acceptedCount: number;
   ordinals: readonly (number | undefined)[];
   spacers: readonly { from: number; to: number; node: HTMLDivElement }[];
 }
 export interface ConversationViewport {
   top: number;
-  height: number;
+  range: (geometry: ViewportGeometry, top: number, acceptedCount: number) => readonly [number, number];
   following: boolean;
   fallback: number;
   focusedKey: string | undefined;

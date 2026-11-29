@@ -22,7 +22,6 @@ export interface ConversationToolSummary {
   executionIds: readonly string[];
 }
 export interface WindowedWorkGroup {
-  readonly headingVisible: boolean;
   readonly headingRef?: RefCallback<HTMLElement>;
 }
 export interface ConversationWorkGroup {
@@ -117,7 +116,8 @@ export function ConversationItems({ items, toolSummaries = [], renderItem, rende
     }
     return positions;
   }, [tailRows]);
-  type Slot = { key: string; item?: ConversationItem; group?: ConversationWorkGroup; container?: string; heading?: boolean; local?: PositionedOwnSendRow };
+  type Slot = { key: string; item?: ConversationItem; group?: ConversationWorkGroup; container?: string; heading?: boolean; headingIndex?: number; local?: PositionedOwnSendRow };
+  const standalone = viewport === undefined;
   const slots = useMemo(() => {
     if (!indexed || !normalizedSequence) return [];
     const result: Slot[] = [];
@@ -136,25 +136,26 @@ export function ConversationItems({ items, toolSummaries = [], renderItem, rende
       }
       const group = grouped.get(entry.groupKey);
       if (!group) { appendLocal(position, container); continue; }
-      const open = groupOpen?.get(group.key) ?? false;
+      const open = groupOpen?.get(group.key) ?? standalone;
       const first = indexed.byKey.get(group.firstMemberKey);
+      const headingIndex = result.length;
       result.push({ key: `heading:${group.key}`, group, container, item: first, heading: true });
-      if (open) group.memberKeys.forEach(key => result.push({ key: `item:${key}`, item: indexed.byKey.get(key), group, container }));
+      if (open || standalone) group.memberKeys.forEach(key => result.push({ key: `item:${key}`, item: indexed.byKey.get(key), group, container, headingIndex }));
       appendLocal(position, container);
     }
     return result;
-  }, [indexed, normalizedSequence, grouped, groupOpen, localByPosition]);
+  }, [indexed, normalizedSequence, grouped, groupOpen, localByPosition, standalone]);
   const prior = useRef<ViewportGeometry>();
   const committedGeometry = useRef<ViewportGeometry>();
   const geometry = useMemo(() => {
-    if (!viewport || !indexed || Math.max(items.length, ordinalByNode?.size ?? 0) <= 8) return undefined;
+    if (!viewport || !indexed) return undefined;
     const next = new ViewportGeometry(slots.map(slot => slot.key), viewport.fallback, prior.current);
     prior.current = next;
     return next;
-  }, [slots, viewport?.fallback]);
+  }, [slots, indexed, viewport?.fallback]);
   const ordinals = useMemo(() => slots.map(slot => ordinalByNode?.get(slot.item?.source.nodeId ?? "")), [slots, ordinalByNode]);
   const mount = viewport?.mount;
-  const mountedRefs = useMemo(() => new Map(slots.map(slot => [slot.key, (node: HTMLElement | null) => mount?.(slot.key, node)])), [slots, mount]);
+  const mountedRefs = useMemo(() => new Map((mount ? slots : []).map(slot => [slot.key, (node: HTMLElement | null) => mount?.(slot.key, node)])), [slots, mount]);
   const spacers: { from: number; to: number; node: HTMLDivElement }[] = [];
   let top = viewport?.top ?? 0;
   const old = committedGeometry.current;
@@ -163,7 +164,8 @@ export function ConversationItems({ items, toolSummaries = [], renderItem, rende
     const to = key === undefined ? undefined : geometry.indexOf(key);
     if (to !== undefined) top += geometry.offset(to) - old.offset(from);
   }
-  const [first, end] = geometry && viewport ? geometry.range(top, viewport.height, viewport.following) : [0, indexed?.units.length ?? 0];
+  const acceptedCount = Math.max(items.length, ordinalByNode?.size ?? 0);
+  const [first, end] = geometry && viewport ? viewport.range(geometry, top, acceptedCount) : [0, slots.length];
   const activeControl = viewport?.focusedKey && document.activeElement instanceof HTMLElement
     && document.activeElement.closest<HTMLElement>("[data-viewport-key]")?.dataset.viewportKey === viewport.focusedKey
     ? document.activeElement : undefined;
@@ -172,24 +174,15 @@ export function ConversationItems({ items, toolSummaries = [], renderItem, rende
     if (activeControl?.isConnected && document.activeElement === document.body) activeControl.focus({ preventScroll: true });
     committedGeometry.current = geometry;
     if (!geometry || !viewport) return;
-    viewport.commit({ geometry, first, end, ordinals, spacers });
+    viewport.commit({ geometry, first, end, acceptedCount, ordinals, spacers });
     return () => viewport.commit(undefined);
   });
   if (normalizedSequence) {
-    const { byKey, units } = indexed!;
-    const groups = grouped;
     const row = (key: string, children: ComponentChildren, item?: ConversationItem, work = false, hosted = false, measure?: RefCallback<HTMLElement>) =>
       <div ref={measure} data-viewport-key={measure ? `item:${key}` : undefined} class={`conversation-row${hosted ? " conversation-answer-child" : ""}`} key={`item:${key}`} data-item-key={item?.key} data-key={item?.key} data-node={item?.source.nodeId} data-work-item-key={work ? item?.key : undefined}
         data-anchor-local={!item?.source.nodeId ? "" : undefined}
         data-handoff-attempt={item?.source.kind === "text" && "domain" in item.source && item.source.domain === "live" && item.source.namespace === "handoff" ? item.source.attemptId : undefined}
         data-own-presentation={item ? undefined : ""} data-own-placement={item ? undefined : "suffix"}>{children}</div>;
-    const content = (item: ConversationItem, work: boolean, hosted = !work && !!item.presentationContainer) => row(item.key, renderItem(item), item, work, hosted);
-    const renderWork = (entry: Extract<NonNullable<Props["sequence"]>[number], { kind: "work" }>): ComponentChildren => {
-      const group = groups.get(entry.groupKey);
-      return group ? <div key={`work:${group.key}`} class="conversation-row steps">{normalizedRenderWorkGroup(group, group.memberKeys.map(key => {
-        const item = byKey.get(key); return item ? content(item, true, false) : null;
-      }))}</div> : null;
-    };
     const renderLocal = (tail: PositionedOwnSendRow, measure?: RefCallback<HTMLElement>) => {
       const key = localKey(tail);
       return <Fragment key={`conversation:${key}`}>
@@ -197,37 +190,21 @@ export function ConversationItems({ items, toolSummaries = [], renderItem, rende
           : row(key, localRegion!.renderRow(tail.row), undefined, false, false, measure)}
       </Fragment>;
     };
-    const renderLocalAt = (position: number) => (localByPosition.get(position) ?? []).map(tail => renderLocal(tail));
-    const renderPosition = (position: number, hostedContainer?: string): ComponentChildren[] => {
-      const entry = normalizedSequence[position]!;
-      const output: ComponentChildren[] = [];
-      if (entry.kind === "work") {
-        const work = renderWork(entry); if (work) output.push(work);
-      } else {
-        const item = byKey.get(entry.itemKey);
-        if (item && !isItemAbsent?.(item)) output.push(<Fragment key={`conversation:${item.key}`}>{renderBefore?.(item)}{content(item, false, hostedContainer !== undefined)}</Fragment>);
-      }
-      return [...output, ...renderLocalAt(position)];
-    };
-    const renderUnit = (unit: typeof units[number]): ComponentChildren => {
-      if (unit.key.startsWith("answer:")) {
-        const children: ComponentChildren[] = [];
-        for (let position = unit.start; position <= unit.end; position++) children.push(...renderPosition(position, unit.container));
-        return <div class="conversation-row answer-container" key={unit.key} data-answer-container={unit.container}>{children}</div>;
-      }
-      return renderPosition(unit.start, unit.container);
-    };
-    if (!geometry || !viewport) {
-      const views = [...renderLocalAt(-1), ...units.map(renderUnit), trailing];
-      return <div class="conversation-items">{views.flatMap(view => Array.isArray(view) ? view : [view])}</div>;
-    }
     const measure = (key: string) => mountedRefs.get(key);
     const shown = Array.from({ length: end - first }, (_, offset) => first + offset);
     // Keep at most one extra slot, in its original keyed wrapper and DOM order.
-    const focused = viewport.focusedKey === undefined ? undefined : geometry.indexOf(viewport.focusedKey);
+    const focused = viewport?.focusedKey === undefined ? undefined : geometry?.indexOf(viewport.focusedKey);
     if (focused !== undefined && focused < first) shown.unshift(focused);
     if (focused !== undefined && focused >= end) shown.push(focused);
-    const spacer = (from: number, to: number) => from < to ? <div key={`viewport:${from}:${to}`} aria-hidden="true"
+    // Keep the disclosure heading with any mounted member. Its original
+    // position and the measured gap to the slice remain in the scroll flow.
+    const headings = new Set(shown.flatMap(index => {
+      const heading = slots[index]?.headingIndex;
+      return heading === undefined || (heading >= first && heading < end) || heading === focused ? [] : [heading];
+    }));
+    shown.push(...headings);
+    shown.sort((a, b) => a - b);
+    const spacer = (from: number, to: number) => geometry && from < to ? <div key={`viewport:${from}:${to}`} aria-hidden="true"
       ref={node => {
         if (!node) return;
         node.style.height = `${geometry.offset(to) - geometry.offset(from)}px`;
@@ -253,7 +230,7 @@ export function ConversationItems({ items, toolSummaries = [], renderItem, rende
             children.push(spacer(previous + 1, next));
             groupRow(member);
           }
-          slice.push(<div key={`work:${group.key}`} class="conversation-row steps">{normalizedRenderWorkGroup(group, children, { headingVisible: !!slot.heading, headingRef: slot.heading ? measure(slot.key) : undefined })}</div>);
+          slice.push(<div key={`work:${group.key}`} class="conversation-row steps">{normalizedRenderWorkGroup(group, children, viewport ? { headingRef: measure(slot.key) } : undefined)}</div>);
           continue;
         }
         const item = slot.item;

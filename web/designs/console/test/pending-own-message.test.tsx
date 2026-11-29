@@ -60,6 +60,12 @@ async function bodyReadControlCase(partial: boolean) {
   await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
   const automatic = f.t.calls("history.read").map(call => requestedHistoryNode(call));
   expect(automatic).toEqual([]);
+  await act(async () => {
+    for (const group of host.querySelectorAll<HTMLDetailsElement>('details[data-work-group]:not([open])')) {
+      group.open = true;
+      group.dispatchEvent(new Event('toggle'));
+    }
+  });
   const olderRow = host.querySelector('[data-node="savedassistant"]');
   expect(olderRow).toBeDefined();
   const button = [...olderRow!.querySelectorAll<HTMLButtonElement>("button")].find(node => node.textContent?.includes(f.model.t.value("convo.fullMessage")));

@@ -42,6 +42,12 @@ describe('sender facts in the existing conversation',()=>{
   });
   it('keeps the recorded sender when the message items are unavailable', async () => {
     const r = await rig(true);
+  await act(async () => {
+    for (const group of r.host.querySelectorAll<HTMLDetailsElement>('details[data-work-group]:not([open])')) {
+      group.open = true;
+      group.dispatchEvent(new Event('toggle'));
+    }
+  });
     const message = r.host.querySelector('[data-items-unavailable-reason] .msg')!;
     expect(message).not.toBeNull();
     expect(message.querySelector('.message-sender a')?.getAttribute('href') ?? '').toContain('sender-one');
