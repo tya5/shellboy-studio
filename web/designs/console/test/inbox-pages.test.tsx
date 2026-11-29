@@ -92,7 +92,7 @@ it("names a question's Thread that is outside the sidebar list, also during a se
 const recipients = (el: HTMLElement) => [...el.querySelectorAll<HTMLElement>(".qlist [aria-label]")].filter(node => node.getAttribute("role") !== "status" && node.matches("section, [role=region]"));
 const region = (el: HTMLElement, label: string) => recipients(el).find(node => node.getAttribute("aria-label") === label);
 
-it("shows named groups in Core order after You, pages one group and removes the last-answered group", async () => {
+it.each(["changed", "resync"] as const)("shows named groups in Core order after You, pages one group and removes the last-answered group on %s", async hint => {
   const named = (name: string, n: number) => Array.from({ length: n }, (_, i) => pendingReply(`${name}-${i}`, "lead", { kind: "name", name }, `${name} request ${i}`));
   const { model, t, db } = await fixtureModel({ route: "inbox", realPending: true, configure: db => {
     db.replies = [...questions(2), ...named("mika", 1), ...named("claude", 17), pendingReply("thread-duty", "lead", { kind: "thread", thread_id: "done" }, "Not a named request")];
@@ -118,7 +118,7 @@ it("shows named groups in Core order after You, pages one group and removes the 
     expect(detail.querySelector("textarea")).toBeNull();
     expect([...detail.querySelectorAll("button")].map(button => button.textContent)).not.toContain(model.t.value("work.cancel"));
     db.replies = db.replies.filter(reply => reply.message_id !== "mika-0");
-    await act(async () => { t.push({ t: "changed", thread_ids: ["lead"], list: true, config_changed: false }); await settle(t, db); });
+    await act(async () => { t.push(hint === "resync" ? { t: "resync" } : { t: "changed", thread_ids: ["lead"], list: true, config_changed: false }); await settle(t, db); });
     expect(names()).toEqual(["You", "claude"]);
     expect(badge(el)).toBe("2");
   } finally { model.dispose(); }
