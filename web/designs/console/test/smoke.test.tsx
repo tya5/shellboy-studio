@@ -1,4 +1,5 @@
-/// <reference types="node" />
+// @ts-expect-error The browser typecheck excludes Node; Vitest reads the real styles from disk.
+
 
 import { readFileSync } from "node:fs";
 import { pendingReply } from "../../../data/test/harness";
