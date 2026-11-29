@@ -95,7 +95,9 @@ The screen updates in place as Threads change: rows, your selected message and t
 
 In **Analytics > Overview**, choose **24 hours** under **Period** to see hourly request bars for the last 24 hours across all Threads. Select a bar or use **Previous bucket** and **Next bucket** to move between hours. Open **Show values as a table** for exact counts.
 
-**Tokens**, **Compaction**, and **By Thread** use the same rolling window when **24 hours** is selected. Switching sections keeps that window; **Refresh** updates it. **Storage**, **Memory**, and **Index** do not use a period.
+With **Today** or **24 hours**, charts group values by hour. Longer periods group values by day. **Overview** keeps the same totals for every period. **Tokens**, **Compaction**, and **By Thread** use the same rolling window when **24 hours** is selected. Switching sections keeps that window; **Refresh** updates it. **Storage**, **Memory**, and **Index** do not use a period.
+
+Token totals and Thread rankings use reported usage. When some requests have no usage, sums are shown as lower bounds and the cache rate uses only requests with both input and cached input reported. Missing usage is never counted as zero.
 
 **Compare with previous 24 hours** starts off, and Studio remembers your choice in this browser. The earlier period appears as outlines behind the current bars. Differences are shown only when both periods are complete and both values are available. When the previous count is zero, you can still see the count difference, but not a percentage change.
 
@@ -270,7 +272,9 @@ Tab または Shift+Tab で行メニューから出ると、その行の外の�
 
 全体の **分析 > 概要** で **期間** を **24 時間** にすると、直近 24 時間のリクエスト数を 1 時間ごとの棒で確認できます。棒を選ぶか、**前の区間** と **次の区間** で表示する時間帯を切り替えます。正確な件数は **値を表で表示** で確認できます。
 
-**24 時間** を選ぶと、**トークン**、**圧縮**、**スレッド別** も同じ直近 24 時間を表示します。画面を切り替えても期間は変わりません。**再読み込み** でその時点の直近 24 時間に更新できます。**保存領域**、**メモリ**、**インデックス** には期間の選択はありません。
+**今日** と **24 時間** のグラフは時間別、それより長い期間は日別です。**概要** にはどの期間でも同じ集計項目が表示されます。**24 時間** を選ぶと、**トークン**、**圧縮**、**スレッド別** も同じ直近 24 時間を表示します。画面を切り替えても期間は変わりません。**再読み込み** でその時点の直近 24 時間に更新できます。**保存領域**、**メモリ**、**インデックス** には期間の選択はありません。
+
+トークンの合計とスレッドの順位には報告済みの使用量を使います。使用量が不明なリクエストがある場合、合計は下限として表示し、キャッシュ率は入力とキャッシュ入力の両方が報告されたリクエストだけで計算します。不明な使用量をゼロとして扱うことはありません。
 
 **前の 24 時間と比べる** は初めはオフで、選んだ設定はこのブラウザに保存されます。前の期間の件数は、今回の棒の背後に輪郭で表示されます。両方の期間の集計が完了し、両方の値がそろっているときだけ差が表示されます。前の件数がゼロなら件数の差は表示されますが、増減率は表示されません。
 
