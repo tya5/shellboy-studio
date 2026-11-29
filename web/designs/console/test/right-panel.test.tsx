@@ -53,6 +53,7 @@ async function setup(capabilities?: string[], holdStatus=false, configure?: Para
   db.replies = [pendingReply("owed-human", "lead", {kind:"name",name:"human"}, "Need an answer from this conversation"),
     pendingReply("asked-child", "child", {kind:"thread",thread_id:"lead"}, "Waiting for the child Thread"),
     pendingReply("asked-remote", "lead", {kind:"thread",thread_id:"remote"}, "Waiting for the remote Thread")];
+
   db.replies[0]!.created_at = "2026-11-07T10:19:57.600Z";
   db.work.lead=[{kind:'shell',id:'shell-running',thread_id:'lead',run_id:'run-1',execution_id:'shell-running',state:'running',started_at:'2026-11-21T00:00:00Z'}];
   db.shells.lead=[{execution_id:'shell-running',state:'running',description:'Current verification',command_excerpt:'npm test'}];
@@ -720,7 +721,9 @@ describe('right panel purpose',()=>{
    const detail=sheet.querySelector('#panel-page-reply-needed [data-panel-detail]')!;
    expect(detail).not.toBeNull();
    expect(detail.querySelector('textarea')).not.toBeNull();
-   expect([...detail.querySelectorAll<HTMLAnchorElement>('a')].map(a=>a.getAttribute('href'))).toEqual(['#/conversation/child', '#/conversation/lead']);
+   const links=[...detail.querySelectorAll<HTMLAnchorElement>('a')];
+   expect(links.find(a=>a.textContent?.trim()==='Child review Thread')?.getAttribute('href')).toBe('#/conversation/child');
+   expect(links.find(a=>a.textContent?.trim()==='Improve history search')?.getAttribute('href')).toBe('#/conversation/lead');
    await act(async()=>sheet.querySelector<HTMLButtonElement>('.work-sheet-head button')!.click());
    expect(f.host.querySelector('dialog[open]')).toBeNull();
    expect(document.activeElement).toBe(f.host.querySelector('.phone-panel-footer .shell-toggle-panel'));
@@ -759,6 +762,7 @@ describe('right panel purpose',()=>{
    expect(owed.textContent).toContain('受けた依頼');
    expect(owed.querySelector('[role=img][aria-label="あなた待ち"]')).toBeNull();
    expect(owed.textContent).not.toContain('返信待ち');
+
    const partyLink=(detail:HTMLElement,name:string)=>[...detail.querySelectorAll<HTMLAnchorElement>('a')].find(link=>link.textContent?.trim()===name);
    expect(partyLink(owed,'Child review Thread')?.getAttribute('href')).toBe('#/conversation/child');
    expect(partyLink(owed,'Improve history search')?.getAttribute('href')).toBe('#/conversation/lead');

@@ -994,16 +994,18 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
   const threadTitle = (id: string) => {
     const resolved = model.senderTitles.values.value.get(id);
     return model.rowById.value.get(id)?.summary.title
-      || (resolved?.state === "ready" ? resolved.title : undefined)
-      || (id === model.handle.value?.threadId ? model.details.value?.title : undefined)
-      || id;
+      || (resolved?.state === "ready" ? resolved.title : undefined);
+  };
+  const threadParty = (id: string): RequestParty | undefined => {
+    const title = threadTitle(id);
+    return title ? { kind: "thread", id, title } : undefined;
   };
   const senderParty: RequestParty | undefined = reply?.sender.thread_id
-    ? { kind: "thread", id: reply.sender.thread_id, title: threadTitle(reply.sender.thread_id) }
+    ? threadParty(reply.sender.thread_id)
     : reply ? { kind: "name", name: senderName || reply.sender.label || t("inbox.unknownSender") } : undefined;
   const recipientParty: RequestParty | undefined = reply
     ? reply.recipient.kind === "thread"
-      ? { kind: "thread", id: reply.recipient.thread_id, title: threadTitle(reply.recipient.thread_id) }
+      ? threadParty(reply.recipient.thread_id)
       : { kind: "name", name: reply.recipient.name }
     : undefined;
   const parties = senderParty && recipientParty ? <RequestParties t={t} from={senderParty} to={recipientParty} /> : null;
