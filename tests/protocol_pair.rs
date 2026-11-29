@@ -167,7 +167,7 @@ fn old_run_ownership_and_create_inputs_are_not_wire_aliases() {
 }
 
 #[test]
-fn core_main_pin_exposes_operation_evidence_held_messages_delivery_wait_and_shell_tail() {
+fn pinned_core_exposes_operation_evidence_held_messages_delivery_wait_and_shell_tail() {
     use shellboy::protocol::{
         MessageDetails, MessageHeldBy, OperationReceiptDetails, WaitCondition,
     };
@@ -214,14 +214,16 @@ fn mismatched_protocol_fails_closed_without_downgrade() {
     let command: Command =
         serde_json::from_value(json!({"command":"thread.get","args":{"thread_id":"t"}})).unwrap();
     let mut request = shellboy::protocol::Request::new("synthetic", command);
+    assert_eq!(request.protocol_version, 58);
     assert!(request.validate().is_ok());
-    request.protocol_version = 43;
+    request.protocol_version = 57;
     assert_eq!(
         request.validate().unwrap_err().code,
         ErrorCode::ProtocolMismatch
     );
     let mut response = shellboy::protocol::Response::success("synthetic", json!({}));
-    response.protocol_version = 43;
+    assert_eq!(response.protocol_version, 58);
+    response.protocol_version = 57;
     assert_eq!(
         response.validate().unwrap_err().code,
         ErrorCode::ProtocolMismatch

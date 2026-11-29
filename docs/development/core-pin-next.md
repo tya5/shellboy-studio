@@ -1,6 +1,6 @@
 # Core main pin (Studio #177)
 
-Core `cb6ab137fc38667aa00c8ba94d41b89873dbbe96`, protocol 54. This Core-main snapshot is the exact development pair inherited from Studio main and already includes landed Core #462 (`f9cd46e722`). The manifest and lockfile are unchanged; this is not a release repin.
+Core `v0.18.0` (`4268f4796b885c7f24a4693d4920820265bb8554`), protocol 58. The manifest and lockfile pin the published tag's commit.
 
 | Core change | Studio adoption |
 | --- | --- |
