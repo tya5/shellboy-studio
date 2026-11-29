@@ -291,11 +291,11 @@ export function App({ context }: { context: DesignContext }) {
             </div>
           </div>
           <div class="side-middle">
-            <nav class="nav" aria-label={t("nav.views")}>
+            {!(narrow && threadSelection.selecting) ? <nav class="nav" aria-label={t("nav.views")}>
               {conversationNav}
               {inboxNav}
               {moreItems.map((i) => <NavItem key={i.key} href={i.href} role={i.role} label={i.label} current={i.current} />)}
-            </nav>
+            </nav> : null}
             <div class="sidehead">
             <h2 id="sidebar-thread-list-heading" class="group-label" tabIndex={-1}>{t("threads.title")}</h2>
             {threadSelection.start()}
