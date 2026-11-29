@@ -44,6 +44,15 @@ pub enum Failure {
     ProtocolMismatch(String),
 }
 
+#[cfg(any(test, target_os = "macos", windows))]
+impl Failure {
+    fn message(&self) -> &str {
+        match self {
+            Self::OwnerFailure(message) | Self::ProtocolMismatch(message) => message,
+        }
+    }
+}
+
 impl State {
     pub fn starting() -> Self {
         Self {
@@ -87,14 +96,14 @@ mod startup {
     #[derive(Debug)]
     pub(super) struct Refusal {
         pub(super) reason: String,
-        diagnostic: Option<String>,
+        pub(super) failure: Failure,
     }
 
     impl From<String> for Refusal {
         fn from(reason: String) -> Self {
             Self {
                 reason,
-                diagnostic: None,
+                failure: Failure::OwnerFailure(OWNER_FAILURE.into()),
             }
         }
     }
@@ -106,17 +115,6 @@ mod startup {
     }
 
     impl Refusal {
-        pub(super) fn message(&self) -> &str {
-            self.diagnostic.as_deref().unwrap_or(OWNER_FAILURE)
-        }
-
-        pub(super) fn failure(&self) -> Failure {
-            match &self.diagnostic {
-                Some(message) => Failure::ProtocolMismatch(message.clone()),
-                None => Failure::OwnerFailure(OWNER_FAILURE.into()),
-            }
-        }
-
         fn from_probe(error: ApiError) -> Self {
             fn mismatch(error: &ApiError) -> Option<u32> {
                 if error.code != ErrorCode::ProtocolMismatch {
@@ -128,14 +126,17 @@ mod startup {
                 (client == u64::from(PROTOCOL_VERSION) && owner != PROTOCOL_VERSION)
                     .then_some(owner)
             }
-            let diagnostic = mismatch(&error).map(|owner| format!(concat!(
+            let failure = mismatch(&error).map_or_else(
+                || Failure::OwnerFailure(OWNER_FAILURE.into()),
+                |owner| Failure::ProtocolMismatch(format!(concat!(
                 "この Studio は protocol {studio} の Core と組み合わせます。つないだ owner は protocol {owner} です。データの置き場をバックアップしてから、owner の shellboy.exe をこの Studio に同梱のものに入れ替えてください。",
                 "\n\n",
                 "This Studio requires Core protocol {studio}. The owner uses protocol {owner}. Back up the data directory, then replace the owner's shellboy.exe with the copy bundled with this Studio."
-            ), studio = PROTOCOL_VERSION, owner = owner));
+            ), studio = PROTOCOL_VERSION, owner = owner)),
+            );
             Self {
                 reason: error.message,
-                diagnostic,
+                failure,
             }
         }
     }
@@ -180,11 +181,8 @@ mod startup {
             );
             let refusal = probe(&owner).await.expect_err("attach must be refused");
             assert_eq!(refusal.reason, "fixture mismatch");
-            assert_eq!(
-                refusal.failure(),
-                Failure::ProtocolMismatch(refusal.message().into())
-            );
-            let message = refusal.message();
+            assert!(matches!(refusal.failure, Failure::ProtocolMismatch(_)));
+            let message = refusal.failure.message();
             assert!(message.contains(&format!("protocol {PROTOCOL_VERSION} の Core")));
             assert!(message.contains(&format!(
                 "owner は protocol {other} です。データの置き場をバックアップ"
@@ -203,11 +201,8 @@ mod startup {
                 let refusal = probe(&FakeOwner(ApiError::new(code, "fixture refusal")))
                     .await
                     .expect_err("attach must be refused");
-                assert_eq!(
-                    refusal.failure(),
-                    Failure::OwnerFailure(OWNER_FAILURE.into())
-                );
-                assert_eq!(refusal.message(), OWNER_FAILURE);
+                assert_eq!(refusal.failure, Failure::OwnerFailure(OWNER_FAILURE.into()));
+                assert_eq!(refusal.failure.message(), OWNER_FAILURE);
             }
         }
     }
