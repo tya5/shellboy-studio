@@ -37,3 +37,5 @@ List containers have no inline padding. Row hover and selected backgrounds fill 
 In sidebar selection mode (#36), place the shared RowCheckbox before the link.
 The checkbox toggles inclusion without navigating; pinned and ordinary copies
 reflect the same Thread ID. Do not show it outside selection mode.
+
+The Thread title beside its status mark follows [Icon alignment](../Icon/README.md).

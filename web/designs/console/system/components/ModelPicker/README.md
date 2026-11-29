@@ -33,3 +33,5 @@ The composer trigger uses the shared Button label type, `space-8` inline inset,
 and `size-control` / `size-touch` minimum height. Only the label truncates; the
 button inset and full accessible name remain intact when space is tight.
 The model name in the composer trigger uses monospace (`type-code`).
+
+The model and effort labels beside the menu icon follow [Icon alignment](../Icon/README.md).

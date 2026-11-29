@@ -22,3 +22,5 @@ Compact chips use the shared sizing tokens: 20px height, 10px status/meaning ico
 At phone widths the disclosure button extends its hit area vertically to the
 shared touch size, without changing the chip or row size. The static summary
 has no hit area, and the title and menu keep their own targets.
+
+Icon-and-count pairs use [Icon alignment](../Icon/README.md).

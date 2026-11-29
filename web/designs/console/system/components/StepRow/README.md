@@ -12,3 +12,5 @@ Provide the name or command, state, duration, exit code and output. Commands use
 A grouped row contains a flat, divided list of tool rows. Only the outer group has a border and radius; nested rows use a background for hover and keyboard focus, and inset their output. Standalone rows retain their own border and open-state accent.
 
 Styles: style.css in this directory
+
+The leading icon and command label follow [Icon alignment](../Icon/README.md).

@@ -24,3 +24,5 @@ The checkbox/bulk variant selects every listed row and shows mixed selection. Wi
 The band is one reusable ThreadGroup part, not screen-owned styling. Consumers supply the group fact and toggle callback. Do not use it as a Thread row.
 
 Styles: style.css in this directory
+
+Foldable group headings pair their chevron and label using [Icon alignment](../Icon/README.md).

@@ -22,3 +22,5 @@ Styles are colocated in `system/components/WorkElementRow/style.css`.
 Styles: style.css in this directory
 
 The toggle callback can receive its disclosure summary as the focus return target.
+
+The leading icon and content label follow [Icon alignment](../Icon/README.md).
