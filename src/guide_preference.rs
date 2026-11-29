@@ -32,7 +32,6 @@ pub async fn register<O: crate::owner::Owner>(
     owner: &O,
     config_dir: &Path,
     data_dir: &Path,
-    instance: &str,
 ) -> Result<(), String> {
     use shellboy::protocol::{Command, ConfigChange, ConfigGetArgs, ConfigSetArgs};
     if !enabled(config_dir).map_err(|e| e.to_string())? {
@@ -79,15 +78,12 @@ pub async fn register<O: crate::owner::Owner>(
         field: "extra_instructions".into(),
         value: Some(serde_json::Value::Array(paths)),
     }];
+    let command = Command::ConfigSet(ConfigSetArgs {
+        expected_hash: Some(hash.into()),
+        changes,
+    });
     let response = owner
-        .call(
-            Command::ConfigSet(ConfigSetArgs {
-                expected_hash: Some(hash.into()),
-                changes,
-            }),
-            Some(format!("{}:{}", instance, uuid::Uuid::new_v4())),
-            None,
-        )
+        .call_announcing(command, None, &mut |_| {})
         .await
         .map_err(|e| e.message)?;
     if !response.ok {
@@ -101,6 +97,119 @@ pub async fn register<O: crate::owner::Owner>(
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "next-shellboy")]
+    #[tokio::test]
+    async fn registration_succeeds_on_two_starts_with_same_owner() {
+        use crate::owner::Owner;
+        use serde_json::{Value, json};
+        use shellboy::protocol::{ApiError, Command, ErrorCode, Origin, Response};
+        use std::sync::{
+            Arc, Mutex,
+            atomic::{AtomicUsize, Ordering},
+        };
+
+        struct ConfigOwner {
+            config: Mutex<Value>,
+            epoch: AtomicUsize,
+            writes: AtomicUsize,
+            operation_ids: Mutex<Vec<String>>,
+        }
+
+        impl Owner for ConfigOwner {
+            async fn call(
+                &self,
+                command: Command,
+                operation_id: Option<String>,
+                _origin: Option<Origin>,
+            ) -> Result<Response<Value>, ApiError> {
+                match command {
+                    Command::ConfigGet(_) => Ok(Response::success(
+                        "read",
+                        json!({
+                            "file": {
+                                "valid": true,
+                                "content_hash": "fixture-hash",
+                                "values": self.config.lock().unwrap().clone()
+                            }
+                        }),
+                    )),
+                    Command::ConfigSet(args) => {
+                        let id = operation_id.expect("config.set uses announced operation ID");
+                        assert!(
+                            id.starts_with(&format!(
+                                "epoch-{}.",
+                                self.epoch.load(Ordering::SeqCst)
+                            ))
+                        );
+                        self.operation_ids.lock().unwrap().push(id);
+                        for change in args.changes {
+                            if change.field == "extra_instructions" {
+                                self.config.lock().unwrap()["extra_instructions"] =
+                                    change.value.expect("extra_instructions value");
+                            }
+                        }
+                        self.writes.fetch_add(1, Ordering::SeqCst);
+                        Ok(Response::success("write", json!({})))
+                    }
+                    _ => Err(ApiError::new(
+                        ErrorCode::InvalidArgument,
+                        "unexpected command",
+                    )),
+                }
+            }
+
+            async fn call_announcing(
+                &self,
+                command: Command,
+                origin: Option<Origin>,
+                announce: &mut (dyn FnMut(&str) + Send),
+            ) -> Result<Response<Value>, ApiError> {
+                let n = self.writes.load(Ordering::SeqCst) + 1;
+                let id = format!("epoch-{}.op-{n}", self.epoch.load(Ordering::SeqCst));
+                announce(&id);
+                self.call(command, Some(id), origin).await
+            }
+        }
+
+        let root = std::env::temp_dir().join(format!(
+            "studio-guide-registration-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let config_dir = root.join("config");
+        let data_dir = root.join("data");
+        let pointer = data_dir.join("studio").join("agent-pointer.md");
+        let owner = Arc::new(ConfigOwner {
+            config: Mutex::new(json!({"extra_instructions": []})),
+            epoch: AtomicUsize::new(4),
+            writes: AtomicUsize::new(0),
+            operation_ids: Mutex::new(Vec::new()),
+        });
+
+        super::register(owner.as_ref(), &config_dir, &data_dir)
+            .await
+            .unwrap();
+        assert_eq!(
+            owner.config.lock().unwrap()["extra_instructions"][0],
+            pointer.to_str().unwrap()
+        );
+        owner.epoch.store(5, Ordering::SeqCst);
+        super::register(owner.as_ref(), &config_dir, &data_dir)
+            .await
+            .unwrap();
+
+        assert_eq!(owner.writes.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            owner.operation_ids.lock().unwrap().as_slice(),
+            ["epoch-4.op-1"]
+        );
+        assert_eq!(
+            owner.config.lock().unwrap()["extra_instructions"],
+            json!([pointer.to_str().unwrap()])
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn preference_is_persistent_and_invalid_values_fail_closed() {
         let dir = std::env::temp_dir().join(format!("studio-pref-{}", uuid::Uuid::new_v4()));
