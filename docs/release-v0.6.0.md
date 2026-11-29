@@ -12,8 +12,8 @@ Release pairing: Core v0.19.0 (`ee82d3d31df90cdb39ea3e80c4f59b761cf84f8d`, IPC 6
 - **Empty lists and unavailable data are easier to tell apart (#196).** Awaiting you labels idle Threads, Settings avoids repeating the same unavailable message, and Activity distinguishes an empty result from a failed read. Context commands, Services, and Schedules use consistent failure guidance.
 - **The user guide clarifies shell input and message delivery.** Studio sends messages at the next safe boundary, not directly to a running shell. The English and Japanese guides explain the available shell and Run controls.
 - **Quieter Analytics loading and diagnostics (#194).** Overview cards use a subdued placeholder while loading; technical read details move into a closed **Details** disclosure.
-- **Clearer conversation status and controls (#195 A3/B3/B7/P).** The run strip separates state, current work, count, and elapsed time. The run strip uses `+` for lower-bound counts; B4 work summary rows do not. The footer distinguishes connection states without repeating paths, and the send shortcut moves to the Send tooltip. The model control stays unchanged.
-- **Expanded Work groups read as one list (#200 C).** Opening a group turns its heading into a muted subheading with a divider. Member rows keep their appearance, and the collapsed heading is unchanged.
+- **Clearer conversation status and controls (#195).** The run strip separates state, current work, count, and elapsed time. The run strip uses `+` for lower-bound counts; work summary rows do not. The footer distinguishes connection states without repeating paths, and the send shortcut moves to the Send tooltip. The model control stays unchanged.
+- **Expanded Work groups read as one list (#200).** Opening a group turns its heading into a muted subheading with a divider. Member rows keep their appearance, and the collapsed heading is unchanged.
 - **Icons align with single-line labels (#204).** Icon and label pairs align to the visible letters; multiline layouts and the icon-only rail keep their existing alignment.
 - **Guide registration recovers after the owner operation epoch changes (#192).** Studio uses Core's current registration ID, and registering an already registered guide is a no-op.
 - **Thread and shell actions are easier to find (#199).** The sidebar overflow opens Thread selection. Running shell rows put **Move to background** and **Stop this shell** in their own menu; stopping still asks for confirmation. Shell detail tooltips show the current wrap and formatting options.
@@ -22,9 +22,9 @@ Release pairing: Core v0.19.0 (`ee82d3d31df90cdb39ea3e80c4f59b761cf84f8d`, IPC 6
 - **Studio uses standard glyphs across the interface (#205).** Labels and actions keep their meaning; the stop glyph stays filled.
 - **Apps, Settings and Analytics distinguish first reads from settled results (#209).** The audit also removes duplicate controls and gives charts clearer accessible headings.
 - **History tests use deterministic fixtures (#210).** The web tests no longer rely on wall-clock ordering or oversized setup for these checks.
-- **Work summary rows show exact counts (#195 B4 V1).** Counts can span history pages and remain pending until known. Interrupted work and unreadable items appear separately, and running groups keep their running indicator and word.
-- **Easier navigation and touch controls (#197, including A8 D).** The narrow Thread drawer manages and restores keyboard focus, the header and drawer respect safe areas, wider touch layouts have larger targets, and long app names truncate beside a fixed Reload label. Dock and sheet count badges no longer shift tab labels or icons.
-- **Consistent right-panel sections (#198 C).** Activity, Possessions, and the two request tabs share the section design without changing Analytics or Settings. **Stop everything…** moves into Running’s menu and explains its scope in the confirmation before you stop the Run and its shells.
+- **Work summary rows show exact counts (#195).** Counts can span history pages and remain pending until known. Interrupted work and unreadable items appear separately, and running groups keep their running indicator and word.
+- **Easier navigation and touch controls (#197).** The narrow Thread drawer manages and restores keyboard focus, the header and drawer respect safe areas, wider touch layouts have larger targets, and long app names truncate beside a fixed Reload label. Dock and sheet count badges no longer shift tab labels or icons.
+- **Consistent right-panel sections (#198).** Activity, Possessions, and the two request tabs share the section design without changing Analytics or Settings. **Stop everything…** moves into Running’s menu and explains its scope in the confirmation before you stop the Run and its shells.
 - **Refreshes keep the last result visible (#202).** An in-flight read leaves rows, counts, and empty messages in place. A failed refresh is shown beside the retained result. Background hints do not silently swallow **Show more**; actions with unavailable facts explain why they cannot proceed.
 - **Conversation stays steady during activity (#208).** The fix is intended to preserve scroll position and extent when tools update, model output streams, or both occur together, whether you follow the bottom or read earlier messages.
 - **Schedule rows put actions in their menu (#211).** Rows show the next run and On/Off state; the menu toggles the schedule or opens the existing removal confirmation. Startup is unchanged.
@@ -56,8 +56,8 @@ Quit both Studio and Core before upgrading. Back up the entire Core data directo
 - **空の一覧と取得できなかった情報を区別しやすくしました (#196)。** 対応待ちの休止行にラベルを表示し、設定では同じ取得不可の説明を繰り返しません。動作パネルは空の結果と読み取り失敗を区別し、コンテキストコマンド、サービス、スケジュールで案内をそろえました。
 - **シェル入力とメッセージの送信について、ガイドを明確にしました。** Studio は実行中のシェルに直接入力せず、次の安全な区切りでメッセージを送ります。日英のガイドに、シェルと Run に対して使える操作を記載しています。
 - **分析の読み込み表示と詳細情報を整理します (#194)。** 概要カードは読み込み中に控えめな表示を使い、技術的な読み取り情報は初期状態で閉じた **詳細** にまとめます。
-- **会話の状態表示と操作を分かりやすくします (#195 A3/B3/B7/P)。** 実行欄で状態、実行内容、件数、経過時間を区切り、実行欄の下限の件数には `+` を付けますが、B4 の作業の要約行には付けません。フッターはパスを繰り返さずに接続状態を区別し、送信キーの案内は送信ボタンのツールチップに移します。モデルの操作は変わりません。
-- **展開した作業グループを一つの一覧として見せます (#200 C)。** 開くと見出しが区切り線付きの控えめな小見出しになります。中の行と、閉じているときの見出しは変わりません。
+- **会話の状態表示と操作を分かりやすくします (#195)。** 実行欄で状態、実行内容、件数、経過時間を区切り、実行欄の下限の件数には `+` を付けますが、作業の要約行には付けません。フッターはパスを繰り返さずに接続状態を区別し、送信キーの案内は送信ボタンのツールチップに移します。モデルの操作は変わりません。
+- **展開した作業グループを一つの一覧として見せます (#200)。** 開くと見出しが区切り線付きの控えめな小見出しになります。中の行と、閉じているときの見出しは変わりません。
 - **1行のラベルとアイコンの位置をそろえます (#204)。** 表示される文字にアイコンの高さを合わせます。複数行のレイアウトとアイコンだけのレールは変わりません。
 - **オーナーの操作世代が変わってもガイドを登録できます (#192)。** Core が現在通知している登録 ID を使い、登録済みのガイドは再登録しません。
 - **スレッドとシェルの操作を見つけやすくしました (#199)。** サイドバーのメニューからスレッド選択を開始できます。実行中のシェルの行にはバックグラウンドへの移動と停止のメニューがあり、停止には引き続き確認が必要です。シェル詳細のツールチップは折り返しと整形の状態を示します。
@@ -66,9 +66,9 @@ Quit both Studio and Core before upgrading. Back up the entire Core data directo
 - **Studio のアイコンを標準の図柄にそろえました (#205)。** ラベルと操作の意味は変わらず、停止には塗りつぶしたアイコンを使います。
 - **アプリ、設定、分析で初回の読み込みと取得済みの結果を区別します (#209)。** 重複する操作を整理し、グラフに分かりやすい見出しを付けました。
 - **履歴のウェブテストを安定させました (#210)。** 実時刻の順序や過大なテストデータに依存しません。
-- **作業の要約行に正確な件数を表示します (#195 B4 V1)。** 履歴の複数ページにまたがる件数を集計し、確定まで集計中と表示します。中断と読み取れない項目は別々に示し、処理中の印とラベルは残します。
-- **狭い画面の操作とタッチ操作を改善します (#197、A8 D を含む)。** スレッドのドロワーはキーボードフォーカスを受け取り、閉じたときに元へ戻します。ヘッダーとドロワーはセーフエリアを避け、幅の広いタッチ画面では操作領域を広げます。長いアプリ名は省略し、再読み込みボタンのラベルは固定します。ドックとシートでは、件数によってタブのアイコンやラベルがずれません。
-- **右パネルのセクションをそろえます (#198 C)。** 動作、所持品、依頼の2つのタブで同じ形式を使います。分析と設定は変わりません。すべてを停止する操作は実行中セクションのメニューに移し、確認画面で Run とそのシェルが停止することを説明します。
+- **作業の要約行に正確な件数を表示します (#195)。** 履歴の複数ページにまたがる件数を集計し、確定まで集計中と表示します。中断と読み取れない項目は別々に示し、処理中の印とラベルは残します。
+- **狭い画面の操作とタッチ操作を改善します (#197)。** スレッドのドロワーはキーボードフォーカスを受け取り、閉じたときに元へ戻します。ヘッダーとドロワーはセーフエリアを避け、幅の広いタッチ画面では操作領域を広げます。長いアプリ名は省略し、再読み込みボタンのラベルは固定します。ドックとシートでは、件数によってタブのアイコンやラベルがずれません。
+- **右パネルのセクションをそろえます (#198)。** 動作、所持品、依頼の2つのタブで同じ形式を使います。分析と設定は変わりません。すべてを停止する操作は実行中セクションのメニューに移し、確認画面で Run とそのシェルが停止することを説明します。
 - **更新中も前回の結果を表示します (#202)。** 読み取り中は行、件数、空の案内を残し、更新に失敗した場合は前回の結果と一緒に失敗を表示します。バックグラウンド更新の通知で追加読み込みが黙って失われることはなく、操作に必要な情報が取得できない場合は理由を表示します。
 - **動作中の会話表示を安定させます (#208)。** ツールの更新やモデルの応答が流れているとき、または両方が同時に起きるときに、末尾を追っていても過去の発言を読んでいても、スクロール位置と範囲が保たれるようにします。
 - **スケジュールの操作を行のメニューにまとめます (#211)。** 次回実行とオン・オフを表示し、メニューから切り替えや削除の確認ができます。起動設定は変わりません。
