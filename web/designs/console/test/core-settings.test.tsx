@@ -55,7 +55,7 @@ it("shows the reported stage, then Start after Stop or a failed launch; no time 
   expect(host.textContent).not.toContain("database_migration");
   await step(() => button(host, "Start Core")!.click());
   expect(f.t.sent).toContainEqual({ t: "launcher", action: "start" });
-  await step(() => f.t.push({ t: "launcher_state", state: launcher("failed", { failure: "fixture failed", automatic_restart_available: false }) }));
+  await step(() => f.t.push({ t: "launcher_state", state: launcher("failed", { failure: { kind: "owner_failure", message: "fixture failed" }, automatic_restart_available: false }) }));
   expect(host.textContent).toContain("fixture failed");
   expect(button(host, "Start Core")).toBeDefined();
 }));

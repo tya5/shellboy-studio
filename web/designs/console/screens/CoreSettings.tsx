@@ -148,7 +148,7 @@ export function CoreSettings({ model }: { model: AppModel }) {
     <PageHeader title={t("set.section.core")} description={t("set.sub.core")} actions={buttons} />
     <Section title={label} sub={stageLabel}>
       {instance ? <KeyValue rows={[{ key: t("core.instance"), value: instance, mono: true }, { key: t("core.source"), value: t(managed ? "core.managed" : "core.external") }, ...(managed && lifecycle?.ready_at_ms ? [{ key: t("core.readyAt"), value: new Date(lifecycle.ready_at_ms).toLocaleString(model.lang.value) }] : [])]} /> : null}
-      {lifecycle?.failure ? <Notice tone="bad">{lifecycle.failure}</Notice> : lifecycle?.restarted_after ? <Notice tone="wait">{t("core.restarted", { reason: lifecycle.restarted_after })}</Notice> : null}
+      {lifecycle?.failure ? <Notice tone="bad">{lifecycle.failure.message}</Notice> : lifecycle?.restarted_after ? <Notice tone="wait">{t("core.restarted", { reason: lifecycle.restarted_after })}</Notice> : null}
       {refused ? <Notice tone="wait" title={t("core.refused")}>{refused.message}</Notice> : null}
       {feedback ? <Notice tone="bad">{feedback}</Notice> : null}
       <div>{t("core.rule")}</div>

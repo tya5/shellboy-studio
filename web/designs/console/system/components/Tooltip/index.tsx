@@ -1,8 +1,8 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 
-/** The trigger supplies its own accessible name; the floating text repeats it visually. */
-export function Tooltip({ label, children }: { label: string; children: ComponentChildren }) {
+/** The trigger supplies its own accessible name; the floating text can also supply a description. */
+export function Tooltip({ label, descriptionId, children }: { label: string; descriptionId?: string; children: ComponentChildren }) {
   const anchor = useRef<HTMLSpanElement>(null);
   const tip = useRef<HTMLSpanElement>(null);
   const hover = useRef(false);
@@ -43,6 +43,6 @@ export function Tooltip({ label, children }: { label: string; children: Componen
     dismissed.current = false;
     update();
   }} onFocusOut={() => { focus.current = false; update(); }}>
-    {children}<span ref={tip} popover="manual" class="tooltip-bubble" aria-hidden="true">{label}</span>
+    {children}<span ref={tip} popover="manual" class="tooltip-bubble" id={descriptionId} role={descriptionId ? "tooltip" : undefined} aria-hidden={descriptionId ? undefined : true}>{label}</span>
   </span>;
 }

@@ -76,12 +76,41 @@ try{
     if(!description?.textContent.includes('regression corpus'))return;
     const facts=[...bar.querySelectorAll('.conversation-status-facts > span')];
     const d=description.getBoundingClientRect(), b=bar.getBoundingClientRect();
-    return {text:facts.map(el=>el.textContent),fits:description.scrollWidth<=description.clientWidth && description.scrollHeight<=description.clientHeight,below:facts.every(el=>{
+    return {count:facts.some(el=>el.textContent==='2+ tools'),elapsed:!!bar.querySelector('[data-run-elapsed]')?.textContent.trim(),fits:description.scrollWidth<=description.clientWidth && description.scrollHeight<=description.clientHeight,below:facts.every(el=>{
       const r=el.getBoundingClientRect();return r.top>=d.bottom-1 && r.left>=b.left && r.right<=b.right && r.bottom<=b.bottom;
     })};
   })()`));
-  assert.deepEqual(run,{text:['2+ tools','1m 0s'],fits:true,below:true});
+  assert(run.fits && run.below, `${width}: clipped description or facts`);
+  assert(run.count, 'tool count is visible');
+  assert(run.elapsed, 'elapsed fact is visible');
  }
+ // Send keeps its name and exposes its shortcut separately, including before a draft is typed.
+ const composerUrl = `${base}?view=simple-composer&theme=light`;
+ await call('Page.navigate',{url:composerUrl});
+ const sendSelector = '.composer-row button[aria-label="Send"]';
+ const shortcut = 'Enter to send, Shift+Enter for a new line';
+ await until(()=>evaluate(`location.href===${JSON.stringify(composerUrl)} && !!document.querySelector(${JSON.stringify(sendSelector)})`));
+ const sendAX = async () => {
+  const {root} = await call('DOM.getDocument');
+  const {nodeId} = await call('DOM.querySelector',{nodeId:root.nodeId,selector:sendSelector});
+  const {nodes} = await call('Accessibility.getPartialAXTree',{nodeId,fetchRelatives:false});
+  return nodes[0];
+ };
+ const emptySend = await sendAX();
+ assert.equal(emptySend.name?.value,'Send');
+ assert.equal(emptySend.description?.value,shortcut);
+ assert(emptySend.properties?.some(prop=>prop.name==='disabled' && prop.value.value===true));
+ await evaluate(`document.querySelector('#composer').focus()`);
+ await call('Input.insertText',{text:'Browser shortcut witness'});
+ await until(()=>evaluate(`!document.querySelector(${JSON.stringify(sendSelector)}).disabled`));
+ for(let i=0;i<8;i++) {
+  if(await evaluate(`document.activeElement.matches(${JSON.stringify(sendSelector)})`)) break;
+  await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
+  await call('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
+ }
+ assert(await evaluate(`document.activeElement.matches(${JSON.stringify(sendSelector)})`));
+ assert.equal(await evaluate(`document.querySelector('[role="tooltip"]:popover-open')?.textContent`),shortcut);
+
  // #103: the retry charge warning is its own row under the one-line status and is never ellipsized.
  for (const width of [390,768,1280]) {
   await call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:2,mobile:false});

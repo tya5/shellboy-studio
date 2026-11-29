@@ -398,7 +398,7 @@ export function ConversationStatus({ model }: { model: AppModel }) {
       <span data-status-description>{running.label}</span>
       <span class="conversation-status-facts">
         {work.running.length > 1 ? <span>{t("work.runningCount", { n: work.running.length })}</span> : null}
-        {start === undefined ? null : <span><ClockElapsed clock={model.now} started={start} /></span>}
+        {start === undefined ? null : <span data-run-elapsed><ClockElapsed clock={model.now} started={start} /></span>}
       </span>
     </span> : null}
     {recovery ? <>{model.canRetry.value ? <Button aria-describedby="conversation-retry-note" onClick={() => void model.retry()}>{t("action.retry")}</Button> : null}{recovery.configuration ? <ConnectionRecovery model={model} /> : null}</> : null}
@@ -1184,8 +1184,8 @@ export function Conversation({ model, panelCollapsed = false, rightPanelWidth, o
           <Composer
             label={t("composer.label")}
             placeholder={t("composer.placeholder")}
-            hint={pendingOwn ? t(`composer.pending.${pendingOwn.phase}`) : t("composer.hint")}
-            draftStatus={text=>{const admission=model.localSendAdmission(text);return {blocked:admission!=="ready",hint:admission==="slotsfull"?t("composer.pending.slotsfull"):admission==="bytesfull"?t("composer.pending.bytesfull"):pendingOwn?t(`composer.pending.${pendingOwn.phase}`):t("composer.hint")};}}
+            feedback={pendingOwn ? t(`composer.pending.${pendingOwn.phase}`) : undefined}
+            draftStatus={text=>{const admission=model.localSendAdmission(text);return {blocked:admission!=="ready",feedback:admission==="slotsfull"?t("composer.pending.slotsfull"):admission==="bytesfull"?t("composer.pending.bytesfull"):undefined};}}
             start={details ? <ModelPicker model={model} details={details} onThreadSettings={() => openThreadPanel("settings")} /> : undefined}
             context={context ? <ContextRing fill={context.fill} state={context.state} label={t("context.title")} stateLabel={t(`context.state.${context.state}`)} onOpen={() => openThreadPanel("info")} /> : undefined}
             shortcutHint={t("composer.hint")}
