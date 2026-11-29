@@ -11,7 +11,7 @@
 .panel-tabs-rail button:hover .panel-tab-tip,.panel-tabs-rail button:focus-visible .panel-tab-tip { display:block; }
 
 /* The inert host tracks the available width at a fixed block size. Its rows retain their intrinsic widths. */
-.panel-tabs-control { --panel-tab-badge-width:calc(var(--size-icon-small) + var(--space-12)); position:relative; min-inline-size:0; }
+.panel-tabs-control { position:relative; min-inline-size:0; }
 .panel-tabs-measure { position:absolute; inline-size:100%; block-size:0; overflow:clip; visibility:hidden; pointer-events:none; }
 .panel-tabs-measure .panel-tabs-row { inline-size:max-content; }
 .panel-tabs-row { display:flex; gap:var(--space-2); }
@@ -43,13 +43,4 @@
   position:absolute; pointer-events:none;
   inset-inline-end:0;
   inset-block-start:calc(50% - var(--size-icon-small) * 1.5 + var(--space-4));
-}
-
-/* Reserve the same trailing padding whether or not a labelled tab has a count. */
-.panel-tabs-row:not([data-labels="active"],[data-labels="icons"]) .panel-tab,
-.panel-tabs-row[data-labels="active"] .panel-tab:is([aria-selected="true"],[data-selected="true"]) {
-  padding-inline-end:var(--panel-tab-badge-width);
-}
-.panel-tabs-row .panel-tab-count-slot .panel-tab-count:not([data-single="true"]) {
-  inline-size:var(--panel-tab-badge-width);
 }
