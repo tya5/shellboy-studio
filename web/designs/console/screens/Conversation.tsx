@@ -229,7 +229,7 @@ export function SavedConversationItems({ model, projection: suppliedProjection, 
     const stateLabel = active ? t("status.running") : failures ? activityStatusLabel(t,"failed") : undefined;
     const label = pending ?? (facts.filter(f=>f.n).map(f=>f.label).join(" · ") || t("work.textUnavailable"));
     const first = planByKey.get(group.firstMemberKey)?.item;
-    const headingAnchor = window?.headingVisible && !groupOpen.get(group.key) ? first : undefined;
+    const headingAnchor = window && !groupOpen.get(group.key) ? first : undefined;
     return <Disclosure class="step step-group" open={groupOpen.get(group.key) ?? opened(group)} data-windowed-work={window ? "" : undefined} data-work-group={group.key} data-key={group.key} data-heading-anchor-key={group.firstMemberKey} data-heading-member-keys={JSON.stringify(group.memberKeys)} onToggle={event => {
       const open = event.currentTarget.open;
       setOpenMemberships(previous => {
@@ -237,7 +237,7 @@ export function SavedConversationItems({ model, projection: suppliedProjection, 
         next.set(membershipKey(group), open);
         return next;
       });
-    }}><summary ref={window?.headingRef} hidden={window !== undefined && !window.headingVisible} data-viewport-key={window?.headingRef ? `heading:${group.key}` : undefined} data-windowed-heading={window ? "" : undefined} data-item-key={headingAnchor?.key} data-node={headingAnchor?.source.nodeId} data-work-heading="" aria-label={`${t("work.group")}: ${label}${stateLabel ? ` · ${stateLabel}` : ""}`}><Icon role="work.group" /><span class="tool-group-label b4-facts">{pending ? <span class="muted">{pending}</span> : null}{facts.filter(f=>f.n && !("exception" in f)).map(f=><span key={f.icon}>{f.label}</span>)}</span><span class="b4-facts b4-exceptions">{facts.filter(f=>f.n && "exception" in f).map(f=><span key={f.icon} class={"problem" in f ? "b4-problem" : "muted"}>{f.label}</span>)}</span>{active ? <StatusMark shell status="running" label={t("status.running")} /> : stateLabel ? <span class="b4-problem">{stateLabel}</span> : null}</summary><div class="step-group-list">{children}</div></Disclosure>;
+    }}><summary ref={window?.headingRef} data-viewport-key={window?.headingRef ? `heading:${group.key}` : undefined} data-windowed-heading={window ? "" : undefined} data-item-key={headingAnchor?.key} data-node={headingAnchor?.source.nodeId} data-work-heading="" aria-label={`${t("work.group")}: ${label}${stateLabel ? ` · ${stateLabel}` : ""}`}><Icon role="work.group" /><span class="tool-group-label b4-facts">{pending ? <span class="muted">{pending}</span> : null}{facts.filter(f=>f.n && !("exception" in f)).map(f=><span key={f.icon}>{f.label}</span>)}</span><span class="b4-facts b4-exceptions">{facts.filter(f=>f.n && "exception" in f).map(f=><span key={f.icon} class={"problem" in f ? "b4-problem" : "muted"}>{f.label}</span>)}</span>{active ? <StatusMark shell status="running" label={t("status.running")} /> : stateLabel ? <span class="b4-problem">{stateLabel}</span> : null}</summary><div class="step-group-list">{children}</div></Disclosure>;
   };
   const workRow = (item: ConversationItem) => {
     const bundle=capturedWorkElementDisplay(item, planByKey.get(item.key)?.work);

@@ -121,6 +121,7 @@ it('mounts only a slice of a single expanded Work group', async () => {
     expect(workRows.length).toBeLessThanOrEqual(13);
     expect(workRows.every(row => observed.has(row))).toBe(true);
     expect(host.querySelectorAll('details[data-work-group]')).toHaveLength(1);
+    expect(details.querySelector('summary')?.hidden).toBe(false);
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
   expect(observed.size).toBe(0);
 });
@@ -218,5 +219,77 @@ it.each(['model', 'tool', 'both'] as const)('keeps the measured conversation ste
     expect(host.querySelector('[data-node="node-2"]')).toBe(anchored);
     expect(box.scrollTop).toBe(80);
     expect(extent()).toBeGreaterThanOrEqual(anchoredExtent);
+  } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
+});
+
+it.each(['following', 'anchored'] as const)('keeps an open Work group when new results turn a full viewport into a slice (%s)', async mode => {
+  const messages = Array.from({length: 6}, (_, i) => ({node_id: `prefix-${i}`, kind: 'user', excerpt: `Message ${i}`}));
+  const call = {node_id: 'original-call', kind: 'assistant_response',
+    items: [{kind: 'tool_call' as const, item_identity: 'first-call', execution_ids: ['first-exec']}],
+    executions: [{execution_id: 'first-exec', kind: 'shell', state: 'completed'}]};
+  const result = {node_id: 'original-result', kind: 'tool_result',
+    items: [{kind: 'tool_result' as const, item_identity: 'first-result', execution_ids: ['first-exec']}],
+    executions: call.executions};
+  const extra = Array.from({length: 5}, (_, i) => ({node_id: `new-work-${i}`, kind: 'assistant_response',
+    items: [{kind: 'tool_call' as const, item_identity: `extra-${i}`, execution_ids: [`exec-${i}`]}],
+    executions: [{execution_id: `exec-${i}`, kind: 'shell', state: 'completed'}]}));
+  const f = await publicConversationFixture({nodes: [...messages, call]});
+  const win = f.model.longReader.peek()!;
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(160);
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    const top = this.matches('.vspace') ? -(this.closest<HTMLElement>('.scroll')?.scrollTop ?? 0) : 0;
+    const height = this.matches('.scroll') ? 160 : 40;
+    return {top, bottom: top + height, height} as DOMRect;
+  });
+  const host = document.createElement('div');
+  document.body.append(host);
+  try {
+    await act(async () => render(<WindowedScroll model={f.model} win={win} live={null} renderRow={() => <div/>}
+      renderAcceptedView={snapshot => <SavedWindowContent model={f.model} snapshot={snapshot}/>}/>, host));
+    const box = host.querySelector<HTMLElement>('.scroll')!;
+    const extent = () => [...host.querySelectorAll<HTMLElement>('.vspace [aria-hidden="true"][style]')]
+      .reduce((sum, node) => sum + (parseFloat(node.style.height) || 0), 0) + host.querySelectorAll('.vspace [data-viewport-key]').length * 40;
+    Object.defineProperty(box, 'scrollHeight', {get: extent});
+    await act(async () => {
+      box.scrollTop = box.scrollHeight - box.clientHeight;
+      box.dispatchEvent(new Event('scroll', {bubbles: true}));
+    });
+    const group = host.querySelector<HTMLDetailsElement>('details[data-work-group]')!;
+    const summary = group.querySelector('summary')!;
+    await act(async () => { group.open = true; group.dispatchEvent(new Event('toggle')); });
+    const first = host.querySelector('[data-node="original-call"][data-work-item-key]');
+    const anchor = host.querySelector('[data-node="prefix-1"]');
+    expect(first).not.toBeNull();
+    expect(anchor).not.toBeNull();
+    expect(summary.textContent).toContain('1 tool');
+    expect(host.querySelector('[data-node="prefix-0"]')).not.toBeNull();
+    await act(async () => {
+      f.db.history.lead = [...messages, call, result, ...extra];
+      win.changed();
+      if (mode === 'anchored') {
+        // The read is already admitted; detach before delivering its owner reply.
+        box.dispatchEvent(new WheelEvent('wheel', {bubbles: true, deltaY: -1}));
+        box.scrollTop = 40;
+        box.dispatchEvent(new Event('scroll', {bubbles: true}));
+        expect(win.following.peek()).toBe(false);
+      }
+      await settle(f.t, f.db);
+    });
+    expect(host.querySelector('details[data-work-group]')).toBe(group);
+    expect(group.querySelector('summary')).toBe(summary);
+    expect(group.open).toBe(true);
+    expect(win.acceptedView.peek().rows.some(row => row.node_id === 'original-result')).toBe(true);
+    expect(summary.textContent).toContain('6 tools');
+    expect(host.querySelector('[data-node="original-call"][data-work-item-key]')).toBe(first);
+    expect(win.following.peek()).toBe(mode === 'following');
+    if (mode === 'following') {
+      expect(host.querySelector('[data-node="prefix-0"]')).toBeNull();
+      expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight);
+    } else {
+      expect(host.querySelector('[data-node="prefix-1"]')).toBe(anchor);
+      expect(host.querySelector('[data-node="new-work-4"]')).toBeNull();
+      expect(box.scrollTop).toBe(40);
+    }
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });

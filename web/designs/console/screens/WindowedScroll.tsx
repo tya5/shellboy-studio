@@ -20,6 +20,10 @@ export function heldRange(visible: { first: number; last: number }, total: numbe
   return range;
 }
 
+function mountedRange(geometry: MountedViewport["geometry"], top: number, height: number, following: boolean, acceptedCount: number): readonly [number, number] {
+  return acceptedCount <= 8 || height <= 0 ? [0, geometry.keys.length] : geometry.range(top, height, following);
+}
+
 type HeldRef<T> = { current: T };
 
 /** Context can outlive a render; none of these functions closes over its reader or scroll port. */
@@ -35,7 +39,7 @@ function useMountedViewport(viewportState: { top: number; height: number; follow
     }
   }, []);
   const commit = useCallback((viewport: MountedViewport | undefined) => { active.current = viewport; }, []);
-  return useMemo(() => ({ ...viewportState, focusedKey, get top() { return lastTop.current; }, mount, commit }), [viewportState, focusedKey]);
+  return useMemo(() => ({ ...viewportState, focusedKey, range: (geometry: MountedViewport["geometry"], top: number, acceptedCount: number) => mountedRange(geometry, top, viewportState.height, viewportState.following, acceptedCount), get top() { return lastTop.current; }, mount, commit }), [viewportState, focusedKey]);
 }
 
 export type WindowScrollModel = Pick<AppModel,'t'|'shells'|'handle'|'senderPageSelected'|'bodyState'>;
@@ -75,7 +79,7 @@ export function WindowedScroll({ model, win, renderRow, live, liveBoundary, stat
     const following = intent.current.following && win.following.peek();
     const fallback = fallbackProbe.current?.getBoundingClientRect().height ?? 0;
     const current = active.current;
-    const range = current?.geometry.range(top, height, following);
+    const range = current && mountedRange(current.geometry, top, height, following, current.acceptedCount);
     setViewport(previous => previous.height === height && previous.following === following && previous.fallback === fallback
       && (previous.top === top || !range || (range[0] === current?.first && range[1] === current?.end)) ? previous : {top, height, following, fallback});
   };
