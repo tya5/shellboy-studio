@@ -1566,7 +1566,7 @@ export class AppModel {
     const handle = this.handle.peek();
     const facts = handle?.definitions[kind].peek();
     if (this.data.owner.peek().state !== "connected" || !facts || facts.stale || facts.loading || facts.error || facts.value?.get(row.id) !== row) {
-      return { ok: false, error: { kind: "invalid_response" } } as const;
+      return { ok: false, refused: true } as const;
     }
     return action === "start" || action === "stop" ? this.ops.serviceAction(action, row.id) : this.ops.scheduleAction(action, row.id);
   }

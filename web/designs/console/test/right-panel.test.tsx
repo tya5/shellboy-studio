@@ -22,6 +22,13 @@ const activityGroup = (host: HTMLElement, heading: string) => {
  return group;
 };
 
+// Happy DOM does not expose the accessibility tree; named native sections have the implicit region role.
+const namedRegion = (root: Element, name: string) => [...root.querySelectorAll('[aria-label]')].find(node => {
+ const label = node.getAttribute('aria-label');
+ const role = node.getAttribute('role') ?? (node.localName === 'section' && label ? 'region' : undefined);
+ return role === 'region' && label === name;
+});
+
 let host: HTMLElement | undefined;
 afterEach(() => { if (host) render(null, host); host?.remove(); host = undefined; });
 
@@ -151,13 +158,6 @@ describe('right panel purpose',()=>{
    expect(f.db.answered.has(held.id)).toBe(false);
    expect(list.querySelector(`${schedule} .panel-list-main`)).toBe(opener);
    expect(list.textContent).not.toContain(f.model.t.value('common.loading'));
-   await pump(()=>{});
-   await pump(()=>opener.click());
-   const log=f.host.querySelector<HTMLPreElement>('[data-panel-detail] pre.log.boxed');
-   expect(log?.textContent).toBe('sample output');
-   expect(log?.tabIndex).toBe(0);
-   await pump(()=>click('[data-panel-back]'));
-   expect(document.activeElement).toBe(opener);
    const menuButton=list.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"][aria-label="Schedule fixture の操作"]')!;
    const choose=async (label:string)=>{
     await pump(()=>menuButton.click());
@@ -165,6 +165,23 @@ describe('right panel purpose',()=>{
     expect(menu?.getAttribute('role')).toBe('menu');
     await pump(()=>[...menu!.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item=>item.textContent?.trim()===label)!.click());
    };
+   await act(async()=>menuButton.click());
+   await act(async()=>{
+    const menu=document.getElementById(menuButton.getAttribute('aria-controls')!);
+    const off=[...menu!.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item=>item.textContent?.trim()==='オフにする')!;
+    expect(off.disabled).toBe(false);
+    off.click();
+    await flush();
+   });
+   expect(f.t.calls('schedule.disable')).toHaveLength(0);
+   expect(list.querySelector('[role="alert"]')?.textContent).toBe(f.model.t.value('activity.actionRefused'));
+   await pump(()=>{});
+   await pump(()=>opener.click());
+   const log=f.host.querySelector<HTMLPreElement>('[data-panel-detail] pre.log.boxed');
+   expect(log?.textContent).toBe('sample output');
+   expect(log?.tabIndex).toBe(0);
+   await pump(()=>click('[data-panel-back]'));
+   expect(document.activeElement).toBe(opener);
    expect(opener.textContent).toContain('オン');
    await choose('オフにする');
    expect(f.t.calls('schedule.disable').at(-1)?.args).toEqual({schedule_id:'sched'});
@@ -931,7 +948,7 @@ describe('right panel purpose',()=>{
    await act(async()=>{f.t.push({t:'changed', config_changed: false,thread_ids:['lead'],list:false});await settle(f.t,f.db);});
    expect(page.querySelector('[data-panel-row-id="b"]')).toBeNull();
    expect(page.querySelector('h3')?.textContent).toBe('添付'); // the open detail heading, not a list divider
-   expect(page.querySelector('[role="region"][aria-label="添付"], section[aria-label="添付"]')?.textContent).toContain(f.model.t.value('panel.empty.attachments'));
+   expect(namedRegion(page, f.model.t.value("panel.attachments"))?.textContent).toContain(f.model.t.value('panel.empty.attachments'));
    await act(async()=>page.querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
    expect(document.activeElement).toBe(tabs[3]);
    await act(async()=>tabs[0]!.click());
