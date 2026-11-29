@@ -1517,9 +1517,11 @@ async fn fresh_websocket_write_uses_the_new_epoch_on_the_same_running_owner() {
     )
     .await
     .unwrap();
+    let rolled_error = rolled.error.unwrap();
     assert_eq!(
-        rolled.error.unwrap().details.unwrap()["reason"],
-        "operation_epoch_rolled"
+        rolled_error.details.as_ref().and_then(|details| details.get("reason")),
+        Some(&json!("operation_epoch_rolled")),
+        "unexpected epoch-pressure refusal: {rolled_error:?}"
     );
     core.db
         .call(move |db| Ok(pressure.clear(db)?))
@@ -2926,7 +2928,8 @@ async fn settings_read_and_write_the_file_and_values_stay_hidden() {
         .await;
     assert_eq!(
         back["response"]["error"]["details"]["reason"], "redacted_placeholder_refused",
-        "{back}"
+        "unexpected redacted-placeholder rejection: {}",
+        back["response"]["error"]
     );
     assert!(std::fs::read_to_string(&path).unwrap().contains(hidden));
 
