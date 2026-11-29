@@ -126,6 +126,9 @@ const { model, t, db } = await fixtureModel({ ...fixtureOptions, ...(params.get(
     db.threads.lead = summary('lead', {state:'recovery_wait',activity:'recovery'});
     db.details.lead!.recovery_reason = JSON.stringify({ code: 'io_failed', message: 'provider: connection interrupted while streaming the response from the configured endpoint' });
   }
+  if (params.get('view') === 'action-review' && params.get('state') === 'formatted') {
+    db.outputs['exec-1'] = '--- a/notes.txt\n+++ b/notes.txt\n@@ -1 +1 @@\n-pending\n+verified\n';
+  }
   if (params.get('view') === 'action-review' && params.get('state') === 'foreground') {
     db.work.lead = [{ kind: 'shell', id: 'verify', thread_id: 'lead', run_id: 'run-1', execution_id: 'verify', state: 'running', started_at: '2026-11-07T10:19:00Z' }];
     db.shells.lead!.push({ execution_id: 'verify', state: 'running', foreground: true, description: 'Verify query ranking', command_excerpt: 'npm run check' });
