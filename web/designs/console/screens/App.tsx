@@ -233,21 +233,21 @@ export function App({ context }: { context: DesignContext }) {
   const canCwd = model.data.capabilities.value.includes(CAPABILITY_CWDS);
   const changeFilters = (change: ListFilter) => setFilters(current => ({ ...current, ...change }));
   const activeFilters = [
-    ...(filters.awaiting ? [{ key: "awaiting", label: t("sidebar.needsYou"), remove: () => changeFilters({ awaiting: undefined }) }] : []),
+    ...(filters.awaiting ? [{ key: "awaiting", icon: "panel.reply_needed" as const, label: t("sidebar.needsYou"), remove: () => changeFilters({ awaiting: undefined }) }] : []),
     ...(filters.cwd ? [{ key: "cwd", label: filters.cwd, remove: () => changeFilters({ cwd: undefined }) }] : []),
-    ...(filters.tags ?? []).map(tag => ({ key: `tag:${tag}`, label: tag, remove: () => changeFilters({ tags: filters.tags?.length === 1 ? undefined : filters.tags?.filter(value => value !== tag) }) })),
+    ...(filters.tags ?? []).map(tag => ({ key: `tag:${tag}`, icon: "action.editTags" as const, label: tag, remove: () => changeFilters({ tags: filters.tags?.length === 1 ? undefined : filters.tags?.filter(value => value !== tag) }) })),
   ];
   const selectedTags = filters.tags ?? [];
   const filterEntries = ({ tags, directories, moreTags, moreDirectories }: Parameters<Parameters<typeof FilterMenu>[0]["entries"]>[0]) => [
-    { key: "awaiting", label: t("sidebar.needsYou"), onSelect: () => changeFilters({ awaiting: filters.awaiting ? undefined : "human" }) },
-    ...(canCwd ? directories.map(cwd => ({ key: `cwd:${cwd}`, label: t("sidebar.directory", { name: cwd }), onSelect: () => changeFilters({ cwd }) })) : []),
+    { key: "awaiting", icon: "panel.reply_needed" as const, label: t("sidebar.needsYou"), onSelect: () => changeFilters({ awaiting: filters.awaiting ? undefined : "human" }) },
+    ...(canCwd ? directories.map(cwd => ({ key: `cwd:${cwd}`, icon: "thread.directory" as const, label: t("sidebar.directory", { name: cwd }), onSelect: () => changeFilters({ cwd }) })) : []),
     ...(canTag ? tags.map(tag => ({
-      key: `tag:${tag}`, label: t("sidebar.tag", { name: tag }),
+      key: `tag:${tag}`, icon: "action.editTags" as const, label: t("sidebar.tag", { name: tag }),
       disabled: selectedTags.includes(tag) || selectedTags.length >= MAX_SELECTED_TAGS,
       onSelect: () => changeFilters({ tags: [...selectedTags, tag] }),
     })) : []),
-    ...(moreTags ? [{ key: "more-tags", label: t("org.moreTags"), keepOpen: true, onSelect: moreTags }] : []),
-    ...(moreDirectories ? [{ key: "more-cwds", label: t("org.moreDirs"), keepOpen: true, onSelect: moreDirectories }] : []),
+    ...(moreTags ? [{ key: "more-tags", icon: "sidebar.moreFilters" as const, label: t("org.moreTags"), keepOpen: true, onSelect: moreTags }] : []),
+    ...(moreDirectories ? [{ key: "more-cwds", icon: "sidebar.moreFilters" as const, label: t("org.moreDirs"), keepOpen: true, onSelect: moreDirectories }] : []),
   ];
 
   const selected = model.selectedId.value;
@@ -356,7 +356,7 @@ export function App({ context }: { context: DesignContext }) {
                           context.setPrefs({ sidebarOpenParents: [...previous.filter(key => !keys.has(key)), ...keys].slice(-1000) });
                         } } : undefined}
                       onSelect={() => setDrawer(false)}
-                      menu={{ label: t("thread.rowMenu"), entries: [{ key: "read-state", label: t(unread ? "sidebar.markRead" : "sidebar.markUnread"), disabled: !r.summary.last_end_message?.node_id, onSelect: () => model.markSidebarUnread(id, !unread) }, ...threadMenuEntries(model, r.summary,
+                      menu={{ label: t("thread.rowMenu"), entries: [{ key: "read-state", icon: unread ? "thread.markRead" : "thread.markUnread", label: t(unread ? "sidebar.markRead" : "sidebar.markUnread"), disabled: !r.summary.last_end_message?.node_id, onSelect: () => model.markSidebarUnread(id, !unread) }, ...threadMenuEntries(model, r.summary,
                         target => setDeleteThread({ threadId: target.thread_id, rowKey: r.key }), { ...(canTag ? { onEditTags: () => editThreadTags(id) } : {}), ...(model.data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: () => { model.threadActions.pickParent(id, r.summary.title, r.summary.parent_thread_id); setMovePickerOpen(true); setDrawer(false); } } : {}) })] }} />;
                   })}
                   </SidebarTree> : null}

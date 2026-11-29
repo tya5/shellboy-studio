@@ -14,3 +14,5 @@
 /* An in-panel navigation target cannot be represented by a URL. */
 .btn-ghost.btn-panel-link{color:var(--accent)}
 .btn-panel-link:hover,.btn-panel-link:focus-visible{text-decoration:underline}
+
+.btn-stop-confirm{background:var(--bad);color:var(--panel);border-color:var(--bad)}

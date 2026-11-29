@@ -16,7 +16,7 @@ export function threadMenuEntries(model: AppModel, row: ThreadSummary, onDelete:
   const pinned = row.tags?.includes(SIDEBAR_PIN_TAG) ?? false;
   const pinLabel = model.t.value(pinned ? "sidebar.unpin" : "sidebar.pin");
   return [
-    ...(opts?.onMove ? [{ key: "move", label: model.t.value("org.move"), onSelect: opts.onMove }] : []),
+    ...(opts?.onMove ? [{ key: "move", icon: "thread.move" as const, label: model.t.value("org.move"), onSelect: opts.onMove }] : []),
     ...(opts?.onEditTags ? [
       { key: "pin", icon: "thread.pinned" as const, label: pinLabel, onSelect: () => void report(pinLabel, async () => {
         const result = await model.ops.threadTag({ thread_ids: [row.thread_id], ...(pinned ? { remove: [SIDEBAR_PIN_TAG] } : { add: [SIDEBAR_PIN_TAG] }) });

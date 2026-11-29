@@ -724,7 +724,7 @@ function panelOperationBlocked(model: AppModel, id: string): boolean {
 }
 
 function panelCancel(model: AppModel, id: string, target: "pending" | "reply" = "pending") {
-  return { key: "cancel", label: model.t.value("work.cancel"),
+  return { key: "cancel", icon: "action.cancel" as const, label: model.t.value("work.cancel"),
     disabled: panelOperationBlocked(model, id) || model.connection.value !== "connected",
     run: () => { void model.runPanelOperation(id, { kind: "cancel", target }); },
   };
@@ -757,7 +757,7 @@ function PanelActivity({ model, visible }: { model: AppModel; visible: boolean }
   const work = model.work.value;
   const selected = model.panelOpener.value.work;
   const runId = model.details.value?.run_id;
-  const runStopAvailable = !!runId;
+  const runStopMenu = useRowMenu(runId ? { label: t("activity.runningActions"), entries: [{ key: "stop-run", label: t("action.stopEverythingConfirm"), icon: "action.stop", destructive: true, onSelect: (_, opener) => { if (opener instanceof HTMLButtonElement) setRunStopConfirm({ runId, opener }); } }] } : undefined);
   const resource = model.handle.value?.work.value;
   const readError = resource?.error ? t("common.readError", { message: resource.error.message }) : undefined;
   const disconnected = model.connection.value !== "connected";
@@ -769,13 +769,12 @@ function PanelActivity({ model, visible }: { model: AppModel; visible: boolean }
         return <SchedulePanel key={`${model.handle.value?.threadId}:${kind}`} model={model} kind={kind} open={(id, opener) => model.openInPanel({ kind, id }, panelFocusReturn(opener), true)} />;
       }
       const rows = work[section.key];
-      const showRunStop = section.key === "running" && runStopAvailable;
+      const showRunStop = section.key === "running";
       return <PanelSection key={section.key} label={t(section.label)} count={rows.length} resource={resource} disconnected={disconnected} partial={work.partial}
         loadingLabel={t("common.loading")} emptyLabel={t("schedule.none")}
         unavailableLabel={section.key === "running" ? readError : undefined}
         refreshFailedLabel={section.key === "running" ? t("activity.refreshFailed") : undefined}
-        action={showRunStop ? <Button variant="stop" onClick={event => { const targetRunId = model.details.value?.run_id; if (targetRunId) setRunStopConfirm({ runId: targetRunId, opener: event.currentTarget }); }}>{t("action.stopEverything")}</Button> : undefined}
-        description={showRunStop ? t("action.stopEverythingDescription") : undefined}>
+        action={showRunStop ? <>{runStopMenu.trigger}{runStopMenu.menu}</> : undefined}>
         {rows.map(row => {
         const state = row.state === "accepted" ? t("work.accepted") : t("work.held");
         const command = section.kind === "step" ? row.command : undefined;
@@ -794,8 +793,8 @@ function PanelActivity({ model, visible }: { model: AppModel; visible: boolean }
         </ListRow>;
       })}</PanelSection>;
     })}
-    {runStopConfirm ? <WorkSheet open role="alertdialog" dismissOnOutside={false} focusCloseOnOpen title={t("action.stopEverything")} closeLabel={t("thread.deleteCancel")} describedBy="run-stop-description" onClose={() => setRunStopConfirm(undefined)} getReturnFocusTarget={() => runStopConfirm?.opener}>
-      <div class="shell-stop-confirmation"><p id="run-stop-description">{t("action.stopEverythingDescription")}</p><Button variant="stop" onClick={() => { const { runId } = runStopConfirm!; setRunStopConfirm(undefined); void model.stopRun(runId); }}>{t("action.stopEverything")}</Button></div>
+    {runStopConfirm ? <WorkSheet open role="alertdialog" dismissOnOutside={false} focusCloseOnOpen footerActions={<Button variant="stop-confirm" onClick={() => { const { runId } = runStopConfirm; setRunStopConfirm(undefined); void model.stopRun(runId); }}>{t("action.stopEverything")}</Button>} title={t("action.stopEverything")} closeLabel={t("thread.deleteCancel")} describedBy="run-stop-description" onClose={() => setRunStopConfirm(undefined)} getReturnFocusTarget={() => runStopConfirm?.opener}>
+      <p id="run-stop-description">{t("action.stopEverythingDescription")}</p>
     </WorkSheet> : null}
   </div>;
 }
@@ -819,7 +818,7 @@ function PanelReplies({ model, side, visible }: { model: AppModel; visible: bool
       const party = side === "owed_by" ? senderLabel
         : human ? t("convo.you") : title ?? (reply.recipient.kind === "name" ? reply.recipient.name : undefined);
       const target = peer && peer !== model.selectedId.value ? formatRoute({ view: "conversation", threadId: peer }) : undefined;
-      const actions = [...(target ? [{ key: "open", label: t("panel.openThread"), href: target }] : []),
+      const actions = [...(target ? [{ key: "open", icon: "nav.conversation" as const, label: t("panel.openThread"), href: target }] : []),
         ...(side === "asked_by" ? [panelCancel(model, reply.message_id, "reply")] : [])];
       return <ListRow key={reply.message_id} id={reply.message_id} title={[party, reply.excerpt || t("work.textUnavailable")].filter(Boolean).join(" · ")}
         subtitle={panelSubtitle(model, [], visible ? reply.created_at : undefined, [askedBack?.some(duty => duty.message_id === reply.message_id) ? t("convo.relation.awaiting_own_ask") : undefined])} waiting={side === "asked_by" && human} selected={model.panelOpener.value[tab]?.id === reply.message_id}

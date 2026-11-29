@@ -2,7 +2,7 @@ import { Icon, type IconRole } from "../Icon";
 import { Tooltip } from "../Tooltip";
 import type { ComponentChildren, JSX, Ref } from "preact";
 
-type Variant = "outline" | "primary" | "ghost" | "warn" | "stop";
+type Variant = "outline" | "primary" | "ghost" | "warn" | "stop" | "stop-confirm";
 
 export function Button({
   variant = "outline",

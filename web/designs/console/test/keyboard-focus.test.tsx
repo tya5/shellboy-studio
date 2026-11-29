@@ -18,7 +18,7 @@ afterEach(() => { act(() => render(null, host)); host.remove(); });
 
 it.each([false, true])("continues the row's Tab order (backward=%s)", async backward => {
   show(<><button id="before">Before</button><ListRow id="sample" title="Sample" onSelect={() => {}}
-    actions={[{ key: "action", label: "Action", run() {} }]} />
+    actions={[{ key: "action", label: "Action", icon: "thread.rename", run() {} }]} />
     <button disabled>Disabled</button><div hidden><button>Hidden</button></div><button id="after">After</button></>);
   const row = host.querySelector<HTMLButtonElement>(".panel-list-main")!;
   row.focus();

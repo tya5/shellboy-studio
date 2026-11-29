@@ -13,9 +13,10 @@ const analyticsDrilldownFixture = params.get('view') === 'analytics-drilldown';
 const ownSendFixture = params.get('view') === 'own-send';
 const simpleComposerFixture = params.get('view') === 'simple-composer';
 const footerFixture = params.get('view') === 'footer-lifecycle';
+const panelReview = params.get('view') === 'panel-review';
 const panelTabsFixture = params.get('view') === 'panel-tabs';
 const sectionGeometryFixture = params.get('view') === 'section-geometry';
-const fixtureOptions = analyticsDrilldownFixture ? { route: 'analytics' as const, section: 'overview' as const, lang: fixtureLang } : simpleComposerFixture ? { route: 'conversation' as const, threadId: 'lead' } : sectionGeometryFixture ? { route: 'inbox' as const, capabilities: ['history.window', 'thread.tags', 'thread.cwds'] } : footerFixture ? { route: 'conversation' as const, threadId: 'lead', ...(params.get('panel') === 'all-tabs' ? { capabilities: ['attachment.list.page'] } : {}) } : ownSendFixture ? { route: 'conversation' as const, threadId: 'lead', capabilities: ['history.window'] } : panelTabsFixture ? { route: 'conversation' as const, threadId: 'lead', lang: fixtureLang } : params.get('view') === 'memory' ? { route: 'analytics' as const, section: 'memory' as const, lang: fixtureLang } : params.get('view') === 'sidebar' ? { lang: fixtureLang, ...(params.get('state') === 'running' ? { realPending: true } : {}), capabilities: ['thread.tags', 'thread.cwds', 'thread.reparent', 'history.window'] } : {};
+const fixtureOptions = panelReview ? { capabilities: ['history.window', 'attachment.list.page', 'artifact.list.page', 'thread.settings'] } : analyticsDrilldownFixture ? { route: 'analytics' as const, section: 'overview' as const, lang: fixtureLang } : simpleComposerFixture ? { route: 'conversation' as const, threadId: 'lead' } : sectionGeometryFixture ? { route: 'inbox' as const, capabilities: ['history.window', 'thread.tags', 'thread.cwds'] } : footerFixture ? { route: 'conversation' as const, threadId: 'lead', ...(params.get('panel') === 'all-tabs' ? { capabilities: ['attachment.list.page'] } : {}) } : ownSendFixture ? { route: 'conversation' as const, threadId: 'lead', capabilities: ['history.window'] } : panelTabsFixture ? { route: 'conversation' as const, threadId: 'lead', lang: fixtureLang } : params.get('view') === 'memory' ? { route: 'analytics' as const, section: 'memory' as const, lang: fixtureLang } : params.get('view') === 'sidebar' ? { lang: fixtureLang, ...(params.get('state') === 'running' ? { realPending: true } : {}), capabilities: ['thread.tags', 'thread.cwds', 'thread.reparent', 'history.window'] } : {};
 if (params.get('view') === 'memory') document.documentElement.dataset.memoryFixture = fixtureLang;
 const initialRoute = parseRoute(location.hash);
 const { model, t, db } = await fixtureModel({ ...fixtureOptions, ...(holdAnalyticsPage ? { settle: false } : {}), ...(['analytics-24h','work-count-review'].includes(params.get('view') ?? '') ? { lang: fixtureLang } : {}), route: initialRoute.view, ...(initialRoute.view === 'conversation' && initialRoute.threadId ? { threadId: initialRoute.threadId } : {}), configure(db) {
@@ -131,7 +132,7 @@ const { model, t, db } = await fixtureModel({ ...fixtureOptions, ...(holdAnalyti
     db.answer = call => call.command === 'status' && (call.args as { memory?: boolean }).memory ? { ok: false, code: 'invalid_argument', message: 'unsupported memory field', details: { reason: 'unknown_field', name: 'memory', command: 'status', request_may_have_been_applied: false } } : answer(call);
     return;
   }
-  if (params.get('state') === 'awaiting') {
+  if (panelReview || params.get('state') === 'awaiting') {
     Object.assign(db.details.lead!, { parent_thread_id: 'organization', shells_count: 1, pending_replies: { owed_by: { count: 1, exact: true }, asked_by: { count: 1, exact: true } } });
     db.replies = [pendingReply('human-5', 'lead', {kind:'name',name:'human'}, 'P5_HUMAN_QUESTION'),
       pendingReply('thread-5', 'child', {kind:'thread',thread_id:'lead'}, 'P5_THREAD_DUTY')];
@@ -141,6 +142,23 @@ const { model, t, db } = await fixtureModel({ ...fixtureOptions, ...(holdAnalyti
   if (params.get('state') === 'recovery') {
     db.threads.lead = summary('lead', {state:'recovery_wait',activity:'recovery'});
     db.details.lead!.recovery_reason = JSON.stringify({ code: 'io_failed', message: 'provider: connection interrupted while streaming the response from the configured endpoint' });
+  }
+  if (panelReview) {
+    const answer = db.answer.bind(db);
+    db.answer = call => {
+      if (['context.list', 'service.list', 'schedule.list'].includes(call.command)) {
+        return { ok: true, result: { thread_id: (call.args as { thread_id: string }).thread_id, items: [], next_cursor: null } };
+      }
+      if (call.command === 'attachment.list') return { ok: true, result: { items: [
+        { attachment_id: 'review-input', source_node_id: 'review-source', thread_id: 'lead', path: '/fixture/review-input.txt', kind: 'file', delivery_status: 'applied', selected: true, managed: false },
+      ] } };
+      if (call.command === 'artifact.list') {
+        const at = '2026-11-21T00:00:00Z';
+        return { ok: true, result: { items: [{ artifact_id: 'review-notes', thread_id: 'lead', created_at: at, updated_at: at,
+          latest: { version: 1, title: 'Review notes', uri: '/fixture/review-notes.md', mime: 'text/markdown', created_at: at } }] } };
+      }
+      return answer(call);
+    };
   }
   if (params.get('view') === 'action-review' && params.get('state') === 'formatted') {
     db.outputs['exec-1'] = '--- a/notes.txt\n+++ b/notes.txt\n@@ -1 +1 @@\n-pending\n+verified\n';
@@ -156,11 +174,11 @@ const { model, t, db } = await fixtureModel({ ...fixtureOptions, ...(holdAnalyti
     if (scene === 'interrupted' || scene === 'both') db.history.lead.push({node_id:'fixture-interrupted',kind:'interrupted_wait',excerpt:'The wait was interrupted.'});
     if (scene === 'unreadable' || scene === 'both') db.history.lead.push({node_id:'fixture-record-1',kind:'unknown'}, {node_id:'fixture-record-2',kind:'unknown'});
   }
-  if (params.get('state') !== 'running') return;
+  if (!panelReview && params.get('state') !== 'running') return;
   db.work.lead = ['verify', 'inspect'].map((id) => ({ kind: 'shell', id, thread_id: 'lead', run_id: 'run-1', execution_id: id, state: 'running', started_at: '2026-11-07T10:19:00Z' }));
   db.shells.lead = [
-    { execution_id: 'verify', state: 'running', description: params.has('long-run-description') ? 'Verify query ranking and compare the resulting search relevance across the entire regression corpus' : 'Verify query ranking against the full regression corpus', command_excerpt: 'npm run check' },
-    { execution_id: 'inspect', state: 'running', command_excerpt: 'git diff --check' },
+    { execution_id: 'verify', state: 'running', description: panelReview ? 'Verify query ranking' : params.has('long-run-description') ? 'Verify query ranking and compare the resulting search relevance across the entire regression corpus' : 'Verify query ranking against the full regression corpus', command_excerpt: 'npm run check' },
+    { execution_id: 'inspect', state: 'running', ...(panelReview ? { description: 'Inspect diff' } : {}), command_excerpt: 'git diff --check' },
   ];
 } });
 if (holdAnalyticsPage) {

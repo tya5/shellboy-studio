@@ -1,12 +1,12 @@
 import type { ComponentChildren } from "preact";
 
 /** A titled block of one subject, with where its numbers come from. */
-export function Section({ settingId, title, sub, source, actions, children }: { settingId?: string; title: string; sub?: ComponentChildren; source?: ComponentChildren; actions?: ComponentChildren; children?: ComponentChildren }) {
+export function Section({ settingId, title, count, sub, source, actions, children }: { settingId?: string; title: string; count?: number; sub?: ComponentChildren; source?: ComponentChildren; actions?: ComponentChildren; children?: ComponentChildren }) {
   return (
     <section class="sect" aria-label={title} data-setting-id={settingId}>
       <div class="sect-head">
         <div class="sect-title">
-          <h3>{title}</h3>
+          <h3>{count ? <><span>{title}</span><span class="sect-count">{count}</span></> : title}</h3>
           {sub ? <div class="muted caption">{sub}</div> : null}
         </div>
         {actions}

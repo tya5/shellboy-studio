@@ -46,7 +46,7 @@ export function ThreadHeader({ model, settings, onSettings, onList, listButtonRe
     ...(row ? threadMenuEntries(model, row, target => onDelete(target.thread_id), { ...(model.data.capabilities.value.includes(CAPABILITY_TAGS) ? { onEditTags: () => onEditTags(row.thread_id, row.archived_at !== undefined) } : {}), ...(model.data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: () => model.threadActions.pickParent(row.thread_id) } : {}) }) : []),
   ] : [];
   if (phone) entries.push(
-    ...(cwd ? [{ key: "cwd", label: t("header.directory"), onSelect: (focus: HTMLElement | null) => open("cwd", focus) }] : []),
+    ...(cwd ? [{ key: "cwd", icon: "thread.directory" as const, label: t("header.directory"), onSelect: (focus: HTMLElement | null) => open("cwd", focus) }] : []),
     { key: "settings", icon: "settings.applicationPanel", label: t("settings.open"), onSelect: onSettings },
   );
   const submit = async () => {
