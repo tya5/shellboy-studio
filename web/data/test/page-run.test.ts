@@ -1,10 +1,44 @@
 import { RetainedBudget } from "../src/retained-budget";
 import { describe, expect, it } from "vitest";
+import type { Outcome } from "../src/errors";
+import type { Page } from "../src/protocol";
 import { PageRun } from "../src/page-run";
 import { ShellboyData } from "../src/store";
 import { FakeTransport, flush } from "./harness";
 
 describe("PageRun continuation", () => {
+  it("serves a pending continuation on a successful read even with more hints queued", async () => {
+    const pages = new PageRun<number>(new ShellboyData({ retainedBudget: new RetainedBudget(), transport: new FakeTransport() }), n => n, "bad cursor");
+    let hint = () => {};
+    const pending: { cursor?: string; resolve: (out: Outcome<{ page: Page<number> }>) => void }[] = [];
+    pages.observe(notify => { hint = notify; return { close() {} }; }, cursor => new Promise(resolve => pending.push({ cursor, resolve })));
+    const finish = (cursor: string | undefined, page: Page<number>) => {
+      const read = pending.shift();
+      expect(read).toBeDefined();
+      expect(read!.cursor).toBe(cursor);
+      read!.resolve({ ok: true, value: { page } });
+    };
+    try {
+      finish(undefined, { items: [1], next_cursor: "old" });
+      await flush();
+      hint();
+      const more = pages.more();
+      hint();
+      // A queued hint cannot make us append from the old cut on cancellation.
+      pending.shift()!.resolve({ ok: false, error: { kind: "cancelled", message: "superseded" } });
+      await flush();
+      hint();
+      finish(undefined, { items: [2], next_cursor: "fresh" });
+      await flush();
+      hint();
+      finish("fresh", { items: [3] });
+      await more;
+      expect(pages.state.value.items).toEqual([2, 3]);
+      finish(undefined, { items: [4] });
+      await flush();
+      expect(pages.state.value.items).toEqual([4]);
+    } finally { pages.close(); }
+  });
   it("replays the full loaded prefix after more crosses 128 empty pages", async () => {
     const pages = new PageRun<number>(new ShellboyData({ retainedBudget: new RetainedBudget(), transport: new FakeTransport() }), n => n, "bad cursor");
     let hint = () => {};

@@ -175,8 +175,7 @@ export class AppsModel {
     let pagingError: OpError | undefined;
     do {
       const refresh = reader.refreshRequested;
-      reader.refreshRequested = false;
-      const append = !reader.dirty && reader.wantMore;
+      const append = !refresh && !reader.dirty && reader.wantMore;
       const wanted = reader.wantMore;
       reader.wantMore = false;
       reader.dirty = false;
@@ -204,6 +203,8 @@ export class AppsModel {
       }
       reader.pending = undefined;
       if (reader.dirty && (!error || error.kind === "cancelled")) { reader.wantMore ||= wanted; lease.close(); continue; }
+      // A superseded read cannot consume the explicit reset-to-first-page request.
+      if (refresh) reader.refreshRequested = false;
       if (error) {
         lease.close();
         if (wanted) pagingError = error;

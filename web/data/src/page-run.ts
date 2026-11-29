@@ -77,6 +77,7 @@ export class PageRun<T, H = never> {
       this.stateSignal.value = { ...previous, cursor: invalidateCursor ? undefined : previous.cursor, complete: false, loading: false, loadingMore: false, error };
       lease.close();
     };
+    let settled = false;
     try {
       for (let i = 0; i < pages; i++) {
         if (cursor !== undefined) cursors.add(cursor);
@@ -106,18 +107,21 @@ export class PageRun<T, H = never> {
       session.displayed.push(lease);
       this.stateSignal.value = { items, header, loading: false, loadingMore: false, loaded: true, cursor, complete: cursor === undefined };
       for (const old of replaced) old.close();
+      settled = true;
     } finally {
       off();
       if (!session.displayed.includes(lease)) lease.close();
       if (this.session === session && !session.read) {
-        if (session.queued) { session.queued = false; void this.read(); }
-        else if (session.more) {
+        // A cancelled replacement has no new cut. After a successful one,
+        // serve the explicit continuation before processing coalesced hints.
+        if (session.more && (settled || !session.queued)) {
           const done = session.more;
           session.more = undefined;
           const { cursor } = this.stateSignal.peek();
           if (cursor !== undefined) void this.read(cursor).finally(done);
           else done();
         }
+        if (session.queued && !session.read) { session.queued = false; void this.read(); }
       }
     }
   }

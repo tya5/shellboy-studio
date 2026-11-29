@@ -352,7 +352,8 @@ describe('right panel purpose',()=>{
     const continuation = held.get('context.list')!;
     expect(continuation.id).not.toBe(refresh.id);
     expect(continuation.args).toMatchObject({cursor:'settled-next'});
-
+    await pump(() => f.t.ok(continuation.id, {thread_id:'lead',items:[{name:'More notes',command:'echo more',timeout_ms:500}],next_cursor:null}));
+    expect(work.querySelector('[data-panel-row-id="More notes"]')).not.toBeNull();
    }
   } finally { f.model.dispose(); f.data.stop(); vi.unstubAllGlobals(); }
  });

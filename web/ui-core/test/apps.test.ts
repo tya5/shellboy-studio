@@ -223,6 +223,40 @@ describe("AppsModel over the fake transport", () => {
     expect(model.apps.list.value.apps.map(app => app.name)).toEqual(action === "more" ? ["replaced", "result"] : ["result"]);
     model.dispose();
   });
+  it("resets a multi-page catalogue when a hint supersedes explicit Refresh", async () => {
+    const { t, model } = await fixtureModel({ route: "inbox" });
+    try {
+      model.applyRoute({ view: "conversation", threadId: "lead" });
+      model.applyRoute({ view: "apps" });
+      await flush();
+      const latest = () => t.calls("apps.list").at(-1)!;
+      t.ok(latest().id, { apps: [{ name: "before" }], next_cursor: "old" });
+      await flush();
+      const more = model.apps.more();
+      await flush();
+      t.ok(latest().id, { apps: [{ name: "second" }] });
+      await more;
+      expect(model.apps.list.value.apps.map(app => app.name)).toEqual(["before", "second"]);
+
+      const refresh = model.apps.refresh("lead");
+      await flush();
+      const superseded = latest();
+      t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false });
+      await flush();
+      t.ok(superseded.id, { apps: [{ name: "superseded" }], next_cursor: "ignored" });
+      await flush();
+      const replacement = latest();
+      expect(replacement.id).not.toBe(superseded.id);
+      expect(replacement.args).toEqual({ thread: "lead" });
+      t.ok(replacement.id, { apps: [{ name: "fresh" }], next_cursor: "fresh-next" });
+      await flush();
+
+      expect(latest().id).toBe(replacement.id);
+      await refresh;
+      expect(model.apps.list.value.apps.map(app => app.name)).toEqual(["fresh"]);
+      expect(model.apps.list.value.next).toBe("fresh-next");
+    } finally { model.dispose(); }
+  });
   it("disables both catalog controls during a Thread Refresh with a continuation", async () => {
     const { t, db, model } = await fixtureModel({ route: "inbox" });
     model.applyRoute({ view: "conversation", threadId: "lead" });
