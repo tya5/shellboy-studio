@@ -59,17 +59,8 @@ export interface PagedState<T> {
 
 export type ListFilter = Pick<ThreadListArgs, "query" | "archived" | "awaiting" | "tags" | "cwd">;
 
-/** Keep Needs-you exclusive with Core's query, tag and directory constraints. */
-export function normalizeFilter(previous: ListFilter, next: ListFilter): ListFilter {
-  const awaitingChanged = previous.awaiting !== next.awaiting;
-  const otherChanged = previous.query !== next.query || previous.cwd !== next.cwd
-    || JSON.stringify(previous.tags) !== JSON.stringify(next.tags);
-  if (next.awaiting && awaitingChanged)
-    return { ...next, query: undefined, tags: undefined, cwd: undefined };
-  if (next.awaiting && otherChanged)
-    return { ...next, awaiting: undefined };
-  if (next.awaiting && (next.query !== undefined || !!next.tags?.length || next.cwd !== undefined))
-    return { ...next, query: undefined, tags: undefined, cwd: undefined };
+/** Awaiting is an ordinary owner filter and composes with search, tags and directory. */
+export function normalizeFilter(_previous: ListFilter, next: ListFilter): ListFilter {
   return next;
 }
 
@@ -1072,7 +1063,7 @@ export class ShellboyData {
 
   private bandFilter(): Readonly<ListFilter> | undefined {
     const filter = this.listPages.state.peek().filter;
-    return this.listRefs && this.listPages.state.peek().loaded && !filter?.awaiting ? filter : undefined;
+    return this.listRefs && this.listPages.state.peek().loaded ? filter : undefined;
   }
 
   private async readPinned(onSent: () => void): Promise<void> {
@@ -1155,12 +1146,11 @@ export class ShellboyData {
         const ids = append ? [...new Set([...previous.items, ...fresh])] : shape ? [...new Set([...fresh, ...previous.items])] : fresh;
         target.state.value = { filter, items: ids, nextCursor: shape ? previous.nextCursor : cursor,
           loaded: true, loading: false, loadingMore: false, stale: false, error: undefined };
-        if (main && filter.awaiting) this.retireHiddenBands();
         this.pinRows();
         this.admitRows(items);
         for (const old of replaced) old.close();
       });
-      if (main && !filter.awaiting && (!sameScope || !previous.loaded)) {
+      if (main && (!sameScope || !previous.loaded)) {
         void this.refresher.requestFresh("archive");
         if (this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS)) void this.refresher.requestFresh("pinned");
       }

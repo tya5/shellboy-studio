@@ -152,11 +152,10 @@ export function App({ context }: { context: DesignContext }) {
   const appliedFilter = list.filter;
   const flat = !!(appliedFilter?.query || appliedFilter?.cwd || appliedFilter?.tags?.length
     || appliedFilter?.awaiting || (appliedFilter?.archived && appliedFilter.archived !== "exclude"));
-  const pinned = appliedFilter?.awaiting ? [] : model.data.pinnedThreads.value;
-  const pinnedIds = appliedFilter?.awaiting ? [] : model.data.pinnedThreadIds.value;
-  // Like Pinned, the Archive band is hidden while Needs-you is on.
+  const pinned = model.data.pinnedThreads.value;
+  const pinnedIds = model.data.pinnedThreadIds.value;
   const archive = model.data.archivedList.value;
-  const archived = appliedFilter?.awaiting ? [] : archive.items;
+  const archived = archive.items;
   const sidebarRows = useMemo(() => {
     const exact = model.data.threadRows.value;
     const rows = new Map(list.items.map(row => [row.thread_id, exact.get(row.thread_id) ?? row]));
@@ -305,7 +304,7 @@ export function App({ context }: { context: DesignContext }) {
             if (!(next instanceof Node) || !sidebarListRef.current?.contains(next)) lastSidebarFocus.current = undefined;
           }}>
             {model.data.activePartial.value ? <div class="side-search"><Notice tone="wait">{t("threads.activePartial")}</Notice><Button variant="ghost" onClick={() => void model.data.refreshActiveStatus()}>{t("action.retry")}</Button></div> : null}
-            {!appliedFilter?.awaiting && model.data.pinnedError.value ? <div class="side-search"><Notice tone="bad">{t("common.readError", { message: model.data.pinnedError.value.message })}</Notice></div> : null}
+            {model.data.pinnedError.value ? <div class="side-search"><Notice tone="bad">{t("common.readError", { message: model.data.pinnedError.value.message })}</Notice></div> : null}
             <div class="tree">
               {groups.map(group => {
                 const label = t(group.key === "pins" ? "sidebar.pinned" : group.key === "archive" ? "sidebar.archive" : "sidebar.all");

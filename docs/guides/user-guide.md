@@ -42,9 +42,9 @@ If there is no model connection, choose **Connect a model service**. Select your
 
 The v2 interface uses consistent headings, links, action buttons, and loading and empty states. Change Studio's display language in **Settings > Appearance > Language**; this is separate from Core's terminal language. On desktop, global **Settings** keeps the Thread sidebar. Select a Thread there to leave Settings and open its conversation.
 
-- Use **Pin** in a Thread's row menu to put it in **Pinned**, above **All**. The pinned band can include older Threads outside the loaded **All** list, and orders them by creation time, newest first; entries without a creation time come last.
-- **Archived**, below **All**, lists archived Threads separately. **All** excludes them; an archived Thread shows only here, pinned or not, including as a child of another Thread. To archive several Threads, select them in the sidebar and use **Archive** in the selection bar; press **Archive** again to confirm. **Unarchive** is available for selected archived Threads. **Include descendants** controls whether the owner applies the action to their descendants.
-- **Awaiting you** is a separate sidebar filter. It clears search, tag, and directory filters and hides **Pinned** and **Archived**. Choosing any of those filters turns **Awaiting you** off. The **Awaiting you** screen also lists requests directed to you. A count with `+` is a lower bound.
+- The **Pinned**, **All**, and **Archived** bands show Threads newest-created first, including filtered results. A new top-level Thread continues to appear at the top as it does today. Use **Pin** in a Thread's row menu to put it in **Pinned**, above **All**; the band can include Threads outside the loaded **All** list.
+- **Archived**, below **All**, lists archived Threads separately. **All** excludes them; an archived Thread shows only here, pinned or not, including as a child of another Thread. To archive several Threads, select them in the sidebar and use **Archive** in the selection bar; one press applies it. **Unarchive** is available for selected archived Threads. **Include descendants** controls whether the owner applies the action to their descendants.
+- **Awaiting you** is an ordinary sidebar filter. Combine it with search, tags, and directory; **Pinned**, **All**, and **Archived** follow the same filters. The **Awaiting you** screen also lists requests directed to you. A count with `+` is a lower bound.
 - In **Conversation**, the composer sends text to the model using the default next-safe-boundary delivery. Sending input to a shell and choosing **Now** are not available in Studio for now. The model can still write to a shell. Use **Move to background** and **Stop this shell** in the right panel to manage shell execution. **Stop model** interrupts the current Turn without stopping shells. **Stop everything** in Activity stops the Run and its shells after confirmation. A recovery wait does not clear a reply duty. If recovery offers **Retry**, it may incur additional usage; if unavailable, read the reason shown. Drafts stay with their Thread when you switch.
 
 ### Conversation side panel
@@ -66,7 +66,7 @@ The sidebar also gains screen-reader tree navigation, focused conversation rows 
 | Tab | What to look for |
 | --- | --- |
 | **Activity** | Running work and pending deliveries. A running shell shows **Foreground** when the model's Turn is waiting on it, or **Background** when it runs on its own. The foreground row shows **Move to background** as a visible button; its action menu offers **Stop this shell** (confirmation required). Other running shells offer **Move to background** and **Stop this shell** in their action menu, and the shell's details offer both for any running shell. |
-| **Reply needed** | Requests this Thread owes a reply to. Open the request and use its reply action when available. A request shows **Asked back** while this Thread waits for the answer to a question it asked; it stays here until it is answered. In the conversation, the request's caption reads **Request · Asked back** next to the other states (**Awaiting reply**, **Replied**, **Ignored**, **Cancelled**). |
+| **Reply needed** | Requests this Thread owes a reply to. Open the request and use its reply action when available. A request shows **Asked back** while this Thread waits for the answer to a question it asked; it stays here until it is answered. In the conversation, the request's caption also reads **Asked back** next to the other states (**Awaiting reply**, **Replied**, **Ignored**, **Cancelled**). |
 | **Awaiting reply** | Requests this Thread is waiting to have answered, not requests you need to answer. |
 | **Possessions** | **Artifacts** and **Attachments** when supported. Open an artifact to inspect its available preview and versions. Versions record references, not copies of files. |
 | **Analytics** | This Thread's **Conversation tokens** (retained history, including failed and incomplete requests), **Summary tokens**, and **Recent compactions**. |
@@ -78,7 +78,7 @@ For model messages, **From Thread** is the recorded sender ID; **Current title**
 
 ### Delete selected Threads
 
-In the sidebar use **Select Threads**, select the rows, then use **Delete**, **Archive**, or **Unarchive** in the selection bar. Archive requires a second press to confirm; Unarchive applies immediately. **Include descendants** controls the archive scope. For Delete, review the exact names and IDs; active scheduled executions listed in the preview will be stopped. Live or stopping Runs block deletion. **Delete selected Threads** permanently deletes the selected set in a single all-or-none operation (up to 256 on the matching owner). Unselected descendants stay. If the selection or targets change, review and confirm the new preview. Use a Thread row's **Set parent** action to choose a parent, and **Edit tags** to add or remove tags for that Thread.
+In the sidebar use **Select Threads**, select the rows, then use **Delete**, **Archive**, or **Unarchive** in the selection bar. Archive applies in one press and can be reversed with Unarchive. **Include descendants** controls the archive scope. For Delete, review the exact names and IDs; active scheduled executions listed in the preview will be stopped. Live or stopping Runs block deletion. **Delete selected Threads** permanently deletes the selected set in a single all-or-none operation (up to 256 on the matching owner). Unselected descendants stay. If the selection or targets change, review and confirm the new preview. Use a Thread row's **Set parent** action to choose a parent, and **Edit tags** to add or remove tags for that Thread.
 
 ### Follow a Thread's branches
 
@@ -215,9 +215,9 @@ If Studio cannot reach Core, check that Core is running under the same OS accoun
 
 デザインシステム v2 では、見出し、移動リンク、操作ボタン、読み込み中・空の表示が各画面で統一されています。Studio の表示言語は **設定 > 外観 > 言語** で変更できます。Core のターミナル表示言語とは別です。デスクトップでは、全体の **設定** を開いてもスレッドのサイドバーが残ります。そこでスレッドを選ぶと、設定を離れてその会話を開きます。
 
-- 行メニューの **ピン留め** で **すべて** の上にある **ピン留め** 欄に追加します。**すべて** の読み込み範囲外にある古いスレッドも表示されます。作成日時の新しい順で、日時が不明なものは最後です。
-- **すべて** の下の **アーカイブ済み** にアーカイブしたスレッドが表示されます。**すべて** には表示されませんが、ピン留めの有無にかかわらず、アーカイブ済みスレッドは子としても **アーカイブ済み** にだけ表示されます。複数のスレッドを選択し、サイドバーの選択バーで **アーカイブ** を押します。確認のためもう一度押してください。選択したアーカイブ済みスレッドには **アーカイブ解除** を使えます。**子孫も含める** は子孫への適用を切り替えます。
-- **あなた待ち** の絞り込みを有効にすると検索語、タグ、ディレクトリの条件が解除され、**ピン留め** と **アーカイブ済み** が隠れます。いずれかの条件を選び直すと **あなた待ち** は解除されます。**あなた待ち** 画面では自分宛ての依頼も確認できます。`+` 付きの件数は下限です。
+- **ピン留め**、**すべて**、**アーカイブ済み** の各帯は、絞り込み中も含め作成日時の新しい順です。新しいトップレベルのスレッドは、これまでどおり先頭に表示されます。行メニューの **ピン留め** で **すべて** の上にある **ピン留め** 欄に追加し、読み込み範囲外のスレッドも表示します。
+- **すべて** の下の **アーカイブ済み** にアーカイブしたスレッドが表示されます。**すべて** には表示されませんが、ピン留めの有無にかかわらず、アーカイブ済みスレッドは子としても **アーカイブ済み** にだけ表示されます。複数のスレッドを選択し、サイドバーの選択バーで **アーカイブ** を1回押します。選択したアーカイブ済みスレッドには **アーカイブ解除** を使えます。**子孫も含める** は子孫への適用を切り替えます。
+- **あなた待ち** は通常の絞り込みです。検索語、タグ、ディレクトリと組み合わせて、**ピン留め**、**すべて**、**アーカイブ済み** に適用できます。**あなた待ち** 画面では自分宛ての依頼も確認できます。`+` 付きの件数は下限です。
 - **会話** の入力欄は、既定の次の安全な区切りでモデルにメッセージを送ります。Studio ではシェルへの入力送信と **今すぐ** の指定は現在利用できません。モデルからシェルへの書き込みは引き続き可能です。右パネルの **バックグラウンドに移動** と **このシェルを停止** でシェルを操作します。**モデルを止める** は現在の Turn のみを中断し、シェルは停止しません。動作タブの **すべて止める** は確認後に Run とそのシェルを停止します。復旧待ちになっても返信義務は消えません。**再試行** では追加の利用量が発生する場合があります。使えないときは画面の理由を確認してください。書きかけはスレッドを切り替えても元のスレッドに残ります。
 
 #### 右パネル
@@ -239,7 +239,7 @@ Tab または Shift+Tab で行メニューから出ると、その行の外の�
 | タブ | 内容 |
 | --- | --- |
 | **動作** | 実行中の作業や配信待ちの項目。行を開くとツール出力などの詳細と利用できる操作が表示されます。実行中のシェルには、モデルの Turn がそのシェルを待っているときは **前面**、待たずに動いているときは **裏** と表示されます。前面の行には **バックグラウンドに移動** のボタンが表示され、行メニューには **このシェルを停止**（確認あり）があります。ほかの実行中のシェルでは、行メニューに **バックグラウンドに移動** と **このシェルを停止** があり、どの実行中のシェルでも詳細から両方を使えます。 |
-| **要返信** | このスレッドが返答する依頼。依頼を開き、利用できる場合は返信操作を使います。このスレッドが自分から質問を返して答えを待っている間、その依頼には **質問返し中** と表示され、返答するまでここに残ります。会話の中では、依頼の注記がほかの状態（**返信待ち**、**返信済み**、**無視済み**、**取消済み**）と同じ位置に **リクエスト · 質問返し中** と表示されます。 |
+| **要返信** | このスレッドが返答する依頼。依頼を開き、利用できる場合は返信操作を使います。このスレッドが自分から質問を返して答えを待っている間、その依頼には **質問返し中** と表示され、返答するまでここに残ります。会話の中でも、依頼の注記はほかの状態（**返信待ち**、**返信済み**、**無視済み**、**取消済み**）と同じ位置に **質問返し中** と表示されます。 |
 | **返信待ち** | このスレッドが送った依頼のうち、相手の返答を待っているもの。 |
 | **持ち物** | 対応する場合に **成果物** と **添付** を表示します。成果物を開くと利用できるプレビューと版を確認できます。版に記録されるのは参照先で、ファイルのコピーではありません。 |
 | **分析** | このスレッドの **会話のトークン**（残っている履歴の完了・失敗・未完了の要求）、**要約のトークン**、**最近の圧縮**。 |
@@ -251,7 +251,7 @@ Tab または Shift+Tab で行メニューから出ると、その行の外の�
 
 #### スレッドの一括削除
 
-サイドバーで **スレッドを選択** を選び、対象にチェックを入れます。選択バーの **削除**、**アーカイブ**、**アーカイブ解除** を使います。アーカイブはもう一度押して確認し、アーカイブ解除はそのまま適用します。**子孫も含める** で子孫にも適用できます。削除では、プレビューで名前と ID、停止対象となるスケジュール実行を確認してください。実行中または停止処理中の Run があると削除できません。**選択したスレッドを削除** は、対応するオーナーでは最大 256 件を一度の操作で全件削除するか、何も削除しません。選択していない子孫は残ります。対象が変わった場合は新しいプレビューで確認し直してください。行メニューの **親を設定** で親を選び、**タグを編集** でそのスレッドのタグを追加・削除できます。
+サイドバーで **スレッドを選択** を選び、対象にチェックを入れます。選択バーの **削除**、**アーカイブ**、**アーカイブ解除** を使います。アーカイブとアーカイブ解除は1回押すと適用され、削除はプレビューを表示します。**子孫も含める** で子孫にも適用できます。削除では、プレビューで名前と ID、停止対象となるスケジュール実行を確認してください。実行中または停止処理中の Run があると削除できません。**選択したスレッドを削除** は、対応するオーナーでは最大 256 件を一度の操作で全件削除するか、何も削除しません。選択していない子孫は残ります。対象が変わった場合は新しいプレビューで確認し直してください。行メニューの **親を設定** で親を選び、**タグを編集** でそのスレッドのタグを追加・削除できます。
 
 #### スレッドの分岐を見る
 

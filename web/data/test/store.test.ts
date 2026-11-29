@@ -368,19 +368,18 @@ describe("paging", () => {
     }
   });
 
-  it("makes Needs-you exclusive with query, tags and directory", async () => {
+  it("composes Awaiting you with query, tags and directory", async () => {
     const { t, data, db } = await setup();
     data.trackThreadList();
     await settle(t, db);
     data.setListFilter({ query: "needle", tags: ["work"], cwd: "/tmp" });
     await settle(t, db);
     data.setListFilter({ awaiting: "human", query: "needle", tags: ["work"], cwd: "/tmp" });
-    expect(data.listFilter.value).toEqual({ awaiting: "human", query: undefined, tags: undefined, cwd: undefined });
+    expect(data.listFilter.value).toEqual({ awaiting: "human", query: "needle", tags: ["work"], cwd: "/tmp" });
     await settle(t, db);
-    expect(t.calls("thread.list").at(-1)!.args).toMatchObject({ awaiting: "human" });
-    expect(t.calls("thread.list").at(-1)!.args).not.toHaveProperty("query");
-    data.setListFilter({ awaiting: "human", query: "next" });
-    expect(data.listFilter.value).toEqual({ awaiting: undefined, query: "next" });
+    expect(t.calls("thread.list").at(-1)!.args).toMatchObject({ awaiting: "human", query: "needle", tags: ["work"], cwd: "/tmp" });
+    data.setListFilter({ awaiting: "human", query: "next", tags: ["work"], cwd: "/tmp" });
+    expect(data.listFilter.value).toEqual({ awaiting: "human", query: "next", tags: ["work"], cwd: "/tmp" });
     data.stop();
   });
 
@@ -396,7 +395,7 @@ describe("paging", () => {
 
 describe("the sidebar Archive band (#126)", () => {
   const archivedAt = { archived_at: "2026-01-01T00:00:00Z" };
-  it("reads archived Threads with the list's filter, keeps them out of the list, and sends nothing for Needs-you", async () => {
+  it("reads archived Threads with the list filters, including Awaiting you", async () => {
     const { t, data, db } = await setup({ capabilities: ["thread.tags"] });
     db.threads = { a: summary("a"), z: summary("z", archivedAt), p: summary("p", { ...archivedAt, tags: ["pin"] }) };
     data.trackThreadList();
@@ -415,10 +414,9 @@ describe("the sidebar Archive band (#126)", () => {
     await settle(t, db);
     // Core refuses created order with a query; the filtered band is in updated order, like All.
     expect(t.calls("thread.list").map(call => call.args)).toContainEqual({ query: "z", archived: "only", limit: PAGE_LIMIT });
-    const reads = t.calls("thread.list").length;
-    data.setListFilter({ awaiting: "human" });
+    data.setListFilter({ query: "z", awaiting: "human" });
     await settle(t, db);
-    expect(t.calls("thread.list").slice(reads).map(call => call.args)).not.toContainEqual(expect.objectContaining({ archived: "only" }));
+    expect(t.calls("thread.list").map(call => call.args)).toContainEqual(expect.objectContaining({ archived: "only", query: "z", awaiting: "human" }));
   });
 
   it("keeps every All row in the one row cache past the former cap and Archive adds a page", async () => {
@@ -1030,7 +1028,7 @@ describe("pinned set", () => {
     sidebar.close();
   });
 
-  it("retires hidden bands and restores them when Needs you is cleared", async () => {
+  it("keeps bands available while Awaiting you is combined with other filters", async () => {
     const { t, data, db } = await setup({ capabilities: ["history.window", "thread.tags"] });
     db.threads.p = summary("p", { tags: ["pin"], archived_at: "2026-02-01T00:00:00Z" });
     const sidebar = data.trackThreadList();
@@ -1040,9 +1038,9 @@ describe("pinned set", () => {
     const pinned = data.retainedBudget.usage.peek().pinned;
     data.setListFilter({ awaiting: "human" });
     await settle(t, db);
-    expect(data.pinnedThreadIds.value).toEqual([]);
-    expect(data.archivedList.value.items).toEqual([]);
-    expect(data.retainedBudget.usage.peek().pinned).toBeLessThan(pinned);
+    expect(data.pinnedThreadIds.value).toEqual(["p"]);
+    expect(data.archivedList.value.items.map(row => row.thread_id)).toEqual(["p"]);
+    expect(data.retainedBudget.usage.peek().pinned).toBeGreaterThanOrEqual(pinned);
     const hiddenPinned = data.retainedBudget.usage.peek().pinned;
     const before = t.calls("thread.list").length;
     data.setListFilter({ query: "p" });
@@ -1054,8 +1052,8 @@ describe("pinned set", () => {
     db.answered.add(main.id);
     await settle(t, db);
     expect(data.threadList.value.filter?.awaiting).toBe("human");
-    expect(data.pinnedThreadIds.value).toEqual([]);
-    expect(data.archivedList.value.items).toEqual([]);
+    expect(data.pinnedThreadIds.value).toEqual(["p"]);
+    expect(data.archivedList.value.items.map(row => row.thread_id)).toEqual(["p"]);
     expect(data.retainedBudget.usage.peek().pinned).toBe(hiddenPinned);
     const result = db.answer(main);
     if (!result.ok) throw new Error(result.code);
@@ -1101,8 +1099,8 @@ describe("pinned set", () => {
     expect(data.pinnedError.value?.message).toBe("refused constrained list");
     data.setListFilter({ awaiting: "human" });
     await settle(t, db);
-    expect(data.pinnedError.value).toBeUndefined();
-    expect(data.pinnedThreadIds.value).toEqual([]);
+    expect(data.pinnedError.value?.message).toBe("refused constrained list");
+    expect(data.pinnedThreadIds.value).toEqual(["p"]);
     data.stop();
   });
 });

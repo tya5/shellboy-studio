@@ -28,7 +28,7 @@ describe('Core protocol 43 awaiting_own_ask reply state', () => {
         provenance: { sender: { kind: 'model', thread_id: 'child' }, message: { expect_reply: true, reply_state: 'awaiting_own_ask' } } }];
     });
     const relation = r.host.querySelector('[data-message-relation="request"]');
-    expect(relation?.textContent).toContain(r.model.t.value('convo.relation.awaiting_own_ask'));
+    expect(relation?.textContent).toBe(r.model.t.value('convo.relation.awaiting_own_ask'));
   });
 
   it('counts an owed duty held by an own ask as open and captions only the duty Core lists', async () => {

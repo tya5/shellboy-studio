@@ -602,7 +602,7 @@ function speakerDisplay(speaker: Speaker, model: AppModel) {
 }
 
 function MessageRelation({ relationship, t }: { relationship: ReturnType<typeof messageRelationship>; t: AppModel["t"]["value"] }) {
-  return relationship.kind==="request" ? <div class="caption" data-message-relation="request">{t("convo.relationRequest")} · {t(`convo.relation.${relationship.state}`)}{relationship.replyId ? <> <code>{relationship.replyId}</code></> : null}</div> : relationship.kind==="reply" ? <div class="caption" data-message-relation="reply">{t("convo.relationReply")} <code>{relationship.requestId}</code></div> : null;
+  return relationship.kind==="request" ? <div class="caption" data-message-relation="request">{relationship.state === "awaiting_own_ask" ? t(`convo.relation.${relationship.state}`) : <>{t("convo.relationRequest")} · {t(`convo.relation.${relationship.state}`)}</>}{relationship.replyId ? <> <code>{relationship.replyId}</code></> : null}</div> : relationship.kind==="reply" ? <div class="caption" data-message-relation="reply">{t("convo.relationReply")} <code>{relationship.requestId}</code></div> : null;
 }
 
 function ProjectedMessage({ model, row, authorizedText, relationship, bodyPartial, bodyUnavailable, nodeAuthoritative }: { relationship:ReturnType<typeof messageRelationship>; model: AppModel; row: Extract<ConversationRow, {type:"message"}>; authorizedText: string; bodyPartial?: boolean; bodyUnavailable?: boolean; nodeAuthoritative?: boolean }) {
