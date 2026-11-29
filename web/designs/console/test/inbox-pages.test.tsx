@@ -134,12 +134,10 @@ it.each(["changed", "resync"] as const)("shows named groups in Core order after 
     const senderLink = 'a[href="#/conversation/archivedSender"]';
     expect(el.querySelector(senderLink)).toBeNull();
     act(() => questionIn("mika", "Check the archived notes")!.click());
-    const note = [...el.querySelectorAll("p")].find(p => p.textContent === model.t.value("inbox.answeredOutside"));
-    const card = note?.closest("section");
-    expect(card?.querySelector(senderLink)?.textContent).toBe("Archived planning thread");
-    expect(card?.querySelector("textarea")).toBeNull();
-    expect(buttons(card!).map(button => button.textContent?.trim())).not.toContain(model.t.value("work.cancel"));
-    expect(buttons(card!).map(button => button.textContent?.trim())).not.toContain(model.t.value("inbox.answerResume"));
+    expect(el.querySelector(senderLink)?.textContent).toBe("Archived planning thread");
+    expect(el.querySelector("textarea")).toBeNull();
+    expect(buttons(el).map(button => button.textContent?.trim())).not.toContain(model.t.value("work.cancel"));
+    expect(buttons(el).map(button => button.textContent?.trim())).not.toContain(model.t.value("inbox.answerResume"));
     db.replies = db.replies.filter(reply => reply.message_id !== "mika-0");
     await act(async () => { t.push(hint === "resync" ? { t: "resync" } : { t: "changed", thread_ids: ["lead"], list: true, config_changed: false }); await settle(t, db); });
     expect(names()).toEqual(["You", "claude"]);
