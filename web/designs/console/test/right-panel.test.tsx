@@ -561,8 +561,10 @@ describe('right panel purpose',()=>{
    expect(f.host.querySelector('[role="alertdialog"]')?.textContent).toContain(text('action.stopEverythingDescription'));
    f.db.details.lead={...f.db.details.lead!,run_id:'replacement-run'};
    await act(async()=>{hint();await settle(f.t,f.db);});
-   const confirm=f.host.querySelector<HTMLButtonElement>('[role="alertdialog"] button.btn-stop-confirm')!;
-   await act(async()=>confirm.click());
+   const dialog = f.host.querySelector('[role="alertdialog"]')!;
+   const confirm = [...dialog.querySelectorAll('button')].find(button => button.textContent === text('action.stopEverything'));
+   expect(confirm).toBeDefined();
+   await act(async()=>confirm!.click());
    const stop=f.t.calls('run.stop').at(-1)!;
    expect(stop.args).toEqual({run_id:'run-1'});
    expect(f.t.calls('shell.stop')).toHaveLength(0);
@@ -703,6 +705,9 @@ describe('right panel purpose',()=>{
    const open=async(tab:string,id:string)=>{
     await act(async()=>f.host.querySelector<HTMLButtonElement>(`[data-panel-tab="${tab}"]`)!.click());
     await act(async()=>{await settle(f.t,f.db);});
+    const label = tab === 'reply-needed' ? 'panel.tab.reply_needed' : tab === 'awaiting-reply' ? 'panel.tab.awaiting_reply' : tab === 'possessions' ? 'panel.attachments' : 'panel.pending';
+    const section = [...f.host.querySelectorAll(`#panel-page-${tab} section`)].find(section => section.getAttribute('aria-label') === f.model.t.value(label));
+    expect(section?.querySelector(`[data-panel-row-id="${id}"]`) ?? null).not.toBeNull();
     await act(async()=>f.host.querySelector<HTMLButtonElement>(`#panel-page-${tab} [data-panel-row-id="${id}"] button`)!.click());
     await act(async()=>{await settle(f.t,f.db);});
     return f.host.querySelector<HTMLElement>(`#panel-page-${tab} [data-panel-detail]`)!;
@@ -765,6 +770,8 @@ describe('right panel purpose',()=>{
    expect(f.t.calls('artifact.list')).toHaveLength(0);
    await pump(()=>f.host.querySelector<HTMLButtonElement>('[data-panel-tab="possessions"]')!.click());
    expect([...page.querySelectorAll('[data-panel-row-id]')].map(el=>el.getAttribute('data-panel-row-id'))).toEqual(['z','a']);
+   const artifacts = [...page.querySelectorAll('section')].find(section => section.getAttribute('aria-label') === f.model.t.value('artifact.band'));
+   expect(artifacts?.textContent).toContain('Diagram');
    expect(page.querySelector('[data-panel-row-id="z"]')?.textContent).toContain('v2');
    expect(page.querySelector('[data-panel-row-id="a"]')?.textContent).not.toContain('v1');
    const revealRow = page.querySelector<HTMLButtonElement>('[data-panel-row-id="z"] button[aria-label="Finderで表示"]');
@@ -906,7 +913,7 @@ describe('right panel purpose',()=>{
    await act(async()=>{f.t.push({t:'changed', config_changed: false,thread_ids:['lead'],list:false});await settle(f.t,f.db);});
    expect(page.querySelector('[data-panel-row-id="b"]')).toBeNull();
    expect(page.querySelector('h3')?.textContent).toBe('添付'); // the open detail heading, not a list divider
-   expect(page.querySelector('[data-panel-list] h3')).toBeNull();
+   expect(page.querySelector('[role="region"][aria-label="添付"], section[aria-label="添付"]')?.textContent).toContain(f.model.t.value('panel.empty.attachments'));
    await act(async()=>page.querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
    expect(document.activeElement).toBe(tabs[3]);
    await act(async()=>tabs[0]!.click());
@@ -944,7 +951,7 @@ describe('right panel purpose',()=>{
    expect(panel.querySelector('[data-panel-detail]')?.textContent).toContain('/fixture/first.txt');
    expect(f.t.calls('attachment.list')).toHaveLength(2);
    await act(async()=>back());
-   expect(panel.querySelector('[data-panel-list] [role="alert"]')?.textContent).toBe(f.model.t.value("activity.refreshFailed"));
+   expect(panel.querySelector('[data-panel-list] [role="status"]')?.textContent).toBe(f.model.t.value("activity.refreshFailed"));
    expect(more()?.disabled).toBe(false);
    mode='initial';
    await act(async()=>{more()!.click();await settle(f.t,f.db);});
@@ -974,7 +981,7 @@ describe('right panel purpose',()=>{
    await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-panel-tab="possessions"]')!.click());
    await act(async()=>{await settle(f.t,f.db);});
    const page=f.host.querySelector('#panel-page-possessions')!;
-   expect(page.querySelector('[role="alert"]')?.textContent).toContain('添付を読み込めませんでした');
+   expect(page.querySelector('[role="status"]')?.textContent).toContain('添付を読み込めませんでした');
    expect(page.querySelectorAll('[data-panel-row-id]')).toHaveLength(0);
   } finally {f.model.dispose();f.data.stop();}
  });

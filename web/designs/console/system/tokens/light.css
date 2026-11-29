@@ -18,6 +18,7 @@
   --on-wait: #ffffff;
   --wait-bg: #fdf3e0;
   --bad: #b91c1c;
+  --on-bad: #ffffff;
   --bad-bg: #fde8e8;
   --note-bg: #f7f3e6;
   --lead-bg: #eef7fd;
@@ -202,6 +203,7 @@
   --on-wait: #ffffff;
   --wait-bg: #fdf3e0;
   --bad: #b91c1c;
+  --on-bad: #ffffff;
   --bad-bg: #fde8e8;
   --note-bg: #f7f3e6;
   --lead-bg: #eef7fd;

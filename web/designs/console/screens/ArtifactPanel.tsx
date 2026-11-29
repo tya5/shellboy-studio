@@ -6,7 +6,7 @@ import { CopyButton } from "../system/components/CopyButton";
 import { Disclosure } from "../system/components/Disclosure";
 import { Icon } from "../system/components/Icon";
 import { KeyValue } from "../system/components/KeyValue";
-import { ListDivider } from "../system/components/ListDivider";
+import { PanelSection } from "./PanelSection";
 import { ListRow } from "../system/components/ListRow";
 import { Tooltip } from "../system/components/Tooltip";
 import type { IconRole } from "../system/components/Icon";
@@ -104,14 +104,13 @@ export function ArtifactList(props: ArtifactListProps) {
   const { model } = props;
   const t = model.t.value;
   const page = model.artifacts.list.state.value;
-  return <section>
-    <ListDivider label={t("artifact.band")} />
+  return <PanelSection label={t("artifact.band")} count={page.loaded ? page.items.length : undefined}
+    resource={{ value: page.loaded ? page.items : undefined, loading: page.loading, error: page.error }} disconnected={model.connection.value !== "connected"}
+    partial={page.cursor !== undefined} loadingLabel={t("artifact.loading")} unavailableLabel={t("artifact.failed")} refreshFailedLabel={t("activity.refreshFailed")} emptyLabel={t("artifact.empty")}>
     {page.items.map(row => <ArtifactRow key={row.artifact_id} {...props} row={row} />)}
-    {page.loading && !page.loaded || page.loadingMore ? <p role="status">{t("artifact.loading")}</p> : null}
-    {page.error || (page.loaded && model.connection.value !== "connected") ? <p role="alert">{t(page.loaded ? "activity.refreshFailed" : "artifact.failed")}</p> : null}
-    {!page.items.length && !(page.loading && !page.loaded) && (page.loaded || !page.error) ? <p class="muted caption">{t("artifact.empty")}</p> : null}
+    {page.loadingMore ? <p role="status">{t("artifact.loading")}</p> : null}
     {page.cursor !== undefined ? <Button variant="ghost" disabled={page.loadingMore} onClick={() => model.artifacts.list.more()}>{t("panel.attachmentsMore")}</Button> : null}
-  </section>;
+  </PanelSection>;
 }
 
 function artifactAction(version: ArtifactVersion, desktop: boolean) {

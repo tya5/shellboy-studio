@@ -13,7 +13,7 @@ export function PanelSection({ label, count, action, resource, disconnected, par
   label: string; count?: number; action?: ComponentChildren;
   resource?: SectionRead;
   disconnected?: boolean;
-  partial?: boolean; loadingLabel: string; emptyLabel: string; unavailableLabel?: string; refreshFailedLabel?: string;
+  partial?: boolean; loadingLabel: string; emptyLabel: ComponentChildren; unavailableLabel?: string; refreshFailedLabel?: string;
   children?: ComponentChildren;
 }) {
   const loaded = resource?.value !== undefined;
@@ -23,7 +23,7 @@ export function PanelSection({ label, count, action, resource, disconnected, par
     <div class="activity-section-body">
     {status ? <p class="caption muted" role="status">{status}</p> : null}
     {children}
-    {!count && !partial && loaded ? <p class="caption muted">{emptyLabel}</p> : null}
+    {!count && !partial && loaded ? typeof emptyLabel === "string" ? <p class="caption muted">{emptyLabel}</p> : emptyLabel : null}
     </div>
   </Section>;
 }
