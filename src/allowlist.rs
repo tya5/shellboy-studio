@@ -93,7 +93,7 @@ pub fn access(command: &Command) -> Access {
         Command::ThreadDeleteSet(args) if args.preview_marker.thread_count as usize == args.thread_ids.len() && args.preview_marker.ids_hash.len() == 64 && args.preview_marker.ids_hash.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()) => Access::Mutation,
         Command::ThreadDeleteSet(..) => Access::Denied,
         // Core's id.resolve is CLI-only; the browser never receives this identity lookup.
-        Command::MessageAsk(..) | Command::MessageRecipients(..) | Command::IdResolve(..) => Access::Denied,
+        Command::MessageAsk(..) | Command::IdResolve(..) => Access::Denied,
         // `events.wait` is bridge-internal (one shared long-poll). The rest has no UI yet.
         Command::OwnerShutdown(args) if !args.instance_id.is_empty() => Access::Mutation,
         Command::ShellWrite(..)
