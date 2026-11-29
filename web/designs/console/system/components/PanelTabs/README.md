@@ -26,8 +26,9 @@ The Conversation sheet uses the horizontal tabs, with a minimum touch target on 
 Visible labels in the dock and sheet align to the icon at capital height.
 Icon-only tabs and the collapsed rail retain their existing alignment.
 
-In the dock and sheet, counts never reserve space in labelled tabs. The
-badge sits at the tab's top-trailing corner at the same height as the badge
+In the dock and sheet, every labelled tab has the same trailing padding as
+the widest badge, even without a count. The badge overlays only that
+padding and the tab's top-trailing corner, at the same height as the badge
 on icon-only tabs, where it overlaps the icon's top-trailing corner. A single
 digit is circular; counts of ten or more display as `9+`. The rail keeps
 its existing badge placement and count format.
