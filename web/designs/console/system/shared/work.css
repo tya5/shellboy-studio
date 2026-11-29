@@ -49,3 +49,8 @@
  .shell-step-command code{padding-block:calc((var(--size-touch) - 1lh) / 2)}
  .output-header .btn-icon,.shell-step-command .btn-icon{min-inline-size:var(--size-touch);min-block-size:var(--size-touch)}
 }
+
+.step-group>summary:has(.b4-facts){height:auto;flex-wrap:wrap;white-space:normal}
+.b4-facts{display:inline-flex;align-items:center;flex-wrap:wrap;gap:var(--space-4) var(--space-8)}
+.b4-exceptions:not(:empty){margin-inline-start:auto;border-inline-start:thin solid var(--line);padding-inline-start:var(--space-8)}
+.b4-problem{color:var(--bad)}

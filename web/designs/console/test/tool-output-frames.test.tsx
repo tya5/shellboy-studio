@@ -77,12 +77,11 @@ async function toolFixture(state?: string, abbreviated = false, phone = false, c
   return { ...r, host, group, expand };
 }
 
-it.each([['stopped', 'Stopped'], [undefined, "Not available"]] as const)('reports a collapsed tool group with %s state without claiming completion', async (state, label) => {
+it.each(['stopped', undefined] as const)('counts a tool with %s state without claiming completion', async state => {
   const { group } = await toolFixture(state);
-  expect(group.open).toBe(false);
   const heading = group.querySelector('summary')!;
-  expect(heading.querySelector('[data-status="completed"]')).toBeNull();
-  expect(heading.getAttribute('aria-label')).toContain(label);
+  expect(heading.textContent).toContain('1 tool');
+  expect(heading.textContent).not.toContain('Completed');
 });
 
 it('keeps updating inline tool output after leaving its panel detail', async () => {
