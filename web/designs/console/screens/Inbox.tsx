@@ -113,7 +113,7 @@ export function Inbox({ model }: { model: AppModel }) {
             onAnswer={(text) => { void actOn(current.id, () => model.pending.answer(current.id, text), "inbox.answerFailed"); }}
             extra={!readOnly && model.pending.cancel ? <Button variant="ghost" disabled={busy !== undefined} onClick={() => void actOn(current.id, () => model.pending.cancel!(current.id), "work.cancelFailed")}>{t("work.cancel")}</Button> : undefined}
           />
-        ) : held.length || !directory.loaded || directory.error || directory.items.length || directory.cursor !== undefined || (!model.pending.loaded?.value && (model.pending.loading?.value || model.pending.stale?.value)) ? null : (
+        ) : held.length || !directory.loaded || directory.error || directory.items.length || directory.cursor !== undefined || model.pending.error?.value || (!model.pending.loaded?.value && (model.pending.loading?.value || model.pending.stale?.value)) ? null : (
           <EmptyState role="empty.inbox" title={t("inbox.emptyTitle")} body={t("inbox.emptyBody")} />
         )}
       </div>

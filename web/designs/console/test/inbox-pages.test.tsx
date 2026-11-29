@@ -96,7 +96,7 @@ const recipients = (el: HTMLElement) => [...el.querySelectorAll<HTMLElement>(
 )];
 const region = (el: HTMLElement, label: string) => recipients(el).find(node => node.getAttribute("aria-label") === label);
 const countShown = (group: HTMLElement, count: string) => [...group.querySelectorAll("h1,h2,h3,h4,h5,h6,[role=heading]")]
-  .some(heading => (heading.textContent ?? "").trim().split(/\s+/).includes(count));
+  .some(heading => (heading.textContent ?? "").match(/\d+\+?/g)?.includes(count));
 
 it.each(["changed", "resync"] as const)("shows named groups in Core order after You, pages one group and removes the last-answered group on %s", async hint => {
   const claude = ["Review the outline", "Confirm the appendix"].map((question, i) => pendingReply(`claude-${i}`, "lead", { kind: "name", name: "claude" }, question));
