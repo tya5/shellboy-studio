@@ -3,6 +3,7 @@ import { CoreBanner, CoreStatusLink } from "./CoreSettings";
 import { SidebarTree, siblingPositions } from "./SidebarTree";
 import threadListLimits from "../../../data/src/core-thread-list-limits.json";
 import type { ListFilter } from "../../../data/src/store";
+import { DEFAULT_CLOSED_SIDEBAR_BANDS } from "../../../ui-core/src/prefs";
 import { sidebarGroups } from "../../../ui-core/src/sidebar";
 import { BrandLogo } from "../system/components/BrandLogo";
 import { threadMenuEntries } from "../system/components/thread-menu";
@@ -168,8 +169,6 @@ export function App({ context }: { context: DesignContext }) {
   const groups = useMemo(() => sidebarGroups(sidebarRows, pinnedIds, sidebarSelected, flat, list.items.map(row => model.data.threadRows.value.get(row.thread_id) ?? row), archived, archive.nextCursor !== undefined),
     [sidebarRows, pinnedIds, sidebarSelected, flat, list.items, archived, archive.nextCursor, model.data.threadRows.value]);
   const lowerBound = { pins: false, all: list.nextCursor !== undefined, archive: archive.nextCursor !== undefined };
-  // Pinned and All start open and remember a close; Archive starts closed and remembers an open.
-  const startsClosed = (key: string) => key === "archive";
   const revealGroups = JSON.stringify(groups.filter(group => group.rows.some(row => row.summary.thread_id === sidebarSelected)).map(group => group.key));
   const revealParents = JSON.stringify(groups.flatMap(group => group.rows.filter(row => row.reveal).map(row => row.key)));
   // Selection writes the same preferences as explicit disclosure; subsequent user folds win.
@@ -177,19 +176,16 @@ export function App({ context }: { context: DesignContext }) {
     const selectedGroups = JSON.parse(revealGroups) as string[];
     if (!selectedGroups.length) return;
     const prefs = context.prefs.peek();
-    const closed = prefs.sidebarClosedGroups ?? [];
-    const openGroups = prefs.sidebarOpenGroups ?? [];
+    const closed = prefs.sidebarClosedBands ?? DEFAULT_CLOSED_SIDEBAR_BANDS;
     const parents = prefs.sidebarOpenParents ?? [];
     const selectedParents = JSON.parse(revealParents) as string[];
     const nextOpen = [...new Set([...parents, ...selectedParents])].slice(-1000);
     const nextClosed = closed.filter(key => !selectedGroups.includes(key));
-    const nextOpenGroups = [...new Set([...openGroups, ...selectedGroups.filter(startsClosed)])];
-    if (nextClosed.length !== closed.length || nextOpenGroups.length !== openGroups.length || nextOpen.length !== parents.length || nextOpen.some((id, i) => parents[i] !== id)) {
-      context.setPrefs({ sidebarClosedGroups: nextClosed, sidebarOpenGroups: nextOpenGroups, sidebarOpenParents: nextOpen });
+    if (nextClosed.length !== closed.length || nextOpen.length !== parents.length || nextOpen.some((id, i) => parents[i] !== id)) {
+      context.setPrefs({ sidebarClosedBands: nextClosed, sidebarOpenParents: nextOpen });
     }
   }, [context, sidebarSelected, revealGroups, revealParents]);
-  const closedGroups = context.prefs.value.sidebarClosedGroups ?? [];
-  const openGroups = context.prefs.value.sidebarOpenGroups ?? [];
+  const closedBands = context.prefs.value.sidebarClosedBands ?? DEFAULT_CLOSED_SIDEBAR_BANDS;
   const openParents = context.prefs.value.sidebarOpenParents ?? [];
   // The links change only with the rows and the folds; a render for anything else scans nothing.
   useLayoutEffect(() => {
@@ -199,9 +195,9 @@ export function App({ context }: { context: DesignContext }) {
     if (!claimed || links.some(link => link.id === claimed)) return;
     lastSidebarFocus.current = undefined;
     resolveSidebarLink(claimed)?.focus();
-  }, [groups, context.prefs.value.sidebarClosedGroups, context.prefs.value.sidebarOpenGroups, context.prefs.value.sidebarOpenParents]);
-  const setFold = (field: "sidebarClosedGroups" | "sidebarOpenGroups" | "sidebarOpenParents", id: string, add: boolean) => {
-    const keys = (context.prefs.peek()[field] ?? []).filter(key => key !== id);
+  }, [groups, closedBands, context.prefs.value.sidebarOpenParents]);
+  const setFold = (field: "sidebarClosedBands" | "sidebarOpenParents", id: string, add: boolean) => {
+    const keys = (context.prefs.peek()[field] ?? (field === "sidebarClosedBands" ? DEFAULT_CLOSED_SIDEBAR_BANDS : [])).filter(key => key !== id);
     context.setPrefs({ [field]: add ? [...keys, id].slice(-1000) : keys });
   };
   const editThreadTags = (id: string) => {
@@ -303,9 +299,9 @@ export function App({ context }: { context: DesignContext }) {
             <div class="tree">
               {groups.map(group => {
                 const label = t(group.key === "pins" ? "sidebar.pinned" : group.key === "archive" ? "sidebar.archive" : "sidebar.all");
-                const open = startsClosed(group.key) ? openGroups.includes(group.key) : !closedGroups.includes(group.key);
+                const open = !closedBands.includes(group.key);
                 const fold = { open, show: t("sidebar.expand"), hide: t("sidebar.collapse"), showLabel: t("sidebar.expandGroup", { name: label }), hideLabel: t("sidebar.collapseGroup", { name: label }),
-                  onToggle: () => startsClosed(group.key) ? setFold("sidebarOpenGroups", group.key, !open) : setFold("sidebarClosedGroups", group.key, open) };
+                  onToggle: () => setFold("sidebarClosedBands", group.key, open) };
                 const pages = group.key === "archive" ? archive : list;
                 const count = pages.loaded ? t("org.bandCount", { n: `${group.count}${lowerBound[group.key] ? "+" : ""}` }) : "";
                 const treeName = count ? `${label}, ${count}` : label;

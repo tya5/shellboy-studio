@@ -43,9 +43,9 @@ A heading uses ThreadGroup. A row uses ThreadItem on ListRow, with a separate
 native navigation link, child disclosure, and row action button. The child count
 counts loaded descendants, and opening the chip reveals all of them, even
 through closed intermediate rows. Start children collapsed; selection highlights every copy and opens its bands and ancestors.
-Pinned and All start open and store a close (`sidebarClosedGroups`); Archive starts
-closed and stores an open (`sidebarOpenGroups`).
-Manual folds that follow win and are stored by band and row path. Left/Right on the parent link close/open
+Pinned and All start open; Archive starts closed. A single `sidebarClosedBands`
+set stores closed bands and defaults to Archive when unset. Manual folds that
+follow selection win; child folds are stored separately by band and row path. Left/Right on the parent link close/open
 its children, and Down retains the row menu behavior described in row-actions.md.
 On phone, reserve 44px for the action and keep it visible. Filters are arguments
 on the existing Thread list, including directory. Show flat owner results in

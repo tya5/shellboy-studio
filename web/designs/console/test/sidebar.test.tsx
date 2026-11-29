@@ -9,11 +9,53 @@ import { expect, it, vi } from "vitest";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import type { DesignContext } from "../../../ui-core/src";
 import { summary, details, settle, flush } from "../../../data/test/harness";
-import { loadPrefs } from "../../../ui-core/src/prefs";
+import { loadPrefs, savePrefs } from "../../../ui-core/src/prefs";
 import { DESIGNS } from "../../registry";
 import { App } from "../screens/App";
 import { StatusMark } from "../system/components/StatusMark";
 import { ThreadGroup } from "../system/components/ThreadGroup";
+
+it("resets legacy band preferences once and keeps visible folds on reload", async () => {
+  const f = await fixtureModel({ route: "inbox", capabilities: ["thread.tags"], configure(db) {
+    db.threads = {
+      pin: summary("pin", { tags: ["pin"] }),
+      live: summary("live"),
+      archived: summary("archived", { archived_at: "2026-01-01T00:00:00Z" }),
+    };
+  } });
+  const host = document.createElement("div"); document.body.append(host);
+  let saved = JSON.stringify({ sidebarClosedGroups: ["pins", "all"], sidebarOpenGroups: ["archive"] });
+  const store = { read: () => saved, write(value: string) { saved = value; } };
+  const mount = async () => {
+    const prefs = signal(loadPrefs(store, DESIGNS));
+    const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false,
+      setPrefs(change) { prefs.value = { ...prefs.peek(), ...change }; savePrefs(store, prefs.peek()); } };
+    await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
+  };
+  const links = (name: string, id: string) => host.querySelector(`section[aria-label="${name}"] a[href="#/conversation/${id}"]`);
+  const toggle = (label: string) => {
+    const button = host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+    expect(button, label).not.toBeNull();
+    button!.click();
+  };
+  const reload = async () => { await act(async () => render(null, host)); await mount(); };
+  try {
+    await mount();
+    expect(links("Pinned", "pin")).not.toBeNull();
+    expect(links("All", "live")).not.toBeNull();
+    expect(links("Archived", "archived")).toBeNull();
+    await act(async () => { toggle("Collapse Pinned"); toggle("Collapse All"); toggle("Expand Archived"); });
+    await reload();
+    expect(links("Pinned", "pin")).toBeNull();
+    expect(links("All", "live")).toBeNull();
+    expect(links("Archived", "archived")).not.toBeNull();
+    await act(async () => { toggle("Expand Pinned"); toggle("Expand All"); });
+    await reload();
+    expect(links("Pinned", "pin")).not.toBeNull();
+    expect(links("All", "live")).not.toBeNull();
+    expect(links("Archived", "archived")).not.toBeNull();
+  } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
+});
 
 it("archives selected Threads in one press while Delete retains its preview", async () => {
   const f = await fixtureModel({ route: "conversation", threadId: "lead", configure(db) {
@@ -174,7 +216,7 @@ it("combines visible sidebar filters and continues the owner's filtered All page
     };
   } });
   const host = document.createElement("div"); document.body.append(host);
-  const prefs = signal({ ...loadPrefs({ read: () => null, write() {} }, DESIGNS), sidebarOpenGroups: ["archive"] });
+  const prefs = signal({ ...loadPrefs({ read: () => null, write() {} }, DESIGNS), sidebarClosedBands: [] });
   const context = { model: f.model, prefs, designs: DESIGNS, setPrefs() {}, submitToken: async () => false };
   const band = (name: string) => host.querySelector<HTMLElement>(`section[aria-label="${name}"]`)!;
   const links = (name: string) => [...band(name).querySelectorAll<HTMLAnchorElement>('a[href^="#/conversation/"]')].map(link => link.hash.split("/").at(-1));
@@ -216,7 +258,7 @@ it("hides previous Pinned and Archive rows while new band reads are held or refu
   } });
   const host = document.createElement("div"); document.body.append(host);
   const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
-  prefs.value = { ...prefs.peek(), sidebarOpenGroups: ["archive"] };
+  prefs.value = { ...prefs.peek(), sidebarClosedBands: [] };
   const context = { model: f.model, prefs, designs: DESIGNS, setPrefs() {}, submitToken: async () => false };
   const row = (id: string) => host.querySelector(`.side-list a[href="#/conversation/${id}"]`);
   const pending = () => f.t.calls("thread.list").filter(call => !f.db.answered.has(call.id));
@@ -634,7 +676,6 @@ it("keeps archived Threads out of All and shows them with their children in a cl
     expect(toggle("Archived").getAttribute("aria-expanded")).toBe("false");
     expect(links("Archived")).toEqual([]);
     await act(async () => { toggle("Archived").click(); });
-    expect(prefs.peek().sidebarOpenGroups).toEqual(["archive"]);
     expect(toggle("Archived").getAttribute("aria-expanded")).toBe("true");
     // Children start collapsed under their archived parent; the stray child is a root.
     expect(links("Archived")).toEqual(["arch", "stray"]);
@@ -649,7 +690,6 @@ it("keeps archived Threads out of All and shows them with their children in a cl
     expect(band("Archived")!.querySelector('a[href="#/conversation/archKid"]')!.closest(".thread-item-child")).not.toBeNull();
     expect(band("Archived")!.querySelector('a[href="#/conversation/stray"]')!.closest(".thread-item-child")).toBeNull();
     await act(async () => { toggle("Archived").click(); });
-    expect(prefs.peek().sidebarOpenGroups).toEqual([]);
     expect(links("Archived")).toEqual([]);
     // Archiving moves a Thread on the owner's hint: out of All, into Archive.
     f.db.threads.live = { ...f.db.threads.live!, archived_at: "2026-01-03T00:00:00Z" } as ReturnType<typeof summary>;
