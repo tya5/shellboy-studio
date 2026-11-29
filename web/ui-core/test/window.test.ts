@@ -314,18 +314,21 @@ describe("append, rewind and delayed replies", () => {
     close(r);
   });
   it("recovers at the nearest surviving ordinal when the anchor node is removed", async () => {
-    const r = await open(5000);
-    for (let i = 0; i < 25; i++) await older(r);
-    r.w.view(200, VIEW, false);
-    const anchor = r.w.anchor(200);
-    r.owner.rewrite(3000);
-    r.pause(); await r.settle(); paint(r);
-    expect(r.w.pathChanged.value).toBe(true);
-    expect(r.w.total).toBe(3000);
-    expect(r.w.following.value).toBe(false);
-    expect(r.w.anchor(r.w.scrollTop).ordinal).toBe(anchor.ordinal);
-    expect(r.w.rangeItems().every((item) => item.node_id?.startsWith("n1-"))).toBe(true);
-    close(r);
+    const r = await open(500);
+    try {
+      await older(r);
+      r.w.view(200, VIEW, false);
+      const anchor = r.w.anchor(200);
+      expect(anchor.nodeId).toBeDefined();
+      expect(anchor.ordinal).toBeLessThan(450);
+      r.owner.rewrite(450);
+      r.pause(); await r.settle(); paint(r);
+      expect(r.w.pathChanged.value).toBe(true);
+      expect(r.w.total).toBe(450);
+      expect(r.w.following.value).toBe(false);
+      expect(r.w.anchor(r.w.scrollTop)).toMatchObject({ ordinal: anchor.ordinal, nodeId: r.owner.nodeId(anchor.ordinal) });
+      expect(r.w.rangeItems().every((item) => item.node_id?.startsWith("n1-"))).toBe(true);
+    } finally { close(r); }
   });
   it("falls back to the new tail after a rewind removes the anchor ordinal too", async () => {
     const r = await open(5000);

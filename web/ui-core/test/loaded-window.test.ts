@@ -15,27 +15,29 @@ describe("loaded history edges", () => {
     r.data.stop();
   });
   it("evicts cold rows at byte pressure but not at the old count cap", async () => {
-    const r = await rig(3000);
-    await r.settle();
-    for (let i = 0; i < 19; i++) {
-      r.w.view(0, 600, false);
-      r.pause();
+    // Seventeen pages witness the removal of the old sixteen-window cap.
+    const total = 17 * WINDOW_NODES;
+    const tail = total - 1;
+    const r = await rig(total);
+    try {
       await r.settle();
-
-    }
-    expect(r.w.windowsHeld).toBeGreaterThan(16);
-    expect(r.w.isLoaded(2999)).toBe(true);
-    const budget = r.data.retainedBudget;
-    const pinned = budget.usage.peek().pinned;
-    expect(pinned).toBeGreaterThan(0);
-    budget.setLimit(pinned);
-    expect(budget.usage.peek().used).toBe(pinned);
-    const range = r.w.renderRange();
-    expect(range).toBeDefined();
-    expect(range!.first).toBeLessThan(3000 - WINDOW_NODES);
-    expect(range!.last).toBeLessThan(2999);
-    r.w.dispose();
-    r.data.stop();
+      while (r.w.renderRange()!.first > 0) {
+        const first = r.w.renderRange()!.first;
+        r.w.requestOlder();
+        await r.settle();
+        expect(r.w.renderRange()!.first).toBeLessThan(first);
+      }
+      expect(r.w.windowsHeld).toBeGreaterThan(16);
+      expect(r.w.isLoaded(tail)).toBe(true);
+      r.w.view(0, 600, false);
+      const budget = r.data.retainedBudget;
+      const pinned = budget.usage.peek().pinned;
+      expect(pinned).toBeGreaterThan(0);
+      budget.setLimit(pinned);
+      expect(budget.usage.peek().used).toBe(pinned);
+      expect(r.w.isLoaded(tail)).toBe(false);
+      expect(r.w.isLoaded(0)).toBe(true);
+    } finally { r.w.dispose(); r.data.stop(); }
   });
 
   it("loads a visible adjacent page even when its pins exceed budget", async () => {
