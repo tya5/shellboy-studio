@@ -22,7 +22,6 @@
 .nav-collapsed .nav-item{box-sizing:border-box;width:var(--size-shell-column);justify-content:center;padding-inline:0}
 }
 @container app (max-width:899px){.shell-footer-left{display:none}}
-.scrim{display:none}
 
 .main{min-width:0;min-height:0;display:flex;flex-direction:column;position:relative}
 .top{box-sizing:border-box;flex:none;height:var(--size-header);min-height:var(--size-header);display:flex;align-items:center;gap:var(--space-12);padding:var(--space-8) var(--space-16);border-bottom:1px solid var(--line);background:var(--panel)}
@@ -137,6 +136,8 @@
 }
 .apps-host{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column}
 .apps-toolbar{display:flex;align-items:center;justify-content:space-between;gap:var(--space-8);padding:var(--space-4) var(--space-16);border-bottom:1px solid var(--line);flex:none}
+.apps-toolbar>strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.apps-toolbar>.btn{flex:none}
 .apps-alerts{display:flex;flex-direction:column;gap:var(--space-8);padding:var(--space-8) var(--space-16);flex:none}
 .apps-alerts:empty{display:none}
 .app-list-actions,.app-templates{display:flex;flex-wrap:wrap;gap:var(--space-8)}
@@ -165,14 +166,14 @@
   .convo > .conversation-retry-note{padding-inline:var(--space-12)}
 
   .shell{grid-template-columns:minmax(0,1fr)}
-  .side{display:none;position:absolute;inset:0 auto 0 0;z-index:30;width:min(320px,85%);border-right:1px solid var(--line-strong)}
-  .side.open{display:flex}
-  .scrim.open{display:block;position:absolute;inset:0;z-index:25;border:0;padding:0;background:var(--scrim)}
+  .side{display:none}
+  .side:modal{box-sizing:border-box;display:flex;position:fixed;inset:0 auto 0 0;margin:0;width:min(320px,85%);height:100dvh;max-height:none;max-width:none;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left);border:0;border-right:1px solid var(--line-strong);color:var(--fg)}
+  .side::backdrop{background:var(--scrim)}
   .status:not(.status-attention){display:none}
   .tabbar{display:grid}
   .phone-panel-footer .shell-footer,.phone-panel-footer .shell-toggle{height:var(--size-touch);min-height:var(--size-touch)}
   .phone-panel-footer .shell-toggle{min-width:var(--size-touch)}
-  .top{padding-left:var(--space-8);padding-right:var(--space-8)}
+  .top{height:calc(var(--size-header) + env(safe-area-inset-top));padding-top:calc(var(--space-8) + env(safe-area-inset-top));padding-left:max(var(--space-8),env(safe-area-inset-left));padding-right:max(var(--space-8),env(safe-area-inset-right))}
   .scroll,.mon{padding:var(--space-12)}
   .convo>.empty-state-root{padding:var(--space-12)}
   .scroll>.steps,.scroll>.strip,.scroll>.scroll-mark{margin-left:0}

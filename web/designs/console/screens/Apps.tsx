@@ -169,7 +169,7 @@ export function AppsHost({ context }: { context: DesignContext }) {
           }))}
       />
       {open && apps.openError.value?.name === open.name ? <Notice tone="bad">{t("apps.openFailed", { name: open.name, message: apps.openError.value.message })}</Notice> : null}
-      {open ? <div class="apps-toolbar"><strong>{open.instance ? `${open.title}: ${open.instance}` : open.title}</strong><Button variant="ghost" label={t("apps.reloadTab", { name: open.title })} onClick={() => void apps.reload(open.name, open.instance)}>{t("apps.reloadTab", { name: open.title })}</Button></div> : null}
+      {open ? <div class="apps-toolbar"><strong>{open.instance ? `${open.title}: ${open.instance}` : open.title}</strong><Button variant="ghost" onClick={() => void apps.reload(open.name, open.instance)}>{t("apps.reloadTab")}</Button></div> : null}
       {open ? <Alerts model={model} tab={open} /> : null}
       {current === undefined || !open ? <AppList context={context} /> : null}
       {tabs.map((tab) => (

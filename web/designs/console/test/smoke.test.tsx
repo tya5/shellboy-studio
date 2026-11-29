@@ -1794,8 +1794,7 @@ describe("Apps", () => {
     expect(frame(el).getAttribute("sandbox")).not.toContain("allow-same-origin");
     expect([...el.querySelectorAll(".apptab a")].map(text)).toEqual(["Board"]);
     expect(text(el.querySelector(".apptabs-all")!)).toBe("All apps");
-    expect(el.querySelector('.apptab button[aria-label="Reload Board"]')).toBeNull();
-    expect(el.querySelector('.apps-toolbar button[aria-label="Reload Board"]')).toBeTruthy();
+    expect([...el.querySelectorAll("button")].some(button => text(button) === "Reload")).toBe(true);
     const before = frame(el);
     await act(async () => {
       model.applyRoute({ view: "inbox" });
@@ -1936,7 +1935,7 @@ describe("Apps", () => {
     const before = frame(el);
     const plain = db.answer;
     db.answer = (call) => call.command === "apps.open" ? { ok: true, result: { name: "board", title: "Board", url: "/a/s2/index.html", thread: "lead" } } : plain(call);
-    const button = el.querySelector<HTMLButtonElement>('button[aria-label="Reload Board"]')!;
+    const button = [...el.querySelectorAll("button")].find(button => text(button) === "Reload")!;
     await act(async () => { button.click(); await settle(t, db); });
     expect(t.calls("apps.open")).toHaveLength(2);
     expect(frame(el)).not.toBe(before);

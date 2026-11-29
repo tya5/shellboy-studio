@@ -1,3 +1,4 @@
+import type { Ref } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { CAPABILITY_REPARENT, CAPABILITY_TAGS, folderName, statusLabel, type AppModel } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
@@ -10,8 +11,8 @@ import { WorkSheet } from "../system/components/WorkSheet";
 import type { MenuEntry } from "../system/components/Menu";
 import { threadMenuEntries } from "../system/components/thread-menu";
 
-export function ThreadHeader({ model, settings, onSettings, onList, onDelete, onEditTags }: {
-  model: AppModel; settings: boolean; onSettings: () => void; onList: () => void; onDelete: (id: string) => void; onEditTags: (id: string, archived: boolean) => void;
+export function ThreadHeader({ model, settings, onSettings, onList, listButtonRef, onDelete, onEditTags }: {
+  model: AppModel; settings: boolean; onSettings: () => void; onList: () => void; listButtonRef: Ref<HTMLButtonElement>; onDelete: (id: string) => void; onEditTags: (id: string, archived: boolean) => void;
 }) {
   const t = model.t.value;
   const selected = model.selectedRow.value;
@@ -65,7 +66,7 @@ export function ThreadHeader({ model, settings, onSettings, onList, onDelete, on
       title={id ? <Button buttonRef={titleButton} variant="ghost" title={t("header.rename")} onClick={() => open("title")}>{title}</Button> : <b>{title}</b>}
       status={status ? <StatusMark status={status} label={statusLabel(t, status)} word={!phone} /> : undefined}
       actions={<Button variant="ghost" icon label={t(settings ? "settings.close" : "settings.open")} aria-expanded={settings} data-settings-toggle onClick={onSettings}><Icon role="settings.applicationPanel" /></Button>}>
-      <span class="menu"><Button variant="ghost" icon label={t("threads.open")} onClick={onList}><Icon role="nav.openThreadList" /></Button></span>
+      <span class="menu"><Button variant="ghost" icon label={t("threads.open")} buttonRef={listButtonRef} onClick={onList}><Icon role="nav.openThreadList" /></Button></span>
     </ConversationHeader>
     {editor ? <WorkSheet open title={editorLabel} closeLabel={t("common.close")} onClose={() => { if (!busy) setEditor(undefined); }} getReturnFocusTarget={() => opener.current?.isConnected ? opener.current : titleButton.current}>
       {editor === "cwd" ? <code>{cwd}</code> : <form class="stack" onSubmit={(event) => { event.preventDefault(); void submit(); }}>

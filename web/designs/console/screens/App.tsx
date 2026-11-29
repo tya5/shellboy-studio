@@ -1,3 +1,4 @@
+import { useWorkSheetDialog } from "../system/components/WorkSheet";
 import { clockAge, useClockPane } from "./clock-display";
 import { CoreBanner, CoreStatusLink } from "./CoreSettings";
 import { SidebarTree, siblingPositions } from "./SidebarTree";
@@ -99,6 +100,27 @@ export function App({ context }: { context: DesignContext }) {
   const route = model.route.value;
   useEffect(() => { model.actionError.value = undefined; }, [model, route]);
   const [drawer, setDrawer] = useState(false);
+  const [narrow, setNarrow] = useState(false);
+  const drawerOpener = useRef<HTMLButtonElement>(null);
+  const drawerClose = useRef<HTMLButtonElement>(null);
+  const closeDrawer = () => setDrawer(false);
+  useLayoutEffect(() => {
+    const app = appRef.current;
+    if (!app) return;
+    const fit = () => {
+      const narrow = app.clientWidth > 0 && app.clientWidth < 900;
+      setNarrow(narrow);
+      if (!narrow) setDrawer(false);
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(app);
+    return () => observer.disconnect();
+  }, []);
+  const dialog = useWorkSheetDialog({ open: narrow && drawer, onClose: closeDrawer,
+    getReturnFocusTarget: () => drawerOpener.current,
+    focusOnOpen: () => drawerClose.current?.focus() });
+  const Sidebar = narrow ? "dialog" : "aside";
   const sidebarClock = sidebarPane.visible ? model.coarseNow : undefined;
   const [settings, setSettings] = useState(false);
   const [query, setQuery] = useState("");
@@ -259,12 +281,12 @@ export function App({ context }: { context: DesignContext }) {
         <LayoutSeparator side="left" label={t("threads.resizeSidebar")} controls="thread-sidebar"
           width={readSidebarWidth(context.prefs.value.sidebarWidth)} min={SIDEBAR_WIDTH_MIN} max={SIDEBAR_WIDTH_MAX}
           disabled={context.prefs.value.navCollapsed} onWidth={sidebarWidth => context.setPrefs({ sidebarWidth })} />
-        <button type="button" class={drawer ? "scrim open" : "scrim"} aria-label={t("threads.close")} tabIndex={drawer ? 0 : -1} onClick={() => setDrawer(false)} />
-        <aside id="thread-sidebar" class={drawer ? "side open" : "side"} aria-label={t("threads.title")}>
+        <Sidebar {...(narrow ? dialog : {})} id="thread-sidebar" class="side" aria-label={t("threads.title")}>
           <div class="side-header">
             <div class="brand">
               <BrandLogo />
               <span class="brand-label">{t("brand")}</span>
+              {narrow ? <Button icon buttonRef={drawerClose} label={t("threads.close")} onClick={closeDrawer}><Icon role="settings.close" /></Button> : null}
             </div>
           </div>
           <div class="side-middle">
@@ -349,10 +371,10 @@ export function App({ context }: { context: DesignContext }) {
           </div>
           </div>
           <ShellFooter side="left"><ShellToggle panel={false} expanded={!context.prefs.value.navCollapsed} label={context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} title={`${context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} (Cmd/Ctrl+B)`} onClick={() => context.setPrefs({ navCollapsed: !context.prefs.value.navCollapsed })} /></ShellFooter>
-        </aside>
+        </Sidebar>
         <div class="main">
-          {route.view === "conversation" ? <ThreadHeader key={selected} model={model} settings={settings} onSettings={() => setSettings(!settings)} onList={() => setDrawer(true)} onDelete={(threadId) => setDeleteThread({ threadId, rowKey: threadId })} onEditTags={threadId => { editThreadTags(threadId); setDrawer(false); }} /> : <header class="top">
-            <span class="menu"><Button icon label={t("threads.open")} onClick={() => setDrawer(true)}><Icon role="nav.openThreadList" /></Button></span>
+          {route.view === "conversation" ? <ThreadHeader key={selected} model={model} settings={settings} onSettings={() => setSettings(!settings)} listButtonRef={drawerOpener} onList={() => setDrawer(true)} onDelete={(threadId) => setDeleteThread({ threadId, rowKey: threadId })} onEditTags={threadId => { editThreadTags(threadId); setDrawer(false); }} /> : <header class="top">
+            <span class="menu"><Button icon label={t("threads.open")} buttonRef={drawerOpener} onClick={() => setDrawer(true)}><Icon role="nav.openThreadList" /></Button></span>
             <div class="crumb"><b>{title ?? ""}</b></div>
             <div class="right"><Button icon label={settings ? t("settings.close") : t("settings.open")} aria-expanded={settings} data-settings-toggle onClick={() => setSettings(!settings)}><Icon role="settings.applicationPanel" /></Button></div>
           </header>}
