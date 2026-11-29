@@ -720,7 +720,7 @@ describe('right panel purpose',()=>{
    const detail=sheet.querySelector('#panel-page-reply-needed [data-panel-detail]')!;
    expect(detail).not.toBeNull();
    expect(detail.querySelector('textarea')).not.toBeNull();
-   expect([...detail.querySelectorAll<HTMLAnchorElement>('a')].map(a=>a.getAttribute('href'))).toEqual([expect.stringContaining('child')]);
+   expect([...detail.querySelectorAll<HTMLAnchorElement>('a')].map(a=>a.getAttribute('href'))).toEqual(['#/conversation/child', '#/conversation/lead']);
    await act(async()=>sheet.querySelector<HTMLButtonElement>('.work-sheet-head button')!.click());
    expect(f.host.querySelector('dialog[open]')).toBeNull();
    expect(document.activeElement).toBe(f.host.querySelector('.phone-panel-footer .shell-toggle-panel'));
