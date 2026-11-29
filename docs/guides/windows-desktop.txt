@@ -1,8 +1,10 @@
 Shellboy Studio for Windows x64 (unsigned)
 See the release notes or candidate handoff for real-device check status.
 
-Extract the entire ZIP first. Keep Shellboy Studio.exe and shellboy.exe
-in the same folder. Double-click Shellboy Studio.exe; the desktop launcher
+Extract the entire ZIP first. Keep the extracted files and folders together.
+The bundled service tools are on the PATH of Core when Studio starts it.
+Recipes are available in the recipes docs source; services do not start
+automatically. Double-click Shellboy Studio.exe; the desktop launcher
 opens your default browser and does not open a console. Follow the browser's
 connection setup if prompted, then open a conversation.
 

@@ -87,6 +87,15 @@ jobs:
         env:
           PYTHONUTF8: "1"
         run: python3 tools/check-release.py
+      - name: Verify the pinned services release assets
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for target in aarch64-apple-darwin x86_64-pc-windows-msvc x86_64-unknown-linux-gnu; do
+            python3 tools/desktop_services.py "$target" "$RUNNER_TEMP/services-$target"
+          done
       - name: Install pinned Rust toolchain
         if: ${{ !cancelled() }}
         run: rustup toolchain install 1.99.1 --profile minimal --component rustfmt --component clippy

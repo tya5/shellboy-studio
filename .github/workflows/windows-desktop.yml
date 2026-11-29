@@ -62,6 +62,9 @@ jobs:
           git -C "$owner" checkout --detach "$core"
           python tools/verify-desktop-core.py --owner "$owner" "${core_check[@]}"
           echo "pin=$core" >> "$GITHUB_OUTPUT"
+      - name: Verify and stage pinned services release
+        shell: bash
+        run: python tools/desktop_services.py x86_64-pc-windows-msvc "$RUNNER_TEMP/studio-services"
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.99.1 --profile minimal
       - uses: Swatinem/rust-cache@v2
@@ -104,7 +107,7 @@ jobs:
           if [[ "$RELEASE_APP" == true ]]; then package_mode=(--release-tag "${STUDIO_REF#refs/tags/}"); fi
           python tools/package-windows.py --studio "$EXPECTED_SHA" --core "$CORE_PIN" "${package_mode[@]}" \
             --studio-bin "target/$TARGET/release/shellboy-studio-desktop.exe" \
-            --core-bin "$RUNNER_TEMP/windows-owner/bin/shellboy.exe" --out desktop-artifact
+            --core-bin "$RUNNER_TEMP/windows-owner/bin/shellboy.exe" --services "$RUNNER_TEMP/studio-services" --out desktop-artifact
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.release_app && 'release-desktop-windows-x64' || 'candidate-desktop-windows-x64' }}

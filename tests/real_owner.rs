@@ -1446,6 +1446,67 @@ async fn hints_and_restart_against_a_real_owner() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+#[tokio::test]
+async fn bundled_recipes_are_searchable_and_removal_is_respected() {
+    let bin = PathBuf::from(std::env::var_os("SHELLBOY_BIN").expect("explicit owner binary"));
+    let root = temp_root();
+    let data = root.join("data");
+    let owner = start_owner(&bin, &root, &data);
+    let client = IpcOwner::new(data.clone());
+    let recipes = root.join("bundle/recipes");
+    let config = root.join("studio-config");
+    let body = "# Trial recipe\n\nUse the frobnicate command.\n";
+    std::fs::create_dir_all(recipes.join("demo")).unwrap();
+    std::fs::write(recipes.join("demo/SKILL.md"), body).unwrap();
+    let guides = shellboy_studio::docs_source::install(&data, "# Studio guide\n").unwrap();
+    shellboy_studio::docs_source::register(&client, &config, &guides)
+        .await
+        .unwrap();
+    shellboy_studio::docs_source::register_recipes(&client, &config, &recipes)
+        .await
+        .unwrap();
+    let found = cli_json(
+        &bin,
+        &root,
+        &[
+            "docs",
+            "search",
+            "--source",
+            "recipes",
+            "--query",
+            "frobnicate",
+        ],
+    )
+    .await;
+    assert_eq!(
+        found["result"]["items"][0]["id"], "recipes/demo/SKILL.md",
+        "{found}"
+    );
+    let read = cli_json(
+        &bin,
+        &root,
+        &["docs", "get", "--id", "recipes/demo/SKILL.md"],
+    )
+    .await;
+    assert_eq!(read["result"]["text"], body, "{read}");
+    let removed = cli_json(
+        &bin,
+        &root,
+        &["docs", "source", "remove", "--name", "recipes"],
+    )
+    .await;
+    assert_eq!(removed["result"]["removed"], true, "{removed}");
+    shellboy_studio::docs_source::register_recipes(&client, &config, &recipes)
+        .await
+        .unwrap();
+    let listed = cli_json(&bin, &root, &["docs", "list"]).await;
+    let listed = listed["result"]["items"].as_array().expect("docs list");
+    assert!(listed.iter().any(|item| item["id"] == "studio"));
+    assert!(listed.iter().all(|item| item["id"] != "recipes"));
+    stop_owner(&bin, &data, owner).await;
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 // Use Core's disposable pressure fixture, but cross the real IPC and browser socket boundaries.
 #[tokio::test]
 async fn fresh_websocket_write_uses_the_new_epoch_on_the_same_running_owner() {

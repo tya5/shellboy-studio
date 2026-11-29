@@ -449,6 +449,14 @@ Each adds its operations to the allowlist and its own tests.
   requirement; `build.rs` builds the frontend).
 - The v0.1.0 candidate requires the exact validated protocol-5 Core release pair.
   No compatibility with protocol-4 or older owners is claimed.
+- Desktop bundles include the matching macOS or Windows binaries and recipes from
+  the release in `tools/services-pin.toml`. Package builds validate the upstream
+  manifest against `tools/services-SHA256SUMS`; Checks also validates the upstream
+  Linux payload, without creating a Linux desktop package. Binaries sit beside
+  Core on the supervised owner's existing PATH. The `recipes` source points to
+  the bundle folder and is registered once; removing the source is respected.
+  Replacing the bundle at the same path updates its recipes. If the bundle is
+  moved, update the docs source path explicitly. No runtime download or auto-start.
 - Tags, published releases and binaries need the user's explicit approval, as
   in Shellboy.
 

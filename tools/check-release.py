@@ -67,6 +67,8 @@ def main():
     subprocess.run([sys.executable, str(ROOT / "tools/test-owner-binary-cache.py")], check=True)
     subprocess.run([sys.executable, str(ROOT / "tools/test-macos-package.py")], check=True)
 
+    subprocess.run([sys.executable, str(ROOT / "tools/test-desktop-services.py")], check=True)
+
     print(f"Source local links checked: {local_links(ROOT)}")
     block = release.split("      - name: Package\n", 1)[1].split("      - name:", 1)[0]
     code = textwrap.dedent(block.split("python - <<'PY'\n", 1)[1].rsplit("\n          PY", 1)[0])

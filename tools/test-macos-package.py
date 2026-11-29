@@ -19,12 +19,26 @@ class MacosPackage(unittest.TestCase):
                 for binary in binaries:
                     binary.write_text(f"fixture-{binary.name}")
                     binary.chmod(0o755)
-                app = package["stage"](root, *binaries, "v0.3.0", studio, core, release)
+                services = root / "services"
+                (services / "bin").mkdir(parents=True)
+                for name in ("cgi", "login", "mcp", "team", "trigger"):
+                    binary = services / "bin" / f"shellboy-{name}"
+                    binary.write_text(f"fixture-{name}")
+                    binary.chmod(0o755)
+                (services / "LICENSE").write_text("fixture-license")
+                recipe = services / "recipes/demo/SKILL.md"
+                recipe.parent.mkdir(parents=True)
+                recipe.write_text("fixture-recipe")
+                app = package["stage"](root, *binaries, "v0.3.0", studio, core, release, services)
                 name = package["app_name"]("v0.3.0", studio, core, release)
                 self.assertEqual(name, ("shellboy-studio-desktop-v0.3.0" if release else
                     f"shellboy-studio-desktop-candidate-{studio}-core-{core}") + "-aarch64-apple-darwin.zip")
                 self.assertEqual(app.name, "Shellboy Studio.app")
                 contents = app / "Contents"
+                team = contents / "Resources/bin/shellboy-team"
+                self.assertTrue(os.access(team, os.X_OK))
+                self.assertEqual(team.read_text(), "fixture-team")
+                self.assertEqual((contents / "Resources/recipes/demo/SKILL.md").read_text(), "fixture-recipe")
                 info = plistlib.loads((contents / "Info.plist").read_bytes())
                 self.assertTrue(info["LSUIElement"])
                 self.assertEqual(info["ShellboyCandidate"], not release)

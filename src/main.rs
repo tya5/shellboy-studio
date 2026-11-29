@@ -192,6 +192,7 @@ async fn run_bundle_server(
     );
     let signals = cancel_on_signal(cancel.clone());
     let installed = install_guides(&state.config.data_dir);
+    let recipes = launch.bundled_recipes();
     let initial_owner = launch.start_initial().await;
     let setup = async {
         if let Some(mut ready) = initial_owner {
@@ -206,6 +207,16 @@ async fn run_bundle_server(
         }
         if !cancel.is_cancelled() {
             register_guides(&state, installed.as_deref()).await;
+            if recipes.is_dir()
+                && let Err(error) = shellboy_studio::docs_source::register_recipes(
+                    state.owner.as_ref(),
+                    &state.config.config_dir,
+                    &recipes,
+                )
+                .await
+            {
+                eprintln!("shellboy-studio: cannot set up the bundled recipes source: {error}");
+            }
             println!(
                 "{}",
                 startup_line(state.config.listen, false, &state.auth, false)
