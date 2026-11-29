@@ -358,7 +358,9 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
   const notReported = walk.groups.size > 0 || walk.status === "done" ? t("analytics.noValue") : walk.status === "loading" ? t("common.loading") : t("analytics.notRead");
   const hasSomething = walk.groups.size > 0;
   const complete = walkComplete(walk);
-  const periodValue = walk.status === "loading" ? <span class="caption muted">{t("common.loading")}</span> : periodPlaceholder(t, walk, complete);
+  const statValue = (value: string | undefined) => walk.status === "loading"
+    ? { pending: t("common.loading") }
+    : { value: value ?? periodPlaceholder(t, walk, complete) };
   const parts: ChartSeries[] = [
     { id: "cached", label: t("series.cached"), tone: "2" },
     { id: "uncached", label: t("series.uncached"), tone: "1" },
@@ -374,11 +376,11 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
   const summaryStat = (
     <Stat
       label={t("stat.summary")}
-      value={walk.status !== "loading" && totals.summaryEffective !== undefined ? effectiveLabel(t, totals.summaryEffective, totals.summaryEffectiveLowerBound || !complete) : periodValue}
+      {...statValue(totals.summaryEffective !== undefined ? effectiveLabel(t, totals.summaryEffective, totals.summaryEffectiveLowerBound || !complete) : undefined)}
       note={complete && !totals.effectiveLowerBound && totals.summaryEffective !== undefined && totals.effective ? t("stat.summaryNote", { share: shareText(totals.summaryEffective / totals.effective), n: totals.summaryRequests.toLocaleString("en-US") }) : undefined}
     />
   );
-  const eventsStat = <Stat label={t("stat.compactions")} value={hasSomething && walk.status !== "loading" ? complete ? totals.compactions.toLocaleString("en-US") : t("usage.minimum", { value: totals.compactions.toLocaleString("en-US") }) : periodValue} note={t("stat.compactionsNote")} />;
+  const eventsStat = <Stat label={t("stat.compactions")} {...statValue(hasSomething ? complete ? totals.compactions.toLocaleString("en-US") : t("usage.minimum", { value: totals.compactions.toLocaleString("en-US") }) : undefined)} note={t("stat.compactionsNote")} />;
 
   return (
     <>
@@ -390,8 +392,8 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
       {section === "overview" ? (
         <>
           <div class="stats">
-            <Stat label={t("stat.effective")} value={walk.status !== "loading" && totals.effective !== undefined ? effectiveLabel(t, totals.effective, totals.effectiveLowerBound || !complete) : periodValue} note={totals.incomplete ? t("common.incomplete") : t("stat.effectiveNote")} />
-            <Stat label={t("stat.cacheRate")} value={complete && totals.rate !== undefined ? percent(totals.rate) : periodValue} note={t("stat.cacheRateNote")} />
+            <Stat label={t("stat.effective")} {...statValue(totals.effective !== undefined ? effectiveLabel(t, totals.effective, totals.effectiveLowerBound || !complete) : undefined)} note={totals.incomplete ? t("common.incomplete") : t("stat.effectiveNote")} />
+            <Stat label={t("stat.cacheRate")} {...statValue(complete && totals.rate !== undefined ? percent(totals.rate) : undefined)} note={t("stat.cacheRateNote")} />
             {summaryStat}
             {eventsStat}
           </div>
