@@ -3515,6 +3515,7 @@ with socket.create_connection(('127.0.0.1', int(sys.argv[1]))) as ready:
  ready.sendall(b'ready')
 s.serve_forever()
 "#).unwrap();
+    let python = if cfg!(windows) { "python" } else { "python3" };
     let service = owner
         .call(
             shellboy::protocol::Command::ServiceAdd(ServiceAddArgs {
@@ -3522,7 +3523,7 @@ s.serve_forever()
                 name: Some("tracker".into()),
                 cwd: Some(service_dir.to_string_lossy().into_owned()),
                 description: None,
-                command: format!("python3 service.py {}", ready_addr.port()),
+                command: format!("{python} service.py {}", ready_addr.port()),
             }),
             None,
             None,
@@ -3554,16 +3555,20 @@ s.serve_forever()
             .await
             .unwrap();
         assert!(added.ok, "Core accepted artifact.add: {added:?}");
+        let added = serde_json::to_value(added).unwrap();
+        app_names.push(added["result"]["artifact_id"].as_str().unwrap().to_owned());
     }
     let listing = state.apps.list(Some(&thread), None).await.unwrap();
-    app_names.extend(
-        listing["apps"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|app| app["name"].as_str().unwrap().to_owned()),
-    );
-    assert_eq!(app_names.len(), 2, "both artifact pages are registered");
+    for name in &app_names {
+        assert!(
+            listing["apps"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|app| app["name"] == name.as_str()),
+            "registered app {name} missing: {listing}"
+        );
+    }
 
     let ready = tokio::time::timeout(Duration::from_secs(30), async {
         let (mut stream, _) = ready_rx

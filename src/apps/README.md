@@ -162,9 +162,19 @@ shellboy.data.onChange(render);
 
 **A tracker watcher: a service plus its board page.** The service polls the tracker every 5 minutes and writes `data/issues.json`; the page draws it, and its refresh button calls `/refresh`, which runs one poll and returns its result. A failed poll ends the process with a non-zero exit, so Core's failure notice reaches your Thread.
 
+Put `service.py` and the board's `index.html` in the same `./tracker` directory. Register that exact directory both as the app folder and as the service working directory, running both commands from its parent:
+
+```sh
+shellboy artifact add --thread "$SHELLBOY_THREAD_ID" --uri shellboy-app:./tracker --title "Tracker board"
+shellboy service add --thread "$SHELLBOY_THREAD_ID" --name tracker --cwd ./tracker --command 'python3 service.py'
+```
+
+Use `python` instead of `python3` on Windows. Configure the tracker URL and supply `TRACKER_TOKEN` in the service environment before starting it; do not put credentials in the app folder. If you add an admin view, keep its HTML in the same app folder so both views read the same `data/issues.json`.
+
 ```python
-# service.py, started with: shellboy service add --thread "$SHELLBOY_THREAD_ID" --name tracker --cwd ./tracker --command 'python3 service.py'
+# ./tracker/service.py
 import http.server, json, os, secrets, threading, urllib.request
+os.makedirs("data", exist_ok=True)
 token = secrets.token_hex(16)
 lock = threading.Lock()
 def poll():
