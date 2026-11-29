@@ -53,6 +53,7 @@ export function WindowedScroll({ model, win, renderRow, live, liveBoundary, stat
     return win.acceptedView.subscribe(() => invalidateAccepted(value => value + 1));
   }, [win, !!renderAcceptedView]);
   const accepted = renderAcceptedView ? win.acceptedView.peek() : undefined;
+  const total = accepted?.total ?? win.total;
   const el = useRef<HTMLDivElement>(null);
   const visible = renderAcceptedView ? undefined : win.renderRange();
   const range = accepted?.range ?? (visible && heldRange(visible, win.total, (index) => win.itemAt(index) !== undefined));
@@ -300,14 +301,14 @@ export function WindowedScroll({ model, win, renderRow, live, liveBoundary, stat
           {t("convo.loadError", { message: error })}
         </Notice>
       ) : null}
-      {win.total > 0 ? <div class="muted caption">{t("convo.total", { n: win.total })}</div> : null}
+      {total > 0 ? <div class="muted caption">{t("convo.total", { n: total })}</div> : null}
       {range && range.first > 0 && !win.isLoaded(range.first - 1) ? <div class="history-older"><Button variant="ghost" onClick={() => win.requestOlder()}>{t("convo.loadEarlier")}</Button></div> : null}
       <div class="vspace">{renderAcceptedView ? <conversationViewport.Provider value={viewport}>{renderAcceptedView(accepted!)}</conversationViewport.Provider> : parts}</div>
       {renderAcceptedView ? <div ref={fallbackProbe} class="conversation-height-token" aria-hidden="true" /> : null}
-      {range && range.last + 1 < win.total ? <LoadingRows label={t("convo.loading")} rows={1} /> : null}
+      {range && range.last + 1 < total ? <LoadingRows label={t("convo.loading")} rows={1} /> : null}
       {statusLine}
-      {win.total === 0 && status === "loading" ? <LoadingRows label={t("convo.loading")} rows={5} /> : null}
-      {win.total === 0 && status === "ready" ? <EmptyState role="empty.conversation" title={t("convo.empty")} body={t("convo.emptyBody")} /> : null}
+      {total === 0 && status === "loading" ? <LoadingRows label={t("convo.loading")} rows={5} /> : null}
+      {total === 0 && status === "ready" ? <EmptyState role="empty.conversation" title={t("convo.empty")} body={t("convo.emptyBody")} /> : null}
     </div>
       {!win.following.value ? (
         <div class="jump-newest">

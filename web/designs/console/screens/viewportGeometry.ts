@@ -4,7 +4,6 @@ export class ViewportGeometry {
   private readonly measured = new Map<string, number>();
   private readonly sums: Float64Array;
   private readonly counts: Float64Array;
-  private sum = 0;
   constructor(readonly keys: readonly string[], private readonly fallback: number, previous?: ViewportGeometry) {
     this.indices = new Map(keys.map((key, index) => [key, index]));
     this.sums = new Float64Array(keys.length + 1);
@@ -20,7 +19,6 @@ export class ViewportGeometry {
     if (index === undefined || !Number.isFinite(height) || height < 0 || old === height) return false;
     this.measured.set(key, height);
     const delta = height - (old ?? 0);
-    this.sum += delta;
     for (let i = index + 1; i < this.sums.length; i += i & -i) {
       this.sums[i] = this.sums[i]! + delta;
       if (old === undefined) this.counts[i] = this.counts[i]! + 1;
@@ -30,8 +28,8 @@ export class ViewportGeometry {
   offset(end: number): number {
     let sum = 0, count = 0;
     for (let i = end; i > 0; i -= i & -i) { sum += this.sums[i]!; count += this.counts[i]!; }
-    const estimate = this.measured.size ? this.sum / this.measured.size : this.fallback;
-    return sum + (end - count) * estimate;
+    // Measuring one row must not resize the placeholders for unrelated rows.
+    return sum + (end - count) * this.fallback;
   }
   locate(y: number): number {
     let first = 0, end = this.keys.length;

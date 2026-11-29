@@ -940,12 +940,12 @@ export class ConversationWindow {
       void this.verify();
       return;
     }
-    this.revision = out.value.revision;
-    this.setTotal(out.value.total);
-    if (known && !latest && this.following.peek() && !this.isLoaded(Math.max(0, this.total - WINDOW_NODES))) {
+    if (known && !latest && this.following.peek() && !this.isLoaded(Math.max(0, out.value.total - WINDOW_NODES))) {
       void this.readTail(true);
       return;
     }
+    this.revision = out.value.revision;
+    this.setTotal(out.value.total);
     const last = out.value.items.at(-1);
     const adoptedAtTail = out.value.total === 0 || (last && ordinalOf(last) === out.value.total - 1) ? adopted : undefined;
     if (!this.install(out.value, capability, adoptedAtTail, viewport ? () => {

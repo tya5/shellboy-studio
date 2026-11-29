@@ -7,21 +7,22 @@ import { SavedWindowContent } from '../screens/Conversation';
 import { ViewportGeometry } from '../screens/viewportGeometry';
 import { WindowedScroll } from '../screens/WindowedScroll';
 import { publicConversationFixture } from './conversation-fixture';
+import { settle } from '../../../data/test/harness';
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-it('estimates only loaded unmeasured rows from the mounted sample and replaces by key', () => {
+it('keeps unmeasured row estimates independent and transfers measured heights by key', () => {
   const g = new ViewportGeometry(['a', 'b', 'c'], 44);
   expect(g.offset(3)).toBe(132);
   expect(g.measure('outside', 200)).toBe(false);
   expect(g.measure('b', 80)).toBe(true);
-  expect(g.offset(3)).toBe(240);
+  expect(g.offset(3)).toBe(168);
   expect(g.measure('a', 40)).toBe(true);
   expect(g.offset(2)).toBe(120);
-  expect(g.offset(3)).toBe(180);
+  expect(g.offset(3)).toBe(164);
   expect(g.measure('a', 40)).toBe(false);
   const next = new ViewportGeometry(['b', 'c'], 44, g);
-  expect(next.offset(2)).toBe(160);
+  expect(next.offset(2)).toBe(124);
 });
 
 it.each([20, 4_000])('mounts and observes only the viewport plus overscan for %i messages', async count => {
@@ -122,4 +123,100 @@ it('mounts only a slice of a single expanded Work group', async () => {
     expect(host.querySelectorAll('details[data-work-group]')).toHaveLength(1);
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
   expect(observed.size).toBe(0);
+});
+
+it.each(['model', 'tool', 'both'] as const)('keeps the measured conversation steady during %s updates', async mode => {
+  const nodes = Array.from({length: 24}, (_, i) => ({node_id: `node-${i}`, kind: 'user' as const, excerpt: `Message ${i}`}));
+  const tool = mode !== 'model';
+  const model = mode !== 'tool';
+  const exec = 'running-tool';
+  const f = await publicConversationFixture({ nodes: tool ? [...nodes, {node_id: 'tool', kind: 'assistant_response',
+    items: [{kind: 'tool_call', item_identity: 'call', execution_ids: [exec]}], executions: [{execution_id: exec, kind: 'shell', state: 'running'}]}] : nodes,
+    work: tool ? [{kind: 'shell', id: exec, execution_id: exec, thread_id: 'lead', state: 'running'}] : [] });
+  if (tool) {
+    f.db.outputs[exec] = 'First output';
+    f.db.shells.lead = [{execution_id: exec, state: 'running'}];
+    f.model.toolStepChoices.value = new Map([[exec, true]]);
+  }
+  const win = f.model.longReader.peek()!;
+  const observed = new Set<Element>();
+  vi.stubGlobal('ResizeObserver', class {
+    observe(node: Element) { observed.add(node); }
+    unobserve(node: Element) { observed.delete(node); }
+    disconnect() { observed.clear(); }
+  });
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(160);
+  const heightOf = (element: Element) => 40 + (element.textContent?.match(/ next/g)?.length ?? 0) * 12;
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    const top = this.matches('.vspace') ? -(this.closest<HTMLElement>('.scroll')?.scrollTop ?? 0) : 0;
+    const height = this.matches('.scroll') ? 160 : heightOf(this);
+    return {top, bottom: top + height, height} as DOMRect;
+  });
+  const host = document.createElement('div');
+  document.body.append(host);
+  try {
+    await act(async () => render(<WindowedScroll model={f.model} win={win} live={null} renderRow={() => <div/>}
+      renderAcceptedView={snapshot => <SavedWindowContent model={f.model} snapshot={snapshot}/>}/>, host));
+    const stream = (offset: number, text: string) => f.t.push({t: 'live', thread_id: 'lead', attempt_id: 'fixture', gap: false,
+      deltas: [{offset, reasoning: false, text}]});
+    if (tool) await act(async () => {
+      const group = host.querySelector<HTMLDetailsElement>('details[data-work-group]')!;
+      group.open = true;
+      group.dispatchEvent(new Event('toggle'));
+      await settle(f.t, f.db);
+    });
+    if (tool) await act(async () => { await settle(f.t, f.db); });
+    if (model) await act(async () => { stream(0, 'First'); await settle(f.t, f.db); });
+    const live = host.querySelector('[data-handoff-attempt="fixture"]')!;
+    const neighbor = host.querySelector('[data-node="node-23"]')!;
+    const toolRow = host.querySelector('[data-node="tool"][data-work-item-key]');
+    if (model) {
+      expect(live?.textContent).toContain('First');
+      expect(observed.has(live)).toBe(true);
+    }
+    if (tool) expect(toolRow?.textContent).toContain('First output');
+    expect(neighbor).not.toBeNull();
+    const extent = () => [...host.querySelectorAll<HTMLElement>('.vspace [aria-hidden="true"][style]')]
+      .reduce((total, node) => total + (parseFloat(node.style.height) || 0), 0)
+      + [...host.querySelectorAll('.vspace [data-viewport-key]')].reduce((total, row) => total + heightOf(row), 0);
+    const box = host.querySelector<HTMLElement>('.scroll')!;
+    Object.defineProperty(box, 'scrollHeight', { get: extent });
+    let height = extent();
+    expect(height).toBeGreaterThan(160);
+    for (const offset of [5, 10, 15]) {
+      await act(async () => {
+        if (tool) f.db.outputs[exec] += ' next';
+        f.t.push({t: 'changed', thread_ids: ['lead'], list: false, config_changed: false});
+        if (model) stream(offset, ' next');
+        await settle(f.t, f.db);
+      });
+      if (model) expect(host.querySelector('[data-handoff-attempt="fixture"]')).toBe(live);
+      if (tool) expect(host.querySelector('[data-node="tool"][data-work-item-key]')).toBe(toolRow);
+      expect(host.querySelector('[data-node="node-23"]')).toBe(neighbor);
+      expect(win.following.peek()).toBe(true);
+      expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight);
+      expect(extent()).toBeGreaterThanOrEqual(height);
+      height = extent();
+    }
+    if (model) expect(live.textContent).toContain('First next next next');
+    if (tool) expect(toolRow?.textContent).toContain('First output next next next');
+    await act(async () => {
+      box.dispatchEvent(new WheelEvent('wheel', {bubbles: true, deltaY: -1}));
+      box.scrollTop = 80;
+      box.dispatchEvent(new Event('scroll', {bubbles: true}));
+    });
+    const anchored = host.querySelector('[data-node="node-2"]');
+    expect(anchored).not.toBeNull();
+    expect(win.following.peek()).toBe(false);
+    const anchoredExtent = extent();
+    await act(async () => {
+      if (tool) f.db.outputs[exec] += ' anchored';
+      f.t.push({t: 'changed', thread_ids: ['lead'], list: false, config_changed: false});
+      if (model) stream(20, ' anchored');
+      await settle(f.t, f.db);
+    });
+    expect(host.querySelector('[data-node="node-2"]')).toBe(anchored);
+    expect(box.scrollTop).toBe(80);
+    expect(extent()).toBeGreaterThanOrEqual(anchoredExtent);
+  } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
