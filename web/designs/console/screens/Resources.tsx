@@ -12,6 +12,7 @@ import { PageHeader } from "../system/components/PageHeader";
 import { Section } from "../system/components/Section";
 import { Stat } from "../system/components/Stat";
 import { Rich } from "./Rich";
+import { useClockText } from "./clock-display";
 
 const cacheName = (t: Translate, name: string): string => (["body", "layout", "attachment", "replay"].includes(name) ? t(`res.cache.${name}` as "res.cache.body") : name);
 const metricName = (t: Translate, name: string): string => (["footprint", "rss", "pss", "working_set", "private_bytes"].includes(name) ? t(`res.metric.${name}` as "res.metric.rss") : name);
@@ -102,6 +103,7 @@ export function MemoryPane({ model }: { model: AppModel }) {
   const memory = i.memory.value;
   const bridge = i.bridge.value;
   const missing = t("common.notReported");
+  const observedAt = useClockText(model.localDate, date => formatClock(memory.value?.observedAt, true, date, model.lang.value), [memory.value?.observedAt, model.lang.value]);
   const readIssue = memoryReadIssue(memory.error);
   const ownerBusy = readIssue === "owner_busy";
   const memoryFailure = ownerBusy ? t("res.memory.ownerBusy") : readIssue === "unsupported" ? t("res.memory.unsupported") : readIssue === "invalid_response" ? t("res.memory.invalid_response") : readIssue === "disconnected" ? t("res.memory.disconnected") : memory.error ? t("res.memory.readFailed") : undefined;
@@ -110,7 +112,7 @@ export function MemoryPane({ model }: { model: AppModel }) {
       <Head t={t} title={t("ana.section.memory")} sub={t("ana.sub.memory")} loading={memory.loading || (!ownerBusy && bridge.loading)} retry={ownerBusy} onRefresh={() => { if (ownerBusy) i.refreshRead("memory"); else { i.refreshRead("memory"); i.refreshRead("bridge"); } }} />
       <Section
         title={t("res.memory")}
-        sub={memory.value?.observedAt ? t("res.memorySub", { at: formatClock(memory.value.observedAt, true) ?? "" }) : undefined}
+        sub={memory.value?.observedAt ? t("res.memorySub", { at: observedAt ?? "" }) : undefined}
         source={<>{t("common.source", { source: "" })}<code>status --memory</code></>}
       >
         {memoryFailure ? <Notice tone="wait">{memoryFailure}{memory.error?.kind === "owner" ? <div><ReadDiagnostic t={t} error={memory.error} ownerOperationId={memory.ownerOperationId} /></div> : null}{memory.value ? <div class="muted caption">{t("res.memory.readFailedStale")}</div> : null}</Notice> : null}

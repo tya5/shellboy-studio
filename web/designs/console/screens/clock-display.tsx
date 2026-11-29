@@ -1,10 +1,14 @@
 import { computed, type ReadonlySignal } from "@preact/signals";
 import { useLayoutEffect, useMemo, useState } from "preact/hooks";
-import { formatAge, formatDuration, parseTime } from "../../../ui-core/src";
+import { formatAge, formatClock, formatDuration, parseTime, type Lang } from "../../../ui-core/src";
 
 /** Subscribe to the formatted value, never to the raw clock in a render. */
-export function useClockText(clock: ReadonlySignal<number> | undefined, format: (now: number) => string | undefined, inputs: readonly unknown[]): string | undefined {
-  return useMemo(() => computed(() => format(clock?.value ?? 0)), [clock, ...inputs]).value;
+export function useClockText<T>(clock: ReadonlySignal<T> | undefined, format: (now: T) => string | undefined, inputs: readonly unknown[]): string | undefined {
+  return useMemo(() => computed(() => clock ? format(clock.value) : undefined), [clock, ...inputs]).value;
+}
+
+export function ClockTime({ dateKey, at, language, seconds = false }: { dateKey: ReadonlySignal<string>; at: string | undefined; language: Lang; seconds?: boolean }) {
+  return <>{useClockText(dateKey, key => formatClock(at, seconds, key, language), [at, seconds, language])}</>;
 }
 
 export function ClockAge({ clock, at }: { clock: ReadonlySignal<number>; at: string }) {

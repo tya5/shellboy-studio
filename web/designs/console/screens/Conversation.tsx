@@ -1,5 +1,5 @@
 import { HistoryBodies } from "../../../ui-core/src/history-bodies";
-import { ClockElapsed, useClockText } from "./clock-display";
+import { ClockElapsed, ClockTime, useClockText } from "./clock-display";
 import { PanelSection } from "./PanelSection";
 import { SchedulePanel } from "./SchedulePanel";
 import { OwnerDiagnostic } from "./OwnerDiagnostic";
@@ -353,7 +353,7 @@ export function SavedWindowContent({ model, snapshot, openThreadSettings }: { mo
 function useStepDuration(model: AppModel, step: Step | undefined, visible: boolean) {
   const fixed = step?.durationMs;
   const start = fixed === undefined && step?.status === "running" ? parseTime(step.startedAt) : undefined;
-  return useClockText(visible && start !== undefined ? model.now : undefined,
+  return useClockText(model.now,
     now => fixed !== undefined ? formatDuration(fixed) : visible && start !== undefined ? formatDuration(now - start) : undefined,
     [visible, fixed, start]);
 }
@@ -581,9 +581,10 @@ function BodyReadMessage({model,node,displayText}:{model:AppModel;node:HistoryIt
   const itemIdentity = nodeAuthoritative ? undefined : node.items?.find(item => item.kind === "text")?.item_identity;
   const body = useDisplayedBody(model, node.node_id!, itemIdentity);
   const t = model.t.value;
+  const at = useClockText(model.localDate, date => formatClock(node.provenance?.created_at, false, date, model.lang.value), [node.provenance?.created_at, model.lang.value]);
   const speaker = speakerOf(node);
   const sender = speakerDisplay(speaker, model);
-  return <Message bot={speaker.kind === "shellboy"} who={sender.header ? { ...sender.header, role: t("convo.modelSender") } : sender.label} at={formatClock(node.provenance?.created_at)} text={body?.text ?? displayText ?? ""} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")}>
+  return <Message bot={speaker.kind === "shellboy"} who={sender.header ? { ...sender.header, role: t("convo.modelSender") } : sender.label} at={at} text={body?.text ?? displayText ?? ""} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")}>
     <MessageRelation relationship={messageRelationship(node.provenance?.message, node.node_id)} t={t} />
     {sender.claim ? <div class="caption">{sender.claim}</div> : null}
     <BodyReadButton model={model} nodeId={node.node_id!} itemIdentity={itemIdentity} typedNode={nodeAuthoritative} unavailable={!nodeAuthoritative && node.items !== null} />
@@ -612,6 +613,7 @@ function MessageRelation({ relationship, t }: { relationship: ReturnType<typeof 
 
 function ProjectedMessage({ model, row, authorizedText, relationship, bodyPartial, bodyUnavailable, nodeAuthoritative }: { relationship:ReturnType<typeof messageRelationship>; model: AppModel; row: Extract<ConversationRow, {type:"message"}>; authorizedText: string; bodyPartial?: boolean; bodyUnavailable?: boolean; nodeAuthoritative?: boolean }) {
   const t = model.t.value;
+  const at = useClockText(model.localDate, date => formatClock(row.at, false, date, model.lang.value), [row.at, model.lang.value]);
   const threadId = model.handle.value?.threadId;
   const point = threadId !== undefined ? formatRoute({ view: "branches", threadId, nodeId: row.id }) : undefined;
   const found = model.rowMarks.value.get(row.id);
@@ -621,7 +623,7 @@ function ProjectedMessage({ model, row, authorizedText, relationship, bodyPartia
   const body = useDisplayedBody(model, row.id, row.itemIdentity);
   const renderedText = body?.text ?? authorizedText;
   return (
-    <Message bot={row.speaker.kind === "shellboy"} who={header} at={formatClock(row.at)} text={renderedText} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")}>
+    <Message bot={row.speaker.kind === "shellboy"} who={header} at={at} text={renderedText} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")}>
       <MessageRelation relationship={relationship} t={t} />
       {row.speaker.kind === "model" ? <div class="caption sender-fact">
         {senderDisplay.claim ? <div>{senderDisplay.claim}</div> : null}
@@ -854,7 +856,7 @@ function ThreadAnalytics({ model, threadId }: { model: AppModel; threadId: strin
     </Section>
     <Section title={t("usage.recentCompaction")} source={<code>compact.list</code>}>
       {compactions?.length ? <DataTable caption={t("ana.section.compaction")} flat columns={[{ label: t("compact.at") }, { label: t("compact.kind") }, { label: t("threadSettings.inputBeforeAfter") }]}
-        rows={compactions.map(event => ({ key: event.id, cells: [formatClock(event.at, true) ?? unreadable, event.kind,
+        rows={compactions.map(event => ({ key: event.id, cells: [<ClockTime dateKey={model.localDate} at={event.at} language={model.lang.value} seconds />, event.kind,
           t("threadSettings.inputRange", { before: event.triggerInput === undefined ? unreadable : formatTokens(event.triggerInput), after: event.afterInput === undefined ? unreadable : formatTokens(event.afterInput) })] }))} />
         : compactions ? <EmptyState compact role="empty.panelCompactions" title={t("panel.empty.compactions")} body={t("panel.empty.compactionsBody")} /> : <p class="muted caption">{unavailable(status?.compactionsFailed)}</p>}
     </Section>
@@ -885,7 +887,8 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
   const detail = model.panelDetail.value;
   const step = model.selectedStep.value;
   const running = detail?.kind === "step" ? model.work.value.running.find(row => row.id === detail.id) : undefined;
-  const started = formatClock(step?.startedAt ?? running?.startedAt, true);
+  const startedAt = step?.startedAt ?? running?.startedAt;
+  const started = useClockText(model.localDate, date => formatClock(startedAt, true, date, model.lang.value), [startedAt, model.lang.value]);
   const stepId = detail?.kind === "step" ? detail.id : undefined;
   useEffect(() => stepId && (step || running) ? model.watchOutput(stepId) : undefined, [model, stepId, !!(step || running)]);
   const bodyId = detail?.kind === "message" || detail?.kind === "reply" ? detail.id : undefined;

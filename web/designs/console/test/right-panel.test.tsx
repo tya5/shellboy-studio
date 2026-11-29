@@ -91,6 +91,25 @@ async function setupExposedPanel() {
   return setup().finally(() => vi.unstubAllGlobals());
 }
 
+describe('saved message clock', () => {
+ it('adds the local date to a rendered message when model.now crosses midnight', async () => {
+  const sameDay = new Date(2026, 10, 7, 23, 50).toISOString();
+  const f = await setup(undefined, false, { configure(db) {
+   const rows = db.history.lead! as Array<{ provenance: { created_at: string } }>;
+   rows[0]!.provenance.created_at = sameDay;
+   rows[rows.length - 1]!.provenance.created_at = sameDay;
+  }});
+  const now = new Date(2026, 10, 7, 23, 55).getTime();
+  await act(() => { f.model.now.value = now; });
+  const messageTime = f.host.querySelector('.msg .message-sender small')!;
+  expect(messageTime.textContent).toBe(`${String(new Date(sameDay).getHours()).padStart(2, '0')}:${String(new Date(sameDay).getMinutes()).padStart(2, '0')}`);
+
+  await act(() => { f.model.now.value = new Date(2026, 10, 8, 0, 5).getTime(); });
+  const parts = new Intl.DateTimeFormat('ja', { month: 'numeric', day: 'numeric' }).formatToParts(new Date(sameDay));
+  expect(messageTime.textContent).toContain(parts.map(part => part.value).join(''));
+ });
+});
+
 describe('right panel purpose',()=>{
  it('does not refresh hidden Work labels on a clock tick and catches up when opened', async () => {
   const f = await setupExposedPanel();
