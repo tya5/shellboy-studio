@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { RetainedBudget } from '../../data/src/retained-budget';
 import { SenderTitles, SENDER_TITLE_LIMIT } from '../src/sender-titles';
 import type { Operations, Outcome, ThreadDetails, ThreadSummary } from '../../data/src';
@@ -47,14 +47,31 @@ describe('bounded current sender title resolution',()=>{
     r.resolver.update('view', [], [], ['party']); await flush();
     r.resolver.update('view', []);
     expect(r.calls[0]!.cancel?.cancelled).toBe(false);
-    const hidden = r.resolver.values.value;
+    const observed = vi.fn();
+    const stop = r.resolver.values.subscribe(observed);
+    observed.mockClear();
     if (when === 'before') r.resolver.update('view', [], [], ['party']);
     r.ok(0); await flush();
     if (when === 'after') {
-      expect(r.resolver.values.value).toBe(hidden);
+      expect(observed).not.toHaveBeenCalled();
       r.resolver.update('view', [], [], ['party']);
     }
+    stop();
     expect(r.resolver.values.value.get('party')).toEqual({state:'ready', title:'Current title'});
+    expect(r.calls).toHaveLength(1);
+  });
+  it('settles as unavailable when the closed card cannot retain the reply title', async () => {
+    const r = rig();
+    r.resolver.update('view', [], [], ['party']); await flush();
+    expect(r.resolver.values.value.get('party')).toEqual({state:'loading'});
+    r.resolver.update('view', []);
+    const retained = r.budget.usage.value.used;
+    r.budget.setLimit(retained);
+    r.ok(0, 'party', 'A title larger than the remaining budget'); await flush();
+    expect(r.budget.usage.value.used).toBe(retained);
+    expect(r.resolver.values.value.has('party')).toBe(false);
+    r.resolver.update('view', [], [], ['party']); await flush();
+    expect(r.resolver.values.value.get('party')).toEqual({state:'unresolved'});
     expect(r.calls).toHaveLength(1);
   });
   it.each(['in flight','resolved'])('preserves the %s title when History admits a detail party',async state=>{

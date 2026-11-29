@@ -2,8 +2,9 @@ import { signal } from '@preact/signals-core';
 import { Cancel, type Operations, type ThreadSummary } from '../../data/src';
 import { RetainedBudget, RetainedMap, retainedStringBytes } from '../../data/src/retained-budget';
 export const SENDER_TITLE_LIMIT = 16;
-export type SenderTitle = { state: 'loading' | 'unresolved'; title?: undefined } | { state: 'ready'; title: string };
-interface Entry { cacheVersion: number; id: string; attempted: boolean; title: SenderTitle }
+type RetainedTitle = { state: 'unresolved'; title?: undefined } | { state: 'ready'; title: string };
+export type SenderTitle = RetainedTitle | { state: 'loading'; title?: undefined };
+interface Entry { cacheVersion: number; id: string; attempted: boolean; title: RetainedTitle }
 interface Flight { entry: Entry; scope: string; lifetime: number; cacheVersion: number; cancel: Cancel }
 /** ADR-A285: one view-owned resolver; route/owner/explicit page alone reset the budget. */
 export class SenderTitles {
@@ -67,7 +68,7 @@ export class SenderTitles {
   private keep(entry: Entry): boolean {
     return this.entries.set(entry.id, entry, 128 + retainedStringBytes(entry.id) * 2 + retainedStringBytes(entry.title.title ?? '') * 2);
   }
-  private write(entry: Entry, title: SenderTitle): void {
+  private write(entry: Entry, title: RetainedTitle): void {
     const old = entry.title;
     entry.title = title;
     if (!this.keep(entry)) entry.title = old;
@@ -81,7 +82,7 @@ export class SenderTitles {
       && (this.detail.includes(e.id) || this.attempts < SENDER_TITLE_LIMIT));
     if (!entry) return;
     this.pumping = true;
-    entry.attempted = true; this.write(entry, { state: 'loading' });
+    entry.attempted = true;
     if (this.history.has(entry.id)) this.attempts++;
     const f: Flight = { entry, scope: this.scope, lifetime: this.lifetime, cacheVersion: entry.cacheVersion, cancel: new Cancel() };
     this.flight = f;
@@ -91,18 +92,25 @@ export class SenderTitles {
       if (!this.valid(f)) return;
       const result = await this.ops.threadGet(entry.id, { cancel: f.cancel });
       if (!this.valid(f) || entry.cacheVersion !== f.cacheVersion) return;
-      this.write(entry, result.ok && result.value.thread_id === entry.id && typeof result.value.title === 'string'
-        ? { state: 'ready', title: result.value.title } : { state: 'unresolved' });
-      if (this.candidates.has(entry.id)) this.publish();
-    }).catch(() => { if (this.valid(f) && entry.cacheVersion === f.cacheVersion) { this.write(entry, { state: 'unresolved' }); if (this.candidates.has(entry.id)) this.publish(); } }).finally(() => {
+      if (result.ok && result.value.thread_id === entry.id && typeof result.value.title === 'string') {
+        this.write(entry, { state: 'ready', title: result.value.title });
+      }
+    }).catch(() => { /* A rejected read leaves the retained title unresolved. */ }).finally(() => {
+      const visible = this.valid(f) && entry.cacheVersion === f.cacheVersion && this.candidates.has(entry.id);
       if (this.flight === f) this.flight = undefined;
+      if (visible) this.publish();
       this.pump();
     });
     this.pumping = false;
   }
   private publish(): void {
     const visible = new Map<string, SenderTitle>();
-    for (const id of this.candidates) { const entry = this.lookup(id); if (entry) visible.set(id, entry.title); }
+    const flight = this.flight;
+    for (const id of this.candidates) {
+      const entry = this.lookup(id);
+      if (entry) visible.set(id, flight?.entry === entry && flight.cacheVersion === entry.cacheVersion
+        && entry.title.state === 'unresolved' && this.valid(flight) ? { state: 'loading' } : entry.title);
+    }
     this.values.value = visible;
   }
 }
