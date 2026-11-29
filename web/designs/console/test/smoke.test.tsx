@@ -2278,7 +2278,7 @@ describe("Character status information", () => {
       const status = el.querySelector(".conversation-status")!;
       expect(status.textContent).toContain("Running tools");
       expect(status.textContent).toContain("Verify query ranking");
-      expect(status.textContent).toContain("Running at least 2");
+      expect(status.textContent).toContain("2+ tools");
       expect(status.textContent).toContain("1m");
       expect(el.querySelector(".dock")?.contains(status)).toBe(false);
       expect(status.querySelector(".character-status")).not.toBeNull();

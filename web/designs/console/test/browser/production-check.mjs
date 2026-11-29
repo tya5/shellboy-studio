@@ -54,7 +54,7 @@ try {
     results.push({ width, theme, state, ...result });
     if (result.images.some(i => !i.loaded || !/^\/assets\/[^/]+\.svg$/.test(i.src)) || result.statusInDock || result.pageOverflow || (state === 'empty' && !result.empty)) throw Error('Layout/image failure: ' + JSON.stringify(result));
     if (state !== 'empty' && result.avatars < 1) throw Error('No bot avatar exercised');
-    if (state === 'running' && !['Running tools', 'Verify query ranking', 'Running at least 2', '1m'].every(text => result.statusText.includes(text))) throw Error('Running information lost: ' + result.statusText);
+    if (state === 'running' && !['Running tools', 'Verify query ranking', '2+ tools', '1m'].every(text => result.statusText.includes(text))) throw Error('Running information lost: ' + result.statusText);
     const shot = await cmd('Page.captureScreenshot', { format: 'png' });
     await writeFile(`${base}/production-${width}-${theme}-${state}.png`, Buffer.from(shot.data, 'base64'));
   }

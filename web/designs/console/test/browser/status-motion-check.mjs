@@ -49,7 +49,7 @@ try{
    assert.equal(frame.width,24);assert.equal(frame.height,24);assert.equal(frame.bar,40);
    assert(frame.fixedFields,`${width}/${theme}/${state}: clipped fact`);
    if(state==='running'){
-    assert(frame.text.includes('Running at least 2') && frame.text.includes('Verify query ranking') && frame.text.includes('1m'));
+    assert(frame.text.includes('2+ tools') && frame.text.includes('Verify query ranking') && frame.text.includes('1m'));
    }
    if(width!==390)continue;
    const frames=new Set();
