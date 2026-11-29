@@ -1,5 +1,5 @@
 import { PageRun } from "../../data/src/page-run";
-import type { ContextCommand } from "../../data/src/protocol";
+import type { ContextCommand, WindowShellHolds } from "../../data/src/protocol";
 import { RetainedMap, retainedStringBytes } from "../../data/src/retained-budget";
 import { HistoryBodies, RetainedBodies, type BodyState } from "./history-bodies";
 export type { BodyState } from "./history-bodies";
@@ -313,6 +313,8 @@ export class AppModel {
   private readerTick = 0;
   private shellScan?: { reader: ConversationWindow; rows: WindowAcceptedSnapshot['rows']; tick: number };
   private disposers: (() => void)[] = [];
+  private readonly shellHolds = signal<{ handle: ThreadHandle; tick: number; value: WindowShellHolds } | undefined>(undefined);
+  private readonly shellListCurrent = signal(false);
   private shellRead: { running: boolean; again: boolean } = { running: false, again: false };
   /** Cancels reads for the open Thread (steps, bodies, marks) when another opens or the view is left. */
   private threadReads = new Cancel();
@@ -835,9 +837,21 @@ export class AppModel {
     }
     if (!want || !h) return;
     if (!this.longReader.peek()) {
+      this.shellHolds.value = undefined;
       this.readerThread = h.threadId;
       this.readerTick = h.historyTick.peek();
-      const reader = new ConversationWindow({ read: (a, c) => h.readWindow(a, c) }, { bodyStore: this.retainedBodies, budget: this.data.retainedBudget, cache: h.readCache, scope: h.threadId });
+      const reader = new ConversationWindow({ read: async (args, cancel) => {
+        const tick = h.historyTick.peek();
+        const out = await h.readWindow({ ...args, include_observation: true }, cancel);
+        if (cancel.cancelled || this.handle.peek() !== h || this.longReader.peek() !== reader || h.historyTick.peek() !== tick) return out;
+        if (out.ok) {
+          const value = out.value.shellHolds;
+          const previous = this.shellHolds.peek();
+          if (!value) this.shellHolds.value = undefined;
+          else if (previous?.handle !== h || value.sequence > previous.value.sequence) this.shellHolds.value = { handle: h, tick, value };
+        }
+        return out;
+      } }, { bodyStore: this.retainedBodies, budget: this.data.retainedBudget, cache: h.readCache, scope: h.threadId });
       reader.bindCurrentThread(h);
       reader.bindConversationInput((snapshot, replacement, retiring) => this.captureWindowConversation(reader, h, snapshot, replacement, retiring),
         snapshot => this.applyCommittedOwnRegion(reader, h, snapshot));
@@ -940,6 +954,7 @@ export class AppModel {
   }
 
   private cancelThreadReads(): void {
+    this.shellListCurrent.value = false;
     this.threadReads.cancel();
     this.threadReads = new Cancel();
     this.shellRead = { running: false, again: false };
@@ -1011,8 +1026,10 @@ export class AppModel {
     try {
       do {
         this.shellRead.again = false;
-        const out = await this.ops.shellList({ thread_id: threadId, limit: SHELL_LIST_LIMIT }, { cancel: this.threadReads });
-        if (this.handle.peek()?.threadId !== threadId) return;
+        const cancel = this.threadReads;
+        const out = await this.ops.shellList({ thread_id: threadId, limit: SHELL_LIST_LIMIT }, { cancel });
+        if (cancel.cancelled || this.handle.peek()?.threadId !== threadId) return;
+        this.shellListCurrent.value = out.ok;
         // A failed read keeps the last facts; the step shows the state saved in history.
         if (out.ok) {
           this.shells.value = new Map(out.value.items.map((s) => [s.execution_id, s]));
@@ -1604,6 +1621,21 @@ export class AppModel {
 
   async stopRun(runId: string): Promise<void> {
     this.report("action.stop", await this.ops.runStop(runId));
+  }
+
+  ownMessageBlockingShell(message: PendingOwnMessage): string | undefined {
+    const observed = this.shellHolds.value;
+    const handle = this.handle.value;
+    if (!this.shellListCurrent.value || message.phase !== "accepted" || !message.messageId || !handle || handle.threadId !== message.threadId
+        || observed?.handle !== handle || observed.tick !== handle.historyTick.value) return;
+    const { pending, runId, turnId } = observed.value;
+    if (!runId || !turnId) return;
+    const matches = pending.filter(row => row.messageId === message.messageId);
+    if (matches.length !== 1) return;
+    const id = matches[0]!.executionId;
+    const shell = this.shells.value.get(id);
+    if (shell?.foreground === true && shell.state === "running" && shell.thread_id === message.threadId
+        && shell.run_id === runId && shell.turn_id === turnId && this.work.value.running.some(row => row.id === id)) return id;
   }
 
   async backgroundShell(executionId: string): Promise<void> {

@@ -10,3 +10,6 @@
 @container app (max-width:899px){
   .btn-icon{width:var(--size-touch);min-height:var(--size-touch)}
 }
+
+/* An in-panel navigation target cannot be represented by a URL. */
+.btn-ghost.nav-link{color:var(--accent);background:transparent;border:0;padding-inline:0;font:inherit}

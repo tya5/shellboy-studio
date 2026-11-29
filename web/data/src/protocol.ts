@@ -623,6 +623,7 @@ export interface TagResult {
 /** Character budget used by bounded positional history.window reads. */
 export const HISTORY_WINDOW_EXCERPT_CHARS = 4096;
 export interface HistoryWindowArgs {
+  include_observation?: boolean;
   items?: boolean;
   thread_id: string;
   /** With neither `ordinal` nor `node_id` the window ends at the last node. */
@@ -634,7 +635,14 @@ export interface HistoryWindowArgs {
   after?: number;
   excerpt_chars?: number;
 }
+export interface WindowShellHolds {
+  readonly sequence: number;
+  readonly runId?: string;
+  readonly turnId?: string;
+  readonly pending: readonly Readonly<{ messageId: string; executionId: string }>[];
+}
 export interface HistoryWindowResult {
+  shellHolds?: WindowShellHolds;
   thread_id: string;
   /** Advances on append, rewind and compaction. */
   revision: number;

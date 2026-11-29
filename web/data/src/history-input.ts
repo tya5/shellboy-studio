@@ -1,5 +1,5 @@
 import {captureDecode,createInputCapture,InputCaptureError} from './immutable-input';
-import type {HistoryItem,HistoryWindowResult} from './protocol';
+import type {HistoryItem,HistoryWindowResult,WindowShellHolds} from './protocol';
 import {decodeHistoryWindow} from './history-decoder';
 import type {Outcome} from './errors';
 export const MAX_HISTORY_ROWS = 1600;
@@ -15,11 +15,11 @@ function freezeHistory(value:HistoryWindowResult):HistoryWindowResult{
 }
 export class HistoryWindowInput implements HistoryWindowResult {
  declare private readonly __ownedHistoryWindow: void;
- readonly thread_id:string;readonly revision:number;readonly total:number;readonly items:HistoryItem[];
+ readonly thread_id:string;readonly revision:number;readonly total:number;readonly items:HistoryItem[]; readonly shellHolds?: WindowShellHolds;
 
  private constructor(value:HistoryWindowResult){
   value=freezeHistory(value);
-  this.thread_id=value.thread_id;this.revision=value.revision;this.total=value.total;this.items=value.items;Object.freeze(this);
+  this.thread_id=value.thread_id;this.revision=value.revision;this.total=value.total;this.items=value.items;this.shellHolds=value.shellHolds;Object.freeze(this);
  }
  static decode(raw:unknown):Outcome<HistoryWindowInput>{
   return captureDecode(raw,(owned)=>{
