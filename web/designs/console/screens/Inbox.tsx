@@ -102,7 +102,7 @@ export function Inbox({ model }: { model: AppModel }) {
             key={current.id}
             id={current.id}
             heading={<RequestParties t={t} from={current.threadId ? { kind: "thread", id: current.threadId, title: threadTitle(current.threadId) } : { kind: "name", name: threadTitle(null, current.sender) }} to={{ kind: "name", name: current.recipient }} />}
-            label={readOnly ? current.recipient : t("inbox.waitingLabel")}
+            label={readOnly ? undefined : t("inbox.waitingLabel")}
             waitingWord={readOnly ? undefined : statusLabel(t, "awaiting")}
             readOnlyNote={readOnly ? t("inbox.answeredOutside") : undefined}
             question={current.question}
