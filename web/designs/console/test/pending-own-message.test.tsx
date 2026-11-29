@@ -60,11 +60,12 @@ async function bodyReadControlCase(partial: boolean) {
   await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
   const automatic = f.t.calls("history.read").map(call => requestedHistoryNode(call));
   expect(automatic).toEqual([]);
-  await act(async () => {
-    for (const group of host.querySelectorAll<HTMLDetailsElement>('details[data-work-group]:not([open])')) {
-      group.open = true;
-      group.dispatchEvent(new Event('toggle'));
-    }
+  if (!partial) await act(async () => {
+    const t = f.model.t.value;
+    const category = t('work.category.Problems', {n: 2});
+    const heading = [...host.querySelectorAll<HTMLElement>('summary[aria-label]')].find(summary => summary.getAttribute('aria-label')?.startsWith(`${t('work.group')}: ${category}`));
+    expect(heading, category).toBeDefined();
+    heading!.click();
   });
   const olderRow = host.querySelector('[data-node="savedassistant"]');
   expect(olderRow).toBeDefined();

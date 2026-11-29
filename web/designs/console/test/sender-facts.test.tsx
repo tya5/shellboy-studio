@@ -43,10 +43,11 @@ describe('sender facts in the existing conversation',()=>{
   it('keeps the recorded sender when the message items are unavailable', async () => {
     const r = await rig(true);
   await act(async () => {
-    for (const group of r.host.querySelectorAll<HTMLDetailsElement>('details[data-work-group]:not([open])')) {
-      group.open = true;
-      group.dispatchEvent(new Event('toggle'));
-    }
+    const t = r.model.t.value;
+    const category = t('work.category.Problems', {n: 1});
+    const heading = [...r.host.querySelectorAll<HTMLElement>('summary[aria-label]')].find(summary => summary.getAttribute('aria-label')?.startsWith(`${t('work.group')}: ${category}`));
+    expect(heading, category).toBeDefined();
+    heading!.click();
   });
     const message = r.host.querySelector('[data-items-unavailable-reason] .msg')!;
     expect(message).not.toBeNull();
