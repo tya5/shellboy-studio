@@ -4,10 +4,10 @@ Shellboy Studio is a browser interface and local bridge for Shellboy. Its Apps
 feature hosts small web applications that can exchange data and messages with a
 Thread. It does not require a separate app server.
 
-To make an app, read the app guide Studio serves on its own address at
-`/_shellboy/guide.md` (for example `curl http://127.0.0.1:PORT/_shellboy/guide.md`;
-the address is in Studio's settings) for the app layout, sandbox, APIs and
-limits. An app is a frontend folder (the artifact) plus, when it needs a
+To make an app, find the relevant section with
+`shellboy docs search --source studio --query shellboy.call`. Read it with the
+returned `shellboy docs get` command, or open the whole guide with
+`shellboy docs get --id studio/app-guide.md` for the layout, sandbox, APIs and limits. An app is a frontend folder (the artifact) plus, when it needs a
 backend, a named Core service owned by the same Thread; the guide shows how pages call it. Services may be shared by several pages, or combined by one page. An app is a folder you write anywhere you like and register with
 `shellboy artifact add --uri shellboy-app:./FOLDER`; there is no apps directory.
 

@@ -1,6 +1,6 @@
 # Making an app
 
-This is the Apps reference for the Studio agent guide. Studio serves it at `/_shellboy/guide.md` on its own port, beside `/_shellboy/api.js`, so it always matches the running API.
+Read this guide with `shellboy docs get --id studio/app-guide.md`. Studio refreshes it at startup and serves the same text at `/_shellboy/guide.md`, beside `/_shellboy/api.js`.
 
 An app is a Thread artifact whose URI uses the `shellboy-app:` scheme. You write the app in a folder anywhere you like and register the folder; there is no apps directory and no manifest. Studio finds apps with `artifact.list`, and the person opens them from the Thread's Possessions or under Apps in the Web UI.
 
@@ -232,9 +232,21 @@ refresh.onclick = () => shellboy.call("tracker", "/refresh", {}).catch((e) => sh
 
 **Charts.** Draw inline SVG from `data/` files; no library is needed for bars and lines.
 
+## Moving an app made for an earlier layout
+
+- **Shared state:** move the files from `$SHELLBOY_DATA_DIR/apps/<name>/data/` to `data/` inside the folder registered as the `shellboy-app:` artifact. Update the service's working folder or state path so it writes there. Confirm the new files are current before removing the obsolete copies from the old folder; keep any unrelated data.
+- **Page calls:** replace direct requests to the old backend address or port with `shellboy.call(name, path, body)`. Keep the request paths in the service, but remove stale URLs and port settings from the page. The name resolves only within the app's owning Thread.
+- **Service identity:** instead of identifying the backend in the page by its address or port, name the existing Core service with `shellboy service set --service ID --name NAME`. Use that exact name in the page's calls. Keep the service's private runtime endpoint registration; the page does not read it.
+
 ## Checking your work
 
-You can't open a browser from the Thread. Keep logic in small functions, test the service by running it directly, and ask the person to open the app under Apps and press the send button if an error shows.
+Before saying the app is done, check from your Thread shell:
+
+- Use `shellboy service list` for the owning Thread to confirm the service is running and has the name used by the page.
+- After exercising the service, verify that the exact state file the page reads exists under the app folder's `data/` and contains fresh data. An old copy elsewhere does not count.
+- Compare the page's `shellboy.call` paths and request bodies to the service's handlers, and test those handlers locally without printing tokens.
+
+These checks do not show what the page looks like or prove that it works in the browser. Tell the person what you verified and ask them to open the app under Apps and report missing values or visible errors.
 
 ## Named instances
 
