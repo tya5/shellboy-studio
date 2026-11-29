@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en" data-ds="light">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Work summary indentation study</title>
+<link rel="stylesheet" href="../tokens/light.css">
+<link rel="stylesheet" href="../tokens/console.css">
+<link rel="stylesheet" href="../shared/work.css">
+<link rel="stylesheet" href="../components/Icon/style.css">
+<link rel="stylesheet" href="work-indent-mock.css">
+<main>
+  <header><h1>Work summary indentation</h1><p>Compare the same rows and output. Only the indentation changes.</p></header>
+  <div id="comparison"></div>
+</main>
+<template id="fixture">
+  <details class="step step-group" open>
+    <summary><svg class="i" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span class="label">3 work items</span><span class="outcome">Completed</span></summary>
+    <div class="step-group-list">
+      <details class="step" open>
+        <summary><svg class="i" aria-hidden="true" viewBox="0 0 24 24"><path d="m5 7 5 5-5 5m7 0h7"/></svg><span class="label cmd">Run checks</span><span class="outcome">Completed</span></summary>
+        <pre class="log">12 checks passed</pre>
+        <button type="button" class="mock-action">Copy output</button>
+        <p class="caption">Exit code 0</p>
+      </details>
+      <details class="step">
+        <summary><svg class="i" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 4h9l3 3v13H6zM9 11h6m-6 4h6"/></svg><span class="label cmd">Read results</span><span class="outcome">Completed</span></summary>
+        <pre class="log">Results loaded</pre>
+      </details>
+      <details class="step step-group" open>
+        <summary><svg class="i" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span class="label">1 follow-up</span><span class="outcome">Completed</span></summary>
+        <div class="step-group-list">
+          <details class="step">
+            <summary><svg class="i" aria-hidden="true" viewBox="0 0 24 24"><path d="m5 7 5 5-5 5m7 0h7"/></svg><span class="label cmd">Check the summary</span><span class="outcome">Completed</span></summary>
+            <pre class="log">Summary checked</pre>
+          </details>
+        </div>
+      </details>
+    </div>
+  </details>
+</template>
+<script type="module">
+const params = new URLSearchParams(location.search);
+document.documentElement.dataset.ds = params.get('theme') === 'dark' ? 'console' : 'light';
+const fixture = document.getElementById('fixture');
+const comparison = document.getElementById('comparison');
+const proposalFirst = params.get('focus') !== 'current';
+for (const variant of proposalFirst ? ['mock', 'current'] : ['current', 'mock']) {
+  const panel = document.createElement('section');
+  panel.className = variant;
+  const heading = document.createElement('h2');
+  heading.textContent = variant === 'mock' ? 'Proposed: one step per level' : 'Current: icons share a column';
+  panel.append(heading, fixture.content.cloneNode(true));
+  comparison.append(panel);
+}
+</script>
+</html>

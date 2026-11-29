@@ -19,6 +19,8 @@ Execution status uses only the issuer's optional typed executionStatus, passed d
 
 Styles are colocated in `system/components/WorkElementRow/style.css`.
 
+**Indentation study (#200, not a production rule yet):** See the [work indentation mock](../../patterns/work-indent-mock.html). An inline child row starts at its parent label. Use the same `--disclosure-indent` step for each nested level and for a row's expanded body. Siblings share a grid; separate views and overlays keep their own layout.
+
 Styles: style.css in this directory
 
 The toggle callback can receive its disclosure summary as the focus return target.

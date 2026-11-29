@@ -1,0 +1,18 @@
+/* This study owns the proposed token; production themes and components are not changed. */
+:root{--disclosure-indent:calc(var(--size-icon) + var(--space-8))}
+body{margin:0;background:var(--bg);color:var(--fg);font:var(--type-body)}
+main{max-inline-size:72rem;margin-inline:auto;padding:var(--space-16);container:app / inline-size}
+h1{margin:0;font:var(--type-heading)}
+header p{margin:var(--space-4) 0 var(--space-16);color:var(--muted)}
+#comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-16)}
+h2{margin:0 0 var(--space-8);font:var(--type-label);color:var(--muted)}
+.step summary{flex-wrap:nowrap}
+.step summary .label{flex:1;min-inline-size:0}
+.outcome{font:var(--type-caption);color:var(--ok)}
+.mock-action{font:var(--type-caption);background:var(--panel);color:var(--fg);border:thin solid var(--line);border-radius:var(--radius-s);padding:var(--space-4) var(--space-8)}
+.caption{margin-block:var(--space-4) var(--space-8);font:var(--type-caption);color:var(--muted)}
+.mock .step-group-list{padding-inline-start:var(--disclosure-indent)}
+.mock .step-group-list>.step>:is(.log,button,.caption){margin-inline-start:calc(var(--space-12) + var(--disclosure-indent))}
+@container app (max-width:899px){
+  #comparison{grid-template-columns:minmax(0,1fr)}
+}
