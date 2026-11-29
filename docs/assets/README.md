@@ -2,6 +2,10 @@
 
 `studio-reply-duties.png` is a development-build capture using invented Threads and messages, not a user's session. Keep this one light-theme PNG at 1x scale and no more than 250 KiB. A light image with its own opaque background remains readable against either GitHub theme.
 
+Current image: the real Studio screen from `adcc578d5031434363e0d7c305541908fc41f13d`, using the synthetic browser integration fixture (`view=request-tabs-review`, English, light, 1440 × 900 at 1x, Received selected). Captured with the shared Chrome `capture-uiux.mjs` launcher; no real owner or provider was used.
+
+## Previous Live-Bridge Capture
+
 Capture source: Studio `24c8a9e80bc003152a8aa7b90b1a7f90efda11d4` (runtime source identical to landed main `388fb282b24b4e877dc1734c87b83e85a3e6d768`) (tree `089218e1747625b51f4bcf5ade872287e462f9f6`), Core `3ab5ada40910e727553d85d271c1d84ec5db2c41` (tree `014f3946ef74084edd8c603a4ed838e9b065d8a2`, protocol 34), headless Chrome 158.0.8127.88 on macOS arm64.
 
 ## Regenerate
