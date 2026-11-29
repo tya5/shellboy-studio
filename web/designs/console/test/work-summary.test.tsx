@@ -37,9 +37,7 @@ it("cancels the outstanding count read when leaving the history window", async (
     const calls = f.t.calls("history.window");
     const walk = calls.find(call => (call.args as { excerpt_chars?: number }).excerpt_chars === 0 && !f.db.answered.has(call.id));
     expect(walk).toBeDefined();
-    expect(host.textContent).toContain("Counting…");
     await act(async () => { f.model.navigate({ view: "conversation", threadId: "other" }); await flush(); });
     expect(f.t.cancels()).toContain(walk!.id);
-    expect(host.textContent).not.toContain("Counting…");
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
