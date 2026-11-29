@@ -22,3 +22,6 @@ When the owning right panel is collapsed, the icon rail and counts remain intera
 Use an owner-provided count for each reply direction. A `+` suffix marks a lower bound in the existing badge.
 
 The Conversation sheet uses the horizontal tabs, with a minimum touch target on both axes in every mode.
+
+Visible labels in the dock and sheet align to the icon at capital height.
+Icon-only tabs and the collapsed rail retain their existing alignment.

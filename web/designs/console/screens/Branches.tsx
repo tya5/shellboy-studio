@@ -151,7 +151,7 @@ function Compare({ model, family, graph, name, held, visible }: { model: AppMode
   const anchor = first?.pages.flat().find((item) => item.node_id === first.anchor);
   const split = first?.ordinal;
   return <>
-    {split !== undefined ? <p class="branch-shared"><Icon role="branch.mark" size="small" /><span data-icon-label="">{anchor?.excerpt ? t("branches.shared", { n: split + 1, text: (plainExcerpt(anchor.excerpt) ?? "").replace(/[.。]+$/u, "") }) : t("branches.sharedNoText", { n: split + 1 })}</span></p> : null}
+    {split !== undefined ? <p class="branch-shared"><Icon role="branch.mark" size="small" /><span>{anchor?.excerpt ? t("branches.shared", { n: split + 1, text: (plainExcerpt(anchor.excerpt) ?? "").replace(/[.。]+$/u, "") }) : t("branches.sharedNoText", { n: split + 1 })}</span></p> : null}
     <div class="branch-sides">{sides.map((side, index) => side ? <CompareSideView key={side.item.threadId} t={t} side={side} lane={graph.byId.get(side.item.threadId)} name={name(side.item)} now={now} onMore={() => void c.more(index)} /> : null)}</div>
   </>;
 }
