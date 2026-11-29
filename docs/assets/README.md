@@ -2,13 +2,19 @@
 
 `studio-reply-duties.png` is a development-build capture using invented Threads and messages, not a user's session. Keep this one light-theme PNG at 1x scale and no more than 250 KiB. A light image with its own opaque background remains readable against either GitHub theme.
 
-Current image: the real Studio screen from `adcc578d5031434363e0d7c305541908fc41f13d`, using the synthetic browser integration fixture (`view=request-tabs-review`, English, light, 1440 × 900 at 1x, Received selected). Captured with the shared Chrome `capture-uiux.mjs` launcher; no real owner or provider was used.
+Current image: the real Studio screen from the accepted #197 badge and #198 panel stack, using the synthetic browser integration fixture (`view=request-tabs-review`, English, light, 1440 × 900 at 1x, Received selected). Captured with the shared Chrome `capture-uiux.mjs` launcher; no real owner or provider was used.
 
-## Previous Live-Bridge Capture
+## Regenerate
+
+1. From `web/`, run `npm run dev -- --host 127.0.0.1` in the checked-out Studio source. Open `/designs/console/test/browser/integration-fixture.html?view=request-tabs-review&theme=light&lang=en#/conversation/lead` on that server in a fresh Chrome profile at 1440 × 900 CSS px, 1x.
+2. In the conversation panel, select **Received** (受けた依頼). Confirm the incoming question is visible and both **Received** and **Sent** (出した依頼) show `1`. No Core owner, bridge, or provider is needed.
+3. Wait for fonts and move the pointer off the controls. Capture the Studio viewport as a PNG without browser chrome or DOM edits; the shared `capture-uiux.mjs` launcher uses these browser settings. Check legibility and keep `studio-reply-duties.png` within 250 KiB.
+
+## Historical Live-Bridge Capture
 
 Capture source: Studio `24c8a9e80bc003152a8aa7b90b1a7f90efda11d4` (runtime source identical to landed main `388fb282b24b4e877dc1734c87b83e85a3e6d768`) (tree `089218e1747625b51f4bcf5ade872287e462f9f6`), Core `3ab5ada40910e727553d85d271c1d84ec5db2c41` (tree `014f3946ef74084edd8c603a4ed838e9b065d8a2`, protocol 34), headless Chrome 158.0.8127.88 on macOS arm64.
 
-## Regenerate
+### Historical procedure (not used for the current image)
 
 1. Build Studio and the exact Core revision in its manifest and lockfile. Create a private synthetic root with `mktemp -d /Users/Shared/Studio-Demo-XXXXXX`, a `home` inside it, and a new `Workspace` data path. Use a clean environment for the mock, owner, CLI and bridge: set `HOME` to the private home, `TMPDIR` to the root, and `SHELLBOY_DATA_DIR` to `Workspace`; use a minimal `PATH` and no inherited credentials or proxy variables. Use absolute paths to the binaries.
 2. Start the loopback fixture and isolated owner as described below. Create four Threads with the root as their working directory. Use `thread set --title` to name them **Release preview**, **Documentation pass**, **Sample data review**, and **Accessibility checklist**. Keep a synthetic Turn in **Documentation pass** active while **Release preview** sends its outgoing Ask. Then send a named incoming CLI Ask to **Release preview** and hold that Turn so the reply duty remains pending.
