@@ -316,7 +316,7 @@ export class AppModel {
   private readerTick = 0;
   private shellScan?: { reader: ConversationWindow; rows: WindowAcceptedSnapshot['rows']; tick: number };
   private disposers: (() => void)[] = [];
-  private shellRead: { requested?: ShellReadScope; running: boolean } = { running: false };
+  private shellRead?: { scope: ShellReadScope; cancel: Cancel };
   /** Cancels reads for the open Thread (steps, bodies, marks) when another opens or the view is left. */
   private threadReads = new Cancel();
   /** A step's output read, cancelled when its row closes. */
@@ -741,6 +741,7 @@ export class AppModel {
     for (const d of this.disposers) d();
     this.disposers = [];
     this.releaseConversationReader();
+    this.cancelThreadReads();
     this.apps.leaveCatalogue();
     this.apps.leaveFolders();
     this.listHandle?.close();
@@ -947,7 +948,9 @@ export class AppModel {
     this.shellPage.value = { items: this.shellPage.peek().items };
     this.threadReads.cancel();
     this.threadReads = new Cancel();
-    this.shellRead = { running: false };
+    const shellRead = this.shellRead;
+    this.shellRead = undefined;
+    shellRead?.cancel.cancel();
   }
 
   private syncOpenThread(): void {
@@ -1011,34 +1014,24 @@ export class AppModel {
     const handle = this.handle.peek();
     if (!handle || handle.threadId !== threadId) return;
     const scope = { handle, epoch: handle.liveEpoch(), tick: handle.historyTick.peek() };
-    const read = this.shellRead;
-    if (sameShellScope(read.requested, scope)) return;
-    read.requested = scope;
-    if (read.running) return;
-    read.running = true;
-    const cancel = this.threadReads;
-    try {
-      let next: ShellReadScope;
-      do {
-        next = read.requested;
-        const out = await this.ops.shellList({ thread_id: next.handle.threadId, limit: SHELL_LIST_LIMIT }, { cancel });
-        if (cancel.cancelled || this.handle.peek() !== next.handle) return;
-        if (out.ok && next === read.requested && next.handle.liveEpoch() === next.epoch && next.handle.historyTick.peek() === next.tick) {
-          const items = new Map(out.value.items.map(s => [s.execution_id, s]));
-          this.shellPage.value = { items, stamp: next };
-          // Saved output changes only while a shell runs, and once more as it ends.
-          for (const [id, watch] of this.watchedOutputs) {
-            const fact = this.shells.value.get(id);
-            if (!fact || this.outputReads.has(id)) continue;
-            if (fact.state !== watch.state || statusOfShell(fact.state, fact.exit_code) === "running") {
-              watch.state = fact.state;
-              void this.readOutput(id);
-            }
-          }
-        }
-      } while (next !== read.requested);
-    } finally {
-      read.running = false;
+    const previous = this.shellRead;
+    if (sameShellScope(previous?.scope, scope)) return;
+    const attempt = { scope, cancel: new Cancel() };
+    this.shellRead = attempt;
+    previous?.cancel.cancel();
+    const out = await this.ops.shellList({ thread_id: threadId, limit: SHELL_LIST_LIMIT }, { cancel: attempt.cancel });
+    if (!out.ok || this.shellRead !== attempt || attempt.cancel.cancelled || this.handle.peek() !== handle
+        || handle.liveEpoch() !== scope.epoch || handle.historyTick.peek() !== scope.tick) return;
+    const items = new Map(out.value.items.map(s => [s.execution_id, s]));
+    this.shellPage.value = { items, stamp: scope };
+    // Saved output changes only while a shell runs, and once more as it ends.
+    for (const [id, watch] of this.watchedOutputs) {
+      const fact = items.get(id);
+      if (!fact || this.outputReads.has(id)) continue;
+      if (fact.state !== watch.state || statusOfShell(fact.state, fact.exit_code) === "running") {
+        watch.state = fact.state;
+        void this.readOutput(id);
+      }
     }
   }
 
