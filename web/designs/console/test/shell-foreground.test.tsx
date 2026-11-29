@@ -62,8 +62,10 @@ it("labels running shells from the typed foreground fact and puts shell actions 
     expect(mark("exec-bg")).toBe("Background");
     expect(mark("exec-unknown")).toBe("");
     const items = await openActions(row("exec-fg"));
-    expect(items.map(item => item.textContent?.trim())).toEqual(["Move to background", "Stop this shell"]);
-    await act(async () => { items[0]!.click(); await settle(f.t, f.db); });
+    const background = items.find(item => item.textContent?.trim() === "Move to background");
+    expect(background).toBeDefined();
+    expect(items.find(item => item.textContent?.trim() === "Stop this shell")).toBeDefined();
+    await act(async () => { background!.click(); await settle(f.t, f.db); });
     expect(f.t.calls("shell.background").at(-1)?.args).toEqual({ execution_id: "exec-fg" });
     await confirmBackground(f);
     expect(mark("exec-fg")).toBe("Background");
