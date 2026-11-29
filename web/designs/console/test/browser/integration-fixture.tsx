@@ -19,7 +19,7 @@ const sectionGeometryFixture = params.get('view') === 'section-geometry';
 const fixtureOptions = panelReview ? { capabilities: ['history.window', 'attachment.list.page', 'artifact.list.page', 'thread.settings'] } : analyticsDrilldownFixture ? { route: 'analytics' as const, section: 'overview' as const, lang: fixtureLang } : simpleComposerFixture ? { route: 'conversation' as const, threadId: 'lead' } : sectionGeometryFixture ? { route: 'inbox' as const, capabilities: ['history.window', 'thread.tags', 'thread.cwds'] } : footerFixture ? { route: 'conversation' as const, threadId: 'lead', ...(params.get('panel') === 'all-tabs' ? { capabilities: ['attachment.list.page'] } : {}) } : ownSendFixture ? { route: 'conversation' as const, threadId: 'lead', capabilities: ['history.window'] } : panelTabsFixture ? { route: 'conversation' as const, threadId: 'lead', lang: fixtureLang } : params.get('view') === 'memory' ? { route: 'analytics' as const, section: 'memory' as const, lang: fixtureLang } : params.get('view') === 'sidebar' ? { lang: fixtureLang, ...(params.get('state') === 'running' ? { realPending: true } : {}), capabilities: ['thread.tags', 'thread.cwds', 'thread.reparent', 'history.window'] } : {};
 if (params.get('view') === 'memory') document.documentElement.dataset.memoryFixture = fixtureLang;
 const initialRoute = parseRoute(location.hash);
-const { model, t, db } = await fixtureModel({ ...fixtureOptions, ...(holdAnalyticsPage ? { settle: false } : {}), ...(['analytics-24h','work-count-review'].includes(params.get('view') ?? '') ? { lang: fixtureLang } : {}), route: initialRoute.view, ...(initialRoute.view === 'conversation' && initialRoute.threadId ? { threadId: initialRoute.threadId } : {}), configure(db) {
+const { model, t, db } = await fixtureModel({ ...fixtureOptions, ...(holdAnalyticsPage ? { settle: false } : {}), ...(['analytics-24h','work-count-review','request-tabs-review'].includes(params.get('view') ?? '') ? { lang: fixtureLang } : {}), route: initialRoute.view, ...(initialRoute.view === 'conversation' && initialRoute.threadId ? { threadId: initialRoute.threadId } : {}), configure(db) {
   if (params.get('view') === 'sidebar' && params.get('state') === 'running') {
     db.threads.lead = { ...db.threads.lead!, title: 'Running — verify indexes' };
     db.threads.broken = { ...db.threads.broken!, title: 'Error — check endpoint' };
@@ -132,7 +132,7 @@ const { model, t, db } = await fixtureModel({ ...fixtureOptions, ...(holdAnalyti
     db.answer = call => call.command === 'status' && (call.args as { memory?: boolean }).memory ? { ok: false, code: 'invalid_argument', message: 'unsupported memory field', details: { reason: 'unknown_field', name: 'memory', command: 'status', request_may_have_been_applied: false } } : answer(call);
     return;
   }
-  if (panelReview || params.get('state') === 'awaiting') {
+  if (panelReview || params.get('view') === 'request-tabs-review' || params.get('state') === 'awaiting') {
     Object.assign(db.details.lead!, { parent_thread_id: 'organization', shells_count: 1, pending_replies: { owed_by: { count: 1, exact: true }, asked_by: { count: 1, exact: true } } });
     db.replies = [pendingReply('human-5', 'lead', {kind:'name',name:'human'}, 'P5_HUMAN_QUESTION'),
       pendingReply('thread-5', 'child', {kind:'thread',thread_id:'lead'}, 'P5_THREAD_DUTY')];
