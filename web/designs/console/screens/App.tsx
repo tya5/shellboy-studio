@@ -1,7 +1,9 @@
 import { clockAge, useClockPane } from "./clock-display";
 import { CoreBanner, CoreStatusLink } from "./CoreSettings";
 import { SidebarTree, siblingPositions } from "./SidebarTree";
-import { normalizeFilter, type ListFilter } from "../../../data/src/store";
+import threadListLimits from "../../../data/src/core-thread-list-limits.json";
+import type { ListFilter } from "../../../data/src/store";
+import { DEFAULT_CLOSED_SIDEBAR_BANDS } from "../../../ui-core/src/prefs";
 import { sidebarGroups } from "../../../ui-core/src/sidebar";
 import { BrandLogo } from "../system/components/BrandLogo";
 import { threadMenuEntries } from "../system/components/thread-menu";
@@ -39,6 +41,8 @@ import { LayoutSeparator } from "../system/components/LayoutSeparator";
 import { layoutWidthStyle } from "../system/layout";
 
 const SEARCH_DEBOUNCE_MS = 200;
+// Every sidebar scope reserves one tag filter for the Pinned band.
+const MAX_SELECTED_TAGS = threadListLimits.maxTags - 1;
 const sidebarLinkId = (key: string) => `thread-link-sidebar-${encodeURIComponent(key)}`;
 
 export function App({ context }: { context: DesignContext }) {
@@ -152,22 +156,19 @@ export function App({ context }: { context: DesignContext }) {
   const appliedFilter = list.filter;
   const flat = !!(appliedFilter?.query || appliedFilter?.cwd || appliedFilter?.tags?.length
     || appliedFilter?.awaiting || (appliedFilter?.archived && appliedFilter.archived !== "exclude"));
-  const pinned = appliedFilter?.awaiting ? [] : model.data.pinnedThreads.value;
-  const pinnedIds = appliedFilter?.awaiting ? [] : model.data.pinnedThreadIds.value;
-  // Like Pinned, the Archive band is hidden while Needs-you is on.
+  const pinned = model.data.pinnedThreads.value;
+  const pinnedIds = model.data.pinnedThreadIds.value;
   const archive = model.data.archivedList.value;
-  const archived = appliedFilter?.awaiting ? [] : archive.items;
+  const archived = archive.items;
   const sidebarRows = useMemo(() => {
     const exact = model.data.threadRows.value;
     const rows = new Map(list.items.map(row => [row.thread_id, exact.get(row.thread_id) ?? row]));
     for (const row of [...archived, ...pinned]) rows.set(row.thread_id, exact.get(row.thread_id) ?? row);
     return [...rows.values()];
   }, [list.items, archived, pinned, model.data.threadRows.value]);
-  const groups = useMemo(() => sidebarGroups(sidebarRows, pinnedIds, sidebarSelected, flat, list.items.map(row => model.data.threadRows.value.get(row.thread_id) ?? row), archived),
-    [sidebarRows, pinnedIds, sidebarSelected, flat, list.items, archived, model.data.threadRows.value]);
+  const groups = useMemo(() => sidebarGroups(sidebarRows, pinnedIds, sidebarSelected, flat, list.items.map(row => model.data.threadRows.value.get(row.thread_id) ?? row), archived, archive.nextCursor !== undefined),
+    [sidebarRows, pinnedIds, sidebarSelected, flat, list.items, archived, archive.nextCursor, model.data.threadRows.value]);
   const lowerBound = { pins: false, all: list.nextCursor !== undefined, archive: archive.nextCursor !== undefined };
-  // Pinned and All start open and remember a close; Archive starts closed and remembers an open.
-  const startsClosed = (key: string) => key === "archive";
   const revealGroups = JSON.stringify(groups.filter(group => group.rows.some(row => row.summary.thread_id === sidebarSelected)).map(group => group.key));
   const revealParents = JSON.stringify(groups.flatMap(group => group.rows.filter(row => row.reveal).map(row => row.key)));
   // Selection writes the same preferences as explicit disclosure; subsequent user folds win.
@@ -175,19 +176,16 @@ export function App({ context }: { context: DesignContext }) {
     const selectedGroups = JSON.parse(revealGroups) as string[];
     if (!selectedGroups.length) return;
     const prefs = context.prefs.peek();
-    const closed = prefs.sidebarClosedGroups ?? [];
-    const openGroups = prefs.sidebarOpenGroups ?? [];
+    const closed = prefs.sidebarClosedBands ?? DEFAULT_CLOSED_SIDEBAR_BANDS;
     const parents = prefs.sidebarOpenParents ?? [];
     const selectedParents = JSON.parse(revealParents) as string[];
     const nextOpen = [...new Set([...parents, ...selectedParents])].slice(-1000);
     const nextClosed = closed.filter(key => !selectedGroups.includes(key));
-    const nextOpenGroups = [...new Set([...openGroups, ...selectedGroups.filter(startsClosed)])];
-    if (nextClosed.length !== closed.length || nextOpenGroups.length !== openGroups.length || nextOpen.length !== parents.length || nextOpen.some((id, i) => parents[i] !== id)) {
-      context.setPrefs({ sidebarClosedGroups: nextClosed, sidebarOpenGroups: nextOpenGroups, sidebarOpenParents: nextOpen });
+    if (nextClosed.length !== closed.length || nextOpen.length !== parents.length || nextOpen.some((id, i) => parents[i] !== id)) {
+      context.setPrefs({ sidebarClosedBands: nextClosed, sidebarOpenParents: nextOpen });
     }
   }, [context, sidebarSelected, revealGroups, revealParents]);
-  const closedGroups = context.prefs.value.sidebarClosedGroups ?? [];
-  const openGroups = context.prefs.value.sidebarOpenGroups ?? [];
+  const closedBands = context.prefs.value.sidebarClosedBands ?? DEFAULT_CLOSED_SIDEBAR_BANDS;
   const openParents = context.prefs.value.sidebarOpenParents ?? [];
   // The links change only with the rows and the folds; a render for anything else scans nothing.
   useLayoutEffect(() => {
@@ -197,9 +195,9 @@ export function App({ context }: { context: DesignContext }) {
     if (!claimed || links.some(link => link.id === claimed)) return;
     lastSidebarFocus.current = undefined;
     resolveSidebarLink(claimed)?.focus();
-  }, [groups, context.prefs.value.sidebarClosedGroups, context.prefs.value.sidebarOpenGroups, context.prefs.value.sidebarOpenParents]);
-  const setFold = (field: "sidebarClosedGroups" | "sidebarOpenGroups" | "sidebarOpenParents", id: string, add: boolean) => {
-    const keys = (context.prefs.peek()[field] ?? []).filter(key => key !== id);
+  }, [groups, closedBands, context.prefs.value.sidebarOpenParents]);
+  const setFold = (field: "sidebarClosedBands" | "sidebarOpenParents", id: string, add: boolean) => {
+    const keys = (context.prefs.peek()[field] ?? (field === "sidebarClosedBands" ? DEFAULT_CLOSED_SIDEBAR_BANDS : [])).filter(key => key !== id);
     context.setPrefs({ [field]: add ? [...keys, id].slice(-1000) : keys });
   };
   const editThreadTags = (id: string) => {
@@ -209,24 +207,21 @@ export function App({ context }: { context: DesignContext }) {
   };
   const canTag = model.data.capabilities.value.includes(CAPABILITY_TAGS);
   const canCwd = model.data.capabilities.value.includes(CAPABILITY_CWDS);
-  const changeFilters = (change: ListFilter) => {
-    const current = { ...filters, query: query.trim() || undefined };
-    const next = normalizeFilter(current, { ...current, ...change });
-    setFilters(next);
-    setQuery(next.query ?? "");
-  };
+  const changeFilters = (change: ListFilter) => setFilters(current => ({ ...current, ...change }));
   const activeFilters = [
     ...(filters.awaiting ? [{ key: "awaiting", label: t("sidebar.needsYou"), remove: () => changeFilters({ awaiting: undefined }) }] : []),
     ...(filters.cwd ? [{ key: "cwd", label: filters.cwd, remove: () => changeFilters({ cwd: undefined }) }] : []),
     ...(filters.tags ?? []).map(tag => ({ key: `tag:${tag}`, label: tag, remove: () => changeFilters({ tags: filters.tags?.length === 1 ? undefined : filters.tags?.filter(value => value !== tag) }) })),
   ];
+  const selectedTags = filters.tags ?? [];
   const filterEntries = ({ tags, directories, moreTags, moreDirectories }: Parameters<Parameters<typeof FilterMenu>[0]["entries"]>[0]) => [
     { key: "awaiting", label: t("sidebar.needsYou"), onSelect: () => changeFilters({ awaiting: filters.awaiting ? undefined : "human" }) },
     ...(canCwd ? directories.map(cwd => ({ key: `cwd:${cwd}`, label: t("sidebar.directory", { name: cwd }), onSelect: () => changeFilters({ cwd }) })) : []),
-    ...(canTag ? tags.map(tag => ({ key: `tag:${tag}`, label: t("sidebar.tag", { name: tag }), onSelect: () => {
-      const tags = filters.tags ?? [];
-      if (!tags.includes(tag) && tags.length < 64) changeFilters({ tags: [...tags, tag] });
-    } })) : []),
+    ...(canTag ? tags.map(tag => ({
+      key: `tag:${tag}`, label: t("sidebar.tag", { name: tag }),
+      disabled: selectedTags.includes(tag) || selectedTags.length >= MAX_SELECTED_TAGS,
+      onSelect: () => changeFilters({ tags: [...selectedTags, tag] }),
+    })) : []),
     ...(moreTags ? [{ key: "more-tags", label: t("org.moreTags"), keepOpen: true, onSelect: moreTags }] : []),
     ...(moreDirectories ? [{ key: "more-cwds", label: t("org.moreDirs"), keepOpen: true, onSelect: moreDirectories }] : []),
   ];
@@ -282,16 +277,11 @@ export function App({ context }: { context: DesignContext }) {
           </div>
           <div class="side-search">
             <div class="side-controls">
-              <Field ariaLabel={t("threads.search")} placeholder={t("threads.search")} leading={<Icon role="thread.search" size="small" />} value={query} onInput={(e) => {
-                const value = e.currentTarget.value;
-                const current = { ...filters, query: query.trim() || undefined };
-                setFilters(normalizeFilter(current, { ...current, query: value.trim() || undefined }));
-                setQuery(value);
-              }} />
+              <Field ariaLabel={t("threads.search")} placeholder={t("threads.search")} leading={<Icon role="thread.search" size="small" />} value={query} onInput={e => setQuery(e.currentTarget.value)} />
               <FilterMenu key={formatRoute(route)} label={t("sidebar.filters")} count={activeFilters.length} entries={filterEntries} data={model.data} canTag={canTag} canCwd={canCwd} />
               <Button icon label={t("threads.new")} title={t("threads.new")} onClick={() => { setDrawer(false); void model.createThread(); }}><Icon role="thread.create" size="small" /></Button>
             </div>
-            <FilterChips items={activeFilters.map(item => ({ ...item, removeLabel: t("sidebar.remove", { name: item.label }) }))} clearLabel={t("sidebar.clear")} onClear={() => setFilters({})} />
+            <FilterChips items={activeFilters.map(item => ({ ...item, removeLabel: t("sidebar.remove", { name: item.label }) }))} clearLabel={t("sidebar.clear")} onClear={() => { setFilters({}); setQuery(""); }} />
             {threadSelection.bar()}
           </div>
           <div class="side-list" ref={setSidebarPane} onFocusIn={(event) => {
@@ -305,13 +295,13 @@ export function App({ context }: { context: DesignContext }) {
             if (!(next instanceof Node) || !sidebarListRef.current?.contains(next)) lastSidebarFocus.current = undefined;
           }}>
             {model.data.activePartial.value ? <div class="side-search"><Notice tone="wait">{t("threads.activePartial")}</Notice><Button variant="ghost" onClick={() => void model.data.refreshActiveStatus()}>{t("action.retry")}</Button></div> : null}
-            {!appliedFilter?.awaiting && model.data.pinnedError.value ? <div class="side-search"><Notice tone="bad">{t("common.readError", { message: model.data.pinnedError.value.message })}</Notice></div> : null}
+            {model.data.pinnedError.value ? <div class="side-search"><Notice tone="bad">{t("common.readError", { message: model.data.pinnedError.value.message })}</Notice></div> : null}
             <div class="tree">
               {groups.map(group => {
                 const label = t(group.key === "pins" ? "sidebar.pinned" : group.key === "archive" ? "sidebar.archive" : "sidebar.all");
-                const open = startsClosed(group.key) ? openGroups.includes(group.key) : !closedGroups.includes(group.key);
+                const open = !closedBands.includes(group.key);
                 const fold = { open, show: t("sidebar.expand"), hide: t("sidebar.collapse"), showLabel: t("sidebar.expandGroup", { name: label }), hideLabel: t("sidebar.collapseGroup", { name: label }),
-                  onToggle: () => startsClosed(group.key) ? setFold("sidebarOpenGroups", group.key, !open) : setFold("sidebarClosedGroups", group.key, open) };
+                  onToggle: () => setFold("sidebarClosedBands", group.key, open) };
                 const pages = group.key === "archive" ? archive : list;
                 const count = pages.loaded ? t("org.bandCount", { n: `${group.count}${lowerBound[group.key] ? "+" : ""}` }) : "";
                 const treeName = count ? `${label}, ${count}` : label;
@@ -353,7 +343,7 @@ export function App({ context }: { context: DesignContext }) {
               })}
             </div>
             {!list.loaded && list.loading ? <LoadingRows label={t("common.loading")} rows={2} /> : null}
-            {list.loaded && list.items.length === 0 ? <div class="side-note">{query || activeFilters.length ? t("threads.noMatch") : t("threads.empty")}</div> : null}
+            {list.loaded && list.items.length === 0 && !list.nextCursor ? <div class="side-note">{query || activeFilters.length ? t("threads.noMatch") : t("threads.empty")}</div> : null}
           </div>
           </div>
           <ShellFooter side="left"><ShellToggle panel={false} expanded={!context.prefs.value.navCollapsed} label={context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} title={`${context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} (Cmd/Ctrl+B)`} onClick={() => context.setPrefs({ navCollapsed: !context.prefs.value.navCollapsed })} /></ShellFooter>

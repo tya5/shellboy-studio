@@ -6,7 +6,7 @@ export interface SidebarRow extends ThreadRow { key: string; descendants: number
 /** `count` is the band's Threads: pinned roots for Pins, listed rows for All and Archive. */
 export interface SidebarGroup { key: "pins" | "all" | "archive"; rows: SidebarRow[]; count: number; }
 
-function groupsFor(items: readonly ThreadSummary[], pinIds: ReadonlySet<string>, selected?: string, flat = false, allItems: readonly ThreadSummary[] = items, listKey: "all" | "archive" = "all"): SidebarGroup[] {
+function groupsFor(items: readonly ThreadSummary[], pinIds: readonly string[], selected?: string, flat = false, allItems: readonly ThreadSummary[] = items, listKey: "all" | "archive" = "all"): SidebarGroup[] {
   const tree = threadTree([...items]);
   const byId = new Map(tree.map((row, index) => [row.summary.thread_id, index]));
   const ends: number[] = [];
@@ -47,7 +47,7 @@ function groupsFor(items: readonly ThreadSummary[], pinIds: ReadonlySet<string>,
     }
     return rows;
   };
-  const roots = items.filter(item => pinIds.has(item.thread_id)).map(item => byId.get(item.thread_id)!);
+  const roots = pinIds.flatMap(id => { const index = byId.get(id); return index === undefined ? [] : [index]; });
   const pins = roots.flatMap(index => project("pins", index, flat ? index + 1 : ends[index]!, tree[index]!.depth));
   const allIds = new Set(allItems.map(item => item.thread_id));
   const all = flat
@@ -58,27 +58,17 @@ function groupsFor(items: readonly ThreadSummary[], pinIds: ReadonlySet<string>,
 
 /**
  * `items` holds every row a band may show (listed, archived and the owner's pinned rows); `pinIds` is
- * the owner's pinned set (`thread.list` with the `pin` tag), the only source of Pins membership;
+ * the owner's ordered pinned IDs (`thread.list` with the `pin` tag), the only source of Pins membership;
  * archived rows are dropped from Pins and All (see `unarchived`).
  * `allItems` and `archivedItems` are the owner's All and Archive reads, each its own tree, in Core order.
  */
-export function sidebarGroups(items: readonly ThreadSummary[], pinIds: readonly string[], selected?: string, flat = false, allItems: readonly ThreadSummary[] = items, archivedItems: readonly ThreadSummary[] = []): SidebarGroup[] {
-  const pinSet = new Set(pinIds);
-  // The one row rule: a Thread Core reports as archived is shown only in Archive, never in Pinned or All (nor as their children).
+export function sidebarGroups(items: readonly ThreadSummary[], pinIds: readonly string[], selected?: string, flat = false, allItems: readonly ThreadSummary[] = items, archivedItems: readonly ThreadSummary[] = [], archiveHasMore = false): SidebarGroup[] {
+  // Archived Threads appear only in Archive; the owner supplies each band's order.
   const unarchived = (rows: readonly ThreadSummary[]) => rows.filter(item => !item.archived_at);
-  // Newest first, like Core's created order; a missing or unparseable time sorts last.
-  const created = (item: ThreadSummary) => {
-    const time = item.created_at ? Date.parse(item.created_at) : Number.NaN;
-    return Number.isNaN(time) ? Number.NEGATIVE_INFINITY : time;
-  };
-  const pinnedItems = unarchived(items).sort((a, b) => {
-    const aCreated = created(a), bCreated = created(b);
-    return aCreated === bCreated ? b.thread_id.localeCompare(a.thread_id) : bCreated - aCreated;
-  });
-  const pinned = groupsFor(pinnedItems, pinSet, selected, flat, []).find(group => group.key === "pins");
+  const pinned = groupsFor(unarchived(items), pinIds, selected, flat, []).find(group => group.key === "pins");
   // Build the All tree from its own membership so hidden pin-only parents cannot affect depth or totals.
-  const all = groupsFor(unarchived(allItems), new Set(), selected, flat, unarchived(allItems)).find(group => group.key === "all")!;
+  const all = groupsFor(unarchived(allItems), [], selected, flat, unarchived(allItems)).find(group => group.key === "all")!;
   // Archive is built the same way: archived children under their archived parent; an archived child of a listed parent is a root.
-  const archive = groupsFor(archivedItems, new Set(), selected, flat, archivedItems, "archive").find(group => group.key === "archive")!;
-  return [...(pinned?.rows.length ? [pinned] : []), all, ...(archive.rows.length ? [archive] : [])];
+  const archive = groupsFor(archivedItems, [], selected, flat, archivedItems, "archive").find(group => group.key === "archive")!;
+  return [...(pinned?.rows.length ? [pinned] : []), all, ...(archive.rows.length || archiveHasMore ? [archive] : [])];
 }

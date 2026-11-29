@@ -61,7 +61,7 @@ pub fn events_with_config(
         .collect();
     event_reply(
         instance,
-        json!({"status": status, "cursor": cursor, "changes": changes, "more": more, "config_changed": config_changed, "index_changed": false, "retention_changed": false}),
+        json!({"status": status, "change_cursor": cursor, "changes": changes, "more": more, "config_changed": config_changed, "index_changed": false, "retention_changed": false}),
     )
 }
 

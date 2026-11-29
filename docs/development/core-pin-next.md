@@ -1,6 +1,6 @@
 # Core main pin (Studio #177)
 
-Core `v0.18.0` (`4268f4796b885c7f24a4693d4920820265bb8554`), protocol 58. The manifest and lockfile pin the published tag's commit.
+Core main development pin `3637440a95e2509ea268444ecefe1673b3c63e4a`, protocol 60, includes Core #489. The published Studio release pair remains on Core v0.18.0.
 
 | Core change | Studio adoption |
 | --- | --- |

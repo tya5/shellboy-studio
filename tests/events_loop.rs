@@ -55,17 +55,17 @@ async fn keeps_the_cursor_drains_more_with_zero_timeout_and_fans_out_hints() {
     until("4 polls", || owner.event_args.lock().unwrap().len() == 4).await;
 
     let args = owner.event_args.lock().unwrap().clone();
-    assert_eq!(args[0].after, None);
+    assert_eq!(args[0].change_cursor, None);
     assert_eq!(args[0].timeout_ms, 30_000);
     assert!(
         args.iter().all(|a| a.thread_ids.is_empty()),
         "empty filter = all Threads"
     );
-    assert_eq!(args[1].after.as_deref(), Some("c1"));
-    assert_eq!(args[2].after.as_deref(), Some("c2"));
+    assert_eq!(args[1].change_cursor.as_deref(), Some("c1"));
+    assert_eq!(args[2].change_cursor.as_deref(), Some("c2"));
     assert_eq!(args[2].timeout_ms, 0, "more=true is drained at once");
     assert_eq!(
-        args[3].after.as_deref(),
+        args[3].change_cursor.as_deref(),
         Some("c3"),
         "cursor survives a timeout"
     );
@@ -102,7 +102,7 @@ async fn resync_required_resyncs_every_tab_and_continues_with_the_new_cursor() {
         .unwrap();
     until("3 polls", || owner.event_args.lock().unwrap().len() == 3).await;
     assert_eq!(
-        owner.event_args.lock().unwrap()[2].after.as_deref(),
+        owner.event_args.lock().unwrap()[2].change_cursor.as_deref(),
         Some("c9")
     );
     assert!(hub.take(&a).0.resync);
@@ -126,11 +126,11 @@ async fn unreachable_owner_backs_off_restarts_from_baseline_and_resyncs() {
     until("5 polls", || owner.event_args.lock().unwrap().len() == 5).await;
     let args = owner.event_args.lock().unwrap().clone();
     assert_eq!(
-        args[2].after, None,
+        args[2].change_cursor, None,
         "after an error the loop starts again without a cursor"
     );
-    assert_eq!(args[3].after, None);
-    assert_eq!(args[4].after.as_deref(), Some("c2"));
+    assert_eq!(args[3].change_cursor, None);
+    assert_eq!(args[4].change_cursor.as_deref(), Some("c2"));
     let (pending, state) = hub.take(&tab);
     assert_eq!(
         pending.owner,
@@ -228,14 +228,14 @@ async fn work_capacity_busy_is_a_routine_retry_with_the_same_cursor() {
         .unwrap();
     until("5 polls", || owner.event_args.lock().unwrap().len() == 5).await;
     let args = owner.event_args.lock().unwrap().clone();
-    assert_eq!(args[1].after.as_deref(), Some("c1"));
+    assert_eq!(args[1].change_cursor.as_deref(), Some("c1"));
     assert_eq!(
-        args[2].after.as_deref(),
+        args[2].change_cursor.as_deref(),
         Some("c1"),
         "same cursor after busy"
     );
-    assert_eq!(args[3].after.as_deref(), Some("c1"));
-    assert_eq!(args[4].after.as_deref(), Some("c2"));
+    assert_eq!(args[3].change_cursor.as_deref(), Some("c1"));
+    assert_eq!(args[4].change_cursor.as_deref(), Some("c2"));
     let (pending, state) = hub.take(&tab);
     assert!(
         pending.owner.is_none(),
@@ -277,7 +277,7 @@ mod live_text {
     fn text(status: &str, cursor: &str, live: Value, more: bool) -> EventReply {
         event_reply(
             "inst1",
-            json!({"status": status, "cursor": cursor, "changes": [], "more": more, "config_changed": false, "index_changed": false, "retention_changed": false, "live_text": live}),
+            json!({"status": status, "change_cursor": cursor, "changes": [], "more": more, "config_changed": false, "index_changed": false, "retention_changed": false, "live_text": live}),
         )
     }
     fn entry(thread: &str, attempt: &str, gap: bool, deltas: Value) -> Value {
@@ -333,7 +333,7 @@ mod live_text {
             args.iter().all(|a| a.include_text),
             "every poll asks for text"
         );
-        assert_eq!(args[0].after, None, "text starts with a baseline");
+        assert_eq!(args[0].change_cursor, None, "text starts with a baseline");
         let frames = texts(hub.take_live(&tab));
         assert_eq!(frames, vec![("a1".into(), false, "tail more".into())]);
         // A gap: the tab must discard first.
@@ -378,7 +378,7 @@ mod live_text {
         let cancel = start_loop(owner.clone(), hub.clone());
         tx.send(text("baseline", "b", json!([]), false)).unwrap();
         let _ = drain_initial_resync(&owner, &hub, &tab).await;
-        tx.send(event_reply("inst1", json!({"status":"text","cursor":"c","changes":[],"more":false,"config_changed":false,"index_changed":false,"retention_changed":false,
+        tx.send(event_reply("inst1", json!({"status":"text","change_cursor":"c","changes":[],"more":false,"config_changed":false,"index_changed":false,"retention_changed":false,
             "attempt_ends":[{"thread_id":"t1","attempt_id":"r0","outcome":"not_adopted","seq":2}],
             "live_text":[{"thread_id":"t1","attempt_id":"r1","input_through_node_id":"p","gap":false,"deltas":[delta(0,"next")]}]}))).unwrap();
         until("3 polls", || owner.event_args.lock().unwrap().len() == 3).await;
@@ -427,7 +427,7 @@ mod live_text {
         .unwrap();
         until("4 polls", || owner.event_args.lock().unwrap().len() == 4).await;
         assert_eq!(
-            owner.event_args.lock().unwrap()[2].after.as_deref(),
+            owner.event_args.lock().unwrap()[2].change_cursor.as_deref(),
             Some("c1")
         );
         assert_eq!(
@@ -557,7 +557,7 @@ mod guide_startup {
         .await;
         assert_eq!(owner.entered.load(Ordering::SeqCst), usize::from(!disabled));
         assert_eq!(
-            inner.event_args.lock().unwrap()[1].after.as_deref(),
+            inner.event_args.lock().unwrap()[1].change_cursor.as_deref(),
             Some("c1")
         );
         let (pending, owner_state) = hub.take(&tab);

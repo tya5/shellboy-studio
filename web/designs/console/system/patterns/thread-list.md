@@ -1,11 +1,9 @@
 # Sidebar Thread list
 
-The pinned set is read completely; Studio orders its rows newest first by `created_at`,
-as in Core's created order.
-Filtered All results stay in Core's updated order. Ancestry determines
+Core supplies creation order and opaque cursors for all three reads, including
+when Awaiting you combines with search, tags, and directory. Ancestry determines
 placement, not client arrival time. Status changes only the mark and child
-summary, never row order. Needs-you excludes query, tags and directory filters;
-while it is active, hide Pinned rather than filtering it client-side. Show Pinned
+summary, never row order. Show Pinned
 first when the owner's pinned set is not empty. That set is its own read, `thread.list` with the `pin` tag (and the
 applicable filters), walked in pages of 50 up to 1000 rows into the same row cache
 as the list, so a pin older than the loaded pages still shows. Tags on loaded
@@ -15,17 +13,19 @@ every listed Thread at its natural parent.
 
 All is Core's default list (`archived: exclude`), so it shows no archived Thread;
 the sidebar has no Include archived filter. Archive (#126) is the last band,
-present when the owner has archived Threads. It is its own read, `thread.list`
+present when its read has rows or an owner continuation. An empty page with a
+continuation is not the end of a band. It is its own read, `thread.list`
 with `archived: "only"` and the applicable filters, in Core's created order
-(updated order while filtering, like All), in pages of 50 with its own Show more
+in pages of 50 with its own Show more
 up to 1000 rows, into the same row cache by ID. It is built like All: an archived
 child sits under its archived parent, and an archived child whose parent is not
 archived is a root in Archive (no parent is guessed). An archived Thread shows only in
 Archive: one row rule in the sidebar model drops every Thread with `archived_at`
 from Pinned and All, so an archived child disappears from under its pinned or
 ordinary parent and returns when un-archived. An archived pin leaves Pinned
-(its pin tag is kept) and shows in Archive. Needs-you hides Archive as it hides Pinned, and its
-read is not sent. Archive is re-read on resync, a filter change, and a list hint
+(its pin tag is kept) and shows in Archive. When All applies a new filter, the data layer retires the
+previous Pinned and Archive results before either band rereads. Archive is
+re-read on resync, a filter change, and a list hint
 whose rows changed archive state, parent or a filtered field. Archive/unarchive
 mutations are initiated from the sidebar selection bar or a row menu; the owner
 event refreshes the same sidebar projections.
@@ -43,9 +43,9 @@ A heading uses ThreadGroup. A row uses ThreadItem on ListRow, with a separate
 native navigation link, child disclosure, and row action button. The child count
 counts loaded descendants, and opening the chip reveals all of them, even
 through closed intermediate rows. Start children collapsed; selection highlights every copy and opens its bands and ancestors.
-Pinned and All start open and store a close (`sidebarClosedGroups`); Archive starts
-closed and stores an open (`sidebarOpenGroups`).
-Manual folds that follow win and are stored by band and row path. Left/Right on the parent link close/open
+Pinned and All start open; Archive starts closed. A single `sidebarClosedBands`
+set stores closed bands and defaults to Archive when unset. Manual folds that
+follow selection win; child folds are stored separately by band and row path. Left/Right on the parent link close/open
 its children, and Down retains the row menu behavior described in row-actions.md.
 On phone, reserve 44px for the action and keep it visible. Filters are arguments
 on the existing Thread list, including directory. Show flat owner results in

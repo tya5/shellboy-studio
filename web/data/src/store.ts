@@ -59,19 +59,6 @@ export interface PagedState<T> {
 
 export type ListFilter = Pick<ThreadListArgs, "query" | "archived" | "awaiting" | "tags" | "cwd">;
 
-/** Keep Needs-you exclusive with Core's query, tag and directory constraints. */
-export function normalizeFilter(previous: ListFilter, next: ListFilter): ListFilter {
-  const awaitingChanged = previous.awaiting !== next.awaiting;
-  const otherChanged = previous.query !== next.query || previous.cwd !== next.cwd
-    || JSON.stringify(previous.tags) !== JSON.stringify(next.tags);
-  if (next.awaiting && awaitingChanged)
-    return { ...next, query: undefined, tags: undefined, cwd: undefined };
-  if (next.awaiting && otherChanged)
-    return { ...next, awaiting: undefined };
-  if (next.awaiting && (next.query !== undefined || !!next.tags?.length || next.cwd !== undefined))
-    return { ...next, query: undefined, tags: undefined, cwd: undefined };
-  return next;
-}
 
 interface ThreadListState extends PagedState<string> {
   /** Filter that produced the published rows and cursor, not the pending request. */
@@ -307,7 +294,7 @@ export class ShellboyData {
   readonly threadListMeta: ReadonlySignal<Omit<ThreadListState, "items">>;
   readonly pinnedThreadIds: ReadonlySignal<readonly string[]>;
   readonly pinnedError: ReadonlySignal<OpError | undefined>;
-  /** Archived Threads for the sidebar's Archive band (`thread.list` with `archived: "only"`); not read while Needs-you is on. */
+  /** Archived Threads for the sidebar's Archive band (`thread.list` with `archived: "only"`). */
   readonly archivedList: ReadonlySignal<PagedState<ThreadSummary> & { filter?: Readonly<ListFilter> }>;
   readonly archivedThreadIds: ReadonlySignal<readonly string[]>;
   readonly activeThreadIds: ReadonlySignal<readonly string[]>;
@@ -440,7 +427,7 @@ export class ShellboyData {
         closed = true;
         if (--this.listRefs === 0) {
           this.retireList(this.listPages);
-          this.retireHiddenBands();
+          this.retireBands();
           this.pinRows(); this.scheduleWatch();
         }
       },
@@ -454,7 +441,7 @@ export class ShellboyData {
     for (const lease of target.displayed.splice(0)) lease.close();
   }
 
-  private retireHiddenBands(): void {
+  private retireBands(): void {
     this.retireList(this.archivePages);
     this.pinnedCancel?.cancel();
     this.pinnedThreadIdsSig.value = [];
@@ -465,8 +452,7 @@ export class ShellboyData {
 
   /** A read for the old filter is no use: it's cancelled, and one for the new filter follows. */
   setListFilter(filter: ListFilter): void {
-    const next = normalizeFilter(this.filterSig.peek(), filter);
-    this.filterSig.value = { ...next };
+    this.filterSig.value = { ...filter };
     this.listPages.cancel?.cancel();
     if (this.listRefs > 0 && this.canRead()) void this.requestList();
   }
@@ -1072,7 +1058,7 @@ export class ShellboyData {
 
   private bandFilter(): Readonly<ListFilter> | undefined {
     const filter = this.listPages.state.peek().filter;
-    return this.listRefs && this.listPages.state.peek().loaded && !filter?.awaiting ? filter : undefined;
+    return this.listRefs && this.listPages.state.peek().loaded ? filter : undefined;
   }
 
   private async readPinned(onSent: () => void): Promise<void> {
@@ -1153,14 +1139,15 @@ export class ShellboyData {
         if (!shape) target.depth = append ? target.depth + depth : depth;
         const fresh = items.map(row => row.thread_id);
         const ids = append ? [...new Set([...previous.items, ...fresh])] : shape ? [...new Set([...fresh, ...previous.items])] : fresh;
+        // Band results belong to the previous applied filter until their readers replace them.
+        if (main && !sameScope) this.retireBands();
         target.state.value = { filter, items: ids, nextCursor: shape ? previous.nextCursor : cursor,
           loaded: true, loading: false, loadingMore: false, stale: false, error: undefined };
-        if (main && filter.awaiting) this.retireHiddenBands();
         this.pinRows();
         this.admitRows(items);
         for (const old of replaced) old.close();
       });
-      if (main && !filter.awaiting && (!sameScope || !previous.loaded)) {
+      if (main && (!sameScope || !previous.loaded)) {
         void this.refresher.requestFresh("archive");
         if (this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS)) void this.refresher.requestFresh("pinned");
       }
@@ -1304,14 +1291,13 @@ function canLoadMore(pages: ListPages): boolean {
 }
 
 function listArgs(filter: ListFilter): ThreadListArgs {
-  const constrained = filter.query !== undefined || !!filter.tags?.length || filter.cwd !== undefined || filter.awaiting !== undefined;
   return {
     ...(filter.query !== undefined ? { query: filter.query } : {}),
     ...(filter.archived !== undefined ? { archived: filter.archived } : {}),
     ...(filter.awaiting !== undefined ? { awaiting: filter.awaiting } : {}),
     ...(filter.tags !== undefined ? { tags: filter.tags } : {}),
     ...(filter.cwd !== undefined ? { cwd: filter.cwd } : {}),
-    ...(!constrained ? { order: "created" as const } : {}),
+    order: "created",
     limit: PAGE_LIMIT,
   };
 }

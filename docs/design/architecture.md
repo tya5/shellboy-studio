@@ -121,18 +121,18 @@ Name the owner and enforce a row, byte, or time bound for every retained structu
   `shellboy::ipc::call`, so discovery, peer-uid checks (Unix) and version
   checks are Shellboy's code, not a reimplementation.
 - **One long-poll for all tabs.** The bridge runs exactly one
-  `events.wait{after, thread_ids: [], timeout_ms: 30000}` loop with an empty
+  `events.wait{change_cursor, thread_ids: [], timeout_ms: 30000}` loop with an empty
   filter (all Threads), because the Thread list needs hints for every Thread
   anyway. It keeps the opaque cursor in memory only. Results:
   - `baseline`: remember cursor; tabs read current state on connect anyway.
   - `changed`: for each `thread_id`, mark it dirty for every WebSocket session
     whose subscription includes it (or that shows the Thread list); continue
-    with `cursor` immediately (also when `more = true`).
+    with `change_cursor` immediately (also when `more = true`).
   - `timeout`: continue.
   - `resync_required` (owner restart or cursor below floor): send `resync` to
     every session; tabs re-read everything they show.
   - transport error / owner unreachable: tell sessions `owner: unreachable`,
-    retry with capped exponential backoff, restart from `after: None`, then
+    retry with capped exponential backoff, restart from `change_cursor: None`, then
     send `resync`.
   Long-polls share the owner's 24 ordinary slots; the bridge keeps ONE for all
   tabs (the study requires multiplexing), so it holds one permit permanently.
@@ -553,7 +553,7 @@ the foundation works end to end (§2.1).
 
 ### Managed Core restart policy (#32)
 
-For the existing macOS/Windows desktop path, each Studio launch or manual Start has a budget of one immediate automatic restart after an unsuccessful exit following the authoritative `ready` event. Readiness and elapsed time never replenish that budget. If the restarted child exits again, whether before or after ready, Studio gives up automatic restarts, keeps the last failure visible, and waits for a manual Start. A clean exit or an initial startup failure is shown without an automatic retry. Readiness itself has no new deadline: slow startup is not killed by this policy. A manual Start or Restart resets the budget. An explicit Stop or Restart bypasses automatic exit classification and never spends an automatic retry. The authenticated bridge forwards launcher-owned lifecycle facts as `launcher_state` and the bounded Core startup-stage read as `startup_stage`; neither frame is a progress estimate. This portable supervisor has no Linux end-to-end caller in #32.
+For the existing macOS/Windows desktop path, each Studio launch or manual Start has a budget of one immediate automatic restart after an unsuccessful exit following the authoritative `ready` event. One restart can recover from a transient failure without a person intervening; stopping after that attempt prevents a crash loop and preserves the failure for diagnosis. Readiness and elapsed time never replenish that budget. If the restarted child exits again, whether before or after ready, Studio gives up automatic restarts, keeps the last failure visible, and waits for a manual Start. A clean exit or an initial startup failure is shown without an automatic retry. Readiness itself has no new deadline: slow startup is not killed by this policy. A manual Start or Restart resets the budget. An explicit Stop or Restart bypasses automatic exit classification and never spends an automatic retry. The authenticated bridge forwards launcher-owned lifecycle facts as `launcher_state` and the bounded Core startup-stage read as `startup_stage`; neither frame is a progress estimate. This portable supervisor has no Linux end-to-end caller in #32.
 
 ### Desktop logs (#171)
 
@@ -915,4 +915,3 @@ reads; the legacy bare-array response is not accepted.
 |---|---|---|
 | The sidebar's Include archived filter is removed; archived Threads are reached through the Archive band, which applies the same query, tag and directory filters | The user asked that All never show archived Threads; keeping the filter would put them back into All | Someone needs archived and listed results merged in one band |
 | An archived Thread, pinned or not, shows only in Archive; the sidebar model's one row rule drops it from Pinned and All (#174) | The user's rule: archived means Archive only; one rule from Core's `archived_at` for every band (`patterns/thread-list.md`) | Someone needs archived pins visible in Pinned |
-| Archive's open state is a separate preference (`sidebarOpenGroups`) because it starts closed | The existing `sidebarClosedGroups` can only record a close of a band that starts open | Another band needs a different default |
