@@ -14,7 +14,7 @@ type PanelRow = {
    */
   readonly subtitle?: ComponentChildren;
   /** When present, place the title above the metadata. The label can truncate before the subtitle. */
-  readonly stacked?: true | { readonly label?: string };
+  readonly stacked?: boolean | { readonly label?: string };
   readonly command?: string | undefined;
   readonly icon?: IconRole;
   readonly waiting?: boolean;

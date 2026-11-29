@@ -2,7 +2,7 @@
 
 `studio-reply-duties.png` is a development-build capture using invented Threads and messages, not a user's session. Keep this one light-theme PNG at 1x scale and no more than 250 KiB. A light image with its own opaque background remains readable against either GitHub theme.
 
-Current image: the real Studio screen from the accepted #197 badge and #198 panel stack, using the synthetic browser integration fixture (`view=request-tabs-review`, English, light, 1440 × 900 at 1x, Received selected). Captured with the shared Chrome `capture-uiux.mjs` launcher; no real owner or provider was used.
+Current image: the real Studio screen from the Received and Sent branch rebased onto the landed #197 Option D badges and #198 panels, using the synthetic browser integration fixture (`view=request-tabs-review`, English, light, 1440 × 900 at 1x, Received selected). Captured with the shared Chrome `capture-uiux.mjs` launcher; no real owner or provider was used.
 
 ## Regenerate
 
