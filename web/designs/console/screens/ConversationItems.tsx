@@ -130,7 +130,7 @@ export function ConversationItems({ items, toolSummaries = [], renderItem, rende
       const container = unit.key.startsWith("answer:") ? unit.container : undefined;
       if (entry.kind === "conversation") {
         const item = indexed.byKey.get(entry.itemKey);
-        result.push({ key: `item:${entry.itemKey}`, item, container });
+        if (item && !isItemAbsent?.(item)) result.push({ key: `item:${entry.itemKey}`, item, container });
         appendLocal(position, container);
         continue;
       }
@@ -144,7 +144,7 @@ export function ConversationItems({ items, toolSummaries = [], renderItem, rende
       appendLocal(position, container);
     }
     return result;
-  }, [indexed, normalizedSequence, grouped, groupOpen, localByPosition, standalone]);
+  }, [indexed, normalizedSequence, grouped, groupOpen, localByPosition, standalone, isItemAbsent]);
   const prior = useRef<ViewportGeometry>();
   const committedGeometry = useRef<ViewportGeometry>();
   const geometry = useMemo(() => {
@@ -234,7 +234,7 @@ export function ConversationItems({ items, toolSummaries = [], renderItem, rende
           continue;
         }
         const item = slot.item;
-        if (item && !isItemAbsent?.(item)) slice.push(<Fragment key={`conversation:${item.key}`}>{renderBefore?.(item)}{row(item.key, renderItem(item), item, false, !!slot.container, measure(slot.key))}</Fragment>);
+        if (item) slice.push(<Fragment key={`conversation:${item.key}`}>{renderBefore?.(item)}{row(item.key, renderItem(item), item, false, !!slot.container, measure(slot.key))}</Fragment>);
       }
       return slice;
     };
