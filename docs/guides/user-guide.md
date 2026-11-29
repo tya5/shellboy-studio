@@ -7,7 +7,7 @@
 The published download is [Studio v0.4.3](https://github.com/tya5/shellboy-studio/releases/tag/v0.4.3). Verify it against `SHA256SUMS`. It pairs with Core v0.16.0 / protocol 26; see the [v0.4.3 pairing notes](../release-v0.4.3.md). Do not run the old v0.4.1 binary with Core v0.16.0. Before upgrading an existing installation, quit both programs and back up the entire Core data directory and any config outside it. Core applies migrations on startup; there is no automatic downgrade.
 
 - **macOS 14 or later, Apple silicon:** Extract the desktop ZIP and open **Shellboy Studio.app**. It is unsigned and not notarized. If Gatekeeper blocks it, review the warning and use **Open Anyway** in System Settings > Privacy & Security only if you trust the download.
-- **Windows x64:** Extract the entire desktop ZIP, keep `Shellboy Studio.exe` and `shellboy.exe` together, and open `Shellboy Studio.exe`. See the [Windows desktop guide](windows-desktop.txt) for security warnings and shortcut arguments. The executable is unsigned; follow your organization's policy.
+- **Windows x64:** Extract the entire desktop ZIP, keep all extracted files and folders together, and open `Shellboy Studio.exe`. See the [Windows desktop guide](windows-desktop.txt) for security warnings and shortcut arguments. The executable is unsigned; follow your organization's policy.
 - **CLI (including Linux x64):** Start `shellboy serve` or use a running Shellboy TUI that owns the same data directory. In another terminal run `shellboy-studio` and open the printed URL. Keep its token private. The bridge binds to `127.0.0.1:8751` by default. If you use a custom Core data directory, pass the same `--data-dir DIR` to Studio or set `SHELLBOY_DATA_DIR`.
 
 The desktop app opens your default browser and signs in locally. It attaches to an owner already running on the selected data directory or starts its bundled Core if needed. To use custom Core settings, launch with `--config PATH` and `--data-dir PATH`; relative paths are resolved from the launch folder. Don't start a second owner for the same data. Opening the app again reopens the running Studio, but a different requested data directory requires quitting the existing Studio first.
@@ -24,7 +24,7 @@ The desktop app opens your default browser and signs in locally. It attaches to 
 
 **Open at login.** A shortcut in `shell:startup` does not prove Windows will run it. Check **Settings > Apps > Startup** and verify at sign-in; if company policy blocks registration or launch, open Studio manually.
 
-**Updates.** Use **Quit Studio**, not just close the tab, and make sure the processes you are replacing have stopped. Extract the new ZIP and keep its two EXEs together; do not swap one executable while the other is running. Update shortcuts if the folder moves.
+**Updates.** Use **Quit Studio**, not just close the tab, and make sure the processes you are replacing have stopped. Extract the new ZIP and keep all its files and folders together. Update shortcuts if the folder moves.
 
 **Removal.** Quit Studio, then remove the extracted folder and the Studio startup shortcut if present. This leaves Studio settings, its token and logs, and Core's separate config, credentials and conversation data. Keep the Core files if another client uses them.
 
@@ -182,7 +182,7 @@ If Studio cannot reach Core, check that Core is running under the same OS accoun
 公開中のダウンロード版は [Studio v0.4.3](https://github.com/tya5/shellboy-studio/releases/tag/v0.4.3) です。`SHA256SUMS` で照合してください。Core v0.16.0 / プロトコル 26 と組み合わせます。[v0.4.3 のペアリングノート](../release-v0.4.3.md)を参照してください。旧版の v0.4.1 バイナリを Core v0.16.0 と組み合わせないでください。更新前に両方を終了し、Core のデータディレクトリ全体と、その外にある設定ファイルをバックアップしてください。Core は起動時にデータを移行し、自動では元に戻せません。
 
 - **Apple シリコン搭載 Mac（macOS 14 以降）：** デスクトップ ZIP を展開し、**Shellboy Studio.app** を開きます。署名・公証はありません。Gatekeeper に止められた場合は警告を確認し、入手元を信頼できる場合だけ「システム設定」>「プライバシーとセキュリティ」から開いてください。
-- **Windows x64：** デスクトップ ZIP をすべて展開し、`Shellboy Studio.exe` と `shellboy.exe` を同じフォルダに置いて `Shellboy Studio.exe` を開きます。署名はありません。警告やショートカットの設定は [Windows デスクトップガイド](windows-desktop.txt)を参照し、所属組織の方針に従ってください。
+- **Windows x64：** デスクトップ ZIP をすべて展開し、展開したファイルとフォルダをまとめて保管し、 `Shellboy Studio.exe` を開きます。署名はありません。警告やショートカットの設定は [Windows デスクトップガイド](windows-desktop.txt)を参照し、所属組織の方針に従ってください。
 - **CLI（Linux x64 を含む）：** `shellboy serve` を起動するか、同じデータディレクトリを使用中の Shellboy TUI を使います。別のターミナルで `shellboy-studio` を実行し、表示された URL を開きます。URL のトークンは共有しないでください。既定の待ち受け先は `127.0.0.1:8751` です。Core のデータディレクトリを変更している場合は、Studio にも同じ `--data-dir DIR` または `SHELLBOY_DATA_DIR` を指定してください。
 
 デスクトップ版は既定のブラウザを開き、ローカルで認証します。指定のデータディレクトリに稼働中のオーナーがいれば接続し、いなければ同梱の Core を起動します。Core の設定とデータの場所は `--config PATH` と `--data-dir PATH` で指定でき、相対パスの基準は起動フォルダです。同じデータに対して別のオーナーを起動しないでください。アプリをもう一度開くと既存の Studio が開きます。別のデータディレクトリを使う場合は、先に既存の Studio を終了してください。
@@ -199,7 +199,7 @@ If Studio cannot reach Core, check that Core is running under the same OS accoun
 
 **ログイン時の起動。** `shell:startup` にショートカットがあっても、自動起動するとは限りません。**設定 > アプリ > スタートアップ** と実際のサインインで確認し、組織のポリシーで登録・起動できない場合は手動で開いてください。
 
-**更新。** タブを閉じるだけでなく **終了** を選び、交換するプロセスが止まったことを確認します。新しい ZIP を展開し、同じ ZIP の 2 つの EXE を一緒に使ってください。片方だけを稼働中に上書きせず、フォルダを変えた場合はショートカットも更新します。
+**更新。** タブを閉じるだけでなく **終了** を選び、交換するプロセスが止まったことを確認します。新しい ZIP を展開し、展開したファイルとフォルダをまとめて使ってください。フォルダを変えた場合はショートカットも更新します。
 
 **削除。** Studio を終了し、展開したフォルダと、あれば Studio の自動起動ショートカットを削除します。Studio の設定・トークン・ログと、Core の設定・資格情報・会話データは残ります。他のクライアントでも使う Core のファイルは残してください。
 

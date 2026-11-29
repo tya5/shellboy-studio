@@ -525,19 +525,17 @@ async fn studio_start_installs_docs_and_restart_respects_user_removal() {
 #[cfg(target_os = "macos")]
 #[tokio::test]
 async fn desktop_start_registers_guide_without_an_existing_owner() {
-    use std::os::{fd::OwnedFd, unix::process::CommandExt};
+    use std::os::unix::process::CommandExt;
     use tokio::io::AsyncBufReadExt;
 
-    // Own the process group: if any assertion panics, both the desktop server
-    // and its bundled Core child stop, and the desktop child is reaped.
-    struct Desktop(Child);
+    // Own the process group so a panic stops both the desktop server and Core.
+    struct Desktop(tokio::process::Child);
     impl Drop for Desktop {
         fn drop(&mut self) {
-            if let Ok(pid) = i32::try_from(self.0.id()) {
+            if let Some(pid) = self.0.id().and_then(|pid| i32::try_from(pid).ok()) {
                 // SAFETY: the fixture created this process group at spawn.
                 unsafe { libc::kill(-pid, libc::SIGKILL) };
             }
-            let _ = self.0.wait();
         }
     }
 
@@ -559,33 +557,49 @@ async fn desktop_start_registers_guide_without_an_existing_owner() {
     std::fs::copy(env!("CARGO_BIN_EXE_shellboy-studio"), &desktop_bin).unwrap();
     std::fs::copy(&core, &core_bin).unwrap();
 
-    let mut desktop = Desktop(
-        isolated_command(&desktop_bin, &home)
-            .process_group(0)
-            .args(["bundle-server", "--data-dir"])
-            .arg(root.join("data"))
-            .arg("--config")
-            .arg(&config)
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap(),
-    );
-    let stdout = desktop.0.stdout.take().unwrap();
-    let mut lines = tokio::io::BufReader::new(tokio::fs::File::from_std(std::fs::File::from(
-        OwnedFd::from(stdout),
-    )))
-    .lines();
-    tokio::time::timeout(Duration::from_secs(45), async {
-        while let Some(line) = lines.next_line().await.unwrap() {
-            if line.starts_with("open http://127.0.0.1:") {
-                return;
-            }
-        }
-        panic!("desktop exited before startup");
-    })
-    .await
-    .expect("desktop startup watchdog");
+    let recipe = bundle.join("Resources/recipes/demo/SKILL.md");
+    std::fs::create_dir_all(recipe.parent().unwrap()).unwrap();
+    let recipe_body = "# Trial recipe\n\nUse the frobnicate command.\n";
+    std::fs::write(&recipe, recipe_body).unwrap();
 
+    let start = || async {
+        let mut command = isolated_command(&desktop_bin, &home);
+        command.process_group(0);
+        let mut desktop = Desktop(
+            tokio::process::Command::from(command)
+                .args(["bundle-server", "--data-dir"])
+                .arg(root.join("data"))
+                .arg("--config")
+                .arg(&config)
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+        let stdout = desktop.0.stdout.take().unwrap();
+        let mut lines = tokio::io::BufReader::new(stdout).lines();
+        tokio::time::timeout(Duration::from_secs(45), async {
+            while let Some(line) = lines.next_line().await.unwrap() {
+                if line.starts_with("open http://127.0.0.1:") {
+                    return;
+                }
+            }
+            panic!("desktop exited before startup");
+        })
+        .await
+        .expect("desktop startup watchdog");
+        desktop
+    };
+    let stop = |mut desktop: Desktop| async move {
+        let pid = i32::try_from(desktop.0.id().unwrap()).unwrap();
+        // SAFETY: the child PID remains owned by this unreaped process handle.
+        assert_eq!(unsafe { libc::kill(pid, libc::SIGTERM) }, 0);
+        let status = tokio::time::timeout(Duration::from_secs(45), desktop.0.wait())
+            .await
+            .expect("desktop shutdown watchdog")
+            .unwrap();
+        assert!(status.success(), "{status}");
+    };
+    let desktop = start().await;
     let list = cli_json(&core, &root, &["docs", "list"]).await;
     assert!(
         list["result"]["items"]
@@ -612,7 +626,44 @@ async fn desktop_start_registers_guide_without_an_existing_owner() {
         guide["result"]["text"],
         include_str!("../docs/guides/user-guide.md")
     );
-    drop(desktop);
+    let found = cli_json(
+        &core,
+        &root,
+        &[
+            "docs",
+            "search",
+            "--source",
+            "recipes",
+            "--query",
+            "frobnicate",
+        ],
+    )
+    .await;
+    assert_eq!(
+        found["result"]["items"][0]["id"], "recipes/demo/SKILL.md",
+        "{found}"
+    );
+    let read = cli_json(
+        &core,
+        &root,
+        &["docs", "get", "--id", "recipes/demo/SKILL.md"],
+    )
+    .await;
+    assert_eq!(read["result"]["text"], recipe_body, "{read}");
+    let removed = cli_json(
+        &core,
+        &root,
+        &["docs", "source", "remove", "--name", "recipes"],
+    )
+    .await;
+    assert_eq!(removed["result"]["removed"], true, "{removed}");
+    stop(desktop).await;
+    let restarted = start().await;
+    let list = cli_json(&core, &root, &["docs", "list"]).await;
+    let items = list["result"]["items"].as_array().expect("docs list");
+    assert!(items.iter().any(|item| item["id"] == "studio"), "{list}");
+    assert!(items.iter().all(|item| item["id"] != "recipes"), "{list}");
+    stop(restarted).await;
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -1439,67 +1490,6 @@ async fn hints_and_restart_against_a_real_owner() {
     cancel.cancel();
     stop_owner(&bin, &data, second).await;
     let _ = std::fs::remove_dir_all(&root);
-}
-
-#[tokio::test]
-async fn bundled_recipes_are_searchable_and_removal_is_respected() {
-    let bin = PathBuf::from(std::env::var_os("SHELLBOY_BIN").expect("explicit owner binary"));
-    let root = temp_root();
-    let data = root.join("data");
-    let owner = start_owner(&bin, &root, &data);
-    let client = IpcOwner::new(data.clone());
-    let recipes = root.join("bundle/recipes");
-    let config = root.join("studio-config");
-    let body = "# Trial recipe\n\nUse the frobnicate command.\n";
-    std::fs::create_dir_all(recipes.join("demo")).unwrap();
-    std::fs::write(recipes.join("demo/SKILL.md"), body).unwrap();
-    let guides = shellboy_studio::docs_source::install(&data, "# Studio guide\n").unwrap();
-    shellboy_studio::docs_source::register(&client, &config, &guides)
-        .await
-        .unwrap();
-    shellboy_studio::docs_source::register_recipes(&client, &config, &recipes)
-        .await
-        .unwrap();
-    let found = cli_json(
-        &bin,
-        &root,
-        &[
-            "docs",
-            "search",
-            "--source",
-            "recipes",
-            "--query",
-            "frobnicate",
-        ],
-    )
-    .await;
-    assert_eq!(
-        found["result"]["items"][0]["id"], "recipes/demo/SKILL.md",
-        "{found}"
-    );
-    let read = cli_json(
-        &bin,
-        &root,
-        &["docs", "get", "--id", "recipes/demo/SKILL.md"],
-    )
-    .await;
-    assert_eq!(read["result"]["text"], body, "{read}");
-    let removed = cli_json(
-        &bin,
-        &root,
-        &["docs", "source", "remove", "--name", "recipes"],
-    )
-    .await;
-    assert_eq!(removed["result"]["removed"], true, "{removed}");
-    shellboy_studio::docs_source::register_recipes(&client, &config, &recipes)
-        .await
-        .unwrap();
-    let listed = cli_json(&bin, &root, &["docs", "list"]).await;
-    let listed = listed["result"]["items"].as_array().expect("docs list");
-    assert!(listed.iter().any(|item| item["id"] == "studio"));
-    assert!(listed.iter().all(|item| item["id"] != "recipes"));
-    stop_owner(&bin, &data, owner).await;
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 // Use Core's disposable pressure fixture, but cross the real IPC and browser socket boundaries.

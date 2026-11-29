@@ -21,24 +21,28 @@ class MacosPackage(unittest.TestCase):
                     binary.chmod(0o755)
                 services = root / "services"
                 (services / "bin").mkdir(parents=True)
-                for name in ("cgi", "login", "mcp", "team", "trigger"):
-                    binary = services / "bin" / f"shellboy-{name}"
-                    binary.write_text(f"fixture-{name}")
-                    binary.chmod(0o755)
+                tool = services / "bin/shellboy-fixture"
+                tool.write_text("fixture-tool")
+                tool.chmod(0o755)
                 (services / "LICENSE").write_text("fixture-license")
                 recipe = services / "recipes/demo/SKILL.md"
                 recipe.parent.mkdir(parents=True)
-                recipe.write_text("fixture-recipe")
+                recipe.write_text("[companion](../../docs/companion.md)")
+                companion = services / "docs/companion.md"
+                companion.parent.mkdir()
+                companion.write_text("fixture-companion")
                 app = package["stage"](root, *binaries, "v0.3.0", studio, core, release, services)
                 name = package["app_name"]("v0.3.0", studio, core, release)
                 self.assertEqual(name, ("shellboy-studio-desktop-v0.3.0" if release else
                     f"shellboy-studio-desktop-candidate-{studio}-core-{core}") + "-aarch64-apple-darwin.zip")
                 self.assertEqual(app.name, "Shellboy Studio.app")
                 contents = app / "Contents"
-                team = contents / "Resources/bin/shellboy-team"
+                team = contents / "Resources/bin/shellboy-fixture"
                 self.assertTrue(os.access(team, os.X_OK))
-                self.assertEqual(team.read_text(), "fixture-team")
-                self.assertEqual((contents / "Resources/recipes/demo/SKILL.md").read_text(), "fixture-recipe")
+                self.assertEqual(team.read_text(), "fixture-tool")
+                packaged_recipe = contents / "Resources/recipes/demo/SKILL.md"
+                link = packaged_recipe.read_text().split("](")[1].removesuffix(")")
+                self.assertEqual((packaged_recipe.parent / link).read_text(), "fixture-companion")
                 info = plistlib.loads((contents / "Info.plist").read_bytes())
                 self.assertTrue(info["LSUIElement"])
                 self.assertEqual(info["ShellboyCandidate"], not release)
