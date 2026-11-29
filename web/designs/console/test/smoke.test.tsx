@@ -702,18 +702,20 @@ describe("Awaiting you", () => {
   });
   it("renders synthetic legacy 17+ without fabricating an oldest age", async () => {
     const pending = fixturePendingAdapter([{ id: "legacy", threadId: "lead", question: "Synthetic legacy question", askedAt: undefined }]);
-    const { model } = await fixtureModel({ route: "inbox", pending, configure(db) {
+    const { model, t, db } = await fixtureModel({ route: "inbox", pending, configure(db) {
       db.threads.lead = summary("lead", { awaiting_named_count: 17, awaiting_named_count_exact: false });
     } });
     const el = draw(model);
+    await act(async () => { await settle(t, db); });
     expect(text(el)).toContain("t-lead (17+)");
     expect(text(el)).toContain("Synthetic legacy question");
     expect(el.querySelector(".qitem")?.textContent).not.toMatch(/ago|minute|hour/);
   });
   it("renders questions from the fixture adapter and sends the answer through it", async () => {
     const pending = fixturePendingAdapter();
-    const { model } = await fixtureModel({ route: "inbox", pending });
+    const { model, t, db } = await fixtureModel({ route: "inbox", pending });
     const el = draw(model);
+    await act(async () => { await settle(t, db); });
     expect(el.querySelectorAll(".qitem").length).toBe(2);
     expect(el.querySelector(".nav .count")?.textContent).toBe("2");
     expect(el.querySelector(".q .question-card-text")?.textContent).toBe("Should this go to company A or B?");
@@ -2398,9 +2400,9 @@ describe("limited Branches comparison UI", () => {
 });
 
 it("keeps same-message Inbox DOM and draft across updates/reorder, but resets a different message", async () => {
-  const pending = fixturePendingAdapter(); const { model } = await fixtureModel({ route: "inbox", pending });
+  const pending = fixturePendingAdapter(); const { model, t, db } = await fixtureModel({ route: "inbox", pending });
   try {
-    const el = draw(model); const box = el.querySelector("textarea")!;
+    const el = draw(model); await act(async () => { await settle(t, db); }); const box = el.querySelector("textarea")!;
     act(() => { box.value = "synthetic draft"; box.dispatchEvent(new Event("input", { bubbles:true })); });
     const original = pending.items.value;
     act(() => { (pending.items as Signal<typeof pending.items.value>).value = [original[1]!, { ...original[0]!, question:"Updated same message" }]; });
@@ -2419,8 +2421,9 @@ it("real HumanInbox reread does not transiently unmount or lose the message draf
     t.push({ t: "changed", thread_ids: [], list: true, config_changed: false }); await settle(t,db);
     expect(model.pending.items.value, JSON.stringify({error:model.pending.error?.value,calls:t.calls("thread.get").map(x=>x.args)})).not.toEqual([]);
     expect(model.pending.items.value.map(row => row.id)).toEqual(["stable-human"]);
-    const el=draw(model); const box=el.querySelector("textarea")!; expect(box).toBeTruthy();
-    expect(el.textContent).not.toContain("Claude-only question");
+    const el=draw(model); await act(async () => { await settle(t, db); });
+    const box=el.querySelector("textarea")!; expect(box).toBeTruthy();
+    expect(el.querySelector('.qlist [aria-label="You"]')?.textContent).not.toContain("Claude-only question");
     act(()=>{box.value="kept draft";box.dispatchEvent(new Event("input",{bubbles:true}));});
     act(()=>{t.push({ t: "changed", thread_ids: [], list: true, config_changed: false });});
     expect(el.querySelector("textarea")).toBe(box);expect(box.value).toBe("kept draft");expect(el.querySelector(".qdetail .empty-state-root")).toBeNull();

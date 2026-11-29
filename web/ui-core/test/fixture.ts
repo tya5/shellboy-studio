@@ -3,7 +3,7 @@ import type { HistoryItem, WorkItem } from "../../data/src/protocol";
 // The shared fixture: one fake owner behind the data layer's fake transport, with records in the
 // shapes observed on a real owner. Every design's smoke test renders this. Examples, not data.
 import { signal } from "@preact/signals-core";
-import { connected, details, FakeOwnerDb, FakeTransport, settle, summary } from "../../data/test/harness";
+import { connected, details, FakeOwnerDb, FakeTransport, pendingReply, settle, summary } from "../../data/test/harness";
 import { ShellboyData } from "../../data/src";
 import { AppModel, noPending, type PendingAdapter, type PendingItem, type Route, type ViewName, type Lang } from "../src";
 
@@ -331,6 +331,9 @@ export async function fixtureModel(options: { nowMs?: () => number; unreadPrefer
   const t = new FakeTransport();
   const db = fixtureDb();
   answerInsights(db, options.usage);
+  if (options.route === "inbox" && options.pending) {
+    db.replies = options.pending.items.peek().map(item => pendingReply(item.id, item.threadId, { kind: "name", name: "human" }, item.question));
+  }
   options.configure?.(db);
   let operationSequence = 0;
   const data = new ShellboyData({ retainedBudget: new RetainedBudget(), transport: t, schedule: options.schedule, newId: () => `op-${++operationSequence}` });

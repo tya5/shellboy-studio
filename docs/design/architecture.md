@@ -607,7 +607,7 @@ Default token/session authentication and restart behaviour remain unchanged.
 
 ### Human Inbox Bound (#37, #105)
 
-Awaiting you reads `message.list --awaiting --to human` in keyset pages of 16
+Requests by recipient reads `message.recipients` for group membership and counts. The You group reads `message.list --awaiting --to human` in keyset pages of 16
 (`REPLY_PAGE_SIZE`) through the shared `PageRun` owner, the same one that
 serves reply directions, attachments and artifacts. It retains at most 128
 questions (`HUMAN_RETAINED`, = `REPLY_RETENTION`). There are no per-Thread

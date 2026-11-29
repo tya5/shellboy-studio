@@ -5,11 +5,7 @@
 - **Why:** A separate card keeps the exact question and reply actions together; the caller can disable submission while busy.
 - **Source:** 出典なし（この Studio で決めた）
 
-A question from a model that waits for the person, with the answer box.
-
-Provide the question, the Thread and the answer and withdraw actions. Place it above the composer in a conversation and at the top of the phone list. Keep one card per question.
-
-Today this renders from test fixtures only: `message ask` (Shellboy #262) isn't on main. There is no withdraw action until the owner defines one.
+Use the optional `heading` for request parties. Provide `label` only for a distinct label, not a repeated party name. Pass `readOnlyNote` for a neutral card without an answer box or withdrawal controls.
 
 Styles are colocated in `system/components/QuestionCard/style.css`.
 

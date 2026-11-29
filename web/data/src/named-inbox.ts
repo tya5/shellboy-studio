@@ -1,4 +1,5 @@
 import { effect, untracked } from "@preact/signals-core";
+import { LIST_READ_SCOPE } from "./read-cache";
 import { PageRun } from "./page-run";
 import type { NamedRecipient, PendingReply } from "./protocol";
 import type { ShellboyData } from "./store";
@@ -21,8 +22,8 @@ export class NamedInbox {
     const stopScope = effect(() => {
       const owner = this.data.owner.value;
       if (this.data.connection.value !== "open" || owner.state !== "connected") return;
-      untracked(() => this.names.observe(this.watch, async (cursor, cancel) => {
-        const out = await this.data.operations.messageRecipients(cursor, { cancel });
+      untracked(() => this.names.observe(this.watch, async (cursor, cancel, lease) => {
+        const out = await this.data.operations.messageRecipients(cursor, { cancel, retain: { scope: LIST_READ_SCOPE, lease } });
         return out.ok ? { ok: true, value: { page: out.value } } : out;
       }));
       return () => {
@@ -57,8 +58,8 @@ export class NamedInbox {
     for (const name of wanted) if (!this.groups.has(name)) {
       const page = new PageRun<PendingReply>(this.data, row => row.message_id, "Invalid request continuation");
       this.groups.set(name, page);
-      page.observe(this.watch, async (cursor, cancel) => {
-        const out = await this.data.operations.messageList({ to: name }, cursor, { cancel });
+      page.observe(this.watch, async (cursor, cancel, lease) => {
+        const out = await this.data.operations.messageList({ to: name }, cursor, { cancel, retain: { scope: LIST_READ_SCOPE, lease } });
         if (!out.ok) return out;
         return { ok: true, value: { page: out.value } };
       });

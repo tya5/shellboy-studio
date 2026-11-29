@@ -222,7 +222,7 @@ The reply-wait adapter is deliberately inert until #262 W6 publishes its wire an
 capability. Its eventual implementation owns bounded observations, subscriptions,
 cancellation and cleanup; no capability or wire shape is guessed here. The
 conversation projection caps the adapter's visible results at 128 and separates
-human recipients from Thread recipients. The existing global Awaiting you adapter
+human recipients from Thread recipients. The existing global human-answer adapter
 remains independent and human-only.
 
 ### Compacted tool output linkage
@@ -255,7 +255,7 @@ for a malformed `last_end_message`; the row stays in the list because Core
 counts and lists both open states. The untyped `reply` object on `message.list`
 items is not read, and the state of a duty another Thread owes (`asked_by` rows)
 is not shown.
-The HumanInbox (Awaiting you) binds one `PageRun` to `message.list` with
+The You group in Requests by recipient uses HumanInbox, which binds one `PageRun` to `message.list` with
 `to: "human"`, 16 rows per request and at most 128 retained rows. Its hint
 source is the list hint (`listHint`), not one Thread's hints: on a list change
 or resync it re-reads its loaded page count. A new owner value starts a new

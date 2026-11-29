@@ -8,7 +8,7 @@ import { afterEach, expect, it } from "vitest";
 import { fixtureModel, fixturePendingAdapter } from "../../../ui-core/test/fixture";
 import { ShellboyData } from "../../../data/src/store";
 import { HumanInbox } from "../../../data/src/human-inbox";
-import { FakeTransport, connected, summary, details, flush, settle } from "../../../data/test/harness";
+import { FakeTransport, connected, summary, details, flush, pendingReply, settle } from "../../../data/test/harness";
 import { Inbox } from "../screens/Inbox";
 import type { PendingItem } from "../../../data/src/human-inbox";
 import type { OpError } from "../../../data/src";
@@ -17,11 +17,11 @@ let host: HTMLElement | undefined;
 let close: (() => void) | undefined;
 afterEach(() => { if (host) render(null, host); host?.remove(); close?.(); });
 const question: PendingItem = { id: "synthetic-reply", threadId: "lead", question: "Synthetic question", askedAt: undefined };
-async function fixture() {
+async function fixture(hasRecipient = true) {
   const adapter = fixturePendingAdapter([]);
   const items = signal<PendingItem[]>([]), loading = signal(false), stale = signal(false), error = signal<OpError | undefined>(undefined);
   const pending = { ...adapter, items, loading, stale, error };
-  const { model, t, db } = await fixtureModel({ route: "inbox", pending }); close = () => model.dispose();
+  const { model, t, db } = await fixtureModel({ route: "inbox", pending, configure(db) { if (hasRecipient) db.replies = [pendingReply(question.id, "lead", { kind: "name", name: "human" }, question.question)]; } }); close = () => model.dispose();
   host = document.createElement("div"); document.body.append(host);
   const draw = () => act(() => render(<Inbox model={model} />, host!));
   const frame = async () => { await act(async () => { await settle(t, db); await new Promise<void>(resolve => requestAnimationFrame(() => resolve())); }); return { empty: !!host!.querySelector(".empty-state-root"), question: host!.querySelector(".q .question-card-text")?.textContent, text: host!.textContent }; };
@@ -42,7 +42,7 @@ it("does not paint empty between separate refresh invalidation and replacement f
   act(() => { f.stale.value = false; f.loading.value = false; }); expect((await f.frame()).question).toBe(question.question);
 });
 it("paints confirmed empty only after empty loading finishes, and keeps error distinct", async () => {
-  const f = await fixture(); act(() => { f.loading.value = true; }); f.draw();
+  const f = await fixture(false); act(() => { f.loading.value = true; }); f.draw();
   expect((await f.frame()).empty).toBe(false);
   act(() => { f.loading.value = false; }); expect((await f.frame()).empty).toBe(true);
   act(() => { f.error.value = { kind: "owner", code: "synthetic_error", message: "Synthetic error" }; });
@@ -84,7 +84,9 @@ it("holds the successful page across several RAFs while a real synthetic transpo
     await act(async () => { await new Promise<void>(resolve => requestAnimationFrame(() => resolve())); });
     expect(host!.querySelector(".empty-state-root")).toBeNull(); expect(host!.querySelector(".q .question-card-text")?.textContent).toBe(question.question); expect(inbox.items.peek()).toBe(before);
   }
-  transport.ok(pending.id, { items: [] }); await act(async () => { await flush(); });
+  transport.ok(pending.id, { items: [] });
+  db.replies = [];
+  await act(async () => { t.push({ t: "changed", thread_ids: [], list: true, config_changed: false }); await settle(t, db); await flush(); });
   expect(inbox.items.peek()).toEqual([]); expect(host!.querySelector(".empty-state-root")).not.toBeNull();
 });
 
@@ -101,10 +103,11 @@ it("cancels the selected human question and waits for the owner hint to remove i
     recipient: {kind: "name", name: "human"}, excerpt, created_at: "2026-01-01T00:00:00Z" });
   const first = duty("first", "First question"), second = duty("second", "Second question");
   transport.ok(page().id, { items: [first, second] }); await flush();
-  const { model } = await fixtureModel({ route: "inbox", pending: inbox });
+  const { model, t, db } = await fixtureModel({ route: "inbox", pending: inbox });
   close = () => { model.dispose(); inbox.close(); data.stop(); };
   host = document.createElement("div"); document.body.append(host);
   act(() => render(<Inbox model={model} />, host!));
+  await act(async () => { await settle(t, db); });
   const row = (text: string) => [...host!.querySelectorAll<HTMLButtonElement>(".qitem")].find(button => button.textContent?.includes(text));
   const detailButton = (key: "work.cancel" | "inbox.answerResume") => [...host!.querySelectorAll<HTMLButtonElement>(".qdetail button")].find(button => button.textContent === model.t.value(key))!;
   const alert = () => host!.querySelector(".qdetail [role=alert]");
