@@ -17,11 +17,12 @@ ConversationItems renders live rows at the insertion point supplied by the conve
 
 ## Conversation Analytics and Settings
 
-Only a visible, expanded Analytics tab observes the selected Thread's ungrouped
-`usage.get` and at most three recent `compact.list` records. One change/resync
-subscription coalesces one follow-up pair; leaving, hiding or collapsing Analytics,
-changing Threads, or losing the owner cancels both reads. The same tab works in
-the phone sheet. `thread.get` still supplies bounded context facts, not totals.
+The selected Thread's Analytics panel reads ungrouped `usage.get` facts and at most
+three recent `compact.list` records. Its observer stays mounted while the panel is
+mounted, even when the Analytics tab is hidden or the panel is collapsed; changing
+Threads replaces the observer, and unmounting the panel cancels it. One change/resync
+subscription coalesces a follow-up pair while a read is in flight. The tab also works
+in the phone sheet. `thread.get` supplies bounded context facts, not usage totals.
 
 The sidebar `.side-list` is a zero-inline-padding row boundary. Bands and rows fill that boundary and own their shared-token content insets; do not bleed individual rows or headers beyond the container.
 
@@ -53,10 +54,24 @@ Usage rates and rankings use known values, mark lower bounds per period or Threa
 
 ## Analytics period controls (#188)
 
-Overview, Tokens, Compaction, and By Thread share one captured period. The
-24-hour choice uses hourly buckets in Overview and the same half-open window
-for daily totals, Thread totals, and Compaction history. A hint or Refresh
-advances the read epoch; only a rolling period recaptures its bounds. Only the
-readers for the open section run, and rows from an old epoch (or an old
-Compaction Thread selection) are not displayed. Storage, Memory, and Index
-have no period controls.
+## Apps
+
+The Apps list is scoped to the selected Thread when one is selected; without a
+selected Thread it lists apps from non-archived Threads and identifies each owner.
+Show more continues the paged list. Open app tabs, including named instances, stay
+mounted when navigating to another Studio view; use the app tabs to switch or close
+an instance.
+
+## Activity panel
+
+Activity sections appear in this order: Running, pending deliveries, Services,
+Schedules, then Context commands. Each section remains visible when empty;
+Possessions is a separate panel tab. Run stop is in Running when the selected
+Thread exposes a Run ID. The Activity tab is available in the phone sheet.
+
+## Sidebar filters
+
+Search and filter controls sit above the `.side-list`. Filters include Awaiting you
+and, when supported, directory and tag choices; active filters appear as removable
+chips. Awaiting you flattens the list and hides Pinned and Archived bands while it
+is active. Pinned and All start expanded; Archived starts collapsed.
