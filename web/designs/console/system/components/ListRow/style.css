@@ -34,3 +34,8 @@
 .list-row[data-panel-row-stacked] .panel-list-facts { display:flex; flex-wrap:wrap; gap:var(--space-4) var(--space-8); align-items:center; min-width:0; }
 .list-row[data-panel-row-stacked] .panel-list-subtitle { margin-left:0; }
 .list-row[data-panel-row-stacked] > .list-row-action { align-self:start; margin-block-start:var(--space-4); visibility:visible; }
+
+.list-row[data-card-row] .panel-list-main{padding-inline:0}
+.list-row[data-card-row] .panel-list-copy{row-gap:0}
+.list-row[data-card-row] .panel-list-copy > .caption{font:var(--type-caption)}
+.list-row[data-card-row] .panel-list-subtitle{font-variant-numeric:tabular-nums}

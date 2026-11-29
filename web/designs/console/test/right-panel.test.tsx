@@ -702,31 +702,33 @@ describe('right panel purpose',()=>{
   try {
    f.db.work.lead!.push({kind:'message',id:'queued',thread_id:'lead',message_id:'queued',state:'accepted',excerpt:'Queued'});
    await act(async()=>{f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false});await settle(f.t,f.db);});
-   const open=async(tab:string,id:string)=>{
+   const open=async(tab:string,name:string)=>{
     await act(async()=>f.host.querySelector<HTMLButtonElement>(`[data-panel-tab="${tab}"]`)!.click());
     await act(async()=>{await settle(f.t,f.db);});
     const label = tab === 'reply-needed' ? 'panel.tab.reply_needed' : tab === 'awaiting-reply' ? 'panel.tab.awaiting_reply' : tab === 'possessions' ? 'panel.attachments' : 'panel.pending';
-    const section = [...f.host.querySelectorAll(`#panel-page-${tab} section`)].find(section => section.getAttribute('aria-label') === f.model.t.value(label));
-    expect(section?.querySelector(`[data-panel-row-id="${id}"]`) ?? null).not.toBeNull();
-    await act(async()=>f.host.querySelector<HTMLButtonElement>(`#panel-page-${tab} [data-panel-row-id="${id}"] button`)!.click());
+    const section = [...f.host.querySelectorAll('[role=region]')].find(node => node.getAttribute('aria-label') === f.model.t.value(label));
+    const row = [...(section?.querySelectorAll('button') ?? [])].find(button => button.textContent?.includes(name));
+    expect(row, `${name}: ${section?.textContent}`).toBeDefined();
+    await act(async()=>row!.click());
     await act(async()=>{await settle(f.t,f.db);});
-    return f.host.querySelector<HTMLElement>(`#panel-page-${tab} [data-panel-detail]`)!;
+    return {detail:f.host.querySelector<HTMLElement>(`#panel-page-${tab} [data-panel-detail]`)!, row:row!};
    };
-   const owed=await open('reply-needed','asked-child');
-   expect(owed.querySelector('.q .lab')?.textContent).toBe('要返信');
-   expect(owed.querySelector('[data-status="awaiting"]')).toBeNull();
+   const {detail:owed}=await open('reply-needed','Waiting for the child Thread');
+   expect(owed.textContent).toContain('要返信');
+   expect(owed.querySelector('[role=img][aria-label="あなた待ち"]')).toBeNull();
    expect(owed.textContent).not.toContain('返信待ち');
-   expect(owed.innerHTML).not.toContain('あなた待ち');
-   const asked=await open('awaiting-reply','owed-human');
-   expect(asked.querySelector('.q .lab')?.textContent).toBe('返信待ち');
-   expect(asked.querySelector('[data-status="awaiting"]')?.getAttribute('aria-label')).toBe('あなた待ち');
+   const {detail:asked}=await open('awaiting-reply','Need an answer from this conversation');
+   expect(asked.textContent).toContain('返信待ち');
+   expect(asked.querySelector('[role=img][aria-label="あなた待ち"]')).not.toBeNull();
    const status=(detail:HTMLElement)=>[...detail.querySelectorAll('dt')].find(dt=>dt.textContent===f.model.t.value('details.status'))?.nextElementSibling?.textContent;
-   expect(status(await open('work','queued'))).toBe('受付済み');
+   expect(status((await open('work',f.model.t.value('work.textUnavailable'))).detail)).toBe('受付済み');
    const states:(string|null|undefined)[]=[];
-   for (const id of ['applied-file','held-file','cancelled-file']) {
-    const detail=await open('possessions',id);
+   for (const name of ['applied-file.txt','held-file.txt','cancelled-file.txt']) {
+    const {detail,row}=await open('possessions',name);
     states.push(status(detail));
-    await act(async()=>detail.querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
+    const back=[...detail.querySelectorAll('button')].find(button=>button.getAttribute('aria-label')===f.model.t.value('panel.backToTab',{tab:f.model.t.value('panel.tab.possessions')}));
+    await act(async()=>back!.click());
+    expect(document.activeElement).toBe(row);
    }
    expect(states).toEqual(['反映済み','保留中','取消済み']);
   } finally {f.model.dispose();f.data.stop();}
