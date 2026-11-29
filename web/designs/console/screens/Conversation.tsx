@@ -801,7 +801,7 @@ function PanelReplies({ model, side, visible }: { model: AppModel; visible: bool
   // Core's typed list of owed duties held open by this Thread's own ask; never derived here.
   const askedBack = side === "owed_by" ? model.details.value?.pending_replies?.awaiting_own_ask : undefined;
   return <div class="panel-list" data-panel-list={tab}>
-    <PanelSection label={t(side === "owed_by" ? "panel.tab.reply_needed" : "panel.tab.awaiting_reply")} count={page.loaded ? page.items.length : undefined}
+    <PanelSection label={t(side === "owed_by" ? "panel.heading.reply_needed" : "panel.heading.awaiting_reply")} count={page.loaded ? page.items.length : undefined}
       resource={{ value: page.loaded ? page.items : undefined, loading: page.loading, error: page.error }} disconnected={model.connection.value !== "connected"}
       partial={page.cursor !== undefined} loadingLabel={t("common.loading")} unavailableLabel={page.error ? errorMessage(page.error) : t("activity.listReadFailed")} refreshFailedLabel={t("activity.refreshFailed")}
       emptyLabel={<EmptyState compact role={side === "owed_by" ? "empty.panelReplies" : "empty.panelAwaiting"} title={t(side === "owed_by" ? "panel.empty.owed" : "panel.empty.asked")} body={t(side === "owed_by" ? "panel.empty.owedBody" : "panel.empty.askedBody")} />}>
@@ -1013,8 +1013,8 @@ function RightPanel({ model, panelCollapsed = false, phone, destination, clearDe
   };
   const tabs = [
     { id: "work", label: t("panel.tab.work"), icon: "panel.work" as const, count: model.work.value.running.length + model.work.value.pending.length },
-    { id: "reply-needed", label: t("panel.tab.reply_needed"), icon: "panel.reply_needed" as const, count: replyCount("owed_by") },
-    { id: "awaiting-reply", label: t("panel.tab.awaiting_reply"), icon: "panel.awaiting_reply" as const, count: replyCount("asked_by") },
+    { id: "reply-needed", label: t("panel.tab.reply_needed"), heading: t("panel.heading.reply_needed"), icon: "panel.reply_needed" as const, count: replyCount("owed_by") },
+    { id: "awaiting-reply", label: t("panel.tab.awaiting_reply"), heading: t("panel.heading.awaiting_reply"), icon: "panel.awaiting_reply" as const, count: replyCount("asked_by") },
     ...((supportsAttachments || supportsArtifacts) ? [{ id: "possessions", label: t("panel.tab.possessions"), icon: "panel.attachment" as const }] : []),
     { id: "info", label: t("threadSettings.appearance"), icon: "panel.information" as const },
     { id: "settings", label: t("threadSettings.tab"), icon: "panel.threadSettings" as const },

@@ -31,3 +31,6 @@ badge sits at the tab's top-trailing corner at the same height as the badge
 on icon-only tabs, where it overlaps the icon's top-trailing corner. A single
 digit is circular; counts of ten or more display as `9+`. The rail keeps
 its existing badge placement and count format.
+
+A tab may supply a longer heading for its accessible name, tooltip, and the
+selected heading in icon-only mode while keeping its visible label short.

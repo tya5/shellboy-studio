@@ -42,8 +42,8 @@ The module-private glyph registry stores factories, not SVG VNodes. Invoke a fac
 | `nav.more` | Open the phone More navigation menu. | Lucide `menu` (`icons/menu.svg`) |
 | `panel.back` | Return from panel detail to its tab list. | Lucide `arrowLeft` (`icons/arrow-left.svg`) |
 | `panel.work` | Open conversation activity. | Lucide `squareTerminal` (`icons/square-terminal.svg`) |
-| `panel.reply_needed` | Identify a request this Thread should answer. | Lucide `reply` (`icons/reply.svg`) |
-| `panel.awaiting_reply` | Identify a request awaiting another recipient. | Lucide `hourglass` (`icons/hourglass.svg`) |
+| `panel.reply_needed` | Identify a request this Thread should answer. | Lucide `inbox` (`icons/reply.svg`) |
+| `panel.awaiting_reply` | Identify a request awaiting another recipient. | Lucide `send` (`icons/hourglass.svg`) |
 | `panel.information` | Open Thread analytics. | Lucide `info` (`icons/info.svg`) |
 | `artifact.image` | Identify an artifact with a stored image MIME. | Lucide `image` (`icons/image.svg`) |
 | `artifact.text` | Identify an artifact with a stored text MIME. | Lucide `fileText` (`icons/file-text.svg`) |
