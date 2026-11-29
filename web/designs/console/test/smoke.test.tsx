@@ -937,28 +937,30 @@ describe("Recorded usage (#118)", () => {
       expect(r.t.calls("usage.get")).toHaveLength(before);
     } finally { dispose(r); }
   });
-  it("offers the same period choices and scopes the 24-hour explanation", async () => {
-    for (const section of ["overview", "tokens", "threads", "compaction", "storage", "memory", "index"] as const) {
-      const r = await fixtureModel({ route: "analytics", section });
-      try {
-        const el = draw(r.model);
-        for (const days of [1, 7, 14, 31] as const) {
-          expect(choose(el, r.model.t.value(days === 1 ? "analytics.today" : "analytics.days", { n: String(days) })), `${section}: ${days}`).toBeDefined();
-        }
-        const hours = choose(el, r.model.t.value("analytics.hours24"));
-        expect(hours, `${section}: rolling 24 hours`).toBeDefined();
-        act(() => hours!.click());
-        expect(choose(el, r.model.t.value("analytics.hours24"))?.getAttribute("aria-pressed")).toBe("true");
-        if (section === "overview") {
-          expect(text(el)).toContain("Compare with previous 24 hours");
+  it("keeps 24 hours in Overview and shows the selected daily period in the other usage sections", async () => {
+    const r = await fixtureModel({ route: "analytics", section: "overview" });
+    try {
+      const el = draw(r.model);
+      const hours = r.model.t.value("analytics.hours24");
+      act(() => choose(el, "14 days")!.click());
+      act(() => choose(el, hours)!.click());
+      expect(choose(el, hours)?.getAttribute("aria-pressed")).toBe("true");
+      expect(text(el)).toContain("Compare with previous 24 hours");
+      for (const section of ["tokens", "threads", "compaction", "storage", "memory", "index"] as const) {
+        act(() => r.model.applyRoute({ view: "analytics", section }));
+        expect(choose(el, hours), section).toBeUndefined();
+        const period = el.querySelector('[role="group"][aria-label="Period"]');
+        if (section === "tokens" || section === "threads" || section === "compaction") {
+          expect(period, section).not.toBeNull();
+          expect(choose(el, "14 days")?.getAttribute("aria-pressed"), section).toBe("true");
+          expect(text(el)).toContain(r.model.t.value(`ana.sub.${section}`));
         } else {
-          const explanation = r.model.t.value(["tokens", "threads", "compaction"].includes(section)
-            ? "analytics.rollingDailyPeriod" : "analytics.rollingNoPeriod", { n: String(r.model.insights.periodDays.value) });
-          expect(text(el)).toContain(explanation);
-          expect(text(el).split(explanation).length - 1).toBe(1);
+          expect(period, section).toBeNull();
         }
-      } finally { dispose(r); }
-    }
+      }
+      act(() => r.model.applyRoute({ view: "analytics", section: "overview" }));
+      expect(choose(el, hours)?.getAttribute("aria-pressed")).toBe("true");
+    } finally { dispose(r); }
   });
 
 });
