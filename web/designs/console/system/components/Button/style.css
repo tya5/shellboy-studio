@@ -15,4 +15,4 @@
 .btn-ghost.btn-panel-link{color:var(--accent)}
 .btn-panel-link:hover,.btn-panel-link:focus-visible{text-decoration:underline}
 
-.btn-stop-confirm{background:var(--bad);color:var(--panel);border-color:var(--bad)}
+.btn-stop-confirm{background:var(--bad);color:var(--on-bad);border-color:var(--bad)}

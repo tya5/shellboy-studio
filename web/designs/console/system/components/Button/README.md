@@ -25,3 +25,5 @@ Styles: style.css in this directory
 Use `IconButton` for familiar secondary actions with a required accessible label, visible hover/keyboard Tooltip, and a direct touch target. Keep text for primary actions, recovery, or when the scope is not conveyed by an icon.
 
 Use [Icon alignment](../Icon/README.md) for a visible label in an icon-and-label button, not for an icon-only button.
+`stop-confirm` is the filled destructive confirmation button. It uses the
+`--bad` / `--on-bad` pair. Use it for the final named action, not its trigger.

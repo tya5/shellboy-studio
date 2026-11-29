@@ -46,7 +46,6 @@ import { EmptyState } from "../system/components/EmptyState";
 import { Icon } from "../system/components/Icon";
 import { KeyValue } from "../system/components/KeyValue";
 import { LayoutSeparator } from "../system/components/LayoutSeparator";
-import { ListDivider } from "../system/components/ListDivider";
 import { ListRow } from "../system/components/ListRow";
 import { LogBlock } from "../system/components/LogBlock";
 import { Message } from "../system/components/Message";
@@ -677,27 +676,23 @@ const activitySections = [
   { key: "context-command" },
 ] as const;
 
-const possessionsSections = [
-  { label: "panel.attachments", kind: "attachment", icon: "panel.attachment" },
-] as const;
-
 function PanelPossessions({ model, platform }: { model: AppModel; platform: ReturnType<typeof useArtifactReveal> }) {
   const t = model.t.value;
   const state = model.attachmentSection.state.value;
   return <div class="panel-list" data-panel-list="possessions">
     {model.data.capabilities.value.includes(CAPABILITY_ARTIFACTS) ? <ArtifactList model={model} platform={platform} onSelect={(id, opener) => model.openInPanel({ kind: "artifact", id }, panelFocusReturn(opener), true)} /> : null}
-    {state.items.length ? possessionsSections.map(section => <section key={section.kind}>
-      <ListDivider label={t(section.label)} count={state.items.length} />
+    {model.data.capabilities.value.includes(CAPABILITY_ATTACHMENT_PAGE) ? <PanelSection label={t("panel.attachments")} count={state.loaded ? state.items.length : undefined}
+      resource={{ value: state.loaded ? state.items : undefined, loading: state.loading, error: state.error }} disconnected={model.connection.value !== "connected"}
+      partial={state.cursor !== undefined} loadingLabel={t("panel.attachmentsLoading")} unavailableLabel={t("panel.attachmentsFailed")} refreshFailedLabel={t("activity.refreshFailed")}
+      emptyLabel={<EmptyState compact role="empty.panelAttachments" title={t("panel.empty.attachments")} body={t("panel.empty.attachmentsBody")} />}>
       {state.items.map(row => <ListRow key={row.attachment_id} id={row.attachment_id}
-        title={row.path.split(/[\\/]/).filter(Boolean).at(-1) ?? row.path} icon={section.icon}
+        title={row.path.split(/[\\/]/).filter(Boolean).at(-1) ?? row.path} icon="panel.attachment"
         subtitle={t(row.kind === "image" ? "panel.attachmentImage" : "panel.attachmentFile")}
         selected={model.panelOpener.value.possessions?.id === row.attachment_id}
-        onSelect={opener => model.openInPanel({ kind: section.kind, id: row.attachment_id }, panelFocusReturn(opener), true)} />)}
-    </section>) : null}
-    {state.loading && !state.loaded || state.loadingMore ? <p role="status">{t("panel.attachmentsLoading")}</p> : null}
-    {state.error || (state.loaded && model.connection.value !== "connected") ? <p role="alert">{t(state.loaded ? "activity.refreshFailed" : "panel.attachmentsFailed")}</p> : null}
-    {!state.items.length && !(state.loading && !state.loaded) && (state.loaded || !state.error) ? <EmptyState compact role="empty.panelAttachments" title={t("panel.empty.attachments")} body={t("panel.empty.attachmentsBody")} /> : null}
-    {state.cursor !== undefined ? <Button disabled={state.loadingMore} onClick={() => model.attachmentSection.more()}>{t("panel.attachmentsMore")}</Button> : null}
+        onSelect={opener => model.openInPanel({ kind: "attachment", id: row.attachment_id }, panelFocusReturn(opener), true)} />)}
+      {state.loadingMore ? <p role="status">{t("panel.attachmentsLoading")}</p> : null}
+      {state.cursor !== undefined ? <Button disabled={state.loadingMore} onClick={() => model.attachmentSection.more()}>{t("panel.attachmentsMore")}</Button> : null}
+    </PanelSection> : null}
   </div>;
 }
 
@@ -806,6 +801,10 @@ function PanelReplies({ model, side, visible }: { model: AppModel; visible: bool
   // Core's typed list of owed duties held open by this Thread's own ask; never derived here.
   const askedBack = side === "owed_by" ? model.details.value?.pending_replies?.awaiting_own_ask : undefined;
   return <div class="panel-list" data-panel-list={tab}>
+    <PanelSection label={t(side === "owed_by" ? "panel.tab.reply_needed" : "panel.tab.awaiting_reply")} count={page.loaded ? page.items.length : undefined}
+      resource={{ value: page.loaded ? page.items : undefined, loading: page.loading, error: page.error }} disconnected={model.connection.value !== "connected"}
+      partial={page.cursor !== undefined} loadingLabel={t("common.loading")} unavailableLabel={page.error ? errorMessage(page.error) : undefined} refreshFailedLabel={t("activity.refreshFailed")}
+      emptyLabel={<EmptyState compact role={side === "owed_by" ? "empty.panelReplies" : "empty.panelAwaiting"} title={t(side === "owed_by" ? "panel.empty.owed" : "panel.empty.asked")} body={t(side === "owed_by" ? "panel.empty.owedBody" : "panel.empty.askedBody")} />}>
     {page.items.map(reply => {
       const human = reply.recipient.kind === "name" && reply.recipient.name === "human";
       const peer = side === "owed_by" ? reply.sender.thread_id : reply.recipient.kind === "thread" ? reply.recipient.thread_id : undefined;
@@ -824,10 +823,9 @@ function PanelReplies({ model, side, visible }: { model: AppModel; visible: bool
         subtitle={panelSubtitle(model, [], visible ? reply.created_at : undefined, [askedBack?.some(duty => duty.message_id === reply.message_id) ? t("convo.relation.awaiting_own_ask") : undefined])} waiting={side === "asked_by" && human} selected={model.panelOpener.value[tab]?.id === reply.message_id}
         menuLabel={t("panel.rowActions")} actions={actions} error={panelOperationError(model, reply.message_id)} onSelect={opener => model.openInPanel({ kind: "reply", id: reply.message_id, replySide: side }, panelFocusReturn(opener), true)} />;
     })}
-    {page.loading && !page.loaded || page.loadingMore ? <p role="status">{t("common.loading")}</p> : null}
-    {page.loaded && (page.error || model.connection.value !== "connected") ? <p role="alert">{t("activity.refreshFailed")}</p> : page.error ? <p role="alert">{errorMessage(page.error)}</p> : null}
-    {!page.items.length && !(page.loading && !page.loaded) && (page.loaded || !page.error) ? <EmptyState compact role={side === "owed_by" ? "empty.panelReplies" : "empty.panelAwaiting"} title={t(side === "owed_by" ? "panel.empty.owed" : "panel.empty.asked")} body={t(side === "owed_by" ? "panel.empty.owedBody" : "panel.empty.askedBody")} /> : null}
+    {page.loadingMore ? <p role="status">{t("common.loading")}</p> : null}
     {page.cursor ? <Button disabled={page.loadingMore} onClick={() => model.replyPages.more(side)}>{t("panel.attachmentsMore")}</Button> : null}
+    </PanelSection>
   </div>;
 }
 

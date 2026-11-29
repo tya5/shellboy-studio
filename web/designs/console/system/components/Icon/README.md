@@ -127,6 +127,10 @@ Sidebar and shared state roles (Orca sidebar and Lucide semantics):
 
 For an icon beside a visible label, center the icon on the label's capital height, not its line box. Give the text item `data-icon-label` in the shared, center-aligned row. The shared Icon CSS trims the text box to `cap alphabetic`; browsers without text-box trimming keep the normal line-box alignment. Do not nudge individual icons or apply the rule to icon-only controls or stacked icon-over-text navigation.
 
+Action menu roles: `action.cancel` (cross), `thread.move` (tree),
+`thread.markRead` (check), `thread.markUnread` (circle), `thread.directory`
+(open folder), and `sidebar.moreFilters` (down chevron).
+
 ## Glyph sources
 
 Lucide symbols are inline SVG paths from the official `lucide-icons/lucide` repository (`icons/*.svg`); see the upstream license notices below. Existing stroke width (1.7), round caps/joins and 24px viewBox are supplied by Icon styles. No runtime icon package is used.

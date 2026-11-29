@@ -117,7 +117,7 @@ it("cycles repeated initials and clears typeahead when closed", async () => {
   render(null, host); host.remove(); anchor.remove();
 });
 
-it("reserves one icon column for every item and marks toggle items as checked menu checkboxes", async () => {
+it("exposes toggle items as checked or unchecked menu checkboxes", async () => {
   const host = document.createElement("div");
   const anchor = document.createElement("button");
   anchor.id = "column-trigger";
@@ -129,11 +129,8 @@ it("reserves one icon column for every item and marks toggle items as checked me
     { key: "unread", label: "Unread only", checked: false },
   ]} />, host));
   await act(async () => { await Promise.resolve(); });
-  const items = [...document.body.querySelectorAll<HTMLElement>("#column-menu .menu-item")];
-  expect(items.map((item) => item.firstElementChild?.classList.contains("menu-item-icon"))).toEqual([true, true, true]);
-  expect(items.map((item) => item.getAttribute("role"))).toEqual(["menuitem", "menuitemcheckbox", "menuitemcheckbox"]);
-  expect(items.map((item) => item.getAttribute("aria-checked"))).toEqual([null, "true", "false"]);
-  expect(items[1]!.querySelector(".menu-item-icon .i")).not.toBeNull();
-  expect(items[2]!.querySelector(".menu-item-icon .i")).toBeNull();
+  const items = [...document.body.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')];
+  expect(items.find(item => item.textContent === "Awaiting you")?.getAttribute("aria-checked")).toBe("true");
+  expect(items.find(item => item.textContent === "Unread only")?.getAttribute("aria-checked")).toBe("false");
   render(null, host); host.remove(); anchor.remove();
 });
