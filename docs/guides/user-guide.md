@@ -106,7 +106,7 @@ Open the global **Analytics** screen and choose a **Period**. Under **By Thread*
 
 ## Studio retained data
 
-In Settings > Studio > Application information, **Retained data budget (MiB)** sets how much reusable data each Studio tab keeps. The default is 64 MiB, saved in this browser independently of Core settings. Studio always keeps data on screen, even when it exceeds the setting. Under pressure, it evicts the least recently used unpinned data first. The totals show the data Studio accounts for, not how much memory the browser uses.
+In **Settings > Studio > Application information**, **Retained data budget (MiB)** sets the per-tab budget for reusable data. The default is 64 MiB and is saved in this browser, independently of Core settings. In-use data stays pinned, so the retained amount can exceed the budget. Under pressure, Studio evicts the least recently used unpinned data first. The displayed totals estimate data Studio accounts for, not browser memory use.
 
 ## Share settings with a colleague
 
@@ -277,6 +277,10 @@ Tab または Shift+Tab で行メニューから出ると、その行の外の�
 
 **スレッド別** の **比較する項目** で **キャッシュを除く**（既定。会話のその他と要約全体）、**合計**、**キャッシュ済み入力**（会話のみ）、**要約のトークン** を選べます。順位、棒、件数、割合は選んだ項目に対応します。集計が不完全な場合は順位を表示しません。行を開くと同じ **期間** の内訳を確認でき、**ランキングに戻る** で元の行に戻ります。従来の使用量やモデル別の内訳は **詳細な使用量の表** にあります。
 
+### Studio の保持データ
+
+**設定 > Studio > アプリの情報** の **保持データの上限 (MiB)** で、タブごとに再利用するデータの上限を設定します。初期値は 64 MiB で、Core の設定とは別にこのブラウザーへ保存されます。使用中のデータは固定されるため、保持量が上限を超えることがあります。上限を超える場合、固定されていないデータを最後に使われた時刻が古い順に削除します。表示値は Studio が計上したデータ量の概算で、ブラウザーのメモリー使用量ではありません。
+
 ### 設定を共有する
 
 1. 全体の **設定 > 接続 > 設定を共有** で **ファイルに書き出す** を選びます。`shellboy-settings.toml` には移せる接続設定、モデルの絞り込み、既定値が入ります。API キーの値、カスタムヘッダーやリクエスト本文、端末固有のパスは入りません。対象外の接続は Studio が表示します。
@@ -332,7 +336,3 @@ Studio はループバックのまま、別の端末から届くプライベー�
 
 
 Core に接続できない場合は、同じ OS アカウントで起動したか、データディレクトリが一致するか、リリースノートどおりの組み合わせかを確認します。古いプロトコルへの切り替えはありません。不一致を解消するためにデータを初期化したり、作業中のオーナーを無断で再起動したりしないでください。配布物があるだけでは実機検証済みとはいえません。検証範囲はリリースノートを参照してください。
-
-### Studio の保持データ
-
-設定 > Studio > アプリの情報の **保持データの上限 (MiB)** で、タブごとに再利用のために保持するデータ量を設定します。初期値は 64 MiB です。この設定は Core の設定とは別にブラウザーに保存されます。表示中のデータは常に保持され、その量が設定値を超える場合があります。上限を超える場合、表示などに使われていないデータを、最後に使われた時刻が古い順に削除します。表示される使用量は Studio が計上したデータ量で、ブラウザーのメモリー使用量ではありません。
