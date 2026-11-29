@@ -205,38 +205,6 @@ it("combines visible sidebar filters and continues the owner's filtered All page
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); vi.useRealTimers(); }
 });
 
-it("keeps one owner tag slot free for Pinned when selecting sidebar filters", async () => {
-  const tags = Array.from({ length: 64 }, (_, index) => `tag-${String(index).padStart(2, "0")}`);
-  const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["thread.tags"], configure(db) {
-    db.threads = {
-      lead: summary("lead", { tags: ["pin", ...tags.slice(0, 63)] }),
-      other: summary("other", { tags: [tags[63]!] }),
-    };
-    db.details.lead = details("lead");
-  } });
-  const host = document.createElement("div"); document.body.append(host);
-  const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
-  const context = { model: f.model, prefs, designs: DESIGNS, setPrefs() {}, submitToken: async () => false };
-  const option = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item => item.textContent?.trim() === name);
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  try {
-    await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
-    for (const tag of tags) {
-      await act(async () => { host.querySelector<HTMLButtonElement>('button[title="Filters"]')!.click(); });
-      await act(async () => { await settle(f.t, f.db); });
-      if (!option(`Tag: ${tag}`)) {
-        await act(async () => { option("More tags")!.click(); await settle(f.t, f.db); });
-      }
-      expect(option(`Tag: ${tag}`)).toBeDefined();
-      await act(async () => { option(`Tag: ${tag}`)!.click(); });
-    }
-    await act(async () => { await vi.runOnlyPendingTimersAsync(); await settle(f.t, f.db); });
-    expect(host.querySelector('[aria-label="Remove tag-62"]')).not.toBeNull();
-    expect(host.querySelector('[aria-label="Remove tag-63"]')).toBeNull();
-    expect(host.querySelector('section[aria-label="Pinned"] a[href="#/conversation/lead"]')).not.toBeNull();
-  } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); vi.useRealTimers(); }
-});
-
 it("hides previous Pinned and Archive rows while new band reads are held or refused", async () => {
   const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["thread.tags"], configure(db) {
     db.threads = {

@@ -217,13 +217,15 @@ export function App({ context }: { context: DesignContext }) {
     ...(filters.cwd ? [{ key: "cwd", label: filters.cwd, remove: () => changeFilters({ cwd: undefined }) }] : []),
     ...(filters.tags ?? []).map(tag => ({ key: `tag:${tag}`, label: tag, remove: () => changeFilters({ tags: filters.tags?.length === 1 ? undefined : filters.tags?.filter(value => value !== tag) }) })),
   ];
+  const selectedTags = filters.tags ?? [];
   const filterEntries = ({ tags, directories, moreTags, moreDirectories }: Parameters<Parameters<typeof FilterMenu>[0]["entries"]>[0]) => [
     { key: "awaiting", label: t("sidebar.needsYou"), onSelect: () => changeFilters({ awaiting: filters.awaiting ? undefined : "human" }) },
     ...(canCwd ? directories.map(cwd => ({ key: `cwd:${cwd}`, label: t("sidebar.directory", { name: cwd }), onSelect: () => changeFilters({ cwd }) })) : []),
-    ...(canTag ? tags.map(tag => ({ key: `tag:${tag}`, label: t("sidebar.tag", { name: tag }), onSelect: () => {
-      const tags = filters.tags ?? [];
-      if (!tags.includes(tag) && tags.length < MAX_SELECTED_TAGS) changeFilters({ tags: [...tags, tag] });
-    } })) : []),
+    ...(canTag ? tags.map(tag => ({
+      key: `tag:${tag}`, label: t("sidebar.tag", { name: tag }),
+      disabled: selectedTags.includes(tag) || selectedTags.length >= MAX_SELECTED_TAGS,
+      onSelect: () => changeFilters({ tags: [...selectedTags, tag] }),
+    })) : []),
     ...(moreTags ? [{ key: "more-tags", label: t("org.moreTags"), keepOpen: true, onSelect: moreTags }] : []),
     ...(moreDirectories ? [{ key: "more-cwds", label: t("org.moreDirs"), keepOpen: true, onSelect: moreDirectories }] : []),
   ];
