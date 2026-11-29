@@ -34,3 +34,8 @@
 .list-row[data-panel-row-stacked] .panel-list-facts { display:flex; flex-wrap:wrap; gap:var(--space-4) var(--space-8); align-items:center; min-width:0; }
 .list-row[data-panel-row-stacked] .panel-list-subtitle { margin-left:0; }
 .list-row[data-panel-row-stacked] > .list-row-action { align-self:start; margin-block-start:var(--space-4); visibility:visible; }
+@container app (min-width:900px){
+  @media (any-pointer:coarse){
+    .list-row[data-sidebar-row]:has(> .list-row-action){padding-inline-end:var(--space-row-inset)}
+  }
+}

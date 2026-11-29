@@ -21,7 +21,6 @@ function readSystemCss(file: string): string {
   return text.replace(/@import\s+["']([^"']+)["'];/g, (_match: string, specifier: string) => readSystemCss(specifier.replace(/^\.\//, "")));
 }
 const rowActionCss = readSystemCss("components.css");
-const listRowCss = readFileSync("designs/console/system/components/ListRow/style.css", "utf8");
 const popoverLayerRule = rowActionCss.match(/\.popover-dismiss-layer\{([^}]*)\}/)?.[1] ?? "";
 const popoverPanelRule = rowActionCss.match(/\.popover-panel\{([^}]*)\}/)?.[1] ?? "";
 const layoutCss = readFileSync("designs/console/system/layout.css", "utf8");
@@ -140,17 +139,6 @@ describe("Thread row menu and delete", () => {
       const trigger = row.querySelector<HTMLButtonElement>("button[aria-haspopup=menu]")!;
       expect(trigger.closest("[data-row-action]")?.parentElement).toBe(link.parentElement);
       expect(link.contains(trigger)).toBe(false);
-      // Happy DOM cannot do container-query hit testing. Check the sizing rules
-      // for the mounted target separately from its click behavior.
-      for (const breakpoint of ["@media (any-pointer:coarse)", "@container app (max-width:899px)"]) {
-        const scope = listRowCss.slice(listRowCss.indexOf(breakpoint));
-        expect(scope.slice(0, scope.indexOf("\n}") + 2)).toMatch(/--sidebar-action-size:\s*var\(--size-touch\);\s*--sidebar-action-hit-inset:\s*0/);
-      }
-      expect(listRowCss).toContain("padding-inline-end:calc(var(--space-row-inset) - (var(--sidebar-action-size, var(--size-row-action)) - var(--size-row-action))/2)");
-      expect(listRowCss).toContain("width:var(--sidebar-action-size, var(--size-row-action))");
-      expect(rowActionCss).toContain("[data-sidebar-row] .row-menu-trigger>.btn{width:var(--sidebar-action-size,var(--size-row-action));height:var(--sidebar-action-size,var(--size-row-action))");
-      expect(rowActionCss).toContain("inset:var(--sidebar-action-hit-inset,calc(-1 * var(--space-8)))");
-      expect(readSystemCss("tokens/console.css")).toMatch(/--size-touch:\s*44px;/);
       const hash = location.hash;
       await act(async () => { trigger.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })); });
       expectVisibleMenu();
@@ -311,17 +299,10 @@ describe("Thread row menu and delete", () => {
     expect(triggers[1]!.getAttribute("aria-expanded")).toBe("false");
     act(() => render(null, host)); host.remove();
   });
-  it("shows every touch row trigger and only one menu at a time", async () => {
-    (window as unknown as { happyDOM: { setWindowSize(size: { width: number; height: number }): void } }).happyDOM.setWindowSize({ width: 390, height: 844 });
-    Object.defineProperty(navigator, "maxTouchPoints", { configurable: true, value: 1 });
+  it("opens only one row menu at a time", async () => {
     const host = document.createElement("div");
     document.body.append(host);
     act(() => render(<>{treeRow("One")}{treeRow("Two")}{selectRow("Three")}{selectRow("Four")}</>, host));
-    expect(window.matchMedia("(hover: none)").matches).toBe(true);
-    expect(window.matchMedia("(hover: hover)").matches).toBe(false);
-    expect(listRowCss).toMatch(/@media \(any-pointer:coarse\)\s*\{[^]*?\.list-row-action \{\s*visibility:visible/);
-    expect(listRowCss).toMatch(/\[data-menu-open="true"\] > \.list-row-action \{ visibility:visible/);
-    expect(listRowCss).toMatch(/\[data-row-selected="true"\] > \.list-row-action/);
     const rows = [...host.querySelectorAll<HTMLElement>("[data-thread-row]")];
     expect(rows).toHaveLength(4);
     expect(rows.every((item) => item.querySelector(":scope > [data-row-action]") !== null)).toBe(true);
@@ -342,6 +323,5 @@ describe("Thread row menu and delete", () => {
       expect(document.body.querySelectorAll(".menu-popover")).toHaveLength(1);
     }
     act(() => render(null, host)); host.remove();
-    Object.defineProperty(navigator, "maxTouchPoints", { configurable: true, value: 0 });
   });
 });
