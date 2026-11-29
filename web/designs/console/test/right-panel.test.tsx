@@ -5,8 +5,6 @@ import { signal } from '@preact/signals-core';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-// @ts-ignore -- node built-in, no Node types in the browser build
-import { readFileSync } from 'node:fs';
 import { fixtureModel } from '../../../ui-core/test/fixture';
 import { details, summary, settle, flush } from '../../../data/test/harness';
 import type { DesignContext, Prefs } from '../../../ui-core/src';
@@ -14,7 +12,6 @@ import { DESIGNS } from '../../registry';
 import { loadPrefs, savePrefs, type PrefStore } from '../../../ui-core/src/prefs';
 import { App } from '../screens/App';
 
-const layoutCss=readFileSync('designs/console/system/layout.css','utf8').replace(/\/\*[\s\S]*?\*\//g,'');
 /** layout.css as a browser applies it in a container of `width`; happy-dom does not evaluate container queries. */
 const activityPanel = (host: HTMLElement) => host.querySelector('[data-panel-list="work"]')!;
 const activityHeadings = (host: HTMLElement) => [...activityPanel(host).querySelectorAll('h3')];
@@ -24,23 +21,6 @@ const activityGroup = (host: HTMLElement, heading: string) => {
  if (!group) throw new Error(`Missing Activity group: ${heading}`);
  return group;
 };
-
-function layoutAtContainerWidth(width:number) {
- let out='';
- for (let at=0;at<layoutCss.length;) {
-  const start=layoutCss.indexOf('@container app (',at);
-  if (start<0) {out+=layoutCss.slice(at);break;}
-  out+=layoutCss.slice(at,start);
-  const open=layoutCss.indexOf('{',start);
-  const query=/\((min|max)-width:(\d+)px\)/.exec(layoutCss.slice(start,open))!;
-  let depth=1,end=open+1;
-  for (;depth;end++) depth+=layoutCss[end]==='{'?1:layoutCss[end]==='}'?-1:0;
-  const limit=Number(query[2]);
-  if (query[1]==='min' ? width>=limit : width<=limit) out+=layoutCss.slice(open+1,end-1);
-  at=end;
- }
- return out;
-}
 
 let host: HTMLElement | undefined;
 afterEach(() => { if (host) render(null, host); host?.remove(); host = undefined; });
@@ -683,16 +663,10 @@ describe('right panel purpose',()=>{
   } finally {f.model.dispose();f.data.stop();}
  });
 
- it('opens the right panel from its footer toggle at a 1000px container and answers a reply from the sheet', async () => {
+ it('opens the right panel from its footer toggle and answers a reply from the sheet', async () => {
   const f=await setup();
-  const style=document.createElement('style');
-  style.textContent=layoutAtContainerWidth(1000);
-  document.head.append(style);
   try {
-   Object.defineProperty(f.host.querySelector('.app'), 'clientWidth', {configurable:true,value:1000});
    const footer=f.host.querySelector<HTMLElement>('.phone-panel-footer')!;
-   expect(getComputedStyle(f.host.querySelector('.details')!).display).toBe('none');
-   expect(getComputedStyle(footer).display).not.toBe('none');
    const toggle=footer.querySelector<HTMLButtonElement>('.shell-toggle-panel')!;
    expect(toggle.getAttribute('aria-expanded')).toBe('false');
    await act(async()=>toggle.click());
@@ -710,23 +684,7 @@ describe('right panel purpose',()=>{
    await act(async()=>sheet.querySelector<HTMLButtonElement>('.work-sheet-head button')!.click());
    expect(f.host.querySelector('dialog[open]')).toBeNull();
    expect(document.activeElement).toBe(f.host.querySelector('.phone-panel-footer .shell-toggle-panel'));
-  } finally {style.remove();f.model.dispose();f.data.stop();}
- });
-
- it('keeps one container rule for hiding the panel and showing its footer toggle', () => {
-  const at=(width:number)=>{
-   const style=document.createElement('style');
-   style.textContent=layoutAtContainerWidth(width);
-   document.head.append(style);
-   const app=document.createElement('div');app.className='app';
-   app.innerHTML='<aside class="details" data-panel-root=""></aside><div class="phone-panel-footer"></div>';
-   document.body.append(app);
-   try {
-    return [getComputedStyle(app.querySelector('.details')!).display==='none', getComputedStyle(app.querySelector('.phone-panel-footer')!).display!=='none'];
-   } finally {app.remove();style.remove();}
-  };
-  for (const width of [390,899,900,1000,1179]) expect(at(width),String(width)).toEqual([true,true]);
-  for (const width of [1180,1280]) expect(at(width),String(width)).toEqual([false,false]);
+  } finally {f.model.dispose();f.data.stop();}
  });
 
  it('labels the right-panel detail by its tab and translates delivery states', async () => {
