@@ -590,8 +590,11 @@ export class AppModel {
       const route = this.route.value;
       const connected = this.data.connection.value === "open" && owner.state === "connected" && typeof owner.info.instance_id === "string" && owner.info.instance_id !== "";
       const page = this.senderPage.value;
-      const replyCandidates = this.replyPages.owed_by.value.items
-        .flatMap(reply => reply.sender.kind === "model" && reply.sender.thread_id ? [reply.sender.thread_id] : []);
+      const replyCandidates = [...this.replyPages.owed_by.value.items, ...this.replyPages.asked_by.value.items]
+        .flatMap(reply => [
+          ...(reply.sender.kind === "model" && reply.sender.thread_id ? [reply.sender.thread_id] : []),
+          ...(reply.recipient.kind === "thread" ? [reply.recipient.thread_id] : []),
+        ]);
       const win = this.longReader.value;
       if (win) win.version.value;
       const items = win ? (win === senderOldWindow && win.version.peek() === senderOldWindowVersion ? [] : win.rangeItems()) : [];

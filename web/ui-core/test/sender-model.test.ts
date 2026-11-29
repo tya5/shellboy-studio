@@ -17,7 +17,7 @@ describe('product model sender provenance',()=>{
     expect(r.t.calls('thread.get').filter(c=>(c.args as {thread_id:string}).thread_id==='sender-a')).toHaveLength(before);
     r.model.applyRoute({view:'settings'});await settle(r.t,r.db);expect(r.model.senderTitles.values.value.size).toBe(0);r.model.dispose();
   });
-  it('resolves owed reply senders without spending a sender-title slot on asked replies', async () => {
+  it('resolves Thread parties in both reply directions', async () => {
     const r = await fixtureModel({ configure(db) {
       db.history.lead = [];
       db.details.lead!.pending_replies = { owed_by: { count: 1, exact: true }, asked_by: { count: 1, exact: true } };
@@ -28,7 +28,8 @@ describe('product model sender provenance',()=>{
     } });
     await settle(r.t, r.db);
     expect(r.model.replyPages.asked_by.value.items.map(row => row.message_id)).toEqual(["asked"]);
-    expect([...r.model.senderTitles.values.value.keys()]).toEqual(["reviewer"]);
+    expect([...r.model.senderTitles.values.value.keys()]).toEqual(["reviewer", "lead", "peer"]);
+    expect(r.t.calls("thread.get").some(call => (call.args as {thread_id:string}).thread_id === "peer")).toBe(true);
     r.model.dispose();
   });
   it('uses selected-page/owner/route lifetime rather than arbitrary rendering as a refill',async()=>{
