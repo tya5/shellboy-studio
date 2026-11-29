@@ -96,7 +96,7 @@ describe('saved message clock', () => {
   const today = new Date(2026, 10, 7, 23, 50).toISOString();
   const previousDay = new Date(2026, 10, 6, 23, 50).toISOString();
   const f = await setup(undefined, false, { configure(db) {
-   const rows = db.history.lead! as Array<{ provenance: { created_at: string } }>;
+   const rows = db.history.lead! as Array<{ provenance: { created_at: string }; [key: string]: unknown }>;
    rows[0]!.provenance.created_at = today;
    rows.push({ ...rows[0]!, node_id: 'previous-day-witness', excerpt: 'Previous-day witness message.', provenance: { ...rows[0]!.provenance, created_at: previousDay }, selection: { ordinal: 99 } });
   }});
