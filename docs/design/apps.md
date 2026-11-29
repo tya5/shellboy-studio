@@ -149,9 +149,10 @@ listed, and the manual path remains available. The AGENTS.md guidance is
 collapsed at the bottom of the library.
 
 With no selected Thread (#176), Apps uses a Core `artifact.list` page with
-`scheme: shellboy-app` and no `thread_id`. Core projects each owning Thread title in the same owner read that selects page
-membership and order; the gateway returns those titles and the opaque Core cursor
-without a second title lookup. List hints reconcile exactly the number of displayed
+`scheme: shellboy-app` and no `thread_id`. After each nonempty scheme page the gateway asks Core once for `thread.list`
+with the distinct owning Thread IDs. It adds titles when available, and keeps
+the artifact order and opaque Core cursor even if title retrieval fails.
+List hints reconcile exactly the number of displayed
 Core pages (plus one admitted Show more page), so removed entries disappear without
 scanning to the end. One busy/dirty/Show more loop owns reads and admission for the active scope.
 Ordinary Show more reads the published cursor; Thread Refresh reads page one.
@@ -159,8 +160,3 @@ The request cache retains ordinary scope/cursor pages under the shared tab
 budget and list or Thread hints invalidate them, including in-flight reads.
 Displayed pages stay pinned until replaced or the scope closes. There is no
 separate catalogue cap, cross-Thread registry, or list merge.
-
-For #176 review, the inherited development pair is Core
-`41f9f9d88fde7e71139ebfcd40f76c58318517bf` (protocol 53), which includes the
-scheme catalogue and owner-title projection. The release pair still requires
-repinning to the published Core release containing #461 and #471.

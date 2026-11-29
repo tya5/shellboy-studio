@@ -96,6 +96,7 @@ struct Fixture {
     registry: Registry,
     /// When set, the fake owner refuses every `artifact.read` with this code.
     read_fault: Arc<Mutex<Option<ErrorCode>>>,
+    title_fault: Arc<Mutex<bool>>,
     services: Arc<Mutex<BTreeMap<String, TestService>>>,
     addr: std::net::SocketAddr,
     state: AppState<MockOwner>,
@@ -213,6 +214,8 @@ async fn fixture() -> Fixture {
     let known = registry.clone();
     let read_fault: Arc<Mutex<Option<ErrorCode>>> = Arc::new(Mutex::new(None));
     let fault = read_fault.clone();
+    let title_fault = Arc::new(Mutex::new(false));
+    let title_unavailable = title_fault.clone();
     let services: Arc<Mutex<BTreeMap<String, TestService>>> = Arc::new(Mutex::new(BTreeMap::new()));
     let known_services = services.clone();
     let (owner, _events) = mock_replies(move |command| match command {
@@ -221,6 +224,11 @@ async fn fixture() -> Fixture {
             json!({"thread_id": args.thread_id, "title": format!("Thread {}", args.thread_id.as_deref().unwrap_or_default())}),
         ),
         Command::HistoryList(_) => common::ok_reply(json!({"items": []})),
+        Command::ThreadList(args)
+            if args.thread_ids.is_some() && *title_unavailable.lock().unwrap() =>
+        {
+            refused(ErrorCode::IoFailed, "Thread titles unavailable")
+        }
         Command::ThreadList(args) => match args.thread_ids {
             Some(ids) => common::ok_reply(json!({"items": ids.iter()
                 .filter(|id| id.as_str() != "deleted-owner")
@@ -343,6 +351,7 @@ async fn fixture() -> Fixture {
         apps,
         registry,
         read_fault,
+        title_fault,
         services,
         addr,
         state,
@@ -1033,6 +1042,7 @@ async fn the_api_runs_over_the_web_uis_socket() {
         json!(["alpha"])
     );
     write_app(&f, "two", "other", &[PAGE]);
+    write_app(&f, "three", "other", &[PAGE]);
     ws.send(send(20, "apps.list", json!({}))).await.unwrap();
     let page = response(&mut ws, 20).await["result"].clone();
     assert!(
@@ -1055,9 +1065,21 @@ async fn the_api_runs_over_the_web_uis_socket() {
             _ => None,
         })
         .collect();
-    assert_eq!(batches, [vec!["bound".to_owned(), "other".to_owned()]]);
-    assert_eq!(page["apps"][0]["thread_title"], "Thread other");
-    assert_eq!(page["apps"][1]["thread_title"], "Thread bound");
+    assert_eq!(batches.len(), 1);
+    assert_eq!(batches[0].len(), 2);
+    assert!(batches[0].iter().any(|id| id == "bound"));
+    assert!(batches[0].iter().any(|id| id == "other"));
+    let apps = page["apps"].as_array().unwrap();
+    for (app, title) in [
+        ("one", "Thread bound"),
+        ("two", "Thread other"),
+        ("three", "Thread other"),
+    ] {
+        assert_eq!(
+            apps.iter().find(|row| row["name"] == app).unwrap()["thread_title"],
+            title
+        );
+    }
 
     for i in 0..34 {
         write_app(
@@ -1082,6 +1104,17 @@ async fn the_api_runs_over_the_web_uis_socket() {
             .iter()
             .any(|app| app["name"] == "archived-app")
     );
+    *f.title_fault.lock().unwrap() = true;
+    ws.send(send(23, "apps.list", json!({}))).await.unwrap();
+    let failed_titles = response(&mut ws, 23).await["result"].clone();
+    let failed_apps = failed_titles["apps"].as_array().unwrap();
+    let original_apps = first_page["apps"].as_array().unwrap();
+    assert_eq!(failed_apps.len(), original_apps.len());
+    for (actual, original) in failed_apps.iter().zip(original_apps) {
+        assert_eq!(actual["name"], original["name"]);
+        assert!(actual.get("thread_title").is_none());
+    }
+    assert_eq!(failed_titles["next_cursor"], opaque);
     ws.send(send(22, "apps.list", json!({"cursor":opaque})))
         .await
         .unwrap();
@@ -1095,6 +1128,14 @@ async fn the_api_runs_over_the_web_uis_socket() {
     assert!(later.contains(&"one"));
     assert!(later.contains(&"two"));
     assert!(!later.contains(&"archived-app"));
+    assert!(
+        second_page["apps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|app| app.get("thread_title").is_none())
+    );
+    *f.title_fault.lock().unwrap() = false;
 
     ws.send(send(2, "apps.open", json!({"name":"one"})))
         .await
