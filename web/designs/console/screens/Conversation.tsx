@@ -39,7 +39,7 @@ import { CopyButton } from "../system/components/CopyButton";
 import { Composer } from "../system/components/Composer";
 import { ContextRing } from "../system/components/ContextRing";
 import { DataTable } from "../system/components/DataTable";
-import { Section } from "../system/components/Section";
+import { Section, SectionRow } from "../system/components/Section";
 import { ModelPicker } from "../system/components/ModelPicker";
 import { LoadingRows } from "../system/components/LoadingRows";
 import { EmptyState } from "../system/components/EmptyState";
@@ -685,11 +685,11 @@ function PanelPossessions({ model, platform }: { model: AppModel; platform: Retu
       resource={{ value: state.loaded ? state.items : undefined, loading: state.loading, error: state.error }} disconnected={model.connection.value !== "connected"}
       partial={state.cursor !== undefined} loadingLabel={t("panel.attachmentsLoading")} unavailableLabel={t("panel.attachmentsFailed")} refreshFailedLabel={t("activity.refreshFailed")}
       emptyLabel={<EmptyState compact role="empty.panelAttachments" title={t("panel.empty.attachments")} body={t("panel.empty.attachmentsBody")} />}>
-      {state.items.map(row => <ListRow card key={row.attachment_id} id={row.attachment_id}
+      {state.items.map(row => <SectionRow key={row.attachment_id}><ListRow card id={row.attachment_id}
         title={row.path.split(/[\\/]/).filter(Boolean).at(-1) ?? row.path} icon="panel.attachment"
         subtitle={t(row.kind === "image" ? "panel.attachmentImage" : "panel.attachmentFile")}
         selected={model.panelOpener.value.possessions?.id === row.attachment_id}
-        onSelect={opener => model.openInPanel({ kind: "attachment", id: row.attachment_id }, panelFocusReturn(opener), true)} />)}
+        onSelect={opener => model.openInPanel({ kind: "attachment", id: row.attachment_id }, panelFocusReturn(opener), true)} /></SectionRow>)}
       {state.loadingMore ? <p role="status">{t("panel.attachmentsLoading")}</p> : null}
       {state.cursor !== undefined ? <Button disabled={state.loadingMore} onClick={() => model.attachmentSection.more()}>{t("panel.attachmentsMore")}</Button> : null}
     </PanelSection> : null}
@@ -738,8 +738,8 @@ function ContextCommands({ model }: { model: AppModel }) {
     resource={{ value: state.loaded ? state.items : undefined, loading: state.loading, error: state.error }} disconnected={disconnected}
     partial={state.cursor !== undefined}
     loadingLabel={t("common.loading")} emptyLabel={t("contextCommands.empty")} unavailableLabel={t(disconnected ? "contextCommands.listUnavailable" : "activity.listReadFailed")} refreshFailedLabel={t("activity.refreshFailed")}>
-    {state.items.map(row => <ListRow card key={row.name} id={row.name} title={row.name}
-      onSelect={opener => model.openInPanel({ kind: "context-command", id: row.name }, panelFocusReturn(opener), true)} />)}
+    {state.items.map(row => <SectionRow key={row.name}><ListRow card id={row.name} title={row.name}
+      onSelect={opener => model.openInPanel({ kind: "context-command", id: row.name }, panelFocusReturn(opener), true)} /></SectionRow>)}
     {state.loadingMore ? <p role="status">{t("common.loading")}</p> : null}
     {state.cursor !== undefined ? <Button disabled={state.loadingMore} onClick={() => model.contextCommands.more()}>{t("contextCommands.more")}</Button> : null}
   </PanelSection>;
@@ -779,13 +779,13 @@ function PanelActivity({ model, visible }: { model: AppModel; visible: boolean }
         const shellRunning = shell?.state === "running";
         // Only Core's typed foreground fact on a running shell; absent or null shows no word.
         const placement = shellRunning && typeof shell?.foreground === "boolean" ? shell.foreground ? "foreground" : "background" : undefined;
-        return <ListRow card key={row.id} id={row.id} title={label} stacked={shellRunning} command={command?.trim() !== label ? command : undefined}
+        return <SectionRow key={row.id}><ListRow card id={row.id} title={label} stacked={shellRunning} command={command?.trim() !== label ? command : undefined}
           subtitle={panelSubtitle(model, section.kind === "step" ? [] : [state], visible ? row.startedAt : undefined)} icon={section.icon}
           selected={selected?.kind === section.kind && selected.id === row.id}
           onSelect={opener => model.openInPanel({ kind: section.kind, id: row.id }, panelFocusReturn(opener), true)} menuLabel={t("panel.rowActions")}
           actions={section.kind === "message" ? [panelCancel(model, row.id)] : shellRunning ? shellActionEntries(model, row.id, command ?? row.label, requestStop) : undefined} error={panelOperationError(model, row.id)}>
           {placement ? <StatusMark shell status="running" label={t(`work.${placement}`)} /> : null}
-        </ListRow>;
+        </ListRow></SectionRow>;
       })}</PanelSection>;
     })}
     {runStopConfirm ? <WorkSheet open role="alertdialog" dismissOnOutside={false} focusCloseOnOpen footerActions={<Button variant="stop-confirm" onClick={() => { const { runId } = runStopConfirm; setRunStopConfirm(undefined); void model.stopRun(runId); }}>{t("action.stopEverything")}</Button>} title={t("action.stopEverything")} closeLabel={t("thread.deleteCancel")} describedBy="run-stop-description" onClose={() => setRunStopConfirm(undefined)} getReturnFocusTarget={() => runStopConfirm?.opener}>
@@ -819,9 +819,9 @@ function PanelReplies({ model, side, visible }: { model: AppModel; visible: bool
       const target = peer && peer !== model.selectedId.value ? formatRoute({ view: "conversation", threadId: peer }) : undefined;
       const actions = [...(target ? [{ key: "open", icon: "nav.conversation" as const, label: t("panel.openThread"), href: target }] : []),
         ...(side === "asked_by" ? [panelCancel(model, reply.message_id, "reply")] : [])];
-      return <ListRow card key={reply.message_id} id={reply.message_id} title={[party, reply.excerpt || t("work.textUnavailable")].filter(Boolean).join(" · ")}
+      return <SectionRow key={reply.message_id}><ListRow card id={reply.message_id} title={[party, reply.excerpt || t("work.textUnavailable")].filter(Boolean).join(" · ")}
         subtitle={panelSubtitle(model, [], visible ? reply.created_at : undefined, [askedBack?.some(duty => duty.message_id === reply.message_id) ? t("convo.relation.awaiting_own_ask") : undefined])} waiting={side === "asked_by" && human} selected={model.panelOpener.value[tab]?.id === reply.message_id}
-        menuLabel={t("panel.rowActions")} actions={actions} error={panelOperationError(model, reply.message_id)} onSelect={opener => model.openInPanel({ kind: "reply", id: reply.message_id, replySide: side }, panelFocusReturn(opener), true)} />;
+        menuLabel={t("panel.rowActions")} actions={actions} error={panelOperationError(model, reply.message_id)} onSelect={opener => model.openInPanel({ kind: "reply", id: reply.message_id, replySide: side }, panelFocusReturn(opener), true)} /></SectionRow>;
     })}
     {page.loadingMore ? <p role="status">{t("common.loading")}</p> : null}
     {page.cursor ? <Button disabled={page.loadingMore} onClick={() => model.replyPages.more(side)}>{t("panel.attachmentsMore")}</Button> : null}
