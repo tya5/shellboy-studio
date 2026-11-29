@@ -872,11 +872,19 @@ describe("Recorded usage (#118)", () => {
         return group;
       };
       const showsValue = (name: string, value: string) => [...card(name).querySelectorAll("*")].some(node => text(node) === value);
-      for (const [name, value] of Object.entries(values)) expect(showsValue(name, value), name).toBe(false);
+      const unreported = r.model.t.value("analytics.noValue");
+      for (const [name, value] of Object.entries(values)) {
+        expect(card(name).getAttribute("aria-busy"), name).toBe("true");
+        expect(showsValue(name, value), name).toBe(false);
+        expect(showsValue(name, unreported), name).toBe(false);
+      }
       const reply = orig(held!);
       if (!reply?.ok) throw Error("Expected the final usage page");
       await act(async () => { r.t.ok(held!.id, reply.result); await settle(r.t, r.db); });
-      for (const [name, value] of Object.entries(values)) expect(showsValue(name, value), name).toBe(true);
+      for (const [name, value] of Object.entries(values)) {
+        expect(card(name).getAttribute("aria-busy"), name).not.toBe("true");
+        expect(showsValue(name, value), name).toBe(true);
+      }
       const details = [...el.querySelectorAll("summary")].find(control => text(control) === "Details")!;
       expect(details).toBeDefined();
       expect(details.parentElement?.matches("[open]")).toBe(false);
