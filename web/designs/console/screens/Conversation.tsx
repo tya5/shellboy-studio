@@ -198,16 +198,18 @@ export function SavedConversationItems({ model, projection: suppliedProjection, 
     const status = toolGroupStatus(steps, !unknown);
     const stateLabel = status ? activityStatusLabel(t, status) : group.executionIds.length || group.unknownToolCount ? t("common.notReadable") : undefined;
     const reasons = [...new Set((groupProjection.itemsByGroup.get(groupKey) ?? []).flatMap(item => item.source.kind === "unavailable" && item.source.reason ? [item.source.reason] : []))];
+    const partial = group.continuationBefore !== "closed" || group.continuationAfter !== "closed";
     const categoryLabel = [...(["Tools","Reasoning","Notifications","Problems"] as const).flatMap(category=>{
       const n=group.categoryCounts?.[category] ?? 0;
       if(!n)return [];
-      const title=category==="Tools"?t(n === 1 ? "tools.countOne" : "tools.count", { n }):t(`work.category.${category}`,{n});
-      return [title+(category==="Tools"&&failures?` (${t("work.failedCount",{n:failures})})`:"")];
+      const count = partial ? `${n}+` : n;
+      const title=category==="Tools"?t(n === 1 && !partial ? "tools.countOne" : "tools.count", { n: count }):t(`work.category.${category}`,{n:count});
+      return [title+(category==="Tools"&&failures?` (${t("work.failedCount",{n:partial ? `${failures}+` : failures})})`:"")];
     }), ...(active?[t("status.running")]:[])].join(" · ");
     const actualMemberCount = group.memberKeys.length;
     const first = planByKey.get(group.firstMemberKey)?.item;
     const headingAnchor = window?.headingVisible && !groupOpen.get(group.key) ? first : undefined;
-    const label = categoryLabel || (actualMemberCount ? String(actualMemberCount) : t("work.textUnavailable"));
+    const label = categoryLabel || (actualMemberCount ? `${actualMemberCount}${partial ? "+" : ""}` : t("work.textUnavailable"));
     return <Disclosure class="step step-group" open={groupOpen.get(group.key) ?? opened(group)} data-windowed-work={window ? "" : undefined} data-work-group={group.key} data-key={group.key} data-heading-anchor-key={group.firstMemberKey} data-heading-member-keys={JSON.stringify(group.memberKeys)} onToggle={event => {
       const open = event.currentTarget.open;
       setOpenMemberships(previous => {
@@ -233,7 +235,8 @@ export function SavedConversationItems({ model, projection: suppliedProjection, 
     const members = groupProjection.itemsByGroup.get(groupKey) ?? [];
     const missingExecution = members.some(item => item.source.kind !== "tool" || !(item.source.executionIds?.length || item.source.executionId)) || steps.length !== summary.executionIds.length;
     const status = toolGroupStatus(steps, !missingExecution);
-    const label = [t(summary.memberKeys.length === 1 ? "tools.countOne" : "tools.count", { n: summary.memberKeys.length }), ...(missingExecution ? [t("work.textUnavailable")] : []), ...((summary.continuationBefore !== "closed" || summary.continuationAfter !== "closed") ? [t("work.partial")] : []), ...(nonzero ? [t("tools.nonzero", { n: nonzero })] : []), ...(active ? [t("tools.active", { command: toolLabel(active.description, active.command) })] : [])].join(" · ");
+    const partial = summary.continuationBefore !== "closed" || summary.continuationAfter !== "closed";
+    const label = [t(summary.memberKeys.length === 1 && !partial ? "tools.countOne" : "tools.count", { n: partial ? `${summary.memberKeys.length}+` : summary.memberKeys.length }), ...(missingExecution ? [t("work.textUnavailable")] : []), ...(nonzero ? [t("tools.nonzero", { n: partial ? `${nonzero}+` : nonzero })] : []), ...(active ? [t("tools.active", { command: toolLabel(active.description, active.command) })] : [])].join(" · ");
     return <section class="steps"><StepRow group open={opened(summary)} command={label} status={status ? <StatusMark shell status={status} label={activityStatusLabel(t, status)} /> : <span class="muted caption">{t("work.textUnavailable")}</span>} onToggle={open => {
       setOpenMemberships(previous => {
         const next = new Map([...previous].filter(([key]) => memberships.has(key)));
@@ -264,7 +267,7 @@ export function SavedConversationItems({ model, projection: suppliedProjection, 
         if (nodeAuthoritative && body?.text !== undefined && item.source.kind === "text" && item.source.itemIdentity !== firstProseItem) return null;
         const speaker = speakerOf(node);
         const savedLimit = item.source.kind === "text" ? outputLimitNoticeFacts(undefined, workDisplayMetadata(item)?.outputLimit) : undefined;
-        return <><ProjectedMessage model={model} relationship={messageRelationship(node.provenance?.message,node.node_id)} authorizedText={displayText ?? ""} bodyPartial={item.source.kind === "text" && item.source.textComplete === false} bodyUnavailable={!nodeAuthoritative && item.source.kind === "text" && item.source.textComplete === false} nodeAuthoritative={nodeAuthoritative} row={{ type: "message", id: node.node_id!, itemIdentity: nodeAuthoritative ? undefined : item.source.kind === "text" ? item.source.itemIdentity : undefined, speaker, text: displayText ?? "", truncated: false, at: node.provenance?.created_at }} />{savedLimit ? <OutputLimitNotice model={model} fact={savedLimit} openThreadSettings={openThreadSettings} /> : null}{(item.source.kind === "text" || item.source.kind === "user" || item.source.kind === "summary") && (displayEntry?.body.kind === "preview" || displayEntry?.body.kind === "typed-partial") && body?.text === undefined ? <div class="caption muted" data-item-partial="">{t("work.partial")}</div> : null}</>;
+        return <><ProjectedMessage model={model} relationship={messageRelationship(node.provenance?.message,node.node_id)} authorizedText={displayText ?? ""} bodyPartial={item.source.kind === "text" && item.source.textComplete === false} bodyUnavailable={!nodeAuthoritative && item.source.kind === "text" && item.source.textComplete === false} nodeAuthoritative={nodeAuthoritative} row={{ type: "message", id: node.node_id!, itemIdentity: nodeAuthoritative ? undefined : item.source.kind === "text" ? item.source.itemIdentity : undefined, speaker, text: displayText ?? "", truncated: false, at: node.provenance?.created_at }} />{savedLimit ? <OutputLimitNotice model={model} fact={savedLimit} openThreadSettings={openThreadSettings} /> : null}{(item.source.kind === "text" || item.source.kind === "user" || item.source.kind === "summary") && (displayEntry?.body.kind === "preview" || displayEntry?.body.kind === "typed-partial") && body?.text === undefined ? <div class="caption muted" data-item-partial="">{t("history.partialMessage")}</div> : null}</>;
       }
       if (item.source.kind === "tool") {
         const ids = item.source.executionIds ?? (item.source.executionId ? [item.source.executionId] : []);
@@ -784,7 +787,6 @@ function PanelActivity({ model, visible }: { model: AppModel; visible: boolean }
         </ListRow>;
       })}</PanelSection>;
     })}
-    {work.partial ? <div class="caption muted">{t("work.partial")}</div> : null}
     {runStopConfirm ? <WorkSheet open role="alertdialog" dismissOnOutside={false} focusCloseOnOpen title={t("action.stopEverything")} closeLabel={t("thread.deleteCancel")} describedBy="run-stop-description" onClose={() => setRunStopConfirm(undefined)} getReturnFocusTarget={() => runStopConfirm?.opener}>
       <div class="shell-stop-confirmation"><p id="run-stop-description">{t("action.stopEverythingDescription")}</p><Button variant="stop" onClick={() => { const { runId } = runStopConfirm!; setRunStopConfirm(undefined); void model.stopRun(runId); }}>{t("action.stopEverything")}</Button></div>
     </WorkSheet> : null}

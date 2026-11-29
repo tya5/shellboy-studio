@@ -11,7 +11,7 @@ export function PanelSection({ label, count, action, description, resource, part
   const status = !partial && resource?.value === undefined && resource?.loading ? loadingLabel
     : unavailable ? unavailableLabel : undefined;
   return <Layout>
-    <ListDivider label={label} count={count} action={action} description={description} />
+    <ListDivider label={label} count={partial && count !== undefined ? `${count}+` : count} action={action} description={description} />
     {status ? <p class="caption muted" role="status">{status}</p> : null}
     {children}
     {!count && !partial && resource?.value !== undefined && !unavailable ? <p class="caption muted">{emptyLabel}</p> : null}

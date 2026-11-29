@@ -18,7 +18,7 @@ const layoutCss=readFileSync('designs/console/system/layout.css','utf8').replace
 /** layout.css as a browser applies it in a container of `width`; happy-dom does not evaluate container queries. */
 const activityPanel = (host: HTMLElement) => host.querySelector('[data-panel-list="work"]')!;
 const activityHeadings = (host: HTMLElement) => [...activityPanel(host).querySelectorAll('h3')];
-const groupLabel = (heading: HTMLElement) => heading.textContent?.trim().replace(/\s*\d+$/, '') ?? '';
+const groupLabel = (heading: HTMLElement) => heading.textContent?.trim().replace(/\s*\d+\+?$/, '') ?? '';
 const activityGroup = (host: HTMLElement, heading: string) => {
  const group = activityHeadings(host).find(node => groupLabel(node) === heading)?.closest('section');
  if (!group) throw new Error(`Missing Activity group: ${heading}`);
@@ -464,7 +464,7 @@ describe('right panel purpose',()=>{
    // settled, complete, empty: None
    await act(async()=>{hint();await settle(f.t,f.db);});
    expect(emptyLines()).toEqual(none);
-   expect(activity()).not.toContain(t('work.partial'));
+   expect(activity()).not.toContain("More work may exist; counts are lower bounds.");
    expect(activity()).not.toContain(t('work.stale'));
    // refresh in flight over the snapshot: unchanged
    await act(async()=>{hint();});
@@ -477,12 +477,13 @@ describe('right panel purpose',()=>{
    f.db.answer=call=>call.command==='status'?{ok:false,code:'internal',message:refreshMessage}:realAnswer(call);
    await act(async()=>{await settle(f.t,f.db);});
    expectWorkFailure(refreshMessage,true);
-   // partial: rows are all elsewhere, the partial note shows, never None
+   // partial: rows are all elsewhere, the count has a +, never None
    f.db.answer=realAnswer;
    f.db.work.lead=Array.from({length:201},(_,i)=>({kind:'shell',id:`other-${i}`,thread_id:'lead',execution_id:`other-${i}`,run_id:'other-run',state:'running'}));
    await act(async()=>{hint();await settle(f.t,f.db);});
    expect(emptyLines()).toEqual(quiet);
-   expect(activity()).toContain(t('work.partial'));
+   expect(activityHeadings(f.host).map(heading => heading.textContent)).toContain(`${t("work.running")}0+`);
+   expect(activity()).not.toContain("More work may exist; counts are lower bounds.");
    expect(activity()).not.toContain(t('work.stale'));
   } finally {f.model.dispose();f.data.stop();}
  });
