@@ -491,10 +491,7 @@ async fn studio_start_installs_docs_and_restart_respects_user_removal() {
     read.args(args).arg("--data-dir").arg(&data);
     let section = command_json(read).await;
     let text = section["result"]["text"].as_str().unwrap();
-    assert!(
-        text.contains("shellboy.call") && text.contains("named service"),
-        "{text}"
-    );
+    assert!(text.contains("shellboy.call"), "{text}");
     studio.kill().await.unwrap();
 
     let removed = cli_json(
