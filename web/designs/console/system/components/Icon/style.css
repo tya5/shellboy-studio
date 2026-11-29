@@ -1,3 +1,7 @@
 .i{width:var(--size-icon);height:var(--size-icon);flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .i.icon-small{width:var(--size-icon-small);height:var(--size-icon-small)}
 .i.icon-menu{width:var(--size-icon-menu);height:var(--size-icon-menu)}
+
+.panel-tabs-row .panel-tab-label,.side .nav-item > .nav-label {
+  text-box:trim-both cap alphabetic;
+}
