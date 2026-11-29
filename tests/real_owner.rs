@@ -1522,14 +1522,14 @@ async fn fresh_websocket_write_uses_the_new_epoch_on_the_same_running_owner() {
     )
     .await
     .unwrap();
-    let rolled_error = rolled.error.unwrap();
     assert_eq!(
-        rolled_error
-            .details
+        rolled
+            .error
             .as_ref()
+            .and_then(|error| error.details.as_ref())
             .and_then(|details| details.get("reason")),
         Some(&json!("operation_epoch_rolled")),
-        "unexpected epoch-pressure refusal: {rolled_error:?}"
+        "unexpected epoch-pressure response: {rolled:#?}"
     );
     core.db
         .call(move |db| Ok(pressure.clear(db)?))
