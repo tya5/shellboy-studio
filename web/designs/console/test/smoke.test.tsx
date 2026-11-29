@@ -1742,7 +1742,7 @@ describe("Apps", () => {
     const hint = () => t.push({ t: "changed", thread_ids: ["outside-b"], list: true, config_changed: false });
     await act(async () => { hint(); await settle(t, db); });
     expect(links()).toEqual(["#/apps/b", "#/apps/a"]);
-    expect(text(el)).toContain("Catalogue unavailable");
+    expect(text(el)).toContain("Could not refresh");
     expect(showsMore()).toBeUndefined();
     refuseReplacement = false;
     await act(async () => { hint(); await settle(t, db); });

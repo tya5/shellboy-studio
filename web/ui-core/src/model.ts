@@ -1483,7 +1483,7 @@ export class AppModel {
     let reading = false, again = false;
     const usage = signal<UsageFacts | undefined>(undefined);
     const compactions = signal<readonly CompactionEvent[] | undefined>(undefined);
-    const status = signal({ loading: true, usageFailed: false, compactionsFailed: false });
+    const status = signal({ loading: true, usageLoaded: false, usageFailed: false, compactionsFailed: false });
     const refresh = async () => {
       if (reading) { again = true; return; }
       reading = true;
@@ -1495,10 +1495,11 @@ export class AppModel {
         ]);
         if (cancel.cancelled) return;
         batch(() => {
-          usage.value = totals.ok && totals.value.thread_id === threadId ? usageFacts(totals.value) : undefined;
-          status.value = { loading: false, usageFailed: !totals.ok, compactionsFailed: !recent.ok };
-          compactions.value = recent.ok && Array.isArray(recent.value.items)
-            ? recent.value.items.slice(0, 3).flatMap(item => readCompactionEvent(item) ?? []) : undefined;
+          const validTotals = totals.ok && totals.value.thread_id === threadId;
+          const validRecent = recent.ok && Array.isArray(recent.value.items);
+          if (validTotals) usage.value = usageFacts(totals.value);
+          if (validRecent) compactions.value = recent.value.items.slice(0, 3).flatMap(item => readCompactionEvent(item) ?? []);
+          status.value = { loading: false, usageLoaded: status.peek().usageLoaded || validTotals, usageFailed: !validTotals, compactionsFailed: !validRecent };
         });
       } while (again);
       reading = false;

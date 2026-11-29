@@ -6,7 +6,7 @@ import type { Page } from "./protocol";
 import type { Outcome, OpError } from "./errors";
 
 type Load<T, H> = (cursor: string | undefined, cancel: Cancel, lease: ReadLease) => Promise<Outcome<{ page: Page<T>; header?: H }>>;
-type Section<T, H> = { items: readonly T[]; header?: H; cursor?: string; loading: boolean; loadingMore?: boolean; error?: OpError; stale?: boolean; complete?: boolean; loaded?: boolean };
+type Section<T, H> = { items: readonly T[]; header?: H; cursor?: string; loading: boolean; loadingMore?: boolean; error?: OpError; complete?: boolean; loaded?: boolean };
 /** A Thread ID (its hints), or a caller-owned hint source for a list that spans Threads. */
 export type HintSource = string | ((notify: () => void) => Handle);
 
@@ -22,11 +22,7 @@ export class PageRun<T, H = never> {
     this.close();
     const notify = () => {
       if (this.session !== session) return;
-      if (session.read) {
-        session.queued = true;
-        const state = this.stateSignal.peek();
-        if (state.loaded) this.stateSignal.value = { ...state, stale: true };
-      }
+      if (session.read) session.queued = true;
       else void this.read();
     };
     const watch = typeof hints === "string" ? this.data.watchHints(hints, notify) : hints(notify);
@@ -49,8 +45,8 @@ export class PageRun<T, H = never> {
 
   /** Append the next page; resolves when that read settles. */
   more(): Promise<void> {
-    const { cursor, loading } = this.stateSignal.peek();
-    return cursor !== undefined && !loading ? this.read(cursor) : Promise.resolve();
+    const { cursor } = this.stateSignal.peek();
+    return cursor !== undefined && this.session && !this.session.read ? this.read(cursor) : Promise.resolve();
   }
 
   private async read(appendCursor?: string): Promise<void> {
@@ -62,8 +58,8 @@ export class PageRun<T, H = never> {
     const lease = new ReadLease();
     const off = cancel.add(() => lease.close());
     const previous = this.stateSignal.peek();
-    this.stateSignal.value = { ...previous, loading: true,
-      loadingMore: appendCursor !== undefined, stale: previous.stale || (appendCursor === undefined && previous.loaded), error: undefined };
+    // Transport activity can gate operations, but must never mark the display stale.
+    this.stateSignal.value = { ...previous, loading: true, loadingMore: appendCursor !== undefined };
     const current = () => this.session === session && session.read === cancel && this.data.owner.peek() === session.owner;
     const items = appendCursor === undefined ? [] : [...previous.items];
     const ids = new Set(items.map(this.key));
@@ -74,7 +70,7 @@ export class PageRun<T, H = never> {
     const pages = appendCursor === undefined ? session.pages : 1;
     const fail = (error: OpError, invalidateCursor: boolean) => {
       session.read = undefined;
-      this.stateSignal.value = { ...previous, cursor: invalidateCursor ? undefined : previous.cursor, complete: false, loading: false, loadingMore: false, stale: this.stateSignal.peek().stale, error };
+      this.stateSignal.value = { ...previous, cursor: invalidateCursor ? undefined : previous.cursor, complete: false, loading: false, loadingMore: false, error };
       lease.close();
     };
     try {
@@ -84,7 +80,7 @@ export class PageRun<T, H = never> {
         if (!current()) return;
         if (!result.ok) {
           // A cancelled read is not a failure: keep what was shown, as it was.
-          if (result.error.kind === "cancelled") { session.read = undefined; this.stateSignal.value = { ...previous, stale: this.stateSignal.peek().stale, loading: false, loadingMore: false }; lease.close(); return; }
+          if (result.error.kind === "cancelled") { session.read = undefined; this.stateSignal.value = { ...previous, loading: false, loadingMore: false }; lease.close(); return; }
           // Only Core can invalidate the continuation of the retained cut.
           const expired = result.error.kind === "owner" && result.error.code === "cursor_expired";
           fail(result.error, expired);
@@ -104,7 +100,7 @@ export class PageRun<T, H = never> {
       session.pages = appendCursor === undefined ? readPages : session.pages + readPages;
       const replaced = appendCursor === undefined ? session.displayed.splice(0) : [];
       session.displayed.push(lease);
-      this.stateSignal.value = { items, header, loading: false, loadingMore: false, loaded: true, stale: session.queued || (appendCursor !== undefined && previous.stale), cursor, complete: cursor === undefined };
+      this.stateSignal.value = { items, header, loading: false, loadingMore: false, loaded: true, cursor, complete: cursor === undefined };
       for (const old of replaced) old.close();
     } finally {
       off();

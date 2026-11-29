@@ -47,9 +47,8 @@ export function Inbox({ model }: { model: AppModel }) {
           return <QuestionItem key={p.id} title={title} age={clockAge(model.now, p.askedAt)} question={p.question} current={p.id === current?.id} onClick={() => setPicked(p.id)} />;
         })}
         {model.pending.loading?.value && !model.pending.loaded?.value || model.pending.loadingMore?.value ? <p class="muted caption" role="status">{t("common.loading")}</p> : null}
-        {model.pending.stale?.value ? <p class="muted caption">{t("work.stale")}</p> : null}
-        {model.pending.error?.value ? <p role="alert">{errorMessage(model.pending.error.value)}</p> : null}
-        {model.pending.hasMore?.value ? <Button variant="ghost" disabled={model.pending.loading?.value} onClick={() => void model.pending.more?.()}>{t("inbox.more")}</Button> : null}
+        {model.pending.error?.value ? <p role="alert">{model.pending.loaded?.value ? t("activity.refreshFailed") : errorMessage(model.pending.error.value)}</p> : null}
+        {model.pending.hasMore?.value ? <Button variant="ghost" disabled={model.pending.loadingMore?.value} onClick={() => void model.pending.more?.()}>{t("inbox.more")}</Button> : null}
         {others.length > 0 ? (
           <div class="other">
             <h2 class="group-label">{t("inbox.other")}</h2>
@@ -92,7 +91,7 @@ export function Inbox({ model }: { model: AppModel }) {
               </a>
             </>}
           />
-        ) : held.length || model.pending.error?.value || (model.pending.loading?.value && !model.pending.loaded?.value) || model.pending.stale?.value ? null : (
+        ) : held.length || (!model.pending.loaded?.value && (model.pending.error?.value || model.pending.loading?.value || model.pending.stale?.value)) ? null : (
           <EmptyState role="empty.inbox" title={t("inbox.emptyTitle")} body={t("inbox.emptyBody")} />
         )}
       </div>

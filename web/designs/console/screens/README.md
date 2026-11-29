@@ -84,3 +84,19 @@ Search and filter controls sit above the `.side-list`. Filters include Awaiting 
 and, when supported, directory and tag choices; active filters appear as removable
 chips. Awaiting you flattens the list and hides Pinned and Archived bands while it
 is active. Pinned and All start expanded; Archived starts collapsed.
+
+### PanelSection read states (#202)
+
+Use `PanelSection` for a titled Activity list. Pass the read resource (`value`,
+`loading`, `error`) and the actual connection state. The section chooses the notice:
+
+- First load: no value yet; show loading while the read runs.
+- Value: show the settled rows and count.
+- Empty: show the empty line only for a settled, complete empty result.
+- Refresh in flight: keep the last display, including its count, empty line, or
+  prior failure notice. PageRun retains the last result and error during a replacement read. Freshness flags must not drive captions or hide content.
+- Refresh failed or disconnected: show the failure beside the kept result,
+  including a kept empty line. Without a prior result, show only the read failure.
+
+An explicit Show more operation has its own pending state. Read identity, mutation
+fences, and continuation validity are not display states.

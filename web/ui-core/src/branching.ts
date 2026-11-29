@@ -368,7 +368,7 @@ export class Branches {
     this.cancel.cancel();
     if (generation !== this.familyGeneration) return;
     const had = this.state.peek();
-    this.state.value = { threadId, loading: true, family: had.threadId === threadId ? had.family : undefined, error: undefined };
+    this.state.value = { threadId, loading: true, family: had.threadId === threadId ? had.family : undefined, error: had.threadId === threadId ? had.error : undefined };
     if (generation !== this.familyGeneration) return;
     if (had.threadId !== threadId) this.clearActions();
     if (generation !== this.familyGeneration) return;
