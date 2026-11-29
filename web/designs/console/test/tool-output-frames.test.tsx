@@ -77,7 +77,7 @@ async function toolFixture(state?: string, abbreviated = false, phone = false, c
   return { ...r, host, group, expand };
 }
 
-it.each([['stopped', 'Stopped'], [undefined, "Owner doesn't report this"]] as const)('reports a collapsed tool group with %s state without claiming completion', async (state, label) => {
+it.each([['stopped', 'Stopped'], [undefined, "Not available"]] as const)('reports a collapsed tool group with %s state without claiming completion', async (state, label) => {
   const { group } = await toolFixture(state);
   expect(group.open).toBe(false);
   const heading = group.querySelector('summary')!;

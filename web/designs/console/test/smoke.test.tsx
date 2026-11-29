@@ -698,6 +698,7 @@ describe("Awaiting you", () => {
     expect(text(el)).toContain("Nothing is waiting for you");
     expect(el.querySelector(".count")).toBeNull();
     expect(text(el)).toContain("Other activity");
+    expect(text(el).split("Other activity").at(-1)).toContain("No activity");
   });
   it("renders synthetic legacy 17+ without fabricating an oldest age", async () => {
     const pending = fixturePendingAdapter([{ id: "legacy", threadId: "lead", question: "Synthetic legacy question", askedAt: undefined }]);
@@ -1525,7 +1526,8 @@ describe("Settings controls previously colocated with Threads", () => {
       await settle(made.t, made.db);
     });
     expect(text(el)).toContain("this Shellboy (v0.10.0) has no operation for it");
-    expect(text(el)).toContain("Owner doesn't report this");
+    expect(text(el)).toContain("Settings are not available here.");
+    expect(text(el)).not.toContain("Logical warning");
     expect(el.querySelector(".subview-main input")).toBeNull();
   });
 

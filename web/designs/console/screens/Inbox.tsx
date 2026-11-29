@@ -55,7 +55,7 @@ export function Inbox({ model }: { model: AppModel }) {
             <h2 class="group-label">{t("inbox.other")}</h2>
             {others.map((k) => (
               <div key={k}>
-                <StatusMark status={k} label={statusLabel(t, k)} />
+                <StatusMark status={k} label={statusLabel(t, k)} idleWord />
                 <span class="mono">{counts[k]}</span>
               </div>
             ))}

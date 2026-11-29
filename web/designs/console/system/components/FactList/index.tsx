@@ -13,7 +13,8 @@ export interface Fact {
   control?: ComponentChildren;
 }
 
-export function FactList({ facts, missing }: { facts: Fact[]; missing: string }) {
+export function FactList({ facts, missing, unavailable }: { facts: Fact[]; missing: string; unavailable?: string }) {
+  if (unavailable && facts.every(f => f.value === undefined && !f.control)) return <p class="muted caption">{unavailable}</p>;
   return (
     <dl class="fact-list-root">
       {facts.map((f) => (

@@ -81,6 +81,10 @@ const { model, t, db } = await fixtureModel({ ...fixtureOptions, ...(params.get(
   }
   if (ownSendFixture) { db.history.lead = []; return; }
   if (panelTabsFixture) db.replies = [];
+  const answer = db.answer.bind(db);
+  db.answer = call => call.command === 'context.list' || call.command === 'service.list' || call.command === 'schedule.list'
+    ? { ok: true, result: { thread_id: (call.args as { thread_id: string }).thread_id, items: [], next_cursor: null } }
+    : answer(call);
   if (params.get('view') === 'sidebar') {
     db.threads = {
       lead: summary('lead', {title:'Leader',cwd:'/fixture/work',activity:'tools',tags:['pin']}),

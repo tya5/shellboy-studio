@@ -270,7 +270,7 @@ describe('right panel purpose',()=>{
    await pump(()=>f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false}));
    expect(detail()?.textContent).toContain(t('contextCommands.unavailable'));
    await pump(()=>panel().querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
-   expect(group().textContent).toContain(t('schedule.none'));
+   expect(group().textContent).toContain(t('contextCommands.empty'));
   } finally { f.model.dispose();f.data.stop();vi.unstubAllGlobals(); }
  });
 
@@ -310,18 +310,18 @@ describe('right panel purpose',()=>{
     expect(status()).toContain(t('work.stale'));
     expect(group().textContent).toContain('Saved notes');
    } else {
-    expect(group().textContent).not.toContain(t('schedule.none'));
+    expect(group().textContent).not.toContain(t('contextCommands.empty'));
     const more = [...group().querySelectorAll('button')].find(button => button.textContent === t('contextCommands.more'))!;
     await pump(() => more.click());
     expect(status()).toBe(t('common.loading'));
     await pump(() => f.t.ownerError(nextRead().id, 'internal', 'Page failed'));
     expect(status()).toContain('Page failed');
-    expect(group().textContent).not.toContain(t('schedule.none'));
+    expect(group().textContent).not.toContain(t('contextCommands.empty'));
     await pump(() => more.click());
    }
-   expect(group().textContent).not.toContain(t('schedule.none'));
+   expect(group().textContent).not.toContain(t('contextCommands.empty'));
    await pump(() => f.t.okRaw(nextRead().id, {thread_id:'lead',items:[],next_cursor:null}));
-   expect(group().textContent).toContain(t('schedule.none'));
+   expect(group().textContent).toContain(t('contextCommands.empty'));
   } finally { f.model.dispose(); f.data.stop(); vi.unstubAllGlobals(); }
  });
 
@@ -364,7 +364,7 @@ describe('right panel purpose',()=>{
    ] as const) {
     const group = activityGroup(f.host, heading);
     if (populated) expect(group.querySelector(row)?.textContent?.trim()).toBeTruthy();
-    else expect(group.textContent).toContain(t('schedule.none'));
+    else expect(group.textContent).toContain(t(heading === t('service.heading') ? 'service.empty' : heading === t('schedule.heading') ? 'schedule.empty' : heading === t('contextCommands.heading') ? 'contextCommands.empty' : 'schedule.none'));
    }
   } finally {f.model.dispose();f.data.stop();vi.unstubAllGlobals();}
  });
@@ -386,7 +386,7 @@ describe('right panel purpose',()=>{
   try {
    const answer=f.db.answer.bind(f.db);
    await act(async()=>{await settle(f.t,f.db);});
-   expect(statuses()).toEqual(commands.map(()=>t('schedule.stale')));
+   expect(statuses()).toEqual(commands.map(()=>t('schedule.readFailed')));
    await act(async()=>{
     void f.model.handle.peek()!.refresh();
     for(let i=0;i<10;i++) {
@@ -402,7 +402,9 @@ describe('right panel purpose',()=>{
    f.db.answer=call=>commands.includes(call.command)?{ok:true,result:{thread_id:'lead',items:[]}}:answer(call);
    await act(async()=>{await settle(f.t,f.db);});
    expect(statuses()).toEqual([undefined,undefined]);
-   for(const group of groups()) expect(group.textContent).toContain(t('schedule.none'));
+   expect(groups()[0]?.textContent).toContain(t('service.empty'));
+   expect(groups()[1]?.textContent).toContain(t('schedule.empty'));
+
   } finally {f.model.dispose();f.data.stop();vi.unstubAllGlobals();}
  });
 
