@@ -16,7 +16,6 @@ export function RollingOverview({ context }: { context: DesignContext }) {
   const { model } = context;
   const t = model.t.value;
   const rolling = model.insights.rolling;
-  const active = rolling.walk.state.value;
   const cut = rolling.displayed.value;
   if (!cut) return <Notice>{t("analytics.notRead")}</Notice>;
   const { interval, walk, selection, partial: cutIncomplete } = cut;
@@ -79,13 +78,6 @@ export function RollingOverview({ context }: { context: DesignContext }) {
       {t("analytics.compareIncomplete")}
     </Notice> : null}
     {bothComplete && !bothEmpty && [requestsDelta, inputDelta, cacheDelta].some(v => v === undefined) ? <Notice tone="wait">{t("analytics.compareLimited")}</Notice> : null}
-    {active.status === "loading" ? <Notice actions={<Button onClick={() => rolling.stop()}>{t("analytics.stop")}</Button>}>{t("analytics.walking", { n: active.coverage.windows + 1 })}</Notice> : null}
-    {active.status === "stopped" || active.status === "failed" ? <Notice tone={active.status === "failed" ? "bad" : "wait"}
-      actions={active.status === "failed" && !active.canContinue ? <Button onClick={() => rolling.retry()}>{t("analytics.retry")}</Button>
-        : active.canContinue ? <Button onClick={() => rolling.continue()}>{t("analytics.continue")}</Button> : undefined}>
-      {active.status === "failed" ? t("analytics.failed", { message: active.error?.message ?? "" }) : t("analytics.stopped", { n: active.coverage.windows })}
-    </Notice> : null}
-    {walk.status === "done" && cutIncomplete ? <Notice tone="wait">{t("usage.unfinished")}</Notice> : null}
     <Disclosure class="muted caption">
       <summary>{t("analytics.details")}</summary>
       {t("common.source", { source: "" })}<code>usage.get group_by=hour</code>

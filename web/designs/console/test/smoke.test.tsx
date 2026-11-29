@@ -943,7 +943,7 @@ describe("Recorded usage (#118)", () => {
     } finally { dispose(r); }
   });
   it("ranks a heavy Thread by the same safe lower bound it displays, with independent row actions", async () => {
-    const heavy = usageItem("heavy", { input: 18000, cached: null, output: 0, unknown: 1 });
+    const heavy = usageItem("heavy", { input: 18000, cached: null, output: 100, unknown: 1 });
     const r = await byThread([...Array.from({ length: 26 }, (_, i) => group(`thread-${i}`)), heavy]);
     try {
       const row = r.el.querySelector<HTMLTableRowElement>("tbody tr")!;
@@ -951,7 +951,7 @@ describe("Recorded usage (#118)", () => {
       const headers = [...table.querySelectorAll("thead th")].map(cell => cell.textContent ?? "");
       const effectiveIndex = headers.findIndex(label => label.includes("Effective tokens"));
       expect(effectiveIndex).toBeGreaterThanOrEqual(0);
-      expect(row.cells[effectiveIndex]?.textContent).toBe("At least 1.8k");
+      expect(row.cells[effectiveIndex]?.textContent).toBe("At least 500");
     } finally { dispose(r); }
   });
   it("labels effective usage and cache rate while By Thread is still aggregating", async () => {
@@ -989,6 +989,36 @@ describe("Recorded usage (#118)", () => {
       expect(r.t.calls("usage.get")).toHaveLength(before);
     } finally { dispose(r); }
   });
+  it("offers one current Retry and keeps the selected rolling cut", async () => {
+    let now = ANALYTICS_NOW;
+    let failed = false;
+    const reads: { since?: string; until?: string }[] = [];
+    const r = await fixtureModel({ route: "analytics", section: "overview", nowMs: () => now, configure(db) {
+      analyticsPeriodFixture(db);
+      const answer = db.answer.bind(db);
+      db.answer = call => {
+        const args = call.args as { group_by?: string; since?: string; until?: string };
+        if (call.command === "usage.get" && args.group_by === "hour" && Date.parse(args.until!) - Date.parse(args.since!) === 86_400_000) {
+          reads.push({ since: args.since, until: args.until });
+          if (!failed) { failed = true; return { ok: false, code: "cursor_expired" }; }
+        }
+        return answer(call);
+      };
+    } });
+    try {
+      const el = draw(r.model);
+      const t = r.model.t.value;
+      await act(async () => { choose(el, t("analytics.hours24"))!.click(); await settle(r.t, r.db); });
+      const buttons = [...el.querySelectorAll("button")];
+      const retry = buttons.filter(b => text(b) === t("analytics.retry") || text(b) === t("common.refresh"));
+      expect(retry.map(b => text(b))).toEqual([t("analytics.retry")]);
+      now += 3_600_000;
+      await act(async () => { retry[0]!.click(); await settle(r.t, r.db); });
+      expect(reads).toHaveLength(2);
+      expect(reads[1]).toEqual(reads[0]);
+      expect(choose(el, t("analytics.retry"))).toBeUndefined();
+    } finally { dispose(r); }
+  });
   it("shows hourly or daily known usage and keeps the same Overview totals across periods", async () => {
     const r = await fixtureModel({ route: "analytics", section: "overview", nowMs: () => ANALYTICS_NOW, configure: analyticsPeriodFixture });
     try {
@@ -999,12 +1029,19 @@ describe("Recorded usage (#118)", () => {
       const tables = () => [...el.querySelectorAll("table")];
       const table = (name: string) => tables().find(table => table.caption?.textContent === name);
       const rows = (name: string) => [...(table(name)?.querySelectorAll<HTMLTableRowElement>("tbody tr") ?? [])];
+      const value = (tableName: string, row: HTMLTableRowElement, metric: string) => {
+        const labels = [...(table(tableName)?.querySelectorAll('th[scope="col"]') ?? [])];
+        const column = labels.findIndex(label => text(label) === metric);
+        expect(column).toBeGreaterThanOrEqual(0);
+        return text(row.cells[column]!);
+      };
+      const bucket = (tableName: string, label: string) => rows(tableName).find(row => value(tableName, row, t("analytics.hour")).includes(label));
       const stat = (name: string) => [...el.querySelectorAll('[role="group"][aria-labelledby]')].find(group => el.querySelector(`#${group.getAttribute("aria-labelledby")}`)?.textContent === name);
       const totalNames = ["stat.effective", "stat.cacheRate", "stat.summary", "stat.compactions"] as const;
       for (const period of [t("analytics.hours24"), t("analytics.days", { n: 7 }), t("analytics.today")]) {
         const multiDay = period === t("analytics.days", { n: 7 });
         const prefix = multiDay ? "chart" : "chart.hour";
-        const bucketCount = multiDay ? 7 : period === t("analytics.today") ? 20 : 24;
+        const bucketCount = multiDay ? 7 : period === t("analytics.today") ? 21 : 25;
         await go("overview");
         await click(period);
         for (const name of totalNames) {
@@ -1015,19 +1052,33 @@ describe("Recorded usage (#118)", () => {
         expect(text(stat(t("stat.cacheRate"))!)).toContain(t("usage.excluded", { n: 1 }));
         expect(rows(t(`${prefix}.effective`))).toHaveLength(bucketCount);
         await go("tokens");
-        const tokenRows = rows(t(`${prefix}.daily`));
+        const tokenTable = t(`${prefix}.daily`);
+        const tokenRows = rows(tokenTable);
         expect(tokenRows).toHaveLength(bucketCount);
-        if (period === t("analytics.today")) expect(text(tokenRows[0]!.cells[0]!)).toContain("T00:00:00");
+        if (period === t("analytics.today")) expect(bucket(tokenTable, "2026-11-07T00:00:00")).toBeDefined();
+        if (period === t("analytics.hours24")) {
+          for (const label of ["2026-11-06T20:00:00", "2026-11-07T20:00:00"]) {
+            const edge = bucket(tokenTable, label)!;
+            expect(edge).toBeDefined();
+            expect(value(tokenTable, edge, t("analytics.hour"))).toContain(t("analytics.partialHour"));
+            expect(value(tokenTable, edge, t("series.output"))).not.toBe(t("analytics.noValue"));
+          }
+          expect(tokenRows.filter(row => value(tokenTable, row, t("analytics.hour")).includes(t("analytics.partialHour")))).toHaveLength(2);
+        }
         const partialRow = tokenRows.find(row => text(row).includes(t("usage.excluded", { n: 1 })));
         expect(partialRow).toBeDefined();
-        expect(text(partialRow!)).not.toContain(t("analytics.noValue"));
+        expect(value(tokenTable, partialRow!, t("series.uncached"))).not.toBe(t("analytics.noValue"));
         await go("compaction");
         expect(rows(t(`${prefix}.events`))).toHaveLength(bucketCount);
-        expect(rows(t(`${prefix}.summary`)).some(row => text(row.cells[1]!) !== t("analytics.noValue"))).toBe(true);
+        const summaryTable = t(`${prefix}.summary`);
+        expect(rows(summaryTable).some(row => Number(value(summaryTable, row, t("series.output"))) > 0)).toBe(true);
         await go("threads");
-        const ranked = rows(t("ranking.excluding"));
-        expect(ranked).toHaveLength(2);
-        expect(ranked.some(row => text(row).includes(t("usage.excluded", { n: 1 })))).toBe(true);
+        const ranking = t("ranking.excluding");
+        const openThread = t("ranking.open", { title: "Review query path" });
+        const row = rows(ranking).find(row => [...row.querySelectorAll("button")].some(button => button.getAttribute("aria-label") === openThread));
+        expect(row).toBeDefined();
+        expect(value(ranking, row!, t("ranking.tokens"))).not.toBe(t("analytics.noValue"));
+        expect(text(row!)).toContain(t("usage.excluded", { n: 1 }));
         expect(text(el)).not.toContain(t("ranking.unavailable"));
       }
     } finally { dispose(r); }

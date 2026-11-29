@@ -373,10 +373,9 @@ export interface DayFacts {
 
 function effectiveBound(p: TokenParts, w: Weights, requests: number, excluded = 0, pairs?: CachePairs) {
   const split = knownSplit(p, excluded, pairs);
-  const { input, cached, output } = p;
-  const unweightedInput = split.value ?? (input.known === undefined ? undefined : Math.max(0, input.known - (cached.known ?? 0)) * Math.min(1, w.cached));
-  const values = [unweightedInput, cached.known, output.known];
-  const value = values.some(n => n !== undefined) ? (unweightedInput ?? 0) + (cached.known ?? 0) * w.cached + (output.known ?? 0) * w.output : undefined;
+  const { cached, output } = p;
+  const values = [split.value, cached.known, output.known];
+  const value = values.some(n => n !== undefined) ? (split.value ?? 0) + (cached.known ?? 0) * w.cached + (output.known ?? 0) * w.output : undefined;
   const known = knownUsage(value, split.excluded, output.unknown);
   return { value: requests ? known.value : undefined, excluded: known.excluded,
     lowerBound: requests > 0 && (known.excluded > 0 || values.some(n => n === undefined) || partsIncomplete(p)) };

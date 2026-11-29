@@ -36,14 +36,14 @@ function peakSummary(t: Translate, buckets: number, values: (number | undefined)
   return t(hourly ? lowerBound && known.length ? "chart.hour.peakLowerBound" : "chart.hour.peak" : lowerBound && known.length ? "chart.ariaPeakLowerBound" : "chart.ariaPeak", { days: buckets, value });
 }
 
-function WalkNotice({ t, state, onStop, onContinue, onRetry }: { t: Translate; state: WalkState; onStop: () => void; onContinue: () => void; onRetry: () => void }) {
+function WalkNotice({ t, state, onStop, onContinue, onRetry, retryLabel }: { t: Translate; state: WalkState; onStop: () => void; onContinue: () => void; onRetry: () => void; retryLabel?: string }) {
   const c = state.coverage;
   if (state.status === "loading")
     return <Notice actions={<Button variant="ghost" onClick={onStop}>{t("analytics.stop")}</Button>}>{t("analytics.walking", { n: c.windows + 1 })}</Notice>;
   if (state.status === "stopped")
     return <Notice tone="wait" actions={state.canContinue ? <Button variant="ghost" onClick={onContinue}>{t("analytics.continue")}</Button> : undefined}>{t("analytics.stopped", { n: c.windows })}</Notice>;
   if (state.status === "failed")
-    return <Notice tone="bad" actions={state.canContinue ? <Button variant="ghost" onClick={onContinue}>{t("analytics.continue")}</Button> : <Button variant="ghost" onClick={onRetry}>{t("common.refresh")}</Button>}>{t("analytics.failed", { message: state.error?.message ?? "" })}</Notice>;
+    return <Notice tone="bad" actions={state.canContinue ? <Button variant="ghost" onClick={onContinue}>{t("analytics.continue")}</Button> : <Button variant="ghost" onClick={onRetry}>{retryLabel ?? t("common.refresh")}</Button>}>{t("analytics.failed", { message: state.error?.message ?? "" })}</Notice>;
   return null;
 }
 
@@ -363,6 +363,7 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
   const bucket = periodBucket(period);
   const hourly = bucket === "hour";
   const hours = hourly ? hourlyPeriod(period).hours : [];
+  const partialHours = new Set(hours.filter(hour => hour.partial).map(hour => hour.key));
   const days = dayFacts(hourly ? hours.map(hour => hour.key) : period.dayKeys, walk.groups, weights);
   const totals = periodTotals(walk.groups, weights);
   // Nothing read yet isn't the same as the owner having no value.
@@ -377,7 +378,10 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
     { id: "uncached", label: t("series.uncached"), tone: "1" },
     { id: "output", label: t("series.output"), tone: "3" },
   ];
-  const point = (d: DayFacts, values: ChartPoint["values"]): ChartPoint => ({ key: d.key, label: hourly ? d.key.slice(11, 16) : shortDay(d.key), values, note: !complete && d.recorded ? t("usage.unfinished") : noteOf(t, d) });
+  const point = (d: DayFacts, values: ChartPoint["values"], note = noteOf(t, d)): ChartPoint => ({
+    key: d.key, label: hourly ? d.key.slice(11, 16) : shortDay(d.key), values,
+    note: [partialHours.has(d.key) ? t("analytics.partialHour") : undefined, !complete && d.recorded ? t("usage.unfinished") : undefined, note].filter(Boolean).join(" · ") || undefined,
+  });
   const tokens = (n: number) => formatTokens(Math.round(n));
   const common = { tableLabel: t("analytics.table"), categoryLabel: t(hourly ? "analytics.hour" : "analytics.day"), noData: notReported };
   const dailyParts = days.map(d => [d.cached, d.uncached, d.output]);
@@ -396,7 +400,7 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
   return (
     <>
       <PeriodHead model={model} section={section} />
-      <WalkNotice t={t} state={walk} onStop={() => i.daily.stop()} onContinue={() => void i.daily.continue()} onRetry={() => i.refreshUsage()} />
+      <WalkNotice t={t} state={walk} onStop={() => i.daily.stop()} onContinue={() => void i.daily.continue()} onRetry={() => i.daily.start()} retryLabel={t("analytics.retry")} />
       <Coverage t={t} walk={walk} source={<>usage.get group_by={bucket}{section === "overview" ? `, ${t("chart.effectiveLocal")}` : section === "compaction" ? "; compact.list" : ""}</>} />
       {walk.status === "done" && !hasSomething ? <Notice>{t("analytics.empty")}</Notice> : null}
 
@@ -440,7 +444,7 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
             title={t(hourly ? "chart.hour.cache" : "chart.cache")}
             sub={t(hourly ? "chart.hour.cacheSub" : "chart.cacheSub")}
             series={[{ id: "rate", label: t("series.cacheRate"), tone: "2" }]}
-            points={days.map(d => ({ ...point(d, { rate: complete ? d.rate.value : undefined }), note: excludedNote(t, d.rate.excluded) ?? point(d, {}).note }))}
+            points={days.map(d => point(d, { rate: complete ? d.rate.value : undefined }, excludedNote(t, d.rate.excluded)))}
             format={percent}
             floorMax={1}
             ariaSummary={t(hourly ? "chart.hour.cacheAria" : "chart.cacheAria", { summary: peakSummary(t, days.length, days.map(d => complete ? d.rate.value : undefined), percent, false, hourly) })}
