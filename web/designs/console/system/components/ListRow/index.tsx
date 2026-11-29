@@ -18,7 +18,7 @@ type PanelRow = {
   readonly icon?: IconRole;
   readonly waiting?: boolean;
   readonly menuLabel?: string;
-  readonly actions?: readonly { readonly key: string; readonly label: string; readonly icon?: IconRole; readonly destructive?: boolean; readonly run?: () => void; readonly href?: string; readonly disabled?: boolean }[];
+  readonly actions?: readonly { readonly key: string; readonly label: string; readonly icon: IconRole; readonly destructive?: boolean; readonly run?: () => void; readonly href?: string; readonly disabled?: boolean }[];
   readonly error?: string;
   readonly feedback?: ComponentChildren;
   readonly afterActions?: ComponentChildren;
