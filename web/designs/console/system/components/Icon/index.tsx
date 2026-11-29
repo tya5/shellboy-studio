@@ -253,7 +253,7 @@ const iconTheme = {
   "analytics.storage": "database",
   "analytics.memory": "cube",
   "analytics.index": "search",
-  "request.direction": "arrow-right",
+  "request.direction": "arrow",
   "empty.apps": "apps",
   "empty.threadArchive": "tree",
   "empty.organizationItems": "tree",
