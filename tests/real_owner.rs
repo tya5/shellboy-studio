@@ -456,13 +456,14 @@ async fn studio_start_installs_docs_and_restart_respects_user_removal() {
     .await;
     assert_eq!(
         guide["result"]["text"].as_str(),
-        Some(include_str!("../docs/guides/user-guide.md"))
+        Some(include_str!("../docs/guides/user-guide.md")),
+        "installed guide response: {guide}"
     );
     let registered = std::fs::read_to_string(data.join("studio/docs/app-guide.md")).unwrap();
     let response = http_get(address, "/_shellboy/guide.md").await;
     let (headers, body) = response.split_once("\r\n\r\n").unwrap();
     assert!(headers.starts_with("HTTP/1.1 200 "), "{headers}");
-    assert_eq!(body, registered);
+    assert_eq!(body, registered, "HTTP guide response body");
     let search = cli_json(
         &bin,
         &root,
@@ -513,9 +514,12 @@ async fn studio_start_installs_docs_and_restart_respects_user_removal() {
             .all(|item| item["id"] != "studio"),
         "{list}"
     );
+    let restored = std::fs::read_to_string(&path).unwrap();
     assert_eq!(
-        std::fs::read_to_string(path).unwrap(),
-        include_str!("../docs/guides/user-guide.md")
+        restored,
+        include_str!("../docs/guides/user-guide.md"),
+        "guide after restart at {}: {restored:?}",
+        path.display()
     );
     restarted.kill().await.unwrap();
     stop_owner(&bin, &data, owner).await;
@@ -610,7 +614,8 @@ async fn desktop_start_registers_guide_without_an_existing_owner() {
     .await;
     assert_eq!(
         guide["result"]["text"],
-        include_str!("../docs/guides/user-guide.md")
+        include_str!("../docs/guides/user-guide.md"),
+        "desktop installed guide response: {guide}"
     );
     drop(desktop);
     std::fs::remove_dir_all(root).unwrap();
@@ -1519,7 +1524,10 @@ async fn fresh_websocket_write_uses_the_new_epoch_on_the_same_running_owner() {
     .unwrap();
     let rolled_error = rolled.error.unwrap();
     assert_eq!(
-        rolled_error.details.as_ref().and_then(|details| details.get("reason")),
+        rolled_error
+            .details
+            .as_ref()
+            .and_then(|details| details.get("reason")),
         Some(&json!("operation_epoch_rolled")),
         "unexpected epoch-pressure refusal: {rolled_error:?}"
     );
