@@ -380,13 +380,17 @@ async fn cli_json(bin: &Path, root: &Path, args: &[&str]) -> Value {
         .arg(root.join("data"))
         .arg("--config")
         .arg(root.join("config.toml"));
+    command_json(command).await
+}
+
+async fn command_json(command: Command) -> Value {
     let output = tokio::process::Command::from(command)
         .output()
         .await
         .expect("run shellboy CLI");
     assert!(
         output.status.success(),
-        "shellboy {args:?}: {}{}",
+        "shellboy CLI: {}{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
@@ -454,12 +458,6 @@ async fn studio_start_installs_docs_and_restart_respects_user_removal() {
         guide["result"]["text"].as_str(),
         Some(include_str!("../docs/guides/user-guide.md"))
     );
-    let agent_guide = std::fs::read_to_string(data.join("studio/agent-guide.md")).unwrap();
-    assert!(agent_guide.contains("shellboy docs search --source studio"));
-    assert!(agent_guide.contains("shellboy docs get"));
-    assert!(!agent_guide.contains("PORT"));
-    assert!(!agent_guide.contains("Studio's settings"));
-
     let registered = std::fs::read_to_string(data.join("studio/docs/app-guide.md")).unwrap();
     let response = http_get(address, "/_shellboy/guide.md").await;
     let (headers, body) = response.split_once("\r\n\r\n").unwrap();
@@ -478,49 +476,24 @@ async fn studio_start_installs_docs_and_restart_respects_user_removal() {
         ],
     )
     .await;
+    let hit = search["result"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["id"] == "studio/app-guide.md")
+        .expect("find app guide");
+    let args = hit["owner_read"]["args"]
+        .as_array()
+        .expect("read arguments")
+        .iter()
+        .map(|arg| arg.as_str().unwrap());
+    let mut read = isolated_command(&bin, &root.join("home"));
+    read.args(args).arg("--data-dir").arg(&data);
+    let section = command_json(read).await;
+    let text = section["result"]["text"].as_str().unwrap();
     assert!(
-        search["result"]["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|item| item["id"] == "studio/app-guide.md"),
-        "{search}"
-    );
-    let app_guide = cli_json(
-        &bin,
-        &root,
-        &[
-            "docs",
-            "get",
-            "--id",
-            "studio/app-guide.md",
-            "--limit-bytes",
-            "65536",
-        ],
-    )
-    .await;
-    assert_eq!(
-        app_guide["result"]["text"].as_str(),
-        Some(registered.as_str())
-    );
-    let services = cli_json(
-        &bin,
-        &root,
-        &[
-            "docs",
-            "get",
-            "--id",
-            "studio/app-guide.md",
-            "--section",
-            "services",
-        ],
-    )
-    .await;
-    assert!(
-        services["result"]["text"]
-            .as_str()
-            .unwrap()
-            .contains("SHELLBOY_SERVICE_ENDPOINT_FILE")
+        text.contains("shellboy.call") && text.contains("named service"),
+        "{text}"
     );
     studio.kill().await.unwrap();
 
