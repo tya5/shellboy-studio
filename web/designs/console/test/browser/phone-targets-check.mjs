@@ -110,7 +110,7 @@ try {
   const columns = await evaluate("getComputedStyle(document.querySelector('.app .tabbar')).gridTemplateColumns.split(' ').length");
   assert.equal(columns, 3, 'phone navigation has exactly three tabs');
   await click('button[aria-label="Open thread list"]');
-  await until("document.querySelector('#thread-sidebar.side.open')", 'sidebar drawer');
+  await until("document.querySelector('#thread-sidebar:modal')", 'sidebar drawer');
   await until("!!document.querySelector('#thread-sidebar .children-chip button')", 'child-count chip');
   await evaluate(`document.querySelector('#thread-sidebar .children-chip button').scrollIntoView({ block: 'center' })`);
   await until(`(() => {
@@ -168,7 +168,7 @@ try {
   await assertMinHeight('.alerts button', 'tag editor actions');
   await textButton('Close');
   await click('button[aria-label="Open thread list"]');
-  await until("document.querySelector('#thread-sidebar.side.open')", 'sidebar reopened after tag editor');
+  await until("document.querySelector('#thread-sidebar:modal')", 'sidebar reopened after tag editor');
   await click(rowMenu);
   await textButton('Set parent');
   await until("document.querySelector('.alerts')?.innerText.includes('New parent')", 'single-Thread Move picker');
@@ -178,6 +178,27 @@ try {
   assert(moveBounds.height && moveBounds.scroll >= moveBounds.height, `Move list has a bounded scroll viewport: ${JSON.stringify(moveBounds)}`);
   await textButton('Close');
 
+  await call('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  await call('Page.navigate', { url: `http://127.0.0.1:${appPort}/designs/console/test/browser/integration-fixture.html?view=sidebar&touch=wide#/conversation/secretary` });
+  const menuPoint = `(() => {
+    const row = [...document.querySelectorAll('#thread-sidebar [data-sidebar-row]')].find(row =>
+      row.querySelector('a')?.textContent.includes('Leader') && row.getClientRects().length);
+    const button = row?.querySelector('button[aria-haspopup="menu"]');
+    if (!button || getComputedStyle(button).visibility !== 'visible') return null;
+    const r = button.getBoundingClientRect();
+    if (r.width < 44 || r.height < 44) return null;
+    const inside = (x,y) => document.elementFromPoint(x,y)?.closest('button') === button;
+    const cx = (r.left + r.right)/2, cy = (r.top + r.bottom)/2;
+    const edges = [[r.left+1,cy],[r.right-1,cy],[cx,r.top+1],[cx,r.bottom-1]];
+    return edges.every(([x,y]) => inside(x,y)) ? {x:r.right-4,y:cy} : null;
+  })()`;
+  await until(`document.body.innerText.includes('Secretary')`, 'wide sidebar');
+  await until(`matchMedia('(any-pointer:coarse)').matches && !!${menuPoint}`, 'wide coarse-pointer unselected Thread menu has an unobstructed 44 px target');
+  const corner = await evaluate(menuPoint);
+  await call('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [corner] });
+  await call('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await until(`Array.from(document.querySelectorAll('[role="menuitem"]')).some(item => item.getClientRects().length) && location.hash === '#/conversation/secretary'`, 'tapping near the trailing edge opens the unselected Thread menu without navigating');
+  console.log('Wide coarse pointer: unselected Thread menu opens near the edge of its 44 px target');
   console.log(JSON.stringify({ viewport: 390, panelTabs: '>=44x44px', narrowSheet: { viewport: narrowSheet.viewport, row: narrowSheet.width, tabs: narrowSheet.tabs.length }, selectionActions: '>=44px', tagActions: '>=44px', moveChoices: '>=44px' }));
 } finally {
   ws?.close();

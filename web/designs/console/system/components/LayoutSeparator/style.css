@@ -10,3 +10,9 @@
 @media (any-pointer:coarse){
   .layout-separator{width:var(--size-touch);touch-action:none}
 }
+@container app (min-width:900px){
+  @media (any-pointer:coarse){
+    .layout-separator[data-edge="left"]{transform:none}
+    .layout-separator[data-edge="left"] span{margin-inline-start:0}
+  }
+}
