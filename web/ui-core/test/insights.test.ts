@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { flush, settle } from "../../data/test/harness";
 import {
   addSum, ANALYTICS_SECTIONS, analyticsSection, cacheRate, dayFacts, effectiveTokens, formatBytes, formatRoute, loadPrefs, savePrefs, usageChange, MAX_GROUPS, MAX_WINDOWS, meanInput, mergeGroups, niceMax, parseRoute, periodOf, periodTotals,
-  hourlyTotals, rollingPeriod, readCompactionEvent, readGroup, readIndex, readStorage, readSum, readThreadSettings, settingsSection, SETTINGS_SECTIONS, splitParts, totalGroups, zoneOf, type Prefs,
+  hourlyTotals, rollingPeriod, rollingUsagePeriod, readCompactionEvent, readGroup, readIndex, readStorage, readSum, readThreadSettings, settingsSection, SETTINGS_SECTIONS, splitParts, totalGroups, zoneOf, type Prefs,
 } from "../src";
 import { fixtureCompaction, fixtureIndex, fixtureModel, fixtureStorage, NOW, usageItem, usagePage } from "./fixture";
 
@@ -358,11 +358,19 @@ describe("Insights over the fake transport", () => {
     await settle(t, db);
     void model.insights.showCompaction("done");
     await settle(t, db);
+    const oldRows = model.insights.compaction.value.events;
+    expect(oldRows.length).toBeGreaterThan(0);
     const before = t.calls("compact.list").length;
-    model.insights.refreshUsage();
+    void model.insights.showCompaction("done");
+    const held = t.calls("compact.list").at(-1)!;
+    model.insights.setPeriod(14);
+    expect(model.insights.compaction.value.events).toEqual([]);
     await settle(t, db);
-    expect(t.calls("compact.list").length).toBe(before + 1);
-    expect(t.calls("compact.list").at(-1)!.args).toMatchObject({ thread_id: "done" });
+    const calls = t.calls("compact.list");
+    expect(calls.length).toBe(before + 2);
+    expect(calls.at(-1)!.args).toMatchObject({ thread_id: "lead" });
+    expect(calls.at(-1)!.args).not.toMatchObject({ since: (held.args as { since: string }).since, until: (held.args as { until: string }).until });
+    expect(t.cancels()).toContain(held.id);
   });
 
   it("stops at the window bound and continues from the same cursor on request", async () => {
@@ -570,6 +578,11 @@ describe("rolling Overview", () => {
     expect(Date.parse(partial.until) - Date.parse(partial.since)).toBe(86_400_000);
     expect(partial.hours[0]).toMatchObject({key: "2026-11-06T15:00:00+05:30", since: "2026-11-06T15:50:00.000+05:30", partial: true});
     expect(partial.hours.at(-1)).toMatchObject({until: "2026-11-07T15:50:00.000+05:30", partial: true});
+    const usage = rollingUsagePeriod(NOW, 330, 7);
+    expect(usage).toMatchObject({ since: partial.since, until: partial.until, zone: partial.zone });
+    expect(usage.dayKeys).toEqual(["2026-11-06", "2026-11-07"]);
+    const midnightEnd = rollingUsagePeriod(Date.parse("2026-11-07T00:00:00+09:00"), 540, 7);
+    expect(midnightEnd.dayKeys).toEqual(["2026-11-06"]);
   });
 
   it("sums reported pairs, not ratios, and refuses missing or inconsistent input", () => {
@@ -647,7 +660,8 @@ describe("rolling Overview", () => {
     await flush();
     expect(insights.bucketDrilldown.peek()).toBe(fresh);
     expect(fresh?.displayed?.rows.has("obsolete")).toBe(false);
-    insights.observeRollingOwner("owner-b", 1, "owner-b");
+    insights.observePeriodOwner("owner-b", 1);
+    insights.observeRollingReader("owner-b", 1, "owner-b");
     expect(insights.bucketDrilldown.peek()).toBeUndefined();
     expect(insights.rolling.displayed.peek()?.selection).toBeUndefined();
     model.dispose();
@@ -699,7 +713,7 @@ describe("rolling Overview", () => {
     it("deselect removes the panel and cancels its attempt", async () => {
       const f = await panelFixture();
       f.insights.selectBucketThreads(f.hours[8]!.key);
-      f.insights.observeRollingOwner(undefined, 0, undefined);
+      f.insights.observeRollingReader(undefined, 0, undefined);
       expect(f.panel()).toBeUndefined();
       expect(f.t.cancels()).toContain(f.call().id);
       f.model.dispose();
@@ -709,7 +723,7 @@ describe("rolling Overview", () => {
       const f = await panelFixture();
       const displayed = await f.initial();
       await f.hint();
-      expect(f.panel()?.displayed).toEqual({ ...displayed, stale: true });
+      expect(f.panel()?.displayed).toBeUndefined();
       expect(f.panel()?.attempt.state).toBe("reading");
       expect(f.bucketCalls()).toHaveLength(2);
       f.model.dispose();
@@ -735,11 +749,11 @@ describe("rolling Overview", () => {
       f.t.ownerError(f.call().id, "busy", "owner refused");
       await flush();
       expect(f.panel()?.attempt).toMatchObject({ state: "failed", error: { message: "owner refused" } });
-      expect(f.panel()?.displayed).toEqual({ ...displayed, stale: true });
+      expect(f.panel()?.displayed).toBeUndefined();
       f.insights.retryBucket();
       expect(f.call().args).not.toHaveProperty("cursor");
       expect(f.panel()?.attempt.state).toBe("reading");
-      expect(f.panel()?.displayed?.rows).toBe(displayed.rows);
+      expect(f.panel()?.displayed).toBeUndefined();
       f.model.dispose();
     });
 
@@ -774,7 +788,7 @@ describe("rolling Overview", () => {
       expect(f.t.cancels()).toContain(held.id);
       expect(f.panel()?.attempt).toMatchObject({ state: "settled", stopped: true });
       if (received) expect(f.panel()?.displayed).toMatchObject({ complete: false, stale: false, rows: new Map([["partial", expect.anything()]]) });
-      else expect(f.panel()?.displayed).toEqual({ ...displayed, stale: true });
+      else expect(f.panel()?.displayed).toBeUndefined();
       f.insights.continueBucket();
       if (received) expect(f.call().args).toMatchObject({ cursor: "continue-here" });
       else expect(f.call().args).not.toHaveProperty("cursor");
@@ -846,7 +860,7 @@ describe("rolling Overview", () => {
     expect(rolling.displayed.peek()?.selection?.key).toBe(newHour.key);
     model.insights.setPeriod(1);
     await settle(t, db);
-    expect(t.calls("usage.get").at(-1)?.args).toMatchObject({ group_by: "day", since: periodOf(1, now, 540).since });
+    expect([...t.calls("usage.get")].reverse().find(c => (c.args as { group_by?: string }).group_by === "day")?.args).toMatchObject({ group_by: "day", since: periodOf(1, now, 540).since });
     expect(rolling.displayed.peek()).toBeUndefined();
     model.dispose();
   });
