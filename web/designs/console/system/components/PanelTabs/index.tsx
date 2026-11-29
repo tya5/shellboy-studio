@@ -41,7 +41,7 @@ export function PanelTabs(props: {
   useLayoutEffect(() => { props.onSheetActiveLabel?.(activeLabel); }, [props.onSheetActiveLabel, activeLabel]);
   const parts = (item: PanelTabItem) => <>
     <Icon role={item.icon} size="small" />
-    <span class="panel-tab-label">{item.label}</span>
+    <span class="panel-tab-label" data-icon-label={props.rail ? undefined : ""}>{item.label}</span>
     {item.count ? <span class="panel-tab-count">{item.count}</span> : null}
   </>;
   const measureItems = () => props.items.map(item => <span key={item.id} class="panel-tab" data-selected={props.selected === item.id}>{parts(item)}</span>);

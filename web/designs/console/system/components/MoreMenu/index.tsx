@@ -35,7 +35,7 @@ export function MoreMenu({ label, items }: { label: string; items: { key: string
           {items.map((item) => (
             <a key={item.key} class="nav-item" href={item.href} aria-current={item.current ? "page" : undefined} onClick={() => setOpen(false)}>
               <Icon role={item.role} />
-              {item.label}
+              <span data-icon-label="">{item.label}</span>
             </a>
           ))}
         </div>

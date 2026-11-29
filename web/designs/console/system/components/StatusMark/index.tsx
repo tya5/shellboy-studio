@@ -20,7 +20,7 @@ export function StatusMark({ status, label, word = true, idleWord = false }: Pro
       <span class="mark status-shape" data-running-arc={arc || undefined}>
         {role ? <Icon role={role} size="small" /> : <span class="dot" />}
       </span>
-      {showWord ? label : null}
+      {showWord ? <span data-icon-label="">{label}</span> : null}
     </span>
   );
 }

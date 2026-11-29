@@ -8,7 +8,7 @@ export function QuestionCard(props: { id: string; label: string; waitingWord?: s
     <section class="q">
       <div class="lab">
         {props.waitingWord ? <StatusMark status="awaiting" label={props.waitingWord} word={false} /> : null}
-        {props.label}
+        {props.waitingWord ? <span data-icon-label="">{props.label}</span> : props.label}
       </div>
       <div class="question-card-text">{props.question}</div>
       <label for={`answer-${props.id}`}>{props.answerLabel}</label>

@@ -39,6 +39,6 @@ export function FilterMenu({ label, count, data, canTag, canCwd, entries }: {
     event.preventDefault();
     if (!open) { setMethod("keyboard"); setOpen(true); }
   }} onClick={e => { setMethod(e.detail === 0 ? "keyboard" : "pointer"); setOpen(!open); }}>
-    <Icon role="sidebar.filter" size="small" />{count || null}
+    <Icon role="sidebar.filter" size="small" />{count ? <span data-icon-label="">{count}</span> : null}
   </Button><Menu open={open} anchor={trigger.current} returnFocusTo={trigger.current} openMethod={method} id={`${id}-filters`} labelledBy={`${id}-trigger`} entries={items} onClose={() => setOpen(false)} /></>;
 }

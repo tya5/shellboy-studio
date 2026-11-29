@@ -11,7 +11,7 @@ export function AppCard({ title, name, note, href, openLabel, children }: { titl
       {children}
       <div class="foot">
         <a class="nav-link go" href={href}>
-          {openLabel}
+          <span data-icon-label="">{openLabel}</span>
           <Icon role="app.open" size="small" />
         </a>
       </div>
