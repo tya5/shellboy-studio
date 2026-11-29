@@ -152,20 +152,25 @@ it("links a held own message to the exact Activity shell and clears the line aft
     const action = [...target.parentElement!.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent?.trim() === f.model.t.value('action.shellBackground'))!;
     await act(async () => { action.click(); await flush(8); await settle(f.t, f.db); });
     expect(f.t.calls("shell.background").at(-1)?.args).toEqual({ execution_id: "exec-fg" });
-    // A held authoritative shell read must not let the new window join an old foreground flag.
-    f.db.shells.lead = f.db.shells.lead!.map(shell => shell.execution_id === "exec-fg" ? { ...shell, foreground: false } : shell);
-    let delayed: ReturnType<typeof f.t.calls>[number] | undefined;
+    // Hold the old foreground reply across the hint that publishes Background.
+    let delayed: { id: number; result: unknown } | undefined;
     f.t.onCall = call => {
       if (call.command !== 'shell.list') return;
       expect(delayed).toBeUndefined();
-      delayed = call;
+      const result = f.db.answer(call);
+      if (!result.ok) throw new Error(result.code);
+      delayed = { id: call.id, result: result.result };
       f.db.answered.add(call.id);
     };
     await act(async () => { hint(); await settle(f.t, f.db); });
     expect(delayed).toBeDefined();
     expect(pending().textContent).not.toContain("Waiting for the shell to finish");
-    await act(async () => { const result = f.db.answer(delayed!); if (!result.ok) throw new Error(result.code); f.t.ok(delayed!.id, result.result); await settle(f.t, f.db); });
+    f.t.onCall = undefined;
+    await confirmBackground(f);
+    const backgroundRow = () => sheet.querySelector('[data-panel-row-id="exec-fg"]')?.textContent;
+    expect(backgroundRow()).toContain('Background');
+    await act(async () => { f.t.ok(delayed!.id, delayed!.result); await settle(f.t, f.db); });
     expect([...pending().querySelectorAll('button')].some(button => button.textContent === "Open shell in Activity")).toBe(false);
-    expect(sheet.querySelector('[data-panel-row-id="exec-fg"]')?.textContent).toContain('Background');
+    expect(backgroundRow()).toContain('Background');
   } finally { f.model.dispose(); f.data.stop(); }
 });

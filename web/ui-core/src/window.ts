@@ -536,8 +536,7 @@ export class ConversationWindow {
   }
 
   private commitAccepted(candidate: PreparedConversationPublication, afterCommit: () => void = () => {}): boolean {
-    const { binding, replacement, retiring } = candidate;
-    let { publication } = candidate;
+    const { publication, binding, replacement, retiring } = candidate;
     let published = false;
     batch(() => {
       const previous = this.acceptedView.peek().shellHoldObservation;
@@ -548,10 +547,7 @@ export class ConversationWindow {
         const { runId, turnId, pending } = observation.facts;
         const bytes = 96 + (runId ? retainedStringBytes(runId) : 0) + (turnId ? retainedStringBytes(turnId) : 0)
           + pending.reduce((sum, row) => sum + 40 + retainedStringBytes(row.messageId) + retainedStringBytes(row.executionId), 0);
-        staged = this.budget.reserve(bytes, () => {});
-        if (staged) staged.pin();
-        else publication = makeConversationPublication({ ...publication.snapshot, shellHoldObservation: undefined },
-          publication.reason, publication.lease, publication.inputIdentity!);
+        staged = this.budget.reserve(bytes, () => {}, true);
       }
       published = this.acceptedView.publish(publication, snapshot => {
         if (changed) {
