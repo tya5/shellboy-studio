@@ -59,7 +59,7 @@ it("keeps the base outline for a focused collapsed Work row", () => {
 });
 
 it("moves focus back to the composer only when its focused Stop disappears", () => {
-  const draw = (running: boolean) => show(<><Composer label="Draft" placeholder="" hint="" sendLabel="Send" canSend busy={false}
+  const draw = (running: boolean) => show(<><Composer label="Draft" placeholder="" sendLabel="Send" canSend busy={false}
     stop={running ? { label: "Stop", run() {} } : undefined} onSend={async () => false} /><button id="other">Other</button></>);
   const stop = () => host.querySelector<HTMLButtonElement>('[aria-label="Stop"]');
   draw(true);

@@ -1,11 +1,12 @@
 import type { ComponentChildren } from "preact";
 
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { composerAction } from "../../../../../ui-core/src";
 import { Icon } from "../Icon";
 import { Button } from "../Button";
+import { Tooltip } from "../Tooltip";
 
-export function Composer(props: { label: string; placeholder: string; hint: string; shortcutHint?: string; sendLabel: string; canSend: boolean; busy: boolean; draftStatus?: (text: string) => { blocked: boolean; hint: string }; draftScope?: string; start?: ComponentChildren; context?: ComponentChildren; stop?: { label: string; run: () => void }; onSend: (text: string, onReserved?: () => void) => Promise<boolean> }) {
+export function Composer(props: { label: string; placeholder: string; feedback?: string; shortcutHint?: string; sendLabel: string; canSend: boolean; busy: boolean; draftStatus?: (text: string) => { blocked: boolean; feedback?: string }; draftScope?: string; start?: ComponentChildren; context?: ComponentChildren; stop?: { label: string; run: () => void }; onSend: (text: string, onReserved?: () => void) => Promise<boolean> }) {
   const [, renderDraft] = useState(0);
   const drafts = useRef(new Map<string | undefined, string>());
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -29,6 +30,8 @@ export function Composer(props: { label: string; placeholder: string; hint: stri
     renderDraft(++generation.current);
   };
   const status = props.draftStatus?.(text);
+  const feedback = status?.feedback ?? props.feedback;
+  const shortcutId = useId();
   const hasContent = text.trim() !== "";
   const submitting = useRef(false);
   const submit = async () => {
@@ -54,6 +57,9 @@ export function Composer(props: { label: string; placeholder: string; hint: stri
     }
     finally { notifying = false; submitting.current = false; }
   };
+  const send = <Button icon label={props.sendLabel} aria-describedby={props.shortcutHint ? shortcutId : undefined} variant="primary" disabled={!props.canSend || status?.blocked || props.busy || !hasContent} onClick={() => void submit()}>
+    <Icon role="composer.send" />
+  </Button>;
   return (
     <div class="composer-root">
       <textarea
@@ -74,15 +80,13 @@ export function Composer(props: { label: string; placeholder: string; hint: stri
       />
       <div class="composer-row">
         {props.start}
-        {(status?.hint ?? props.hint) !== props.shortcutHint ? <span class="composer-hint" role="status">{status?.hint ?? props.hint}</span> : null}
+        {feedback ? <span class="composer-hint" role="status">{feedback}</span> : null}
         <div class="right">
           {props.context}
           {props.stop ? <Button buttonRef={stopButton} icon label={props.stop.label} title={props.stop.label} variant="stop" onClick={props.stop.run}>
             <Icon role="action.stop" size="small" />
           </Button> : null}
-          <Button icon label={props.sendLabel} title={props.shortcutHint ? `${props.sendLabel}: ${props.shortcutHint}` : undefined} variant="primary" disabled={!props.canSend || status?.blocked || props.busy || !hasContent} onClick={() => void submit()}>
-            <Icon role="composer.send" />
-          </Button>
+          {props.shortcutHint ? <Tooltip label={props.shortcutHint} descriptionId={shortcutId}>{send}</Tooltip> : send}
         </div>
       </div>
     </div>

@@ -23,6 +23,14 @@ describe("parseServerFrame", () => {
       expect(parseServerFrame(j(f)).ok, j(f)).toBe(true);
   });
 
+  it("requires a typed launcher failure", () => {
+    const frame = (failure: unknown) => j({ t: "launcher_state", state: {
+      phase: "failed", instance_id: null, ready_at_ms: null, automatic_restart_available: false, restarted_after: null, failure,
+    } });
+    expect(parseServerFrame(frame({ kind: "owner_failure", message: "Core exited" })).ok).toBe(true);
+    expect(parseServerFrame(frame("Core exited")).ok).toBe(false);
+  });
+
   it("reports, rather than guesses at, malformed or unknown frames", () => {
     for (const bad of [
       "not json",
