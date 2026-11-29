@@ -66,23 +66,19 @@ export function sidebarGroups(items: readonly ThreadSummary[], pinIds: readonly 
   const pinSet = new Set(pinIds);
   // The one row rule: a Thread Core reports as archived is shown only in Archive, never in Pinned or All (nor as their children).
   const unarchived = (rows: readonly ThreadSummary[]) => rows.filter(item => !item.archived_at);
-  // Filtered owner queries use updated order; project each loaded band in creation order.
+  // Newest first, like Core's created order; a missing or unparseable time sorts last.
   const created = (item: ThreadSummary) => {
     const time = item.created_at ? Date.parse(item.created_at) : Number.NaN;
     return Number.isNaN(time) ? Number.NEGATIVE_INFINITY : time;
   };
-  const newestFirst = (rows: readonly ThreadSummary[]) => [...rows].sort((a, b) => {
+  const pinnedItems = unarchived(items).sort((a, b) => {
     const aCreated = created(a), bCreated = created(b);
-    if (Number.isNaN(aCreated) || Number.isNaN(bCreated)) return 0;
     return aCreated === bCreated ? b.thread_id.localeCompare(a.thread_id) : bCreated - aCreated;
   });
-  const pinnedItems = newestFirst(unarchived(items));
   const pinned = groupsFor(pinnedItems, pinSet, selected, flat, []).find(group => group.key === "pins");
   // Build the All tree from its own membership so hidden pin-only parents cannot affect depth or totals.
-  const orderedAll = flat ? newestFirst(unarchived(allItems)) : unarchived(allItems);
-  const all = groupsFor(orderedAll, new Set(), selected, flat, orderedAll).find(group => group.key === "all")!;
+  const all = groupsFor(unarchived(allItems), new Set(), selected, flat, unarchived(allItems)).find(group => group.key === "all")!;
   // Archive is built the same way: archived children under their archived parent; an archived child of a listed parent is a root.
-  const orderedArchive = newestFirst(archivedItems);
-  const archive = groupsFor(orderedArchive, new Set(), selected, flat, orderedArchive, "archive").find(group => group.key === "archive")!;
+  const archive = groupsFor(archivedItems, new Set(), selected, flat, archivedItems, "archive").find(group => group.key === "archive")!;
   return [...(pinned?.rows.length ? [pinned] : []), all, ...(archive.rows.length ? [archive] : [])];
 }

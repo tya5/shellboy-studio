@@ -8,7 +8,6 @@ import { expect, it } from "vitest";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import type { DesignContext } from "../../../ui-core/src";
 import { summary, details, settle, flush } from "../../../data/test/harness";
-import { sidebarGroups } from "../../../ui-core/src/sidebar";
 import { loadPrefs } from "../../../ui-core/src/prefs";
 import { DESIGNS } from "../../registry";
 import { App } from "../screens/App";
@@ -36,19 +35,6 @@ it("archives selected Threads in one press while Delete retains its preview", as
     await act(async () => button("Delete").click());
     expect(host.querySelector('[role="alertdialog"]')).toBeTruthy();
   } finally { render(null, host); host.remove(); document.head.querySelector("#test-styles")?.remove(); f.model.dispose(); f.data.stop(); }
-});
-
-it("keeps Pinned, filtered All, and Archive in creation order", () => {
-  const recent = summary("recent", { tags: ["pin"], created_at: "2024-01-01T00:00:00Z" });
-  const older = summary("older", { tags: ["pin"], created_at: "2020-01-01T00:00:00Z" });
-  const undated = summary("undated", { tags: ["pin"], created_at: null });
-  const archiveRecent = summary("archive-recent", { archived_at: "2024-01-01T00:00:00Z", created_at: "2024-01-01T00:00:00Z" });
-  const archiveOlder = summary("archive-older", { archived_at: "2020-01-01T00:00:00Z", created_at: "2020-01-01T00:00:00Z" });
-  const groups = sidebarGroups([undated, recent, older, archiveRecent, archiveOlder], ["undated", "recent", "older"], undefined, true,
-    [older, recent], [archiveOlder, archiveRecent]);
-  expect(groups[0]!.rows.map(row => row.summary.thread_id)).toEqual(["recent", "older", "undated"]);
-  expect(groups[1]!.rows.map(row => row.summary.thread_id)).toEqual(["recent", "older"]);
-  expect(groups.at(-1)!.rows.map(row => row.summary.thread_id)).toEqual(["archive-recent", "archive-older"]);
 });
 
 it("keeps status updates in place, persists child folds, and adds a pinned copy only after the owner event", async () => {
@@ -204,36 +190,6 @@ it("hides previous Pinned and Archive rows while new band reads are held or refu
       await settle(f.t, f.db);
     });
     expectNewScope();
-  } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
-});
-
-it("combines Awaiting you with search in sidebar controls", async () => {
-  const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["thread.tags", "thread.cwds"], configure(db) {
-    db.threads = { lead: summary("lead", { tags: ["pin"] }) };
-    db.details.lead = details("lead");
-  } });
-  const host = document.createElement("div"); document.body.append(host);
-  const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
-  const context = { model: f.model, prefs, designs: DESIGNS, setPrefs: (change: Partial<typeof prefs.value>) => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false };
-  const applyFilter = async () => { await new Promise(resolve => setTimeout(resolve, 230)); await act(async () => { await settle(f.t, f.db); }); };
-  try {
-    await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
-    const search = host.querySelector<HTMLInputElement>(".side-search input")!;
-    await act(async () => { search.value = "needle"; search.dispatchEvent(new Event("input", { bubbles: true })); });
-    expect(search.value).toBe("needle");
-    await applyFilter();
-    expect(f.data.listFilter.value.query).toBe("needle");
-    await act(async () => { host.querySelector<HTMLButtonElement>('.side-search button[aria-label="Filters"]')!.click(); });
-    const needsYou = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent?.includes("Awaiting you"))!;
-    await act(async () => { needsYou.click(); });
-    expect(search.value).toBe("needle");
-    await applyFilter();
-    expect(f.data.listFilter.value).toMatchObject({ awaiting: "human", query: "needle" });
-    await act(async () => { search.value = "again"; search.dispatchEvent(new Event("input", { bubbles: true })); });
-    expect(search.value).toBe("again");
-    expect(host.querySelector(".filter-chip-list")?.textContent ?? "").toContain("Awaiting you");
-    await applyFilter();
-    expect(f.data.listFilter.value).toMatchObject({ awaiting: "human", query: "again" });
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
@@ -621,14 +577,14 @@ it("keeps archived Threads out of All and shows them with their children in a cl
     expect(prefs.peek().sidebarOpenGroups).toEqual(["archive"]);
     expect(toggle("Archived").getAttribute("aria-expanded")).toBe("true");
     // Children start collapsed under their archived parent; the stray child is a root.
-    expect(links("Archived")).toEqual(["stray", "arch"]);
+    expect(links("Archived")).toEqual(["arch", "stray"]);
     const chip = band("Archived")!.querySelector<HTMLButtonElement>('a[href="#/conversation/arch"]')!.parentElement!.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
     expect(chip.getAttribute("aria-label")).toContain("1 children");
     await act(async () => { chip.click(); });
-    expect(links("Archived")).toEqual(["stray", "arch", "archKid"]);
+    expect(links("Archived")).toEqual(["arch", "archKid", "stray"]);
     const archiveTree = band("Archived")!.querySelector('[role="tree"]')!;
     expect(archiveTree.querySelector('a[href="#/conversation/archKid"]')?.getAttribute("aria-level")).toBe("2");
-    expect(archiveTree.querySelector('a[href="#/conversation/stray"]')?.getAttribute("aria-posinset")).toBe("1");
+    expect(archiveTree.querySelector('a[href="#/conversation/stray"]')?.getAttribute("aria-posinset")).toBe("2");
     expect(prefs.peek().sidebarOpenParents).toContain(JSON.stringify(["archive", "arch"]));
     expect(band("Archived")!.querySelector('a[href="#/conversation/archKid"]')!.closest(".thread-item-child")).not.toBeNull();
     expect(band("Archived")!.querySelector('a[href="#/conversation/stray"]')!.closest(".thread-item-child")).toBeNull();
@@ -646,7 +602,7 @@ it("keeps archived Threads out of All and shows them with their children in a cl
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
-it("shows an archived pin in Archive and keeps the band available with Awaiting (#126, #174)", async () => {
+it("shows an archived pin only in Archive, and hides Archive with Needs-you (#126, #174)", async () => {
   const f = await fixtureModel({ route: "conversation", threadId: "live", capabilities: ["thread.tags"], configure(db) {
     db.threads = {
       live: summary("live"),
@@ -662,13 +618,16 @@ it("shows an archived pin in Archive and keeps the band available with Awaiting 
   try {
     await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, setPrefs: (change: Partial<DesignContext["prefs"]["value"]>) => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
     expect(f.t.calls("thread.list").map(call => call.args)).toContainEqual({ archived: "include", tags: ["pin"], limit: 50 });
+    expect(band("Pinned")).toBeNull();
     expect(links("All")).toEqual(["live"]);
     await act(async () => { band("Archived")!.querySelector<HTMLButtonElement>(".tgroup-toggle")!.click(); });
     expect(links("Archived")).toEqual(["kept"]);
+    // Needs-you hides Pinned and Archive alike; no archived read is sent for it.
     const reads = f.t.calls("thread.list").length;
     await act(async () => { f.data.setListFilter({ awaiting: "human" }); await settle(f.t, f.db); });
-    expect(band("Archived")).not.toBeNull();
-    expect(f.t.calls("thread.list").slice(reads).map(call => call.args)).toContainEqual(expect.objectContaining({ archived: "only", awaiting: "human" }));
+    expect(band("Pinned")).toBeNull();
+    expect(band("Archived")).toBeNull();
+    expect(f.t.calls("thread.list").slice(reads).map(call => call.args)).not.toContainEqual(expect.objectContaining({ archived: "only" }));
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 

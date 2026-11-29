@@ -29,10 +29,10 @@ describe("sidebar parent trees", () => {
     expect(shape(sidebarGroups(rows, []))).toEqual([["all", [["A", 0], ["B", 0]]]]);
   });
 
-  it("shows flat filter results in creation order, with matching pins and no descendant counts", () => {
+  it("shows flat filter results in owner order, with only matching pins and no descendant counts", () => {
     const rows = [summary("B", { parent_thread_id: "A", tags: ["pin"] }), summary("A"), summary("D", { parent_thread_id: "A" })];
     const groups = sidebarGroups(rows, ["B"], "B", true);
-    expect(shape(groups)).toEqual([["pins", [["B", 0]]], ["all", [["D", 0], ["B", 0], ["A", 0]]]]);
+    expect(shape(groups)).toEqual([["pins", [["B", 0]]], ["all", [["B", 0], ["A", 0], ["D", 0]]]]);
     expect(groups.flatMap(group => group.rows).every(row => !row.childCount && !row.descendants && !row.reveal)).toBe(true);
     expect(groups.map(group => group.count)).toEqual([1, 3]);
     expect(shape(sidebarGroups([], []))).toEqual([["all", []]]);
