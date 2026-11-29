@@ -58,7 +58,7 @@ it.each(['revoke','replace','dispose','unmount'] as const)('pending RO work is c
   expect(pending.size).toBe(0);
 });
 it('keeps one observer across rerenders and still classifies actual user scroll input',async()=>{
-  const x=await setup();x.model.shells.value=new Map();await act(async()=>x.mount());
+  const x=await setup();await act(async()=>x.mount());
   expect(callbacks).toHaveLength(1);expect(disconnect).not.toHaveBeenCalled();
   const box=host!.querySelector<HTMLElement>('.scroll')!;
   box.dispatchEvent(new Event('scroll',{bubbles:true}));expect(x.effects.gesture).toHaveBeenCalled();
