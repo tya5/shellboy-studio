@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon, type IconRole } from "../Icon";
+import { Tooltip } from "../Tooltip";
 
 export interface PanelTabItem {
   readonly id: string;
@@ -65,10 +66,13 @@ export function PanelTabs(props: {
       : event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : -1;
     if (next >= 0) { event.preventDefault(); tabs[next]?.focus(); if (!props.rail) props.onSelect(props.items[next]!.id); }
   }}>
-    {props.items.map(item => <button type="button" class="panel-tab" role="tab" aria-selected={props.selected === item.id} aria-controls={`panel-page-${item.id}`} id={`panel-tab-${item.id}`} aria-label={item.count ? `${item.heading ?? item.label} ${item.count}` : item.heading ?? item.label} title={!props.rail ? item.heading : undefined} data-panel-tab={item.id} aria-describedby={props.rail ? `panel-tip-${item.id}` : undefined} onFocus={() => { if (props.rail) setRailFocus(item.id); }} tabIndex={(props.rail ? railFocus ?? props.selected : props.selected) === item.id ? 0 : -1} key={item.id} onClick={() => props.onSelect(item.id)}>
+    {props.items.map(item => {
+      const tab = <button type="button" class="panel-tab" role="tab" aria-selected={props.selected === item.id} aria-controls={`panel-page-${item.id}`} id={`panel-tab-${item.id}`} aria-label={item.count ? `${item.heading ?? item.label} ${item.count}` : item.heading ?? item.label} data-panel-tab={item.id} aria-describedby={props.rail ? `panel-tip-${item.id}` : undefined} onFocus={() => { if (props.rail) setRailFocus(item.id); }} tabIndex={(props.rail ? railFocus ?? props.selected : props.selected) === item.id ? 0 : -1} key={item.id} onClick={() => props.onSelect(item.id)}>
       {parts(item)}
       {props.rail && <span id={`panel-tip-${item.id}`} class="panel-tab-tip" role="tooltip">{item.heading ?? item.label}</span>}
-    </button>)}
+    </button>;
+      return !props.rail && item.heading ? <Tooltip key={item.id} label={item.heading}>{tab}</Tooltip> : tab;
+    })}
     </div>
   </div>;
 }

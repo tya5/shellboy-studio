@@ -1131,8 +1131,9 @@ describe('right panel purpose',()=>{
    expect(row.textContent).toContain('2.4s');
    await act(async()=>row.querySelector('button')!.click());
    expect(panel.querySelector('[data-panel-detail] textarea')).not.toBeNull();
-   expect(panel.querySelector('[data-panel-back]')?.textContent).toBe('出した依頼');
-   await act(async()=>panel.querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
+   const back=[...panel.querySelectorAll('button')].find(button=>button.getAttribute('aria-label')==='出した依頼に戻る');
+   expect(back).toBeDefined();
+   await act(async()=>back!.click());
    expect(row.getAttribute('aria-current')).toBe('true');
    expect(document.activeElement).toBe(row.querySelector('button'));
   } finally {f.model.dispose();f.data.stop();}

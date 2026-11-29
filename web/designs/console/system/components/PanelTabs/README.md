@@ -34,3 +34,5 @@ its existing badge placement and count format.
 
 A tab may supply a longer heading for its accessible name, tooltip, and the
 selected heading in icon-only mode while keeping its visible label short.
+Non-rail heading tooltips use the shared Tooltip for hover, keyboard focus,
+and dismissal.
