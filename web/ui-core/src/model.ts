@@ -4,6 +4,7 @@ import { RetainedMap, retainedStringBytes } from "../../data/src/retained-budget
 import { HistoryBodies, RetainedBodies, type BodyState } from "./history-bodies";
 export type { BodyState } from "./history-bodies";
 import { readThreadSettings } from "./resources";
+import { localDateKey } from "./format";
 import { readCompactionEvent, type CompactionEvent } from "./analytics";
 import { seedUnreadMarkers, isUnread, markUnread, type UnreadRecord } from "./sidebar-unread";
 import { AttachmentSection } from "./attachment-section";
@@ -249,6 +250,8 @@ export class AppModel {
   readonly rowMarks: ReadonlySignal<ReadonlyMap<string, { nodeId: string; branches: number }>>;
   readonly lang: Signal<Lang>;
   readonly now: Signal<number>;
+  /** Shared local date derived from the display clock; changes only across a local midnight. */
+  readonly localDate: ReadonlySignal<string>;
   readonly openToolGroups: Signal<ReadonlySet<string>> = signal(new Set());
   readonly toolStepChoices: Signal<ReadonlyMap<string, boolean>> = signal(new Map());
   /** For ages in long lists: it moves every 30 s, so a list doesn't re-render all its rows per tick. */
@@ -411,6 +414,7 @@ export class AppModel {
     this.lang = signal(options.lang ?? "en");
     this.nowMs = options.nowMs ?? (() => Date.now());
     this.now = signal(this.nowMs());
+    this.localDate = computed(() => localDateKey(this.now.value));
     this.coarseNow = signal(this.now.peek());
     this.onNavigate = options.onNavigate;
     this.insights = new Insights(this.ops, {

@@ -1,7 +1,7 @@
 import { Fragment } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
-  ANALYTICS_SECTIONS, analyticsSection, cacheRate, COMPACTION_ROWS, dayFacts, DEFAULT_WEIGHTS, effectiveTokens, formatClock, formatDuration, formatRoute, formatTokens, groupEffective, groupIncomplete, meanInput, rankingParts, periodTotals, PERIODS, readWeights, shortDay,
+  ANALYTICS_SECTIONS, analyticsSection, cacheRate, COMPACTION_ROWS, dayFacts, DEFAULT_WEIGHTS, effectiveTokens, formatDuration, formatRoute, formatTokens, groupEffective, groupIncomplete, meanInput, rankingParts, periodTotals, PERIODS, readWeights, shortDay,
   splitParts, type AnalyticsSection, type AppModel, type CompactionEvent, type DayFacts, type DesignContext, type Translate, type UsageGroup, type WalkState, type Weights,
 } from "../../../ui-core/src";
 import { Button, IconButton } from "../system/components/Button";
@@ -19,6 +19,7 @@ import { SubView } from "../system/components/SubView";
 import { type IconRole } from "../system/components/Icon";
 import { IndexPane, MemoryPane, StoragePane } from "./Resources";
 import { tokenTotal } from "./usage-label";
+import { ClockTime } from "./clock-display";
 
 import { RollingOverview } from "./RollingOverview";
 
@@ -275,7 +276,7 @@ function CompactionEffect({ model, weights }: { model: AppModel; weights: Weight
             return {
               key: e.id,
               cells: [
-                <span class="mono">{e.at ? `${e.at.slice(5, 10)} ${formatClock(e.at) ?? ""}` : t("analytics.noValue")}</span>,
+                <span class="mono">{e.at ? <ClockTime dateKey={model.localDate} at={e.at} language={model.lang.value} /> : t("analytics.noValue")}</span>,
                 <>
                   {kind ? t(kind) : <span class="mono">{e.kind}</span>}
                   {reason ? <div class="muted caption">{t(reason)}</div> : null}

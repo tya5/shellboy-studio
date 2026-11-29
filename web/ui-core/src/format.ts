@@ -63,13 +63,33 @@ export const parseTime = (iso: string | undefined): number | undefined => {
 
 const pad = (n: number): string => String(n).padStart(2, "0");
 
-/** Local wall-clock time of a saved instant. */
-export function formatClock(iso: string | undefined, seconds = false): string | undefined {
+/** Stable local calendar-day key for the existing display clock. */
+export function localDateKey(nowMs: number): string {
+  const date = new Date(nowMs);
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/** Local wall-clock time today; otherwise the UI-language date followed by that time. */
+export function formatClock(
+  iso: string | undefined,
+  seconds = false,
+  now: number | string = Date.now(),
+  language: string = "en",
+): string | undefined {
   const at = parseTime(iso);
   if (at === undefined) return undefined;
-  const d = new Date(at);
-  const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  return seconds ? `${hm}:${pad(d.getSeconds())}` : hm;
+  const date = new Date(at);
+  const hm = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  const time = seconds ? `${hm}:${pad(date.getSeconds())}` : hm;
+  const todayKey = typeof now === "number" ? localDateKey(now) : now;
+  if (localDateKey(at) === todayKey) return time;
+  const todayYear = Number(todayKey.slice(0, 4));
+  const datePart = new Intl.DateTimeFormat(language, {
+    month: "numeric",
+    day: "numeric",
+    ...(date.getFullYear() !== todayYear ? { year: "numeric" } : {}),
+  }).format(date);
+  return `${datePart} ${time}`;
 }
 
 export function formatBytes(n: number): string {
