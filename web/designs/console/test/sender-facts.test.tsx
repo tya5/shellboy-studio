@@ -44,7 +44,7 @@ describe('sender facts in the existing conversation',()=>{
     const r = await rig(true);
   await act(async () => {
     const t = r.model.t.value;
-    const category = t('work.category.Problems', {n: 1});
+    const category = t('work.summary.notShown', {n: 1});
     const heading = [...r.host.querySelectorAll<HTMLElement>('summary[aria-label]')].find(summary => summary.getAttribute('aria-label')?.startsWith(`${t('work.group')}: ${category}`));
     expect(heading, category).toBeDefined();
     heading!.click();

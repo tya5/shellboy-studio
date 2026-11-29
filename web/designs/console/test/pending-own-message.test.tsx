@@ -62,7 +62,7 @@ async function bodyReadControlCase(partial: boolean) {
   expect(automatic).toEqual([]);
   if (!partial) await act(async () => {
     const t = f.model.t.value;
-    const category = t('work.category.Problems', {n: 2});
+    const category = t('work.summary.notShown', {n: 2});
     const heading = [...host.querySelectorAll<HTMLElement>('summary[aria-label]')].find(summary => summary.getAttribute('aria-label')?.startsWith(`${t('work.group')}: ${category}`));
     expect(heading, category).toBeDefined();
     heading!.click();

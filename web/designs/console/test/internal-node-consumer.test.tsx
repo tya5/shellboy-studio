@@ -31,7 +31,7 @@ it('actual shared classifier consumer: classifies internal node kinds before tex
   expect(f.t.calls('history.window').every(call=>(call.args as {items?:boolean}).items===true)).toBe(true);
   await act(async () => {
     const t = f.model.t.value;
-    const category = t('work.category.Notifications', {n: 2});
+    const category = t('work.summary.notification', {n: 2});
     const heading = [...host.querySelectorAll<HTMLElement>('summary[aria-label]')].find(summary => summary.getAttribute('aria-label')?.startsWith(`${t('work.group')}: ${category}`));
     expect(heading, category).toBeDefined();
     heading!.click();
