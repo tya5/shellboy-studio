@@ -46,4 +46,7 @@ When live entries change, focus stays on the current item if it survives, or mov
 - The panel is `panel` (not `raised`), so the `hover` surface of the item under the pointer or keyboard focus is visible. Corners `radius-m`, `shadow-popover`, minimum width `size-menu-min`. Items are `size-control` high with `space-6` / `space-8` padding and `radius-s`; destructive items use `bad` and `bad-soft`.
 - The trigger is a ghost icon Button with `aria-haspopup="menu"`, which keeps its `hover` surface while the menu is open.
 
-When the menu reserves an icon or check column, all row labels share [Icon alignment](../Icon/README.md). A text-only menu does not trim labels.
+Action entries require a semantic `IconRole`; use the same role for the same
+operation across menus. Choice entries use `checked`, not `icon`, and keep the
+aligned check column even when unchecked. Separators have neither. Action and
+choice labels share [Icon alignment](../Icon/README.md).

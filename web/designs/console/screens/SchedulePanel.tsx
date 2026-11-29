@@ -69,7 +69,7 @@ export function SchedulePanel({ model, kind, open, detailId }: {
     <p>{target ? t("schedule.removeCopy", { name: nameOf(target) }) : t("schedule.none")}</p>
     <Button variant="warn" disabled={!target || unavailable || pending !== undefined} onClick={() => { if (target) { setConfirm(undefined); void act(target, "remove"); } }}>{t("schedule.remove")}</Button>
   </WorkSheet> : null;
-  if (open) return <PanelSection layout={ScheduleLayout} label={title} count={resource?.value?.size} resource={resource} disconnected={disconnected}
+  if (open) return <PanelSection label={title} count={resource?.value?.size} resource={resource} disconnected={disconnected}
     loadingLabel={t("common.loading")} emptyLabel={t(kind === "service" ? "service.empty" : "schedule.empty")} unavailableLabel={t("activity.listReadFailed")} refreshFailedLabel={t("activity.refreshFailed")}>
     {feedbackLine}
     {[...resource?.value?.values() ?? []].map(row => <ScheduleRow key={row.id} kind={kind}>

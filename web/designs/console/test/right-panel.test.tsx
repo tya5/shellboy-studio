@@ -551,13 +551,17 @@ describe('right panel purpose',()=>{
   try {
    f.db.threads.lead=summary('lead',{state:'completed'});
    await act(async()=>{hint();await settle(f.t,f.db);});
-   const trigger=[...f.host.querySelectorAll<HTMLButtonElement>('[data-panel-list="work"] button')].find(button=>button.textContent===text('action.stopEverything'));
+   const trigger=[...f.host.querySelectorAll<HTMLButtonElement>('[data-panel-list="work"] button')].find(button=>button.getAttribute('aria-label')===text('activity.runningActions'));
    expect(trigger).toBeDefined();
    await act(async()=>trigger!.click());
+   const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(node => node.textContent === text('action.stopEverythingConfirm'));
+   expect(item).toBeDefined();
+   expect(f.t.calls('run.stop')).toHaveLength(0);
+   await act(async()=>item!.click());
    expect(f.host.querySelector('[role="alertdialog"]')?.textContent).toContain(text('action.stopEverythingDescription'));
    f.db.details.lead={...f.db.details.lead!,run_id:'replacement-run'};
    await act(async()=>{hint();await settle(f.t,f.db);});
-   const confirm=f.host.querySelector<HTMLButtonElement>('[role="alertdialog"] button.btn-stop')!;
+   const confirm=f.host.querySelector<HTMLButtonElement>('[role="alertdialog"] button.btn-stop-confirm')!;
    await act(async()=>confirm.click());
    const stop=f.t.calls('run.stop').at(-1)!;
    expect(stop.args).toEqual({run_id:'run-1'});
@@ -621,7 +625,7 @@ describe('right panel purpose',()=>{
    await act(async()=>{await settle(f.t,f.db);});
    expect(row()).toBeNull();
    expect(count()).toBeUndefined();
-   expect(activity()).toContain(text('action.stopEverything'));
+   expect(activityPanel(f.host).querySelector(`button[aria-label="${text('activity.runningActions')}"]`)).not.toBeNull();
   } finally {f.model.dispose();f.data.stop();}
  });
 

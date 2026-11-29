@@ -37,7 +37,7 @@ it("pointer-opened menu focuses its panel; keyboard navigation clamps, jumps, ty
   anchor.id = "test-trigger";
   document.body.append(host, anchor);
   let selected = "";
-  act(() => render(<Menu open anchor={anchor} id="test-menu" labelledBy="test-trigger" onClose={() => {}} entries={[{ key: "one", label: "One", onSelect: () => { selected = "one"; } }, { key: "two", label: "Two", onSelect: () => { selected = "two"; } }]} />, host));
+  act(() => render(<Menu open anchor={anchor} id="test-menu" labelledBy="test-trigger" onClose={() => {}} entries={[{ key: "one", label: "One", icon: "thread.rename" as const, onSelect: () => { selected = "one"; } }, { key: "two", label: "Two", icon: "thread.rename" as const, onSelect: () => { selected = "two"; } }]} />, host));
   await act(async () => { await Promise.resolve(); });
   const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
   const menu = document.querySelector<HTMLElement>("[role=menu]")!;
@@ -86,7 +86,7 @@ it("keyboard opening focuses the first menu item", async () => {
   const anchor = document.createElement("button");
   anchor.id = "keyboard-trigger";
   document.body.append(host, anchor);
-  act(() => render(<Menu open anchor={anchor} id="keyboard-menu" labelledBy="keyboard-trigger" openMethod="keyboard" onClose={() => {}} entries={[{ key: "one", label: "One" }]} />, host));
+  act(() => render(<Menu open anchor={anchor} id="keyboard-menu" labelledBy="keyboard-trigger" openMethod="keyboard" onClose={() => {}} entries={[{ key: "one", label: "One", icon: "thread.rename" as const }]} />, host));
   await act(async () => { await Promise.resolve(); });
   expect(document.activeElement).toBe(document.querySelector('[role="menuitem"]'));
   render(null, host); host.remove(); anchor.remove();
@@ -98,7 +98,7 @@ it("cycles repeated initials and clears typeahead when closed", async () => {
   anchor.id = "cycle-trigger";
   document.body.append(host, anchor);
   let open = true;
-  const entries = [{ key: "a1", label: "Alpha" }, { key: "a2", label: "Another" }, { key: "b", label: "Beta" }];
+  const entries = [{ key: "a1", label: "Alpha", icon: "thread.rename" as const }, { key: "a2", label: "Another", icon: "thread.rename" as const }, { key: "b", label: "Beta", icon: "thread.rename" as const }];
   const draw = () => render(<Menu open={open} anchor={anchor} id="cycle-menu" labelledBy="cycle-trigger" onClose={() => { open = false; draw(); }} entries={entries} />, host);
   await act(async () => { draw(); await Promise.resolve(); });
   const menu = document.querySelector<HTMLElement>("[role=menu]")!;
@@ -124,28 +124,16 @@ it("reserves one icon column for every item and marks toggle items as checked me
   document.body.append(host, anchor);
   act(() => render(<Menu open anchor={anchor} id="column-menu" labelledBy="column-trigger" onClose={() => {}} entries={[
     { key: "rename", label: "Rename", icon: "thread.rename" },
-    { key: "plain", label: "No icon" },
+
     { key: "awaiting", label: "Awaiting you", checked: true },
     { key: "unread", label: "Unread only", checked: false },
   ]} />, host));
   await act(async () => { await Promise.resolve(); });
   const items = [...document.body.querySelectorAll<HTMLElement>("#column-menu .menu-item")];
-  expect(items.map((item) => item.firstElementChild?.classList.contains("menu-item-icon"))).toEqual([true, true, true, true]);
-  expect(items[1]!.querySelector(".menu-item-icon .i")).toBeNull();
-  expect(items.map((item) => item.getAttribute("role"))).toEqual(["menuitem", "menuitem", "menuitemcheckbox", "menuitemcheckbox"]);
-  expect(items.map((item) => item.getAttribute("aria-checked"))).toEqual([null, null, "true", "false"]);
-  expect(items[2]!.querySelector(".menu-item-icon .i")).not.toBeNull();
-  expect(items[3]!.querySelector(".menu-item-icon .i")).toBeNull();
-  render(null, host); host.remove(); anchor.remove();
-});
-
-it("leaves menus without icons or checks without an icon column", async () => {
-  const host = document.createElement("div");
-  const anchor = document.createElement("button");
-  anchor.id = "plain-trigger";
-  document.body.append(host, anchor);
-  act(() => render(<Menu open anchor={anchor} id="plain-menu" labelledBy="plain-trigger" onClose={() => {}} entries={[{ key: "a", label: "A" }, { key: "b", label: "B" }]} />, host));
-  await act(async () => { await Promise.resolve(); });
-  expect(document.body.querySelector("#plain-menu .menu-item-icon")).toBeNull();
+  expect(items.map((item) => item.firstElementChild?.classList.contains("menu-item-icon"))).toEqual([true, true, true]);
+  expect(items.map((item) => item.getAttribute("role"))).toEqual(["menuitem", "menuitemcheckbox", "menuitemcheckbox"]);
+  expect(items.map((item) => item.getAttribute("aria-checked"))).toEqual([null, "true", "false"]);
+  expect(items[1]!.querySelector(".menu-item-icon .i")).not.toBeNull();
+  expect(items[2]!.querySelector(".menu-item-icon .i")).toBeNull();
   render(null, host); host.remove(); anchor.remove();
 });

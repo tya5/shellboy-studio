@@ -226,16 +226,16 @@ describe("Conversation right-panel activity", () => {
     act(() => t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false }));
     await act(async () => settle(t, db));
     const sidebar = el.querySelector(".details")!;
-    const headings = [...sidebar.querySelectorAll("#panel-page-work h3 > span:first-child")].map(text);
+    const headings = [...sidebar.querySelectorAll("#panel-page-work h3")].map(node => text(node).replace(/\d+$/, ""));
     expect(headings).toEqual(["Running", "Waiting for history", "Services", "Schedules", "Context commands"]);
-    expect(sidebar.querySelector("#panel-page-work .panel-list-divider-description")?.textContent).toBe("This also stops this Run’s shells.");
+    expect(text(sidebar)).not.toContain("This also stops this Run’s shells.");
     expect(text(sidebar)).toContain("test command");
     expect(text(sidebar)).toContain("Please review");
     db.work.lead = [];
     act(() => t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false }));
     await act(async () => settle(t, db));
     expect(el.querySelectorAll("#panel-page-work [data-panel-row-id]")).toHaveLength(0);
-    expect([...el.querySelectorAll("#panel-page-work h3 > span:first-child")].map(text)).toEqual(["Running", "Waiting for history", "Services", "Schedules", "Context commands"]);
+    expect([...el.querySelectorAll("#panel-page-work h3")].map(node => text(node).replace(/\d+$/, ""))).toEqual(["Running", "Waiting for history", "Services", "Schedules", "Context commands"]);
     model.dispose();
   });
 });
@@ -507,7 +507,7 @@ describe("Conversation", () => {
   it("offers Stop only with an open Run, and the composer needs a connection", async () => {
     const { model, t } = await fixtureModel();
     const el = draw(model);
-    expect(el.querySelector(".btn-stop")).toBeTruthy();
+    expect(el.querySelector('button[aria-label="Running actions"]')).toBeTruthy();
     act(() => t.drop());
     const send = el.querySelector<HTMLButtonElement>(".composer-root .btn-primary")!;
     expect(send.disabled).toBe(true);
