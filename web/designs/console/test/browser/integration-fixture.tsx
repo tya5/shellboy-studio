@@ -87,7 +87,16 @@ const { model, t, db } = await fixtureModel({ ...fixtureOptions, ...(holdAnalyti
     return;
   }
   if (ownSendFixture) { db.history.lead = []; return; }
-  if (panelTabsFixture) db.replies = [];
+  if (panelTabsFixture) {
+    db.replies = [];
+    const count = params.get('count');
+    if (count === 'selected' || count === 'selected-high') {
+      db.work.lead = Array.from({length: count === 'selected' ? 3 : 12}, (_, i) => `shell-${i}`).map(id => ({ kind: 'shell', id, execution_id: id, thread_id: 'lead', run_id: 'run-1', state: 'running', started_at: '2026-11-07T10:19:00Z' }));
+    } else if (count === 'unselected' || count === 'adjacent') {
+      db.details.lead!.pending_replies = { owed_by: { count: 12, exact: false }, asked_by: count === 'adjacent' ? { count: 12, exact: false } : { count: 0, exact: true } };
+      db.replies = [pendingReply('panel-tab-duty', 'child', {kind:'thread',thread_id:'lead'}, 'Synthetic reply duty')];
+    }
+  }
   const answer = db.answer.bind(db);
   db.answer = call => call.command === 'context.list' || call.command === 'service.list' || call.command === 'schedule.list'
     ? { ok: true, result: { thread_id: (call.args as { thread_id: string }).thread_id, items: [], next_cursor: null } }
