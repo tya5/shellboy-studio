@@ -260,8 +260,9 @@ function CompactionEffect({ model, weights }: { model: AppModel; weights: Weight
   return (
     <Section title={t("compact.heading")} sub={c.threadId ? t("compact.sub", { thread: name, n: COMPACTION_ROWS }) : t("compact.noThread")} actions={<a class="nav-link" href={formatRoute({ view: "analytics", section: "threads" })}>{t("compact.other")}</a>} source={<>{t("common.source", { source: "" })}<code>compact.list</code></>}>
       {c.error ? <Notice tone="bad">{t("common.readError", { message: c.error.message })}</Notice> : null}
-      {c.loading ? <div class="muted">{t("common.loading")}</div> : null}
-      {c.threadId && !c.loading && !c.error && c.events.length === 0 ? <div class="muted">{t("compact.none")}</div> : null}
+      {c.status === "loading" ? <div class="muted">{t("common.loading")}</div> : null}
+      {c.threadId && c.status === "idle" ? <div class="muted">{t("analytics.notRead")}</div> : null}
+      {c.status === "done" && c.events.length === 0 ? <div class="muted">{t("compact.none")}</div> : null}
       {c.events.length > 0 ? (
         <DataTable
           caption={t("compact.heading")}

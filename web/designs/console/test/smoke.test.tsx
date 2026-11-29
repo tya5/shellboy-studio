@@ -978,12 +978,15 @@ describe("Recorded usage (#118)", () => {
           await settle(r.t, r.db);
         });
       };
-      const cells = (title: string, row: (label: string) => boolean) => {
+      const tableNamed = (title: string) => {
         const table = [...el.querySelectorAll<HTMLTableElement>("table")].find(table => table.caption?.textContent === title);
         expect(table, title).toBeDefined();
         const disclosure = table!.closest("details");
         if (disclosure && !disclosure.open) disclosure.querySelector("summary")!.click();
-        const found = [...table!.querySelectorAll("tbody tr")].find(tr => row(tr.firstElementChild?.textContent ?? ""));
+        return table!;
+      };
+      const cells = (title: string, row: (label: string) => boolean) => {
+        const found = [...tableNamed(title).querySelectorAll("tbody tr")].find(tr => row(tr.firstElementChild?.textContent ?? ""));
         return found && [...found.children].slice(1).map(text);
       };
       const daily = (date: string) => cells(t("chart.daily"), label => label === date);
@@ -1013,10 +1016,17 @@ describe("Recorded usage (#118)", () => {
       await go("threads");
       await click(hours);
       expect(choose(el, hours)?.getAttribute("aria-pressed")).toBe("true");
-      const thread = () => cells(t("ranking.excluding"), label => label === "1");
-      expect(thread()?.[1]).toBe("1,020");
+      const threadTokens = () => {
+        const table = tableNamed(t("ranking.excluding"));
+        const column = [...table.querySelectorAll('th[scope="col"]')].findIndex(th => text(th) === t("ranking.tokens"));
+        expect(column).toBeGreaterThanOrEqual(0);
+        const row = [...table.querySelectorAll("tbody tr")].find(tr =>
+          [...tr.querySelectorAll("button")].some(b => b.getAttribute("aria-label") === t("ranking.open", { title: "Improve history search" })));
+        return row?.children[column]?.textContent;
+      };
+      expect(threadTokens()).toBe("1,020");
       await click(days);
-      expect(thread()?.[1]).toBe("799,020");
+      expect(threadTokens()).toBe("799,020");
       for (const section of ["storage", "memory", "index"] as const) {
         await go(section);
         expect(choose(el, hours), section).toBeUndefined();
@@ -1128,6 +1138,22 @@ describe("Analytics", () => {
     expect(text(el)).toContain("Compaction effect");
     expect(el.querySelector(".tbl.tbl-stack [data-label='Summary tokens']")).toBeTruthy();
     expect(el.querySelector(".range-bar-track")).toBeTruthy();
+  });
+  it("reports no compaction events only after the selected Thread's read settles", async () => {
+    const r = await fixtureModel({ route: "analytics", section: "compaction", configure(db) {
+      const answer = db.answer;
+      db.answer = call => call.command === "compact.list" ? { ok: true, result: { items: [], more: false } } : answer(call);
+    } });
+    try {
+      const el = draw(r.model);
+      const empty = r.model.t.value("compact.none");
+      act(() => r.model.insights.selectCompactionThread("lead"));
+      expect(text(el)).not.toContain(empty);
+      await act(async () => { await settle(r.t, r.db); });
+      expect(text(el)).toContain(empty);
+      act(() => r.t.drop());
+      expect(text(el)).not.toContain(empty);
+    } finally { r.model.dispose(); r.data.stop(); }
   });
   it("loading keeps partial values with a Stop; a failure keeps them too", async () => {
     const { model, t, db } = await fixtureModel();

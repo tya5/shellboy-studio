@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { flush, settle } from "../../data/test/harness";
+import { connected, flush, settle } from "../../data/test/harness";
 import {
   addSum, ANALYTICS_SECTIONS, analyticsSection, cacheRate, dayFacts, effectiveTokens, formatBytes, formatRoute, loadPrefs, savePrefs, usageChange, MAX_GROUPS, MAX_WINDOWS, meanInput, mergeGroups, niceMax, parseRoute, periodOf, periodTotals,
   hourlyTotals, rollingPeriod, rollingUsagePeriod, readCompactionEvent, readGroup, readIndex, readStorage, readSum, readThreadSettings, settingsSection, SETTINGS_SECTIONS, splitParts, totalGroups, zoneOf, type Prefs,
@@ -365,7 +365,7 @@ describe("Insights over the fake transport", () => {
       else insights.setRollingPeriod();
       const replacement = t.calls("compact.list").at(-1)!;
       expect(replacement.id).not.toBe(held.id);
-      expect(insights.compaction.value).toMatchObject({ loading: true, events: [] });
+      expect(insights.compaction.value).toMatchObject({ status: "loading", events: [] });
       expect(t.cancels()).toContain(held.id);
       const args = held.args as { since: string; until: string; thread_id: string };
       if (dimension === "Thread") expect(replacement.args).toMatchObject({ since: args.since, until: args.until, thread_id: "done" });
@@ -457,16 +457,23 @@ describe("Insights over the fake transport", () => {
     expect(s.groups.size).toBeGreaterThan(0);
   });
 
-  it("doesn't repeat a finished walk when the connection comes back", async () => {
-    const { t, db, model } = await fixtureModel({ route: "analytics" });
-    expect(model.insights.daily.state.value.status).toBe("done");
-    t.drop();
-    const before = t.calls("usage.get").length;
-    t.open();
-    t.push({ t: "hello", bridge_version: "0.0.1", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i1", capabilities: [] } } });
-    await settle(t, db);
-    // Nothing to redo: the values read are still the saved facts.
-    expect(t.calls("usage.get").length).toBe(before);
+  it.each(["hello", "owner"])("rereads usage on a same-instance %s publication without a list hint", async frame => {
+    const { t, db, model, data } = await fixtureModel({ route: "analytics" });
+    try {
+      const before = model.insights.daily.state.value;
+      const hint = data.listHint.value;
+      const answer = db.answer;
+      db.answer = c => c.command === "usage.get"
+        ? { ok: true, result: usagePage([usageItem("2026-11-07", { input: 9300, cached: 100, output: 3 })]) }
+        : answer(c);
+      if (frame === "hello") t.push({ t: "hello", bridge_version: "0.0.1", owner: connected });
+      else t.push({ t: "owner", event: "restarted", owner: connected });
+      expect(data.listHint.value).toBe(hint);
+      expect(model.insights.daily.state.value.groups.size).toBe(0);
+      await settle(t, db);
+      expect(model.insights.daily.state.value.groups.get("2026-11-07")?.conversation.input.known).toBe(9300);
+      expect(before.groups.get("2026-11-07")?.conversation.input.known).not.toBe(9300);
+    } finally { model.dispose(); data.stop(); }
   });
 
   it("selecting the current period is a no-op and day Refresh rereads the same bounds", async () => {
@@ -711,7 +718,7 @@ describe("rolling Overview", () => {
     await flush();
     expect(insights.bucketDrilldown.peek()).toBe(fresh);
     expect(fresh?.displayed?.rows.has("obsolete")).toBe(false);
-    insights.observePeriodOwner("owner-b", 1);
+    t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { protocol_version: 5, capabilities: [], instance_id: "owner-b" } } });
     expect(insights.bucketDrilldown.peek()).toBeUndefined();
     expect(insights.rolling.displayed.peek()?.selection).toBeUndefined();
     model.dispose();
