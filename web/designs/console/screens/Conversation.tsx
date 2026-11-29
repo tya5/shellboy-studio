@@ -394,16 +394,16 @@ export function ConversationStatus({ model }: { model: AppModel }) {
   // Informational only: the failure names its own Run; stopping stays with the existing Activity action.
   const settlement = work.stopSettlementFailure;
   const line = <div key="conversation-status" class={`work-row conversation-status${running ? " conversation-status-tools" : ""}`}>{status === "idle" ? <StatusMark status="idle" label={interrupted ? t("core.runInterrupted") : statusLabel(t, "idle")} /> : status ? <><ConversationCharacter name={statusCharacter(character ?? "neutral")} running={status === "running"} /><span>{interrupted ? t("core.runInterrupted") : label}</span>
-    {running ? <>
+    {running ? <span class="conversation-status-run">
       <span data-status-description>{running.label}</span>
       <span class="conversation-status-facts">
         {work.running.length > 1 ? <span>{t("work.runningCount", { n: work.running.length })}</span> : null}
         {start === undefined ? null : <span><ClockElapsed clock={model.now} started={start} /></span>}
       </span>
-    </> : null}
+    </span> : null}
     {recovery ? <>{model.canRetry.value ? <Button aria-describedby="conversation-retry-note" onClick={() => void model.retry()}>{t("action.retry")}</Button> : null}{recovery.configuration ? <ConnectionRecovery model={model} /> : null}</> : null}
   </> : " "}</div>;
-  // Supporting text under the one-line status (Material 3 supporting text): it wraps in full, never ellipsized.
+  // Supporting text under the status (Material 3 supporting text): it wraps in full, never ellipsized.
   return <>{line}{recovery && model.canRetry.value ? <div key="conversation-retry-note" id="conversation-retry-note" class="conversation-retry-note muted" data-retry-note>{t("recovery.body")}</div> : null}
     {recovery ? <div key="conversation-recovery-evidence" class="conversation-retry-note muted"><OwnerDiagnostic t={t} {...recovery} /></div> : null}
     {settlement ? <div key="conversation-stop-settlement" class="conversation-retry-note muted" data-stop-settlement-failure={settlement.failure} data-stop-settlement-run={settlement.runId}>{t(`run.stopSettlement.${settlement.failure}`, { run: settlement.runId })}</div> : null}
