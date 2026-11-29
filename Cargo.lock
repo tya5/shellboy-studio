@@ -2976,8 +2976,8 @@ dependencies = [
 
 [[package]]
 name = "shellboy"
-version = "0.18.0"
-source = "git+https://github.com/tya5/shellboy?rev=3637440a95e2509ea268444ecefe1673b3c63e4a#3637440a95e2509ea268444ecefe1673b3c63e4a"
+version = "0.19.0"
+source = "git+https://github.com/tya5/shellboy?rev=ee82d3d31df90cdb39ea3e80c4f59b761cf84f8d#ee82d3d31df90cdb39ea3e80c4f59b761cf84f8d"
 dependencies = [
  "arboard",
  "base64 0.23.1",
@@ -3018,7 +3018,7 @@ dependencies = [
 
 [[package]]
 name = "shellboy-studio"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "axum",
  "base64 0.23.1",
