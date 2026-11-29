@@ -1558,9 +1558,32 @@ async fn fresh_websocket_write_uses_the_new_epoch_on_the_same_running_owner() {
         1,
         "the owner accepted and persisted one guide pointer"
     );
+    let before_second_registration = registered.clone();
     shellboy_studio::guide_preference::register(&owner, &guide_config_dir, &guide_data_dir)
         .await
         .expect("second start observes the already registered pointer");
+    let config_after_second_registration = ipc::call(
+        &data,
+        CoreCommand::ConfigGet(shellboy::protocol::ConfigGetArgs {}),
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(
+        config_after_second_registration.ok,
+        "{config_after_second_registration:?}"
+    );
+    let persisted_after_second = config_after_second_registration
+        .result
+        .unwrap()
+        .pointer("/file/values/extra_instructions")
+        .and_then(Value::as_array)
+        .expect("Core retained extra_instructions after the second start");
+    assert_eq!(
+        persisted_after_second, before_second_registration,
+        "the already-registered start does not mutate Core config"
+    );
 
     ws.send(Message::Text(
         json!({"t":"call","id":1,"command":"thread.create","args":{"cwd":root.to_str().unwrap()}})
