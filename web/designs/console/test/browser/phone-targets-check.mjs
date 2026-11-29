@@ -150,7 +150,10 @@ try {
     const found = await evaluate(`(()=>{const b=[...document.querySelectorAll('button')].find(e=>e.textContent.trim()===${JSON.stringify(text)});if(!b)return false;b.click();return true})()`);
     assert(found, `Found button ${text}`);
   };
-  await textButton('Select Threads');
+  await click('.sidehead button[aria-label="Thread list actions"]');
+  const selectThreadItems = "[...document.querySelectorAll('[role=menuitem]')].find(n=>n.textContent.trim()==='Select Threads')";
+  await until(`!!${selectThreadItems}`, 'Thread list menu lists Select Threads');
+  await evaluate(`${selectThreadItems}.click()`);
   const firstCheckbox = await evaluate("(()=>{const e=document.querySelector('#thread-sidebar input[aria-label^=\"Select \"]');if(!e)return false;e.click();return true})()");
   assert(firstCheckbox, 'active Thread row can be selected');
   const selectionButtons = await evaluate("[...document.querySelectorAll('.selbar button')].map(b=>({text:b.textContent.trim(),height:b.getBoundingClientRect().height}))");

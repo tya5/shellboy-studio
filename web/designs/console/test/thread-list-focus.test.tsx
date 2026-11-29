@@ -235,7 +235,8 @@ describe("sidebar exact-set delete", () => {
     const click = async (element: HTMLElement) => { await act(async () => { element.click(); }); await act(async () => { await settle(rig.t, rig.db); }); };
     const select = (title: string) => rig.list.querySelector<HTMLInputElement>(`input[aria-label="Select ${title}"]`)!;
     const open = async () => {
-      await click(button("Select Threads")!);
+      await click(rig.host.querySelector<HTMLButtonElement>('button[aria-label="Thread list actions"]')!);
+      await click([...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item => item.textContent?.trim() === "Select Threads")!);
       await click(select("Improve history search"));
       await click(select("Check embedding endpoint"));
       await click(button("Delete")!);

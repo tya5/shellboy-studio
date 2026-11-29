@@ -68,7 +68,9 @@ it("archives selected Threads in one press while Delete retains its preview", as
   const button = (text: string) => [...host.querySelectorAll<HTMLButtonElement>("button")].find(el => el.textContent?.trim() === text)!;
   try {
     await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
-    await act(async () => button("Select Threads").click());
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Thread list actions"]')!.click());
+    const select = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item => item.textContent?.trim() === "Select Threads")!;
+    await act(async () => select.click());
     await act(async () => host.querySelector<HTMLInputElement>('input[aria-label="Select t-lead"]')!.click());
     expect(button("Archive")).toBeTruthy();
     await act(async () => { button("Archive").click(); await settle(f.t, f.db); });

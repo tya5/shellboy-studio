@@ -13,6 +13,7 @@ type PanelRow = {
    */
   readonly subtitle?: ComponentChildren;
   readonly command?: string | undefined;
+  readonly stacked?: boolean;
   readonly icon?: IconRole;
   readonly waiting?: boolean;
   readonly menuLabel?: string;
@@ -36,8 +37,9 @@ export function ListRow(props: (PanelRow | ThreadRow) & { readonly selected?: bo
   const options = thread?.menu ?? (panel && entries?.length ? { label: panel.menuLabel ?? `Actions for ${panel.title}`, entries } : undefined);
   const menu = useRowMenu(options);
   const root = thread?.rowProps;
-  return <><div {...root} class={root?.class ? `list-row ${root.class}` : "list-row"} data-row-menu-owner="" data-thread-row={thread ? true : undefined} data-sidebar-row={thread?.sidebar || undefined} data-panel-row-id={panel?.id} data-waiting={panel?.waiting || undefined} data-row-selected={props.selected || undefined} data-menu-open={menu.open || undefined} aria-current={panel && props.selected ? "true" : undefined} {...menu.rowHandlers}>
-    {panel ? <button data-panel-row-trigger="" class="panel-list-main" type="button" onClick={event => panel.onSelect(event.currentTarget)}>{panel.icon ? <Icon role={panel.icon} size="small" /> : null}{panel.command ? <span class="panel-list-copy"><span class="panel-list-title">{panel.title}</span><span class="panel-list-title mono muted caption">{panel.command}</span></span> : <span class="panel-list-title" data-icon-label={panel.icon ? "" : undefined}>{panel.title}</span>}{panel.subtitle ? <span class="panel-list-subtitle">{panel.subtitle}</span> : null}{props.children}</button> : props.children}
+  const subtitle = panel?.subtitle ? <span class="panel-list-subtitle">{panel.subtitle}</span> : null;
+  return <><div {...root} class={root?.class ? `list-row ${root.class}` : "list-row"} data-row-menu-owner="" data-thread-row={thread ? true : undefined} data-sidebar-row={thread?.sidebar || undefined} data-panel-row-id={panel?.id} data-panel-row-stacked={panel?.stacked || undefined} data-waiting={panel?.waiting || undefined} data-row-selected={props.selected || undefined} data-menu-open={menu.open || undefined} aria-current={panel && props.selected ? "true" : undefined} {...menu.rowHandlers}>
+    {panel ? <button data-panel-row-trigger="" class="panel-list-main" type="button" onClick={event => panel.onSelect(event.currentTarget)}>{panel.icon ? <Icon role={panel.icon} size="small" /> : null}{panel.command ? <span class="panel-list-copy"><span class="panel-list-title">{panel.title}</span><span class="panel-list-title mono muted caption">{panel.command}</span></span> : <span class="panel-list-title" data-icon-label={panel.icon && !panel.stacked ? "" : undefined}>{panel.title}</span>}{panel.stacked ? <span class="panel-list-facts">{subtitle}{props.children}</span> : <>{subtitle}{props.children}</>}</button> : props.children}
     {options ? <span class="list-row-action" data-row-action="">{menu.trigger}</span> : null}
     {panel && props.afterActions ? <ActionSlot>{props.afterActions}</ActionSlot> : props.afterActions}{menu.menu}
   </div>{panel?.error ? <div role="alert">{panel.error}</div> : null}{panel?.feedback ? <div class="list-row-feedback">{panel.feedback}</div> : null}</>;

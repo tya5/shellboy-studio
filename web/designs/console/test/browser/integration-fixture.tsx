@@ -131,13 +131,13 @@ const { model, t, db } = await fixtureModel({ ...fixtureOptions, ...(params.get(
   }
   if (params.get('view') === 'action-review' && params.get('state') === 'foreground') {
     db.work.lead = [{ kind: 'shell', id: 'verify', thread_id: 'lead', run_id: 'run-1', execution_id: 'verify', state: 'running', started_at: '2026-11-07T10:19:00Z' }];
-    db.shells.lead!.push({ execution_id: 'verify', state: 'running', foreground: true, description: 'Verify query ranking', command_excerpt: 'npm run check' });
+    db.shells.lead!.push({ execution_id: 'verify', state: 'running', foreground: true, description: 'Verify query ranking against the full regression corpus', command_excerpt: 'npm run check' });
     return;
   }
   if (params.get('state') !== 'running') return;
   db.work.lead = ['verify', 'inspect'].map((id) => ({ kind: 'shell', id, thread_id: 'lead', run_id: 'run-1', execution_id: id, state: 'running', started_at: '2026-11-07T10:19:00Z' }));
   db.shells.lead = [
-    { execution_id: 'verify', state: 'running', description: 'Verify query ranking', command_excerpt: 'npm run check' },
+    { execution_id: 'verify', state: 'running', description: 'Verify query ranking against the full regression corpus', command_excerpt: 'npm run check' },
     { execution_id: 'inspect', state: 'running', command_excerpt: 'git diff --check' },
   ];
 } });

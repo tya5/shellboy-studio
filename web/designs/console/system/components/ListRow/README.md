@@ -27,7 +27,7 @@ on its selection button. If an inspector opens without a row opener (for example
 from a conversation link on a phone), Back can find that destination ID in its own
 panel and focus the selection button. These hooks do not apply to Thread rows.
 
-A panel row's `afterActions` slot owns focus for its action: when an owner update removes the action while it is the active element (for example Move to background on the foreground shell), focus moves to the row's own selection button at that moment; when focus is anywhere else, including the page body, nothing moves. Callers render a plain Button there.
+A panel row's `afterActions` slot owns focus for its action: when an owner update removes the action while it is the active element, focus moves to the row's own selection button at that moment; when focus is anywhere else, including the page body, nothing moves. Callers render a plain Button there.
 
 References: WAI-ARIA APG Menu Button; shadcn/ui SidebarMenuAction; system `useRowMenu`.
 
@@ -42,3 +42,5 @@ Align row action icons with the 24px section-band chevron column. Sidebar rows r
 When a panel row has a leading icon and one title line, center the icon on
 the title's capital height. Title-plus-command rows keep their existing
 alignment: the icon centers on the text block, and neither line is trimmed.
+
+A stacked panel row places its title before supporting facts and keeps its menu visible at the row’s top trailing edge. Running shells use it for elapsed time, state, and shell actions.

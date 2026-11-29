@@ -1,6 +1,8 @@
 import { useRef, useState } from "preact/hooks";
 import { DELETE_SET_LIMIT } from "../../../../../data/src";
 import type { AppModel } from "../../../../../ui-core/src";
+import { Tooltip } from "../Tooltip";
+import { useRowMenu } from "../useRowMenu";
 import { Button } from "../Button";
 import { RowCheckbox } from "../SelectRow";
 import { SelectionBar } from "../SelectionBar";
@@ -45,9 +47,11 @@ export function useSidebarThreadSelection(model: AppModel, getHeading: () => HTM
       update(new Map(current.current));
     } finally { setArchiveRunning(false); }
   };
+  const label = t("sidebar.threadActions");
+  const menu = useRowMenu(!selecting ? { label, entries: [{ key: "select", label: t("thread.deleteSetSelect"), onSelect: () => { setSelecting(true); getHeading()?.focus(); } }] } : undefined);
   return {
     // App callbacks share a render scope with this object. Keep mounted VNodes out of it.
-    start: () => !selecting ? <Button variant="ghost" onClick={() => setSelecting(true)}>{t("thread.deleteSetSelect")}</Button> : null,
+    start: () => !selecting ? <div data-row-menu-owner><Tooltip label={label}>{menu.trigger}</Tooltip>{menu.menu}</div> : null,
     bar: () => selecting ? <>
       <SelectionBar text={t("org.selected", { n: selected.size })} option={{ label: t("org.descendants"), checked: includeDescendants, onChange: value => { setIncludeDescendants(value); } }}>
       {activeIds.length ? <Button variant="outline" disabled={archiveRunning} onClick={() => void archive("archive", activeIds)}>{t("action.archive")}</Button> : null}
