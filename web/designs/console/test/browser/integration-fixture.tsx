@@ -138,7 +138,7 @@ const { model, t, db } = await fixtureModel({ ...fixtureOptions, ...(holdAnalyti
   if (params.get('state') !== 'running') return;
   db.work.lead = ['verify', 'inspect'].map((id) => ({ kind: 'shell', id, thread_id: 'lead', run_id: 'run-1', execution_id: id, state: 'running', started_at: '2026-11-07T10:19:00Z' }));
   db.shells.lead = [
-    { execution_id: 'verify', state: 'running', description: 'Verify query ranking against the full regression corpus', command_excerpt: 'npm run check' },
+    { execution_id: 'verify', state: 'running', description: params.has('long-run-description') ? 'Verify query ranking and compare the resulting search relevance across the entire regression corpus' : 'Verify query ranking against the full regression corpus', command_excerpt: 'npm run check' },
     { execution_id: 'inspect', state: 'running', command_excerpt: 'git diff --check' },
   ];
 } });

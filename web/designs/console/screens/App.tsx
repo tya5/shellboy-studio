@@ -237,7 +237,7 @@ export function App({ context }: { context: DesignContext }) {
   const [wasConnected, setWasConnected] = useState(false);
   useEffect(() => { if (conn === "connected") setWasConnected(true); }, [conn]);
   const launcher = model.data.launcher.value;
-  const connectionState = conn === "connected" ? "connected" : launcher?.phase === "failed" && launcher.protocol_mismatch === true ? "mismatch"
+  const connectionState = conn === "connected" ? "connected" : launcher?.phase === "failed" && typeof launcher.failure === "object" && launcher.failure?.kind === "protocol_mismatch" ? "mismatch"
     : conn === "ownerDown" || conn === "authNeeded" ? "disconnected" : wasConnected ? "reconnecting" : "connecting";
   const statusFooter = <footer class={`status${connectionState === "connected" ? "" : " status-attention"}`}>
     {connectionState === "connected" && desktop && model.data.coreManagement.value ? <CoreStatusLink model={model} /> : <StatusMark feedback
