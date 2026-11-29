@@ -53,6 +53,7 @@ import { Notice } from "../system/components/Notice";
 import { PanelTabs } from "../system/components/PanelTabs";
 import { ShellFooter, ShellToggle } from "../system/components/ShellToggle";
 import { QuestionCard } from "../system/components/QuestionCard";
+import { RequestParties, type RequestParty } from "../system/components/RequestParties";
 import { StatusMark } from "../system/components/StatusMark";
 import { StepRow } from "../system/components/StepRow";
 import { SummaryStrip } from "../system/components/SummaryStrip";
@@ -986,13 +987,31 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
   const side = detail.replySide ?? "asked_by";
   const reply = model.replyPages[side].value.items.find(row => row.message_id === detail.id);
   const body = detailBody;
-  const peer = reply && (side === "owed_by" ? reply.sender.thread_id : reply.recipient.kind === "thread" ? reply.recipient.thread_id : undefined);
+  const senderSpeaker = reply ? speakerDisplay(speakerOf({ kind: "message", provenance: { sender: reply.sender } }), model) : undefined;
+  const senderName = senderSpeaker?.header
+    ? `${senderSpeaker.header.label}${senderSpeaker.header.fallbackId ? ` ${senderSpeaker.header.fallbackId}` : ""}${senderSpeaker.claim ? ` · ${senderSpeaker.claim}` : ""}`
+    : [senderSpeaker?.label, senderSpeaker?.claim].filter(Boolean).join(" · ");
+  const threadTitle = (id: string) => {
+    const resolved = model.senderTitles.values.value.get(id);
+    return model.rowById.value.get(id)?.summary.title
+      || (resolved?.state === "ready" ? resolved.title : undefined)
+      || (id === model.handle.value?.threadId ? model.details.value?.title : undefined)
+      || id;
+  };
+  const senderParty: RequestParty | undefined = reply?.sender.thread_id
+    ? { kind: "thread", id: reply.sender.thread_id, title: threadTitle(reply.sender.thread_id) }
+    : reply ? { kind: "name", name: senderName || reply.sender.label || t("inbox.unknownSender") } : undefined;
+  const recipientParty: RequestParty | undefined = reply
+    ? reply.recipient.kind === "thread"
+      ? { kind: "thread", id: reply.recipient.thread_id, title: threadTitle(reply.recipient.thread_id) }
+      : { kind: "name", name: reply.recipient.name }
+    : undefined;
+  const parties = senderParty && recipientParty ? <RequestParties t={t} from={senderParty} to={recipientParty} /> : null;
   const replyCancel = reply && side === "asked_by" ? panelCancel(model, reply.message_id, "reply") : undefined;
   const canAnswer = reply && (side === "owed_by" || reply.recipient.kind === "name" && reply.recipient.name === "human");
   return <section class="panel-detail" data-panel-detail=""><div class="panel-detail-head">{back}<h3>{tabLabel}</h3></div>
-    {canAnswer ? <QuestionCard id={`panel-${reply.message_id}`} label={tabLabel} waitingWord={side === "asked_by" ? t("status.awaiting") : undefined} question={body?.text ?? reply.excerpt} answerLabel={t("inbox.answer")} submitLabel={t("inbox.answerResume")} error={error} busy={panelOperationBlocked(model, reply.message_id)} onAnswer={text => { void model.runPanelOperation(reply.message_id, { kind: "answer", text, side }); }} />
-      : <p>{body?.text ?? reply?.excerpt ?? t("work.textUnavailable")}</p>}
-    {peer && peer !== model.selectedId.value ? <a href={formatRoute({ view: "conversation", threadId: peer })}>{model.rowById.value.get(peer)?.summary.title || peer}</a> : null}
+    {canAnswer ? <QuestionCard id={`panel-${reply.message_id}`} heading={parties} label={tabLabel} waitingWord={side === "asked_by" ? t("status.awaiting") : undefined} question={body?.text ?? reply.excerpt} answerLabel={t("inbox.answer")} submitLabel={t("inbox.answerResume")} error={error} busy={panelOperationBlocked(model, reply.message_id)} onAnswer={text => { void model.runPanelOperation(reply.message_id, { kind: "answer", text, side }); }} />
+      : <>{parties}<p>{body?.text ?? reply?.excerpt ?? t("work.textUnavailable")}</p></>}
     {replyCancel ? <Button disabled={replyCancel.disabled} onClick={replyCancel.run}>{replyCancel.label}</Button> : null}
   </section>;
 }

@@ -48,9 +48,11 @@ async function setup(capabilities?: string[], holdStatus=false, configure?: Para
  const f=await fixtureModel({route:'conversation',threadId:'lead',lang:'ja',capabilities,settle:!holdStatus,configure(db){
   db.threads={lead:summary('lead')};
   db.details.child=details("child",{title:"Child review Thread"});
+  db.details.remote=details("remote",{title:"Remote review Thread"});
   db.details.lead=details('lead',{run_id:'run-1',model:'model-a',effort:'high',connection:'test-connection',cwd:'/fixture/panel',pending_replies:{owed_by:{count:1,exact:true},asked_by:{count:1,exact:true}}});
   db.replies = [pendingReply("owed-human", "lead", {kind:"name",name:"human"}, "Need an answer from this conversation"),
-    pendingReply("asked-child", "child", {kind:"thread",thread_id:"lead"}, "Waiting for the child Thread")];
+    pendingReply("asked-child", "child", {kind:"thread",thread_id:"lead"}, "Waiting for the child Thread"),
+    pendingReply("asked-remote", "lead", {kind:"thread",thread_id:"remote"}, "Waiting for the remote Thread")];
   db.replies[0]!.created_at = "2026-11-07T10:19:57.600Z";
   db.work.lead=[{kind:'shell',id:'shell-running',thread_id:'lead',run_id:'run-1',execution_id:'shell-running',state:'running',started_at:'2026-11-21T00:00:00Z'}];
   db.shells.lead=[{execution_id:'shell-running',state:'running',description:'Current verification',command_excerpt:'npm test'}];
@@ -757,10 +759,19 @@ describe('right panel purpose',()=>{
    expect(owed.textContent).toContain('受けた依頼');
    expect(owed.querySelector('[role=img][aria-label="あなた待ち"]')).toBeNull();
    expect(owed.textContent).not.toContain('返信待ち');
+   const partyLink=(detail:HTMLElement,name:string)=>[...detail.querySelectorAll<HTMLAnchorElement>('a')].find(link=>link.textContent?.trim()===name);
+   expect(partyLink(owed,'Child review Thread')?.getAttribute('href')).toBe('#/conversation/child');
+   expect(partyLink(owed,'Improve history search')?.getAttribute('href')).toBe('#/conversation/lead');
    const {panel:asked}=await open(t('panel.tab.awaiting_reply'),t('panel.heading.awaiting_reply'),'Need an answer from this conversation');
    expect(asked.textContent).toContain('Need an answer from this conversation');
    expect(asked.textContent).toContain('出した依頼');
    expect(asked.querySelector('[role=img][aria-label="あなた待ち"]')).not.toBeNull();
+   expect(partyLink(asked,'あなた')).toBeUndefined();
+   expect(partyLink(asked,'Improve history search')?.getAttribute('href')).toBe('#/conversation/lead');
+   const {panel:sentThread}=await open(t('panel.tab.awaiting_reply'),t('panel.heading.awaiting_reply'),'Waiting for the remote Thread');
+   expect(sentThread.textContent).toContain(`${t('inbox.to')} Remote review Thread`);
+   expect(partyLink(sentThread,'Remote review Thread')?.getAttribute('href')).toBe('#/conversation/remote');
+   expect(f.t.calls('thread.get').some(call=>(call.args as {thread_id:string}).thread_id==='remote')).toBe(true);
    const {panel:pending}=await open(t('panel.tab.work'),t('panel.pending'),t('work.textUnavailable'));
    expect(pending.textContent).toContain('受付済み');
    for (const [name,state] of [['applied-file.txt','反映済み'],['held-file.txt','保留中'],['cancelled-file.txt','取消済み']] as const) {
