@@ -911,6 +911,27 @@ describe("Recorded usage (#118)", () => {
       } finally { dispose(r); }
     }
   });
+  it("shows only reported exclusions for a period-seeking owner", async () => {
+    const r = await fixtureModel({ route: "analytics", section: "tokens", configure(db) {
+      const answer = db.answer.bind(db);
+      db.answer = call => {
+        if (call.command !== "usage.get") return answer(call);
+        const page: Record<string, unknown> = usagePage([group("2026-10-31", 1200)]);
+        delete page.excluded_time_count;
+        delete page.outside_period_count;
+        delete page.unknown_time_compaction_records;
+        return { ok: true, result: { ...page, malformed_compaction_records: 2 } };
+      };
+    } });
+    try {
+      const el = draw(r.model);
+      const details = [...el.querySelectorAll("summary")].find(control => text(control) === "Details")!;
+      act(() => details.click());
+      const content = text(details.parentElement!);
+      expect(content).toContain("Malformed summary records skipped: 2.");
+      expect(content).not.toContain("unusable start time");
+    } finally { dispose(r); }
+  });
   it("replaces token charts only after a complete empty period", async () => {
     const { model, t, db } = await fixtureModel({ route: "analytics", section: "tokens", settle: false, configure(db) {
       const answer = db.answer.bind(db);

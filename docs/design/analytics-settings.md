@@ -70,12 +70,17 @@ Left out: adding or removing a connection here (the first one is added by the fi
 
 ## The walk
 
-`usage.get` in grouped mode scans `model_attempt` by rowid from the first attempt ever saved, at most 10,000
-per call, and filters by time afterwards; the summary records in `app_meta` have an independent 10,000-row
-window. There is no way to start at a date. A period's cost therefore grows with the whole history, not with
-the period. Measured for sizing only, on the user's real database with `mode=ro` (no contents, no owner
-call, 2026-11-07): 70,495 attempts and an `app_meta` maximum rowid of 247,171, which is about 25 calls to
-finish one walk. Time per call on that database wasn't measured, because no call was made to the real owner.
+Studio supplies the selected period to grouped `usage.get` and follows the owner's
+opaque `next_cursor`, even if an individual page has no groups. Core owns the scan
+order and which candidates it examines. Owners before Core #502 scanned saved
+history from the beginning before applying the period; Core #502 seeks the period
+first and does not report counts for unrelated history. The same Studio walk works
+with either response. Details lists only positive exclusions actually reported by
+the owner.
+
+Historical sizing only (2026-11-07, read-only database, no owner call): 70,495
+attempts and an `app_meta` maximum rowid of 247,171 suggested about 25 calls for
+the old walk. No time per call was measured.
 
 Bounds, all in `insights.ts`:
 

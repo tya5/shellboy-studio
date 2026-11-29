@@ -22,11 +22,7 @@ import {
 import type { AnalyticsSection, SettingsSection } from "./route";
 import { readIndex, readReceipts, readStorage, readThreadSettings, type IndexFacts, type ReceiptFacts, type StorageFacts, type ThreadSettings } from "./resources";
 
-/**
- * Scan windows one walk reads before it stops and offers to continue. Each window is at most 10,000
- * model attempts plus 10,000 metadata rows on the owner, and the owner has no way to start at a date,
- * so a walk reads from the first attempt ever saved.
- */
+/** Replies one walk reads before it stops and offers to continue. */
 export const MAX_WINDOWS = 64;
 /** Groups one walk keeps. Days can't reach it; a by-Thread walk can, and then stops and says so. */
 export const MAX_GROUPS = 2000;

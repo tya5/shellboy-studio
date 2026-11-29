@@ -341,12 +341,18 @@ function PeriodHead({ model, section }: { model: AppModel; section: PeriodSectio
 function Coverage({ t, walk, source }: { t: Translate; walk: WalkState; source: ComponentChildren }) {
   const c = walk.coverage;
 
+  const exclusions = [
+    c.excludedTime > 0 && t("analytics.excludedStarts", { n: c.excludedTime }),
+    c.unknownTimeCompactions > 0 && t("analytics.excludedSummaryStarts", { n: c.unknownTimeCompactions }),
+    c.malformedCompactions > 0 && t("analytics.excludedMalformed", { n: c.malformedCompactions }),
+  ].filter(Boolean).join(" ");
+
   return (
     <Disclosure class="muted caption">
       <summary>{t("analytics.details")}</summary>
       {walk.status === "done" ? <div>{t("analytics.covered", { windows: c.windows, ms: formatDuration(c.elapsedMs), requests: c.matchedAttempts.toLocaleString("en-US"), compactions: c.matchedCompactions.toLocaleString("en-US") })}{" "}
       {c.scopeIncomplete ? t("usage.unfinished") : null}{" "}
-      {c.excludedTime + c.unknownTimeCompactions + c.malformedCompactions > 0 ? t("analytics.excluded", { time: c.excludedTime, unknown: c.unknownTimeCompactions, malformed: c.malformedCompactions }) : null}
+      {exclusions}
       </div> : null}
       <div>{t("common.source", { source: "" })}<code>{source}</code></div>
     </Disclosure>
