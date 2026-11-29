@@ -23,7 +23,7 @@ describe('Analytics selected-bucket screen path', () => {
     const host = document.createElement('div');
     document.body.append(host);
     try {
-      model.insights.rolling.enabled.value = true;
+      model.insights.setRollingPeriod();
       await act(async () => { await settle(t, db); });
       await act(async () => { render(<RollingOverview context={{ model, designs: [], prefs: signal({ design: 'console', theme: 'light', lang: 'en', weights: { cached: 0.1, output: 5 } }), setPrefs() {}, submitToken: async () => false }} />, host); });
       expect(model.insights.bucketDrilldown.peek()).toBeUndefined();

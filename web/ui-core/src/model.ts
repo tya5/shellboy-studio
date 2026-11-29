@@ -598,39 +598,26 @@ export class AppModel {
     this.disposers.push(effect(() => {
       if (!this.longReader.value) this.retainToolState(this.conversation.value);
     }));
-    // A section's reads run when it opens with the owner reachable, not when it renders. A new
-    // period re-runs this, so only the open section reads it.
-    this.disposers.push(
-      effect(() => {
-        const route = this.route.value;
-        this.insights.period.value;
-        // Whatever is no longer showing stops being read.
-        if (route.view !== "analytics" && route.view !== "settings") this.insights.showing(undefined);
-        if (route.view !== "branches") this.branches.leave();
-        if (route.view !== "setup") {
-          this.setup.leave();
-          this.embedding.leave();
-        }
-        const connected = this.connection.value === "connected";
-        const owner = this.data.owner.value;
-        const hint = this.data.listHint.value;
-        const reachable = connected && owner.state === "connected";
-        const instance = reachable ? owner.info.instance_id ?? undefined : undefined;
-        this.insights.observePeriodOwner(reachable ? instance ?? "connected" : undefined, hint);
-        const rolling = route.view === "analytics" && analyticsSection(route) === "overview" && this.insights.rolling.enabled.value;
-        if (rolling) {
-          this.insights.showing("rolling-overview");
-          this.insights.observeRollingReader(reachable ? instance ?? "connected" : undefined, hint, instance);
-          return;
-        }
-        if (!connected) return;
-        const threadId = this.selectedId.value;
-        if (route.view === "analytics") this.insights.ensureAnalytics(analyticsSection(route), threadId);
-        else if (route.view === "settings") {
-          this.insights.ensureSettings(settingsSection(route), threadId);
-        }
-      }),
-    );
+    // The period owner receives hints independently of the active Analytics section.
+    this.disposers.push(effect(() => {
+      const route = this.route.value;
+      if (route.view !== "branches") this.branches.leave();
+      if (route.view !== "setup") {
+        this.setup.leave();
+        this.embedding.leave();
+      }
+      const owner = this.data.owner.value;
+      const connected = this.connection.value === "connected" && owner.state === "connected";
+      const hint = this.data.listHint.value;
+      batch(() => {
+        if (connected) this.insights.observePeriodOwner(owner.info.instance_id ?? undefined, hint);
+        const section = connected && route.view === "analytics" ? analyticsSection(route) : undefined;
+        this.insights.activate(section);
+        if (section) this.insights.ensureAnalytics(section);
+        else if (connected && route.view === "settings") this.insights.ensureSettings(settingsSection(route), this.selectedId.value);
+        else this.insights.showing(undefined);
+      });
+    }));
     // Setup: with the capability, the file is read once per connection to the owner. If it has no
     // connection, the screen opens by itself, once, and only from the start of a session.
     this.disposers.push(

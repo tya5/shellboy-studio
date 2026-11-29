@@ -51,9 +51,12 @@ The Composer's single Stop model action appears only with the existing model-wor
 
 Usage rates and rankings use known values, mark lower bounds per period or Thread, and count excluded unknown-usage requests. Token headlines and chart axes use compact units; exact values remain in titles and the chart data table. Do not blank a whole ranking or chart because another request lacks usage.
 
-## Analytics period controls (#187)
+## Analytics period controls (#188)
 
-Overview offers the rolling 24-hour view alongside the daily periods. Tokens,
-Compaction, and By Thread show the last selected daily period (seven days by
-default) and do not offer rolling mode. Storage, Memory, and Index have no
-period controls.
+Overview, Tokens, Compaction, and By Thread share one captured period. The
+24-hour choice uses hourly buckets in Overview and the same half-open window
+for daily totals, Thread totals, and Compaction history. A hint or Refresh
+advances the read epoch; only a rolling period recaptures its bounds. Only the
+readers for the open section run, and rows from an old epoch (or an old
+Compaction Thread selection) are not displayed. Storage, Memory, and Index
+have no period controls.

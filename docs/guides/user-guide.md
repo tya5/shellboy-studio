@@ -95,6 +95,8 @@ The screen updates in place as Threads change: rows, your selected message and t
 
 In **Analytics > Overview**, choose **24 hours** under **Period** to see hourly request bars for the last 24 hours across all Threads. Select a bar or use **Previous bucket** and **Next bucket** to move between hours. Open **Show values as a table** for exact counts.
 
+**Tokens**, **Compaction**, and **By Thread** use the same rolling window when **24 hours** is selected. Switching sections keeps that window; **Refresh** updates it. **Storage**, **Memory**, and **Index** do not use a period.
+
 **Compare with previous 24 hours** starts off, and Studio remembers your choice in this browser. The earlier period appears as outlines behind the current bars. Differences are shown only when both periods are complete and both values are available. When the previous count is zero, you can still see the count difference, but not a percentage change.
 
 Select an hour to see its Threads ranked by requests. **Open conversation** opens that Thread without scrolling to the selected hour. Use **Show models for Thread** to see the selected hour's requests by model for one Thread. The Overview chart and totals still cover all Threads.

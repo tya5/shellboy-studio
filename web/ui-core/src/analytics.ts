@@ -434,10 +434,20 @@ export function rankingParts(group: UsageGroup): readonly [number | undefined, n
 
 const HOUR_MS = 3_600_000;
 
+type Interval = Pick<Period, "since" | "until" | "zone" | "offsetMinutes">;
+
+export function rollingBounds(untilMs: number, offsetMinutes: number): Interval {
+  return { since: new Date(untilMs - DAY_MS).toISOString(), until: new Date(untilMs).toISOString(), zone: zoneOf(offsetMinutes), offsetMinutes };
+}
+
 export function rollingPeriod(untilMs: number, offsetMinutes: number) {
-  const sinceMs = untilMs - DAY_MS;
+  return hourlyPeriod(rollingBounds(untilMs, offsetMinutes));
+}
+
+export function hourlyPeriod({ since, until, offsetMinutes, zone }: Interval) {
+  const sinceMs = Date.parse(since);
+  const untilMs = Date.parse(until);
   const offset = offsetMinutes * 60_000;
-  const zone = zoneOf(offsetMinutes);
   const local = (ms: number) => new Date(ms + offset).toISOString();
   const hours = [];
   for (let start = Math.floor((sinceMs + offset) / HOUR_MS) * HOUR_MS - offset; start < untilMs; start += HOUR_MS) {
@@ -446,12 +456,12 @@ export function rollingPeriod(untilMs: number, offsetMinutes: number) {
     hours.push({ key: local(start).slice(0, 19) + zone, label: local(start).slice(11, 16),
       since: local(since).slice(0, -1) + zone, until: local(until).slice(0, -1) + zone, partial: until - since < HOUR_MS });
   }
-  return { since: new Date(sinceMs).toISOString(), until: new Date(untilMs).toISOString(), zone, offsetMinutes, hours };
+  return { since, until, zone, offsetMinutes, hours };
 }
 
 /** Use the exact Overview rolling bounds for the ordinary period-based usage walks. */
 export function rollingUsagePeriod(untilMs: number, offsetMinutes: number, days: PeriodDays): Period {
-  const interval = rollingPeriod(untilMs, offsetMinutes);
+  const interval = rollingBounds(untilMs, offsetMinutes);
   const dayKeys: string[] = [];
   const offsetMs = offsetMinutes * 60_000;
   const startDay = Math.floor((Date.parse(interval.since) + offsetMs) / DAY_MS) * DAY_MS - offsetMs;

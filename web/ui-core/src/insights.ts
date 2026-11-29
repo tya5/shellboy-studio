@@ -7,7 +7,8 @@ import {
   EMPTY_COVERAGE,
   mergeGroups,
   periodOf,
-  rollingPeriod,
+  hourlyPeriod,
+  rollingBounds,
   rollingUsagePeriod,
   readCompactionEvent,
   readGroup,
@@ -167,15 +168,15 @@ async function readInto<T, Wire>(target: Signal<ReadState<T>>, read: () => Promi
   target.value = out.ok ? { loading: false, value: parse(out.value), error: undefined } : { ...target.peek(), loading: false, error: out.error, ownerOperationId: out.ownerOperationId };
 }
 
-export interface CompactionState {
-  threadId: string | undefined;
-  loading: boolean;
+interface CompactionRows {
+  status: WalkStatus;
   events: CompactionEvent[];
-  /** The owner's source bound was reached: narrow the period to see older events. */
   limited: boolean;
   more: boolean;
   error: OpError | undefined;
 }
+
+const emptyCompaction: CompactionRows = { status: "idle", events: [], limited: false, more: false, error: undefined };
 
 export type ResourceRead = "memory" | "storage" | "index" | "receipts" | "bridge";
 
@@ -196,129 +197,123 @@ export interface InsightsOptions {
   offsetMinutes: () => number;
 }
 
-type RollingPeriod = ReturnType<typeof rollingPeriod>;
+type PeriodSelection = Period & { kind: "days" | "rolling" };
+type ReaderKey = number | string;
+type ReadSource<T> = { state: Signal<T>; reset(): void; pause?(): void; resume?(): void };
 
-/** Independent previous-window cursor and cancellation, aligned to one captured current cut. */
-export class RollingComparison {
-  readonly enabled = signal(false);
-  readonly interval = signal<RollingPeriod | undefined>(undefined);
-  readonly walk: UsageWalk;
+/** The current key is checked by the view too, before route reconciliation can run. */
+class EpochReader<T extends { status: WalkStatus; error: OpError | undefined }, S extends ReadSource<T>> {
+  private readonly active = signal(false);
+  private readonly read = signal<{ forKey: ReaderKey; source: S } | undefined>(undefined);
+  private readonly current = computed(() => {
+    const read = this.read.value;
+    return this.active.value && read?.forKey === this.key() ? read : undefined;
+  });
+  readonly state = computed(() => this.current.value?.source.state.value ??
+    (this.active.value && this.key() !== undefined ? { ...this.empty, status: "loading" as const } : this.empty));
 
-  constructor(ops: Operations) {
-    this.walk = new UsageWalk(ops, "hour", () => this.interval.peek()!);
+  constructor(private readonly key: () => ReaderKey | undefined, private readonly empty: T, private readonly fetch: () => S) {}
+
+  reconcile(active: boolean): void {
+    const read = this.read.peek();
+    const key = this.key();
+    const state = read?.source.state.peek();
+    if (read && (read.forKey !== key || (!active && state?.status === "loading" && !read.source.pause) || lostConnection(state?.error))) {
+      this.read.value = undefined;
+      read.source.reset();
+    }
+    this.active.value = active;
+    const source = this.read.peek()?.source;
+    if (!active) source?.pause?.();
+    else if (source) source.resume?.();
+    else if (key !== undefined) this.start();
   }
 
-  align(current: RollingPeriod | undefined): void {
+  start(): void {
+    const forKey = this.key();
+    if (!this.active.peek() || forKey === undefined) return;
     batch(() => {
-      if (this.enabled.peek() && current) {
-        this.interval.value = rollingPeriod(Date.parse(current.since), current.offsetMinutes);
-        void this.walk.start();
-      } else {
-        this.walk.reset();
-        this.interval.value = undefined;
-      }
+      this.read.peek()?.source.reset();
+      this.read.value = { forKey, source: this.fetch() };
     });
   }
+
+  get source(): S | undefined { return this.current.peek()?.source; }
 }
 
-/** The visible rolling Overview owns one current walk and its last settled cut. */
-export class RollingUsage {
-  readonly enabled = signal(false);
-  readonly interval = signal<RollingPeriod | undefined>(undefined);
-  readonly walk: UsageWalk;
-  readonly comparison: RollingComparison;
-  private readonly accepted = signal<{ interval: RollingPeriod; walk: WalkState } | undefined>(undefined);
-  private readonly selected = signal<string | undefined>(undefined);
-  readonly selectedKey = computed(() => this.selected.value);
-  private readonly admission = signal<{ interval: RollingPeriod; owner: string; hint: number } | undefined>(undefined);
-  /** Only a settled interval from the current owner hint may admit follow-up reads. */
-  readonly admitted = computed(() => this.admission.value);
-  private scope: { owner: string; hint: number; scheduled: boolean } | undefined;
+class UsageReader extends EpochReader<WalkState, UsageWalk> {
+  constructor(key: () => number, ops: Operations, groupBy: "day" | "hour" | "thread", period: () => BucketBounds) {
+    super(key, emptyWalk, () => {
+      const bounds = period();
+      const walk = new UsageWalk(ops, groupBy, () => bounds);
+      void walk.start();
+      return walk;
+    });
+  }
 
+  stop(): void { this.source?.stop(); }
+  continue(): void { void this.source?.continue(); }
+}
+
+class RollingComparison {
+  private readonly comparing = signal(false);
+  readonly enabled = computed(() => this.comparing.value);
+  private readonly bounds = computed(() => {
+    const p = this.period();
+    return rollingBounds(Date.parse(p.since), p.offsetMinutes);
+  });
+  readonly interval = computed(() => this.walk.state.value.status === "idle" ? undefined : hourlyPeriod(this.bounds.value));
+  readonly walk: UsageReader;
+
+  constructor(ops: Operations, epoch: () => number, private readonly period: () => PeriodSelection) {
+    this.walk = new UsageReader(epoch, ops, "hour", () => this.bounds.value);
+  }
+
+  setEnabled(enabled: boolean): void { this.comparing.value = enabled; }
+}
+
+class RollingUsage {
+  readonly walk: UsageReader;
+  readonly comparison: RollingComparison;
+  private readonly selected = signal<string | undefined>(undefined);
+  private readonly interval = computed(() => {
+    const period = this.period();
+    return period.kind === "rolling" ? hourlyPeriod(period) : undefined;
+  });
   readonly displayed = computed(() => {
-    const active = this.walk.state.value;
-    const retained = this.hasSettledCut(active) ? undefined : this.accepted.value;
-    const interval = retained?.interval ?? this.interval.value;
-    if (!interval) return undefined;
-    const key = this.selected.value;
-    const selection = interval.hours.find(hour => hour.key === key);
-    const walk = retained?.walk ?? active;
+    const walk = this.walk.state.value;
+    const interval = this.interval.value;
+    if (walk.status === "idle" || !interval) return undefined;
+    const selection = interval.hours.find(hour => hour.key === this.selected.value);
     const partial = walk.status !== "done" || walk.coverage.scopeIncomplete === true || walk.coverage.excludedTime > 0;
-    return { interval, walk, stale: retained !== undefined, selection, partial };
+    return { interval, walk, selection, partial };
+  });
+  readonly selectedKey = computed(() => this.displayed.value?.selection?.key);
+  readonly admitted = computed(() => {
+    const cut = this.displayed.value;
+    if (!cut || (cut.walk.status !== "done" &&
+      !((cut.walk.status === "stopped" || cut.walk.status === "failed") && cut.walk.groups.size))) return undefined;
+    return cut.interval;
   });
 
-  constructor(ops: Operations, private readonly selectedRange: () => RollingPeriod | undefined) {
-    this.walk = new UsageWalk(ops, "hour", () => this.interval.peek()!);
-    this.comparison = new RollingComparison(ops);
+  constructor(ops: Operations, epoch: () => number, private readonly period: () => PeriodSelection) {
+    this.walk = new UsageReader(epoch, ops, "hour", period);
+    this.comparison = new RollingComparison(ops, epoch, period);
   }
 
-  observe(owner: string | undefined, hint: number): void {
-    if (owner !== this.scope?.owner) {
-      this.leave();
-      if (owner === undefined) return;
-      this.scope = { owner, hint, scheduled: false };
-      void this.start();
-    } else if (this.scope && hint !== this.scope.hint) {
-      const scope = this.scope;
-      scope.hint = hint;
-      if (scope.scheduled) return;
-      scope.scheduled = true;
-      // Close the obsolete generation now; coalesce only the replacement read.
-      batch(() => {
-        this.retainSettled();
-        this.admission.value = undefined;
-        this.interval.value = undefined;
-        this.walk.reset();
-        this.comparison.align(undefined);
-      });
-      queueMicrotask(() => {
-        if (this.scope !== scope) return;
-        scope.scheduled = false;
-        void this.start();
-      });
-    }
+  reconcile(active: boolean): void {
+    this.walk.reconcile(active);
+    this.comparison.walk.reconcile(active && this.comparison.enabled.value);
+    if (!active || !this.selectedKey.peek()) this.selected.value = undefined;
   }
 
-  leave(): void {
-    this.scope = undefined;
-    batch(() => {
-      this.admission.value = undefined;
-      this.walk.reset();
-      this.interval.value = undefined;
-      this.accepted.value = undefined;
-      this.comparison.align(undefined);
-      this.selected.value = undefined;
-    });
-  }
+  clearSelection(): void { this.selected.value = undefined; }
 
-  refreshSelection(): void {
-    if (this.scope && !this.scope.scheduled) void this.start();
-  }
-
-  setComparison(enabled: boolean): void {
-    if (this.comparison.enabled.peek() === enabled) return;
-    batch(() => {
-      this.comparison.enabled.value = enabled;
-      this.comparison.align(this.scope?.scheduled ? undefined : this.interval.peek());
-    });
-  }
-
-  retryComparison(): void {
-    if (this.scope && !this.scope.scheduled) this.comparison.align(this.interval.peek());
-  }
-
-  retry(): void { if (this.scope && !this.scope.scheduled) void this.start(); }
-
-  stop(): void {
-    batch(() => {
-      this.walk.stop();
-      this.retainSettled();
-    });
-  }
-
-  continue(): void {
-    if (this.scope && !this.scope.scheduled) void this.finish(this.scope, this.walk.continue());
-  }
+  setComparison(enabled: boolean): void { this.comparison.setEnabled(enabled); }
+  retryComparison(): void { this.comparison.walk.start(); }
+  retry(): void { this.walk.start(); }
+  stop(): void { this.walk.stop(); }
+  continue(): void { this.walk.continue(); }
 
   select(key: string): void {
     if (this.displayed.peek()?.interval.hours.some(h => h.key === key)) this.selected.value = key;
@@ -330,45 +325,6 @@ export class RollingUsage {
     const hours = cut.interval.hours;
     const index = cut.selection ? hours.indexOf(cut.selection) : delta > 0 ? -1 : 0;
     this.select(hours[(index + delta + hours.length) % hours.length]!.key);
-  }
-
-  private async start(): Promise<void> {
-    const scope = this.scope!;
-    const interval = this.selectedRange();
-    if (!interval) return;
-    const read = batch(() => {
-      this.retainSettled();
-      this.admission.value = undefined;
-      this.interval.value = interval;
-      const read = this.walk.start();
-      this.comparison.align(interval);
-      return read;
-    });
-    await this.finish(scope, read);
-  }
-
-  private async finish(scope: NonNullable<RollingUsage["scope"]>, read: Promise<void>): Promise<void> {
-    const interval = this.interval.peek();
-    await read;
-    if (this.scope !== scope || !interval || this.interval.peek() !== interval) return;
-    this.retainSettled();
-  }
-
-  private hasSettledCut(walk: WalkState): boolean {
-    // A completed empty read is a new fact; a stopped or failed read needs data to replace the display.
-    return walk.status === "done" || ((walk.status === "stopped" || walk.status === "failed") && walk.groups.size > 0);
-  }
-
-  private retainSettled(): void {
-    const interval = this.interval.peek();
-    const walk = this.walk.state.peek();
-    const scope = this.scope;
-    if (!interval || !scope || !this.hasSettledCut(walk)) return;
-    batch(() => {
-      if (!interval.hours.some(h => h.key === this.selected.peek())) this.selected.value = undefined;
-      this.accepted.value = { interval, walk };
-      this.admission.value = { interval, owner: scope.owner, hint: scope.hint };
-    });
   }
 }
 
@@ -391,7 +347,7 @@ interface BucketKey {
   bucket: string;
   owner: string;
   threadId: string | undefined;
-  admitted?: { hint: number; bounds: BucketBounds };
+  admitted?: { epoch: number; bounds: BucketBounds };
 }
 type BucketReading = { state: "reading"; walk: UsageWalk };
 type BucketAttempt = { state: "idle" } | BucketReading | { state: "failed"; error: OpError | undefined }
@@ -403,17 +359,24 @@ interface BucketPanel {
 }
 
 export class Insights {
-  readonly periodDays: Signal<PeriodDays> = signal(7);
-  readonly period: Signal<Period>;
-  readonly daily: UsageWalk;
+  private readonly sel: Signal<PeriodSelection>;
+  private readonly epoch = signal(0);
+  readonly period = computed(() => this.sel.value);
+  get usageEpoch(): number { return this.epoch.value; }
+  readonly daily: UsageReader;
   readonly rolling: RollingUsage;
-  readonly byThread: UsageWalk;
+  readonly byThread: UsageReader;
   private readonly bucketPanel = signal<BucketPanel | undefined>(undefined);
   readonly bucketDrilldown = computed(() => this.bucketPanel.value);
-  private readonly drilldownOwner = signal<{ owner: string; hint: number } | undefined>(undefined);
+  private readonly ownerScope = signal<{ owner: string | undefined; hint: number } | undefined>(undefined);
   private readonly drilldownThread = signal<string | undefined>(undefined);
   private readonly disposeDrilldown: () => void;
-  readonly compaction: Signal<CompactionState> = signal({ threadId: undefined, loading: false, events: [], limited: false, more: false, error: undefined });
+  private readonly compactionThread = signal<string | undefined>(undefined);
+  private readonly compactionRead: EpochReader<CompactionRows, ReadSource<CompactionRows>>;
+  readonly compaction = computed(() => {
+    const rows = this.compactionRead.state.value;
+    return { ...rows, threadId: this.compactionThread.value, loading: rows.status === "loading" };
+  });
 
   readonly memory: Signal<ReadState<MemoryFacts>> = signal(nothing);
   readonly storage: Signal<ReadState<StorageFacts>> = signal(nothing);
@@ -425,42 +388,41 @@ export class Insights {
   readonly catalog: Signal<ReadState<ModelListResult>> = signal(nothing);
 
   private shown: string | undefined;
-  private rollingOwner: { owner: string; hint: number } | undefined;
-  private compactionGeneration = 0;
-  private compactionCancel = new Cancel();
   /** Reads for whatever is showing. Replaced when it's cancelled. */
   private reads = new Cancel();
-  private compactionPeriod: Period | undefined;
   private threadGeneration = 0;
 
   constructor(
     private readonly ops: Operations,
     private readonly options: InsightsOptions,
   ) {
-    this.period = signal(periodOf(7, options.nowMs(), options.offsetMinutes()));
-    this.rolling = new RollingUsage(ops, () => {
-      const p = this.period.peek();
-      return this.rolling.enabled.peek() ? rollingPeriod(Date.parse(p.until), p.offsetMinutes) : undefined;
-    });
-    this.daily = new UsageWalk(ops, "day", () => this.period.peek());
-    this.byThread = new UsageWalk(ops, "thread", () => this.period.peek());
+    this.sel = signal(this.capture("days", 7));
+    const epoch = () => this.epoch.value;
+    const period = () => this.sel.value;
+    this.rolling = new RollingUsage(ops, epoch, period);
+    this.daily = new UsageReader(epoch, ops, "day", period);
+    this.byThread = new UsageReader(epoch, ops, "thread", period);
+    this.compactionRead = new EpochReader(() => {
+      const thread = this.compactionThread.value;
+      return thread === undefined ? undefined : `${epoch()}:${thread}`;
+    }, emptyCompaction, () => this.readCompaction(this.compactionThread.peek()!, this.sel.peek()));
     this.disposeDrilldown = effect(() => {
-      const owner = this.drilldownOwner.value;
+      const owner = this.ownerScope.value;
+      const epoch = this.epoch.value;
       const admitted = this.rolling.admitted.value;
       const key = this.rolling.selectedKey.value;
       const threadId = this.drilldownThread.value;
-      if (!owner || !key) {
+      if (!owner?.owner || !key) {
         this.clearBucketThreads();
         this.drilldownThread.value = undefined;
         return;
       }
-      const hour = admitted?.owner === owner.owner && admitted.hint === owner.hint
-        ? admitted.interval.hours.find(h => h.key === key) : undefined;
-      const target = hour && admitted ? { hint: admitted.hint, bounds: { since: hour.since, until: hour.until, zone: admitted.interval.zone } } : undefined;
+      const hour = admitted?.hours.find(h => h.key === key);
+      const target = hour && admitted ? { epoch, bounds: { since: hour.since, until: hour.until, zone: admitted.zone } } : undefined;
       const prior = this.bucketPanel.peek();
       const old = prior?.key.admitted;
       const same = prior?.key.owner === owner.owner && prior.key.bucket === key && prior.key.threadId === threadId &&
-        old?.hint === target?.hint && old?.bounds.since === target?.bounds.since &&
+        old?.epoch === target?.epoch && old?.bounds.since === target?.bounds.since &&
         old?.bounds.until === target?.bounds.until && old?.bounds.zone === target?.bounds.zone;
       if (same) return;
       this.cancelBucketRead(prior);
@@ -474,35 +436,48 @@ export class Insights {
     });
   }
 
-  private computePeriod(days: PeriodDays): Period {
-    return periodOf(days, this.options.nowMs(), this.options.offsetMinutes());
+  private capture(kind: PeriodSelection["kind"], days: PeriodDays): PeriodSelection {
+    const now = this.options.nowMs();
+    const offset = this.options.offsetMinutes();
+    const bounds = kind === "rolling" ? rollingUsagePeriod(now, offset, days) : periodOf(days, now, offset);
+    return { ...bounds, kind };
   }
 
-  /** Select the same captured rolling range used by Overview for the existing usage walks. */
-  setRollingPeriod(): void {
-    if (this.rolling.enabled.peek()) return;
+  setRollingPeriod(): void { this.pick("rolling", this.sel.peek().days); }
+  setPeriod(days: PeriodDays): void { this.pick("days", days); }
+
+  private pick(kind: PeriodSelection["kind"], days: PeriodDays): void {
+    const current = this.sel.peek();
+    if (current.kind === kind && current.days === days) return;
     batch(() => {
-      this.rolling.enabled.value = true;
-      const interval = rollingPeriod(this.options.nowMs(), this.options.offsetMinutes());
-      this.period.value = rollingUsagePeriod(Date.parse(interval.until), interval.offsetMinutes, this.periodDays.peek());
-      this.daily.reset();
-      this.byThread.reset();
-      this.clearBucketThreads();
-      this.rolling.refreshSelection();
+      this.sel.value = this.capture(kind, days);
+      this.epoch.value = this.epoch.peek() + 1;
     });
   }
 
-  /**
-   * What's showing changed. Reads for anything no longer showing are cancelled, and walks carry on from
-   * where they were when shown again. `undefined` means neither Analytics nor Settings is showing.
-   */
+  refreshUsage(): void {
+    batch(() => {
+      const current = this.sel.peek();
+      if (current.kind === "rolling") this.sel.value = this.capture("rolling", current.days);
+      this.epoch.value = this.epoch.peek() + 1;
+    });
+  }
+
+  /** Route activation is the only input that opens period readers. */
+  activate(section: AnalyticsSection | undefined): void {
+    this.epoch.value;
+    const rolling = section === "overview" && this.sel.value.kind === "rolling";
+    batch(() => {
+      this.daily.reconcile(section === "tokens" || section === "compaction" || (section === "overview" && !rolling));
+      this.byThread.reconcile(section === "threads");
+      this.compactionRead.reconcile(section === "compaction");
+      this.rolling.reconcile(rolling);
+    });
+  }
+
   showing(section: string | undefined): void {
     if (section === this.shown) return;
     this.shown = section;
-    if (section !== "rolling-overview") this.clearBucketThreads();
-    if (section !== "overview" && section !== "tokens" && section !== "compaction") this.daily.pause();
-    if (section !== "threads") this.byThread.pause();
-    if (section !== "compaction") this.cancelCompaction();
     this.cancelReads();
   }
 
@@ -517,29 +492,10 @@ export class Insights {
     }
   }
 
-  private cancelCompaction(): void {
-    if (!this.compaction.peek().loading) return;
-    this.compactionGeneration++;
-    this.compactionCancel.cancel();
-    this.compactionPeriod = undefined;
-    this.compaction.value = { ...this.compaction.peek(), loading: false };
-  }
-
-  /** A section opened or the owner came back: reads what that section shows, once. */
-  ensureAnalytics(section: AnalyticsSection, threadId: string | undefined): void {
+  /** A resource section opened or the owner came back. */
+  ensureAnalytics(section: AnalyticsSection): void {
     this.showing(section);
     switch (section) {
-      case "overview":
-      case "tokens":
-        this.ensureWalk(this.daily);
-        return;
-      case "compaction":
-        this.ensureWalk(this.daily);
-        this.ensureCompaction(threadId);
-        return;
-      case "threads":
-        this.ensureWalk(this.byThread);
-        return;
       case "storage":
         this.ensureRead("storage");
         this.ensureRead("receipts");
@@ -560,32 +516,13 @@ export class Insights {
 
   /** The period owner observes data freshness regardless of which section is open. */
   observePeriodOwner(owner: string | undefined, hint: number): void {
-    if (owner === undefined) return;
-    const prior = this.rollingOwner;
-    this.rollingOwner = { owner, hint };
-    if (!prior || (prior.owner === owner && prior.hint === hint)) return;
+    const prior = this.ownerScope.peek();
+    if (prior && prior.owner === owner && prior.hint === hint) return;
     batch(() => {
-      if (this.rolling.enabled.peek()) {
-        const interval = rollingPeriod(this.options.nowMs(), this.options.offsetMinutes());
-        this.period.value = rollingUsagePeriod(Date.parse(interval.until), interval.offsetMinutes, this.periodDays.peek());
-      }
-      this.daily.reset();
-      this.byThread.reset();
-      this.clearBucketThreads();
-      if (this.shown === "compaction") {
-        const id = this.compaction.peek().threadId;
-        if (id) void this.showCompaction(id);
-      }
+      this.ownerScope.value = { owner, hint };
+      if (prior?.owner !== owner) this.rolling.clearSelection();
+      if (prior) this.refreshUsage();
     });
-  }
-
-  /** The Overview hourly reader follows the period owner's current selection. */
-  observeRollingReader(owner: string | undefined, hint: number, instance: string | undefined): void {
-    this.rolling.observe(owner, hint);
-    const previous = this.drilldownOwner.peek();
-    if (previous?.owner !== instance || previous?.hint !== hint) {
-      this.drilldownOwner.value = instance === undefined ? undefined : { owner: instance, hint };
-    }
   }
 
   selectBucketThreads(key: string): void {
@@ -612,7 +549,8 @@ export class Insights {
   dispose(): void {
     this.disposeDrilldown();
     this.clearBucketThreads();
-    this.rolling.leave();
+    this.activate(undefined);
+    this.cancelReads();
   }
 
   retryBucket(): void {
@@ -674,80 +612,23 @@ export class Insights {
     this.bucketPanel.value = undefined;
   }
 
-  private ensureWalk(walk: UsageWalk): void {
-    walk.resume();
-    const s = walk.state.peek();
-    if (s.status === "idle" || (s.status === "failed" && lostConnection(s.error))) void walk.start();
-  }
+  selectCompactionThread(threadId: string): void { this.compactionThread.value = threadId; }
 
-  private ensureCompaction(threadId: string | undefined): void {
-    const s = this.compaction.peek();
-    const id = threadId ?? s.threadId;
-    if (id === undefined) return;
-    if (s.loading && this.compactionPeriod !== this.period.peek()) {
-      void this.showCompaction(id);
-      return;
-    }
-    if (!s.loading && (s.threadId === undefined || this.compactionPeriod !== this.period.peek() || lostConnection(s.error))) void this.showCompaction(id);
-  }
-
-  /** Walked data of the old period is dropped; the open section reads the new one. */
-  setPeriod(days: PeriodDays): void {
-    batch(() => {
-      this.rolling.enabled.value = false;
-      this.rolling.leave();
-      this.periodDays.value = days;
-      this.renewPeriod();
-    });
-  }
-
-  /** The period's facts, up to now. The open section reads again; other sections when opened. */
-  refreshUsage(): void {
-    batch(() => {
-      if (this.rolling.enabled.peek()) {
-        const interval = rollingPeriod(this.options.nowMs(), this.options.offsetMinutes());
-        this.period.value = rollingUsagePeriod(Date.parse(interval.until), interval.offsetMinutes, this.periodDays.peek());
-        this.daily.reset();
-        this.byThread.reset();
-        this.rolling.refreshSelection();
-      } else this.renewPeriod();
-    });
-  }
-
-  private renewPeriod(): void {
-    this.daily.reset();
-    this.byThread.reset();
-    this.clearBucketThreads();
-    this.period.value = this.computePeriod(this.periodDays.peek());
-  }
-
-  /** One `compact.list` of one Thread, within the period. The owner has no list across Threads. */
-  async showCompaction(threadId: string): Promise<void> {
-    const generation = ++this.compactionGeneration;
-    this.compactionCancel.cancel();
+  /** One bounded history read; cancelling also removes its source from the reader. */
+  private readCompaction(threadId: string, p: Period): ReadSource<CompactionRows> {
     const cancel = new Cancel();
-    this.compactionCancel = cancel;
-    const p = this.period.peek();
-    const prior = this.compaction.peek();
-    const sameScope = prior.threadId === threadId && this.compactionPeriod?.since === p.since && this.compactionPeriod?.until === p.until;
-    this.compactionPeriod = p;
-    this.compaction.value = { threadId, loading: true, events: sameScope ? prior.events : [], limited: sameScope && prior.limited, more: sameScope && prior.more, error: undefined };
-    const out = await this.ops.compactList({ thread_id: threadId, since: p.since, until: p.until, limit: COMPACTION_ROWS }, { cancel });
-    if (generation !== this.compactionGeneration) return;
-    if (!out.ok) {
-      this.compaction.value = { threadId, loading: false, events: [], limited: false, more: false, error: out.error };
-      return;
-    }
-    const items = Array.isArray(out.value.items) ? out.value.items : [];
-    const coverage = out.value.coverage as Record<string, unknown> | undefined;
-    this.compaction.value = {
-      threadId,
-      loading: false,
-      events: items.flatMap((i) => readCompactionEvent(i) ?? []),
-      limited: coverage?.candidate_limit_reached === true,
-      more: out.value.more === true,
-      error: undefined,
-    };
+    const state = signal<CompactionRows>({ ...emptyCompaction, status: "loading" });
+    void this.ops.compactList({ thread_id: threadId, since: p.since, until: p.until, limit: COMPACTION_ROWS }, { cancel }).then(out => {
+      if (cancel.cancelled) return;
+      state.value = out.ok ? {
+        status: "done",
+        events: (Array.isArray(out.value.items) ? out.value.items : []).flatMap(i => readCompactionEvent(i) ?? []),
+        limited: (out.value.coverage as Record<string, unknown> | undefined)?.candidate_limit_reached === true,
+        more: out.value.more === true,
+        error: undefined,
+      } : { ...emptyCompaction, status: "failed", error: out.error };
+    });
+    return { state, reset: () => cancel.cancel() };
   }
 
   private ensureRead(kind: ResourceRead): void {

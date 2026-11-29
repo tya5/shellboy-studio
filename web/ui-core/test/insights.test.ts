@@ -213,6 +213,7 @@ describe("Insights over the fake transport", () => {
     expect(count("compact.list")).toBe(0);
     await open("tokens");
     expect(count("usage.get")).toBe(2);
+    model.insights.selectCompactionThread("lead");
     await open("compaction");
     expect(count("usage.get")).toBe(2);
     expect(count("compact.list")).toBe(1);
@@ -257,7 +258,6 @@ describe("Insights over the fake transport", () => {
     await flush();
     expect(t.cancels()).toContain(second.id);
     db.answered.add(second.id);
-    expect(model.insights.daily.state.value.coverage.windows).toBe(1);
     await settle(t, db);
     expect(t.calls("usage.get")).toHaveLength(2);
     model.applyRoute({ view: "inbox" });
@@ -294,7 +294,8 @@ describe("Insights over the fake transport", () => {
     } });
     try {
       const open = async (section: "tokens" | "compaction" | "storage" | "index" | "memory") => {
-        model.insights.ensureAnalytics(section, "lead");
+        model.insights.selectCompactionThread("lead");
+        model.applyRoute({ view: "analytics", section });
         await settle(t, db);
       };
       for (const section of ["tokens", "compaction", "storage", "index", "memory"] as const) await open(section);
@@ -353,24 +354,33 @@ describe("Insights over the fake transport", () => {
     expect(at.since).toBe(model.insights.period.value.since);
   });
 
-  it("compaction reads again for a new period and keeps the chosen Thread", async () => {
-    const { t, db, model } = await fixtureModel({ route: "analytics", section: "compaction" });
-    await settle(t, db);
-    void model.insights.showCompaction("done");
-    await settle(t, db);
-    const oldRows = model.insights.compaction.value.events;
-    expect(oldRows.length).toBeGreaterThan(0);
-    const before = t.calls("compact.list").length;
-    void model.insights.showCompaction("done");
-    const held = t.calls("compact.list").at(-1)!;
-    model.insights.setPeriod(14);
-    expect(model.insights.compaction.value.events).toEqual([]);
-    await settle(t, db);
-    const calls = t.calls("compact.list");
-    expect(calls.length).toBe(before + 2);
-    expect(calls.at(-1)!.args).toMatchObject({ thread_id: "lead" });
-    expect(calls.at(-1)!.args).not.toMatchObject({ since: (held.args as { since: string }).since, until: (held.args as { until: string }).until });
-    expect(t.cancels()).toContain(held.id);
+  it.each(["Thread", "period"])("a held Compaction reply cannot replace rows after changing only the %s", async dimension => {
+    const { t, db, model, data } = await fixtureModel({ route: "analytics", section: "compaction" });
+    try {
+      const insights = model.insights;
+      insights.selectCompactionThread("lead");
+      const held = t.calls("compact.list").at(-1)!;
+      db.answered.add(held.id);
+      if (dimension === "Thread") insights.selectCompactionThread("done");
+      else insights.setRollingPeriod();
+      const replacement = t.calls("compact.list").at(-1)!;
+      expect(replacement.id).not.toBe(held.id);
+      expect(insights.compaction.value).toMatchObject({ loading: true, events: [] });
+      expect(t.cancels()).toContain(held.id);
+      const args = held.args as { since: string; until: string; thread_id: string };
+      if (dimension === "Thread") expect(replacement.args).toMatchObject({ since: args.since, until: args.until, thread_id: "done" });
+      else {
+        expect(replacement.args).toMatchObject({ thread_id: args.thread_id });
+        expect(replacement.args).not.toMatchObject({ since: args.since });
+      }
+      const rows = (event_id: string, input: number) => ({ ...fixtureCompaction, items: [{ ...fixtureCompaction.items[0], event_id, post_compaction_input_tokens: input }] });
+      db.answered.add(replacement.id);
+      t.ok(replacement.id, rows("replacement", 4300));
+      await settle(t, db);
+      t.ok(held.id, rows("old", 7300));
+      await settle(t, db);
+      expect(insights.compaction.value.events.map(row => row.afterInput)).toEqual([4300]);
+    } finally { model.dispose(); data.stop(); }
   });
 
   it("stops at the window bound and continues from the same cursor on request", async () => {
@@ -398,7 +408,7 @@ describe("Insights over the fake transport", () => {
       const items = Array.from({ length: 168 }, () => usageItem(`thread-${n++}`, { input: 1, cached: 0, output: 1 }));
       return { ok: true, result: usagePage(items, "again") };
     };
-    void model.insights.byThread.start();
+    model.applyRoute({ view: "analytics", section: "threads" });
     await settleLong(t, db);
     const s = model.insights.byThread.state.value;
     expect(s).toMatchObject({ status: "stopped", capped: true, canContinue: false });
@@ -459,11 +469,30 @@ describe("Insights over the fake transport", () => {
     expect(t.calls("usage.get").length).toBe(before);
   });
 
+  it("selecting the current period is a no-op and day Refresh rereads the same bounds", async () => {
+    let now = NOW;
+    const { t, db, model, data } = await fixtureModel({ route: "analytics", section: "threads", nowMs: () => now });
+    try {
+      const original = t.calls("usage.get").at(-1)!;
+      now += 86_400_000;
+      model.insights.setPeriod(7);
+      await settle(t, db);
+      expect(t.calls("usage.get").at(-1)?.id).toBe(original.id);
+      model.insights.refreshUsage();
+      await settle(t, db);
+      const refreshed = t.calls("usage.get").at(-1)!;
+      expect(refreshed.id).not.toBe(original.id);
+      expect(refreshed.args).toEqual(original.args);
+    } finally { model.dispose(); data.stop(); }
+  });
+
   it("compaction is one call per Thread, never one per Thread in the list", async () => {
     const { t, db, model } = await fixtureModel({ route: "analytics", section: "compaction" });
     await settle(t, db);
+    model.insights.selectCompactionThread("lead");
+    await settle(t, db);
     expect(t.calls("compact.list")).toHaveLength(1);
-    void model.insights.showCompaction("done");
+    model.insights.selectCompactionThread("done");
     await settle(t, db);
     expect(t.calls("compact.list")).toHaveLength(2);
     expect(model.insights.compaction.value.events).toHaveLength(2);
@@ -593,12 +622,34 @@ describe("rolling Overview", () => {
     expect(hourlyTotals([]).requests).toBeUndefined();
   });
 
+  it("retires a held hourly read when Overview closes, and does not restart it on a hidden Refresh", async () => {
+    let now = NOW;
+    const { model, t, db, data } = await fixtureModel({ route: "analytics", section: "overview", nowMs: () => now });
+    const hourly = () => t.calls("usage.get").filter(c => (c.args as { group_by: string }).group_by === "hour");
+    try {
+      model.insights.setRollingPeriod();
+      const held = hourly().at(-1)!;
+      db.answered.add(held.id);
+      model.applyRoute({ view: "analytics", section: "tokens" });
+      expect(t.cancels()).toContain(held.id);
+      now += 60_000;
+      model.insights.refreshUsage();
+      t.ok(held.id, usagePage([usageItem("old", { input: 100, cached: 10, output: 1 })]));
+      await settle(t, db);
+      expect(hourly().at(-1)?.id).toBe(held.id);
+      model.applyRoute({ view: "analytics", section: "overview" });
+      await settle(t, db);
+      expect(hourly().at(-1)?.args).toMatchObject({ until: new Date(now).toISOString() });
+      expect(model.insights.rolling.displayed.peek()?.walk.groups.has("old")).toBe(false);
+    } finally { model.dispose(); data.stop(); }
+  });
+
   it("admits no bucket read when the first Overview request is superseded before settling", async () => {
     let now = NOW;
     const { model, t, db } = await fixtureModel({ route: "analytics", section: "overview", nowMs: () => now });
     const { insights } = model;
     const usage = (group: string) => t.calls("usage.get").filter(c => (c.args as { group_by: string }).group_by === group);
-    insights.rolling.enabled.value = true;
+    insights.setRollingPeriod();
     await flush();
     const old = usage("hour")[0]!;
     const selected = insights.rolling.displayed.peek()!.interval.hours.at(-1)!;
@@ -618,9 +669,9 @@ describe("rolling Overview", () => {
     expect(usage("thread")).toHaveLength(0);
     await settle(t, db);
     const admitted = insights.rolling.admitted.peek()!;
-    expect(Date.parse(admitted.interval.until)).toBe(now);
+    expect(Date.parse(admitted.until)).toBe(now);
     expect(usage("thread")).toHaveLength(1);
-    expect(usage("thread")[0]!.args).toMatchObject({ since: selected.since, until: admitted.interval.hours.at(-1)!.until });
+    expect(usage("thread")[0]!.args).toMatchObject({ since: selected.since, until: admitted.hours.at(-1)!.until });
     model.dispose();
   });
 
@@ -628,9 +679,9 @@ describe("rolling Overview", () => {
     let now = NOW;
     const { model, t, db } = await fixtureModel({ route: "analytics", section: "overview", nowMs: () => now });
     const insights = model.insights;
-    insights.rolling.enabled.value = true;
+    insights.setRollingPeriod();
     await settle(t, db);
-    const interval = insights.rolling.interval.peek()!;
+    const interval = insights.rolling.displayed.peek()!.interval;
     const rankCalls = () => t.calls("usage.get").filter(call => (call.args as { group_by?: string }).group_by === "thread");
     expect(rankCalls()).toHaveLength(0);
     insights.selectBucketThreads(interval.hours[0]!.key);
@@ -642,7 +693,7 @@ describe("rolling Overview", () => {
     expect(t.cancels()).toContain(first.id);
     expect(Date.parse(argsOf(held).until)).toBe(Date.parse(last.until));
     expect(argsOf(held).timezone).toBe("+09:00");
-    expect(insights.bucketDrilldown.peek()).toMatchObject({ key: { bucket: last.key, owner: "i1", admitted: { hint: 0 } } });
+    expect(insights.bucketDrilldown.peek()).toMatchObject({ key: { bucket: last.key, owner: "i1" } });
     now += 60_000;
     t.push({ t: "resync" });
     expect(t.cancels()).toContain(held.id);
@@ -661,7 +712,6 @@ describe("rolling Overview", () => {
     expect(insights.bucketDrilldown.peek()).toBe(fresh);
     expect(fresh?.displayed?.rows.has("obsolete")).toBe(false);
     insights.observePeriodOwner("owner-b", 1);
-    insights.observeRollingReader("owner-b", 1, "owner-b");
     expect(insights.bucketDrilldown.peek()).toBeUndefined();
     expect(insights.rolling.displayed.peek()?.selection).toBeUndefined();
     model.dispose();
@@ -671,9 +721,9 @@ describe("rolling Overview", () => {
     async function panelFixture() {
       const { model, t, db } = await fixtureModel({ route: "analytics", section: "overview" });
       const { insights } = model;
-      insights.rolling.enabled.value = true;
+      insights.setRollingPeriod();
       await settle(t, db);
-      const hours = insights.rolling.admitted.peek()!.interval.hours;
+      const hours = insights.rolling.admitted.peek()!.hours;
       const bucketCalls = () => t.calls("usage.get").filter(c => ["thread", "model"].includes((c.args as { group_by: string }).group_by));
       const call = () => bucketCalls().at(-1)!;
       const panel = () => insights.bucketDrilldown.peek();
@@ -713,15 +763,15 @@ describe("rolling Overview", () => {
     it("deselect removes the panel and cancels its attempt", async () => {
       const f = await panelFixture();
       f.insights.selectBucketThreads(f.hours[8]!.key);
-      f.insights.observeRollingReader(undefined, 0, undefined);
+      f.model.applyRoute({ view: "analytics", section: "tokens" });
       expect(f.panel()).toBeUndefined();
       expect(f.t.cancels()).toContain(f.call().id);
       f.model.dispose();
     });
 
-    it("same-key owner hint retains stale displayed rows during replacement", async () => {
+    it("same-key owner hint retires the prior bucket rows during replacement", async () => {
       const f = await panelFixture();
-      const displayed = await f.initial();
+      await f.initial();
       await f.hint();
       expect(f.panel()?.displayed).toBeUndefined();
       expect(f.panel()?.attempt.state).toBe("reading");
@@ -738,9 +788,9 @@ describe("rolling Overview", () => {
       f.model.dispose();
     });
 
-    it.each(["first", "later"])("%s page refusal retains stale rows and Retry starts page one", async which => {
+    it.each(["first", "later"])("%s page refusal publishes no rows and Retry starts page one", async which => {
       const f = await panelFixture();
-      const displayed = await f.initial();
+      await f.initial();
       await f.hint();
       if (which === "later") {
         await f.publish(f.rows("unpublished", "next"));
@@ -780,7 +830,7 @@ describe("rolling Overview", () => {
 
     it.each([false, true])("Stop cancels and settles only reported data (page received: %s)", async received => {
       const f = await panelFixture();
-      const displayed = await f.initial();
+      await f.initial();
       await f.hint();
       if (received) await f.publish(f.rows("partial", "continue-here"));
       const held = f.call();
@@ -807,7 +857,7 @@ describe("rolling Overview", () => {
       usage: { first: usagePage([item(firstHour.key, 4)]) } });
     const hourCalls = () => t.calls("usage.get").filter(c => (c.args as { group_by?: string }).group_by === "hour");
     const rolling = model.insights.rolling;
-    rolling.enabled.value = true;
+    model.insights.setRollingPeriod();
     await settle(t, db);
     rolling.select(firstHour.key);
     expect(rolling.displayed.peek()?.selection?.key).toBe(firstHour.key);
@@ -822,15 +872,14 @@ describe("rolling Overview", () => {
     expect(held.args).toMatchObject({ cursor: "held", since: old.since, until: old.until, timezone: old.zone });
 
     now += 3_600_000;
-    t.push({ t: "resync" });
-    t.push({ t: "changed", thread_ids: ["other"], config_changed: false, list: true });
-    expect(t.cancels()).toContain(held.id);
     db.answered.add(held.id);
     const onCall = t.onCall;
     t.onCall = call => {
       onCall?.(call);
       if (call.command === "usage.get" && (call.args as { group_by?: string }).group_by === "hour") db.answered.add(call.id);
     };
+    t.push({ t: "resync" });
+    expect(t.cancels()).toContain(held.id);
     // Let resync's other tracked reads release the shared RPC queue, but keep the replacement held.
     await settle(t, db);
     t.onCall = onCall;
@@ -839,8 +888,7 @@ describe("rolling Overview", () => {
     t.ok(held.id, usagePage([item(firstHour.key, 500)], "obsolete"));
     await flush();
     expect(hourCalls().map(c => (c.args as { cursor?: string }).cursor)).toEqual([undefined, undefined, "held", undefined]);
-    expect(rolling.displayed.peek()).toMatchObject({ stale: true, interval: old, selection: firstHour });
-    expect(rolling.displayed.peek()?.walk.groups.get(firstHour.key)?.requests).toBe(4);
+    expect(rolling.displayed.peek()?.walk.groups.has(firstHour.key)).toBe(false);
     expect(rolling.walk.state.peek().groups.size).toBe(0);
 
     const newHour = until().hours[0]!;
@@ -848,11 +896,11 @@ describe("rolling Overview", () => {
     await flush();
     const next = hourCalls().at(-1)!;
     expect(next.args).toMatchObject({ cursor: "replacement-next", since: until().since, until: until().until });
-    expect(rolling.displayed.peek()).toMatchObject({ stale: true, interval: old, selection: firstHour });
+    expect(rolling.displayed.peek()?.walk.groups.get(newHour.key)?.requests).toBe(7);
     rolling.stop();
     expect(t.cancels()).toContain(next.id);
     db.answered.add(next.id);
-    expect(rolling.displayed.peek()).toMatchObject({ stale: false, interval: until(), selection: undefined, walk: { status: "stopped", canContinue: true } });
+    expect(rolling.displayed.peek()).toMatchObject({ interval: until(), selection: undefined, walk: { status: "stopped", canContinue: true } });
     expect(rolling.displayed.peek()?.partial).toBe(true);
     expect(rolling.displayed.peek()?.walk.groups.get(newHour.key)?.requests).toBe(7);
     expect(rolling.displayed.peek()?.walk.groups.has(firstHour.key)).toBe(false);
@@ -894,7 +942,7 @@ describe("rolling Overview", () => {
     ];
     const ownCalls = (until: string) => hours().filter(c => (c.args as { until: string }).until === until);
     rolling.setComparison(true);
-    rolling.enabled.value = true;
+    model.insights.setRollingPeriod();
     await flush();
     expect(hours()).toHaveLength(2);
 
@@ -943,7 +991,7 @@ describe("rolling Overview", () => {
       if (call.command !== "usage.get" || args.group_by !== "hour") return answer(call);
       return { ok: true, result: args.until === current().until ? page(current(), 8) : page(previous(), 3) };
     };
-    rolling.enabled.value = true;
+    model.insights.setRollingPeriod();
     await settle(t, db);
     expect(hours()).toHaveLength(1);
     expect(hours()[0]!.args).toMatchObject({ since: current().since, until: current().until, timezone: "+09:00" });
