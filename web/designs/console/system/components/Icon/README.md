@@ -66,7 +66,7 @@ The module-private glyph registry stores factories, not SVG VNodes. Invoke a fac
 | `analytics.storage` | Identify storage analytics. | Lucide `database` (`icons/database.svg`) |
 | `analytics.memory` | Identify memory analytics. | Lucide `box` (`icons/box.svg`) |
 | `analytics.index` | Identify index analytics. | Lucide `search` (`icons/search.svg`) |
-| `request.direction` | Separate sender and recipient in request details. | `arrow-right` |
+| `request.direction` | Separate sender and recipient in request details. | Lucide `arrowRight` (`icons/arrow-right.svg`) |
 | `empty.apps` | Empty Apps catalog state. | Lucide `layoutGrid` (`icons/layout-grid.svg`) |
 | `empty.threadArchive` | No archived Threads or archived Thread matches. | Lucide `network` (`icons/network.svg`) |
 | `empty.organizationItems` | No matching organization tags or directories. | Lucide `network` (`icons/network.svg`) |
