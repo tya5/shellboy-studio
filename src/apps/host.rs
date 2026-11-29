@@ -14,7 +14,7 @@ use axum::{
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use shellboy::protocol::Command;
+use shellboy::protocol::{Command, ServiceEndpointArgs};
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
@@ -626,9 +626,11 @@ impl<O: Owner> AppHost<O> {
 
         // Core accepts any Thread for this endpoint read; AppHost supplies only the artifact owner.
         let endpoint = self
-            .owner_call(json!({
-                "command":"service.endpoint",
-                "args":{"thread_id":latest.thread.clone(),"name":service_name}
+            .apps
+            .owner_value(Command::ServiceEndpoint(ServiceEndpointArgs {
+                service_id: None,
+                thread_id: Some(latest.thread.clone()),
+                name: Some(service_name.to_owned()),
             }))
             .await
             .map_err(super::backend::endpoint_error)?;
