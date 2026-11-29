@@ -58,7 +58,7 @@ it('tests a masked key on the same screen and writes only after Save', async () 
         case 'credentials.set':
           writes.push(call.command);
           expect(JSON.stringify(call.args)).toContain(key);
-          return { ok: true, result: { connection: 'custom', stored: true, replaced: false } };
+          return { ok: true, result: { connection: 'custom', stored: true, replaced: false, key_source: 'stored', credentials_path: '/fixture/credentials.toml', permissions_tightened: false, changed_by: null } };
         default: return other(call);
       }
     };
@@ -86,7 +86,9 @@ it('tests a masked key on the same screen and writes only after Save', async () 
     await step(() => button(host, 'Save and use this connection').click());
     expect(writes).toEqual(['config.set', 'credentials.set']);
     expect(f.t.calls('message.send')).toEqual([]);
+    expect(host.textContent).toContain('Saved');
     expect(host.textContent).toContain('fixture/model');
+    expect(button(host, 'Save and use this connection')).toBeUndefined();
   });
 });
 
