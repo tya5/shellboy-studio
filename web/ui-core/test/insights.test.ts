@@ -573,6 +573,8 @@ describe("rolling Overview", () => {
     const usage = rollingUsagePeriod(NOW, 330, 7);
     expect(usage).toMatchObject({ since: partial.since, until: partial.until, zone: partial.zone });
     expect(usage.dayKeys).toEqual(["2026-11-06", "2026-11-07"]);
+    const midnightEnd = rollingUsagePeriod(Date.parse("2026-11-07T00:00:00+09:00"), 540, 7);
+    expect(midnightEnd.dayKeys).toEqual(["2026-11-06"]);
   });
 
   it("sums reported pairs, not ratios, and refuses missing or inconsistent input", () => {

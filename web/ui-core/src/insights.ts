@@ -234,7 +234,6 @@ export class RollingUsage {
   /** Only a settled interval from the current owner hint may admit follow-up reads. */
   readonly admitted = computed(() => this.admission.value);
   private scope: { owner: string; hint: number; scheduled: boolean } | undefined;
-  private pendingInterval: RollingPeriod | undefined;
 
   readonly displayed = computed(() => {
     const active = this.walk.state.value;
@@ -248,7 +247,7 @@ export class RollingUsage {
     return { interval, walk, stale: retained !== undefined, selection, partial };
   });
 
-  constructor(ops: Operations, private readonly options: InsightsOptions) {
+  constructor(ops: Operations, private readonly options: InsightsOptions, private readonly selectedRange: () => RollingPeriod | undefined) {
     this.walk = new UsageWalk(ops, "hour", () => this.interval.peek()!);
     this.comparison = new RollingComparison(ops);
   }
@@ -292,13 +291,11 @@ export class RollingUsage {
     });
   }
 
-  selectInterval(interval: RollingPeriod): void {
-    this.pendingInterval = interval;
-    this.interval.value = interval;
+  refreshSelection(): void {
+    if (this.scope && !this.scope.scheduled) void this.start();
   }
 
   clearSelection(): void {
-    this.pendingInterval = undefined;
     this.interval.value = undefined;
   }
 
@@ -341,8 +338,7 @@ export class RollingUsage {
 
   private async start(): Promise<void> {
     const scope = this.scope!;
-    const interval = this.pendingInterval ?? rollingPeriod(this.options.nowMs(), this.options.offsetMinutes());
-    this.pendingInterval = undefined;
+    const interval = this.selectedRange() ?? rollingPeriod(this.options.nowMs(), this.options.offsetMinutes());
     const read = batch(() => {
       this.retainSettled();
       this.admission.value = undefined;
@@ -432,6 +428,7 @@ export class Insights {
   readonly catalog: Signal<ReadState<ModelListResult>> = signal(nothing);
 
   private shown: string | undefined;
+  private rollingOwner: { owner: string; hint: number } | undefined;
   private compactionGeneration = 0;
   private compactionCancel = new Cancel();
   /** Reads for whatever is showing. Replaced when it's cancelled. */
@@ -443,8 +440,11 @@ export class Insights {
     private readonly ops: Operations,
     private readonly options: InsightsOptions,
   ) {
-    this.rolling = new RollingUsage(ops, options);
-    this.period = signal(this.computePeriod(7));
+    this.period = signal(periodOf(7, options.nowMs(), options.offsetMinutes()));
+    this.rolling = new RollingUsage(ops, options, () => {
+      const p = this.period.peek();
+      return this.rolling.enabled.peek() ? rollingPeriod(Date.parse(p.until), options.offsetMinutes()) : undefined;
+    });
     this.daily = new UsageWalk(ops, "day", () => this.period.peek());
     this.byThread = new UsageWalk(ops, "thread", () => this.period.peek());
     this.disposeDrilldown = effect(() => {
@@ -477,22 +477,20 @@ export class Insights {
   }
 
   private computePeriod(days: PeriodDays): Period {
-    return this.rolling.enabled.peek()
-      ? rollingUsagePeriod(this.options.nowMs(), this.options.offsetMinutes(), days)
-      : periodOf(days, this.options.nowMs(), this.options.offsetMinutes());
+    return periodOf(days, this.options.nowMs(), this.options.offsetMinutes());
   }
 
   /** Select the same captured rolling range used by Overview for the existing usage walks. */
   setRollingPeriod(): void {
+    if (this.rolling.enabled.peek()) return;
     batch(() => {
       this.rolling.enabled.value = true;
       const interval = rollingPeriod(this.options.nowMs(), this.options.offsetMinutes());
-      this.rolling.selectInterval(interval);
+      this.period.value = rollingUsagePeriod(Date.parse(interval.until), interval.offsetMinutes, this.periodDays.peek());
       this.daily.reset();
       this.byThread.reset();
       this.clearBucketThreads();
-      const period = rollingUsagePeriod(Date.parse(interval.until), interval.offsetMinutes, this.periodDays.peek());
-      this.period.value = period;
+      this.rolling.refreshSelection();
     });
   }
 
@@ -565,6 +563,14 @@ export class Insights {
   /** Synchronize owner identity and the same hint that invalidates the rolling walk. */
   observeRollingOwner(owner: string | undefined, hint: number, instance: string | undefined): void {
     batch(() => {
+      if (owner === undefined) this.rollingOwner = undefined;
+      else if (this.rolling.enabled.peek() && (this.rollingOwner?.owner !== owner || this.rollingOwner.hint !== hint)) {
+        const interval = rollingPeriod(this.options.nowMs(), this.options.offsetMinutes());
+        this.period.value = rollingUsagePeriod(Date.parse(interval.until), interval.offsetMinutes, this.periodDays.peek());
+        this.daily.reset();
+        this.byThread.reset();
+        this.rollingOwner = { owner, hint };
+      }
       this.rolling.observe(owner, hint);
       const previous = this.drilldownOwner.peek();
       if (previous?.owner !== instance || previous?.hint !== hint) {
@@ -668,14 +674,19 @@ export class Insights {
   private ensureCompaction(threadId: string | undefined): void {
     const s = this.compaction.peek();
     const id = s.threadId ?? threadId;
-    if (id === undefined || s.loading) return;
-    if (s.threadId === undefined || this.compactionPeriod !== this.period.peek() || lostConnection(s.error)) void this.showCompaction(id);
+    if (id === undefined) return;
+    if (s.loading && (s.threadId !== id || this.compactionPeriod !== this.period.peek())) {
+      void this.showCompaction(id);
+      return;
+    }
+    if (!s.loading && (s.threadId === undefined || s.threadId !== id || this.compactionPeriod !== this.period.peek() || lostConnection(s.error))) void this.showCompaction(id);
   }
 
   /** Walked data of the old period is dropped; the open section reads the new one. */
   setPeriod(days: PeriodDays): void {
     batch(() => {
       this.rolling.enabled.value = false;
+      this.rollingOwner = undefined;
       this.rolling.clearSelection();
       this.periodDays.value = days;
       this.renewPeriod();
@@ -684,7 +695,15 @@ export class Insights {
 
   /** The period's facts, up to now. The open section reads again; other sections when opened. */
   refreshUsage(): void {
-    batch(() => this.renewPeriod());
+    batch(() => {
+      if (this.rolling.enabled.peek()) {
+        const interval = rollingPeriod(this.options.nowMs(), this.options.offsetMinutes());
+        this.period.value = rollingUsagePeriod(Date.parse(interval.until), interval.offsetMinutes, this.periodDays.peek());
+        this.daily.reset();
+        this.byThread.reset();
+        this.rolling.refreshSelection();
+      } else this.renewPeriod();
+    });
   }
 
   private renewPeriod(): void {

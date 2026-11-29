@@ -454,7 +454,7 @@ export function rollingUsagePeriod(untilMs: number, offsetMinutes: number, days:
   const offsetMs = offsetMinutes * 60_000;
   const startDay = Math.floor((Date.parse(interval.since) + offsetMs) / DAY_MS) * DAY_MS - offsetMs;
   const endDay = Math.floor((untilMs + offsetMs) / DAY_MS) * DAY_MS - offsetMs;
-  for (let day = startDay; day <= endDay; day += DAY_MS) dayKeys.push(dayKey(day, offsetMinutes));
+  for (let day = startDay; day < Date.parse(interval.until); day += DAY_MS) dayKeys.push(dayKey(day, offsetMinutes));
   return { days, since: interval.since, until: interval.until, zone: interval.zone, dayKeys };
 }
 

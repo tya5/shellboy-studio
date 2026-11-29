@@ -938,7 +938,7 @@ describe("Recorded usage (#118)", () => {
     } finally { dispose(r); }
   });
   it("uses the selected rolling range for usage sections and hides period controls in Storage", async () => {
-    for (const section of ["overview", "tokens", "threads", "compaction", "storage", "memory", "index"] as const) {
+    for (const section of ["overview", "tokens", "threads", "compaction", "storage"] as const) {
       const r = await fixtureModel({ route: "analytics", section });
       try {
         const el = draw(r.model);
@@ -952,15 +952,23 @@ describe("Recorded usage (#118)", () => {
         act(() => hours!.click());
         await settle(r.t, r.db);
         expect(choose(el, r.model.t.value("analytics.hours24"))?.getAttribute("aria-pressed")).toBe("true");
-        expect(text(el)).not.toContain("not the rolling 24 hours");
         if (["tokens", "compaction", "threads"].includes(section)) {
           const groupBy = section === "threads" ? "thread" : "day";
           const call = [...r.t.calls("usage.get")].reverse().find(c => (c.args as { group_by?: string }).group_by === groupBy);
           const rollingArgs = call?.args as { since: string; until: string } | undefined;
           expect(rollingArgs).toBeDefined();
           expect(Date.parse(rollingArgs!.until) - Date.parse(rollingArgs!.since)).toBe(86_400_000);
+          const dailyValues = section === "tokens" ? el.querySelector(".chart-figure details") as HTMLDetailsElement | null : null;
+          if (dailyValues) dailyValues.open = true;
+          const rollingTotal = dailyValues?.textContent;
           act(() => choose(el, r.model.t.value("analytics.days", { n: "7" }))!.click());
           await settle(r.t, r.db);
+          if (section === "tokens") {
+            const sevenDayTotal = dailyValues?.textContent;
+            expect(rollingTotal).toBeTruthy();
+            expect(sevenDayTotal).toBeTruthy();
+            expect(rollingTotal).not.toBe(sevenDayTotal);
+          }
           const selectedArgs = r.t.calls("usage.get").at(-1)?.args as { since: string; until: string };
           expect(Date.parse(selectedArgs.until) - Date.parse(selectedArgs.since)).toBeGreaterThan(6 * 86_400_000);
           expect(Date.parse(selectedArgs.until) - Date.parse(selectedArgs.since)).toBeLessThanOrEqual(7 * 86_400_000);

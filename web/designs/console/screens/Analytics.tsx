@@ -311,7 +311,7 @@ function PeriodHead({ model, section }: { model: AppModel; section: AnalyticsSec
   const description = !periodBased ? t("analytics.periodUnavailable")
     : rolling ? undefined : `${t(`ana.sub.${section}`)} ${t("analytics.subtitle", { zone: i.period.value.zone })}`;
   return (
-    <PageHeader title={t(`ana.section.${section}`)} description={description} toolbar={section === "storage" ? undefined :
+    <PageHeader title={t(`ana.section.${section}`)} description={description} toolbar={!periodBased ? undefined :
       <div class="choice-row">
         <ButtonGroup label={t("analytics.period")}>
           {PERIODS.map((p) => (
