@@ -55,10 +55,10 @@ export function useSidebarThreadSelection(model: AppModel, getHeading: () => HTM
     start: () => !selecting ? <div data-row-menu-owner><Tooltip label={label}>{menu.trigger}</Tooltip>{menu.menu}</div> : null,
     bar: () => selecting ? <>
       <SelectionBar text={t("org.selected", { n: selected.size })} option={{ label: t("org.descendants"), checked: includeDescendants, onChange: value => { setIncludeDescendants(value); } }}>
-      {activeIds.length ? <Button variant="outline" disabled={archiveRunning} onClick={() => void archive("archive", activeIds)}>{t("action.archive")}</Button> : null}
-      {archivedIds.length ? <Button variant="outline" disabled={archiveRunning} onClick={() => void archive("unarchive", archivedIds)}>{t("org.unarchive")}</Button> : null}
-      <Button variant="outline" buttonRef={opener} disabled={!selected.size} onClick={() => setReviewing(true)}>{t("thread.deleteSetAction")}</Button>
-      <Button variant="outline" onClick={() => { update(new Map()); setSelecting(false); }}>{t("common.close")}</Button>
+      {activeIds.length ? <Button variant="ghost" disabled={archiveRunning} onClick={() => void archive("archive", activeIds)}>{t("action.archive")}</Button> : null}
+      {archivedIds.length ? <Button variant="ghost" disabled={archiveRunning} onClick={() => void archive("unarchive", archivedIds)}>{t("org.unarchive")}</Button> : null}
+      <Button variant="ghost" buttonRef={opener} disabled={!selected.size} onClick={() => setReviewing(true)}>{t("thread.deleteSetAction")}</Button>
+      <Button variant="ghost" onClick={() => { update(new Map()); setSelecting(false); }}>{t("common.close")}</Button>
       </SelectionBar>
       {archiveError ? <Notice tone="bad">{t("org.failed", { message: archiveError })}</Notice> : null}
       {archiveResult ? <Notice>{t(archiveResult.verb === "archive" ? "org.archivedResult" : "org.unarchivedResult", { n: (archiveResult.verb === "archive" ? archiveResult.result.archived : archiveResult.result.unarchived)?.length ?? 0, already: archiveResult.result.already?.length ?? 0 })}{archiveResult.result.not_found?.length ? ` ${t("org.notFound", { n: archiveResult.result.not_found.length })}` : ""}</Notice> : null}

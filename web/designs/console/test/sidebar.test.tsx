@@ -82,7 +82,7 @@ it("archives selected Threads in one press while Delete retains its preview", as
   } finally { render(null, host); host.remove(); document.head.querySelector("#test-styles")?.remove(); f.model.dispose(); f.data.stop(); }
 });
 
-it("hides sidebar destinations during phone Thread selection and restores them on close", async () => {
+it("hides named sidebar destinations during phone Thread selection and restores them on Close", async () => {
   const f = await fixtureModel({ route: "conversation", threadId: "lead", configure(db) {
     db.threads = { lead: summary("lead") };
     db.details.lead = details("lead");
@@ -94,20 +94,30 @@ it("hides sidebar destinations during phone Thread selection and restores them o
   const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
   const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false,
     setPrefs(change) { prefs.value = { ...prefs.peek(), ...change }; } };
-  const button = (label: string) => [...host.querySelectorAll<HTMLButtonElement>("button")].find(el => el.textContent?.trim() === label);
+  const named = (root: ParentNode, name: string) => [...root.querySelectorAll<HTMLElement>("[aria-label]")]
+    .find(element => element.getAttribute("aria-label") === name);
+  const button = (root: ParentNode, name: string) => [...root.querySelectorAll<HTMLButtonElement>("button")]
+    .find(element => (element.getAttribute("aria-label") ?? element.textContent?.trim()) === name);
   try {
     await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
-    const sidebar = host.querySelector("dialog.side")!;
-    expect(sidebar.querySelector("nav.nav")).not.toBeNull();
-    await act(async () => sidebar.querySelector<HTMLButtonElement>('button[aria-label="Thread list actions"]')!.click());
-    const select = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item => item.textContent?.trim() === "Select Threads")!;
+    const sidebar = named(host, f.model.t.value("threads.title"))!;
+    const views = f.model.t.value("nav.views");
+    expect(named(sidebar, views)).toBeTruthy();
+    await act(async () => button(sidebar, "Thread list actions")!.click());
+    const selectName = f.model.t.value("thread.deleteSetSelect");
+    const select = [...document.querySelectorAll<HTMLElement>("[role='menuitem']")]
+      .find(item => item.textContent?.trim() === selectName)!;
     await act(async () => select.click());
-    expect(sidebar.querySelector("nav.nav")).toBeNull();
-    expect(sidebar.querySelector(".selbar")).not.toBeNull();
-    expect(sidebar.querySelector(".side-list")).not.toBeNull();
-    await act(async () => button(f.model.t.value("common.close"))!.click());
-    expect(sidebar.querySelector("nav.nav")).not.toBeNull();
-    expect(sidebar.querySelector(".selbar")).toBeNull();
+    expect(named(sidebar, views)).toBeUndefined();
+    const threadName = f.model.t.value("org.selectOne", { title: "t-lead" });
+    const thread = named(sidebar, threadName) as HTMLInputElement;
+    expect(thread).toBeTruthy();
+    await act(async () => thread.click());
+    expect(thread.checked).toBe(true);
+    const closeName = f.model.t.value("common.close");
+    await act(async () => button(sidebar, closeName)!.click());
+    expect(named(sidebar, views)).toBeTruthy();
+    expect(named(sidebar, threadName)).toBeUndefined();
   } finally { render(null, host); host.remove(); style.remove(); f.model.dispose(); f.data.stop(); }
 });
 
