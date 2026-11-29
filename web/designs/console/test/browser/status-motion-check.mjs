@@ -35,8 +35,10 @@ try{
     }
     if(!image||(image.tagName==='IMG'&&(!image.complete||!image.naturalWidth)))return;
     const rect=image.getBoundingClientRect();
+    const description=footer.querySelector('[data-status-description]');
     return {running:image.hasAttribute('data-running'),dots:image.querySelectorAll('circle').length,x:rect.x,y:rect.y,width:rect.width,height:rect.height,bar:bar.height,
      text:footer.textContent,
+     descriptionFits:description && description.scrollWidth<=description.clientWidth && description.scrollHeight<=description.clientHeight,
      fixedFields:[...footer.querySelectorAll('span:not([data-status-description])')].every(node=>node.getBoundingClientRect().right<=bar.right && node.scrollWidth<=node.clientWidth+1)};
    })()`));
    if(state==='completed'){
@@ -47,8 +49,10 @@ try{
    assert.equal(frame.running,state==='running');
    assert.equal(frame.dots,3);
    assert.equal(frame.width,24);assert.equal(frame.height,24);
-   if(state==='running' && width===390) assert(frame.bar>=40);
-   else assert.equal(frame.bar,40);
+   if(state==='running') {
+    assert(frame.bar>=40);
+    assert(frame.descriptionFits,`${width}/${theme}: clipped description`);
+   } else assert.equal(frame.bar,40);
    assert(frame.fixedFields,`${width}/${theme}/${state}: clipped fact`);
    if(state==='running'){
     assert(frame.text.includes('2+ tools') && frame.text.includes('Verify query ranking') && frame.text.includes('1m'));
