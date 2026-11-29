@@ -2,7 +2,8 @@
 //! whose latest version URI uses the `shellboy-app:` scheme; nothing is cached or kept here.
 use serde::Serialize;
 use serde_json::Value;
-use shellboy::protocol::{ArtifactGetArgs, ArtifactListArgs, Command};
+use shellboy::protocol::{ArtifactGetArgs, ArtifactListArgs, Command, ThreadListArgs};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 
 /// `artifact.list` serves 1 to 32 rows a page (Core's `docs/design/thread-artifacts.md`).
@@ -140,7 +141,7 @@ where
         limit: LIST_PAGE,
     }))
     .await?;
-    let apps = page["items"]
+    let mut apps: Vec<_> = page["items"]
         .as_array()
         .into_iter()
         .flatten()
@@ -153,16 +154,42 @@ where
                 name: found.artifact,
                 title: found.title,
                 thread: found.thread,
-                thread_title: thread
-                    .is_none()
-                    .then(|| item["owner_title"].as_str())
-                    .flatten()
-                    .map(str::to_owned),
+                thread_title: None,
                 folder,
                 instances: Vec::new(),
             })
         })
         .collect();
+    if thread.is_none() && !apps.is_empty() {
+        let ids: BTreeSet<_> = apps.iter().map(|app| app.thread.clone()).collect();
+        if ids.len() <= LIST_PAGE as usize
+            && let Ok(threads) = call(Command::ThreadList(ThreadListArgs {
+                thread_ids: Some(ids.iter().cloned().collect()),
+                ..Default::default()
+            }))
+            .await
+            && let Some(rows) = threads["items"].as_array()
+        {
+            // Titles are an independent observation. Missing or ambiguous rows
+            // do not erase the artifact page or reuse a bundled title.
+            let mut titles = BTreeMap::new();
+            for row in rows {
+                if let Some(id) = row["thread_id"].as_str().filter(|id| ids.contains(*id)) {
+                    titles
+                        .entry(id)
+                        .and_modify(|title| *title = None)
+                        .or_insert_with(|| row["title"].as_str());
+                }
+            }
+            for app in &mut apps {
+                app.thread_title = titles
+                    .get(app.thread.as_str())
+                    .copied()
+                    .flatten()
+                    .map(str::to_owned);
+            }
+        }
+    }
     Ok((apps, page["next_cursor"].as_str().map(str::to_owned)))
 }
 
