@@ -55,9 +55,11 @@ export type SendState =
   | { kind: "failed"; message: string; configuration?: boolean; diagnostic?: { code?: string; hint?: string; operationId?: string } }
   | { kind: "unconfirmed"; operationId: string; text: string };
 
+type ShellReadScope = { handle: ThreadHandle; epoch: number; tick: number };
+const sameShellScope = (a: ShellReadScope | undefined, b: ShellReadScope) => a?.handle === b.handle && a.epoch === b.epoch && a.tick === b.tick;
 export type RightPanelTab = "work" | "reply-needed" | "awaiting-reply" | "possessions" | "info" | "settings";
 export type RightPanelTarget = Readonly<{ kind: "step" | "message" | "reply" | "attachment" | "artifact" | "schedule" | "service" | "context-command"; id: string; replySide?: ReplySide }>;
-export type RightPanelDetail = RightPanelTarget & Readonly<{ opener?: () => boolean }>;
+export type RightPanelDetail = RightPanelTarget & Readonly<{ opener?: () => boolean; activityRowOnPhone?: boolean }>;
 type PanelOperation = Readonly<{ kind: "cancel" | "answer" } & (
   { disposition: "pending"; source: "pending" | ReplySide; state: string } | { disposition: "failed" | "unconfirmed"; error: string }
 )>;
@@ -276,7 +278,7 @@ export class AppModel {
   readonly canRetry: ReadonlySignal<boolean>;
   readonly work: ReadonlySignal<WorkRegions>;
 
-  private readonly shellPage = signal<{ items: ReadonlyMap<string, ShellEntry>; stamp?: { handle: ThreadHandle; epoch: number; tick: number } }>({ items: new Map() });
+  private readonly shellPage = signal<{ items: ReadonlyMap<string, ShellEntry>; stamp?: ShellReadScope }>({ items: new Map() });
   readonly shells = computed(() => this.shellPage.value.items);
   readonly outputs: Signal<ReadonlyMap<string, OutputState>> = signal(new Map());
   bodyState(nodeId: string, itemIdentity?: string): BodyState | undefined {
@@ -314,7 +316,7 @@ export class AppModel {
   private readerTick = 0;
   private shellScan?: { reader: ConversationWindow; rows: WindowAcceptedSnapshot['rows']; tick: number };
   private disposers: (() => void)[] = [];
-  private shellRead: { running: boolean; again: boolean } = { running: false, again: false };
+  private shellRead: { requested?: ShellReadScope; running: boolean } = { running: false };
   /** Cancels reads for the open Thread (steps, bodies, marks) when another opens or the view is left. */
   private threadReads = new Cancel();
   /** A step's output read, cancelled when its row closes. */
@@ -712,8 +714,8 @@ export class AppModel {
       effect(() => {
         const h = this.handle.value;
         if (!h) return;
-        h.detail.value;
         h.historyTick.value;
+        h.liveEpochSignal.value;
         if (this.route.value.view === "conversation" && h.work.value.value?.items.some((i) => i.kind === "shell")) void this.refreshShells(h.threadId);
       }),
     );
@@ -945,7 +947,7 @@ export class AppModel {
     this.shellPage.value = { items: this.shellPage.peek().items };
     this.threadReads.cancel();
     this.threadReads = new Cancel();
-    this.shellRead = { running: false, again: false };
+    this.shellRead = { running: false };
   }
 
   private syncOpenThread(): void {
@@ -1006,27 +1008,24 @@ export class AppModel {
   // ---- reads on demand ----
 
   private async refreshShells(threadId: string): Promise<void> {
+    const handle = this.handle.peek();
+    if (!handle || handle.threadId !== threadId) return;
+    const scope = { handle, epoch: handle.liveEpoch(), tick: handle.historyTick.peek() };
     const read = this.shellRead;
-    if (read.running) {
-      read.again = true;
-      return;
-    }
+    if (sameShellScope(read.requested, scope)) return;
+    read.requested = scope;
+    if (read.running) return;
     read.running = true;
+    const cancel = this.threadReads;
     try {
+      let next: ShellReadScope;
       do {
-        read.again = false;
-        const handle = this.handle.peek();
-        if (!handle || handle.threadId !== threadId) return;
-        const epoch = handle.liveEpoch(), tick = handle.historyTick.peek();
-        const cancel = this.threadReads;
-        const prior = this.shellPage.peek();
-        if (prior.stamp) this.shellPage.value = { items: prior.items };
-        const out = await this.ops.shellList({ thread_id: threadId, limit: SHELL_LIST_LIMIT }, { cancel });
-        if (cancel.cancelled || this.handle.peek() !== handle || handle.liveEpoch() !== epoch) return;
-        if (handle.historyTick.peek() !== tick) { read.again = true; continue; }
-        if (out.ok) {
+        next = read.requested;
+        const out = await this.ops.shellList({ thread_id: next.handle.threadId, limit: SHELL_LIST_LIMIT }, { cancel });
+        if (cancel.cancelled || this.handle.peek() !== next.handle) return;
+        if (out.ok && next === read.requested && next.handle.liveEpoch() === next.epoch && next.handle.historyTick.peek() === next.tick) {
           const items = new Map(out.value.items.map(s => [s.execution_id, s]));
-          this.shellPage.value = { items, stamp: { handle, epoch, tick } };
+          this.shellPage.value = { items, stamp: next };
           // Saved output changes only while a shell runs, and once more as it ends.
           for (const [id, watch] of this.watchedOutputs) {
             const fact = this.shells.value.get(id);
@@ -1037,7 +1036,7 @@ export class AppModel {
             }
           }
         }
-      } while (read.again);
+      } while (next !== read.requested);
     } finally {
       read.running = false;
     }
@@ -1523,7 +1522,7 @@ export class AppModel {
     });
   }
 
-  openInPanel(target: RightPanelTarget, opener?: () => boolean, fromPanel = false): void {
+  openInPanel(target: RightPanelTarget, opener?: () => boolean, fromPanel = false, activityRowOnPhone = false): void {
     if (!fromPanel && this.panelPreference && !this.panelPreference.visible()) return;
     const tab: RightPanelTab = (target.kind === "attachment" || target.kind === "artifact") ? "possessions" : target.kind === "reply"
       ? target.replySide === "owed_by" ? "reply-needed" : "awaiting-reply"
@@ -1531,7 +1530,7 @@ export class AppModel {
     batch(() => {
       this.panelTab.value = tab;
       this.panelOpener.value = { ...this.panelOpener.peek(), [tab]: target };
-      this.panelDetail.value = { ...target, opener };
+      this.panelDetail.value = { ...target, opener, ...(activityRowOnPhone ? { activityRowOnPhone } : {}) };
       this.expandPanel();
     });
   }

@@ -73,7 +73,9 @@ export class AcceptedView<T> {
       || typeof (this.value.peek() as { readonly generation?: unknown }).generation !== "number"
       || publication.snapshot.generation <= (this.value.peek() as { readonly generation: number }).generation) return false;
     const staged = this.stage(publication.snapshot as unknown as T, publication.lease, onCommitted as ((value: T) => void) | undefined);
-    return this.commit(staged);
+    const committed = this.commit(staged);
+    if (!committed && this.staged?.handle === staged) this.staged = undefined;
+    return committed;
   }
 
   private commit(handle: StagedView<T>): boolean {

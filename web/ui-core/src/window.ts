@@ -1,5 +1,5 @@
 import type { ReadCache, ReadRef } from "../../data/src/read-cache";
-import type { RetainedBudget } from "../../data/src/retained-budget";
+import { retainedStringBytes, type RetainedBudget, type RetainedReservation } from "../../data/src/retained-budget";
 import { HistoryBodies, RetainedBodies } from "./history-bodies";
 import type { HistoryWindowInput } from '../../data/src/history-input';
 import { captureConversationInput, conversationIdentityEqual, savedAttemptIds, captureCurrentWork, type ConversationIdentity, type ConversationSemanticInput } from "./conversation-input";
@@ -118,6 +118,7 @@ export class ConversationWindow {
   private reader: { read(args: WindowReadArgs, cancel: Cancel): Promise<Outcome<ObservedWindow>> };
   private readonly setTimer: (fn: () => void, ms: number) => () => void;
   private readonly budget: RetainedBudget;
+  private acceptedHoldReservation?: RetainedReservation;
   private readonly cache: ReadCache;
   private readonly scope: string;
   private buckets = new WindowBuckets();
@@ -436,6 +437,8 @@ export class ConversationWindow {
       this.restoringViewport = undefined;
       this.total = 0;
       this.bodies.dispose();
+      this.acceptedHoldReservation?.release();
+      this.acceptedHoldReservation = undefined;
       this.acceptedView.dispose({ generation: this.acceptedGeneration, epoch: this.epoch, disposed: true,
         rows: [], range: undefined, total: 0, revision: undefined, pending: false });
       this.stopTimer?.();
@@ -533,10 +536,28 @@ export class ConversationWindow {
   }
 
   private commitAccepted(candidate: PreparedConversationPublication, afterCommit: () => void = () => {}): boolean {
-    const { publication, binding, replacement, retiring } = candidate;
+    const { binding, replacement, retiring } = candidate;
+    let { publication } = candidate;
     let published = false;
     batch(() => {
+      const previous = this.acceptedView.peek().shellHoldObservation;
+      const observation = publication.snapshot.shellHoldObservation;
+      const changed = previous !== observation;
+      let staged: RetainedReservation | undefined;
+      if (changed && observation) {
+        const { runId, turnId, pending } = observation.facts;
+        const bytes = 96 + (runId ? retainedStringBytes(runId) : 0) + (turnId ? retainedStringBytes(turnId) : 0)
+          + pending.reduce((sum, row) => sum + 40 + retainedStringBytes(row.messageId) + retainedStringBytes(row.executionId), 0);
+        staged = this.budget.reserve(bytes, () => {});
+        if (staged) staged.pin();
+        else publication = makeConversationPublication({ ...publication.snapshot, shellHoldObservation: undefined },
+          publication.reason, publication.lease, publication.inputIdentity!);
+      }
       published = this.acceptedView.publish(publication, snapshot => {
+        if (changed) {
+          this.acceptedHoldReservation?.release();
+          this.acceptedHoldReservation = staged;
+        }
         const savedAttempts = savedAttemptIds(snapshot.rows);
         if (replacement) binding.handle.commitHandoffReplacement();
         for (const record of binding.handle.handoff.peek()) {
@@ -545,6 +566,7 @@ export class ConversationWindow {
         afterCommit();
         this.conversationCommit?.(snapshot);
       });
+      if (!published) staged?.release();
       const ref = this.acceptedView.peek();
       if (published && ref === publication.snapshot && publication.inputIdentity) this.acceptedInput = { ref, identity: publication.inputIdentity };
       if (!published) this.diagnostic.value = Object.freeze({ reason: 'publication-rejected', generation: ref.generation, revision: ref.revision, ownerEpoch: this.epoch, at: Date.now() });

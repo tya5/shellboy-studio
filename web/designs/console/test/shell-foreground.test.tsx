@@ -144,31 +144,28 @@ it("links a held own message to the exact Activity shell and clears the line aft
     const detail = sheet.querySelector('[data-panel-detail]')!;
     expect(detail.textContent).toContain("cargo build");
     expect(f.t.calls("shell.read").at(-1)?.args).toMatchObject({ execution_id: "exec-fg" });
-    const back = sheet.querySelector<HTMLButtonElement>('button[data-panel-back]')!;
-    expect(document.activeElement).toBe(sheet.querySelector(".work-sheet-head button"));
+    const back = sheet.querySelector<HTMLButtonElement>('button[aria-label="Back to Activity"]')!;
+    expect(document.activeElement).toBe(sheet.querySelector('button[aria-label="Close"]'));
     await act(async () => { back.click(); await settle(f.t, f.db); });
-    const target = sheet.querySelector<HTMLButtonElement>('[data-panel-row-id="exec-fg"] .panel-list-main')!;
+    const target = [...sheet.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent?.includes('cargo build'))!;
     expect(document.activeElement).toBe(target);
     const action = [...target.parentElement!.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent?.trim() === f.model.t.value('action.shellBackground'))!;
     await act(async () => { action.click(); await flush(8); await settle(f.t, f.db); });
     expect(f.t.calls("shell.background").at(-1)?.args).toEqual({ execution_id: "exec-fg" });
     // A held authoritative shell read must not let the new window join an old foreground flag.
     f.db.shells.lead = f.db.shells.lead!.map(shell => shell.execution_id === "exec-fg" ? { ...shell, foreground: false } : shell);
-    const prior = f.t.calls('shell.list').length;
     let delayed: ReturnType<typeof f.t.calls>[number] | undefined;
-    await act(async () => {
-      hint();
-      for (let i = 0; i < 12 && !delayed; i++) {
-        await flush();
-        delayed = f.t.calls('shell.list')[prior];
-      }
-      if (delayed) f.db.answered.add(delayed.id);
-      await settle(f.t, f.db);
-    });
+    f.t.onCall = call => {
+      if (call.command !== 'shell.list') return;
+      expect(delayed).toBeUndefined();
+      delayed = call;
+      f.db.answered.add(call.id);
+    };
+    await act(async () => { hint(); await settle(f.t, f.db); });
     expect(delayed).toBeDefined();
     expect(pending().textContent).not.toContain("Waiting for the shell to finish");
     await act(async () => { const result = f.db.answer(delayed!); if (!result.ok) throw new Error(result.code); f.t.ok(delayed!.id, result.result); await settle(f.t, f.db); });
-    expect(pending().querySelector('.btn-panel-link')).toBeNull();
+    expect([...pending().querySelectorAll('button')].some(button => button.textContent === "Open shell in Activity")).toBe(false);
     expect(sheet.querySelector('[data-panel-row-id="exec-fg"]')?.textContent).toContain('Background');
   } finally { f.model.dispose(); f.data.stop(); }
 });
