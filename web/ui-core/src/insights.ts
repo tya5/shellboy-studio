@@ -311,9 +311,7 @@ class RollingUsage {
 
   setComparison(enabled: boolean): void { this.comparison.setEnabled(enabled); }
   retryComparison(): void { this.comparison.walk.start(); }
-  retry(): void { this.walk.start(); }
   stop(): void { this.walk.stop(); }
-  continue(): void { this.walk.continue(); }
 
   select(key: string): void {
     if (this.displayed.peek()?.interval.hours.some(h => h.key === key)) this.selected.value = key;

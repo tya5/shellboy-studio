@@ -1,7 +1,7 @@
 import type { FakeOwnerDb } from "../../data/test/harness";
 import { usageItem, usagePage } from "./fixture";
 
-export const ANALYTICS_NOW = Date.parse("2026-11-07T11:00:00Z");
+export const ANALYTICS_NOW = Date.parse("2026-11-07T11:20:00Z");
 const HOUR = 3_600_000;
 
 /** One dataset, grouped as the owner would for the requested range and key. */
@@ -12,7 +12,7 @@ export function analyticsPeriodFixture(db: FakeOwnerDb) {
     if (call.command !== "usage.get" || !since || !until || !["hour", "day", "thread"].includes(group_by ?? "")) return answer(call);
     const grouped = new Map<string, { count: number; input: number; cached: number; output: number; compactions: number; unknown: number }>();
     for (let i = 0; i < 30; i++) {
-      const at = ANALYTICS_NOW - (i + 0.5) * HOUR;
+      const at = ANALYTICS_NOW - i * HOUR + (i === 24 ? 5 : -10) * 60_000;
       if (at < Date.parse(since) || at >= Date.parse(until)) continue;
       const local = new Date(at + 9 * HOUR).toISOString();
       const key = group_by === "hour" ? `${local.slice(0, 13)}:00:00+09:00` : group_by === "day" ? local.slice(0, 10) : i % 3 === 2 ? "child" : "lead";
