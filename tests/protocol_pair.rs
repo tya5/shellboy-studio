@@ -211,19 +211,19 @@ fn pinned_core_exposes_operation_evidence_held_messages_delivery_wait_and_shell_
 
 #[test]
 fn mismatched_protocol_fails_closed_without_downgrade() {
+    let older_version = shellboy::protocol::PROTOCOL_VERSION - 1;
     let command: Command =
         serde_json::from_value(json!({"command":"thread.get","args":{"thread_id":"t"}})).unwrap();
     let mut request = shellboy::protocol::Request::new("synthetic", command);
-    assert_eq!(request.protocol_version, 58);
     assert!(request.validate().is_ok());
-    request.protocol_version = 57;
+    request.protocol_version = older_version;
     assert_eq!(
         request.validate().unwrap_err().code,
         ErrorCode::ProtocolMismatch
     );
     let mut response = shellboy::protocol::Response::success("synthetic", json!({}));
-    assert_eq!(response.protocol_version, 58);
-    response.protocol_version = 57;
+    assert!(response.validate().is_ok());
+    response.protocol_version = older_version;
     assert_eq!(
         response.validate().unwrap_err().code,
         ErrorCode::ProtocolMismatch
