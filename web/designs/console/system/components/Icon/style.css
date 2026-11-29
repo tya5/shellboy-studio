@@ -2,9 +2,13 @@
 .i.icon-small{width:var(--size-icon-small);height:var(--size-icon-small)}
 .i.icon-menu{width:var(--size-icon-menu);height:var(--size-icon-menu)}
 
-/* Trim the label, not the icon: unsupported browsers retain normal line boxes. */
-[data-icon-label] {
-  text-box:trim-both cap alphabetic;
+@supports (text-box: trim-both cap alphabetic) {
+  [data-icon-label] {
+    text-box: trim-both cap alphabetic;
+    /* Extend the paint area past the cap and baseline without changing alignment. */
+    padding-block: .5em;
+    margin-block: -.5em;
+  }
 }
 
 [data-icon-label-link]{display:inline-flex;align-items:center;gap:var(--space-4)}
