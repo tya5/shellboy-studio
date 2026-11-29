@@ -9,6 +9,8 @@
 .step .meta{margin-left:auto;display:flex;gap:var(--space-12);font:var(--type-caption);color:var(--muted)}
 .step .meta .mono{font-size:var(--size-caption)}
 .step-group{overflow:hidden}
+.step-group[open]>summary{font:var(--type-caption);color:var(--muted);min-height:var(--size-row-action);box-shadow:inset 0 -1px var(--line)}
+.step-group[open]>.step-group-list> :is(.step,[data-work-item-key]):first-child{border-block-start:0}
 .step-group-list>.step{border:0;border-top:1px solid var(--line);border-radius:0;background:transparent}
 .step-group-list>.step[open]{border-color:var(--line)}
 [data-work-group]>.step-group-list>[data-work-item-key]{border-top:1px solid var(--line)}
