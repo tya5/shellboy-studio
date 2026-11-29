@@ -1,3 +1,4 @@
+import { Disclosure } from "../system/components/Disclosure";
 import { formatRoute, hourlyTotals, usageChange, type AppModel, type DesignContext, type Translate } from "../../../ui-core/src";
 import { Button, IconButton } from "../system/components/Button";
 import { Chart } from "../system/components/Chart";
@@ -85,6 +86,10 @@ export function RollingOverview({ context }: { context: DesignContext }) {
       {active.status === "failed" ? t("analytics.failed", { message: active.error?.message ?? "" }) : t("analytics.stopped", { n: active.coverage.windows })}
     </Notice> : null}
     {walk.status === "done" && cutIncomplete ? <Notice tone="wait">{t("usage.unfinished")}</Notice> : null}
+    <Disclosure class="muted caption">
+      <summary>{t("analytics.details")}</summary>
+      {t("common.source", { source: "" })}<code>usage.get group_by=hour</code>
+    </Disclosure>
     <div class="stats">
       <Stat label={t("analytics.requests")} value={count(totals.requests)} note={deltaNote(baseline?.requests, requestsDelta)} />
       <Stat label={t("analytics.uncachedInput")} value={display(cutIncomplete ? undefined : totals.uncached)} note={deltaNote(baseline?.uncached, inputDelta)} />
@@ -96,7 +101,7 @@ export function RollingOverview({ context }: { context: DesignContext }) {
       {...(outline ? { reference: outline } : {})}
       selection={{ key: selection?.key, select: key => model.insights.selectBucketThreads(key) }}
       tableLabel={t("analytics.table")} categoryLabel={t("analytics.period")} noData={t("analytics.noValue")}
-      source={bothEmpty ? t("analytics.compareEmpty") : walk.status === "done" && !walk.groups.size && !cutIncomplete ? t("analytics.empty") : "Core · usage.get"}
+      source={bothEmpty ? t("analytics.compareEmpty") : walk.status === "done" && !walk.groups.size && !cutIncomplete ? t("analytics.empty") : undefined}
       extra={bothEmpty ? undefined : <div class="rolling-stepper">
         <IconButton glyph="analytics.previousBucket" label={t("analytics.previousBucket")} onClick={() => model.insights.stepBucket(-1)} />
         <div aria-live="polite">{bucket ? <><strong>{localLabel(bucket.since)} – {localLabel(bucket.until)}</strong>

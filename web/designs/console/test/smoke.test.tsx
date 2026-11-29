@@ -851,13 +851,31 @@ describe("Recorded usage (#118)", () => {
   it("labels an unfinished period total while the second page is held", async () => {
     const r = await fixtureModel({ route: "analytics", section: "overview", settle: false });
     try {
-      await act(async () => {
-        const orig = r.db.answer.bind(r.db);
-        r.db.answer = c => { if (c.command === "usage.get" && (c.args as { cursor?: string }).cursor) throw Error("hold next page"); return orig(c); };
-        await expect(settle(r.t, r.db)).rejects.toThrow("hold next page");
-      });
+      const orig = r.db.answer.bind(r.db);
+      let held: ReturnType<typeof r.t.calls>[number] | undefined;
+      const onCall = r.t.onCall;
+      r.t.onCall = c => {
+        onCall?.(c);
+        if (c.command === "usage.get" && (c.args as { cursor?: string }).cursor) {
+          held = c;
+          r.db.answered.add(c.id);
+        }
+      };
+      await settle(r.t, r.db);
       const el = draw(r.model);
-      expect(text(el.querySelector(".stats")!)).toContain("Aggregating");
+      expect(text(el)).toContain("Reading saved usage");
+      expect(choose(el, "Stop")).toBeDefined();
+      expect(text(el)).not.toContain("Aggregating");
+      const reply = orig(held!);
+      if (!reply?.ok) throw Error("Expected the final usage page");
+      await act(async () => { r.t.ok(held!.id, reply.result); await settle(r.t, r.db); });
+      expect(text(el)).not.toContain("Reading saved usage");
+      const details = [...el.querySelectorAll("summary")].find(control => text(control) === "Details")!;
+      expect(details).toBeDefined();
+      expect(details.parentElement?.matches("[open]")).toBe(false);
+      act(() => details.click());
+      expect(text(details.parentElement!)).toContain("Pages read:");
+      expect(text(details.parentElement!)).toContain("usage.get group_by=day");
     } finally { dispose(r); }
   });
   it("shows weighted floors but withholds ratios after a period walk with gaps", async () => {
