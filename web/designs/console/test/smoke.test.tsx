@@ -1499,6 +1499,21 @@ describe("Apps", () => {
     expect(t.calls("apps.instances")).toHaveLength(0);
     expect(more()).toBeUndefined();
   });
+  it("shows global app links even when an owner title is missing", async () => {
+    const { model, t, db } = await fixtureModel({ route: "inbox" });
+    const plain = db.answer;
+    db.answer = call => call.command === "apps.list" ? { ok: true, result: { apps: [
+      { name: "one", title: "First board", thread: "outside-live", thread_title: "Live owner" },
+      { name: "two", title: "Second board", thread: "missing-owner" },
+    ], next_cursor: "later" } } : plain(call);
+    const el = draw(model);
+    await act(async () => { model.applyRoute({ view: "apps" }); await settle(t, db); });
+    expect([...el.querySelectorAll('a[href^="#/apps/"]')].map(a => a.getAttribute("href"))).toEqual(["#/apps/one", "#/apps/two"]);
+    expect(text(el)).toContain("Live owner");
+    expect(text(el)).toContain("Second board");
+    expect(text(el)).not.toContain("missing-");
+    expect([...el.querySelectorAll("button")].find(button => button.textContent === model.t.value("apps.more"))?.disabled).toBe(false);
+  });
   it("reconciles archived displayed apps by page count and keeps the next page unloaded", async () => {
     const { model, t, db } = await fixtureModel({ route: "inbox" });
     const plain = db.answer;

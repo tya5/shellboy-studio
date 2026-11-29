@@ -2,8 +2,11 @@
 //! whose latest version URI uses the `shellboy-app:` scheme; nothing is cached or kept here.
 use serde::Serialize;
 use serde_json::Value;
-use shellboy::protocol::{ArtifactGetArgs, ArtifactListArgs, Command};
-use std::path::{Component, Path, PathBuf};
+use shellboy::protocol::{ArtifactGetArgs, ArtifactListArgs, Command, ThreadListArgs};
+use std::{
+    collections::{BTreeSet, HashMap},
+    path::{Component, Path, PathBuf},
+};
 
 /// `artifact.list` serves 1 to 32 rows a page (Core's `docs/design/thread-artifacts.md`).
 const LIST_PAGE: u32 = 32;
@@ -122,7 +125,7 @@ where
         .ok_or_else(|| serde_json::json!({"code": "invalid_reply", "message": "The owner's artifact reply was not understood"}))
 }
 
-/// One Core page of a Thread's artifacts, most recently updated first: the apps in it and Core's cursor
+/// One Core artifact page, most recently updated first: the apps in it and Core's cursor
 /// for the next page, if any. The person decides how far to read.
 pub async fn list<F, Fut>(
     call: &F,
@@ -140,7 +143,7 @@ where
         limit: LIST_PAGE,
     }))
     .await?;
-    let apps = page["items"]
+    let mut apps: Vec<_> = page["items"]
         .as_array()
         .into_iter()
         .flatten()
@@ -149,21 +152,37 @@ where
             let Kind::App(folder) = found.kind()? else {
                 return None;
             };
-            Some(Ok(AppEntry {
+            Some(AppEntry {
                 name: found.artifact,
                 title: found.title,
                 thread: found.thread,
-                thread_title: if thread.is_none() {
-                    match item["owner_title"].as_str() {
-                        Some(title) => Some(title.to_owned()),
-                        None => return Some(Err(serde_json::json!({"code":"invalid_reply","message":"The owner scheme page omitted an app owner title"}))),
-                    }
-                } else { None },
+                thread_title: None,
                 folder,
                 instances: Vec::new(),
-            }))
+            })
         })
-        .collect::<Result<Vec<_>, Value>>()?;
+        .collect();
+    if thread.is_none() && !apps.is_empty() {
+        let ids: BTreeSet<_> = apps.iter().map(|app| app.thread.clone()).collect();
+        let owners = call(Command::ThreadList(ThreadListArgs {
+            limit: LIST_PAGE,
+            thread_ids: Some(ids.into_iter().collect()),
+            ..ThreadListArgs::default()
+        }))
+        .await?;
+        let titles: HashMap<_, _> = owners["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|row| Some((row["thread_id"].as_str()?, row["title"].as_str()?)))
+            .collect();
+        // A Thread may disappear between these two reads; keep its artifact in the page.
+        for app in &mut apps {
+            app.thread_title = titles
+                .get(app.thread.as_str())
+                .map(|title| (*title).to_owned());
+        }
+    }
     Ok((apps, page["next_cursor"].as_str().map(str::to_owned)))
 }
 
