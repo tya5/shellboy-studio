@@ -1546,27 +1546,35 @@ impl Client {
     }
 
     async fn wait_owner_change(owner: &IpcOwner, thread: &str, cursor: &mut String) {
-        let response = owner
-            .call(
-                shellboy::protocol::Command::EventsWait(shellboy::protocol::EventsWaitArgs {
-                    include_output: false,
-                    after: Some(cursor.clone()),
-                    thread_ids: vec![thread.to_owned()],
-                    timeout_ms: 10_000,
-                    include_text: false,
-                    include_reasoning_activity: false,
-                }),
-                None,
-                None,
-            )
-            .await
-            .unwrap();
-        let value = serde_json::to_value(response).unwrap();
-        assert_eq!(value["ok"], true, "{value}");
-        *cursor = value["result"]["cursor"]
-            .as_str()
-            .expect("owner event cursor")
-            .to_owned();
+        // IPC wait pages can expire without a change. Renew the subscription, not the read.
+        loop {
+            let response = owner
+                .call(
+                    shellboy::protocol::Command::EventsWait(shellboy::protocol::EventsWaitArgs {
+                        include_output: false,
+                        after: Some(cursor.clone()),
+                        thread_ids: vec![thread.to_owned()],
+                        timeout_ms: 10_000,
+                        include_text: false,
+                        include_reasoning_activity: false,
+                    }),
+                    None,
+                    None,
+                )
+                .await
+                .unwrap();
+            let value = serde_json::to_value(response).unwrap();
+            assert_eq!(value["ok"], true, "{value}");
+            let result: shellboy::protocol::EventsWaitResult =
+                serde_json::from_value(value["result"].clone()).unwrap();
+            *cursor = result.cursor;
+            match result.status {
+                shellboy::protocol::EventsWaitStatus::Timeout => continue,
+                shellboy::protocol::EventsWaitStatus::Changed
+                | shellboy::protocol::EventsWaitStatus::ResyncRequired => return,
+                status => panic!("unexpected owner event status: {status:?}"),
+            }
+        }
     }
 
     async fn wait_shell_fact<F>(
@@ -1579,46 +1587,127 @@ impl Client {
     where
         F: FnMut(&Value) -> bool,
     {
-        tokio::time::timeout(Duration::from_secs(10), async {
-            let mut cursor = Self::event_cursor(owner).await;
-            loop {
-                let listed = self
-                    .ok("shell.list", json!({"thread_id":thread,"limit":20}))
-                    .await;
-                if let Some(item) = listed["items"]
-                    .as_array()
-                    .and_then(|items| items.iter().find(|item| item["execution_id"] == execution))
-                    && ready(item)
-                {
+        let mut cursor = Self::event_cursor(owner).await;
+        loop {
+            let listed = self
+                .ok("shell.list", json!({"thread_id":thread,"limit":20}))
+                .await;
+            if let Some(item) = listed["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|item| item["execution_id"] == execution)
+            {
+                if ready(item) {
                     return item.clone();
                 }
-                Self::wait_owner_change(owner, thread, &mut cursor).await;
+                assert!(
+                    !matches!(
+                        item["state"].as_str(),
+                        Some("exited" | "failed" | "stopped")
+                    ),
+                    "shell {execution} reached a terminal state without the expected fact: {item}"
+                );
             }
-        })
-        .await
-        .unwrap_or_else(|_| {
-            panic!("owner shell fact for {execution} did not reach the expected state")
-        })
+            Self::wait_owner_change(owner, thread, &mut cursor).await;
+        }
     }
 
-    async fn wait_running_shell(&mut self, owner: &IpcOwner, thread: &str) -> Value {
-        tokio::time::timeout(Duration::from_secs(10), async {
-            let mut cursor = Self::event_cursor(owner).await;
-            loop {
+    async fn wait_running_shell(&mut self, owner: &IpcOwner, thread: &str, message: &str) -> Value {
+        let mut cursor = Self::event_cursor(owner).await;
+        loop {
+            let delivery = Self::owner_message(owner, message).await;
+            assert_ne!(delivery["delivery_status"], "cancelled", "{delivery}");
+            if let Some(turn) = delivery["turn_id"].as_str() {
+                let got = self.ok("turn.get", json!({"turn_id":turn})).await;
+                assert!(
+                    !Self::terminal_turn(&got),
+                    "Turn ended before publishing its interactive shell: {got}"
+                );
                 let listed = self
                     .ok("shell.list", json!({"thread_id":thread,"limit":20}))
                     .await;
                 if let Some(item) = listed["items"]
                     .as_array()
-                    .and_then(|items| items.iter().find(|item| item["state"] == "running"))
+                    .unwrap()
+                    .iter()
+                    .find(|item| item["turn_id"] == turn)
                 {
-                    return item.clone();
+                    if item["state"] == "running" && item["foreground"] == true {
+                        return item.clone();
+                    }
+                    assert!(
+                        !matches!(
+                            item["state"].as_str(),
+                            Some("exited" | "failed" | "stopped")
+                        ),
+                        "interactive fixture shell already ended: {item}"
+                    );
                 }
-                Self::wait_owner_change(owner, thread, &mut cursor).await;
             }
-        })
-        .await
-        .expect("owner must publish an interactive running shell within the deadline")
+            Self::wait_owner_change(owner, thread, &mut cursor).await;
+        }
+    }
+
+    async fn owner_message(owner: &IpcOwner, message: &str) -> Value {
+        let response = owner
+            .call(
+                CoreCommand::MessageGet(shellboy::protocol::MessageTarget {
+                    source_thread_id: None,
+                    message_id: message.to_owned(),
+                }),
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        assert!(response.ok, "{response:?}");
+        response.result.unwrap()
+    }
+
+    async fn wait_foreground_hold(
+        &mut self,
+        owner: &IpcOwner,
+        thread: &str,
+        execution: &str,
+        message: &str,
+        mut cursor: String,
+    ) -> Value {
+        loop {
+            // shell.list observes the live binding under the driver lock. message.get can
+            // report unknown while the binding is not yet observable on its read lane.
+            let listed = self
+                .ok("shell.list", json!({"thread_id":thread,"limit":20}))
+                .await;
+            let shell = listed["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|item| item["execution_id"] == execution)
+                .expect("known interactive execution");
+            assert_eq!(
+                shell["state"], "running",
+                "shell ended before the hold: {shell}"
+            );
+            assert_ne!(
+                shell["foreground"], false,
+                "shell left foreground before the hold: {shell}"
+            );
+            let detail = Self::owner_message(owner, message).await;
+            match detail["held_by"]["kind"].as_str() {
+                Some("foreground_shell") => return detail,
+                Some("unknown") | None if detail["delivery_status"] == "accepted" => {}
+                _ => panic!("message did not reach the expected foreground hold: {detail}"),
+            }
+            Self::wait_owner_change(owner, thread, &mut cursor).await;
+        }
+    }
+
+    fn terminal_turn(turn: &Value) -> bool {
+        matches!(
+            turn["state"].as_str(),
+            Some("completed" | "stopped" | "failed")
+        )
     }
 
     async fn wait_turn_state<F>(
@@ -1631,18 +1720,18 @@ impl Client {
     where
         F: FnMut(&Value) -> bool,
     {
-        tokio::time::timeout(Duration::from_secs(10), async {
-            let mut cursor = Self::event_cursor(owner).await;
-            loop {
-                let got = self.ok("turn.get", json!({"turn_id":turn})).await;
-                if ready(&got) {
-                    return got;
-                }
-                Self::wait_owner_change(owner, thread, &mut cursor).await;
+        let mut cursor = Self::event_cursor(owner).await;
+        loop {
+            let got = self.ok("turn.get", json!({"turn_id":turn})).await;
+            if ready(&got) {
+                return got;
             }
-        })
-        .await
-        .unwrap_or_else(|_| panic!("owner Turn fact for {turn} did not reach the expected state"))
+            assert!(
+                !Self::terminal_turn(&got),
+                "Turn {turn} reached a terminal state without the expected fact: {got}"
+            );
+            Self::wait_owner_change(owner, thread, &mut cursor).await;
+        }
     }
 
     async fn settled(&mut self, thread: &str) {
@@ -2221,24 +2310,44 @@ async fn branches_fork_rewind_and_unarchive_against_a_real_owner() {
     );
     let compact: Value = serde_json::from_slice(&compact.stdout).unwrap();
     assert_eq!(compact["result"]["status"], "queued", "{compact}");
-    let summary_id = tokio::time::timeout(Duration::from_secs(10), async {
+    let operation = compact["operation_id"].as_str().unwrap();
+    let summary_id =
         loop {
-            let selected = c
-                .ok("history.list", json!({"thread_id":thread,"limit":200}))
-                .await;
-            if let Some(summary) = selected["items"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|row| row["kind"] == "summary")
-            {
-                break summary["node_id"].as_str().unwrap().to_owned();
+            let receipt = owner
+                .call(
+                    CoreCommand::OperationGet(shellboy::protocol::OperationTarget {
+                        operation_id: operation.to_owned(),
+                    }),
+                    None,
+                    None,
+                )
+                .await
+                .unwrap();
+            assert!(receipt.ok, "{receipt:?}");
+            let receipt = receipt.result.unwrap();
+            let downstream = &receipt["downstream"];
+            match downstream["state"].as_str() {
+                Some("queued" | "running") => {
+                    Client::wait_owner_change(&owner, &thread, &mut cursor).await;
+                }
+                Some("completed") => {
+                    let selected = c
+                        .ok("history.list", json!({"thread_id":thread,"limit":200}))
+                        .await;
+                    let summary_id = downstream["outcome"]["result"]["compact"]["summary_node_id"]
+                        .as_str()
+                        .expect("completed compaction must identify its Summary");
+                    assert!(
+                        selected["items"].as_array().unwrap().iter().any(|row| {
+                            row["kind"] == "summary" && row["node_id"] == summary_id
+                        }),
+                        "completed compaction did not adopt its Summary: {selected}"
+                    );
+                    break summary_id.to_owned();
+                }
+                _ => panic!("compaction did not adopt a Summary: {receipt}"),
             }
-            Client::wait_owner_change(&owner, &thread, &mut cursor).await;
-        }
-    })
-    .await
-    .expect("the queued compaction adopts a Summary");
+        };
     let parts = c
         .ok("history.read", json!({"node_id":summary_id,"parts":true}))
         .await;
@@ -2953,17 +3062,9 @@ async fn core_management_status_and_shutdown_are_instance_bound() {
         accepted.result.unwrap(),
         json!({"state":"accepted", "instance_id": serve.instance, "shutdown_complete":false})
     );
-    tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            if let Some(status) = serve.child.try_wait().unwrap() {
-                assert!(status.success());
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await
-    .expect("isolated Core should exit after receipt");
+    // This test owns the child and requires no other async work after the shutdown receipt.
+    let status = serve.child.wait().unwrap();
+    assert!(status.success(), "isolated Core exit: {status}");
     drop(serve);
     std::fs::remove_dir_all(&root).unwrap();
 }
@@ -3189,13 +3290,19 @@ async fn intervention_commands_reach_the_pinned_owner() {
         .as_str()
         .unwrap()
         .to_owned();
-    client
+    let sent = client
         .ok(
             "message.send",
             json!({"thread_id":thread,"text":"start shell"}),
         )
         .await;
-    let started = client.wait_running_shell(owner.as_ref(), &thread).await;
+    let started = client
+        .wait_running_shell(
+            owner.as_ref(),
+            &thread,
+            sent["message_id"].as_str().unwrap(),
+        )
+        .await;
     let execution = started["execution_id"].as_str().unwrap().to_owned();
     let tail = owner
         .call(
@@ -3220,6 +3327,7 @@ async fn intervention_commands_reach_the_pinned_owner() {
         .as_str()
         .expect("foreground live turn")
         .to_owned();
+    let hold_cursor = Client::event_cursor(owner.as_ref()).await;
     let (queued, queued_operation) = client
         .call_with_announcement(
             "message.send",
@@ -3232,18 +3340,15 @@ async fn intervention_commands_reach_the_pinned_owner() {
         .expect("message acceptance ID")
         .to_owned();
 
-    let message = owner
-        .call(
-            CoreCommand::MessageGet(shellboy::protocol::MessageTarget {
-                source_thread_id: None,
-                message_id: message_id.clone(),
-            }),
-            None,
-            None,
+    let message = client
+        .wait_foreground_hold(
+            owner.as_ref(),
+            &thread,
+            &execution,
+            &message_id,
+            hold_cursor,
         )
-        .await
-        .unwrap();
-    let message = serde_json::to_value(message).unwrap()["result"].clone();
+        .await;
     assert_eq!(message["held_by"]["kind"], "foreground_shell", "{message}");
     assert_eq!(message["held_by"]["execution_id"], execution, "{message}");
 
@@ -3273,10 +3378,13 @@ async fn intervention_commands_reach_the_pinned_owner() {
         .await;
     assert_eq!(background["execution_id"], execution);
     assert_eq!(background["requested"], true, "{background}");
-    let continued = tokio::time::timeout(Duration::from_secs(10), continued_rx.recv())
-        .await
-        .expect("backgrounded shell must release its foreground wait before deadline")
-        .expect("continuation request");
+    let continued = tokio::select! {
+        biased;
+        request = continued_rx.recv() => request.expect("continuation request"),
+        terminal = client.wait_turn_state(owner.as_ref(), &thread, &turn, Client::terminal_turn) => {
+            panic!("Turn ended before the provider continuation: {terminal}");
+        }
+    };
     assert!(
         continued.contains("shell_backgrounded"),
         "provider continuation lacked the owner-recorded Background release: {continued}"
