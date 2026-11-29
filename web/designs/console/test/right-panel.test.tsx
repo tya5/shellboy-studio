@@ -753,11 +753,11 @@ describe('right panel purpose',()=>{
     return {panel,row:row!,back:back!};
    };
    const {panel:owed}=await open(t('panel.tab.reply_needed'),t('panel.heading.reply_needed'),'Waiting for the child Thread');
-   expect(owed.textContent).toContain('受けた依頼');
+   expect(owed.textContent).toContain('Waiting for the child Thread');
    expect(owed.querySelector('[role=img][aria-label="あなた待ち"]')).toBeNull();
    expect(owed.textContent).not.toContain('返信待ち');
    const {panel:asked}=await open(t('panel.tab.awaiting_reply'),t('panel.heading.awaiting_reply'),'Need an answer from this conversation');
-   expect(asked.textContent).toContain('出した依頼');
+   expect(asked.textContent).toContain('Need an answer from this conversation');
    expect(asked.querySelector('[role=img][aria-label="あなた待ち"]')).not.toBeNull();
    const {panel:pending}=await open(t('panel.tab.work'),t('panel.pending'),t('work.textUnavailable'));
    expect(pending.textContent).toContain('受付済み');
@@ -1025,29 +1025,35 @@ describe('right panel purpose',()=>{
   } finally {f.model.dispose();f.data.stop();}
  });
 
- it('shows the fixed tabs and splits replies by recipient kind',async()=>{
+ it('navigates the request directions by keyboard and shows only the selected panel',async()=>{
   const f=await setup();
   try{
-   const tabs=[...f.host.querySelectorAll<HTMLButtonElement>('[role=tab]')];
-   expect(tabs.map(tab=>tab.getAttribute('aria-label'))).toEqual(['動作 1','受けた依頼 1','出した依頼 1','分析','設定']);
-   await act(async()=>{tabs[0]!.focus();tabs[0]!.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));});
-   expect(f.model.panelTab.peek()).toBe('reply-needed');
-   expect(f.host.querySelectorAll('section[role=tabpanel]:not([hidden])')).toHaveLength(1);
-   const owed=f.host.querySelector<HTMLButtonElement>('[data-panel-tab="reply-needed"]')!;
-   await act(async()=>owed.click());
-   expect(f.host.querySelector('section[role=tabpanel]:not([hidden]) [data-panel-row-id="asked-child"]')).not.toBeNull();
-   expect(f.host.querySelector('section[role=tabpanel]:not([hidden]) [data-panel-row-id="owed-human"]')).toBeNull();
-   const waiting=f.host.querySelector<HTMLButtonElement>('[data-panel-tab="awaiting-reply"]')!;
-   await act(async()=>waiting.click());
-   expect(f.host.querySelector('section[role=tabpanel]:not([hidden]) [data-panel-row-id="owed-human"]')).not.toBeNull();
-   expect(f.host.querySelector('section[role=tabpanel]:not([hidden]) [data-panel-row-id="asked-child"]')).toBeNull();
-   await act(async()=>{tabs[3]!.click();});
-   const info=f.host.querySelector('#panel-page-info:not([hidden])')!;
+   const tab=(name:RegExp)=>[...f.host.querySelectorAll<HTMLButtonElement>('[role=tab]')].find(button=>name.test(button.getAttribute('aria-label') ?? ''))!;
+   const visible=()=>[...f.host.querySelectorAll<HTMLElement>('[role=tabpanel]:not([hidden])')];
+   const assertPanel=(selected:HTMLButtonElement)=>{
+    expect(selected.getAttribute('aria-selected')).toBe('true');
+    expect(visible()).toEqual([document.getElementById(selected.getAttribute('aria-controls')!)]);
+    return visible()[0]!;
+   };
+   const received=tab(/^受けた依頼(?: |$)/);
+   const sent=tab(/^出した依頼(?: |$)/);
+   await act(async()=>{received.click();await settle(f.t,f.db);});
+   expect(assertPanel(received).textContent).toContain('Waiting for the child Thread');
+   expect(visible()[0]!.textContent).not.toContain('Need an answer from this conversation');
+   await act(async()=>{
+    received.focus();received.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
+    await settle(f.t,f.db);
+   });
+   expect(document.activeElement).toBe(sent);
+   expect(assertPanel(sent).textContent).toContain('Need an answer from this conversation');
+   expect(visible()[0]!.textContent).not.toContain('Waiting for the child Thread');
    const values=['model-a','high','test-connection','/fixture/panel'];
-   for(const value of values) expect(info.textContent).not.toContain(value);
-   await act(async()=>{tabs[4]!.click();});
-   const settings=f.host.querySelector('#panel-page-settings:not([hidden])')!;
-   for(const value of values) expect(settings.textContent).toContain(value);
+   const info=tab(/^分析$/);
+   await act(async()=>{info.click();});
+   for(const value of values) expect(assertPanel(info).textContent).not.toContain(value);
+   const settings=tab(/^設定$/);
+   await act(async()=>{settings.click();});
+   for(const value of values) expect(assertPanel(settings).textContent).toContain(value);
   }finally{f.model.dispose();f.data.stop();}
  });
 

@@ -8,14 +8,14 @@ Studio is the browser and desktop interface for [Shellboy](https://github.com/ty
 
 - **Find your Threads.** Pin, search, and archive Threads in the [sidebar](docs/guides/user-guide.md#find-threads-and-read-a-conversation).
 - **Follow the work.** Read the [conversation](docs/guides/user-guide.md#find-threads-and-read-a-conversation), expand tool rows, and inspect shell output without leaving the Thread.
-- **Keep track of replies.** The [Conversation side panel](docs/guides/user-guide.md#conversation-side-panel) separates **Reply needed** (要返信), **Awaiting reply** (返信待ち), and **Activity** (動作).
+- **Keep track of replies.** The [Conversation side panel](docs/guides/user-guide.md#conversation-side-panel) separates **Received** (受けた依頼), **Sent** (出した依頼), and **Activity** (動作).
 - **See how your Threads use tokens.** In [Analytics](docs/guides/user-guide.md#inspect-usage-and-cost), explore hourly requests and compare recorded usage by Thread.
 - **Continue from your phone.** [Pair over private HTTPS](docs/guides/user-guide.md#open-on-another-device) on a trusted network.
 - **Launch from your desktop.** The [macOS and Windows desktop app](docs/guides/user-guide.md#install-and-open-studio) includes Core and opens Studio in your browser.
 
 ![Light-theme Studio with the Threads sidebar, conversation, and the Received request panel](docs/assets/studio-reply-duties.png)
 
-*Authenticated development build with synthetic Threads and messages. Reply needed is selected; its badge and the neighboring Awaiting reply badge each show one. [Regenerate the screenshot](docs/assets/README.md).*
+*Development build with synthetic Threads and messages. Received (受けた依頼) is selected; its badge and the neighboring Sent (出した依頼) badge each show one. [Regenerate the screenshot](docs/assets/README.md).*
 
 ## Start
 
