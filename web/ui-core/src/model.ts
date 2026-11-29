@@ -604,6 +604,7 @@ export class AppModel {
       effect(() => {
         const route = this.route.value;
         this.insights.period.value;
+        this.insights.epoch.value;
         // Whatever is no longer showing stops being read.
         if (route.view !== "analytics" && route.view !== "settings") this.insights.showing(undefined);
         if (route.view !== "branches") this.branches.leave();

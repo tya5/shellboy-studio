@@ -347,7 +347,7 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
   const t = model.t.value;
   const i = model.insights;
   const weights = context.prefs.value.weights;
-  const walk = i.daily.state.value;
+  const walk = section === "tokens" ? i.tokensReader.visible.value : i.daily.state.value;
   const days = dayFacts(i.period.value.dayKeys, walk.groups, weights);
   const totals = periodTotals(walk.groups, weights);
   // Nothing read yet isn't the same as the owner having no value.

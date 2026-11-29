@@ -212,13 +212,29 @@ describe("Insights over the fake transport", () => {
     expect(t.calls("usage.get").every((c) => (c.args as { group_by: string }).group_by === "day")).toBe(true);
     expect(count("compact.list")).toBe(0);
     await open("tokens");
-    expect(count("usage.get")).toBe(2);
+    expect(count("usage.get")).toBe(4);
     await open("compaction");
-    expect(count("usage.get")).toBe(2);
+    expect(count("usage.get")).toBe(4);
     expect(count("compact.list")).toBe(1);
     expect(t.calls("compact.list")[0]!.args).toMatchObject({ thread_id: "lead", limit: 50 });
     await open("threads");
     expect(t.calls("usage.get").filter((c) => (c.args as { group_by: string }).group_by === "thread")).toHaveLength(1);
+  });
+
+  it("Tokens exposes rows only for the current selection epoch", async () => {
+    const { t, db, model } = await fixtureModel({ route: "analytics", section: "tokens" });
+    await settle(t, db);
+    const reader = model.insights.tokensReader;
+    expect(reader.active.value).toBe(true);
+    expect(reader.forKey.value).toBe(model.insights.epoch.value);
+    expect(reader.visible.value.status).toBe("done");
+    const oldRows = reader.visible.value.groups;
+    model.insights.setPeriod(14);
+    expect(reader.visible.value.status).toBe("loading");
+    expect(reader.visible.value.groups).not.toBe(oldRows);
+    await settle(t, db);
+    expect(reader.forKey.value).toBe(model.insights.epoch.value);
+    expect(reader.visible.value.status).toBe("done");
   });
 
   it("the bridge's memory reads only with the Memory section, again on Refresh, and says why when unknown", async () => {
@@ -257,14 +273,15 @@ describe("Insights over the fake transport", () => {
     await flush();
     expect(t.cancels()).toContain(second.id);
     db.answered.add(second.id);
-    expect(model.insights.daily.state.value.coverage.windows).toBe(1);
+    expect(model.insights.tokensReader.active.value).toBe(false);
+    expect(model.insights.tokensReader.forKey.value).toBeUndefined();
     await settle(t, db);
     expect(t.calls("usage.get")).toHaveLength(2);
     model.applyRoute({ view: "inbox" });
     model.applyRoute({ view: "analytics", section: "overview" });
     await settle(t, db);
     const cursors = t.calls("usage.get").map((c) => (c.args as { cursor?: string }).cursor);
-    expect(cursors).toEqual([undefined, "w1", "w1", "w2"]);
+    expect(cursors).toEqual([undefined, "w1", undefined, "w1", "w2"]);
     expect(model.insights.daily.state.value).toMatchObject({ status: "done" });
     expect(model.insights.daily.state.value.coverage.windows).toBe(3);
   });
@@ -333,7 +350,8 @@ describe("Insights over the fake transport", () => {
     model.applyRoute({ view: "analytics", section: "tokens" });
     await settle(t, db);
     expect(model.insights.daily.state.value).toBe(walked);
-    expect(t.calls("usage.get")).toHaveLength(2);
+    expect(model.insights.tokensReader.visible.value.status).toBe("done");
+    expect(t.calls("usage.get")).toHaveLength(4);
   });
 
   it("a period change drops the old period; only the open section reads the new one", async () => {
@@ -368,7 +386,7 @@ describe("Insights over the fake transport", () => {
     await settle(t, db);
     const calls = t.calls("compact.list");
     expect(calls.length).toBe(before + 2);
-    expect(calls.at(-1)!.args).toMatchObject({ thread_id: "lead" });
+    expect(calls.at(-1)!.args).toMatchObject({ thread_id: "done" });
     expect(calls.at(-1)!.args).not.toMatchObject({ since: (held.args as { since: string }).since, until: (held.args as { until: string }).until });
     expect(t.cancels()).toContain(held.id);
   });
@@ -598,7 +616,7 @@ describe("rolling Overview", () => {
     const { model, t, db } = await fixtureModel({ route: "analytics", section: "overview", nowMs: () => now });
     const { insights } = model;
     const usage = (group: string) => t.calls("usage.get").filter(c => (c.args as { group_by: string }).group_by === group);
-    insights.rolling.enabled.value = true;
+    insights.setRollingPeriod();
     await flush();
     const old = usage("hour")[0]!;
     const selected = insights.rolling.displayed.peek()!.interval.hours.at(-1)!;
@@ -628,7 +646,7 @@ describe("rolling Overview", () => {
     let now = NOW;
     const { model, t, db } = await fixtureModel({ route: "analytics", section: "overview", nowMs: () => now });
     const insights = model.insights;
-    insights.rolling.enabled.value = true;
+    insights.setRollingPeriod();
     await settle(t, db);
     const interval = insights.rolling.interval.peek()!;
     const rankCalls = () => t.calls("usage.get").filter(call => (call.args as { group_by?: string }).group_by === "thread");
@@ -671,7 +689,7 @@ describe("rolling Overview", () => {
     async function panelFixture() {
       const { model, t, db } = await fixtureModel({ route: "analytics", section: "overview" });
       const { insights } = model;
-      insights.rolling.enabled.value = true;
+      insights.setRollingPeriod();
       await settle(t, db);
       const hours = insights.rolling.admitted.peek()!.interval.hours;
       const bucketCalls = () => t.calls("usage.get").filter(c => ["thread", "model"].includes((c.args as { group_by: string }).group_by));
@@ -807,7 +825,7 @@ describe("rolling Overview", () => {
       usage: { first: usagePage([item(firstHour.key, 4)]) } });
     const hourCalls = () => t.calls("usage.get").filter(c => (c.args as { group_by?: string }).group_by === "hour");
     const rolling = model.insights.rolling;
-    rolling.enabled.value = true;
+    model.insights.setRollingPeriod();
     await settle(t, db);
     rolling.select(firstHour.key);
     expect(rolling.displayed.peek()?.selection?.key).toBe(firstHour.key);
@@ -894,7 +912,7 @@ describe("rolling Overview", () => {
     ];
     const ownCalls = (until: string) => hours().filter(c => (c.args as { until: string }).until === until);
     rolling.setComparison(true);
-    rolling.enabled.value = true;
+    model.insights.setRollingPeriod();
     await flush();
     expect(hours()).toHaveLength(2);
 
@@ -943,7 +961,7 @@ describe("rolling Overview", () => {
       if (call.command !== "usage.get" || args.group_by !== "hour") return answer(call);
       return { ok: true, result: args.until === current().until ? page(current(), 8) : page(previous(), 3) };
     };
-    rolling.enabled.value = true;
+    model.insights.setRollingPeriod();
     await settle(t, db);
     expect(hours()).toHaveLength(1);
     expect(hours()[0]!.args).toMatchObject({ since: current().since, until: current().until, timezone: "+09:00" });
