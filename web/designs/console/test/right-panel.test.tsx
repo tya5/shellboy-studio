@@ -752,12 +752,12 @@ describe('right panel purpose',()=>{
     expect(back).toBeDefined();
     return {panel,row:row!,back:back!};
    };
-   const {panel:owed}=await open(t('panel.tab.reply_needed'),t('panel.tab.reply_needed'),'Waiting for the child Thread');
-   expect(owed.textContent).toContain('要返信');
+   const {panel:owed}=await open(t('panel.tab.reply_needed'),t('panel.heading.reply_needed'),'Waiting for the child Thread');
+   expect(owed.textContent).toContain('受けた依頼');
    expect(owed.querySelector('[role=img][aria-label="あなた待ち"]')).toBeNull();
    expect(owed.textContent).not.toContain('返信待ち');
-   const {panel:asked}=await open(t('panel.tab.awaiting_reply'),t('panel.tab.awaiting_reply'),'Need an answer from this conversation');
-   expect(asked.textContent).toContain('返信待ち');
+   const {panel:asked}=await open(t('panel.tab.awaiting_reply'),t('panel.heading.awaiting_reply'),'Need an answer from this conversation');
+   expect(asked.textContent).toContain('出した依頼');
    expect(asked.querySelector('[role=img][aria-label="あなた待ち"]')).not.toBeNull();
    const {panel:pending}=await open(t('panel.tab.work'),t('panel.pending'),t('work.textUnavailable'));
    expect(pending.textContent).toContain('受付済み');
@@ -1029,7 +1029,7 @@ describe('right panel purpose',()=>{
   const f=await setup();
   try{
    const tabs=[...f.host.querySelectorAll<HTMLButtonElement>('[role=tab]')];
-   expect(tabs.map(tab=>tab.getAttribute('aria-label'))).toEqual(['動作 1','要返信 1','返信待ち 1','分析','設定']);
+   expect(tabs.map(tab=>tab.getAttribute('aria-label'))).toEqual(['動作 1','受けた依頼 1','出した依頼 1','分析','設定']);
    await act(async()=>{tabs[0]!.focus();tabs[0]!.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));});
    expect(f.model.panelTab.peek()).toBe('reply-needed');
    expect(f.host.querySelectorAll('section[role=tabpanel]:not([hidden])')).toHaveLength(1);
@@ -1123,7 +1123,7 @@ describe('right panel purpose',()=>{
    expect(row.textContent).toContain('2.4s');
    await act(async()=>row.querySelector('button')!.click());
    expect(panel.querySelector('[data-panel-detail] textarea')).not.toBeNull();
-   expect(panel.querySelector('[data-panel-back]')?.textContent).toBe('返信待ち');
+   expect(panel.querySelector('[data-panel-back]')?.textContent).toBe('出した依頼');
    await act(async()=>panel.querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
    expect(row.getAttribute('aria-current')).toBe('true');
    expect(document.activeElement).toBe(row.querySelector('button'));
