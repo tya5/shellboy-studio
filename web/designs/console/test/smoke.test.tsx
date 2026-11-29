@@ -8,7 +8,7 @@ import { options, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WindowOwner } from "../../../ui-core/test/window-owner";
-import { fixtureDb, fixtureModel, fixturePendingAdapter, usageItem, usagePage } from "../../../ui-core/test/fixture";
+import { fixtureCompaction, fixtureDb, fixtureModel, fixturePendingAdapter, usageItem, usagePage } from "../../../ui-core/test/fixture";
 import { ShellboyData, type ServerFrame } from "../../../data/src";
 import { connected, FakeTransport, settle, summary } from "../../../data/test/harness";
 import { AppModel, noPending, parseRoute, type AnalyticsSection, type DesignContext, type Prefs } from "../../../ui-core/src";
@@ -1142,7 +1142,7 @@ describe("Analytics", () => {
   it("reports no compaction events only after the selected Thread's read settles", async () => {
     const r = await fixtureModel({ route: "analytics", section: "compaction", configure(db) {
       const answer = db.answer;
-      db.answer = call => call.command === "compact.list" ? { ok: true, result: { items: [], more: false } } : answer(call);
+      db.answer = call => call.command === "compact.list" ? { ok: true, result: { ...fixtureCompaction, items: [] } } : answer(call);
     } });
     try {
       const el = draw(r.model);
