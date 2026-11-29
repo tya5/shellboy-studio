@@ -73,7 +73,7 @@ export function SchedulePanel({ model, kind, open, detailId }: {
     loadingLabel={t("common.loading")} emptyLabel={t(kind === "service" ? "service.empty" : "schedule.empty")} unavailableLabel={t("activity.listReadFailed")} refreshFailedLabel={t("activity.refreshFailed")}>
     {feedbackLine}
     {[...resource?.value?.values() ?? []].map(row => <ScheduleRow key={row.id} kind={kind}>
-      <ListRow id={row.id} title={nameOf(row)} subtitle={kind === "schedule" ? time(row.next, true) : state(row)} onSelect={opener => open(row.id, opener)}>{status(row, false)}</ListRow>
+      <ListRow card id={row.id} title={nameOf(row)} subtitle={kind === "schedule" ? time(row.next, true) : state(row)} onSelect={opener => open(row.id, opener)}>{status(row, false)}</ListRow>
       {controls(row, true)}
     </ScheduleRow>)}
     {confirmation}

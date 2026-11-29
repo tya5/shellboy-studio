@@ -23,3 +23,5 @@ shown, including an earlier failure notice. After a failed refresh or disconnect
 show a failure notice beside the previous result, including a retained empty
 line. With no previous result, show only the read failure. Explicit pagination
 and mutation admission are separate from these read states.
+
+Use `compactActions` for a small trailing action that stays on the same line as the title. The default header still wraps.

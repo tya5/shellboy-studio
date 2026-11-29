@@ -8,10 +8,4 @@
 
 .activity-section-body{display:grid;min-inline-size:0}
 .activity-section-body > p{margin:0}
-.activity-section-body .panel-list-main{padding-inline:0}
-.activity-section-body .panel-list-copy{row-gap:0}
-.activity-section-body .panel-list-copy > .caption{font:var(--type-caption)}
-.activity-section-body .panel-list-subtitle{font-variant-numeric:tabular-nums}
 .activity-section-body > .list-row + .list-row,.activity-section-body > [data-schedule-row] + [data-schedule-row]{border-block-start:1px solid var(--line)}
-.sect-head:has(.row-menu-trigger){flex-wrap:nowrap;align-items:center}
-.sect-head:has(.row-menu-trigger) .sect-title{flex-basis:auto}

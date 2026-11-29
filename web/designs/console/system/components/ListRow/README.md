@@ -44,3 +44,5 @@ the title's capital height. Title-plus-command rows keep their existing
 alignment: the icon centers on the text block, and neither line is trimmed.
 
 A stacked panel row places its title before supporting facts and keeps its menu visible at the row’s top trailing edge. Running shells use it for elapsed time, state, and shell actions.
+
+Use `card` for a panel row inside a card: the row owns flush inline padding and tabular metadata.
