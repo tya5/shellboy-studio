@@ -215,7 +215,7 @@ export function SavedConversationItems({ model, projection: suppliedProjection, 
         next.set(membershipKey(group), open);
         return next;
       });
-    }}><summary ref={window?.headingRef} hidden={window !== undefined && !window.headingVisible} data-viewport-key={window?.headingRef ? `heading:${group.key}` : undefined} data-windowed-heading={window ? "" : undefined} data-item-key={headingAnchor?.key} data-node={headingAnchor?.source.nodeId} data-work-heading="" aria-label={`${t("work.group")}: ${label}${stateLabel ? ` · ${stateLabel}` : ""}`}><Icon role="work.group" /><span class="tool-group-label">{label}</span>{status ? <StatusMark shell status={status} label={activityStatusLabel(t, status)} /> : stateLabel ? <span class="muted caption">{stateLabel}</span> : null}<span class="meta" /></summary><div class="step-group-list">{children}</div></Disclosure>;
+    }}><summary ref={window?.headingRef} hidden={window !== undefined && !window.headingVisible} data-viewport-key={window?.headingRef ? `heading:${group.key}` : undefined} data-windowed-heading={window ? "" : undefined} data-item-key={headingAnchor?.key} data-node={headingAnchor?.source.nodeId} data-work-heading="" aria-label={`${t("work.group")}: ${label}${stateLabel ? ` · ${stateLabel}` : ""}`}><Icon role="work.group" /><span class="tool-group-label" data-icon-label="">{label}</span>{status ? <StatusMark shell status={status} label={activityStatusLabel(t, status)} /> : stateLabel ? <span class="muted caption">{stateLabel}</span> : null}<span class="meta" /></summary><div class="step-group-list">{children}</div></Disclosure>;
   };
   const workRow = (item: ConversationItem) => {
     const bundle=capturedWorkElementDisplay(item, planByKey.get(item.key)?.work);
@@ -315,7 +315,7 @@ export function OutputLimitNotice({ model, fact, openThreadSettings }: { model: 
       ? () => model.navigateToSettingFocus({ view: "settings", section: "connections" }, `connections.${connection}.max_tokens`)
       : undefined;
   return <OutputLimitNoticeRow actions={<>{target ? <Button variant="ghost" onClick={target}>{t("convo.outputLimitAction")}</Button> : null}<Button variant="ghost" onClick={() => void model.send(t("convo.continue"))}>{t("convo.continue")}</Button></>}>
-    <Icon role="conversation.outputLimit" size="small" /><span>{t(fact.sent_max_tokens == null ? "convo.outputLimitNoticeUnknown" : "convo.outputLimitNotice", { limit: fact.sent_max_tokens == null ? "" : String(fact.sent_max_tokens) })}</span>
+    <Icon role="conversation.outputLimit" size="small" /><span data-icon-label="">{t(fact.sent_max_tokens == null ? "convo.outputLimitNoticeUnknown" : "convo.outputLimitNotice", { limit: fact.sent_max_tokens == null ? "" : String(fact.sent_max_tokens) })}</span>
   </OutputLimitNoticeRow>;
 }
 
@@ -906,7 +906,7 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
   const elapsed = useStepDuration(model, step, visible && detail?.kind === "step");
   const backRef = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => { if (backRef.current?.offsetParent) backRef.current.focus(); }, []);
-  const back = <Button buttonRef={backRef} variant="ghost" aria-label={t("panel.backToTab", { tab: tabLabel })} data-panel-back onClick={onBack}><Icon role="panel.back" size="small" />{tabLabel}</Button>;
+  const back = <Button buttonRef={backRef} variant="ghost" aria-label={t("panel.backToTab", { tab: tabLabel })} data-panel-back onClick={onBack}><Icon role="panel.back" size="small" /><span data-icon-label="">{tabLabel}</span></Button>;
   if (!detail) return null;
   if (detail.kind === "context-command") {
     const { state, freshnessStatus } = contextCommandReadStatus(model);
@@ -928,7 +928,7 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
     const label = toolLabel(description, command, t("work.textUnavailable"));
     const shellCommand = command ?? running?.command ?? model.shells.value.get(detail.id)?.command_excerpt ?? label;
     return <section class="panel-detail" data-panel-detail=""><div class="panel-detail-head">{back}<h3>{t("details.title")}</h3></div>
-      {step || running ? <><div class="cmd"><Icon role="work.command" />{description ? <span class="stack"><span>{label}</span>{command && command.trim() !== label ? <span class="mono muted caption">{command}</span> : null}</span> : <span>{label}</span>}</div>
+      {step || running ? <><div class="cmd"><Icon role="work.command" />{description ? <span class="stack"><span>{label}</span>{command && command.trim() !== label ? <span class="mono muted caption">{command}</span> : null}</span> : <span data-icon-label="">{label}</span>}</div>
         <KeyValue rows={[
           ...(step?.status ? [{ key: t("details.status"), value: <StatusMark shell status={step.status} label={activityStatusLabel(t, step.status)} /> }] : []),
           ...(elapsed ? [{ key: t("details.duration"), value: elapsed, mono: true }] : []),

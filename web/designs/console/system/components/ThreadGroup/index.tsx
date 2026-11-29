@@ -12,7 +12,7 @@ export function ThreadGroup({ label, mono, verbatim, count, countLoading, all, s
   const content = (
     <>
       {!onSelect && !fold ? <span class="tcheck-gap" /> : null}
-      <span class={mono ? "mono tgroup-name" : verbatim ? "tgroup-name tgroup-name-verbatim" : "tgroup-name"}>{label}</span>
+      <span class={["tgroup-name", mono ? "mono" : verbatim ? "tgroup-name-verbatim" : "", ].filter(Boolean).join(" ")} data-icon-label={fold ? "" : undefined}>{label}</span>
       <span class="tgroup-count caption muted">{count}</span>
       {fold ? <span class="tgroup-chevron"><Icon role={fold.open ? "group.collapse" : "group.expand"} size="small" /></span> : null}
     </>

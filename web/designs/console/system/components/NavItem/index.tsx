@@ -4,7 +4,7 @@ export function NavItem({ href, role, label, current, count }: { href: string; r
   return (
     <a class="nav-item" href={href} aria-current={current ? "page" : undefined} aria-label={label} title={label}>
       <Icon role={role} />
-      <span class="nav-label">{label}</span>
+      <span class="nav-label" data-icon-label="">{label}</span>
       {count ? <span class="count">{count}</span> : null}
     </a>
   );

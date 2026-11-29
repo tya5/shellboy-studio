@@ -128,8 +128,8 @@ export function CoreSettings({ model }: { model: AppModel }) {
     setConfirm({ action, snapshot: current });
   };
   const title = (action: Manual) => t(action === "stop" ? "core.stop" : "launcher.restart");
-  const buttons = <>{canStart ? <Button variant="primary" onClick={() => { if (!model.data.link.launcherAction("start")) setFeedback(t("core.notSent")); }}><Icon role="core.start" size="small" /> {t("core.start")}</Button> : null}
-    {managed ? <Button variant="primary" disabled={!available || busy} onClick={event => request("restart", event.currentTarget)}><Icon role="action.retry" size="small" /> {title("restart")}</Button> : null}
+  const buttons = <>{canStart ? <Button variant="primary" onClick={() => { if (!model.data.link.launcherAction("start")) setFeedback(t("core.notSent")); }}><Icon role="core.start" size="small" /><span data-icon-label="">{t("core.start")}</span></Button> : null}
+    {managed ? <Button variant="primary" disabled={!available || busy} onClick={event => request("restart", event.currentTarget)}><Icon role="action.retry" size="small" /><span data-icon-label="">{title("restart")}</span></Button> : null}
     {canStop ? <Button variant="warn" disabled={busy || (phase !== "starting" && !available)} onClick={event => request("stop", event.currentTarget)}>{title("stop")}</Button> : null}</>;
   const work = (items: readonly WorkItem[], links: boolean) => <ul class="steps-list">{items.map(row => {
     const href = formatRoute({ view: "conversation", threadId: row.thread_id });

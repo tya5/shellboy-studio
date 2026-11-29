@@ -5,7 +5,7 @@ export function BranchMark({ href, label }: { href: string; label: string }) {
   return (
     <a class="bmark" href={href}>
       <Icon role="branch.mark" size="small" />
-      {label}
+      <span data-icon-label="">{label}</span>
     </a>
   );
 }

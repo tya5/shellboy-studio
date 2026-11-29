@@ -6,7 +6,7 @@ export function StepRow({ open, command, status, duration, exit, onToggle, child
     <details data-scroll-key={anchorKey} class={group ? "step step-group" : "step"} open={open} onToggle={(e) => onToggle((e.currentTarget as HTMLDetailsElement).open)}>
       <summary>
         <Icon role={role} />
-        <span class={group ? "tool-group-label" : "cmd"}>{command}</span>
+        <span class={group ? "tool-group-label icon-label" : "cmd"} data-icon-label="">{command}</span>
         {status}
         <span class="meta">
           {duration ? <span class="mono">{duration}</span> : null}

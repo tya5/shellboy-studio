@@ -123,3 +123,5 @@ Sidebar and shared state roles (Orca sidebar and Lucide semantics):
 - `panel.threadSettings`: the editable settings for the selected Thread, not application settings.
 
 - `analytics.previousBucket` / `analytics.nextBucket`: choose the earlier / later chart bucket.
+
+For an icon beside a visible label, center the icon on the label's capital height, not its line box. Give the text item `data-icon-label` in the shared, center-aligned row. The shared Icon CSS trims the text box to `cap alphabetic`; browsers without text-box trimming keep the normal line-box alignment. Do not nudge individual icons or apply the rule to icon-only controls or stacked icon-over-text navigation.

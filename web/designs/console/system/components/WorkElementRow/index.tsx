@@ -62,7 +62,7 @@ export function WorkElementRow(props: WorkElementRowProps) {
   const line = (
     <>
       <span class="work-element-row__icon"><Icon role={display.iconRole} /></span>
-      <span class="work-element-row__content">{display.contentLabel}{display.visibleContext.map((value, index) => <span key={index} class="work-element-row__context"> · {value}</span>)}</span>
+      <span class="work-element-row__content" data-icon-label="">{display.contentLabel}{display.visibleContext.map((value, index) => <span key={index} class="work-element-row__context"> · {value}</span>)}</span>
       {display.state !== null && <span class="work-element-row__state">{display.stateSourceLabel !== null && <span>{display.stateSourceLabel}{" "}</span>}{display.executionStatus === undefined ? display.state : <StatusMark shell status={display.executionStatus} label={display.state} />}</span>}
     </>
   );

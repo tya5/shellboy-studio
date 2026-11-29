@@ -86,8 +86,8 @@ export function Inbox({ model }: { model: AppModel }) {
             onAnswer={(text) => { void actOn(current.id, () => model.pending.answer(current.id, text), "inbox.answerFailed"); }}
             extra={<>
               {model.pending.cancel ? <Button variant="ghost" disabled={busy !== undefined} onClick={() => void actOn(current.id, () => model.pending.cancel!(current.id), "work.cancelFailed")}>{t("work.cancel")}</Button> : null}
-              <a class="nav-link" href={formatRoute({ view: "conversation", threadId: current.threadId })}>
-                {t("common.openConversation")}
+              <a class="nav-link" data-icon-label-link="" href={formatRoute({ view: "conversation", threadId: current.threadId })}>
+                <span data-icon-label="">{t("common.openConversation")}</span>
                 <Icon role="inbox.openConversation" size="small" />
               </a>
             </>}

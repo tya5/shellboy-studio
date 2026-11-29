@@ -85,6 +85,12 @@ const { model, t, db } = await fixtureModel({ ...fixtureOptions, ...(params.get(
   db.answer = call => call.command === 'context.list' || call.command === 'service.list' || call.command === 'schedule.list'
     ? { ok: true, result: { thread_id: (call.args as { thread_id: string }).thread_id, items: [], next_cursor: null } }
     : answer(call);
+  if (params.get('view') === 'cap-alignment') {
+    const answer = db.answer.bind(db);
+    db.answer = call => call.command === 'schedule.list'
+      ? {ok:true,result:{thread_id:'lead',items:[{schedule_id:'fixture',enabled:true,cron:'0 9 * * *',next_at:NOW,cwd:'/fixture',command:'echo fixture',description:'Schedule fixture',latest:null}]}}
+      : answer(call);
+  }
   if (params.get('view') === 'sidebar') {
     db.threads = {
       lead: summary('lead', {title:'Leader',cwd:'/fixture/work',activity:'tools',tags:['pin']}),

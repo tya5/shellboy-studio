@@ -91,7 +91,7 @@ function PointActions({ model, target, lane, ordinal, at }: { model: AppModel; t
   return <>
     {fork.kind !== "forking" && <Field label={t("branches.forkRequest")} value={prompt} onInput={(e) => b.setRequestDraft("fork", target, e.currentTarget.value)} />}
     <div class="branch-buttons">
-      <Button variant="primary" disabled={fork.kind === "forking"} onClick={() => void b.forkAt(target)}><Icon role="branch.mark" size="small" />{t("branches.forkHere")}</Button>
+      <Button variant="primary" disabled={fork.kind === "forking"} onClick={() => void b.forkAt(target)}><Icon role="branch.mark" size="small" /><span data-icon-label="">{t("branches.forkHere")}</span></Button>
       <Button variant="ghost" disabled={rewind.kind === "previewing"} aria-busy={rewind.kind === "previewing" || undefined} onClick={() => void b.previewRewind(target)}>{t("branches.rewindHere", { lane })}</Button>
     </div>
     <p class="caption muted">{t("branches.forkNote", { n: ordinal !== undefined ? ordinal + 1 : "?", lane })}</p>
@@ -124,7 +124,7 @@ function CompareSideView({ t, side, lane, name, now, onMore }: { t: Translate; s
       <span><b>{who(t, row.kind)}</b> {plainExcerpt(row.excerpt) ?? t("branches.unread")}</span>
     </li>)}</ol>
     {side.next !== undefined && side.pages.length < 4 ? <Button variant="ghost" disabled={side.busy} aria-busy={side.busy || undefined} onClick={onMore}>{side.busy ? t("common.loading") : t("branches.compareMore")}</Button> : null}
-    <a class="nav-link branch-open" href={conversation(side.item.threadId)}>{t("branches.openConversation")}<Icon role="app.open" size="small" /></a>
+    <a class="nav-link branch-open" href={conversation(side.item.threadId)}><span data-icon-label="">{t("branches.openConversation")}</span><Icon role="app.open" size="small" /></a>
   </LaneTinted>;
 }
 
@@ -151,7 +151,7 @@ function Compare({ model, family, graph, name, held, visible }: { model: AppMode
   const anchor = first?.pages.flat().find((item) => item.node_id === first.anchor);
   const split = first?.ordinal;
   return <>
-    {split !== undefined ? <p class="branch-shared"><Icon role="branch.mark" size="small" /><span>{anchor?.excerpt ? t("branches.shared", { n: split + 1, text: (plainExcerpt(anchor.excerpt) ?? "").replace(/[.。]+$/u, "") }) : t("branches.sharedNoText", { n: split + 1 })}</span></p> : null}
+    {split !== undefined ? <p class="branch-shared"><Icon role="branch.mark" size="small" /><span data-icon-label="">{anchor?.excerpt ? t("branches.shared", { n: split + 1, text: (plainExcerpt(anchor.excerpt) ?? "").replace(/[.。]+$/u, "") }) : t("branches.sharedNoText", { n: split + 1 })}</span></p> : null}
     <div class="branch-sides">{sides.map((side, index) => side ? <CompareSideView key={side.item.threadId} t={t} side={side} lane={graph.byId.get(side.item.threadId)} name={name(side.item)} now={now} onMore={() => void c.more(index)} /> : null)}</div>
   </>;
 }
@@ -348,7 +348,7 @@ export function Branches({ model }: { model: AppModel }) {
           <BranchLanes label={t("branches.graphAria", { title })} columns={graph.columns} rows={views} selected={selectedKey} onSelect={choose} actions={targetRow ? actions : undefined} selectedLabel={t("branches.actionsAria", { n: targetOrdinal !== undefined ? targetOrdinal + 1 : "?" })} onVisible={onVisible} />
         </section>
         <section ref={comparePane.ref} class="branches-compare" aria-label={t("branches.differ")}>
-          <div class="branches-phone-only branches-back"><Button variant="ghost" onClick={() => setPhoneView("family")}><Icon role="panel.back" size="small" />{t("view.branches")}</Button></div>
+          <div class="branches-phone-only branches-back"><Button variant="ghost" onClick={() => setPhoneView("family")}><Icon role="panel.back" size="small" /><span data-icon-label="">{t("view.branches")}</span></Button></div>
           <h2 class="branches-h">{t("branches.differ")}</h2>
           {family ? <Compare visible={comparePane.visible} model={model} family={family} graph={graph} name={name} held={held.current} /> : null}
         </section>

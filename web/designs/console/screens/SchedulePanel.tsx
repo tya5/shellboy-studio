@@ -61,7 +61,7 @@ export function SchedulePanel({ model, kind, open, detailId }: {
       <ScheduleControl>{kind === "service"
         ? <Button variant="ghost" disabled={disabled} aria-label={t(row.enabled ? "service.stopNamed" : "service.startNamed", { name: nameOf(row) })} onClick={() => void act(row, row.enabled ? "stop" : "start")}>{t(row.enabled ? "service.stop" : "service.start")}</Button>
         : <Switch label={t("schedule.enabledNamed", { name: nameOf(row) })} stateLabel={compact ? "" : t(row.enabled ? "schedule.on" : "schedule.off")} checked={row.enabled} disabled={disabled} onChange={checked => void act(row, checked ? "enable" : "disable")} />}</ScheduleControl>
-      {kind === "schedule" ? <ScheduleControl remove><Button variant="ghost" icon={compact} label={t("schedule.removeNamed", { name: nameOf(row) })} disabled={disabled} onClick={event => setConfirm({ id: row.id, opener: event.currentTarget })}><Icon role="action.delete" size="small" />{compact ? null : t("schedule.remove")}</Button></ScheduleControl> : null}
+      {kind === "schedule" ? <ScheduleControl remove><Button variant="ghost" icon={compact} label={t("schedule.removeNamed", { name: nameOf(row) })} disabled={disabled} onClick={event => setConfirm({ id: row.id, opener: event.currentTarget })}><Icon role="action.delete" size="small" />{compact ? null : <span data-icon-label="">{t("schedule.remove")}</span>}</Button></ScheduleControl> : null}
     </>;
   };
   const detail = detailId ? resource?.value?.get(detailId) : undefined;
