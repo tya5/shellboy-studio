@@ -27,9 +27,6 @@ Release pairing: Core v0.19.0 (`ee82d3d31df90cdb39ea3e80c4f59b761cf84f8d`, IPC 6
 - **Consistent right-panel sections (#198 C).** Activity, Possessions, and the two request tabs share the section design without changing Analytics or Settings. **Stop everything…** moves into Running’s menu and explains its scope in the confirmation before you stop the Run and its shells.
 - **Refreshes keep the last result visible (#202).** An in-flight read leaves rows, counts, and empty messages in place. A failed refresh is shown beside the retained result. Background hints do not silently swallow **Show more**; actions with unavailable facts explain why they cannot proceed.
 - **Conversation stays steady during activity (#208).** The fix is intended to preserve scroll position and extent when tools update, model output streams, or both occur together, whether you follow the bottom or read earlier messages.
-
-### Pending landing
-
 - **Schedule rows put actions in their menu (#211).** Rows show the next run and On/Off state; the menu toggles the schedule or opens the existing removal confirmation. Startup is unchanged.
 
 ### Next release
@@ -74,9 +71,6 @@ Quit both Studio and Core before upgrading. Back up the entire Core data directo
 - **右パネルのセクションをそろえます (#198 C)。** 動作、所持品、依頼の2つのタブで同じ形式を使います。分析と設定は変わりません。すべてを停止する操作は実行中セクションのメニューに移し、確認画面で Run とそのシェルが停止することを説明します。
 - **更新中も前回の結果を表示します (#202)。** 読み取り中は行、件数、空の案内を残し、更新に失敗した場合は前回の結果と一緒に失敗を表示します。バックグラウンド更新の通知で追加読み込みが黙って失われることはなく、操作に必要な情報が取得できない場合は理由を表示します。
 - **動作中の会話表示を安定させます (#208)。** ツールの更新やモデルの応答が流れているとき、または両方が同時に起きるときに、末尾を追っていても過去の発言を読んでいても、スクロール位置と範囲が保たれるようにします。
-
-### main への反映待ち
-
 - **スケジュールの操作を行のメニューにまとめます (#211)。** 次回実行とオン・オフを表示し、メニューから切り替えや削除の確認ができます。起動設定は変わりません。
 
 ### 次回のリリース
