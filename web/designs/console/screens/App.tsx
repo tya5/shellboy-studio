@@ -1,7 +1,7 @@
 import { clockAge, useClockPane } from "./clock-display";
 import { CoreBanner, CoreStatusLink } from "./CoreSettings";
 import { SidebarTree, siblingPositions } from "./SidebarTree";
-import { normalizeFilter, type ListFilter } from "../../../data/src/store";
+import type { ListFilter } from "../../../data/src/store";
 import { sidebarGroups } from "../../../ui-core/src/sidebar";
 import { BrandLogo } from "../system/components/BrandLogo";
 import { threadMenuEntries } from "../system/components/thread-menu";
@@ -162,8 +162,8 @@ export function App({ context }: { context: DesignContext }) {
     for (const row of [...archived, ...pinned]) rows.set(row.thread_id, exact.get(row.thread_id) ?? row);
     return [...rows.values()];
   }, [list.items, archived, pinned, model.data.threadRows.value]);
-  const groups = useMemo(() => sidebarGroups(sidebarRows, pinnedIds, sidebarSelected, flat, list.items.map(row => model.data.threadRows.value.get(row.thread_id) ?? row), archived),
-    [sidebarRows, pinnedIds, sidebarSelected, flat, list.items, archived, model.data.threadRows.value]);
+  const groups = useMemo(() => sidebarGroups(sidebarRows, pinnedIds, sidebarSelected, flat, list.items.map(row => model.data.threadRows.value.get(row.thread_id) ?? row), archived, archive.nextCursor !== undefined),
+    [sidebarRows, pinnedIds, sidebarSelected, flat, list.items, archived, archive.nextCursor, model.data.threadRows.value]);
   const lowerBound = { pins: false, all: list.nextCursor !== undefined, archive: archive.nextCursor !== undefined };
   // Pinned and All start open and remember a close; Archive starts closed and remembers an open.
   const startsClosed = (key: string) => key === "archive";
@@ -208,12 +208,7 @@ export function App({ context }: { context: DesignContext }) {
   };
   const canTag = model.data.capabilities.value.includes(CAPABILITY_TAGS);
   const canCwd = model.data.capabilities.value.includes(CAPABILITY_CWDS);
-  const changeFilters = (change: ListFilter) => {
-    const current = { ...filters, query: query.trim() || undefined };
-    const next = normalizeFilter(current, { ...current, ...change });
-    setFilters(next);
-    setQuery(next.query ?? "");
-  };
+  const changeFilters = (change: ListFilter) => setFilters(current => ({ ...current, ...change }));
   const activeFilters = [
     ...(filters.awaiting ? [{ key: "awaiting", label: t("sidebar.needsYou"), remove: () => changeFilters({ awaiting: undefined }) }] : []),
     ...(filters.cwd ? [{ key: "cwd", label: filters.cwd, remove: () => changeFilters({ cwd: undefined }) }] : []),
@@ -281,16 +276,11 @@ export function App({ context }: { context: DesignContext }) {
           </div>
           <div class="side-search">
             <div class="side-controls">
-              <Field ariaLabel={t("threads.search")} placeholder={t("threads.search")} leading={<Icon role="thread.search" size="small" />} value={query} onInput={(e) => {
-                const value = e.currentTarget.value;
-                const current = { ...filters, query: query.trim() || undefined };
-                setFilters(normalizeFilter(current, { ...current, query: value.trim() || undefined }));
-                setQuery(value);
-              }} />
+              <Field ariaLabel={t("threads.search")} placeholder={t("threads.search")} leading={<Icon role="thread.search" size="small" />} value={query} onInput={e => setQuery(e.currentTarget.value)} />
               <FilterMenu key={formatRoute(route)} label={t("sidebar.filters")} count={activeFilters.length} entries={filterEntries} data={model.data} canTag={canTag} canCwd={canCwd} />
               <Button icon label={t("threads.new")} title={t("threads.new")} onClick={() => { setDrawer(false); void model.createThread(); }}><Icon role="thread.create" size="small" /></Button>
             </div>
-            <FilterChips items={activeFilters.map(item => ({ ...item, removeLabel: t("sidebar.remove", { name: item.label }) }))} clearLabel={t("sidebar.clear")} onClear={() => setFilters({})} />
+            <FilterChips items={activeFilters.map(item => ({ ...item, removeLabel: t("sidebar.remove", { name: item.label }) }))} clearLabel={t("sidebar.clear")} onClear={() => { setFilters({}); setQuery(""); }} />
             {threadSelection.bar()}
           </div>
           <div class="side-list" ref={setSidebarPane} onFocusIn={(event) => {
@@ -352,7 +342,7 @@ export function App({ context }: { context: DesignContext }) {
               })}
             </div>
             {!list.loaded && list.loading ? <LoadingRows label={t("common.loading")} rows={2} /> : null}
-            {list.loaded && list.items.length === 0 ? <div class="side-note">{query || activeFilters.length ? t("threads.noMatch") : t("threads.empty")}</div> : null}
+            {list.loaded && list.items.length === 0 && !list.nextCursor ? <div class="side-note">{query || activeFilters.length ? t("threads.noMatch") : t("threads.empty")}</div> : null}
           </div>
           </div>
           <ShellFooter side="left"><ShellToggle panel={false} expanded={!context.prefs.value.navCollapsed} label={context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} title={`${context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} (Cmd/Ctrl+B)`} onClick={() => context.setPrefs({ navCollapsed: !context.prefs.value.navCollapsed })} /></ShellFooter>

@@ -27,7 +27,7 @@ windows-desktop = []
 # Explicit integration suite: never part of owner-free unit/synthetic checks.
 real-owner-tests = []
 default = ["next-shellboy", "next-connection-setup", "next-tags", "next-cwds"]
-# Core main snapshot exact pair: cb6ab137fc38667aa00c8ba94d41b89873dbbe96, protocol 54.
+# Core #489 development exact pair: 31958efd2343c90bf5d42c038802a28d6097ec67, protocol 58 (#489).
 next-shellboy = []
 # #262 owner branch adds message.ask; never forward it from Studio.
 next-reply = ["next-shellboy"]
@@ -41,8 +41,8 @@ next-tags = ["next-shellboy"]
 next-cwds = ["next-tags"]
 
 [dependencies]
-# Core main snapshot at the start of this pin task.
-shellboy = { git = "https://github.com/tya5/shellboy", rev = "cb6ab137fc38667aa00c8ba94d41b89873dbbe96" }
+# Repin to Core main after #489 lands.
+shellboy = { git = "https://github.com/tya5/shellboy", rev = "31958efd2343c90bf5d42c038802a28d6097ec67" }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "signal", "process", "fs", "io-util"] }
 tokio-util = { version = "=0.7.20", features = ["rt", "io"] }
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio", "ws", "json"] }

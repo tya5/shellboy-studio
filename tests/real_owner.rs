@@ -764,6 +764,169 @@ async fn saved_shell_result(owner: &IpcOwner, thread_id: &str, command: &str) ->
 }
 
 #[tokio::test]
+async fn sidebar_filter_pages_from_the_pinned_owner() {
+    let bin = PathBuf::from(std::env::var_os("SHELLBOY_BIN").expect("SHELLBOY_BIN required"));
+    let root = temp_root();
+    let data = root.join("data");
+    let cwd = root.to_string_lossy().into_owned();
+    let (_script, ask) =
+        tokio::sync::watch::channel("shellboy message ask --to human --text q".to_owned());
+    let url = mock_provider_scripted(vec![
+        ("ask-pinned", ask.clone()),
+        ("ask-archived", ask.clone()),
+        ("ask-other", ask.clone()),
+        ("ask-ordinary", ask),
+    ])
+    .await;
+    let _serve = start_owner_with(&bin, &root, &data, &url);
+    let owner = IpcOwner::new(data);
+    let mut ids = serde_json::Map::new();
+    for (key, title, pin, archive, marker) in [
+        ("pinned", "needle pinned", true, false, Some("ask-pinned")),
+        (
+            "archived",
+            "needle archived",
+            true,
+            true,
+            Some("ask-archived"),
+        ),
+        ("other", "different pinned", true, false, Some("ask-other")),
+        ("quiet", "needle quiet", true, true, None),
+        (
+            "ordinary",
+            "needle ordinary",
+            false,
+            false,
+            Some("ask-ordinary"),
+        ),
+    ] {
+        let created = owner
+            .call(
+                CoreCommand::ThreadCreate(serde_json::from_value(json!({"cwd": cwd})).unwrap()),
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        let created = serde_json::to_value(created).unwrap();
+        let id = created["result"]["thread_id"].as_str().unwrap();
+        owner
+            .call(
+                CoreCommand::ThreadSet(Box::new(
+                    serde_json::from_value(json!({"thread_id": id,"title": title})).unwrap(),
+                )),
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        let mut tags = vec!["project"];
+        if pin {
+            tags.push("pin");
+        }
+        owner
+            .call(
+                CoreCommand::ThreadTag(
+                    serde_json::from_value(json!({"thread_ids":[id],"add":tags})).unwrap(),
+                ),
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        if let Some(marker) = marker {
+            let sent = owner
+                .call(
+                    CoreCommand::MessageSend(
+                        serde_json::from_value(json!({"thread_id":id,"text":marker})).unwrap(),
+                    ),
+                    None,
+                    None,
+                )
+                .await
+                .unwrap();
+            let sent = serde_json::to_value(sent).unwrap();
+            wait_run_ended(&owner, id, sent["result"]["run_id"].as_str().unwrap()).await;
+            assert_eq!(
+                saved_shell_result(&owner, id, "shellboy message ask").await["result"]["to_human"],
+                true
+            );
+        }
+        if archive {
+            owner
+                .call(
+                    CoreCommand::ThreadArchive(
+                        serde_json::from_value(json!({"thread_ids":[id],"descendants":false}))
+                            .unwrap(),
+                    ),
+                    None,
+                    None,
+                )
+                .await
+                .unwrap();
+        }
+        ids.insert(key.into(), json!(id));
+    }
+    let mut reads = Vec::new();
+    for awaiting in [false, true] {
+        for band in ["all", "pins", "archive"] {
+            let mut args =
+                json!({"query":"needle","cwd":cwd,"tags":["project"],"order":"created","limit":50});
+            if awaiting {
+                args["awaiting"] = json!("human");
+            }
+            if band == "pins" {
+                args["tags"] = json!(["project", "pin"]);
+                args["archived"] = json!("include");
+            }
+            if band == "archive" {
+                args["archived"] = json!("only");
+            }
+            let reply = owner
+                .call(
+                    CoreCommand::ThreadList(serde_json::from_value(args.clone()).unwrap()),
+                    None,
+                    None,
+                )
+                .await
+                .unwrap();
+            let reply = serde_json::to_value(reply).unwrap();
+            let rows = reply["result"]["items"].as_array().unwrap();
+            let expected = if band == "all" {
+                vec![&ids["pinned"], &ids["ordinary"]]
+            } else if band == "archive" && !awaiting {
+                vec![&ids["archived"], &ids["quiet"]]
+            } else if band == "archive" {
+                vec![&ids["archived"]]
+            } else if awaiting {
+                vec![&ids["pinned"], &ids["archived"]]
+            } else {
+                vec![&ids["pinned"], &ids["archived"], &ids["quiet"]]
+            };
+            let actual = rows
+                .iter()
+                .map(|row| row["thread_id"].as_str().unwrap())
+                .collect::<std::collections::BTreeSet<_>>();
+            assert_eq!(
+                actual,
+                expected
+                    .into_iter()
+                    .map(|id| id.as_str().unwrap())
+                    .collect()
+            );
+            reads.push(json!({"args":args,"page":reply["result"]}));
+        }
+    }
+    if let Some(path) = std::env::var_os("STUDIO_REAL_SIDEBAR_PAGES") {
+        std::fs::write(
+            path,
+            serde_json::to_vec(&json!({"ids":ids,"cwd":cwd,"reads":reads})).unwrap(),
+        )
+        .unwrap();
+    }
+}
+
+#[tokio::test]
 async fn constrained_thread_lists_are_accepted_by_the_pinned_owner() {
     let bin = PathBuf::from(
         std::env::var_os("SHELLBOY_BIN").expect("explicit real-owner-tests require SHELLBOY_BIN"),
@@ -949,41 +1112,27 @@ async fn constrained_thread_lists_are_accepted_by_the_pinned_owner() {
         .await
         .expect("the exact pinned Core accepts created order with archived only");
 
-    let refused = owner
-        .call(
-            shellboy::protocol::Command::ThreadList(ThreadListArgs {
-                query: Some("never-match".into()),
-                order: ThreadListOrder::Created,
-                limit: 50,
-                ..Default::default()
-            }),
-            None,
-            None,
-        )
-        .await
-        .expect_err("Core rejects creation ordering with query");
-    assert!(
-        refused.message.contains("order=created cannot be combined"),
-        "{refused}"
-    );
-
-    let refused = owner
-        .call(
-            shellboy::protocol::Command::ThreadList(ThreadListArgs {
-                awaiting: Some("human".into()),
-                query: Some("never-match".into()),
-                limit: 50,
-                ..Default::default()
-            }),
-            None,
-            None,
-        )
-        .await
-        .expect_err("Core rejects awaiting with query");
-    assert!(
-        refused.message.contains("awaiting cannot be combined"),
-        "{refused}"
-    );
+    for awaiting in [None, Some("human".into())] {
+        let response = owner
+            .call(
+                CoreCommand::ThreadList(ThreadListArgs {
+                    query: Some("never-match".into()),
+                    tags: vec!["project".into()],
+                    cwd: Some(root.to_string_lossy().into_owned()),
+                    awaiting,
+                    order: ThreadListOrder::Created,
+                    limit: 50,
+                    ..Default::default()
+                }),
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        let response = serde_json::to_value(response).unwrap();
+        assert_eq!(response["result"]["filters"]["order"], "created");
+        assert_eq!(response["result"]["items"], json!([]));
+    }
 }
 
 #[tokio::test]

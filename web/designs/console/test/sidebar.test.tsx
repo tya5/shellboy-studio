@@ -1,6 +1,11 @@
 // @vitest-environment happy-dom
 
 import "@preact/signals";
+// @ts-ignore -- node built-in, no Node types in the browser build
+import { readFileSync } from "node:fs";
+// @ts-ignore -- node built-in, no Node types in the browser build
+import { isDeepStrictEqual } from "node:util";
+import type { ThreadListArgs } from "../../../data/src/protocol";
 import { signal } from "@preact/signals-core";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -142,6 +147,44 @@ it("keeps the owner's created order on status hints and inserts a new Thread at 
     await act(() => hint("new"));
     expect(order()).toEqual(["new", "other", "lead", "child"]);
     expect(f.t.calls("thread.list").at(-1)?.args).toMatchObject({ order: "created" });
+  } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
+});
+
+const capturedPages = import.meta.env.VITE_STUDIO_REAL_SIDEBAR_PAGES;
+it.skipIf(!capturedPages)("mounts matching Awaiting rows from the real owner in each sidebar band", async () => {
+  const { cwd, ids, reads } = JSON.parse(readFileSync(capturedPages!, "utf8")) as {
+    cwd: string; ids: Record<string, string>; reads: { args: ThreadListArgs; page: unknown }[];
+  };
+  const f = await fixtureModel({ route: "conversation", threadId: ids.pinned!, capabilities: ["thread.tags"], configure(db) {
+    db.details[ids.pinned!] = details(ids.pinned!);
+    const answer = db.answer.bind(db);
+    db.answer = call => {
+      if (call.command !== "thread.list" || (!(call.args as ThreadListArgs).query && !(call.args as ThreadListArgs).awaiting)) return answer(call);
+      const read = reads.find(read => isDeepStrictEqual(read.args, call.args));
+      if (!read) throw new Error(`No real-owner page for ${JSON.stringify(call.args)}`);
+      return { ok: true, result: read.page };
+    };
+  } });
+  const host = document.createElement("div"); document.body.append(host);
+  const prefs = signal({ ...loadPrefs({ read: () => null, write() {} }, DESIGNS), sidebarOpenGroups: ["archive"] });
+  const context = { model: f.model, prefs, designs: DESIGNS, setPrefs() {}, submitToken: async () => false };
+  const links = (band: string) => [...host.querySelectorAll<HTMLAnchorElement>(`.side-list section[aria-label="${band}"] a.tree-link`)]
+    .map(link => link.getAttribute("href")!.replace("#/conversation/", ""));
+  const filter = { query: "needle", tags: ["project"], cwd };
+  try {
+    await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
+    const apply = async (awaiting?: "human") => act(async () => {
+      f.data.setListFilter({ ...filter, ...(awaiting ? { awaiting } : {}) });
+      await settle(f.t, f.db);
+    });
+    await apply();
+    expect(links("Archived")).toContain(ids.quiet);
+    await apply("human");
+    const allPage = reads.find(read => read.args.awaiting && !read.args.archived)!.page as { items: { thread_id: string }[] };
+    expect(links("All")).toEqual(allPage.items.map(row => row.thread_id));
+    expect(links("All")).toEqual(expect.arrayContaining([ids.ordinary, ids.pinned]));
+    expect(links("Pinned")).toEqual([ids.pinned]);
+    expect(links("Archived")).toEqual([ids.archived]);
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
@@ -602,7 +645,7 @@ it("keeps archived Threads out of All and shows them with their children in a cl
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
-it("shows an archived pin only in Archive, and hides Archive with Needs-you (#126, #174)", async () => {
+it("shows an archived pin only in Archive (#126)", async () => {
   const f = await fixtureModel({ route: "conversation", threadId: "live", capabilities: ["thread.tags"], configure(db) {
     db.threads = {
       live: summary("live"),
@@ -617,17 +660,11 @@ it("shows an archived pin only in Archive, and hides Archive with Needs-you (#12
   const links = (name: string) => [...band(name)?.querySelectorAll<HTMLAnchorElement>("a.tree-link") ?? []].map(link => link.getAttribute("href")!.replace("#/conversation/", ""));
   try {
     await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, setPrefs: (change: Partial<DesignContext["prefs"]["value"]>) => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
-    expect(f.t.calls("thread.list").map(call => call.args)).toContainEqual({ archived: "include", tags: ["pin"], limit: 50 });
+    expect(f.t.calls("thread.list").map(call => call.args)).toContainEqual({ archived: "include", tags: ["pin"], order: "created", limit: 50 });
     expect(band("Pinned")).toBeNull();
     expect(links("All")).toEqual(["live"]);
     await act(async () => { band("Archived")!.querySelector<HTMLButtonElement>(".tgroup-toggle")!.click(); });
     expect(links("Archived")).toEqual(["kept"]);
-    // Needs-you hides Pinned and Archive alike; no archived read is sent for it.
-    const reads = f.t.calls("thread.list").length;
-    await act(async () => { f.data.setListFilter({ awaiting: "human" }); await settle(f.t, f.db); });
-    expect(band("Pinned")).toBeNull();
-    expect(band("Archived")).toBeNull();
-    expect(f.t.calls("thread.list").slice(reads).map(call => call.args)).not.toContainEqual(expect.objectContaining({ archived: "only" }));
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
