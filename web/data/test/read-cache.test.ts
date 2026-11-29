@@ -17,6 +17,21 @@ describe("owner read cache", () => {
     expect(budget.usage.peek()).toEqual({ pinned: 0, used: 0 });
   });
 
+  it("settles and charges a leased result without reusing it after a hint", async () => {
+    const budget = new RetainedBudget();
+    const cache = new ReadCache(budget, () => ({ close() {}, cool() {} }));
+    const display = new ReadLease(true);
+    let answer!: (out: Outcome<string>) => void;
+    const pending = cache.read<string>("thread", "request", display, () => new Promise(resolve => { answer = resolve; }));
+    cache.invalidate("thread");
+    answer(success("accepted"));
+    expect(await pending).toEqual(success("accepted"));
+    expect(budget.usage.peek().pinned).toBeGreaterThan(0);
+    expect(cache.find("thread", "request")).toBeUndefined();
+    display.close();
+    expect(budget.usage.peek()).toEqual({ pinned: 0, used: 0 });
+  });
+
   it("reopens a qualified request without a load and discards a fill overtaken by a hint", async () => {
     const budget = new RetainedBudget();
     let invalidate = () => {};

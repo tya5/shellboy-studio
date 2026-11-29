@@ -5,8 +5,10 @@ import { type ShellboyData, type Handle } from "./store";
 import type { Page } from "./protocol";
 import type { Outcome, OpError } from "./errors";
 
-type Load<T, H> = (cursor: string | undefined, cancel: Cancel, lease: ReadLease) => Promise<Outcome<{ page: Page<T>; header?: H }>>;
-type Section<T, H> = { items: readonly T[]; header?: H; cursor?: string; loading: boolean; loadingMore?: boolean; error?: OpError; complete?: boolean; loaded?: boolean };
+type Load<T, H> = (cursor: string | undefined, cancel: Cancel, lease: ReadLease, refresh: boolean) => Promise<Outcome<{ page: Page<T>; header?: H }>>;
+type Intent = "more" | "refresh" | "reconcile";
+type Session<T, H> = { load: Load<T, H>; owner: ReturnType<ShellboyData["owner"]["peek"]>; watch?: Handle; read?: Cancel; displayed: ReadLease[]; pages: number; cursors: Set<string>; queued: boolean; explicit?: { intent: Intent; done: () => void } };
+type Section<T, H> = { items: readonly T[]; header?: H; cursor?: string; loading: boolean; loadingMore?: boolean; refreshing?: boolean; error?: OpError; complete?: boolean; loaded?: boolean };
 /** A Thread ID (its hints), or a caller-owned hint source for a list that spans Threads. */
 export type HintSource = string | ((notify: () => void) => Handle);
 
@@ -14,19 +16,18 @@ export type HintSource = string | ((notify: () => void) => Handle);
 export class PageRun<T, H = never> {
   private readonly stateSignal = signal<Section<T, H>>({ items: [], loading: false });
   readonly state: ReadonlySignal<Section<T, H>> = this.stateSignal;
-  private session?: { load: Load<T, H>; owner: ReturnType<ShellboyData["owner"]["peek"]>; watch?: Handle; read?: Cancel; displayed: ReadLease[]; pages: number; queued: boolean; more?: () => void };
+  private session?: Session<T, H>;
 
-  constructor(private readonly data: ShellboyData, private readonly key: (row: T) => string | number, private readonly invalidContinuation: string) {}
+  constructor(private readonly data: ShellboyData, private readonly key: (row: T) => string | number, private readonly invalidContinuation: string, private readonly options: { dropCursorOnFailedReplacement?: boolean } = {}) {}
 
   observe(hints: HintSource, load: Load<T, H>): () => void {
     this.close();
     const notify = () => {
       if (this.session !== session) return;
-      if (session.read) session.queued = true;
-      else void this.read();
+      this.hint();
     };
-    const watch = typeof hints === "string" ? this.data.watchHints(hints, notify) : hints(notify);
-    const session: { load: Load<T, H>; owner: ReturnType<ShellboyData["owner"]["peek"]>; watch?: Handle; read?: Cancel; displayed: ReadLease[]; pages: number; queued: boolean; more?: () => void } = { load, owner: this.data.owner.peek(), watch, displayed: [], pages: 1, queued: false };
+    const session: Session<T, H> = { load, owner: this.data.owner.peek(), displayed: [], pages: 1, cursors: new Set(), queued: false };
+    session.watch = typeof hints === "string" ? this.data.watchHints(hints, notify) : hints(notify);
     this.session = session;
     void this.read();
     return () => { if (this.session === session) this.close(); };
@@ -41,51 +42,70 @@ export class PageRun<T, H = never> {
     session.watch?.close();
     for (const lease of session.displayed) lease.close();
     session.read?.cancel();
-    session.more?.();
+    session.explicit?.done();
   }
 
-  /** Append the next page; resolves when that read settles. */
-  more(): Promise<void> {
+  private hint(): void {
+    if (!this.session) return;
+    if (this.session.read) this.session.queued = true;
+    else void this.read();
+  }
+
+  /** Rebuild after an acknowledged mutation, keeping explicit controls busy until it settles. */
+  reconcile(): void {
+    if (this.session?.explicit || this.stateSignal.peek().loadingMore || this.stateSignal.peek().refreshing) this.hint();
+    else void this.request("reconcile");
+  }
+
+  more(): Promise<void> { return this.request("more"); }
+  refresh(): Promise<void> { return this.request("refresh"); }
+
+  private request(intent: Intent): Promise<void> {
     const session = this.session;
-    const { cursor } = this.stateSignal.peek();
-    if (!session || cursor === undefined || session.more) return Promise.resolve();
-    if (!session.read) return this.read(cursor);
-    return new Promise(resolve => { session.more = resolve; });
+    const { cursor, loadingMore, refreshing } = this.stateSignal.peek();
+    if (!session || session.explicit || loadingMore || refreshing || (intent === "more" && cursor === undefined)) return Promise.resolve();
+    if (!session.read) return this.read(intent);
+    return new Promise(done => {
+      session.explicit = { intent, done };
+      this.stateSignal.value = { ...this.stateSignal.peek(), loadingMore: intent === "more", refreshing: intent !== "more" && intent !== undefined };
+    });
   }
 
-  private async read(appendCursor?: string): Promise<void> {
+  private async read(intent?: Intent): Promise<void> {
     const session = this.session;
     if (!session || this.data.owner.peek() !== session.owner) return;
-    session.read?.cancel();
+    if (session.read) return;
+    const previous = this.stateSignal.peek();
+    const appendCursor = intent === "more" ? previous.cursor : undefined;
+    if (intent === "more" && appendCursor === undefined) return;
     const cancel = new Cancel();
     session.read = cancel;
-    const lease = new ReadLease();
+    const lease = new ReadLease(true);
     const off = cancel.add(() => lease.close());
-    const previous = this.stateSignal.peek();
     // Transport activity can gate operations, but must never mark the display stale.
-    this.stateSignal.value = { ...previous, loading: true, loadingMore: appendCursor !== undefined };
+    this.stateSignal.value = { ...previous, loading: true, loadingMore: intent === "more", refreshing: intent !== "more" && intent !== undefined };
     const current = () => this.session === session && session.read === cancel && this.data.owner.peek() === session.owner;
     const items = appendCursor === undefined ? [] : [...previous.items];
     const ids = new Set(items.map(this.key));
-    const cursors = new Set<string>();
+    const cursors = new Set(appendCursor === undefined ? [] : session.cursors);
     let cursor = appendCursor;
     let header = appendCursor === undefined ? undefined : previous.header;
     let readPages = 0;
-    const pages = appendCursor === undefined ? session.pages : 1;
+    const pages = intent === undefined || intent === "reconcile" ? session.pages : 1;
     const fail = (error: OpError, invalidateCursor: boolean) => {
-      session.read = undefined;
-      this.stateSignal.value = { ...previous, cursor: invalidateCursor ? undefined : previous.cursor, complete: false, loading: false, loadingMore: false, error };
+      invalidateCursor ||= appendCursor === undefined && !!this.options.dropCursorOnFailedReplacement;
+      this.stateSignal.value = { ...previous, cursor: invalidateCursor ? undefined : previous.cursor, complete: false, loading: false, loadingMore: false, refreshing: false, error };
       lease.close();
     };
     let settled = false;
     try {
       for (let i = 0; i < pages; i++) {
         if (cursor !== undefined) cursors.add(cursor);
-        const result = await session.load(cursor, cancel, lease);
+        const result = await session.load(cursor, cancel, lease, intent === "refresh");
         if (!current()) return;
         if (!result.ok) {
           // A cancelled read is not a failure: keep what was shown, as it was.
-          if (result.error.kind === "cancelled") { session.read = undefined; this.stateSignal.value = { ...previous, loading: false, loadingMore: false }; lease.close(); return; }
+          if (result.error.kind === "cancelled") { this.stateSignal.value = { ...previous, loading: false, loadingMore: false, refreshing: false }; lease.close(); return; }
           // Only Core can invalidate the continuation of the retained cut.
           const expired = result.error.kind === "owner" && result.error.code === "cursor_expired";
           fail(result.error, expired);
@@ -101,25 +121,24 @@ export class PageRun<T, H = never> {
         for (const row of page.items) { ids.add(this.key(row)); items.push(row); }
         if (cursor === undefined) break;
       }
-      session.read = undefined;
+      session.cursors = cursors;
       session.pages = appendCursor === undefined ? readPages : session.pages + readPages;
       const replaced = appendCursor === undefined ? session.displayed.splice(0) : [];
       session.displayed.push(lease);
-      this.stateSignal.value = { items, header, loading: false, loadingMore: false, loaded: true, cursor, complete: cursor === undefined };
+      this.stateSignal.value = { items, header, loading: false, loadingMore: false, refreshing: false, loaded: true, cursor, complete: cursor === undefined };
       for (const old of replaced) old.close();
       settled = true;
     } finally {
       off();
       if (!session.displayed.includes(lease)) lease.close();
-      if (this.session === session && !session.read) {
+      if (current()) {
+        session.read = undefined;
         // A cancelled replacement has no new cut. After a successful one,
         // serve the explicit continuation before processing coalesced hints.
-        if (session.more && (settled || !session.queued)) {
-          const done = session.more;
-          session.more = undefined;
-          const { cursor } = this.stateSignal.peek();
-          if (cursor !== undefined) void this.read(cursor).finally(done);
-          else done();
+        if (session.explicit && (settled || !session.queued || session.explicit.intent !== "more")) {
+          const { intent, done } = session.explicit;
+          session.explicit = undefined;
+          void this.read(intent).finally(done);
         }
         if (session.queued && !session.read) { session.queued = false; void this.read(); }
       }

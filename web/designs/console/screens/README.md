@@ -100,3 +100,8 @@ Use `PanelSection` for a titled Activity list. Pass the read resource (`value`,
 
 An explicit Show more operation has its own pending state. Read identity, mutation
 fences, and continuation validity are not display states.
+
+Apps uses the same PageRun owner: a hint queues a rebuild without retiring an
+admitted read. Show more consumes the accepted cut before queued hints. Explicit
+Refresh requests page one; confirmed instance changes rebuild the displayed
+prefix. Closing the view or changing its Thread or owner retires the old scope.
