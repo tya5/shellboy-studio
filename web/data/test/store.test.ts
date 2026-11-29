@@ -1,4 +1,4 @@
-import { effect } from "@preact/signals-core";
+import { effect, signal } from "@preact/signals-core";
 import { LIST_READ_SCOPE, ReadLease } from "../src/read-cache";
 import { HumanInbox } from "../src/human-inbox";
 import { RetainedBudget } from "../src/retained-budget";
@@ -26,6 +26,31 @@ async function setup(opts: { owner?: boolean; capabilities?: string[] } = {}) {
 }
 
 describe("deferred Inbox row refresh IDs", () => {
+  it("rereads Inbox titles on a sender-set change or resync, not on a page publication", async () => {
+    const { t, data, db } = await setup();
+    db.threads.a = summary("a", { title: "Before" });
+    db.threads.b = summary("b");
+    db.threads.c = summary("c");
+    const accepted = signal(["a", "b"]);
+    const close = data.trackInboxTitles(() => accepted.value);
+    const reads = () => t.calls("thread.list").filter(call => (call.args as { thread_ids?: string[] }).thread_ids);
+    try {
+      await settle(t, db);
+      expect(reads()).toHaveLength(1);
+      accepted.value = ["b", "a", "a"];
+      await settle(t, db);
+      expect(reads()).toHaveLength(1);
+      accepted.value = ["a", "c"];
+      await settle(t, db);
+      expect(reads()).toHaveLength(2);
+      db.threads.a = summary("a", { title: "After" });
+      t.push({ t: "resync" });
+      await settle(t, db);
+      expect(reads()).toHaveLength(3);
+      expect(data.threadRows.peek().get("a")?.title).toBe("After");
+    } finally { close(); data.stop(); }
+  });
+
   it("coalesces an in-flight read to the latest displayed ID set", async () => {
     const { t, data, db } = await setup();
     db.threads.old = summary("old");

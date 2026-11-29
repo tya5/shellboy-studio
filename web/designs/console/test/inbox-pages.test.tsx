@@ -99,32 +99,47 @@ const countShown = (group: HTMLElement, count: string) => [...group.querySelecto
   .some(heading => (heading.textContent ?? "").trim().split(/\s+/).includes(count));
 
 it.each(["changed", "resync"] as const)("shows named groups in Core order after You, pages one group and removes the last-answered group on %s", async hint => {
-  const named = (name: string, n: number) => Array.from({ length: n }, (_, i) => pendingReply(`${name}-${i}`, "lead", { kind: "name", name }, `${name} request ${i}`));
+  const claude = ["Review the outline", "Confirm the appendix"].map((question, i) => pendingReply(`claude-${i}`, "lead", { kind: "name", name: "claude" }, question));
   const { model, t, db } = await fixtureModel({ route: "inbox", realPending: true, configure: db => {
-    db.replies = [...questions(2), ...named("mika", 1), ...named("claude", 40), pendingReply("thread-duty", "lead", { kind: "thread", thread_id: "done" }, "Not a named request")];
+    db.threads.archivedSender = summary("archivedSender", { title: "Archived planning thread", archived_at: "2026-01-01T00:00:00Z" });
+    db.replies = [...questions(2), ...claude,
+      pendingReply("mika-0", "archivedSender", { kind: "name", name: "mika" }, "Check the archived notes"),
+      pendingReply("thread-duty", "lead", { kind: "thread", thread_id: "done" }, "Not a named request")];
+    const read = db.answer.bind(db);
+    db.answer = call => {
+      const args = call.args as { to?: string; cursor?: string } | undefined;
+      if (call.command !== "message.list" || args?.to !== "claude") return read(call);
+      if (args.cursor === undefined) return { ok: true, result: { items: [claude[0]], next_cursor: "appendix-page" } };
+      if (args.cursor === "appendix-page") return { ok: true, result: { items: [claude[1]] } };
+      return { ok: false, code: "invalid_cursor" };
+    };
   } });
   try {
     const el = draw(model);
     await act(async () => { await settle(t, db); });
     const names = () => recipients(el).map(node => node.getAttribute("aria-label"));
     expect(names()).toEqual(["You", "claude", "mika"]);
-    for (const [name, count] of [["You", 2], ["claude", 40], ["mika", 1]] as const)
+    for (const [name, count] of [["You", 2], ["claude", 2], ["mika", 1]] as const)
       expect(countShown(region(el, name)!, String(count))).toBe(true);
     expect(badge(el)).toBe("2");
-    const questionsIn = (name: string) => buttons(region(el, name)!).filter(button => button.textContent?.includes(`${name} request `));
-    const before = questionsIn("claude").map(button => button.textContent);
-    const other = questionsIn("mika").map(button => button.textContent);
+    const questionIn = (name: string, question: string) => buttons(region(el, name)!).find(button => button.textContent?.includes(question));
+    expect(questionIn("claude", "Review the outline")).toBeDefined();
+    expect(questionIn("claude", "Confirm the appendix")).toBeUndefined();
     await act(async () => { moreButton(region(el, "claude")!, model)!.click(); await settle(t, db); });
-    const continued = questionsIn("claude").map(button => button.textContent);
-    expect(continued.length).toBeGreaterThan(before.length);
-    expect(continued.slice(0, before.length)).toEqual(before);
-    expect(questionsIn("mika").map(button => button.textContent)).toEqual(other);
-    act(() => questionsIn("mika")[0]!.click());
-    expect(el.textContent).toContain("Answered outside Studio");
-    expect(el.querySelector('a[href="#/conversation/lead"]')?.textContent).toBe("Improve history search");
-    expect(el.querySelector("textarea")).toBeNull();
-    expect(buttons(el).map(button => button.textContent?.trim())).not.toContain(model.t.value("work.cancel"));
-    expect(buttons(el).map(button => button.textContent?.trim())).not.toContain(model.t.value("inbox.answerResume"));
+    expect(questionIn("claude", "Review the outline")).toBeDefined();
+    expect(questionIn("claude", "Confirm the appendix")).toBeDefined();
+    expect(questionIn("mika", "Confirm the appendix")).toBeUndefined();
+    expect(moreButton(region(el, "mika")!, model)).toBeUndefined();
+    expect(model.data.threadList.value.items.some(row => row.thread_id === "archivedSender")).toBe(false);
+    const senderLink = 'a[href="#/conversation/archivedSender"]';
+    expect(el.querySelector(senderLink)).toBeNull();
+    act(() => questionIn("mika", "Check the archived notes")!.click());
+    const note = [...el.querySelectorAll("p")].find(p => p.textContent === model.t.value("inbox.answeredOutside"));
+    const card = note?.closest("section");
+    expect(card?.querySelector(senderLink)?.textContent).toBe("Archived planning thread");
+    expect(card?.querySelector("textarea")).toBeNull();
+    expect(buttons(card!).map(button => button.textContent?.trim())).not.toContain(model.t.value("work.cancel"));
+    expect(buttons(card!).map(button => button.textContent?.trim())).not.toContain(model.t.value("inbox.answerResume"));
     db.replies = db.replies.filter(reply => reply.message_id !== "mika-0");
     await act(async () => { t.push(hint === "resync" ? { t: "resync" } : { t: "changed", thread_ids: ["lead"], list: true, config_changed: false }); await settle(t, db); });
     expect(names()).toEqual(["You", "claude"]);
