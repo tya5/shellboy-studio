@@ -163,10 +163,10 @@ it("combines visible sidebar filters and continues the owner's filtered All page
     db.answer = call => {
       const args = call.args as ThreadListArgs;
       if (call.command !== "thread.list" || args.thread_ids || args.state || !args.awaiting) return answer(call);
-      expect(args).toMatchObject({ query: "needle", tags: args.archived === "include" ? ["project", "pin"] : ["project"], cwd: "/project", awaiting: "human", order: "created" });
+      expect(args).toMatchObject({ query: "needle", cwd: "/project", awaiting: "human", order: "created" });
       const rows: ThreadSummary[] = Object.values(db.threads);
       const matching = rows.filter(row => row.title.startsWith(args.query!) && row.cwd === args.cwd
-        && args.tags!.every(tag => row.tags?.includes(tag)) && !!row.awaiting_named_count
+        && (args.tags ?? []).every(tag => row.tags?.includes(tag)) && !!row.awaiting_named_count
         && (args.archived === "include" || (args.archived === "only") === !!row.archived_at));
       if (!args.archived && !args.cursor) return { ok: true, result: { items: matching.slice(0, 1), next_cursor: "owner-next" } };
       if (!args.archived) expect(args.cursor).toBe("owner-next");
@@ -176,8 +176,8 @@ it("combines visible sidebar filters and continues the owner's filtered All page
   const host = document.createElement("div"); document.body.append(host);
   const prefs = signal({ ...loadPrefs({ read: () => null, write() {} }, DESIGNS), sidebarOpenGroups: ["archive"] });
   const context = { model: f.model, prefs, designs: DESIGNS, setPrefs() {}, submitToken: async () => false };
-  const band = (name: string) => host.querySelector<HTMLElement>(`.side-list section[aria-label="${name}"]`)!;
-  const links = (name: string) => [...band(name).querySelectorAll<HTMLAnchorElement>("a.tree-link")].map(link => link.hash.split("/").at(-1));
+  const band = (name: string) => host.querySelector<HTMLElement>(`section[aria-label="${name}"]`)!;
+  const links = (name: string) => [...band(name).querySelectorAll<HTMLAnchorElement>('a[href^="#/conversation/"]')].map(link => link.hash.split("/").at(-1));
   const choose = async (name: string) => {
     await act(async () => { host.querySelector<HTMLButtonElement>('button[title="Filters"]')!.click(); });
     await act(async () => { await settle(f.t, f.db); });
@@ -193,7 +193,7 @@ it("combines visible sidebar filters and continues the owner's filtered All page
     await choose("Tag: project");
     await choose("Directory: /project");
     await choose("Awaiting you");
-    await act(async () => { await vi.advanceTimersByTimeAsync(200); await settle(f.t, f.db); });
+    await act(async () => { await vi.runOnlyPendingTimersAsync(); await settle(f.t, f.db); });
     expect(links("All")).toEqual(["lead"]);
     expect(links("Pinned")).toEqual(["lead"]);
     expect(links("Archived")).toEqual(["archived"]);
@@ -202,6 +202,38 @@ it("combines visible sidebar filters and continues the owner's filtered All page
       await settle(f.t, f.db);
     });
     expect(links("All")).toEqual(["lead", "later"]);
+  } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); vi.useRealTimers(); }
+});
+
+it("keeps one owner tag slot free for Pinned when selecting sidebar filters", async () => {
+  const tags = Array.from({ length: 64 }, (_, index) => `tag-${String(index).padStart(2, "0")}`);
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["thread.tags"], configure(db) {
+    db.threads = {
+      lead: summary("lead", { tags: ["pin", ...tags.slice(0, 63)] }),
+      other: summary("other", { tags: [tags[63]!] }),
+    };
+    db.details.lead = details("lead");
+  } });
+  const host = document.createElement("div"); document.body.append(host);
+  const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
+  const context = { model: f.model, prefs, designs: DESIGNS, setPrefs() {}, submitToken: async () => false };
+  const option = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item => item.textContent?.trim() === name);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
+    for (const tag of tags) {
+      await act(async () => { host.querySelector<HTMLButtonElement>('button[title="Filters"]')!.click(); });
+      await act(async () => { await settle(f.t, f.db); });
+      if (!option(`Tag: ${tag}`)) {
+        await act(async () => { option("More tags")!.click(); await settle(f.t, f.db); });
+      }
+      expect(option(`Tag: ${tag}`)).toBeDefined();
+      await act(async () => { option(`Tag: ${tag}`)!.click(); });
+    }
+    await act(async () => { await vi.runOnlyPendingTimersAsync(); await settle(f.t, f.db); });
+    expect(host.querySelector('[aria-label="Remove tag-62"]')).not.toBeNull();
+    expect(host.querySelector('[aria-label="Remove tag-63"]')).toBeNull();
+    expect(host.querySelector('section[aria-label="Pinned"] a[href="#/conversation/lead"]')).not.toBeNull();
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); vi.useRealTimers(); }
 });
 

@@ -25,6 +25,25 @@ fn thread_list_accepts_created_order_and_cursor() {
     );
 }
 
+// Core's MAX_THREAD_TAGS is crate-private. Check the browser's snapshot against
+// the pinned owner's typed validation at both sides of the boundary.
+#[test]
+fn studio_tag_filter_limit_matches_core() {
+    use shellboy::protocol::ThreadListArgs;
+    let limits: serde_json::Value =
+        serde_json::from_str(include_str!("../web/data/src/core-thread-list-limits.json")).unwrap();
+    let max = limits["maxTags"].as_u64().unwrap();
+    let validate = |count| {
+        Command::ThreadList(ThreadListArgs {
+            tags: (0..count).map(|n| format!("tag-{n}")).collect(),
+            ..Default::default()
+        })
+        .validate()
+    };
+    validate(max).unwrap();
+    assert_eq!(validate(max + 1).unwrap_err().code, ErrorCode::InputLimit);
+}
+
 #[test]
 fn thread_details_have_directional_reply_counts_and_awaiting_own_ask() {
     let value = json!({"thread_id":"t", "title":"synthetic", "cwd":"/", "connection":"c",

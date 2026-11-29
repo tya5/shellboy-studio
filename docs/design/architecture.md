@@ -121,18 +121,18 @@ Name the owner and enforce a row, byte, or time bound for every retained structu
   `shellboy::ipc::call`, so discovery, peer-uid checks (Unix) and version
   checks are Shellboy's code, not a reimplementation.
 - **One long-poll for all tabs.** The bridge runs exactly one
-  `events.wait{after, thread_ids: [], timeout_ms: 30000}` loop with an empty
+  `events.wait{change_cursor, thread_ids: [], timeout_ms: 30000}` loop with an empty
   filter (all Threads), because the Thread list needs hints for every Thread
   anyway. It keeps the opaque cursor in memory only. Results:
   - `baseline`: remember cursor; tabs read current state on connect anyway.
   - `changed`: for each `thread_id`, mark it dirty for every WebSocket session
     whose subscription includes it (or that shows the Thread list); continue
-    with `cursor` immediately (also when `more = true`).
+    with `change_cursor` immediately (also when `more = true`).
   - `timeout`: continue.
   - `resync_required` (owner restart or cursor below floor): send `resync` to
     every session; tabs re-read everything they show.
   - transport error / owner unreachable: tell sessions `owner: unreachable`,
-    retry with capped exponential backoff, restart from `after: None`, then
+    retry with capped exponential backoff, restart from `change_cursor: None`, then
     send `resync`.
   Long-polls share the owner's 24 ordinary slots; the bridge keeps ONE for all
   tabs (the study requires multiplexing), so it holds one permit permanently.

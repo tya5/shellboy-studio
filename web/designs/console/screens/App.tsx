@@ -1,6 +1,7 @@
 import { clockAge, useClockPane } from "./clock-display";
 import { CoreBanner, CoreStatusLink } from "./CoreSettings";
 import { SidebarTree, siblingPositions } from "./SidebarTree";
+import threadListLimits from "../../../data/src/core-thread-list-limits.json";
 import type { ListFilter } from "../../../data/src/store";
 import { sidebarGroups } from "../../../ui-core/src/sidebar";
 import { BrandLogo } from "../system/components/BrandLogo";
@@ -39,6 +40,8 @@ import { LayoutSeparator } from "../system/components/LayoutSeparator";
 import { layoutWidthStyle } from "../system/layout";
 
 const SEARCH_DEBOUNCE_MS = 200;
+// Every sidebar scope reserves one tag filter for the Pinned band.
+const MAX_SELECTED_TAGS = threadListLimits.maxTags - 1;
 const sidebarLinkId = (key: string) => `thread-link-sidebar-${encodeURIComponent(key)}`;
 
 export function App({ context }: { context: DesignContext }) {
@@ -219,7 +222,7 @@ export function App({ context }: { context: DesignContext }) {
     ...(canCwd ? directories.map(cwd => ({ key: `cwd:${cwd}`, label: t("sidebar.directory", { name: cwd }), onSelect: () => changeFilters({ cwd }) })) : []),
     ...(canTag ? tags.map(tag => ({ key: `tag:${tag}`, label: t("sidebar.tag", { name: tag }), onSelect: () => {
       const tags = filters.tags ?? [];
-      if (!tags.includes(tag) && tags.length < 64) changeFilters({ tags: [...tags, tag] });
+      if (!tags.includes(tag) && tags.length < MAX_SELECTED_TAGS) changeFilters({ tags: [...tags, tag] });
     } })) : []),
     ...(moreTags ? [{ key: "more-tags", label: t("org.moreTags"), keepOpen: true, onSelect: moreTags }] : []),
     ...(moreDirectories ? [{ key: "more-cwds", label: t("org.moreDirs"), keepOpen: true, onSelect: moreDirectories }] : []),
