@@ -803,7 +803,7 @@ function PanelReplies({ model, side, visible }: { model: AppModel; visible: bool
   return <div class="panel-list" data-panel-list={tab}>
     <PanelSection label={t(side === "owed_by" ? "panel.tab.reply_needed" : "panel.tab.awaiting_reply")} count={page.loaded ? page.items.length : undefined}
       resource={{ value: page.loaded ? page.items : undefined, loading: page.loading, error: page.error }} disconnected={model.connection.value !== "connected"}
-      partial={page.cursor !== undefined} loadingLabel={t("common.loading")} unavailableLabel={page.error ? errorMessage(page.error) : undefined} refreshFailedLabel={t("activity.refreshFailed")}
+      partial={page.cursor !== undefined} loadingLabel={t("common.loading")} unavailableLabel={page.error ? errorMessage(page.error) : t("activity.listReadFailed")} refreshFailedLabel={t("activity.refreshFailed")}
       emptyLabel={<EmptyState compact role={side === "owed_by" ? "empty.panelReplies" : "empty.panelAwaiting"} title={t(side === "owed_by" ? "panel.empty.owed" : "panel.empty.asked")} body={t(side === "owed_by" ? "panel.empty.owedBody" : "panel.empty.askedBody")} />}>
     {page.items.map(reply => {
       const human = reply.recipient.kind === "name" && reply.recipient.name === "human";
