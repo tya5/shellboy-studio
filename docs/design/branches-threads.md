@@ -36,7 +36,7 @@ The approved mock is `web/designs/console/mocks/branches.tsx` on `wip/studio-bra
 
 ## Sidebar Thread actions
 
-The standalone Threads organizer has been removed (#138). The sidebar remains the place to find Threads, select rows for bulk delete and archive/unarchive, and access per-Thread actions. Archive and Unarchive each submit on one press using the existing owner operations. Delete retains its separate preview and confirmation. Move and single-Thread tag editing live in the row menu; the Move picker retains its preview/confirmation and is capability-gated. Tag editing is capability-gated and writes one Thread ID per request. These actions do not create a separate destination or trigger organizer list reads.
+The standalone Threads organizer has been removed (#138). The sidebar remains the place to find Threads, select rows for bulk delete and archive/unarchive, and access per-Thread actions. Archive and Unarchive each submit on one press using the existing owner operations. Delete keeps its separate preview and confirmation. Move and single-Thread tag editing live in the row menu; the Move picker retains its preview/confirmation and is capability-gated. Tag editing is capability-gated and writes one Thread ID per request. These actions do not create a separate destination or trigger organizer list reads.
 
 ## Validation record (2026-11-24, #138 redesign)
 

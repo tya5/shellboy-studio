@@ -82,7 +82,7 @@ Limit: this costs some discipline, and a shared `ui-core` change can affect all 
 | Thread marks (#83): running arc, awaiting question, error exclamation, waiting ring with center dot, and empty ring for no action needed | Thread recovery and failure share a mark; completed, stopped and idle share an empty ring, with existing unread emphasis for new results. Awaiting comes from the pending adapter, not owner waiting. Shells share the running arc, but preserve the distinct completed and failed exit facts. The footer shares the textless idle mark; active wording and owner facts stay unmerged | when the approved vocabulary changes |
 | Execution details hide below a 1180px frame, earlier than the reference's 900px; below that the right-panel toggle in the footer under the conversation opens the same panel as a sheet (Studio #104) | a 340px panel leaves too little for the conversation with the 260px sidebar; the panel must stay reachable at every width | a real layout need |
 | On phone width the thread list is a drawer from a menu button in the top bar, which the mock doesn't show | a phone needs a way to change Thread and create one | the user wants another path |
-| Archive needs a second press | the UI has no unarchive yet (`thread.unarchive` is denied) | unarchive exists |
+| Archive and Unarchive each submit on one press; Delete keeps its preview and confirmation | Archive and Unarchive use distinct direct owner operations; Delete remains a destructive action with an explicit preview | owner operation or confirmation behavior changes |
 
 ## 部品の選び方
 
