@@ -136,13 +136,9 @@ pub async fn run_with_guide<O: Owner>(
             .is_some_and(|last| last != welcome.instance_id);
         let owner_transition = if !connected_now || restarted {
             #[cfg(feature = "next-shellboy")]
-            if let (Some((config_dir, data_dir)), Some(instance_id)) = (&guide, &instance) {
-                let registration = crate::guide_preference::register(
-                    owner.as_ref(),
-                    config_dir,
-                    data_dir,
-                    instance_id,
-                );
+            if let Some((config_dir, data_dir)) = &guide {
+                let registration =
+                    crate::guide_preference::register(owner.as_ref(), config_dir, data_dir);
                 tokio::select! {
                     _ = cancel.cancelled() => return,
                     result = tokio::time::timeout(Duration::from_secs(10), registration) => {
