@@ -359,10 +359,15 @@ describe("Insights over the fake transport", () => {
     void model.insights.showCompaction("done");
     await settle(t, db);
     const before = t.calls("compact.list").length;
-    model.insights.refreshUsage();
+    void model.insights.showCompaction("done");
+    const held = t.calls("compact.list").at(-1)!;
+    model.insights.setPeriod(14);
     await settle(t, db);
-    expect(t.calls("compact.list").length).toBe(before + 1);
-    expect(t.calls("compact.list").at(-1)!.args).toMatchObject({ thread_id: "done" });
+    const calls = t.calls("compact.list");
+    expect(calls.length).toBe(before + 2);
+    expect(calls.at(-1)!.args).toMatchObject({ thread_id: "done" });
+    expect(calls.at(-1)!.args).not.toMatchObject({ since: (held.args as { since: string }).since, until: (held.args as { until: string }).until });
+    expect(t.cancels()).toContain(held.id);
   });
 
   it("stops at the window bound and continues from the same cursor on request", async () => {

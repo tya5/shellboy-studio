@@ -222,6 +222,8 @@ export interface Period {
   since: string;
   until: string;
   zone: string;
+  /** Fixed offset captured with the interval, used by hourly projections. */
+  offsetMinutes: number;
   /** Every calendar day of the period, oldest first. */
   dayKeys: string[];
 }
@@ -233,7 +235,7 @@ export function periodOf(days: PeriodDays, nowMs: number, offsetMinutes: number)
   const start = startOfToday - (days - 1) * DAY_MS;
   const dayKeys: string[] = [];
   for (let i = 0; i < days; i++) dayKeys.push(dayKey(start + i * DAY_MS, offsetMinutes));
-  return { days, since: new Date(start).toISOString(), until: new Date(nowMs).toISOString(), zone: zoneOf(offsetMinutes), dayKeys };
+  return { days, since: new Date(start).toISOString(), until: new Date(nowMs).toISOString(), zone: zoneOf(offsetMinutes), offsetMinutes, dayKeys };
 }
 
 /** Month and day of a `YYYY-MM-DD` key. */
@@ -453,9 +455,8 @@ export function rollingUsagePeriod(untilMs: number, offsetMinutes: number, days:
   const dayKeys: string[] = [];
   const offsetMs = offsetMinutes * 60_000;
   const startDay = Math.floor((Date.parse(interval.since) + offsetMs) / DAY_MS) * DAY_MS - offsetMs;
-  const endDay = Math.floor((untilMs + offsetMs) / DAY_MS) * DAY_MS - offsetMs;
   for (let day = startDay; day < Date.parse(interval.until); day += DAY_MS) dayKeys.push(dayKey(day, offsetMinutes));
-  return { days, since: interval.since, until: interval.until, zone: interval.zone, dayKeys };
+  return { days, since: interval.since, until: interval.until, zone: interval.zone, offsetMinutes, dayKeys };
 }
 
 export function hourlyTotals(groups: readonly UsageGroup[]) {

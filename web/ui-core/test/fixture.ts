@@ -308,6 +308,13 @@ export function answerInsights(db: FakeOwnerDb, usage: Record<string, unknown> =
           } },
         } };
         if (a.group_by === "thread") return { ok: true, result: usagePage([usageItem("lead", { input: 3000000, cached: 2000000, output: 40000, compactions: 3, summary: [4200, 320, 500] }), usageItem("gone-thread", { input: 1000, cached: 0, output: 10 })]) };
+        if (a.group_by === "day" && typeof a.since === "string" && Date.parse(a.since) > Date.parse("2026-11-05T00:00:00Z")) {
+          const rolling = Date.parse(String(a.until)) - Date.parse(a.since) <= 86_400_000;
+          const items = rolling
+            ? [usageItem("2026-11-06", { input: 2000, cached: 1000, output: 20 }), usageItem("2026-11-07", { input: 1000, cached: 500, output: 10 })]
+            : [usageItem("2026-11-05", { input: 1000000, cached: 750000, output: 20000 }), usageItem("2026-11-06", { input: 2000, cached: 1000, output: 20 }), usageItem("2026-11-07", { input: 1000, cached: 500, output: 10 })];
+          return { ok: true, result: usagePage(items) };
+        }
         return { ok: true, result: usage[String(a.cursor ?? "first")] };
       case "compact.list":
         return { ok: true, result: { ...fixtureCompaction, limit: a.limit, filters: { thread_id: a.thread_id } } };

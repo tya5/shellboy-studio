@@ -295,10 +295,6 @@ export class RollingUsage {
     if (this.scope && !this.scope.scheduled) void this.start();
   }
 
-  clearSelection(): void {
-    this.interval.value = undefined;
-  }
-
   setComparison(enabled: boolean): void {
     if (this.comparison.enabled.peek() === enabled) return;
     batch(() => {
@@ -338,7 +334,8 @@ export class RollingUsage {
 
   private async start(): Promise<void> {
     const scope = this.scope!;
-    const interval = this.selectedRange() ?? rollingPeriod(this.options.nowMs(), this.options.offsetMinutes());
+    const interval = this.selectedRange();
+    if (!interval) return;
     const read = batch(() => {
       this.retainSettled();
       this.admission.value = undefined;
@@ -443,7 +440,7 @@ export class Insights {
     this.period = signal(periodOf(7, options.nowMs(), options.offsetMinutes()));
     this.rolling = new RollingUsage(ops, options, () => {
       const p = this.period.peek();
-      return this.rolling.enabled.peek() ? rollingPeriod(Date.parse(p.until), options.offsetMinutes()) : undefined;
+      return this.rolling.enabled.peek() ? rollingPeriod(Date.parse(p.until), p.offsetMinutes) : undefined;
     });
     this.daily = new UsageWalk(ops, "day", () => this.period.peek());
     this.byThread = new UsageWalk(ops, "thread", () => this.period.peek());
@@ -563,14 +560,14 @@ export class Insights {
   /** Synchronize owner identity and the same hint that invalidates the rolling walk. */
   observeRollingOwner(owner: string | undefined, hint: number, instance: string | undefined): void {
     batch(() => {
-      if (owner === undefined) this.rollingOwner = undefined;
-      else if (this.rolling.enabled.peek() && (this.rollingOwner?.owner !== owner || this.rollingOwner.hint !== hint)) {
+      if (owner !== undefined && this.rolling.enabled.peek() && this.rollingOwner && (this.rollingOwner.owner !== owner || this.rollingOwner.hint !== hint)) {
         const interval = rollingPeriod(this.options.nowMs(), this.options.offsetMinutes());
         this.period.value = rollingUsagePeriod(Date.parse(interval.until), interval.offsetMinutes, this.periodDays.peek());
         this.daily.reset();
         this.byThread.reset();
         this.rollingOwner = { owner, hint };
       }
+      if (owner !== undefined && this.rollingOwner === undefined) this.rollingOwner = { owner, hint };
       this.rolling.observe(owner, hint);
       const previous = this.drilldownOwner.peek();
       if (previous?.owner !== instance || previous?.hint !== hint) {
@@ -675,11 +672,11 @@ export class Insights {
     const s = this.compaction.peek();
     const id = s.threadId ?? threadId;
     if (id === undefined) return;
-    if (s.loading && (s.threadId !== id || this.compactionPeriod !== this.period.peek())) {
+    if (s.loading && this.compactionPeriod !== this.period.peek()) {
       void this.showCompaction(id);
       return;
     }
-    if (!s.loading && (s.threadId === undefined || s.threadId !== id || this.compactionPeriod !== this.period.peek() || lostConnection(s.error))) void this.showCompaction(id);
+    if (!s.loading && (s.threadId === undefined || this.compactionPeriod !== this.period.peek() || lostConnection(s.error))) void this.showCompaction(id);
   }
 
   /** Walked data of the old period is dropped; the open section reads the new one. */
@@ -687,7 +684,6 @@ export class Insights {
     batch(() => {
       this.rolling.enabled.value = false;
       this.rollingOwner = undefined;
-      this.rolling.clearSelection();
       this.periodDays.value = days;
       this.renewPeriod();
     });
