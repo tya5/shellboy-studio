@@ -7,6 +7,7 @@ import {
   EMPTY_COVERAGE,
   mergeGroups,
   periodOf,
+  periodBucket,
   hourlyPeriod,
   rollingBounds,
   rollingUsagePeriod,
@@ -242,10 +243,10 @@ class EpochReader<T extends { status: WalkStatus }, S extends ReadSource<T>> {
 }
 
 class UsageReader extends EpochReader<WalkState, UsageWalk> {
-  constructor(key: () => number, ops: Operations, groupBy: "day" | "hour" | "thread", period: () => BucketBounds) {
+  constructor(key: () => number, ops: Operations, groupBy: "day" | "hour" | "thread" | (() => "day" | "hour"), period: () => BucketBounds) {
     super(key, emptyWalk, () => {
       const bounds = period();
-      const walk = new UsageWalk(ops, groupBy, () => bounds);
+      const walk = new UsageWalk(ops, typeof groupBy === "function" ? groupBy() : groupBy, () => bounds);
       void walk.start();
       return walk;
     });
@@ -296,13 +297,12 @@ class RollingUsage {
     return cut.interval;
   });
 
-  constructor(ops: Operations, epoch: () => number, private readonly period: () => PeriodSelection) {
-    this.walk = new UsageReader(epoch, ops, "hour", period);
+  constructor(ops: Operations, epoch: () => number, private readonly period: () => PeriodSelection, walk: UsageReader) {
+    this.walk = walk;
     this.comparison = new RollingComparison(ops, epoch, period);
   }
 
   reconcile(active: boolean): void {
-    this.walk.reconcile(active);
     this.comparison.walk.reconcile(active && this.comparison.enabled.value);
     if (!active || !this.selectedKey.peek()) this.selected.value = undefined;
   }
@@ -396,8 +396,8 @@ export class Insights {
     this.sel = signal(this.capture("days", 7));
     const epoch = () => this.epoch.value;
     const period = () => this.sel.value;
-    this.rolling = new RollingUsage(ops, epoch, period);
-    this.daily = new UsageReader(epoch, ops, "day", period);
+    this.daily = new UsageReader(epoch, ops, () => periodBucket(period()), period);
+    this.rolling = new RollingUsage(ops, epoch, period, this.daily);
     this.byThread = new UsageReader(epoch, ops, "thread", period);
     this.compactionRead = new EpochReader(() => {
       const thread = this.compactionThread.value;
@@ -465,7 +465,7 @@ export class Insights {
     this.epoch.value;
     const rolling = section === "overview" && this.sel.value.kind === "rolling";
     batch(() => {
-      this.daily.reconcile(section === "tokens" || section === "compaction" || (section === "overview" && !rolling));
+      this.daily.reconcile(section === "tokens" || section === "compaction" || section === "overview");
       this.byThread.reconcile(section === "threads");
       this.compactionRead.reconcile(section === "compaction");
       this.rolling.reconcile(rolling);

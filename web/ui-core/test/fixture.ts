@@ -91,7 +91,7 @@ export function usageItem(key: string, f: { input: number | null; cached: number
   const count = f.count ?? 10;
   return {
     key,
-    cache: { paired_count: count, ratio: f.input ? (f.cached ?? 0) / f.input : null, unknown_pair_count: f.unknown ?? 0 },
+    cache: { paired_count: f.input === null || f.cached === null ? 0 : count - (f.unknown ?? 0), paired_input_tokens: String(f.cached === null ? 0 : f.input ?? 0), paired_cached_tokens: String(f.input === null ? 0 : f.cached ?? 0), ratio: f.input ? (f.cached ?? 0) / f.input : null, unknown_pair_count: f.unknown ?? 0 },
     compaction: {
       compactions: f.compactions ?? 0,
       requests: f.compactions ?? 0,
