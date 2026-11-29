@@ -8,3 +8,5 @@
 The removable variant shows the value and a remove icon; its accessible label describes the removal. The count variant shows a state and its count; pressing it again clears the filter. Height is `size-control` (`size-touch` at phone width).
 
 Styles: style.css in this directory
+
+A removable chip aligns its label with the close icon using [Icon alignment](../Icon/README.md).

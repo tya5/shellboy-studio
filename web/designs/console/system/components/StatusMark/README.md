@@ -20,3 +20,5 @@ The running arc transform targets the existing same-size `.mark` HTML span rathe
 Styles: style.css in this directory
 
 Use `idleWord` alongside the usual status words in summaries where idle has its own labelled row.
+
+A visible status word follows [Icon alignment](../Icon/README.md); mark-only displays have no label to align.

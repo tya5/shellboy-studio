@@ -15,3 +15,5 @@ References: WAI-ARIA APG Disclosure Navigation example and Radix
 `navigation-menu:1028` for close-on-focus-leave behavior.
 
 Styles: style.css in this directory
+
+Horizontal menu entries follow [Icon alignment](../Icon/README.md); the stacked trigger does not.

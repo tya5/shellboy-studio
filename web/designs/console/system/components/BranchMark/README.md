@@ -14,3 +14,5 @@ Design system v2: it is a standalone navigation link (`accent`, no underline unt
 Styles are colocated in `system/components/BranchMark/style.css`.
 
 Styles: style.css in this directory
+
+The branch link follows [Icon alignment](../Icon/README.md).
