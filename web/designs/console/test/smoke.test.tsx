@@ -691,10 +691,11 @@ describe("Conversation", () => {
 
 describe("Awaiting you", () => {
   it("is a designed empty state in production", async () => {
-    const { model } = await fixtureModel({ route: "inbox" });
+    const { model, t, db } = await fixtureModel({ route: "inbox" });
     const el = draw(model);
+    await act(async () => { await settle(t, db); });
     expect(el.querySelector(".empty-state-root")).toBeTruthy();
-    expect(text(el)).toContain("Nothing is waiting for you");
+    expect(text(el)).toContain("No pending requests");
     expect(el.querySelector(".count")).toBeNull();
     expect(text(el)).toContain("Other activity");
     expect(text(el).split("Other activity").at(-1)).toContain("No activity");
@@ -735,12 +736,13 @@ describe("Frame", () => {
     expect(text(el.querySelector(".tabbar .more-tab")!)).toBe("More");
   });
   it("switches language without a reload", async () => {
-    const { model } = await fixtureModel({ route: "inbox" });
+    const { model, t, db } = await fixtureModel({ route: "inbox" });
     const el = draw(model);
     act(() => {
       model.lang.value = "ja";
     });
-    expect(text(el)).toContain("あなた待ちはありません");
+    await act(async () => { await settle(t, db); });
+    expect(text(el)).toContain("回答待ちの依頼はありません");
   });
   it("settings lists Console, Light and Terminal and changes the theme preference", async () => {
     const { model } = await fixtureModel();
@@ -2007,7 +2009,7 @@ describe("Phone tabs", () => {
   it("Awaiting you and Conversation have tabs of their own, in that order", async () => {
     const { model } = await fixtureModel();
     const el = draw(model);
-    expect([...el.querySelectorAll(".tabbar > .nav-item")].map(text)).toEqual(["Awaiting you", "Conversation"]);
+    expect([...el.querySelectorAll(".tabbar > .nav-item")].map(text)).toEqual(["Requests by recipient", "Conversation"]);
   });
 });
 

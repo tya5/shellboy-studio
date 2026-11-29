@@ -19,7 +19,15 @@ const sectionGeometryFixture = params.get('view') === 'section-geometry';
 const fixtureOptions = panelReview ? { capabilities: ['history.window', 'attachment.list.page', 'artifact.list.page', 'thread.settings'] } : analyticsDrilldownFixture ? { route: 'analytics' as const, section: 'overview' as const, lang: fixtureLang } : simpleComposerFixture ? { route: 'conversation' as const, threadId: 'lead' } : sectionGeometryFixture ? { route: 'inbox' as const, capabilities: ['history.window', 'thread.tags', 'thread.cwds'] } : footerFixture ? { route: 'conversation' as const, threadId: 'lead', ...(params.get('panel') === 'all-tabs' ? { capabilities: ['attachment.list.page'] } : {}) } : ownSendFixture ? { route: 'conversation' as const, threadId: 'lead', capabilities: ['history.window'] } : panelTabsFixture ? { route: 'conversation' as const, threadId: 'lead', lang: fixtureLang } : params.get('view') === 'memory' ? { route: 'analytics' as const, section: 'memory' as const, lang: fixtureLang } : params.get('view') === 'sidebar' ? { lang: fixtureLang, ...(params.get('state') === 'running' ? { realPending: true } : {}), capabilities: ['thread.tags', 'thread.cwds', 'thread.reparent', 'history.window'] } : {};
 if (params.get('view') === 'memory') document.documentElement.dataset.memoryFixture = fixtureLang;
 const initialRoute = parseRoute(location.hash);
-const { model, t, db } = await fixtureModel({ ...fixtureOptions, ...(holdAnalyticsPage ? { settle: false } : {}), ...(['analytics-24h','work-count-review','request-tabs-review'].includes(params.get('view') ?? '') ? { lang: fixtureLang } : {}), route: initialRoute.view, ...(initialRoute.view === 'conversation' && initialRoute.threadId ? { threadId: initialRoute.threadId } : {}), configure(db) {
+const { model, t, db } = await fixtureModel({ ...fixtureOptions, ...(params.get('view') === 'recipient-wiring' ? { lang: fixtureLang, realPending: true } : {}), ...(holdAnalyticsPage ? { settle: false } : {}), ...(['analytics-24h','work-count-review','request-tabs-review'].includes(params.get('view') ?? '') ? { lang: fixtureLang } : {}), route: initialRoute.view, ...(initialRoute.view === 'conversation' && initialRoute.threadId ? { threadId: initialRoute.threadId } : {}), configure(db) {
+  if (params.get('view') === 'recipient-wiring') {
+    db.threads.child = summary('child', {title:'Check app loading'});
+    db.details.child = details('child');
+    db.replies = ['human', 'claude', 'mika'].flatMap(name => [
+      pendingReply(`${name}-1`, 'lead', {kind:'name',name}, `Review the ${name} wording?`),
+      pendingReply(`${name}-2`, 'child', {kind:'name',name}, `Check the ${name} layout?`),
+    ]);
+  }
   if (params.get('view') === 'sidebar' && params.get('state') === 'running') {
     db.threads.lead = { ...db.threads.lead!, title: 'Running — verify indexes' };
     db.threads.broken = { ...db.threads.broken!, title: 'Error — check endpoint' };

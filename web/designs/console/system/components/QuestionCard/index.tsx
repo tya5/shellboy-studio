@@ -2,15 +2,17 @@ import { useState } from "preact/hooks";
 import { StatusMark } from "../StatusMark";
 import { Button } from "../Button";
 
-export function QuestionCard(props: { id: string; label: string; waitingWord?: string | undefined; question: string; answerLabel: string; submitLabel: string; error?: string | undefined; busy?: boolean; onAnswer: (text: string) => void; extra?: preact.ComponentChildren }) {
+export function QuestionCard(props: { id: string; label: string; waitingWord?: string | undefined; question: string; heading?: preact.ComponentChildren; readOnlyNote?: string | undefined; answerLabel: string; submitLabel: string; error?: string | undefined; busy?: boolean; onAnswer: (text: string) => void; extra?: preact.ComponentChildren }) {
   const [text, setText] = useState("");
   return (
-    <section class="q">
+    <section class="q" data-read-only={props.readOnlyNote ? "" : undefined}>
+      {props.heading}
       <div class="lab">
         {props.waitingWord ? <StatusMark status="awaiting" label={props.waitingWord} word={false} /> : null}
         {props.waitingWord ? <span data-icon-label="">{props.label}</span> : props.label}
       </div>
       <div class="question-card-text">{props.question}</div>
+      {props.readOnlyNote ? <p class="muted caption">{props.readOnlyNote}</p> : <>
       <label for={`answer-${props.id}`}>{props.answerLabel}</label>
       <textarea id={`answer-${props.id}`} value={text} onInput={(e) => setText(e.currentTarget.value)} />
       {props.error ? <div role="alert">{props.error}</div> : null}
@@ -20,6 +22,7 @@ export function QuestionCard(props: { id: string; label: string; waitingWord?: s
           {props.submitLabel}
         </Button>
       </div>
+      </>}
     </section>
   );
 }

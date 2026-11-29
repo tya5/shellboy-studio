@@ -1,0 +1,3 @@
+.request-parties{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--space-4) var(--space-8);font:var(--type-label);overflow-wrap:anywhere}
+.request-parties>.i{align-self:center;color:var(--muted)}
+.request-parties>span{min-width:0}

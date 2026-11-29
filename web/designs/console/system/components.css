@@ -14,6 +14,7 @@
 @import "./shared/work.css";
 @import "./shared/panel-detail.css";
 @import "./components/QuestionCard/style.css";
+@import "./components/RequestParties/style.css";
 @import "./components/QuestionItem/style.css";
 @import "./components/SummaryStrip/style.css";
 @import "./components/KeyValue/style.css";
