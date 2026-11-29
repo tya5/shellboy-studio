@@ -29,9 +29,9 @@ pub fn owner_capabilities() -> Vec<String> {
 
 /// The arguments of the shared poll. With live text support it also asks for the text (the
 /// loop always starts from a baseline, as the client rule requires).
-pub fn events_args(after: Option<String>, timeout_ms: u64) -> EventsWaitArgs {
+pub fn events_args(change_cursor: Option<String>, timeout_ms: u64) -> EventsWaitArgs {
     EventsWaitArgs {
-        after,
+        change_cursor,
         thread_ids: Vec::new(),
         timeout_ms,
         include_output: false,

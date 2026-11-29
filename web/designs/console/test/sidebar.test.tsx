@@ -1,15 +1,11 @@
 // @vitest-environment happy-dom
 
 import "@preact/signals";
-// @ts-ignore -- node built-in, no Node types in the browser build
-import { readFileSync } from "node:fs";
-// @ts-ignore -- node built-in, no Node types in the browser build
-import { isDeepStrictEqual } from "node:util";
-import type { ThreadListArgs } from "../../../data/src/protocol";
+import type { ThreadListArgs, ThreadSummary } from "../../../data/src/protocol";
 import { signal } from "@preact/signals-core";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import type { DesignContext } from "../../../ui-core/src";
 import { summary, details, settle, flush } from "../../../data/test/harness";
@@ -150,42 +146,63 @@ it("keeps the owner's created order on status hints and inserts a new Thread at 
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
-const capturedPages = import.meta.env.VITE_STUDIO_REAL_SIDEBAR_PAGES;
-it.skipIf(!capturedPages)("mounts matching Awaiting rows from the real owner in each sidebar band", async () => {
-  const { cwd, ids, reads } = JSON.parse(readFileSync(capturedPages!, "utf8")) as {
-    cwd: string; ids: Record<string, string>; reads: { args: ThreadListArgs; page: unknown }[];
-  };
-  const f = await fixtureModel({ route: "conversation", threadId: ids.pinned!, capabilities: ["thread.tags"], configure(db) {
-    db.details[ids.pinned!] = details(ids.pinned!);
+it("combines visible sidebar filters and continues the owner's filtered All page", async () => {
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["thread.tags", "thread.cwds"], configure(db) {
+    const match = { cwd: "/project", tags: ["project"], awaiting_named_count: 1 };
+    db.threads = {
+      lead: summary("lead", { ...match, title: "needle lead", tags: ["project", "pin"] }),
+      later: summary("later", { ...match, title: "needle later" }),
+      archived: summary("archived", { ...match, title: "needle archived", archived_at: "2026-01-01T00:00:00Z" }),
+      quiet: summary("quiet", { ...match, title: "needle quiet", awaiting_named_count: 0 }),
+      other: summary("other", { ...match, title: "other" }),
+      directory: summary("directory", { ...match, title: "needle elsewhere", cwd: "/elsewhere" }),
+      tag: summary("tag", { ...match, title: "needle untagged", tags: [] }),
+    };
+    db.details.lead = details("lead");
     const answer = db.answer.bind(db);
     db.answer = call => {
-      if (call.command !== "thread.list" || (!(call.args as ThreadListArgs).query && !(call.args as ThreadListArgs).awaiting)) return answer(call);
-      const read = reads.find(read => isDeepStrictEqual(read.args, call.args));
-      if (!read) throw new Error(`No real-owner page for ${JSON.stringify(call.args)}`);
-      return { ok: true, result: read.page };
+      const args = call.args as ThreadListArgs;
+      if (call.command !== "thread.list" || args.thread_ids || args.state || !args.awaiting) return answer(call);
+      expect(args).toMatchObject({ query: "needle", tags: args.archived === "include" ? ["project", "pin"] : ["project"], cwd: "/project", awaiting: "human", order: "created" });
+      const rows: ThreadSummary[] = Object.values(db.threads);
+      const matching = rows.filter(row => row.title.startsWith(args.query!) && row.cwd === args.cwd
+        && args.tags!.every(tag => row.tags?.includes(tag)) && !!row.awaiting_named_count
+        && (args.archived === "include" || (args.archived === "only") === !!row.archived_at));
+      if (!args.archived && !args.cursor) return { ok: true, result: { items: matching.slice(0, 1), next_cursor: "owner-next" } };
+      if (!args.archived) expect(args.cursor).toBe("owner-next");
+      return { ok: true, result: { items: args.cursor ? matching.slice(1) : matching } };
     };
   } });
   const host = document.createElement("div"); document.body.append(host);
   const prefs = signal({ ...loadPrefs({ read: () => null, write() {} }, DESIGNS), sidebarOpenGroups: ["archive"] });
   const context = { model: f.model, prefs, designs: DESIGNS, setPrefs() {}, submitToken: async () => false };
-  const links = (band: string) => [...host.querySelectorAll<HTMLAnchorElement>(`.side-list section[aria-label="${band}"] a.tree-link`)]
-    .map(link => link.getAttribute("href")!.replace("#/conversation/", ""));
-  const filter = { query: "needle", tags: ["project"], cwd };
+  const band = (name: string) => host.querySelector<HTMLElement>(`.side-list section[aria-label="${name}"]`)!;
+  const links = (name: string) => [...band(name).querySelectorAll<HTMLAnchorElement>("a.tree-link")].map(link => link.hash.split("/").at(-1));
+  const choose = async (name: string) => {
+    await act(async () => { host.querySelector<HTMLButtonElement>('button[title="Filters"]')!.click(); });
+    await act(async () => { await settle(f.t, f.db); });
+    const option = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent?.trim() === name);
+    expect(option, name).toBeDefined();
+    await act(async () => { option!.click(); });
+  };
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   try {
     await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
-    const apply = async (awaiting?: "human") => act(async () => {
-      f.data.setListFilter({ ...filter, ...(awaiting ? { awaiting } : {}) });
+    const search = host.querySelector<HTMLInputElement>('input[aria-label="Search threads"]')!;
+    await act(async () => { search.value = "needle"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+    await choose("Tag: project");
+    await choose("Directory: /project");
+    await choose("Awaiting you");
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); await settle(f.t, f.db); });
+    expect(links("All")).toEqual(["lead"]);
+    expect(links("Pinned")).toEqual(["lead"]);
+    expect(links("Archived")).toEqual(["archived"]);
+    await act(async () => {
+      [...band("All").querySelectorAll("button")].find(button => button.textContent === "Show more threads")!.click();
       await settle(f.t, f.db);
     });
-    await apply();
-    expect(links("Archived")).toContain(ids.quiet);
-    await apply("human");
-    const allPage = reads.find(read => read.args.awaiting && !read.args.archived)!.page as { items: { thread_id: string }[] };
-    expect(links("All")).toEqual(allPage.items.map(row => row.thread_id));
-    expect(links("All")).toEqual(expect.arrayContaining([ids.ordinary, ids.pinned]));
-    expect(links("Pinned")).toEqual([ids.pinned]);
-    expect(links("Archived")).toEqual([ids.archived]);
-  } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
+    expect(links("All")).toEqual(["lead", "later"]);
+  } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); vi.useRealTimers(); }
 });
 
 it("hides previous Pinned and Archive rows while new band reads are held or refused", async () => {

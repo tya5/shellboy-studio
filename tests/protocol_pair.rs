@@ -65,7 +65,7 @@ fn thread_details_have_directional_reply_counts_and_awaiting_own_ask() {
 }
 
 #[test]
-fn exact_protocol_44_status_run_item_carries_stop_settlement_failure() {
+fn status_run_item_carries_stop_settlement_failure() {
     use shellboy::{protocol::RunStopSettlementFailure, status::WorkItem};
     let row = |failure: Option<serde_json::Value>| {
         let mut row = json!({"kind":"run","id":"run-s","state":"stopping","thread_id":"t",
@@ -167,7 +167,7 @@ fn old_run_ownership_and_create_inputs_are_not_wire_aliases() {
 }
 
 #[test]
-fn core_main_pin_exposes_operation_evidence_held_messages_delivery_wait_and_shell_tail() {
+fn pinned_core_exposes_operation_evidence_held_messages_delivery_wait_and_shell_tail() {
     use shellboy::protocol::{
         MessageDetails, MessageHeldBy, OperationReceiptDetails, WaitCondition,
     };
@@ -211,17 +211,19 @@ fn core_main_pin_exposes_operation_evidence_held_messages_delivery_wait_and_shel
 
 #[test]
 fn mismatched_protocol_fails_closed_without_downgrade() {
+    let older_version = shellboy::protocol::PROTOCOL_VERSION - 1;
     let command: Command =
         serde_json::from_value(json!({"command":"thread.get","args":{"thread_id":"t"}})).unwrap();
     let mut request = shellboy::protocol::Request::new("synthetic", command);
     assert!(request.validate().is_ok());
-    request.protocol_version = 43;
+    request.protocol_version = older_version;
     assert_eq!(
         request.validate().unwrap_err().code,
         ErrorCode::ProtocolMismatch
     );
     let mut response = shellboy::protocol::Response::success("synthetic", json!({}));
-    response.protocol_version = 43;
+    assert!(response.validate().is_ok());
+    response.protocol_version = older_version;
     assert_eq!(
         response.validate().unwrap_err().code,
         ErrorCode::ProtocolMismatch

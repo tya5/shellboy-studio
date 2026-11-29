@@ -591,7 +591,7 @@ async fn wait_run_ended(owner: &IpcOwner, thread_id: &str, run_id: &str) {
                 // mock's shell step can take a variable time (Windows PowerShell prepares its
                 // modules on first use), so this bound only stops a hung Run.
                 timeout_ms: 300_000,
-                after: None,
+                settlement_cursor: None,
             }),
             None,
             None,
@@ -867,7 +867,6 @@ async fn sidebar_filter_pages_from_the_pinned_owner() {
         }
         ids.insert(key.into(), json!(id));
     }
-    let mut reads = Vec::new();
     for awaiting in [false, true] {
         for band in ["all", "pins", "archive"] {
             let mut args =
@@ -884,7 +883,7 @@ async fn sidebar_filter_pages_from_the_pinned_owner() {
             }
             let reply = owner
                 .call(
-                    CoreCommand::ThreadList(serde_json::from_value(args.clone()).unwrap()),
+                    CoreCommand::ThreadList(serde_json::from_value(args).unwrap()),
                     None,
                     None,
                 )
@@ -914,15 +913,7 @@ async fn sidebar_filter_pages_from_the_pinned_owner() {
                     .map(|id| id.as_str().unwrap())
                     .collect()
             );
-            reads.push(json!({"args":args,"page":reply["result"]}));
         }
-    }
-    if let Some(path) = std::env::var_os("STUDIO_REAL_SIDEBAR_PAGES") {
-        std::fs::write(
-            path,
-            serde_json::to_vec(&json!({"ids":ids,"cwd":cwd,"reads":reads})).unwrap(),
-        )
-        .unwrap();
     }
 }
 
@@ -1677,7 +1668,7 @@ impl Client {
             .call(
                 shellboy::protocol::Command::EventsWait(shellboy::protocol::EventsWaitArgs {
                     include_output: false,
-                    after: None,
+                    change_cursor: None,
                     thread_ids: vec![],
                     timeout_ms: 0,
                     include_text: false,
@@ -1688,7 +1679,7 @@ impl Client {
             )
             .await
             .unwrap();
-        serde_json::to_value(response).unwrap()["result"]["cursor"]
+        serde_json::to_value(response).unwrap()["result"]["change_cursor"]
             .as_str()
             .expect("owner event cursor")
             .to_owned()
@@ -1699,7 +1690,7 @@ impl Client {
             .call(
                 shellboy::protocol::Command::EventsWait(shellboy::protocol::EventsWaitArgs {
                     include_output: false,
-                    after: Some(cursor.clone()),
+                    change_cursor: Some(cursor.clone()),
                     thread_ids: vec![thread.to_owned()],
                     timeout_ms: 10_000,
                     include_text: false,
@@ -1712,7 +1703,7 @@ impl Client {
             .unwrap();
         let value = serde_json::to_value(response).unwrap();
         assert_eq!(value["ok"], true, "{value}");
-        *cursor = value["result"]["cursor"]
+        *cursor = value["result"]["change_cursor"]
             .as_str()
             .expect("owner event cursor")
             .to_owned();
@@ -3183,7 +3174,7 @@ async fn message_delivered_wait_and_operation_receipt_match_the_exact_pinned_own
                     message_id: message_id.clone(),
                 }],
                 timeout_ms: 30_000,
-                after: None,
+                settlement_cursor: None,
             }),
             None,
             None,
@@ -3599,5 +3590,178 @@ async fn named_ask_history_window_carries_the_saved_model_sender() {
     drop(client);
     cancel.cancel();
     drop(serve);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn two_studio_pages_share_a_real_service_and_see_it_stop() {
+    use shellboy::protocol::{
+        ArtifactAddArgs, Command as CoreCommand, ServiceAddArgs, ThreadCreateArgs,
+    };
+    let bin = PathBuf::from(std::env::var_os("SHELLBOY_BIN").expect("SHELLBOY_BIN required"));
+    let root = temp_root();
+    let data = root.join("data");
+    let serve = start_owner(&bin, &root, &data);
+    let owner = Arc::new(IpcOwner::new(data.clone()));
+    let (addr, state, cancel) = start(owner.clone(), true).await;
+    let cookie = login(addr, &state).await;
+    let mut request = format!("ws://{addr}/ws").into_client_request().unwrap();
+    request
+        .headers_mut()
+        .insert("origin", format!("http://{addr}").parse().unwrap());
+    request
+        .headers_mut()
+        .insert("cookie", cookie.parse().unwrap());
+    let (ws, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+    let mut client = Client { ws, next: 0 };
+    next_t(&mut client.ws, "hello").await;
+    let created = owner
+        .call(
+            CoreCommand::ThreadCreate(ThreadCreateArgs {
+                agents: None,
+                connection: None,
+                cwd: Some(root.to_string_lossy().into_owned()),
+                model: None,
+                effort: None,
+                parent_thread_id: None,
+            }),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+    let thread = serde_json::to_value(created).unwrap()["result"]["thread_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let service_dir = root.join("tracker");
+    std::fs::create_dir_all(&service_dir).unwrap();
+    let (ready_addr, ready_rx) = {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        (listener.local_addr().unwrap(), listener)
+    };
+    std::fs::write(service_dir.join("service.py"), r#"import http.server, json, os, secrets, socket, socketserver, sys
+TOKEN = secrets.token_hex(16)
+class Handler(http.server.BaseHTTPRequestHandler):
+ def do_POST(self):
+  if self.headers.get('Authorization') != 'Bearer ' + TOKEN:
+   self.send_response(401); self.end_headers(); return
+  body = json.dumps({'issues': ['one']}).encode()
+  self.send_response(200); self.send_header('Content-Type', 'application/json'); self.end_headers(); self.wfile.write(body)
+# HTTPServer calls socket.getfqdn during bind; readiness must not depend on hostname resolution.
+s = socketserver.TCPServer(('127.0.0.1', 0), Handler)
+with open(os.environ['SHELLBOY_SERVICE_ENDPOINT_FILE'], 'w') as f: json.dump({'port': s.server_address[1], 'token': TOKEN}, f)
+with socket.create_connection(('127.0.0.1', int(sys.argv[1]))) as ready:
+ ready.sendall(b'ready')
+s.serve_forever()
+"#).unwrap();
+    let python = if cfg!(windows) { "python" } else { "python3" };
+    let service = owner
+        .call(
+            shellboy::protocol::Command::ServiceAdd(ServiceAddArgs {
+                thread_id: Some(thread.clone()),
+                name: Some("tracker".into()),
+                cwd: Some(service_dir.to_string_lossy().into_owned()),
+                description: None,
+                command: format!("{python} service.py {}", ready_addr.port()),
+            }),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+    assert!(service.ok, "Core accepted service.add: {service:?}");
+    let service_id = serde_json::to_value(service).unwrap()["result"]["service_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let mut app_names = Vec::new();
+    for title in ["Board", "Report"] {
+        let dir = root.join(title.to_lowercase());
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("index.html"), "<!doctype html><title>test</title>").unwrap();
+        let added = owner
+            .call(
+                shellboy::protocol::Command::ArtifactAdd(ArtifactAddArgs {
+                    thread_id: thread.clone(),
+                    uri: app_uri(&dir),
+                    title: title.into(),
+                    mime: None,
+                }),
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        assert!(added.ok, "Core accepted artifact.add: {added:?}");
+        let added = serde_json::to_value(added).unwrap();
+        app_names.push(added["result"]["artifact_id"].as_str().unwrap().to_owned());
+    }
+    let listing = state.apps.list(Some(&thread), None).await.unwrap();
+    for name in &app_names {
+        assert!(
+            listing["apps"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|app| app["name"] == name.as_str()),
+            "registered app {name} missing: {listing}"
+        );
+    }
+
+    let ready = tokio::time::timeout(Duration::from_secs(30), async {
+        let (mut stream, _) = ready_rx
+            .accept()
+            .await
+            .expect("accept service readiness signal");
+        let mut signal = [0; 5];
+        tokio::io::AsyncReadExt::read_exact(&mut stream, &mut signal)
+            .await
+            .expect("read service readiness signal");
+        signal
+    })
+    .await
+    .expect("service fixture bound its listener and published its endpoint");
+    assert_eq!(&ready, b"ready", "service readiness channel payload");
+
+    for name in &app_names {
+        let result = state
+            .apps
+            .call(
+                name,
+                "call",
+                json!({"service_name":"tracker","path":"/issues"}),
+            )
+            .await;
+        assert_eq!(result["ok"], true, "{name}: {result}");
+        assert_eq!(
+            result["result"]["body"]["issues"],
+            json!(["one"]),
+            "{name}: {result}"
+        );
+    }
+    let stopped = client
+        .call("service.stop", json!({"service_id":service_id}))
+        .await;
+    assert_eq!(
+        stopped["response"]["ok"], true,
+        "Core accepted service.stop: {stopped}"
+    );
+    for name in &app_names {
+        let result = state
+            .apps
+            .call(
+                name,
+                "call",
+                json!({"service_name":"tracker","path":"/issues"}),
+            )
+            .await;
+        assert_eq!(result["error"]["code"], "backend_down", "{name}: {result}");
+    }
+    drop(client);
+    cancel.cancel();
+    stop_owner(&bin, &data, serve).await;
     let _ = std::fs::remove_dir_all(&root);
 }

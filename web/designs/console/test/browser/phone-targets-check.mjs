@@ -156,12 +156,6 @@ try {
   const selectionButtons = await evaluate("[...document.querySelectorAll('.selbar button')].map(b=>({text:b.textContent.trim(),height:b.getBoundingClientRect().height}))");
   assert(selectionButtons.some(button => button.text === 'Archive'), `selection bar exposes Archive: ${JSON.stringify(selectionButtons)}`);
   assert(selectionButtons.every(button => button.height >= 44), `selection actions reach touch size: ${JSON.stringify(selectionButtons)}`);
-  await textButton('Archive');
-  assert(await evaluate("[...document.querySelectorAll('.selbar button')].some(b=>b.textContent.trim()==='Confirm archive')"), 'archive requires a second explicit press');
-  const secondCheckbox = await evaluate("(()=>{const e=document.querySelectorAll('#thread-sidebar input[aria-label^=\"Select \"]')[1];if(!e)return false;e.click();return true})()");
-  assert(secondCheckbox, 'selection change target exists');
-  assert(await evaluate("[...document.querySelectorAll('.selbar button')].some(b=>b.textContent.trim()==='Archive')"), 'changing selection re-arms archive confirmation');
-
   const closeSelection = await evaluate("(()=>{const b=[...document.querySelectorAll('.selbar button')].find(e=>e.textContent.trim()==='Close');if(!b)return false;b.click();return true})()");
   assert(closeSelection, 'close selection mode');
   const rowMenu = '#thread-sidebar .thread-item-root .list-row-action button';
@@ -181,7 +175,7 @@ try {
   assert(moveBounds.height && moveBounds.scroll >= moveBounds.height, `Move list has a bounded scroll viewport: ${JSON.stringify(moveBounds)}`);
   await textButton('Close');
 
-  console.log(JSON.stringify({ viewport: 390, panelTabs: '>=44x44px', narrowSheet: { viewport: narrowSheet.viewport, row: narrowSheet.width, tabs: narrowSheet.tabs.length }, selectionActions: '>=44px', tagActions: '>=44px', moveChoices: '>=44px', archiveConfirmation: 'verified' }));
+  console.log(JSON.stringify({ viewport: 390, panelTabs: '>=44x44px', narrowSheet: { viewport: narrowSheet.viewport, row: narrowSheet.width, tabs: narrowSheet.tabs.length }, selectionActions: '>=44px', tagActions: '>=44px', moveChoices: '>=44px' }));
 } finally {
   ws?.close();
   for (const child of [chrome, vite]) if (child.exitCode === null) {

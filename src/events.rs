@@ -167,7 +167,7 @@ pub async fn run_with_guide<O: Owner>(
         };
         connected_now = true;
         last_instance = instance;
-        cursor = Some(result.cursor);
+        cursor = Some(result.change_cursor);
         more = result.more;
         let reset = matches!(
             result.status,
