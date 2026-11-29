@@ -1794,7 +1794,7 @@ describe("Apps", () => {
     expect(frame(el).getAttribute("sandbox")).not.toContain("allow-same-origin");
     expect([...el.querySelectorAll(".apptab a")].map(text)).toEqual(["Board"]);
     expect(text(el.querySelector(".apptabs-all")!)).toBe("All apps");
-    expect([...el.querySelectorAll("button")].some(button => text(button) === "Reload")).toBe(true);
+    expect([...el.querySelectorAll(".apps-toolbar button")].some(button => text(button) === "Reload")).toBe(true);
     const before = frame(el);
     await act(async () => {
       model.applyRoute({ view: "inbox" });
