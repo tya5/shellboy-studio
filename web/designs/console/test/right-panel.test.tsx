@@ -252,11 +252,17 @@ describe('right panel purpose',()=>{
    expect(status() ?? '').toContain(t('work.stale'));
    expect(detail()?.textContent).toContain('./scripts/project-notes');
    expect(detail()?.textContent).toContain('500 ms');
-   await pump(()=>f.t.ownerError(f.t.calls('context.list').at(-1)!.id,'internal','Replacement failed'));
+   await pump(()=>f.t.okRaw(f.t.calls('context.list').at(-1)!.id, {thread_id:'child',items:[{name:'Wrong Thread command',command:'wrong',timeout_ms:500}],next_cursor:null}));
    expect(status() ?? '').toContain(t('work.stale'));
-   expect(status() ?? '').toContain('Replacement failed');
+   expect(status() ?? '').toContain(t('activity.listReadFailed'));
    expect(detail()?.textContent).toContain('./scripts/project-notes');
    expect(detail()?.textContent).toContain('500 ms');
+   await pump(()=>panel().querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
+   expect(group().textContent).toContain(t('activity.listReadFailed'));
+   expect(group().textContent).not.toContain('different Thread');
+   expect(group().textContent).not.toContain('Wrong Thread command');
+   expect(group().textContent).not.toContain(t('contextCommands.empty'));
+   await pump(()=>opener.click());
    f.t.onCall=onCall;
    definitions=[definitions[0]!,{name:'Project notes',command:'./scripts/updated-notes',timeout_ms:750}];
    await pump(()=>f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false}));
@@ -305,7 +311,7 @@ describe('right panel purpose',()=>{
     expect(group().textContent).toContain('Saved notes');
     await pump(hint);
     await pump(() => f.t.ownerError(nextRead().id, 'internal', 'List failed'));
-    expect(status()).toContain('List failed');
+    expect(status()).toContain(t('activity.listReadFailed'));
     await pump(hint);
     expect(status()).toContain(t('work.stale'));
     expect(group().textContent).toContain('Saved notes');
@@ -315,7 +321,7 @@ describe('right panel purpose',()=>{
     await pump(() => more.click());
     expect(status()).toBe(t('common.loading'));
     await pump(() => f.t.ownerError(nextRead().id, 'internal', 'Page failed'));
-    expect(status()).toContain('Page failed');
+    expect(status()).toContain(t('activity.listReadFailed'));
     expect(group().textContent).not.toContain(t('contextCommands.empty'));
     await pump(() => more.click());
    }
@@ -386,7 +392,7 @@ describe('right panel purpose',()=>{
   try {
    const answer=f.db.answer.bind(f.db);
    await act(async()=>{await settle(f.t,f.db);});
-   expect(statuses()).toEqual(commands.map(()=>t('schedule.readFailed')));
+   expect(statuses()).toEqual(commands.map(()=>t('activity.listReadFailed')));
    await act(async()=>{
     void f.model.handle.peek()!.refresh();
     for(let i=0;i<10;i++) {

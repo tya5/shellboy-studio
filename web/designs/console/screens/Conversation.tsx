@@ -712,7 +712,7 @@ function panelOperationError(model: AppModel, id: string): string | undefined {
 function contextCommandReadStatus(model: AppModel) {
   const t = model.t.value;
   const state = model.contextCommands.state.value;
-  const error = state.error ? t("common.readError", { message: state.error.message })
+  const error = state.error ? t("activity.listReadFailed")
     : model.data.owner.value.state !== "connected" ? t("contextCommands.listUnavailable") : undefined;
   const freshnessStatus = [state.stale ? t("work.stale") : undefined, error].filter(Boolean).join(" ");
   return { state, error, freshnessStatus };
