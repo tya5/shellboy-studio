@@ -147,7 +147,8 @@ it("links a held own message to the exact Activity shell and clears the line aft
     const back = sheet.querySelector<HTMLButtonElement>('button[aria-label="Back to Activity"]')!;
     expect(document.activeElement).toBe(sheet.querySelector('button[aria-label="Close"]'));
     await act(async () => { back.click(); await settle(f.t, f.db); });
-    const target = [...sheet.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent?.includes('cargo build'))!;
+    const activityShell = () => [...sheet.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent?.includes('cargo build'));
+    const target = activityShell()!;
     expect(document.activeElement).toBe(target);
     const action = [...target.parentElement!.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent?.trim() === f.model.t.value('action.shellBackground'))!;
     await act(async () => { action.click(); await flush(8); await settle(f.t, f.db); });
@@ -167,10 +168,9 @@ it("links a held own message to the exact Activity shell and clears the line aft
     expect(pending().textContent).not.toContain("Waiting for the shell to finish");
     f.t.onCall = undefined;
     await confirmBackground(f);
-    const backgroundRow = () => sheet.querySelector('[data-panel-row-id="exec-fg"]')?.textContent;
-    expect(backgroundRow()).toContain('Background');
+    expect(activityShell()?.textContent).toContain('Background');
     await act(async () => { f.t.ok(delayed!.id, delayed!.result); await settle(f.t, f.db); });
     expect([...pending().querySelectorAll('button')].some(button => button.textContent === "Open shell in Activity")).toBe(false);
-    expect(backgroundRow()).toContain('Background');
+    expect(activityShell()?.textContent).toContain('Background');
   } finally { f.model.dispose(); f.data.stop(); }
 });
