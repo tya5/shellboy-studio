@@ -353,9 +353,9 @@ export function SavedWindowContent({ model, snapshot, openThreadSettings }: { mo
 function useStepDuration(model: AppModel, step: Step | undefined, visible: boolean) {
   const fixed = step?.durationMs;
   const start = fixed === undefined && step?.status === "running" ? parseTime(step.startedAt) : undefined;
-  return useClockText(visible && start !== undefined ? model.now : undefined,
-    now => fixed !== undefined ? formatDuration(fixed) : visible && start !== undefined ? formatDuration(now - start) : undefined,
-    [visible, fixed, start]);
+  const elapsed = useClockText(visible && start !== undefined ? model.now : undefined,
+    now => start === undefined ? undefined : formatDuration(now - start), [visible, start]);
+  return fixed === undefined ? elapsed : formatDuration(fixed);
 }
 
 const exitText = (s: Step): string | undefined => (typeof s.exitCode === "number" ? `exit ${s.exitCode}` : undefined);
