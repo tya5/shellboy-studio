@@ -723,7 +723,7 @@ describe('right panel purpose',()=>{
    expect(detail.querySelector('textarea')).not.toBeNull();
    const links=[...detail.querySelectorAll<HTMLAnchorElement>('a')];
    expect(links.find(a=>a.textContent?.trim()==='Child review Thread')?.getAttribute('href')).toBe('#/conversation/child');
-   expect(links.find(a=>a.textContent?.trim()==='Improve history search')?.getAttribute('href')).toBe('#/conversation/lead');
+   expect(links.find(a=>a.textContent?.trim()==='t-lead')?.getAttribute('href')).toBe('#/conversation/lead');
    await act(async()=>sheet.querySelector<HTMLButtonElement>('.work-sheet-head button')!.click());
    expect(f.host.querySelector('dialog[open]')).toBeNull();
    expect(document.activeElement).toBe(f.host.querySelector('.phone-panel-footer .shell-toggle-panel'));
@@ -765,13 +765,13 @@ describe('right panel purpose',()=>{
 
    const partyLink=(detail:HTMLElement,name:string)=>[...detail.querySelectorAll<HTMLAnchorElement>('a')].find(link=>link.textContent?.trim()===name);
    expect(partyLink(owed,'Child review Thread')?.getAttribute('href')).toBe('#/conversation/child');
-   expect(partyLink(owed,'Improve history search')?.getAttribute('href')).toBe('#/conversation/lead');
+   expect(partyLink(owed,'t-lead')?.getAttribute('href')).toBe('#/conversation/lead');
    const {panel:asked}=await open(t('panel.tab.awaiting_reply'),t('panel.heading.awaiting_reply'),'Need an answer from this conversation');
    expect(asked.textContent).toContain('Need an answer from this conversation');
    expect(asked.textContent).toContain('出した依頼');
    expect(asked.querySelector('[role=img][aria-label="あなた待ち"]')).not.toBeNull();
    expect(partyLink(asked,'あなた')).toBeUndefined();
-   expect(partyLink(asked,'Improve history search')?.getAttribute('href')).toBe('#/conversation/lead');
+   expect(partyLink(asked,'t-lead')?.getAttribute('href')).toBe('#/conversation/lead');
    const {panel:sentThread}=await open(t('panel.tab.awaiting_reply'),t('panel.heading.awaiting_reply'),'Waiting for the remote Thread');
    expect(sentThread.textContent).toContain(`${t('inbox.to')} Remote review Thread`);
    expect(partyLink(sentThread,'Remote review Thread')?.getAttribute('href')).toBe('#/conversation/remote');
