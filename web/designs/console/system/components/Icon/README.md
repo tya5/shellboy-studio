@@ -39,7 +39,7 @@ The module-private glyph registry stores factories, not SVG VNodes. Invoke a fac
 | `nav.settings` | Navigate to Settings from the More menu. | Lucide `settings` (`icons/settings.svg`) |
 | `nav.openThreadList` | Open the phone Thread-list drawer. | Lucide `menu` (`icons/menu.svg`) |
 | `nav.more` | Open the phone More navigation menu. | Lucide `menu` (`icons/menu.svg`) |
-| `panel.back` | Return from panel detail to its tab list. | `arrow-left` |
+| `panel.back` | Return from panel detail to its tab list. | Lucide `arrowLeft` (`icons/arrow-left.svg`) |
 | `panel.work` | Open conversation activity. | Lucide `squareTerminal` (`icons/square-terminal.svg`) |
 | `panel.reply_needed` | Identify a request this Thread should answer. | Lucide `reply` (`icons/reply.svg`) |
 | `panel.awaiting_reply` | Identify a request awaiting another recipient. | Lucide `hourglass` (`icons/hourglass.svg`) |
@@ -171,8 +171,7 @@ Lucide symbols are inline SVG paths from the official `lucide-icons/lucide` repo
 | `tree` | Lucide `network` (`icons/network.svg`) |
 | `tag` | Lucide `tag` (`icons/tag.svg`) |
 | `arrow` | Lucide `arrowRight` (`icons/arrow-right.svg`) |
-| `arrow-left` | Existing inline Lucide-style arrow-left |
-| `arrow-right` | Existing inline Lucide-style arrow-right |
+| `arrow-left` | Lucide `arrowLeft` (`icons/arrow-left.svg`) |
 | `clock` | Lucide `clock` (`icons/clock.svg`) |
 | `square` | Lucide `square` (`icons/square.svg`), filled for Stop |
 | `retry` | Lucide `refreshCw` (`icons/refresh-cw.svg`) |
