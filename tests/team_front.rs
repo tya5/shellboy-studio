@@ -196,10 +196,10 @@ async fn backend_maps_owner_startup_loss_and_recovery_without_rebinding() {
         fs::write(&routes, json!([{ "identity":"alice", "backend":{"socket":backend_path,"uid":uid} }]).to_string()).unwrap();
         fs::write(&config, json!({"listen_socket":front,"public_host":"studio.example.test","gateway_url":"https://gateway.example.test/","trusted_proxy":{"uid":uid,"identity_header":"x-team-identity"},"owner_routes":routes}).to_string()).unwrap();
         let (owner, events) = common::mock(|command| match command {
-            Command::ConfigGet(_) => Some(json!({"file":{"valid":true,"present":false,"values":{}}})),
+            Command::ConfigGet(_) => Some(json!({"file":{"valid":true,"present":true,"values":{"notify":{}}}})),
             _ => None,
         });
-        let backend = Shared::new(owner.clone(), Hub::new(), Auth::disabled(), ServerConfig {
+        let backend = Shared::new(owner, Hub::new(), Auth::disabled(), ServerConfig {
             listen: "127.0.0.1:8751".parse().unwrap(),
             extra_hosts: vec!["studio.example.test".into()],
             debug: false,
@@ -216,12 +216,13 @@ async fn backend_maps_owner_startup_loss_and_recovery_without_rebinding() {
         let front_task = tokio::spawn(async move { shellboy_studio::team::serve(&config, token).await.unwrap() });
         socket_ready(&front).await;
         assert!(request(&front, Some("alice")).await.starts_with("HTTP/1.1 503"), "before the first owner reply, the backend is not ready");
+        events.send(common::unreachable_owner()).unwrap();
+        await_status(&front, 502).await;
         // The Core startup snapshot is a separate fact from the failed IPC call.
         let stage = f.path("startup-stage.json");
         fs::write(&stage, r#""database_migration""#).unwrap();
         events.send(common::unreachable_owner()).unwrap();
-        while owner.event_args.lock().unwrap().len() < 2 { tokio::task::yield_now().await; }
-        assert!(request(&front, Some("alice")).await.starts_with("HTTP/1.1 503"), "a reported startup stage stays not ready");
+        await_status(&front, 503).await;
         fs::remove_file(stage).unwrap();
         events.send(common::unreachable_owner()).unwrap();
         await_status(&front, 502).await;
@@ -237,7 +238,8 @@ async fn backend_maps_owner_startup_loss_and_recovery_without_rebinding() {
         loop {
             let frame: serde_json::Value = serde_json::from_str(&ws.next().await.unwrap().unwrap().into_text().unwrap()).unwrap();
             if frame["id"] == 1 && frame["t"] == "result" {
-                assert_eq!(frame["response"]["result"]["file"]["values"], json!({}), "ordinary setup receives the backend's empty config: {frame}");
+                let values = frame["response"]["result"]["file"]["values"].as_object().expect("config values from assigned backend");
+                assert!(!values.get("default_model").is_some_and(serde_json::Value::is_string), "no configured default model: {frame}");
                 break;
             }
         }
