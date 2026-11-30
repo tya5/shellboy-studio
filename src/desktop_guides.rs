@@ -78,18 +78,7 @@ async fn write(owner: &impl Owner, guides: &Guides<'_>) {
         ));
     }
     #[cfg(feature = "next-shellboy")]
-    match tokio::time::timeout(
-        std::time::Duration::from_secs(10),
-        crate::guide_preference::register(owner, guides.config, guides.data),
-    )
-    .await
-    {
-        Ok(Ok(())) => {}
-        Ok(Err(error)) => {
-            crate::diagnostics::line(&format!("shellboy-studio: guide registration: {error}"))
-        }
-        Err(_) => crate::diagnostics::line("shellboy-studio: guide registration timed out"),
-    }
+    crate::guide_preference::register_with_diagnostics(owner, guides.config, guides.data).await;
 }
 
 // Reads must come from the selected instance; mutations use the epoch from that
