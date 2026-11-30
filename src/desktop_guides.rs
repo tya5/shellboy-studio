@@ -1,10 +1,7 @@
 //! One desktop worker owns source and pointer writes, independently of owner observations.
 use crate::{hub::Hub, owner::Owner};
 use serde_json::{Value, json};
-use shellboy::{
-    control::mint_operation_id,
-    protocol::{ApiError, Command, ErrorCode, Origin, Response},
-};
+use shellboy::protocol::{ApiError, Command, ErrorCode, Origin, Response};
 use std::{path::Path, sync::Arc};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
@@ -12,7 +9,6 @@ use tokio_util::sync::CancellationToken;
 #[derive(Clone, PartialEq)]
 pub struct OwnerIdentity {
     pub instance_id: String,
-    pub operation_epoch: String,
 }
 
 pub struct Guides<'a> {
@@ -76,8 +72,7 @@ async fn write(owner: &impl Owner, guides: &Guides<'_>) -> Vec<String> {
     failures
 }
 
-// Reads must come from the selected instance; mutations use the epoch from that
-// instance's Welcome so Core refuses them before applying on a replacement.
+// Core checks the selected instance and chooses the epoch on the write connection.
 struct Selected<O> {
     owner: Arc<O>,
     current: OwnerIdentity,
@@ -93,11 +88,7 @@ impl<O: Owner> Owner for Selected<O> {
         match command {
             Command::DocsSourceAdd(_) | Command::ConfigSet(_) => {
                 self.owner
-                    .call(
-                        command,
-                        Some(mint_operation_id(&self.current.operation_epoch)),
-                        origin,
-                    )
+                    .call_selected(&self.current.instance_id, command, None)
                     .await
             }
             _ => {
@@ -119,11 +110,11 @@ impl<O: Owner> Owner for Selected<O> {
     async fn call_announcing(
         &self,
         command: Command,
-        origin: Option<Origin>,
+        _: Option<Origin>,
         announce: &mut (dyn FnMut(&str) + Send),
     ) -> Result<Response<Value>, ApiError> {
-        let id = mint_operation_id(&self.current.operation_epoch);
-        announce(&id);
-        self.owner.call(command, Some(id), origin).await
+        self.owner
+            .call_selected(&self.current.instance_id, command, Some(announce))
+            .await
     }
 }

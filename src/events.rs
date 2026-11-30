@@ -203,7 +203,6 @@ pub async fn run_with_guide<O: Owner>(
         if let ObserverMode::Desktop { publish, .. } = &mode {
             let identity = crate::desktop_guides::OwnerIdentity {
                 instance_id: welcome.instance_id,
-                operation_epoch: welcome.operation_epoch,
             };
             publish.send_if_modified(|current| {
                 if current.as_ref() == Some(&identity) {

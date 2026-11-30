@@ -44,6 +44,21 @@ pub trait Owner: Send + Sync + 'static {
         }
     }
 
+    fn call_selected(
+        &self,
+        instance: &str,
+        command: Command,
+        announce: Option<&mut (dyn FnMut(&str) + Send)>,
+    ) -> impl Future<Output = Result<Response<Value>, ApiError>> + Send {
+        async move {
+            let _ = (instance, command, announce);
+            Err(ApiError::new(
+                shellboy::protocol::ErrorCode::InvalidState,
+                "owner does not support selected writes",
+            ))
+        }
+    }
+
     /// One request on one owner connection. Dropping the future closes the connection,
     /// which cancels a read on the owner side.
     fn call(
@@ -86,6 +101,15 @@ impl Owner for IpcOwner {
         origin: Option<Origin>,
     ) -> Result<(ipc::Welcome, Response<Value>), ApiError> {
         ipc::call_with_welcome(&self.data_dir, command, operation_id, origin).await
+    }
+
+    async fn call_selected(
+        &self,
+        instance: &str,
+        command: Command,
+        announce: Option<&mut (dyn FnMut(&str) + Send)>,
+    ) -> Result<Response<Value>, ApiError> {
+        ipc::call_selected(&self.data_dir, instance, command, None, announce).await
     }
 
     async fn call_announcing(

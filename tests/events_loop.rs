@@ -645,9 +645,23 @@ async fn desktop_reconciles_each_owner_without_blocking_replacement_hints() {
             ))
         }
 
-        async fn call(&self, command: Command, id: Option<String>, _: Option<Origin>) -> Reply {
+        async fn call(&self, _: Command, _: Option<String>, _: Option<Origin>) -> Reply {
+            panic!("desktop guide writes must be selected")
+        }
+
+        async fn call_selected(
+            &self,
+            selected: &str,
+            command: Command,
+            announce: Option<&mut (dyn FnMut(&str) + Send)>,
+        ) -> Reply {
             let instance = self.current.lock().unwrap().clone();
-            assert!(id.unwrap().starts_with(&format!("{instance}.0:")));
+            if selected != instance {
+                return Err(ApiError::new(ErrorCode::ProtocolMismatch, "owner changed"));
+            }
+            if let Some(announce) = announce {
+                announce(&format!("{instance}.1:test"));
+            }
             match command {
                 Command::ConfigSet(args) => {
                     assert_eq!(args.expected_hash.as_deref(), Some(instance.as_str()));
