@@ -155,6 +155,40 @@ describe("the flow", () => {
     expect(s.saveState.value).toMatchObject({ kind: "saved", usesStoredKey: true });
   });
 
+  it.each([true, false])("settles an earlier visit's owner writes without taking the new draft (ok: %s)", async ok => {
+    const m = await ready();
+    const s = m.model.setup;
+    s.choose("openai");
+    await settle(m.t, m.db);
+    s.setKeyDraft(KEY);
+    await run(m, s.runTest());
+    s.setModel("model-b");
+    let write: number | undefined;
+    m.t.onCall = call => {
+      if (call.command === "config.set") { write = call.id; m.db.answered.add(call.id); }
+    };
+    const oldSave = s.save();
+    await settle(m.t, m.db);
+    expect(write).toBeDefined();
+    m.model.navigate({ view: "settings" });
+    expect(s.saveState.value.kind).toBe("idle");
+    m.model.navigate({ view: "setup" });
+    s.choose("openai");
+    await settle(m.t, m.db);
+    s.setKeyDraft("synthetic-new-visit-key");
+    await run(m, s.runTest());
+    s.setModel("model-a");
+    const probe = s.probe.value;
+    if (ok) m.t.ok(write!, { written: true, restart_required: true, changes: [] });
+    else m.t.ownerError(write!, "invalid_state", "synthetic config refusal");
+    await run(m, oldSave);
+    expect(wire(m.t, "credentials.set")).toEqual(ok ? [{ connection: "openai", value: KEY }] : []);
+    expect(s.saveState.value.kind).toBe("idle");
+    expect(s.probe.value).toEqual(probe);
+    expect(s.keyHeld.value).toBe(true);
+    expect(s.model.value).toBe("model-a");
+  });
+
   it("offers the owner's variable once and saves without storing a key", async () => {
     const m = await ready({ env: ["ANTHROPIC_API_KEY"] });
     const { t } = m;

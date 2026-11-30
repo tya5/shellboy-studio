@@ -125,6 +125,7 @@ export class ConnectionSetup {
   private keyStored = false;
   private cancel = new Cancel();
   private seq = 0;
+  private visit = 0;
 
   constructor(private readonly ops: Operations) {
     this.needed = computed(() => {
@@ -375,6 +376,11 @@ export class ConnectionSetup {
     const s = this.service.peek();
     const p = this.probe.peek();
     if (!s || p.state !== "ready" || !this.canSave.peek()) return;
+    const visit = this.visit;
+    // Admitted writes can finish after navigation; only their own visit may publish UI results.
+    const fail = (message: string, keyStored: boolean) => {
+      if (visit === this.visit) this.saveState.value = { kind: "failed", message, keyStored };
+    };
     const name = this.connectionName.peek();
     const model = this.model.peek().trim();
     const replaced = this.replaces.peek();
@@ -405,7 +411,7 @@ export class ConnectionSetup {
     for (let attempt = 0; attempt < 2; attempt++) {
       const read = await this.ops.configGet();
       if (!read.ok) {
-        this.saveState.value = { kind: "failed", message: errText(read.error), keyStored: usesStoredKey };
+        fail(errText(read.error), usesStoredKey);
         return;
       }
       const facts = readConfigFacts(read.value);
@@ -414,18 +420,19 @@ export class ConnectionSetup {
       if (result.ok || result.error.kind !== "owner" || result.error.code !== "operation_conflict") break;
     }
     if (!result || !result.ok) {
-      this.saveState.value = { kind: "failed", message: result ? errText(result.error) : "", keyStored: usesStoredKey };
+      fail(result ? errText(result.error) : "", usesStoredKey);
       return;
     }
     if (!useEnv && key !== "" && !usesStoredKey) {
       const stored = await this.ops.credentialsSet(name, key);
       if (!stored.ok) {
-        this.saveState.value = { kind: "failed", message: errText(stored.error), keyStored: false };
+        fail(errText(stored.error), false);
         return;
       }
       usesStoredKey = true;
       keyPath = stored.value.credentials_path;
     }
+    if (visit !== this.visit) return;
     const restart = result.value.restart_required;
     // The key has done its work: nothing holds it any more.
     this.wipeKey();
@@ -447,6 +454,7 @@ export class ConnectionSetup {
 
   /** Leaving the screen drops every in-flight read and every held key. */
   leave(): void {
+    this.visit++;
     this.cancel.cancel();
     this.cancel = new Cancel();
     this.seq++;

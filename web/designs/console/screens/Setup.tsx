@@ -117,7 +117,7 @@ export function Setup({ context }: { context: DesignContext }) {
         <Field as="select" label={t("setup.svc.label")} value={service?.id ?? ""} onSelectChange={(id) => {
           const preset = SERVICES.find((entry) => entry.id === id);
           if (preset) { setFilter(""); s.choose(preset.id); }
-        }} options={[{ value: "", label: t("setup.svc.choose"), disabled: true }, ...SERVICES.map((p) => ({ value: p.id, label: p.label[lang] }))]} help={service ? t(`setup.svc.${service.id}` as MessageKey) : undefined} disabled={save.kind === "saving"} />
+        }} options={[{ value: "", label: t("setup.svc.choose"), disabled: true }, ...SERVICES.map((p) => ({ value: p.id, label: p.label[lang] }))]} help={service ? t(`setup.svc.${service.id}` as MessageKey) : undefined} />
         {service ? <>
           {service.askUrl || s.editing.value ? <Field label={t("setup.url.label")} class="mono" placeholder="https://" autoComplete="off" spellcheck={false} value={s.baseUrl.value} onInput={(e) => s.setBaseUrl(e.currentTarget.value)} help={t(service.id === "local" ? "setup.url.local" : service.id === "litellm" ? "setup.url.litellm" : "setup.url.other")} /> : <KeyValue rows={[{ key: t("setup.url.fixed"), value: service.baseUrl, mono: true }]} />}
           {service.askDialect || s.editing.value ? <ButtonGroup label={t("setup.dialect.label")}>{DIALECTS.map((d) => <Button key={d} aria-pressed={s.api.value === d} onClick={() => s.setApi(d)}>{t(`setup.dialect.${d}` as MessageKey)}</Button>)}</ButtonGroup> : null}
@@ -132,7 +132,7 @@ export function Setup({ context }: { context: DesignContext }) {
             </> : null}
           </> : null}
           <p class="muted caption">{t("setup.test.sub")}</p>
-          <div class="setup-actions"><Button variant="primary" disabled={!s.canTest.value || save.kind === "saving"} onClick={() => void s.runTest()}>{test.kind === "testing" ? t("setup.test.running") : t("setup.test.run")}</Button>{model.setup.needed.value && !saving ? <a class="nav-link" href={formatRoute({ view: "conversation" })}>{t("setup.later")}</a> : null}</div>
+          <div class="setup-actions"><Button variant="primary" disabled={!s.canTest.value} onClick={() => void s.runTest()}>{test.kind === "testing" ? t("setup.test.running") : t("setup.test.run")}</Button>{model.setup.needed.value && !saving ? <a class="nav-link" href={formatRoute({ view: "conversation" })}>{t("setup.later")}</a> : null}</div>
           {manualModel ? <Notice tone="wait">{t("setup.model.catalogMissing", { status: test.kind === "failed" ? test.status ?? "" : "" })}</Notice> : <TestResult t={t} state={test} />}
           {service.listSkipsKey && test.kind === "ok" ? <div class="muted caption">{t("setup.test.listSkipsKey")}</div> : null}
           {test.kind === "ok" || manualModel ? <>
