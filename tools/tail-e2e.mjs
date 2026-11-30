@@ -1,29 +1,20 @@
 // Production browser witness for the exact Core/Studio pair. Invoked by tail-e2e.py.
 import assert from 'node:assert/strict';
-import { execFile, spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { performance } from 'node:perf_hooks';
+import { launchChrome } from './chrome-pipe.mjs';
 
 const runFile = promisify(execFile);
 const [profile, control, chromeBin, core, scratch] = process.argv.slice(2);
 const origin = await readFile('/dev/stdin', 'utf8');
-const browser = spawn(chromeBin, [
-  '--headless', '--window-size=1440,960', '--lang=en-US', '--no-first-run', '--no-default-browser-check',
-  '--disable-background-networking', '--disable-extensions', '--no-proxy-server',
-  '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank',
-], { stdio: 'ignore' });
-let browserError;
-browser.on('error', (error) => { browserError = error; });
-let socket;
-
 async function waitFor(label, observe) {
   const deadline = Date.now() + 15_000;
   do {
-    if (browserError) throw browserError;
-    if (browser.exitCode !== null) throw new Error(`Chrome exited (${browser.exitCode})`);
+    browser.check();
     const result = await observe();
     if (result) return result;
     await delay(50); // Wait only on observable UI or fixture state, never to advance a scenario.
@@ -31,56 +22,43 @@ async function waitFor(label, observe) {
   throw new Error(`Timed out: ${label}`);
 }
 
-try {
-  const port = await waitFor('Chrome DevTools port', async () => {
-    const ready = await readFile(join(profile, 'DevToolsActivePort'), 'utf8').catch(error => {
-      if (error.code !== 'ENOENT') throw error;
-    });
-    return ready?.split('\n')[0];
-  });
-  const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(5000) })).json();
-  socket = new WebSocket(targets.find(target => target.type === 'page').webSocketDebuggerUrl);
-  await once(socket, 'open', { signal: AbortSignal.timeout(5000) });
-  const pending = new Map();
-  let next = 0;
-  let admission;
-  let replacing;
-  let ownerReady = false;
-  let thread;
-  socket.addEventListener('message', ({ data }) => {
-    const response = JSON.parse(data);
-    pending.get(response.id)?.(response);
-    if (replacing && response.method === 'Network.webSocketClosed' && response.params.requestId === replacing.previous) {
-      replacing.closed = true;
-    }
-    if (!['Network.webSocketFrameSent', 'Network.webSocketFrameReceived'].includes(response.method)) return;
-    const { requestId, response: frame } = response.params;
-    if (frame.opcode !== 1) return;
-    const message = JSON.parse(frame.payloadData);
-    if (response.method === 'Network.webSocketFrameReceived') {
-      if (message.t === 'hello' || message.t === 'owner') ownerReady = message.owner?.state === 'connected';
-      if (replacing?.closed && requestId !== replacing.previous && message.t === 'hello') replacing.hello = true;
-    }
-    if (!admission) return;
-    if (response.method === 'Network.webSocketFrameSent' && message.t === 'call'
-        && message.command === 'message.send' && message.args?.text === admission.text) {
-      admission.call = { requestId, id: message.id, thread: message.args.thread_id };
-    } else if (response.method === 'Network.webSocketFrameReceived' && message.t === 'result'
-        && admission.call?.requestId === requestId && admission.call.id === message.id) {
-      admission.reply = message;
-    }
-  });
-  async function call(method, params = {}) {
-    const id = ++next;
-    try {
-      const response = await Promise.race([
-        new Promise(resolve => { pending.set(id, resolve); socket.send(JSON.stringify({ id, method, params })); }),
-        delay(5000, null, { ref: false }),
-      ]);
-      if (!response || response.error) throw new Error(`${method}: ${response?.error.message ?? 'no DevTools response'}`);
-      return response.result;
-    } finally { pending.delete(id); }
+let admission;
+let replacing;
+let ownerReady = false;
+let thread;
+let sessionId;
+const browser = launchChrome(chromeBin, profile, response => {
+  if (response.sessionId !== sessionId || !sessionId) return;
+  if (replacing && response.method === 'Network.webSocketClosed' && response.params.requestId === replacing.previous) {
+    replacing.closed = true;
   }
+  if (!['Network.webSocketFrameSent', 'Network.webSocketFrameReceived'].includes(response.method)) return;
+  const { requestId, response: frame } = response.params;
+  if (frame.opcode !== 1) return;
+  const message = JSON.parse(frame.payloadData);
+  if (response.method === 'Network.webSocketFrameReceived') {
+    if (message.t === 'hello' || message.t === 'owner') ownerReady = message.owner?.state === 'connected';
+    if (replacing?.closed && requestId !== replacing.previous && message.t === 'hello') replacing.hello = true;
+  }
+  if (!admission) return;
+  if (response.method === 'Network.webSocketFrameSent' && message.t === 'call'
+      && message.command === 'message.send' && message.args?.text === admission.text) {
+    admission.call = { requestId, id: message.id, thread: message.args.thread_id };
+  } else if (response.method === 'Network.webSocketFrameReceived' && message.t === 'result'
+      && admission.call?.requestId === requestId && admission.call.id === message.id) {
+    admission.reply = message;
+  }
+});
+
+let atFailure;
+try {
+  // One startup watchdog covers both commands; no discovery poll or retry.
+  const deadline = performance.now() + 15_000;
+  const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' }, undefined, 15_000);
+  const remaining = deadline - performance.now();
+  if (remaining <= 0) throw new Error('Chrome DevTools startup watchdog');
+  ({ sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true }, undefined, remaining));
+  const call = (method, params = {}) => browser.call(method, params, sessionId);
   async function evaluate(fn, ...args) {
     const response = await call('Runtime.evaluate', {
       expression: `(${fn})(...${JSON.stringify(args)})`, returnByValue: true,
@@ -254,14 +232,14 @@ try {
     } catch (error) { failures.push(`${scenario}: ${error.message}`); }
   }
   assert.equal(failures.length, 0, failures.join('\n'));
+} catch (error) {
+  atFailure = browser.status();
+  throw error;
 } finally {
-  socket?.close();
-  if (browser.pid && browser.exitCode === null && browser.signalCode === null) {
-    const exited = once(browser, 'exit');
-    browser.kill();
-    if (!await Promise.race([exited, delay(3000, null, { ref: false })])) {
-      browser.kill('SIGKILL');
-      await exited;
-    }
+  await browser.close();
+  if (atFailure !== undefined) {
+    const fragment = origin.slice(origin.indexOf('#') + 1);
+    const tail = browser.stderrTail();
+    console.error(`Chrome exit status: ${browser.status()} (when failure was detected: ${atFailure})\nChrome stderr tail:\n${(origin.includes('#') && fragment ? tail.replaceAll(fragment, '[redacted]') : tail) || '(empty)'}`);
   }
 }
