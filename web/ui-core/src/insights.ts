@@ -575,11 +575,12 @@ export class Insights {
   }
 
   /** Owner identity scopes the optional bucket drill-down; list hints do not refresh Analytics. */
-  observePeriodOwner(instanceId: string): void {
-    if (this.ownerScope.peek() === instanceId) return;
+  observePeriodOwner(instanceId: string | null): void {
+    const scope = instanceId ?? undefined;
+    if (this.ownerScope.peek() === scope) return;
     this.lastSection = undefined;
     this.rolling.clearSelection();
-    this.ownerScope.value = instanceId;
+    this.ownerScope.value = scope;
   }
 
   selectBucketThreads(key: string): void {
