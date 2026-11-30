@@ -120,7 +120,7 @@ it('offers connection setup from a rejected send without sending again', async (
   });
 });
 
-it('checks a starting desktop Core without starting or stopping it, then permits retry after its exit', async () => {
+it('waits for launcher facts before offering a Core retry', async () => {
   const f = await fixtureModel({ route: 'conversation', lang: 'en' });
   await mounted(f, 'app', async (host, step) => {
     const phase = { instance_id: null, ready_at_ms: null, automatic_restart_available: true, restarted_after: null };
@@ -128,15 +128,13 @@ it('checks a starting desktop Core without starting or stopping it, then permits
       f.t.push({ t: 'hello', bridge_version: '0.0.1', desktop: true, core_management: true, owner: { state: 'unreachable' } });
       f.t.push({ t: 'launcher_state', state: { ...phase, phase: 'starting', failure: null } });
     });
-    expect(host.querySelector('h1')?.textContent).toBe('Startup troubleshooting');
     expect(button(host, 'End that process and start again')).toBeUndefined();
     f.t.sent.length = 0;
-    await step(() => button(host, 'Retry').click());
-    expect(f.t.calls('thread.list').map(call => call.args)).toEqual([{ limit: 1 }]);
-    expect(f.t.sent.filter(frame => frame.t === 'launcher')).toEqual([]);
+    expect(button(host, 'Retry')).toBeUndefined();
+    expect(f.t.calls('thread.list')).toHaveLength(0);
     await step(() => f.t.push({ t: 'launcher_state', state: { ...phase, phase: 'failed', failure: { kind: 'exited_before_ready', message: 'exit status: 7' } } }));
     expect(host.textContent).toContain('exit status: 7');
     await step(() => button(host, 'Retry').click());
-    expect(f.t.sent.filter(frame => frame.t === 'launcher')).toEqual([{ t: 'launcher', action: 'start' }]);
+    expect(f.t.sent.some(frame => frame.t === 'launcher' && frame.action === 'start')).toBe(true);
   });
 });

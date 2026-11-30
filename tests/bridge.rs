@@ -1126,7 +1126,7 @@ async fn ordinary_bridge_cannot_run_launcher_actions() {
 #[tokio::test]
 async fn desktop_restart_follows_owner_transition_for_each_instance() {
     use shellboy_studio::{
-        launcher::{Action, Control, Phase, Request, State},
+        launcher::{Action, Control, Phase, Request, SetupStatus, State},
         server::serve,
     };
     use tokio::sync::{mpsc, watch};
@@ -1140,7 +1140,11 @@ async fn desktop_restart_follows_owner_transition_for_each_instance() {
         phase: Phase::External,
         ..State::starting()
     });
+    let setup: std::sync::Arc<shellboy_studio::launcher::Setup> = Default::default();
     std::sync::Arc::get_mut(&mut state).unwrap().launcher = Some(Control {
+        setup: setup.clone(),
+        studio_log: None,
+        core_log: None,
         diagnostic,
         requests: send,
         state: lifecycle,
@@ -1168,6 +1172,33 @@ async fn desktop_restart_follows_owner_transition_for_each_instance() {
             next_t(&mut ws, "error").await["error"]["code"],
             "invalid_state"
         );
+        if instance == "attached" {
+            setup.status.send_replace(Some(SetupStatus::Warning));
+            let mut frame = next_t(&mut ws, "launcher_state").await;
+            if frame["state"]["setup"].is_null() {
+                frame = next_t(&mut ws, "launcher_state").await;
+            }
+            assert_eq!(frame["state"]["setup"], "warning");
+            put(&mut ws, json!({"t":"launcher","action":"retry_setup"})).await;
+            tokio::time::timeout(Duration::from_secs(2), setup.requested.notified())
+                .await
+                .unwrap();
+            assert_eq!(
+                next_t(&mut ws, "launcher_state").await["state"]["setup"],
+                "busy"
+            );
+            put(&mut ws, json!({"t":"launcher","action":"retry_setup"})).await;
+            assert_eq!(
+                next_t(&mut ws, "error").await["error"]["code"],
+                "invalid_state"
+            );
+            assert!(matches!(
+                requests.try_recv(),
+                Err(mpsc::error::TryRecvError::Empty)
+            ));
+            setup.status.send_replace(None);
+            assert!(next_t(&mut ws, "launcher_state").await["state"]["setup"].is_null());
+        }
         if instance == "spawned" {
             state_tx.send_replace(State {
                 phase: Phase::Running,

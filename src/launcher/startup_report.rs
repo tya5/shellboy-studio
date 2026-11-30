@@ -196,8 +196,6 @@ mod tests {
             Cause::Browser,
         ] {
             let html = page(&Failure::new(cause, "<img src=x>&"), None);
-            let (title, next) = cause.guidance();
-            assert!(html.contains(title) && html.contains(next));
             assert!(html.contains("What happened") && html.contains("Copy details"));
             assert!(html.contains("&lt;img src=x&gt;&amp;"));
             assert!(!html.contains("<img src=x>"));

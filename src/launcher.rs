@@ -8,6 +8,7 @@ pub enum Action {
     Start,
     Stop,
     Exit,
+    RetrySetup,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Request {
@@ -35,6 +36,11 @@ pub struct State {
     pub automatic_restart_available: bool,
     pub restarted_after: Option<String>,
     pub failure: Option<Failure>,
+    pub startup_stage: Option<shellboy::app::StartupStage>,
+    pub startup_diagnostic: Option<String>,
+    pub studio_log: Option<String>,
+    pub core_log: Option<String>,
+    pub setup: Option<SetupStatus>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -67,7 +73,41 @@ impl State {
             automatic_restart_available: true,
             restarted_after: None,
             failure: None,
+            startup_stage: None,
+            startup_diagnostic: None,
+            studio_log: None,
+            core_log: None,
+            setup: None,
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SetupStatus {
+    Busy,
+    Warning,
+}
+
+#[derive(Default)]
+pub struct Setup {
+    pub status: watch::Sender<Option<SetupStatus>>,
+    pub requested: tokio::sync::Notify,
+}
+
+impl Setup {
+    pub(crate) fn retry(&self) -> bool {
+        let admitted = self.status.send_if_modified(|status| {
+            if *status != Some(SetupStatus::Warning) {
+                return false;
+            }
+            *status = Some(SetupStatus::Busy);
+            true
+        });
+        if admitted {
+            self.requested.notify_one();
+        }
+        admitted
     }
 }
 
@@ -77,6 +117,9 @@ pub struct Control {
     pub requests: mpsc::Sender<Request>,
     pub state: watch::Receiver<State>,
     pub marker: String,
+    pub setup: std::sync::Arc<Setup>,
+    pub studio_log: Option<String>,
+    pub core_log: Option<String>,
 }
 
 #[cfg(any(test, target_os = "macos", windows))]
