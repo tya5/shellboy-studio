@@ -36,11 +36,18 @@ pub async fn register<O: Owner>(
         let current = tokio::select! {
             biased;
             _ = cancel.cancelled() => return,
-            result = owners.wait_for(|current| current.as_ref().is_some_and(|w| attempted.as_ref() != Some(&w.instance_id))) => {
+            result = owners.wait_for(|current| current.as_ref().is_some_and(|w| ready.is_some() || attempted.as_ref() != Some(&w.instance_id))) => {
                 let Ok(current) = result else { return };
                 current.as_ref().unwrap().clone()
             }
         };
+        if attempted.as_ref() == Some(&current.instance_id) {
+            // The completed owner is current again; do not repeat its writes.
+            if let Some(ready) = ready.take() {
+                ready();
+            }
+            continue;
+        }
         attempted = Some(current.instance_id.clone());
         let owner = Selected {
             owner: owner.clone(),
@@ -51,9 +58,7 @@ pub async fn register<O: Owner>(
             _ = cancel.cancelled() => return,
             () = write(&owner, &guides) => {},
         }
-        if let Some(ready) = ready.take() {
-            ready();
-        }
+        // Recheck the latest owner before advertising readiness.
     }
 }
 

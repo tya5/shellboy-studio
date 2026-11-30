@@ -597,7 +597,7 @@ mod guide_startup {
 async fn desktop_reconciles_each_owner_without_blocking_replacement_hints() {
     use shellboy::{
         ipc::Welcome,
-        protocol::{Command, Origin},
+        protocol::{ApiError, Command, ErrorCode, Origin, Response},
     };
     use shellboy_studio::{desktop_guides, owner::Owner};
     use std::sync::{Arc, Mutex};
@@ -622,7 +622,7 @@ async fn desktop_reconciles_each_owner_without_blocking_replacement_hints() {
                 *self.current.lock().unwrap() = reply.0.instance_id.clone();
                 return Ok(reply);
             }
-            assert!(matches!(command, Command::ConfigGet(_)));
+
             let id = self.current.lock().unwrap().clone();
             let welcome = Welcome {
                 protocol_version: shellboy::protocol::PROTOCOL_VERSION,
@@ -635,22 +635,40 @@ async fn desktop_reconciles_each_owner_without_blocking_replacement_hints() {
                 welcome,
                 ok(
                     &id,
-                    json!({"file": {
-                        "valid": true, "content_hash": id, "values": {"extra_instructions": []}
-                    }}),
+                    match command {
+                        Command::DocsSourceList(_) => json!({"items": [], "content_hash": id}),
+                        Command::ConfigGet(_) => json!({"file": {
+                            "valid": true, "content_hash": id, "values": {"extra_instructions": []}
+                        }}),
+                        _ => panic!("unexpected guide read"),
+                    },
                 )?,
             ))
         }
 
         async fn call(&self, command: Command, id: Option<String>, _: Option<Origin>) -> Reply {
-            let Command::ConfigSet(args) = command else {
-                panic!("unexpected guide operation")
-            };
             let instance = self.current.lock().unwrap().clone();
-            assert_eq!(args.expected_hash.as_deref(), Some(instance.as_str()));
             assert!(id.unwrap().starts_with(&format!("{instance}.0:")));
+            match command {
+                Command::ConfigSet(args) => {
+                    assert_eq!(args.expected_hash.as_deref(), Some(instance.as_str()));
+                    return ok(&instance, json!({}));
+                }
+                Command::DocsSourceAdd(args) => {
+                    assert_eq!(args.name, "studio");
+                    assert_eq!(args.expected_hash, instance);
+                }
+                _ => panic!("unexpected guide write"),
+            }
             self.entered.lock().unwrap().push(instance.clone());
             self.release.acquire().await.unwrap().forget();
+            if instance == "first" {
+                return Ok(Response::failure(
+                    "first-refused",
+                    ApiError::new(ErrorCode::OperationConflict, "configuration changed")
+                        .details(json!({"written": false})),
+                ));
+            }
             self.saved.lock().unwrap().push(instance.clone());
             ok(&instance, json!({}))
         }
@@ -690,7 +708,7 @@ async fn desktop_reconciles_each_owner_without_blocking_replacement_hints() {
                 desktop_guides::Guides {
                     config: &state.config.config_dir,
                     data: &state.config.data_dir,
-                    studio: None,
+                    studio: Some(&state.config.data_dir),
                     recipes: None,
                 },
                 owners,
@@ -729,18 +747,21 @@ async fn desktop_reconciles_each_owner_without_blocking_replacement_hints() {
     assert_eq!(*owner.entered.lock().unwrap(), ["first"]);
 
     owner.release.add_permits(1);
-    until("ready after first write", || ready.available_permits() == 1).await;
     until("replacement write entered", || {
         *owner.entered.lock().unwrap() == ["first", "replacement"]
     })
     .await;
-    assert_eq!(*owner.saved.lock().unwrap(), ["first"]);
+    assert!(owner.saved.lock().unwrap().is_empty());
+    assert_eq!(ready.available_permits(), 0);
     owner.release.add_permits(1);
     until("replacement write completed", || {
-        *owner.saved.lock().unwrap() == ["first", "replacement"]
+        *owner.saved.lock().unwrap() == ["replacement"]
     })
     .await;
-    assert_eq!(ready.available_permits(), 1);
+    until("ready after current source registration", || {
+        ready.available_permits() == 1
+    })
+    .await;
     cancel.cancel();
     observer.await.unwrap();
     worker.await.unwrap();
