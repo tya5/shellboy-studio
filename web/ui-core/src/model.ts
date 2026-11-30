@@ -315,7 +315,7 @@ export class AppModel {
 
   private readonly lastThread = signal<string | undefined>(undefined);
   private readonly watchedOutputs = new Map<string, { count: number; state: string | undefined; unpin: () => void }>();
-  readonly heldOwnMessage = signal<{ messageId: string; threadId: string; foreground: boolean } | undefined>(undefined);
+  readonly heldOwnMessages = signal<ReadonlyMap<string, { messageId: string; threadId: string; foreground: boolean }>>(new Map());
   private heldMessageRead = new Cancel();
   private heldMessageKey?: string;
   private readonly retainedOutputs: RetainedMap<string, { completeAt?: string }>;
@@ -578,11 +578,12 @@ export class AppModel {
       this.heldMessageKey = key;
       this.heldMessageRead.cancel();
       this.heldMessageRead = new Cancel();
-      this.heldOwnMessage.value = undefined;
+      this.heldOwnMessages.value = new Map();
       const cancel = this.heldMessageRead;
       if (!handle || connection !== "open" || this.data.owner.peek().state !== "connected" || !rows.length) return;
       const candidates = [...rows];
       void (async () => {
+        const held = new Map<string, { messageId: string; threadId: string; foreground: boolean }>();
         for (const row of candidates) {
           if (cancel.cancelled || this.handle.peek() !== handle || this.pendingOwnMessage.peek() !== pending
               || this.acceptedOwnMessages.peek() !== accepted) return;
@@ -591,10 +592,10 @@ export class AppModel {
               || this.acceptedOwnMessages.peek() !== accepted) return;
           if (out.ok && out.value.thread_id === row.threadId && out.value.delivery_status === "pending"
               && out.value.held_by?.kind === "foreground_shell") {
-            this.heldOwnMessage.value = { messageId: row.messageId!, threadId: row.threadId, foreground: true };
-            return;
+            held.set(row.messageId!, { messageId: row.messageId!, threadId: row.threadId, foreground: true });
           }
         }
+        if (!cancel.cancelled) this.heldOwnMessages.value = held;
       })();
     }));
     this.disposers.push(effect(() => {
