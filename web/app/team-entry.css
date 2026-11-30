@@ -6,13 +6,6 @@ body { margin: 0; background: var(--bg); }
 .team-entry-content { display: flex; flex-direction: column; gap: var(--space-16); overflow-wrap: anywhere; }
 .team-entry-content p { margin: 0; }
 .team-entry-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); }
-@container app (min-width:900px) {
-  .team-entry-content {
-    width: min(calc(100% - 2 * var(--space-16)), var(--size-team-entry-column-width));
-    margin: var(--space-24) auto;
-    padding: var(--space-24) 0;
-  }
-}
 @container app (max-width:899px) {
   .team-entry-brand, .team-entry-content { padding-inline: var(--space-12); }
 }

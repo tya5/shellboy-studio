@@ -4,34 +4,44 @@ import type { ComponentChildren, JSX, Ref } from "preact";
 
 type Variant = "outline" | "primary" | "ghost" | "warn" | "stop" | "stop-confirm";
 
-export function Button({
-  variant = "outline",
-  panelLink,
-  icon,
-  label,
-  children,
-  buttonRef,
-  class: customClass,
-  ...rest
-}: {
+type SharedProps = {
   variant?: Variant;
-  /** Same-screen inspector navigation, with no URL destination. */
-  panelLink?: boolean;
   /** Icon only: `label` becomes the accessible name. */
   icon?: boolean;
   label?: string;
   children: ComponentChildren;
+};
+
+type ActionProps = SharedProps & Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, "icon" | "label"> & {
+  href?: never;
+  /** Same-screen inspector navigation, with no URL destination. */
+  panelLink?: boolean;
   buttonRef?: Ref<HTMLButtonElement>;
-} & Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, "icon" | "label">) {
-  if (panelLink) variant = "ghost";
-  const cls = ["btn", variant !== "outline" ? `btn-${variant}` : "", icon ? "btn-icon" : "", panelLink ? "btn-panel-link" : "", customClass].filter(Boolean).join(" ");
+};
+
+type LinkProps = SharedProps & Omit<JSX.AnchorHTMLAttributes<HTMLAnchorElement>, "href" | "icon" | "label"> & {
+  href: string;
+  panelLink?: never;
+  buttonRef?: never;
+};
+
+function buttonClass(variant: Variant, icon: boolean | undefined, panelLink: boolean | undefined, customClass: JSX.ButtonHTMLAttributes<HTMLButtonElement>["class"]) {
+  return ["btn", variant !== "outline" ? `btn-${variant}` : "", icon ? "btn-icon" : "", panelLink ? "btn-panel-link" : "", customClass].filter(Boolean).join(" ");
+}
+
+export function Button(props: ActionProps | LinkProps) {
+  if (props.href !== undefined) {
+    const { variant = "outline", icon, label, children, class: customClass, ...rest } = props;
+    return <a class={buttonClass(variant, icon, false, customClass)} aria-label={label} {...rest}>{children}</a>;
+  }
+  const { variant = "outline", panelLink, icon, label, children, buttonRef, class: customClass, ...rest } = props;
   return (
-    <button ref={buttonRef} type="button" class={cls} aria-label={label} {...rest}>
+    <button ref={buttonRef} type="button" class={buttonClass(panelLink ? "ghost" : variant, icon, panelLink, customClass)} aria-label={label} {...rest}>
       {children}
     </button>
   );
 }
 
-export function IconButton({ glyph, label, tooltip = label, ...props }: Omit<Parameters<typeof Button>[0], "children" | "icon" | "label"> & { glyph: IconRole; label: string; tooltip?: string }) {
+export function IconButton({ glyph, label, tooltip = label, ...props }: Omit<ActionProps, "children" | "icon" | "label"> & { glyph: IconRole; label: string; tooltip?: string }) {
   return <Tooltip label={tooltip}><Button variant="ghost" {...props} icon label={label}><Icon role={glyph} size="small" /></Button></Tooltip>;
 }

@@ -106,8 +106,6 @@
   --size-work-sheet-width: 600px;
   /* Maximum height of the scrollable work log. */
   --size-log-max-height: 420px;
-  /* Maximum width of the desktop Team entry A column. */
-  --size-team-entry-column-width: 34rem;
   /* Maximum width of the setup column. */
   --size-setup-column-width: 760px;
   /* Minimum height of the SummaryStrip tool group header; WorkElementRow and step summaries use the separate 40px tool row token. */
