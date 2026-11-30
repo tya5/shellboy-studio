@@ -38,8 +38,7 @@ try{
     const description=footer.querySelector('[data-status-description]');
     return {running:image.hasAttribute('data-running'),dots:image.querySelectorAll('circle').length,x:rect.x,y:rect.y,width:rect.width,height:rect.height,bar:bar.height,
      text:footer.textContent,
-     descriptionClipped:description && description.scrollWidth>description.clientWidth,
-     fixedFields:[...footer.querySelectorAll('span:not([data-status-description])')].every(node=>node.getBoundingClientRect().right<=bar.right && node.scrollWidth<=node.clientWidth+1)};
+     fixedFields:[...footer.querySelectorAll('.conversation-status-facts > span')].every(node=>{const r=node.getBoundingClientRect();return r.left>=bar.left&&r.right<=bar.right&&r.top>=bar.top&&r.bottom<=bar.bottom&&node.scrollWidth<=node.clientWidth+1})};
    })()`));
    if(state==='completed'){
     assert.deepEqual(frame,{idle:'No activity',tooltip:'No activity',art:false,text:'',bar:40});
@@ -68,9 +67,18 @@ try{
    console.log(JSON.stringify({width,theme,state,reduced,distinctFrames:frames.size,footerHeight:frame.bar}));
   }
  }
- // Narrow long descriptions remain one row while both running facts stay visible.
+ // Narrow long descriptions retain the normal one-row height and visibly share the row with both facts.
  for(const width of [390,320]) {
   await call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:2,mobile:false});
+  const normalUrl=`${base}?state=running&theme=light&width=${width}`;
+  await call('Page.navigate',{url:normalUrl});
+  const normal=await until(()=>evaluate(`(()=>{
+    if(location.href!==${JSON.stringify(normalUrl)})return;
+    const bar=document.querySelector('.conversation-status');
+    const facts=bar?.querySelector('.conversation-status-facts');
+    if(!bar||!facts||!bar.querySelector('[data-run-elapsed]')||![...facts.children].some(el=>el.textContent.trim()==='2+ tools'))return;
+    return bar.getBoundingClientRect().height;
+  })()`));
   const longUrl=`${base}?state=running&long-run-description&theme=light&width=${width}`;
   await call('Page.navigate',{url:longUrl});
   const run=await until(()=>evaluate(`(()=>{
@@ -79,14 +87,17 @@ try{
     const description=bar?.querySelector('[data-status-description]');
     const facts=bar?.querySelector('.conversation-status-facts');
     if(!description?.textContent.includes('regression corpus')||!facts)return;
-    const b=bar.getBoundingClientRect(), f=facts.getBoundingClientRect();
-    return {height:b.height,count:document.body.innerText.includes('2+ tools'),elapsed:!!bar.querySelector('[data-run-elapsed]')?.textContent.trim(),factsVisible:f.width>0&&f.top>=b.top&&f.bottom<=b.bottom&&f.right<=b.right+1,clipped:description.scrollWidth>description.clientWidth};
+    const b=bar.getBoundingClientRect();
+    const count=[...facts.children].find(el=>el.textContent.trim()==='2+ tools');
+    const elapsed=bar.querySelector('[data-run-elapsed]');
+    const visible=el=>{const r=el.getBoundingClientRect();return r.width>0&&r.height>0&&r.left>=b.left&&r.right<=b.right&&r.top>=b.top&&r.bottom<=b.bottom&&el.scrollWidth<=el.clientWidth+1};
+    const cr=count?.getBoundingClientRect(), er=elapsed?.getBoundingClientRect();
+    return {height:b.height,countVisible:!!count&&visible(count),elapsedVisible:!!elapsed&&!!elapsed.textContent.trim()&&visible(elapsed),sameRow:!!cr&&!!er&&Math.abs(cr.top-er.top)<1&&Math.abs(cr.bottom-er.bottom)<1};
   })()`));
-  assert.equal(run.height,40,`${width}: running status stays one row`);
-  assert(run.count,`${width}: tool count is visible`);
-  assert(run.elapsed,`${width}: elapsed fact is visible`);
-  assert(run.factsVisible,`${width}: facts stay in the status strip`);
-  assert(run.clipped,`${width}: long description truncates instead of wrapping`);
+  assert.equal(run.height,normal,`${width}: long description preserves the normal one-row strip height`);
+  assert(run.countVisible,`${width}: tool count is visible inside the strip`);
+  assert(run.elapsedVisible,`${width}: elapsed value is visible inside the strip`);
+  assert(run.sameRow,`${width}: count and elapsed share the same row`);
  }
  // Send keeps its name and exposes its shortcut separately, including before a draft is typed.
  const composerUrl = `${base}?view=simple-composer&theme=light`;
