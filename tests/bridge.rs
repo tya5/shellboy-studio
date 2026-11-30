@@ -1104,6 +1104,30 @@ impl Drop for SyntheticDir {
 }
 
 #[cfg(target_os = "macos")]
+#[test]
+fn bundled_desktop_prints_cli_information() {
+    let root = SyntheticDir::new();
+    let desktop = root
+        .path()
+        .join("Studio.app/Contents/MacOS/shellboy-studio");
+    std::fs::create_dir_all(desktop.parent().unwrap()).unwrap();
+    let cli = env!("CARGO_BIN_EXE_shellboy-studio");
+    std::fs::copy(cli, &desktop).unwrap();
+    for flag in ["--version", "--help"] {
+        let expected = std::process::Command::new(cli).arg(flag).output().unwrap();
+        let actual = std::process::Command::new(&desktop)
+            .arg(flag)
+            .output()
+            .unwrap();
+        assert!(expected.status.success());
+        assert!(actual.status.success(), "{flag}: {:?}", actual);
+        assert!(!actual.stdout.is_empty(), "{flag}");
+        assert_eq!(actual.stdout, expected.stdout, "{flag}");
+        assert!(actual.stderr.is_empty(), "{flag}: {:?}", actual.stderr);
+    }
+}
+
+#[cfg(target_os = "macos")]
 #[tokio::test]
 async fn bundled_server_serves_authenticated_startup_while_core_config_init_is_held() {
     use std::{fs, io::Write, os::unix::fs::PermissionsExt, process::Stdio};

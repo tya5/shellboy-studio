@@ -151,13 +151,7 @@ async fn entry() -> Result<(), EntryFailure> {
             if args.first().is_some_and(|arg| arg == "bundle-server") {
                 return bundle_server_entry(args.into_iter().skip(1)).await;
             }
-            if shellboy_studio::launcher::desktop::PathArgs::from_args(args.iter().cloned())
-                .is_err()
-                && let Ok(cli) = Args::try_parse()
-            {
-                return run(cli).await.map_err(Into::into);
-            }
-            return desktop_open(args).await.map_err(Into::into);
+            return desktop_open(args).await;
         }
     }
     #[cfg(windows)]
@@ -166,24 +160,42 @@ async fn entry() -> Result<(), EntryFailure> {
         if args.first().is_some_and(|arg| arg == "bundle-server") {
             return bundle_server_entry(args.into_iter().skip(1)).await;
         }
-        return desktop_open(args).await.map_err(Into::into);
+        return desktop_open(args).await;
     }
     run(Args::parse()).await.map_err(Into::into)
 }
 
 #[cfg(any(target_os = "macos", windows))]
-async fn desktop_open(args: Vec<std::ffi::OsString>) -> Result<(), String> {
+async fn desktop_open(args: Vec<std::ffi::OsString>) -> Result<(), EntryFailure> {
+    use clap::error::ErrorKind;
     use shellboy_studio::launcher::{
         desktop::{self, PathArgs},
         startup_report::{Cause, Failure},
     };
+    let paths = PathArgs::from_args(args.iter().cloned());
+    if paths.is_err() {
+        match Args::try_parse_from(std::env::args_os().take(1).chain(args)) {
+            Ok(cli) if cfg!(target_os = "macos") => return run(cli).await.map_err(Into::into),
+            Err(info)
+                if matches!(
+                    info.kind(),
+                    ErrorKind::DisplayVersion | ErrorKind::DisplayHelp
+                ) =>
+            {
+                return info.print().map_err(|error| error.to_string().into());
+            }
+            _ => {}
+        }
+    }
     let dir = default_config_dir();
-    let outcome = match (&dir, PathArgs::from_args(args)) {
+    let outcome = match (&dir, paths) {
         (Ok(dir), Ok(paths)) => desktop::open_or_start(dir, paths).await,
         (Err(error), _) => Err(Failure::new(Cause::Settings, error.clone())),
         (_, Err(error)) => Err(Failure::new(Cause::Settings, error)),
     };
-    desktop::recover_startup(outcome, dir.as_deref().ok()).await
+    desktop::recover_startup(outcome, dir.as_deref().ok())
+        .await
+        .map_err(Into::into)
 }
 
 #[cfg(any(target_os = "macos", windows))]
