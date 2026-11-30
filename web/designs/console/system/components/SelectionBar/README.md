@@ -5,7 +5,7 @@
 - **Why:** Counts, affected descendants and explicit confirmation keep the scope of consequential actions visible.
 - **Source:** [Studio sidebar selection design](../../../../../../docs/design/branches-threads.md#sidebar-thread-actions)
 
-Stays at the top of the list while something is chosen, and states how many, including descendants the action would also touch. Actions are real owner operations only. An action that can't be undone in one step needs a second press.
+Stays at the top of the sidebar below search and filters while Threads are selected. The toolbar reports the selection count; direct actions are real owner operations, while Include descendants belongs in the shared overflow Menu. Keep destructive selection review in its dedicated confirmation dialog.
 
 The toolbar is a full-width row below sidebar search and filters, with space-4 block and space-8 inline padding, space-8 gaps, and a line separator instead of a card. Icon actions are ghost buttons, with size-touch targets at phone widths.
 
@@ -13,5 +13,4 @@ Styles are colocated in `system/components/SelectionBar/style.css`.
 
 Styles: style.css in this directory
 
-For sidebar deletion (#36), show the explicit count and ghost Delete/Close actions
-in selection mode. There is no descendant option; Delete opens ThreadDeleteDialog.
+For sidebar selection (#209), Archive and Delete are ghost icon actions, Include descendants is a checked item in the shared row Menu, and Close is a ghost text action. Delete opens ThreadDeleteDialog. The trigger’s `data-row-menu-owner` scope provides keyboard Tab exit to the next toolbar control (WAI-ARIA APG menu-button pattern).

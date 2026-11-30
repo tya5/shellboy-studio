@@ -56,14 +56,13 @@ export function useSidebarThreadSelection(model: AppModel, getHeading: () => HTM
     // App callbacks share a render scope with this object. Keep mounted VNodes out of it.
     start: () => !selecting ? <div data-row-menu-owner><Tooltip label={label}>{menu.trigger}</Tooltip>{menu.menu}</div> : null,
     bar: () => selecting ? <>
-      <SelectionBar toolbar separator text={t("org.selected", { n: selected.size })}>
+      <SelectionBar text={t("org.selected", { n: selected.size })}>
       {activeIds.length ? <Button variant="ghost" icon label={t("action.archive")} disabled={archiveRunning} onClick={() => void archive("archive", activeIds)}><Icon role="action.archive" size="small" /></Button> : null}
       {archivedIds.length ? <Button variant="ghost" icon label={t("org.unarchive")} disabled={archiveRunning} onClick={() => void archive("unarchive", archivedIds)}><Icon role="action.unarchive" size="small" /></Button> : null}
       <Button variant="ghost" icon label={t("thread.deleteSetAction")} buttonRef={opener} disabled={!selected.size} onClick={() => setReviewing(true)}><Icon role="action.delete" size="small" /></Button>
-      {more.trigger}
+      <div data-row-menu-owner>{more.trigger}{more.menu}</div>
       <Button variant="ghost" onClick={() => { update(new Map()); setSelecting(false); }}>{t("common.close")}</Button>
       </SelectionBar>
-      {more.menu}
       {archiveError ? <Notice tone="bad">{t("org.failed", { message: archiveError })}</Notice> : null}
       {archiveResult ? <Notice>{t(archiveResult.verb === "archive" ? "org.archivedResult" : "org.unarchivedResult", { n: (archiveResult.verb === "archive" ? archiveResult.result.archived : archiveResult.result.unarchived)?.length ?? 0, already: archiveResult.result.already?.length ?? 0 })}{archiveResult.result.not_found?.length ? ` ${t("org.notFound", { n: archiveResult.result.not_found.length })}` : ""}</Notice> : null}
     </> : null,

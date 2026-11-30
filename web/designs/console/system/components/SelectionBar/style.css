@@ -1,8 +1,3 @@
 .selbar{position:sticky;top:0;z-index:4;display:flex;flex-wrap:nowrap;align-items:center;gap:var(--space-8);padding:var(--space-4) var(--space-8);border:0;border-block-end:1px solid var(--line);border-radius:0;background:transparent;font:var(--type-caption)}
 .selbar-text{flex:1 1 auto;min-width:0;white-space:nowrap}
 .selbar-acts{display:flex;flex-wrap:nowrap;align-items:center;gap:var(--space-8)}
-.selbar label{display:inline-flex;align-items:center;gap:var(--space-4);cursor:pointer}
-.selbar input{accent-color:var(--accent)}
-.selbar-separator{width:1px;height:var(--size-icon);background:var(--line)}
-.selbar-toolbar .row-menu-trigger{--row-action-button-size:var(--size-control);--row-action-hit-inset:0}
-@container app (max-width:899px){.selbar .btn-icon{width:var(--size-touch);min-height:var(--size-touch)}.selbar-toolbar .row-menu-trigger{--row-action-button-size:var(--size-touch)}}
