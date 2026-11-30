@@ -15,24 +15,19 @@ Studio v0.7.0 pairs with Core v0.20.0 (IPC 71).
 - **Open a Thread's compaction details from Analytics.** The **By Thread** view links to the selected Thread in **Compaction**. That selection is part of the link, so it can be reopened directly. Token and model breakdowns also use simpler, flatter detail views.
 - **App tabs and shared controls are easier to scan (#229).** Tabs no longer use an extra surrounding card, alerts line up with the page, and icon-only controls such as **Close** show tooltips without shrinking the phone touch target.
 
+- **The composer keeps the one-line tool status from v0.6.1 (#228).** Long descriptions are truncated with the full text available on hover or keyboard focus; the running count and elapsed time stay visible.
+
 ### Core pairing and related changes
 
-TODO #230 — Core v0.20.0 pin not yet on Studio main.
-
-TODO #216 — Not yet on Studio main.
 - **Analytics reads the selected period directly (#216; Core #502).** Short periods no longer require scanning unrelated older history. Larger periods can still take multiple pages. Details shows only the exclusion counts Core reports.
 
-TODO #223 — Not yet on Studio main; confirm the final landed scope.
 - **Conversation acceptance tests follow the paired Core contract (#223).** The shared fixtures check exact Thread ordering and availability, identifier limits, and History excerpt rules against Core. This is a verification change, not a new conversation feature.
 
-TODO #225 — Not yet on Studio main.
 - **Earlier messages that belong in the current view appear after compaction without a reload (#225; Core #511).** Studio clears the stale **Working** heading when the live History tail confirms that the same Turn ended, even if Work data arrives later.
 
-TODO #227 — Not yet on Studio main.
-- **Desktop guide and recipe registration follows the current Core owner (#227; Core #510).** Successful registration reports ready only for that owner. A replacement owner cannot receive a stale registration write, and user removal of the Studio guide is respected.
+### Test coverage
 
-TODO #220 — Include only if it lands on Studio main.
-- **Connect a model service in one form (#220).** In personal and team mode, choose a provider, enter an endpoint when needed and a masked key, test the connection, and choose a model. Studio writes settings and credentials only when you select **Save**.
+- **Exact-pair CI (#217).** The WebSocket operation-epoch test isolates receipt pressure from guide registration. The browser test harness also reports Chrome exit before it reports teardown complete. These changes affect tests, not app behavior.
 
 ### Upgrade
 
@@ -55,24 +50,19 @@ Studio v0.7.0 と組み合わせる Core のバージョンは v0.20.0（IPC 71�
 - **分析からスレッドの圧縮の詳細を開けます。** **スレッド別** から、選んだスレッドの **圧縮** を開けます。選択したスレッドはリンクに含まれるため、同じ詳細を直接開けます。トークンとモデルの内訳も、入れ子を減らして見やすくしました。
 - **アプリのタブと共通の操作ボタンを見やすくしました（#229）。** アプリのタブを囲む余分な枠をなくし、通知をページの端にそろえました。**閉じる** などのアイコンだけのボタンにツールチップを表示し、スマートフォンでのタッチ領域は小さくしません。
 
+- **ツール実行中も、入力欄の上にある v0.6.1 の1行表示を維持します（#228）。** 長い説明は省略されますが、マウスを重ねるかキーボードでフォーカスすると全文を確認できます。実行中の件数と経過時間は引き続き表示されます。
+
 ### Core との組み合わせと関連する変更
 
-TODO #230 — Core v0.20.0 への固定は Studio の main に未反映です。
-
-TODO #216 — Studio の main に未反映です。
 - **分析では選んだ期間の記録を直接読み込みます（#216、Core #502）。** 短い期間を選んだときに、期間外の古い履歴をたどる必要がなくなります。対象の記録が多い場合は、引き続き複数ページを読み込みます。詳細には Core が報告した除外件数だけを表示します。
 
-TODO #223 — Studio の main に未反映です。取り込まれた変更の範囲を確認してください。
 - **会話の受け入れテストを、組み合わせる Core の仕様に合わせました（#223）。** 共通のテストデータを使い、スレッドの順序と利用可否、ID の上限、履歴の抜粋ルールを Core と照合します。会話の機能追加ではなく、検証の変更です。
 
-TODO #225 — Studio の main に未反映です。
 - **圧縮後も、現在の表示範囲に含まれる過去のメッセージが再読み込みなしで表示されます（#225、Core #511）。** 最新の履歴から同じ Turn の終了を確認すると、作業の情報が後から届いても、残っていた **処理中** の見出しを消します。
 
-TODO #227 — Studio の main に未反映です。
-- **デスクトップ版のガイドとレシピは、現在の Core オーナーに登録されます（#227、Core #510）。** 登録の完了は、対象のオーナーが現在も有効な場合にだけ通知します。切り替わったオーナーには古い登録処理を書き込まず、利用者が削除した Studio ガイドは復元しません。
+### テストの変更
 
-TODO #220 — Studio の main に取り込まれた場合にのみ掲載してください。
-- **1つのフォームでモデルサービスに接続できます（#220）。** 個人用とチーム用のどちらでも、プロバイダーを選び、必要に応じてエンドポイントを入力し、伏せ字のキーを使って接続をテストしてからモデルを選びます。設定と認証情報は **保存** を選んだときにだけ書き込みます。
+- **組み合わせる Core を使った CI（#217）。** WebSocket の操作エポックを検証するテストでは、操作の受付記録に負荷をかける処理をガイド登録から分離しました。また、ブラウザーのテストでは Chrome の終了を確認してから後処理の完了を報告します。アプリの動作は変わりません。
 
 ### 更新時
 
