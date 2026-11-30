@@ -258,6 +258,10 @@ const dayKey = (ms: number, offsetMinutes: number): string => new Date(ms + offs
 
 const DAY_MS = 86_400_000;
 
+export function presetDuration(period: Period & { kind: "days" | "rolling" }): number {
+  return (period.kind === "rolling" ? 1 : period.days) * DAY_MS;
+}
+
 export interface Period {
   days: PeriodDays;
   since: string;
@@ -282,6 +286,15 @@ export function periodOf(days: PeriodDays, nowMs: number, offsetMinutes: number)
   const dayKeys: string[] = [];
   for (let i = 0; i < days; i++) dayKeys.push(dayKey(start + i * DAY_MS, offsetMinutes));
   return { days, since: new Date(start).toISOString(), until: new Date(nowMs).toISOString(), zone: zoneOf(offsetMinutes), offsetMinutes, dayKeys };
+}
+
+/** `until` is exclusive, so a read ending on a boundary last covered the preceding bucket. */
+export function lastReadBucket(period: Period & { kind: "days" | "rolling" }): { start: number; key: string } {
+  const hourly = periodBucket(period) === "hour";
+  const size = hourly ? HOUR_MS : DAY_MS;
+  const offset = period.offsetMinutes * 60_000;
+  const start = Math.floor((Date.parse(period.until) - 1 + offset) / size) * size - offset;
+  return { start, key: hourly ? hourKey(start, period.offsetMinutes, period.zone) : dayKey(start, period.offsetMinutes) };
 }
 
 /** Extend the accepted period without changing the bounds of already-read buckets. */
@@ -502,6 +515,10 @@ export function rollingPeriod(untilMs: number, offsetMinutes: number) {
   return hourlyPeriod(rollingBounds(untilMs, offsetMinutes));
 }
 
+function hourKey(start: number, offsetMinutes: number, zone: string): string {
+  return new Date(start + offsetMinutes * 60_000).toISOString().slice(0, 19) + zone;
+}
+
 export function hourlyPeriod({ since, until, offsetMinutes, zone }: Interval) {
   const sinceMs = Date.parse(since);
   const untilMs = Date.parse(until);
@@ -511,7 +528,7 @@ export function hourlyPeriod({ since, until, offsetMinutes, zone }: Interval) {
   for (let start = Math.floor((sinceMs + offset) / HOUR_MS) * HOUR_MS - offset; start < untilMs; start += HOUR_MS) {
     const since = Math.max(start, sinceMs);
     const until = Math.min(start + HOUR_MS, untilMs);
-    hours.push({ key: local(start).slice(0, 19) + zone, label: local(start).slice(11, 16),
+    hours.push({ key: hourKey(start, offsetMinutes, zone), label: local(start).slice(11, 16),
       since: local(since).slice(0, -1) + zone, until: local(until).slice(0, -1) + zone, partial: until - since < HOUR_MS });
   }
   return { since, until, zone, offsetMinutes, hours };

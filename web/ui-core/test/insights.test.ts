@@ -270,6 +270,27 @@ describe("Insights over the fake transport", () => {
     expect(model.insights.daily.state.value.coverage.windows).toBe(3);
   });
 
+  it("same-section Resources return reopens only the cancelled first read", async () => {
+    const { t, db, model, data } = await fixtureModel();
+    try {
+      const open = () => model.applyRoute({ view: "analytics", section: "storage" });
+      open();
+      await flush();
+      const first = t.calls("storage.status")[0]!;
+      db.answered.add(first.id);
+      await settle(t, db);
+      expect(model.insights.receipts.value.readAt).toBeDefined();
+      const receipts = t.calls("status").filter(call => (call.args as { limit?: number }).limit === 1).length;
+      model.applyRoute({ view: "inbox" });
+      expect(t.cancels()).toContain(first.id);
+      open();
+      await settle(t, db);
+      expect(t.calls("storage.status")).toHaveLength(2);
+      expect(t.calls("status").filter(call => (call.args as { limit?: number }).limit === 1)).toHaveLength(receipts);
+      expect(model.insights.storage.value.value).toBeDefined();
+    } finally { model.dispose(); data.stop(); }
+  });
+
   it("switching sections cancels a read for the one left, and reads it again on return", async () => {
     const { t, db, model } = await fixtureModel();
     model.applyRoute({ view: "analytics", section: "storage" });
@@ -337,7 +358,7 @@ describe("Insights over the fake transport", () => {
     };
     try {
       const reads = t.calls("usage.get").length;
-      now += 86_400_000;
+      now += 60_000;
       t.push({ t: "changed", thread_ids: ["lead"], config_changed: false, list: true });
       await settle(t, db);
       expect(t.calls("usage.get")).toHaveLength(reads);
@@ -357,13 +378,60 @@ describe("Insights over the fake transport", () => {
       const continuation = t.calls("usage.get").at(-1)!;
       expect(continuation.args).toMatchObject({ cursor: "more" });
       db.answered.add(continuation.id);
-      t.ok(continuation.id, usagePage([usageItem("2026-11-08", { input: 4500, cached: 0, output: 1 })]));
+      t.ok(continuation.id, usagePage([usageItem("2026-11-07", { input: 1000, cached: 0, output: 1 })]));
       await flush();
       expect(state().status).toBe("done");
       expect(value("2026-11-06")).toBe(1500);
-      expect(value("2026-11-07")).toBe(3500);
-      expect(value("2026-11-08")).toBe(4500);
+      expect(value("2026-11-07")).toBe(4500);
       expect(state().readAt).toBe(new Date(now).toISOString());
+    } finally { model.dispose(); data.stop(); }
+  });
+
+  it("clears the previous day when a midnight cut's replacement is empty", async () => {
+    let now = Date.parse("2026-11-07T15:00:00Z"); // Local midnight at the fixture's +09:00 offset.
+    const { t, db, model, data } = await fixtureModel({ route: "analytics", section: "tokens", nowMs: () => now,
+      usage: { first: usagePage([usageItem("2026-11-06", { input: 1500, cached: 0, output: 1 }), usageItem("2026-11-07", { input: 2500, cached: 0, output: 1 })]) } });
+    try {
+      const groups = () => model.insights.daily.state.value.groups;
+      expect(groups().has("2026-11-07")).toBe(true);
+      now += 60_000;
+      model.insights.returnToAnalytics();
+      const call = t.calls("usage.get").at(-1)!;
+      expect(call.args).toMatchObject({ since: "2026-11-06T15:00:00.000Z", until: new Date(now).toISOString() });
+      db.answered.add(call.id);
+      t.ok(call.id, usagePage([]));
+      await flush();
+      expect(groups().get("2026-11-06")?.conversation.input.known).toBe(1500);
+      expect(groups().has("2026-11-07")).toBe(false);
+    } finally { model.dispose(); data.stop(); }
+  });
+
+  it("keeps the chart until one full preset read replaces an outgrown range", async () => {
+    let now = Date.parse("2026-11-07T10:20:00Z");
+    const { t, db, model, data } = await fixtureModel({ route: "analytics", section: "tokens", nowMs: () => now,
+      usage: { first: usagePage([usageItem("2026-11-07", { input: 2500, cached: 0, output: 1 })]) } });
+    try {
+      const state = () => model.insights.daily.state.value;
+      const before = t.calls("usage.get").length;
+      now += 35 * 86_400_000;
+      model.applyRoute({ view: "inbox" });
+      await settle(t, db);
+      model.applyRoute({ view: "analytics", section: "tokens" });
+      await flush();
+      expect(t.calls("usage.get")).toHaveLength(before + 1);
+      const held = t.calls("usage.get").at(-1)!;
+      const preset = periodOf(7, now, 540);
+      expect(held.args).toMatchObject({ since: preset.since, until: preset.until });
+      expect(held.args).not.toHaveProperty("cursor");
+      expect(state().status).toBe("done");
+      expect(state().groups.get("2026-11-07")?.conversation.input.known).toBe(2500);
+      db.answered.add(held.id);
+      const key = preset.dayKeys.at(-1)!;
+      t.ok(held.id, usagePage([usageItem(key, { input: 3500, cached: 0, output: 1 })]));
+      await flush();
+      expect(model.insights.period.value.since).toBe(preset.since);
+      expect(state().groups.has("2026-11-07")).toBe(false);
+      expect(state().groups.get(key)?.conversation.input.known).toBe(3500);
     } finally { model.dispose(); data.stop(); }
   });
 
