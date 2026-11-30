@@ -12,27 +12,14 @@ const fixtureLang = params.get('lang') === 'ja' ? 'ja' as const : 'en' as const;
 const holdAnalyticsPage = params.get('state') === 'analytics-loading';
 const analyticsDrilldownFixture = params.get('view') === 'analytics-drilldown';
 const ownSendFixture = params.get('view') === 'own-send';
-const sidebarSelectionMock = params.get('view') === 'sidebar-selection-mock';
-const selectionMockVariant = sidebarSelectionMock ? (['A','B','C'].includes(params.get('option') ?? '') ? params.get('option') as 'A'|'B'|'C' : 'A') : undefined;
-const drawerCloseVariant = sidebarSelectionMock ? 'ghost' : params.get('view') === 'sidebar' && ['ghost','text'].includes(params.get('drawer') ?? '') ? params.get('drawer') as 'ghost'|'text' : undefined;
-if (sidebarSelectionMock) {
-  const style = document.createElement('style');
-  style.textContent = `.sidebar-selection-mock .selbar{flex-wrap:nowrap;gap:var(--space-4);padding-inline:var(--space-8)}.sidebar-selection-mock .selbar-text{flex:1 1 auto}.sidebar-selection-mock .selbar-acts{flex-wrap:nowrap;gap:var(--space-4)}.sidebar-selection-mock-a{margin-inline:calc(-1 * var(--space-12))}.sidebar-selection-mock-a .selbar{padding:var(--space-4) var(--space-8);gap:var(--space-8);border:0;border-block-end:1px solid var(--line);border-radius:0;background:transparent}.sidebar-selection-mock-a .selbar-acts{gap:var(--space-8)}.sidebar-selection-mock-a .row-menu-trigger{--row-action-button-size:var(--size-control);--row-action-hit-inset:0}@container app (max-width:899px){.sidebar-selection-mock-a .row-menu-trigger{--row-action-button-size:var(--size-touch)}}.sidebar-selection-mock .selbar-text{white-space:nowrap;font:var(--type-caption)}.sidebar-selection-mock-b .selbar{flex-direction:column;align-items:stretch}.sidebar-selection-mock-b .selbar-text{flex:none}.sidebar-selection-mock-b .selbar-acts{justify-content:space-between}.sidebar-selection-mock-c{position:fixed;left:0;bottom:0;z-index:50;width:var(--size-sidebar);max-width:100vw;background:var(--panel);box-shadow:0 calc(-1 * var(--space-4)) var(--space-8) var(--shadow-popover)}dialog.side .sidebar-selection-mock-c{width:min(320px,85vw)}.sidebar-selection-mock-c .selbar{flex-wrap:nowrap}body:has(.sidebar-selection-mock-c) [role=menu]{translate:0 calc(-1 * var(--space-12))}`;
-  document.head.append(style);
-}
 
-if (drawerCloseVariant) {
-  const style = document.createElement('style');
-  style.textContent = `.selection-drawer-close{margin-inline-start:auto}.selection-drawer-close-text{display:inline-flex;align-items:center;gap:var(--space-4)}`;
-  document.head.append(style);
-}
 
 const simpleComposerFixture = params.get('view') === 'simple-composer';
 const footerFixture = params.get('view') === 'footer-lifecycle';
 const panelReview = params.get('view') === 'panel-review';
 const panelTabsFixture = params.get('view') === 'panel-tabs';
 const sectionGeometryFixture = params.get('view') === 'section-geometry';
-const fixtureOptions = panelReview ? { capabilities: ['history.window', 'attachment.list.page', 'artifact.list.page', 'thread.settings'] } : analyticsDrilldownFixture ? { route: 'analytics' as const, section: 'overview' as const, lang: fixtureLang } : simpleComposerFixture ? { route: 'conversation' as const, threadId: 'lead' } : sectionGeometryFixture ? { route: 'inbox' as const, capabilities: ['history.window', 'thread.tags', 'thread.cwds'] } : footerFixture ? { route: 'conversation' as const, threadId: 'lead', ...(params.get('panel') === 'all-tabs' ? { capabilities: ['attachment.list.page'] } : {}) } : ownSendFixture ? { route: 'conversation' as const, threadId: 'lead', capabilities: ['history.window'] } : panelTabsFixture ? { route: 'conversation' as const, threadId: 'lead', lang: fixtureLang } : params.get('view') === 'memory' ? { route: 'analytics' as const, section: 'memory' as const, lang: fixtureLang } : (params.get('view') === 'sidebar' || sidebarSelectionMock) ? { lang: fixtureLang, ...(params.get('state') === 'running' ? { realPending: true } : {}), capabilities: ['thread.tags', 'thread.cwds', 'thread.reparent', 'history.window'] } : {};
+const fixtureOptions = panelReview ? { capabilities: ['history.window', 'attachment.list.page', 'artifact.list.page', 'thread.settings'] } : analyticsDrilldownFixture ? { route: 'analytics' as const, section: 'overview' as const, lang: fixtureLang } : simpleComposerFixture ? { route: 'conversation' as const, threadId: 'lead' } : sectionGeometryFixture ? { route: 'inbox' as const, capabilities: ['history.window', 'thread.tags', 'thread.cwds'] } : footerFixture ? { route: 'conversation' as const, threadId: 'lead', ...(params.get('panel') === 'all-tabs' ? { capabilities: ['attachment.list.page'] } : {}) } : ownSendFixture ? { route: 'conversation' as const, threadId: 'lead', capabilities: ['history.window'] } : panelTabsFixture ? { route: 'conversation' as const, threadId: 'lead', lang: fixtureLang } : params.get('view') === 'memory' ? { route: 'analytics' as const, section: 'memory' as const, lang: fixtureLang } : (params.get('view') === 'sidebar') ? { lang: fixtureLang, ...(params.get('state') === 'running' ? { realPending: true } : {}), capabilities: ['thread.tags', 'thread.cwds', 'thread.reparent', 'history.window'] } : {};
 if (params.get('view') === 'memory') document.documentElement.dataset.memoryFixture = fixtureLang;
 const analyticsPeriodReview = params.get("view") === "analytics-period-review";
 const initialRoute = parseRoute(location.hash);
@@ -257,7 +244,7 @@ const resizeStore = params.get('view') === 'splitters' ? {
 const prefs = signal<Prefs>(resizeStore ? loadPrefs(resizeStore, DESIGNS) : { design: 'console', theme: params.get('theme') === 'light' ? 'light' : params.get('theme') === 'terminal' ? 'terminal' : params.get('theme') === 'auto' ? 'auto' : 'console', lang: fixtureLang, weights: { cached: 0.1, output: 5 } });
 effect(() => { document.documentElement.dataset.ds = prefs.value.theme; });
 if (params.get('view') === 'analytics-24h') effect(() => model.insights.rolling.setComparison(prefs.value.analyticsCompare === true));
-mount(document.getElementById('app')!, { model, designs: DESIGNS, prefs, ...(selectionMockVariant ? { selectionMockVariant } : {}), ...(drawerCloseVariant ? { drawerCloseVariant } : {}), setPrefs: (change) => { prefs.value = { ...prefs.value, ...change }; if (resizeStore) savePrefs(resizeStore, prefs.value); }, submitToken: async () => true } as Parameters<typeof mount>[1]);
+mount(document.getElementById('app')!, { model, designs: DESIGNS, prefs, setPrefs: (change) => { prefs.value = { ...prefs.value, ...change }; if (resizeStore) savePrefs(resizeStore, prefs.value); }, submitToken: async () => true } as Parameters<typeof mount>[1]);
 addEventListener('hashchange', () => model.applyRoute(parseRoute(location.hash)));
 if (params.get('shot') === 'app') addEventListener('message', event => {
   if (![...document.querySelectorAll('iframe')].some(frame => frame.contentWindow === event.source)) return;

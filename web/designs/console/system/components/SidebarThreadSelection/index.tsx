@@ -11,11 +11,11 @@ import { Notice } from "../Notice";
 import { ThreadDeleteDialog } from "../ThreadDeleteDialog";
 
 /** Keeps selection keyed by Thread ID instead of by the sidebar's visible row copies. */
-export function useSidebarThreadSelection(model: AppModel, getHeading: () => HTMLElement | null, mockVariant?: "A" | "B" | "C") {
+export function useSidebarThreadSelection(model: AppModel, getHeading: () => HTMLElement | null) {
   const t = model.t.value;
-  const [selecting, setSelecting] = useState(!!mockVariant);
+  const [selecting, setSelecting] = useState(false);
   const [reviewing, setReviewing] = useState(false);
-  const [selected, setSelected] = useState<Map<string, { title: string; archived: boolean }>>(() => mockVariant ? new Map([["lead", { title: "Improve history search", archived: false }]]) : new Map());
+  const [selected, setSelected] = useState<Map<string, { title: string; archived: boolean }>>(() => new Map());
   const [includeDescendants, setIncludeDescendants] = useState(true);
   const [archiveResult, setArchiveResult] = useState<{ verb: "archive" | "unarchive"; result: { archived?: string[]; unarchived?: string[]; already?: string[]; not_found?: string[] } }>();
   const [archiveError, setArchiveError] = useState<string>();
@@ -50,26 +50,20 @@ export function useSidebarThreadSelection(model: AppModel, getHeading: () => HTM
   };
   const label = t("sidebar.threadActions");
   const menu = useRowMenu(!selecting ? { label, entries: [{ key: "select", label: t("thread.deleteSetSelect"), icon: "action.selectThreads", onSelect: () => { setSelecting(true); getHeading()?.focus(); } }] } : undefined);
-  const more = useRowMenu(mockVariant ? { label, entries: [{ key: "descendants", label: t("org.descendants"), checked: includeDescendants, keepOpen: true, onSelect: () => setIncludeDescendants(value => !value) }] } : undefined);
-  const mockBar = () => {
-    const actions = mockVariant === "B"
-      ? <><Button variant="ghost" onClick={() => {}}>{t("action.archive")}</Button><Button variant="ghost" onClick={() => {}}>{t("thread.deleteSetAction")}</Button></>
-      : <><Button variant="ghost" icon label={t("action.archive")} title={t("action.archive")} onClick={() => {}}><Icon role="action.archive" size="small" /></Button><Button variant="ghost" icon label={t("thread.deleteSetAction")} title={t("thread.deleteSetAction")} onClick={() => {}}><Icon role="action.delete" size="small" /></Button></>;
-    return <div class={`sidebar-selection-mock sidebar-selection-mock-${mockVariant?.toLowerCase()}`}><SelectionBar text={t("org.selected", { n: selected.size })}>
-      {actions}{more.trigger}<Button variant="ghost" icon={mockVariant === "A"} label={mockVariant === "A" ? t("common.close") : undefined} title={mockVariant === "A" ? t("common.close") : undefined} onClick={() => { update(new Map()); setSelecting(false); }}>{mockVariant === "A" ? <Icon role="settings.close" size="small" /> : t("common.close")}</Button>
-    </SelectionBar>{more.menu}</div>;
-  };
+  const more = useRowMenu(selecting ? { label, entries: [{ key: "descendants", label: t("org.descendants"), checked: includeDescendants, keepOpen: true, onSelect: () => setIncludeDescendants(value => !value) }] } : undefined);
   return {
     selecting,
     // App callbacks share a render scope with this object. Keep mounted VNodes out of it.
     start: () => !selecting ? <div data-row-menu-owner><Tooltip label={label}>{menu.trigger}</Tooltip>{menu.menu}</div> : null,
-    bar: () => selecting && mockVariant ? mockBar() : selecting ? <>
-      <SelectionBar text={t("org.selected", { n: selected.size })} option={{ label: t("org.descendants"), checked: includeDescendants, onChange: value => { setIncludeDescendants(value); } }}>
-      {activeIds.length ? <Button variant="ghost" disabled={archiveRunning} onClick={() => void archive("archive", activeIds)}>{t("action.archive")}</Button> : null}
-      {archivedIds.length ? <Button variant="ghost" disabled={archiveRunning} onClick={() => void archive("unarchive", archivedIds)}>{t("org.unarchive")}</Button> : null}
-      <Button variant="ghost" buttonRef={opener} disabled={!selected.size} onClick={() => setReviewing(true)}>{t("thread.deleteSetAction")}</Button>
+    bar: () => selecting ? <>
+      <SelectionBar toolbar separator text={t("org.selected", { n: selected.size })}>
+      {activeIds.length ? <Button variant="ghost" icon label={t("action.archive")} disabled={archiveRunning} onClick={() => void archive("archive", activeIds)}><Icon role="action.archive" size="small" /></Button> : null}
+      {archivedIds.length ? <Button variant="ghost" icon label={t("org.unarchive")} disabled={archiveRunning} onClick={() => void archive("unarchive", archivedIds)}><Icon role="action.unarchive" size="small" /></Button> : null}
+      <Button variant="ghost" icon label={t("thread.deleteSetAction")} buttonRef={opener} disabled={!selected.size} onClick={() => setReviewing(true)}><Icon role="action.delete" size="small" /></Button>
+      {more.trigger}
       <Button variant="ghost" onClick={() => { update(new Map()); setSelecting(false); }}>{t("common.close")}</Button>
       </SelectionBar>
+      {more.menu}
       {archiveError ? <Notice tone="bad">{t("org.failed", { message: archiveError })}</Notice> : null}
       {archiveResult ? <Notice>{t(archiveResult.verb === "archive" ? "org.archivedResult" : "org.unarchivedResult", { n: (archiveResult.verb === "archive" ? archiveResult.result.archived : archiveResult.result.unarchived)?.length ?? 0, already: archiveResult.result.already?.length ?? 0 })}{archiveResult.result.not_found?.length ? ` ${t("org.notFound", { n: archiveResult.result.not_found.length })}` : ""}</Notice> : null}
     </> : null,

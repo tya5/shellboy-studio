@@ -1,9 +1,9 @@
 import type { ComponentChildren } from "preact";
 
 /** What is chosen, and what can be done with it. Shown only while something is chosen. */
-export function SelectionBar({ text, option, children }: { text: string; option?: { label: string; checked: boolean; onChange: (on: boolean) => void }; children: ComponentChildren }) {
+export function SelectionBar({ text, option, children, class: customClass, toolbar, separator }: { text: string; option?: { label: string; checked: boolean; onChange: (on: boolean) => void }; children: ComponentChildren; class?: string; toolbar?: boolean; separator?: boolean }) {
   return (
-    <div class="selbar" role="group" aria-label={text}>
+    <div class={`selbar ${toolbar ? "selbar-toolbar" : ""} ${customClass ?? ""}`.trim()} role="group" aria-label={text}>
       <span class="selbar-text">{text}</span>
       <div class="selbar-acts">
         {option ? (
@@ -13,6 +13,7 @@ export function SelectionBar({ text, option, children }: { text: string; option?
           </label>
         ) : null}
         {children}
+        {separator ? <span class="selbar-separator" aria-hidden="true" /> : null}
       </div>
     </div>
   );

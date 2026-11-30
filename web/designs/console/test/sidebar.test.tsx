@@ -65,19 +65,26 @@ it("archives selected Threads in one press while Delete retains its preview", as
   const host = document.createElement("div"); document.body.append(host);
   const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
   const context = { model: f.model, prefs, designs: DESIGNS, setPrefs: (change: Partial<DesignContext["prefs"]["value"]>) => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false };
-  const button = (text: string) => [...host.querySelectorAll<HTMLButtonElement>("button")].find(el => el.textContent?.trim() === text)!;
+  const button = (name: string) => [...host.querySelectorAll<HTMLButtonElement>("button")].find(el => el.getAttribute("aria-label") === name || el.textContent?.trim() === name)!;
   try {
     await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
     await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Thread list actions"]')!.click());
     const select = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item => item.textContent?.trim() === "Select Threads")!;
     await act(async () => select.click());
     await act(async () => host.querySelector<HTMLInputElement>('input[aria-label="Select t-lead"]')!.click());
-    expect(button("Archive")).toBeTruthy();
-    await act(async () => { button("Archive").click(); await settle(f.t, f.db); });
+    expect(button(f.model.t.value("action.archive"))).toBeTruthy();
+    expect(button(f.model.t.value("thread.deleteSetAction"))).toBeTruthy();
+    const more = host.querySelector<HTMLButtonElement>(".selbar .row-menu-trigger button")!;
+    await act(async () => more.click());
+    const descendants = [...document.querySelectorAll<HTMLElement>("[role='menuitemcheckbox']")]
+      .find(item => item.textContent?.includes(f.model.t.value("org.descendants")))!;
+    expect(descendants.getAttribute("aria-checked")).toBe("true");
+    await act(async () => descendants.click());
+    await act(async () => { button(f.model.t.value("action.archive")).click(); await settle(f.t, f.db); });
     expect(f.t.calls("thread.archive")).toHaveLength(1);
     // Selection clears for archived rows; a fresh selection still opens the Delete preview.
     await act(async () => host.querySelector<HTMLInputElement>('input[aria-label="Select t-other"]')!.click());
-    await act(async () => button("Delete").click());
+    await act(async () => button(f.model.t.value("thread.deleteSetAction")).click());
     expect(host.querySelector('[role="alertdialog"]')).toBeTruthy();
   } finally { render(null, host); host.remove(); document.head.querySelector("#test-styles")?.remove(); f.model.dispose(); f.data.stop(); }
 });

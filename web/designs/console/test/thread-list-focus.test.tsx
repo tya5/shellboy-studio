@@ -231,7 +231,7 @@ describe("sidebar exact-set delete", () => {
         return answer(call);
       };
     });
-    const button = (text: string) => [...rig.host.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === text);
+    const button = (text: string) => [...rig.host.querySelectorAll<HTMLButtonElement>("button")].find(b => b.getAttribute("aria-label") === text || b.textContent === text);
     const click = async (element: HTMLElement) => { await act(async () => { element.click(); }); await act(async () => { await settle(rig.t, rig.db); }); };
     const select = (title: string) => rig.list.querySelector<HTMLInputElement>(`input[aria-label="Select ${title}"]`)!;
     const open = async () => {
