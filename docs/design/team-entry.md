@@ -65,3 +65,31 @@ waiting for upstream handshake and headers so stalled owners do not hold
 admission indefinitely. It does not renew healthy WebSockets. A broken socket returns Unreachable; an unknown verified
 principal returns Not ready. No owner picker. Model setup uses the normal
 personal flow through the assigned backend.
+
+## Resolve each new request with a local authorizer
+
+To use a local authorizer instead of the file, replace `owner_routes` with:
+
+```json
+"owner_resolver": {"socket": "/run/studio-resolver/lookup.sock", "uid": 1203}
+```
+
+Configure exactly one routing source. Give the authorizer its own protected Unix
+socket directory and let only the intended front connect. `uid` is the authorizer's
+OS UID, not the gateway, front, or backend UID. The front checks the connected
+peer before sending the verified principal. Configure the authorizer to check
+its caller's front UID as well. The front separately checks the backend UID from
+the resolution before forwarding any owner traffic.
+
+Each authenticated, owner-bound HTTP request or WebSocket handshake opens one
+Unix stream. Studio writes one UTF-8 JSON object, `{"identity":"alice"}`, and
+shuts down its write half. The authorizer writes one object and closes. Each
+direction is capped at 4,096 bytes. The only replies are
+`{"backend":{"socket":"/run/studio-alice/backend.sock","uid":1202}}` and
+`{"denied":true}`. A deny returns HTTP 403. An unreachable authorizer, wrong peer
+UID, or missing or invalid reply returns HTTP 503. Studio does not contact a
+backend in either case. A successful answer applies only to that request.
+No file watcher, fallback, cached decisions, or retries run in resolver mode.
+Changing a member's access affects their next request; it does not close an
+already-open stream. Public assets and local authentication metadata do not
+read owner data and do not need an authorizer lookup.

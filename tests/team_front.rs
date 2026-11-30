@@ -305,3 +305,57 @@ async fn await_connected(front: &Path, backend: &Path) {
         direct.split_once("\r\n\r\n").unwrap().1
     );
 }
+
+#[tokio::test]
+async fn resolver_admits_then_refuses_the_same_signed_in_member() {
+    tokio::time::timeout(Duration::from_secs(15), async {
+        let f = Fixture::new();
+        let uid = unsafe { libc::geteuid() };
+        let (front, owner, resolver, config) = (f.path("front"), f.path("owner"), f.path("lookup"), f.path("config"));
+        let front_cancel = CancellationToken::new();
+        let owner_cancel = CancellationToken::new();
+        let owner_task = backend(&owner, "Assigned owner", owner_cancel.clone());
+        let listener = UnixListener::bind(&resolver).unwrap();
+        let allow = json!({"backend":{"socket":owner,"uid":uid}}).to_string();
+        let lookup = tokio::spawn(async move {
+            for (name, reply) in [
+                ("alice", allow.clone()), ("alice", allow.clone()),
+                ("alice", r#"{"denied":true}"#.into()), ("bob", allow.clone()),
+                ("alice", format!("{}{{}}", allow)),
+                ("alice", " ".repeat(4097)),
+            ] {
+                let (mut peer, _) = listener.accept().await.unwrap();
+                let mut request = Vec::new();
+                peer.read_to_end(&mut request).await.unwrap();
+                assert_eq!(serde_json::from_slice::<serde_json::Value>(&request).unwrap(), json!({"identity":name}));
+                let _ = peer.write_all(reply.as_bytes()).await;
+            }
+        });
+        fs::write(&config, json!({"listen_socket":front,"public_host":"studio.example.test","gateway_url":"https://gateway.example.test/","trusted_proxy":{"uid":uid,"identity_header":"x-team-identity"},"owner_resolver":{"socket":resolver,"uid":uid}}).to_string()).unwrap();
+        let token = front_cancel.clone();
+        let task = tokio::spawn(async move { shellboy_studio::team::serve(&config, token).await.unwrap() });
+        socket_ready(&front).await;
+        assert!(request(&front, None).await.starts_with("HTTP/1.1 401"));
+        assert!(request(&front, Some("alice")).await.contains("Assigned owner"));
+        let mut upgrade = "ws://studio.example.test/ws".into_client_request().unwrap();
+        upgrade.headers_mut().insert("origin", "https://studio.example.test".parse().unwrap());
+        upgrade.headers_mut().insert("x-team-identity", "alice".parse().unwrap());
+        let (mut ws, _) = client_async(upgrade, UnixStream::connect(&front).await.unwrap()).await.unwrap();
+        assert_eq!(ws.next().await.unwrap().unwrap().into_text().unwrap(), "Assigned owner");
+        let denied = request(&front, Some("alice")).await;
+        assert!(denied.starts_with("HTTP/1.1 403") && !denied.contains("Assigned owner"));
+        ws.send(tokio_tungstenite::tungstenite::Message::Ping(vec![1].into())).await.unwrap();
+        assert!(matches!(ws.next().await, Some(Ok(tokio_tungstenite::tungstenite::Message::Pong(payload))) if payload.as_ref() == [1]));
+        assert!(request(&front, Some("bob")).await.contains("Assigned owner"));
+        for _ in 0..2 {
+            let unavailable = request(&front, Some("alice")).await;
+            assert!(unavailable.starts_with("HTTP/1.1 503") && !unavailable.contains("Assigned owner"));
+        }
+        lookup.await.unwrap();
+        let down = request(&front, Some("alice")).await;
+        assert!(down.starts_with("HTTP/1.1 503") && down.contains("resolver unavailable"));
+        drop(ws);
+        front_cancel.cancel(); task.await.unwrap();
+        owner_cancel.cancel(); owner_task.await.unwrap();
+    }).await.unwrap();
+}

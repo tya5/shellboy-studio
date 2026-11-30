@@ -19,7 +19,7 @@ use std::{
     time::SystemTime,
 };
 use tokio::{
-    io::AsyncReadExt,
+    io::{AsyncReadExt, AsyncWriteExt},
     net::UnixStream,
     sync::{Notify, OwnedSemaphorePermit, Semaphore},
 };
@@ -49,7 +49,8 @@ struct Config {
     public_host: String,
     gateway_url: String,
     trusted_proxy: TrustedProxy,
-    owner_routes: PathBuf,
+    owner_routes: Option<PathBuf>,
+    owner_resolver: Option<Resolver>,
 }
 
 #[derive(Deserialize)]
@@ -57,6 +58,70 @@ struct Config {
 struct TrustedProxy {
     uid: u32,
     identity_header: String,
+}
+
+const RESOLVER_BYTES: u64 = 4096;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Resolver {
+    socket: PathBuf,
+    uid: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+enum Resolution {
+    #[serde(rename = "backend")]
+    Backend(Backend),
+    #[serde(rename = "denied")]
+    Denied(bool),
+}
+
+impl Resolver {
+    async fn resolve(&self, identity: &str) -> Result<Backend, Entry> {
+        let unavailable = |_| Entry::ResolverUnavailable;
+        let mut stream = UnixStream::connect(&self.socket)
+            .await
+            .map_err(unavailable)?;
+        if !stream.peer_cred().is_ok_and(|peer| peer.uid() == self.uid) {
+            return Err(Entry::ResolverUnavailable);
+        }
+        let request = serde_json::to_vec(&serde_json::json!({ "identity": identity }))
+            .expect("a principal serializes as JSON");
+        // The verified principal is bounded to 256 printable ASCII bytes.
+        stream.write_all(&request).await.map_err(unavailable)?;
+        stream.shutdown().await.map_err(unavailable)?;
+        let mut reply = Vec::new();
+        stream
+            .take(RESOLVER_BYTES + 1)
+            .read_to_end(&mut reply)
+            .await
+            .map_err(unavailable)?;
+        if reply.len() as u64 > RESOLVER_BYTES {
+            return Err(Entry::ResolverUnavailable);
+        }
+        match serde_json::from_slice::<Resolution>(&reply) {
+            Ok(Resolution::Backend(backend)) if absolute_socket(&backend.socket) => Ok(backend),
+            Ok(Resolution::Denied(true)) => Err(Entry::Denied),
+            _ => Err(Entry::ResolverUnavailable),
+        }
+    }
+}
+
+fn absolute_socket(path: &Path) -> bool {
+    path.is_absolute()
+        && !path
+            .components()
+            .any(|p| matches!(p, std::path::Component::ParentDir))
+}
+
+fn forward_permit(forwards: &Arc<Semaphore>) -> Result<Arc<OwnedSemaphorePermit>, Entry> {
+    forwards
+        .clone()
+        .try_acquire_owned()
+        .map(Arc::new)
+        .map_err(|_| Entry::Busy)
 }
 
 struct Generation {
@@ -121,19 +186,45 @@ impl Admission {
             .ok_or(Entry::NotReady)?;
         let routes = current.routes.as_ref().ok_or(Entry::Unreachable)?;
         let backend = routes.get(identity).ok_or(Entry::NotReady)?;
-        let permit = current
-            .forwards
-            .clone()
-            .try_acquire_owned()
-            .map_err(|_| Entry::Busy)?;
-        Ok((backend.clone(), current.retired.clone(), Arc::new(permit)))
+        let permit = forward_permit(&current.forwards)?;
+        Ok((backend.clone(), current.retired.clone(), permit))
+    }
+}
+
+enum Routing {
+    File(Arc<Mutex<Admission>>),
+    Resolver {
+        resolver: Resolver,
+        shutdown: CancellationToken,
+        forwards: Arc<Semaphore>,
+    },
+}
+
+impl Routing {
+    async fn admit(&self, identity: &str) -> Result<Lease, Entry> {
+        match self {
+            Self::File(admission) => admission.lock().unwrap().admit(identity),
+            Self::Resolver {
+                resolver,
+                shutdown,
+                forwards,
+            } => {
+                let permit = forward_permit(forwards)?;
+                let backend = tokio::select! {
+                    biased;
+                    _ = shutdown.cancelled() => return Err(Entry::ResolverUnavailable),
+                    result = resolver.resolve(identity) => result?,
+                };
+                Ok((backend, shutdown.clone(), permit))
+            }
+        }
     }
 }
 
 struct Front {
     config: Config,
     identity: HeaderName,
-    admission: Arc<Mutex<Admission>>,
+    routing: Routing,
 }
 
 async fn reload<Fut: Future<Output = Option<Routes>> + Send>(
@@ -223,10 +314,7 @@ async fn load_routes(path: &Path) -> Result<Routes, String> {
     for Assignment { identity, backend } in assignments {
         let socket = &backend.socket;
         if !principal(&identity)
-            || !socket.is_absolute()
-            || socket
-                .components()
-                .any(|p| matches!(p, std::path::Component::ParentDir))
+            || !absolute_socket(socket)
             || !sockets.insert(socket.clone())
             || routes.insert(identity, backend).is_some()
         {
@@ -278,28 +366,18 @@ fn routes_invalidated(
     changed || event.need_rescan() || event.paths.iter().any(|path| path == route_file)
 }
 
-pub async fn serve(path: &Path, cancel: CancellationToken) -> Result<(), String> {
-    let config: Config = read(path).await?;
-    if !config.owner_routes.is_absolute()
-        || config
-            .public_host
-            .parse::<axum::http::uri::Authority>()
-            .is_err()
-    {
-        return Err("team config requires an absolute route file and a public host".into());
-    }
-    let gateway = url::Url::parse(&config.gateway_url).map_err(|_| "invalid team gateway URL")?;
-    if gateway.scheme() != "https" || !gateway.username().is_empty() || gateway.password().is_some()
-    {
-        return Err("expected an HTTPS gateway URL without credentials".into());
-    }
-    let identity = HeaderName::from_bytes(config.trusted_proxy.identity_header.as_bytes())
-        .map_err(|_| "invalid identity header")?;
-    if !identity.as_str().starts_with("x-") || identity.as_str().starts_with("x-forwarded-") {
-        return Err("identity header must be a dedicated x- header, not x-forwarded-*".into());
-    }
-    let parent = config
-        .owner_routes
+async fn file_routes(
+    path: PathBuf,
+    cancel: CancellationToken,
+) -> Result<
+    (
+        Routing,
+        notify::RecommendedWatcher,
+        tokio::task::JoinHandle<()>,
+    ),
+    String,
+> {
+    let parent = path
         .parent()
         .ok_or("owner_routes requires a parent directory")?
         .canonicalize()
@@ -309,12 +387,7 @@ pub async fn serve(path: &Path, cancel: CancellationToken) -> Result<(), String>
     let mut watcher = notify::recommended_watcher({
         let changed = changed.clone();
         let admission = admission.clone();
-        let route_file = parent.join(
-            config
-                .owner_routes
-                .file_name()
-                .ok_or("expected a route file")?,
-        );
+        let route_file = parent.join(path.file_name().ok_or("expected a route file")?);
         let mut stamp = route_file_stamp(&route_file);
         move |event: notify::Result<Event>| {
             if event
@@ -332,42 +405,86 @@ pub async fn serve(path: &Path, cancel: CancellationToken) -> Result<(), String>
         .watch(&parent, RecursiveMode::NonRecursive)
         .map_err(|e| e.to_string())?;
     let initial_revision = admission.lock().unwrap().revision;
-    let routes = load_routes(&config.owner_routes).await?;
-    let (listener, _socket) =
-        crate::team_socket::bind(&config.listen_socket, 0o660).map_err(|e| e.to_string())?;
+    let routes = load_routes(&path).await?;
     admission
         .lock()
         .unwrap()
         .publish(Some(routes), initial_revision, &cancel);
-    let uid = config.trusted_proxy.uid;
-    let front = Arc::new(Front {
-        config,
-        identity,
-        admission,
-    });
-    let refresh = front.clone();
-    let shutdown = cancel.clone();
-    let refresh_task = tokio::spawn(async move {
+    let refresh = admission.clone();
+    let task = tokio::spawn(async move {
         loop {
             tokio::select! {
-                _ = shutdown.cancelled() => break,
+                _ = cancel.cancelled() => break,
                 _ = changed.notified() => {
-                    reload(&refresh.admission, &shutdown, || async { load_routes(&refresh.config.owner_routes).await.ok() }).await;
+                    reload(&refresh, &cancel, || async { load_routes(&path).await.ok() }).await;
                 }
             }
         }
-        let current = refresh.admission.lock().unwrap().current.take();
+        let current = refresh.lock().unwrap().current.take();
         if let Some(current) = current {
             Generation::drain(current.forwards).await;
         }
     });
-    let app = Router::new().fallback(handle).with_state(front);
-    let result = axum::serve(Gateway { listener, uid }, app)
-        .with_graceful_shutdown(cancel.clone().cancelled_owned())
-        .await;
+    Ok((Routing::File(admission), watcher, task))
+}
+
+pub async fn serve(path: &Path, cancel: CancellationToken) -> Result<(), String> {
+    let mut config: Config = read(path).await?;
+    if config
+        .public_host
+        .parse::<axum::http::uri::Authority>()
+        .is_err()
+    {
+        return Err("team config requires a public host".into());
+    }
+    let gateway = url::Url::parse(&config.gateway_url).map_err(|_| "invalid team gateway URL")?;
+    if gateway.scheme() != "https" || !gateway.username().is_empty() || gateway.password().is_some()
+    {
+        return Err("expected an HTTPS gateway URL without credentials".into());
+    }
+    let identity = HeaderName::from_bytes(config.trusted_proxy.identity_header.as_bytes())
+        .map_err(|_| "invalid identity header")?;
+    if !identity.as_str().starts_with("x-") || identity.as_str().starts_with("x-forwarded-") {
+        return Err("identity header must be a dedicated x- header, not x-forwarded-*".into());
+    }
+    let (routing, file) = match (config.owner_routes.take(), config.owner_resolver.take()) {
+        (Some(path), None) if path.is_absolute() => {
+            let (routing, watcher, task) = file_routes(path, cancel.clone()).await?;
+            (routing, Some((watcher, task)))
+        }
+        (None, Some(resolver)) if absolute_socket(&resolver.socket) => (
+            Routing::Resolver {
+                resolver,
+                shutdown: cancel.clone(),
+                forwards: Arc::new(Semaphore::new(MAX_SESSIONS)),
+            },
+            None,
+        ),
+        _ => return Err(
+            "team config requires exactly one absolute owner_routes file or owner_resolver socket"
+                .into(),
+        ),
+    };
+    let uid = config.trusted_proxy.uid;
+    let bind = crate::team_socket::bind(&config.listen_socket, 0o660);
+    let result = match bind {
+        Ok((listener, _socket)) => {
+            let front = Arc::new(Front {
+                config,
+                identity,
+                routing,
+            });
+            let app = Router::new().fallback(handle).with_state(front);
+            axum::serve(Gateway { listener, uid }, app)
+                .with_graceful_shutdown(cancel.clone().cancelled_owned())
+                .await
+        }
+        Err(error) => Err(error),
+    };
     cancel.cancel();
-    let _ = refresh_task.await;
-    drop(watcher);
+    if let Some((_watcher, task)) = file {
+        let _ = task.await;
+    }
     result.map_err(|e| e.to_string())
 }
 
@@ -430,7 +547,7 @@ async fn handle(State(front): State<Arc<Front>>, request: Request<Body>) -> Resp
         )
             .into_response();
     }
-    let (socket, retired, permit) = match front.admission.lock().unwrap().admit(&identity) {
+    let (socket, retired, permit) = match front.routing.admit(&identity).await {
         Ok(lease) => lease,
         Err(state) => return entry_state(entry, state, &identity, &front.config.gateway_url),
     };
@@ -489,12 +606,21 @@ enum Entry {
     NotReady,
     Unreachable,
     Busy,
+    Denied,
+    ResolverUnavailable,
 }
 fn entry_state(entry: bool, state: Entry, identity: &str, gateway: &str) -> Response {
     let (status, key) = match state {
         Entry::SignedOut => (StatusCode::UNAUTHORIZED, "signed_out"),
         Entry::NotReady => (StatusCode::SERVICE_UNAVAILABLE, "not_ready"),
         Entry::Unreachable => (StatusCode::BAD_GATEWAY, "unreachable"),
+        Entry::Denied => return rejection(StatusCode::FORBIDDEN, "team access denied"),
+        Entry::ResolverUnavailable => {
+            return rejection(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "team owner resolver unavailable",
+            );
+        }
         Entry::Busy => return rejection(StatusCode::SERVICE_UNAVAILABLE, "team front is busy"),
     };
     if entry {
