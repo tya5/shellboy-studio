@@ -106,14 +106,15 @@ function ModelUsage({ model, threadId, title, onClose }: { model: AppModel; thre
   useEffect(() => { void walk.start(); return () => walk.reset(); }, [walk]);
   const state = walk.state.value;
   const label = t("usage.models", { thread: title });
-  return <Section title={label} sub={t("usage.modelScope")} actions={<IconButton glyph="settings.close" label={t("usage.closeModels")} onClick={onClose} />}>
+  return <><div class="band"><h4 class="subhead">{label}</h4><IconButton glyph="settings.close" label={t("usage.closeModels")} onClick={onClose} /></div>
+    <div class="muted caption">{t("usage.modelScope")}</div>
     <WalkNotice t={t} state={state} onStop={() => walk.stop()} onContinue={() => void walk.continue()} onRetry={() => void walk.start()} />
     <Coverage t={t} walk={state} source="usage.get group_by=model" />
     {state.capped ? <Notice tone="wait">{t("usage.unfinished")}</Notice> : null}
     {state.groups.size ? <DataTable caption={label} columns={[{ label: t("usage.model") }, ...usageColumns(t)]}
       rows={[...state.groups.values()].map(g => ({ key: g.key, cells: [g.key, ...usageCells(t, g.conversation, !walkComplete(state))] }))} />
       : state.status === "done" ? <Notice>{t("analytics.empty")}</Notice> : null}
-  </Section>;
+  </>;
 }
 
 const RANK_METRICS = [
@@ -123,6 +124,16 @@ const RANK_METRICS = [
   { label: "usage.summary", parts: [2] },
 ] as const;
 const RANK_PARTS = ["ranking.other", "ranking.cached", "usage.summary"] as const;
+
+function compactionLink(model: AppModel, threadId: string) {
+  const route = { view: "analytics", section: "compaction" } as const;
+  return <a class="nav-link" href={formatRoute(route)} onClick={event => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    model.insights.selectCompactionThread(threadId);
+    model.navigate(route);
+  }}>{model.t.value("threads.show")}</a>;
+}
 
 function ByThread({ model, weights }: { model: AppModel; weights: Weights }) {
   const t = model.t.value;
@@ -171,13 +182,13 @@ function ByThread({ model, weights }: { model: AppModel; weights: Weights }) {
       <Coverage t={t} walk={walk} source="usage.get group_by=thread" />
       {!complete ? <Notice tone="wait">{t(walk.status === "loading" ? "usage.aggregating" : "ranking.unavailable")}</Notice> :
         !rows.length ? <Notice>{t("threads.none")}</Notice> : detail ? <>
-          <Section title={detail.title} sub={t("ranking.detail")} actions={<Button variant="ghost" buttonRef={detailBack} onClick={() => select(undefined)}>{t("ranking.back")}</Button>}>
-            {detail.excluded ? <p>{excludedNote(t, detail.excluded)}</p> : null}
-            <DataTable flat caption={detail.title} columns={[{ label: t("ranking.part") }, { label: t("ranking.tokens"), numeric: true }]}
-              rows={RANK_PARTS.map((part, index) => ({ key: part, cells: [t(part), detail.values[index] === undefined ? t("analytics.noValue") : number(detail.values[index])] }))} />
-            {threadRows.has(detail.key) ? <a class="nav-link" href={formatRoute({ view: "conversation", threadId: detail.key })}>{detail.title}</a> : null}
-            <Button variant="ghost" onClick={() => { i.selectCompactionThread(detail.key); model.navigate({ view: "analytics", section: "compaction" }); }}>{t("threads.show")}</Button>
-          </Section>
+          <div class="band"><h4 class="subhead">{detail.title}</h4><Button variant="ghost" buttonRef={detailBack} onClick={() => select(undefined)}>{t("ranking.back")}</Button></div>
+          <div class="muted caption">{t("ranking.detail")}</div>
+          {detail.excluded ? <p>{excludedNote(t, detail.excluded)}</p> : null}
+          <DataTable flat caption={detail.title} columns={[{ label: t("ranking.part") }, { label: t("ranking.tokens"), numeric: true }]}
+            rows={RANK_PARTS.map((part, index) => ({ key: part, cells: [t(part), detail.values[index] === undefined ? t("analytics.noValue") : number(detail.values[index])] }))} />
+          {threadRows.has(detail.key) ? <a class="nav-link" href={formatRoute({ view: "conversation", threadId: detail.key })}>{detail.title}</a> : null}
+          {compactionLink(model, detail.key)}
           <ModelUsage model={model} threadId={detail.key} title={detail.title} onClose={() => select(undefined)} />
         </> : <>
           <RankedBarLegend labels={RANK_PARTS.map((part, index) => included.includes(index) ? t(part) : undefined)} />
@@ -229,7 +240,7 @@ function ThreadUsageDetails({ model, weights }: { model: AppModel; weights: Weig
             mean !== undefined ? formatTokens(Math.round(mean)) : t("analytics.noValue"),
             g.inputMax !== undefined ? formatTokens(g.inputMax) : t("analytics.noValue"), g.compactions,
             <><Button variant="ghost" aria-pressed={selected === g.key} aria-label={`${t("usage.showModels")}: ${nameOf(g.key)}`} onClick={() => select(selected === g.key ? undefined : g.key)}>{t("usage.showModels")}</Button>
-              <Button variant="ghost" onClick={() => { i.selectCompactionThread(g.key); model.navigate({ view: "analytics", section: "compaction" }); }}>{t("threads.show")}</Button></>,
+              {compactionLink(model, g.key)}</>,
           ] };
         })} /> : walk.status === "done" ? <div class="muted">{t("threads.none")}</div> : null}
       {walk.groups.size > limit ? <Button variant="ghost" onClick={() => setLimit(limit + 25)}>{t("usage.moreRows")}</Button> : null}

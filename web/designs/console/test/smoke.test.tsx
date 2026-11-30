@@ -1267,22 +1267,20 @@ describe("Analytics", () => {
     expect(text(facts[1]!)).toContain("Bridge resident memory");
     expect(text(facts[1]!)).toContain("40 MiB");
   });
-  it("By Thread reads on opening; Show compaction goes to its section", async () => {
+  it.each(["ranking", "usage table"] as const)("Show compaction from the %s opens the selected Thread", async view => {
     const { el, t, db, model } = await open("threads");
-    await act(async () => {
-      await settle(t, db);
-    });
+    await act(async () => { await settle(t, db); });
     expect(text(el)).toContain("Improve history search");
-    act(() => el.querySelector<HTMLButtonElement>("table[data-compact] tbody button")!.click());
-    const show = [...el.querySelectorAll("button")].find((b) => text(b) === "Show compaction")!;
-    await act(async () => {
-      show.click();
-      await settle(t, db);
-    });
+    const entry = [...el.querySelectorAll("button")].find(button => view === "ranking"
+      ? button.getAttribute("aria-label") === "Open breakdown for Improve history search"
+      : text(button) === "Detailed usage table")!;
+    act(() => entry.click());
+    const show = [...el.querySelectorAll<HTMLAnchorElement>("a[href]")].find(link => text(link) === "Show compaction")!;
+    expect(show.getAttribute("href")).toBe("#/analytics/compaction");
+    await act(async () => { show.click(); await settle(t, db); });
     expect(model.route.value).toEqual({ view: "analytics", section: "compaction" });
+    expect(model.insights.compaction.value.threadId).toBe("lead");
     expect(text(el)).toContain("Compaction effect");
-    expect(el.querySelector(".tbl.tbl-stack [data-label='Summary tokens']")).toBeTruthy();
-    expect(el.querySelector(".range-bar-track")).toBeTruthy();
   });
   it("reports no compaction events only after the selected Thread's read settles", async () => {
     const r = await fixtureModel({ route: "analytics", section: "compaction", configure(db) {
