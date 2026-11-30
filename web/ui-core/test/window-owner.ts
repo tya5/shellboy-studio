@@ -3,6 +3,7 @@ import type { Outcome } from "../../data/src/errors";
 const nextOrdinal = () => { let ordinal = 0; return () => ++ordinal; };
 // An owner double for `history.window`, behind the data layer's fake transport.
 import { connected, FakeTransport, flush, type CallFrame } from "../../data/test/harness";
+import { refuseOwnerArgs } from "../../data/test/owner-limits";
 import { ShellboyData, type ThreadHandle } from "../../data/src";
 import type { Schedule } from "../../data/src/live";
 import { ConversationWindow, type WindowOptions } from "../src/window";
@@ -42,6 +43,8 @@ export class WindowOwner {
     });
   }
   answer(c: CallFrame): { ok: true; result: unknown } | { ok: false; code: string; details?: unknown } {
+    const refusal = refuseOwnerArgs(c);
+    if (refusal) return refusal;
     if (c.command !== "history.window") return { ok: true, result: {} };
     const a = c.args as { thread_id?: string; ordinal?: number; node_id?: string; expect_node_id?: string; before?: number; after?: number };
     const before = a.before ?? 20;
