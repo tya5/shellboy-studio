@@ -1,5 +1,7 @@
 # Studio #209: Selection bar and phone drawer close
 
+**Current review:** [Option A rebuilt with Studio toolbar tokens](SYSTEM-A.md). The comparisons below are archived from the previous round.
+
 These mock-only options run in the actual Console integration fixture with the same synthetic Thread data as the earlier #209 captures (one selected Thread, Improve history search). The existing App sidebar, SidebarThreadSelection, SelectionBar, Button and Menu are mounted. The old standalone HTML is removed. Use `integration-fixture.html?view=sidebar-selection-mock&option=A|B|C` for the bars, or `integration-fixture.html?view=sidebar&drawer=ghost|text` for the drawer. Remove the mock paths after the choices are made.
 
 - **A (recommended):** one row with icon actions and Close. It leaves the most space for the list without relocating the controls.
