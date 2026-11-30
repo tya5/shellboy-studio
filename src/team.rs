@@ -960,6 +960,58 @@ mod tests {
         next_owner_request(front, &lookup, &owner).await;
     }
 
+    #[tokio::test]
+    async fn forward_setup_spends_the_remaining_resolver_budget() {
+        for path in ["/owner-content", "/"] {
+            let (_dir, front, lookup, owner) = resolver_fixture();
+            tokio::time::pause();
+            // Keep virtual time stationary while waiting for the real Unix socket.
+            // Dropping the sender also releases the blocking task on assertion failure.
+            let (release_clock, hold_clock) = std::sync::mpsc::channel::<()>();
+            let clock = tokio::task::spawn_blocking(move || hold_clock.recv());
+            let observation_at = Instant::now() + LOCAL_SERVICE_DEADLINE * 5 / 4;
+            let mut caller =
+                std::pin::pin!(handle(State(front.clone()), owner_request("alice", path)));
+            let mut lookup_peer = tokio::select! {
+                peer = receive_lookup(&lookup, "alice") => peer,
+                response = &mut caller => panic!("response before lookup completed: {}", response.status()),
+            };
+            advance(LOCAL_SERVICE_DEADLINE / 2).await;
+            write_allow(&mut lookup_peer, &owner).await;
+            drop(lookup_peer);
+            let mut peer = tokio::select! {
+                peer = async {
+                    if path == "/" {
+                        let (uri, mut readiness) = receive_forward(&owner).await;
+                        assert_eq!(uri.path(), STATUS_PATH);
+                        readiness.write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n").await.unwrap();
+                    }
+                    let (uri, peer) = receive_forward(&owner).await;
+                    assert_eq!(uri.path(), path);
+                    peer
+                } => peer,
+                response = &mut caller => panic!("response before forwarding: {}", response.status()),
+            };
+            assert!(lookup.accept().now_or_never().is_none());
+            assert!(caller.as_mut().now_or_never().is_none());
+            // Cross the original deadline, but not a fresh budget measured
+            // from the successful lookup. Register the observation timer first.
+            let mut observation = std::pin::pin!(sleep_until(observation_at));
+            assert!(observation.as_mut().now_or_never().is_none());
+            advance(LOCAL_SERVICE_DEADLINE * 3 / 4).await;
+            observation.await;
+            let response = caller
+                .now_or_never()
+                .expect("setup must expire before a fresh budget would");
+            assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+            assert_eq!(peer.read(&mut [0]).await.unwrap(), 0, "upstream closed");
+            drop(release_clock);
+            let _ = clock.await.unwrap();
+            tokio::time::resume();
+            next_owner_request(front, &lookup, &owner).await;
+        }
+    }
+
     #[test]
     fn failed_watcher_cannot_admit_startup_routes() {
         let cancel = CancellationToken::new();
