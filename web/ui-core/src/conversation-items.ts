@@ -446,11 +446,15 @@ function projectHistoryNodes(input: { readonly keyScope?: readonly string[]; rea
 
 
 /** Explicit live namespace: no saved node/item/ordinal or excerpt inference. */
+export function isActiveWorkTurn(item: WorkItem): boolean {
+  return item.kind === "turn" && ["preparing", "running", "waiting"].includes(item.state);
+}
+
 export function normalizeLiveWorkFacts(input: { readonly scope: string; readonly items: readonly WorkItem[]; readonly endedTurnIds?: readonly string[] }): readonly NormalizedSavedItem[] {
   return normalizeConversationFacts(input.items.filter(item => item.kind !== "pending_message" && !(item.kind === "message" && ["accepted", "held"].includes(item.state))).flatMap(item => {
     if (!input.scope || !item.id || item.thread_id !== input.scope) throw new Error("Invalid live work scope");
     const identity = { domain: "live" as const, scope: input.scope, recordId: item.id, ...(typeof item.attempt_id === "string" ? { attemptId: item.attempt_id } : {}), ...(typeof item.turn_id === "string" ? { turnId: item.turn_id } : {}) };
-    const activity = item.kind === "run" ? ["live", "stopping"].includes(item.state) : item.kind === "turn" && ["preparing", "running", "waiting"].includes(item.state);
+    const activity = item.kind === "run" ? ["live", "stopping"].includes(item.state) : isActiveWorkTurn(item);
     // Only an owner-confirmed end supersedes live activity for that exact Turn.
     if (activity && item.kind === "turn" && typeof item.turn_id === "string"
       && input.endedTurnIds?.includes(item.turn_id)) return [];
