@@ -8,26 +8,28 @@ use axum::{
 };
 use hyper::{client::conn::http1, upgrade};
 use hyper_util::rt::TokioIo;
+use notify::{Event, RecursiveMode, Watcher};
 use serde::Deserialize;
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 use tokio::{
     io::AsyncReadExt,
     net::UnixStream,
-    sync::{Mutex, Semaphore},
+    sync::{Mutex, Notify, Semaphore},
 };
 use tokio_util::sync::CancellationToken;
 
 const CONFIG_BYTES: u64 = 256 * 1024;
 const MAX_ROUTES: usize = 1024;
-const MAX_FORWARDS: usize = 128;
+const MAX_FORWARDS: u32 = 128;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
-const ROUTE_REFRESH: Duration = Duration::from_secs(1);
-const STREAM_LIFETIME: Duration = Duration::from_secs(15 * 60);
 const STATUS_PATH: &str = "/_team/backend-status";
 
 type Routes = BTreeMap<String, Backend>;
@@ -56,30 +58,37 @@ struct TrustedProxy {
     identity_header: String,
 }
 
-struct Snapshot {
+struct Generation {
     routes: Option<Routes>,
     retired: CancellationToken,
+    forwards: Arc<Semaphore>,
+}
+
+impl Generation {
+    fn new(routes: Option<Routes>, cancel: &CancellationToken) -> Self {
+        Self {
+            routes,
+            retired: cancel.child_token(),
+            forwards: Arc::new(Semaphore::new(MAX_FORWARDS as usize)),
+        }
+    }
+
+    // Admission holds the generation lock. Once cancelled, wait until each HTTP driver and
+    // upgraded tunnel has dropped its transports, not just received the retirement signal.
+    async fn retire(&self) {
+        self.retired.cancel();
+        let _closed = self
+            .forwards
+            .acquire_many(MAX_FORWARDS)
+            .await
+            .expect("generation semaphore remains open");
+    }
 }
 
 struct Front {
     config: Config,
     identity: HeaderName,
-    snapshot: Mutex<Snapshot>,
-    forwards: Arc<Semaphore>,
-    cancel: CancellationToken,
-}
-
-impl Front {
-    async fn refresh(&self) -> tokio::sync::MutexGuard<'_, Snapshot> {
-        let mut current = self.snapshot.lock().await;
-        let latest = load_routes(&self.config.owner_routes).await.ok();
-        if current.routes != latest {
-            current.retired.cancel();
-            current.routes = latest;
-            current.retired = self.cancel.child_token();
-        }
-        current
-    }
+    generation: Mutex<Generation>,
 }
 
 fn principal(value: &str) -> bool {
@@ -161,6 +170,39 @@ pub async fn serve(path: &Path, cancel: CancellationToken) -> Result<(), String>
     if !identity.as_str().starts_with("x-") || identity.as_str().starts_with("x-forwarded-") {
         return Err("identity header must be a dedicated x- header, not x-forwarded-*".into());
     }
+    let parent = config
+        .owner_routes
+        .parent()
+        .ok_or("owner_routes requires a parent directory")?
+        .canonicalize()
+        .map_err(|e| e.to_string())?;
+    let changed = Arc::new(Notify::new());
+    let watcher_failed = Arc::new(AtomicBool::new(false));
+    let mut watcher = notify::recommended_watcher({
+        let changed = changed.clone();
+        let watcher_failed = watcher_failed.clone();
+        move |event: notify::Result<Event>| match event {
+            // Some native watchers report a parent directory write as a create for a
+            // sibling. Reread on structural events; only a changed map retires streams.
+            Ok(event)
+                if event.need_rescan()
+                    || event.kind.is_create()
+                    || event.kind.is_modify()
+                    || event.kind.is_remove() =>
+            {
+                changed.notify_one()
+            }
+            Ok(_) => (),
+            Err(_) => {
+                watcher_failed.store(true, Ordering::Release);
+                changed.notify_one();
+            }
+        }
+    })
+    .map_err(|e| e.to_string())?;
+    watcher
+        .watch(&parent, RecursiveMode::NonRecursive)
+        .map_err(|e| e.to_string())?;
     let routes = load_routes(&config.owner_routes).await?;
     let (listener, _socket) =
         crate::team_socket::bind(&config.listen_socket, 0o660).map_err(|e| e.to_string())?;
@@ -168,23 +210,25 @@ pub async fn serve(path: &Path, cancel: CancellationToken) -> Result<(), String>
     let front = Arc::new(Front {
         config,
         identity,
-        snapshot: Mutex::new(Snapshot {
-            routes: Some(routes),
-            retired: cancel.child_token(),
-        }),
-        forwards: Arc::new(Semaphore::new(MAX_FORWARDS)),
-        cancel: cancel.clone(),
+        generation: Mutex::new(Generation::new(Some(routes), &cancel)),
     });
     let refresh = front.clone();
+    let shutdown = cancel.clone();
     let refresh_task = tokio::spawn(async move {
-        let mut interval = tokio::time::interval(ROUTE_REFRESH);
-        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             tokio::select! {
-                _ = refresh.cancel.cancelled() => break,
-                _ = interval.tick() => { drop(refresh.refresh().await); }
+                _ = shutdown.cancelled() => break,
+                _ = changed.notified() => {
+                    let mut current = refresh.generation.lock().await;
+                    let next = if watcher_failed.load(Ordering::Acquire) { None } else { load_routes(&refresh.config.owner_routes).await.ok() };
+                    if current.routes != next {
+                        current.retire().await;
+                        *current = Generation::new(next, &shutdown);
+                    }
+                }
             }
         }
+        refresh.generation.lock().await.retire().await;
     });
     let app = Router::new().fallback(handle).with_state(front);
     let result = axum::serve(Gateway { listener, uid }, app)
@@ -192,6 +236,7 @@ pub async fn serve(path: &Path, cancel: CancellationToken) -> Result<(), String>
         .await;
     cancel.cancel();
     let _ = refresh_task.await;
+    drop(watcher);
     result.map_err(|e| e.to_string())
 }
 
@@ -254,11 +299,7 @@ async fn handle(State(front): State<Arc<Front>>, request: Request<Body>) -> Resp
         )
             .into_response();
     }
-    let Ok(permit) = front.forwards.clone().try_acquire_owned() else {
-        return rejection(StatusCode::SERVICE_UNAVAILABLE, "team front is busy");
-    };
-    let permit = Arc::new(permit);
-    let current = front.refresh().await;
+    let current = front.generation.lock().await;
     let Some(routes) = current.routes.as_ref() else {
         return entry_state(
             entry,
@@ -270,6 +311,10 @@ async fn handle(State(front): State<Arc<Front>>, request: Request<Body>) -> Resp
     let Some(socket) = routes.get(&identity).cloned() else {
         return entry_state(entry, Entry::NotReady, &identity, &front.config.gateway_url);
     };
+    let Ok(permit) = current.forwards.clone().try_acquire_owned() else {
+        return rejection(StatusCode::SERVICE_UNAVAILABLE, "team front is busy");
+    };
+    let permit = Arc::new(permit);
     let retired = current.retired.clone();
     drop(current);
     if entry {
@@ -406,7 +451,7 @@ async fn forward(
                     .await;
                 }
             };
-            tokio::select! { biased; _ = retired.cancelled() => (), _ = tokio::time::sleep(STREAM_LIFETIME) => (), _ = tunnel => () }
+            tokio::select! { biased; _ = retired.cancelled() => (), _ = tunnel => () }
         });
     }
     strip(response.headers_mut(), upgraded);

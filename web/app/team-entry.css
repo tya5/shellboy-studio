@@ -1,7 +1,10 @@
 body { margin: 0; background: var(--bg); }
-.team-entry { min-height: 100dvh; color: var(--fg); font: var(--type-body); }
-.team-entry-brand { display: flex; align-items: center; gap: var(--space-12); padding: var(--space-16) var(--space-24); border-bottom: 1px solid var(--line); background: var(--panel); font: var(--type-heading); }
+.team-entry { container: app / inline-size; min-height: 100dvh; color: var(--fg); font: var(--type-body); }
+.team-entry-brand, .team-entry-content { padding: var(--space-16) var(--space-24); }
+.team-entry-brand { display: flex; align-items: center; gap: var(--space-12); border-bottom: 1px solid var(--line); background: var(--panel); font: var(--type-heading); }
 .team-entry-brand svg { width: var(--size-brand-mark); height: var(--size-brand-mark); }
-.team-entry-content { width: min(calc(100% - 2 * var(--space-16)), 34rem); margin: var(--space-24) auto; padding-block: var(--space-24); display: flex; flex-direction: column; gap: var(--space-16); overflow-wrap: anywhere; }
-.team-entry-content h1, .team-entry-content p { margin: 0; }
-.team-entry-actions { display: flex; flex-wrap: wrap; gap: var(--space-8); align-items: center; }
+.team-entry-content { display: flex; flex-direction: column; gap: var(--space-16); overflow-wrap: anywhere; }
+.team-entry-content p { margin: 0; }
+@container app (max-width:899px) {
+  .team-entry-brand, .team-entry-content { padding-inline: var(--space-12); }
+}
