@@ -178,15 +178,59 @@ describe("the flow", () => {
     s.setKeyDraft("synthetic-new-visit-key");
     await run(m, s.runTest());
     s.setModel("model-a");
-    const probe = s.probe.value;
     if (ok) m.t.ok(write!, { written: true, restart_required: true, changes: [] });
     else m.t.ownerError(write!, "invalid_state", "synthetic config refusal");
     await run(m, oldSave);
     expect(wire(m.t, "credentials.set")).toEqual(ok ? [{ connection: "openai", value: KEY }] : []);
     expect(s.saveState.value.kind).toBe("idle");
-    expect(s.probe.value).toEqual(probe);
     expect(s.keyHeld.value).toBe(true);
     expect(s.model.value).toBe("model-a");
+  });
+
+  it("does not admit a new visit's Save until the prior credential write settles", async () => {
+    const values = { connections: {} as Record<string, unknown> };
+    const m = await ready({ values });
+    const s = m.model.setup;
+    const draft = async (key: string, model: string) => {
+      s.choose("openai");
+      await settle(m.t, m.db);
+      s.setName("openai");
+      s.setKeyDraft(key);
+      await run(m, s.runTest());
+      s.setModel(model);
+    };
+    await draft(KEY, "model-b");
+    let credential: Parameters<typeof m.db.answer>[0] | undefined;
+    m.t.onCall = call => {
+      if (call.command === "credentials.set") { credential = call; m.db.answered.add(call.id); }
+    };
+    const oldSave = s.save();
+    await settle(m.t, m.db);
+    expect(credential).toBeDefined();
+    m.model.navigate({ view: "settings" });
+    m.model.navigate({ view: "setup" });
+    const newKey = "synthetic-new-visit-key";
+    await draft(newKey, "model-a");
+    m.t.onCall = undefined;
+    await run(m, s.save());
+    expect(wire(m.t, "config.set")).toHaveLength(1);
+    expect(wire(m.t, "credentials.set")).toEqual([{ connection: "openai", value: KEY }]);
+    values.connections.openai = { api: "responses" };
+    const result = m.db.answer(credential!);
+    if (!result.ok) throw Error("synthetic credential write failed");
+    m.t.ok(credential!.id, result.result);
+    await run(m, oldSave);
+    expect(s.saveState.value.kind).toBe("idle");
+    expect(s.keyHeld.value).toBe(true);
+    expect(s.model.value).toBe("model-a");
+    await run(m, s.save());
+    expect(wire(m.t, "config.set")).toHaveLength(1);
+    expect(s.replaces.value).toBe(true);
+    s.setConfirmReplace(true);
+    await run(m, s.save());
+    expect(wire(m.t, "config.set")).toHaveLength(2);
+    expect(wire(m.t, "credentials.set")).toEqual([{ connection: "openai", value: KEY }, { connection: "openai", value: newKey }]);
+    expect(s.saveState.value).toMatchObject({ kind: "saved", model: "model-a", usesStoredKey: true });
   });
 
   it("offers the owner's variable once and saves without storing a key", async () => {

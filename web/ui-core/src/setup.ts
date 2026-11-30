@@ -122,7 +122,7 @@ export class ConnectionSetup {
   readonly canSave: ReadonlySignal<boolean>;
 
   private key = "";
-  private keyStored = false;
+  private readonly saveInFlight = signal(false);
   private cancel = new Cancel();
   private seq = 0;
   private visit = 0;
@@ -165,7 +165,7 @@ export class ConnectionSetup {
       const test = this.test.value;
       return test.kind === "failed" && ((test.failure === "url" && test.status === 404) || (test.failure === "other" && test.status === 405) || (test.failure === "empty" && test.status !== undefined && test.status >= 200 && test.status < 300));
     });
-    this.canSave = computed(() => (this.test.value.kind === "ok" || this.catalogMissing.value) && (!this.makeDefault.value || this.model.value.trim() !== "") && this.nameProblem.value === undefined && (!this.replaces.value || this.confirmReplace.value) && this.saveState.value.kind !== "saving" && this.saveState.value.kind !== "saved");
+    this.canSave = computed(() => (this.test.value.kind === "ok" || this.catalogMissing.value) && (!this.makeDefault.value || this.model.value.trim() !== "") && this.nameProblem.value === undefined && (!this.replaces.value || this.confirmReplace.value) && !this.saveInFlight.value && this.saveState.value.kind !== "saved");
   }
 
   /** True once, when the screen should open by itself. */
@@ -196,6 +196,11 @@ export class ConnectionSetup {
       if (!quiet) this.probe.value = { state: "unreadable", message: facts.file.error ?? "", path: facts.path };
       return facts;
     }
+    this.probe.value = this.readyProbe(facts);
+    return facts;
+  }
+
+  private readyProbe(facts: ConfigFacts): Extract<SetupProbe, { state: "ready" }> {
     const side = facts.file.present ? facts.file : facts.loaded;
     const conns = (side.values?.connections ?? {}) as Record<string, unknown>;
     const loadedConns = (facts.loaded.values?.connections ?? {}) as Record<string, unknown>;
@@ -208,8 +213,7 @@ export class ConnectionSetup {
     }
     const emb = (side.values?.embedding ?? {}) as Record<string, unknown>;
     const embedding: EmbeddingFacts = { connection: typeof emb.connection === "string" ? emb.connection : undefined, model: typeof emb.model === "string" ? emb.model : undefined };
-    this.probe.value = { state: "ready", connections: names, hasDefault: typeof side.values?.default_connection === "string", configPath: facts.path, known, embedding };
-    return facts;
+    return { state: "ready", connections: names, hasDefault: typeof side.values?.default_connection === "string", configPath: facts.path, known, embedding };
   }
 
   /** Start a fresh connection: nothing of an earlier save or choice stays. */
@@ -288,7 +292,6 @@ export class ConnectionSetup {
 
   private wipeKey(): void {
     this.key = "";
-    this.keyStored = false;
     this.keyHeld.value = false;
   }
 
@@ -343,7 +346,6 @@ export class ConnectionSetup {
     // The key is sent now and the field is emptied at once. It is held for the save only.
     if (!useEnv && this.keyDraft.peek().trim() !== "") {
       this.key = this.keyDraft.peek().trim();
-      this.keyStored = false;
       batch(() => {
         this.keyDraft.value = "";
         this.keyHeld.value = true;
@@ -378,8 +380,8 @@ export class ConnectionSetup {
     if (!s || p.state !== "ready" || !this.canSave.peek()) return;
     const visit = this.visit;
     // Admitted writes can finish after navigation; only their own visit may publish UI results.
-    const fail = (message: string, keyStored: boolean) => {
-      if (visit === this.visit) this.saveState.value = { kind: "failed", message, keyStored };
+    const fail = (message: string) => {
+      if (visit === this.visit) this.saveState.value = { kind: "failed", message, keyStored: false };
     };
     const name = this.connectionName.peek();
     const model = this.model.peek().trim();
@@ -388,7 +390,7 @@ export class ConnectionSetup {
     const useEnv = this.env.peek().kind === "using";
     const key = this.key;
     const api = this.api.peek();
-    let usesStoredKey = this.keyStored;
+    let usesStoredKey = false;
     let keyPath: string | undefined;
     const changes: { field: string; value?: unknown }[] = [
       { field: fieldOf(["connections", name, "base_url"]), value: this.baseUrl.peek().trim() },
@@ -398,58 +400,78 @@ export class ConnectionSetup {
       ...(s.apiKeyHeader !== undefined ? [{ field: fieldOf(["connections", name, "api_key_header"]), value: s.apiKeyHeader }] : []),
       ...(asDefault ? [{ field: "default_connection", value: name }, { field: "default_model", value: model }] : []),
     ];
-    // A replacement must not keep the old variable or header: the variable would win over the key just stored.
-    if (replaced) {
-      const written = new Set(changes.map((c) => c.field));
-      for (const k of p.known[name]?.keys ?? [])
-        if ((k === "api_key_env" || k === "api_key_header") && !written.has(fieldOf(["connections", name, k]))) changes.push({ field: fieldOf(["connections", name, k]) });
-    }
-    this.saveState.value = { kind: "saving" };
-    // Read the hash just before writing, so another program's edit isn't overwritten.
-    let result: Awaited<ReturnType<Operations["configSet"]>> | undefined;
-    let path = p.configPath;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const read = await this.ops.configGet();
-      if (!read.ok) {
-        fail(errText(read.error), usesStoredKey);
-        return;
-      }
-      const facts = readConfigFacts(read.value);
-      path = facts.path ?? path;
-      result = await this.ops.configSet(facts.file.contentHash, changes);
-      if (result.ok || result.error.kind !== "owner" || result.error.code !== "operation_conflict") break;
-    }
-    if (!result || !result.ok) {
-      fail(result ? errText(result.error) : "", usesStoredKey);
-      return;
-    }
-    if (!useEnv && key !== "" && !usesStoredKey) {
-      const stored = await this.ops.credentialsSet(name, key);
-      if (!stored.ok) {
-        fail(errText(stored.error), false);
-        return;
-      }
-      usesStoredKey = true;
-      keyPath = stored.value.credentials_path;
-    }
-    if (visit !== this.visit) return;
-    const restart = result.value.restart_required;
-    // The key has done its work: nothing holds it any more.
-    this.wipeKey();
     batch(() => {
-      this.saveState.value = {
-        kind: "saved",
-        connection: name,
-        model,
-        madeDefault: asDefault,
-        replaced,
-        keyPath: usesStoredKey ? (keyPath ?? (path ? `${dirOf(path)}/credentials.toml` : undefined)) : undefined,
-        usesStoredKey,
-        restart: restart === true ? "required" : restart === false ? "none" : "unreported",
-      };
-      const nowKnown: KnownConnection = { api, keys: ["base_url", "api"] };
-      this.probe.value = { ...p, connections: p.connections.includes(name) ? p.connections : [...p.connections, name], hasDefault: p.hasDefault || asDefault, known: { ...p.known, [name]: nowKnown } };
+      this.saveInFlight.value = true;
+      this.saveState.value = { kind: "saving" };
     });
+    try {
+      // Read the hash just before writing, so another program's edit isn't overwritten.
+      let result: Awaited<ReturnType<Operations["configSet"]>> | undefined;
+      let fresh = p;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const read = await this.ops.configGet();
+        if (!read.ok) {
+          fail(errText(read.error));
+          return;
+        }
+        const facts = readConfigFacts(read.value);
+        if (facts.file.present && !facts.file.valid) {
+          fail(facts.file.error ?? "");
+          return;
+        }
+        fresh = this.readyProbe(facts);
+        if (!replaced && fresh.connections.includes(name)) {
+          if (visit === this.visit) batch(() => {
+            this.nameDraft.value = name;
+            this.confirmReplace.value = false;
+            this.probe.value = fresh;
+            this.saveState.value = { kind: "idle" };
+          });
+          return;
+        }
+        // A replacement must not keep an old variable or header that would override its key.
+        const cleanup = (fresh.known[name]?.keys ?? [])
+          .filter(k => k === "api_key_env" || k === "api_key_header")
+          .map(k => ({ field: fieldOf(["connections", name, k]) }))
+          .filter(({ field }) => !changes.some(change => change.field === field));
+        result = await this.ops.configSet(facts.file.contentHash, [...changes, ...cleanup]);
+        if (result.ok || result.error.kind !== "owner" || result.error.code !== "operation_conflict") break;
+      }
+      if (!result || !result.ok) {
+        fail(result ? errText(result.error) : "");
+        return;
+      }
+      if (!useEnv && key !== "") {
+        const stored = await this.ops.credentialsSet(name, key);
+        if (!stored.ok) {
+          fail(errText(stored.error));
+          return;
+        }
+        usesStoredKey = true;
+        keyPath = stored.value.credentials_path;
+      }
+      if (visit !== this.visit) return;
+      const restart = result.value.restart_required;
+      const path = fresh.configPath ?? p.configPath;
+      // The key has done its work: nothing holds it any more.
+      this.wipeKey();
+      batch(() => {
+        this.saveState.value = {
+          kind: "saved",
+          connection: name,
+          model,
+          madeDefault: asDefault,
+          replaced,
+          keyPath: usesStoredKey ? (keyPath ?? (path ? `${dirOf(path)}/credentials.toml` : undefined)) : undefined,
+          usesStoredKey,
+          restart: restart === true ? "required" : restart === false ? "none" : "unreported",
+        };
+        const nowKnown: KnownConnection = { api, keys: ["base_url", "api"] };
+        this.probe.value = { ...fresh, connections: fresh.connections.includes(name) ? fresh.connections : [...fresh.connections, name], hasDefault: fresh.hasDefault || asDefault, known: { ...fresh.known, [name]: nowKnown } };
+      });
+    } finally {
+      this.saveInFlight.value = false;
+    }
   }
 
   /** Leaving the screen drops every in-flight read and every held key. */
