@@ -422,7 +422,7 @@ async fn handle(State(front): State<Arc<Front>>, request: Request<Body>) -> Resp
             .header(header::HOST, &front.config.public_host)
             .body(Body::empty())
             .expect("valid status request");
-        match forward(
+        let status = forward(
             status,
             &socket,
             &front.identity,
@@ -430,18 +430,15 @@ async fn handle(State(front): State<Arc<Front>>, request: Request<Body>) -> Resp
             permit.clone(),
         )
         .await
-        {
-            Ok(response) if response.status() == backend_status(TeamReadiness::Connected) => (),
-            result => {
-                let not_ready =
-                    result.is_ok_and(|r| r.status() == backend_status(TeamReadiness::NotReady));
-                let state = if not_ready {
-                    Entry::NotReady
-                } else {
-                    Entry::Unreachable
-                };
-                return entry_state(true, state, &identity, &front.config.gateway_url);
-            }
+        .ok()
+        .map(|response| response.status());
+        if status != Some(backend_status(TeamReadiness::Connected)) {
+            let state = if status == Some(backend_status(TeamReadiness::NotReady)) {
+                Entry::NotReady
+            } else {
+                Entry::Unreachable
+            };
+            return entry_state(true, state, &identity, &front.config.gateway_url);
         }
     }
     match forward(request, &socket, &front.identity, retired, permit).await {

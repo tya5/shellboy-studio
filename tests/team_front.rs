@@ -138,7 +138,11 @@ async fn proxy_routes_http_and_streams_and_retires_old_assignments() {
         // No intervening HTTP read: the file event itself has to retire the old tunnel.
         let end = ws.next().await;
         assert!(matches!(end, None | Some(Err(tokio_tungstenite::tungstenite::Error::Protocol(tokio_tungstenite::tungstenite::error::ProtocolError::ResetWithoutClosingHandshake)))), "expected EOF from the retired tunnel, got {end:?}");
-        let routed = request(&front, Some("alice")).await;
+        // EOF proves retirement, not publication. Reject stale routing even during the transition.
+        let routed = loop {
+            let response = request(&front, Some("alice")).await;
+            if !response.contains("data-entry-state=\"not_ready\"") { break response; }
+        };
         assert!(routed.contains("Bob Thread") && !routed.contains("Alice Thread"), "{routed}");
         assert!(request(&front, Some("bob")).await.starts_with("HTTP/1.1 503"));
         front_cancel.cancel(); task.await.unwrap();
