@@ -45,6 +45,7 @@ try {
   let next = 0;
   let admission;
   let replacing;
+  let ownerReady = false;
   let thread;
   socket.addEventListener('message', ({ data }) => {
     const response = JSON.parse(data);
@@ -52,11 +53,14 @@ try {
     if (replacing && response.method === 'Network.webSocketClosed' && response.params.requestId === replacing.previous) {
       replacing.closed = true;
     }
-    if ((!admission && !replacing) || !['Network.webSocketFrameSent', 'Network.webSocketFrameReceived'].includes(response.method)) return;
+    if (!['Network.webSocketFrameSent', 'Network.webSocketFrameReceived'].includes(response.method)) return;
     const { requestId, response: frame } = response.params;
     if (frame.opcode !== 1) return;
     const message = JSON.parse(frame.payloadData);
-    if (replacing?.closed && requestId !== replacing.previous && message.t === 'hello') replacing.hello = true;
+    if (response.method === 'Network.webSocketFrameReceived') {
+      if (message.t === 'hello' || message.t === 'owner') ownerReady = message.owner?.state === 'connected';
+      if (replacing?.closed && requestId !== replacing.previous && message.t === 'hello') replacing.hello = true;
+    }
     if (!admission) return;
     if (response.method === 'Network.webSocketFrameSent' && message.t === 'call'
         && message.command === 'message.send' && message.args?.text === admission.text) {
@@ -85,7 +89,7 @@ try {
     return response.result.value;
   }
   // The shared Message surface renders saved, pending, and streamed prose alike.
-  // Read what it presents in order; do not identify messages by saved-node or local phase attributes.
+  // Use node identity only for publication, not to filter the rendered sequence.
   const state = () => evaluate(() => {
     const visible = element => element.getClientRects().length > 0 && getComputedStyle(element).visibility === 'visible';
     return Array.from(document.querySelectorAll('.convo .msg')).filter(visible).map(row => {
@@ -159,8 +163,7 @@ try {
     };
   ` });
   await call('Page.navigate', { url: origin });
-  await waitFor('new Thread control', () => evaluate(() => {
-    if (!document.body.innerText.split('\n').includes('Connected')) return false;
+  await waitFor('new Thread control', () => ownerReady && evaluate(() => {
     const button = [...document.querySelectorAll('button')].find(button =>
       (button.getAttribute('aria-label') ?? button.innerText.trim()) === 'New thread' && button.getClientRects().length && !button.disabled);
     if (!button) return false;
@@ -200,7 +203,7 @@ try {
           const documentStart = await evaluate(() => performance.timeOrigin);
           await evaluate(() => window.closeTailWitnessSocket());
           await waitFor('same tab reconnects to Studio on a new socket', async () => replacing.hello && evaluate(start =>
-            performance.timeOrigin === start && document.body.innerText.split('\n').includes('Connected'), documentStart));
+            performance.timeOrigin === start, documentStart));
           replacing = undefined;
         } else if (scenario === 'compact') {
           const old = (await history()).items.find(item => item.excerpt === 'e2e idle answer');

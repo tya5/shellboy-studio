@@ -20,7 +20,9 @@ def provider():
     entered = {name: Event() for name in ('queued', 'shell', 'reconnect', 'compact', 'scroll')}
     release = {name: Event() for name in entered}
     shell_called = Event()
-    markers = ('idle send', 'scroll seed', *(f'{name} {stage}' for name in entered for stage in ('start', 'send')))
+    markers = {f'e2e {marker}': marker for marker in (
+        'idle send', 'scroll seed', *(f'{name} {stage}' for name in entered for stage in ('start', 'send'))
+    )}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -63,12 +65,23 @@ def provider():
             if not 0 < size <= 1024 * 1024:
                 self.send_error(400)
                 return
-            request = self.rfile.read(size)
-            offset, marker = max((request.rfind(f'e2e {marker}'.encode()), marker) for marker in markers)
-            if offset < 0:
-                self.send_error(422)
+            try:
+                items = json.loads(self.rfile.read(size))['input']
+                if not isinstance(items, list):
+                    raise ValueError('expected a Responses input array')
+                user = next((item for item in reversed(items) if item.get('role') == 'user'), {})
+                user_text = [part['text'] for part in user.get('content', []) if part.get('type') == 'input_text']
+                marker = markers.get(''.join(user_text))
+                assistant_text = (part.get('text') for item in items if item.get('role') == 'assistant'
+                                  for part in item.get('content', []) if part.get('type') == 'output_text')
+                trimmed = 'e2e idle answer' not in assistant_text
+            except (TypeError, KeyError, ValueError, AttributeError):
+                self.send_error(400, 'Invalid Responses input')
                 return
-            if marker == 'compact send' and b'e2e idle answer' in request:
+            if marker is None:
+                self.send_error(422, 'Unknown latest user turn')
+                return
+            if marker == 'compact send' and not trimmed:
                 self.send_error(422, 'Compaction did not trim the earlier answer before the queued send ran')
                 return
             name, stage = marker.split()
