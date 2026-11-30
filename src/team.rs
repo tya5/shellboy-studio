@@ -99,6 +99,20 @@ impl Admission {
         self.revision += 1;
     }
 
+    fn publish(
+        &mut self,
+        routes: Option<Routes>,
+        revision: u64,
+        cancel: &CancellationToken,
+    ) -> bool {
+        if revision != self.revision {
+            return false;
+        }
+        let routes = if self.watcher_failed { None } else { routes };
+        self.current = Some(Generation::new(routes, revision, cancel));
+        true
+    }
+
     fn admit(&self, identity: &str) -> Result<Lease, Entry> {
         let current = self
             .current
@@ -142,22 +156,24 @@ async fn reload<Fut: Future<Output = Option<Routes>> + Send>(
         let routes = if failed { None } else { read().await };
         let draining = {
             let mut gate = admission.lock().unwrap();
+            if gate.current.is_none() {
+                if gate.publish(routes, revision, cancel) {
+                    return;
+                }
+                continue;
+            }
             if gate.revision != revision {
                 continue;
             }
-            if let Some(current) = gate.current.as_mut() {
-                if current.routes == routes {
-                    current.revision = revision;
-                    return;
-                }
-                current.retired.cancel();
-                let forwards = current.forwards.clone();
-                gate.current = None;
-                forwards
-            } else {
-                gate.current = Some(Generation::new(routes, revision, cancel));
+            let current = gate.current.as_mut().unwrap();
+            if current.routes == routes {
+                current.revision = revision;
                 return;
             }
+            current.retired.cancel();
+            let forwards = current.forwards.clone();
+            gate.current = None;
+            forwards
         };
         // Keep admission closed until the old drivers have dropped their transports.
         Generation::drain(draining).await;
@@ -319,8 +335,10 @@ pub async fn serve(path: &Path, cancel: CancellationToken) -> Result<(), String>
     let routes = load_routes(&config.owner_routes).await?;
     let (listener, _socket) =
         crate::team_socket::bind(&config.listen_socket, 0o660).map_err(|e| e.to_string())?;
-    admission.lock().unwrap().current =
-        Some(Generation::new(Some(routes), initial_revision, &cancel));
+    admission
+        .lock()
+        .unwrap()
+        .publish(Some(routes), initial_revision, &cancel);
     let uid = config.trusted_proxy.uid;
     let front = Arc::new(Front {
         config,
@@ -602,6 +620,30 @@ fn strip(headers: &mut HeaderMap, websocket: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_watcher_cannot_admit_startup_routes() {
+        let cancel = CancellationToken::new();
+        let routes = Some(BTreeMap::from([(
+            "alice".into(),
+            Backend {
+                socket: "/owner".into(),
+                uid: 0,
+            },
+        )]));
+        for failed_before_read in [true, false] {
+            let mut admission = Admission::default();
+            if failed_before_read {
+                admission.invalidate(true);
+            }
+            let revision = admission.revision;
+            if !failed_before_read {
+                admission.invalidate(true);
+            }
+            admission.publish(routes.clone(), revision, &cancel);
+            assert!(admission.admit("alice").is_err());
+        }
+    }
 
     #[tokio::test]
     async fn replacement_superseded_during_retirement_cannot_admit() {
