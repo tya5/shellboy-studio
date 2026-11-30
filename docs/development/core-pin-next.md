@@ -2,6 +2,8 @@
 
 The previous Core development pin `3637440a95e2509ea268444ecefe1673b3c63e4a`, protocol 60, included Core #489. The Studio v0.6.0 candidate pins Core v0.19.0 at `ee82d3d31df90cdb39ea3e80c4f59b761cf84f8d` (IPC 61). `message.recipients` is not exposed by the Studio bridge.
 
+Studio #217 tests against Core main `c50acf33d5d92e0df19427c91faf162813a3ed51` (IPC 64) pending a tagged Core release. Core #503 distinguishes the write refused when it rolls the epoch (`storage_limit`, `operation_epoch_rolled`, definitely not applied) from an unknown earlier-epoch ID (`operation_expired`, `operation_epoch_stale`, previous application unconfirmed). The bridge preserves both owner reasons; the data client exposes the first as a typed owner error and the second as an unconfirmed mutation with the submitted ID. Neither is automatically replayed.
+
 | Core change | Studio adoption |
 | --- | --- |
 | #462, protocol 49 | The local `service.endpoint` operation can address any service in the owner, so Studio scopes access in the bridge: the named-service app route scopes the request to the app's owner Thread and exact service name. Core resolves the service; the endpoint result contains only port and token, which remain on the bridge side. The browser cannot call this internal operation or receive the endpoint credential. Endpoint publication retirement/reaping follows the Core lifecycle result; Studio treats the endpoint as transient and does not persist its token. |
