@@ -15,6 +15,7 @@ Studio v0.6.1 pairs with Core v0.19.0 (IPC 61), the same Core version as Studio 
 - **Schedule actions use the current Thread (#215).** The row menu and removal confirmation have not changed.
 - **Analytics shows hourly values for Today and the rolling 24 hours (#188).** Longer periods use daily values. Overview, Tokens, Compaction, and By Thread use the same selected time window. Requests without recorded usage are listed as exclusions alongside the usage totals, not counted as zero.
 - **Menus work inside the phone's Thread drawer (#224).** Thread actions and filters open inside the drawer. Pressing `Escape` closes only the open menu and returns focus to its trigger; the drawer stays open.
+- **The status above the composer stays on one line again while tools run (#228).** Long tool descriptions end in an ellipsis; hover or focus to see the full text. The running tool count and elapsed time stay visible.
 - **The [user guide](guides/user-guide.md) is updated in English and Japanese.** It covers downloads and Core pairing, the request tabs and party links, and where to find the bundled tools and recipes.
 
 ### Upgrade
@@ -41,6 +42,7 @@ Studio v0.6.1 は Core v0.19.0（IPC 61）と組み合わせます。Studio v0.6
 - **スケジュールの操作は現在のスレッドを確認してから行います（#215）。** 行メニューと削除時の確認は変わりません。
 - **分析では「今日」と直近 24 時間を時間別に表示します（#188）。** それより長い期間は日別です。概要、トークン、圧縮、スレッド別は、選択した同じ期間を表示します。使用量が記録されていないリクエストはゼロとして数えず、集計値のそばに対象外として表示します。
 - **スマートフォンのスレッド一覧を開いたまま、メニューを操作できます（#224）。** スレッドの操作メニューやフィルターは一覧の内側で開きます。`Escape` を押すとメニューだけが閉じ、開いたボタンにフォーカスが戻ります。スレッド一覧は開いたままです。
+- **ツールの実行中も、入力欄の上の状態表示が再び1行に収まります（#228）。** 長いツールの説明は末尾を省略し、マウスを重ねるかフォーカスを当てると全文を表示します。実行中のツール数と経過時間はそのまま表示されます。
 - **[ユーザーガイド](guides/user-guide.md#日本語)を日英両方で更新しました。** 入手先と Core の組み合わせ、依頼タブと詳細のリンク、同梱のツールとレシピの場所を説明します。
 
 ### 更新時
