@@ -30,6 +30,6 @@ render(<main class="team-entry">
     <PageHeader title={heading} description={identity ? `${copy.account} ${identity}` : undefined} />
     <p>{description}</p>
     {state === 'unreachable' && <div><Button variant="primary" onClick={() => location.reload()}>{copy.retry}</Button></div>}
-    {state === 'signed_out' && gateway && <div><a class="btn primary" href={gateway}>{copy.gateway}</a></div>}
+    {state === 'signed_out' && gateway && <div><a class="btn btn-primary" href={gateway}>{copy.gateway}</a></div>}
   </div>
 </main>, document.getElementById('app')!);
