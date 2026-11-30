@@ -712,6 +712,7 @@ async fn desktop_reconciles_each_owner_without_blocking_replacement_hints() {
                 owners,
                 &cancel,
                 &hub,
+                |_| {},
             )
             .await;
         }

@@ -183,8 +183,16 @@ impl Hub {
         receiver
     }
 
-    pub(crate) fn desktop_registration_finished(&self, instance: String) {
+    pub(crate) fn desktop_registration_finished(
+        &self,
+        instance: String,
+        publish_warning: impl FnOnce(),
+    ) {
         let mut inner = self.lock();
+        if matches!(&inner.owner, OwnerState::Connected { info } if info.instance_id.as_deref() == Some(instance.as_str()))
+        {
+            publish_warning();
+        }
         if let Some(readiness) = &mut inner.desktop_readiness {
             readiness.completed_instance = Some(instance);
             inner.publish_desktop_ready();
@@ -749,11 +757,11 @@ mod desktop_readiness_tests {
             vec![],
             EventUpdate::default(),
         );
-        hub.desktop_registration_finished("first".into());
+        hub.desktop_registration_finished("first".into(), || {});
         assert_eq!(ready.try_recv(), Err(TryRecvError::Empty));
 
         hub.owner_unreachable(None, true);
-        hub.desktop_registration_finished("replacement".into());
+        hub.desktop_registration_finished("replacement".into(), || {});
         assert_eq!(ready.try_recv(), Err(TryRecvError::Empty));
 
         hub.apply_events(

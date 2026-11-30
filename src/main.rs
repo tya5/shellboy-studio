@@ -267,12 +267,16 @@ async fn run_bundle_server(
             shellboy_studio::desktop_guides::Guides {
                 config: &state.config.config_dir,
                 data: &state.config.data_dir,
-                studio: installed.as_deref(),
+                studio: installed.folder.as_deref(),
                 recipes: recipes.is_dir().then_some(recipes.as_path()),
             },
             owners,
             &cancel,
             &state.hub,
+            |failures| {
+                let details = [installed.failures.as_slice(), failures].concat();
+                setup_warning.send_replace((!details.is_empty()).then(|| details.join("\n")));
+            },
         ),
         async {
             tokio::select! {
@@ -297,32 +301,6 @@ fn bridge_state(
     let mut state = Shared::with_cancel(owner, Hub::new(), auth, config, cancel);
     Arc::get_mut(&mut state).expect("new server state").launcher = launcher;
     state
-}
-
-#[cfg(any(target_os = "macos", windows))]
-async fn desktop_sources(
-    state: &shellboy_studio::server::AppState<IpcOwner>,
-    recipes: &std::path::Path,
-) -> Option<String> {
-    let installed = install_guides(&state.config.data_dir);
-    let mut failures = register_guides(state, installed).await;
-    if recipes.is_dir()
-        && let Err(error) = shellboy_studio::docs_source::register_recipes(
-            state.owner.as_ref(),
-            &state.config.config_dir,
-            recipes,
-        )
-        .await
-    {
-        setup_error(
-            &mut failures,
-            format!(
-                "Cannot register bundled recipes ({}): {error}",
-                recipes.display()
-            ),
-        );
-    }
-    (!failures.is_empty()).then(|| failures.join("\n"))
 }
 
 struct InstalledGuides {
