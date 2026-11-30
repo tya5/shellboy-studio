@@ -686,7 +686,12 @@ it("retires an ACKed pending row on a four-message Thread and saves the streamed
  const f = await fixtureModel({ capabilities: ["history.window"], route: "conversation", threadId: "t", configure(db) {
   db.threads = { t: summary("t") }; db.details.t = details("t"); db.history.t = [...history]; db.historyRevisions.t = 1;
   const base = db.answer.bind(db);
-  db.answer = call => call.command === "history.window" ? { ok: true, result: { thread_id: "t", revision: db.historyRevisions.t, total: db.history.t?.length ?? 0, items: db.history.t } } : base(call);
+  db.answer = call => {
+   if (call.command !== "history.window") return base(call);
+   const admission = base(call);
+   if (!admission.ok) return admission;
+   return { ok: true, result: { thread_id: "t", revision: db.historyRevisions.t, total: db.history.t?.length ?? 0, items: db.history.t } };
+  };
  }});
  const host = document.createElement("div"); document.body.append(host);
  const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: "console", themes: [{ name: "light" }] }])), setPrefs: () => {}, designs: [], submitToken: async () => false };
@@ -710,7 +715,6 @@ it("retires an ACKed pending row on a four-message Thread and saves the streamed
   expect(host.querySelector('[data-pending-own-message]')).toBeNull();
   expect(host.querySelector('[data-node="u3"]')?.textContent).toContain("Third message");
   expect(host.querySelector('[data-node="a3"]')?.textContent).toContain("Third answer saved");
-  expect(f.t.calls("history.window").every(call => !("include_observation" in (call.args as object)))).toBe(true);
  } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 

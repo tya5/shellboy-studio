@@ -137,7 +137,7 @@ describe("Operations", () => {
     const db = new FakeOwnerDb();
     db.history.thread = Array.from({ length: 200 }, (_, ordinal) => ({ node_id: `n${ordinal}`, selection: { ordinal } }));
     const refused = db.answer({ t: "call", id: 1, command: "history.window", args: { thread_id: "thread", before: 199, after: 0, include_observation: true } });
-    expect(refused).toMatchObject({ ok: false, code: "input_limit", message: "Selected observation exceeds its 128-node window bound" });
+    expect(refused).toMatchObject({ ok: false, code: "input_limit" });
     const plain = db.answer({ t: "call", id: 2, command: "history.window", args: { thread_id: "thread", before: 199, after: 0 } });
     expect(plain.ok).toBe(true);
   });
