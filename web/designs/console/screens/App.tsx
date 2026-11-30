@@ -46,7 +46,7 @@ const SEARCH_DEBOUNCE_MS = 200;
 const MAX_SELECTED_TAGS = threadListLimits.maxTags - 1;
 const sidebarLinkId = (key: string) => `thread-link-sidebar-${encodeURIComponent(key)}`;
 
-export function App({ context }: { context: DesignContext }) {
+export function App({ context, selectionMockVariant }: { context: DesignContext; selectionMockVariant?: "A" | "B" | "C" }) {
   const model = context.model;
   const appRef = useRef<HTMLDivElement>(null);
   const panelVisible = () => (appRef.current?.clientWidth ?? 0) >= 1180;
@@ -69,7 +69,7 @@ export function App({ context }: { context: DesignContext }) {
     collapsed: () => context.prefs.peek().panelCollapsed === true,
     write: panelCollapsed => context.setPrefs({ panelCollapsed }),
   }), [model, context]);
-  const threadSelection = useSidebarThreadSelection(model, () => document.getElementById("sidebar-thread-list-heading"));
+  const threadSelection = useSidebarThreadSelection(model, () => document.getElementById("sidebar-thread-list-heading"), selectionMockVariant);
   const [deleteThread, setDeleteThread] = useState<ThreadDeleteTarget & { rowKey: string }>();
   const [tagEditorId, setTagEditorId] = useState<string>();
   const [movePickerOpen, setMovePickerOpen] = useState(false);

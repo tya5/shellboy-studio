@@ -1,14 +1,17 @@
-# #209 Compact selection-bar options
+# #209 Real sidebar selection-bar options
 
-Static, non-product comparison fixture based on the approved #209 active-selection baseline at `39594a7`. Choose A/B/C with `?v=A|B|C&theme=light|dark`. Captures are retaken at 390x844 and 1440x900 in both themes.
+Captured from Studio's real `integration-fixture.html` App sidebar using the existing SidebarThreadSelection, SelectionBar, Button, Icon, Menu and the standard synthetic fixture Thread data. Option controls use one selected `Improve history search` row, as in earlier captures. No product actions are invoked by these presentation variants.
 
-- Phone selection hides destination navigation; the Threads menu contains Select Threads. Desktop destination navigation remains unchanged.
-- Every option shows its action overflow open with Include descendants, on phone and desktop.
-- A: one-row icon actions and close; C: phone bottom bar and desktop inline bar; both use overflow for Include descendants.
-- B: same one-row structure with text actions.
+- Phone hides destination navigation; desktop keeps it. Select Threads is not shown while selection is active.
+- Every action overflow is opened through the existing menu and shows Include descendants.
+- A: icon actions + Close in the existing horizontal selection bar.
+- B: text actions + Close in the existing horizontal selection bar.
+- C: horizontal bottom-pinned selection bar on phone and desktop.
 
-Recommendation: A. It retains compact icon actions while reserving the overflow menu for the less-frequent descendants option. The count remains prominent and the list is not displaced by wrapped controls. Use tooltips and accessible names for Archive and Delete.
+The 12 fresh captures are 390×844 and 1440×900, light and dark; no selection bar or menu pixels extend beyond the viewport. C’s popup is above its bottom-pinned bar. See `captures/`.
 
-References: [Material Design 2 selection](https://m2.material.io/design/communication/selection.html) (contextual action bar replaces the app bar during selection); [Gmail Help: archive or mute Gmail messages](https://support.google.com/mail/answer/7401?hl=en) (selection exposes a compact action toolbar with Archive and More).
+Recommendation: A. It preserves the accepted quiet action form while keeping the infrequent descendants control in More. B's labels use more horizontal space. C is always anchored to the viewport bottom and visually separated from the row list.
 
-This is a visual mock only; it does not change product behavior or components. The user chooses before any product-code change; remove this fixture from the branch when the chosen bar is implemented.
+Pattern sources: Material Design 2 — [Selection](https://m2.material.io/design/communication/selection.html) (contextual action bar replaces the app bar during selection); Gmail Help — [Archive or mute Gmail messages](https://support.google.com/mail/answer/7401?hl=en) (compact selection toolbar with Archive and More actions).
+
+Capture-only fixture query: `?view=sidebar-selection-mock&option=A|B|C`. Remove the optional mock prop and query path from product/components after user decision. The capture-only CSS remains in integration-fixture.

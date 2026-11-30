@@ -9,3 +9,6 @@ The drawer-popover regression check runs the integration fixture in headless Chr
 ```sh
 node designs/console/test/browser/drawer-popovers-check.mjs
 ```
+## Sidebar selection bar comparison (#209)
+
+Use `integration-fixture.html?view=sidebar-selection-mock&option=A|B|C&theme=console|light` to show the real App sidebar and its current fixture Thread data with one selected row. The mock variant uses the existing SidebarThreadSelection, SelectionBar, Button, Icon, and Menu. It is capture-only and must be removed once the user chooses a bar.
