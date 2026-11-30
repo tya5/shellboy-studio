@@ -92,8 +92,9 @@ backend in either case. A successful answer applies only to that request.
 Lookup, landing-page readiness, and forward setup share one local-service
 deadline. If the lookup expires, Studio closes it and returns HTTP 503 without
 connecting to a backend. If backend setup expires, Studio closes that connection
-and returns HTTP 502. Either expiry releases setup capacity. On success, response
-headers release that capacity and streaming continues outside the deadline.
+and returns HTTP 502. Either expiry releases the forward permit. On success,
+response headers end the deadline, but the stream holds the same permit until
+it closes.
 No file watcher, fallback, cached decisions, or retries run in resolver mode.
 Changing a member's access affects their next request; it does not close an
 already-open stream. Public assets and local authentication metadata do not

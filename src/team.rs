@@ -668,19 +668,8 @@ struct PreparedForward<D> {
 impl<D: Future<Output = Result<(), hyper::Error>> + Send + 'static> PreparedForward<D> {
     fn start_streaming(self, lease: SetupLease) -> Response {
         let SetupLease {
-            retired,
-            permit,
-            deadline,
-            ..
+            retired, permit, ..
         } = lease;
-        // Resolver capacity is for setup only. File routing still drains its
-        // streams before publishing a replacement generation.
-        let stream_permit = if deadline.is_some() {
-            drop(permit);
-            None
-        } else {
-            Some(permit)
-        };
         let Self {
             mut response,
             driver,
@@ -688,7 +677,7 @@ impl<D: Future<Output = Result<(), hyper::Error>> + Send + 'static> PreparedForw
         } = self;
         let upgraded = upgrade.is_some();
         tokio::spawn(async move {
-            let _permit = stream_permit;
+            let _permit = permit;
             let drive = async {
                 if let Some(driver) = driver {
                     let _ = driver.await;
