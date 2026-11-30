@@ -97,9 +97,11 @@ enforces the production History and observation limits. Before releasing each
 work gate, the driver requires the owner acknowledgement for that exact message
 and its assignment to a running Turn. It compares the visible message sequence,
 including pending user messages and provisional assistant output, with a fresh
-reload. The browser matches each saved node read from Core to the message's
-branch action; translated status text is not evidence of settlement. A correct reload does not excuse a stale live tail. This is not a
-physical-device or installed-runtime test and does not change retirement behavior.
+reload. In both views the browser requires the exact saved user and assistant
+History nodes to be rendered in order. Neither status text nor an unrelated
+action is evidence of publication. A correct reload does not excuse a stale live
+tail. This is not a physical-device or installed-runtime test and does not change
+retirement behavior.
 
 The suite covers idle, running Turn, and foreground shell sends, plus three
 handoffs while an acknowledged send is still waiting:

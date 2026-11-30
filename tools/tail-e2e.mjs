@@ -91,8 +91,8 @@ try {
     return Array.from(document.querySelectorAll('.convo .msg')).filter(visible).map(row => {
       const header = row.querySelector('.message-sender')?.innerText.trim();
       const text = row.querySelector('.message-markdown')?.innerText.trim() ?? '';
-      const links = Array.from(row.querySelectorAll('a[href]')).filter(visible).map(link => link.getAttribute('href'));
-      return { header, text, links };
+      const node = row.closest('.conversation-row')?.dataset.node;
+      return { header, text, node };
     });
   });
   const send = async text => {
@@ -138,12 +138,13 @@ try {
     if (activate) button?.click();
     return !!button;
   }, click);
-  // The branch action is only rendered for a published saved message. Match its
-  // public URL to the exact node read from Core, not the text of a status label.
-  const branchLink = node => `#/branches/${encodeURIComponent(thread)}/${encodeURIComponent(node)}`;
-  const waitPublished = (text, node) => waitFor(`published saved message: ${text}`, async () => {
+  // Require both exact History nodes in one Conversation publication. The
+  // sequence comparison below still includes messages without saved identity.
+  const waitPublished = (scenario, user, answer) => waitFor(`${scenario}: published saved send and answer in order`, async () => {
     const view = await state();
-    return view.some(row => row.text === text && row.links.includes(branchLink(node))) && view;
+    const first = view.findIndex(row => row.node === user.node && row.text === user.text);
+    const last = view.findIndex(row => row.node === answer.node && row.text === answer.text);
+    return first >= 0 && first < last && view;
   });
   const rendered = view => view.map(({ header, text }) => ({ header, text }));
   await call('Page.enable');
@@ -230,22 +231,14 @@ try {
     });
     if (scenario === 'scroll') assert(await jumpNewest(true), 'the reader must still be away after the send is saved');
     if (trimmed) assert(!saved.path.some(item => item.node_id === trimmed), 'compaction must remove the selected prefix');
+    const published = () => waitPublished(scenario, { node: saved.user, text: message }, { node: saved.answer, text: answer });
     let live;
-    try { live = await waitPublished(answer, saved.answer); }
+    try { live = await published(); }
     catch (error) { failures.push(`${scenario}: ${error.message}; live tail ${JSON.stringify(rendered(await state()).map(row => ({ ...row, text: row.text.slice(0, 100) })))}`); }
     await reloadPage();
-    const reload = await waitPublished(answer, saved.answer);
-    const assertSavedOrder = view => {
-      const user = view.findIndex(row => row.text === message && row.links.includes(branchLink(saved.user)));
-      const response = view.findIndex(row => row.text === answer && row.links.includes(branchLink(saved.answer)));
-      assert(user >= 0 && user < response, 'the published saved message must precede its answer');
-    };
+    const reload = await published();
     try {
-      assertSavedOrder(reload);
-      if (live) {
-        assertSavedOrder(live);
-        assert.deepEqual(rendered(live), rendered(reload), 'visible live conversation sequence differs from fresh reload');
-      }
+      if (live) assert.deepEqual(rendered(live), rendered(reload), 'visible live conversation sequence differs from fresh reload');
       console.log(`${scenario}: fresh reload contains the saved send and answer${live ? '; live matches' : ''}`);
     } catch (error) { failures.push(`${scenario}: ${error.message}`); }
   }
