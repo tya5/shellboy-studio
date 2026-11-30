@@ -969,7 +969,7 @@ mod tests {
             // Dropping the sender also releases the blocking task on assertion failure.
             let (release_clock, hold_clock) = std::sync::mpsc::channel::<()>();
             let clock = tokio::task::spawn_blocking(move || hold_clock.recv());
-            let observation_at = Instant::now() + LOCAL_SERVICE_DEADLINE * 5 / 4;
+            let observation_at = Instant::now() + LOCAL_SERVICE_DEADLINE * 9 / 8;
             let mut caller =
                 std::pin::pin!(handle(State(front.clone()), owner_request("alice", path)));
             let mut lookup_peer = tokio::select! {
