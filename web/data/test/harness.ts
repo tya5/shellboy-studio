@@ -1,4 +1,5 @@
 import type { PendingReply, ThreadDetails, ClientFrame, OwnerResponse, OwnerState, ServerFrame } from "../src/protocol";
+import { exceedsNativeFrame, forwardsToOwner, NATIVE_PROTOCOL_VERSION, refuseOwnerArgs, refuseOwnerResponse } from "./owner-limits";
 import type { Transport, TransportHandlers } from "../src/transport";
 
 export type CallFrame = Extract<ClientFrame, { t: "call" }>;
@@ -41,6 +42,19 @@ export class FakeTransport implements Transport {
   }
   send(frame: ClientFrame): boolean {
     if (!this.isOpen) return false;
+    if (frame.t === "call" && forwardsToOwner(frame.command)) {
+      const { command, args, operation_id = "op" } = frame;
+      const refusal = refuseOwnerArgs(frame) ??
+        (exceedsNativeFrame({ protocol_version: NATIVE_PROTOCOL_VERSION, operation_id, command, args })
+          ? { code: "input_limit", message: "frame exceeds the byte limit" } : undefined);
+      if (refusal) {
+        const handlers = this.handlers;
+        queueMicrotask(() => {
+          if (this.isOpen && this.handlers === handlers) this.ownerError(frame.id, refusal.code, refusal.message);
+        });
+        return true;
+      }
+    }
     this.sent.push(frame);
     if (frame.t === "call") this.onCall?.(frame);
     return true;
@@ -77,7 +91,12 @@ export class FakeTransport implements Transport {
     this.push({ t: "operation_id", id, operation_id });
   }
   ok(id: number, result: unknown): void {
-    this.okRaw(id, recordFixture(this.calls().find(call => call.id === id), result));
+    const call = this.calls().find(call => call.id === id);
+    const response = okResponse(recordFixture(call, result));
+    const refusal = call && forwardsToOwner(call.command)
+      ? refuseOwnerResponse(call, { ...response, protocol_version: NATIVE_PROTOCOL_VERSION }) : undefined;
+    if (refusal) this.ownerError(id, refusal.code, refusal.message);
+    else this.push({ t: "result", id, response });
   }
   okRaw(id: number, result: unknown): void {
     this.push({ t: "result", id, response: okResponse(result) });
@@ -146,6 +165,8 @@ export class FakeOwnerDb {
   }
 
   answer(c: CallFrame): { ok: true; result: unknown } | { ok: false; code: string; message?: string; details?: unknown } {
+    const refusal = refuseOwnerArgs(c);
+    if (refusal) return refusal;
     const a = (c.args ?? {}) as Record<string, string>;
     this.reads.push(`${c.command}${a.thread_id ? ":" + a.thread_id : ""}${a.cursor ? "@" + a.cursor : ""}`);
     switch (c.command) {

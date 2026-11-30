@@ -2,7 +2,9 @@
 //! controls) and a bridge bound to an ephemeral loopback port.
 #![allow(dead_code)]
 use serde_json::{Value, json};
-use shellboy::protocol::{ApiError, Command, EventsWaitArgs, Origin, Response};
+use shellboy::protocol::{
+    ApiError, Command, ErrorCode, EventsWaitArgs, Origin, Request, Response, write_frame,
+};
 use shellboy_studio::{
     auth::Auth,
     events::PollConfig,
@@ -151,16 +153,43 @@ impl Owner for MockOwner {
         self.call(command, Some(operation_id), origin).await
     }
 
-    async fn call(&self, command: Command, _op: Option<String>, _origin: Option<Origin>) -> Reply {
+    async fn call(&self, command: Command, op: Option<String>, origin: Option<Origin>) -> Reply {
         assert!(
             !matches!(command, Command::EventsWait(_)),
             "events.wait must use its Welcome"
         );
-        self.other_calls.lock().unwrap().push(command.clone());
-        match (self.handler)(&command) {
-            Some(reply) => reply,
-            None => pending().await,
+        let mut request =
+            Request::new(op.unwrap_or_else(|| "mock-instance.0:fixture".into()), command);
+        request.origin = origin;
+        request.validate()?;
+        write_frame(&mut tokio::io::sink(), &request).await?;
+        let command = request.command;
+        let observed = matches!(&command, Command::HistoryWindow(args) if args.include_observation);
+        if let Command::HistoryWindow(args) = &command
+            && observed
+            && u64::from(args.before) + u64::from(args.after) + 1 > 128
+        {
+            return Err(ApiError::new(
+                ErrorCode::InputLimit,
+                "Selected observation exceeds its 128-node window bound",
+            ));
         }
+        self.other_calls.lock().unwrap().push(command.clone());
+        let response = match (self.handler)(&command) {
+            Some(reply) => reply?,
+            None => return pending().await,
+        };
+        if let Err(error) = write_frame(&mut tokio::io::sink(), &response).await {
+            return Err(if observed && error.code == ErrorCode::InputLimit {
+                ApiError::new(
+                    ErrorCode::InputLimit,
+                    "Selected observation exceeds the frame limit; request a smaller window",
+                )
+            } else {
+                error
+            });
+        }
+        Ok(response)
     }
 }
 

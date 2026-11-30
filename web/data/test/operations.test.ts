@@ -86,13 +86,13 @@ describe("Operations", () => {
     const toJson = { thread_id: "a", revision: 1, total: 0, items: [] as unknown[] };
     Object.defineProperty(toJson, "toJSON", { value: () => { throw new Error("secret getter text"); } });
     const first = ops.historyWindow({ thread_id: "a" });
-    t.ok(t.calls()[0]!.id, toJson);
+    t.okRaw(t.calls()[0]!.id, toJson);
     await expect(first).resolves.toMatchObject({ ok: true });
 
     const second = ops.historyWindow({ thread_id: "a" });
     const raw = { thread_id: "a", revision: 1, total: 0, items: [] as unknown[] } as { thread_id: string; revision: number; total: number; items: unknown[]; revision_text?: string };
     Object.defineProperty(raw, "revision_text", { get: () => { throw new Error("private getter text"); }, enumerable: true });
-    t.ok(t.calls()[1]!.id, raw);
+    t.okRaw(t.calls()[1]!.id, raw);
     await expect(second).resolves.toMatchObject({ ok: false, error: { kind: "invalid_response" } });
   });
 
@@ -101,7 +101,7 @@ describe("Operations", () => {
     const item = { node_id: "n", kind: "assistant_response", selection: {} as { ordinal?: number }, provenance: { message: { expect_reply: false, reply_to: "prior" } }, items: [{ kind: "text", item_identity: "body", text_complete: true, text: "short" }] };
     Object.defineProperty(item.selection, "ordinal", { enumerable: true, get: () => { ordinalReads++; return 0; } });
     Object.defineProperty(item.items[0], "text", { enumerable: true, get: () => { textReads++; return textReads <= 2 ? externalText : "x".repeat(20000); }, set: (value: string) => { externalText = value; } });
-    const pending = ops.historyWindow({ thread_id: "a" }); t.ok(t.calls()[0]!.id, { thread_id: "a", revision: 1, total: 1, items: [item] });
+    const pending = ops.historyWindow({ thread_id: "a" }); t.okRaw(t.calls()[0]!.id, { thread_id: "a", revision: 1, total: 1, items: [item] });
     const out = await pending; expect(out.ok).toBe(true); expect(textReads).toBe(1); expect(ordinalReads).toBe(1);
     if (out.ok) { const result = out.value.items[0]!; expect(result.items?.[0]).toMatchObject({ text: "short" }); item.items[0]!.text = "caller mutation"; expect(result.items?.[0]).toMatchObject({ text: "short" }); expect(Object.isFrozen(result)).toBe(true); expect(Object.isFrozen(result.provenance?.message)).toBe(true); expect(() => { result.node_id = "changed"; }).toThrow(); expect(() => { if(result.provenance?.message && "reply_to" in result.provenance.message) result.provenance.message.reply_to = "changed"; }).toThrow(); }
   });
@@ -110,7 +110,7 @@ describe("Operations", () => {
     const { t, ops } = setup(); let reads = 0;
     const item = { node_id: "n", kind: "assistant_response", selection: { ordinal: 0 }, items: [{ kind: "text", item_identity: "body", text_complete: true, text: "short" }] };
     Object.defineProperty(item.items[0], "text", { enumerable: true, get: () => { reads++; return "x".repeat(20000); } });
-    const pending = ops.historyWindow({ thread_id: "a" }); t.ok(t.calls()[0]!.id, { thread_id: "a", revision: 1, total: 1, items: [item] });
+    const pending = ops.historyWindow({ thread_id: "a" }); t.okRaw(t.calls()[0]!.id, { thread_id: "a", revision: 1, total: 1, items: [item] });
     await expect(pending).resolves.toMatchObject({ ok: false, error: { kind: "invalid_response", message: "invalid-input" } }); expect(reads).toBe(1);
   });
 
@@ -118,7 +118,8 @@ describe("Operations", () => {
     const { t, ops } = setup(); let calls = 0; const metadata = { value: "kept" };
     Object.defineProperty(metadata, "toJSON", { enumerable: false, get: () => { calls++; throw new Error("must not run"); } });
     const pending = ops.threadWork("selected");
-    t.ok(t.calls("status")[0]!.id, { items: [{ kind: "run", id: "r", thread_id: "selected", state: "live", metadata }] });
+    t.okRaw(t.calls("status")[0]!.id, { limit: 200, filters: { all: false, state: ["starting", "running", "stopping", "accepted", "held"], thread_id: "selected" },
+      items: [{ kind: "run", id: "r", thread_id: "selected", state: "live", metadata }] });
     const out = await pending; expect(out.ok).toBe(true); expect(calls).toBe(0);
   });
 
