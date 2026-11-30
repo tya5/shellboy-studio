@@ -95,10 +95,10 @@ struct Front {
 }
 
 impl Front {
-    async fn reload(
+    async fn reload<Fut: Future<Output = Option<Routes>> + Send>(
         &self,
         cancel: &CancellationToken,
-        mut read: impl AsyncFnMut() -> Option<Routes>,
+        mut read: impl FnMut() -> Fut + Send,
     ) {
         let mut current = self.generation.lock().await;
         while !cancel.is_cancelled() {
@@ -259,7 +259,7 @@ pub async fn serve(path: &Path, cancel: CancellationToken) -> Result<(), String>
             tokio::select! {
                 _ = shutdown.cancelled() => break,
                 _ = changed.notified() => {
-                    refresh.reload(&shutdown, async || {
+                    refresh.reload(&shutdown, || async {
                         if watcher_failed.load(Ordering::Acquire) { None } else { load_routes(&refresh.config.owner_routes).await.ok() }
                     }).await;
                 }
@@ -574,11 +574,14 @@ mod tests {
                 },
             )]))
         };
-        tokio::join!(front.reload(&cancel, async || assignment()), async {
-            retired.cancelled().await;
-            front.revision.store(2, Ordering::Release);
-            drop(permit);
-        });
+        tokio::join!(
+            front.reload(&cancel, || std::future::ready(assignment())),
+            async {
+                retired.cancelled().await;
+                front.revision.store(2, Ordering::Release);
+                drop(permit);
+            }
+        );
         let generation = front.generation.lock().await;
         assert_eq!(generation.revision, 2);
         assert_eq!(
