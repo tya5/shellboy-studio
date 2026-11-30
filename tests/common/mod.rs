@@ -215,6 +215,21 @@ pub async fn start<O: Owner>(
     owner: Arc<O>,
     debug: bool,
 ) -> (std::net::SocketAddr, AppState<O>, CancellationToken) {
+    start_with_guide_enabled(owner, debug, None).await
+}
+
+pub async fn start_without_guide_registration<O: Owner>(
+    owner: Arc<O>,
+    debug: bool,
+) -> (std::net::SocketAddr, AppState<O>, CancellationToken) {
+    start_with_guide_enabled(owner, debug, Some(false)).await
+}
+
+async fn start_with_guide_enabled<O: Owner>(
+    owner: Arc<O>,
+    debug: bool,
+    enabled: Option<bool>,
+) -> (std::net::SocketAddr, AppState<O>, CancellationToken) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let state = app_state(owner, debug, addr);
@@ -229,6 +244,9 @@ pub async fn start<O: Owner>(
         "Synthetic local test instructions.\n",
     )
     .unwrap();
+    if let Some(enabled) = enabled {
+        shellboy_studio::guide_preference::set_enabled(&state.config.config_dir, enabled).unwrap();
+    }
     let serving = serve(listener, state.clone(), fast_poll(), cancel.clone());
     tokio::spawn(async move {
         let result = serving.await;
