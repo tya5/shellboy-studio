@@ -1,0 +1,58 @@
+import { spawn } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const port = Number(process.env.DEBUG_PORT ?? 19332);
+const appPort = Number(process.env.FIXTURE_PORT ?? 19333);
+const browserDir = fileURLToPath(new URL('.', import.meta.url));
+const webRoot = fileURLToPath(new URL('../../../../', import.meta.url));
+const vite = spawn(process.execPath, [join(webRoot, 'node_modules/vite/bin/vite.js'), '--config', join(browserDir, 'vite.config.mjs'), '--host', '127.0.0.1', '--port', String(appPort), '--strictPort'], { cwd: webRoot, stdio: 'ignore' });
+const browser = process.env.CHROME_BIN ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const chrome = spawn(browser, ['--headless=new', '--disable-gpu', '--disable-extensions', '--no-first-run', '--use-mock-keychain', '--password-store=basic', '--user-data-dir=' + join(tmpdir(), `studio-drawer-popovers-${process.pid}`), '--remote-debugging-port=' + port, '--remote-allow-origins=*', 'about:blank'], { stdio: 'ignore' });
+try {
+  let serverReady = false;
+  for (let i = 0; i < 100; i++) { try { if ((await fetch(`http://127.0.0.1:${appPort}/designs/console/test/browser/integration-fixture.html`)).ok) { serverReady = true; break; } } catch {} await new Promise(r => setTimeout(r, 100)); }
+  if (!serverReady) throw new Error('Vite fixture did not start');
+  let targets;
+  for (let i = 0; i < 100; i++) { try { targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json(); break; } catch { await new Promise(r => setTimeout(r, 100)); } }
+  if (!targets) throw new Error('Chrome did not start');
+  const ws = new WebSocket(targets.find(target => target.type === 'page' && target.url === 'about:blank').webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
+  let nextId = 0;
+  const pending = new Map();
+  ws.onmessage = ({ data }) => { const message = JSON.parse(data); if (!message.id) return; const waiter = pending.get(message.id); pending.delete(message.id); message.error ? waiter.reject(Error(message.error.message)) : waiter.resolve(message.result); };
+  const command = (method, params = {}) => new Promise((resolve, reject) => { const id = ++nextId; pending.set(id, { resolve, reject }); ws.send(JSON.stringify({ id, method, params })); });
+  const evaluate = async expression => { const result = await command('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }); if (result.exceptionDetails) throw Error(JSON.stringify(result.exceptionDetails)); return result.result.value; };
+  const waitFor = async expression => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await new Promise(r => setTimeout(r, 100)); } throw Error(`Timed out waiting for ${expression}`); };
+  const clickPoint = async ({ x, y }) => { await command('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }); await command('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 }); await command('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 }); await new Promise(r => setTimeout(r, 150)); };
+  const buttonPoint = async name => evaluate(`(() => { const button=[...document.querySelectorAll('button')].find(e=>e.getAttribute('aria-label')===${JSON.stringify(name)}); if(!button) throw Error('Missing drawer button: '+${JSON.stringify(name)}); const r=button.getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2}; })()`);
+  const openButton = async name => { await clickPoint(await buttonPoint(name)); await waitFor("!!document.querySelector('[role=menu]')"); };
+  const witnessMenuItem = async name => {
+    const witness = await evaluate(`(() => { const dialog=document.querySelector('.side'); const item=[...document.querySelectorAll('[role=menuitem],[role=menuitemcheckbox]')].find(e=>e.textContent.trim()===${JSON.stringify(name)}); if(!item) throw Error('Missing accessible menu item: '+${JSON.stringify(name)}); const r=item.getBoundingClientRect(); const x=r.x+r.width/2,y=r.y+r.height/2; const top=document.elementFromPoint(x,y); return {name:item.textContent.trim(),insideModal:dialog.matches(':modal')&&dialog.contains(item),itemOwnCenter:{x,y},topName:top?.textContent.trim(),topRole:top?.getAttribute('role'),isOwnCenter:top===item||item.contains(top)}; })()`);
+    if (!witness.insideModal || !witness.isOwnCenter) throw new Error(`Popover is not painted above drawer at its own item center: ${JSON.stringify(witness)}`);
+    console.log(JSON.stringify(witness));
+    await command('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
+    await command('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
+    await waitFor("!document.querySelector('[role=menu]')");
+  };
+
+  await command('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  await command('Page.navigate', { url: `http://127.0.0.1:${appPort}/designs/console/test/browser/integration-fixture.html?view=sidebar&theme=light#/conversation/lead` });
+  await waitFor("!!document.querySelector('.app .shell') && !!document.querySelector('.side')");
+  await clickPoint(await buttonPoint('Open thread list'));
+  await waitFor("document.querySelector('.side')?.matches(':modal')");
+
+  await openButton('Thread row menu');
+  const rowItem = await evaluate("[...document.querySelectorAll('[role=menuitem]')][0]?.textContent.trim()");
+  await witnessMenuItem(rowItem);
+
+  await openButton('Filters');
+  await witnessMenuItem('Awaiting you');
+
+  await openButton('Thread list actions');
+  const selectItem = await evaluate("[...document.querySelectorAll('[role=menuitem]')].find(e=>e.textContent.toLowerCase().includes('select threads'))?.textContent.trim()");
+  await witnessMenuItem(selectItem);
+
+  ws.close();
+} finally { chrome.kill('SIGTERM'); vite.kill('SIGTERM'); }

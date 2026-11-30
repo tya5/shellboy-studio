@@ -28,6 +28,10 @@ function tokenPixels(name: string): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+function portalTarget(anchor: HTMLElement | null): HTMLElement {
+  return anchor?.closest("dialog:modal") ?? document.body;
+}
+
 export function Popover({ open, anchor, returnFocusTo, onClose, children, className = "", pointerPosition = null }: {
   open: boolean;
   anchor: HTMLElement | null;
@@ -90,5 +94,5 @@ export function Popover({ open, anchor, returnFocusTo, onClose, children, classN
   return createPortal(<>
     <div class="popover-dismiss-layer" aria-hidden="true" onPointerDown={consumeOutsidePointerDown} onClick={consumeOutsideClick} onAuxClick={consumeOutsideClick} onContextMenu={consumeOutsideClick} />
     {open ? <div ref={panel} tabIndex={-1} class={`popover-panel ${className}`.trim()} style={style}>{children}</div> : null}
-  </>, document.body);
+  </>, portalTarget(anchor));
 }
