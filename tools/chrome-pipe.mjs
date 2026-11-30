@@ -26,7 +26,10 @@ export function launchChrome(chromeBin, profile, onEvent = () => {}) {
   });
   stderr.setEncoding('utf8');
   stderr.on('data', text => { tail = (tail + text).slice(-8192); });
-  const stderrDrained = finished(stderr, { writable: false }).catch(fail);
+  const stderrDrained = finished(stderr, { writable: false }).then(
+    () => true,
+    error => { fail(error); return false; },
+  );
   input.on('error', fail);
   output.on('error', fail);
   output.on('end', () => fail(new Error('Chrome closed the DevTools pipe')));
@@ -73,18 +76,19 @@ export function launchChrome(chromeBin, profile, onEvent = () => {}) {
     check() { if (failure) throw failure; },
     status,
     async close() {
-      if (status() === 'running') {
-        browser.kill();
-        if (!await Promise.race([exited.then(() => true), delay(3000, false, { ref: false })])) {
-          browser.kill('SIGKILL');
-        }
-      }
-      await exited;
+      const watchdog = new AbortController();
+      if (status() === 'running') browser.kill();
+      // Exit and stderr EOF share one deadline: a descendant can hold stderr open.
+      const stderrComplete = await Promise.race([
+        exited.then(() => stderrDrained),
+        delay(3000, false, { signal: watchdog.signal }),
+      ]);
+      watchdog.abort();
+      if (status() === 'running') browser.kill('SIGKILL');
       input.destroy();
       output.destroy();
-      // Child exit rejects CDP calls but stderr may still have unread bytes.
-      await stderrDrained;
-      return tail;
+      if (!stderrComplete) stderr.destroy();
+      return { tail, stderrComplete };
     },
   };
 }
