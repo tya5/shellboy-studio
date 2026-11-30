@@ -1779,7 +1779,7 @@ describe("Apps", () => {
     return { ...made, el };
   };
   const frame = (el: Element) => el.querySelector<HTMLIFrameElement>("iframe")!;
-  it("lists the Thread's apps, each opening by its artifact", async () => {
+  it("lists apps, each opening by its artifact", async () => {
     const { el } = await open();
     const cards = [...el.querySelectorAll(".card")];
     expect(cards.map((c) => text(c.querySelector("h2")!))).toEqual(["Board", "Second"]);
@@ -1787,13 +1787,15 @@ describe("Apps", () => {
     expect(cards[1]!.querySelector("a")!.getAttribute("href")).toBe("#/apps/second");
     expect(el.querySelector("details")?.hasAttribute("open")).toBe(false);
   });
-  it("Show more adds the next page of apps and goes away after the last", async () => {
-    const { model, t, db } = await fixtureModel({ route: "inbox" });
+  it("All apps reaches an older Thread's app via Show more after viewing a different Thread", async () => {
+    const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "lead" });
     const plain = db.answer;
     db.answer = (c) => {
       if (c.command !== "apps.list") return plain(c);
-      const first = (c.args as { cursor?: string }).cursor === undefined;
-      return { ok: true, result: first ? { apps: [{ name: "a1", title: "First", instances: ["alpha"] }], next_cursor: "p2" } : { apps: [{ name: "a2", title: "Later", instances: ["beta"] }] } };
+      const { thread, cursor } = c.args as { thread?: string; cursor?: string };
+      if (thread !== undefined) return { ok: true, result: { apps: [] } };
+      const first = cursor === undefined;
+      return { ok: true, result: first ? { apps: [{ name: "a1", title: "First", thread: "lead", instances: ["alpha"] }], next_cursor: "p2" } : { apps: [{ name: "a2", title: "Usage monitor", thread: "oldest", instances: ["beta"] }] } };
     };
     const el = draw(model);
     await act(async () => {
@@ -1806,7 +1808,7 @@ describe("Apps", () => {
       more()!.click();
       await settle(t, db);
     });
-    expect([...el.querySelectorAll(".card h2")].map(text)).toEqual(["First", "Later"]);
+    expect([...el.querySelectorAll(".card h2")].map(text)).toEqual(["First", "Usage monitor"]);
     expect([...el.querySelectorAll(".card .app-names a")].map(a => a.getAttribute("href"))).toEqual(["#/apps/a1/alpha", "#/apps/a2/beta"]);
     expect(t.calls("apps.instances")).toHaveLength(0);
     expect(more()).toBeUndefined();
