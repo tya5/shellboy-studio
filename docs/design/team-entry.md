@@ -50,15 +50,15 @@ unlinks a pre-existing path to claim it. The backend uses permissions on this
 socket instead of the token. Test using the real front UID before deploying. Do
 not give models or unrelated users the front service group. The backend uses the
 usual per-owner Core IPC and existing setup flow. `GET /_team/backend-status` on
-the backend socket returns 204 for a connected owner and 502 otherwise. The
+the backend socket returns 204 for a connected owner, 503 while its first read is pending or it reports a startup stage, and 502 when no owner is reachable. The
 front does not expose the endpoint. No Core transport or credentials change.
 
-No Studio user or session database. The front validates the route table at
-startup and before forwarding, and checks periodically to retire live streams
-when the file changes. Any change or invalid replacement cancels all existing
-forwards. The front stores only the admin map and active transport state. File
-loads are capped at 256 KiB and 1,024 routes; at most 128 forwards are admitted.
-The HTTP handshake/response-header deadline is five seconds. WebSockets renew
-after 15 minutes so a new handshake rechecks gateway identity. A broken socket
-returns Unreachable; an unknown verified principal returns Not ready. No owner
-picker. Model setup uses the normal personal flow through the assigned backend.
+No Studio user or session database. A native filesystem watcher observes admin
+changes to the route file. A changed or invalid map retires and drains the old
+HTTP forwards and WebSocket tunnels before the new map admits requests. The
+front stores only the admin map and active transport state. File loads are
+capped at 256 KiB and 1,024 routes; at most 128 forwards are admitted. The HTTP
+response-header deadline is five seconds. Healthy WebSockets have no forced
+renewal in branch 1. A broken socket returns Unreachable; an unknown verified
+principal returns Not ready. No owner picker. Model setup uses the normal
+personal flow through the assigned backend.

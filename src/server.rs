@@ -486,9 +486,10 @@ pub async fn serve_team_backend<O: Owner>(
     let app = router(state.clone()).route(
         "/_team/backend-status",
         get(move || async move {
-            match hub.owner_state() {
-                crate::envelope::OwnerState::Connected { .. } => StatusCode::NO_CONTENT,
-                crate::envelope::OwnerState::Unreachable => StatusCode::BAD_GATEWAY,
+            match *hub.team_readiness.borrow() {
+                crate::hub::TeamReadiness::Connected => StatusCode::NO_CONTENT,
+                crate::hub::TeamReadiness::NotReady => StatusCode::SERVICE_UNAVAILABLE,
+                crate::hub::TeamReadiness::Unreachable => StatusCode::BAD_GATEWAY,
             }
         }),
     );

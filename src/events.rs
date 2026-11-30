@@ -10,7 +10,7 @@
 //! owner is unreachable the loop only retries `events.wait` with capped exponential backoff.
 use crate::{
     envelope::{OwnerEvent, OwnerState},
-    hub::{EventUpdate, Hub, connected},
+    hub::{EventUpdate, Hub, TeamReadiness, connected},
     owner::Owner,
     seam,
 };
@@ -114,6 +114,12 @@ pub async fn run_with_guide<O: Owner>(
                         }
                     });
                 }
+                let readiness = if hub.startup_stage.borrow().is_some() {
+                    TeamReadiness::NotReady
+                } else {
+                    TeamReadiness::Unreachable
+                };
+                hub.team_readiness.send_replace(readiness);
                 connected_now = false;
                 hub.live_clear(); // the owner is gone, and with it the text it held
                 cursor = None;
@@ -184,6 +190,9 @@ pub async fn run_with_guide<O: Owner>(
                 config_changed: result.config_changed,
             },
         );
+        if owner_changed {
+            hub.team_readiness.send_replace(TeamReadiness::Connected);
+        }
     }
 }
 
