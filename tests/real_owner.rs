@@ -732,6 +732,7 @@ async fn run_shell_report(owner: &IpcOwner, thread_id: &str, run_id: &str) -> St
                 exit_code: None,
                 limit: 50,
                 cursor: None,
+                execution_ids: None,
             }),
             None,
             None,
@@ -812,6 +813,7 @@ async fn saved_shell_result(owner: &IpcOwner, thread_id: &str, command: &str) ->
                 exit_code: None,
                 limit: 50,
                 cursor: None,
+                execution_ids: None,
             }),
             None,
             None,
@@ -1127,12 +1129,12 @@ async fn constrained_thread_lists_are_accepted_by_the_pinned_owner() {
         },
     ];
     for args in cases {
-        assert_eq!(args.order, ThreadListOrder::Updated);
         let response = owner
             .call(shellboy::protocol::Command::ThreadList(args), None, None)
             .await
             .expect("the exact pinned Core accepts a constrained membership read");
         let value = serde_json::to_value(response).unwrap();
+        assert_eq!(value["ok"], true, "{value}");
         if let Some(row) = value["result"]["items"]
             .as_array()
             .and_then(|rows| rows.first())
