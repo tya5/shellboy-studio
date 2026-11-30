@@ -1,30 +1,51 @@
 # Studio v0.6.1
 
+[日本語](#日本語)
+
 ## English
 
-Release pairing: Core v0.19.0 (`ee82d3d31df90cdb39ea3e80c4f59b761cf84f8d`, IPC 61). The changes already on main do not require a newer Core.
+Studio v0.6.1 pairs with Core v0.19.0 (IPC 61), the same Core version as Studio v0.6.0.
 
 ### Changes since v0.6.0
 
-- **Sending no longer leaves a stuck pending message (#154).** [Pending: confirm the landed fix and record its commit before release.] The saved message replaces the pending row without a reload or a **Could not load the conversation** error.
-- **Composing clears as soon as the reply is saved (#223).** [Pending: confirm the landed fix and record its commit before release.] The answer stays visible until the saved reply replaces it.
-- **Request tabs show which way a request went (#206).** **Received** uses an inbox icon for requests this Thread answers; **Sent** uses a paper plane for requests it sent. This does not rename the per-message **Awaiting reply** status.
-- **Requests by recipient lists requests awaiting a reply, grouped by who can answer (#207).** Answer requests in **You** as before. Requests addressed to another named recipient are read-only. Each recipient group shows its count and can load more requests separately.
-- **Request details show From and To (#213).** In **Received** and **Sent**, a known Thread title links to its conversation. Named parties and unavailable Thread titles appear as plain text.
-- **Desktop packages include Shellboy Services tools and recipes (#218).** The macOS and Windows desktop ZIPs bundle Services v0.1.0. Studio puts the tools on the PATH of Core it starts, not of a Core already running. Threads can search the `recipes` docs source. Studio does not configure or start these services automatically.
-- **Apps stays usable when a Thread title cannot be loaded (#219).** The catalogue still shows apps and lets you load more if their Thread titles are temporarily unavailable.
-- **Schedule actions check the current Thread before proceeding (#215).** The existing row menu and removal confirmation stay in place; the layout and startup settings do not change.
-
-### Re-check after upgrading from v0.6.0
-
-- **Send in an existing conversation (#154).** Try an idle Thread and one with a running foreground shell. When the owner accepts the send, check that the pending row gives way to the saved message in order, and that **Composing** clears when the reply is saved without the answer disappearing or requiring a reload (#223). While a shell really is holding a message, check for **Waiting for the shell to finish**; use the running shell's menu to move it to the background (#159).
-- **Activity refreshes (#202).** With Activity open on a busy Thread, check that Context commands keeps its rows or its empty message while refreshes are in flight, without flashing an unavailable state.
-- **Conversation scrolling during tool activity (#208).** Watch while following the latest message, then scroll up and read earlier messages. Tool updates and streaming replies should not make the scrollbar disappear or shift the reading position unexpectedly.
-
-### Verification
-
-- **Pending:** confirm the final Studio commit with Core v0.19.0, exercise the send and live-reply scenarios above, and verify the desktop packages, upgrade, and behavior on the user's host and physical devices. Synthetic captures do not count as real-host verification.
+- **Sent messages and replies settle without a reload (#154).** The saved message replaces its pending row, and **Composing** clears when the saved reply appears. Sending no longer causes the erroneous **Could not load the conversation** message. When a foreground shell holds a pending message, **Waiting for the shell to finish** explains the wait but is no longer a link. To move or stop the shell, use its row menu or details in **Activity**.
+- **Request lists say who answers whom (#206, #207, #213).** **Received** shows requests this Thread answers; **Sent** shows requests it sent. **Requests by recipient** groups pending requests by name. Answer requests under **You**; other named groups are read-only. In the **From → To** detail, an available Thread title links to its conversation. Named parties are plain text.
+- **The macOS and Windows desktop ZIPs include Shellboy Services v0.1.0 tools and recipes (#218).** Studio adds the tools to the PATH of Core it starts, not to the PATH of Core already running. Ask a Thread to search the `recipes` Docs source. Studio does not configure or start these services.
+- **Apps remain usable without a Thread title (#219).** Open an app or load more even if its owning Thread title cannot be read.
+- **Schedule actions use the current Thread (#215).** The row menu and removal confirmation have not changed.
+- **The [user guide](guides/user-guide.md) is updated in English and Japanese.** It covers downloads and Core pairing, the request tabs and party links, and where to find the bundled tools and recipes.
 
 ### Upgrade
 
-Quit both Studio and Core before upgrading. If also upgrading Core, back up its entire data directory and any configuration files stored outside it before starting the new Core. Startup may migrate data; an automatic downgrade is not provided.
+Quit Studio and shut down Core before upgrading. Back up the entire Core data directory and any configuration stored outside it. If you start Core separately, use v0.19.0 for this Studio release. Core may migrate data on startup; there is no automatic downgrade.
+
+### Verified
+
+- On 2026-11-30 UTC, seven [exact-pair browser scenarios](https://github.com/tya5/shellboy-studio/issues/154#issuecomment-7266840511) passed on an earlier build of the hotfix with Core v0.19.0: idle, queued Turn, foreground shell, reconnect, compaction, scroll away and return, and streaming. On macOS arm64 with headless Chrome, rebuilt Studio, and a loopback test model, the live message sequence matched a fresh reload in all seven.
+- The later hotfix branch passed [Ubuntu 22.04 exact-pair owner CI](https://github.com/tya5/shellboy-studio/actions/runs/46342634969). That run is separate from the seven browser scenarios and does not verify the final release build.
+
+**Not verified:** The final tagged build, desktop package installation or upgrade, Windows and Linux browser behavior, physical devices, and use with real data or a live model provider.
+
+## 日本語
+
+Studio v0.6.1 は Core v0.19.0（IPC 61）と組み合わせます。Studio v0.6.0 と同じ Core です。
+
+### v0.6.0 からの変更
+
+- **再読み込みしなくても送信と応答の表示が切り替わります（#154）。** 保存したメッセージが送信待ちの行に置き換わり、保存した応答が表示されると **応答作成中** の表示が消えます。送信後に誤って会話を読み込めない旨が表示される問題を修正しました。**シェルの終わりを待っています** は、前面のシェルが送信を待たせていることを示す案内で、リンクではありません。シェルを裏に移すか停止するには、**動作** の行メニューまたは詳細を使います。
+- **どちらが返答する依頼かがわかります（#206、#207、#213）。** **受けた依頼** はこのスレッドが返答する依頼、**出した依頼** はこのスレッドが送った依頼です。**宛先ごとの依頼** は返答待ちの依頼を宛先の名前ごとにまとめます。**あなた** 宛てには回答でき、ほかは閲覧のみです。詳細の **送信元 → 宛先** にスレッド名が表示されていれば、リンクから会話を開けます。名前で指定された相手にはリンクがありません。
+- **macOS と Windows のデスクトップ ZIP に Shellboy Services v0.1.0 のツールとレシピが入ります（#218）。** ツールが PATH に追加されるのは Studio が起動した Core だけです。レシピを探すには、スレッドに Docs の `recipes` ソースを検索するよう頼みます。Studio はサービスの設定や起動を行いません。
+- **スレッド名を読み込めなくてもアプリを使えます（#219）。** 所有スレッドの名前が取得できない場合でも、アプリを開いたり一覧の続きを読み込んだりできます。
+- **スケジュールの操作は現在のスレッドを確認してから行います（#215）。** 行メニューと削除時の確認は変わりません。
+- **[ユーザーガイド](guides/user-guide.md#日本語)を日英両方で更新しました。** 入手先と Core の組み合わせ、依頼タブと詳細のリンク、同梱のツールとレシピの場所を説明します。
+
+### 更新時
+
+更新前に Studio と Core を終了し、Core のデータディレクトリ全体と、その外にある設定ファイルをバックアップしてください。Core を別に起動する場合は、この Studio には v0.19.0 を使います。Core は起動時にデータを移行する場合があり、自動では元に戻せません。
+
+### 検証済み
+
+- 2026-11-30（UTC）、修正ブランチの途中のビルドと Core v0.19.0 の組み合わせで、[ブラウザー試験](https://github.com/tya5/shellboy-studio/issues/154#issuecomment-7266840511)が 7 件成功しました。待機中、Turn への送信待ち、前面のシェル、再接続、圧縮、末尾から離れて戻る操作、ストリーミングです。macOS arm64 のヘッドレス Chrome で、ビルドし直した Studio とループバックの試験用モデルを使い、すべてで再読み込み前後のメッセージの並びが一致しました。
+- その後の修正ブランチは [Ubuntu 22.04 での Core との組み合わせ試験](https://github.com/tya5/shellboy-studio/actions/runs/46342634969)に合格しました。上記のブラウザー試験とは別で、最終リリースのビルドを検証したものではありません。
+
+**未検証:** 最終タグのビルド、デスクトップ版のインストールと更新、Windows と Linux のブラウザーでの動作、物理デバイス、実データや実際のモデルプロバイダーでの利用。
