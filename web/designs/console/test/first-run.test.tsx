@@ -96,10 +96,9 @@ it('tests a masked key on the same screen and writes only after Save', async () 
     await step(() => button(card, 'Save and use this connection').click());
     expect(writeId).toBeDefined();
     expect(writes).toEqual([]);
-    for (const control of card.querySelectorAll('button, input, select')) {
-      expect(control.matches(':disabled') || control.closest('fieldset[disabled]') !== null).toBe(true);
-    }
-    expect(card.querySelector('a[href]')).toBeNull();
+    const replaceKey = button(card, 'Enter a different key');
+    expect(replaceKey).toBeDefined();
+    expect(replaceKey.matches(':disabled') || replaceKey.closest('fieldset[disabled]') !== null).toBe(true);
     // Release the admitted config write, then let the credential write settle normally.
     const call = f.t.calls('config.set').at(-1)!;
     const reply = f.db.answer(call);

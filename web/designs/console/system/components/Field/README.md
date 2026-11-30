@@ -1,6 +1,6 @@
 # Field
 
-- **Use for:** A single-line input, optionally with a leading icon (a search field always has one), or a native select for compact phone navigation. Give it a visible `label` above it, with `help` or `error` text below, wherever the name is not already shown beside it (SettingRow shows its own).
+- **Use for:** A single-line input, optionally with a leading icon (a search field always has one), or a native select for a single choice in a form (such as Provider) or compact phone navigation. Give it a visible `label` above it, with `help` or `error` text below, wherever the name is not already shown beside it (SettingRow shows its own).
 - **Do not use for:** Use Composer for multiline messages, ChoiceList for a visible short radio group, Check in a fieldset for several options that can be on at once, and SettingRow for a setting with its name and explanation beside the control.
 - **Why:** The wrapper owns the border and focus outline; the native control keeps its semantics. A visible name and described help or error mean the placeholder is never the label. Design system v2 settles field names on `type-label`.
 - **Source:** [shadcn/ui Field](https://ui.shadcn.com/docs/components/field), [Material 3 Text fields](https://m3.material.io/components/text-fields/overview)
@@ -12,6 +12,6 @@ The wrapper owns the only border and background (`inset`, `line-strong`); the in
 - Stacked fields in a column sit `space-12` apart.
 - Numbers, paths and other machine values in the input use `class="mono"` (`type-code`).
 
-Field also renders a tokenized native select when given `as="select"` and options; use it for compact phone-width navigation where a menu would obscure the view.
+Field also renders a tokenized native select when given `as="select"` and options; Use it for an approved single-choice form or compact phone-width navigation where a menu would obscure the view. A form with no initial selection can use an empty-value option with `disabled: true` as a non-selectable prompt. Keep the visible field label; the prompt does not replace it.
 
 Styles: style.css in this directory
