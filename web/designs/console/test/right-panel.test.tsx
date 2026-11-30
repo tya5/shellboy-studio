@@ -753,30 +753,38 @@ describe('right panel purpose',()=>{
     expect(row, name).toBeDefined();
     await act(async()=>row!.click());
     await act(async()=>{await settle(f.t,f.db);});
-    const back=[...panel.querySelectorAll('button')].find(button=>button.getAttribute('aria-label')===t('panel.backToTab',{tab:tabName}));
-    expect(back).toBeDefined();
-    return {panel,row:row!,back:back!};
+    return {panel,row:row!};
+   };
+   const returnFromRequest=async(panel:HTMLElement,tabName:string,listName:string,question:string)=>{
+    const detail=namedRegion(panel,'依頼の詳細');
+    if (!detail) throw new Error('Missing named request detail region');
+    const backName=t('panel.backToTab',{tab:tabName});
+    const back=[...detail.querySelectorAll('button')].find(button=>button.getAttribute('aria-label')===backName);
+    expect(back,backName).toBeDefined();
+    const headings=[...detail.querySelectorAll('h1,h2,h3,h4,h5,h6,[role="heading"]')];
+    expect(headings.map(heading=>heading.getAttribute('aria-label') ?? heading.textContent?.trim())).not.toContain(tabName);
+    await act(async()=>back!.click());
+    expect(namedRegion(panel,'依頼の詳細')).toBeUndefined();
+    expect(panel.hidden).toBe(false);
+    const list=namedRegion(panel,listName);
+    expect([...list?.querySelectorAll('button') ?? []].some(button=>button.textContent?.includes(question))).toBe(true);
    };
    const {panel:owed}=await open(t('panel.tab.reply_needed'),t('panel.heading.reply_needed'),'Waiting for the child Thread');
    expect(owed.textContent).toContain('Waiting for the child Thread');
-   const owedDetail=namedRegion(owed,'依頼の詳細');
-   expect(owedDetail?.textContent?.split('受けた依頼')).toHaveLength(2);
-   expect(owedDetail?.querySelector('button[aria-label="受けた依頼に戻る"]')).toBeDefined();
    expect(owed.querySelector('[role=img][aria-label="あなた待ち"]')).toBeNull();
    expect(owed.textContent).not.toContain('返信待ち');
 
    const partyLink=(detail:HTMLElement,name:string)=>[...detail.querySelectorAll<HTMLAnchorElement>('a')].find(link=>link.textContent?.trim()===name);
    expect(partyLink(owed,'Child review Thread')?.getAttribute('href')).toBe('#/conversation/child');
    expect(partyLink(owed,'t-lead')?.getAttribute('href')).toBe('#/conversation/lead');
+   await returnFromRequest(owed,t('panel.tab.reply_needed'),t('panel.heading.reply_needed'),'Waiting for the child Thread');
    const {panel:asked}=await open(t('panel.tab.awaiting_reply'),t('panel.heading.awaiting_reply'),'Need an answer from this conversation');
    expect(asked.textContent).toContain('Need an answer from this conversation');
-   const askedDetail=namedRegion(asked,'依頼の詳細');
-   expect(askedDetail?.textContent?.split('出した依頼')).toHaveLength(2);
-   expect(askedDetail?.querySelector('button[aria-label="出した依頼に戻る"]')).toBeDefined();
    expect(asked.querySelector('[role=img][aria-label="あなた待ち"]')).not.toBeNull();
    expect(asked.textContent).toContain(t("inbox.recipientYou"));
    expect(partyLink(asked,t("inbox.recipientYou"))).toBeUndefined();
    expect(partyLink(asked,'t-lead')?.getAttribute('href')).toBe('#/conversation/lead');
+   await returnFromRequest(asked,t('panel.tab.awaiting_reply'),t('panel.heading.awaiting_reply'),'Need an answer from this conversation');
    const {panel:sentThread}=await open(t('panel.tab.awaiting_reply'),t('panel.heading.awaiting_reply'),'Waiting for the remote Thread');
    expect(sentThread.textContent).toContain(`${t('inbox.to')} Remote review Thread`);
    expect(partyLink(sentThread,'Remote review Thread')?.getAttribute('href')).toBe('#/conversation/remote');
@@ -784,10 +792,12 @@ describe('right panel purpose',()=>{
    const {panel:pending}=await open(t('panel.tab.work'),t('panel.pending'),t('work.textUnavailable'));
    expect(pending.textContent).toContain('受付済み');
    for (const [name,state] of [['applied-file.txt','反映済み'],['held-file.txt','保留中'],['cancelled-file.txt','取消済み']] as const) {
-    const {panel,row,back}=await open(t('panel.tab.possessions'),t('panel.attachments'),name);
+    const {panel,row}=await open(t('panel.tab.possessions'),t('panel.attachments'),name);
     expect(panel.textContent).toContain(name);
     expect(panel.textContent).toContain(state);
-    await act(async()=>back.click());
+    const back=[...panel.querySelectorAll('button')].find(button=>button.getAttribute('aria-label')===t('panel.backToTab',{tab:t('panel.tab.possessions')}));
+    expect(back).toBeDefined();
+    await act(async()=>back!.click());
     expect(document.activeElement).toBe(row);
    }
   } finally {f.model.dispose();f.data.stop();}
