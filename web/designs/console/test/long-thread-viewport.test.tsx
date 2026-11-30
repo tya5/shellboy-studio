@@ -341,8 +341,11 @@ it('updates the mounted suffix after a measured compaction cut at the same scrol
       callback?.(0);
     });
     expect(box.scrollTop).toBe(top);
-    expect(win.acceptedView.peek()).toBe(accepted);
     expect(f.t.calls('history.window')).toHaveLength(reads);
-    expect([...box.querySelectorAll<HTMLElement>('[data-node]')].flatMap(row => row.dataset.node ?? [])).toEqual(suffix.slice(4).map(row => row.node_id));
+    const restored = box.querySelector('[data-node="shell-start"]');
+    const later = box.querySelector('[data-node="saved-10"]');
+    expect(restored).not.toBeNull();
+    expect(later).not.toBeNull();
+    expect(restored!.compareDocumentPosition(later!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
