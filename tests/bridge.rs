@@ -393,6 +393,63 @@ async fn proxies_calls_enforces_the_allowlist_and_marks_web_sends() {
     cancel.cancel();
 }
 
+#[cfg(feature = "next-shellboy")]
+#[tokio::test]
+async fn bridge_forwards_parent_only_change_and_refuses_mixed_title_and_cwd() {
+    use shellboy::protocol::Command;
+    use std::sync::Mutex;
+
+    let thread = Mutex::new(
+        json!({"thread_id":"child","title":"Before","cwd":"/before","parent_thread_id":null}),
+    );
+    let (owner, _events) = mock(move |command| match command {
+        Command::ThreadSet(args) => {
+            let mut thread = thread.lock().unwrap();
+            assert_eq!(args.thread_id.as_deref(), Some("child"));
+            if let Some(parent) = &args.parent_thread_id {
+                thread["parent_thread_id"] = json!(parent);
+            }
+            if let Some(title) = &args.title {
+                thread["title"] = json!(title);
+            }
+            if let Some(cwd) = &args.cwd {
+                thread["cwd"] = json!(cwd);
+            }
+            Some(thread.clone())
+        }
+        Command::ThreadGet(_) => Some(thread.lock().unwrap().clone()),
+        _ => list_handler(command),
+    });
+    let (addr, state, cancel) = start(owner.clone(), false).await;
+    let cookie = login(addr, &state).await;
+    let mut ws = connect(addr, Some(&cookie), Some(&format!("http://{addr}")))
+        .await
+        .unwrap();
+    next_t(&mut ws, "hello").await;
+
+    put(&mut ws, json!({"t":"call","id":1,"command":"thread.set","args":{"thread_id":"child","parent_thread_id":"parent"}})).await;
+    let moved = next_t(&mut ws, "result").await;
+    assert_eq!(moved["response"]["ok"], true, "{moved}");
+    assert_eq!(moved["response"]["result"]["parent_thread_id"], "parent");
+
+    put(&mut ws, json!({"t":"call","id":2,"command":"thread.set","args":{"thread_id":"child","title":"After","cwd":"/after"}})).await;
+    let refused = next_t(&mut ws, "result").await;
+    assert_eq!(refused["error"]["code"], "not_allowed", "{refused}");
+
+    put(
+        &mut ws,
+        json!({"t":"call","id":3,"command":"thread.get","args":{"thread_id":"child"}}),
+    )
+    .await;
+    let saved = next_t(&mut ws, "result").await;
+    assert_eq!(saved["response"]["ok"], true, "{saved}");
+    let thread = &saved["response"]["result"];
+    assert_eq!(thread["parent_thread_id"], "parent");
+    assert_eq!(thread["title"], "Before");
+    assert_eq!(thread["cwd"], "/before");
+    cancel.cancel();
+}
+
 #[tokio::test]
 async fn fresh_writes_follow_the_current_owner_epoch_on_the_same_websocket() {
     use std::sync::atomic::Ordering;
