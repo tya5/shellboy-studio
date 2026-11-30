@@ -389,5 +389,22 @@ it('settles Working from the same accepted History cut without a fresh Thread en
     expect(shared.length).toBeGreaterThan(0);
     for (const call of shared) expect(call.args).not.toHaveProperty('include_observation');
     expect(host.querySelector('[data-work-heading]')).toBeNull();
+    const tailMark = f.t.calls('history.window').length;
+    f.db.history.lead!.push(...Array.from({length: 150}, (_, i) => ({node_id: `newer-${i}`, kind: 'user' as const, excerpt: `Newer ${i}`})));
+    await observe([]);
+    const observed = f.t.calls('history.window').slice(tailMark).filter(call => (call.args as {include_observation?: boolean}).include_observation);
+    expect(observed.length).toBeGreaterThan(0);
+    for (const {args} of observed) {
+      const {before, after} = args as {before: number; after: number};
+      expect(before + after + 1).toBeLessThanOrEqual(128);
+    }
+    expect(win.acceptedView.peek().rows.some(row => row.node_id === 'answer')).toBe(false);
+    expect(host.querySelector('[data-work-heading]')).toBeNull();
+    const work = f.db.work.lead!;
+    f.db.work.lead = [];
+    await observe([]);
+    f.db.work.lead = work;
+    await observe([]);
+    expect(host.querySelector('[data-work-heading]')).not.toBeNull();
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
