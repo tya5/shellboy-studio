@@ -12,12 +12,14 @@ use notify::{Event, RecursiveMode, Watcher};
 use serde::Deserialize;
 use std::{
     collections::{BTreeMap, BTreeSet},
+    fs, io,
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     sync::{
         Arc,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 use tokio::{
     io::AsyncReadExt,
@@ -184,6 +186,48 @@ async fn load_routes(path: &Path) -> Result<Routes, String> {
     Ok(routes)
 }
 
+#[derive(PartialEq, Eq)]
+struct RouteFileStamp {
+    device: u64,
+    inode: u64,
+    len: u64,
+    mode: u32,
+    modified: Option<SystemTime>,
+    changed: (i64, i64),
+}
+
+fn route_file_stamp(path: &Path) -> Result<RouteFileStamp, io::ErrorKind> {
+    let metadata = fs::symlink_metadata(path).map_err(|err| err.kind())?;
+    Ok(RouteFileStamp {
+        device: metadata.dev(),
+        inode: metadata.ino(),
+        len: metadata.len(),
+        mode: metadata.mode(),
+        modified: metadata.modified().ok(),
+        changed: (metadata.ctime(), metadata.ctime_nsec()),
+    })
+}
+
+fn routes_invalidated(
+    event: &Event,
+    route_file: &Path,
+    previous: &mut Result<RouteFileStamp, io::ErrorKind>,
+) -> bool {
+    if !(event.need_rescan()
+        || event.kind.is_create()
+        || event.kind.is_modify()
+        || event.kind.is_remove())
+    {
+        return false;
+    }
+    // kqueue may attribute a directory write to an unrelated sibling. Compare
+    // the route file itself so binding the gateway socket cannot fence healthy routes.
+    let current = route_file_stamp(route_file);
+    let changed = *previous != current;
+    *previous = current;
+    changed || event.need_rescan() || event.paths.iter().any(|path| path == route_file)
+}
+
 pub async fn serve(path: &Path, cancel: CancellationToken) -> Result<(), String> {
     let config: Config = read(path).await?;
     if !config.owner_routes.is_absolute()
@@ -217,15 +261,15 @@ pub async fn serve(path: &Path, cancel: CancellationToken) -> Result<(), String>
         let changed = changed.clone();
         let revision = revision.clone();
         let watcher_failed = watcher_failed.clone();
+        let route_file = parent.join(
+            config
+                .owner_routes
+                .file_name()
+                .ok_or("expected a route file")?,
+        );
+        let mut stamp = route_file_stamp(&route_file);
         move |event: notify::Result<Event>| match event {
-            // Some native watchers report a parent directory write as a create for a
-            // sibling. Reread on structural events; only a changed map retires streams.
-            Ok(event)
-                if event.need_rescan()
-                    || event.kind.is_create()
-                    || event.kind.is_modify()
-                    || event.kind.is_remove() =>
-            {
+            Ok(event) if routes_invalidated(&event, &route_file, &mut stamp) => {
                 revision.fetch_add(1, Ordering::AcqRel);
                 changed.notify_one()
             }
