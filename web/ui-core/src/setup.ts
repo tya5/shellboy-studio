@@ -70,7 +70,7 @@ export type TestState =
 export type SaveState =
   | { kind: "idle" }
   | { kind: "saving" }
-  | { kind: "failed"; message: string; keyStored: boolean }
+  | { kind: "failed"; message: string }
   | { kind: "saved"; connection: string; model: string; madeDefault: boolean; replaced: boolean; keyPath: string | undefined; usesStoredKey: boolean; restart: "required" | "none" | "unreported" };
 
 /** Only a preset's own address is asked about its variable; a key from the environment never goes to a typed address unasked. */
@@ -381,7 +381,7 @@ export class ConnectionSetup {
     const visit = this.visit;
     // Admitted writes can finish after navigation; only their own visit may publish UI results.
     const fail = (message: string) => {
-      if (visit === this.visit) this.saveState.value = { kind: "failed", message, keyStored: false };
+      if (visit === this.visit) this.saveState.value = { kind: "failed", message };
     };
     const name = this.connectionName.peek();
     const model = this.model.peek().trim();

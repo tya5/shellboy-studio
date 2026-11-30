@@ -132,7 +132,9 @@ export function Setup({ context }: { context: DesignContext }) {
             </> : null}
           </> : null}
           <p class="muted caption">{t("setup.test.sub")}</p>
-          <div class="setup-actions"><Button variant="primary" disabled={!s.canTest.value} onClick={() => void s.runTest()}>{test.kind === "testing" ? t("setup.test.running") : t("setup.test.run")}</Button>{model.setup.needed.value && !saving ? <a class="nav-link" href={formatRoute({ view: "conversation" })}>{t("setup.later")}</a> : null}</div>
+        </> : null}
+        <div class="setup-actions"><Button variant="primary" disabled={!s.canTest.value} onClick={() => void s.runTest()}>{test.kind === "testing" ? t("setup.test.running") : t("setup.test.run")}</Button>{model.setup.needed.value && !saving ? <a class="nav-link" href={formatRoute({ view: "conversation" })}>{t("setup.later")}</a> : null}</div>
+        {service ? <>
           {manualModel ? <Notice tone="wait">{t("setup.model.catalogMissing", { status: test.kind === "failed" ? test.status ?? "" : "" })}</Notice> : <TestResult t={t} state={test} />}
           {service.listSkipsKey && test.kind === "ok" ? <div class="muted caption">{t("setup.test.listSkipsKey")}</div> : null}
           {test.kind === "ok" || manualModel ? <>
@@ -148,13 +150,10 @@ export function Setup({ context }: { context: DesignContext }) {
             <Field label={t("setup.name.label")} class="mono" placeholder={t("setup.name.label")} autoComplete="off" spellcheck={false} value={s.nameDraft.value ?? s.suggestedName.value} onInput={(e) => s.setName(e.currentTarget.value)} help={<Rich text={t("setup.name.hint")} />} />
             {s.nameProblem.value ? <Notice tone="bad"><Rich text={t(`setup.name.${s.nameProblem.value}` as MessageKey)} /></Notice> : null}
             {s.replaces.value && !s.nameProblem.value ? <Notice tone="wait"><Rich text={t("setup.name.replaces", { name: s.connectionName.value })} /><Check checked={s.confirmReplace.value} onChange={(on) => s.setConfirmReplace(on)}>{t("setup.name.confirm", { name: s.connectionName.value })}</Check></Notice> : null}
-            {save.kind === "failed" ? <Notice tone="bad">{t("setup.save.failed", { message: save.message })}{save.keyStored ? <div class="muted caption">{t("setup.save.keyStored")}</div> : null}</Notice> : null}
+            {save.kind === "failed" ? <Notice tone="bad">{t("setup.save.failed", { message: save.message })}</Notice> : null}
             <div class="setup-actions"><Button variant="primary" disabled={!s.canSave.value} onClick={() => void s.save()}>{save.kind === "saving" ? t("setup.save.saving") : t("setup.save.run")}</Button></div>
           </> : null}
-        </> : <div class="setup-actions">
-          <Button variant="primary" disabled>{t("setup.test.run")}</Button>
-          {s.needed.value ? <a class="nav-link" href={formatRoute({ view: "conversation" })}>{t("setup.later")}</a> : null}
-        </div>}
+        </> : null}
         </fieldset>
       </Section>
     </div></div>
