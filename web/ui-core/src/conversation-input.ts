@@ -1,7 +1,7 @@
 import type { HistoryItem } from "../../data/src/protocol";
 import { ownSendPresentation, type OwnSendTailRow } from "./own-send-presentation";
 import type { HandoffRecord } from '../../data/src/handoff';
-import type { WorkItem } from '../../data/src/protocol';
+import type { EndMessageMarker, WorkItem } from '../../data/src/protocol';
 import type { WindowAcceptedSnapshot } from './window';
 import type { OwnUserDecision, ConversationDisplayPlan } from './conversation-display-plan';
 import { projectHistoryWindowItems, projectOwnedHandoffFacts, projectSavedItems,
@@ -29,19 +29,23 @@ export interface ConversationIdentity {
 export interface WorkCaptureDescriptor {
   readonly source: object;
   readonly facts: readonly NormalizedSavedItem[];
+  readonly endedTurn?: string;
 }
 export const EMPTY_WORK_SOURCE = Object.freeze({});
 export const EMPTY_WORK_DESCRIPTOR: WorkCaptureDescriptor = Object.freeze({ source: EMPTY_WORK_SOURCE, facts: Object.freeze([]) });
-export function captureWork(source: object, facts: readonly NormalizedSavedItem[]): WorkCaptureDescriptor {
-  return Object.freeze({ source, facts: Object.freeze([...facts]) });
+const workBySource = new WeakMap<object, { scope: string; endedTurn?: string; descriptor: WorkCaptureDescriptor }>();
+export function savedEndTurn(marker: EndMessageMarker | null | undefined): string | undefined {
+  return marker?.node_id && typeof marker.turn_id === 'string' && marker.turn_id ? marker.turn_id : undefined;
 }
-const workBySource = new WeakMap<object, { scope: string; descriptor: WorkCaptureDescriptor }>();
-export function captureCurrentWork(scope: string, value: { readonly items: readonly WorkItem[] } | undefined): WorkCaptureDescriptor {
+export function captureCurrentWork(scope: string, value: { readonly items: readonly WorkItem[] } | undefined, endedTurn?: string): WorkCaptureDescriptor {
   if (!value) return EMPTY_WORK_DESCRIPTOR;
   const previous = workBySource.get(value);
-  if (previous?.scope === scope) return previous.descriptor;
-  const descriptor = captureWork(value, normalizeLiveWorkFacts({ scope, items: value.items }));
-  workBySource.set(value, { scope, descriptor });
+  if (previous?.scope === scope && previous.endedTurn === endedTurn) return previous.descriptor;
+  // Core's saved end marker names the exact Turn; an ordinary assistant node is not enough.
+  const items = endedTurn ? value.items.filter(item => !(item.kind === 'turn' && item.thread_id === scope
+    && item.turn_id === endedTurn && ['preparing', 'running', 'waiting'].includes(item.state))) : value.items;
+  const descriptor = Object.freeze({ source: value, endedTurn, facts: normalizeLiveWorkFacts({ scope, items }) });
+  workBySource.set(value, { scope, endedTurn, descriptor });
   return descriptor;
 }
 
@@ -58,7 +62,7 @@ function ownSendIdentityEqual(a: OwnSendIdentity | undefined, b: OwnSendIdentity
 }
 export function conversationIdentityEqual(a: ConversationIdentity, b: ConversationIdentity): boolean {
   return a.rows === b.rows && a.revision === b.revision && a.records === b.records
-    && a.work.source === b.work.source && ownSendIdentityEqual(a.own, b.own) && a.scope === b.scope && a.current === b.current;
+    && a.work.source === b.work.source && a.work.endedTurn === b.work.endedTurn && ownSendIdentityEqual(a.own, b.own) && a.scope === b.scope && a.current === b.current;
 }
 
 
@@ -88,10 +92,10 @@ const projectionsWithWork = new WeakMap<SavedItemProjection, WeakMap<object, Sav
 function projectWithWork(canonical: SavedItemProjection, input: WorkCaptureDescriptor, work: readonly NormalizedSavedItem[]): SavedItemProjection {
   let bySource = projectionsWithWork.get(canonical);
   if (!bySource) { bySource = new WeakMap(); projectionsWithWork.set(canonical, bySource); }
-  let held = bySource.get(input.source);
+  let held = bySource.get(input);
   if (!held) {
     held = projectSavedItems([...canonical.items.map(item => item.source), ...work]);
-    bySource.set(input.source, held);
+    bySource.set(input, held);
   }
   return held;
 }

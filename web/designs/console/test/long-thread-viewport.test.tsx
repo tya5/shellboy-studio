@@ -349,3 +349,30 @@ it('updates the mounted suffix after a measured compaction cut at the same scrol
     expect(restored!.compareDocumentPosition(later!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
+
+it('removes the Working heading when the owner identifies the saved end of that Turn', async () => {
+  const f = await publicConversationFixture({
+    nodes: [{node_id: 'answer', kind: 'assistant_response', items: [{kind: 'text', item_identity: 'body', text: 'Saved reply', text_complete: true}]}],
+    work: [{kind: 'turn', id: 'current', turn_id: 'current', thread_id: 'lead', state: 'running'}],
+  });
+  const win = f.model.longReader.peek()!;
+  const host = document.createElement('div');
+  document.body.append(host);
+  try {
+    await act(async () => render(<WindowedScroll model={f.model} win={win} live={null} renderRow={() => <div/>}
+      renderAcceptedView={snapshot => <SavedWindowContent model={f.model} snapshot={snapshot}/>}/>, host));
+    const refreshEnd = async (turn_id: string, node_id: string) => {
+      f.db.details.lead = {...f.db.details.lead!, last_end_message: {turn_id, node_id}};
+      await act(async () => {
+        void f.model.handle.peek()!.refresh();
+        await settle(f.t, f.db);
+      });
+    };
+    expect(host.querySelector('[data-work-heading]')).not.toBeNull();
+    await refreshEnd('previous', 'previous-answer');
+    expect(host.querySelector('[data-work-heading]')).not.toBeNull();
+    await refreshEnd('current', 'answer');
+    expect(host.querySelector('[data-work-heading]')).toBeNull();
+    expect(host.querySelector('[data-node="answer"]')?.textContent).toContain('Saved reply');
+  } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
+});
