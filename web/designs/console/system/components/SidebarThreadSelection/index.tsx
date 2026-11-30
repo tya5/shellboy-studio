@@ -56,7 +56,7 @@ export function useSidebarThreadSelection(model: AppModel, getHeading: () => HTM
       ? <><Button variant="ghost" onClick={() => {}}>{t("action.archive")}</Button><Button variant="ghost" onClick={() => {}}>{t("thread.deleteSetAction")}</Button></>
       : <><Button variant="ghost" icon label={t("action.archive")} title={t("action.archive")} onClick={() => {}}><Icon role="action.archive" size="small" /></Button><Button variant="ghost" icon label={t("thread.deleteSetAction")} title={t("thread.deleteSetAction")} onClick={() => {}}><Icon role="action.delete" size="small" /></Button></>;
     return <div class={`sidebar-selection-mock sidebar-selection-mock-${mockVariant?.toLowerCase()}`}><SelectionBar text={t("org.selected", { n: selected.size })}>
-      {actions}{more.trigger}<Button variant="ghost" onClick={() => { update(new Map()); setSelecting(false); }}>{t("common.close")}</Button>
+      {actions}{more.trigger}<Button variant="ghost" icon={mockVariant === "A"} label={mockVariant === "A" ? t("common.close") : undefined} title={mockVariant === "A" ? t("common.close") : undefined} onClick={() => { update(new Map()); setSelecting(false); }}>{mockVariant === "A" ? <Icon role="settings.close" size="small" /> : t("common.close")}</Button>
     </SelectionBar>{more.menu}</div>;
   };
   return {
