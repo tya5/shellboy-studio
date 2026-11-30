@@ -89,6 +89,36 @@ it("archives selected Threads in one press while Delete retains its preview", as
   } finally { render(null, host); host.remove(); document.head.querySelector("#test-styles")?.remove(); f.model.dispose(); f.data.stop(); }
 });
 
+it("moves keyboard focus from Include descendants to Close when Tab exits its menu", async () => {
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", configure(db) {
+    db.threads = { lead: summary("lead") };
+    db.details.lead = details("lead");
+  } });
+  const host = document.createElement("div"); document.body.append(host);
+  const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
+  const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false,
+    setPrefs(change) { prefs.value = { ...prefs.peek(), ...change }; } };
+  const namedButton = (root: ParentNode, name: string) => [...root.querySelectorAll<HTMLButtonElement>("button")]
+    .find(button => (button.getAttribute("aria-label") ?? button.textContent?.trim()) === name);
+  try {
+    await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
+    await act(async () => namedButton(host, "Thread list actions")!.click());
+    const select = [...document.querySelectorAll<HTMLElement>("[role='menuitem']")]
+      .find(item => item.textContent?.trim() === f.model.t.value("thread.deleteSetSelect"))!;
+    await act(async () => select.click());
+    const overflow = namedButton(host, "Thread list actions")!;
+    expect(overflow).toBeTruthy();
+    await act(async () => overflow.click());
+    const include = [...document.querySelectorAll<HTMLElement>("[role='menuitemcheckbox']")]
+      .find(item => item.textContent?.trim() === f.model.t.value("org.descendants"))!;
+    include.focus();
+    await act(async () => { include.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true })); });
+    const closeName = f.model.t.value("common.close");
+    expect(document.activeElement).toBe(namedButton(host, closeName));
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+  } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
+});
+
 it("hides named sidebar destinations during phone Thread selection and restores them on Close", async () => {
   const f = await fixtureModel({ route: "conversation", threadId: "lead", configure(db) {
     db.threads = { lead: summary("lead") };
