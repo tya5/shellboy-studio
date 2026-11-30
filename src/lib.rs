@@ -12,6 +12,7 @@ pub mod apps;
 mod artifact_content;
 pub mod assets;
 pub mod auth;
+pub mod desktop_guides;
 pub mod diagnostics;
 pub mod docs_source;
 pub mod envelope;

@@ -244,34 +244,15 @@ async fn run_bundle_server(
     let signals = cancel_on_signal(cancel.clone());
     let setup_warning = launch.setup_warning.clone();
     let recipes = launch.bundled_recipes();
-    let mut lifecycle = launch.control.state.clone();
-    let (setup_pending, setup_done) = tokio::sync::oneshot::channel();
-    let setup = async {
-        let _setup_pending = setup_pending;
-        use shellboy_studio::launcher::Phase;
-        tokio::select! {
-            _ = cancel.cancelled() => return,
-            ready = lifecycle.wait_for(|state| matches!(state.phase, Phase::Running | Phase::External)) => {
-                if ready.is_err() { return; }
-            }
-        }
-        let warning = tokio::select! {
-            _ = cancel.cancelled() => return,
-            warning = desktop_sources(&state, &recipes) => warning,
-        };
-        setup_warning.send_replace(warning);
-        println!(
-            "{}",
-            startup_line(state.config.listen, false, &state.auth, false)
-        );
-    };
+    let installed = install_guides(&state.config.data_dir);
+    let (publish_owner, owners) = tokio::sync::watch::channel(None);
     let (result, (), ()) = tokio::join!(
-        shellboy_studio::server::serve_with_setup(
+        shellboy_studio::server::serve_with_desktop_owner(
             listener,
             state.clone(),
             PollConfig::default(),
             cancel.clone(),
-            Some(setup_done),
+            Some(publish_owner),
         ),
         async {
             tokio::select! {
@@ -280,7 +261,21 @@ async fn run_bundle_server(
             }
             launch.supervise(cancel.clone()).await;
         },
-        setup,
+        shellboy_studio::desktop_guides::register(
+            &state.owner,
+            shellboy_studio::desktop_guides::Guides {
+                config: &state.config.config_dir,
+                data: &state.config.data_dir,
+                studio: installed.as_deref(),
+                recipes: recipes.is_dir().then_some(recipes.as_path()),
+            },
+            owners,
+            &cancel,
+            || println!(
+                "{}",
+                startup_line(state.config.listen, false, &state.auth, false)
+            ),
+        ),
     );
     signals.abort();
     result.map_err(|e| Failure::new(Cause::Server, e.to_string()))

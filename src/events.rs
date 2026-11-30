@@ -53,7 +53,7 @@ pub async fn run_with_guide<O: Owner>(
     config: PollConfig,
     cancel: CancellationToken,
     guide: Option<(std::path::PathBuf, std::path::PathBuf)>,
-    mut setup_done: Option<tokio::sync::oneshot::Receiver<()>>,
+    desktop: Option<tokio::sync::watch::Sender<Option<crate::desktop_guides::OwnerIdentity>>>,
 ) {
     let mut cursor: Option<String> = None;
     let mut more = false;
@@ -63,21 +63,10 @@ pub async fn run_with_guide<O: Owner>(
     let mut backoff = config.backoff_min;
     loop {
         let args = seam::events_args(cursor.clone(), if more { 0 } else { config.long_poll_ms });
-        let observation = owner.call_with_welcome(Command::EventsWait(args), None, None);
-        tokio::pin!(observation);
-        let outcome = loop {
-            tokio::select! {
-                biased;
-                _ = cancel.cancelled() => return,
-                _ = async { setup_done.as_mut().unwrap().await }, if setup_done.is_some() => {
-                    setup_done = None;
-                    // An owner observed during desktop setup still needs its pointer reconciled.
-                    if connected_now {
-                        register_guide(owner.as_ref(), guide.as_ref(), &cancel).await;
-                    }
-                }
-                outcome = &mut observation => break outcome,
-            }
+        let outcome = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => return,
+            outcome = owner.call_with_welcome(Command::EventsWait(args), None, None) => outcome,
         };
         // "Local IPC work capacity is busy": nothing was applied. Routine for a looping client:
         // keep the cursor and the connection state, wait, and poll again (events-and-external-protocol 2.5).
@@ -122,6 +111,9 @@ pub async fn run_with_guide<O: Owner>(
                 };
                 hub.owner_unreachable(stage, !announced_unreachable);
                 announced_unreachable = true;
+                if connected_now && let Some(desktop) = &desktop {
+                    desktop.send_replace(None);
+                }
                 connected_now = false;
                 hub.live_clear(); // the owner is gone, and with it the text it held
                 cursor = None;
@@ -141,12 +133,25 @@ pub async fn run_with_guide<O: Owner>(
             .as_deref()
             .is_some_and(|last| last != welcome.instance_id);
         let owner_transition = if !connected_now || restarted {
-            if setup_done.is_none() {
-                register_guide(owner.as_ref(), guide.as_ref(), &cancel).await;
-                if cancel.is_cancelled() {
-                    return;
+            #[cfg(feature = "next-shellboy")]
+            if desktop.is_none()
+                && let Some((config_dir, data_dir)) = &guide
+            {
+                let registration =
+                    crate::guide_preference::register(owner.as_ref(), config_dir, data_dir);
+                tokio::select! {
+                    _ = cancel.cancelled() => return,
+                    result = tokio::time::timeout(Duration::from_secs(10), registration) => {
+                        match result {
+                            Ok(Ok(())) => {},
+                            Ok(Err(error)) => crate::diagnostics::line(&format!("shellboy-studio: guide registration: {error}")),
+                            Err(_) => crate::diagnostics::line("shellboy-studio: guide registration timed out"),
+                        }
+                    }
                 }
             }
+            #[cfg(not(feature = "next-shellboy"))]
+            let _ = &guide;
             let event = if restarted {
                 OwnerEvent::Restarted
             } else {
@@ -179,31 +184,20 @@ pub async fn run_with_guide<O: Owner>(
                 config_changed: result.config_changed,
             },
         );
-    }
-}
-
-async fn register_guide<O: Owner>(
-    owner: &O,
-    guide: Option<&(std::path::PathBuf, std::path::PathBuf)>,
-    cancel: &CancellationToken,
-) {
-    #[cfg(feature = "next-shellboy")]
-    if let Some((config_dir, data_dir)) = guide {
-        let registration = crate::guide_preference::register(owner, config_dir, data_dir);
-        tokio::select! {
-            biased;
-            _ = cancel.cancelled() => {},
-            result = tokio::time::timeout(Duration::from_secs(10), registration) => {
-                match result {
-                    Ok(Ok(())) => {},
-                    Ok(Err(error)) => crate::diagnostics::line(&format!("shellboy-studio: guide registration: {error}")),
-                    Err(_) => crate::diagnostics::line("shellboy-studio: guide registration timed out"),
+        if let Some(desktop) = &desktop {
+            let identity = crate::desktop_guides::OwnerIdentity {
+                instance_id: welcome.instance_id,
+                operation_epoch: welcome.operation_epoch,
+            };
+            desktop.send_if_modified(|current| {
+                if current.as_ref() == Some(&identity) {
+                    return false;
                 }
-            }
+                *current = Some(identity);
+                true
+            });
         }
     }
-    #[cfg(not(feature = "next-shellboy"))]
-    let _ = (owner, guide, cancel);
 }
 
 /// The owner's refusal when its ordinary slots are full: `invalid_state`, phase `admission`,
