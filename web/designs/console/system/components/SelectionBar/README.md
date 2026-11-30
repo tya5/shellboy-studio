@@ -7,6 +7,8 @@
 
 Stays at the top of the list while something is chosen, and states how many, including descendants the action would also touch. Actions are real owner operations only. An action that can't be undone in one step needs a second press.
 
+The toolbar is a full-width row below sidebar search and filters, with space-4 block and space-8 inline padding, space-8 gaps, and a line separator instead of a card. Icon actions are ghost buttons, with size-touch targets at phone widths.
+
 Styles are colocated in `system/components/SelectionBar/style.css`.
 
 Styles: style.css in this directory

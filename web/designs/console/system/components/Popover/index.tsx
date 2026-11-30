@@ -103,8 +103,6 @@ export function Popover({ open, anchor, returnFocusTo, onClose, children, classN
   };
   if (!open) return null;
   const style: JSX.CSSProperties = point ? { left: `${point.left}px`, top: `${point.top}px`, maxHeight: `${point.maxHeight}px` } : { visibility: "hidden" };
-  // The mock drawer is modal, so its menu must render in the same top layer.
-  const mockDrawer = anchor?.closest(".sidebar-selection-mock")?.closest("dialog:modal");
   return createPortal(<>
     <div class="popover-dismiss-layer" aria-hidden="true" onPointerDown={consumeOutsidePointerDown} onClick={consumeOutsideClick} onAuxClick={consumeOutsideClick} onContextMenu={consumeOutsideClick} />
     {open ? <div ref={panel} tabIndex={-1} class={`popover-panel ${className}`.trim()} style={style}>{children}</div> : null}

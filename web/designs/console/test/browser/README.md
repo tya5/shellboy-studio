@@ -1,4 +1,3 @@
-# Browser fixture tooling
 
 Browser checks use synthetic fixtures and a fresh, runner-owned profile. Every Chrome or Chromium launch must pass `--use-mock-keychain` and `--password-store=basic` so automation never prompts to access the user's macOS keychain. Never point a harness at the user's browser profile or attach it to an installed browser.
 

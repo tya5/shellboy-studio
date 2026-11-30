@@ -46,7 +46,7 @@ const SEARCH_DEBOUNCE_MS = 200;
 const MAX_SELECTED_TAGS = threadListLimits.maxTags - 1;
 const sidebarLinkId = (key: string) => `thread-link-sidebar-${encodeURIComponent(key)}`;
 
-export function App({ context, selectionMockVariant, drawerCloseVariant }: { context: DesignContext; selectionMockVariant?: "A" | "B" | "C"; drawerCloseVariant?: "ghost" | "text" }) {
+export function App({ context }: { context: DesignContext }) {
   const model = context.model;
   const appRef = useRef<HTMLDivElement>(null);
   const panelVisible = () => (appRef.current?.clientWidth ?? 0) >= 1180;
@@ -69,7 +69,7 @@ export function App({ context, selectionMockVariant, drawerCloseVariant }: { con
     collapsed: () => context.prefs.peek().panelCollapsed === true,
     write: panelCollapsed => context.setPrefs({ panelCollapsed }),
   }), [model, context]);
-  const threadSelection = useSidebarThreadSelection(model, () => document.getElementById("sidebar-thread-list-heading"), selectionMockVariant);
+  const threadSelection = useSidebarThreadSelection(model, () => document.getElementById("sidebar-thread-list-heading"));
   const [deleteThread, setDeleteThread] = useState<ThreadDeleteTarget & { rowKey: string }>();
   const [tagEditorId, setTagEditorId] = useState<string>();
   const [movePickerOpen, setMovePickerOpen] = useState(false);
@@ -287,7 +287,7 @@ export function App({ context, selectionMockVariant, drawerCloseVariant }: { con
             <div class="brand">
               <BrandLogo />
               <span class="brand-label">{t("brand")}</span>
-              {narrow ? <Button class={drawerCloseVariant ? `selection-drawer-close selection-drawer-close-${drawerCloseVariant}` : undefined} variant={drawerCloseVariant ? "ghost" : undefined} icon={drawerCloseVariant !== "text"} buttonRef={drawerClose} label={t("threads.close")} onClick={closeDrawer}>{drawerCloseVariant === "text" ? <><Icon role="panel.back" size="small" />{t("common.close")}</> : <Icon role="settings.close" />}</Button> : null}
+              {narrow ? <Button variant="ghost" icon buttonRef={drawerClose} label={t("threads.close")} onClick={closeDrawer}><Icon role="settings.close" /></Button> : null}
             </div>
           </div>
           <div class="side-middle">
@@ -307,8 +307,8 @@ export function App({ context, selectionMockVariant, drawerCloseVariant }: { con
               <Button icon label={t("threads.new")} title={t("threads.new")} onClick={() => { setDrawer(false); void model.createThread(); }}><Icon role="thread.create" size="small" /></Button>
             </div>
             <FilterChips items={activeFilters.map(item => ({ ...item, removeLabel: t("sidebar.remove", { name: item.label }) }))} clearLabel={t("sidebar.clear")} onClear={() => { setFilters({}); setQuery(""); }} />
-            {threadSelection.bar()}
           </div>
+          {threadSelection.bar()}
           <div class="side-list" ref={setSidebarPane} onFocusIn={(event) => {
             const target = event.target as HTMLElement;
             const link = target.closest<HTMLAnchorElement>('a[id^="thread-link-sidebar-"]') ?? target.closest<HTMLElement>("[data-thread-row]")?.querySelector<HTMLAnchorElement>('a[id^="thread-link-sidebar-"]');

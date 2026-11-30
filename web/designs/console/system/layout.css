@@ -9,6 +9,7 @@
 .side-middle{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
 .brand{box-sizing:border-box;flex:none;height:var(--size-header);min-height:var(--size-header);display:flex;align-items:center;gap:var(--space-8);padding:var(--space-12) var(--space-16);padding-inline-start:calc((var(--size-shell-column) - var(--size-brand-mark)) / 2);font:var(--type-heading);border-bottom:1px solid var(--line)}
 .brand .brand-logo{width:var(--size-brand-mark);height:var(--size-brand-mark)}
+.brand>.btn{margin-inline-start:auto}
 .side-middle>.nav{border-bottom:1px solid var(--line)}
 .sidehead{display:flex;justify-content:space-between;align-items:center;padding-inline:var(--space-8)}
 .side-search{margin:0 var(--space-12) var(--space-12)}
