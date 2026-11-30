@@ -4032,8 +4032,56 @@ async fn fixture_admission_matches_the_pinned_owner() {
     let bin = PathBuf::from(std::env::var_os("SHELLBOY_BIN").expect("SHELLBOY_BIN required"));
     let root = temp_root();
     let data = root.join("data");
-    let serve = start_owner_with(&bin, &root, &data, &mock_provider().await);
+    let serve = start_owner(&bin, &root, &data);
     let owner = Arc::new(IpcOwner::new(data.clone()));
+
+    // Import a selected path instead of sending messages: a live Turn adds
+    // runtime nodes as well as the user and assistant messages.
+    use sha2::{Digest, Sha256};
+    use shellboy::protocol::{PROTOCOL_VERSION, ThreadImportArgs};
+    let mut document = format!(
+        "{}\n",
+        json!({
+            "type":"header", "format":"shellboy-thread-export", "version":1,
+            "core_protocol":PROTOCOL_VERSION, "thread":{"thread_id":"fixture-source"}
+        })
+    );
+    for ordinal in 0..4 {
+        let link = |i| json!({"id":format!("row-{i}"),"scope":"internal"});
+        let record = json!({
+            "type":"node", "role":"current", "owner_thread_id":"fixture-source",
+            "node":{
+                "id":format!("row-{ordinal}"), "order":ordinal+1, "current_ordinal":ordinal,
+                "payload_json":json!({"role":"user","content":[{"type":"input_text","text":format!("fixture row {ordinal}")}]}).to_string(),
+                "provenance":{"kind":"message","created_at":"2026-11-28T00:00:00Z","source_revision":1}
+            },
+            "relations":{
+                "previous":(ordinal > 0).then(|| link(ordinal-1)).into_iter().collect::<Vec<_>>(),
+                "next":(ordinal < 3).then(|| link(ordinal+1)).into_iter().collect::<Vec<_>>(),
+                "replacement_groups":[], "replaced_by":[]
+            }
+        });
+        document.push_str(&format!("{record}\n"));
+    }
+    let hash: String = Sha256::digest(document.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    document.push_str(&format!(
+        "{}\n",
+        json!({"type":"trailer","lines":5,"sha256":hash})
+    ));
+    let imported = owner
+        .call(
+            CoreCommand::ThreadImport(ThreadImportArgs { document }),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+    assert!(imported.ok, "four-row fixture import: {imported:#?}");
+    let imported = imported.result.unwrap();
+    let thread = imported["thread_id"].as_str().unwrap();
     let (addr, state, cancel) = start(owner.clone(), true).await;
     let cookie = login(addr, &state).await;
     let mut request = format!("ws://{addr}/ws").into_client_request().unwrap();
@@ -4046,16 +4094,6 @@ async fn fixture_admission_matches_the_pinned_owner() {
     let (ws, _) = tokio_tungstenite::connect_async(request).await.unwrap();
     let mut client = Client { ws, next: 0 };
     next_t(&mut client.ws, "hello").await;
-    let thread = client
-        .ok("thread.create", json!({"cwd": root.to_str().unwrap()}))
-        .await;
-    let thread = thread["thread_id"].as_str().unwrap();
-    for text in ["fixture question one", "fixture question two"] {
-        client
-            .ok("message.send", json!({"thread_id":thread,"text":text}))
-            .await;
-        client.settled(thread).await;
-    }
     let history = client
         .ok(
             "history.window",
