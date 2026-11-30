@@ -4,7 +4,7 @@
 
 ## Install and open Studio
 
-The published download is [Studio v0.4.3](https://github.com/tya5/shellboy-studio/releases/tag/v0.4.3). Verify it against `SHA256SUMS`. It pairs with Core v0.16.0 / protocol 26; see the [v0.4.3 pairing notes](../release-v0.4.3.md). Do not run the old v0.4.1 binary with Core v0.16.0. Before upgrading an existing installation, quit both programs and back up the entire Core data directory and any config outside it. Core applies migrations on startup; there is no automatic downgrade.
+Download Studio for your platform from the [published releases](https://github.com/tya5/shellboy-studio/releases) and verify the archive against that release’s `SHA256SUMS`. Use the Core version listed in the notes for your Studio release, especially if you start Core separately or attach to one already running. Studio v0.6.0 and v0.6.1 pair with Core v0.19.0 (IPC 61); see the [v0.6.0 pairing notes](../release-v0.6.0.md). Before upgrading an existing installation, quit Studio and shut down Core, then back up the entire Core data directory and any config outside it. Core applies migrations on startup; there is no automatic downgrade.
 
 - **macOS 14 or later, Apple silicon:** Extract the desktop ZIP and open **Shellboy Studio.app**. It is unsigned and not notarized. If Gatekeeper blocks it, review the warning and use **Open Anyway** in System Settings > Privacy & Security only if you trust the download.
 - **Windows x64:** Extract the entire desktop ZIP, keep all extracted files and folders together, and open `Shellboy Studio.exe`. See the [Windows desktop guide](windows-desktop.txt) for security warnings and shortcut arguments. The executable is unsigned; follow your organization's policy.
@@ -12,9 +12,11 @@ The published download is [Studio v0.4.3](https://github.com/tya5/shellboy-studi
 
 The desktop app opens your default browser and signs in locally. It attaches to an owner already running on the selected data directory or starts its bundled Core if needed. To use custom Core settings, launch with `--config PATH` and `--data-dir PATH`; relative paths are resolved from the launch folder. Don't start a second owner for the same data. Opening the app again reopens the running Studio, but a different requested data directory requires quitting the existing Studio first.
 
+Starting with Studio v0.6.1, the macOS and Windows desktop bundles include the pinned Shellboy Services tools and recipes. On macOS, look inside `Shellboy Studio.app/Contents/Resources`: the tools are in `bin/` and the recipes in `recipes/`. On Windows, the tools sit next to `shellboy.exe`, and the recipes are in `recipes/` in the extracted folder. The tools are on the PATH of Core that Studio starts, not on the system PATH or the PATH of an already running Core. Ask a Thread to search the `recipes` Docs source, or run `shellboy docs search --source recipes --query team`. Studio does not configure or start these services.
+
 ### Windows on a company PC
 
-**Downloaded ZIP.** Verify the download and extract it in full. Mark of the Web may carry through to the unsigned executables. Only unblock a verified ZIP if your organization explicitly permits it or IT directs you to; ask IT about a block on either executable. Do not disable Defender or bypass your organization's SmartScreen or application-control policy.
+**Downloaded ZIP.** Verify the download and extract it in full. Mark of the Web may carry through to the unsigned executables. Only unblock a verified ZIP if your organization explicitly permits it or IT directs you to; ask IT about a block on any bundled executable. Do not disable Defender or bypass your organization's SmartScreen or application-control policy.
 
 **Data.** Keep Core's live data on a local, non-synced disk (normally `%LOCALAPPDATA%\shellboy\data`). If necessary, use `--data-dir` with an approved local folder, not a mapped or UNC share or a OneDrive sync folder. Studio settings and logs are separate, under `%APPDATA%\shellboy-studio`.
 
@@ -44,7 +46,8 @@ The v2 interface uses consistent headings, links, action buttons, and loading an
 
 - Use **Pin** in a Thread's row menu to put it in **Pinned**, above **All**. Pinned can include older Threads outside the loaded **All** list. Core orders **Pinned**, **All**, and **Archived** by creation time, newest first, even with filters; entries without a creation time come last.
 - **Archived**, below **All**, lists archived Threads separately. **All** excludes them; an archived Thread shows only here, pinned or not, including as a child of another Thread. To archive several Threads, select them in the sidebar and use **Archive** in the selection bar; one press applies it. **Unarchive** is available for selected archived Threads. **Include descendants** controls whether the owner applies the action to their descendants.
-- **Awaiting you** can be combined with search, tags, and a directory. The same filters apply to **Pinned**, **All**, and **Archived**. **Requests by recipient** groups requests sent to names. Answer **You** requests in Studio; other groups are read-only. Open the asking Thread from its title in the card header. A count with `+` is a lower bound.
+- Use the sidebar’s **Awaiting you** filter with search, tags, or a directory. The same filters apply to **Pinned**, **All**, and **Archived**.
+- Open **Requests by recipient** to see pending requests grouped by name: **You** appears first when present, then other recipients by name. Choose **Show more questions** within a group or **Show more recipients** below the groups. A count with `+` is a lower bound. Open a request to see **From → To**: a Thread title links to its conversation when available; a named recipient is plain text. Answer requests for **You** here; other groups are read-only.
 - In **Conversation**, the composer sends text to the model using the default next-safe-boundary delivery. Studio does not send input to a running shell; the model writes to the shells it starts. Studio always sends messages at the next safe boundary and has no **Now** choice. Use **Move to background** and **Stop this shell** in the right panel to manage shell execution. **Stop model** interrupts the current Turn without stopping shells. To stop the Run and its shells, open the **Running** section’s ⋮ menu in **Activity**, choose **Stop everything…**, then confirm. A recovery wait does not clear a reply duty. If recovery offers **Retry**, it may incur additional usage; if unavailable, read the reason shown. Drafts stay with their Thread when you switch. A queued message may show **Waiting for the shell to finish** while a foreground shell is holding it; the caption is informational. Find that shell in **Activity** and use its row menu or details to move it to the background.
 
 ### Conversation side panel
@@ -72,6 +75,8 @@ The sidebar also gains screen-reader tree navigation, focused conversation rows 
 | **Analytics** | This Thread's **Conversation tokens** (retained history, including failed and incomplete requests), **Summary tokens**, and **Recent compactions**. |
 | **Settings** | Settings for this Thread, not the global **Settings** screen. |
 
+
+The **Received** tab is headed **Requests received**, and **Sent** is headed **Requests sent**. Open a row to see **From → To** in the detail. Select a Thread title to open its conversation. Named parties are plain text; a Thread title that cannot be read is shown as unavailable. Use the section’s back button to return to the request list.
 For a local file in **Possessions > Artifacts**, use **Show in Finder**, **Show in Explorer**, or **Show in File Manager** on the row or in its details. It reveals the folder without opening or running the file. This requires an authenticated, direct connection on the same computer as Studio and Core. On a phone or remote session, open the artifact details to see its location and use **Copy path**. Missing files or paths that resolve somewhere else cannot be revealed.
 
 For model messages, **From Thread** is the recorded sender ID; **Current title** can change or be unavailable. A **Self-asserted label** is supplied by the sender and is not verified. Follow the ID link to inspect the sender.
@@ -181,7 +186,7 @@ If Studio cannot reach Core, check that Core is running under the same OS accoun
 
 ### インストールと起動
 
-公開中のダウンロード版は [Studio v0.4.3](https://github.com/tya5/shellboy-studio/releases/tag/v0.4.3) です。`SHA256SUMS` で照合してください。Core v0.16.0 / プロトコル 26 と組み合わせます。[v0.4.3 のペアリングノート](../release-v0.4.3.md)を参照してください。旧版の v0.4.1 バイナリを Core v0.16.0 と組み合わせないでください。更新前に両方を終了し、Core のデータディレクトリ全体と、その外にある設定ファイルをバックアップしてください。Core は起動時にデータを移行し、自動では元に戻せません。
+[リリース一覧](https://github.com/tya5/shellboy-studio/releases)からお使いの環境向けの Studio をダウンロードし、そのリリースの `SHA256SUMS` でアーカイブを照合してください。Core を別に起動する場合や稼働中の Core に接続する場合は、使う Studio のリリースノートにある Core のバージョンを確認してください。Studio v0.6.0 と v0.6.1 の組み合わせは Core v0.19.0（IPC 61）です。[v0.6.0 の組み合わせの説明](../release-v0.6.0.md)も参照できます。更新前に Studio と Core を終了し、Core のデータディレクトリ全体と、その外にある設定ファイルをバックアップしてください。Core は起動時にデータを移行し、自動では元に戻せません。
 
 - **Apple シリコン搭載 Mac（macOS 14 以降）：** デスクトップ ZIP を展開し、**Shellboy Studio.app** を開きます。署名・公証はありません。Gatekeeper に止められた場合は警告を確認し、入手元を信頼できる場合だけ「システム設定」>「プライバシーとセキュリティ」から開いてください。
 - **Windows x64：** デスクトップ ZIP をすべて展開し、展開したファイルとフォルダをまとめて保管し、 `Shellboy Studio.exe` を開きます。署名はありません。警告やショートカットの設定は [Windows デスクトップガイド](windows-desktop.txt)を参照し、所属組織の方針に従ってください。
@@ -189,9 +194,11 @@ If Studio cannot reach Core, check that Core is running under the same OS accoun
 
 デスクトップ版は既定のブラウザを開き、ローカルで認証します。指定のデータディレクトリに稼働中のオーナーがいれば接続し、いなければ同梱の Core を起動します。Core の設定とデータの場所は `--config PATH` と `--data-dir PATH` で指定でき、相対パスの基準は起動フォルダです。同じデータに対して別のオーナーを起動しないでください。アプリをもう一度開くと既存の Studio が開きます。別のデータディレクトリを使う場合は、先に既存の Studio を終了してください。
 
+Studio v0.6.1 から、macOS と Windows のデスクトップ版には、バージョンを固定した Shellboy Services のツールとレシピが同梱されています。macOS では `Shellboy Studio.app/Contents/Resources` 内の `bin/` にツール、`recipes/` にレシピがあります。Windows では展開したフォルダの `shellboy.exe` と同じ場所にツールがあり、`recipes/` にレシピがあります。ツールは Studio が起動した Core の PATH で使えます。システムや、すでに稼働中の Core の PATH は変わりません。レシピを探すには、スレッドに Docs の `recipes` ソースを検索するよう頼むか、`shellboy docs search --source recipes --query team` を実行します。Studio はこれらのサービスの設定や起動を行いません。
+
 ### 会社の Windows PC で使う
 
-**ダウンロードした ZIP。** 入手元とチェックサムを確認し、ZIP をすべて展開します。インターネット由来のマーク（Mark of the Web）が署名のない EXE に引き継がれる場合があります。確認済みの ZIP のブロック解除は、組織が明示的に許可している場合か IT の指示がある場合だけ行い、どちらかの EXE が止められたら IT に相談してください。Defender を無効にしたり、組織の SmartScreen やアプリ実行制御のポリシーを回避したりしないでください。
+**ダウンロードした ZIP。** 入手元とチェックサムを確認し、ZIP をすべて展開します。インターネット由来のマーク（Mark of the Web）が署名のない EXE に引き継がれる場合があります。確認済みの ZIP のブロック解除は、組織が明示的に許可している場合か IT の指示がある場合だけ行い、同梱の EXE が止められたら IT に相談してください。Defender を無効にしたり、組織の SmartScreen やアプリ実行制御のポリシーを回避したりしないでください。
 
 **データの場所。** Core の使用中のデータは同期対象外のローカルディスク（通常は `%LOCALAPPDATA%\shellboy\data`）に置きます。必要なら `--data-dir` で承認済みのローカルフォルダを指定し、UNC・割り当て共有ドライブや OneDrive 同期フォルダは使わないでください。Studio の設定とログは別の `%APPDATA%\shellboy-studio` にあります。
 
@@ -221,7 +228,8 @@ If Studio cannot reach Core, check that Core is running under the same OS accoun
 
 - 行メニューの **ピン留め** で **すべて** の上にある **ピン留め** 欄に追加します。**すべて** の読み込み範囲外にある古いスレッドも表示されます。絞り込み中も、Core は **ピン留め**、**すべて**、**アーカイブ済み** を作成日時の新しい順に並べます。日時が不明なものは最後です。
 - **すべて** の下の **アーカイブ済み** にアーカイブしたスレッドが表示されます。**すべて** には表示されませんが、ピン留めの有無にかかわらず、アーカイブ済みスレッドは子としても **アーカイブ済み** にだけ表示されます。複数のスレッドを選択し、サイドバーの選択バーで **アーカイブ** を1回押します。選択したアーカイブ済みスレッドには **アーカイブ解除** を使えます。**子孫も含める** は子孫への適用を切り替えます。
-- **あなた待ち** は検索語、タグ、ディレクトリと組み合わせられます。同じ条件が **ピン留め**、**すべて**、**アーカイブ済み** に適用されます。**宛先ごとの依頼** 画面では、名前を指定した依頼を宛先ごとに確認できます。**あなた** 宛ての依頼は Studio 内で回答でき、それ以外は閲覧のみです。カード上部のタイトルから依頼元のスレッドを開けます。`+` 付きの件数は下限です。
+- サイドバーの **あなた待ち** は検索語、タグ、ディレクトリと組み合わせられます。同じ条件が **ピン留め**、**すべて**、**アーカイブ済み** に適用されます。
+- **宛先ごとの依頼** を開くと、返答待ちの依頼が宛先の名前ごとに並びます。**あなた** 宛ての依頼があれば先頭に、そのほかは名前順に表示されます。グループ内の続きを見るには **質問をさらに表示**、グループを追加で見るには一覧の下の **宛先をさらに表示** を選びます。`+` 付きの件数は下限です。依頼を開くと **送信元 → 宛先** が表示されます。スレッド名が表示されていれば、そのリンクから会話を開けます。名前で指定された宛先にはリンクがありません。Studio で回答できるのは **あなた** 宛ての依頼だけです。
 - **会話** の入力欄は、既定の次の安全な区切りでモデルにメッセージを送ります。Studio から実行中のシェルへ入力を送ることはできません。モデルは自分が開始したシェルに書き込みます。Studio は常に次の安全な区切りでメッセージを送り、**今すぐ** の選択肢はありません。右パネルの **バックグラウンドに移動** と **このシェルを停止** でシェルを操作します。**モデルを止める** は現在の Turn のみを中断し、シェルは停止しません。Run とそのシェルを止めるには、**動作** タブの **実行中** セクションで ⋮ メニューを開き、**すべて止める…** を選んで確認します。復旧待ちになっても返信義務は消えません。**再試行** では追加の利用量が発生する場合があります。使えないときは画面の理由を確認してください。書きかけはスレッドを切り替えても元のスレッドに残ります。フォアグラウンドのシェルが送信を待たせているとき、送信待ちのメッセージに **シェルの終わりを待っています** と表示される場合があります。この表示は状態を知らせるものです。**動作** タブの実行中シェルの行メニューまたは詳細から、バックグラウンドに移動できます。
 
 #### 右パネル
@@ -249,6 +257,8 @@ Tab または Shift+Tab で行メニューから出ると、その行の外の�
 | **分析** | このスレッドの **会話のトークン**（残っている履歴の完了・失敗・未完了の要求）、**要約のトークン**、**最近の圧縮**。 |
 | **設定** | このスレッドだけの設定。全体の **設定** とは別です。 |
 
+
+**受けた依頼** と **出した依頼** の見出しはタブと同じです。行を開くと詳細に **送信元 → 宛先** が表示されます。スレッド名のリンクから会話を開けます。名前で指定された送信元や宛先にはリンクがなく、読み込めないスレッド名は表示できない旨が示されます。依頼の一覧に戻るには、セクションの戻るボタンを使います。
 **持ち物 > 成果物** のローカルファイルは、行または詳細の **Finderで表示**、**エクスプローラーで表示**、または **ファイルマネージャーで表示** で親フォルダーを表示できます。ファイル自体は開かず、実行もしません。Studio と Core が動作する同じコンピューターから、認証済みの直接接続が必要です。スマホやリモート接続では、詳細の場所を確認し、**パスをコピー** を使ってください。存在しないファイルや、解決先が異なるパスは表示できません。
 
 モデルからのメッセージでは **送信元Thread** の ID が送信元です。**現在のタイトル** は変わることがあり、**自己申告ラベル** は送信者が付けた未検証の表示です。送信元を確認するには ID のリンクを開きます。
