@@ -62,8 +62,16 @@ struct Inner {
     live: live::Store,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum TeamReadiness {
+    NotReady,
+    Connected,
+    Unreachable,
+}
+
 pub struct Hub {
     inner: Mutex<Inner>,
+    pub(crate) team_readiness: tokio::sync::watch::Sender<TeamReadiness>,
     pub(crate) startup_stage: tokio::sync::watch::Sender<Option<shellboy::app::StartupStage>>,
 }
 
@@ -84,6 +92,7 @@ impl Hub {
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
             startup_stage: tokio::sync::watch::channel(None).0,
+            team_readiness: tokio::sync::watch::channel(TeamReadiness::NotReady).0,
             inner: Mutex::new(Inner {
                 next: 0,
                 owner: OwnerState::Unreachable,
