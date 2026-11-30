@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Run the headless browser tail witness against a disposable exact owner pair."""
+import argparse
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib.util import module_from_spec, spec_from_file_location
+import json
+from pathlib import Path
+import shlex
+import subprocess
+from threading import Event, Thread
+
+spec = spec_from_file_location("isolated_owner", Path(__file__).with_name("isolated-owner.py"))
+isolated_owner = module_from_spec(spec)
+spec.loader.exec_module(isolated_owner)
+
+
+@contextmanager
+def provider():
+    entered = {name: Event() for name in ('queued', 'shell')}
+    release = {name: Event() for name in entered}
+    shell_called = Event()
+    markers = ('idle send', 'queued start', 'queued send', 'shell start', 'shell send')
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def send(self, body, content_type='application/json'):
+            self.send_response(200)
+            self.send_header('Content-Type', content_type)
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            if self.path == '/v1/models':
+                self.send(b'{"object":"list","data":[{"id":"mock","object":"model"}]}')
+                return
+            if self.path == '/fixture-shell':
+                entered['shell'].set()
+                if not release['shell'].wait(30):
+                    self.send_error(504)
+                    return
+                self.send(b'shell gate released\n', 'text/plain')
+                return
+            for name, event in entered.items():
+                if self.path == f'/entered/{name}':
+                    self.send(json.dumps({'entered': event.is_set()}).encode())
+                    return
+            self.send_error(404)
+
+        def do_POST(self):
+            for name, event in release.items():
+                if self.path == f'/release/{name}' and entered[name].is_set():
+                    event.set()
+                    self.send(b'{}')
+                    return
+            if self.path != '/v1/responses':
+                self.send_error(404)
+                return
+            size = int(self.headers.get('Content-Length', '0'))
+            if not 0 < size <= 1024 * 1024:
+                self.send_error(400)
+                return
+            request = self.rfile.read(size)
+            offset, marker = max((request.rfind(f'e2e {marker}'.encode()), marker) for marker in markers)
+            if offset < 0:
+                self.send_error(422)
+                return
+            if marker == 'queued start' and not entered['queued'].is_set():
+                entered['queued'].set()
+                if not release['queued'].wait(30):
+                    self.send_error(504)
+                    return
+            if marker == 'shell start' and not shell_called.is_set():
+                shell_called.set()
+                output = dict(type='function_call', status='completed', call_id='tail-e2e-shell', name='shell',
+                              arguments=json.dumps({'command': f'curl -fsS --noproxy "*" {shlex.quote(origin + "/fixture-shell")}' }))
+            else:
+                text = 'e2e ' + marker.replace(' send', ' answer').replace(' start', ' finished')
+                output = dict(id='message', type='message', role='assistant', status='completed',
+                              content=[dict(type='output_text', text=text)])
+            response = dict(type='response.completed', response=dict(id='response', status='completed', output=[output],
+                usage=dict(input_tokens=10, input_tokens_details=dict(cached_tokens=0), output_tokens=2,
+                           output_tokens_details=dict(reasoning_tokens=0), total_tokens=12)))
+            self.send(f'data: {json.dumps(response)}\n\n'.encode(), 'text/event-stream')
+
+    with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
+        origin = f'http://127.0.0.1:{server.server_port}'
+        thread = Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            yield origin
+        finally:
+            for event in release.values():
+                event.set()
+            server.shutdown()
+            thread.join()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ('core', 'studio', 'chrome'):
+        parser.add_argument(f'--{name}', required=True, type=Path)
+    args = parser.parse_args()
+    core, studio, chrome = (path.resolve(strict=True) for path in (args.core, args.studio, args.chrome))
+    with provider() as fixture, isolated_owner.isolated_pair(core, studio, fixture + '/v1', model='mock') as (_, _, url, root):
+        # No live profile/API keys or proxy config: only the disposable pair and fixture URLs.
+        driver = Path(__file__).with_suffix('.mjs').resolve()
+        result = subprocess.run(['node', driver, root / 'chrome', fixture, chrome], input=url, text=True, timeout=180)
+        if result.returncode:
+            raise SystemExit(result.returncode)
+
+
+if __name__ == '__main__':
+    main()
