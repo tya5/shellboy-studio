@@ -58,11 +58,13 @@ struct Session {
 struct Inner {
     next: u64,
     owner: OwnerState,
+    #[cfg(unix)]
     owner_observed: bool,
     sessions: HashMap<u64, Session>,
     live: live::Store,
 }
 
+#[cfg(unix)]
 #[derive(Clone, Copy)]
 pub(crate) enum TeamReadiness {
     NotReady,
@@ -95,6 +97,7 @@ impl Hub {
             inner: Mutex::new(Inner {
                 next: 0,
                 owner: OwnerState::Unreachable,
+                #[cfg(unix)]
                 owner_observed: false,
                 sessions: HashMap::new(),
                 live: live::Store::default(),
@@ -238,6 +241,7 @@ impl Hub {
         self.startup_stage.subscribe()
     }
 
+    #[cfg(unix)]
     pub(crate) fn team_readiness(&self) -> TeamReadiness {
         let inner = self.lock();
         match inner.owner {
@@ -258,7 +262,10 @@ impl Hub {
     ) {
         let mut inner = self.lock();
         inner.owner = OwnerState::Unreachable;
-        inner.owner_observed = true;
+        #[cfg(unix)]
+        {
+            inner.owner_observed = true;
+        }
         self.startup_stage.send_if_modified(|previous| {
             if *previous == stage {
                 return false;
@@ -296,7 +303,10 @@ impl Hub {
         };
         if let Some((state, _)) = &owner {
             inner.owner = state.clone();
-            inner.owner_observed = true;
+            #[cfg(unix)]
+            {
+                inner.owner_observed = true;
+            }
             self.startup_stage
                 .send_if_modified(|stage| stage.take().is_some());
         }
