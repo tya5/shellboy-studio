@@ -18,6 +18,8 @@ use shellboy::protocol::{ApiError, Command, ErrorCode, EventsWaitStatus};
 use std::{sync::Arc, time::Duration};
 use tokio_util::sync::CancellationToken;
 
+pub(crate) const LOCAL_SERVICE_DEADLINE: Duration = Duration::from_secs(10);
+
 #[derive(Debug, Clone, Copy)]
 pub struct PollConfig {
     /// Server-side wait per call (the design's 30 s; the owner returns `timeout` after it).
@@ -133,7 +135,7 @@ pub async fn run_with_guide<O: Owner>(
                     crate::guide_preference::register(owner.as_ref(), config_dir, data_dir);
                 tokio::select! {
                     _ = cancel.cancelled() => return,
-                    result = tokio::time::timeout(Duration::from_secs(10), registration) => {
+                    result = tokio::time::timeout(LOCAL_SERVICE_DEADLINE, registration) => {
                         match result {
                             Ok(Ok(())) => {},
                             Ok(Err(error)) => crate::diagnostics::line(&format!("shellboy-studio: guide registration: {error}")),

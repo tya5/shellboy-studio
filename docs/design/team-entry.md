@@ -58,9 +58,10 @@ changes to the route file. A changed or invalid map retires and drains the old
 HTTP forwards and WebSocket tunnels before the new map admits requests. The
 front reads the current file after draining and rejects admission to any
 revision already invalidated by the watcher. The
-front stores only the admin map and active transport state. File loads are
-capped at 256 KiB and 1,024 routes; at most 128 forwards are admitted. The HTTP
-response-header deadline is five seconds. Healthy WebSockets have no forced
-renewal in branch 1. A broken socket returns Unreachable; an unknown verified
+front stores only the admin map and active transport state. The 256 KiB file
+bound limits parsing work. Forward leases reuse Studio's 64-session budget to
+bound concurrent transport drivers. The local-service deadline also bounds
+waiting for upstream handshake and headers so stalled owners do not hold
+admission indefinitely. It does not renew healthy WebSockets. A broken socket returns Unreachable; an unknown verified
 principal returns Not ready. No owner picker. Model setup uses the normal
 personal flow through the assigned backend.
