@@ -1,7 +1,6 @@
 import { useState } from "preact/hooks";
 import { CAPABILITY_CONNECTION_SETUP, DIALECTS, formatRoute, OLLAMA_CONTEXT_URL, SERVICES, type DesignContext, type MessageKey } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
-import { ButtonGroup } from "../system/components/ButtonGroup";
 import { Check } from "../system/components/Check";
 import { ChoiceList } from "../system/components/ChoiceList";
 import { Field } from "../system/components/Field";
@@ -118,13 +117,16 @@ export function Setup({ context }: { context: DesignContext }) {
         }} options={[{ value: "", label: t("setup.svc.choose"), disabled: true }, ...SERVICES.map((p) => ({ value: p.id, label: p.label[lang] }))]} help={service ? t(`setup.svc.${service.id}` as MessageKey) : undefined} />
         {service ? <>
           {service.askUrl || s.editing.value ? <Field label={t("setup.url.label")} class="mono" placeholder="https://" autoComplete="off" spellcheck={false} value={s.baseUrl.value} onInput={(e) => s.setBaseUrl(e.currentTarget.value)} help={t(service.id === "local" ? "setup.url.local" : service.id === "litellm" ? "setup.url.litellm" : "setup.url.other")} /> : <KeyValue rows={[{ key: t("setup.url.fixed"), value: service.baseUrl, mono: true }]} />}
-          {service.askDialect || s.editing.value ? <ButtonGroup label={t("setup.dialect.label")}>{DIALECTS.map((d) => <Button key={d} aria-pressed={s.api.value === d} onClick={() => s.setApi(d)}>{t(`setup.dialect.${d}` as MessageKey)}</Button>)}</ButtonGroup> : null}
+          {service.askDialect || s.editing.value ? <Field as="select" label={t("setup.dialect.label")} value={s.api.value} onSelectChange={(value) => {
+            const dialect = DIALECTS.find((entry) => entry === value);
+            if (dialect) s.setApi(dialect);
+          }} options={DIALECTS.map((value) => ({ value, label: t(`setup.dialect.${value}` as MessageKey) }))} /> : null}
           {!s.editing.value && !(service.askUrl && service.askDialect) ? <Button variant="ghost" onClick={() => s.editConnection()}>{t("setup.edit")}</Button> : null}
           {service.needsKey ? <>
             {env.kind === "checking" ? <div class="muted">{t("setup.env.checking", { name: service.envName ?? "" })}</div> : null}
             {env.kind === "offered" ? <Notice actions={<><Button variant="primary" onClick={() => s.useEnv()}>{t("setup.env.use", { name: env.name })}</Button><Button onClick={() => s.declineEnv()}>{t("setup.env.other")}</Button></>}><Rich text={t("setup.env.found", { name: env.name })} /></Notice> : null}
             {env.kind === "using" ? <Notice actions={<Button variant="ghost" onClick={() => s.replaceKey()}>{t("setup.env.other")}</Button>}><Rich text={t("setup.env.using", { name: env.name })} /></Notice> : null}
-            {env.kind !== "offered" && env.kind !== "using" && env.kind !== "checking" ? s.keyHeld.value ? <Notice actions={<Button variant="ghost" onClick={() => s.replaceKey()}>{t("setup.key.replace")}</Button>}>{t("setup.key.held")}</Notice> : <>
+            {env.kind !== "offered" && env.kind !== "using" && env.kind !== "checking" ? s.keyHeld.value ? <Notice actions={<Button variant="outline" onClick={() => s.replaceKey()}>{t("setup.key.replace")}</Button>}>{t("setup.key.held")}</Notice> : <>
               <Field label={t("setup.key.label")} placeholder={t("setup.key.label")} type="password" help={t("setup.apiKeyNote")} autoComplete="off" spellcheck={false} value={s.keyDraft.value} onInput={(e) => s.setKeyDraft(e.currentTarget.value)} />
               {service.keyPageUrl && !saving ? <External href={service.keyPageUrl}>{t("setup.key.page")}</External> : null}
             </> : null}

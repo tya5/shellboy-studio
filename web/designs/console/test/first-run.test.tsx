@@ -71,6 +71,13 @@ it('tests a masked key on the same screen and writes only after Save', async () 
     expect(button(card, 'Test connection')?.disabled).toBe(true);
     expect(namedInput(card, 'Or type a model ID')).toBeNull();
     await step(() => selectProvider(card, 'other'));
+    const format = [...card.querySelectorAll('select')].find(el => [...el.labels].some(label => label.textContent === 'Format'));
+    expect(format).toBeDefined();
+    expect([...format!.options].map(option => option.value)).toEqual(['responses', 'chat_completions', 'anthropic_messages']);
+    await step(() => {
+      format!.value = 'anthropic_messages';
+      format!.dispatchEvent(new Event('change', { bubbles: true }));
+    });
     const address = namedInput(card, 'Address')!;
     const credential = namedInput(card, 'API key')!;
     expect(credential.type).toBe('password');
@@ -80,6 +87,7 @@ it('tests a masked key on the same screen and writes only after Save', async () 
     });
     expect(button(card, 'Test connection').disabled).toBe(false);
     await step(() => button(card, 'Test connection').click());
+    expect(f.t.calls('connection.test').at(-1)?.args).toMatchObject({ api: 'anthropic_messages' });
     expect(writes).toEqual([]);
     expect(f.t.calls('message.send')).toEqual([]);
     expect(namedInput(card, 'Address')?.value).toBe('https://models.example.test/v1');
