@@ -54,10 +54,8 @@ let atFailure;
 try {
   // One startup watchdog covers both commands; no discovery poll or retry.
   const deadline = performance.now() + 15_000;
-  const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' }, undefined, 15_000);
-  const remaining = deadline - performance.now();
-  if (remaining <= 0) throw new Error('Chrome DevTools startup watchdog');
-  ({ sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true }, undefined, remaining));
+  const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' }, undefined, deadline);
+  ({ sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true }, undefined, deadline));
   const call = (method, params = {}) => browser.call(method, params, sessionId);
   async function evaluate(fn, ...args) {
     const response = await call('Runtime.evaluate', {
@@ -236,9 +234,9 @@ try {
   atFailure = browser.status();
   throw error;
 } finally {
-  const { tail, stderrComplete } = await browser.close();
+  const { outcome, tail, stderrComplete } = await browser.close();
   if (atFailure !== undefined || !stderrComplete) {
     const fragment = origin.slice(origin.indexOf('#') + 1);
-    console.error(`Chrome exit status: ${browser.status()}${atFailure === undefined ? "" : ` (when failure was detected: ${atFailure})`}\nChrome stderr tail${stderrComplete ? "" : " (incomplete)"}:\n${(origin.includes('#') && fragment ? tail.replaceAll(fragment, '[redacted]') : tail) || '(empty)'}`);
+    console.error(`Chrome exit status: ${outcome}${atFailure === undefined ? "" : ` (when failure was detected: ${atFailure})`}\nChrome stderr tail${stderrComplete ? "" : " (incomplete)"}:\n${(origin.includes('#') && fragment ? tail.replaceAll(fragment, '[redacted]') : tail) || '(empty)'}`);
   }
 }
