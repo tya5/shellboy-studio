@@ -80,33 +80,42 @@ it("uses the Japanese words 前面 and 裏", async () => {
   } finally { f.model.dispose(); f.data.stop(); }
 });
 
-it("shows only the pending shell-wait caption from exact message.get held_by", async () => {
+it("keeps an accepted shell-held receipt provisional until the exact message is applied", async () => {
   const f = await open("en", true);
   try {
-    let held = false;
-    const base = f.db.answer.bind(f.db);
-    f.db.answer = call => call.command === "message.get"
-      ? { ok: true, result: { message_id: "own-held", thread_id: "lead", delivery_status: "pending", ...(held ? { held_by: { kind: "foreground_shell", execution_id: "exec-fg" } } : {}) } }
-      : base(call);
+    let status = "accepted", thread = "lead";
+    let held = true;
+    const respond = f.db.answer.bind(f.db);
+    f.db.answer = call => call.command === "message.get" ? { ok: true, result: {
+      ...call.args as object, thread_id: thread, delivery_status: status,
+      ...(held && { held_by: { kind: "foreground_shell", execution_id: "exec-fg" } }),
+    } } : respond(call);
     await act(async () => {
       void f.model.send("A queued update");
       await flush(8);
       const call = f.t.calls("message.send").at(-1)!;
       f.db.answered.add(call.id);
-      f.t.ok(call.id, { message_id: "own-held", thread_id: "lead", delivery_status: "accepted" });
-      await flush(8);
+      f.t.ok(call.id, { message_id: "own-held", thread_id: "lead", delivery_status: "held" });
+      await settle(f.t, f.db);
     });
-    const pending = () => host!.querySelector('[data-pending-own-message]')!;
-    expect(f.t.calls("message.get").map(call => call.args)).toContainEqual({ message_id: "own-held", source_thread_id: "lead" });
-    expect(pending().textContent).not.toContain("Waiting for the shell to finish");
-    held = true;
-    await act(async () => { f.t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false }); await settle(f.t, f.db); });
-    expect(pending().textContent).toContain("Waiting for the shell to finish");
-    expect([...pending().querySelectorAll("button")].some(button => button.textContent === "Open shell in Activity")).toBe(false);
-    expect(f.t.calls("history.window").every(call => !("include_observation" in (call.args as object)))).toBe(true);
+    expect(f.t.calls("message.get").at(-1)?.args).toEqual({ message_id: "own-held" });
+    expect(host!.textContent).toContain("Waiting for the shell to finish");
+    expect(f.model.acceptedOwnMessages.peek()).toHaveLength(1);
+    const refresh = () => act(async () => {
+      f.t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
+      await settle(f.t, f.db);
+    });
+    status = "applied"; held = false; thread = "other";
+    await refresh();
+    expect(f.model.acceptedOwnMessages.peek()).toHaveLength(1);
+    thread = "lead";
+    await refresh();
+    expect(f.model.acceptedOwnMessages.peek()).toHaveLength(0);
+    expect(host!.textContent).toContain("A queued update");
+    expect(host!.textContent).not.toContain("Waiting for the shell to finish");
+    expect(f.model.handle.peek()?.provisional.ownRows.peek()[0]?.phase).toBe("saved");
   } finally { f.model.dispose(); f.data.stop(); }
 });
-
 it("keeps shell-wait captions for every held own message ID", async () => {
   const f = await open("en", true);
   try {

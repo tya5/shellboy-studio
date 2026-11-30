@@ -1,3 +1,4 @@
+import { hasRenderableSavedAnswer } from "../../../ui-core/src/conversation-input";
 import { readWorkSummaryEdges, workSummaryCounts, workSummaryEdges, type WorkSummaryCounts } from "../../../ui-core/src/work-summary-counts";
 import { HistoryBodies } from "../../../ui-core/src/history-bodies";
 import { ClockElapsed, ClockTime, useClockText } from "./clock-display";
@@ -186,12 +187,21 @@ export function SavedConversationItems({ model, projection: suppliedProjection, 
     const summary = groupProjection.groupForItem.get(item.key);
     return summary !== undefined && !opened(summary);
   };
-  const groupOpen = useMemo(() => {
-    const byKey = new Map(projection.items.map(item => [item.key, item]));
-    return new Map(projection.workGroups?.map(group => [group.key, openMemberships.get(group.key) ?? group.memberKeys.some(key => byKey.get(key)?.classification?.openPolicy !== "closed")]));
-  }, [projection, openMemberships]);
   const handle = model.handle.value;
   const reader = model.longReader.value;
+  const savedAnswers = new Map(handle?.handoff.value.filter(record => record.status === "saved").map(record => [record.attemptId, record]));
+  const savedSends = new Map(displayPlan?.localRegion.cohort.filter(row => row.phase === "saved").map(row => [row.messageId, row]));
+  const bodySlots = new Map<string, string>();
+  for (const { source, key } of projection.items) {
+    if (source.nodeId && (source.kind === "text" || source.kind === "unavailable" || source.kind === "user" || source.kind === "ordinaryEmpty") && !bodySlots.has(source.nodeId)) bodySlots.set(source.nodeId, key);
+  }
+  const retainedSlots = new Set(nodes?.flatMap(node => {
+    const slot = bodySlots.get(node.node_id!);
+    return slot && (savedSends.has(node.node_id) || node.provenance?.attempt_id && savedAnswers.has(node.provenance.attempt_id)
+      || node.items === null && reader?.bodies.get(node.node_id!)?.text !== undefined) ? [slot] : [];
+  }));
+  const groupOpen = new Map(projection.workGroups?.map(group => [group.key, group.memberKeys.some(key => retainedSlots.has(key))
+    || (openMemberships.get(group.key) ?? groupProjection.defaults.get(group.key) ?? false)]));
   const countScope = useMemo(() => ({}), [snapshot, displayPlan, handle, reader]);
   const [edgeResult, setEdgeResult] = useState<{ scope: object; counts: ReadonlyMap<string, WorkSummaryCounts | undefined> }>();
   const edges = snapshot && displayPlan ? workSummaryEdges(snapshot, displayPlan) : undefined;
@@ -268,14 +278,22 @@ export function SavedConversationItems({ model, projection: suppliedProjection, 
       const displayEntry = planByKey.get(item.key);
       const displayText = item.source.kind === "text" && "domain" in item.source && item.source.namespace === "handoff" ? item.source.text : displayEntry?.body.kind === "preview" || displayEntry?.body.kind === "typed-canonical" || displayEntry?.body.kind === "typed-partial" ? displayEntry.body.text : undefined;
       const sharedNode = item.source.nodeId ? nodes?.find(node => node.node_id === item.source.nodeId) : undefined;
+      if (sharedNode && snapshot && (item.source.kind === "text" || item.source.kind === "unavailable" || item.source.kind === "user" || item.source.kind === "ordinaryEmpty")) {
+        const attempt = sharedNode.provenance?.attempt_id;
+        const answer = sharedNode.kind === "assistant_response" && attempt && !hasRenderableSavedAnswer(sharedNode) ? savedAnswers.get(attempt) : undefined;
+        const send = sharedNode.kind === "user" && (item.source.kind !== "user" || item.source.textComplete !== true) ? savedSends.get(sharedNode.node_id) : undefined;
+        if (answer || send) return bodySlots.get(sharedNode.node_id!) === item.key
+          ? <BodyReadMessage model={model} node={sharedNode} displayText={displayText} retained={answer ?? send}
+              snapshot={snapshot} openThreadSettings={openThreadSettings} /> : null;
+      }
       if (item.source.kind === "text" || item.source.kind === "user" || item.source.kind === "summary") {
         const node = item.source.nodeId ? nodes?.find(node => node.node_id === item.source.nodeId) : undefined;
-        if(membership.get(item.key)==="content-unavailable" && node)return <BodyReadMessage model={model} node={node} displayText={displayText} />;
+        if(membership.get(item.key)==="content-unavailable" && node)return <BodyReadMessage model={model} node={node} displayText={displayText} openThreadSettings={openThreadSettings} />;
         if (!node && "domain" in item.source) {
           const source = item.source;
           const handle = model.handle.value;
           const record = source.namespace === "handoff" ? handle?.handoff.value.find(record => record.key === source.recordId) : undefined;
-          return <div data-live-overlay={assistantTextMembership(item)==="live-presence" ? "" : undefined}><Message bot who={t("convo.shellboy")} at={t("convo.live")} text={displayText ?? ""} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")} live={assistantTextMembership(item)==="live-presence" || displayEntry?.body.kind === "preview" || displayEntry?.body.kind === "typed-partial"}>
+          return <div data-live-overlay={assistantTextMembership(item)==="live-presence" ? "" : undefined}><Message bot who={t("convo.shellboy")} at={record?.status === "saved" ? undefined : t("convo.live")} text={displayText ?? ""} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")} live={record?.status !== "saved" && (assistantTextMembership(item)==="live-presence" || displayEntry?.body.kind === "preview" || displayEntry?.body.kind === "typed-partial")}>
             {record ? <LiveRecordChrome model={model} record={record} /> : null}
           </Message></div>;
         }
@@ -303,7 +321,7 @@ export function SavedConversationItems({ model, projection: suppliedProjection, 
       if (item.source.kind === "reasoning" || item.source.kind === "reasoning_unavailable") return <div data-thinking-marker="">{workRow(item)}</div>;
       if (item.source.kind === "interruption") return workRow(item);
       if (item.source.kind === "record") return <div data-internal-records="">{workRow(item)}</div>;
-      if (item.source.kind === "unavailable" && sharedNode && (sharedNode.kind === "assistant_response" || sharedNode.kind === "user")) return <div data-items-unavailable-reason={item.source.reason}><BodyReadMessage model={model} node={sharedNode} displayText={displayText} />{item.source.reason ? <div class="caption muted" data-unavailable-reason="">{item.source.reason}</div> : null}</div>;
+      if (item.source.kind === "unavailable" && sharedNode && (sharedNode.kind === "assistant_response" || sharedNode.kind === "user")) return <div data-items-unavailable-reason={item.source.reason}><BodyReadMessage model={model} node={sharedNode} displayText={displayText} openThreadSettings={openThreadSettings} />{item.source.reason ? <div class="caption muted" data-unavailable-reason="">{item.source.reason}</div> : null}</div>;
       if (item.source.kind === "unknown" || item.source.kind === "unavailable") {
         const source=item.source,handle=model.handle.value;
         const record="domain" in source&&source.namespace==="handoff"?handle?.handoff.value.find(record=>record.key===source.recordId):undefined;
@@ -348,9 +366,8 @@ function outputLimitNoticeFacts(live: AttemptOutputLimit | null | undefined, sav
 
 function OwnSendContent({model,snapshot,plan,trailing,openThreadSettings}: {model:AppModel;snapshot:WindowAcceptedSnapshot;plan:ConversationDisplayPlan;trailing?:ComponentChildren;openThreadSettings?:OpenThreadSettings}) {
   const projection = useMemo(() => projectionFromDisplayPlan(plan), [plan.entries, plan.sequence, plan.workGroups]);
-  const held = model.heldOwnMessages.value;
-  const renderLocal=(message:import("../../../ui-core/src/model").PendingOwnMessage | Extract<import("../../../ui-core/src/own-send-presentation").PositionedOwnSendRow,{kind:"live"}>)=> { if ("kind" in message) { const fact = outputLimitNoticeFacts(message.outputLimit); return fact ? <OutputLimitNotice model={model} fact={fact} openThreadSettings={openThreadSettings} /> : null; } return <aside data-pending-own-message={message.operationId} data-pending-phase={message.phase}><Message bot={false} who={model.t.value("convo.you")} text={message.text} at={model.t.value(message.phase === "sending" || message.phase === "accepted" ? "composer.pending.waiting" : `composer.pending.${message.phase}`)} copyLabel={model.t.value("code.copy")} copiedLabel={model.t.value("code.copied")}/>
-    {message.phase === "accepted" && message.messageId !== undefined && held.get(message.messageId)?.threadId === message.threadId && held.get(message.messageId)?.foreground ? <div class="caption muted">{model.t.value("composer.pending.shellWait")}</div> : null}
+  const renderLocal=(message:import("../../../ui-core/src/model").PendingOwnMessage | Extract<import("../../../ui-core/src/own-send-presentation").PositionedOwnSendRow,{kind:"live"}>)=> { if ("kind" in message) { const fact = outputLimitNoticeFacts(message.outputLimit); return fact ? <OutputLimitNotice model={model} fact={fact} openThreadSettings={openThreadSettings} /> : null; } return <aside data-pending-own-message={message.operationId} data-pending-phase={message.phase}><Message bot={false} who={model.t.value("convo.you")} text={message.text} at={message.phase === "saved" ? undefined : model.t.value(message.phase === "sending" || message.phase === "accepted" ? "composer.pending.waiting" : `composer.pending.${message.phase}`)} copyLabel={model.t.value("code.copy")} copiedLabel={model.t.value("code.copied")}/>
+    {message.phase === "accepted" && message.foregroundHeld ? <div class="caption muted">{model.t.value("composer.pending.shellWait")}</div> : null}
     {message.heldAtAcceptance ? <div class="caption muted"><OwnerDiagnostic t={model.t.value} code="held" message={model.t.value("diagnostic.heldAtAcceptance")} hint={message.heldAtAcceptance.hint} operationId={message.heldAtAcceptance.operationId} /></div> : null}
     {message.phase==="failed"?<><Button variant="ghost" disabled={!model.canResend(message)} onClick={()=>void model.resend(message)}>{model.t.value("action.retry")}</Button>{!model.canResend(message)?<span class="caption">{model.t.value("composer.retryUnavailable")}</span>:null}</>:null}</aside>; };
   return <SavedConversationItems model={model} projection={projection} displayPlan={plan} nodes={snapshot.rows} snapshot={snapshot}
@@ -597,17 +614,26 @@ function useDisplayedBody(model: AppModel, nodeId: string, identity?: string) {
   return bodies?.get(nodeId, identity);
 }
 
-function BodyReadMessage({model,node,displayText}:{model:AppModel;node:HistoryItem;displayText:string|undefined}) {
+function BodyReadMessage({model,node,displayText,retained,snapshot,openThreadSettings}:{model:AppModel;node:HistoryItem;displayText:string|undefined;retained?: HandoffRecord | import("../../../ui-core/src/model").PendingOwnMessage; snapshot?: WindowAcceptedSnapshot; openThreadSettings?: OpenThreadSettings}) {
   const nodeAuthoritative = allProseNode(node);
   const itemIdentity = nodeAuthoritative ? undefined : node.items?.find(item => item.kind === "text")?.item_identity;
   const body = useDisplayedBody(model, node.node_id!, itemIdentity);
+  const handle = model.handle.value, reader = model.longReader.value;
+  const placed = body?.text !== undefined && !body.loading && body.error === undefined && body.continuation === undefined;
+  useLayoutEffect(() => {
+    if (!retained || !placed || !snapshot || !reader?.acceptedView.isCurrent(snapshot) || model.handle.peek() !== handle) return;
+    if ("attemptId" in retained) handle?.releasePlacedHandoff(retained.attemptId);
+    else handle?.provisional.placeOwn(retained, node.node_id!);
+  }, [retained, placed, snapshot, reader, handle, node, model]);
+  const limit = outputLimitNoticeFacts(retained && "attemptId" in retained ? retained.outputLimit : undefined, node.provenance?.output_limit);
   const t = model.t.value;
   const at = useClockText(model.localDate, date => formatClock(node.provenance?.created_at, false, date, model.lang.value), [node.provenance?.created_at, model.lang.value]);
   const speaker = speakerOf(node);
   const sender = speakerDisplay(speaker, model);
-  return <Message bot={speaker.kind === "shellboy"} who={sender.header ? { ...sender.header, role: t("convo.modelSender") } : sender.label} at={at} text={body?.text ?? displayText ?? ""} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")}>
+  return <Message bot={speaker.kind === "shellboy"} who={sender.header ? { ...sender.header, role: t("convo.modelSender") } : sender.label} at={at} text={(placed ? body?.text : retained?.text) ?? body?.text ?? displayText ?? ""} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")}>
     <MessageRelation relationship={messageRelationship(node.provenance?.message, node.node_id)} t={t} />
     {sender.claim ? <div class="caption">{sender.claim}</div> : null}
+    {limit ? <OutputLimitNotice model={model} fact={limit} openThreadSettings={openThreadSettings} /> : null}
     <BodyReadButton model={model} nodeId={node.node_id!} itemIdentity={itemIdentity} typedNode={nodeAuthoritative} unavailable={!nodeAuthoritative && node.items !== null} />
   </Message>;
 }
@@ -1213,7 +1239,7 @@ export function Conversation({ model, panelCollapsed = false, rightPanelWidth, o
           <Composer
             label={t("composer.label")}
             placeholder={t("composer.placeholder")}
-            feedback={pendingOwn ? t(`composer.pending.${pendingOwn.phase}`) : undefined}
+            feedback={pendingOwn && pendingOwn.phase !== "saved" ? t(`composer.pending.${pendingOwn.phase}`) : undefined}
             draftStatus={text=>{const admission=model.localSendAdmission(text);return {blocked:admission!=="ready",feedback:admission==="slotsfull"?t("composer.pending.slotsfull"):admission==="bytesfull"?t("composer.pending.bytesfull"):undefined};}}
             start={details ? <ModelPicker model={model} details={details} onThreadSettings={() => openThreadPanel("settings")} /> : undefined}
             context={context ? <ContextRing fill={context.fill} state={context.state} label={t("context.title")} stateLabel={t(`context.state.${context.state}`)} onOpen={() => openThreadPanel("info")} /> : undefined}

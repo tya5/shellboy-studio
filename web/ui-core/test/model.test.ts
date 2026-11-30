@@ -582,9 +582,9 @@ describe("AppModel over the fake transport", () => {
       await flush();
       t.ok(t.calls("message.send")[0]!.id, { message_id: "accept", thread_id: "lead" });
       expect(await pending).toBe(true);
-      expect(budget.usage.peek().pinned).toBe(charged);
+      expect(budget.usage.peek().pinned).toBeGreaterThanOrEqual(charged);
       model.showView("settings");
-      expect(budget.usage.peek().pinned).toBeLessThan(charged);
+      expect(model.acceptedOwnMessages.peek()[0]?.text).toBe("held by the send owner");
     } finally { close(); model.dispose(); }
   });
 

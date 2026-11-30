@@ -98,13 +98,16 @@ export interface ThreadHandle extends Handle {
   readonly definitions: Readonly<Record<DefinitionKind, ReadonlySignal<Resource<ReadonlyMap<string, ShellDefinition>>>>>;
   observeDefinitions(): () => void;
   readonly preview: ReadonlySignal<Preview>;
+  readonly provisional: Handoff;
+  refreshOwn(): void;
   readonly handoff: ReadonlySignal<readonly HandoffRecord[]>;
   readonly handoffOverflow: ReadonlySignal<boolean>;
   liveEpoch(): number;
   readonly liveEpochSignal: ReadonlySignal<number>;
   captureHandoffReplacement(): readonly HandoffRecord[] | undefined;
   commitHandoffReplacement(): void;
-  releaseAcceptedHandoff(attemptId: string): void;
+  releasePlacedHandoff(attemptId: string): void;
+  subscribeSavedAttempt(listener: (attemptId: string) => void): () => void;
   /** Counts hints for this Thread's history while the owner has `history.window`; the window reader follows it. */
   readonly historyTick: ReadonlySignal<number>;
   /** One positional read. Nothing is sent for a closed or paused Thread. */
@@ -165,8 +168,8 @@ class ThreadEntry {
   cancel = new Cancel();
   /** Nobody is looking: no reads, and no hints from the bridge. */
   paused = false;
-  constructor(readonly id: string, schedule: Schedule, nextOrdinal: () => number, budget: RetainedBudget) {
-    this.live = new Handoff(schedule, nextOrdinal, budget);
+  constructor(readonly id: string, live: Handoff, budget: RetainedBudget) {
+    this.live = live;
     this.retained = new RetainedMap(budget, undefined, true);
   }
   retainHandle(): void {
@@ -265,6 +268,8 @@ export class ShellboyData {
   private readonly filterSig = signal<ListFilter>({});
   private listRefs = 0;
   private entries = new Map<string, ThreadEntry>();
+  private readonly parked: RetainedMap<string, Handoff>;
+  private ownerInstance?: string;
   private watchQueued = false;
   private watchKey?: string;
   private readonly deletionHint = signal<{ ids?: readonly string[] }>({});
@@ -308,6 +313,7 @@ export class ShellboyData {
 
   constructor(options: DataOptions) {
     this.retainedBudget = options.retainedBudget;
+    this.parked = new RetainedMap(this.retainedBudget, (_, owner) => owner.close());
     this.reads = new ReadCache(this.retainedBudget, (scope, invalidate) => {
       if (scope !== LIST_READ_SCOPE) return this.watchHints(scope, invalidate);
       this.listCacheWatch = invalidate;
@@ -365,6 +371,7 @@ export class ShellboyData {
     ++this.readQualificationEpoch;
     this.reads.clear();
     this.link.stop();
+    this.discardAllPreviews("owner_restarted");
   }
 
   private admitWatch(id: string): boolean {
@@ -400,7 +407,10 @@ export class ShellboyData {
   private invalidateThreadReads(id: string): void {
     this.reads.invalidate(id);
     const entry = this.entries.get(id);
-    if (entry) entry.historyHint++;
+    if (entry) {
+      entry.historyHint++;
+      if (entry.live.ownAccepted.peek().length) void this.refresher.requestFresh(`own:${id}`);
+    }
     for (const notify of [...this.hintWatchers.get(id)?.keys() ?? []]) notify();
   }
 
@@ -516,9 +526,13 @@ export class ShellboyData {
     if (!entry) {
       if (!this.admitWatch(threadId))
         return { ok: false, error: { kind: "busy", message: `At most ${MAX_WATCHED_THREADS} Threads can be watched at once` } };
-      entry = new ThreadEntry(threadId, this.schedule, nextOrdinal, this.retainedBudget);
+      const live = this.parked.peek(threadId) ?? new Handoff(this.schedule, nextOrdinal, this.retainedBudget);
+      this.parked.delete(threadId);
+      this.parked.select(new Set(this.parked.keys()));
+      entry = new ThreadEntry(threadId, live, this.retainedBudget);
       entry.retainHandle();
       this.entries.set(threadId, entry);
+      if (live.ownAccepted.peek().length) void this.refresher.requestFresh(`own:${threadId}`);
       this.scheduleWatch();
       if (this.canRead()) {
         const ref = this.reads.find<ThreadDetails>(threadId, ownerReadKey("thread.get", { thread_id: threadId }));
@@ -577,13 +591,16 @@ export class ShellboyData {
         };
       },
       preview: e.preview,
+      provisional: e.live,
+      refreshOwn: () => { if (e.live.ownAccepted.peek().length) void this.refresher.requestFresh(`own:${threadId}`); },
       handoff: e.live.records,
       handoffOverflow: e.live.overflow,
       liveEpoch: () => e.live.epoch,
       liveEpochSignal: e.live.epochSignal,
       captureHandoffReplacement: () => e.live.captureReplacement(),
       commitHandoffReplacement: () => e.live.commitReplacement(),
-      releaseAcceptedHandoff: attemptId => { if (!closed && !e.closed) e.live.releaseAccepted(attemptId); },
+      releasePlacedHandoff: id => { if (!closed && !e.closed) e.live.releasePlaced(id); },
+      subscribeSavedAttempt: listener => e.live.subscribeSaved(id => { if (!closed && !e.closed) listener(id); }),
       historyTick: e.historyTick,
       readCache: this.reads,
       readWindow: async (args, cancel) => {
@@ -591,10 +608,13 @@ export class ShellboyData {
         if (!this.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW)) return Promise.resolve({ ok: false, error: { kind: "invalid_response", message: "owner does not advertise history.window" } });
         const epoch = e.live.epoch, readEpoch = this.readQualificationEpoch, hint = e.historyHint;
         const out = await this.operations.historyWindow({ thread_id: threadId, ...args }, { cancel });
-        if (hint !== e.historyHint || closed || e.closed || e.paused || cancel.cancelled || epoch !== e.live.epoch || readEpoch !== this.readQualificationEpoch || !this.canRead()) {
+        const sameOwner = () => !e.closed && readEpoch === this.readQualificationEpoch && this.canRead();
+        if (out.ok && out.value.thread_id !== threadId) return { ok: false, error: { kind: "cancelled", message: "window Thread mismatch" } };
+        // A saved attempt is an owner fact, even if a hint, viewport, or reader invalidates this cut.
+        if (out.ok && sameOwner()) e.live.observeSaved(out.value.items);
+        if (!sameOwner() || hint !== e.historyHint || closed || e.paused || cancel.cancelled || epoch !== e.live.epoch) {
           return { ok: false, error: { kind: "cancelled", message: "window owner changed" } };
         }
-        if (out.ok && out.value.thread_id !== threadId) return { ok: false, error: { kind: "cancelled", message: "window Thread mismatch" } };
         return out;
       },
       cancelReads: () => batch(() => { e.live.advanceEpoch(); e.cancel.cancel(); }),
@@ -610,6 +630,8 @@ export class ShellboyData {
         if (--e.refs === 0) {
           e.closed = true;
           e.live.discard("connection_closed");
+          if (e.live.hasRetained && this.parked.set(threadId, e.live, 384 + retainedStringBytes(threadId))) this.parked.select(new Set(this.parked.keys()));
+          else e.live.close();
           e.cancel.cancel();
           this.entries.delete(threadId);
           for (const lease of e.displayed.values()) lease.close();
@@ -661,7 +683,10 @@ export class ShellboyData {
       jobs.push(this.refresher.request("active"));
       if (this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS)) jobs.push(this.refresher.request("pinned"));
     }
-    for (const id of this.entries.keys()) jobs.push(this.requestThread(id));
+    for (const [id, entry] of this.entries) {
+      jobs.push(this.requestThread(id));
+      if (entry.live.ownAccepted.peek().length) jobs.push(this.refresher.requestFresh(`own:${id}`));
+    }
     // An open Thread's row is its own fact, read by ID whether or not a list page holds it.
     if (this.entries.size) jobs.push(this.refresher.request("open-rows"));
     if (this.inboxThreadIdsSig.peek().length) jobs.push(this.refresher.requestFresh("inbox-rows"));
@@ -813,8 +838,9 @@ export class ShellboyData {
     ++this.readQualificationEpoch;
     this.reads.clear();
     this.activeWalk = undefined;
-    const previous = this.ownerSig.peek();
-    if (previous.state === "connected" && owner.state === "connected" && previous.info.instance_id !== owner.info.instance_id) {
+    const previous = this.ownerInstance;
+    if (owner.state === "connected") this.ownerInstance = owner.info.instance_id ?? undefined;
+    if (previous !== undefined && owner.state === "connected" && previous !== this.ownerInstance) {
       this.discardAllPreviews("owner_restarted");
       this.retainedRows.clear();
       for (const target of [this.listPages, this.archivePages]) for (const lease of target.displayed.splice(0)) lease.close();
@@ -872,6 +898,10 @@ export class ShellboyData {
       ++this.readQualificationEpoch;
       this.reads.clear();
       this.activeWalk = undefined;
+      if (reason === "owner_restarted") {
+        for (const id of this.parked.keys()) this.parked.peek(id)?.close();
+        this.parked.clear();
+      }
       for (const e of this.entries.values()) {
         if (reason !== "resync") e.live.advanceEpoch();
         e.live.discard(reason);
@@ -939,6 +969,17 @@ export class ShellboyData {
     const kind = key.slice(0, sep);
     const entry = this.entries.get(key.slice(sep + 1));
     if (!entry) return; // closed since the request
+    if (kind === "own") {
+      const epoch = this.readQualificationEpoch, hint = entry.historyHint, cancel = entry.cancel;
+      const qualified = () => !entry.closed && epoch === this.readQualificationEpoch && this.canRead();
+      for (const row of entry.live.ownAccepted.peek()) {
+        if (!qualified() || cancel.cancelled || !row.messageId || !entry.live.ownAccepted.peek().includes(row)) continue;
+        onSent();
+        const out = await this.operations.ownMessageGet(row.messageId, entry.id, { cancel });
+        if (out.ok && qualified()) entry.live.observeOwnReceipt(out.value, hint === entry.historyHint);
+      }
+      return;
+    }
     if (kind === "thread") return this.readDetail(entry, onSent);
     if (kind === "schedule" || kind === "service") {
       const epoch = this.readQualificationEpoch;

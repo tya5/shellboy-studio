@@ -697,6 +697,13 @@ export interface MessageDetails {
   held_by?: MessageHeldBy;
 }
 
+export interface OwnMessageDetails {
+  message_id: string;
+  thread_id: string;
+  delivery_status: "pending" | "accepted" | "held" | "applied" | "cancelled";
+  foregroundHeld: boolean;
+}
+
 export interface MessageSendArgs {
   thread_id: string;
   text: string;

@@ -24,7 +24,7 @@ function canonicalHistoryInput(snapshot:WindowAcceptedSnapshot,scope:string):Can
 export interface ConversationIdentity {
   readonly rows: WindowAcceptedSnapshot['rows']; readonly revision: number | undefined;
   readonly records?: readonly HandoffRecord[]; readonly work: WorkCaptureDescriptor;
-  readonly own?: OwnSendIdentity; readonly scope: string; readonly current: boolean;
+  readonly own?: object; readonly scope: string; readonly current: boolean;
 }
 export interface WorkCaptureDescriptor {
   readonly source: object;
@@ -45,20 +45,12 @@ export function captureCurrentWork(scope: string, value: { readonly items: reado
   return descriptor;
 }
 
-export interface OwnSendIdentity {
-  readonly accepted: object; readonly pending: object | undefined;
-  readonly sendCurrent: (() => boolean) | undefined; readonly eligible: boolean;
-}
-export function createConversationIdentity(base: Omit<ConversationIdentity, 'own'>, own?: OwnSendIdentity): ConversationIdentity {
+export function createConversationIdentity(base: Omit<ConversationIdentity, 'own'>, own?: object): ConversationIdentity {
   return Object.freeze(own ? { ...base, own } : base);
-}
-function ownSendIdentityEqual(a: OwnSendIdentity | undefined, b: OwnSendIdentity | undefined): boolean {
-  return a === b || (!!a && !!b && a.accepted === b.accepted && a.pending === b.pending
-    && a.sendCurrent === b.sendCurrent && a.eligible === b.eligible);
 }
 export function conversationIdentityEqual(a: ConversationIdentity, b: ConversationIdentity): boolean {
   return a.rows === b.rows && a.revision === b.revision && a.records === b.records
-    && a.work.source === b.work.source && ownSendIdentityEqual(a.own, b.own) && a.scope === b.scope && a.current === b.current;
+    && a.work.source === b.work.source && a.own === b.own && a.scope === b.scope && a.current === b.current;
 }
 
 
@@ -74,14 +66,9 @@ export interface ConversationSemanticInput {
   readonly coverage: ConversationDisplayPlan['coverage'];
 }
 
-const attemptsByRows = new WeakMap<readonly HistoryItem[], ReadonlySet<string>>();
-export function savedAttemptIds(rows: readonly HistoryItem[]): ReadonlySet<string> {
-  let held = attemptsByRows.get(rows);
-  if (!held) {
-    held = new Set(rows.flatMap(row => row.kind === "assistant_response" && row.provenance?.attempt_id ? [row.provenance.attempt_id] : []));
-    attemptsByRows.set(rows, held);
-  }
-  return held;
+export function hasRenderableSavedAnswer(row: HistoryItem): boolean {
+  return row.kind === "assistant_response" && !!row.items?.some(item => item.kind === "text" && item.text !== "")
+    && row.items.every(item => item.kind !== "unavailable" && (item.kind !== "text" || item.text_complete === true));
 }
 
 const projectionsWithWork = new WeakMap<SavedItemProjection, WeakMap<object, SavedItemProjection>>();
@@ -109,16 +96,17 @@ function projectHandoff(scope: string, record: HandoffRecord): readonly OwnSendT
 /** One current semantic recipe for both candidate publication and fixture admission. */
 export function captureConversationInput(snapshot: WindowAcceptedSnapshot, input: {
   readonly scope: string; readonly threadId: string; readonly records: readonly HandoffRecord[];
-  readonly retiring?: ReadonlySet<string>;
   readonly work: WorkCaptureDescriptor; readonly current: () => boolean;
 }): ConversationSemanticInput {
   const canonicalInput=canonicalHistoryInput(snapshot,input.scope),canonicalProjection=canonicalInput.projection;
   const current = input.current();
   const tailComplete = snapshot.total === 0 || snapshot.range?.last === snapshot.total - 1;
   const work = current && tailComplete ? scopeIssuedWorkFacts(input.work.facts, [input.scope]) : undefined;
-  const acceptedAttempts = savedAttemptIds(snapshot.rows);
-  const liveTail = work ? input.records.flatMap(record => (acceptedAttempts.has(record.attemptId) || record.adopted && input.retiring?.has(record.attemptId)) ? [] : projectHandoff(input.scope, record)) : [];
   const projected = work?.length ? projectWithWork(canonicalProjection, input.work, work) : canonicalProjection;
+  const savedAnswers = new Map(snapshot.rows.filter(row => row.kind === "assistant_response").map(row => [row.node_id, row.provenance?.attempt_id]));
+  const slots = new Set<string | undefined>(projected.items.flatMap(({ source }) => savedAnswers.has(source.nodeId)
+    && (source.kind === "text" || source.kind === "unavailable" || source.kind === "ordinaryEmpty") ? [savedAnswers.get(source.nodeId)] : []));
+  const liveTail = work ? input.records.flatMap(record => record.status === "saved" && slots.has(record.attemptId) ? [] : projectHandoff(input.scope, record)) : [];
   return { liveTail, isCurrent: input.current,
     identity: createConversationIdentity({ rows: snapshot.rows, revision: snapshot.revision, records: input.records,
       work: input.work, scope: input.scope, current }),

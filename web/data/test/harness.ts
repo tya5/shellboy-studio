@@ -237,6 +237,12 @@ export class FakeOwnerDb {
   }
 }
 
+function historyInputRefusal(call: CallFrame): ReturnType<FakeOwnerDb["answer"]> | undefined {
+  const args = call.args as { before?: number; after?: number; include_observation?: boolean } | undefined;
+  if (call.command === "history.window" && args?.include_observation && (args.before ?? 0) + (args.after ?? 0) + 1 > 128)
+    return { ok: false as const, code: "input_limit", message: "Selected observation exceeds its 128-node window bound" };
+}
+
 /** Answer every unanswered call from the db until none are left. */
 export async function settle(t: FakeTransport, db: FakeOwnerDb): Promise<void> {
   for (let i = 0; i < 50; i++) {
@@ -249,7 +255,7 @@ export async function settle(t: FakeTransport, db: FakeOwnerDb): Promise<void> {
     for (const c of todo) {
       db.answered.add(c.id);
       if (["message.send", "thread.fork", "thread.rewind"].includes(c.command)) t.announce(c.id, `owner-op:${c.id}`);
-      const r = db.answer(c);
+      const r = historyInputRefusal(c) ?? db.answer(c);
       if (r.ok) t.ok(c.id, r.result);
       else t.ownerError(c.id, r.code, r.message ?? r.code, r.details);
     }

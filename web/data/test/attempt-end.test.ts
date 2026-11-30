@@ -1,31 +1,57 @@
+import { canonicalAttemptId } from "./work-fixture";
 import { RetainedBudget } from "../src/retained-budget";
 import { expect, it } from 'vitest';
 import { Handoff } from '../src/handoff';
 
-it('stages the held replay and keeps the prior cut until history commits', () => {
+it('marks the exact resync attempt saved without discarding text before placement', () => {
   const handoff = new Handoff(fn => fn(), () => 0, new RetainedBudget());
   const text = (id: string) => handoff.apply({ attempt_id: id, input_through_node_id: 'p', gap: false, deltas: [{ offset: 0, reasoning: false, text: id }] });
-  text('saved'); text('fenced'); text('next');
-  handoff.end('saved', 'adopted');
-  handoff.end('fenced', 'not_adopted');
-  text('fenced');
-  expect(handoff.records.peek().map(r => r.attemptId)).toEqual(['saved', 'next']);
+  text(canonicalAttemptId(1)); text('next');
   handoff.discard('resync');
-  expect(handoff.records.peek().map(r => [r.attemptId, r.status])).toEqual([['saved', 'ended'], ['next', 'streaming']]);
-  text('next');
-  expect(handoff.captureReplacement()?.map(r => r.attemptId)).toEqual(['next']);
-  expect(handoff.records.peek().map(r => r.attemptId)).toEqual(['saved', 'next']);
+  text(canonicalAttemptId(1)); text('next');
+  handoff.observeSaved([{ node_id: 'answer', kind: 'assistant_response', provenance: { attempt_id: canonicalAttemptId(1) } }]);
+  text(canonicalAttemptId(1));
+  expect(handoff.records.peek()[0]).toMatchObject({ attemptId: canonicalAttemptId(1), status: "saved", text: canonicalAttemptId(1) });
+  expect(handoff.captureReplacement()?.map(r => r.attemptId)).toEqual([canonicalAttemptId(1), 'next']);
   handoff.commitReplacement();
+  handoff.releasePlaced(canonicalAttemptId(1));
   expect(handoff.records.peek().map(r => r.attemptId)).toEqual(['next']);
 });
 
-it('releases not-adopted output-limit attempts instead of retaining handoff records', () => {
-  const handoff = new Handoff(fn => fn(), () => 0, new RetainedBudget());
-  const text = (id: string) => handoff.apply({ attempt_id: id, gap: false, deltas: [{ offset: 0, reasoning: false, text: id }] });
-  text('limited'); text('ordinary');
-  const fact = { stop: true, sent_max_tokens: 1234, source: 'connection' as const, connection: 'mock' };
-  handoff.end('limited', 'not_adopted', fact);
-  handoff.end('ordinary', 'adopted');
-  expect(handoff.records.peek().map(record => record.attemptId)).toEqual(['ordinary']);
-  expect(handoff.records.peek().some(record => record.outputLimit)).toBe(false);
+it("does not re-admit an attempt saved before its first live frame, including after resync", () => {
+  const h = new Handoff(fn => fn(), () => 0, new RetainedBudget());
+  const saved = canonicalAttemptId(1), other = canonicalAttemptId(2);
+  const live = (attempt_id: string) => h.apply({ attempt_id, gap: false, deltas: [{ offset: 0, reasoning: false, text: attempt_id }] });
+  h.observeSaved([{ node_id: "saved", kind: "assistant_response", provenance: { attempt_id: saved } }]);
+  live(saved);
+  expect(h.records.peek()).toEqual([]);
+  h.discard("resync");
+  live(saved);
+  live(other);
+  expect(h.records.peek().map(record => record.attemptId)).toEqual([other]);
+});
+
+it("charges two settled sends independently until their exact placements or owner retirement", () => {
+  const budget = new RetainedBudget();
+  const h = new Handoff(fn => fn(), () => 0, budget);
+  for (const n of [1, 2]) {
+    expect(h.putOwn({ threadId: "t", scope: "s", operationId: `local-${n}`, text: `send ${n}`, phase: "sending", plainMessageSend: true, clientOrdinal: n })).toBe(true);
+  }
+  const first = h.ownRows.peek()[0]!;
+  h.observeSaved([{ kind: "user", node_id: "unrelated" }]);
+  expect(h.ownRows.peek()[0]).toBe(first);
+  for (const [i, row] of h.ownRows.peek().entries()) h.putOwn({ ...row, phase: "accepted", messageId: `saved-${i}` });
+  h.observeSaved([0, 1].map(i => ({ kind: "user", node_id: `saved-${i}`, items: null })));
+  h.discard("resync");
+  const [one, two] = h.ownRows.peek();
+  expect([one?.phase, two?.phase]).toEqual(["saved", "saved"]);
+  const pinned = budget.usage.peek().pinned;
+  h.placeOwn(one!, "saved-1");
+  expect(budget.usage.peek().pinned).toBe(pinned);
+  h.placeOwn(one!, "saved-0");
+  expect(h.ownRows.peek()).toEqual([two]);
+  expect(budget.usage.peek().pinned).toBeGreaterThan(0);
+  expect(budget.usage.peek().pinned).toBeLessThan(pinned);
+  h.close();
+  expect(budget.usage.peek().pinned).toBe(0);
 });

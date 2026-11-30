@@ -4,10 +4,10 @@ import type { PendingOwnMessage } from "../src/model";
 
 const row: PendingOwnMessage = { scope: "scope", threadId: "t", operationId: "local", receiptId: "op", messageId: "own", text: "Original", phase: "accepted", plainMessageSend: true, clientOrdinal: 1 };
 
-it("adopts the exact saved user node even when its body is deferred", () => {
-  const result = ownSendPresentation("scope", [row], [{ node_id: "own", kind: "user", provenance: { client_operation_id: "op" }, items: null, items_unavailable_reason: "response_budget" }], []);
-  expect(result.retire).toEqual([row]);
-  expect(result.tailRows).toEqual([]);
+it("retains the user text when a deferred row has not provided replacement content", () => {
+  const result = ownSendPresentation("scope", [{ ...row, phase: "saved" }], [{ node_id: "own", kind: "user", provenance: { client_operation_id: "op" }, items: null, items_unavailable_reason: "response_budget" }], []);
+  expect(result.retire).toEqual([]);
+  expect(result.localRows.map(item => item.text)).toEqual([row.text]);
 });
 
 it("does not infer adoption from another node or from assistant text", () => {

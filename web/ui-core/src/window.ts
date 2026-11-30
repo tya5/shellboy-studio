@@ -1,11 +1,11 @@
 import type { ReadCache, ReadRef } from "../../data/src/read-cache";
-import type { RetainedBudget } from "../../data/src/retained-budget";
+import { retainedStringBytes, type RetainedBudget, type RetainedReservation } from "../../data/src/retained-budget";
 import { HistoryBodies, RetainedBodies } from "./history-bodies";
 import type { HistoryWindowInput } from '../../data/src/history-input';
-import { captureConversationInput, conversationIdentityEqual, savedAttemptIds, captureCurrentWork, type ConversationIdentity, type ConversationSemanticInput } from "./conversation-input";
+import { captureConversationInput, conversationIdentityEqual, hasRenderableSavedAnswer, captureCurrentWork, type ConversationIdentity, type ConversationSemanticInput } from "./conversation-input";
 import type { ThreadHandle } from "../../data/src/store";
 import { projectHistoryWindowItems } from './conversation-items';
-import type { HistoryBody } from "../../data/src/protocol";
+import type { HistoryBody, WindowShellHolds } from "../../data/src/protocol";
 import { AcceptedView, makeConversationPublication, type AcceptedCapability, type AcceptedPublication, type PublicationReason } from "./accepted-view";
 import { composeConversationDisplayPlan, conversationCohortKey, type ConversationDisplayPlan } from './conversation-display-plan';
 // The long-thread reader's model (docs/design/long-threads.md): positional windows of a Thread's
@@ -25,6 +25,7 @@ export type WindowReadArgs = Omit<HistoryWindowArgs, "thread_id">;
 export interface WindowReader {
   read(args: WindowReadArgs, cancel: Cancel): Promise<Outcome<HistoryWindowInput>>;
 }
+type ObservedWindow = HistoryWindowResult & { readonly holdTick?: number };
 export interface WindowOptions {
   bodyStore?: RetainedBodies;
   budget: RetainedBudget;
@@ -36,6 +37,7 @@ export interface WindowOptions {
 }
 
 export interface WindowAcceptedSnapshot {
+  readonly shellHoldObservation?: Readonly<{ tick: number; facts: WindowShellHolds }>;
   readonly displayPlan?: ConversationDisplayPlan;
   readonly canonicalInput?: import("./conversation-input").CanonicalHistoryInput;
   readonly generation: number; readonly epoch: number; readonly disposed: boolean;
@@ -106,16 +108,16 @@ function revisionIsCurrentOrNewer(candidate: number, current: number | undefined
   return relation === "uninitialized" || relation === "same" || relation === "newer";
 }
 
-type AdoptedBeforeRead = { handle: ThreadHandle; epoch: number; ids: ReadonlySet<string> };
-type PreparedConversationPublication = { retiring?: ReadonlySet<string>; replacement: boolean; publication: AcceptedPublication<WindowAcceptedSnapshot, import("./conversation-input").ConversationIdentity>; binding: { handle: ThreadHandle; threadId: string; epoch: number } };
+type PreparedConversationPublication = { replacement: boolean; publication: AcceptedPublication<WindowAcceptedSnapshot, import("./conversation-input").ConversationIdentity>; binding: { handle: ThreadHandle; threadId: string; epoch: number } };
 
 type SavedViewport = { anchor: Anchor; range: { first: number; last: number }; revision: number; total: number };
 
 export class ConversationWindow {
   readonly bodies: HistoryBodies;
-  private reader: WindowReader;
+  private reader: { read(args: WindowReadArgs, cancel: Cancel): Promise<Outcome<ObservedWindow>> };
   private readonly setTimer: (fn: () => void, ms: number) => () => void;
   private readonly budget: RetainedBudget;
+  private acceptedHoldReservation?: RetainedReservation;
   private readonly cache: ReadCache;
   private readonly scope: string;
   private buckets = new WindowBuckets();
@@ -140,7 +142,7 @@ export class ConversationWindow {
   private scrollHandle: WindowScrollRequest | undefined;
   private acceptedGeneration = 0;
   private acceptedInput?:{ref:WindowAcceptedSnapshot;identity:ConversationSemanticInput["identity"]};
-  private conversationInputOwner: ((snapshot: WindowAcceptedSnapshot, replacement?: readonly import("../../data/src/handoff").HandoffRecord[], retiring?: ReadonlySet<string>) => ConversationSemanticInput) | undefined;
+  private conversationInputOwner: ((snapshot: WindowAcceptedSnapshot, replacement?: readonly import("../../data/src/handoff").HandoffRecord[]) => ConversationSemanticInput) | undefined;
   private currentThread?: { handle: ThreadHandle; threadId: string; epoch: number };
   readonly acceptedView = new AcceptedView<WindowAcceptedSnapshot>({
     generation: 0, epoch: 0, disposed: false, rows: [], range: undefined,
@@ -168,14 +170,15 @@ export class ConversationWindow {
     this.cache = options.cache;
     this.scope = options.scope;
     this.bodies = new HistoryBodies(options.bodyStore ?? new RetainedBodies(this.budget));
-    this.reader = { read: async (args, cancel) => {
-      const out = await reader.read(args, cancel);
-      if (!this.disposed && !out.ok && out.error.kind === "invalid_response") {
-        const ref = this.acceptedView.peek(), reason = out.error.message;
-        this.diagnostic.value = Object.freeze({ reason: reason === "input-bound" || reason === "cyclic-input" ? reason : "invalid-input", generation: ref.generation, revision: ref.revision, ownerEpoch: this.epoch, at: Date.now() });
+    this.reader={read:async(args,cancel)=>{
+      const tick = this.currentThread?.handle.historyTick.peek();
+      const out=await reader.read(args,cancel);
+      if(!this.disposed&&!out.ok&&out.error.kind==='invalid_response'){
+        const ref=this.acceptedView.peek(),reason=out.error.message;
+        this.diagnostic.value=Object.freeze({reason:reason==='input-bound'||reason==='cyclic-input'?reason:'invalid-input',generation:ref.generation,revision:ref.revision,ownerEpoch:this.epoch,at:Date.now()});
       }
-      return out;
-    } };
+      return out.ok && tick !== undefined ? { ok: true, value: { ...out.value, holdTick: tick } } : out;
+    }};
     this.setTimer =
       options.setTimer ??
       ((fn, ms) => {
@@ -433,6 +436,8 @@ export class ConversationWindow {
       this.restoringViewport = undefined;
       this.total = 0;
       this.bodies.dispose();
+      this.acceptedHoldReservation?.release();
+      this.acceptedHoldReservation = undefined;
       this.acceptedView.dispose({ generation: this.acceptedGeneration, epoch: this.epoch, disposed: true,
         rows: [], range: undefined, total: 0, revision: undefined, pending: false });
       this.stopTimer?.();
@@ -467,16 +472,16 @@ export class ConversationWindow {
 
   private conversationCommit?: (snapshot: WindowAcceptedSnapshot) => void;
 
-  bindConversationInput(capture: (snapshot: WindowAcceptedSnapshot, replacement?: readonly import("../../data/src/handoff").HandoffRecord[], retiring?: ReadonlySet<string>) => ConversationSemanticInput, committed?: (snapshot: WindowAcceptedSnapshot) => void): boolean {
+  bindConversationInput(capture: (snapshot: WindowAcceptedSnapshot, replacement?: readonly import("../../data/src/handoff").HandoffRecord[]) => ConversationSemanticInput, committed?: (snapshot: WindowAcceptedSnapshot) => void): boolean {
     if (this.disposed || this.conversationInputOwner) return false;
     this.conversationCommit = committed;
     this.conversationInputOwner = capture;
     return true;
   }
 
-  captureConversationInput(snapshot: WindowAcceptedSnapshot, replacement?: readonly import("../../data/src/handoff").HandoffRecord[], retiring?: ReadonlySet<string>): ConversationSemanticInput {
+  captureConversationInput(snapshot: WindowAcceptedSnapshot, replacement?: readonly import("../../data/src/handoff").HandoffRecord[]): ConversationSemanticInput {
     if (!this.conversationInputOwner) throw new Error('ConversationWindow requires a typed input binding');
-    return this.conversationInputOwner(snapshot, replacement, retiring);
+    return this.conversationInputOwner(snapshot, replacement);
   }
 
   /** A semantic source change uses the same constructor as an arriving history cut. */
@@ -513,35 +518,41 @@ export class ConversationWindow {
     return { publication, binding, replacement };
   }
 
-  private adoptedBeforeTailRead(): AdoptedBeforeRead | undefined {
-    const binding = this.currentThread;
-    if (!binding || !this.following.peek()) return;
-    const ids = new Set(binding.handle.handoff.peek().filter(record => record.adopted).map(record => record.attemptId));
-    if (ids.size) return { handle: binding.handle, epoch: binding.epoch, ids };
-  }
-
-  private prepareAccepted(snapshot: WindowAcceptedSnapshot, capability: AcceptedCapability, ownerRead: boolean, adopted?: AdoptedBeforeRead): PreparedConversationPublication | undefined {
+  private prepareAccepted(snapshot: WindowAcceptedSnapshot, capability: AcceptedCapability, ownerRead: boolean): PreparedConversationPublication | undefined {
     const replacement = ownerRead ? this.currentThread?.handle.captureHandoffReplacement() : undefined;
-    const binding = this.currentThread;
-    const qualified = adopted && adopted.handle === binding?.handle && adopted.epoch === binding.epoch
-      && this.following.peek() && (snapshot.total === 0 || snapshot.range?.last === snapshot.total - 1) ? adopted : undefined;
-    const candidate = this.prepareCaptured(snapshot, capability, this.captureConversationInput(snapshot, replacement, qualified?.ids), ownerRead ? "read" : "bump", replacement !== undefined);
-    return candidate && { ...candidate, retiring: qualified?.ids };
+    return this.prepareCaptured(snapshot, capability, this.captureConversationInput(snapshot, replacement), ownerRead ? "read" : "bump", replacement !== undefined);
   }
 
   private commitAccepted(candidate: PreparedConversationPublication, afterCommit: () => void = () => {}): boolean {
-    const { publication, binding, replacement, retiring } = candidate;
+    const { publication, binding, replacement } = candidate;
     let published = false;
     batch(() => {
+      const previous = this.acceptedView.peek().shellHoldObservation;
+      const observation = publication.snapshot.shellHoldObservation;
+      const changed = previous !== observation;
+      let staged: RetainedReservation | undefined;
+      if (changed && observation) {
+        const { runId, turnId, pending } = observation.facts;
+        const bytes = 96 + (runId ? retainedStringBytes(runId) : 0) + (turnId ? retainedStringBytes(turnId) : 0)
+          + pending.reduce((sum, row) => sum + 40 + retainedStringBytes(row.messageId) + retainedStringBytes(row.executionId), 0);
+        staged = this.budget.reserve(bytes, () => {}, true);
+      }
       published = this.acceptedView.publish(publication, snapshot => {
-        const savedAttempts = savedAttemptIds(snapshot.rows);
+        if (changed) {
+          this.acceptedHoldReservation?.release();
+          this.acceptedHoldReservation = staged;
+        }
         if (replacement) binding.handle.commitHandoffReplacement();
+        const entries = new Set(snapshot.displayPlan?.entries.flatMap(({ item: { source } }) =>
+          source.kind === "text" && source.textComplete === true && source.text !== "" ? [source.nodeId] : []));
+        const placed = new Set<string | undefined>(snapshot.rows.flatMap(row => hasRenderableSavedAnswer(row) && entries.has(row.node_id) ? [row.provenance?.attempt_id] : []));
         for (const record of binding.handle.handoff.peek()) {
-          if (savedAttempts.has(record.attemptId) || (record.adopted && retiring?.has(record.attemptId))) binding.handle.releaseAcceptedHandoff(record.attemptId);
+          if (placed.has(record.attemptId)) binding.handle.releasePlacedHandoff(record.attemptId);
         }
         afterCommit();
         this.conversationCommit?.(snapshot);
       });
+      if (!published) staged?.release();
       const ref = this.acceptedView.peek();
       if (published && ref === publication.snapshot && publication.inputIdentity) this.acceptedInput = { ref, identity: publication.inputIdentity };
       if (!published) this.diagnostic.value = Object.freeze({ reason: 'publication-rejected', generation: ref.generation, revision: ref.revision, ownerEpoch: this.epoch, at: Date.now() });
@@ -565,12 +576,21 @@ export class ConversationWindow {
 
   private nextAcceptedGeneration(): number { return ++this.acceptedGeneration; }
 
-  private snapshotForSelection(selection: Pick<WindowAcceptedSnapshot, 'generation'|'epoch'|'rows'|'range'|'total'|'revision'|'pending'>,
+  private snapshotForSelection(selection: Pick<WindowAcceptedSnapshot, 'generation'|'epoch'|'rows'|'range'|'total'|'revision'|'pending'|'shellHoldObservation'>,
     _capability: AcceptedCapability, canonicalInput?: WindowAcceptedSnapshot['canonicalInput']): WindowAcceptedSnapshot {
     return { ...selection, rows: canonicalInput?.rows ?? selection.rows, canonicalInput, disposed: false };
   }
 
-  private bump(capability: AcceptedCapability = this.acceptedView.currentCapability, ownerRead = false, afterCommit?: () => void, adopted?: AdoptedBeforeRead): void {
+  private selectShellHolds(page: ObservedWindow, previous: WindowAcceptedSnapshot['shellHoldObservation']): WindowAcceptedSnapshot['shellHoldObservation'] {
+    const tick = page.holdTick;
+    if (tick === undefined || tick !== this.currentThread?.handle.historyTick.peek()) return previous;
+    const facts = page.shellHolds;
+    if (!facts) return undefined;
+    if (previous?.tick === tick && previous.facts.sequence >= facts.sequence) return previous;
+    return Object.freeze({ tick, facts });
+  }
+
+  private bump(capability: AcceptedCapability = this.acceptedView.currentCapability, ownerRead = false, afterCommit?: () => void, observed?: ObservedWindow): void {
     if (this.disposed || capability !== this.acceptedView.currentCapability) return;
     const epoch = this.epoch, generation = this.nextAcceptedGeneration();
     const accepted = this.acceptedView.peek(), rows = this.rangeItems();
@@ -578,8 +598,9 @@ export class ConversationWindow {
       && accepted.rows.length === rows.length && accepted.rows.every((row, index) => row === rows[index])
       ? accepted.canonicalInput : undefined;
     const snapshot = this.snapshotForSelection({ generation, epoch, rows, range: this.renderRange(),
-      total: this.total, revision: this.revision, pending: this.status.peek() === 'loading' }, capability, canonicalInput);
-    const staged = this.prepareAccepted(snapshot, capability, ownerRead, adopted);
+      total: this.total, revision: this.revision, pending: this.status.peek() === 'loading',
+      shellHoldObservation: observed ? this.selectShellHolds(observed, accepted.shellHoldObservation) : accepted.shellHoldObservation }, capability, canonicalInput);
+    const staged = this.prepareAccepted(snapshot, capability, ownerRead);
     if (staged && !this.disposed && epoch === this.epoch && generation === this.acceptedGeneration) {
       if (this.commitAccepted(staged, afterCommit)) this.version.value++;
     }
@@ -593,7 +614,6 @@ export class ConversationWindow {
     if(!this.acceptedView.isCurrent(expected))return;
     const startIdentity=this.acceptedInput?.ref===expected?this.acceptedInput.identity:undefined;
     const follow=this.following.peek(),cancel=new Cancel();this.tailCancel=cancel;
-    const adopted=this.adoptedBeforeTailRead();
     let owner=expected;
     const semanticOwnerCurrent=()=>{
       const accepted=this.acceptedView.peek(),input=this.acceptedInput;
@@ -613,6 +633,7 @@ export class ConversationWindow {
       return ok;
     };
     const range=expected.range,rows:HistoryItem[]=[];let revision:number|undefined,total:number|undefined;
+    let shellHoldObservation = expected.shellHoldObservation;
     const restore = this.restoringViewport;
     const anchor = follow ? this.tailKnown : restore?.anchor ?? this.lastAnchor ?? this.anchor(this.viewTop);
     let anchorLost = false;
@@ -647,6 +668,7 @@ export class ConversationWindow {
         if (!out.ok) { if (out.error.kind !== "cancelled") this.fail(out.error.message); return; }
         if (out.value.revision < minimumRevision) return;
         ({ revision, total } = out.value);
+        shellHoldObservation = this.selectShellHolds(out.value, shellHoldObservation);
         rows.push(...out.value.items);
       } else {
         if(!follow&&(!range||range.last-range.first+1>expected.rows.length))return;
@@ -670,6 +692,7 @@ export class ConversationWindow {
           const page=out.value;
           if(page.revision<minimumRevision||revision!==undefined&&(revision!==page.revision||total!==page.total))return;
           revision=page.revision;total=page.total;
+          shellHoldObservation = this.selectShellHolds(page, shellHoldObservation);
           const begin=follow?Math.max(0,page.total-WINDOW_NODES):ordinal;
           const end=follow?page.total-1:Math.min(last,ordinal+2*WINDOW_NODES-1);
           if(page.items.length!==Math.max(0,end-begin+1))return;
@@ -699,8 +722,8 @@ export class ConversationWindow {
       const commitExpected=owner;
       const generation=this.nextAcceptedGeneration();
       const snapshot=this.snapshotForSelection({generation,epoch,rows:selected,range:selected.length?{first:firstOrdinal,last:lastOrdinal}:undefined,
-        total:cursor.total,revision:cursor.revision,pending:false},capability);
-      const staged=this.prepareAccepted(snapshot,capability,true,adopted);
+        total:cursor.total,revision:cursor.revision,pending:false,shellHoldObservation},capability);
+      const staged=this.prepareAccepted(snapshot,capability,true);
       if(!staged||!readOwnerCurrent()||generation!==this.acceptedGeneration||follow&&!this.following.peek())return;
       const replacement=new Map<number,Bucket>();
       for(const row of selected){const ordinal=row.selection!.ordinal!,index=Math.floor(ordinal/WINDOW_NODES);
@@ -875,7 +898,6 @@ export class ConversationWindow {
     const epoch = this.epoch, capability = this.acceptedView.currentCapability;
     const cancel = new Cancel();
     this.tailCancel = cancel;
-    const adopted = this.adoptedBeforeTailRead();
     // The binding must be in place before a warm selection can publish.
     if (this.revision === undefined) await Promise.resolve();
     if (cancel.cancelled || this.disposed) return;
@@ -913,8 +935,7 @@ export class ConversationWindow {
     this.revision = out.value.revision;
     this.setTotal(out.value.total);
     const last = out.value.items.at(-1);
-    const adoptedAtTail = out.value.total === 0 || (last && ordinalOf(last) === out.value.total - 1) ? adopted : undefined;
-    if (!this.install(out.value, capability, adoptedAtTail, viewport ? () => {
+    if (!this.install(out.value, capability, viewport ? () => {
       if (this.restoringViewport !== viewport) return;
       this.restoringViewport = undefined;
       if (this.lastAnchor) this.scrollRequest = this.viewTop = this.scrollFor(this.lastAnchor);
@@ -937,7 +958,7 @@ export class ConversationWindow {
       this.bump(capability, false, () => {
         if (!this.tailAgain && (this.total === 0 || (last && ordinalOf(last) === this.total - 1)) &&
             (this.total === 0 || this.acceptedView.peek().range?.last === this.total - 1)) this.newer.value = false;
-      }, adoptedAtTail);
+      });
     }
     if (this.following.peek() && last && (ordinalOf(last) ?? -1) < this.total - 1) {
       void this.readTail(true);
@@ -1056,7 +1077,7 @@ export class ConversationWindow {
     for (let i = b * WINDOW_NODES; i < (b + 1) * WINDOW_NODES; i++) this.heights.clear(i);
   }
 
-  private install(result: HistoryWindowResult, capability = this.acceptedView.currentCapability, adopted?: AdoptedBeforeRead, afterCommit?: () => void): boolean {
+  private install(result: ObservedWindow, capability = this.acceptedView.currentCapability, afterCommit?: () => void): boolean {
     if (capability !== this.acceptedView.currentCapability || this.disposed) return false;
     this.applyHeights(() => {
       const staged = new Map<number, Bucket>();
@@ -1093,7 +1114,7 @@ export class ConversationWindow {
       this.reconcileBodyPositions();
       this.status.value = "ready";
       this.error.value = undefined;
-      this.bump(capability, true, afterCommit, adopted);
+      this.bump(capability, true, afterCommit, result);
     });
     return true;
   }

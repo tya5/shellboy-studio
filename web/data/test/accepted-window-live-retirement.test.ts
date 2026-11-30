@@ -1,15 +1,19 @@
+import { canonicalAttemptId } from "./work-fixture";
 import { describe, expect, it } from "vitest";
 import { Handoff } from "../src/handoff";
 import { RetainedBudget } from "../src/retained-budget";
 
 describe("accepted window live retirement", () => {
-  it("keeps the ordinary live preview until explicit accepted release", () => {
+  it("keeps the ordinary live preview until matching saved assistant provenance", () => {
     let ordinal = 0;
     const h = new Handoff(fn => fn(), () => ++ordinal, new RetainedBudget());
-    h.apply({ attempt_id: "live", gap: false, deltas: [{ offset: 0, reasoning: false, text: "saved body" }] });
+    h.apply({ attempt_id: canonicalAttemptId(1), gap: false, deltas: [{ offset: 0, reasoning: false, text: "saved body" }] });
     h.finish();
     expect(h.records.value[0]?.text).toBe("saved body");
-    h.releaseAccepted("live");
+    h.observeSaved([{ node_id: "answer", kind: "assistant_response", provenance: { attempt_id: canonicalAttemptId(1) } }]);
+    expect(h.preview.value.kind).toBe("none");
+    expect(h.records.value[0]).toMatchObject({ status: "saved", text: "saved body" });
+    h.releasePlaced(canonicalAttemptId(1));
     expect(h.records.value).toEqual([]);
   });
 
@@ -44,6 +48,9 @@ describe("accepted window live retirement", () => {
     live("newly-ended");
     expect(h.records.value).toEqual([]);
     h.discard("resync");
+    live("newly-ended");
+    expect(h.records.peek()).toEqual([]);
+    h.discard("owner_restarted");
     live("new-authority");
     expect(h.records.value[0]?.text).toBe("new-authority");
   });

@@ -27,6 +27,7 @@ import type {
   HistoryWindowResult,
   MessageSendArgs,
   MessageDetails,
+  OwnMessageDetails,
   MessageAccepted,
   MessageReplied,
   OperationReceiptDetails,
@@ -772,6 +773,26 @@ export class Operations {
   /** Sender identity (`human`, `sender_label: "web"`) is set by the bridge, not here. */
   messageGet(messageId: string, sourceThreadId: string, read?: ReadOptions): Promise<Outcome<MessageDetails>> {
     return this.run("message.get", { message_id: messageId, source_thread_id: sourceThreadId }, outcomeDecoder(decodeMessageDetailsFor(messageId)), undefined, read);
+  }
+
+  ownMessageGet(messageId: string, threadId: string, read?: ReadOptions): Promise<Outcome<OwnMessageDetails>> {
+    // source_thread_id selects the source-text result, not the detailed receipt.
+    return this.run("message.get", { message_id: messageId }, outcomeDecoder(raw => {
+      if (!isObject(raw) || raw.message_id !== messageId || raw.thread_id !== threadId
+          || (raw.delivery_status !== "pending" && raw.delivery_status !== "accepted" && raw.delivery_status !== "held"
+            && raw.delivery_status !== "applied" && raw.delivery_status !== "cancelled")) {
+        return { ok: false, reason: "invalid exact message receipt" };
+      }
+      const hold = raw.held_by;
+      if (hold !== undefined && (!isObject(hold) || (hold.kind === "foreground_shell"
+        ? typeof hold.execution_id !== "string" || !hold.execution_id
+        : typeof hold.kind !== "string" || !["response_generation", "run_completion", "recovery_wait", "stopping", "previous_instance_interrupted", "terminal_before_path_admission", "uncertain_path_admission", "unknown"].includes(hold.kind)))) {
+        return { ok: false, reason: "invalid message hold" };
+      }
+      if (raw.delivery_status === "applied" && hold !== undefined) return { ok: false, reason: "applied message has a hold" };
+      return { ok: true, value: { message_id: messageId, thread_id: threadId, delivery_status: raw.delivery_status,
+        foregroundHeld: isObject(hold) && hold.kind === "foreground_shell" } };
+    }), undefined, read);
   }
   messageSend(args: MessageSendArgs, operationId?: string, onOperationId?: (id: string) => void, dispatch?: DispatchHooks): Promise<Outcome<MessageAccepted>> {
     return this.run("message.send", args, outcomeDecoder(decodeSendFor(args.thread_id)), { operationId, onOperationId, dispatch });
