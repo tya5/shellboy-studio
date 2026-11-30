@@ -9,7 +9,6 @@ import { localDateKey } from "./format";
 import { readCompactionEvent, type CompactionEvent } from "./analytics";
 import { seedUnreadMarkers, isUnread, markUnread, type UnreadRecord } from "./sidebar-unread";
 import { AttachmentSection } from "./attachment-section";
-import { HISTORY_OBSERVATION_MAX_NODES } from "../../data/src/protocol";
 import { captureConversationInput, createConversationIdentity, captureCurrentWork, EMPTY_WORK_SOURCE, type ConversationSemanticInput } from "./conversation-input";
 import {localSendAdmission} from "./local-send-admission";
 import { ownSendPresentation } from "./own-send-presentation";
@@ -890,9 +889,7 @@ export class AppModel {
     if (!this.longReader.peek()) {
       this.readerThread = h.threadId;
       this.readerTick = h.historyTick.peek();
-      const reader = new ConversationWindow({ read: (args, cancel) => h.readWindow(
-        args.before !== undefined && args.after !== undefined && args.before + args.after + 1 <= HISTORY_OBSERVATION_MAX_NODES
-          ? { ...args, include_observation: true } : args, cancel) }, { bodyStore: this.retainedBodies, budget: this.data.retainedBudget, cache: h.readCache, scope: h.threadId });
+      const reader = new ConversationWindow({ read: (args, cancel) => h.readWindow(args, cancel) }, { bodyStore: this.retainedBodies, budget: this.data.retainedBudget, cache: h.readCache, scope: h.threadId });
       reader.bindCurrentThread(h);
       reader.bindConversationInput((snapshot, replacement, retiring) => this.captureWindowConversation(reader, h, snapshot, replacement, retiring),
         snapshot => this.applyCommittedOwnRegion(reader, h, snapshot));
@@ -913,7 +910,6 @@ export class AppModel {
     const capability = reader.acceptedView.currentCapability;
     const lifetime = handle.liveEpoch();
     const workValue = handle.work.value.value;
-    if (workValue) handle.detail.value; // Recompose when the existing detail read publishes.
     const current = () => this.handle.peek() === handle
       && handle.liveEpoch() === lifetime && reader.acceptedView.currentCapability === capability;
     const records = replacement ?? handle.handoff.value;

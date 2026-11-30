@@ -95,11 +95,11 @@ ordinal prefix, scoped unmatched unsaved suffix, own-send, identity, no-loss and
 multiplicity. No full-body gate. Do not restore the retired anchor, slot or
 conflict machinery without an authorized change.
 
-Conversation clears an active Turn's Working heading when the accepted History
-cut identifies that exact Turn as ended (Core #511). Bounded History reads
-(up to 128 requested nodes) request the existing observation. The terminal IDs
-travel with the selected rows; Work normalization consumes them without
-inferring completion from assistant text or waiting for a separate refresh.
+Only the live tail read (up to 128 requested positions) requests the existing
+History observation. Its accepted terminal IDs clear Working for the exact
+Turn (Core #511). Ordinary reads and warm cuts carry the tail's accepted state;
+they neither request observation nor update it. Work normalization does not
+infer completion from assistant text or subscribe to Thread detail.
 
 受理した履歴が同じ Turn の終了を示すと、会話の「処理中」見出しが消えます。
 応答文から終了を推測したり、別の更新を待ったりはしません。

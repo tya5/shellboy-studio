@@ -16,7 +16,7 @@ it('older tail and verification replies do not manufacture retry demand or chang
   await flush();const before=w.acceptedView.peek();expect(reads).toHaveLength(1);
   const original=JSON.stringify(before.rows);revision=7;
   w.changed();await flush();
-  expect(reads).toHaveLength(3);expect(reads.slice(1)).toMatchObject([{ordinal:0,before:0,after:199,expect_node_id:'human'},{ordinal:0,before:0,after:0,expect_node_id:'human'}]);
+  expect(reads).toHaveLength(3);expect(reads[2]).not.toHaveProperty("include_observation");expect(reads.slice(1)).toMatchObject([{ordinal:0,before:0,after:127,include_observation:true,expect_node_id:'human'},{ordinal:0,before:0,after:0,expect_node_id:'human'}]);
   expect(w.acceptedView.peek()).toBe(before);expect(w.acceptedView.isCurrent(before)).toBe(true);
   expect(before.revision).toBe(8);expect(JSON.stringify(before.rows)).toBe(original);
   expect(before.displayPlan?.entries[0]?.body).toMatchObject({kind:'typed-canonical',text:'Current human'});
