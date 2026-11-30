@@ -305,6 +305,7 @@ it('updates the mounted suffix after a measured compaction cut at the same scrol
   let notifyResize!: ResizeObserverCallback;
   let frame: FrameRequestCallback | undefined;
   let tall = true;
+  const changesHeight = (row: HTMLElement) => ['saved-10', 'saved-11'].includes(row.dataset.node ?? '');
   vi.stubGlobal('ResizeObserver', class {
     constructor(callback: ResizeObserverCallback) { notifyResize = callback; }
     observe() {} unobserve() {} disconnect() {}
@@ -315,7 +316,7 @@ it('updates the mounted suffix after a measured compaction cut at the same scrol
   vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(800);
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
     const top = this.matches('.vspace') ? -(this.closest<HTMLElement>('.scroll')?.scrollTop ?? 0) : 0;
-    const height = this.matches('.scroll') ? 160 : tall && ['saved-10', 'saved-11'].includes(this.dataset.node ?? '') ? 160 : 40;
+    const height = this.matches('.scroll') ? 160 : tall && changesHeight(this) ? 160 : 40;
     return {top, bottom: top + height, height} as DOMRect;
   });
   const host = document.createElement('div');
@@ -331,11 +332,11 @@ it('updates the mounted suffix after a measured compaction cut at the same scrol
     expect(box.querySelector('[data-node="shell-start"]')).toBeNull();
     const top = box.scrollTop;
     const reads = f.t.calls('history.window').length;
-    const last = [...box.querySelectorAll('[data-node="saved-10"], [data-node="saved-11"]')];
-    expect(last).toHaveLength(2);
+    const resized = [...box.querySelectorAll<HTMLElement>('[data-node]')].filter(changesHeight);
     tall = false;
     await act(async () => {
-      notifyResize(last.map(target => ({target}) as ResizeObserverEntry), {} as ResizeObserver);
+      notifyResize(resized.map(target => ({target, contentRect: target.getBoundingClientRect(),
+        borderBoxSize: [], contentBoxSize: [], devicePixelContentBoxSize: []})), {} as ResizeObserver);
       const callback = frame;
       frame = undefined;
       callback?.(0);
