@@ -383,6 +383,44 @@ async fn cli_json(bin: &Path, root: &Path, args: &[&str]) -> Value {
     command_json(command).await
 }
 
+async fn assert_installed_user_guide(bin: &Path, root: &Path) {
+    let expected = include_str!("../docs/guides/user-guide.md");
+    let id = "studio/user-guide.md";
+    let mut text = String::new();
+    let mut cursor = None::<String>;
+    loop {
+        let mut args = vec!["docs", "get", "--id", id, "--limit-bytes", "65536"];
+        if let Some(cursor) = cursor.as_deref() {
+            args.extend(["--cursor", cursor]);
+        }
+        let response = cli_json(bin, root, &args).await;
+        let page = &response["result"];
+        let chunk = page["text"].as_str().expect("installed guide page text");
+        assert_eq!(page["id"], id);
+        assert_eq!(page["start"].as_u64(), Some(text.len() as u64));
+        text.push_str(chunk);
+        assert_eq!(page["end"].as_u64(), Some(text.len() as u64));
+        assert!(
+            text.len() <= expected.len(),
+            "installed guide exceeds bundled size"
+        );
+        if page["next_cursor"].is_null() {
+            break;
+        }
+        assert!(!chunk.is_empty(), "guide continuation did not advance");
+        cursor = Some(
+            page["next_cursor"]
+                .as_str()
+                .expect("guide cursor")
+                .to_owned(),
+        );
+    }
+    assert_eq!(
+        text, expected,
+        "installed guide should match the bundled file"
+    );
+}
+
 async fn command_json(command: Command) -> Value {
     let output = tokio::process::Command::from(command)
         .output()
@@ -441,24 +479,7 @@ async fn studio_start_installs_docs_and_restart_respects_user_removal() {
             .any(|item| item["id"] == "studio"),
         "{list}"
     );
-    let guide = cli_json(
-        &bin,
-        &root,
-        &[
-            "docs",
-            "get",
-            "--id",
-            "studio/user-guide.md",
-            "--limit-bytes",
-            "65536",
-        ],
-    )
-    .await;
-    assert_eq!(
-        guide["result"]["text"].as_str(),
-        Some(include_str!("../docs/guides/user-guide.md")),
-        "installed guide response: {guide}"
-    );
+    assert_installed_user_guide(&bin, &root).await;
     let registered = std::fs::read_to_string(data.join("studio/docs/app-guide.md")).unwrap();
     let response = http_get(address, "/_shellboy/guide.md").await;
     let (headers, body) = response.split_once("\r\n\r\n").unwrap();
@@ -613,24 +634,7 @@ async fn desktop_start_registers_guide_without_an_existing_owner() {
             .any(|item| item["id"] == "studio"),
         "{list}"
     );
-    let guide = cli_json(
-        &core,
-        &root,
-        &[
-            "docs",
-            "get",
-            "--id",
-            "studio/user-guide.md",
-            "--limit-bytes",
-            "65536",
-        ],
-    )
-    .await;
-    assert_eq!(
-        guide["result"]["text"],
-        include_str!("../docs/guides/user-guide.md"),
-        "desktop installed guide response: {guide}"
-    );
+    assert_installed_user_guide(&core, &root).await;
     let found = cli_json(
         &core,
         &root,
