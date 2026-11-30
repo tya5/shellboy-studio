@@ -539,6 +539,7 @@ mod guide_startup {
                 state.config.config_dir.clone(),
                 state.config.data_dir.clone(),
             )),
+            None,
         ));
         tx.send(events("instance", "baseline", 1, &[], false))
             .unwrap();
@@ -575,6 +576,56 @@ mod guide_startup {
         if disabled {
             std::fs::remove_dir_all(state.config.config_dir.parent().unwrap()).unwrap();
         }
+    }
+
+    #[tokio::test]
+    async fn desktop_setup_defers_pointer_write_without_deferring_owner_events() {
+        let (owner, tx) = mock(|command| match command {
+            Command::ConfigGet(_) => Some(json!({"file": {
+                "valid": true, "content_hash": "after-sources",
+                "values": {"extra_instructions": []}
+            }})),
+            Command::ConfigSet(_) => Some(json!({})),
+            _ => None,
+        });
+        let state = app_state(owner.clone(), false, "127.0.0.1:0".parse().unwrap());
+        let hub = Hub::new();
+        let (tab, _) = hub.register().unwrap();
+        hub.watch(&tab, vec!["t1".into()], true).unwrap();
+        let cancel = CancellationToken::new();
+        let (setup, done) = tokio::sync::oneshot::channel();
+        let task = tokio::spawn(events::run_with_guide(
+            owner.clone(),
+            hub.clone(),
+            fast_poll(),
+            cancel.clone(),
+            Some((
+                state.config.config_dir.clone(),
+                state.config.data_dir.clone(),
+            )),
+            Some(done),
+        ));
+        tx.send(events("instance", "baseline", "c1", &[], false))
+            .unwrap();
+        drain_initial_resync(&owner, &hub, &tab).await;
+        tx.send(events("instance", "changed", "c2", &["t1"], false))
+            .unwrap();
+        until("owner hint delivered during setup", || {
+            hub.take(&tab).0.threads.contains("t1")
+        })
+        .await;
+        assert!(matches!(hub.owner_state(), OwnerState::Connected { .. }));
+        assert!(
+            owner.other_calls.lock().unwrap().is_empty(),
+            "pointer must not read a pre-setup config hash"
+        );
+
+        drop(setup);
+        until("pointer registered after setup", || owner.other_calls.lock().unwrap().iter().any(|call| {
+            matches!(call, Command::ConfigSet(args) if args.expected_hash.as_deref() == Some("after-sources"))
+        })).await;
+        cancel.cancel();
+        task.await.unwrap();
     }
 
     #[tokio::test]
