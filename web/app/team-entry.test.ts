@@ -24,9 +24,9 @@ it.each([
   await import('./team-entry');
   expect(document.body.textContent?.includes(identity)).toBe(!gateway);
   const link = document.querySelector('main a');
-  const expectedLink = gateway ? 'Open team gateway' : retry ? 'Manage gateway session' : undefined;
+  const expectedLink = gateway ? 'Open team gateway' : 'Manage gateway session';
   expect(link?.textContent).toBe(expectedLink);
-  expect(link?.getAttribute('href')).toBe(expectedLink ? document.body.dataset.gateway : undefined);
+  expect(link?.getAttribute('href')).toBe(document.body.dataset.gateway);
   expect(document.body.textContent?.includes('via the team gateway')).toBe(retry);
   expect([...document.querySelectorAll('button')].some(button => button.textContent === 'Retry connection')).toBe(retry);
 });
