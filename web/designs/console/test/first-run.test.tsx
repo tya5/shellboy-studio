@@ -36,7 +36,7 @@ it('opens the shared model setup from the normal Console entry when the owner ha
       : before(call);
   } });
   await mounted(f, 'app', async host => {
-    expect(host.querySelector('[role=radiogroup][aria-label=Service]')).not.toBeNull();
+    expect([...host.querySelectorAll('select')].some(select => [...select.labels].some(label => label.textContent === 'Provider'))).toBe(true);
     expect(f.t.calls('config.set')).toHaveLength(0);
     expect(f.t.calls('credentials.set')).toHaveLength(0);
   });
