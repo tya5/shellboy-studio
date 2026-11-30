@@ -422,13 +422,12 @@ async fn assert_installed_user_guide(bin: &Path, root: &Path) {
 }
 
 async fn command_json(command: Command) -> Value {
-    let output = tokio::process::Command::from(command)
-        .output()
-        .await
-        .expect("run shellboy CLI");
+    let mut command = tokio::process::Command::from(command);
+    let output = command.output().await.expect("run shellboy CLI");
     assert!(
         output.status.success(),
-        "shellboy CLI: {}{}",
+        "shellboy CLI {:?}: {}{}",
+        command.as_std().get_args(),
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
