@@ -1,5 +1,5 @@
 //! One desktop worker owns source and pointer writes, independently of owner observations.
-use crate::owner::Owner;
+use crate::{hub::Hub, owner::Owner};
 use serde_json::{Value, json};
 use shellboy::{
     control::mint_operation_id,
@@ -28,26 +28,18 @@ pub async fn register<O: Owner>(
     guides: Guides<'_>,
     mut owners: watch::Receiver<Option<OwnerIdentity>>,
     cancel: &CancellationToken,
-    ready: impl FnOnce(),
+    hub: &Hub,
 ) {
-    let mut ready = Some(ready);
     let mut attempted = None;
     loop {
         let current = tokio::select! {
             biased;
             _ = cancel.cancelled() => return,
-            result = owners.wait_for(|current| current.as_ref().is_some_and(|w| ready.is_some() || attempted.as_ref() != Some(&w.instance_id))) => {
+            result = owners.wait_for(|current| current.as_ref().is_some_and(|w| attempted.as_ref() != Some(&w.instance_id))) => {
                 let Ok(current) = result else { return };
                 current.as_ref().unwrap().clone()
             }
         };
-        if attempted.as_ref() == Some(&current.instance_id) {
-            // The completed owner is current again; do not repeat its writes.
-            if let Some(ready) = ready.take() {
-                ready();
-            }
-            continue;
-        }
         attempted = Some(current.instance_id.clone());
         let owner = Selected {
             owner: owner.clone(),
@@ -58,7 +50,7 @@ pub async fn register<O: Owner>(
             _ = cancel.cancelled() => return,
             () = write(&owner, &guides) => {},
         }
-        // Recheck the latest owner before advertising readiness.
+        hub.desktop_registration_finished(owner.current.instance_id);
     }
 }
 

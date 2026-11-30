@@ -246,7 +246,8 @@ async fn run_bundle_server(
     let recipes = launch.bundled_recipes();
     let installed = install_guides(&state.config.data_dir);
     let (publish_owner, owners) = tokio::sync::watch::channel(None);
-    let (result, (), ()) = tokio::join!(
+    let ready = state.hub.desktop_ready();
+    let (result, (), (), ()) = tokio::join!(
         shellboy_studio::server::serve_with_desktop_owner(
             listener,
             state.clone(),
@@ -271,11 +272,15 @@ async fn run_bundle_server(
             },
             owners,
             &cancel,
-            || println!(
-                "{}",
-                startup_line(state.config.listen, false, &state.auth, false)
-            ),
+            &state.hub,
         ),
+        async {
+            tokio::select! {
+                biased;
+                _ = cancel.cancelled() => {},
+                Ok(()) = ready => println!("{}", startup_line(state.config.listen, false, &state.auth, false)),
+            }
+        },
     );
     signals.abort();
     result.map_err(|e| Failure::new(Cause::Server, e.to_string()))

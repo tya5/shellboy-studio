@@ -697,9 +697,9 @@ async fn desktop_reconciles_each_owner_without_blocking_replacement_hints() {
             publish,
         },
     ));
-    let ready = Arc::new(Semaphore::new(0));
+    let mut ready = hub.desktop_ready();
     let worker = tokio::spawn({
-        let (owner, cancel, ready) = (owner.clone(), cancel.clone(), ready.clone());
+        let (owner, cancel, hub) = (owner.clone(), cancel.clone(), hub.clone());
         async move {
             desktop_guides::register(
                 &owner,
@@ -711,7 +711,7 @@ async fn desktop_reconciles_each_owner_without_blocking_replacement_hints() {
                 },
                 owners,
                 &cancel,
-                || ready.add_permits(1),
+                &hub,
             )
             .await;
         }
@@ -723,7 +723,10 @@ async fn desktop_reconciles_each_owner_without_blocking_replacement_hints() {
         *owner.entered.lock().unwrap() == ["first"]
     })
     .await;
-    assert_eq!(ready.available_permits(), 0);
+    assert_eq!(
+        ready.try_recv(),
+        Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+    );
 
     send.send(common::events("replacement", "baseline", "c2", &[], false))
         .unwrap();
@@ -750,16 +753,19 @@ async fn desktop_reconciles_each_owner_without_blocking_replacement_hints() {
     })
     .await;
     assert!(owner.saved.lock().unwrap().is_empty());
-    assert_eq!(ready.available_permits(), 0);
+    assert_eq!(
+        ready.try_recv(),
+        Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+    );
     owner.release.add_permits(1);
     until("replacement write completed", || {
         *owner.saved.lock().unwrap() == ["replacement"]
     })
     .await;
-    until("ready after current source registration", || {
-        ready.available_permits() == 1
-    })
-    .await;
+    tokio::time::timeout(std::time::Duration::from_secs(2), ready)
+        .await
+        .unwrap()
+        .unwrap();
     cancel.cancel();
     observer.await.unwrap();
     worker.await.unwrap();
