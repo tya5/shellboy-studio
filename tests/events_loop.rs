@@ -731,7 +731,7 @@ async fn desktop_reconciles_each_owner_without_blocking_replacement_hints() {
             .await;
         }
     });
-    send.send(common::events("first", "baseline", "c1", &[], false))
+    send.send(common::events("first", "baseline", 1, &[], false))
         .unwrap();
     drain_initial_resync(&events, &hub, &tab).await;
     until("first write entered", || {
@@ -743,14 +743,14 @@ async fn desktop_reconciles_each_owner_without_blocking_replacement_hints() {
         Err(tokio::sync::oneshot::error::TryRecvError::Empty)
     );
 
-    send.send(common::events("replacement", "baseline", "c2", &[], false))
+    send.send(common::events("replacement", "baseline", 2, &[], false))
         .unwrap();
     until("replacement published before write completes", || matches!(hub.owner_state(), OwnerState::Connected { info } if info.instance_id.as_deref() == Some("replacement"))).await;
     hub.take(&tab);
     send.send(common::events(
         "replacement",
         "changed",
-        "c3",
+        3,
         &["t1"],
         false,
     ))
