@@ -51,7 +51,7 @@ describe('Analytics selected-bucket screen path', () => {
       expect(lastLink.parentElement?.textContent).toContain('1 ·');
       const oldBounds = model.insights.bucketDrilldown.peek()!.displayed!.bounds.until;
       now += 60_000;
-      await act(async () => { t.push({ t: 'resync' }); await flush(); });
+      await act(async () => { const key = model.insights.rolling.selectedKey.peek()!; model.insights.setPeriod(14); model.insights.setRollingPeriod(); model.insights.selectBucketThreads(key); await flush(); });
       expect(section.textContent).toContain('Waiting for this hour');
       expect(section.querySelectorAll('tbody tr')).toHaveLength(0);
       expect(model.insights.bucketDrilldown.peek()?.displayed).toBeUndefined();
