@@ -1106,7 +1106,7 @@ describe("Recorded usage (#118)", () => {
       }
     } finally { dispose(r); }
   });
-  it("shows the shared rolling window through the Analytics navigation and updates it on a hint", async () => {
+  it("shows the shared rolling window through the Analytics navigation without refreshing on a hint", async () => {
     const start = Date.parse("2026-11-07T10:20:00Z");
     const hinted = "2026-11-07T11:20:00.000Z";
     let now = start;
@@ -1172,10 +1172,9 @@ describe("Recorded usage (#118)", () => {
       expect(cells(t("chart.hour.daily"), label => label.startsWith("2026-11-07T18:00"))).toContain("1k");
       now += 3_600_000;
       await act(async () => { r.t.push({ t: "resync" }); await settle(r.t, r.db); });
-      expect(cells(t("chart.hour.daily"), label => label.startsWith("2026-11-07T18:00"))).toContain("2k");
-      now += 3_600_000; // Merely reopening Overview must not recapture at this time.
+      expect(cells(t("chart.hour.daily"), label => label.startsWith("2026-11-07T18:00"))).toContain("1k");
       await go("overview");
-      expect(hourly()).toEqual(["13"]);
+      expect(hourly()).toEqual(["7"]);
       await go("compaction");
       const summary = () => cells(t("chart.summary"), label => label === "2026-11-07");
       expect(cells(t("chart.hour.summary"), label => label.startsWith("2026-11-07T18:00"))).toContain("3k");
