@@ -95,6 +95,26 @@ pub async fn register<O: crate::owner::Owner>(
     Ok(())
 }
 
+#[cfg(feature = "next-shellboy")]
+pub(crate) async fn register_with_diagnostics(
+    owner: &impl crate::owner::Owner,
+    config_dir: &Path,
+    data_dir: &Path,
+) {
+    match tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        register(owner, config_dir, data_dir),
+    )
+    .await
+    {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => {
+            crate::diagnostics::line(&format!("shellboy-studio: guide registration: {error}"))
+        }
+        Err(_) => crate::diagnostics::line("shellboy-studio: guide registration timed out"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

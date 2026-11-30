@@ -535,11 +535,10 @@ mod guide_startup {
             hub.clone(),
             fast_poll(),
             cancel.clone(),
-            Some((
-                state.config.config_dir.clone(),
-                state.config.data_dir.clone(),
-            )),
-            None,
+            events::ObserverMode::Personal {
+                config_dir: state.config.config_dir.clone(),
+                data_dir: state.config.data_dir.clone(),
+            },
         ));
         tx.send(events("instance", "baseline", 1, &[], false))
             .unwrap();
@@ -693,11 +692,10 @@ async fn desktop_reconciles_each_owner_without_blocking_replacement_hints() {
         hub.clone(),
         fast_poll(),
         cancel.clone(),
-        Some((
-            state.config.config_dir.clone(),
-            state.config.data_dir.clone(),
-        )),
-        Some(publish),
+        events::ObserverMode::Desktop {
+            data_dir: state.config.data_dir.clone(),
+            publish,
+        },
     ));
     let ready = Arc::new(Semaphore::new(0));
     let worker = tokio::spawn({

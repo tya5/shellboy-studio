@@ -526,11 +526,16 @@ async fn run_bridge<O: Owner>(
         state.hub.clone(),
         poll,
         cancel.clone(),
-        Some((
-            state.config.config_dir.clone(),
-            state.config.data_dir.clone(),
-        )),
-        desktop,
+        match desktop {
+            Some(publish) => crate::events::ObserverMode::Desktop {
+                data_dir: state.config.data_dir.clone(),
+                publish,
+            },
+            None => crate::events::ObserverMode::Personal {
+                config_dir: state.config.config_dir.clone(),
+                data_dir: state.config.data_dir.clone(),
+            },
+        },
     ));
     let result = server.await;
     cancel.cancel();
