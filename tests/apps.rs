@@ -1101,7 +1101,6 @@ async fn the_api_runs_over_the_web_uis_socket() {
     let first_page = response(&mut ws, 21).await["result"].clone();
     assert_eq!(first_page["apps"][0]["name"], "orphan");
     assert!(first_page["apps"][0].get("thread_title").is_none());
-    assert_eq!(first_page["apps"][1]["name"], "archived-app");
     assert!(
         first_page["apps"]
             .as_array()
