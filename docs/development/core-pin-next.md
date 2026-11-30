@@ -1,6 +1,6 @@
 # Core main pin (Studio #230)
 
-Studio v0.6.0 and v0.6.1 use the published Core v0.19.0 (`ee82d3d31df90cdb39ea3e80c4f59b761cf84f8d`, IPC 61). This #230 preparation branch tests Core main `b3f449a45d73e5ef84391f5557b945072be36ba7` (IPC 68); the snapshot still reports package version 0.19.0. Do not land this branch until it pins the published v0.20.0 tag revision. Then update the exact-owner verifier and fixtures to the tagged package version and rerun the exact-pair checks. This does not change the Studio v0.6.1 release pairing.
+Studio v0.6.0 and v0.6.1 use the published Core v0.19.0 (`ee82d3d31df90cdb39ea3e80c4f59b761cf84f8d`, IPC 61). This #230 preparation branch tests Core main `577d6eff8c66766a39d06c9acbb6ff6059574cd8` (IPC 71); the release candidate reports package version 0.20.0. Do not land until the published v0.20.0 tag is verified to resolve to this revision and the exact-pair gates pass. This does not change the Studio v0.6.1 release pairing.
 
 The bridge explicitly denies browser `message.pending`, `run.list`, and `turn.list`; this pin opens no new browser operations. Core defaults Thread lists to creation order. Studio already requests that order for its sidebar. `shell.list` supports `execution_ids`; the existing diagnostic tests leave it unset to keep their Thread-scoped reads.
 

@@ -12,7 +12,7 @@ import tomllib
 from urllib.parse import parse_qs, urlsplit
 
 OFFICIAL = "https://github.com/tya5/shellboy"
-VERSION = "0.19.0"
+VERSION = "0.20.0"
 
 
 def require(condition, message):
