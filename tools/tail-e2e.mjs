@@ -236,10 +236,9 @@ try {
   atFailure = browser.status();
   throw error;
 } finally {
-  await browser.close();
+  const tail = await browser.close();
   if (atFailure !== undefined) {
     const fragment = origin.slice(origin.indexOf('#') + 1);
-    const tail = browser.stderrTail();
     console.error(`Chrome exit status: ${browser.status()} (when failure was detected: ${atFailure})\nChrome stderr tail:\n${(origin.includes('#') && fragment ? tail.replaceAll(fragment, '[redacted]') : tail) || '(empty)'}`);
   }
 }

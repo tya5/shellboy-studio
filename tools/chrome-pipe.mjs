@@ -1,5 +1,6 @@
 // Chrome's inherited DevTools pipe: fd 3 to Chrome, fd 4 from Chrome.
 import { spawn } from 'node:child_process';
+import { finished } from 'node:stream/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 
 export function launchChrome(chromeBin, profile, onEvent = () => {}) {
@@ -14,7 +15,7 @@ export function launchChrome(chromeBin, profile, onEvent = () => {}) {
   let failure;
   let tail = '';
   let frame = '';
-  const status = () => browser.exitCode ?? browser.signalCode ?? (browser.pid ? 'running' : 'not started');
+  const status = () => browser.pid ? (browser.exitCode ?? browser.signalCode ?? 'running') : 'not started';
   const fail = error => {
     failure ??= error;
     for (const { reject } of pending.values()) reject(failure);
@@ -24,8 +25,8 @@ export function launchChrome(chromeBin, profile, onEvent = () => {}) {
     browser.once('exit', () => { fail(new Error(`Chrome exited (${status()})`)); resolve(); });
   });
   stderr.setEncoding('utf8');
-  stderr.on('error', fail);
   stderr.on('data', text => { tail = (tail + text).slice(-8192); });
+  const stderrDrained = finished(stderr, { writable: false }).catch(fail);
   input.on('error', fail);
   output.on('error', fail);
   output.on('end', () => fail(new Error('Chrome closed the DevTools pipe')));
@@ -71,18 +72,19 @@ export function launchChrome(chromeBin, profile, onEvent = () => {}) {
     call,
     check() { if (failure) throw failure; },
     status,
-    stderrTail: () => tail,
     async close() {
       if (status() === 'running') {
         browser.kill();
         if (!await Promise.race([exited.then(() => true), delay(3000, false, { ref: false })])) {
           browser.kill('SIGKILL');
-          await exited;
         }
       }
+      await exited;
       input.destroy();
       output.destroy();
-      stderr.destroy();
+      // Child exit rejects CDP calls but stderr may still have unread bytes.
+      await stderrDrained;
+      return tail;
     },
   };
 }
