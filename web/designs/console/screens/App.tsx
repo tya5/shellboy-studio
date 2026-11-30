@@ -1,5 +1,6 @@
 import { useWorkSheetDialog } from "../system/components/WorkSheet";
 import { clockAge, useClockPane } from "./clock-display";
+import { StartupTroubleshooting } from "./StartupTroubleshooting";
 import { CoreBanner, CoreStatusLink } from "./CoreSettings";
 import { SidebarTree, siblingPositions } from "./SidebarTree";
 import threadListLimits from "../../../data/src/core-thread-list-limits.json";
@@ -275,6 +276,14 @@ export function App({ context }: { context: DesignContext }) {
       {desktop ? <Button onClick={() => model.data.link.launcherAction("exit")}>{t("launcher.exit")}</Button> : null}
     </div>
   </footer>;
+
+  if (desktop && model.data.coreManagement.value && conn !== "connected" && launcher
+      && (launcher.phase === "starting" || launcher.phase === "failed" || launcher.failure?.kind === "exited_before_ready")) {
+    return <div class="app" ref={appRef}>
+      <header class="brand"><BrandLogo /><span class="brand-label">{t("brand")}</span></header>
+      <StartupTroubleshooting key={launcher.phase} model={model} state={launcher} t={t} />
+    </div>;
+  }
 
   return (
     <div class="app" ref={appRef}>

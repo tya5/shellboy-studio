@@ -148,27 +148,45 @@ impl Launch {
     }
 
     /// Only in the process that holds running.lock (`hold_running`).
-    pub async fn prepare(dir: &Path, cwd: &Path, paths: CorePaths) -> Result<Self, String> {
+    pub async fn prepare(
+        dir: &Path,
+        cwd: &Path,
+        paths: CorePaths,
+    ) -> Result<Self, super::startup_report::Failure> {
+        use super::startup_report::{Cause, Failure};
         if RUNNING.get().is_none() {
-            return Err("This process doesn't hold Studio's running.lock".into());
+            return Err(Failure::new(
+                Cause::Storage,
+                "This process does not hold Studio's running lock",
+            ));
         }
         let marker_path = dir.join("running.json");
-        let bundled = platform::bundled_core(&std::env::current_exe().map_err(io)?)?;
+        let bundled = platform::bundled_core(
+            &std::env::current_exe().map_err(|e| Failure::new(Cause::Settings, io(e)))?,
+        )
+        .map_err(|e| Failure::new(Cause::MissingCore, e))?;
         if !bundled.is_file() {
-            return Err("Bundled Shellboy is missing".into());
+            return Err(Failure::new(
+                Cause::MissingCore,
+                "Bundled Shellboy is missing",
+            ));
         }
-        let listener = bind_loopback(8751).await.map_err(io)?;
-        let address = listener.local_addr().map_err(io)?;
-        let auth = Auth::load_or_create(dir)?;
+        let listener = bind_loopback(8751)
+            .await
+            .map_err(|e| Failure::new(Cause::Port, io(e)))?;
+        let address = listener
+            .local_addr()
+            .map_err(|e| Failure::new(Cause::Port, io(e)))?;
+        let auth = Auth::load_or_create(dir).map_err(|e| Failure::new(Cause::Verification, e))?;
         let CorePaths { config, data_dir } = paths;
         let pid = std::process::id();
-        let identity = random_hex()?;
+        let identity = random_hex().map_err(|e| Failure::new(Cause::Verification, e))?;
         let marker = Marker {
             version: 2,
             pid,
-            started: platform::process_start(pid)
-                .await
-                .ok_or("Cannot identify the Studio process")?,
+            started: platform::process_start(pid).await.ok_or_else(|| {
+                Failure::new(Cause::Verification, "Cannot identify the Studio process")
+            })?,
             address,
             token_file: dir.join("token"),
             identity: identity.clone(),
@@ -188,7 +206,7 @@ impl Launch {
         if write.is_err() {
             let _ = fs::remove_file(&temporary);
         }
-        write.map_err(io)?;
+        write.map_err(|e| Failure::new(Cause::Storage, io(e)))?;
         let (send, requests) = mpsc::channel(1);
         let (state, state_rx) = watch::channel(super::State::starting());
         let (diagnostic, receiver) = watch::channel(None);
@@ -336,6 +354,9 @@ impl Launch {
             } else {
                 self.owner.startup_failure()
             };
+            let exit_detail = status
+                .as_ref()
+                .map_or_else(|| "Status unavailable".into(), ToString::to_string);
             let child_exit = super::supervisor::classify(
                 ready,
                 status.as_ref().map(std::process::ExitStatus::success),
@@ -347,6 +368,8 @@ impl Launch {
                 Decision::Stop => {
                     self.state.send_replace(State {
                         phase: Phase::Exited,
+                        failure: (!ready)
+                            .then(|| super::Failure::ExitedBeforeReady(exit_detail.clone())),
                         automatic_restart_available: restart_state.available(),
                         ..State::starting()
                     });
@@ -357,7 +380,11 @@ impl Launch {
                         state.phase = Phase::Failed;
                         state.instance_id = None;
                         state.ready_at_ms = None;
-                        state.failure = Some(super::Failure::OwnerFailure(reason.clone()));
+                        state.failure = Some(if ready {
+                            super::Failure::OwnerFailure(super::startup::OWNER_FAILURE.into())
+                        } else {
+                            super::Failure::ExitedBeforeReady(exit_detail.clone())
+                        });
                     });
                     self.publish_crash(reason);
                     continue;
@@ -506,29 +533,38 @@ impl ManagedOwner {
             LogWriter::open(self.log.clone(), self.start_log_offset.clone(), open_log)
                 .map_err(io)?,
         ));
-        match fs::symlink_metadata(&self.config) {
-            Ok(_) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                let mut init = process()
-                    .args(["config", "init"])
-                    .stdout(Stdio::piped())
-                    .stderr(Stdio::piped())
-                    .spawn()
+        let configure = async {
+            match fs::symlink_metadata(&self.config) {
+                Ok(_) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    let mut init = process()
+                        .args(["config", "init"])
+                        .stdout(Stdio::piped())
+                        .stderr(Stdio::piped())
+                        .spawn()
+                        .map_err(io)?;
+                    let (stdout, stderr) = (init.stdout.take(), init.stderr.take());
+                    let result = timeout(Duration::from_secs(10), async {
+                        copy_output(&log, stdout, stderr, |_| {}).await;
+                        init.wait().await
+                    })
+                    .await
+                    .map_err(|_| "Core config initialization timed out")?
                     .map_err(io)?;
-                let (stdout, stderr) = (init.stdout.take(), init.stderr.take());
-                let result = timeout(Duration::from_secs(10), async {
-                    copy_output(&log, stdout, stderr, |_| {}).await;
-                    init.wait().await
-                })
-                .await
-                .map_err(|_| "Core config initialization timed out")?
-                .map_err(io)?;
-                if !result.success() {
-                    return Err("Core config initialization failed. See owner.log.".into());
+                    if !result.success() {
+                        return Err("Core config initialization failed. See owner.log.".into());
+                    }
                 }
+                Err(e) => return Err(io(e)),
             }
-            Err(e) => return Err(io(e).into()),
-        }
+            Ok::<(), String>(())
+        };
+        configure.await.map_err(|reason| Refusal {
+            reason,
+            failure: super::Failure::Configuration(
+                "Core configuration could not be initialized. See owner.log.".into(),
+            ),
+        })?;
         let mut command = process();
         command
             .arg("serve")
@@ -714,37 +750,65 @@ fn launcher_lock(dir: &Path, name: &str) -> Result<File, String> {
     .map_err(io)
 }
 
-pub async fn open_or_start(dir: &Path, args: PathArgs) -> Result<(), String> {
-    let cwd = std::env::current_dir().map_err(io)?;
-    let paths = CorePaths::resolve(&args, &cwd, &PathEnvironment::current())?;
+pub async fn open_or_start(
+    dir: &Path,
+    args: PathArgs,
+) -> Result<(), super::startup_report::Failure> {
+    use super::startup_report::{Cause, Failure};
+    let cwd = std::env::current_dir().map_err(|e| Failure::new(Cause::Settings, io(e)))?;
+    let paths = CorePaths::resolve(&args, &cwd, &PathEnvironment::current())
+        .map_err(|e| Failure::new(Cause::Settings, e))?;
     open_or_start_with(
         dir,
         &paths.data_dir,
         || {
-            let mut command = std::process::Command::new(std::env::current_exe().map_err(io)?);
+            let exe = std::env::current_exe().map_err(|e| Failure::new(Cause::Server, io(e)))?;
+            let bundled =
+                platform::bundled_core(&exe).map_err(|e| Failure::new(Cause::MissingCore, e))?;
+            if !bundled.is_file() {
+                return Err(Failure::new(
+                    Cause::MissingCore,
+                    format!(
+                        "Bundled Shellboy executable not found: {}",
+                        bundled.display()
+                    ),
+                ));
+            }
+            let mut command = std::process::Command::new(exe);
             platform::detach(&mut command);
             command
                 .args(paths.server_args())
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null());
-            command.spawn().map(Some).map_err(io)
+            command
+                .spawn()
+                .map(Some)
+                .map_err(|e| Failure::new(Cause::Server, io(e)))
         },
         |url| async move { platform::open_browser(&url).await },
     )
     .await
+    .map_err(|mut failure| {
+        failure.data_dir = Some(paths.data_dir);
+        failure
+    })
 }
 
 async fn open_or_start_with<F: std::future::Future<Output = Result<(), String>>>(
     dir: &Path,
     data_dir: &Path,
-    spawn: impl FnOnce() -> Result<Option<std::process::Child>, String>,
+    spawn: impl FnOnce() -> Result<Option<std::process::Child>, super::startup_report::Failure>,
     open: impl FnOnce(String) -> F,
-) -> Result<(), String> {
+) -> Result<(), super::startup_report::Failure> {
+    use super::startup_report::{Cause, Failure};
     let storage_error = |path: &Path, cause: &dyn std::fmt::Display| {
-        format!(
-            "Cannot use Studio's settings or log path {}: {cause}. Make sure the folder is available and your account can write there; on a managed PC, ask IT to check access.",
-            path.display()
+        Failure::new(
+            Cause::Storage,
+            format!(
+                "Cannot use Studio's settings or log path {}: {cause}. Make sure the folder is available and your account can write there; on a managed PC, ask IT to check access.",
+                path.display()
+            ),
         )
     };
     fs::create_dir_all(dir).map_err(|e| storage_error(dir, &e))?;
@@ -757,8 +821,8 @@ async fn open_or_start_with<F: std::future::Future<Output = Result<(), String>>>
         Ok::<_, std::io::Error>(guard)
     })
     .await
-    .map_err(io)?
-    .map_err(io)?;
+    .map_err(|e| Failure::new(Cause::Storage, io(e)))?
+    .map_err(|e| Failure::new(Cause::Storage, io(e)))?;
     let running = launcher_lock(dir, "running.lock")
         .map_err(|e| storage_error(&dir.join("running.lock"), &e))?;
     let mut child = match running.try_lock() {
@@ -780,7 +844,9 @@ async fn open_or_start_with<F: std::future::Future<Output = Result<(), String>>>
             spawn()?
         }
         Err(std::fs::TryLockError::WouldBlock) => None,
-        Err(std::fs::TryLockError::Error(error)) => return Err(io(error)),
+        Err(std::fs::TryLockError::Error(error)) => {
+            return Err(Failure::new(Cause::Storage, io(error)));
+        }
     };
     let deadline = tokio::time::Instant::now() + OWNER_START_TIMEOUT;
     loop {
@@ -790,22 +856,41 @@ async fn open_or_start_with<F: std::future::Future<Output = Result<(), String>>>
         {
             // One Studio per user: never switch a running Studio to another data directory.
             if !same_dir(&marker.data_dir, data_dir) {
-                return Err(format!(
-                    "Studio is already running with another data directory.\n\nRunning: {}\nRequested: {}\n\nUse Exit in the running Studio, then open it again.",
-                    marker.data_dir.display(),
-                    data_dir.display()
+                return Err(Failure::new(
+                    Cause::OtherDirectory,
+                    format!(
+                        "Studio is already running with another data directory.\n\nRunning: {}\nRequested: {}\n\nUse Exit in the running Studio, then open it again.",
+                        marker.data_dir.display(),
+                        data_dir.display()
+                    ),
                 ));
             }
-            let auth = Auth::load_or_create(dir)?;
-            return open(format!("http://{}/#token={}", marker.address, auth.token())).await;
+            let auth =
+                Auth::load_or_create(dir).map_err(|e| Failure::new(Cause::Verification, e))?;
+            return open(format!("http://{}/#token={}", marker.address, auth.token()))
+                .await
+                .map_err(|_| {
+                    Failure::new(
+                        Cause::Browser,
+                        "The operating system did not open Studio in the default browser.",
+                    )
+                });
         }
         if let Some(child) = &mut child
-            && let Some(status) = child.try_wait().map_err(io)?
+            && let Some(status) = child
+                .try_wait()
+                .map_err(|e| Failure::new(Cause::Server, io(e)))?
         {
-            return Err(format!("Studio server stopped ({status}). See studio.log."));
+            return Err(Failure::new(
+                Cause::from_child_exit(status.code()),
+                format!("Studio server stopped ({status}). See studio.log."),
+            ));
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err("Studio server could not be verified. See studio.log.".into());
+            return Err(Failure::new(
+                Cause::Verification,
+                "No verified Studio response before the startup deadline.",
+            ));
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
@@ -860,13 +945,58 @@ async fn endpoint_matches(marker: &Marker) -> bool {
     .is_ok_and(|result| result.unwrap_or(false))
 }
 
-#[cfg(target_os = "macos")]
-pub async fn show_macos_startup_error() {
-    // Use static text: an error can include a private path or browser URL.
-    let _ = Process::new("/usr/bin/osascript")
-        .args(["-e", r#"display alert "Shellboy Studio could not open" message "Check that the app was fully extracted and that your default browser works. If it still does not open, look for studio.log in ~/Library/Application Support/shellboy-studio or see the Studio user guide on GitHub." as critical"#])
-        .status()
-        .await;
+/// A failed launch creates one private report in the user's temporary location.
+/// Leave it available after the launcher exits so the browser can load it.
+pub async fn show_startup_report(
+    failure: &super::startup_report::Failure,
+    settings: Option<&Path>,
+) {
+    let report = (|| -> Result<PathBuf, String> {
+        let dir = std::env::temp_dir().join(format!("shellboy-studio-{}", random_hex()?));
+        #[cfg(target_os = "macos")]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            fs::DirBuilder::new().mode(0o700).create(&dir).map_err(io)?;
+        }
+        #[cfg(windows)]
+        fs::create_dir(&dir).map_err(io)?;
+        let path = dir.join("startup.html");
+        let written = open_file(&path, OpenOptions::new().write(true).create_new(true), true)
+            .and_then(|mut file| {
+                file.write_all(super::startup_report::page(failure, settings).as_bytes())
+            });
+        if let Err(error) = written {
+            let _ = fs::remove_file(&path);
+            let _ = fs::remove_dir(&dir);
+            return Err(io(error));
+        }
+        Ok(path)
+    })();
+    if let Ok(path) = &report
+        && let Ok(url) = url::Url::from_file_path(path)
+        && platform::open_browser(url.as_str()).await.is_ok()
+    {
+        return;
+    }
+    // If the system opener itself fails, no application can guarantee a browser tab.
+    let message = match report {
+        Ok(path) => format!(
+            "Open this troubleshooting page manually: {}",
+            path.display()
+        ),
+        Err(error) => format!(
+            "Studio could not write a troubleshooting page: {error}. {}",
+            failure.detail
+        ),
+    };
+    #[cfg(windows)]
+    platform::show_error(&message, settings);
+    #[cfg(target_os = "macos")]
+    {
+        let _ = Process::new("/usr/bin/osascript")
+            .args(["-e", "on run argv", "-e", "display alert \"Shellboy Studio could not open\" message (item 1 of argv) as critical", "-e", "end run", "--", &message])
+            .status().await;
+    }
 }
 
 #[cfg(test)]
@@ -1221,8 +1351,16 @@ mod tests {
             )
             .await
             .unwrap_err();
-            assert!(error.contains(&blocked.display().to_string()), "{error}");
-            assert!(error.contains("your account can write there"), "{error}");
+            assert!(
+                error.detail.contains(&blocked.display().to_string()),
+                "{}",
+                error.detail
+            );
+            assert!(
+                error.detail.contains("your account can write there"),
+                "{}",
+                error.detail
+            );
         }
     }
 
@@ -1314,8 +1452,16 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(error.contains(&running.display().to_string()), "{error}");
-        assert!(error.contains(&requested.display().to_string()), "{error}");
+        assert!(
+            error.detail.contains(&running.display().to_string()),
+            "{}",
+            error.detail
+        );
+        assert!(
+            error.detail.contains(&requested.display().to_string()),
+            "{}",
+            error.detail
+        );
         let opened = open_or_start_with(
             path,
             &running,
