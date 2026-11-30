@@ -12,6 +12,8 @@ import {
   rollingBounds,
   rollingUsagePeriod,
   extendPeriod,
+  lastReadBucket,
+  presetDuration,
   readCompactionEvent,
   readGroup,
   type CompactionEvent,
@@ -85,13 +87,15 @@ export class UsageWalk {
     return this.run();
   }
 
-  cancelReplacement(): void {
+  get bounds(): BucketBounds { return this.period(); }
+
+  private cancelReplacement(): void {
     this.replacement?.reset();
     this.replacement = undefined;
   }
 
-  /** Publish the replacement suffix only when its walk completes. */
-  async replaceSuffix(bounds: BucketBounds, firstKey: string, publishPeriod: () => void): Promise<void> {
+  /** Publish a full or suffix replacement only when its walk completes. */
+  async replace(bounds: BucketBounds, firstKey: string | undefined, publishPeriod: () => void): Promise<void> {
     const accepted = this.state.peek();
     if (accepted.status !== "done") return;
     this.cancelReplacement();
@@ -102,15 +106,19 @@ export class UsageWalk {
     this.replacement = undefined;
     const replacement = walk.state.peek();
     if (replacement.status !== "done") return;
-    const groups = new Map([...accepted.groups].filter(([key]) => key < firstKey));
-    for (const [key, group] of replacement.groups) groups.set(key, group);
-    batch(() => {
-      this.state.value = { ...replacement, groups, suffix: true, coverage: {
+    let next = replacement;
+    if (firstKey !== undefined) {
+      const groups = new Map([...accepted.groups].filter(([key]) => key < firstKey));
+      for (const [key, group] of replacement.groups) groups.set(key, group);
+      next = { ...replacement, groups, suffix: true, coverage: {
         ...replacement.coverage,
         // Exclusions have no bucket key. Keep the combined cut incomplete
         // without adding counts that may refer to the same excluded records.
         scopeIncomplete: !coverageComplete(accepted.coverage) || !coverageComplete(replacement.coverage),
       } };
+    }
+    batch(() => {
+      this.state.value = next;
       publishPeriod();
     });
   }
@@ -300,7 +308,11 @@ class RollingComparison {
     const p = this.period();
     return rollingBounds(Date.parse(p.since), p.offsetMinutes);
   });
-  readonly interval = computed(() => this.walk.state.value.status === "idle" ? undefined : hourlyPeriod(this.bounds.value));
+  readonly interval = computed(() => {
+    if (this.walk.state.value.status === "idle") return undefined;
+    const bounds = this.walk.source?.bounds;
+    return bounds && hourlyPeriod({ ...bounds, offsetMinutes: this.period().offsetMinutes });
+  });
   readonly walk: UsageReader;
 
   constructor(ops: Operations, epoch: () => number, private readonly period: () => PeriodSelection) {
@@ -471,8 +483,7 @@ export class Insights {
     });
   }
 
-  private capture(kind: PeriodSelection["kind"], days: PeriodDays): PeriodSelection {
-    const now = this.options.nowMs();
+  private capture(kind: PeriodSelection["kind"], days: PeriodDays, now = this.options.nowMs()): PeriodSelection {
     const offset = this.options.offsetMinutes();
     const bounds = kind === "rolling" ? rollingUsagePeriod(now, offset, days) : periodOf(days, now, offset);
     return { ...bounds, kind };
@@ -520,17 +531,18 @@ export class Insights {
     const period = this.sel.peek();
     const now = this.options.nowMs();
     if (!walk || now <= Date.parse(period.until)) return;
-    const previous = Date.parse(period.until) - 1; // `until` is exclusive.
-    const bucketMs = periodBucket(period) === "hour" ? 3_600_000 : 86_400_000;
-    const offset = period.offsetMinutes * 60_000;
-    const start = Math.floor((previous + offset) / bucketMs) * bucketMs - offset;
-    const key = periodBucket(period) === "hour" ? hourlyPeriod({ ...period, since: new Date(start).toISOString() }).hours[0]?.key
-      : period.dayKeys.at(-1);
-    const since = Math.max(start, Date.parse(period.since));
-    // Core admits at most 31 days in one grouped walk. Keep the last accepted cut.
-    if (key === undefined || now - since > 31 * 86_400_000) return;
-    void walk.replaceSuffix({ since: new Date(since).toISOString(), until: new Date(now).toISOString(), zone: period.zone }, key,
-      () => { this.sel.value = extendPeriod(period, now); });
+    const publish = (next: PeriodSelection) => { this.sel.value = next; };
+    // Return transitions: rebase to a fresh preset if the anchored span no longer fits;
+    // otherwise replace the suffix. Both keep the previous cut until the read completes.
+    if (now - Date.parse(period.since) > presetDuration(period)) {
+      const next = this.capture(period.kind, period.days, now);
+      void walk.replace(next, undefined, () => publish(next));
+      return;
+    }
+    const { start, key } = lastReadBucket(period);
+    const next = extendPeriod(period, now);
+    const since = new Date(Math.max(start, Date.parse(period.since))).toISOString();
+    void walk.replace({ ...next, since }, key, () => publish(next));
   }
 
   showing(section: string | undefined): void {
@@ -553,19 +565,23 @@ export class Insights {
   /** A resource section opened or the owner came back. */
   ensureAnalytics(section: AnalyticsSection): void {
     this.showing(section);
-    if (!this.freshResources) return;
+    const fresh = this.freshResources;
     this.freshResources = false;
+    const read = (kind: ResourceRead) => {
+      if (fresh) this.refreshRead(kind);
+      else if (!this.resource(kind).peek().readAt) this.ensureRead(kind);
+    };
     switch (section) {
       case "storage":
-        this.refreshRead("storage");
-        this.refreshRead("receipts");
+        read("storage");
+        read("receipts");
         return;
       case "memory":
-        this.refreshRead("memory");
-        this.refreshRead("bridge");
+        read("memory");
+        read("bridge");
         return;
       case "index":
-        this.refreshRead("index");
+        read("index");
         return;
     }
   }

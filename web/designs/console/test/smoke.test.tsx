@@ -1185,8 +1185,7 @@ describe("Recorded usage (#118)", () => {
       expect(cells(t("chart.hour.summary"), label => label.startsWith("2026-11-07T18:00"))).toContain("3k");
       vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
       await act(async () => { document.dispatchEvent(new Event("visibilitychange")); await settle(r.t, r.db); });
-      expect(r.t.calls("usage.get").at(-1)?.args).toMatchObject({ since: "2026-11-07T11:00:00.000Z", until: new Date(now).toISOString() });
-      expect(text(el)).toContain("Covered:");
+      expect(r.t.calls("usage.get").at(-1)?.args).toMatchObject({ since: new Date(now - 86_400_000).toISOString(), until: new Date(now).toISOString() });
       expect(text(el)).toContain("As of");
       expect(cells(t("chart.hour.summary"), label => label.startsWith("2026-11-07T18:00"))).toContain("3k");
       await click(days);

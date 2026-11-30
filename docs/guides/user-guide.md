@@ -100,11 +100,11 @@ The screen updates in place as Threads change: rows, your selected message and t
 
 In **Analytics > Overview**, choose **24 hours** under **Period** to see hourly request bars for the last 24 hours across all Threads. Select a bar or use **Previous bucket** and **Next bucket** to move between hours. Open **Show values as a table** for exact counts.
 
-With **Today** or **24 hours**, charts group values by hour. A 24-hour window that ends between clock hours shows 25 buckets, with partial hours at both ends. Longer periods group values by day. **Overview** keeps the same totals for every period. **Tokens**, **Compaction**, and **By Thread** use the same rolling window when **24 hours** is selected. Switching sections keeps that window; **Refresh** updates it. **Storage**, **Memory**, and **Index** do not use a period.
+With **Today** or **24 hours**, charts group values by hour. A 24-hour window that ends between clock hours shows 25 buckets, with partial hours at both ends. Longer periods group values by day. **Overview** keeps the same totals for every period. **Tokens**, **Compaction**, and **By Thread** also support **24 hours**. Opening Analytics or changing its period or section reads the full selected period as of that time. When you return to the same section, charts read from the start of the last previously open bucket through now, keep earlier buckets, and show the actual range and read time. If that would extend the range beyond the selected preset, Studio reads the full preset again instead. The chart stays visible until the read finishes. **By Thread**, **Storage**, **Memory**, and **Index** keep their last result on return. **Storage**, **Memory**, and **Index** do not use a period.
 
 Token totals and Thread rankings use reported usage. When some requests have no usage, sums are shown as lower bounds and the cache rate uses only requests with both input and cached input reported. Missing usage is never counted as zero.
 
-**Compare with previous 24 hours** starts off, and Studio remembers your choice in this browser. The earlier period appears as outlines behind the current bars. Differences are shown only when both periods are complete and both values are available. When the previous count is zero, you can still see the count difference, but not a percentage change.
+**Compare with previous 24 hours** starts off, and Studio remembers your choice in this browser. The earlier period appears as outlines behind the current bars. Differences are shown only when both periods are complete, have the same duration, and both values are available. When the previous count is zero, you can still see the count difference, but not a percentage change.
 
 Select an hour to see its Threads ranked by requests. **Open conversation** opens that Thread without scrolling to the selected hour. Use **Show models for Thread** to see the selected hour's requests by model for one Thread. The Overview chart and totals still cover all Threads.
 
@@ -282,11 +282,11 @@ Tab または Shift+Tab で行メニューから出ると、その行の外の�
 
 全体の **分析 > 概要** で **期間** を **24 時間** にすると、直近 24 時間のリクエスト数を 1 時間ごとの棒で確認できます。棒を選ぶか、**前の区間** と **次の区間** で表示する時間帯を切り替えます。正確な件数は **値を表で表示** で確認できます。
 
-**今日** と **24 時間** のグラフは時間別、それより長い期間は日別です。24 時間の範囲が正時に終わらない場合は、両端の途中の時間帯を含め、25 個の時間枠が表示されます。**概要** にはどの期間でも同じ集計項目が表示されます。**24 時間** を選ぶと、**トークン**、**圧縮**、**スレッド別** も同じ直近 24 時間を表示します。画面を切り替えても期間は変わりません。**再読み込み** でその時点の直近 24 時間に更新できます。**保存領域**、**メモリ**、**インデックス** には期間の選択はありません。
+**今日** と **24 時間** のグラフは時間別、それより長い期間は日別です。24 時間の範囲が正時に終わらない場合は、両端の途中の時間帯を含め、25 個の時間枠が表示されます。**概要** にはどの期間でも同じ集計項目が表示されます。**トークン**、**圧縮**、**スレッド別** でも **24 時間** を選べます。分析を開くか、期間やセクションを切り替えると、その時点の対象期間全体を読み込みます。同じセクションに戻ると、グラフは前回まだ途中だった区間の開始から現在までを読み直し、それより前の区間はそのまま表示します。実際の対象範囲と読み取り時刻も表示します。対象範囲が選んだ期間より長くなる場合は、その時点の対象期間全体を読み直します。読み取りが終わるまでは前回のグラフを表示します。**スレッド別**、**保存領域**、**メモリ**、**インデックス** は、戻ったときに前回の結果をそのまま表示します。**保存領域**、**メモリ**、**インデックス** には期間の選択はありません。
 
 トークンの合計とスレッドの順位には報告済みの使用量を使います。使用量が不明なリクエストがある場合、合計は下限として表示し、キャッシュ率は入力とキャッシュ入力の両方が報告されたリクエストだけで計算します。不明な使用量をゼロとして扱うことはありません。
 
-**前の 24 時間と比べる** は初めはオフで、選んだ設定はこのブラウザに保存されます。前の期間の件数は、今回の棒の背後に輪郭で表示されます。両方の期間の集計が完了し、両方の値がそろっているときだけ差が表示されます。前の件数がゼロなら件数の差は表示されますが、増減率は表示されません。
+**前の 24 時間と比べる** は初めはオフで、選んだ設定はこのブラウザに保存されます。前の期間の件数は、今回の棒の背後に輪郭で表示されます。両方の期間の長さが同じで、集計が完了し、両方の値がそろっているときだけ差が表示されます。前の件数がゼロなら件数の差は表示されますが、増減率は表示されません。
 
 時間帯を選ぶと、その時間帯のリクエスト数が多い順にスレッドが並びます。**会話を開く** でそのスレッドを開けますが、選んだ時間帯までは移動しません。**Thread のモデルを表示** でスレッドを 1 つ選ぶと、その時間帯のリクエスト数をモデル別に確認できます。概要のグラフと合計は引き続き全スレッドが対象です。
 
