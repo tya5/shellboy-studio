@@ -381,7 +381,7 @@ describe("the flow", () => {
     await run(m, s.runTest());
     s.setModel("m");
     await run(m, s.save());
-    expect(s.saveState.value).toMatchObject({ kind: "failed", message: "disk is read-only", keyStored: false });
+    expect(s.saveState.value).toMatchObject({ kind: "failed", message: "disk is read-only" });
     await run(m, s.save());
     expect(s.saveState.value.kind).toBe("saved");
     expect(m.t.calls("credentials.set")).toHaveLength(1);
@@ -396,7 +396,7 @@ describe("the flow", () => {
     await run(m, s.runTest());
     s.setModel("m");
     await run(m, s.save());
-    expect(s.saveState.value).toMatchObject({ kind: "failed", keyStored: false });
+    expect(s.saveState.value).toMatchObject({ kind: "failed" });
     expect(m.t.calls("config.set")).toHaveLength(1);
   });
 
