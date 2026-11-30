@@ -14,7 +14,7 @@ use std::{
     collections::{BTreeSet, HashMap, HashSet},
     sync::{Arc, Mutex},
 };
-use tokio::sync::Notify;
+use tokio::sync::{Notify, oneshot};
 
 pub const MAX_SESSIONS: usize = 64;
 pub const MAX_WATCH: usize = 64;
@@ -60,6 +60,7 @@ struct Inner {
     owner: OwnerState,
     #[cfg(unix)]
     owner_observed: bool,
+    desktop_readiness: Option<DesktopReadiness>,
     sessions: HashMap<u64, Session>,
     live: live::Store,
 }
@@ -70,6 +71,27 @@ pub(crate) enum TeamReadiness {
     NotReady,
     Connected,
     Unreachable,
+}
+
+struct DesktopReadiness {
+    ready: oneshot::Sender<()>,
+    completed_instance: Option<String>,
+}
+
+impl Inner {
+    fn publish_desktop_ready(&mut self) {
+        let Some(readiness) = &self.desktop_readiness else {
+            return;
+        };
+        let OwnerState::Connected { info } = &self.owner else {
+            return;
+        };
+        if readiness.completed_instance.is_some()
+            && readiness.completed_instance == info.instance_id
+        {
+            let _ = self.desktop_readiness.take().unwrap().ready.send(());
+        }
+    }
 }
 
 pub struct Hub {
@@ -99,6 +121,7 @@ impl Hub {
                 owner: OwnerState::Unreachable,
                 #[cfg(unix)]
                 owner_observed: false,
+                desktop_readiness: None,
                 sessions: HashMap::new(),
                 live: live::Store::default(),
             }),
@@ -147,6 +170,25 @@ impl Hub {
 
     pub fn owner_state(&self) -> OwnerState {
         self.lock().owner.clone()
+    }
+
+    /// Arm the one-time desktop startup notification before starting observation.
+    #[doc(hidden)]
+    pub fn desktop_ready(&self) -> oneshot::Receiver<()> {
+        let (ready, receiver) = oneshot::channel();
+        self.lock().desktop_readiness = Some(DesktopReadiness {
+            ready,
+            completed_instance: None,
+        });
+        receiver
+    }
+
+    pub(crate) fn desktop_registration_finished(&self, instance: String) {
+        let mut inner = self.lock();
+        if let Some(readiness) = &mut inner.desktop_readiness {
+            readiness.completed_instance = Some(instance);
+            inner.publish_desktop_ready();
+        }
     }
 
     /// Replace a session's subscription. Invalid input is refused whole.
@@ -309,6 +351,7 @@ impl Hub {
             }
             self.startup_stage
                 .send_if_modified(|stage| stage.take().is_some());
+            inner.publish_desktop_ready();
         }
         for session in inner.sessions.values_mut() {
             let mut touched = false;
@@ -679,5 +722,44 @@ mod tests {
         hub.live_apply(vec![entry("y", 0)], false);
         hub.live_clear();
         assert!(hub.take_live(&a).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod desktop_readiness_tests {
+    use super::*;
+    use tokio::sync::oneshot::error::TryRecvError;
+
+    #[test]
+    fn readiness_follows_published_owner_not_registration_dispatch() {
+        let hub = Hub::new();
+        let mut ready = hub.desktop_ready();
+        hub.set_owner(connected(Some("first".into())), OwnerEvent::Connected);
+        // The registration worker can finish before it sees this replacement.
+        hub.apply_events(
+            Some((connected(Some("replacement".into())), OwnerEvent::Restarted)),
+            [],
+            None,
+            vec![],
+            EventUpdate::default(),
+        );
+        hub.desktop_registration_finished("first".into());
+        assert_eq!(ready.try_recv(), Err(TryRecvError::Empty));
+
+        hub.set_owner(OwnerState::Unreachable, OwnerEvent::Unreachable);
+        hub.desktop_registration_finished("replacement".into());
+        assert_eq!(ready.try_recv(), Err(TryRecvError::Empty));
+
+        hub.set_owner(connected(Some("other".into())), OwnerEvent::Connected);
+        assert_eq!(ready.try_recv(), Err(TryRecvError::Empty));
+        // A completed instance reconnecting needs no second registration attempt.
+        hub.apply_events(
+            Some((connected(Some("replacement".into())), OwnerEvent::Restarted)),
+            [],
+            None,
+            vec![],
+            EventUpdate::default(),
+        );
+        assert_eq!(ready.try_recv(), Ok(()));
     }
 }
