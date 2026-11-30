@@ -67,6 +67,10 @@ notify = { version = "=8.2.0", default-features = false, features = ["macos_kque
 # Nonblocking open prevents a raced FIFO from stalling a preview.
 libc = "=0.2.191"
 
+[build-dependencies]
+# Build-only Windows PE icon resource; embeds the existing brand ICO when targeting Windows.
+winresource = { version = "=0.1.34", default-features = false }
+
 [dev-dependencies]
 # Paused time for the 30 s idle release of an app's hint session; tokio is already a dependency.
 tokio = { version = "=1.54.1", features = ["test-util"] }

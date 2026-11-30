@@ -12,6 +12,25 @@ import tomllib
 import desktop_services
 
 TARGET = "aarch64-apple-darwin"
+BRAND_ICON = Path(__file__).resolve().parents[1] / "web/app/public/brand/studio-teal-512.png"
+ICONSET_SIZES = ((16, 16), (16, 32), (32, 32), (32, 64), (128, 128),
+                 (128, 256), (256, 256), (256, 512), (512, 512), (512, 1024))
+
+
+def make_icns(resources):
+    """Build the standard macOS iconset from the existing 512px brand artwork."""
+    with tempfile.TemporaryDirectory(prefix="studio-iconset-") as tmp:
+        iconset = Path(tmp) / "AppIcon.iconset"
+        iconset.mkdir()
+        for logical, pixels in ICONSET_SIZES:
+            suffix = "@2x" if pixels == logical * 2 else ""
+            output = iconset / f"icon_{logical}x{logical}{suffix}.png"
+            subprocess.run(["sips", "-z", str(pixels), str(pixels), str(BRAND_ICON), "--out", str(output)], check=True, capture_output=True)
+        output = resources / "AppIcon.icns"
+        subprocess.run(["iconutil", "-c", "icns", str(iconset), "-o", str(output)], check=True, capture_output=True)
+    if not output.is_file() or output.read_bytes()[:4] != b"icns":
+        raise ValueError("iconutil did not produce a macOS icon")
+    return output
 
 
 def app_name(version, studio, core, release):
@@ -36,7 +55,9 @@ def stage(root, studio_bin, core_bin, version, studio, core, release, services):
         target = contents / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, target)
+    make_icns(contents / "Resources")
     plist = {
+        "CFBundleIconFile": "AppIcon.icns",
         "CFBundleExecutable": "shellboy-studio", "CFBundleIdentifier": "io.github.tya5.shellboy-studio" + ("" if release else ".candidate"),
         "CFBundleName": "Shellboy Studio", "CFBundleDisplayName": "Shellboy Studio" if release else "Shellboy Studio (Candidate)",
         "CFBundlePackageType": "APPL", "CFBundleShortVersionString": version.lstrip("v"),
@@ -70,6 +91,8 @@ def main():
         assert [p.name for p in unpack.iterdir()] == [app.name]
         contents = unpack / app.name / "Contents"
         assert (contents / "Info.plist").read_bytes() == (app / "Contents/Info.plist").read_bytes()
+        assert plistlib.loads((contents / "Info.plist").read_bytes())["CFBundleIconFile"] == "AppIcon.icns"
+        assert (contents / "Resources/AppIcon.icns").read_bytes()[:4] == b"icns"
         for name, source in desktop_services.package_entries(args.services, TARGET, "Resources/bin/", "Resources/").items():
             target = contents / name
             assert target.read_bytes() == source.read_bytes()

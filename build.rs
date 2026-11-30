@@ -24,6 +24,14 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
 
 fn main() {
     let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
+    let icon = root.join("web/app/public/brand/studio-teal.ico");
+    println!("cargo:rerun-if-changed={}", icon.display());
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        winresource::WindowsResource::new()
+            .set_icon(icon.to_str().expect("icon path must be UTF-8"))
+            .compile()
+            .expect("embed Studio brand icon in Windows executable");
+    }
     let dist = root.join("web").join("dist");
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed={}", dist.display());
