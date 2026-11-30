@@ -35,6 +35,6 @@ render(<main class="team-entry">
       <Button variant="primary" onClick={() => location.reload()}>{copy.retry}</Button>
       {gateway && <a class="nav-link" href={gateway}>{copy.manageGateway}</a>}
     </div>}
-    {state === 'signed_out' && gateway && <div><a class="btn btn-primary" href={gateway}>{copy.gateway}</a></div>}
+    {state === 'signed_out' && gateway && <div><Button variant="primary" href={gateway}>{copy.gateway}</Button></div>}
   </div>
 </main>, document.getElementById('app')!);

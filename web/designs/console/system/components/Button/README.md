@@ -1,7 +1,7 @@
 # Button
 
 - **Use for:** Run a single named action. `ghost` for most actions, including every icon-only button in headers, toolbars, rows and cards; `primary` once per region for its main action; `outline` (the default) only for a secondary action beside that primary; `warn` for answering or retrying; `stop` for stopping a Turn, Run, or shell.
-- **Do not use for:** Use a real link (`a`, or `.nav-link` when standalone) for navigation; for a same-screen inspector destination without a URL, use the #159 Button with `panelLink` (accent text, underline on hover/focus, normal Button keyboard and touch target); an action that does not navigate (Undo, Dismiss, Reset, Close, a pressed choice) is `ghost`. Use ButtonGroup for choosing one of a few options, and Chip or a tag badge for tags. Never use `ghost` for the primary action.
+- **Do not use for:** Use a plain link (`a`, or `.nav-link` when standalone) for ordinary navigation; when a navigation link is the region's primary action, use `Button variant="primary" href={destination}`; for a same-screen inspector destination without a URL, use the #159 Button with `panelLink` (accent text, underline on hover/focus, normal Button keyboard and touch target); an action that does not navigate (Undo, Dismiss, Reset, Close, a pressed choice) is `ghost`. Use ButtonGroup for choosing one of a few options, and Chip or a tag badge for tags. Never use `ghost` for the primary action.
 - **Why:** Design system v2 action strength: a bordered or filled box is reserved for the one primary action and its adjacent secondary action, so the main action stands out and the rest of a region stays quiet.
 - **Source:** [Material 3 Buttons](https://m3.material.io/components/all-buttons), [shadcn/ui Button](https://ui.shadcn.com/docs/components/button), [Apple HIG Buttons](https://developer.apple.com/design/human-interface-guidelines/buttons), [Material 3 Icon buttons](https://m3.material.io/components/icon-buttons/overview), [Studio row actions](../../patterns/row-actions.md)
 
@@ -15,6 +15,8 @@ Runs one action. The label says what happens, also while the action is busy: kee
 | `warn`, `stop` | `wait` / `bad` border and text | Answering or retrying; stopping model work, a Run, or a shell. |
 
 Icon-only buttons pass `icon` and `label`; `label` becomes the accessible name. Add a tooltip with the same words. The box is `size-control` on desktop and `size-touch` at phone width. Row actions keep `size-row-action` and their hit extension (see `patterns/row-actions.md`).
+
+`Button` with `href` renders a native anchor with the same visual variants and accepts anchor attributes. It does not accept `buttonRef`, `disabled`, or `panelLink`; omit `href` for a native action button.
 
 `buttonRef` exposes the underlying button element when a caller needs to place initial
 focus (for example, the Cancel action of an alert dialog) without replacing Button's
