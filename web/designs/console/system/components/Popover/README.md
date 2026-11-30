@@ -9,7 +9,8 @@ A portal-rendered anchored surface for short controls or menus that must escape 
 and scroll-container clipping. It portals into the nearest ancestor modal dialog when
 the anchor is inside one, keeping the surface in the dialog top layer; otherwise it
 uses the document body. While open, it consumes Escape before the dialog default action,
-closes itself, and restores focus; dialog Escape remains native when no Popover is open.
+closes itself, and restores focus. Tab dismissal remains in the bubble phase so Menu can
+handle custom Tab and Shift+Tab destinations first; dialog Escape remains native when no Popover is open.
 It stores a separate optional focus-return target
 when opened; placement anchor and Escape target need not be the same element. Escape
 closes and synchronously restores the captured focus target; Tab closes and lets

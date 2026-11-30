@@ -23,6 +23,7 @@ try {
   const pending = new Map();
   ws.onmessage = ({ data }) => { const message = JSON.parse(data); if (!message.id) return; const waiter = pending.get(message.id); pending.delete(message.id); message.error ? waiter.reject(Error(message.error.message)) : waiter.resolve(message.result); };
   const command = (method, params = {}) => new Promise((resolve, reject) => { const id = ++nextId; pending.set(id, { resolve, reject }); ws.send(JSON.stringify({ id, method, params })); });
+  await command('Accessibility.enable');
   const evaluate = async expression => { const result = await command('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }); if (result.exceptionDetails) throw Error(JSON.stringify(result.exceptionDetails)); return result.result.value; };
   const waitFor = async expression => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await new Promise(r => setTimeout(r, 100)); } throw Error(`Timed out waiting for ${expression}`); };
   const clickPoint = async ({ x, y }) => { await command('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }); await command('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 }); await command('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 }); };
@@ -33,9 +34,17 @@ try {
     await waitFor("(() => { const m=document.querySelector('[role=menu]'),i=m?.querySelector('[role=menuitem],[role=menuitemcheckbox]'); if(!m||!i) return false; const r=i.getBoundingClientRect(),top=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2); return r.width>0&&r.height>0&&(top===i||i.contains(top)); })()");
   };
   const witnessMenuItem = async (openerName, role, itemName) => {
-    const witness = await evaluate(`(() => { const dialog=document.querySelector('.side'); const item=[...document.querySelectorAll(${JSON.stringify(`[role="${role}"]`)})].find(e=>e.textContent.trim()===${JSON.stringify(itemName)}); if(!item) throw Error('Missing ${role} named ${itemName}'); const r=item.getBoundingClientRect(); const x=r.x+r.width/2,y=r.y+r.height/2; const top=document.elementFromPoint(x,y); return {name:item.textContent.trim(),insideModal:dialog.matches(':modal')&&dialog.contains(item),itemOwnCenter:{x,y},isOwnCenter:top===item||item.contains(top)}; })()`);
-    if (!witness.insideModal || !witness.isOwnCenter) throw new Error(`Popover is not painted above drawer at its own item center: ${JSON.stringify(witness)}`);
-    console.log(JSON.stringify(witness));
+    const { nodes } = await command('Accessibility.getFullAXTree');
+    const item = nodes.find(node => node.role?.value === role && node.name?.value === itemName);
+    if (!item?.backendDOMNodeId) throw new Error(`Missing AX ${role} named ${itemName}`);
+    const { object } = await command('DOM.resolveNode', { backendNodeId: item.backendDOMNodeId });
+    const witness = await command('Runtime.callFunctionOn', {
+      objectId: object.objectId,
+      functionDeclaration: `function(){ const dialog=document.querySelector('.side'); const r=this.getBoundingClientRect(); const x=r.x+r.width/2,y=r.y+r.height/2,top=document.elementFromPoint(x,y); return {name:${JSON.stringify(itemName)},role:${JSON.stringify(role)},insideModal:dialog.matches(':modal')&&dialog.contains(this),itemOwnCenter:{x,y},isOwnCenter:top===this||this.contains(top)}; }`,
+      returnByValue: true,
+    });
+    if (!witness.result.value.insideModal || !witness.result.value.isOwnCenter) throw new Error(`AX item is not painted above drawer at its own center: ${JSON.stringify(witness.result.value)}`);
+    console.log(JSON.stringify(witness.result.value));
     await command('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
     await command('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
     await waitFor(`!document.querySelector('[role=menu]') && document.querySelector('.side')?.matches(':modal') && document.querySelector('button[aria-label="${openerName}"]')===document.activeElement`);
