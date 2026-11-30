@@ -22,6 +22,7 @@ it.each([
   document.body.dataset.gateway = 'https://gateway.example.test/access?team=example';
   document.body.innerHTML = '<div id="app"></div>';
   await import('./team-entry');
+  if (!gateway) expect(document.querySelector('main')?.innerText).toContain(identity);
   const named = (role: 'link' | 'button', name: string) => {
     const native = role === 'link' ? 'a[href]:not([role])' : 'button:not([role])';
     return [...document.querySelectorAll(`${native}, [role="${role}"]`)]
