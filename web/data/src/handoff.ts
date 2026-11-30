@@ -5,6 +5,14 @@ import type { AttemptOutputLimit, HistoryItem, OwnMessageDetails } from './proto
 import { RetainedMap, retainedStringBytes, type RetainedBudget } from './retained-budget';
 
 const MAX_PUBLICATION_PASSES = 8;
+// Core generates the receipt and saved message IDs; leave headroom over UUIDs
+// and the owner instance/epoch prefix. Diagnostics are optional display context.
+const OWN_ID_UNITS = 128;
+const OWN_HINT_UNITS = 512;
+const NOTICE_CONNECTION_UNITS = 256;
+const stringSlot = (units: number) => 32 + 3 * units;
+type TerminalFact = { outcome?: "adopted" | "not_adopted"; outputLimit?: AttemptOutputLimit };
+
 export type HandoffStatus = 'streaming' | 'ended' | 'saved';
 export interface HandoffRecord {
   readonly key: string;
@@ -44,14 +52,21 @@ export class Handoff {
 
   putOwn(row: PendingOwnMessage): boolean {
     const previous = this.own.peek().find(old => old.operationId === row.operationId);
-    if (previous?.phase === "saved") return false;
+    if (previous?.phase === "saved" || (row.messageId?.length ?? 0) > OWN_ID_UNITS
+      || (row.receiptId?.length ?? 0) > OWN_ID_UNITS) return false;
     const charge = this.ownTokens.get(row.operationId);
     const token = charge?.token ?? Symbol();
-    const bytes = 512 + [row.threadId, row.operationId, row.text, row.messageId, row.receiptId, row.heldAtAcceptance?.hint]
-      .reduce((sum, value) => sum + retainedStringBytes(value ?? ""), 0);
-    if (!this.payloads.set(token, true, bytes)) return false;
-    if (!charge) this.ownTokens.set(row.operationId, { token, unpin: this.payloads.pin(token) });
-    const frozen = Object.freeze(row);
+    if (!charge) {
+      const bytes = 512 + 3 * stringSlot(OWN_ID_UNITS) + stringSlot(OWN_HINT_UNITS)
+        + [row.threadId, row.scope, row.operationId, row.text].reduce((sum, value) => sum + retainedStringBytes(value), 0);
+      if (!this.payloads.set(token, true, bytes)) return false;
+      this.ownTokens.set(row.operationId, { token, unpin: this.payloads.pin(token) });
+    } else if (previous?.text !== row.text || previous.threadId !== row.threadId || previous.scope !== row.scope) return false;
+    const held = row.heldAtAcceptance;
+    const frozen = Object.freeze(held ? { ...row, heldAtAcceptance: {
+      hint: held.hint?.slice(0, OWN_HINT_UNITS),
+      operationId: (held.operationId?.length ?? 0) <= OWN_ID_UNITS ? held.operationId : undefined,
+    } } : row);
     this.own.value = previous ? this.own.peek().map(old => old === previous ? frozen : old) : [...this.own.peek(), frozen];
     return true;
   }
@@ -84,7 +99,7 @@ export class Handoff {
 
   private held: Held[] = [];
   private readonly payloads: RetainedMap<symbol, true>;
-  private readonly terminal: RetainedMap<string, { outcome: "adopted" | "not_adopted"; outputLimit?: AttemptOutputLimit }>;
+  private readonly terminal: RetainedMap<string, TerminalFact>;
   private retiring: Held[] = [];
   private readonly savedListeners = new Set<(attemptId: string) => void>();
   private terminalBlocked = false;
@@ -114,7 +129,7 @@ export class Handoff {
   advanceEpoch(): void { this.epochState.value = this.epochState.peek() + 1; }
 
   apply(frame: LiveFrame): void {
-    if (this.terminalBlocked || this.terminal.peek(frame.attempt_id)
+    if (this.terminal.peek(frame.attempt_id)?.outcome
       || this.retiring.some(h => h.attemptId === frame.attempt_id && h.record.status === "saved")) return;
     let h = this.held.find(h => h.attemptId === frame.attempt_id);
     if (h && this.active !== h.attemptId && h.record.status !== "streaming") return;
@@ -125,6 +140,7 @@ export class Handoff {
       const token = Symbol();
       if (!this.payloads.set(token, true, baseBytes)) { this.overflowSig.value = true; return; }
       const unpin = this.payloads.pin(token);
+      if (!this.admitTerminal(frame.attempt_id)) { this.dropPayload({ token, unpin }); return; }
       if (this.active) this.finish();
       const source = new LiveText(this.schedule);
       const record: HandoffRecord = Object.freeze({ key, attemptId: frame.attempt_id, clientOrdinal: this.nextOrdinal(), ...(frame.input_through_node_id !== undefined ? { inputThroughNodeId: frame.input_through_node_id } : {}), text: '', incomplete: frame.gap, status: 'streaming' });
@@ -175,24 +191,35 @@ export class Handoff {
     return this.terminal.get(attemptId)?.outputLimit;
   }
 
+  private terminalBytes(attemptId: string): number {
+    return 144 + retainedStringBytes(attemptId) + stringSlot(NOTICE_CONNECTION_UNITS);
+  }
+
+  private admitTerminal(attemptId: string): boolean {
+    if (this.terminal.peek(attemptId)) return true;
+    if (this.terminalBlocked) return false;
+    if (!this.terminal.set(attemptId, {}, this.terminalBytes(attemptId))) {
+      this.terminalBlocked = true;
+      this.overflowSig.value = true;
+      this.advanceEpoch();
+      return false;
+    }
+    this.terminal.pin(attemptId);
+    return true;
+  }
+
   /** State retires here; a saved body can remain for the display to swap in place. */
   end(attemptId: string, outcome: "adopted" | "not_adopted", outputLimit?: AttemptOutputLimit | null): void {
-    const prior = this.terminal.peek(attemptId);
-    const notice = outcome === "adopted" && outputLimit?.stop ? outputLimit : undefined;
     batch(() => {
-      if (prior) {
-        if (prior.outcome !== "adopted" || !notice || prior.outputLimit) return;
-        if (!this.terminal.set(attemptId, { ...prior, outputLimit: notice }, 144 + retainedStringBytes(attemptId) + retainedStringBytes(notice.connection))) return;
-      } else if (!this.terminalBlocked && this.terminal.set(attemptId, { outcome, outputLimit: notice },
-        64 + retainedStringBytes(attemptId) + (notice ? 80 + retainedStringBytes(notice.connection) : 0))) {
-        this.terminal.pin(attemptId);
-      } else if (!this.terminalBlocked) {
-        // Without dedup evidence, accepting a later preview could resurrect this attempt.
-        this.terminalBlocked = true;
-        this.overflowSig.value = true;
-        this.advanceEpoch();
-      }
-      if (prior) {
+      if (!this.admitTerminal(attemptId)) return;
+      const prior = this.terminal.peek(attemptId)!;
+      const notice = outcome === "adopted" && outputLimit?.stop ? {
+        stop: true, sent_max_tokens: outputLimit.sent_max_tokens, source: outputLimit.source,
+        connection: outputLimit.connection.length <= NOTICE_CONNECTION_UNITS ? outputLimit.connection : "",
+      } : undefined;
+      if (prior.outcome && (prior.outcome !== "adopted" || !notice || prior.outputLimit)) return;
+      this.terminal.set(attemptId, { outcome, outputLimit: notice }, this.terminalBytes(attemptId));
+      if (prior.outcome) {
         for (const held of [...this.held, ...this.retiring]) {
           if (held.attemptId === attemptId) this.updateRecord(held, { ...held.record, outputLimit: notice });
         }
@@ -212,7 +239,7 @@ export class Handoff {
         held.stop();
         held.source.discard("resync");
         this.updateRecord(held, { ...held.record, ...(final.kind === "live" ? { text: final.text, incomplete: final.incomplete } : {}),
-          status: "saved", ...(outputLimit?.stop ? { outputLimit } : {}) });
+          status: "saved", ...(notice ? { outputLimit: notice } : {}) });
         this.payloads.set(held.token, true, held.baseBytes + retainedStringBytes(held.record.text));
       }
       if (this.replacing) this.sig.value = this.sig.peek().map(record =>

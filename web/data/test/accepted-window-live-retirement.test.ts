@@ -18,7 +18,8 @@ describe("accepted window live retirement", () => {
   });
 
   it("retains over eight admitted previews and preserves their pins under mixed-holder pressure", () => {
-    const budget = new RetainedBudget(32_768);
+    // Fit ten full preview lifecycles before shrinking to the pinned floor.
+    const budget = new RetainedBudget(48 * 1024);
     let ordinal = 0;
     const h = new Handoff(fn => fn(), () => ++ordinal, budget);
     let evicted = false;

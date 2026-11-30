@@ -55,3 +55,27 @@ it("charges two settled sends independently until their exact placements or owne
   h.close();
   expect(budget.usage.peek().pinned).toBe(0);
 });
+
+it('admits lifecycle metadata up front and settles admitted sends and answers at capacity', () => {
+  const budget = new RetainedBudget();
+  const h = new Handoff(fn => fn(), () => 0, budget);
+  const send = { threadId: 't', scope: 'history', operationId: 'local', text: 'original send', phase: 'sending' as const, clientOrdinal: 1 };
+  expect(h.putOwn(send)).toBe(true);
+  const attempt = canonicalAttemptId(1);
+  const live = (attempt_id: string) => h.apply({ attempt_id, gap:false, deltas:[{ offset:0, reasoning:false, text:'original reply' }] });
+  live(attempt);
+  budget.setLimit(budget.usage.peek().pinned);
+  expect(h.putOwn({ ...send, operationId:'refused' })).toBe(false);
+  const receiptId = 'owner.0:receipt';
+  expect(h.putOwn({ ...send, receiptId })).toBe(true);
+  h.observeSaved([{ kind:'user', node_id:'saved-send', provenance:{ client_operation_id:receiptId } },
+    { kind:'assistant_response', node_id:'saved-answer', provenance:{ attempt_id:attempt } }]);
+  expect(h.ownRows.peek()).toEqual([{ ...send, receiptId, messageId:'saved-send', phase:'saved' }]);
+  expect(h.records.peek()[0]).toMatchObject({ attemptId:attempt, status:'saved', text:'original reply' });
+  const limit = { stop:true, sent_max_tokens:4096, source:'connection' as const, connection:'owner-connection' };
+  h.end(attempt, 'adopted', limit);
+  h.releasePlaced(attempt);
+  live(attempt);
+  expect(h.outputLimitFor(attempt)).toEqual(limit);
+  expect(h.records.peek()).toEqual([]);
+});

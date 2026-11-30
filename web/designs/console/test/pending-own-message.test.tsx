@@ -474,34 +474,36 @@ for (const renderMode of ['app','ordered'] as const) it(`actual own cohort diffe
   f.db.history.t=[node('a','Saved A',true),node('b','Saved B',true)];await act(paint);expect(host.querySelectorAll('[data-pending-own-message]')).toHaveLength(0);expect(host.querySelectorAll('.msg')).toHaveLength(2);expect([...host.querySelectorAll('.message-markdown')].map(x=>x.textContent?.trim())).toEqual(['Saved A','Saved B']);
  }finally{render(null,host);host.remove();f.model.dispose();f.data.stop();}
 });
-it('actual committed local region rejects stale cohort retirement and retires once after the echo',async()=>{
- const f=await fixtureModel({route:'conversation',threadId:'lead',configure(db){db.history.lead=[];db.work.lead=[];}});
- try{
-  const accept=async(text:string,id:string)=>{const sent=f.model.send(text);await flush();const call=f.t.calls('message.send').at(-1)!;f.db.answered.add(call.id);f.t.ok(call.id,{message_id:id,thread_id:'lead'});expect(await sent).toBe(true);};
-  await accept('A','a');
-  const win=f.model.longReader.value!,old=win.acceptedView.peek();
-  const node=(id:string,ordinal:number):HistoryItem=>({node_id:id,kind:'user',selection:{ordinal},items:[{kind:'text',item_identity:id,text:id,text_complete:true}],provenance:{sender:{kind:'human'},client_operation_id:receiptId(f.t,f.t.calls('message.send')[id==='a'?0:1]!)}});
-  f.db.history.lead=[node('a',0)];let newer:Promise<boolean>|undefined,reentered=false;
-  const stop=win.acceptedView.subscribe(ref=>{
-   expect(win.acceptedView.isCurrent(ref)).toBe(true);
-   if(!reentered&&ref.displayPlan!.localRegion.retire.length){
-    reentered=true;newer=f.model.send('B');
-  }});
-  win.changed();await flush();
-  const read=f.t.calls('history.window').find(call=>!f.db.answered.has(call.id))!;expect(read).toBeDefined();
-  const reply=f.db.answer(read);f.db.answered.add(read.id);if(reply.ok)f.t.ok(read.id,reply.result);else f.t.ownerError(read.id,reply.code);
-  await flush(16);stop();expect(reentered).toBe(true);
-  expect(f.model.acceptedOwnMessages.peek()).toHaveLength(0);expect(f.model.pendingOwnMessage.peek()?.text).toBe('B');
-  const call=f.t.calls('message.send').at(-1)!;f.db.answered.add(call.id);f.t.ok(call.id,{message_id:'b',thread_id:'lead'});expect(await newer).toBe(true);
-  expect(win.refreshConversationInput(old)).toBe(false);expect(f.model.acceptedOwnMessages.peek()).toHaveLength(1);
-  const before=win.acceptedView.peek(),cohort=f.model.acceptedOwnMessages.peek();
-  win.acceptedView.revoke();expect(win.refreshConversationInput(before)).toBe(false);
-  expect(win.acceptedView.peek()).toBe(before);expect(f.model.acceptedOwnMessages.peek()).toBe(cohort);
-  f.db.history.lead=[node('a',0),node('b',1)];win.changed();await settle(f.t,f.db);
-  expect(f.model.acceptedOwnMessages.peek()).toHaveLength(0);
-  const final=win.acceptedView.peek();expect(final.displayPlan?.localRegion.localRows).toHaveLength(0);
-  expect(win.refreshConversationInput(final)).toBe(true);expect(f.model.acceptedOwnMessages.peek()).toHaveLength(0);
- }finally{f.model.dispose();f.data.stop();}
+it('settles a send on an owner-qualified cut that cannot replace the mounted tail', async () => {
+ const old: HistoryItem = {node_id:'existing',kind:'user',selection:{ordinal:0},items:[{kind:'text',item_identity:'old',text:'Existing body',text_complete:true}]};
+ const f = await fixtureConversation({nodes:[old]});
+ const host = document.createElement('div'); document.body.append(host);
+ const context: DesignContext = {model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),setPrefs(){},designs:[],submitToken:async()=>false};
+ const visible = () => [...host.querySelectorAll('.conversation-items .message-markdown')].map(node=>node.textContent?.trim());
+ const update = async () => {
+  f.db.historyRevisions.lead!++;
+  await act(async () => { f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false}); await settle(f.t,f.db); });
+ };
+ try {
+  await act(async () => { render(<App context={context}/>,host); await settle(f.t,f.db); });
+  let sent!: Promise<boolean>;
+  await act(async () => { sent=f.model.send('Original send'); await flush(); });
+  const call=f.t.calls('message.send').at(-1)!;
+  await act(async () => { f.db.answered.add(call.id); f.t.ok(call.id,{message_id:'saved',thread_id:'lead'}); expect(await sent).toBe(true); await settle(f.t,f.db); });
+  expect(visible()).toEqual(['Existing body','Original send']);
+  expect(host.textContent).toContain(f.model.t.peek()('composer.pending.waiting'));
+  const saved: HistoryItem = {node_id:'saved',kind:'user',selection:{ordinal:1},items:[{kind:'text',item_identity:'saved-body',text:'Saved full body',text_complete:true}]};
+  const answer=f.db.answer.bind(f.db);
+  f.db.answer=req=>req.command==='history.window' ? {ok:true,result:{thread_id:'lead',revision:f.db.historyRevisions.lead,total:3,items:[old,saved]}} : answer(req);
+  await update();
+  expect(host.textContent).not.toContain(f.model.t.peek()('composer.pending.waiting'));
+  expect(visible()).toEqual(['Existing body','Original send']);
+  f.db.answer=answer;
+  f.db.history.lead=[old,saved];
+  await update();
+  expect(visible()).toEqual(['Existing body','Saved full body']);
+  expect(host.textContent).not.toContain(f.model.t.peek()('composer.pending.waiting'));
+ } finally { render(null,host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
 for(const withPrefix of [false,true])for(const ids of [['2'],['2','3','4','5']])it(`unrelated assistant stays canonical before own local suffix: prefix=${withPrefix} count=${ids.length}`,async()=>{
