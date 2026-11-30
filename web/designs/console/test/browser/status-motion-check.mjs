@@ -38,7 +38,7 @@ try{
     const description=footer.querySelector('[data-status-description]');
     return {running:image.hasAttribute('data-running'),dots:image.querySelectorAll('circle').length,x:rect.x,y:rect.y,width:rect.width,height:rect.height,bar:bar.height,
      text:footer.textContent,
-     descriptionFits:description && description.scrollWidth<=description.clientWidth && description.scrollHeight<=description.clientHeight,
+     descriptionClipped:description && description.scrollWidth>description.clientWidth,
      fixedFields:[...footer.querySelectorAll('span:not([data-status-description])')].every(node=>node.getBoundingClientRect().right<=bar.right && node.scrollWidth<=node.clientWidth+1)};
    })()`));
    if(state==='completed'){
@@ -51,7 +51,7 @@ try{
    assert.equal(frame.width,24);assert.equal(frame.height,24);
    if(state==='running') {
     assert(frame.bar>=40);
-    assert(frame.descriptionFits,`${width}/${theme}: clipped description`);
+    // Long descriptions intentionally truncate; the separate narrow-width witness checks strip geometry and facts.
    } else assert.equal(frame.bar,40);
    assert(frame.fixedFields,`${width}/${theme}/${state}: clipped fact`);
    if(state==='running'){
@@ -68,7 +68,7 @@ try{
    console.log(JSON.stringify({width,theme,state,reduced,distinctFrames:frames.size,footerHeight:frame.bar}));
   }
  }
- // At narrow widths the description stays readable and the facts move below it.
+ // Narrow long descriptions remain one row while both running facts stay visible.
  for(const width of [390,320]) {
   await call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:2,mobile:false});
   const longUrl=`${base}?state=running&long-run-description&theme=light&width=${width}`;
@@ -77,16 +77,16 @@ try{
     if(location.href!==${JSON.stringify(longUrl)})return;
     const bar=document.querySelector('.conversation-status');
     const description=bar?.querySelector('[data-status-description]');
-    if(!description?.textContent.includes('regression corpus'))return;
-    const facts=[...bar.querySelectorAll('.conversation-status-facts > span')];
-    const d=description.getBoundingClientRect(), b=bar.getBoundingClientRect();
-    return {count:facts.some(el=>el.textContent==='2+ tools'),elapsed:!!bar.querySelector('[data-run-elapsed]')?.textContent.trim(),fits:description.scrollWidth<=description.clientWidth && description.scrollHeight<=description.clientHeight,below:facts.every(el=>{
-      const r=el.getBoundingClientRect();return r.top>=d.bottom-1 && r.left>=b.left && r.right<=b.right && r.bottom<=b.bottom;
-    })};
+    const facts=bar?.querySelector('.conversation-status-facts');
+    if(!description?.textContent.includes('regression corpus')||!facts)return;
+    const b=bar.getBoundingClientRect(), f=facts.getBoundingClientRect();
+    return {height:b.height,count:document.body.innerText.includes('2+ tools'),elapsed:!!bar.querySelector('[data-run-elapsed]')?.textContent.trim(),factsVisible:f.width>0&&f.top>=b.top&&f.bottom<=b.bottom&&f.right<=b.right+1,clipped:description.scrollWidth>description.clientWidth};
   })()`));
-  assert(run.fits && run.below, `${width}: clipped description or facts`);
-  assert(run.count, 'tool count is visible');
-  assert(run.elapsed, 'elapsed fact is visible');
+  assert.equal(run.height,40,`${width}: running status stays one row`);
+  assert(run.count,`${width}: tool count is visible`);
+  assert(run.elapsed,`${width}: elapsed fact is visible`);
+  assert(run.factsVisible,`${width}: facts stay in the status strip`);
+  assert(run.clipped,`${width}: long description truncates instead of wrapping`);
  }
  // Send keeps its name and exposes its shortcut separately, including before a draft is typed.
  const composerUrl = `${base}?view=simple-composer&theme=light`;
