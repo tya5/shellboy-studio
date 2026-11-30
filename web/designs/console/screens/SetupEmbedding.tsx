@@ -4,6 +4,7 @@ import { Button } from "../system/components/Button";
 import { ChoiceList } from "../system/components/ChoiceList";
 import { Field } from "../system/components/Field";
 import { Notice } from "../system/components/Notice";
+import { PageHeader } from "../system/components/PageHeader";
 import { Section } from "../system/components/Section";
 import { Rich } from "./Rich";
 import { RestartAfterSetup, TestResult } from "./SetupParts";
@@ -40,10 +41,7 @@ export function SetupEmbedding({ context }: { context: DesignContext }) {
   return (
     <div class="mon">
       <div class="setup">
-        <div class="pagehead">
-          <h1>{t("setup.embed.title")}</h1>
-          <div class="muted">{t("setup.embed.intro")}</div>
-        </div>
+        <PageHeader title={t("setup.embed.title")} description={t("setup.embed.intro")} />
 
         {save.kind === "saved" ? (
           <Section title={t("setup.saved.title")} sub={<Rich text={save.change === "on" ? t("setup.embed.savedOn", { connection: save.connection, model: save.model }) : t("setup.embed.savedOff")} />}>

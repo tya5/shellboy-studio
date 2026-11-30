@@ -7,6 +7,7 @@ import { ChoiceList } from "../system/components/ChoiceList";
 import { Field } from "../system/components/Field";
 import { KeyValue } from "../system/components/KeyValue";
 import { Notice } from "../system/components/Notice";
+import { PageHeader } from "../system/components/PageHeader";
 import { Section } from "../system/components/Section";
 import { Rich } from "./Rich";
 import { SetupEmbedding } from "./SetupEmbedding";
@@ -30,10 +31,7 @@ export function Setup({ context }: { context: DesignContext }) {
   const available = model.data.capabilities.value.includes(CAPABILITY_CONNECTION_SETUP);
 
   const head = (
-    <div class="pagehead">
-      <h1>{t("setup.title")}</h1>
-      <div class="muted">{t("setup.intro")}</div>
-    </div>
+    <PageHeader title={t("setup.title")} description={t("setup.intro")} />
   );
   if (!available)
     return (
