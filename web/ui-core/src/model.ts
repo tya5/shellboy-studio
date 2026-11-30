@@ -315,7 +315,7 @@ export class AppModel {
 
   private readonly lastThread = signal<string | undefined>(undefined);
   private readonly watchedOutputs = new Map<string, { count: number; state: string | undefined; unpin: () => void }>();
-  readonly heldOwnMessage = signal<{ messageId: string; threadId: string; foreground: boolean } | undefined>(undefined);
+  readonly heldOwnMessages = signal<ReadonlyMap<string, { messageId: string; threadId: string; foreground: boolean }>>(new Map());
   private heldMessageRead = new Cancel();
   private heldMessageKey?: string;
   private readonly retainedOutputs: RetainedMap<string, { completeAt?: string }>;
@@ -578,11 +578,12 @@ export class AppModel {
       this.heldMessageKey = key;
       this.heldMessageRead.cancel();
       this.heldMessageRead = new Cancel();
-      this.heldOwnMessage.value = undefined;
+      this.heldOwnMessages.value = new Map();
       const cancel = this.heldMessageRead;
       if (!handle || connection !== "open" || this.data.owner.peek().state !== "connected" || !rows.length) return;
       const candidates = [...rows];
       void (async () => {
+        const held = new Map<string, { messageId: string; threadId: string; foreground: boolean }>();
         for (const row of candidates) {
           if (cancel.cancelled || this.handle.peek() !== handle || this.pendingOwnMessage.peek() !== pending
               || this.acceptedOwnMessages.peek() !== accepted) return;
@@ -591,10 +592,10 @@ export class AppModel {
               || this.acceptedOwnMessages.peek() !== accepted) return;
           if (out.ok && out.value.thread_id === row.threadId && out.value.delivery_status === "pending"
               && out.value.held_by?.kind === "foreground_shell") {
-            this.heldOwnMessage.value = { messageId: row.messageId!, threadId: row.threadId, foreground: true };
-            return;
+            held.set(row.messageId!, { messageId: row.messageId!, threadId: row.threadId, foreground: true });
           }
         }
+        if (!cancel.cancelled) this.heldOwnMessages.value = held;
       })();
     }));
     this.disposers.push(effect(() => {
@@ -890,8 +891,7 @@ export class AppModel {
       this.readerTick = h.historyTick.peek();
       const reader = new ConversationWindow({ read: (args, cancel) => h.readWindow(args, cancel) }, { bodyStore: this.retainedBodies, budget: this.data.retainedBudget, cache: h.readCache, scope: h.threadId });
       reader.bindCurrentThread(h);
-      reader.bindConversationInput((snapshot, replacement, retiring) => this.captureWindowConversation(reader, h, snapshot, replacement, retiring),
-        snapshot => this.applyCommittedOwnRegion(reader, h, snapshot));
+      reader.bindConversationInput((snapshot, replacement, retiring) => this.captureWindowConversation(reader, h, snapshot, replacement, retiring));
       this.longReader.value = reader;
       reader.refreshConversationInput(reader.acceptedView.peek());
     }
@@ -938,6 +938,7 @@ export class AppModel {
 
   private composeWindowDisplay(reader: ConversationWindow, handle: ThreadHandle): void {
     const snapshot = reader.acceptedView.peek();
+    this.retireOwnSendsFromSavedIdentity(handle, snapshot.rows);
     if (!reader.acceptedView.isCurrent(snapshot)) return;
     reader.refreshConversationInput(snapshot, () => this.windowConversationSource(reader, handle, snapshot).identity);
     const currentSnapshot = reader.acceptedView.peek();
@@ -1372,29 +1373,17 @@ export class AppModel {
     return [...accepted,...(pending?[pending]:[])].filter(row=>row.scope===scope);
   }
   pendingOwnIsCurrent(): boolean { return !!this.ownSendCurrent?.(); }
-  private applyCommittedOwnRegion(reader: ConversationWindow, handle: ThreadHandle, snapshot: WindowAcceptedSnapshot): void {
-    const plan = snapshot.displayPlan;
-    const current = () => this.longReader.peek() === reader && this.handle.peek() === handle
-      && reader.acceptedView.isCurrent(snapshot) && plan?.capability === reader.acceptedView.currentCapability;
-    if (!plan || !current()) return;
-    const region = plan.localRegion;
-    if (!region.retire.length || !this.ownSendCurrent?.()) return;
-    const rows = this.ownMutationRows(region.scope);
-    const sameRow = (a: PendingOwnMessage, b: PendingOwnMessage) => a.operationId === b.operationId
-      && a.threadId === b.threadId && a.scope === b.scope && a.messageId === b.messageId
-      && a.phase === b.phase && a.plainMessageSend === b.plainMessageSend;
-    if (rows.length !== region.cohort.length || rows.some((row, index) => !sameRow(row, region.cohort[index]!)) || !current()) return;
-    const retiring = new Set(region.retire.map(row => row.operationId));
+  private retireOwnSendsFromSavedIdentity(handle: ThreadHandle, rows: WindowAcceptedSnapshot["rows"]): void {
+    const ids = new Set(rows.flatMap(row => row.kind === "user" && row.provenance?.client_operation_id ? [row.provenance.client_operation_id] : []));
+    const retiring = this.ownMutationRows("history").filter(row => row.threadId === handle.threadId && row.plainMessageSend === true && row.receiptId !== undefined && ids.has(row.receiptId)).map(row => row.operationId);
+    if (!retiring.length) return;
     this.releaseOwnSends(retiring);
-    const previous = this.acceptedOwnMessages.peek();
-    const kept = previous.filter(row => !retiring.has(row.operationId));
+    const gone = new Set(retiring);
+    const accepted = this.acceptedOwnMessages.peek();
     const pending = this.pendingOwnMessage.peek();
     batch(() => {
-      if (kept.length !== previous.length) this.acceptedOwnMessages.value = kept;
-      if (pending && retiring.has(pending.operationId)) {
-        this.pendingOwnMessage.value = undefined;
-        this.sendState.value = { kind: "idle" };
-      }
+      this.acceptedOwnMessages.value = accepted.filter(row => !gone.has(row.operationId));
+      if (pending && gone.has(pending.operationId)) { this.pendingOwnMessage.value = undefined; this.sendState.value = { kind: "idle" }; }
       this.ownSendCapacityReason.value = false;
     });
   }

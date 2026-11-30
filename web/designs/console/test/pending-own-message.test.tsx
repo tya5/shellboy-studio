@@ -472,35 +472,6 @@ for (const renderMode of ['app','ordered'] as const) it(`actual own cohort diffe
   f.db.history.t=[node('a','Saved A',true),node('b','Saved B',true)];await act(paint);expect(host.querySelectorAll('[data-pending-own-message]')).toHaveLength(0);expect(host.querySelectorAll('.msg')).toHaveLength(2);expect([...host.querySelectorAll('.message-markdown')].map(x=>x.textContent?.trim())).toEqual(['Saved A','Saved B']);
  }finally{render(null,host);host.remove();f.model.dispose();f.data.stop();}
 });
-it('actual committed local region rejects stale cohort retirement and retires once after the echo',async()=>{
- const f=await fixtureModel({route:'conversation',threadId:'lead',configure(db){db.history.lead=[];db.work.lead=[];}});
- try{
-  const accept=async(text:string,id:string)=>{const sent=f.model.send(text);await flush();const call=f.t.calls('message.send').at(-1)!;f.db.answered.add(call.id);f.t.ok(call.id,{message_id:id,thread_id:'lead'});expect(await sent).toBe(true);};
-  await accept('A','a');
-  const win=f.model.longReader.value!,old=win.acceptedView.peek();
-  const node=(id:string,ordinal:number):HistoryItem=>({node_id:id,kind:'user',selection:{ordinal},items:[{kind:'text',item_identity:id,text:id,text_complete:true}],provenance:{sender:{kind:'human'},client_operation_id:receiptId(f.t,f.t.calls('message.send')[id==='a'?0:1]!)}});
-  f.db.history.lead=[node('a',0)];let newer:Promise<boolean>|undefined,reentered=false;
-  const stop=win.acceptedView.subscribe(ref=>{
-   expect(win.acceptedView.isCurrent(ref)).toBe(true);
-   if(!reentered&&ref.displayPlan!.localRegion.retire.length){
-    reentered=true;newer=f.model.send('B');
-  }});
-  win.changed();await flush();
-  const read=f.t.calls('history.window').find(call=>!f.db.answered.has(call.id))!;expect(read).toBeDefined();
-  const reply=f.db.answer(read);f.db.answered.add(read.id);if(reply.ok)f.t.ok(read.id,reply.result);else f.t.ownerError(read.id,reply.code);
-  await flush(16);stop();expect(reentered).toBe(true);
-  expect(f.model.acceptedOwnMessages.peek()).toHaveLength(0);expect(f.model.pendingOwnMessage.peek()?.text).toBe('B');
-  const call=f.t.calls('message.send').at(-1)!;f.db.answered.add(call.id);f.t.ok(call.id,{message_id:'b',thread_id:'lead'});expect(await newer).toBe(true);
-  expect(win.refreshConversationInput(old)).toBe(false);expect(f.model.acceptedOwnMessages.peek()).toHaveLength(1);
-  const before=win.acceptedView.peek(),cohort=f.model.acceptedOwnMessages.peek();
-  win.acceptedView.revoke();expect(win.refreshConversationInput(before)).toBe(false);
-  expect(win.acceptedView.peek()).toBe(before);expect(f.model.acceptedOwnMessages.peek()).toBe(cohort);
-  f.db.history.lead=[node('a',0),node('b',1)];win.changed();await settle(f.t,f.db);
-  expect(f.model.acceptedOwnMessages.peek()).toHaveLength(0);
-  const final=win.acceptedView.peek();expect(final.displayPlan?.localRegion.localRows).toHaveLength(0);
-  expect(win.refreshConversationInput(final)).toBe(true);expect(f.model.acceptedOwnMessages.peek()).toHaveLength(0);
- }finally{f.model.dispose();f.data.stop();}
-});
 
 for(const withPrefix of [false,true])for(const ids of [['2'],['2','3','4','5']])it(`unrelated assistant stays canonical before own local suffix: prefix=${withPrefix} count=${ids.length}`,async()=>{
  let revision=1;
@@ -837,6 +808,7 @@ async function witnessOwnSendPublication(scenario: 'streaming' | 'two sends' | '
    await adopt({...p, items:null, items_unavailable_reason:'response_budget', excerpt:'P deferred'});
    expect(pendingRow('P')).toBeUndefined();
    expect(f.model.acceptedOwnMessages.peek()).toEqual([]);
+   expect(f.model.longReader.peek()!.acceptedView.peek().displayPlan?.localRegion.localRows).toEqual([]);
    expect(pRow?.isConnected).toBe(false);
    return;
   }
@@ -846,7 +818,7 @@ async function witnessOwnSendPublication(scenario: 'streaming' | 'two sends' | '
   expect(rows()[pIndex]!.getAttribute('data-node')).toBe('P');
   expect(rows()[pIndex]!.getAttribute('data-item-key')).toBe(JSON.stringify(['P', JSON.stringify(['P','/content/0'])]));
   expect(rows()[pIndex]).toBe(pRow);
-  expect(f.model.longReader.peek()!.acceptedView.peek().displayPlan?.localRegion.retire).toEqual([]);
+  expect(f.model.longReader.peek()!.acceptedView.peek().displayPlan?.localRegion.localRows.map(row => row.text)).toEqual(scenario === "two sends" ? ["Q"] : []);
   if (scenario === 'two sends') {
    await adopt(saved('Q',2));
    expect(order()).toEqual(expected);

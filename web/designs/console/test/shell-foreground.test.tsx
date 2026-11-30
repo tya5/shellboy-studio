@@ -106,3 +106,25 @@ it("shows only the pending shell-wait caption from exact message.get held_by", a
     expect(f.t.calls("history.window").every(call => !("include_observation" in (call.args as object)))).toBe(true);
   } finally { f.model.dispose(); f.data.stop(); }
 });
+
+
+it("retains exact held facts for every pending own-message ID", async () => {
+  const f = await open("en", true);
+  try {
+    const base = f.db.answer.bind(f.db);
+    f.db.answer = call => call.command === "message.get"
+      ? { ok: true, result: { message_id: (call.args as {message_id?:string}).message_id ?? "", thread_id: "lead", delivery_status: "pending", held_by: { kind: "foreground_shell", execution_id: "exec-fg" } } }
+      : base(call);
+    for (const [text, id] of [["First held", "own-first"], ["Second held", "own-second"]] as const) {
+      await act(async () => {
+        const sending = f.model.send(text); await flush(8);
+        const call = f.t.calls("message.send").at(-1)!; f.db.answered.add(call.id);
+        f.t.ok(call.id, { message_id: id, thread_id: "lead", delivery_status: "accepted" });
+        await sending; await flush(8);
+      });
+    }
+    await act(async () => { f.t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false }); await settle(f.t, f.db); });
+    expect([...host!.querySelectorAll('[data-pending-own-message]')].map(row => row.textContent).filter(text => text?.includes("Waiting for the shell to finish"))).toHaveLength(2);
+    expect(f.t.calls("message.get").map(call => (call.args as {message_id?:string}).message_id ?? "")).toEqual(expect.arrayContaining(["own-first", "own-second"]));
+  } finally { f.model.dispose(); f.data.stop(); }
+});

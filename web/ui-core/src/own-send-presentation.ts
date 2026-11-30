@@ -9,12 +9,10 @@ export interface OwnSendLocalRegion {
   readonly scope: string;
   readonly cohort: readonly PendingOwnMessage[];
   readonly localRows: readonly PendingOwnMessage[];
-  readonly retire: readonly PendingOwnMessage[];
   readonly tailRows: readonly PositionedOwnSendRow[];
 }
 
 interface PlacementIndex {
-  readonly saved: ReadonlySet<string | undefined>;
   readonly positions: ReadonlyMap<string | undefined, number>;
   readonly last: number;
   readonly afterByPosition: readonly number[];
@@ -23,7 +21,6 @@ const byProjection = new WeakMap<SavedItemProjection, WeakMap<readonly HistoryIt
 function placementIndex(rows: readonly HistoryItem[], projection?: SavedItemProjection): PlacementIndex {
   const cached = projection && byProjection.get(projection)?.get(rows);
   if (cached) return cached;
-  const saved = new Set(rows.flatMap(row => row.kind === "user" ? [row.provenance?.client_operation_id] : []));
   // Only saved path membership qualifies an input boundary; ordinals are not path positions.
   const positions = new Map(rows.map((row, i) => [row.node_id, i]));
   const items = new Map(projection?.items.map(item => [item.key, item]));
@@ -42,7 +39,7 @@ function placementIndex(rows: readonly HistoryItem[], projection?: SavedItemProj
   const afterByPosition = new Array<number>(rows.length).fill(-1);
   emitted.forEach((position, index) => { if (position !== undefined) afterByPosition[position] = index; });
   for (let i = 1; i < afterByPosition.length; i++) afterByPosition[i] = Math.max(afterByPosition[i - 1]!, afterByPosition[i]!);
-  const result = { saved, positions, last, afterByPosition };
+  const result = { positions, last, afterByPosition };
   if (projection) {
     let byRows = byProjection.get(projection);
     if (!byRows) { byRows = new WeakMap(); byProjection.set(projection, byRows); }
@@ -52,10 +49,8 @@ function placementIndex(rows: readonly HistoryItem[], projection?: SavedItemProj
 }
 
 export function ownSendPresentation(scope: string, cohort: readonly PendingOwnMessage[], rows: readonly HistoryItem[], live: readonly OwnSendTailRow[], projection?: SavedItemProjection): OwnSendLocalRegion {
-  const { saved, positions, last, afterByPosition } = placementIndex(rows, projection);
-  const retire = cohort.filter(row => row.plainMessageSend === true && row.receiptId !== undefined && saved.has(row.receiptId));
-  const retiring = new Set(retire.map(row => row.operationId));
-  const localRows = cohort.filter(row => !retiring.has(row.operationId));
+  const { positions, last, afterByPosition } = placementIndex(rows, projection);
+  const localRows = cohort;
   const placed = live.flatMap(row => {
     if (row.kind !== "live") return [];
     const boundary = row.inputThroughNodeId;
@@ -70,5 +65,5 @@ export function ownSendPresentation(scope: string, cohort: readonly PendingOwnMe
     tailRows.push(...placed.filter(entry => entry.afterOwn === index).map(entry => entry.row));
   });
   return Object.freeze({ scope, cohort: Object.freeze(cohort), localRows: Object.freeze(localRows),
-    retire: Object.freeze(retire), tailRows: Object.freeze(tailRows) });
+    tailRows: Object.freeze(tailRows) });
 }
