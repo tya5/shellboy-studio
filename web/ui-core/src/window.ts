@@ -500,7 +500,7 @@ export class ConversationWindow {
     const old = prior?.ref === ref ? prior.identity : undefined;
     const retained = old && old.rows === input.identity.rows && old.revision === input.identity.revision
       && old.scope === input.identity.scope && old.current === input.identity.current && old.work.source === input.identity.work.source
-      && old.work.endedTurn === input.identity.work.endedTurn && old.work.endedTurnIds === input.identity.work.endedTurnIds
+      && old.work.endedTurnIds === input.identity.work.endedTurnIds
       ? ref.displayPlan : undefined;
     const staged=this.prepareCaptured({...ref,generation},capability,input,'bump',false,retained);
     if(!staged||!this.acceptedView.isCurrent(ref)||capability!==this.acceptedView.currentCapability)return false;
