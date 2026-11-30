@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { Operations } from "../src/operations";
 import { Link, MAX_IN_FLIGHT, MAX_OUTSTANDING } from "../src/link";
 import { FakeTransport, flush } from "./harness";
 
@@ -23,6 +24,24 @@ describe("Link", () => {
     expect(await pending.promise).toEqual({ ok: false, error: {
       kind: "unconfirmed", message: "uncertain", ...(announced ? { operationId: "core-announced" } : {}),
     } });
+  });
+
+  it.each([
+    ["operation_epoch_rolled", "storage_limit", false],
+    ["operation_epoch_stale", "operation_expired", true],
+  ] as const)("surfaces %s without replaying the mutation", async (reason, code, uncertain) => {
+    const { t, link } = setup();
+    const operations = new Operations(link, () => "unused-local-id");
+    const id = "fixture.0:submitted";
+    const pending = operations.threadCreate({}, id);
+    const call = t.calls("thread.create")[0]!;
+    expect(call.operation_id).toBe(id);
+    const details = { reason, request_may_have_been_applied: uncertain };
+    t.ownerError(call.id, code, "epoch refusal", details);
+    expect(await pending).toEqual(uncertain
+      ? { ok: false, error: { kind: "unconfirmed", message: "epoch refusal", operationId: id }, operationId: id }
+      : { ok: false, error: { kind: "owner", code, message: "epoch refusal", details }, operationId: id, ownerOperationId: expect.any(String) });
+    expect(t.calls("thread.create")).toHaveLength(1);
   });
 
   it("fails fast with not_connected when the socket is closed", async () => {
