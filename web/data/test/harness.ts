@@ -1,5 +1,5 @@
 import type { PendingReply, ThreadDetails, ClientFrame, OwnerResponse, OwnerState, ServerFrame } from "../src/protocol";
-import { exceedsNativeFrame, forwardsToOwner, NATIVE_PROTOCOL_VERSION, refuseOwnerArgs, refuseOwnerResponse } from "./owner-limits";
+import { refuseOwnerArgs } from "./owner-limits";
 import type { Transport, TransportHandlers } from "../src/transport";
 
 export type CallFrame = Extract<ClientFrame, { t: "call" }>;
@@ -42,11 +42,8 @@ export class FakeTransport implements Transport {
   }
   send(frame: ClientFrame): boolean {
     if (!this.isOpen) return false;
-    if (frame.t === "call" && forwardsToOwner(frame.command)) {
-      const { command, args, operation_id = "op" } = frame;
-      const refusal = refuseOwnerArgs(frame) ??
-        (exceedsNativeFrame({ protocol_version: NATIVE_PROTOCOL_VERSION, operation_id, command, args })
-          ? { code: "input_limit", message: "frame exceeds the byte limit" } : undefined);
+    if (frame.t === "call") {
+      const refusal = refuseOwnerArgs(frame);
       if (refusal) {
         const handlers = this.handlers;
         queueMicrotask(() => {
@@ -91,12 +88,7 @@ export class FakeTransport implements Transport {
     this.push({ t: "operation_id", id, operation_id });
   }
   ok(id: number, result: unknown): void {
-    const call = this.calls().find(call => call.id === id);
-    const response = okResponse(recordFixture(call, result));
-    const refusal = call && forwardsToOwner(call.command)
-      ? refuseOwnerResponse(call, { ...response, protocol_version: NATIVE_PROTOCOL_VERSION }) : undefined;
-    if (refusal) this.ownerError(id, refusal.code, refusal.message);
-    else this.push({ t: "result", id, response });
+    this.okRaw(id, recordFixture(this.calls().find(call => call.id === id), result));
   }
   okRaw(id: number, result: unknown): void {
     this.push({ t: "result", id, response: okResponse(result) });

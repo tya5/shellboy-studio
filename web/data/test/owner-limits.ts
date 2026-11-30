@@ -1,12 +1,7 @@
 import type { CallFrame } from "./harness";
 
-// Native request/response limits from the Core pin, not the WebSocket envelope limits.
-export const NATIVE_PROTOCOL_VERSION = 61;
-export const forwardsToOwner = (command: string) => command !== "bridge.memory" && !command.startsWith("apps.");
-export const NATIVE_FRAME_BYTES = 8 * 1024 * 1024;
 const encoder = new TextEncoder();
 const bytes = (text: string) => encoder.encode(text).length;
-export const exceedsNativeFrame = (payload: object) => bytes(JSON.stringify(payload)) > NATIVE_FRAME_BYTES;
 
 const refusal = (code: string, message: string) => ({ ok: false as const, code, message });
 const invalid = (message: string) => refusal("invalid_argument", message);
@@ -82,11 +77,4 @@ export function refuseOwnerArgs(call: CallFrame) {
     && !inRange(args.limit_bytes, 1, 65536)) {
     return invalid("limit must be in 1..=65536");
   }
-}
-
-export function refuseOwnerResponse(call: CallFrame | undefined, response: object) {
-  if (!exceedsNativeFrame(response)) return;
-  if (call?.command === "history.window" && (call.args as { include_observation?: boolean })?.include_observation)
-    return inputLimit("Selected observation exceeds the frame limit; request a smaller window");
-  return inputLimit("frame exceeds the byte limit");
 }

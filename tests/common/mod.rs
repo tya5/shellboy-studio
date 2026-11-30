@@ -1,6 +1,7 @@
 //! Test helpers: a scripted mock owner (events.wait replies come from a channel the test
 //! controls) and a bridge bound to an ephemeral loopback port.
 #![allow(dead_code)]
+use serde::Serialize;
 use serde_json::{Value, json};
 use shellboy::protocol::{
     ApiError, Command, ErrorCode, EventsWaitArgs, Origin, Request, Response, write_frame,
@@ -120,6 +121,29 @@ pub fn mock_replies(
     )
 }
 
+async fn native_frame(value: &impl Serialize) -> Result<(), ApiError> {
+    write_frame(&mut tokio::io::sink(), value).await
+}
+
+async fn native_request(
+    command: Command,
+    operation_id: Option<String>,
+    origin: Option<Origin>,
+    epoch: usize,
+) -> Result<Request, ApiError> {
+    let mut request = Request::new(
+        operation_id.unwrap_or_else(|| format!("mock-instance.{epoch}:{}", uuid::Uuid::new_v4())),
+        command,
+    );
+    request.origin = origin;
+    // Scripted event cursors are opaque test tokens. The frame boundary does not interpret them.
+    if !matches!(request.command, Command::EventsWait(_)) {
+        request.validate()?;
+    }
+    native_frame(&request).await?;
+    Ok(request)
+}
+
 impl Owner for MockOwner {
     async fn call_with_welcome(
         &self,
@@ -127,15 +151,24 @@ impl Owner for MockOwner {
         operation_id: Option<String>,
         origin: Option<Origin>,
     ) -> Result<(shellboy::ipc::Welcome, Response<Value>), ApiError> {
-        let Command::EventsWait(args) = command else {
-            let _ = (operation_id, origin);
+        let request = native_request(
+            command,
+            operation_id,
+            origin,
+            self.operation_epoch.load(Ordering::SeqCst),
+        )
+        .await?;
+        let Command::EventsWait(args) = request.command else {
             panic!("fixture Welcome requested outside events.wait");
         };
         self.event_args.lock().unwrap().push(args);
-        match self.events_rx.lock().await.recv().await {
-            Some(reply) => reply,
-            None => pending().await,
-        }
+        let (welcome, response) = match self.events_rx.lock().await.recv().await {
+            Some(reply) => reply?,
+            None => return pending().await,
+        };
+        native_frame(&welcome).await?;
+        native_frame(&response).await?;
+        Ok((welcome, response))
     }
 
     async fn call_announcing(
@@ -158,37 +191,34 @@ impl Owner for MockOwner {
             !matches!(command, Command::EventsWait(_)),
             "events.wait must use its Welcome"
         );
-        let mut request =
-            Request::new(op.unwrap_or_else(|| "mock-instance.0:fixture".into()), command);
-        request.origin = origin;
-        request.validate()?;
-        write_frame(&mut tokio::io::sink(), &request).await?;
+        let request = native_request(
+            command,
+            op,
+            origin,
+            self.operation_epoch.load(Ordering::SeqCst),
+        )
+        .await?;
         let command = request.command;
-        let observed = matches!(&command, Command::HistoryWindow(args) if args.include_observation);
         if let Command::HistoryWindow(args) = &command
-            && observed
+            && args.include_observation
             && u64::from(args.before) + u64::from(args.after) + 1 > 128
         {
-            return Err(ApiError::new(
-                ErrorCode::InputLimit,
-                "Selected observation exceeds its 128-node window bound",
-            ));
+            let response = Response::failure(
+                request.operation_id,
+                ApiError::new(
+                    ErrorCode::InputLimit,
+                    "Selected observation exceeds its 128-node window bound",
+                ),
+            );
+            native_frame(&response).await?;
+            return Ok(response);
         }
         self.other_calls.lock().unwrap().push(command.clone());
         let response = match (self.handler)(&command) {
             Some(reply) => reply?,
             None => return pending().await,
         };
-        if let Err(error) = write_frame(&mut tokio::io::sink(), &response).await {
-            return Err(if observed && error.code == ErrorCode::InputLimit {
-                ApiError::new(
-                    ErrorCode::InputLimit,
-                    "Selected observation exceeds the frame limit; request a smaller window",
-                )
-            } else {
-                error
-            });
-        }
+        native_frame(&response).await?;
         Ok(response)
     }
 }
