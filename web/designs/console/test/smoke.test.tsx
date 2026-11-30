@@ -12,7 +12,7 @@ import { WindowOwner } from "../../../ui-core/test/window-owner";
 import { fixtureCompaction, fixtureDb, fixtureModel, fixturePendingAdapter, usageItem, usagePage } from "../../../ui-core/test/fixture";
 import { ShellboyData, type ServerFrame } from "../../../data/src";
 import { connected, FakeTransport, settle, summary } from "../../../data/test/harness";
-import { AppModel, noPending, parseRoute, type AnalyticsSection, type DesignContext, type Prefs } from "../../../ui-core/src";
+import { AppModel, noPending, parseRoute, translator, type AnalyticsSection, type DesignContext, type Prefs } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
 import { App } from "../screens/App";
 import { Conversation } from "../screens/Conversation";
@@ -929,11 +929,13 @@ describe("Recorded usage (#118)", () => {
     } });
     try {
       const el = draw(r.model);
-      const details = [...el.querySelectorAll("summary")].find(control => text(control) === "Details")!;
+      const tr = translator(r.model.lang.peek());
+      const details = [...el.querySelectorAll("summary")].find(control => text(control) === tr("analytics.details"))!;
       act(() => details.click());
       const content = text(details.parentElement!);
-      expect(content).toContain("Malformed summary records skipped: 2.");
-      expect(content).not.toContain("unusable start time");
+      expect(content).toContain(tr("analytics.excludedMalformed", { n: 2 }));
+      expect(content).not.toContain(tr("analytics.excludedStarts", { n: 0 }));
+      expect(content).not.toContain(tr("analytics.excludedSummaryStarts", { n: 0 }));
     } finally { dispose(r); }
   });
   it("replaces token charts only after a complete empty period", async () => {
