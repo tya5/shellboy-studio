@@ -3,8 +3,7 @@ import type { ViewportGeometry } from "./viewportGeometry";
 
 export interface MountedViewport {
   geometry: ViewportGeometry;
-  first: number;
-  end: number;
+  reconcile: (range: readonly [number, number]) => void;
   acceptedCount: number;
   ordinals: readonly (number | undefined)[];
   spacers: readonly { from: number; to: number; node: HTMLDivElement }[];

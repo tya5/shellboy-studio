@@ -1,4 +1,4 @@
-import { useContext, useLayoutEffect, useMemo, useRef } from "preact/hooks";
+import { useContext, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { conversationViewport } from "./conversationViewport";
 import { ViewportGeometry } from "./viewportGeometry";
 import { Fragment, type ComponentChildren, type RefCallback } from 'preact';
@@ -166,6 +166,7 @@ export function ConversationItems({ items, toolSummaries = [], renderItem, rende
   }
   const acceptedCount = Math.max(items.length, ordinalByNode?.size ?? 0);
   const [first, end] = geometry && viewport ? viewport.range(geometry, top, acceptedCount) : [0, slots.length];
+  const [, invalidateRange] = useState(0);
   const activeControl = viewport?.focusedKey && document.activeElement instanceof HTMLElement
     && document.activeElement.closest<HTMLElement>("[data-viewport-key]")?.dataset.viewportKey === viewport.focusedKey
     ? document.activeElement : undefined;
@@ -174,7 +175,9 @@ export function ConversationItems({ items, toolSummaries = [], renderItem, rende
     if (activeControl?.isConnected && document.activeElement === document.body) activeControl.focus({ preventScroll: true });
     committedGeometry.current = geometry;
     if (!geometry || !viewport) return;
-    viewport.commit({ geometry, first, end, acceptedCount, ordinals, spacers });
+    viewport.commit({ geometry, acceptedCount, ordinals, spacers, reconcile: ([nextFirst, nextEnd]) => {
+      if (nextFirst !== first || nextEnd !== end) invalidateRange(value => value + 1);
+    } });
     return () => viewport.commit(undefined);
   });
   if (normalizedSequence) {
