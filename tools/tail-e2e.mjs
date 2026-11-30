@@ -172,9 +172,10 @@ try {
   }));
   const failures = [];
   try { await waitFor('Thread opened', () => evaluate(() => !!document.querySelector('#composer'))); } catch (e) { console.error(await evaluate(() => document.body.innerText.slice(0, 1600))); throw e; }
-  for (const scenario of ['idle', 'queued', 'shell', 'reconnect', 'compact', 'scroll']) {
+  for (const scenario of ['idle', 'queued', 'shell', 'reconnect', 'compact', 'scroll', 'stream']) {
     const message = `e2e ${scenario} send`;
     const answer = `e2e ${scenario} answer`;
+    const busy = scenario !== 'idle' && scenario !== 'stream';
     let trimmed;
     if (scenario === 'scroll') {
       await send('e2e scroll seed');
@@ -182,7 +183,7 @@ try {
       await reloadPage();
       await waitFor('scroll seed visible', async () => (await state()).some(row => row.text.startsWith('e2e scroll seed\n')));
     }
-    if (scenario !== 'idle') {
+    if (busy) {
       await send(`e2e ${scenario} start`);
       await waitFor(`${scenario} gate entered`, async () => (await fixture(`/entered/${scenario}`)).entered);
     }
@@ -194,7 +195,7 @@ try {
       assert.equal(reply.response?.ok, true, `${scenario}: owner must acknowledge this send`);
       assert.equal(accepted?.delivery_status, 'accepted');
       thread = admission.call.thread;
-      if (scenario !== 'idle') {
+      if (busy) {
         assert.equal(accepted?.assignment, 'existing_turn');
         assert.equal(accepted?.thread_id, admission.call.thread);
         assert(accepted?.message_id && accepted.run_id && accepted.turn_id, `${scenario}: missing exact admission IDs`);
@@ -221,6 +222,13 @@ try {
           }));
         }
         assert.deepEqual(await fixture(`/entered/${scenario}`), { entered: true, released: false });
+      } else if (scenario === 'stream') {
+        await waitFor('partial answer visible before completion', async () =>
+          (await state()).some(row => row.text === 'e2e stream' && !row.node));
+        assert.deepEqual(await fixture('/entered/stream'), { entered: true, released: false });
+        assert(!(await history()).items.some(item => ['e2e stream', answer].includes(item.excerpt)),
+          'the visible preview must not be a saved answer');
+        console.log('stream: provisional answer visible while completion held');
       }
     } finally {
       admission = undefined;

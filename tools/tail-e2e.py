@@ -17,22 +17,30 @@ spec.loader.exec_module(isolated_owner)
 
 @contextmanager
 def provider():
-    entered = {name: Event() for name in ('queued', 'shell', 'reconnect', 'compact', 'scroll')}
+    entered = {name: Event() for name in ('queued', 'shell', 'reconnect', 'compact', 'scroll', 'stream')}
     release = {name: Event() for name in entered}
     shell_called = Event()
     markers = {f'e2e {marker}': marker for marker in (
-        'idle send', 'scroll seed', *(f'{name} {stage}' for name in entered for stage in ('start', 'send'))
+        'idle send', 'scroll seed', 'stream send',
+        *(f'{name} {stage}' for name in entered if name != 'stream' for stage in ('start', 'send'))
     )}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
             pass
 
-        def send(self, body, content_type='application/json'):
+        def send(self, body, content_type='application/json', *, preview=b''):
             self.send_response(200)
             self.send_header('Content-Type', content_type)
-            self.send_header('Content-Length', str(len(body)))
+            self.send_header('Content-Length', str(len(preview) + len(body)))
             self.end_headers()
+            if preview:
+                self.wfile.write(preview)
+                self.wfile.flush()
+                entered['stream'].set()
+                if not release['stream'].wait(30):
+                    self.close_connection = True
+                    return
             self.wfile.write(body)
 
         def do_GET(self):
@@ -103,7 +111,15 @@ def provider():
             response = dict(type='response.completed', response=dict(id='response', status='completed', output=[output],
                 usage=dict(input_tokens=10, input_tokens_details=dict(cached_tokens=0), output_tokens=2,
                            output_tokens_details=dict(reasoning_tokens=0), total_tokens=12)))
-            self.send(f'data: {json.dumps(response)}\n\n'.encode(), 'text/event-stream')
+            def sse(event):
+                return f'data: {json.dumps(event)}\n\n'.encode()
+
+            if marker == 'stream send':
+                preview = sse(dict(type='response.output_text.delta', delta='e2e stream '))
+                final_delta = sse(dict(type='response.output_text.delta', delta='answer'))
+                self.send(final_delta + sse(response), 'text/event-stream', preview=preview)
+            else:
+                self.send(sse(response), 'text/event-stream')
 
     with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
         origin = f'http://127.0.0.1:{server.server_port}'
