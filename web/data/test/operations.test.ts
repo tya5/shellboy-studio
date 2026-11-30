@@ -122,17 +122,6 @@ describe("Operations", () => {
     const out = await pending; expect(out.ok).toBe(true); expect(calls).toBe(0);
   });
 
-  it("message.get reads held_by for the exact message in the source Thread", async () => {
-    const { t, ops } = setup();
-    const pending = ops.messageGet("own-1", "thread-1");
-    expect(t.calls()[0]).toMatchObject({ command: "message.get", args: { message_id: "own-1", source_thread_id: "thread-1" } });
-    t.ok(t.calls()[0]!.id, { message_id: "own-1", thread_id: "thread-1", delivery_status: "pending", held_by: { kind: "foreground_shell", execution_id: "exec-1" } });
-    await expect(pending).resolves.toMatchObject({ ok: true, value: { message_id: "own-1", thread_id: "thread-1", held_by: { kind: "foreground_shell", execution_id: "exec-1" } } });
-    const mismatch = ops.messageGet("own-1", "thread-1");
-    t.ok(t.calls()[1]!.id, { message_id: "other", thread_id: "thread-1", delivery_status: "pending" });
-    await expect(mismatch).resolves.toMatchObject({ ok: false, error: { kind: "invalid_response" } });
-  });
-
   it("Core fixture refuses observed windows over 128 nodes", () => {
     const db = new FakeOwnerDb();
     db.history.thread = Array.from({ length: 200 }, (_, ordinal) => ({ node_id: `n${ordinal}`, selection: { ordinal } }));

@@ -26,7 +26,6 @@ import type {
   HistoryWindowArgs,
   HistoryWindowResult,
   MessageSendArgs,
-  MessageDetails,
   OwnMessageDetails,
   MessageAccepted,
   MessageReplied,
@@ -424,19 +423,6 @@ export const decodeMessageAccepted: Decoder<MessageAccepted> = value =>
     : { ok: false, reason: "expected MessageAccepted with nonempty message_id and thread_id" };
 // Ask is registered by the pinned Core as the same acceptance result as Send.
 
-const decodeMessageDetailsFor = (messageId: string): Decoder<MessageDetails> => value => {
-  if (!isObject(value) || value.message_id !== messageId || typeof value.thread_id !== "string" || typeof value.delivery_status !== "string")
-    return { ok: false, reason: "message.get returned details for a different message" };
-  if (value.held_by !== undefined) {
-    const hold = value.held_by;
-    if (!isObject(hold) || typeof hold.kind !== "string"
-      || (hold.kind === "foreground_shell" ? typeof hold.execution_id !== "string" || !hold.execution_id
-        : !["response_generation", "run_completion", "recovery_wait", "stopping", "previous_instance_interrupted", "terminal_before_path_admission", "uncertain_path_admission", "unknown"].includes(hold.kind)))
-      return { ok: false, reason: "message.get returned an invalid hold reason" };
-  }
-  return { ok: true, value: value as unknown as MessageDetails };
-};
-
 const decodeSendFor = (threadId: string | undefined): Decoder<MessageAccepted> => value => {
   const decoded = decodeMessageAccepted(value);
   return decoded.ok && threadId !== undefined && decoded.value.thread_id !== threadId
@@ -771,10 +757,6 @@ export class Operations {
     return this.run("thread.create", args, outcomeDecoder(decodeDetails), { operationId });
   }
   /** Sender identity (`human`, `sender_label: "web"`) is set by the bridge, not here. */
-  messageGet(messageId: string, sourceThreadId: string, read?: ReadOptions): Promise<Outcome<MessageDetails>> {
-    return this.run("message.get", { message_id: messageId, source_thread_id: sourceThreadId }, outcomeDecoder(decodeMessageDetailsFor(messageId)), undefined, read);
-  }
-
   ownMessageGet(messageId: string, threadId: string, read?: ReadOptions): Promise<Outcome<OwnMessageDetails>> {
     // source_thread_id selects the source-text result, not the detailed receipt.
     return this.run("message.get", { message_id: messageId }, outcomeDecoder(raw => {

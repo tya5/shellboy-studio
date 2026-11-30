@@ -5,9 +5,13 @@ import type { AttemptOutputLimit, HistoryItem, OwnMessageDetails } from './proto
 import { RetainedMap, retainedStringBytes, type RetainedBudget } from './retained-budget';
 
 const MAX_PUBLICATION_PASSES = 8;
-// Core generates the receipt and saved message IDs; leave headroom over UUIDs
-// and the owner instance/epoch prefix. Diagnostics are optional display context.
-const OWN_ID_UNITS = 128;
+// Core v0.19.0 (ee82d3d31): src/app.rs:549 generates the instance UUID;
+// src/control/receipt.rs:123-149 adds the decimal u64 roll and nonce UUID.
+// Studio src/ws.rs:426-439 forwards that minted ID; src/control/db.rs:2383
+// in Core creates the saved message UUID returned by message.send.
+const UUID_ASCII = 36;
+const RECEIPT_ASCII = UUID_ASCII + ".".length + "18446744073709551615".length + ":".length + UUID_ASCII;
+const asciiSlot = (length: number) => 32 + 2 * length;
 const OWN_HINT_UNITS = 512;
 const NOTICE_CONNECTION_UNITS = 256;
 const stringSlot = (units: number) => 32 + 3 * units;
@@ -52,12 +56,11 @@ export class Handoff {
 
   putOwn(row: PendingOwnMessage): boolean {
     const previous = this.own.peek().find(old => old.operationId === row.operationId);
-    if (previous?.phase === "saved" || (row.messageId?.length ?? 0) > OWN_ID_UNITS
-      || (row.receiptId?.length ?? 0) > OWN_ID_UNITS) return false;
+    if (previous?.phase === "saved") return false;
     const charge = this.ownTokens.get(row.operationId);
     const token = charge?.token ?? Symbol();
     if (!charge) {
-      const bytes = 512 + 3 * stringSlot(OWN_ID_UNITS) + stringSlot(OWN_HINT_UNITS)
+      const bytes = 512 + (2 * asciiSlot(RECEIPT_ASCII) + asciiSlot(UUID_ASCII)) + stringSlot(OWN_HINT_UNITS)
         + [row.threadId, row.scope, row.operationId, row.text].reduce((sum, value) => sum + retainedStringBytes(value), 0);
       if (!this.payloads.set(token, true, bytes)) return false;
       this.ownTokens.set(row.operationId, { token, unpin: this.payloads.pin(token) });
@@ -65,7 +68,7 @@ export class Handoff {
     const held = row.heldAtAcceptance;
     const frozen = Object.freeze(held ? { ...row, heldAtAcceptance: {
       hint: held.hint?.slice(0, OWN_HINT_UNITS),
-      operationId: (held.operationId?.length ?? 0) <= OWN_ID_UNITS ? held.operationId : undefined,
+      operationId: held.operationId,
     } } : row);
     this.own.value = previous ? this.own.peek().map(old => old === previous ? frozen : old) : [...this.own.peek(), frozen];
     return true;

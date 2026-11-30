@@ -687,16 +687,6 @@ export interface MessageReplied {
   [key: string]: unknown;
 }
 
-export type MessageHeldBy =
-  | { kind: "foreground_shell"; execution_id: string }
-  | { kind: "response_generation" | "run_completion" | "recovery_wait" | "stopping" | "previous_instance_interrupted" | "terminal_before_path_admission" | "uncertain_path_admission" | "unknown" };
-export interface MessageDetails {
-  message_id: string;
-  thread_id: string;
-  delivery_status: string;
-  held_by?: MessageHeldBy;
-}
-
 export interface OwnMessageDetails {
   message_id: string;
   thread_id: string;
