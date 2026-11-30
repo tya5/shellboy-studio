@@ -3,7 +3,7 @@ import '@preact/signals';
 import { signal } from '@preact/signals-core';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { fixtureModel, settle } from '../../../ui-core/test/fixture';
 import { loadPrefs } from '../../../ui-core/src/prefs';
 import { App } from '../screens/App';
@@ -127,14 +127,40 @@ it('waits for launcher facts before offering a Core retry', async () => {
     await step(() => {
       f.t.push({ t: 'hello', bridge_version: '0.0.1', desktop: true, core_management: true, owner: { state: 'unreachable' } });
       f.t.push({ t: 'launcher_state', state: { ...phase, phase: 'starting', failure: null } });
+      f.t.push({ t: 'startup_stage', stage: 'owner_lock' });
     });
     expect(button(host, 'End that process and start again')).toBeUndefined();
     f.t.sent.length = 0;
     expect(button(host, 'Retry')).toBeUndefined();
+    expect(host.textContent).toContain('owner_lock');
     expect(f.t.calls('thread.list')).toHaveLength(0);
     await step(() => f.t.push({ t: 'launcher_state', state: { ...phase, phase: 'failed', failure: { kind: 'exited_before_ready', message: 'exit status: 7' } } }));
     expect(host.textContent).toContain('exit status: 7');
+    expect(host.textContent).not.toContain('owner_lock');
     await step(() => button(host, 'Retry').click());
     expect(f.t.sent.some(frame => frame.t === 'launcher' && frame.action === 'start')).toBe(true);
   });
+});
+
+it('keeps the app usable and lets the person copy setup facts without a retry action', async () => {
+  const f = await fixtureModel({ route: 'conversation', threadId: 'lead', lang: 'en' });
+  const writeText = vi.fn(async (_text: string) => {});
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  try {
+    await mounted(f, 'app', async (host, step) => {
+      await step(() => f.t.push({ t: 'launcher_state', state: {
+        phase: 'running', instance_id: 'i1', ready_at_ms: 1, automatic_restart_available: true,
+        restarted_after: null, failure: null, setup_warning: 'fixture recipe registration failed', studio_log: '/fixture/studio.log',
+      } }));
+      expect(host.querySelector('nav')).not.toBeNull();
+      expect(host.textContent).toContain('fixture recipe registration failed');
+      expect(button(host, 'Retry setup')).toBeUndefined();
+      await step(() => button(host, 'Copy details').click());
+      const copied = writeText.mock.calls[0]?.[0];
+      expect(copied).toContain('fixture recipe registration failed');
+      expect(copied).toContain('/fixture/studio.log');
+    });
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

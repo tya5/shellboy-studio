@@ -1105,6 +1105,158 @@ impl Drop for SyntheticDir {
     }
 }
 
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn bundled_server_serves_authenticated_startup_while_core_config_init_is_held() {
+    use std::{fs, io::Write, os::unix::fs::PermissionsExt, process::Stdio};
+    let root = SyntheticDir::new();
+    let app = root.path().join("Studio.app/Contents");
+    let desktop = app.join("MacOS/shellboy-studio");
+    let core = app.join("Resources/bin/shellboy");
+    for executable in [&desktop, &core] {
+        fs::create_dir_all(executable.parent().unwrap()).unwrap();
+    }
+    fs::copy(env!("CARGO_BIN_EXE_shellboy-studio"), &desktop).unwrap();
+    let fifo = core.with_file_name("release");
+    assert!(
+        std::process::Command::new("/usr/bin/mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success()
+    );
+    // Keep the FIFO open so cleanup can release the owned fixture even on assertion failure.
+    struct Gate(fs::File);
+    impl Drop for Gate {
+        fn drop(&mut self) {
+            let _ = self.0.write_all(b"release\n");
+        }
+    }
+    let mut gate = Gate(
+        fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(fifo)
+            .unwrap(),
+    );
+    fs::write(
+        &core,
+        concat!(
+            "#!/bin/sh\n",
+            "[ \"$3 $4\" = 'config init' ] || exit 91\n",
+            "dir=${0%/*}\n",
+            ": > \"$dir/preflight-entered\"\n",
+            "read -r release < \"$dir/release\"\n",
+            "exit 7\n",
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&core, fs::Permissions::from_mode(0o700)).unwrap();
+    let settings = root
+        .path()
+        .join("Library/Application Support/shellboy-studio");
+    let mut child = tokio::process::Command::new(desktop)
+        .args(["bundle-server", "--config"])
+        .arg(root.path().join("absent.toml"))
+        .arg("--data-dir")
+        .arg(root.path().join("data"))
+        .env_clear()
+        .env("HOME", root.path())
+        .env("PATH", "/usr/bin:/bin")
+        .stdout(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    async fn http(
+        addr: std::net::SocketAddr,
+        request: Request<Body>,
+    ) -> hyper::Response<hyper::body::Incoming> {
+        let stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let (mut sender, connection) =
+            hyper::client::conn::http1::handshake(hyper_util::rt::TokioIo::new(stream))
+                .await
+                .unwrap();
+        tokio::spawn(connection);
+        sender.send_request(request).await.unwrap()
+    }
+    let origin = tokio::time::timeout(Duration::from_secs(5), async {
+        let marker = loop {
+            assert!(
+                child.try_wait().unwrap().is_none(),
+                "bundle server exited before preflight"
+            );
+            if core.with_file_name("preflight-entered").exists() {
+                let marker = fs::read(settings.join("running.json")).unwrap();
+                break serde_json::from_slice::<Value>(&marker).unwrap();
+            }
+            tokio::task::yield_now().await;
+        };
+        let addr: std::net::SocketAddr = marker["address"].as_str().unwrap().parse().unwrap();
+        assert!(addr.ip().is_loopback());
+        let origin = format!("http://{addr}");
+        let response = http(
+            addr,
+            Request::get("/healthz")
+                .header(header::HOST, addr.to_string())
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(Body::new(response.into_body()), 256)
+            .await
+            .unwrap();
+        assert_eq!(
+            body.as_ref(),
+            marker["identity"].as_str().unwrap().as_bytes()
+        );
+        (origin, addr)
+    })
+    .await
+    .expect("verified HTTP must answer while Core preflight is still held");
+    let (origin, addr) = origin;
+    let token = fs::read_to_string(settings.join("token")).unwrap();
+    let login = http(
+        addr,
+        Request::post("/auth")
+            .header(header::HOST, addr.to_string())
+            .header(header::ORIGIN, &origin)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(json!({"token": token.trim()}).to_string()))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(login.status(), StatusCode::NO_CONTENT);
+    let cookie = login.headers()[header::SET_COOKIE]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap();
+    let mut ws = connect(addr, Some(cookie), Some(&origin)).await.unwrap();
+    assert_eq!(
+        next_t(&mut ws, "hello").await["owner"]["state"],
+        "unreachable"
+    );
+    assert_eq!(
+        next_t(&mut ws, "launcher_state").await["state"]["phase"],
+        "starting"
+    );
+    gate.0.write_all(b"release\n").unwrap();
+    assert_eq!(
+        next_t(&mut ws, "launcher_state").await["state"]["failure"]["kind"],
+        "configuration"
+    );
+    put(&mut ws, json!({"t":"launcher","action":"exit"})).await;
+    assert!(
+        tokio::time::timeout(Duration::from_secs(5), child.wait())
+            .await
+            .unwrap()
+            .unwrap()
+            .success()
+    );
+}
+
 #[tokio::test]
 async fn ordinary_bridge_cannot_run_launcher_actions() {
     let (owner, _tx) = mock(list_handler);
@@ -1126,7 +1278,7 @@ async fn ordinary_bridge_cannot_run_launcher_actions() {
 #[tokio::test]
 async fn desktop_restart_follows_owner_transition_for_each_instance() {
     use shellboy_studio::{
-        launcher::{Action, Control, Phase, Request, SetupStatus, State},
+        launcher::{Action, Control, Phase, Request, State},
         server::serve,
     };
     use tokio::sync::{mpsc, watch};
@@ -1135,14 +1287,14 @@ async fn desktop_restart_follows_owner_transition_for_each_instance() {
     let addr = listener.local_addr().unwrap();
     let mut state = app_state(owner, false, addr);
     let (_diagnostic_tx, diagnostic) = watch::channel(None);
+    let (_setup_tx, setup_warning) = watch::channel(None);
     let (send, mut requests) = mpsc::channel(1);
     let (state_tx, lifecycle) = watch::channel(State {
         phase: Phase::External,
         ..State::starting()
     });
-    let setup: std::sync::Arc<shellboy_studio::launcher::Setup> = Default::default();
     std::sync::Arc::get_mut(&mut state).unwrap().launcher = Some(Control {
-        setup: setup.clone(),
+        setup_warning,
         studio_log: None,
         core_log: None,
         diagnostic,
@@ -1172,33 +1324,6 @@ async fn desktop_restart_follows_owner_transition_for_each_instance() {
             next_t(&mut ws, "error").await["error"]["code"],
             "invalid_state"
         );
-        if instance == "attached" {
-            setup.status.send_replace(Some(SetupStatus::Warning));
-            let mut frame = next_t(&mut ws, "launcher_state").await;
-            if frame["state"]["setup"].is_null() {
-                frame = next_t(&mut ws, "launcher_state").await;
-            }
-            assert_eq!(frame["state"]["setup"], "warning");
-            put(&mut ws, json!({"t":"launcher","action":"retry_setup"})).await;
-            tokio::time::timeout(Duration::from_secs(2), setup.requested.notified())
-                .await
-                .unwrap();
-            assert_eq!(
-                next_t(&mut ws, "launcher_state").await["state"]["setup"],
-                "busy"
-            );
-            put(&mut ws, json!({"t":"launcher","action":"retry_setup"})).await;
-            assert_eq!(
-                next_t(&mut ws, "error").await["error"]["code"],
-                "invalid_state"
-            );
-            assert!(matches!(
-                requests.try_recv(),
-                Err(mpsc::error::TryRecvError::Empty)
-            ));
-            setup.status.send_replace(None);
-            assert!(next_t(&mut ws, "launcher_state").await["state"]["setup"].is_null());
-        }
         if instance == "spawned" {
             state_tx.send_replace(State {
                 phase: Phase::Running,

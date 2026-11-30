@@ -121,6 +121,7 @@ pub struct Launch {
     pub data_dir: PathBuf,
     pub auth: Option<Auth>,
     pub control: Control,
+    pub setup_warning: watch::Sender<Option<String>>,
     marker: PathBuf,
     owner: ManagedOwner,
     requests: mpsc::Receiver<super::Request>,
@@ -210,6 +211,7 @@ impl Launch {
         let (send, requests) = mpsc::channel(1);
         let (state, state_rx) = watch::channel(super::State::starting());
         let (diagnostic, receiver) = watch::channel(None);
+        let (setup_warning, warning_rx) = watch::channel(None);
         let owner = ManagedOwner {
             bundled,
             config,
@@ -232,10 +234,11 @@ impl Launch {
                 requests: send,
                 state: state_rx,
                 marker: identity,
-                setup: Default::default(),
+                setup_warning: warning_rx,
                 studio_log: Some(dir.join("studio.log").display().to_string()),
                 core_log: Some(owner.log.display().to_string()),
             },
+            setup_warning,
             marker: marker_path,
             owner,
             requests,
@@ -1654,90 +1657,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn desktop_handoff_opens_verified_http_before_core_is_ready_or_a_local_report() {
-        use crate::{
-            hub::Hub,
-            owner::IpcOwner,
-            server::{ServerConfig, Shared, router},
-        };
+    async fn failed_desktop_handoff_opens_a_local_report() {
         let dir = Temp::new();
-        let auth = Auth::load_or_create(&dir.0).unwrap();
-        let token = auth.token().to_owned();
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let identity = "a".repeat(64);
         let data_dir = dir.0.join("data");
-        let current = std::process::id();
-        let marker = Marker {
-            version: 2,
-            pid: current,
-            started: platform::process_start(current).await.unwrap(),
-            address,
-            identity: identity.clone(),
-            token_file: dir.0.join("token"),
-            data_dir: data_dir.clone(),
-        };
-        fs::write(
-            dir.0.join("running.json"),
-            serde_json::to_vec(&marker).unwrap(),
-        )
-        .unwrap();
-        let running = launcher_lock(&dir.0, "running.lock").unwrap();
-        running.try_lock().unwrap();
-        let (_phase, state) = watch::channel(super::super::State::starting());
-        let mut app = Shared::new(
-            Arc::new(IpcOwner::new(data_dir.clone())),
-            Hub::new(),
-            auth,
-            ServerConfig {
-                listen: address,
-                extra_hosts: vec![],
-                data_dir: data_dir.clone(),
-                config_dir: dir.0.clone(),
-                debug: false,
-            },
-        );
-        Arc::get_mut(&mut app).unwrap().launcher = Some(Control {
-            marker: identity,
-            state: state.clone(),
-            setup: Default::default(),
-            diagnostic: watch::channel(None).1,
-            requests: mpsc::channel(1).0,
-            studio_log: None,
-            core_log: None,
-        });
-        let server = tokio::spawn(async move { axum::serve(listener, router(app)).await.unwrap() });
-        let outcome = open_or_start_with(
-            &dir.0,
-            &data_dir,
-            || panic!("verified server already exists"),
-            |url| async move {
-                let url = url::Url::parse(&url).unwrap();
-                assert_eq!(url.scheme(), "http");
-                assert_eq!(url.socket_addrs(|| None).unwrap(), [address]);
-                assert_eq!(
-                    url.fragment()
-                        .and_then(|fragment| fragment.strip_prefix("token=")),
-                    Some(token.as_str())
-                );
-                assert_eq!(state.borrow().phase, super::super::Phase::Starting);
-                Ok(())
-            },
-        )
-        .await;
-        recover_startup_with(
-            outcome,
-            Some(&dir.0),
-            &dir.0,
-            |_| async { panic!("verified HTTP must not open a file") },
-            |_| async { panic!("verified HTTP must not open a popup") },
-        )
-        .await
-        .unwrap();
-        server.abort();
-        let _ = server.await;
-        drop(running);
-
         let failure = open_or_start_with(
             &dir.0,
             &data_dir,
