@@ -97,5 +97,18 @@ enforces the production History and observation limits. Before releasing each
 work gate, the driver requires the owner acknowledgement for that exact message
 and its assignment to a running Turn. It compares the visible message sequence,
 including pending user messages and provisional assistant output, with a fresh
-reload. A correct reload does not excuse a stale live tail. This is not a
+reload. The browser matches each saved node read from Core to the message's
+branch action; translated status text is not evidence of settlement. A correct reload does not excuse a stale live tail. This is not a
 physical-device or installed-runtime test and does not change retirement behavior.
+
+The suite covers idle, running Turn, and foreground shell sends, plus three
+handoffs while an acknowledged send is still waiting:
+
+- Reconnect: close the browser transport and require a new Studio handshake in
+  the same document before the held work resumes.
+- Compaction: queue a prefix trim through the pinned Core CLI; require the
+  earlier answer to be absent from both the new model request and the selected
+  History path.
+- Scrolled away: use the keyboard to leave the latest edge, observe the saved
+  answer through the isolated Core while the reader remains away, then use
+  **Jump to the newest** before comparing with reload.

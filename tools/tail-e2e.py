@@ -17,10 +17,10 @@ spec.loader.exec_module(isolated_owner)
 
 @contextmanager
 def provider():
-    entered = {name: Event() for name in ('queued', 'shell')}
+    entered = {name: Event() for name in ('queued', 'shell', 'reconnect', 'compact', 'scroll')}
     release = {name: Event() for name in entered}
     shell_called = Event()
-    markers = ('idle send', 'queued start', 'queued send', 'shell start', 'shell send')
+    markers = ('idle send', 'scroll seed', *(f'{name} {stage}' for name in entered for stage in ('start', 'send')))
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -68,9 +68,13 @@ def provider():
             if offset < 0:
                 self.send_error(422)
                 return
-            if marker == 'queued start' and not entered['queued'].is_set():
-                entered['queued'].set()
-                if not release['queued'].wait(30):
+            if marker == 'compact send' and b'e2e idle answer' in request:
+                self.send_error(422, 'Compaction did not trim the earlier answer before the queued send ran')
+                return
+            name, stage = marker.split()
+            if name in entered and name != 'shell' and stage == 'start' and not entered[name].is_set():
+                entered[name].set()
+                if not release[name].wait(30):
                     self.send_error(504)
                     return
             if marker == 'shell start' and not shell_called.is_set():
@@ -79,6 +83,8 @@ def provider():
                               arguments=json.dumps({'command': f'curl -fsS --noproxy "*" {shlex.quote(origin + "/fixture-shell")}' }))
             else:
                 text = 'e2e ' + marker.replace(' send', ' answer').replace(' start', ' finished')
+                if marker == 'scroll seed':
+                    text += '\n\n' + '\n\n'.join(f'Scroll fixture paragraph {i}.' for i in range(45))
                 output = dict(id='message', type='message', role='assistant', status='completed',
                               content=[dict(type='output_text', text=text)])
             response = dict(type='response.completed', response=dict(id='response', status='completed', output=[output],
@@ -108,7 +114,9 @@ def main():
     with provider() as fixture, isolated_owner.isolated_pair(core, studio, fixture + '/v1', model='mock') as (_, _, url, root):
         # No live profile/API keys or proxy config: only the disposable pair and fixture URLs.
         driver = Path(__file__).with_suffix('.mjs').resolve()
-        result = subprocess.run(['node', driver, root / 'chrome', fixture, chrome], input=url, text=True, timeout=180)
+
+        result = subprocess.run(['node', driver, root / 'chrome', fixture, chrome, core, root],
+                                input=url, text=True, timeout=180)
         if result.returncode:
             raise SystemExit(result.returncode)
 
