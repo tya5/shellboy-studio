@@ -46,7 +46,7 @@ def provider():
                 return
             for name, event in entered.items():
                 if self.path == f'/entered/{name}':
-                    self.send(json.dumps({'entered': event.is_set()}).encode())
+                    self.send(json.dumps({'entered': event.is_set(), 'released': release[name].is_set()}).encode())
                     return
             self.send_error(404)
 

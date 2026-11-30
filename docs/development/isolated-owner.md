@@ -92,8 +92,10 @@ python3 tools/tail-e2e.py --core /path/to/exact/pinned/shellboy \
 ```
 
 Use Node 22 and Chrome. The witness uses fresh scratch data, config, and browser
-profile. It sends through the real composer; loopback model and shell gates
-prove the two busy sends were accepted before work resumes. It checks that the
-live tail has no pending own sends and matches a fresh reload of the saved tail.
-A correct reload does not excuse a stale live tail. This is not a physical-device
-or installed-runtime test and does not change retirement behavior.
+profile. Only the model is mocked; Studio sends through the real owner, which
+enforces the production History and observation limits. Before releasing each
+work gate, the driver requires the owner acknowledgement for that exact message
+and its assignment to a running Turn. It compares the visible message sequence,
+including pending user messages and provisional assistant output, with a fresh
+reload. A correct reload does not excuse a stale live tail. This is not a
+physical-device or installed-runtime test and does not change retirement behavior.

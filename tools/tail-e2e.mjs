@@ -41,9 +41,21 @@ try {
   await once(socket, 'open', { signal: AbortSignal.timeout(5000) });
   const pending = new Map();
   let next = 0;
+  let admission;
   socket.addEventListener('message', ({ data }) => {
     const response = JSON.parse(data);
     pending.get(response.id)?.(response);
+    if (!admission || !['Network.webSocketFrameSent', 'Network.webSocketFrameReceived'].includes(response.method)) return;
+    const { requestId, response: frame } = response.params;
+    if (frame.opcode !== 1) return;
+    const message = JSON.parse(frame.payloadData);
+    if (response.method === 'Network.webSocketFrameSent' && message.t === 'call'
+        && message.command === 'message.send' && message.args?.text === admission.text) {
+      admission.call = { requestId, id: message.id, thread: message.args.thread_id };
+    } else if (response.method === 'Network.webSocketFrameReceived' && message.t === 'result'
+        && admission.call?.requestId === requestId && admission.call.id === message.id) {
+      admission.reply = message;
+    }
   });
   async function call(method, params = {}) {
     const id = ++next;
@@ -63,15 +75,18 @@ try {
     if (response.exceptionDetails) throw new Error(response.exceptionDetails.exception?.description ?? response.exceptionDetails.text);
     return response.result.value;
   }
+  // The shared Message surface renders saved, pending, and streamed prose alike.
+  // Read what it presents in order; do not identify messages by saved-node or local phase attributes.
   const state = () => evaluate(() => {
-    const visible = element => element.getClientRects().length > 0;
-    const tail = Array.from(document.querySelectorAll('.convo [data-node]')).filter(visible).map(row => ({
-      id: row.dataset.node, text: Array.from(row.querySelectorAll('.message-markdown')).filter(visible).map(body => body.innerText),
-    }));
-    const pending = Array.from(document.querySelectorAll('.convo [data-pending-own-message]')).filter(visible).map(row => ({
-      phase: row.dataset.pendingPhase, text: row.innerText,
-    }));
-    return { tail, pending };
+    const visible = element => element.getClientRects().length > 0 && getComputedStyle(element).visibility === 'visible';
+    return Array.from(document.querySelectorAll('.convo .msg')).filter(visible).map(row => {
+      const sender = row.querySelector('.message-sender');
+      const caption = sender?.querySelector('small')?.innerText.trim();
+      const speaker = sender?.innerText.trim().split('\n')[0];
+      const text = row.querySelector('.message-markdown')?.innerText.trim() ?? '';
+      const provisional = ['Queued', 'Writing', 'Message could not be confirmed', 'Message acceptance unconfirmed'].includes(caption);
+      return { speaker, text, ...(provisional ? { caption } : {}) };
+    });
   });
   const send = async text => {
     await waitFor('composer available', () => evaluate(() => {
@@ -95,9 +110,10 @@ try {
   };
   const waitSaved = text => waitFor(`saved ${text}`, async () => {
     const view = await state();
-    return view.tail.some(row => row.text.includes(text)) && view;
+    return view.some(row => row.text === text && !row.caption) && view;
   });
   await call('Page.enable');
+  await call('Network.enable');
   await call('Page.navigate', { url: origin });
   await waitFor('new Thread control', () => evaluate(() => {
     if (!document.body.innerText.split('\n').includes('Connected')) return false;
@@ -116,13 +132,20 @@ try {
       await send(`e2e ${scenario} start`);
       await waitFor(`${scenario} gate entered`, async () => (await fixture(`/entered/${scenario}`)).entered);
     }
+    if (scenario !== 'idle') admission = { text: message };
     await send(message);
     if (scenario !== 'idle') {
       try {
-        await waitFor(`${scenario} send accepted while work is held`, async () => (await state()).pending.some(
-          row => row.phase !== 'sending' && row.text.includes(message),
-        ));
+        const reply = await waitFor(`${scenario} send owner reply while work is held`, () => admission.reply);
+        const accepted = reply.response?.result;
+        assert.equal(reply.response?.ok, true, `${scenario}: owner must acknowledge this send`);
+        assert.equal(accepted?.delivery_status, 'accepted');
+        assert.equal(accepted?.assignment, 'existing_turn');
+        assert.equal(accepted?.thread_id, admission.call.thread);
+        assert(accepted?.message_id && accepted.run_id && accepted.turn_id, `${scenario}: missing exact admission IDs`);
+        assert.deepEqual(await fixture(`/entered/${scenario}`), { entered: true, released: false });
       } finally {
+        admission = undefined;
         await fixture(`/release/${scenario}`, 'POST');
       }
     }
@@ -134,13 +157,13 @@ try {
     await waitFor('new document', () => evaluate(start => performance.timeOrigin !== start, leaving));
     const reload = await waitSaved(answer);
     try {
-      const expected = reload.tail.flatMap(row => row.text);
+      const expected = reload.map(row => row.text);
       assert(expected.includes(message), 'reload must contain the saved send');
       assert(expected.indexOf(message) < expected.indexOf(answer), 'saved user message must precede its answer');
-      assert.deepEqual(reload.pending, [], 'reload must not show pending rows');
+      assert(!reload.some(row => row.caption), 'reload must not show provisional messages');
       if (live) {
-        assert.deepEqual(live.pending, [], 'live tail still shows a pending row after its answer was saved');
-        assert.deepEqual(live.tail, reload.tail, 'live tail differs from fresh reload');
+        assert(!live.some(row => row.caption), 'live tail still shows a provisional message after the answer was saved');
+        assert.deepEqual(live, reload, 'visible live conversation sequence differs from fresh reload');
       }
       console.log(`${scenario}: fresh reload contains the saved send and answer${live ? '; live matches' : ''}`);
     } catch (error) { failures.push(`${scenario}: ${error.message}`); }
