@@ -348,7 +348,7 @@ export async function fixtureModel(options: { nowMs?: () => number; unreadPrefer
   options.configureData?.(data);
   const model = new AppModel({ data, unreadPreferences: options.unreadPreferences, lang: options.lang, ...(options.realPending ? {} : { pending: options.pending ?? noPending }), nowMs: options.nowMs ?? (() => NOW), offsetMinutes: () => 540 });
   if (options.route === "conversation" && options.threadId) model.applyRoute({ view: "conversation", threadId: options.threadId });
-  else if (options.route) model.applyRoute({ view: options.route, ...(options.section && { section: options.section }) });
+  else if (options.route) model.applyRoute({ view: options.route, ...(options.section && { section: options.section }), ...(options.route === "analytics" && options.threadId ? { threadId: options.threadId } : {}) });
   model.start();
   t.open();
   t.push({ t: "hello", bridge_version: "0.0.1", data_dir: "/temp/owner-a", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i1", capabilities: options.capabilities ?? ["history.window"] } } });

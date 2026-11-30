@@ -499,11 +499,7 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
 export function Analytics({ context }: { context: DesignContext }) {
   const model = context.model;
   const t = model.t.value;
-  const route = model.route.value;
-  const section = analyticsSection(route);
-  useEffect(() => {
-    model.insights.selectCompactionThread(section === "compaction" && route.threadId ? route.threadId : undefined);
-  }, [model, section, route.threadId]);
+  const section = analyticsSection(model.route.value);
   return (
     <SubView
       title={t("view.analytics")}

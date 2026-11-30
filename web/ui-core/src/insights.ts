@@ -459,10 +459,11 @@ export class Insights {
   }
 
   /** Route activation is the only input that opens period readers. */
-  activate(section: AnalyticsSection | undefined): void {
+  activate(section: AnalyticsSection | undefined, threadId?: string): void {
     this.epoch.value;
     const rolling = section === "overview" && this.sel.value.kind === "rolling";
     batch(() => {
+      this.compactionThread.value = section === "compaction" ? threadId : undefined;
       this.daily.reconcile(section === "tokens" || section === "compaction" || section === "overview");
       this.byThread.reconcile(section === "threads");
       this.compactionRead.reconcile(section === "compaction");
@@ -606,8 +607,6 @@ export class Insights {
     this.cancelBucketRead(this.bucketPanel.peek());
     this.bucketPanel.value = undefined;
   }
-
-  selectCompactionThread(threadId: string | undefined): void { this.compactionThread.value = threadId; }
 
   /** One bounded history read; cancelling also removes its source from the reader. */
   private readCompaction(threadId: string, p: Period): ReadSource<CompactionRows> {

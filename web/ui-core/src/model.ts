@@ -661,7 +661,7 @@ export class AppModel {
       batch(() => {
         if (connected) this.insights.observePeriodOwner(owner, hint);
         const section = connected && route.view === "analytics" ? analyticsSection(route) : undefined;
-        this.insights.activate(section);
+        this.insights.activate(section, route.threadId);
         if (section) this.insights.ensureAnalytics(section);
         else if (connected && route.view === "settings") this.insights.ensureSettings(settingsSection(route), this.selectedId.value);
         else this.insights.showing(undefined);
