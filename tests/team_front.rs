@@ -152,6 +152,22 @@ async fn proxy_routes_http_and_streams_and_retires_old_assignments() {
 }
 
 #[tokio::test]
+async fn invalid_route_config_rejects_startup_without_binding() {
+    let f = Fixture::new();
+    let front = f.path("front");
+    let routes = f.path("routes");
+    let config = f.path("config");
+    fs::write(&routes, "not JSON").unwrap();
+    fs::write(&config, json!({"listen_socket":front,"public_host":"studio.example.test","gateway_url":"https://gateway.example.test/","trusted_proxy":{"uid":0,"identity_header":"x-team-identity"},"owner_routes":routes}).to_string()).unwrap();
+    assert!(
+        shellboy_studio::team::serve(&config, CancellationToken::new())
+            .await
+            .is_err()
+    );
+    assert!(!front.exists());
+}
+
+#[tokio::test]
 async fn a_socket_peer_with_the_wrong_uid_is_refused_before_http() {
     let f = Fixture::new();
     let uid = unsafe { libc::geteuid() };
