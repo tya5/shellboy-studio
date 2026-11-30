@@ -28,7 +28,7 @@
 .top{box-sizing:border-box;flex:none;height:var(--size-header);min-height:var(--size-header);display:flex;align-items:center;gap:var(--space-12);padding:var(--space-8) var(--space-16);border-bottom:1px solid var(--line);background:var(--panel)}
 .crumb{min-width:0;display:flex;gap:var(--space-8);color:var(--muted);font:var(--type-label);white-space:nowrap}
 .crumb b{color:var(--fg);font-weight:600;overflow:hidden;text-overflow:ellipsis}
-.alerts{display:flex;flex-direction:column;gap:var(--space-8);padding:var(--space-8) var(--space-16)}
+.alerts{display:flex;flex-direction:column;gap:var(--space-8);padding:var(--space-8) var(--space-24)}
 .alerts:empty{display:none}
 
 .view{flex:1;min-height:0;display:flex}
@@ -176,6 +176,7 @@
   .phone-panel-footer .shell-toggle{min-width:var(--size-touch)}
   .top{height:calc(var(--size-header) + env(safe-area-inset-top));padding-top:calc(var(--space-8) + env(safe-area-inset-top));padding-left:max(var(--space-8),env(safe-area-inset-left));padding-right:max(var(--space-8),env(safe-area-inset-right))}
   .scroll,.mon{padding:var(--space-12)}
+  .alerts{padding-inline:var(--space-12)}
   .convo>.empty-state-root{padding:var(--space-12)}
   .scroll>.steps,.scroll>.strip,.scroll>.scroll-mark{margin-left:0}
   .dock{padding:0 var(--space-12) var(--space-12)}

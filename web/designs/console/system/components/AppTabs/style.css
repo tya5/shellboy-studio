@@ -2,23 +2,15 @@
 .apptabs-all{display:flex;align-items:center;padding:0 var(--space-12) 0 var(--space-24);border-right:1px solid var(--line);color:var(--fg);font:var(--type-label);text-decoration:none;white-space:nowrap}
 .apptabs-all[aria-current=page]{color:var(--accent)}
 .apptabs-scroll{display:flex;min-width:0;overflow-x:auto}
-.apptab-group{display:flex;align-items:stretch;flex:none}
-.apptab{display:flex;align-items:center;flex:none;max-width:var(--size-app-tab-max);border-right:1px solid var(--line);color:var(--muted);font:var(--type-label)}
+.apptab-group{display:flex;align-items:center;flex:none}
+.apptab{display:flex;align-self:stretch;align-items:center;flex:none;max-width:var(--size-app-tab-max);border-right:1px solid var(--line);color:var(--muted);font:var(--type-label)}
 .apptab:hover{background:var(--raised)}
 .apptab[aria-current=page]{background:var(--bg);color:var(--fg);box-shadow:inset 0 var(--space-2) 0 var(--accent)}
 .apptab a{display:flex;align-items:center;gap:var(--space-8);height:100%;padding:0 var(--space-12);color:inherit;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.apptab-close{display:grid;place-items:center;width:var(--size-row-action);height:var(--size-row-action);margin-right:var(--space-4);border:0;border-radius:var(--radius-s);background:transparent;color:inherit;cursor:pointer}
-.apptab-close:hover{background:var(--hover);color:var(--fg)}
-.apptab-close:focus-visible{background:var(--hover);color:var(--fg)}
-.apptab-add:hover{background:var(--hover);color:var(--fg)}
-.apptab-add:focus-visible{background:var(--hover);color:var(--fg)}
-.apptab-add{align-self:center;display:grid;place-items:center;width:var(--size-control);height:var(--size-control);border-radius:var(--radius-s);border:0;background:transparent;color:var(--muted);cursor:pointer}
 .apptab-name{display:flex;align-items:center;gap:var(--space-4);padding-right:var(--space-8)}
 .apptab-name input{width:var(--size-app-instance-name);min-width:0}
 @container app (max-width:899px){
   .apptabs{height:calc(var(--size-touch) + 2 * var(--space-8) + 1px);min-height:calc(var(--size-touch) + 2 * var(--space-8) + 1px)}
   .apptabs-all{padding-left:var(--space-12)}
   .apptab a{min-height:var(--size-touch)}
-  .apptab-add{width:var(--size-touch);height:var(--size-touch)}
-  .apptab-close{width:var(--size-touch);height:var(--size-touch);margin-right:0}
 }
