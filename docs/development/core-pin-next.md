@@ -1,6 +1,10 @@
-# Core main pin (Studio #177)
+# Core main pin (Studio #230)
 
-The previous Core development pin `3637440a95e2509ea268444ecefe1673b3c63e4a`, protocol 60, included Core #489. Studio v0.6.0 and v0.6.1 pin Core v0.19.0 at `ee82d3d31df90cdb39ea3e80c4f59b761cf84f8d` (IPC 61). `message.recipients` is not exposed by the Studio bridge.
+Studio v0.6.0 and v0.6.1 use the published Core v0.19.0 (`ee82d3d31df90cdb39ea3e80c4f59b761cf84f8d`, IPC 61). This #230 preparation branch tests Core main `b3f449a45d73e5ef84391f5557b945072be36ba7` (IPC 68); the snapshot still reports package version 0.19.0. Do not land this branch until it pins the published v0.20.0 tag revision. Then update the exact-owner verifier and fixtures to the tagged package version and rerun the exact-pair checks. This does not change the Studio v0.6.1 release pairing.
+
+The bridge explicitly denies browser `message.pending`, `run.list`, and `turn.list`; this pin opens no new browser operations. Core defaults Thread lists to creation order. Studio already requests that order for its sidebar. `shell.list` supports `execution_ids`; the existing diagnostic tests leave it unset to keep their Thread-scoped reads.
+
+The earlier Core #489 development pin was `3637440a95e2509ea268444ecefe1673b3c63e4a` (IPC 60); `message.recipients` is not exposed by the Studio bridge.
 
 | Core change | Studio adoption |
 | --- | --- |
