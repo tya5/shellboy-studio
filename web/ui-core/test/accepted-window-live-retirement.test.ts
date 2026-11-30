@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { Cancel } from "../../data/src/operations";
 import { flush } from "../../data/test/harness";
 import { createBoundWindow, rig } from "./window-owner";
 import { canonicalAttemptId } from "../../data/test/work-fixture";
@@ -395,8 +396,29 @@ async function liveCase(attempt:string){const f=await rig(2);f.w.bindCurrentThre
 
 it('missing attempt provenance preserves live identity through production commit',async()=>{const attempt=canonicalAttemptId(1),f=await liveCase(attempt);try{const before=f.handle.handoff.value[0]!;f.owner.decorate=(_i,item)=>({...item,kind:'assistant_response',provenance:{sender:{kind:'assistant'}}});f.w.changed();await f.settle();expect(f.handle.handoff.value.some(record=>record===before)).toBe(true)}finally{f.w.dispose();f.data.stop()}});
 it('different attempt preserves live identity through production commit',async()=>{const attempt=canonicalAttemptId(1),other=canonicalAttemptId(2),f=await liveCase(attempt);try{const before=f.handle.handoff.value[0]!;f.owner.decorate=(_i,item)=>({...item,kind:'assistant_response',provenance:{sender:{kind:'assistant'},attempt_id:other}});f.w.changed();await f.settle();expect(f.handle.handoff.value.some(record=>record===before)).toBe(true)}finally{f.w.dispose();f.data.stop()}});
-it('foreign current handle does not retire the old live identity',async()=>{const attempt=canonicalAttemptId(1),f=await liveCase(attempt),foreign=await rig(2);try{const before=f.handle.handoff.value[0]!;expect(f.w.bindCurrentThread(foreign.handle)).toBe(false);f.owner.decorate=(_i,item)=>({...item,kind:'assistant_response',provenance:{sender:{kind:'assistant'},attempt_id:attempt}});f.w.changed();await f.settle();expect(f.handle.handoff.value.some(record=>record===before)).toBe(true)}finally{f.w.dispose();f.data.stop();foreign.w.dispose();foreign.data.stop()}});
-it('revoke preserves live identity before a publication reply arrives',async()=>{const attempt=canonicalAttemptId(1),f=await liveCase(attempt);try{const before=f.handle.handoff.value[0]!;f.w.acceptedView.revoke();f.owner.decorate=(_i,item)=>({...item,kind:'assistant_response',provenance:{sender:{kind:'assistant'},attempt_id:attempt}});f.w.changed();await f.settle();expect(f.handle.handoff.value.some(record=>record===before)).toBe(true);expect(f.w.acceptedView.isCurrent(f.w.acceptedView.peek())).toBe(false)}finally{f.w.dispose();f.data.stop()}});
+it("retires only the reading Thread's exact attempt, not another Thread's", async () => {
+  const attempt = canonicalAttemptId(1), f = await liveCase(attempt), foreign = await liveCase(attempt);
+  try {
+    expect(f.w.bindCurrentThread(foreign.handle)).toBe(false);
+    f.owner.decorate = (_i, row) => ({ ...row, kind: "assistant_response", provenance: { attempt_id: attempt } });
+    f.w.changed();
+    await f.settle();
+    expect(f.handle.handoff.peek()[0]).toMatchObject({ attemptId: attempt, status: "saved" });
+    expect(foreign.handle.handoff.peek()[0]).toMatchObject({ attemptId: attempt, status: "streaming" });
+  } finally { f.w.dispose(); f.data.stop(); foreign.w.dispose(); foreign.data.stop(); }
+});
+
+it("consumes saved attempt evidence without reviving a revoked publication", async () => {
+  const attempt = canonicalAttemptId(1), f = await liveCase(attempt);
+  try {
+    f.w.acceptedView.revoke();
+    f.owner.decorate = (_i, row) => ({ ...row, kind: "assistant_response", provenance: { attempt_id: attempt } });
+    f.w.changed();
+    await f.settle();
+    expect(f.handle.handoff.peek()[0]).toMatchObject({ attemptId: attempt, status: "saved" });
+    expect(f.w.acceptedView.isCurrent(f.w.acceptedView.peek())).toBe(false);
+  } finally { f.w.dispose(); f.data.stop(); }
+});
 
 
 it("semantic lease cancellation rejects publication and preserves accepted ref/live identity", async () => {
@@ -486,7 +508,7 @@ it("collapses a saved tool association without leaving a matching live preview",
 });
 
 
-it("retires adopted attempts skipped by the bounded tail without dropping unconfirmed previews", async () => {
+it("retires an adopted attempt while detached without dropping unconfirmed previews", async () => {
   const f = await rig(150);
   const adopted = canonicalAttemptId(1), unconfirmed = canonicalAttemptId(2), active = canonicalAttemptId(3);
   try {
@@ -495,6 +517,10 @@ it("retires adopted attempts skipped by the bounded tail without dropping unconf
     f.owner.append(8);
     f.producer.advance(adopted);
     f.t.push({ t: "attempt_end", thread_id: "t", attempt_id: adopted, outcome: "adopted", seq: 1 });
+    expect(f.handle.handoff.peek()[0]).toMatchObject({ attemptId: adopted, status: "saved" });
+    const retained = f.handle.handoff.peek();
+    f.producer.emitLive(adopted, 0, "must not replace saved text");
+    expect(f.handle.handoff.peek()).toBe(retained);
     f.producer.advance(unconfirmed);
     f.owner.append(220);
     f.producer.advance(active);
@@ -504,55 +530,37 @@ it("retires adopted attempts skipped by the bounded tail without dropping unconf
     f.w.jumpToEnd();
     await f.settle();
     expect(f.w.acceptedView.peek().range?.last).toBe(377);
-    expect(f.handle.handoff.peek().map(record => record.attemptId)).toEqual([unconfirmed, active]);
-    expect(f.w.acceptedView.peek().displayPlan?.localRegion.tailRows.flatMap(row => row.kind === "live" ? [row.item.source.attemptId] : [])).toEqual([unconfirmed, active]);
+    expect(f.handle.handoff.peek().map(record => record.attemptId)).toEqual([adopted, unconfirmed, active]);
+    expect(f.w.acceptedView.peek().displayPlan?.localRegion.tailRows.flatMap(row => row.kind === "live" ? [row.item.source.attemptId] : [])).toEqual([adopted, unconfirmed, active]);
   } finally { f.w.dispose(); f.data.stop(); }
 });
 
 
-it("handles a detached burst beyond handoff capacity and retires only from the accepted tail", async () => {
+it("retires a saved attempt even when a newer hint rejects the read for the current plan", async () => {
   const f = await rig(150);
-  const burst = Array.from({ length: 10 }, (_, i) => canonicalAttemptId(i + 1));
-  const first = canonicalAttemptId(1), active = canonicalAttemptId(11);
-  const live = () => f.w.acceptedView.peek().displayPlan?.localRegion.tailRows.flatMap(row => row.kind === "live" ? [row.item.source.attemptId] : []);
+  const saved = canonicalAttemptId(1), unrelated = canonicalAttemptId(2);
   try {
     await f.settle();
-    f.producer.advance(first);
-    await flush();
-    f.w.changed();
-    await f.settle();
-    expect(live()).toEqual([first]);
     f.w.following.value = false;
-    for (const [index, attempt] of burst.entries()) {
-      f.owner.append(2);
-      if (index > 0) f.producer.advance(attempt);
-      f.t.push({ t: "attempt_end", thread_id: "t", attempt_id: attempt, outcome: "adopted", seq: index + 1 });
-      expect(f.handle.handoff.peek()).toHaveLength(index + 1);
-    }
-    f.owner.append(220);
-    const budget = f.data.retainedBudget;
-    budget.setLimit(budget.usage.peek().pinned);
-    f.producer.advance(active);
-    budget.setLimit(64 * 1024 * 1024);
-    const admitted = burst;
-    expect(f.handle.handoffOverflow.peek()).toBe(true);
-    expect(f.handle.handoff.peek().map(row => row.attemptId)).toEqual(admitted);
-    f.w.jumpToEnd();
-    // No owner replies yet: even on reattach, capacity must not erase the visible preview.
+    const before = f.w.acceptedView.peek();
+    f.producer.advance(saved);
+    f.producer.advance(unrelated);
+    expect(f.handle.handoff.peek().map(row => row.attemptId)).toEqual([saved, unrelated]);
+    f.owner.decorate = (i, row) => i === 0 ? { ...row, kind: "assistant_response", provenance: { attempt_id: saved } }
+      : { ...row, kind: "user", provenance: { attempt_id: unrelated } };
+    const firstCall = f.calls().length;
+    const read = f.handle.readWindow({ ordinal: 0, before: 0, after: 1 }, new Cancel());
     await flush();
-    expect(live()).toContain(first);
-    expect(f.handle.handoff.peek().map(row => row.attemptId)).toEqual(admitted);
-    await f.settle();
-    expect(f.w.acceptedView.peek().range?.first).toBeGreaterThan(169);
-    expect(live()).toEqual([]);
-    expect(f.handle.handoff.peek()).toEqual([]);
-    f.owner.append(1);
-    f.owner.decorate = (i, row) => i === 390 ? { ...row, kind: "assistant_response", provenance: { attempt_id: active } } : row;
-    f.t.push({ t: "attempt_end", thread_id: "t", attempt_id: active, outcome: "adopted", seq: 11 });
-    f.w.changed();
-    await f.settle();
-    expect(f.w.acceptedView.peek().rows.some(row => row.provenance?.attempt_id === active)).toBe(true);
-    expect(live()).toEqual([]);
-    expect(f.handle.handoff.peek()).toEqual([]);
+    const call = f.calls()[firstCall]!;
+    const reply = f.owner.answer(call);
+    if (!reply.ok) throw new Error(reply.code);
+    f.t.push({ t: "changed", thread_ids: ["t"], config_changed: false, list: false });
+    f.t.ok(call.id, reply.result);
+    expect(await read).toMatchObject({ ok: false, error: { kind: "cancelled" } });
+    expect(f.w.acceptedView.peek()).toBe(before);
+    expect(f.handle.handoff.peek().map(({ attemptId, status }) => [attemptId, status])).toEqual([[saved, "saved"], [unrelated, "streaming"]]);
+    const retained = f.handle.handoff.peek();
+    f.producer.emitLive(saved, 0, "must not replace saved text");
+    expect(f.handle.handoff.peek()).toBe(retained);
   } finally { f.w.dispose(); f.data.stop(); }
 });

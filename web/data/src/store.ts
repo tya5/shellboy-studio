@@ -104,7 +104,8 @@ export interface ThreadHandle extends Handle {
   readonly liveEpochSignal: ReadonlySignal<number>;
   captureHandoffReplacement(): readonly HandoffRecord[] | undefined;
   commitHandoffReplacement(): void;
-  releaseAcceptedHandoff(attemptId: string): void;
+  releasePlacedHandoff(attemptId: string): void;
+  subscribeSavedAttempt(listener: (attemptId: string) => void): () => void;
   /** Counts hints for this Thread's history while the owner has `history.window`; the window reader follows it. */
   readonly historyTick: ReadonlySignal<number>;
   /** One positional read. Nothing is sent for a closed or paused Thread. */
@@ -583,7 +584,8 @@ export class ShellboyData {
       liveEpochSignal: e.live.epochSignal,
       captureHandoffReplacement: () => e.live.captureReplacement(),
       commitHandoffReplacement: () => e.live.commitReplacement(),
-      releaseAcceptedHandoff: attemptId => { if (!closed && !e.closed) e.live.releaseAccepted(attemptId); },
+      releasePlacedHandoff: id => { if (!closed && !e.closed) e.live.releasePlaced(id); },
+      subscribeSavedAttempt: listener => e.live.subscribeSaved(id => { if (!closed && !e.closed) listener(id); }),
       historyTick: e.historyTick,
       readCache: this.reads,
       readWindow: async (args, cancel) => {
@@ -591,10 +593,13 @@ export class ShellboyData {
         if (!this.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW)) return Promise.resolve({ ok: false, error: { kind: "invalid_response", message: "owner does not advertise history.window" } });
         const epoch = e.live.epoch, readEpoch = this.readQualificationEpoch, hint = e.historyHint;
         const out = await this.operations.historyWindow({ thread_id: threadId, ...args }, { cancel });
-        if (hint !== e.historyHint || closed || e.closed || e.paused || cancel.cancelled || epoch !== e.live.epoch || readEpoch !== this.readQualificationEpoch || !this.canRead()) {
+        const sameOwner = () => !e.closed && readEpoch === this.readQualificationEpoch && this.canRead();
+        if (out.ok && out.value.thread_id !== threadId) return { ok: false, error: { kind: "cancelled", message: "window Thread mismatch" } };
+        // A saved attempt is an owner fact, even if a hint, viewport, or reader invalidates this cut.
+        if (out.ok && sameOwner()) e.live.observeSaved(out.value.items);
+        if (!sameOwner() || hint !== e.historyHint || closed || e.paused || cancel.cancelled || epoch !== e.live.epoch) {
           return { ok: false, error: { kind: "cancelled", message: "window owner changed" } };
         }
-        if (out.ok && out.value.thread_id !== threadId) return { ok: false, error: { kind: "cancelled", message: "window Thread mismatch" } };
         return out;
       },
       cancelReads: () => batch(() => { e.live.advanceEpoch(); e.cancel.cancel(); }),

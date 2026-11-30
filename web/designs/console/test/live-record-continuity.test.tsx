@@ -39,7 +39,7 @@ describe('visible conversation ownership across attempts', () => {
 });
 
 
-it('announces reply arrival once, then save only after accepted matching history', async () => {
+it('announces reply arrival once, then save once from the authoritative outcome without hiding the answer', async () => {
   const r = await setup();
   const id = '00000000-0000-4000-8000-000000000130';
   const region = r.host.querySelector('[data-reply-announcement]')!;
@@ -54,6 +54,14 @@ it('announces reply arrival once, then save only after accepted matching history
   expect(region.firstElementChild).toBe(announced);
   await r.pump(() => r.t.push({ t: 'live_end', thread_id: 'lead' }));
   expect(region.firstElementChild).toBe(announced);
+  const end = { t: 'attempt_end' as const, thread_id: 'lead', attempt_id: id, outcome: 'adopted' as const, seq: 1 };
+  await r.pump(() => r.t.push(end));
+  expect(region.textContent?.trim()).toBe('Reply saved.');
+  expect(r.host.textContent).toContain('First second');
+  expect(r.host.textContent).not.toContain(r.model.t.value('convo.live'));
+  const saved = region.firstElementChild;
+  await r.pump(() => r.t.push(end));
+  expect(region.firstElementChild).toBe(saved);
   const rows = r.db.history.lead ?? [];
   r.db.history.lead = [...rows, { node_id: 'saved-reply', kind: 'assistant_response', selection: { ordinal: rows.length },
     provenance: { attempt_id: id, sender: { kind: 'assistant' } },
@@ -61,7 +69,5 @@ it('announces reply arrival once, then save only after accepted matching history
   await r.pump(() => r.model.longReader.peek()!.changed());
   expect(region.textContent?.trim()).toBe('Reply saved.');
   expect(region.firstElementChild).not.toBe(announced);
-  const saved = region.firstElementChild;
-  await r.pump(() => r.model.longReader.peek()!.changed());
   expect(region.firstElementChild).toBe(saved);
 });
