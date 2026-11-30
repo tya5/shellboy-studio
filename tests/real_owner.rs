@@ -1123,11 +1123,11 @@ async fn constrained_thread_lists_are_accepted_by_the_pinned_owner() {
         },
     ];
     for args in cases {
-        assert_eq!(args.order, ThreadListOrder::Updated);
         let response = owner
             .call(shellboy::protocol::Command::ThreadList(args), None, None)
             .await
             .expect("the exact pinned Core accepts a constrained membership read");
+        assert!(response.ok, "constrained Thread list refused: {response:?}");
         let value = serde_json::to_value(response).unwrap();
         if let Some(row) = value["result"]["items"]
             .as_array()
