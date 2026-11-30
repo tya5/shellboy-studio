@@ -76,14 +76,17 @@ def owner_ready(line):
     return row if isinstance(row, dict) and row.get('event') == 'ready' else None
 
 
-def pair(core, studio, check):
+@contextmanager
+def isolated_pair(core, studio, base_url="http://127.0.0.1:9/v1", model="offline"):
     with TemporaryDirectory(prefix='studio-isolated-') as scratch, ExitStack() as stack:
         root = Path(scratch).resolve(strict=True)
         env = scratch_environment(root)
         data, config, auth = (root / name for name in ('data', 'config.toml', 'studio-auth'))
         data.mkdir(mode=0o700)
-        config.write_text('default_connection = "fixture"\ndefault_model = "offline"\n'
-                          '[connections.fixture]\nbase_url = "http://127.0.0.1:9/v1"\n', encoding='utf-8')
+        config.write_text('default_connection = "fixture"\n'
+                          f'default_model = {json.dumps(model)}\n'
+                          '[connections.fixture]\n'
+                          f'base_url = {json.dumps(base_url)}\n', encoding='utf-8')
         owner, output = stack.enter_context(child([core, 'serve', '--data-dir', data, '--config', config], root, env))
         row = ready(output, owner_ready)
         if row.get('data_dir') != str(data) or not row.get('instance_id') or owner.poll() is not None:
@@ -93,17 +96,22 @@ def pair(core, studio, check):
             raise RuntimeError('scratch endpoint does not belong to the started Core')
         bridge, output = stack.enter_context(child([studio, '--listen', '127.0.0.1:0', '--data-dir', data,
                                                     '--config-dir', auth], root, env))
-        opened = ready(output, lambda line: re.fullmatch(r'open (http://127\.0\.0\.1:\d+/#token=[A-Za-z0-9_-]+)', line))
+        opened = ready(output, lambda line: re.fullmatch(r'open (http://127\.0\.0\.1:\d+/)', line))
         if owner.poll() is not None or bridge.poll() is not None:
             raise RuntimeError('scratch pair exited during startup')
+        yield owner, bridge, opened[1] + "#token=" + (auth / "token").read_text(encoding="utf-8").strip(), root
+
+
+def pair(core, studio, check):
+    with isolated_pair(core, studio) as (owner, bridge, url, _):
         if check:
             opener = build_opener(ProxyHandler({}))
-            with opener.open(opened[1].split('/#')[0] + '/healthz', timeout=10) as response:
+            with opener.open(url.split('/#')[0] + '/healthz', timeout=10) as response:
                 if response.read() != b'ok':
                     raise RuntimeError('scratch Studio returned unexpected health response')
             print('Isolated Core and Studio started; scratch health check passed.')
             return
-        print(opened[1], flush=True)
+        print(url, flush=True)
         while owner.poll() is None and bridge.poll() is None:
             time.sleep(0.25)
         raise RuntimeError('scratch pair exited; no fallback owner will be used')

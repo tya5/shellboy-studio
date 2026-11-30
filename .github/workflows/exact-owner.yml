@@ -76,6 +76,7 @@ jobs:
           OWNER_BIN="$RUNNER_TEMP/exact-owner-bin/$NAME"
           cp "$RUNNER_TEMP/exact-owner-install/bin/$NAME" "$OWNER_BIN"
       - name: Assert package version
+        id: verify-owner
         run: |
           NAME=shellboy
           if [ "$RUNNER_OS" = "Windows" ]; then NAME=shellboy.exe; fi
@@ -83,7 +84,26 @@ jobs:
           test -x "$OWNER_BIN" || test -f "$OWNER_BIN"
           "$OWNER_BIN" --version > "$RUNNER_TEMP/exact-owner-version.txt"
           python3 tools/exact-owner.py --studio . --owner "$RUNNER_TEMP/exact-owner-source" --binary-version "$RUNNER_TEMP/exact-owner-version.txt"
+      # Required on the Ubuntu member of every Checks exact-pair matrix.
+      - uses: actions/setup-node@v4
+        if: runner.os == 'Linux'
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Run exact-pair conversation tail in headless Chrome
+        if: runner.os == 'Linux'
+        env:
+          SHELLBOY_BIN: ${{ runner.temp }}/exact-owner-bin/shellboy
+        run: |
+          CHROME_BIN=$(command -v google-chrome)
+          google-chrome --version
+          npm --prefix web ci
+          npm --prefix web run build
+          cargo +"$OWNER_RUST" build --locked --bin shellboy-studio
+          python3 tools/tail-e2e.py --core "$SHELLBOY_BIN" --studio target/debug/shellboy-studio --chrome "$CHROME_BIN"
       - name: Run explicit exact-pair integration suite (temporary data and local mock)
+        if: ${{ !cancelled() && steps.verify-owner.outcome == 'success' }}
         env:
           SHELLBOY_BIN: ${{ runner.temp }}/exact-owner-bin/shellboy
         run: |

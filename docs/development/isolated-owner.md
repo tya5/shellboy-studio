@@ -76,3 +76,24 @@ individual browser writes were not replayed or attributed to particular attempts
 The later identity-checked diagnostic driver is not evidence of a real-owner
 write. Retire the historical scratch recipes in favor of the repository tool.
 This work does not inspect or repair any real owner config or database.
+
+## Exact-pair conversation tail
+
+The Ubuntu member of the existing exact-pair workflow builds the Studio frontend
+and embeds it in the server before invoking the Chrome witness. The owner binary
+is the same verified Core revision used by the existing integration suite.
+
+```sh
+npm --prefix web ci
+npm --prefix web run build
+cargo build --locked --bin shellboy-studio
+python3 tools/tail-e2e.py --core /path/to/exact/pinned/shellboy \
+  --studio target/debug/shellboy-studio --chrome /path/to/google-chrome
+```
+
+Use Node 22 and Chrome. The witness uses fresh scratch data, config, and browser
+profile. It sends through the real composer; loopback model and shell gates
+prove the two busy sends were accepted before work resumes. It checks that the
+live tail has no pending own sends and matches a fresh reload of the saved tail.
+A correct reload does not excuse a stale live tail. This is not a physical-device
+or installed-runtime test and does not change retirement behavior.
