@@ -246,7 +246,7 @@ async fn backend_maps_owner_startup_loss_and_recovery_without_rebinding() {
         fs::remove_file(stage).unwrap();
         events.send(common::unreachable_owner()).unwrap();
         await_status(&front, 502).await;
-        events.send(common::events("alice-owner", "baseline", "a1", &[], false)).unwrap();
+        events.send(common::events("alice-owner", "baseline", 1, &[], false)).unwrap();
         await_connected(&front, &backend_path).await;
         let mut upgrade = "ws://studio.example.test/ws".into_client_request().unwrap();
         upgrade.headers_mut().insert("origin", "https://studio.example.test".parse().unwrap());
@@ -267,7 +267,7 @@ async fn backend_maps_owner_startup_loss_and_recovery_without_rebinding() {
         drop(ws);
         events.send(common::unreachable_owner()).unwrap();
         await_status(&front, 502).await;
-        events.send(common::events("alice-owner-restarted", "baseline", "a2", &[], false)).unwrap();
+        events.send(common::events("alice-owner-restarted", "baseline", 2, &[], false)).unwrap();
         await_connected(&front, &backend_path).await;
         front_cancel.cancel(); front_task.await.unwrap();
         back_cancel.cancel(); back_task.await.unwrap();
