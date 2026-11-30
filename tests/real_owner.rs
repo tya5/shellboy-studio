@@ -1522,7 +1522,10 @@ async fn fresh_websocket_write_uses_the_new_epoch_on_the_same_running_owner() {
     let (send, receive) = tokio::sync::mpsc::channel(8);
     let server = LocalServer::bind(&core, send).await.unwrap();
     let serving = tokio::spawn(control.serve(receive));
-    let (addr, studio, cancel) = start(Arc::new(IpcOwner::new(data.clone())), true).await;
+    // The bridge's initial guide registration is a background ConfigSet before
+    // its Connected publication. Keep it out of the receipt-pressure window.
+    let (addr, studio, cancel) =
+        common::start_without_guide_registration(Arc::new(IpcOwner::new(data.clone())), true).await;
     let cookie = login(addr, &studio).await;
     let mut request = format!("ws://{addr}/ws").into_client_request().unwrap();
     request
