@@ -21,10 +21,12 @@ use std::{
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::UnixStream,
-    sync::{Notify, OwnedSemaphorePermit, Semaphore},
+    sync::{Mutex as AsyncMutex, Notify, OwnedSemaphorePermit, Semaphore},
     time::{Instant, sleep_until},
 };
 use tokio_util::sync::CancellationToken;
+
+use crate::team_oidc::{Oidc, Principal};
 
 const CONFIG_BYTES: u64 = 256 * 1024;
 use crate::{
@@ -34,7 +36,7 @@ use crate::{
 
 pub(crate) const STATUS_PATH: &str = "/_team/backend-status";
 
-type Routes = BTreeMap<String, Backend>;
+type Routes = BTreeMap<RouteIdentity, Backend>;
 
 #[derive(Deserialize, PartialEq, Eq, Clone)]
 #[serde(deny_unknown_fields)]
@@ -48,8 +50,9 @@ struct Backend {
 struct Config {
     listen_socket: PathBuf,
     public_host: String,
-    gateway_url: String,
-    trusted_proxy: TrustedProxy,
+    gateway_url: Option<String>,
+    trusted_proxy: Option<TrustedProxy>,
+    oidc: Option<OidcConfig>,
     owner_routes: Option<PathBuf>,
     owner_resolver: Option<Resolver>,
 }
@@ -59,6 +62,23 @@ struct Config {
 struct TrustedProxy {
     uid: u32,
     identity_header: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OidcConfig {
+    peer_uid: u32,
+    issuer: String,
+    client_id: String,
+    client_secret_env: Option<String>,
+    callback: String,
+}
+
+#[derive(Clone, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
+#[serde(untagged)]
+enum RouteIdentity {
+    Gateway(String),
+    Oidc { issuer: String, subject: String },
 }
 
 const RESOLVER_BYTES: u64 = 4096;
@@ -163,6 +183,7 @@ struct SetupLease {
     retired: CancellationToken,
     permit: OwnedSemaphorePermit,
     deadline: Option<Instant>,
+    session: Option<SessionLease>,
 }
 
 impl Admission {
@@ -185,7 +206,7 @@ impl Admission {
         true
     }
 
-    fn admit(&self, identity: &str) -> Result<SetupLease, Entry> {
+    fn admit(&self, identity: &RouteIdentity) -> Result<SetupLease, Entry> {
         let current = self
             .current
             .as_ref()
@@ -199,6 +220,7 @@ impl Admission {
             retired: current.retired.clone(),
             permit,
             deadline: None,
+            session: None,
         })
     }
 }
@@ -213,7 +235,7 @@ enum Routing {
 }
 
 impl Routing {
-    async fn admit(&self, identity: &str) -> Result<SetupLease, Entry> {
+    async fn admit(&self, identity: &RouteIdentity) -> Result<SetupLease, Entry> {
         match self {
             Self::File(admission) => admission.lock().unwrap().admit(identity),
             Self::Resolver {
@@ -227,7 +249,7 @@ impl Routing {
                     biased;
                     _ = shutdown.cancelled() => Err(Entry::ResolverUnavailable),
                     _ = sleep_until(deadline) => Err(Entry::ResolverUnavailable),
-                    result = resolver.resolve(identity) => result,
+                    result = resolver.resolve(match identity { RouteIdentity::Gateway(principal) => principal, RouteIdentity::Oidc { subject, .. } => subject }) => result,
                 };
                 let backend = match resolved {
                     Ok(backend) => backend,
@@ -241,6 +263,7 @@ impl Routing {
                     retired: shutdown.clone(),
                     permit,
                     deadline: Some(deadline),
+                    session: None,
                 })
             }
         }
@@ -249,8 +272,71 @@ impl Routing {
 
 struct Front {
     config: Config,
-    identity: HeaderName,
+    auth: Auth,
     routing: Routing,
+    cancel: CancellationToken,
+}
+
+enum Auth {
+    Gateway { identity: HeaderName, url: String },
+    Oidc(Box<OidcFront>),
+}
+
+struct OidcFront {
+    client: Oidc,
+    scopes: AsyncMutex<BTreeMap<String, SessionForwards>>,
+}
+
+impl OidcFront {
+    async fn revoke(&self, id: &str, expired: bool) {
+        let mut scopes = self.scopes.lock().await;
+        let principal = if expired {
+            self.client.expire(id).await
+        } else {
+            self.client.sign_out(id).await
+        };
+        if principal.is_some()
+            && let Some(scope) = scopes.remove(id)
+        {
+            drop(scopes);
+            scope.retire().await;
+        }
+    }
+}
+
+struct SessionForwards {
+    retired: CancellationToken,
+    permits: Arc<Semaphore>,
+}
+
+impl SessionForwards {
+    fn new(cancel: &CancellationToken) -> Self {
+        Self {
+            retired: cancel.child_token(),
+            permits: Arc::new(Semaphore::new(MAX_SESSIONS)),
+        }
+    }
+
+    async fn retire(&self) {
+        self.retired.cancel();
+        let _closed = self
+            .permits
+            .acquire_many(MAX_SESSIONS as u32)
+            .await
+            .expect("permits remain open");
+    }
+}
+
+struct SessionLease {
+    retired: CancellationToken,
+    _permit: OwnedSemaphorePermit,
+}
+
+async fn session_retired(session: Option<&SessionLease>) {
+    match session {
+        Some(session) => session.retired.cancelled().await,
+        None => std::future::pending().await,
+    }
 }
 
 async fn reload<Fut: Future<Output = Option<Routes>> + Send>(
@@ -329,18 +415,28 @@ async fn read<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, String> 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Assignment {
-    identity: String,
+    identity: RouteIdentity,
     backend: Backend,
 }
 
-async fn load_routes(path: &Path) -> Result<Routes, String> {
+async fn load_routes(path: &Path, issuer: Option<&str>) -> Result<Routes, String> {
     let assignments: Vec<Assignment> = read(path).await?;
     let mut routes = BTreeMap::new();
     let mut sockets = BTreeSet::new();
     for Assignment { identity, backend } in assignments {
         let socket = &backend.socket;
-        if !principal(&identity)
-            || !absolute_socket(socket)
+        let valid_identity = match (&identity, issuer) {
+            (RouteIdentity::Gateway(value), None) => principal(value),
+            (RouteIdentity::Oidc { issuer, subject }, Some(expected)) => {
+                issuer == expected && crate::team_oidc::valid_subject(subject)
+            }
+            _ => false,
+        };
+        if !valid_identity
+            || !socket.is_absolute()
+            || socket
+                .components()
+                .any(|p| matches!(p, std::path::Component::ParentDir))
             || !sockets.insert(socket.clone())
             || routes.insert(identity, backend).is_some()
         {
@@ -394,6 +490,7 @@ fn routes_invalidated(
 
 async fn file_routes(
     path: PathBuf,
+    issuer: Option<String>,
     cancel: CancellationToken,
 ) -> Result<
     (
@@ -431,7 +528,7 @@ async fn file_routes(
         .watch(&parent, RecursiveMode::NonRecursive)
         .map_err(|e| e.to_string())?;
     let initial_revision = admission.lock().unwrap().revision;
-    let routes = load_routes(&path).await?;
+    let routes = load_routes(&path, issuer.as_deref()).await?;
     admission
         .lock()
         .unwrap()
@@ -442,7 +539,7 @@ async fn file_routes(
             tokio::select! {
                 _ = cancel.cancelled() => break,
                 _ = changed.notified() => {
-                    reload(&refresh, &cancel, || async { load_routes(&path).await.ok() }).await;
+                    reload(&refresh, &cancel, || async { load_routes(&path, issuer.as_deref()).await.ok() }).await;
                 }
             }
         }
@@ -463,19 +560,67 @@ pub async fn serve(path: &Path, cancel: CancellationToken) -> Result<(), String>
     {
         return Err("team config requires a public host".into());
     }
-    let gateway = url::Url::parse(&config.gateway_url).map_err(|_| "invalid team gateway URL")?;
-    if gateway.scheme() != "https" || !gateway.username().is_empty() || gateway.password().is_some()
-    {
-        return Err("expected an HTTPS gateway URL without credentials".into());
-    }
-    let identity = HeaderName::from_bytes(config.trusted_proxy.identity_header.as_bytes())
-        .map_err(|_| "invalid identity header")?;
-    if !identity.as_str().starts_with("x-") || identity.as_str().starts_with("x-forwarded-") {
-        return Err("identity header must be a dedicated x- header, not x-forwarded-*".into());
-    }
+    let (auth, uid) = match (&config.trusted_proxy, &config.gateway_url, &config.oidc) {
+        (Some(proxy), Some(gateway), None) => {
+            let url = url::Url::parse(gateway).map_err(|_| "invalid team gateway URL")?;
+            if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() {
+                return Err("expected an HTTPS gateway URL without credentials".into());
+            }
+            let identity = HeaderName::from_bytes(proxy.identity_header.as_bytes())
+                .map_err(|_| "invalid identity header")?;
+            if !identity.as_str().starts_with("x-") || identity.as_str().starts_with("x-forwarded-")
+            {
+                return Err(
+                    "identity header must be a dedicated x- header, not x-forwarded-*".into(),
+                );
+            }
+            (
+                Auth::Gateway {
+                    identity,
+                    url: gateway.clone(),
+                },
+                proxy.uid,
+            )
+        }
+        (None, None, Some(oidc)) => {
+            if oidc.callback != format!("https://{}{}", config.public_host, CALLBACK_PATH) {
+                return Err(
+                    "OIDC callback must be the canonical HTTPS callback for public_host".into(),
+                );
+            }
+            let secret = oidc
+                .client_secret_env
+                .as_ref()
+                .map(|name| {
+                    if name.is_empty()
+                        || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                    {
+                        return Err("invalid OIDC client secret environment reference");
+                    }
+                    std::env::var(name).map_err(|_| "OIDC client secret is unavailable")
+                })
+                .transpose()?;
+            let client = Oidc::discover(
+                oidc.issuer.clone(),
+                oidc.client_id.clone(),
+                secret,
+                oidc.callback.clone(),
+            )
+            .await
+            .map_err(|error| format!("OIDC setup failed: {error:?}"))?;
+            (
+                Auth::Oidc(Box::new(OidcFront {
+                    client,
+                    scopes: AsyncMutex::new(BTreeMap::new()),
+                })),
+                oidc.peer_uid,
+            )
+        }
+        _ => return Err("select exactly one team identity source".into()),
+    };
     let (routing, file) = match (config.owner_routes.take(), config.owner_resolver.take()) {
         (Some(path), None) if path.is_absolute() => {
-            let (routing, watcher, task) = file_routes(path, cancel.clone()).await?;
+            let (routing, watcher, task) = file_routes(path, config.oidc.as_ref().map(|oidc| oidc.issuer.clone()), cancel.clone()).await?;
             (routing, Some((watcher, task)))
         }
         (None, Some(resolver)) if absolute_socket(&resolver.socket) => (
@@ -491,14 +636,14 @@ pub async fn serve(path: &Path, cancel: CancellationToken) -> Result<(), String>
                 .into(),
         ),
     };
-    let uid = config.trusted_proxy.uid;
     let bind = crate::team_socket::bind(&config.listen_socket, 0o660);
     let result = match bind {
         Ok((listener, _socket)) => {
             let front = Arc::new(Front {
                 config,
-                identity,
+                auth,
                 routing,
+                cancel: cancel.clone(),
             });
             let app = Router::new().fallback(handle).with_state(front);
             axum::serve(Gateway { listener, uid }, app)
@@ -557,33 +702,76 @@ async fn handle(State(front): State<Arc<Front>>, request: Request<Body>) -> Resp
         let asset = path.trim_start_matches("/assets/");
         return crate::assets::asset(axum::extract::Path(asset.to_owned())).await;
     }
-    let mut identities = headers.get_all(&front.identity).iter();
-    let identity = identities
-        .next()
-        .and_then(|v| v.to_str().ok())
-        .filter(|v| principal(v) && identities.next().is_none())
-        .map(str::to_owned);
-    let Some(identity) = identity else {
-        return entry_state(entry, Entry::SignedOut, "", &front.config.gateway_url);
+    let (identity, display, entry_link, identity_header, session_lease) = match &front.auth {
+        Auth::Gateway { identity, url } => {
+            let mut values = headers.get_all(identity).iter();
+            let Some(value) = values
+                .next()
+                .and_then(|v| v.to_str().ok())
+                .filter(|v| principal(v) && values.next().is_none())
+            else {
+                return entry_state(entry, Entry::SignedOut, "", url);
+            };
+            (
+                RouteIdentity::Gateway(value.to_owned()),
+                value.to_owned(),
+                url.as_str(),
+                Some(identity),
+                None,
+            )
+        }
+        Auth::Oidc(oidc) => {
+            if path.starts_with("/_team/") {
+                return oidc_endpoint(&front, oidc, request).await;
+            }
+            let Some(id) = cookie(headers, SESSION_COOKIE) else {
+                return entry_state(entry, Entry::SignedOut, "", LOGIN_PATH);
+            };
+            let scopes = oidc.scopes.lock().await;
+            let Some(scope) = scopes.get(id) else {
+                return entry_state(entry, Entry::SignedOut, "", LOGIN_PATH);
+            };
+            let Some(session) = oidc.client.session(id).await else {
+                return entry_state(entry, Entry::SignedOut, "", LOGIN_PATH);
+            };
+            let Ok(permit) = scope.permits.clone().try_acquire_owned() else {
+                return rejection(StatusCode::SERVICE_UNAVAILABLE, "team front is busy");
+            };
+            let Principal { issuer, subject } = session.principal;
+            (
+                RouteIdentity::Oidc {
+                    issuer,
+                    subject: subject.clone(),
+                },
+                subject,
+                LOGIN_PATH,
+                None,
+                Some(SessionLease { retired: scope.retired.clone(), _permit: permit }),
+            )
+        }
     };
     if path == "/auth-mode" && request.method() == Method::GET {
         return (
             [(header::CACHE_CONTROL, "no-store")],
-            axum::Json(serde_json::json!({"authentication_required": true})),
-        )
-            .into_response();
+            axum::Json(serde_json::json!({"authentication_required": true, "team_oidc": session_lease.is_some()})),
+        ).into_response();
     }
-    let lease = match front.routing.admit(&identity).await {
-        Ok(lease) => lease,
-        Err(state) => return entry_state(entry, state, &identity, &front.config.gateway_url),
+    let mut lease = tokio::select! {
+        biased;
+        _ = session_retired(session_lease.as_ref()) => return entry_state(entry, Entry::SignedOut, "", entry_link),
+        admitted = front.routing.admit(&identity) => match admitted {
+            Ok(lease) => lease,
+            Err(state) => return entry_state(entry, state, &display, entry_link),
+        },
     };
+    lease.session = session_lease;
     if entry {
         let status = Request::builder()
             .uri(STATUS_PATH)
             .header(header::HOST, &front.config.public_host)
             .body(Body::empty())
             .expect("valid status request");
-        let status = prepare_forward(status, &front.identity, &lease)
+        let status = prepare_forward(status, identity_header, &lease)
             .await
             .ok()
             .map(|prepared| prepared.response.status());
@@ -594,10 +782,10 @@ async fn handle(State(front): State<Arc<Front>>, request: Request<Body>) -> Resp
                 Entry::Unreachable
             };
             drop(lease);
-            return entry_state(true, state, &identity, &front.config.gateway_url);
+            return entry_state(true, state, &display, entry_link);
         }
     }
-    match prepare_forward(request, &front.identity, &lease).await {
+    match prepare_forward(request, identity_header, &lease).await {
         Ok(prepared) => {
             let mut response = prepared.start_streaming(lease);
             response
@@ -610,10 +798,168 @@ async fn handle(State(front): State<Arc<Front>>, request: Request<Body>) -> Resp
             entry_state(
                 entry,
                 Entry::Unreachable,
-                &identity,
-                &front.config.gateway_url,
+                &display,
+                entry_link,
             )
         }
+    }
+}
+
+const LOGIN_PATH: &str = "/_team/sign-in";
+const CALLBACK_PATH: &str = "/_team/callback";
+const LOGOUT_PATH: &str = "/_team/sign-out";
+const LOGIN_COOKIE: &str = "__Host-studio-login";
+const SESSION_COOKIE: &str = "__Host-studio-session";
+
+fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    let mut selected = None;
+    for header in headers.get_all(header::COOKIE) {
+        for pair in header.to_str().ok()?.split(';') {
+            if let Some((key, value)) = pair.trim().split_once('=')
+                && key == name
+            {
+                if selected.is_some()
+                    || value.len() != 43
+                    || !value
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+                {
+                    return None;
+                }
+                selected = Some(value);
+            }
+        }
+    }
+    selected
+}
+
+fn set_cookie(response: &mut Response, name: &str, value: &str, age: Option<u64>) {
+    let mut header = format!("{name}={value}; Path=/; Secure; HttpOnly; SameSite=Lax");
+    if let Some(age) = age {
+        use std::fmt::Write;
+        write!(header, "; Max-Age={age}").expect("writes to String");
+    }
+    response.headers_mut().append(
+        header::SET_COOKIE,
+        header
+            .parse()
+            .expect("fixed cookie attributes and URL-safe value"),
+    );
+}
+
+fn redirect(target: &str) -> Response {
+    (
+        StatusCode::SEE_OTHER,
+        [
+            (header::LOCATION, target),
+            (header::CACHE_CONTROL, "no-store"),
+            (header::REFERRER_POLICY, "no-referrer"),
+        ],
+        "",
+    )
+        .into_response()
+}
+
+struct Callback {
+    state: String,
+    code: String,
+}
+
+async fn oidc_endpoint(front: &Arc<Front>, oidc: &OidcFront, request: Request<Body>) -> Response {
+    match (request.uri().path(), request.method()) {
+        (LOGIN_PATH, &Method::GET) => match oidc.client.begin().await {
+            Ok(login) => {
+                let mut response = redirect(login.authorization_url.as_str());
+                set_cookie(
+                    &mut response,
+                    LOGIN_COOKIE,
+                    &login.browser_binding,
+                    Some(300),
+                );
+                response
+            }
+            Err(_) => rejection(StatusCode::SERVICE_UNAVAILABLE, "sign-in unavailable"),
+        },
+        (CALLBACK_PATH, &Method::GET) => {
+            let parsed = request
+                .uri()
+                .query()
+                .filter(|s| s.len() <= 8192)
+                .and_then(|query| {
+                    let pairs = url::form_urlencoded::parse(query.as_bytes());
+                    let mut issuer_seen = false;
+                    let mut state = None;
+                    let mut code = None;
+                    for (key, value) in pairs {
+                        match key.as_ref() {
+                            "state" if state.is_none() => state = Some(value.into_owned()),
+                            "code" if code.is_none() => code = Some(value.into_owned()),
+                            // An issuer parameter, when supplied, must be the configured issuer.
+                            "iss"
+                                if !issuer_seen
+                                    && front
+                                        .config
+                                        .oidc
+                                        .as_ref()
+                                        .is_some_and(|c| c.issuer == value) =>
+                            {
+                                issuer_seen = true;
+                            }
+                            "session_state" => (),
+                            _ => return None,
+                        }
+                    }
+                    Some(Callback {
+                        state: state?,
+                        code: code?,
+                    })
+                });
+            let result = match (parsed, cookie(request.headers(), LOGIN_COOKIE)) {
+                (Some(Callback { state, code }), Some(binding)) => {
+                    oidc.client.complete(binding, &state, code).await.ok()
+                }
+                _ => None,
+            };
+            let mut response = rejection(StatusCode::UNAUTHORIZED, "sign-in failed");
+            if let Some(id) = result
+                && let Some(session) = oidc.client.session(&id).await
+            {
+                if let Some(old) = cookie(request.headers(), SESSION_COOKIE) {
+                    oidc.revoke(old, false).await;
+                }
+                let scope = SessionForwards::new(&front.cancel);
+                let cancelled = scope.retired.clone();
+                oidc.scopes.lock().await.insert(id.clone(), scope);
+                let front = front.clone();
+                let expiring = id.clone();
+                tokio::spawn(async move {
+                    tokio::select! {
+                        _ = cancelled.cancelled() => (),
+                        _ = tokio::time::sleep_until(session.expires_at) => {
+                            if let Auth::Oidc(oidc) = &front.auth { oidc.revoke(&expiring, true).await; }
+                        }
+                    }
+                });
+                response = redirect("/");
+                set_cookie(&mut response, SESSION_COOKIE, &id, None);
+            }
+            set_cookie(&mut response, LOGIN_COOKIE, "", Some(0));
+            response
+        }
+        (LOGOUT_PATH, &Method::POST) => {
+            if let Some(id) = cookie(request.headers(), SESSION_COOKIE) {
+                oidc.revoke(id, false).await;
+            }
+            let mut response = (
+                StatusCode::NO_CONTENT,
+                [(header::CACHE_CONTROL, "no-store")],
+            )
+                .into_response();
+            set_cookie(&mut response, SESSION_COOKIE, "", Some(0));
+            set_cookie(&mut response, LOGIN_COOKIE, "", Some(0));
+            response
+        }
+        _ => rejection(StatusCode::NOT_FOUND, "not found"),
     }
 }
 
@@ -668,7 +1014,7 @@ struct PreparedForward<D> {
 impl<D: Future<Output = Result<(), hyper::Error>> + Send + 'static> PreparedForward<D> {
     fn start_streaming(self, lease: SetupLease) -> Response {
         let SetupLease {
-            retired, permit, ..
+            retired, permit, session, ..
         } = lease;
         let Self {
             mut response,
@@ -697,6 +1043,7 @@ impl<D: Future<Output = Result<(), hyper::Error>> + Send + 'static> PreparedForw
             tokio::select! {
                 biased;
                 _ = retired.cancelled() => (),
+                _ = session_retired(session.as_ref()) => (),
                 _ = async { tokio::join!(drive, tunnel); } => (),
             }
         });
@@ -708,7 +1055,7 @@ impl<D: Future<Output = Result<(), hyper::Error>> + Send + 'static> PreparedForw
 
 async fn prepare_forward(
     mut request: Request<Body>,
-    identity: &HeaderName,
+    identity: Option<&HeaderName>,
     lease: &SetupLease,
 ) -> Result<
     PreparedForward<impl Future<Output = Result<(), hyper::Error>> + Send + 'static + use<>>,
@@ -722,7 +1069,9 @@ async fn prepare_forward(
     let incoming = ws.then(|| upgrade::on(&mut request));
     strip(request.headers_mut(), ws);
     let headers = request.headers_mut();
-    headers.remove(identity);
+    if let Some(identity) = identity {
+        headers.remove(identity);
+    }
     for name in [header::AUTHORIZATION, header::COOKIE, header::FORWARDED] {
         headers.remove(name);
     }
@@ -775,6 +1124,7 @@ async fn prepare_forward(
     tokio::select! {
         biased;
         _ = lease.retired.cancelled() => Err(()),
+        _ = session_retired(lease.session.as_ref()) => Err(()),
         _ = sleep_until(until) => Err(()),
         response = connection => response,
     }
@@ -852,7 +1202,8 @@ mod tests {
                 "trusted_proxy": { "uid": uid, "identity_header": "x-team-identity" }
             }))
             .unwrap(),
-            identity: HeaderName::from_static("x-team-identity"),
+            auth: Auth::Gateway { identity: HeaderName::from_static("x-team-identity"), url: "https://gateway.example.test/".into() },
+            cancel: CancellationToken::new(),
             routing: Routing::Resolver {
                 resolver: Resolver {
                     socket: resolver,
@@ -1016,7 +1367,7 @@ mod tests {
     fn failed_watcher_cannot_admit_startup_routes() {
         let cancel = CancellationToken::new();
         let routes = Some(BTreeMap::from([(
-            "alice".into(),
+            RouteIdentity::Gateway("alice".into()),
             Backend {
                 socket: "/owner".into(),
                 uid: 0,
@@ -1032,7 +1383,7 @@ mod tests {
                 admission.invalidate(true);
             }
             admission.publish(routes.clone(), revision, &cancel);
-            assert!(admission.admit("alice").is_err());
+            assert!(admission.admit(&RouteIdentity::Gateway("alice".into())).is_err());
         }
     }
 
@@ -1040,7 +1391,7 @@ mod tests {
     async fn replacement_superseded_during_retirement_cannot_admit() {
         let routes = |socket: &str| {
             Some(BTreeMap::from([(
-                "alice".into(),
+                RouteIdentity::Gateway("alice".into()),
                 Backend {
                     socket: socket.into(),
                     uid: 0,
@@ -1057,28 +1408,31 @@ mod tests {
         } = admission
             .lock()
             .unwrap()
-            .admit("alice")
+            .admit(&RouteIdentity::Gateway("alice".into()))
             .unwrap_or_else(|_| panic!("old route should admit"));
         admission.lock().unwrap().invalidate(false);
-        assert!(admission.lock().unwrap().admit("alice").is_err());
+        assert!(admission.lock().unwrap().admit(&RouteIdentity::Gateway("alice".into())).is_err());
         tokio::join!(
             reload(&admission, &cancel, || async {
                 if admission.lock().unwrap().revision == 1 {
                     routes("/superseded")
                 } else {
-                    assert!(admission.lock().unwrap().admit("alice").is_err());
+                    assert!(admission.lock().unwrap().admit(&RouteIdentity::Gateway("alice".into())).is_err());
                     routes("/current")
                 }
             }),
             async {
                 retired.cancelled().await;
                 admission.lock().unwrap().invalidate(false);
-                assert!(admission.lock().unwrap().admit("alice").is_err());
+                assert!(admission.lock().unwrap().admit(&RouteIdentity::Gateway("alice".into())).is_err());
                 drop(permit);
             }
         );
         assert!(
-            matches!(admission.lock().unwrap().admit("alice"), Ok(SetupLease { backend, .. }) if backend.socket == Path::new("/current"))
+            matches!(admission.lock().unwrap().admit(&RouteIdentity::Gateway("alice".into())), Ok(SetupLease { backend, .. }) if backend.socket == Path::new("/current"))
         );
     }
 }
+
+#[cfg(test)]
+mod oidc_tests;

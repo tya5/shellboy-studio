@@ -218,11 +218,7 @@ impl Oidc {
             .claims(&verifier, &pending.nonce)
             .map_err(|_| Error::InvalidToken)?;
         let subject = claims.subject().as_str();
-        if subject.is_empty()
-            || subject.len() > 255
-            || !subject.is_ascii()
-            || subject.bytes().any(|b| b.is_ascii_control())
-        {
+        if !valid_subject(subject) {
             return Err(Error::InvalidToken);
         }
         let exp =
@@ -281,6 +277,13 @@ impl Oidc {
             .remove(id)
             .map(|session| session.principal)
     }
+}
+
+pub(crate) fn valid_subject(subject: &str) -> bool {
+    !subject.is_empty()
+        && subject.len() <= 255
+        && subject.is_ascii()
+        && !subject.bytes().any(|b| b.is_ascii_control())
 }
 
 fn asymmetric(alg: &CoreJwsSigningAlgorithm) -> bool {
@@ -358,4 +361,4 @@ impl<'c> openidconnect::AsyncHttpClient<'c> for Http {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
