@@ -2435,7 +2435,7 @@ describe("Character status information", () => {
       db.history.lead = (db.history.lead ?? []).map(node => node.kind === "assistant_response" && node.excerpt ? {...node,items:[{item_identity:"ordinary-text",kind:"text",text:node.excerpt,text_complete:true}]} : node);
       db.work.lead = ["verify", "inspect"].map((id) => ({ kind: "shell", id, thread_id: "lead", run_id: "run-1", execution_id: id, state: "running", started_at: "2026-11-07T10:19:00Z" }));
       db.shells.lead = [
-        { execution_id: "verify", state: "running", description: "Verify query ranking", command_excerpt: "npm run check" },
+        { execution_id: "verify", state: "running", description: "Verify query ranking and compare the resulting search relevance across the entire regression corpus while the command remains active", command_excerpt: "npm run check" },
         { execution_id: "inspect", state: "running", command_excerpt: "git diff --check" },
       ];
     } });
@@ -2444,7 +2444,12 @@ describe("Character status information", () => {
       await act(async () => { await settle(t, db); });
       const status = el.querySelector(".conversation-status")!;
       expect(status.textContent).toContain("Running tools");
-      expect(status.textContent).toContain("Verify query ranking");
+      const description = status.querySelector<HTMLElement>("[data-status-description]")!;
+      expect(description.textContent).toContain("Verify query ranking and compare the resulting search relevance");
+      expect(description.tabIndex).toBe(0);
+      expect(description.closest(".tooltip-anchor")?.querySelector(".tooltip-bubble")?.textContent).toBe(description.textContent);
+      expect(status.querySelector(".conversation-status-facts")?.textContent).toContain("2+ tools");
+      expect(status.querySelector(".conversation-status-facts [data-run-elapsed]")).not.toBeNull();
       expect(status.textContent).toContain("2+ tools");
       expect(status.textContent).toContain("1m");
       expect(el.querySelector(".dock")?.contains(status)).toBe(false);
