@@ -8,7 +8,6 @@ pub enum Action {
     Start,
     Stop,
     Exit,
-    RetrySetup,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Request {
@@ -40,7 +39,7 @@ pub struct State {
     pub startup_diagnostic: Option<String>,
     pub studio_log: Option<String>,
     pub core_log: Option<String>,
-    pub setup: Option<SetupStatus>,
+    pub setup_warning: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -77,37 +76,8 @@ impl State {
             startup_diagnostic: None,
             studio_log: None,
             core_log: None,
-            setup: None,
+            setup_warning: None,
         }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SetupStatus {
-    Busy,
-    Warning,
-}
-
-#[derive(Default)]
-pub struct Setup {
-    pub status: watch::Sender<Option<SetupStatus>>,
-    pub requested: tokio::sync::Notify,
-}
-
-impl Setup {
-    pub(crate) fn retry(&self) -> bool {
-        let admitted = self.status.send_if_modified(|status| {
-            if *status != Some(SetupStatus::Warning) {
-                return false;
-            }
-            *status = Some(SetupStatus::Busy);
-            true
-        });
-        if admitted {
-            self.requested.notify_one();
-        }
-        admitted
     }
 }
 
@@ -117,7 +87,7 @@ pub struct Control {
     pub requests: mpsc::Sender<Request>,
     pub state: watch::Receiver<State>,
     pub marker: String,
-    pub setup: std::sync::Arc<Setup>,
+    pub setup_warning: watch::Receiver<Option<String>>,
     pub studio_log: Option<String>,
     pub core_log: Option<String>,
 }

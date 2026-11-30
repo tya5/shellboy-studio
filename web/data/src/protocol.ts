@@ -50,10 +50,10 @@ export interface LauncherState {
   startup_diagnostic?: string | null;
   studio_log?: string | null;
   core_log?: string | null;
-  setup?: "busy" | "warning" | null;
+  setup_warning?: string | null;
   failure: { kind: typeof launcherFailures[number]; message: string } | null;
 }
-export type LauncherAction = "start" | "stop" | "restart" | "exit" | "retry_setup";
+export type LauncherAction = "start" | "stop" | "restart" | "exit";
 
 export type ClientFrame =
   | { t: "call"; id: number; command: string; args?: unknown; operation_id?: string }
@@ -161,9 +161,8 @@ export function parseServerFrame(text: string): ParsedFrame {
         || !(state.failure === null || (isObject(state.failure)
           && launcherFailures.some(kind => isObject(state.failure) && kind === state.failure.kind)
           && typeof state.failure.message === "string"))
-        || ![state.startup_diagnostic, state.studio_log, state.core_log].every(x => x == null || typeof x === "string")
+        || ![state.startup_diagnostic, state.studio_log, state.core_log, state.setup_warning].every(x => x == null || typeof x === "string")
         || (state.startup_stage != null && !STARTUP_STAGES.some(stage => stage === state.startup_stage))
-        || (state.setup != null && state.setup !== "busy" && state.setup !== "warning")
         || typeof state.automatic_restart_available !== "boolean") return bad("bad fields");
       return { ok: true, frame: v as unknown as ServerFrame };
     }

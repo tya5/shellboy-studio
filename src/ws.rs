@@ -105,10 +105,10 @@ pub async fn session<O: Owner>(
     let management = !state.auth.is_disabled();
     let control = state.launcher.as_ref().filter(|_| management);
     let mut lifecycle = control.map(|control| control.state.clone());
-    let mut setup = control.map(|control| control.setup.status.subscribe());
+    let mut setup = control.map(|control| control.setup_warning.clone());
     let snapshot = |mut state: crate::launcher::State, setup| {
         if let Some(control) = control {
-            state.setup = setup;
+            state.setup_warning = setup;
             state.studio_log.clone_from(&control.studio_log);
             state.core_log.clone_from(&control.core_log);
         }
@@ -116,7 +116,7 @@ pub async fn session<O: Owner>(
     };
     if let Some(rx) = &mut lifecycle {
         let state = rx.borrow_and_update().clone();
-        let setup = setup.as_mut().and_then(|rx| *rx.borrow_and_update());
+        let setup = setup.as_mut().and_then(|rx| rx.borrow_and_update().clone());
         if !send(&mut socket, &snapshot(state, setup)).await {
             return;
         }
@@ -156,7 +156,7 @@ pub async fn session<O: Owner>(
                     result = rx.changed() => result.ok()?,
                     result = setup.changed() => result.ok()?,
                 }
-                Some(snapshot(rx.borrow_and_update().clone(), *setup.borrow_and_update()))
+                Some(snapshot(rx.borrow_and_update().clone(), setup.borrow_and_update().clone()))
             } => {
                 let Some(frame) = update else { break };
                 if !send(&mut socket, &frame).await { break; }
@@ -302,17 +302,7 @@ fn handle_frame<O: Owner>(
                     "launcher control requires authentication",
                 ));
             }
-            if matches!(action, crate::launcher::Action::RetrySetup) {
-                if instance_id.is_some()
-                    || !matches!(state.hub.owner_state(), OwnerState::Connected { .. })
-                    || !control.setup.retry()
-                {
-                    return Some(error_frame(
-                        "invalid_state",
-                        "Studio setup is not available to retry",
-                    ));
-                }
-            } else if matches!(action, crate::launcher::Action::Exit) {
+            if matches!(action, crate::launcher::Action::Exit) {
                 state.cancel.cancel();
             } else {
                 use crate::launcher::{Action, Phase};

@@ -236,7 +236,7 @@ async fn run_bundle_server(
         Some(launch.control.clone()),
     );
     let signals = cancel_on_signal(cancel.clone());
-    let desktop_setup = launch.control.setup.clone();
+    let setup_warning = launch.setup_warning.clone();
     let recipes = launch.bundled_recipes();
     let mut lifecycle = launch.control.state.clone();
     let setup = async {
@@ -247,27 +247,15 @@ async fn run_bundle_server(
                 if ready.is_err() { return; }
             }
         }
-        let mut first = true;
-        loop {
-            let warned = tokio::select! {
-                _ = cancel.cancelled() => return,
-                warned = desktop_sources(&state, &recipes) => warned,
-            };
-            desktop_setup
-                .status
-                .send_replace(warned.then_some(shellboy_studio::launcher::SetupStatus::Warning));
-            if first {
-                println!(
-                    "{}",
-                    startup_line(state.config.listen, false, &state.auth, false)
-                );
-                first = false;
-            }
-            tokio::select! {
-                _ = cancel.cancelled() => return,
-                _ = desktop_setup.requested.notified() => {}
-            }
-        }
+        let warning = tokio::select! {
+            _ = cancel.cancelled() => return,
+            warning = desktop_sources(&state, &recipes) => warning,
+        };
+        setup_warning.send_replace(warning);
+        println!(
+            "{}",
+            startup_line(state.config.listen, false, &state.auth, false)
+        );
     };
     let (result, (), ()) = tokio::join!(
         serve(
@@ -306,9 +294,9 @@ fn bridge_state(
 async fn desktop_sources(
     state: &shellboy_studio::server::AppState<IpcOwner>,
     recipes: &std::path::Path,
-) -> bool {
+) -> Option<String> {
     let installed = install_guides(&state.config.data_dir);
-    let mut warned = !register_guides(state, installed).await;
+    let mut failures = register_guides(state, installed).await;
     if recipes.is_dir()
         && let Err(error) = shellboy_studio::docs_source::register_recipes(
             state.owner.as_ref(),
@@ -317,36 +305,48 @@ async fn desktop_sources(
         )
         .await
     {
-        eprintln!("shellboy-studio: cannot set up the bundled recipes source: {error}");
-        warned = true;
+        setup_error(
+            &mut failures,
+            format!(
+                "Cannot register bundled recipes ({}): {error}",
+                recipes.display()
+            ),
+        );
     }
-    warned
+    (!failures.is_empty()).then(|| failures.join("\n"))
 }
 
 struct InstalledGuides {
     folder: Option<PathBuf>,
-    warned: bool,
+    failures: Vec<String>,
 }
 
 fn install_guides(data_dir: &std::path::Path) -> InstalledGuides {
+    let mut failures = Vec::new();
     let agent = install_agent_guide(data_dir);
     if let Err(error) = &agent {
-        eprintln!("shellboy-studio: cannot install the agent guide: {error}");
+        setup_error(
+            &mut failures,
+            format!("Cannot install the agent guide: {error}"),
+        );
     }
     let user = shellboy_studio::docs_source::install(data_dir, USER_GUIDE);
     if let Err(error) = &user {
-        eprintln!("shellboy-studio: cannot install the Studio user guide: {error}");
+        setup_error(
+            &mut failures,
+            format!("Cannot install the Studio user guide: {error}"),
+        );
     }
     InstalledGuides {
-        warned: agent.is_err() || user.is_err(),
+        failures,
         folder: user.ok(),
     }
 }
 
 async fn register_guides(
     state: &shellboy_studio::server::AppState<IpcOwner>,
-    installed: InstalledGuides,
-) -> bool {
+    mut installed: InstalledGuides,
+) -> Vec<String> {
     if let Some(folder) = installed.folder
         && let Err(error) = shellboy_studio::docs_source::register(
             state.owner.as_ref(),
@@ -355,10 +355,20 @@ async fn register_guides(
         )
         .await
     {
-        eprintln!("shellboy-studio: cannot set up the Studio docs source: {error}");
-        return false;
+        setup_error(
+            &mut installed.failures,
+            format!(
+                "Cannot register the Studio docs source ({}): {error}",
+                folder.display()
+            ),
+        );
     }
-    !installed.warned
+    installed.failures
+}
+
+fn setup_error(failures: &mut Vec<String>, detail: String) {
+    eprintln!("shellboy-studio: {detail}");
+    failures.push(detail);
 }
 
 fn cancel_on_signal(cancel: CancellationToken) -> tokio::task::JoinHandle<()> {
@@ -442,7 +452,7 @@ async fn run(args: Args) -> Result<(), String> {
         };
         let state = bridge_state(config, Auth::disabled(), cancel.clone(), None);
         let installed = install_guides(&state.config.data_dir);
-        register_guides(&state, installed).await;
+        let _ = register_guides(&state, installed).await;
         let signals = cancel_on_signal(cancel.clone());
         let result = shellboy_studio::server::serve_team_backend(
             &path,
@@ -485,7 +495,7 @@ async fn run(args: Args) -> Result<(), String> {
     if let Err(error) = startup_probe(state.owner.as_ref()).await {
         eprintln!("{}", owner_problem(&state.config.data_dir, &error));
     }
-    register_guides(&state, installed).await;
+    let _ = register_guides(&state, installed).await;
     let terminal = std::io::stdout().is_terminal();
     println!("{}", startup_line(addr, false, &state.auth, terminal));
     if args.debug {

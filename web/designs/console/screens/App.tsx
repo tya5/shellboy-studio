@@ -1,6 +1,6 @@
 import { useWorkSheetDialog } from "../system/components/WorkSheet";
 import { clockAge, useClockPane } from "./clock-display";
-import { StartupTroubleshooting } from "./StartupTroubleshooting";
+import { SetupWarning, StartupTroubleshooting } from "./StartupTroubleshooting";
 import { CoreBanner, CoreStatusLink } from "./CoreSettings";
 import { SidebarTree, siblingPositions } from "./SidebarTree";
 import threadListLimits from "../../../data/src/core-thread-list-limits.json";
@@ -393,10 +393,7 @@ export function App({ context }: { context: DesignContext }) {
             {conn === "authNeeded" ? <AuthPrompt context={context} /> : null}
             <CoreBanner model={model} />
             {conn === "ownerDown" && !model.data.coreManagement.value ? <Notice tone="wait">{t("banner.ownerDown")}</Notice> : null}
-            {conn === "connected" && launcher?.setup ? <Notice tone="wait">
-              {t("desktop.setup.warning")}{" "}
-              <Button disabled={launcher.setup === "busy"} onClick={() => model.data.link.launcherAction("retry_setup")}>{t("desktop.setup.retry")}</Button>
-            </Notice> : null}
+            {conn === "connected" && launcher?.setup_warning ? <SetupWarning t={t} warning={launcher.setup_warning} dataDir={model.data.dataDir.value} log={launcher.studio_log} /> : null}
             {desktopDiagnostic ? <Notice tone="wait">{desktopDiagnostic}</Notice> : null}
             {model.threadOpenError.value ? <Notice tone="wait">{model.threadOpenError.value}</Notice> : null}
             {model.actionError.value ? <Notice tone={model.actionError.value.kind === "error" ? "bad" : undefined}>{model.actionError.value.text}</Notice> : null}
