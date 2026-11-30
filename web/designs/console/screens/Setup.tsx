@@ -126,7 +126,7 @@ export function Setup({ context }: { context: DesignContext }) {
             {env.kind === "checking" ? <div class="muted">{t("setup.env.checking", { name: service.envName ?? "" })}</div> : null}
             {env.kind === "offered" ? <Notice actions={<><Button variant="primary" onClick={() => s.useEnv()}>{t("setup.env.use", { name: env.name })}</Button><Button onClick={() => s.declineEnv()}>{t("setup.env.other")}</Button></>}><Rich text={t("setup.env.found", { name: env.name })} /></Notice> : null}
             {env.kind === "using" ? <Notice actions={<Button variant="ghost" onClick={() => s.replaceKey()}>{t("setup.env.other")}</Button>}><Rich text={t("setup.env.using", { name: env.name })} /></Notice> : null}
-            {env.kind !== "offered" && env.kind !== "using" && env.kind !== "checking" ? s.keyHeld.value ? <Notice actions={<Button variant="outline" onClick={() => s.replaceKey()}>{t("setup.key.replace")}</Button>}>{t("setup.key.held")}</Notice> : <>
+            {env.kind !== "offered" && env.kind !== "using" && env.kind !== "checking" ? s.keyHeld.value ? <Notice actions={<Button variant="ghost" onClick={() => s.replaceKey()}>{t("setup.key.replace")}</Button>}>{t("setup.key.held")}</Notice> : <>
               <Field label={t("setup.key.label")} placeholder={t("setup.key.label")} type="password" help={t("setup.apiKeyNote")} autoComplete="off" spellcheck={false} value={s.keyDraft.value} onInput={(e) => s.setKeyDraft(e.currentTarget.value)} />
               {service.keyPageUrl && !saving ? <External href={service.keyPageUrl}>{t("setup.key.page")}</External> : null}
             </> : null}
