@@ -38,3 +38,6 @@ mod team_socket;
 
 #[cfg(unix)]
 pub mod team;
+
+#[cfg(unix)]
+pub mod team_oidc;
