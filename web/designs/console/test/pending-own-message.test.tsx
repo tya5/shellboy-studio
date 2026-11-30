@@ -678,6 +678,42 @@ it('accepted live preview retires after saved >16KiB body loads through the ordi
  }finally{render(null,host);host.remove();f.data.stop()}
 });
 
+it("retires an ACKed pending row on a four-message Thread and saves the streamed answer", async () => {
+ const history: HistoryItem[] = [
+  { node_id: "u1", kind: "user", selection: { ordinal: 0 }, excerpt: "First message" },
+  { node_id: "a1", kind: "assistant_response", selection: { ordinal: 1 }, items: [{ kind: "text", item_identity: "a1", text: "First answer", text_complete: true }] },
+ ];
+ const f = await fixtureModel({ capabilities: ["history.window"], route: "conversation", threadId: "t", configure(db) {
+  db.threads = { t: summary("t") }; db.details.t = details("t"); db.history.t = [...history]; db.historyRevisions.t = 1;
+  const base = db.answer.bind(db);
+  db.answer = call => call.command === "history.window" ? { ok: true, result: { thread_id: "t", revision: db.historyRevisions.t, total: db.history.t?.length ?? 0, items: db.history.t } } : base(call);
+ }});
+ const host = document.createElement("div"); document.body.append(host);
+ const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: "console", themes: [{ name: "light" }] }])), setPrefs: () => {}, designs: [], submitToken: async () => false };
+ try {
+  await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
+  await act(async () => { void f.model.send("Third message"); await flush(8); });
+  const send = f.t.calls("message.send").at(-1)!; f.db.answered.add(send.id);
+  await act(async () => { f.t.ok(send.id, { message_id: "u3", thread_id: "t", delivery_status: "accepted" }); await flush(8); });
+  expect(host.querySelector('[data-pending-own-message]')?.textContent).toContain("Third message");
+  expect(f.model.acceptedOwnMessages.peek()).toHaveLength(1);
+  await act(async () => { f.t.push({ t: "live", thread_id: "t", attempt_id: canonicalAttemptId(82), gap: false, deltas: [{ offset: 0, reasoning: false, text: "Third answer streaming" }] }); await flush(8); });
+  expect(host.textContent).toContain("Third answer streaming");
+  const receipt = receiptId(f.t, send)!;
+  f.db.history.t = [...history,
+   { node_id: "u3", kind: "user", selection: { ordinal: 2 }, items: [{ kind: "text", item_identity: JSON.stringify(["u3", "/content/0"]), text: "Third message", text_complete: true }], provenance: { sender: { kind: "human" }, client_operation_id: receipt } },
+   { node_id: "a3", kind: "assistant_response", selection: { ordinal: 3 }, items: [{ kind: "text", item_identity: "a3", text: "Third answer saved", text_complete: true }] }];
+  f.db.historyRevisions.t = 2;
+  await act(async () => { f.t.push({ t: "attempt_end", thread_id: "t", attempt_id: canonicalAttemptId(82), outcome: "adopted", seq: 1 }); f.t.push({ t: "changed", config_changed: false, thread_ids: ["t"], list: false }); await settle(f.t, f.db); });
+  expect(f.model.pendingOwnMessage.peek()).toBeUndefined();
+  expect(f.model.acceptedOwnMessages.peek()).toHaveLength(0);
+  expect(host.querySelector('[data-pending-own-message]')).toBeNull();
+  expect(host.querySelector('[data-node="u3"]')?.textContent).toContain("Third message");
+  expect(host.querySelector('[data-node="a3"]')?.textContent).toContain("Third answer saved");
+  expect(f.t.calls("history.window").every(call => !("include_observation" in (call.args as object)))).toBe(true);
+ } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
+});
+
 it("auto-loads only the newest typed prose body once", async () => {
   let rows: HistoryItem[] = [{ node_id: "new", kind: "assistant_response", selection: { ordinal: 0 }, items: [{ kind: "text", item_identity: "first", text: "Newest first", text_complete: true }, { kind: "text", item_identity: "second", text: "Newest partial", text_complete: false }] }];
   const f = await fixtureModel({ capabilities: ["history.window"], route: "conversation", threadId: "t", configure(db) { db.threads = { t: summary("t") }; db.details.t = details("t"); db.history.t = rows; const base = db.answer.bind(db); db.answer = call => call.command === "history.read" ? { ok: true, result: { node_id: "new", kind: "assistant_response", text: "Newest first\nNewest full", provenance: { sender: { kind: "assistant" } } } } : call.command === "history.window" ? { ok: true, result: { thread_id: "t", revision: 1, total: rows.length, items: rows } } : base(call); } });
