@@ -419,7 +419,6 @@ export class ConversationWindow {
     this.disposed = true;
     batch(() => {
       this.conversationInputOwner = undefined;
-      this.conversationCommit = undefined;
       this.currentThread = undefined;
       this.acceptedInput = undefined;
       this.reader = { read: async () => ({ ok: false, error: { kind: "cancelled", message: "Reader disposed" } }) };
@@ -465,11 +464,9 @@ export class ConversationWindow {
     return true;
   }
 
-  private conversationCommit?: (snapshot: WindowAcceptedSnapshot) => void;
 
-  bindConversationInput(capture: (snapshot: WindowAcceptedSnapshot, replacement?: readonly import("../../data/src/handoff").HandoffRecord[], retiring?: ReadonlySet<string>) => ConversationSemanticInput, committed?: (snapshot: WindowAcceptedSnapshot) => void): boolean {
+  bindConversationInput(capture: (snapshot: WindowAcceptedSnapshot, replacement?: readonly import("../../data/src/handoff").HandoffRecord[], retiring?: ReadonlySet<string>) => ConversationSemanticInput): boolean {
     if (this.disposed || this.conversationInputOwner) return false;
-    this.conversationCommit = committed;
     this.conversationInputOwner = capture;
     return true;
   }
@@ -540,7 +537,6 @@ export class ConversationWindow {
           if (savedAttempts.has(record.attemptId) || (record.adopted && retiring?.has(record.attemptId))) binding.handle.releaseAcceptedHandoff(record.attemptId);
         }
         afterCommit();
-        this.conversationCommit?.(snapshot);
       });
       const ref = this.acceptedView.peek();
       if (published && ref === publication.snapshot && publication.inputIdentity) this.acceptedInput = { ref, identity: publication.inputIdentity };

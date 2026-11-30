@@ -107,6 +107,8 @@ export interface ThreadHandle extends Handle {
   releaseAcceptedHandoff(attemptId: string): void;
   /** Counts hints for this Thread's history while the owner has `history.window`; the window reader follows it. */
   readonly historyTick: ReadonlySignal<number>;
+  /** Subscribe to accepted positional history results, before any display-plan filtering. */
+  onAcceptedHistory(listener: (rows: readonly import("./protocol").HistoryItem[]) => void): () => void;
   /** One positional read. Nothing is sent for a closed or paused Thread. */
   readonly readCache: ReadCache;
   readWindow(args: Omit<HistoryWindowArgs, "thread_id">, cancel: Cancel): Promise<Outcome<HistoryWindowInput>>;
@@ -540,6 +542,7 @@ export class ShellboyData {
     const e = entry;
     let closed = false;
     const handleClosed = signal(false);
+    const acceptedHistoryListeners = new Set<(rows: readonly import("./protocol").HistoryItem[]) => void>();
     let watchingWork = false;
     const setWorkActive = (active: boolean) => {
       if (closed || watchingWork === active) return;
@@ -585,6 +588,11 @@ export class ShellboyData {
       commitHandoffReplacement: () => e.live.commitReplacement(),
       releaseAcceptedHandoff: attemptId => { if (!closed && !e.closed) e.live.releaseAccepted(attemptId); },
       historyTick: e.historyTick,
+      onAcceptedHistory: listener => {
+        if (closed) return () => {};
+        acceptedHistoryListeners.add(listener);
+        return () => acceptedHistoryListeners.delete(listener);
+      },
       readCache: this.reads,
       readWindow: async (args, cancel) => {
         if (e.closed || e.paused) return Promise.resolve({ ok: false, error: { kind: "cancelled", message: "thread is not being read" } });
@@ -595,6 +603,7 @@ export class ShellboyData {
           return { ok: false, error: { kind: "cancelled", message: "window owner changed" } };
         }
         if (out.ok && out.value.thread_id !== threadId) return { ok: false, error: { kind: "cancelled", message: "window Thread mismatch" } };
+        if (out.ok) for (const listener of acceptedHistoryListeners) { try { listener(out.value.items); } catch { /* Saved-fact observers cannot invalidate an accepted read. */ } }
         return out;
       },
       cancelReads: () => batch(() => { e.live.advanceEpoch(); e.cancel.cancel(); }),
@@ -604,6 +613,7 @@ export class ShellboyData {
       close: () => {
         if (closed) return;
         closed = true;
+        acceptedHistoryListeners.clear();
         handleClosed.value = true;
         // setWorkActive normally rejects a closed handle; release its ownership directly.
         if (watchingWork) { watchingWork = false; e.workRefs--; }

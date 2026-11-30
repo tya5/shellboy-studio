@@ -74,7 +74,7 @@ export interface PendingOwnMessage {
   readonly operationId: string; // Stable local row and reservation key.
   readonly receiptId?: string;
   readonly text: string;
-  readonly phase: "sending" | "accepted" | "failed" | "unconfirmed";
+  readonly phase: "sending" | "accepted" | "failed" | "unconfirmed" | "saved";
   readonly messageId?: string;
   readonly heldAtAcceptance?: { hint?: string; operationId?: string };
   readonly plainMessageSend?: true;
@@ -305,6 +305,7 @@ export class AppModel {
   private nextTailOrdinal = () => 0;
   readonly pendingOwnMessage: Signal<PendingOwnMessage | undefined> = signal(undefined);
   readonly acceptedOwnMessages: Signal<readonly PendingOwnMessage[]> = signal([]);
+  readonly savedOwnMessages: Signal<readonly PendingOwnMessage[]> = signal([]);
   readonly ownSendCapacityReason: Signal<boolean> = signal(false);
   private readonly ownSendHolds: RetainedMap<string, () => void>;
   private ownSendCurrent: (() => boolean) | undefined;
@@ -318,6 +319,7 @@ export class AppModel {
   readonly heldOwnMessages = signal<ReadonlyMap<string, { messageId: string; threadId: string; foreground: boolean }>>(new Map());
   private heldMessageRead = new Cancel();
   private heldMessageKey?: string;
+  private acceptedHistoryUnsubscribe?: () => void;
   private readonly retainedOutputs: RetainedMap<string, { completeAt?: string }>;
   private readonly nowMs: () => number;
   private readonly onNavigate: ((hash: string) => void) | undefined;
@@ -590,9 +592,13 @@ export class AppModel {
           const out = await this.ops.messageGet(row.messageId!, row.threadId, { cancel });
           if (cancel.cancelled || this.handle.peek() !== handle || this.pendingOwnMessage.peek() !== pending
               || this.acceptedOwnMessages.peek() !== accepted) return;
-          if (out.ok && out.value.thread_id === row.threadId && out.value.delivery_status === "pending"
-              && out.value.held_by?.kind === "foreground_shell") {
-            held.set(row.messageId!, { messageId: row.messageId!, threadId: row.threadId, foreground: true });
+          if (out.ok && out.value.thread_id === row.threadId) {
+            if (out.value.delivery_status !== "pending") {
+              this.retireOwnSendsByMessageIds(row.threadId, new Set([row.messageId!]));
+              continue;
+            }
+            if (out.value.held_by?.kind === "foreground_shell")
+              held.set(row.messageId!, { messageId: row.messageId!, threadId: row.threadId, foreground: true });
           }
         }
         if (!cancel.cancelled) this.heldOwnMessages.value = held;
@@ -874,6 +880,8 @@ export class AppModel {
       this.shellScan = undefined;
       this.longReader.value = undefined;
       reader?.dispose();
+      this.acceptedHistoryUnsubscribe?.();
+      this.acceptedHistoryUnsubscribe = undefined;
     });
   }
 
@@ -891,6 +899,9 @@ export class AppModel {
       this.readerTick = h.historyTick.peek();
       const reader = new ConversationWindow({ read: (args, cancel) => h.readWindow(args, cancel) }, { bodyStore: this.retainedBodies, budget: this.data.retainedBudget, cache: h.readCache, scope: h.threadId });
       reader.bindCurrentThread(h);
+      this.acceptedHistoryUnsubscribe = h.onAcceptedHistory(rows => {
+        this.retireOwnSendsBySavedIdentity(h.threadId, rows);
+      });
       reader.bindConversationInput((snapshot, replacement, retiring) => this.captureWindowConversation(reader, h, snapshot, replacement, retiring));
       this.longReader.value = reader;
       reader.refreshConversationInput(reader.acceptedView.peek());
@@ -914,12 +925,15 @@ export class AppModel {
     const records = replacement ?? handle.handoff.value;
     const accepted = this.acceptedOwnMessages.value;
     const pending = this.pendingOwnMessage.value;
+    const remainingSaved = this.savedOwnMessages.peek().filter(row => row.threadId !== handle.threadId || !snapshot.rows.some(item => item.kind === "user" && item.node_id === row.messageId));
+    const saved = remainingSaved.filter(row => row.threadId === handle.threadId);
+    if (remainingSaved.length !== this.savedOwnMessages.peek().length) this.savedOwnMessages.value = remainingSaved;
     const sendCurrent = this.ownSendCurrent;
     const eligible = !!sendCurrent?.();
     const identity = createConversationIdentity({ scope, rows: snapshot.rows, revision: snapshot.revision, records,
       work: { source: workValue ?? EMPTY_WORK_SOURCE, facts: [] }, current: current() },
-      { accepted, pending, sendCurrent, eligible });
-    return { scope, workValue, current, records, accepted, pending, eligible, identity };
+      { accepted: [...accepted, ...saved], pending, sendCurrent, eligible });
+    return { scope, workValue, current, records, accepted: [...accepted, ...saved], pending, eligible, identity };
   }
 
   private captureWindowConversation(reader: ConversationWindow, handle: ThreadHandle, snapshot: WindowAcceptedSnapshot, replacement?: readonly import("../../data/src/handoff").HandoffRecord[], retiring?: ReadonlySet<string>) {
@@ -938,7 +952,6 @@ export class AppModel {
 
   private composeWindowDisplay(reader: ConversationWindow, handle: ThreadHandle): void {
     const snapshot = reader.acceptedView.peek();
-    this.retireOwnSendsFromSavedIdentity(handle, snapshot.rows);
     if (!reader.acceptedView.isCurrent(snapshot)) return;
     reader.refreshConversationInput(snapshot, () => this.windowConversationSource(reader, handle, snapshot).identity);
     const currentSnapshot = reader.acceptedView.peek();
@@ -1373,15 +1386,26 @@ export class AppModel {
     return [...accepted,...(pending?[pending]:[])].filter(row=>row.scope===scope);
   }
   pendingOwnIsCurrent(): boolean { return !!this.ownSendCurrent?.(); }
-  private retireOwnSendsFromSavedIdentity(handle: ThreadHandle, rows: WindowAcceptedSnapshot["rows"]): void {
-    const ids = new Set(rows.flatMap(row => row.kind === "user" && row.provenance?.client_operation_id ? [row.provenance.client_operation_id] : []));
-    const retiring = this.ownMutationRows("history").filter(row => row.threadId === handle.threadId && row.plainMessageSend === true && row.receiptId !== undefined && ids.has(row.receiptId)).map(row => row.operationId);
+  private retireOwnSendsBySavedIdentity(threadId: string, rows: readonly import("../../data/src").HistoryItem[]): void {
+    const ids = new Set(rows.flatMap(row => row.kind === "user"
+      ? [row.node_id, row.provenance?.client_operation_id].filter((id): id is string => typeof id === "string") : []));
+    this.retireOwnSendsByMessageIds(threadId, ids, rows);
+  }
+
+  private retireOwnSendsByMessageIds(threadId: string, ids: ReadonlySet<string>, rows?: readonly import("../../data/src").HistoryItem[]): void {
+    const candidates = this.ownMutationRows("history").filter(row => row.threadId === threadId && row.plainMessageSend === true
+      && ((row.messageId !== undefined && ids.has(row.messageId)) || (row.receiptId !== undefined && ids.has(row.receiptId)) || ids.has(row.operationId)));
+    const settled = candidates.map(row => ({ ...row, phase: "saved" as const,
+      messageId: row.messageId ?? rows?.find(saved => saved.kind === "user" && (saved.provenance?.client_operation_id === row.receiptId || saved.provenance?.client_operation_id === row.operationId))?.node_id }));
+    const retiring = candidates.map(row => row.operationId);
     if (!retiring.length) return;
     this.releaseOwnSends(retiring);
     const gone = new Set(retiring);
     const accepted = this.acceptedOwnMessages.peek();
     const pending = this.pendingOwnMessage.peek();
+    const saved = settled;
     batch(() => {
+      this.savedOwnMessages.value = [...this.savedOwnMessages.peek().filter(row => row.threadId !== threadId), ...saved];
       this.acceptedOwnMessages.value = accepted.filter(row => !gone.has(row.operationId));
       if (pending && gone.has(pending.operationId)) { this.pendingOwnMessage.value = undefined; this.sendState.value = { kind: "idle" }; }
       this.ownSendCapacityReason.value = false;
