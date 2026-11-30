@@ -27,7 +27,7 @@ function mountedRange(geometry: MountedViewport["geometry"], top: number, height
 type HeldRef<T> = { current: T };
 
 /** Context can outlive a render; none of these functions closes over its reader or scroll port. */
-function useMountedViewport(viewportState: { top: number; height: number; following: boolean; fallback: number }, focusedKey: string | undefined,
+function useMountedViewport(viewportState: { height: number; following: boolean; fallback: number }, focusedKey: string | undefined,
   lastTop: HeldRef<number>, active: HeldRef<MountedViewport | undefined>, mounted: HeldRef<Map<Element, string>>,
   byKey: HeldRef<Map<string, HTMLElement>>, dirty: HeldRef<Set<HTMLElement>>, resize: HeldRef<ResizeObserver | undefined>) {
   const mount = useCallback((key: string, element: HTMLElement | null) => {
@@ -39,7 +39,7 @@ function useMountedViewport(viewportState: { top: number; height: number; follow
     }
   }, []);
   const commit = useCallback((viewport: MountedViewport | undefined) => { active.current = viewport; }, []);
-  return useMemo(() => ({ ...viewportState, focusedKey, range: (geometry: MountedViewport["geometry"], top: number, acceptedCount: number) => mountedRange(geometry, top, viewportState.height, viewportState.following, acceptedCount), get top() { return lastTop.current; }, mount, commit }), [viewportState, focusedKey]);
+  return useMemo(() => ({ following: viewportState.following, fallback: viewportState.fallback, focusedKey, range: (geometry: MountedViewport["geometry"], top: number, acceptedCount: number) => mountedRange(geometry, top, viewportState.height, viewportState.following, acceptedCount), get top() { return lastTop.current; }, mount, commit }), [viewportState, focusedKey]);
 }
 
 export type WindowScrollModel = Pick<AppModel,'t'|'shells'|'handle'|'senderPageSelected'|'bodyState'>;
@@ -72,30 +72,38 @@ export function WindowedScroll({ model, win, renderRow, live, liveBoundary, stat
   const [focusedKey, setFocusedKey] = useState<string>();
   const lastTop = useRef(0);
   const fallbackProbe = useRef<HTMLDivElement>(null);
-  const [viewportState, setViewport] = useState({top: 0, height: 0, following: true, fallback: 0});
-  const refreshViewport = (box: HTMLElement, start: number, measurementsChanged: boolean) => {
+  const [viewportState, setViewport] = useState<{height: number; following: boolean; fallback: number; requested?: { publication: MountedViewport; range: readonly [number, number] }}>({height: 0, following: true, fallback: 0});
+  const refreshViewport = (box: HTMLElement, start: number) => {
     const top = Math.max(0, box.scrollTop - start), height = box.clientHeight;
     lastTop.current = top;
     const following = intent.current.following && win.following.peek();
     const fallback = fallbackProbe.current?.getBoundingClientRect().height ?? 0;
     const current = active.current;
     const range = current && mountedRange(current.geometry, top, height, following, current.acceptedCount);
-    // Measurements can move the mounted boundary without moving scrollTop.
-    setViewport(previous => previous.height === height && previous.following === following && previous.fallback === fallback
-      && ((!measurementsChanged && previous.top === top) || !range || (range[0] === current?.first && range[1] === current?.end)) ? previous : {top, height, following, fallback});
+    const requested = current && range && (range[0] !== current.first || range[1] !== current.end)
+      ? {publication: current, range} : undefined;
+    setViewport(previous => {
+      // The child can commit after this layout effect. Do not requeue the same
+      // range against the same publication while the child catches up.
+      const alreadyRequested = requested && previous.requested?.publication === requested.publication
+        && previous.requested.range[0] === requested.range[0] && previous.requested.range[1] === requested.range[1];
+      if (previous.height === height && previous.following === following && previous.fallback === fallback
+        && (!requested || alreadyRequested)) return previous;
+      return {height, following, fallback, requested};
+    });
   };
   const mounted = useRef(new Map<Element, string>());
   const byKey = useRef(new Map<string, HTMLElement>());
   const dirty = useRef(new Set<HTMLElement>());
   const resize = useRef<ResizeObserver>();
   const viewport = useMountedViewport(viewportState, focusedKey, lastTop, active, mounted, byKey, dirty, resize);
-  const tellWindow = (box: HTMLElement, start: number, following: boolean, measurementsChanged = false) => {
+  const tellWindow = (box: HTMLElement, start: number, following: boolean) => {
     const top = box.scrollTop - start;
     const current = active.current;
     const index = current?.geometry.locate(top);
     const ordinal = index === undefined ? undefined : current?.ordinals[index];
     win.view(top, box.clientHeight, following, ordinal === undefined || !current ? undefined : { ordinal, totalHeight: current.geometry.offset(current.geometry.keys.length), range: accepted?.range });
-    if (renderAcceptedView) refreshViewport(box, start, measurementsChanged);
+    if (renderAcceptedView) refreshViewport(box, start);
   };
   const readingIndex = useMemo(() => ({
     nodes: new Set(accepted?.rows.flatMap(row => row.node_id ? [row.node_id] : [])),
@@ -135,7 +143,7 @@ export function WindowedScroll({ model, win, renderRow, live, liveBoundary, stat
   const sync = () => {
     const box = el.current;
     if (!box || win.status.peek() === "loading" || (renderAcceptedView && !win.acceptedView.isCurrent(accepted!))) return;
-    let start = 0, measurementsChanged = false;
+    let start = 0;
     writer.current.run(port, {
         measure: (ref) => {
           if (renderAcceptedView && ref !== accepted) return;
@@ -144,7 +152,7 @@ export function WindowedScroll({ model, win, renderRow, live, liveBoundary, stat
           if (current) {
             for (const node of dirty.current) {
               const key = mounted.current.get(node);
-              if (key !== undefined && current.geometry.measure(key, node.getBoundingClientRect().height)) measurementsChanged = true;
+              if (key !== undefined) current.geometry.measure(key, node.getBoundingClientRect().height);
             }
             dirty.current.clear();
             const { geometry, spacers } = current;
@@ -173,7 +181,7 @@ export function WindowedScroll({ model, win, renderRow, live, liveBoundary, stat
               else if (origin.current !== undefined && start !== origin.current)
                 intent.current.program(box, box.scrollTop + start - origin.current);
               origin.current = start;
-              tellWindow(box, start, intent.current.following, measurementsChanged);
+              tellWindow(box, start, intent.current.following);
             },
             capture: () => readingAnchor.current.capture(box, context),
           };
