@@ -2,7 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 
 /** The trigger supplies its own accessible name; the floating text can also supply a description. */
-export function Tooltip({ label, descriptionId, children }: { label: string; descriptionId?: string; children: ComponentChildren }) {
+export function Tooltip({ label, descriptionId, className, children }: { label: string; descriptionId?: string; className?: string; children: ComponentChildren }) {
   const anchor = useRef<HTMLSpanElement>(null);
   const tip = useRef<HTMLSpanElement>(null);
   const hover = useRef(false);
@@ -36,7 +36,7 @@ export function Tooltip({ label, descriptionId, children }: { label: string; des
     };
   }, []);
   useEffect(update, [label]);
-  return <span ref={anchor} class="tooltip-anchor" onPointerEnter={event => {
+  return <span ref={anchor} class={`tooltip-anchor ${className ?? ""}`.trim()} onPointerEnter={event => {
     if (event.pointerType !== "touch") { hover.current = true; dismissed.current = false; update(); }
   }} onPointerLeave={() => { hover.current = false; update(); }} onFocusIn={event => {
     focus.current = event.target instanceof HTMLElement && event.target.matches(":focus-visible");

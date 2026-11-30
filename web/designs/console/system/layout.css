@@ -233,9 +233,9 @@ html:has(dialog:modal){overflow:hidden}
 .conversation-status{flex-direction:row;align-items:center;flex-wrap:nowrap;white-space:nowrap;overflow:hidden;overflow-wrap:normal;box-sizing:border-box;height:calc(var(--size-conversation-character) + 2 * var(--space-8));min-height:calc(var(--size-conversation-character) + 2 * var(--space-8));max-height:calc(var(--size-conversation-character) + 2 * var(--space-8));min-width:0}
 .conversation-status>span{flex:none}
 .conversation-status>.btn{flex-shrink:0}
-.conversation-status-tools{color:var(--muted);height:calc(var(--size-conversation-character) + 2 * var(--space-8));max-height:calc(var(--size-conversation-character) + 2 * var(--space-8))}
+.conversation-status-tools{color:var(--muted)}
 .conversation-status-tools>.conversation-status-run{display:flex;flex:1 1 0%;flex-wrap:nowrap;align-items:baseline;gap:var(--space-4) var(--space-8);min-width:0;white-space:nowrap}
-.conversation-status-run>.tooltip-anchor{flex:1 1 0%;min-width:0;overflow:hidden}
+.conversation-status-run>.conversation-status-description-tooltip{flex:1 1 0%;min-width:0}
 .conversation-status-run [data-status-description]{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg);font-weight:600}
 .conversation-status-run>.conversation-status-facts{display:flex;flex:none;flex-wrap:nowrap;gap:var(--space-4) var(--space-8);white-space:nowrap;font-variant-numeric:tabular-nums}
 .conversation-announcement{position:absolute;clip-path:inset(50%);white-space:nowrap}

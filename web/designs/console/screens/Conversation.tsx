@@ -412,7 +412,7 @@ export function ConversationStatus({ model }: { model: AppModel }) {
   const settlement = work.stopSettlementFailure;
   const line = <div key="conversation-status" class={`work-row conversation-status${running ? " conversation-status-tools" : ""}`}>{status === "idle" ? <StatusMark status="idle" label={interrupted ? t("core.runInterrupted") : statusLabel(t, "idle")} /> : status ? <><ConversationCharacter name={statusCharacter(character ?? "neutral")} running={status === "running"} /><span>{interrupted ? t("core.runInterrupted") : label}</span>
     {running ? <span class="conversation-status-run">
-      <Tooltip label={running.label}><span tabIndex={0} data-status-description>{running.label}</span></Tooltip>
+      <Tooltip className="conversation-status-description-tooltip" label={running.label}><span tabIndex={0} data-status-description>{running.label}</span></Tooltip>
       <span class="conversation-status-facts">
         {work.running.length > 1 ? <span>{t("work.runningCount", { n: work.running.length })}</span> : null}
         {start === undefined ? null : <span data-run-elapsed><ClockElapsed clock={model.now} started={start} /></span>}
