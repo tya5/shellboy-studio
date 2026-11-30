@@ -25,16 +25,20 @@ try {
   const command = (method, params = {}) => new Promise((resolve, reject) => { const id = ++nextId; pending.set(id, { resolve, reject }); ws.send(JSON.stringify({ id, method, params })); });
   const evaluate = async expression => { const result = await command('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }); if (result.exceptionDetails) throw Error(JSON.stringify(result.exceptionDetails)); return result.result.value; };
   const waitFor = async expression => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await new Promise(r => setTimeout(r, 100)); } throw Error(`Timed out waiting for ${expression}`); };
-  const clickPoint = async ({ x, y }) => { await command('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }); await command('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 }); await command('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 }); await new Promise(r => setTimeout(r, 150)); };
+  const clickPoint = async ({ x, y }) => { await command('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }); await command('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 }); await command('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 }); };
   const buttonPoint = async name => evaluate(`(() => { const button=[...document.querySelectorAll('button')].find(e=>e.getAttribute('aria-label')===${JSON.stringify(name)}); if(!button) throw Error('Missing drawer button: '+${JSON.stringify(name)}); const r=button.getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2}; })()`);
-  const openButton = async name => { await clickPoint(await buttonPoint(name)); await waitFor("!!document.querySelector('[role=menu]')"); };
-  const witnessMenuItem = async name => {
-    const witness = await evaluate(`(() => { const dialog=document.querySelector('.side'); const item=[...document.querySelectorAll('[role=menuitem],[role=menuitemcheckbox]')].find(e=>e.textContent.trim()===${JSON.stringify(name)}); if(!item) throw Error('Missing accessible menu item: '+${JSON.stringify(name)}); const r=item.getBoundingClientRect(); const x=r.x+r.width/2,y=r.y+r.height/2; const top=document.elementFromPoint(x,y); return {name:item.textContent.trim(),insideModal:dialog.matches(':modal')&&dialog.contains(item),itemOwnCenter:{x,y},topName:top?.textContent.trim(),topRole:top?.getAttribute('role'),isOwnCenter:top===item||item.contains(top)}; })()`);
+  const openButton = async name => {
+    const opener = await buttonPoint(name);
+    await clickPoint(opener);
+    await waitFor("(() => { const m=document.querySelector('[role=menu]'),i=m?.querySelector('[role=menuitem],[role=menuitemcheckbox]'); if(!m||!i) return false; const r=i.getBoundingClientRect(),top=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2); return r.width>0&&r.height>0&&(top===i||i.contains(top)); })()");
+  };
+  const witnessMenuItem = async (openerName, role, itemName) => {
+    const witness = await evaluate(`(() => { const dialog=document.querySelector('.side'); const item=[...document.querySelectorAll(${JSON.stringify(`[role="${role}"]`)})].find(e=>e.textContent.trim()===${JSON.stringify(itemName)}); if(!item) throw Error('Missing ${role} named ${itemName}'); const r=item.getBoundingClientRect(); const x=r.x+r.width/2,y=r.y+r.height/2; const top=document.elementFromPoint(x,y); return {name:item.textContent.trim(),insideModal:dialog.matches(':modal')&&dialog.contains(item),itemOwnCenter:{x,y},isOwnCenter:top===item||item.contains(top)}; })()`);
     if (!witness.insideModal || !witness.isOwnCenter) throw new Error(`Popover is not painted above drawer at its own item center: ${JSON.stringify(witness)}`);
     console.log(JSON.stringify(witness));
     await command('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
     await command('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
-    await waitFor("!document.querySelector('[role=menu]')");
+    await waitFor(`!document.querySelector('[role=menu]') && document.querySelector('.side')?.matches(':modal') && document.querySelector('button[aria-label="${openerName}"]')===document.activeElement`);
   };
 
   await command('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
@@ -44,15 +48,13 @@ try {
   await waitFor("document.querySelector('.side')?.matches(':modal')");
 
   await openButton('Thread row menu');
-  const rowItem = await evaluate("[...document.querySelectorAll('[role=menuitem]')][0]?.textContent.trim()");
-  await witnessMenuItem(rowItem);
+  await witnessMenuItem('Thread row menu', 'menuitem', 'Archive');
 
   await openButton('Filters');
-  await witnessMenuItem('Awaiting you');
+  await witnessMenuItem('Filters', 'menuitem', 'Awaiting you');
 
   await openButton('Thread list actions');
-  const selectItem = await evaluate("[...document.querySelectorAll('[role=menuitem]')].find(e=>e.textContent.toLowerCase().includes('select threads'))?.textContent.trim()");
-  await witnessMenuItem(selectItem);
+  await witnessMenuItem('Thread list actions', 'menuitem', 'Select Threads');
 
   ws.close();
 } finally { chrome.kill('SIGTERM'); vite.kill('SIGTERM'); }

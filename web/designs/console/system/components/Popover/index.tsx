@@ -75,9 +75,17 @@ export function Popover({ open, anchor, returnFocusTo, onClose, children, classN
 
   useEffect(() => {
     if (!open) return;
-    const key = (event: KeyboardEvent) => { if (event.key === "Escape") { const target = opener.current; onClose(); target?.focus(); } else if (event.key === "Tab") onClose(); };
-    document.addEventListener("keydown", key);
-    return () => { document.removeEventListener("keydown", key); };
+    const key = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        const target = opener.current;
+        onClose();
+        target?.focus();
+      } else if (event.key === "Tab") onClose();
+    };
+    document.addEventListener("keydown", key, true);
+    return () => { document.removeEventListener("keydown", key, true); };
   }, [open, onClose]);
 
   const consumeOutsidePointerDown = (event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
