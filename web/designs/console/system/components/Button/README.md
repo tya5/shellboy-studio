@@ -14,7 +14,7 @@ Runs one action. The label says what happens, also while the action is busy: kee
 | `outline` (default) | `line-strong` border, `raised` on hover | Only a secondary action beside a primary one (Cancel next to Delete). Not on its own. |
 | `warn`, `stop` | `wait` / `bad` border and text | Answering or retrying; stopping model work, a Run, or a shell. |
 
-Icon-only buttons pass `icon` and `label`; `label` becomes the accessible name. Add a tooltip with the same words. The box is `size-control` on desktop and `size-touch` at phone width. Row actions keep `size-row-action` and their hit extension (see `patterns/row-actions.md`).
+Icon-only buttons pass `icon` and `label`; `label` becomes the accessible name. Add a tooltip with the same words. The box is `size-control` on desktop and `size-touch` at phone width. `compactIcon` sets an icon button to `size-row-action` at desktop widths without reducing its `size-touch` phone target. Row actions keep `size-row-action` and their hit extension (see `patterns/row-actions.md`).
 
 `Button` with `href` renders a native anchor with the same visual variants and accepts anchor attributes. It does not accept `buttonRef`, `disabled`, or `panelLink`; omit `href` for a native action button.
 

@@ -14,6 +14,8 @@ type SharedProps = {
 
 type ActionProps = SharedProps & Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, "icon" | "label"> & {
   href?: never;
+  /** Compact desktop icon target; keeps the full phone target. */
+  compactIcon?: boolean;
   /** Same-screen inspector navigation, with no URL destination. */
   panelLink?: boolean;
   buttonRef?: Ref<HTMLButtonElement>;
@@ -25,8 +27,8 @@ type LinkProps = SharedProps & Omit<JSX.AnchorHTMLAttributes<HTMLAnchorElement>,
   buttonRef?: never;
 };
 
-function buttonClass(variant: Variant, icon: boolean | undefined, panelLink: boolean | undefined, customClass: JSX.ButtonHTMLAttributes<HTMLButtonElement>["class"]) {
-  return ["btn", variant !== "outline" ? `btn-${variant}` : "", icon ? "btn-icon" : "", panelLink ? "btn-panel-link" : "", customClass].filter(Boolean).join(" ");
+function buttonClass(variant: Variant, icon: boolean | undefined, panelLink: boolean | undefined, customClass: JSX.ButtonHTMLAttributes<HTMLButtonElement>["class"], compactIcon = false) {
+  return ["btn", variant !== "outline" ? `btn-${variant}` : "", icon ? "btn-icon" : "", icon && compactIcon ? "btn-icon-compact" : "", panelLink ? "btn-panel-link" : "", customClass].filter(Boolean).join(" ");
 }
 
 export function Button(props: ActionProps | LinkProps) {
@@ -34,9 +36,9 @@ export function Button(props: ActionProps | LinkProps) {
     const { variant = "outline", icon, label, children, class: customClass, ...rest } = props;
     return <a class={buttonClass(variant, icon, false, customClass)} aria-label={label} {...rest}>{children}</a>;
   }
-  const { variant = "outline", panelLink, icon, label, children, buttonRef, class: customClass, ...rest } = props;
+  const { variant = "outline", panelLink, icon, compactIcon, label, children, buttonRef, class: customClass, ...rest } = props;
   return (
-    <button ref={buttonRef} type="button" class={buttonClass(panelLink ? "ghost" : variant, icon, panelLink, customClass)} aria-label={label} {...rest}>
+    <button ref={buttonRef} type="button" class={buttonClass(panelLink ? "ghost" : variant, icon, panelLink, customClass, compactIcon)} aria-label={label} {...rest}>
       {children}
     </button>
   );

@@ -1,6 +1,5 @@
 import { useState } from "preact/hooks";
-import { Button } from "../Button";
-import { Icon } from "../Icon";
+import { Button, IconButton } from "../Button";
 
 type Tab = { key: string; title: string; href: string; current: boolean; alert?: boolean; closeLabel: string; onClose: () => void; onOpenNamed: (name: string) => void };
 
@@ -14,9 +13,9 @@ export function AppTabs({ label, allLabel, allHref, allCurrent, tabs, addLabel, 
       {tabs.map((t) => <div key={t.key} class="apptab-group">
         <div class="apptab" aria-current={t.current ? "page" : undefined}>
           <a href={t.href} aria-current={t.current ? "page" : undefined}>{t.alert ? <span class="st bad"><span class="mark"><span class="dot" /></span></span> : null}{t.title}</a>
-          <Button variant="ghost" icon label={t.closeLabel} onClick={t.onClose}><Icon role="tab.close" size="small" /></Button>
+          <IconButton compactIcon glyph="tab.close" label={t.closeLabel} onClick={t.onClose} />
         </div>
-        <Button variant="ghost" icon label={addLabel} onClick={() => { setEditing(editing === t.key ? undefined : t.key); setValue(""); }}><Icon role="tab.add" size="small" /></Button>
+        <IconButton glyph="tab.add" label={addLabel} onClick={() => { setEditing(editing === t.key ? undefined : t.key); setValue(""); }} />
         {editing === t.key ? <form class="apptab-name" onSubmit={(event) => { event.preventDefault(); if (validName(value)) { t.onOpenNamed(value); setEditing(undefined); setValue(""); } }}>
           <input autoFocus aria-label={nameLabel} value={value} onInput={(event) => setValue(event.currentTarget.value)} />
           <Button variant="ghost" type="submit" disabled={!validName(value)}>{openLabel}</Button>

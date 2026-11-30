@@ -3,6 +3,9 @@
 .btn-warn{border-color:var(--wait);color:var(--wait)}
 .btn-stop{border-color:var(--bad);color:var(--bad)}
 .btn-icon{width:var(--size-control);padding:0}
+@container app (min-width:900px){
+  .btn-icon-compact{width:var(--size-row-action);min-height:var(--size-row-action)}
+}
 .btn-ghost{border-color:transparent;background:transparent}
 .btn-ghost:hover,.btn-ghost:focus-visible,.btn-ghost[aria-haspopup][aria-expanded=true]{background:var(--hover)}
 .btn-ghost:disabled{background:transparent}
