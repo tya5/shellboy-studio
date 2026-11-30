@@ -88,11 +88,11 @@ describe("AppsModel over the fake transport", () => {
     model.dispose();
   });
 
-  it("reads the selected Thread's apps when the view opens, and asks the gateway for one ticket per open", async () => {
+  it("reads an explicitly scoped Thread's apps when the view opens, and asks the gateway for one ticket per open", async () => {
     const quiet = await fixtureModel({ route: "inbox" });
     expect(quiet.t.calls("apps.list")).toHaveLength(0);
     const { t, db, model } = await fixtureModel({ route: "conversation", threadId: "lead" });
-    model.applyRoute({ view: "apps" });
+    model.applyRoute({ view: "apps", threadId: "lead" });
     await settle(t, db);
     expect(t.calls("apps.list")).toHaveLength(1);
     expect(t.calls("apps.list")[0]!.args).toEqual({ thread: model.selectedId.value });
@@ -108,7 +108,7 @@ describe("AppsModel over the fake transport", () => {
   });
   it("Refresh shows a new app without a restart", async () => {
     const { t, db, model } = await fixtureModel({ route: "conversation", threadId: "lead" });
-    model.applyRoute({ view: "apps" });
+    model.applyRoute({ view: "apps", threadId: "lead" });
     await settle(t, db);
     const plain = db.answer;
     db.answer = (c) => (c.command === "apps.list" ? { ok: true, result: { apps: [{ name: "fresh", title: "Fresh" }] } } : plain(c));
@@ -118,13 +118,13 @@ describe("AppsModel over the fake transport", () => {
   });
   it("never shows the previous Thread's apps under another Thread", async () => {
     const { t, db, model } = await fixtureModel({ route: "conversation", threadId: "lead" });
-    model.applyRoute({ view: "apps" });
+    model.applyRoute({ view: "apps", threadId: "lead" });
     await settle(t, db);
     expect(model.apps.list.value.apps.map((a) => a.name)).toEqual(["board", "second"]);
     const plain = db.answer;
     db.answer = (c) => (c.command === "apps.list" ? { ok: false, code: "owner_failed" } : plain(c));
     model.applyRoute({ view: "conversation", threadId: "elsewhere" });
-    model.applyRoute({ view: "apps" });
+    model.applyRoute({ view: "apps", threadId: "elsewhere" });
     expect(model.apps.list.value).toMatchObject({ thread: "elsewhere", apps: [], loading: true });
     await settle(t, db);
     expect(model.apps.list.value.apps).toEqual([]);
@@ -132,7 +132,7 @@ describe("AppsModel over the fake transport", () => {
   });
   it("reaches apps beyond the first page through Core's cursor", async () => {
     const { t, db, model } = await fixtureModel({ route: "conversation", threadId: "lead" });
-    model.applyRoute({ view: "apps" });
+    model.applyRoute({ view: "apps", threadId: "lead" });
     await settle(t, db);
     const plain = db.answer;
     db.answer = (c) => {
@@ -157,7 +157,7 @@ describe("AppsModel over the fake transport", () => {
     await flush();
     const globalRebuild = t.calls("apps.list").at(-1)!;
     model.applyRoute({ view: "conversation", threadId: "lead" });
-    model.applyRoute({ view: "apps" });
+    model.applyRoute({ view: "apps", threadId: "lead" });
     await flush();
     const threadRead = t.calls("apps.list").at(-1)!;
     expect(threadRead.args).toEqual({ thread: "lead" });
@@ -203,7 +203,7 @@ describe("AppsModel over the fake transport", () => {
   it.each(["more", "refresh"] as const)("honors %s clicked during a hint read", async action => {
     const { t, model } = await fixtureModel({ route: "inbox" });
     model.applyRoute({ view: "conversation", threadId: "lead" });
-    model.applyRoute({ view: "apps" });
+    model.applyRoute({ view: "apps", threadId: "lead" });
     await flush();
     t.ok(t.calls("apps.list").at(-1)!.id, { apps: [{ name: "before" }], next_cursor: "old" });
     await flush();
@@ -228,7 +228,7 @@ describe("AppsModel over the fake transport", () => {
     const { t, model } = await fixtureModel({ route: "inbox" });
     try {
       model.applyRoute({ view: "conversation", threadId: "lead" });
-      model.applyRoute({ view: "apps" });
+      model.applyRoute({ view: "apps", threadId: "lead" });
       await flush();
       const latest = () => t.calls("apps.list").at(-1)!;
       t.ok(latest().id, { apps: [{ name: "before" }], next_cursor: "old" });
@@ -261,7 +261,7 @@ describe("AppsModel over the fake transport", () => {
   it("disables both catalog controls during a Thread Refresh with a continuation", async () => {
     const { t, db, model } = await fixtureModel({ route: "inbox" });
     model.applyRoute({ view: "conversation", threadId: "lead" });
-    model.applyRoute({ view: "apps" });
+    model.applyRoute({ view: "apps", threadId: "lead" });
     await flush();
     const initial = t.calls("apps.list").at(-1)!;
     t.ok(initial.id, { apps: [{ name: "thread-card" }], next_cursor: "thread-cursor" });
