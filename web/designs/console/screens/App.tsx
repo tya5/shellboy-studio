@@ -46,7 +46,7 @@ const SEARCH_DEBOUNCE_MS = 200;
 const MAX_SELECTED_TAGS = threadListLimits.maxTags - 1;
 const sidebarLinkId = (key: string) => `thread-link-sidebar-${encodeURIComponent(key)}`;
 
-export function App({ context, selectionMockVariant }: { context: DesignContext; selectionMockVariant?: "A" | "B" | "C" }) {
+export function App({ context, selectionMockVariant, drawerCloseVariant }: { context: DesignContext; selectionMockVariant?: "A" | "B" | "C"; drawerCloseVariant?: "ghost" | "text" }) {
   const model = context.model;
   const appRef = useRef<HTMLDivElement>(null);
   const panelVisible = () => (appRef.current?.clientWidth ?? 0) >= 1180;
@@ -287,7 +287,7 @@ export function App({ context, selectionMockVariant }: { context: DesignContext;
             <div class="brand">
               <BrandLogo />
               <span class="brand-label">{t("brand")}</span>
-              {narrow ? <Button icon buttonRef={drawerClose} label={t("threads.close")} onClick={closeDrawer}><Icon role="settings.close" /></Button> : null}
+              {narrow ? <Button class={drawerCloseVariant ? `selection-drawer-close selection-drawer-close-${drawerCloseVariant}` : undefined} variant={drawerCloseVariant ? "ghost" : undefined} icon={drawerCloseVariant !== "text"} buttonRef={drawerClose} label={t("threads.close")} onClick={closeDrawer}>{drawerCloseVariant === "text" ? <><Icon role="panel.back" size="small" />{t("common.close")}</> : <Icon role="settings.close" />}</Button> : null}
             </div>
           </div>
           <div class="side-middle">
