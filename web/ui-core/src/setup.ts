@@ -380,11 +380,13 @@ export class ConnectionSetup {
     const replaced = this.replaces.peek();
     const asDefault = this.makeDefault.peek();
     const useEnv = this.env.peek().kind === "using";
-    this.saveState.value = { kind: "saving" };
+    const key = this.key;
+    const api = this.api.peek();
+    let usesStoredKey = this.keyStored;
     let keyPath: string | undefined;
     const changes: { field: string; value?: unknown }[] = [
       { field: fieldOf(["connections", name, "base_url"]), value: this.baseUrl.peek().trim() },
-      { field: fieldOf(["connections", name, "api"]), value: this.api.peek() },
+      { field: fieldOf(["connections", name, "api"]), value: api },
       // Only when chosen: the variable would win over a stored key at every request.
       ...(useEnv && s.envName !== undefined ? [{ field: fieldOf(["connections", name, "api_key_env"]), value: s.envName }] : []),
       ...(s.apiKeyHeader !== undefined ? [{ field: fieldOf(["connections", name, "api_key_header"]), value: s.apiKeyHeader }] : []),
@@ -396,13 +398,14 @@ export class ConnectionSetup {
       for (const k of p.known[name]?.keys ?? [])
         if ((k === "api_key_env" || k === "api_key_header") && !written.has(fieldOf(["connections", name, k]))) changes.push({ field: fieldOf(["connections", name, k]) });
     }
+    this.saveState.value = { kind: "saving" };
     // Read the hash just before writing, so another program's edit isn't overwritten.
     let result: Awaited<ReturnType<Operations["configSet"]>> | undefined;
     let path = p.configPath;
     for (let attempt = 0; attempt < 2; attempt++) {
       const read = await this.ops.configGet();
       if (!read.ok) {
-        this.saveState.value = { kind: "failed", message: errText(read.error), keyStored: this.keyStored };
+        this.saveState.value = { kind: "failed", message: errText(read.error), keyStored: usesStoredKey };
         return;
       }
       const facts = readConfigFacts(read.value);
@@ -411,20 +414,19 @@ export class ConnectionSetup {
       if (result.ok || result.error.kind !== "owner" || result.error.code !== "operation_conflict") break;
     }
     if (!result || !result.ok) {
-      this.saveState.value = { kind: "failed", message: result ? errText(result.error) : "", keyStored: this.keyStored };
+      this.saveState.value = { kind: "failed", message: result ? errText(result.error) : "", keyStored: usesStoredKey };
       return;
     }
-    if (!useEnv && this.key !== "" && !this.keyStored) {
-      const stored = await this.ops.credentialsSet(name, this.key);
+    if (!useEnv && key !== "" && !usesStoredKey) {
+      const stored = await this.ops.credentialsSet(name, key);
       if (!stored.ok) {
         this.saveState.value = { kind: "failed", message: errText(stored.error), keyStored: false };
         return;
       }
-      this.keyStored = true;
+      usesStoredKey = true;
       keyPath = stored.value.credentials_path;
     }
     const restart = result.value.restart_required;
-    const usesStoredKey = this.keyStored;
     // The key has done its work: nothing holds it any more.
     this.wipeKey();
     batch(() => {
@@ -438,7 +440,7 @@ export class ConnectionSetup {
         usesStoredKey,
         restart: restart === true ? "required" : restart === false ? "none" : "unreported",
       };
-      const nowKnown: KnownConnection = { api: this.api.peek(), keys: ["base_url", "api"] };
+      const nowKnown: KnownConnection = { api, keys: ["base_url", "api"] };
       this.probe.value = { ...p, connections: p.connections.includes(name) ? p.connections : [...p.connections, name], hasDefault: p.hasDefault || asDefault, known: { ...p.known, [name]: nowKnown } };
     });
   }

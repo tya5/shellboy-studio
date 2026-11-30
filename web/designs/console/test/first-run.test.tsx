@@ -64,26 +64,47 @@ it('tests a masked key on the same screen and writes only after Save', async () 
     };
   } });
   await mounted(f, 'setup', async (host, step) => {
-    expect(button(host, 'Test connection')?.disabled).toBe(true);
-    expect(namedInput(host, 'Or type a model ID')).toBeNull();
-    await step(() => selectProvider(host, 'other'));
-    const address = namedInput(host, 'Address')!;
-    const credential = namedInput(host, 'API key')!;
+    const card = host.querySelector<HTMLElement>('section[aria-label="Model connection"]')!;
+    expect(card).not.toBeNull();
+    const provider = [...card.querySelectorAll('select')].find(select => [...select.labels].some(label => label.textContent === 'Provider'))!;
+    expect([...provider.options].find(option => option.value === '')?.disabled).toBe(true);
+    expect(button(card, 'Test connection')?.disabled).toBe(true);
+    expect(namedInput(card, 'Or type a model ID')).toBeNull();
+    await step(() => selectProvider(card, 'other'));
+    const address = namedInput(card, 'Address')!;
+    const credential = namedInput(card, 'API key')!;
     expect(credential.type).toBe('password');
     await step(() => {
       input(address, 'https://models.example.test/v1');
       input(credential, key);
     });
-    expect(button(host, 'Test connection').disabled).toBe(false);
-    await step(() => button(host, 'Test connection').click());
+    expect(button(card, 'Test connection').disabled).toBe(false);
+    await step(() => button(card, 'Test connection').click());
     expect(writes).toEqual([]);
     expect(f.t.calls('message.send')).toEqual([]);
-    expect(namedInput(host, 'Address')?.value).toBe('https://models.example.test/v1');
-    expect(namedInput(host, 'API key')).toBeNull();
-    expect(button(host, 'Save and use this connection').disabled).toBe(true);
-    await step(() => input(namedInput(host, 'Or type a model ID')!, 'fixture/model'));
+    expect(namedInput(card, 'Address')?.value).toBe('https://models.example.test/v1');
+    expect(namedInput(card, 'API key')).toBeNull();
+    expect(button(card, 'Save and use this connection').disabled).toBe(true);
+    await step(() => input(namedInput(card, 'Or type a model ID')!, 'fixture/model'));
     expect(writes).toEqual([]);
-    await step(() => button(host, 'Save and use this connection').click());
+    let writeId: number | undefined;
+    f.t.onCall = call => {
+      if (call.command !== 'config.set') return;
+      writeId = call.id;
+      f.db.answered.add(call.id);
+    };
+    await step(() => button(card, 'Save and use this connection').click());
+    expect(writeId).toBeDefined();
+    expect(writes).toEqual([]);
+    for (const control of card.querySelectorAll('button, input, select')) {
+      expect(control.matches(':disabled') || control.closest('fieldset[disabled]') !== null).toBe(true);
+    }
+    expect(card.querySelector('a[href]')).toBeNull();
+    // Release the admitted config write, then let the credential write settle normally.
+    const call = f.t.calls('config.set').at(-1)!;
+    const reply = f.db.answer(call);
+    if (!reply.ok) throw new Error('unexpected config write failure');
+    await step(() => f.t.ok(call.id, reply.result));
     expect(writes).toEqual(['config.set', 'credentials.set']);
     expect(f.t.calls('message.send')).toEqual([]);
     expect(host.textContent).toContain('Saved');

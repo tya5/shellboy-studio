@@ -128,6 +128,33 @@ describe("the flow", () => {
     expect(wire(t, "connection.test").at(-1)).not.toHaveProperty("api_key_env");
   });
 
+  it("stores the admitted key even if the draft is cleared during the config write", async () => {
+    const m = await ready();
+    const s = m.model.setup;
+    s.choose("openai");
+    await settle(m.t, m.db);
+    s.setKeyDraft(KEY);
+    await run(m, s.runTest());
+    s.setModel("model-b");
+    const saving = s.save();
+    const read = m.t.calls("config.get").at(-1)!;
+    expect(m.db.answered.has(read.id)).toBe(false);
+    const configWrite = new Promise<number>(resolve => {
+      m.t.onCall = call => { if (call.command === "config.set") resolve(call.id); };
+    });
+    m.db.answered.add(read.id);
+    m.t.ok(read.id, fileWith({}));
+    const write = await configWrite;
+    expect(m.t.calls("credentials.set")).toHaveLength(0);
+    expect(JSON.stringify(m.t.calls("config.set").at(-1)?.args)).not.toContain(KEY);
+    s.replaceKey();
+    m.db.answered.add(write);
+    m.t.ok(write, { written: true, restart_required: true, changes: [] });
+    await run(m, saving);
+    expect(wire(m.t, "credentials.set")).toEqual([{ connection: "openai", value: KEY }]);
+    expect(s.saveState.value).toMatchObject({ kind: "saved", usesStoredKey: true });
+  });
+
   it("offers the owner's variable once and saves without storing a key", async () => {
     const m = await ready({ env: ["ANTHROPIC_API_KEY"] });
     const { t } = m;
