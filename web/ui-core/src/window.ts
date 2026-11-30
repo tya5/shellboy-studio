@@ -489,19 +489,16 @@ export class ConversationWindow {
     const capability=this.acceptedView.currentCapability;
     if(this.disposed||!this.acceptedView.isCurrent(ref))return false;
     const prior=this.acceptedInput;
-    const endedTurnIds = this.tailEvidence(ref);
-    const sameTerminal = endedTurnIds === ref.endedTurnIds;
-    if (sameTerminal && prior?.ref === ref && identify && conversationIdentityEqual(prior.identity, identify())) return true;
-    const snapshot = sameTerminal ? ref : { ...ref, endedTurnIds };
-    const input=this.captureConversationInput(snapshot);
-    if(sameTerminal&&prior?.ref===ref&&conversationIdentityEqual(prior.identity,input.identity))return true;
+    if (prior?.ref === ref && identify && conversationIdentityEqual(prior.identity, identify())) return true;
+    const input=this.captureConversationInput(ref);
+    if(prior?.ref===ref&&conversationIdentityEqual(prior.identity,input.identity))return true;
     const generation=this.nextAcceptedGeneration();
     const old = prior?.ref === ref ? prior.identity : undefined;
     const retained = old && old.rows === input.identity.rows && old.revision === input.identity.revision
       && old.scope === input.identity.scope && old.current === input.identity.current && old.work.source === input.identity.work.source
       && old.work.endedTurnIds === input.identity.work.endedTurnIds
       ? ref.displayPlan : undefined;
-    const staged=this.prepareCaptured({...snapshot,generation},capability,input,'bump',false,retained);
+    const staged=this.prepareCaptured({...ref,generation},capability,input,'bump',false,retained);
     if(!staged||!this.acceptedView.isCurrent(ref)||capability!==this.acceptedView.currentCapability)return false;
     return staged ? this.commitAccepted(staged) : false;
   }
@@ -579,18 +576,16 @@ export class ConversationWindow {
     return { ...selection, rows: canonicalInput?.rows ?? selection.rows, canonicalInput, disposed: false };
   }
 
-  // Core Work Turn IDs are the same Turn IDs reported by history observation.
-  // A cut can only add evidence; an authoritative Work page retires old IDs.
+  // Work can arrive after the tail. Only observed replies add evidence, and
+  // the Work projection joins against it without changing the accepted set.
   private tailEvidence(snapshot: WindowAcceptedSnapshot, incoming?: readonly string[]): readonly string[] | undefined {
     const binding = this.currentThread;
     if (!binding || binding.epoch !== binding.handle.liveEpoch()) return undefined;
     const prior = snapshot.epoch === this.epoch ? snapshot.endedTurnIds : undefined;
-    const work = binding.handle.work.peek().value;
-    if (!work || (!prior?.length && !incoming?.length)) return prior;
-    const current = new Set(work.items.filter(item => item.kind === 'turn').map(item => item.turn_id));
-    const next = [...new Set([...(prior ?? []), ...(incoming ?? [])])].filter(id => current.has(id));
-    if (!next.length) return undefined;
-    return prior?.length === next.length && next.every((id, i) => id === prior[i]) ? prior : Object.freeze(next);
+    if (!incoming?.length) return prior;
+    const next = new Set(prior);
+    for (const id of incoming) next.add(id);
+    return next.size === prior?.length ? prior : Object.freeze([...next]);
   }
 
   private bump(capability: AcceptedCapability = this.acceptedView.currentCapability, ownerRead = false, afterCommit?: () => void, adopted?: AdoptedBeforeRead, endedTurnIds?: readonly string[]): void {

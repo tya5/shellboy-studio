@@ -7,6 +7,7 @@ import { SavedWindowContent } from '../screens/Conversation';
 import { ViewportGeometry } from '../screens/viewportGeometry';
 import { WindowedScroll } from '../screens/WindowedScroll';
 import { publicConversationFixture } from './conversation-fixture';
+import { fixtureModel } from '../../../ui-core/test/fixture';
 import { settle } from '../../../data/test/harness';
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
@@ -405,6 +406,39 @@ it('settles Working from the same accepted History cut without a fresh Thread en
     await observe([]);
     f.db.work.lead = work;
     await observe([]);
-    expect(host.querySelector('[data-work-heading]')).not.toBeNull();
+    expect(host.querySelector('[data-work-heading]')).toBeNull();
+  } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
+});
+
+
+it('does not show Working when the Work page arrives after the ended tail', async () => {
+  const f = await fixtureModel({ route: 'conversation', threadId: 'lead', settle: false, configure(db) {
+    db.history.lead = [{node_id: 'answer', kind: 'assistant_response', provenance: {turn_id: 'current'},
+      items: [{kind: 'text', item_identity: 'body', text: 'Saved reply', text_complete: true}]}];
+    db.historyEndedTurns.lead = ['current'];
+    db.work.lead = [{kind: 'turn', id: 'current', turn_id: 'current', thread_id: 'lead', state: 'running'}];
+  } });
+  function DelayedWorkView() {
+    const reader = f.model.longReader.value;
+    return reader ? <SavedWindowContent model={f.model} snapshot={reader.acceptedView.current}/> : null;
+  }
+  const host = document.createElement('div');
+  document.body.append(host);
+  try {
+    const track = f.t.onCall;
+    f.t.onCall = call => {
+      track?.(call);
+      if (call.command === 'status' && (call.args as {thread_id?: string}).thread_id === 'lead') f.db.answered.add(call.id);
+    };
+    await act(async () => { render(<DelayedWorkView/>, host); await settle(f.t, f.db); });
+    const pending = f.t.calls('status').filter(call => (call.args as {thread_id?: string}).thread_id === 'lead');
+    expect(pending).toHaveLength(1);
+    expect(host.querySelector('[data-node="answer"]')?.textContent).toContain('Saved reply');
+    const historyReads = f.t.calls('history.window').length;
+    const page = f.db.answer(pending[0]!);
+    if (!page.ok) throw new Error('expected a Work page');
+    await act(async () => { f.t.ok(pending[0]!.id, page.result); await settle(f.t, f.db); });
+    expect(f.t.calls('history.window')).toHaveLength(historyReads);
+    expect(host.querySelector('[data-work-heading]')).toBeNull();
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
