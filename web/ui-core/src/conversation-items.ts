@@ -446,14 +446,16 @@ function projectHistoryNodes(input: { readonly keyScope?: readonly string[]; rea
 
 
 /** Explicit live namespace: no saved node/item/ordinal or excerpt inference. */
-export function normalizeLiveWorkFacts(input: { readonly scope: string; readonly items: readonly WorkItem[] }): readonly NormalizedSavedItem[] {
-  return normalizeConversationFacts(input.items.filter(item => item.kind !== "pending_message" && !(item.kind === "message" && ["accepted", "held"].includes(item.state))).map(item => {
+export function normalizeLiveWorkFacts(input: { readonly scope: string; readonly items: readonly WorkItem[]; readonly endedTurn?: string }): readonly NormalizedSavedItem[] {
+  return normalizeConversationFacts(input.items.filter(item => item.kind !== "pending_message" && !(item.kind === "message" && ["accepted", "held"].includes(item.state))).flatMap(item => {
     if (!input.scope || !item.id || item.thread_id !== input.scope) throw new Error("Invalid live work scope");
     const identity = { domain: "live" as const, scope: input.scope, recordId: item.id, ...(typeof item.attempt_id === "string" ? { attemptId: item.attempt_id } : {}), ...(typeof item.turn_id === "string" ? { turnId: item.turn_id } : {}) };
     const activity = item.kind === "run" ? ["live", "stopping"].includes(item.state) : item.kind === "turn" && ["preparing", "running", "waiting"].includes(item.state);
+    // The saved answer only supersedes live activity for that exact Turn.
+    if (activity && item.kind === "turn" && input.endedTurn !== undefined && item.turn_id === input.endedTurn) return [];
     const value = Object.freeze(item.kind === "shell" && item.execution_id ? { ...identity, kind: "tool" as const, executionIds: Object.freeze([item.execution_id]) } : { ...identity, kind: "record" as const, ...(activity ? { classificationCase: "liveActivity" as const } : {}) });
     issueDisplayMetadata(value, Object.freeze({ scopeKey: "[]", nodeKind: item.kind, publicState: item.state, shells: Object.freeze([]) }));
-    return value;
+    return [value];
   }));
 }
 

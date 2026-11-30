@@ -41,10 +41,7 @@ export function captureCurrentWork(scope: string, value: { readonly items: reado
   if (!value) return EMPTY_WORK_DESCRIPTOR;
   const previous = workBySource.get(value);
   if (previous?.scope === scope && previous.endedTurn === endedTurn) return previous.descriptor;
-  // Core's saved end marker names the exact Turn; an ordinary assistant node is not enough.
-  const items = endedTurn ? value.items.filter(item => !(item.kind === 'turn' && item.thread_id === scope
-    && item.turn_id === endedTurn && ['preparing', 'running', 'waiting'].includes(item.state))) : value.items;
-  const descriptor = Object.freeze({ source: value, endedTurn, facts: normalizeLiveWorkFacts({ scope, items }) });
+  const descriptor = Object.freeze({ source: value, endedTurn, facts: normalizeLiveWorkFacts({ scope, items: value.items, endedTurn }) });
   workBySource.set(value, { scope, endedTurn, descriptor });
   return descriptor;
 }
