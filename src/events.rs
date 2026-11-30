@@ -9,8 +9,8 @@
 //! changed and lets tabs re-read through the proxy. There is no polling stand-in: when the
 //! owner is unreachable the loop only retries `events.wait` with capped exponential backoff.
 use crate::{
-    envelope::{OwnerEvent, OwnerState},
-    hub::{EventUpdate, Hub, TeamReadiness, connected},
+    envelope::OwnerEvent,
+    hub::{EventUpdate, Hub, connected},
     owner::Owner,
     seam,
 };
@@ -100,26 +100,14 @@ pub async fn run_with_guide<O: Owner>(
                     crate::diagnostics::line(&format!(
                         "shellboy-studio: owner unreachable: {reason}"
                     ));
-                    hub.set_owner(OwnerState::Unreachable, OwnerEvent::Unreachable);
-                    announced_unreachable = true;
                 }
-                if let Some((_, data_dir)) = &guide {
-                    let stage = shellboy::app::startup_stage::read(data_dir).await;
-                    hub.startup_stage.send_if_modified(|current| {
-                        if *current == stage {
-                            false
-                        } else {
-                            *current = stage;
-                            true
-                        }
-                    });
-                }
-                let readiness = if hub.startup_stage.borrow().is_some() {
-                    TeamReadiness::NotReady
+                let stage = if let Some((_, data_dir)) = &guide {
+                    shellboy::app::startup_stage::read(data_dir).await
                 } else {
-                    TeamReadiness::Unreachable
+                    None
                 };
-                hub.team_readiness.send_replace(readiness);
+                hub.owner_unreachable(stage, !announced_unreachable);
+                announced_unreachable = true;
                 connected_now = false;
                 hub.live_clear(); // the owner is gone, and with it the text it held
                 cursor = None;
@@ -132,8 +120,6 @@ pub async fn run_with_guide<O: Owner>(
                 continue;
             }
         };
-        hub.startup_stage
-            .send_if_modified(|stage| stage.take().is_some());
         backoff = config.backoff_min;
         announced_unreachable = false;
         let instance = Some(welcome.instance_id.clone());
@@ -190,9 +176,6 @@ pub async fn run_with_guide<O: Owner>(
                 config_changed: result.config_changed,
             },
         );
-        if owner_changed {
-            hub.team_readiness.send_replace(TeamReadiness::Connected);
-        }
     }
 }
 

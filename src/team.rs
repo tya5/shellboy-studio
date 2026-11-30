@@ -15,7 +15,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::Duration,
 };
@@ -59,15 +59,17 @@ struct TrustedProxy {
 }
 
 struct Generation {
+    revision: u64,
     routes: Option<Routes>,
     retired: CancellationToken,
     forwards: Arc<Semaphore>,
 }
 
 impl Generation {
-    fn new(routes: Option<Routes>, cancel: &CancellationToken) -> Self {
+    fn new(routes: Option<Routes>, revision: u64, cancel: &CancellationToken) -> Self {
         Self {
             routes,
+            revision,
             retired: cancel.child_token(),
             forwards: Arc::new(Semaphore::new(MAX_FORWARDS as usize)),
         }
@@ -89,6 +91,38 @@ struct Front {
     config: Config,
     identity: HeaderName,
     generation: Mutex<Generation>,
+    revision: Arc<AtomicU64>,
+}
+
+impl Front {
+    async fn reload(
+        &self,
+        cancel: &CancellationToken,
+        mut read: impl AsyncFnMut() -> Option<Routes>,
+    ) {
+        let mut current = self.generation.lock().await;
+        while !cancel.is_cancelled() {
+            let revision = self.revision.load(Ordering::Acquire);
+            if current.revision == revision && !current.retired.is_cancelled() {
+                return;
+            }
+            let routes = read().await;
+            if !current.retired.is_cancelled() && current.routes != routes {
+                current.retire().await;
+                // The file may have changed again while transports were closing.
+                continue;
+            }
+            if revision != self.revision.load(Ordering::Acquire) {
+                continue;
+            }
+            if current.retired.is_cancelled() {
+                *current = Generation::new(routes, revision, cancel);
+            } else {
+                current.revision = revision;
+            }
+            return;
+        }
+    }
 }
 
 fn principal(value: &str) -> bool {
@@ -177,9 +211,11 @@ pub async fn serve(path: &Path, cancel: CancellationToken) -> Result<(), String>
         .canonicalize()
         .map_err(|e| e.to_string())?;
     let changed = Arc::new(Notify::new());
+    let revision = Arc::new(AtomicU64::new(0));
     let watcher_failed = Arc::new(AtomicBool::new(false));
     let mut watcher = notify::recommended_watcher({
         let changed = changed.clone();
+        let revision = revision.clone();
         let watcher_failed = watcher_failed.clone();
         move |event: notify::Result<Event>| match event {
             // Some native watchers report a parent directory write as a create for a
@@ -190,11 +226,13 @@ pub async fn serve(path: &Path, cancel: CancellationToken) -> Result<(), String>
                     || event.kind.is_modify()
                     || event.kind.is_remove() =>
             {
+                revision.fetch_add(1, Ordering::AcqRel);
                 changed.notify_one()
             }
             Ok(_) => (),
             Err(_) => {
                 watcher_failed.store(true, Ordering::Release);
+                revision.fetch_add(1, Ordering::AcqRel);
                 changed.notify_one();
             }
         }
@@ -203,6 +241,7 @@ pub async fn serve(path: &Path, cancel: CancellationToken) -> Result<(), String>
     watcher
         .watch(&parent, RecursiveMode::NonRecursive)
         .map_err(|e| e.to_string())?;
+    let initial_revision = revision.load(Ordering::Acquire);
     let routes = load_routes(&config.owner_routes).await?;
     let (listener, _socket) =
         crate::team_socket::bind(&config.listen_socket, 0o660).map_err(|e| e.to_string())?;
@@ -210,7 +249,8 @@ pub async fn serve(path: &Path, cancel: CancellationToken) -> Result<(), String>
     let front = Arc::new(Front {
         config,
         identity,
-        generation: Mutex::new(Generation::new(Some(routes), &cancel)),
+        generation: Mutex::new(Generation::new(Some(routes), initial_revision, &cancel)),
+        revision,
     });
     let refresh = front.clone();
     let shutdown = cancel.clone();
@@ -219,12 +259,9 @@ pub async fn serve(path: &Path, cancel: CancellationToken) -> Result<(), String>
             tokio::select! {
                 _ = shutdown.cancelled() => break,
                 _ = changed.notified() => {
-                    let mut current = refresh.generation.lock().await;
-                    let next = if watcher_failed.load(Ordering::Acquire) { None } else { load_routes(&refresh.config.owner_routes).await.ok() };
-                    if current.routes != next {
-                        current.retire().await;
-                        *current = Generation::new(next, &shutdown);
-                    }
+                    refresh.reload(&shutdown, async || {
+                        if watcher_failed.load(Ordering::Acquire) { None } else { load_routes(&refresh.config.owner_routes).await.ok() }
+                    }).await;
                 }
             }
         }
@@ -300,6 +337,10 @@ async fn handle(State(front): State<Arc<Front>>, request: Request<Body>) -> Resp
             .into_response();
     }
     let current = front.generation.lock().await;
+    if current.revision != front.revision.load(Ordering::Acquire) || current.retired.is_cancelled()
+    {
+        return entry_state(entry, Entry::NotReady, &identity, &front.config.gateway_url);
+    }
     let Some(routes) = current.routes.as_ref() else {
         return entry_state(
             entry,
@@ -491,5 +532,58 @@ fn strip(headers: &mut HeaderMap, websocket: bool) {
         headers.insert(header::UPGRADE, "websocket".parse().unwrap());
     } else {
         headers.insert(header::CONNECTION, "close".parse().unwrap());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn replacement_superseded_during_retirement_is_never_published() {
+        let cancel = CancellationToken::new();
+        let old = Generation::new(Some(Routes::new()), 0, &cancel);
+        let permit = old.forwards.clone().try_acquire_owned().unwrap();
+        let retired = old.retired.clone();
+        let front = Front {
+            config: Config {
+                listen_socket: PathBuf::new(),
+                public_host: "studio.example.test".into(),
+                gateway_url: "https://gateway.example.test/".into(),
+                trusted_proxy: TrustedProxy {
+                    uid: 0,
+                    identity_header: "x-principal".into(),
+                },
+                owner_routes: PathBuf::new(),
+            },
+            identity: HeaderName::from_static("x-principal"),
+            generation: Mutex::new(old),
+            revision: Arc::new(AtomicU64::new(1)),
+        };
+        let assignment = || {
+            let socket = if front.revision.load(Ordering::Acquire) == 1 {
+                "/superseded"
+            } else {
+                "/current"
+            };
+            Some(BTreeMap::from([(
+                "alice".into(),
+                Backend {
+                    socket: socket.into(),
+                    uid: 0,
+                },
+            )]))
+        };
+        tokio::join!(front.reload(&cancel, async || assignment()), async {
+            retired.cancelled().await;
+            front.revision.store(2, Ordering::Release);
+            drop(permit);
+        });
+        let generation = front.generation.lock().await;
+        assert_eq!(generation.revision, 2);
+        assert_eq!(
+            generation.routes.as_ref().unwrap()["alice"].socket,
+            Path::new("/current")
+        );
     }
 }

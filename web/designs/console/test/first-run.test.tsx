@@ -6,16 +6,17 @@ import { act } from 'preact/test-utils';
 import { expect, it } from 'vitest';
 import { fixtureModel, settle } from '../../../ui-core/test/fixture';
 import { loadPrefs } from '../../../ui-core/src/prefs';
+import { App } from '../screens/App';
 import { Setup } from '../screens/Setup';
 import { Conversation } from '../screens/Conversation';
 
-async function mounted(f: Awaited<ReturnType<typeof fixtureModel>>, view: 'setup' | 'conversation', test: (host: HTMLElement, step: (work: () => void) => Promise<void>) => Promise<void>) {
+async function mounted(f: Awaited<ReturnType<typeof fixtureModel>>, view: 'setup' | 'conversation' | 'app', test: (host: HTMLElement, step: (work: () => void) => Promise<void>) => Promise<void>) {
   const host = document.createElement('div');
   document.body.append(host);
   const context = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: 'console', themes: [{ name: 'light' }] }])), designs: [], setPrefs: () => {}, submitToken: async () => false };
   const step = async (work: () => void) => { await act(async () => { work(); await settle(f.t, f.db); }); };
   try {
-    await step(() => render(view === 'setup' ? <Setup context={context} /> : <Conversation model={f.model} />, host));
+    await step(() => render(view === 'app' ? <App context={context} /> : view === 'setup' ? <Setup context={context} /> : <Conversation model={f.model} />, host));
     await test(host, step);
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 }
@@ -25,6 +26,19 @@ function input(el: HTMLInputElement, value: string) {
   el.value = value;
   el.dispatchEvent(new Event('input', { bubbles: true }));
 }
+
+it('opens the shared model setup from the normal Console entry when the owner has no model', async () => {
+  const f = await fixtureModel({ route: 'conversation', lang: 'en', settle: false, capabilities: ['connection.setup'], configure(db) {
+    const before = db.answer.bind(db);
+    db.answer = call => call.command === 'config.get'
+      ? { ok: true, result: { file: { present: true, valid: true, content_hash: 'fresh', values: { notify: {} } } } }
+      : before(call);
+  } });
+  await mounted(f, 'app', async host => {
+    expect([...host.querySelectorAll('h1')].some(heading => heading.textContent === 'Connect a model service')).toBe(true);
+    expect(f.t.calls('config.set')).toHaveLength(0);
+  });
+});
 
 it.each([404, 405, 200, 401, 204])('catalog HTTP %s only permits manual model save when the route is absent', async status => {
   const keepDefault = status === 204;

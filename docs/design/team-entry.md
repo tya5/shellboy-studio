@@ -56,6 +56,8 @@ front does not expose the endpoint. No Core transport or credentials change.
 No Studio user or session database. A native filesystem watcher observes admin
 changes to the route file. A changed or invalid map retires and drains the old
 HTTP forwards and WebSocket tunnels before the new map admits requests. The
+front reads the current file after draining and rejects admission to any
+revision already invalidated by the watcher. The
 front stores only the admin map and active transport state. File loads are
 capped at 256 KiB and 1,024 routes; at most 128 forwards are admitted. The HTTP
 response-header deadline is five seconds. Healthy WebSockets have no forced
