@@ -16,8 +16,8 @@ const CALLBACK: &str = "https://studio.example.test/_team/callback";
 // Public fixture seed, never used outside this local issuer.
 const TEST_KEY: &str = "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n-----END PRIVATE KEY-----";
 
-struct Fake {
-    base: String,
+pub(crate) struct Fake {
+    pub(crate) base: String,
     key: CoreEdDsaPrivateSigningKey,
     grant: Mutex<Option<Grant>>,
 }
@@ -29,7 +29,7 @@ struct Grant {
 }
 
 #[derive(Clone, Copy)]
-enum Fault {
+pub(crate) enum Fault {
     None,
     Issuer,
     Audience,
@@ -39,7 +39,7 @@ enum Fault {
 }
 
 impl Fake {
-    async fn code(&self, login: &Login, fault: Fault) -> String {
+    pub(crate) async fn code(&self, login: &Login, fault: Fault) -> String {
         let query: BTreeMap<_, _> = login.authorization_url.query_pairs().into_owned().collect();
         assert_eq!(login.authorization_url.path(), "/authorize");
         assert_eq!(query["response_type"], "code");
@@ -109,7 +109,7 @@ async fn token(State(fake): State<Arc<Fake>>, body: Bytes) -> Result<Json<Value>
     })))
 }
 
-async fn issuer() -> (Arc<Fake>, tokio::task::JoinHandle<()>) {
+pub(crate) async fn issuer() -> (Arc<Fake>, tokio::task::JoinHandle<()>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let fake = Arc::new(Fake {
         base: format!("http://{}", listener.local_addr().unwrap()),
@@ -149,7 +149,7 @@ async fn issuer() -> (Arc<Fake>, tokio::task::JoinHandle<()>) {
     )
 }
 
-async fn discover(fake: &Fake) -> Oidc {
+pub(crate) async fn discover(fake: &Fake) -> Oidc {
     Oidc::discover_with(
         fake.base.clone(),
         "studio".into(),

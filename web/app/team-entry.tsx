@@ -6,16 +6,20 @@ import '../designs/console/system/tokens/console.css';
 import '../designs/console/system/tokens/light.css';
 import '../designs/console/system/components.css';
 import './team-entry.css';
+import { signOut } from './team-session';
 
 const { entryState, identity, gateway } = document.body.dataset;
+const oidc = gateway === '/_team/sign-in';
 const ja = navigator.language.startsWith('ja');
 const copy = ja ? ({
+  oidc: ['Studio にサインイン', 'チームのアカウントでサインインしてください。'], signIn: 'サインイン', signOut: 'サインアウト',
   signed_out: ['チームゲートウェイでサインイン', 'チームゲートウェイでサインインしてから、このページに戻ってください。'],
   not_ready: ['オーナーの準備ができていません', 'サインイン済みです。オーナーの設定をチーム管理者に依頼してください。'],
   unreachable: ['オーナーに接続できません', 'サインインは維持されています。再接続しても解決しない場合は、チーム管理者にお問い合わせください。'],
   gateway: 'チームゲートウェイを開く', retry: '再接続', account: 'サインイン中:',
   gatewayAccount: (name: string) => `チームゲートウェイ経由でサインイン中: ${name}`, manageGateway: 'ゲートウェイのセッションを管理',
 } as const) : ({
+  oidc: ['Sign in to Studio', 'Use your team account to sign in.'], signIn: 'Sign in', signOut: 'Sign out',
   signed_out: ['Sign in at your team gateway', 'Studio uses the account from your team gateway. Sign in there, then return to this page.'],
   not_ready: ['Your owner is not ready', 'You are signed in, but your Shellboy owner is not set up yet. Ask your team admin to finish setting it up.'],
   unreachable: ['Your owner is unreachable', 'You are still signed in. Retry the connection. If it still fails, contact your team admin.'],
@@ -23,18 +27,18 @@ const copy = ja ? ({
   gatewayAccount: (name: string) => `Signed in as ${name} via the team gateway`, manageGateway: 'Manage gateway session',
 } as const);
 const state = entryState === 'not_ready' || entryState === 'unreachable' ? entryState : 'signed_out';
-const [heading, description] = copy[state];
+const [heading, description] = oidc && state === 'signed_out' ? copy.oidc : copy[state];
 document.documentElement.lang = ja ? 'ja' : 'en';
 document.documentElement.dataset.ds = matchMedia('(prefers-color-scheme: dark)').matches ? 'console' : 'light';
 render(<main class="team-entry">
   <header class="team-entry-brand"><BrandLogo /> Shellboy Studio</header>
   <div class="team-entry-content">
-    <PageHeader title={heading} description={identity ? state === 'unreachable' ? copy.gatewayAccount(identity) : `${copy.account} ${identity}` : undefined} />
+    <PageHeader title={heading} description={identity ? !oidc && state === 'unreachable' ? copy.gatewayAccount(identity) : `${copy.account} ${identity}` : undefined} />
     <p>{description}</p>
     {(state === 'unreachable' || (state === 'not_ready' && gateway)) && <div class="team-entry-actions">
       {state === 'unreachable' && <Button variant="primary" onClick={() => location.reload()}>{copy.retry}</Button>}
-      {gateway && <a class="nav-link" href={gateway}>{copy.manageGateway}</a>}
+      {oidc ? <Button onClick={event => void signOut(event.currentTarget)}>{copy.signOut}</Button> : gateway && <a class="nav-link" href={gateway}>{copy.manageGateway}</a>}
     </div>}
-    {state === 'signed_out' && gateway && <div><Button variant="primary" href={gateway}>{copy.gateway}</Button></div>}
+    {state === 'signed_out' && gateway && <div><Button variant="primary" href={gateway}>{oidc ? copy.signIn : copy.gateway}</Button></div>}
   </div>
 </main>, document.getElementById('app')!);

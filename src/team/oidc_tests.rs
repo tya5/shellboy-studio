@@ -1,0 +1,224 @@
+use super::*;
+use crate::team_oidc::{Login, tests::*};
+use axum::body::to_bytes;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+const HOST: &str = "studio.example.test";
+
+fn request(method: Method, path: &str, cookie: &str) -> Request<Body> {
+    Request::builder()
+        .method(method)
+        .uri(path)
+        .header(header::HOST, HOST)
+        .header(header::ORIGIN, format!("https://{HOST}"))
+        .header(header::COOKIE, cookie)
+        .header("x-team-identity", "untrusted")
+        .body(Body::empty())
+        .unwrap()
+}
+
+fn response_cookie(response: &Response, name: &str) -> String {
+    let prefix = format!("{name}=");
+    let value = response
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .map(|header| header.to_str().unwrap())
+        .find(|s| s.starts_with(&prefix))
+        .expect("cookie issued");
+    let parts: Vec<_> = value.split("; ").collect();
+    for attribute in ["Path=/", "Secure", "HttpOnly", "SameSite=Lax"] {
+        assert!(parts.contains(&attribute));
+    }
+    assert!(!parts.iter().any(|part| part.starts_with("Domain=")));
+    parts[0].to_owned()
+}
+
+async fn login(front: &Arc<Front>, fake: &Fake) -> (String, String) {
+    let response = handle(State(front.clone()), request(Method::GET, LOGIN_PATH, "")).await;
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    let binding = response_cookie(&response, LOGIN_COOKIE);
+    let authorization_url =
+        url::Url::parse(response.headers()[header::LOCATION].to_str().unwrap()).unwrap();
+    let state = fake
+        .code(
+            &Login {
+                authorization_url,
+                browser_binding: binding.split_once('=').unwrap().1.to_owned(),
+            },
+            Fault::None,
+        )
+        .await;
+    let callback = format!("{CALLBACK_PATH}?state={state}&code=fixture-code");
+    let response = handle(
+        State(front.clone()),
+        request(Method::GET, &callback, &binding),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    assert_eq!(response.headers()[header::LOCATION], "/");
+    (response_cookie(&response, SESSION_COOKIE), callback)
+}
+
+#[tokio::test]
+async fn oidc_front_routes_only_a_verified_session_and_drains_on_sign_out() {
+    oidc_front_session(false).await;
+}
+
+#[tokio::test]
+async fn oidc_front_resolves_verified_subject_on_every_forward() {
+    oidc_front_session(true).await;
+}
+
+async fn oidc_front_session(use_resolver: bool) {
+    let (fake, issuer_task) = issuer().await;
+    let dir = std::env::temp_dir().join(format!("s221b-{}", uuid::Uuid::new_v4().simple()));
+    // Use a short directory on macOS, where sockaddr_un paths are limited.
+    let short = Path::new("/tmp").join(dir.file_name().unwrap());
+    std::fs::create_dir(&short).unwrap();
+    struct Scratch(PathBuf);
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let _scratch = Scratch(short.clone());
+    let socket = short.join("backend");
+    let backend = tokio::net::UnixListener::bind(&socket).unwrap();
+    let hits = Arc::new(AtomicUsize::new(0));
+    let held = Arc::new(Notify::new());
+    let backend_hits = hits.clone();
+    let backend_held = held.clone();
+    let backend_task = tokio::spawn(async move {
+        let app = Router::new().fallback(move |request: Request<Body>| {
+            let (hits, held) = (backend_hits.clone(), backend_held.clone());
+            async move {
+                hits.fetch_add(1, Ordering::Relaxed);
+                assert!(!request.headers().contains_key(header::COOKIE));
+                if request.uri().path() == "/slow" {
+                    held.notify_one();
+                    std::future::pending::<()>().await;
+                }
+                "assigned owner"
+            }
+        });
+        axum::serve(backend, app).await.unwrap();
+    });
+    let cancel = CancellationToken::new();
+    let callback = format!("https://{HOST}{CALLBACK_PATH}");
+    let client = discover(&fake).await;
+    let uid = unsafe { libc::geteuid() };
+    let resolver_socket = short.join("resolver");
+    let resolver_hits = Arc::new(AtomicUsize::new(0));
+    let (routing, resolver_task) = if use_resolver {
+        let listener = tokio::net::UnixListener::bind(&resolver_socket).unwrap();
+        let hits = resolver_hits.clone();
+        let task = tokio::spawn(async move {
+            loop {
+                let (mut peer, _) = listener.accept().await.unwrap();
+                let mut request = Vec::new();
+                peer.read_to_end(&mut request).await.unwrap();
+                assert_eq!(serde_json::from_slice::<serde_json::Value>(&request).unwrap(), serde_json::json!({"identity":"person-42"}));
+                let attempt = hits.fetch_add(1, Ordering::Relaxed);
+                let reply = if attempt == 1 {
+                    serde_json::json!({"denied":true})
+                } else {
+                    serde_json::json!({"backend":{"socket":socket,"uid":uid}})
+                };
+                peer.write_all(&serde_json::to_vec(&reply).unwrap()).await.unwrap();
+                peer.shutdown().await.unwrap();
+            }
+        });
+        (Routing::Resolver { resolver: Resolver { socket: resolver_socket, uid }, shutdown: cancel.clone(), forwards: Arc::new(Semaphore::new(MAX_SESSIONS)) }, Some(task))
+    } else {
+        let mut admission = Admission::default();
+        assert!(admission.publish(Some(BTreeMap::from([(
+            RouteIdentity::Oidc { issuer: fake.base.clone(), subject: "person-42".into() },
+            Backend { socket, uid },
+        )])), 0, &cancel));
+        (Routing::File(Arc::new(Mutex::new(admission))), None)
+    };
+    let front = Arc::new(Front {
+        config: Config {
+            listen_socket: short.join("front"),
+            public_host: HOST.into(),
+            gateway_url: None,
+            trusted_proxy: None,
+            oidc: Some(OidcConfig { peer_uid: uid, issuer: fake.base.clone(), client_id: "studio".into(), client_secret_env: None, callback }),
+            owner_routes: None,
+            owner_resolver: None,
+        },
+        auth: Auth::Oidc(Box::new(OidcFront { client, scopes: AsyncMutex::new(BTreeMap::new()) })),
+        routing,
+        cancel: cancel.clone(),
+    });
+    let response = handle(State(front.clone()), request(Method::GET, "/owner", "")).await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(hits.load(Ordering::Relaxed), 0);
+    let (session, callback) = login(&front, &fake).await;
+    let (second_session, _) = login(&front, &fake).await;
+    assert_ne!(session, second_session);
+    let response = handle(State(front.clone()), request(Method::GET, &callback, "")).await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let response = handle(
+        State(front.clone()),
+        request(Method::GET, "/owner", &session),
+    )
+    .await;
+    assert_eq!(
+        to_bytes(response.into_body(), 1024).await.unwrap(),
+        "assigned owner"
+    );
+
+    if use_resolver {
+        assert_eq!(handle(State(front.clone()), request(Method::GET, "/owner", &session)).await.status(), StatusCode::FORBIDDEN);
+    }
+
+    let slow = tokio::spawn(handle(
+        State(front.clone()),
+        request(Method::GET, "/slow", &session),
+    ));
+    tokio::time::timeout(LOCAL_SERVICE_DEADLINE, held.notified())
+        .await
+        .expect("backend saw request");
+    let mut cross_site = request(Method::POST, LOGOUT_PATH, &session);
+    cross_site.headers_mut().insert(
+        header::ORIGIN,
+        "https://different.example.test".parse().unwrap(),
+    );
+    assert_eq!(
+        handle(State(front.clone()), cross_site).await.status(),
+        StatusCode::FORBIDDEN
+    );
+    let response = handle(
+        State(front.clone()),
+        request(Method::POST, LOGOUT_PATH, &session),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    assert_eq!(
+        response_cookie(&response, SESSION_COOKIE),
+        format!("{SESSION_COOKIE}=")
+    );
+    assert_eq!(slow.await.unwrap().status(), StatusCode::BAD_GATEWAY);
+    for (cookie, expected) in [
+        (session, StatusCode::UNAUTHORIZED),
+        (second_session, StatusCode::OK),
+    ] {
+        assert_eq!(
+            handle(
+                State(front.clone()),
+                request(Method::GET, "/owner", &cookie)
+            )
+            .await
+            .status(),
+            expected
+        );
+    }
+    cancel.cancel();
+    if let Some(task) = resolver_task {
+        task.abort();
+    }
+    backend_task.abort();
+    issuer_task.abort();
+}

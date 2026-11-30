@@ -99,3 +99,70 @@ No file watcher, fallback, cached decisions, or retries run in resolver mode.
 Changing a member's access affects their next request; it does not close an
 already-open stream. Public assets and local authentication metadata do not
 read owner data and do not need an authorizer lookup.
+
+## Studio-managed OIDC sign-in
+
+Use this mode when Studio, rather than the HTTPS gateway, signs the browser in.
+Keep the front on the protected Unix socket: `peer_uid` is the reverse proxy's
+actual UID and does not identify a user. Do not set `gateway_url` or
+`trusted_proxy` when `oidc` is present. Keep the origin inaccessible on TCP.
+
+```json
+{
+  "listen_socket": "/run/studio-front/gateway.sock",
+  "public_host": "studio.example.test",
+  "owner_routes": "/etc/studio/owners.json",
+  "oidc": {
+    "peer_uid": 1201,
+    "issuer": "https://identity.example.test",
+    "client_id": "studio",
+    "callback": "https://studio.example.test/_team/callback"
+  }
+}
+```
+
+Register that exact HTTPS callback for authorization code with S256 PKCE.
+For confidential clients, set `client_secret_env` to the name of an environment
+variable populated by the front service manager. Do not put the secret in the
+route/config files or proxy logs. Configure the HTTPS proxy not to log callback
+queries, cookie headers or token-bearing request/response data.
+
+The route file maps the exact OIDC issuer and subject, never email or an
+identity supplied in an HTTP header:
+
+```json
+[
+  {
+    "identity": {"issuer":"https://identity.example.test", "subject":"person-42"},
+    "backend": {"socket":"/run/studio-alice/backend.sock", "uid":1202}
+  }
+]
+```
+
+Alternatively replace `owner_routes` with `owner_resolver`. The resolver
+receives the verified subject as the existing `identity` string on each
+request, never a cookie ID, email, or an HTTP header. Dedicate the resolver
+to this configured issuer: its directory maps this issuer's subjects to
+members (for example via SCIM `externalId`). No multi-issuer federation or
+resolver wire changes are introduced. The resolver chooses the owner each
+time; a Studio session is not a cached route.
+
+Missing assignment means Not ready with the route file; resolver denials
+and failures retain the resolver status contract. Invalid auth configuration, discovery,
+or an invalid route file at startup prevents the front from serving. Use
+provider metadata with HTTPS endpoints and asymmetric ID-token signing.
+Studio pins `openidconnect` for discovery, PKCE and signing-key/claim validation,
+using the already locked `reqwest` TLS stack. HTTP responses from the provider
+are capped at 256 KiB each, have a 10-second deadline, and do not follow
+redirects. The discovery keys are loaded at startup; restart the front following
+an issuer signing-key rotation. Restart also signs browsers out.
+
+A single-use login expires after five minutes and is tied to a browser cookie
+independent of state and nonce. Session cookies are host-scoped, Secure,
+HttpOnly and SameSite=Lax. Each session expires at the earlier of the ID token
+expiry and one hour. The front holds at most 256 pending logins, 16 concurrent
+code exchanges, and 1,024 sessions. It retains no IdP tokens. Sign-out is a
+same-origin POST and revokes this Studio session, not the identity provider's
+session or another browser's session. Both sign-out and expiry close this
+session's forwards; other browser sessions remain signed in. The Core owner
+and its Runs are not stopped by sign-out.

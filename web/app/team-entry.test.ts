@@ -35,3 +35,15 @@ it.each([
   expect(named('link', gateway ? 'Manage gateway session' : 'Open team gateway')).toHaveLength(0);
   expect(named('button', 'Retry connection')).toHaveLength(retry ? 1 : 0);
 });
+
+it('offers Studio sign-in rather than the gateway for an OIDC entry', async () => {
+  vi.resetModules();
+  vi.stubGlobal('navigator', { language: 'en' });
+  document.body.dataset.entryState = 'signed_out';
+  document.body.dataset.gateway = '/_team/sign-in';
+  document.body.innerHTML = '<div id="app"></div>';
+  await import('./team-entry');
+  expect(document.querySelector('h1')?.textContent).toBe('Sign in to Studio');
+  expect(document.querySelector('a[href="/_team/sign-in"]')?.textContent).toBe('Sign in');
+  expect(document.querySelector('button')?.textContent).not.toBe('Sign out');
+});
