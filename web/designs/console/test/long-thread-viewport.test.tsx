@@ -8,6 +8,8 @@ import { ViewportGeometry } from '../screens/viewportGeometry';
 import { WindowedScroll } from '../screens/WindowedScroll';
 import { publicConversationFixture } from './conversation-fixture';
 import { fixtureModel } from '../../../ui-core/test/fixture';
+import { createBoundWindow } from '../../../ui-core/test/window-owner';
+import { captureConversationInput, captureCurrentWork } from '../../../ui-core/src/conversation-input';
 import { settle } from '../../../data/test/harness';
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
@@ -414,45 +416,38 @@ it('settles Working from the same accepted History cut without a fresh Thread en
       f.model.applyRoute({view: 'conversation', threadId: 'child'});
       await settle(f.t, f.db);
     });
-    const statusMark = f.t.calls('status').length;
-    // Reopen with cold Work but warm History; hold only the Work RPC.
-    const threadWork = f.data.operations.threadWork.bind(f.data.operations);
-    const coldWork = vi.spyOn(f.data.operations, 'threadWork').mockImplementation((id, read) =>
-      threadWork(id, id === 'lead' && read ? {...read, retain: undefined} : read));
-    const previousOnCall = f.t.onCall;
-    f.t.onCall = call => {
-      previousOnCall?.(call);
-      if (call.command === 'status' && (call.args as {thread_id?: string}).thread_id === 'lead') f.db.answered.add(call.id);
-    };
-    function WarmView() {
-      const reader = f.model.longReader.value;
-      return reader ? <SavedWindowContent model={f.model} snapshot={reader.acceptedView.current}/> : null;
-    }
-    await act(async () => {
-      render(<WarmView/>, host);
-      f.model.applyRoute({view: 'conversation', threadId: 'lead'});
+    // The Thread fixture controls when Work becomes active independently of the warm reader.
+    const reopened = f.data.openThread('lead', () => 0);
+    if (!reopened.ok) throw new Error(reopened.error.message);
+    const handle = reopened.value;
+    const warm = createBoundWindow({read: (args, cancel) => handle.readWindow(args, cancel)}, handle, {
+      state: {advance() {}, emitLive() {}},
+      capture: snapshot => captureConversationInput(snapshot, {
+        scope: handle.threadId, threadId: handle.threadId, records: handle.handoff.peek(),
+        work: captureCurrentWork(handle.threadId, handle.work.peek().value, snapshot.heldEnds),
+        current: () => warm.isCurrentThread(handle),
+      }),
+    }, {budget: f.data.retainedBudget});
+    const stopWork = handle.work.subscribe(() => warm.refreshConversationInput(warm.acceptedView.peek()));
+    try {
       await settle(f.t, f.db);
-    });
-    expect(host.querySelector(`[data-node="${parked.node_id}"]`)).not.toBeNull();
-    const [pending] = f.t.calls('status').slice(statusMark).filter(call => (call.args as {thread_id?: string}).thread_id === 'lead');
-    expect(pending).toBeDefined();
-    const page = f.db.answer(pending!);
-    if (!page.ok) throw new Error('expected a Work page');
-    f.t.onCall = previousOnCall;
-    coldWork.mockRestore();
-    await act(async () => { f.t.ok(pending!.id, page.result); await settle(f.t, f.db); });
-    expect(host.querySelector('[data-work-heading]')).toBeNull();
-    const work = f.db.work.lead!;
-    const updateWork = async (rows: typeof work) => {
-      f.db.work.lead = rows;
-      await act(async () => {
+      expect(warm.acceptedView.peek().rows.some(row => row.node_id === parked.node_id)).toBe(true);
+      expect(handle.work.peek().value).toBeUndefined();
+      handle.setWorkActive(true);
+      await settle(f.t, f.db);
+      expect(handle.work.peek().value?.items).toContainEqual(expect.objectContaining({turn_id: 'current', state: 'running'}));
+      const groups = () => warm.acceptedView.peek().displayPlan?.workGroups;
+      expect(groups()).toEqual([]);
+      const work = f.db.work.lead!;
+      const updateWork = async (rows: typeof work) => {
+        f.db.work.lead = rows;
         f.t.push({t: 'changed', thread_ids: ['lead'], list: false, config_changed: false});
         await settle(f.t, f.db);
-      });
-    };
-    await updateWork([]);
-    await updateWork(work);
-    expect(host.querySelector('[data-work-heading]')).not.toBeNull();
+      };
+      await updateWork([]);
+      await updateWork(work);
+      expect(groups()).toHaveLength(1);
+    } finally { stopWork(); warm.dispose(); handle.close(); }
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
