@@ -459,26 +459,22 @@ describe("Insights over the fake transport", () => {
     expect(s.groups.size).toBeGreaterThan(0);
   });
 
-  it.each(["hello", "owner"])("rereads usage on a same-instance %s publication without a list hint", async frame => {
+  it.each(["hello", "owner"])("does not reread usage on a same-instance %s publication", async frame => {
     const { t, db, model, data } = await fixtureModel({ route: "analytics" });
     try {
       const before = model.insights.daily.state.value;
+      const calls = t.calls("usage.get").length;
       const hint = data.listHint.value;
-      const answer = db.answer;
-      db.answer = c => c.command === "usage.get"
-        ? { ok: true, result: usagePage([usageItem("2026-11-07", { input: 9300, cached: 100, output: 3 })]) }
-        : answer(c);
       if (frame === "hello") t.push({ t: "hello", bridge_version: "0.0.1", owner: connected });
       else t.push({ t: "owner", event: "restarted", owner: connected });
       expect(data.listHint.value).toBe(hint);
-      expect(model.insights.daily.state.value.groups.size).toBe(0);
       await settle(t, db);
-      expect(model.insights.daily.state.value.groups.get("2026-11-07")?.conversation.input.known).toBe(9300);
-      expect(before.groups.get("2026-11-07")?.conversation.input.known).not.toBe(9300);
+      expect(t.calls("usage.get")).toHaveLength(calls);
+      expect(model.insights.daily.state.value).toBe(before);
     } finally { model.dispose(); data.stop(); }
   });
 
-  it("selecting the current period is a no-op and day Refresh rereads the same bounds", async () => {
+  it("selecting the current period is a no-op; changing it reads the new bounds", async () => {
     let now = NOW;
     const { t, db, model, data } = await fixtureModel({ route: "analytics", section: "threads", nowMs: () => now });
     try {
@@ -487,11 +483,11 @@ describe("Insights over the fake transport", () => {
       model.insights.setPeriod(7);
       await settle(t, db);
       expect(t.calls("usage.get").at(-1)?.id).toBe(original.id);
-      model.insights.refreshUsage();
+      model.insights.setPeriod(14);
       await settle(t, db);
       const refreshed = t.calls("usage.get").at(-1)!;
       expect(refreshed.id).not.toBe(original.id);
-      expect(refreshed.args).toEqual(original.args);
+      expect(refreshed.args).toMatchObject({ since: periodOf(14, now, 540).since, until: new Date(now).toISOString() });
     } finally { model.dispose(); data.stop(); }
   });
 
@@ -629,7 +625,7 @@ describe("rolling Overview", () => {
     expect(hourlyTotals([]).requests).toBeUndefined();
   });
 
-  it("retires a held hourly read when period charts close, and does not restart it on a hidden Refresh", async () => {
+  it("retires a held hourly read when period charts close, and does not restart it on a hidden period change", async () => {
     let now = NOW;
     const { model, t, db, data } = await fixtureModel({ route: "analytics", section: "overview", nowMs: () => now });
     const hourly = () => t.calls("usage.get").filter(c => (c.args as { group_by: string }).group_by === "hour");
@@ -640,11 +636,12 @@ describe("rolling Overview", () => {
       model.applyRoute({ view: "analytics", section: "storage" });
       expect(t.cancels()).toContain(held.id);
       now += 60_000;
-      model.insights.refreshUsage();
+      model.insights.setPeriod(14);
       t.ok(held.id, usagePage([usageItem("old", { input: 100, cached: 10, output: 1 })]));
       await settle(t, db);
       expect(hourly().at(-1)?.id).toBe(held.id);
       model.applyRoute({ view: "analytics", section: "overview" });
+      model.insights.setRollingPeriod();
       await settle(t, db);
       expect(hourly().at(-1)?.args).toMatchObject({ until: new Date(now).toISOString() });
       expect(model.insights.rolling.displayed.peek()?.walk.groups.has("old")).toBe(false);
@@ -664,11 +661,13 @@ describe("rolling Overview", () => {
     expect(insights.rolling.admitted.peek()).toBeUndefined();
     expect(usage("thread")).toHaveLength(0);
     now += 60_000;
-    t.push({ t: "resync" });
+    insights.setPeriod(14);
+    insights.setRollingPeriod();
     db.answered.add(old.id);
     await flush();
     expect(t.cancels()).toContain(old.id);
     expect(usage("hour")).toHaveLength(2);
+    insights.selectBucketThreads(selected.key);
     expect(usage("thread")).toHaveLength(0);
     t.ok(old.id, usagePage([]));
     await flush();
@@ -682,7 +681,7 @@ describe("rolling Overview", () => {
     model.dispose();
   });
 
-  it("cancels obsolete bucket reads, rekeys clipped bounds after a hint, and clears on owner switch", async () => {
+  it("cancels obsolete bucket reads, rekeys clipped bounds after a period change, and clears on owner switch", async () => {
     let now = NOW;
     const { model, t, db } = await fixtureModel({ route: "analytics", section: "overview", nowMs: () => now });
     const insights = model.insights;
@@ -702,8 +701,10 @@ describe("rolling Overview", () => {
     expect(argsOf(held).timezone).toBe("+09:00");
     expect(insights.bucketDrilldown.peek()).toMatchObject({ key: { bucket: last.key, owner: "i1" } });
     now += 60_000;
-    t.push({ t: "resync" });
+    insights.setPeriod(14);
+    insights.setRollingPeriod();
     expect(t.cancels()).toContain(held.id);
+    insights.selectBucketThreads(last.key);
     expect(insights.bucketDrilldown.peek()).toMatchObject({ key: { bucket: last.key }, attempt: { state: "idle" } });
     db.answered.add(first.id);
     db.answered.add(held.id);
@@ -745,15 +746,17 @@ describe("rolling Overview", () => {
         await publish(rows("lead"));
         return panel()!.displayed!;
       };
-      const hint = async () => {
-        t.push({ t: "resync" });
+      const changePeriod = async () => {
+        insights.setPeriod(14);
+        insights.setRollingPeriod();
+        insights.selectBucketThreads(hours[8]!.key);
         await flush();
         const hour = t.calls("usage.get").filter(c => (c.args as { group_by: string }).group_by === "hour").at(-1)!;
         db.answered.add(hour.id);
         t.ok(hour.id, usagePage([]));
         await flush();
       };
-      return { model, insights, t, hours, bucketCalls, call, panel, rows, publish, initial, hint };
+      return { model, insights, t, hours, bucketCalls, call, panel, rows, publish, initial, changePeriod };
     }
 
     it("select starts a read without publishing uncommitted rows", async () => {
@@ -776,16 +779,6 @@ describe("rolling Overview", () => {
       f.model.dispose();
     });
 
-    it("same-key owner hint retires the prior bucket rows during replacement", async () => {
-      const f = await panelFixture();
-      await f.initial();
-      await f.hint();
-      expect(f.panel()?.displayed).toBeUndefined();
-      expect(f.panel()?.attempt.state).toBe("reading");
-      expect(f.bucketCalls()).toHaveLength(2);
-      f.model.dispose();
-    });
-
     it("key change clears the old heading and rows before starting the new scope", async () => {
       const f = await panelFixture();
       await f.initial();
@@ -798,7 +791,7 @@ describe("rolling Overview", () => {
     it.each(["first", "later"])("%s page refusal publishes no rows and Retry starts page one", async which => {
       const f = await panelFixture();
       await f.initial();
-      await f.hint();
+      await f.changePeriod();
       if (which === "later") {
         await f.publish(f.rows("unpublished", "next"));
         expect(f.call().args).toMatchObject({ cursor: "next" });
@@ -817,7 +810,7 @@ describe("rolling Overview", () => {
     it("completed empty replaces stale rows with a fresh empty result", async () => {
       const f = await panelFixture();
       await f.initial();
-      await f.hint();
+      await f.changePeriod();
       await f.publish(usagePage([]));
       expect(f.panel()?.displayed).toMatchObject({ complete: true, stale: false });
       expect(f.panel()?.displayed?.rows.size).toBe(0);
@@ -828,7 +821,7 @@ describe("rolling Overview", () => {
     it("settled data replaces old rows and publishes the admitted bounds", async () => {
       const f = await panelFixture();
       await f.initial();
-      await f.hint();
+      await f.changePeriod();
       await f.publish(f.rows("replacement"));
       expect(f.panel()?.displayed).toMatchObject({ bounds: f.panel()?.key.admitted?.bounds, complete: true, stale: false });
       expect([...f.panel()!.displayed!.rows.keys()]).toEqual(["replacement"]);
@@ -838,7 +831,7 @@ describe("rolling Overview", () => {
     it.each([false, true])("Stop cancels and settles only reported data (page received: %s)", async received => {
       const f = await panelFixture();
       await f.initial();
-      await f.hint();
+      await f.changePeriod();
       if (received) await f.publish(f.rows("partial", "continue-here"));
       const held = f.call();
       f.insights.stopBucket();
@@ -854,7 +847,7 @@ describe("rolling Overview", () => {
     });
   });
 
-  it("cancels a held cursor on resync and publishes the stopped replacement as partial", async () => {
+  it("cancels a held cursor on period change and publishes the stopped replacement as partial", async () => {
     let now = NOW;
     const until = () => rollingPeriod(now, 540);
     const old = until();
@@ -869,7 +862,8 @@ describe("rolling Overview", () => {
     rolling.select(firstHour.key);
     expect(rolling.displayed.peek()?.selection?.key).toBe(firstHour.key);
 
-    t.push({ t: "changed", thread_ids: ["lead"], config_changed: false, list: true });
+    model.insights.setPeriod(14);
+    model.insights.setRollingPeriod();
     await flush();
     const first = hourCalls().at(-1)!;
     db.answered.add(first.id);
@@ -885,9 +879,10 @@ describe("rolling Overview", () => {
       onCall?.(call);
       if (call.command === "usage.get" && (call.args as { group_by?: string }).group_by === "hour") db.answered.add(call.id);
     };
-    t.push({ t: "resync" });
+    model.insights.setPeriod(14);
+    model.insights.setRollingPeriod();
     expect(t.cancels()).toContain(held.id);
-    // Let resync's other tracked reads release the shared RPC queue, but keep the replacement held.
+    // Let the other reads release the shared RPC queue, but keep the replacement held.
     await settle(t, db);
     t.onCall = onCall;
     const replacement = hourCalls().at(-1)!;
@@ -983,7 +978,7 @@ describe("rolling Overview", () => {
     model.dispose();
   });
 
-  it("reads the previous period only on opt-in and rejects its obsolete cursor reply after resync", async () => {
+  it("reads the previous period only on opt-in and rejects its obsolete cursor reply after a period change", async () => {
     let now = NOW;
     const current = () => rollingPeriod(now, 540);
     const previous = () => rollingPeriod(Date.parse(current().since), 540);
@@ -1016,7 +1011,8 @@ describe("rolling Overview", () => {
     expect(held.args).toMatchObject({ cursor: "prior-held", since: oldPrevious.since, until: oldPrevious.until, timezone: "+09:00" });
     expect(rolling.walk.state.peek()).toBe(currentCut);
     now += 3_600_000;
-    t.push({ t: "resync" });
+    model.insights.setPeriod(14);
+    model.insights.setRollingPeriod();
     expect(t.cancels()).toContain(held.id);
     db.answered.add(held.id);
     await settle(t, db);

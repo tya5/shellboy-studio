@@ -326,7 +326,7 @@ class RollingUsage {
 // Event                          | Displayed                         | Attempt
 // Select                         | Empty until a result              | Idle until admitted, then reading
 // Deselect / leave               | Remove panel                      | Cancel
-// Owner hint, same logical key    | Retain bounds + rows, mark stale  | Cancel; read admitted replacement
+// Period change                  | Clear prior bounds and rows      | Cancel; read admitted replacement
 // Key change (owner/bucket/scope) | Clear bounds + rows               | Cancel; admit the new key independently
 // First page refused             | Keep displayed, mark stale        | Failed; Retry from page one
 // Later page refused             | Keep displayed, mark stale        | Failed; discard attempt pages, Retry from page one
@@ -335,7 +335,7 @@ class RollingUsage {
 // Stop                           | Publish partial if data; else keep | Settled/incomplete, with explicit Continue
 // Retry / Continue               | Keep displayed, mark stale        | Read from page one / explicit saved cursor
 // Bounds are part of the request key, not the mounted panel identity. Same-bucket
-// bounds may change on a hint; the old bounds remain attached to the old rows.
+// bounds may change with the period; the old bounds remain attached to the old rows.
 type BucketBounds = Pick<Period, "since" | "until" | "zone">;
 interface BucketKey {
   bucket: string;
@@ -362,7 +362,7 @@ export class Insights {
   readonly byThread: UsageReader;
   private readonly bucketPanel = signal<BucketPanel | undefined>(undefined);
   readonly bucketDrilldown = computed(() => this.bucketPanel.value);
-  private readonly ownerScope = signal<{ publication: Extract<OwnerState, { state: "connected" }>; hint: number } | undefined>(undefined);
+  private readonly ownerScope = signal<Extract<OwnerState, { state: "connected" }> | undefined>(undefined);
   private readonly drilldownThread = signal<string | undefined>(undefined);
   private readonly disposeDrilldown: () => void;
   private readonly compactionThread = signal<string | undefined>(undefined);
@@ -398,7 +398,7 @@ export class Insights {
       return thread === undefined ? undefined : `${epoch()}:${thread}`;
     }, emptyCompaction, () => this.readCompaction(this.compactionThread.peek()!, this.sel.peek()));
     this.disposeDrilldown = effect(() => {
-      const owner = this.ownerScope.value?.publication.info.instance_id;
+      const owner = this.ownerScope.value?.info.instance_id;
       const epoch = this.epoch.value;
       const admitted = this.rolling.admitted.value;
       const key = this.rolling.selectedKey.value;
@@ -442,14 +442,6 @@ export class Insights {
     if (current.kind === kind && current.days === days) return;
     batch(() => {
       this.sel.value = this.capture(kind, days);
-      this.epoch.value = this.epoch.peek() + 1;
-    });
-  }
-
-  refreshUsage(): void {
-    batch(() => {
-      const current = this.sel.peek();
-      if (current.kind === "rolling") this.sel.value = this.capture("rolling", current.days);
       this.epoch.value = this.epoch.peek() + 1;
     });
   }
@@ -506,15 +498,12 @@ export class Insights {
     return new UsageWalk(this.ops, "model", () => period, threadId);
   }
 
-  /** Each published owner view starts a new read lifetime, even with the same instance ID. */
-  observePeriodOwner(publication: Extract<OwnerState, { state: "connected" }>, hint: number): void {
+  /** Owner identity scopes the optional bucket drill-down; list hints do not refresh Analytics. */
+  observePeriodOwner(publication: Extract<OwnerState, { state: "connected" }>): void {
     const prior = this.ownerScope.peek();
-    if (prior?.publication === publication && prior.hint === hint) return;
-    batch(() => {
-      this.ownerScope.value = { publication, hint };
-      if (prior?.publication.info.instance_id !== publication.info.instance_id) this.rolling.clearSelection();
-      if (prior) this.refreshUsage();
-    });
+    if (prior === publication) return;
+    this.ownerScope.value = publication;
+    if (prior?.info.instance_id !== publication.info.instance_id) this.rolling.clearSelection();
   }
 
   selectBucketThreads(key: string): void {

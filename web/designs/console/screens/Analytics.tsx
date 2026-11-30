@@ -323,8 +323,6 @@ function PeriodHead({ model, section }: { model: AppModel; section: PeriodSectio
   const t = model.t.value;
   const i = model.insights;
   const rolling = i.period.value.kind === "rolling";
-  const walk = section === "threads" ? i.byThread.state.value
-    : i.daily.state.value;
   const description = rolling ? undefined : `${t(`ana.sub.${section}`)} ${t("analytics.subtitle", { zone: i.period.value.zone })}`;
   return (
     <PageHeader title={t(`ana.section.${section}`)} description={description} toolbar={(
@@ -339,7 +337,6 @@ function PeriodHead({ model, section }: { model: AppModel; section: PeriodSectio
             </Fragment>
           ))}
         </ButtonGroup>
-        <IconButton glyph="action.retry" label={t("common.refresh")} disabled={walk.status === "loading"} onClick={() => i.refreshUsage()} />
       </div>
     )} />
   );
