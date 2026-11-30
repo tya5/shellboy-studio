@@ -2,7 +2,7 @@ import { Disclosure } from "../system/components/Disclosure";
 import { Fragment, type ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
-  ANALYTICS_SECTIONS, analyticsSection, cacheRate, COMPACTION_ROWS, dayFacts, hourlyPeriod, periodBucket, DEFAULT_WEIGHTS, effectiveTokens, formatDuration, formatRoute, formatTokens, groupEffective, groupIncomplete, meanInput, rankingParts, periodTotals, PERIODS, readWeights, shortDay,
+  ANALYTICS_SECTIONS, analyticsSection, cacheRate, COMPACTION_ROWS, dayFacts, hourlyPeriod, periodBucket, DEFAULT_WEIGHTS, effectiveTokens, formatClock, formatDuration, formatRoute, formatTokens, groupEffective, groupIncomplete, meanInput, rankingParts, periodTotals, PERIODS, readWeights, shortDay,
   splitParts, type AnalyticsSection, type AppModel, type CompactionEvent, type DayFacts, type DesignContext, type Translate, type UsageGroup, type WalkState, type Weights,
 } from "../../../ui-core/src";
 import { Button, IconButton } from "../system/components/Button";
@@ -323,7 +323,15 @@ function PeriodHead({ model, section }: { model: AppModel; section: PeriodSectio
   const t = model.t.value;
   const i = model.insights;
   const rolling = i.period.value.kind === "rolling";
-  const description = rolling ? undefined : `${t(`ana.sub.${section}`)} ${t("analytics.subtitle", { zone: i.period.value.zone })}`;
+  const period = i.period.value;
+  const walk = section === "threads" ? i.byThread.state.value : i.daily.state.value;
+  const time = formatClock(walk.readAt, false, model.localDate.value, model.lang.value);
+  const range = walk.suffix ? t("analytics.coveredRange", {
+    from: formatClock(period.since, false, model.localDate.value, model.lang.value) ?? period.since,
+    to: formatClock(period.until, false, model.localDate.value, model.lang.value) ?? period.until,
+  }) : undefined;
+  const description = [rolling ? undefined : `${t(`ana.sub.${section}`)} ${t("analytics.subtitle", { zone: period.zone })}`,
+    time && t("analytics.asOf", { time }), range].filter(Boolean).join(" ");
   return (
     <PageHeader title={t(`ana.section.${section}`)} description={description} toolbar={(
       <div class="choice-row">
@@ -354,7 +362,7 @@ function Coverage({ t, walk, source }: { t: Translate; walk: WalkState; source: 
   return (
     <Disclosure class="muted caption">
       <summary>{t("analytics.details")}</summary>
-      {walk.status === "done" ? <div>{t("analytics.covered", { windows: c.windows, ms: formatDuration(c.elapsedMs), requests: c.matchedAttempts.toLocaleString("en-US"), compactions: c.matchedCompactions.toLocaleString("en-US") })}{" "}
+      {walk.status === "done" ? <div>{walk.suffix ? `${t("analytics.suffixCoverage")} ` : ""}{t("analytics.covered", { windows: c.windows, ms: formatDuration(c.elapsedMs), requests: c.matchedAttempts.toLocaleString("en-US"), compactions: c.matchedCompactions.toLocaleString("en-US") })}{" "}
       {c.scopeIncomplete ? t("usage.unfinished") : null}{" "}
       {exclusions}
       </div> : null}
@@ -503,6 +511,13 @@ export function Analytics({ context }: { context: DesignContext }) {
   const model = context.model;
   const t = model.t.value;
   const section = analyticsSection(model.route.value);
+  useEffect(() => {
+    const visible = () => {
+      if (document.visibilityState === "visible") model.insights.returnToAnalytics();
+    };
+    document.addEventListener("visibilitychange", visible);
+    return () => document.removeEventListener("visibilitychange", visible);
+  }, [model]);
   return (
     <SubView
       title={t("view.analytics")}

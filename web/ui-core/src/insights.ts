@@ -1,7 +1,7 @@
 // Screen logic of Analytics, Resources and Settings: which owner reads run, and when. Reads run on
 // opening a view or on request, never per render, and each has a stated bound.
 import { batch, computed, effect, signal, type Signal } from "@preact/signals-core";
-import { Cancel, lostConnection, memoryReadIssue, type MemoryFacts, type ModelListResult, type Operations, type OpError, type Outcome, type OwnerState, type ReadOptions } from "../../data/src";
+import { Cancel, lostConnection, memoryReadIssue, type MemoryFacts, type ModelListResult, type Operations, type OpError, type Outcome, type ReadOptions } from "../../data/src";
 import {
   addCoverage,
   EMPTY_COVERAGE,
@@ -11,6 +11,7 @@ import {
   hourlyPeriod,
   rollingBounds,
   rollingUsagePeriod,
+  extendPeriod,
   readCompactionEvent,
   readGroup,
   type CompactionEvent,
@@ -43,6 +44,12 @@ export interface WalkState {
   canContinue: boolean;
   /** Stopped at `MAX_GROUPS`, so some groups aren't counted. */
   capped?: boolean;
+  readAt?: string;
+  suffix?: boolean;
+}
+
+function coverageComplete(c: WalkCoverage): boolean {
+  return !c.scopeIncomplete && !c.excludedTime && !c.unknownTimeCompactions && !c.malformedCompactions;
 }
 
 const emptyWalk: WalkState = { status: "idle", groups: new Map(), coverage: EMPTY_COVERAGE, error: undefined, canContinue: false };
@@ -55,6 +62,7 @@ export class UsageWalk {
   private cancel = new Cancel();
   /** Stopped because nobody is looking, not by the person: reading continues on return. */
   private paused = false;
+  private replacement: UsageWalk | undefined;
 
   constructor(
     private readonly ops: Operations,
@@ -64,6 +72,7 @@ export class UsageWalk {
   ) {}
 
   reset(): void {
+    this.cancelReplacement();
     this.generation++;
     this.cancel.cancel();
     this.paused = false;
@@ -76,6 +85,36 @@ export class UsageWalk {
     return this.run();
   }
 
+  cancelReplacement(): void {
+    this.replacement?.reset();
+    this.replacement = undefined;
+  }
+
+  /** Publish the replacement suffix only when its walk completes. */
+  async replaceSuffix(bounds: BucketBounds, firstKey: string, publishPeriod: () => void): Promise<void> {
+    const accepted = this.state.peek();
+    if (accepted.status !== "done") return;
+    this.cancelReplacement();
+    const walk = new UsageWalk(this.ops, this.groupBy, () => bounds, this.threadId);
+    this.replacement = walk;
+    await walk.start();
+    if (this.replacement !== walk) return;
+    this.replacement = undefined;
+    const replacement = walk.state.peek();
+    if (replacement.status !== "done") return;
+    const groups = new Map([...accepted.groups].filter(([key]) => key < firstKey));
+    for (const [key, group] of replacement.groups) groups.set(key, group);
+    batch(() => {
+      this.state.value = { ...replacement, groups, suffix: true, coverage: {
+        ...replacement.coverage,
+        // Exclusions have no bucket key. Keep the combined cut incomplete
+        // without adding counts that may refer to the same excluded records.
+        scopeIncomplete: !coverageComplete(accepted.coverage) || !coverageComplete(replacement.coverage),
+      } };
+      publishPeriod();
+    });
+  }
+
   /** Cancels the call on the wire. Values read so far stay. */
   stop(): void {
     this.generation++;
@@ -86,6 +125,7 @@ export class UsageWalk {
 
   /** Leaving what shows this: stop, keep what's read, and carry on from the same place on return. */
   pause(): void {
+    this.cancelReplacement();
     if (this.state.peek().status !== "loading") return;
     this.stop();
     this.paused = true;
@@ -136,7 +176,7 @@ export class UsageWalk {
         this.state.value = { status: "stopped", groups, coverage, error: undefined, canContinue: false, capped: true };
         return;
       }
-      this.state.value = { status: more ? "loading" : "done", groups, coverage, error: undefined, canContinue: false };
+      this.state.value = { status: more ? "loading" : "done", groups, coverage, error: undefined, canContinue: false, readAt: more ? undefined : p.until };
       if (!more) return;
     }
     this.state.value = { ...this.state.peek(), status: "stopped", canContinue: true };
@@ -148,6 +188,7 @@ export interface ReadState<T> {
   value: T | undefined;
   error: OpError | undefined;
   ownerOperationId?: string;
+  readAt?: string;
 }
 
 const nothing: ReadState<never> = { loading: false, value: undefined, error: undefined };
@@ -155,14 +196,14 @@ const nothing: ReadState<never> = { loading: false, value: undefined, error: und
 /** The newest read of each value: a reply to an older one, cancelled or not, is dropped. */
 const latestRead = new WeakMap<object, number>();
 
-async function readInto<T, Wire>(target: Signal<ReadState<T>>, read: () => Promise<Outcome<Wire>>, parse: (v: Wire) => T): Promise<void> {
+async function readInto<T, Wire>(target: Signal<ReadState<T>>, read: () => Promise<Outcome<Wire>>, parse: (v: Wire) => T, readAt?: string): Promise<void> {
   const me = (latestRead.get(target) ?? 0) + 1;
   latestRead.set(target, me);
   target.value = { ...target.peek(), loading: true };
   const out = await read();
   if (latestRead.get(target) !== me || (!out.ok && out.error.kind === "cancelled")) return;
   // A failed read keeps the last value, marked with the error.
-  target.value = out.ok ? { loading: false, value: parse(out.value), error: undefined } : { ...target.peek(), loading: false, error: out.error, ownerOperationId: out.ownerOperationId };
+  target.value = out.ok ? { loading: false, value: parse(out.value), error: undefined, readAt } : { ...target.peek(), loading: false, error: out.error, ownerOperationId: out.ownerOperationId };
 }
 
 interface CompactionRows {
@@ -362,7 +403,7 @@ export class Insights {
   readonly byThread: UsageReader;
   private readonly bucketPanel = signal<BucketPanel | undefined>(undefined);
   readonly bucketDrilldown = computed(() => this.bucketPanel.value);
-  private readonly ownerScope = signal<Extract<OwnerState, { state: "connected" }> | undefined>(undefined);
+  private readonly ownerScope = signal<string | undefined>(undefined);
   private readonly drilldownThread = signal<string | undefined>(undefined);
   private readonly disposeDrilldown: () => void;
   private readonly compactionThread = signal<string | undefined>(undefined);
@@ -379,6 +420,9 @@ export class Insights {
   readonly catalog: Signal<ReadState<ModelListResult>> = signal(nothing);
 
   private shown: string | undefined;
+  private periodSection: AnalyticsSection | undefined;
+  private lastSection: AnalyticsSection | undefined;
+  private freshResources = false;
   /** Reads for whatever is showing. Replaced when it's cancelled. */
   private reads = new Cancel();
   private threadGeneration = 0;
@@ -398,7 +442,7 @@ export class Insights {
       return thread === undefined ? undefined : `${epoch()}:${thread}`;
     }, emptyCompaction, () => this.readCompaction(this.compactionThread.peek()!, this.sel.peek()));
     this.disposeDrilldown = effect(() => {
-      const owner = this.ownerScope.value?.info.instance_id;
+      const owner = this.ownerScope.value;
       const epoch = this.epoch.value;
       const admitted = this.rolling.admitted.value;
       const key = this.rolling.selectedKey.value;
@@ -448,15 +492,45 @@ export class Insights {
 
   /** Route activation is the only input that opens period readers. */
   activate(section: AnalyticsSection | undefined, threadId?: string): void {
-    this.epoch.value;
-    const rolling = section === "overview" && this.sel.value.kind === "rolling";
+    const returning = section !== undefined && this.periodSection === undefined && section === this.lastSection;
+    const changed = section !== undefined && section !== this.lastSection;
+    this.periodSection = section;
+    if (section) this.lastSection = section;
     batch(() => {
+      if (changed) {
+        this.freshResources = true;
+        const { kind, days } = this.sel.peek();
+        this.sel.value = this.capture(kind, days);
+        this.epoch.value = this.epoch.peek() + 1;
+      }
+      this.epoch.value;
+      const rolling = section === "overview" && this.sel.value.kind === "rolling";
       if (section === "compaction") this.compactionThread.value = threadId;
       this.daily.reconcile(section === "tokens" || section === "compaction" || section === "overview");
       this.byThread.reconcile(section === "threads");
       this.compactionRead.reconcile(section === "compaction");
       this.rolling.reconcile(rolling);
     });
+    if (returning) this.returnToAnalytics();
+  }
+
+  /** Routes and tab visibility use the same accepted cut. */
+  returnToAnalytics(): void {
+    const walk = this.daily.source;
+    const period = this.sel.peek();
+    const now = this.options.nowMs();
+    if (!walk || now <= Date.parse(period.until)) return;
+    const previous = Date.parse(period.until) - 1; // `until` is exclusive.
+    const bucketMs = periodBucket(period) === "hour" ? 3_600_000 : 86_400_000;
+    const offset = period.offsetMinutes * 60_000;
+    const start = Math.floor((previous + offset) / bucketMs) * bucketMs - offset;
+    const key = periodBucket(period) === "hour" ? hourlyPeriod({ ...period, since: new Date(start).toISOString() }).hours[0]?.key
+      : period.dayKeys.at(-1);
+    const since = Math.max(start, Date.parse(period.since));
+    // Core admits at most 31 days in one grouped walk. Keep the last accepted cut.
+    if (key === undefined || now - since > 31 * 86_400_000) return;
+    void walk.replaceSuffix({ since: new Date(since).toISOString(), until: new Date(now).toISOString(), zone: period.zone }, key,
+      () => { this.sel.value = extendPeriod(period, now); });
   }
 
   showing(section: string | undefined): void {
@@ -479,17 +553,19 @@ export class Insights {
   /** A resource section opened or the owner came back. */
   ensureAnalytics(section: AnalyticsSection): void {
     this.showing(section);
+    if (!this.freshResources) return;
+    this.freshResources = false;
     switch (section) {
       case "storage":
-        this.ensureRead("storage");
-        this.ensureRead("receipts");
+        this.refreshRead("storage");
+        this.refreshRead("receipts");
         return;
       case "memory":
-        this.ensureRead("memory");
-        this.ensureRead("bridge");
+        this.refreshRead("memory");
+        this.refreshRead("bridge");
         return;
       case "index":
-        this.ensureRead("index");
+        this.refreshRead("index");
         return;
     }
   }
@@ -499,11 +575,11 @@ export class Insights {
   }
 
   /** Owner identity scopes the optional bucket drill-down; list hints do not refresh Analytics. */
-  observePeriodOwner(publication: Extract<OwnerState, { state: "connected" }>): void {
-    const prior = this.ownerScope.peek();
-    if (prior === publication) return;
-    this.ownerScope.value = publication;
-    if (prior?.info.instance_id !== publication.info.instance_id) this.rolling.clearSelection();
+  observePeriodOwner(instanceId: string): void {
+    if (this.ownerScope.peek() === instanceId) return;
+    this.lastSection = undefined;
+    this.rolling.clearSelection();
+    this.ownerScope.value = instanceId;
   }
 
   selectBucketThreads(key: string): void {
@@ -623,21 +699,22 @@ export class Insights {
   /** One finite owner read, when a section opens and on request. There is no periodic sampling. */
   refreshRead(kind: ResourceRead): void {
     const read: ReadOptions = { cancel: this.reads };
+    const at = new Date(this.options.nowMs()).toISOString();
     switch (kind) {
       case "memory":
-        void readInto(this.memory, () => this.ops.memoryStatus(read), value => value);
+        void readInto(this.memory, () => this.ops.memoryStatus(read), value => value, at);
         return;
       case "storage":
-        void readInto(this.storage, () => this.ops.storageStatus(read), readStorage);
+        void readInto(this.storage, () => this.ops.storageStatus(read), readStorage, at);
         return;
       case "index":
-        void readInto(this.index, () => this.ops.indexStatus(read), readIndex);
+        void readInto(this.index, () => this.ops.indexStatus(read), readIndex, at);
         return;
       case "receipts":
-        void readInto(this.receipts, () => this.ops.statusSummary(read), readReceipts);
+        void readInto(this.receipts, () => this.ops.statusSummary(read), readReceipts, at);
         return;
       case "bridge":
-        void readInto(this.bridge, () => this.ops.bridgeMemory(read), readBridgeMemory);
+        void readInto(this.bridge, () => this.ops.bridgeMemory(read), readBridgeMemory, at);
         return;
     }
   }

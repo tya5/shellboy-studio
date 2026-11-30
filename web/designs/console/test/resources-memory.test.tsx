@@ -106,7 +106,7 @@ it.each(["en", "ja"] as const)("retries an owner admission refusal only on click
   f.model.lang.value = lang;
   const calls = () => f.t.calls("status").filter(call => (call.args as { memory?: boolean }).memory);
   const ownerBefore = f.model.data.owner.peek();
-  f.model.insights.ensureAnalytics("memory"); await settle(f.t, f.db);
+  f.model.applyRoute({ view: "analytics", section: "memory" }); await settle(f.t, f.db);
   render(<MemoryPane model={f.model} />, host);
   const card = host.querySelector("[data-memory-cache-cards] .meter")!;
   expect(card.textContent).toContain(lang === "en" ? "The owner is busy." : "owner が処理中です。");
@@ -114,7 +114,7 @@ it.each(["en", "ja"] as const)("retries an owner admission refusal only on click
   expect(f.model.data.owner.peek()).toBe(ownerBefore);
   const before = calls().length;
   const bridgeBefore = f.t.calls("bridge.memory").length;
-  f.model.insights.ensureAnalytics("memory"); await settle(f.t, f.db);
+  f.model.applyRoute({ view: "analytics", section: "memory" }); await settle(f.t, f.db);
   expect(calls()).toHaveLength(before);
   const retry = Array.from(host.querySelectorAll("button")).find(btn => btn.textContent === f.model.t.value("convo.retryLoad"));
   expect(retry).toBeDefined();
