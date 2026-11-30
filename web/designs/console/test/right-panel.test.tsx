@@ -730,7 +730,7 @@ describe('right panel purpose',()=>{
   } finally {f.model.dispose();f.data.stop();}
  });
 
- it('labels the right-panel detail by its tab and translates delivery states', async () => {
+ it('names request details and their Back actions separately and translates delivery states', async () => {
   const f=await setup(['attachment.list.page']);
   const answer=f.db.answer.bind(f.db);
   const attachment=(id:string,delivery_status:string)=>({attachment_id:id,source_node_id:`source-${id}`,thread_id:'lead',path:`/fixture/${id}.txt`,kind:'file',delivery_status,selected:true,managed:false});
@@ -759,7 +759,9 @@ describe('right panel purpose',()=>{
    };
    const {panel:owed}=await open(t('panel.tab.reply_needed'),t('panel.heading.reply_needed'),'Waiting for the child Thread');
    expect(owed.textContent).toContain('Waiting for the child Thread');
-   expect(owed.textContent).toContain('受けた依頼');
+   const owedDetail=namedRegion(owed,'依頼の詳細');
+   expect(owedDetail?.textContent?.split('受けた依頼')).toHaveLength(2);
+   expect(owedDetail?.querySelector('button[aria-label="受けた依頼に戻る"]')).toBeDefined();
    expect(owed.querySelector('[role=img][aria-label="あなた待ち"]')).toBeNull();
    expect(owed.textContent).not.toContain('返信待ち');
 
@@ -768,7 +770,9 @@ describe('right panel purpose',()=>{
    expect(partyLink(owed,'t-lead')?.getAttribute('href')).toBe('#/conversation/lead');
    const {panel:asked}=await open(t('panel.tab.awaiting_reply'),t('panel.heading.awaiting_reply'),'Need an answer from this conversation');
    expect(asked.textContent).toContain('Need an answer from this conversation');
-   expect(asked.textContent).toContain('出した依頼');
+   const askedDetail=namedRegion(asked,'依頼の詳細');
+   expect(askedDetail?.textContent?.split('出した依頼')).toHaveLength(2);
+   expect(askedDetail?.querySelector('button[aria-label="出した依頼に戻る"]')).toBeDefined();
    expect(asked.querySelector('[role=img][aria-label="あなた待ち"]')).not.toBeNull();
    expect(asked.textContent).toContain(t("inbox.recipientYou"));
    expect(partyLink(asked,t("inbox.recipientYou"))).toBeUndefined();
