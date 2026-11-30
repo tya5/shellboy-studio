@@ -133,6 +133,7 @@ export class FakeOwnerDb {
   work: Record<string, Record<string, unknown>[]> = {};
   outputs: Record<string, string> = {};
   bodies: Record<string, string> = {};
+  messages: Record<string, Record<string, unknown>> = {};
   answered = new Set<number>();
   reads: string[] = [];
 
@@ -148,6 +149,10 @@ export class FakeOwnerDb {
     const a = (c.args ?? {}) as Record<string, string>;
     this.reads.push(`${c.command}${a.thread_id ? ":" + a.thread_id : ""}${a.cursor ? "@" + a.cursor : ""}`);
     switch (c.command) {
+      case "message.get": {
+        const message = this.messages[a.message_id!];
+        return message ? { ok: true, result: message } : { ok: false, code: "not_found" };
+      }
       case "message.recipients": {
         const counts = new Map<string, number>();
         for (const { recipient } of this.replies) if (recipient.kind === "name")
@@ -205,6 +210,8 @@ export class FakeOwnerDb {
         return this.details[a.thread_id!] ? { ok: true, result: this.details[a.thread_id!] } : { ok: false, code: "not_found" };
       case "history.window": {
         const args = c.args as { thread_id: string; before?: number; after?: number; ordinal?: number; node_id?: string; expect_node_id?: string; revision?: number };
+        if ((c.args as { include_observation?: boolean }).include_observation && (args.before ?? 0) + (args.after ?? 0) + 1 > 128)
+          return { ok: false, code: "invalid_argument", message: "observed history window exceeds 128 nodes" };
         const all = this.history[args.thread_id] ?? [];
         const total = all.length;
         const stale = { ok: false as const, code: "cursor_expired", details: { revision: this.historyRevisions[args.thread_id] ?? 1, total } };

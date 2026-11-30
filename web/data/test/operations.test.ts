@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Link } from "../src/link";
 import { memoryReadIssue, Operations, type ArchiveResult } from "../src/operations";
-import { details, FakeTransport, flush, summary } from "./harness";
+import { details, FakeTransport, FakeOwnerDb, flush, summary } from "./harness";
 
 function setup() {
   const t = new FakeTransport();
@@ -120,6 +120,26 @@ describe("Operations", () => {
     const pending = ops.threadWork("selected");
     t.ok(t.calls("status")[0]!.id, { items: [{ kind: "run", id: "r", thread_id: "selected", state: "live", metadata }] });
     const out = await pending; expect(out.ok).toBe(true); expect(calls).toBe(0);
+  });
+
+  it("message.get reads held_by for the exact message in the source Thread", async () => {
+    const { t, ops } = setup();
+    const pending = ops.messageGet("own-1", "thread-1");
+    expect(t.calls()[0]).toMatchObject({ command: "message.get", args: { message_id: "own-1", source_thread_id: "thread-1" } });
+    t.ok(t.calls()[0]!.id, { message_id: "own-1", thread_id: "thread-1", delivery_status: "pending", held_by: { kind: "foreground_shell", execution_id: "exec-1" } });
+    await expect(pending).resolves.toMatchObject({ ok: true, value: { message_id: "own-1", thread_id: "thread-1", held_by: { kind: "foreground_shell", execution_id: "exec-1" } } });
+    const mismatch = ops.messageGet("own-1", "thread-1");
+    t.ok(t.calls()[1]!.id, { message_id: "other", thread_id: "thread-1", delivery_status: "pending" });
+    await expect(mismatch).resolves.toMatchObject({ ok: false, error: { kind: "invalid_response" } });
+  });
+
+  it("Core fixture refuses observed windows over 128 nodes", () => {
+    const db = new FakeOwnerDb();
+    db.history.thread = Array.from({ length: 200 }, (_, ordinal) => ({ node_id: `n${ordinal}`, selection: { ordinal } }));
+    const refused = db.answer({ t: "call", id: 1, command: "history.window", args: { thread_id: "thread", before: 199, after: 0, include_observation: true } });
+    expect(refused).toMatchObject({ ok: false, code: "invalid_argument" });
+    const plain = db.answer({ t: "call", id: 2, command: "history.window", args: { thread_id: "thread", before: 199, after: 0 } });
+    expect(plain.ok).toBe(true);
   });
 
   it("history.window fails closed when capability was not advertised", async () => {

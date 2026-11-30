@@ -627,7 +627,6 @@ export interface TagResult {
 /** Character budget used by bounded positional history.window reads. */
 export const HISTORY_WINDOW_EXCERPT_CHARS = 4096;
 export interface HistoryWindowArgs {
-  include_observation?: boolean;
   items?: boolean;
   thread_id: string;
   /** With neither `ordinal` nor `node_id` the window ends at the last node. */
@@ -639,14 +638,7 @@ export interface HistoryWindowArgs {
   after?: number;
   excerpt_chars?: number;
 }
-export interface WindowShellHolds {
-  readonly sequence: number;
-  readonly runId?: string;
-  readonly turnId?: string;
-  readonly pending: readonly Readonly<{ messageId: string; executionId: string }>[];
-}
 export interface HistoryWindowResult {
-  shellHolds?: WindowShellHolds;
   thread_id: string;
   /** Advances on append, rewind and compaction. */
   revision: number;
@@ -693,6 +685,16 @@ export interface MessageReplied {
   reply_to: string;
   delivery?: MessageAccepted;
   [key: string]: unknown;
+}
+
+export type MessageHeldBy =
+  | { kind: "foreground_shell"; execution_id: string }
+  | { kind: "response_generation" | "run_completion" | "recovery_wait" | "stopping" | "previous_instance_interrupted" | "terminal_before_path_admission" | "uncertain_path_admission" | "unknown" };
+export interface MessageDetails {
+  message_id: string;
+  thread_id: string;
+  delivery_status: string;
+  held_by?: MessageHeldBy;
 }
 
 export interface MessageSendArgs {

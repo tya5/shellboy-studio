@@ -80,70 +80,29 @@ it("uses the Japanese words 前面 and 裏", async () => {
   } finally { f.model.dispose(); f.data.stop(); }
 });
 
-it("links a held own message to the exact Activity shell and clears the line after Background", async () => {
+it("shows only the pending shell-wait caption from exact message.get held_by", async () => {
   const f = await open("en", true);
   try {
-    f.db.work.lead = [work("exec-bg"), work("exec-fg")];
-    let sequence = 0;
-    let blocker = { kind: "response_generation", execution_id: "exec-fg" };
-    const respond = f.db.answer.bind(f.db);
-    f.db.answer = call => {
-      const response = respond(call);
-      if (call.command !== "history.window" || !(call.args as { include_observation?: boolean }).include_observation || !response?.ok) return response;
-      return { ...response, result: { ...response.result as object, observation: {
-        read_sequence: ++sequence, activity: { run_id: "run-1", turn_id: "turn-1" },
-        pending: { items: [{ message_id: "own-held", held_by: blocker }] },
-      } } };
-    };
+    let held = false;
+    const base = f.db.answer.bind(f.db);
+    f.db.answer = call => call.command === "message.get"
+      ? { ok: true, result: { message_id: "own-held", thread_id: "lead", delivery_status: "pending", ...(held ? { held_by: { kind: "foreground_shell", execution_id: "exec-fg" } } : {}) } }
+      : base(call);
     await act(async () => {
       void f.model.send("A queued update");
       await flush(8);
       const call = f.t.calls("message.send").at(-1)!;
       f.db.answered.add(call.id);
       f.t.ok(call.id, { message_id: "own-held", thread_id: "lead", delivery_status: "accepted" });
-      f.t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
-      await settle(f.t, f.db);
+      await flush(8);
     });
     const pending = () => host!.querySelector('[data-pending-own-message]')!;
+    expect(f.t.calls("message.get").map(call => call.args)).toContainEqual({ message_id: "own-held", source_thread_id: "lead" });
     expect(pending().textContent).not.toContain("Waiting for the shell to finish");
-    blocker = { kind: "foreground_shell", execution_id: "exec-fg" };
-    const hint = () => f.t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
-    await act(async () => { hint(); await settle(f.t, f.db); });
+    held = true;
+    await act(async () => { f.t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false }); await settle(f.t, f.db); });
     expect(pending().textContent).toContain("Waiting for the shell to finish");
-    const link = [...pending().querySelectorAll('button')].find(button => button.textContent === "Open shell in Activity")!;
-    await act(async () => { link.click(); await settle(f.t, f.db); });
-    const sheet = host!.querySelector<HTMLDialogElement>('dialog[open]')!;
-    const detail = sheet.querySelector('[data-panel-detail]')!;
-    expect(detail.textContent).toContain("cargo build");
-    expect(f.t.calls("shell.read").at(-1)?.args).toMatchObject({ execution_id: "exec-fg" });
-    const back = sheet.querySelector<HTMLButtonElement>('button[aria-label="Back to Activity"]')!;
-    expect(document.activeElement).toBe(sheet.querySelector('button[aria-label="Close"]'));
-    await act(async () => { back.click(); await settle(f.t, f.db); });
-    const activityShell = () => [...sheet.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent?.includes('cargo build'));
-    const target = activityShell()!;
-    expect(document.activeElement).toBe(target);
-    const actions = await openActions(target.parentElement!);
-    const action = actions.find(item => item.textContent?.trim() === f.model.t.value('action.shellBackground'))!;
-    await act(async () => { action.click(); await flush(8); await settle(f.t, f.db); });
-    expect(f.t.calls("shell.background").at(-1)?.args).toEqual({ execution_id: "exec-fg" });
-    // Hold the old foreground reply across the hint that publishes Background.
-    let delayed: { id: number; result: unknown } | undefined;
-    f.t.onCall = call => {
-      if (call.command !== 'shell.list') return;
-      expect(delayed).toBeUndefined();
-      const result = f.db.answer(call);
-      if (!result.ok) throw new Error(result.code);
-      delayed = { id: call.id, result: result.result };
-      f.db.answered.add(call.id);
-    };
-    await act(async () => { hint(); await settle(f.t, f.db); });
-    expect(delayed).toBeDefined();
-    expect(pending().textContent).not.toContain("Waiting for the shell to finish");
-    f.t.onCall = undefined;
-    await confirmBackground(f);
-    expect(activityShell()?.textContent).toContain('Background');
-    await act(async () => { f.t.ok(delayed!.id, delayed!.result); await settle(f.t, f.db); });
-    expect([...pending().querySelectorAll('button')].some(button => button.textContent === "Open shell in Activity")).toBe(false);
-    expect(activityShell()?.textContent).toContain('Background');
+    expect([...pending().querySelectorAll("button")].some(button => button.textContent === "Open shell in Activity")).toBe(false);
+    expect(f.t.calls("history.window").every(call => !("include_observation" in (call.args as object)))).toBe(true);
   } finally { f.model.dispose(); f.data.stop(); }
 });
