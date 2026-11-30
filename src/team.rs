@@ -82,15 +82,17 @@ enum Resolution {
 impl Resolver {
     async fn resolve(&self, identity: &str) -> Result<Backend, Entry> {
         let unavailable = |_| Entry::ResolverUnavailable;
+        let request = serde_json::to_vec(&serde_json::json!({ "identity": identity }))
+            .expect("a principal serializes as JSON");
+        if request.len() as u64 > RESOLVER_BYTES {
+            return Err(Entry::ResolverUnavailable);
+        }
         let mut stream = UnixStream::connect(&self.socket)
             .await
             .map_err(unavailable)?;
         if !stream.peer_cred().is_ok_and(|peer| peer.uid() == self.uid) {
             return Err(Entry::ResolverUnavailable);
         }
-        let request = serde_json::to_vec(&serde_json::json!({ "identity": identity }))
-            .expect("a principal serializes as JSON");
-        // The verified principal is bounded to 256 printable ASCII bytes.
         stream.write_all(&request).await.map_err(unavailable)?;
         stream.shutdown().await.map_err(unavailable)?;
         let mut reply = Vec::new();
@@ -117,11 +119,10 @@ fn absolute_socket(path: &Path) -> bool {
             .any(|p| matches!(p, std::path::Component::ParentDir))
 }
 
-fn forward_permit(forwards: &Arc<Semaphore>) -> Result<Arc<OwnedSemaphorePermit>, Entry> {
+fn forward_permit(forwards: &Arc<Semaphore>) -> Result<OwnedSemaphorePermit, Entry> {
     forwards
         .clone()
         .try_acquire_owned()
-        .map(Arc::new)
         .map_err(|_| Entry::Busy)
 }
 
@@ -157,10 +158,10 @@ struct Admission {
     current: Option<Generation>,
 }
 
-struct Lease {
+struct SetupLease {
     backend: Backend,
     retired: CancellationToken,
-    permit: Arc<OwnedSemaphorePermit>,
+    permit: OwnedSemaphorePermit,
     deadline: Option<Instant>,
 }
 
@@ -184,7 +185,7 @@ impl Admission {
         true
     }
 
-    fn admit(&self, identity: &str) -> Result<Lease, Entry> {
+    fn admit(&self, identity: &str) -> Result<SetupLease, Entry> {
         let current = self
             .current
             .as_ref()
@@ -193,7 +194,7 @@ impl Admission {
         let routes = current.routes.as_ref().ok_or(Entry::Unreachable)?;
         let backend = routes.get(identity).ok_or(Entry::NotReady)?;
         let permit = forward_permit(&current.forwards)?;
-        Ok(Lease {
+        Ok(SetupLease {
             backend: backend.clone(),
             retired: current.retired.clone(),
             permit,
@@ -212,7 +213,7 @@ enum Routing {
 }
 
 impl Routing {
-    async fn admit(&self, identity: &str) -> Result<Lease, Entry> {
+    async fn admit(&self, identity: &str) -> Result<SetupLease, Entry> {
         match self {
             Self::File(admission) => admission.lock().unwrap().admit(identity),
             Self::Resolver {
@@ -222,13 +223,20 @@ impl Routing {
             } => {
                 let deadline = Instant::now() + LOCAL_SERVICE_DEADLINE;
                 let permit = forward_permit(forwards)?;
-                let backend = tokio::select! {
+                let resolved = tokio::select! {
                     biased;
-                    _ = shutdown.cancelled() => return Err(Entry::ResolverUnavailable),
-                    _ = sleep_until(deadline) => return Err(Entry::ResolverUnavailable),
-                    result = resolver.resolve(identity) => result?,
+                    _ = shutdown.cancelled() => Err(Entry::ResolverUnavailable),
+                    _ = sleep_until(deadline) => Err(Entry::ResolverUnavailable),
+                    result = resolver.resolve(identity) => result,
                 };
-                Ok(Lease {
+                let backend = match resolved {
+                    Ok(backend) => backend,
+                    Err(error) => {
+                        drop(permit);
+                        return Err(error);
+                    }
+                };
+                Ok(SetupLease {
                     backend,
                     retired: shutdown.clone(),
                     permit,
@@ -565,12 +573,7 @@ async fn handle(State(front): State<Arc<Front>>, request: Request<Body>) -> Resp
         )
             .into_response();
     }
-    let Lease {
-        backend,
-        retired,
-        permit,
-        deadline,
-    } = match front.routing.admit(&identity).await {
+    let lease = match front.routing.admit(&identity).await {
         Ok(lease) => lease,
         Err(state) => return entry_state(entry, state, &identity, &front.config.gateway_url),
     };
@@ -580,48 +583,37 @@ async fn handle(State(front): State<Arc<Front>>, request: Request<Body>) -> Resp
             .header(header::HOST, &front.config.public_host)
             .body(Body::empty())
             .expect("valid status request");
-        let status = forward(
-            status,
-            &backend,
-            &front.identity,
-            retired.clone(),
-            permit.clone(),
-            deadline,
-        )
-        .await
-        .ok()
-        .map(|response| response.status());
+        let status = prepare_forward(status, &front.identity, &lease)
+            .await
+            .ok()
+            .map(|prepared| prepared.response.status());
         if status != Some(backend_status(TeamReadiness::Connected)) {
             let state = if status == Some(backend_status(TeamReadiness::NotReady)) {
                 Entry::NotReady
             } else {
                 Entry::Unreachable
             };
+            drop(lease);
             return entry_state(true, state, &identity, &front.config.gateway_url);
         }
     }
-    match forward(
-        request,
-        &backend,
-        &front.identity,
-        retired,
-        permit,
-        deadline,
-    )
-    .await
-    {
-        Ok(mut response) => {
+    match prepare_forward(request, &front.identity, &lease).await {
+        Ok(prepared) => {
+            let mut response = prepared.start_streaming(lease);
             response
                 .headers_mut()
                 .insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
             response
         }
-        Err(()) => entry_state(
-            entry,
-            Entry::Unreachable,
-            &identity,
-            &front.config.gateway_url,
-        ),
+        Err(()) => {
+            drop(lease);
+            entry_state(
+                entry,
+                Entry::Unreachable,
+                &identity,
+                &front.config.gateway_url,
+            )
+        }
     }
 }
 
@@ -667,14 +659,72 @@ fn rejection(code: StatusCode, state: &'static str) -> Response {
     (code, [(header::CACHE_CONTROL, "no-store")], state).into_response()
 }
 
-async fn forward(
+struct PreparedForward<D> {
+    response: Response<hyper::body::Incoming>,
+    driver: Option<D>,
+    upgrade: Option<(upgrade::OnUpgrade, upgrade::OnUpgrade)>,
+}
+
+impl<D: Future<Output = Result<(), hyper::Error>> + Send + 'static> PreparedForward<D> {
+    fn start_streaming(self, lease: SetupLease) -> Response {
+        let SetupLease {
+            retired,
+            permit,
+            deadline,
+            ..
+        } = lease;
+        // Resolver capacity is for setup only. File routing still drains its
+        // streams before publishing a replacement generation.
+        let stream_permit = if deadline.is_some() {
+            drop(permit);
+            None
+        } else {
+            Some(permit)
+        };
+        let Self {
+            mut response,
+            driver,
+            upgrade,
+        } = self;
+        let upgraded = upgrade.is_some();
+        tokio::spawn(async move {
+            let _permit = stream_permit;
+            let drive = async {
+                if let Some(driver) = driver {
+                    let _ = driver.await;
+                }
+            };
+            let tunnel = async {
+                if let Some((incoming, outgoing)) = upgrade
+                    && let (Ok(client), Ok(upstream)) = tokio::join!(incoming, outgoing)
+                {
+                    let _ = tokio::io::copy_bidirectional(
+                        &mut TokioIo::new(client),
+                        &mut TokioIo::new(upstream),
+                    )
+                    .await;
+                }
+            };
+            tokio::select! {
+                biased;
+                _ = retired.cancelled() => (),
+                _ = async { tokio::join!(drive, tunnel); } => (),
+            }
+        });
+        strip(response.headers_mut(), upgraded);
+        response.headers_mut().remove(header::SET_COOKIE);
+        response.map(Body::new)
+    }
+}
+
+async fn prepare_forward(
     mut request: Request<Body>,
-    backend: &Backend,
     identity: &HeaderName,
-    retired: CancellationToken,
-    permit: Arc<tokio::sync::OwnedSemaphorePermit>,
-    deadline: Option<Instant>,
-) -> Result<Response, ()> {
+    lease: &SetupLease,
+) -> Result<
+    PreparedForward<impl Future<Output = Result<(), hyper::Error>> + Send + 'static + use<>>,
+    (),
+> {
     let ws = request.uri().path() == "/ws"
         && request
             .headers()
@@ -696,52 +746,49 @@ async fn forward(
         headers.remove(name);
     }
     let connection = async {
-        let stream = UnixStream::connect(&backend.socket).await.map_err(|_| ())?;
+        let stream = UnixStream::connect(&lease.backend.socket)
+            .await
+            .map_err(|_| ())?;
         if !stream
             .peer_cred()
-            .is_ok_and(|peer| peer.uid() == backend.uid)
+            .is_ok_and(|peer| peer.uid() == lease.backend.uid)
         {
             return Err(());
         }
         let (mut send, conn) = http1::handshake(TokioIo::new(stream))
             .await
             .map_err(|_| ())?;
-        let driver_cancel = retired.clone();
-        let driver_permit = permit.clone();
-        tokio::spawn(async move {
-            let _permit = driver_permit;
-            tokio::select! { _ = driver_cancel.cancelled() => (), _ = conn.with_upgrades() => () }
-        });
-        send.send_request(request).await.map_err(|_| ())
+        let mut driver = Box::pin(conn.with_upgrades());
+        let headers = send.send_request(request);
+        tokio::pin!(headers);
+        // Drive the connection here until headers arrive. Cancelling setup
+        // drops the socket directly; there is no detached driver to reap.
+        let (headers, driver) = tokio::select! {
+            biased;
+            headers = &mut headers => (headers, Some(driver)),
+            _ = &mut driver => (headers.await, None),
+        };
+        let mut response = headers.map_err(|_| ())?;
+        let upgrade = if response.status() == StatusCode::SWITCHING_PROTOCOLS {
+            Some((incoming.ok_or(())?, upgrade::on(&mut response)))
+        } else {
+            None
+        };
+        Ok(PreparedForward {
+            response,
+            driver,
+            upgrade,
+        })
     };
-    let until = deadline.unwrap_or_else(|| Instant::now() + LOCAL_SERVICE_DEADLINE);
-    let mut response = tokio::select! {
+    let until = lease
+        .deadline
+        .unwrap_or_else(|| Instant::now() + LOCAL_SERVICE_DEADLINE);
+    tokio::select! {
         biased;
-        _ = retired.cancelled() => return Err(()),
-        _ = sleep_until(until) => return Err(()),
-        response = connection => response?,
-    };
-    let upgraded = response.status() == StatusCode::SWITCHING_PROTOCOLS;
-    if upgraded {
-        let incoming = incoming.ok_or(())?;
-        let outgoing = upgrade::on(&mut response);
-        tokio::spawn(async move {
-            let _permit = permit;
-            let tunnel = async {
-                if let (Ok(client), Ok(upstream)) = tokio::join!(incoming, outgoing) {
-                    let _ = tokio::io::copy_bidirectional(
-                        &mut TokioIo::new(client),
-                        &mut TokioIo::new(upstream),
-                    )
-                    .await;
-                }
-            };
-            tokio::select! { biased; _ = retired.cancelled() => (), _ = tunnel => () }
-        });
+        _ = lease.retired.cancelled() => Err(()),
+        _ = sleep_until(until) => Err(()),
+        response = connection => response,
     }
-    strip(response.headers_mut(), upgraded);
-    response.headers_mut().remove(header::SET_COOKIE);
-    Ok(response.map(Body::new))
 }
 
 fn strip(headers: &mut HeaderMap, websocket: bool) {
@@ -829,9 +876,9 @@ mod tests {
         (dir, front, lookup, owner)
     }
 
-    fn owner_request(identity: &str) -> Request<Body> {
+    fn owner_request(identity: &str, path: &str) -> Request<Body> {
         Request::builder()
-            .uri("/owner-content")
+            .uri(path)
             .header(header::HOST, "studio.example.test")
             .header("x-team-identity", identity)
             .body(Body::empty())
@@ -855,12 +902,17 @@ mod tests {
         peer.write_all(reply.to_string().as_bytes()).await.unwrap();
     }
 
-    async fn receive_forward(owner: &UnixListener) -> UnixStream {
+    async fn receive_forward(owner: &UnixListener) -> (axum::http::Uri, UnixStream) {
         let (peer, _) = owner.accept().await.unwrap();
         let mut peer = BufReader::new(peer);
         let mut line = String::new();
         peer.read_line(&mut line).await.unwrap();
-        assert_eq!(line, "GET /owner-content HTTP/1.1\r\n");
+        let uri = line
+            .split_ascii_whitespace()
+            .nth(1)
+            .unwrap()
+            .parse()
+            .unwrap();
         loop {
             line.clear();
             assert_ne!(peer.read_line(&mut line).await.unwrap(), 0);
@@ -868,14 +920,34 @@ mod tests {
                 break;
             }
         }
-        peer.into_inner()
+        (uri, peer.into_inner())
+    }
+
+    async fn next_owner_request(front: Arc<Front>, lookup: &UnixListener, owner: &UnixListener) {
+        let mut caller =
+            std::pin::pin!(handle(State(front), owner_request("bob", "/owner-content")));
+        tokio::select! {
+            () = async {
+                let mut peer = receive_lookup(lookup, "bob").await;
+                write_allow(&mut peer, owner).await;
+                drop(peer);
+                let (_, mut peer) = receive_forward(owner).await;
+                peer.write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n").await.unwrap();
+            } => (),
+            response = &mut caller => panic!("next request failed before forwarding: {}", response.status()),
+        }
+        let response = caller.await;
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
     }
 
     #[tokio::test(start_paused = true)]
     async fn incomplete_resolver_reply_expires_without_forwarding() {
         let (_dir, front, lookup, owner) = resolver_fixture();
         let (response, peer) = tokio::join!(
-            handle(State(front.clone()), owner_request("alice")),
+            handle(
+                State(front.clone()),
+                owner_request("alice", "/owner-content")
+            ),
             async {
                 let mut peer = receive_lookup(&lookup, "alice").await;
                 // A valid object isn't a complete authorization until EOF.
@@ -893,43 +965,49 @@ mod tests {
             peer.try_write(b" ").unwrap_err().kind(),
             io::ErrorKind::BrokenPipe
         );
-        let (response, ()) = tokio::join!(handle(State(front), owner_request("bob")), async {
-            let mut peer = receive_lookup(&lookup, "bob").await;
-            write_allow(&mut peer, &owner).await;
-            drop(peer);
-            let mut peer = receive_forward(&owner).await;
-            peer.write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")
-                .await
-                .unwrap();
-        });
-        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        next_owner_request(front, &lookup, &owner).await;
     }
 
     #[tokio::test(start_paused = true)]
     async fn forward_setup_spends_the_remaining_resolver_budget() {
-        use std::time::Duration;
-        let (_dir, front, lookup, owner) = resolver_fixture();
-        let started = Instant::now();
-        let after_budget = started + LOCAL_SERVICE_DEADLINE + Duration::from_millis(1);
-        let (response, _peer) = tokio::join!(
-            tokio::time::timeout_at(after_budget, handle(State(front), owner_request("alice"))),
-            async {
-                let mut lookup_peer = receive_lookup(&lookup, "alice").await;
-                advance(LOCAL_SERVICE_DEADLINE / 2).await;
-                write_allow(&mut lookup_peer, &owner).await;
-                drop(lookup_peer);
-                // Read the forwarded request, but leave the response headers pending.
-                let peer = receive_forward(&owner).await;
-                advance(LOCAL_SERVICE_DEADLINE / 2).await;
-                peer
-            }
-        );
-        assert_eq!(
-            response
-                .expect("lookup and setup share one deadline")
-                .status(),
-            StatusCode::BAD_GATEWAY
-        );
+        for path in ["/owner-content", "/"] {
+            let (_dir, front, lookup, owner) = resolver_fixture();
+            let deadline = Instant::now() + LOCAL_SERVICE_DEADLINE;
+            let mut caller =
+                std::pin::pin!(handle(State(front.clone()), owner_request("alice", path)));
+            let mut lookup_peer = tokio::select! {
+                peer = receive_lookup(&lookup, "alice") => peer,
+                response = &mut caller => panic!("response before lookup completed: {}", response.status()),
+            };
+            advance(LOCAL_SERVICE_DEADLINE / 2).await;
+            write_allow(&mut lookup_peer, &owner).await;
+            drop(lookup_peer);
+            let mut peer = tokio::select! {
+                peer = async {
+                    if path == "/" {
+                        let (uri, mut readiness) = receive_forward(&owner).await;
+                        assert_eq!(uri.path(), STATUS_PATH);
+                        readiness.write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n").await.unwrap();
+                    }
+                    let (uri, peer) = receive_forward(&owner).await;
+                    assert_eq!(uri.path(), path);
+                    peer
+                } => peer,
+                response = &mut caller => panic!("response before forwarding: {}", response.status()),
+            };
+            assert!(lookup.accept().now_or_never().is_none());
+            assert!(Instant::now() < deadline);
+            assert!(caller.as_mut().now_or_never().is_none());
+            // Advance the paused clock to the lease's timer tick, then observe
+            // the response without allowing the caller to drive time farther.
+            sleep_until(deadline).await;
+            let response = caller
+                .now_or_never()
+                .expect("setup expired at the original deadline");
+            assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+            assert_eq!(peer.read(&mut [0]).await.unwrap(), 0, "upstream closed");
+            next_owner_request(front, &lookup, &owner).await;
+        }
     }
 
     #[test]
@@ -972,7 +1050,7 @@ mod tests {
             current: Some(Generation::new(routes("/old"), 0, &cancel)),
             ..Admission::default()
         });
-        let Lease {
+        let SetupLease {
             retired, permit, ..
         } = admission
             .lock()
@@ -998,7 +1076,7 @@ mod tests {
             }
         );
         assert!(
-            matches!(admission.lock().unwrap().admit("alice"), Ok(Lease { backend, .. }) if backend.socket == Path::new("/current"))
+            matches!(admission.lock().unwrap().admit("alice"), Ok(SetupLease { backend, .. }) if backend.socket == Path::new("/current"))
         );
     }
 }
