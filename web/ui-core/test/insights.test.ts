@@ -1075,6 +1075,40 @@ describe("rolling Overview", () => {
     model.dispose();
   });
 
+  it("reads a matching comparison only after accepting a returned rolling preset", async () => {
+    let now = NOW;
+    const { model, t, db, data } = await fixtureModel({ route: "analytics", section: "overview", nowMs: () => now });
+    const { insights } = model;
+    const calls = () => t.calls("usage.get").filter(call => (call.args as { group_by?: string }).group_by === "hour");
+    const complete = async (call: ReturnType<typeof calls>[number], key: string, count: number) => {
+      db.answered.add(call.id);
+      t.ok(call.id, usagePage([usageItem(key, { count, input: 10, cached: 4, output: 1 })]));
+      await flush();
+    };
+    try {
+      insights.setRollingPeriod();
+      insights.rolling.setComparison(true);
+      await settle(t, db);
+      const before = calls().length;
+      now += 3_600_000;
+      const current = rollingPeriod(now, 540);
+      const prior = rollingPeriod(Date.parse(current.since), 540);
+      insights.returnToAnalytics();
+      await flush();
+      expect(calls()).toHaveLength(before + 1);
+      const held = calls().at(-1)!;
+      expect(held.args).toMatchObject({ since: current.since, until: current.until });
+      await complete(held, current.hours[0]!.key, 8);
+      const matching = calls().at(-1)!;
+      expect(matching.args).toMatchObject({ since: prior.since, until: prior.until, timezone: prior.zone });
+      expect(calls()).toHaveLength(before + 2);
+      expect(insights.rolling.comparison.walk.state.value.status).toBe("loading");
+      await complete(matching, prior.hours[0]!.key, 3);
+      expect(insights.rolling.comparison.interval.value?.until).toBe(current.since);
+      expect(insights.rolling.comparison.walk.state.value.groups.get(prior.hours[0]!.key)?.requests).toBe(3);
+    } finally { model.dispose(); data.stop(); }
+  });
+
   it("reads the previous period only on opt-in and rejects its obsolete cursor reply after a period change", async () => {
     let now = NOW;
     const current = () => rollingPeriod(now, 540);

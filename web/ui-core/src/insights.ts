@@ -87,8 +87,6 @@ export class UsageWalk {
     return this.run();
   }
 
-  get bounds(): BucketBounds { return this.period(); }
-
   private cancelReplacement(): void {
     this.replacement?.reset();
     this.replacement = undefined;
@@ -288,7 +286,7 @@ class EpochReader<T extends { status: WalkStatus }, S extends ReadSource<T>> {
 }
 
 class UsageReader extends EpochReader<WalkState, UsageWalk> {
-  constructor(key: () => number, ops: Operations, groupBy: "day" | "hour" | "thread" | (() => "day" | "hour"), period: () => BucketBounds) {
+  constructor(key: () => ReaderKey, ops: Operations, groupBy: "day" | "hour" | "thread" | (() => "day" | "hour"), period: () => BucketBounds) {
     super(key, emptyWalk, () => {
       const bounds = period();
       const walk = new UsageWalk(ops, typeof groupBy === "function" ? groupBy() : groupBy, () => bounds);
@@ -310,13 +308,16 @@ class RollingComparison {
   });
   readonly interval = computed(() => {
     if (this.walk.state.value.status === "idle") return undefined;
-    const bounds = this.walk.source?.bounds;
-    return bounds && hourlyPeriod({ ...bounds, offsetMinutes: this.period().offsetMinutes });
+    return this.walk.source ? hourlyPeriod(this.bounds.value) : undefined;
   });
   readonly walk: UsageReader;
 
   constructor(ops: Operations, epoch: () => number, private readonly period: () => PeriodSelection) {
-    this.walk = new UsageReader(epoch, ops, "hour", () => this.bounds.value);
+    // A suffix leaves the baseline bounds unchanged; accepting a new full preset moves them.
+    this.walk = new UsageReader(() => {
+      const { since, until, zone } = this.bounds.value;
+      return `${epoch()}/${since}/${until}/${zone}`;
+    }, ops, "hour", () => this.bounds.value);
   }
 
   setEnabled(enabled: boolean): void { this.comparing.value = enabled; }
