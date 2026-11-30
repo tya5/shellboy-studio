@@ -734,7 +734,13 @@ mod desktop_readiness_tests {
     fn readiness_follows_published_owner_not_registration_dispatch() {
         let hub = Hub::new();
         let mut ready = hub.desktop_ready();
-        hub.set_owner(connected(Some("first".into())), OwnerEvent::Connected);
+        hub.apply_events(
+            Some((connected(Some("first".into())), OwnerEvent::Connected)),
+            [],
+            None,
+            vec![],
+            EventUpdate::default(),
+        );
         // The registration worker can finish before it sees this replacement.
         hub.apply_events(
             Some((connected(Some("replacement".into())), OwnerEvent::Restarted)),
@@ -746,11 +752,17 @@ mod desktop_readiness_tests {
         hub.desktop_registration_finished("first".into());
         assert_eq!(ready.try_recv(), Err(TryRecvError::Empty));
 
-        hub.set_owner(OwnerState::Unreachable, OwnerEvent::Unreachable);
+        hub.owner_unreachable(None, true);
         hub.desktop_registration_finished("replacement".into());
         assert_eq!(ready.try_recv(), Err(TryRecvError::Empty));
 
-        hub.set_owner(connected(Some("other".into())), OwnerEvent::Connected);
+        hub.apply_events(
+            Some((connected(Some("other".into())), OwnerEvent::Connected)),
+            [],
+            None,
+            vec![],
+            EventUpdate::default(),
+        );
         assert_eq!(ready.try_recv(), Err(TryRecvError::Empty));
         // A completed instance reconnecting needs no second registration attempt.
         hub.apply_events(
