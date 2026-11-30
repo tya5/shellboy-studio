@@ -463,7 +463,7 @@ export class Insights {
     this.epoch.value;
     const rolling = section === "overview" && this.sel.value.kind === "rolling";
     batch(() => {
-      this.compactionThread.value = section === "compaction" ? threadId : undefined;
+      if (section === "compaction") this.compactionThread.value = threadId;
       this.daily.reconcile(section === "tokens" || section === "compaction" || section === "overview");
       this.byThread.reconcile(section === "threads");
       this.compactionRead.reconcile(section === "compaction");

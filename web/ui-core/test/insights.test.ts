@@ -310,7 +310,7 @@ describe("Insights over the fake transport", () => {
       const before = count();
       expect(Object.values(before).every(n => n > 0)).toBe(true);
       for (const section of ["tokens", "compaction", "storage", "index", "memory"] as const) await open(section);
-      expect(count()).toEqual({ ...before, memory: before.memory + 1, compaction: before.compaction + 1 });
+      expect(count()).toEqual({ ...before, memory: before.memory + 1 });
     } finally { model.dispose(); data.stop(); }
   });
 
@@ -356,16 +356,19 @@ describe("Insights over the fake transport", () => {
   });
 
   it.each(["Thread", "period"])("a held Compaction reply cannot replace rows after changing only the %s", async dimension => {
-    const { t, db, model, data } = await fixtureModel({ route: "analytics", section: "compaction", threadId: "lead" });
+    const { t, db, model, data } = await fixtureModel({ route: "analytics", section: "compaction", threadId: "lead", settle: false });
     try {
       const insights = model.insights;
+      await flush();
       const held = t.calls("compact.list").at(-1)!;
       db.answered.add(held.id);
       if (dimension === "Thread") model.applyRoute({ view: "analytics", section: "compaction", threadId: "done" });
       else insights.setRollingPeriod();
+      await flush();
       const replacement = t.calls("compact.list").at(-1)!;
       expect(replacement.id).not.toBe(held.id);
       expect(insights.compaction.value).toMatchObject({ status: "loading", events: [] });
+      expect(t.cancels()).toContain(held.id);
       const args = held.args as { since: string; until: string; thread_id: string };
       if (dimension === "Thread") expect(replacement.args).toMatchObject({ since: args.since, until: args.until, thread_id: "done" });
       else {
@@ -635,6 +638,7 @@ describe("rolling Overview", () => {
       const held = hourly().at(-1)!;
       db.answered.add(held.id);
       model.applyRoute({ view: "analytics", section: "storage" });
+      expect(t.cancels()).toContain(held.id);
       now += 60_000;
       model.insights.refreshUsage();
       t.ok(held.id, usagePage([usageItem("old", { input: 100, cached: 10, output: 1 })]));
