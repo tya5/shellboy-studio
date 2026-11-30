@@ -371,7 +371,9 @@ it('settles Working from the same accepted History cut without a fresh Thread en
     const observe = async (ids: string[]) => {
       f.db.historyEndedTurns.lead = ids;
       f.db.history.lead!.shift(); // The selected path was trimmed.
-      f.db.historyRevisions.lead = (win.acceptedView.peek().revision ?? 0) + 1;
+      const revision = (win.acceptedView.peek().revision ?? 0) + 1;
+      f.db.historyRevisions.lead = revision;
+      f.db.history.lead!.push({node_id: `rewrite-${revision}`, kind: 'user', excerpt: 'Rewrite tail'});
       await act(async () => {
         f.t.push({t: "changed", thread_ids: ["lead"], list: false, config_changed: false});
         await settle(f.t, f.db);
@@ -391,9 +393,14 @@ it('settles Working from the same accepted History cut without a fresh Thread en
     for (const call of shared) expect(call.args).not.toHaveProperty('include_observation');
     expect(host.querySelector('[data-work-heading]')).toBeNull();
     const tailMark = f.t.calls('history.window').length;
+    const oldTail = f.db.history.lead!.at(-1)!.node_id;
     f.db.history.lead!.push(...Array.from({length: 150}, (_, i) => ({node_id: `newer-${i}`, kind: 'user' as const, excerpt: `Newer ${i}`})));
     await observe([]);
-    const observed = f.t.calls('history.window').slice(tailMark).filter(call => (call.args as {include_observation?: boolean}).include_observation);
+    const rewrite = f.t.calls('history.window').slice(tailMark);
+    const probe = rewrite.find(call => (call.args as {node_id?: string}).node_id === oldTail);
+    expect(probe).toBeDefined();
+    expect(probe!.args).not.toHaveProperty('include_observation');
+    const observed = rewrite.filter(call => (call.args as {include_observation?: boolean}).include_observation);
     expect(observed.length).toBeGreaterThan(0);
     for (const {args} of observed) {
       const {before, after} = args as {before: number; after: number};
@@ -401,11 +408,50 @@ it('settles Working from the same accepted History cut without a fresh Thread en
     }
     expect(win.acceptedView.peek().rows.some(row => row.node_id === 'answer')).toBe(false);
     expect(host.querySelector('[data-work-heading]')).toBeNull();
+    const parked = win.acceptedView.peek().rows.at(-1)!;
+    await act(async () => {
+      win.view(win.offsetOf(parked.selection!.ordinal!), 40, false);
+      f.model.applyRoute({view: 'conversation', threadId: 'child'});
+      await settle(f.t, f.db);
+    });
+    const statusMark = f.t.calls('status').length;
+    // Reopen with cold Work but warm History; hold only the Work RPC.
+    const threadWork = f.data.operations.threadWork.bind(f.data.operations);
+    const coldWork = vi.spyOn(f.data.operations, 'threadWork').mockImplementation((id, read) =>
+      threadWork(id, id === 'lead' && read ? {...read, retain: undefined} : read));
+    const previousOnCall = f.t.onCall;
+    f.t.onCall = call => {
+      previousOnCall?.(call);
+      if (call.command === 'status' && (call.args as {thread_id?: string}).thread_id === 'lead') f.db.answered.add(call.id);
+    };
+    function WarmView() {
+      const reader = f.model.longReader.value;
+      return reader ? <SavedWindowContent model={f.model} snapshot={reader.acceptedView.current}/> : null;
+    }
+    await act(async () => {
+      render(<WarmView/>, host);
+      f.model.applyRoute({view: 'conversation', threadId: 'lead'});
+      await settle(f.t, f.db);
+    });
+    expect(host.querySelector(`[data-node="${parked.node_id}"]`)).not.toBeNull();
+    const [pending] = f.t.calls('status').slice(statusMark).filter(call => (call.args as {thread_id?: string}).thread_id === 'lead');
+    expect(pending).toBeDefined();
+    const page = f.db.answer(pending!);
+    if (!page.ok) throw new Error('expected a Work page');
+    f.t.onCall = previousOnCall;
+    coldWork.mockRestore();
+    await act(async () => { f.t.ok(pending!.id, page.result); await settle(f.t, f.db); });
+    expect(host.querySelector('[data-work-heading]')).toBeNull();
     const work = f.db.work.lead!;
-    f.db.work.lead = [];
-    await observe([]);
-    f.db.work.lead = work;
-    await observe([]);
+    const updateWork = async (rows: typeof work) => {
+      f.db.work.lead = rows;
+      await act(async () => {
+        f.t.push({t: 'changed', thread_ids: ['lead'], list: false, config_changed: false});
+        await settle(f.t, f.db);
+      });
+    };
+    await updateWork([]);
+    await updateWork(work);
     expect(host.querySelector('[data-work-heading]')).not.toBeNull();
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });

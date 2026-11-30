@@ -586,7 +586,7 @@ export class ConversationWindow {
     const prior = snapshot.epoch === this.epoch ? snapshot : undefined;
     const latestTailProof = observed ? observed.latestTailProof : prior?.latestTailProof;
     const work = binding.handle.work.peek().value;
-    const held = prior?.heldEnds ?? (work ? observed?.heldEnds : undefined);
+    const held = prior?.heldEnds ?? observed?.heldEnds;
     if (!work || (!held?.length && !latestTailProof?.length)) return { latestTailProof, heldEnds: held };
     const next = new Set<string>();
     for (const item of work.items) {
@@ -640,7 +640,7 @@ export class ConversationWindow {
       return ok;
     };
     const range=expected.range,rows:HistoryItem[]=[];
-    let endedTurnIds: readonly string[] | undefined;let revision:number|undefined,total:number|undefined;
+    let observed: TailProof | undefined;let revision:number|undefined,total:number|undefined;
     const restore = this.restoringViewport;
     const anchor = follow ? this.tailKnown : restore?.anchor ?? this.lastAnchor ?? this.anchor(this.viewTop);
     let anchorLost = false;
@@ -649,25 +649,28 @@ export class ConversationWindow {
         const before = WINDOW_NODES / 2;
         const around = { before: follow ? WINDOW_NODES - 1 : before, after: follow ? 0 : before - 1, excerpt_chars: HISTORY_WINDOW_EXCERPT_CHARS, items: true } as const;
         // The old accepted view remains mounted until this replacement is qualified.
-        const read = async (position: WindowReadArgs) => {
-          const out = await this.reader.read({ ...around, ...position, ...(follow ? { include_observation: true } : {}) }, cancel);
-          if (captureResponseOwner() && readOwnerCurrent()) return out;
+        const read = async (position: WindowReadArgs, end = false) => {
+          const out = await this.reader.read({ ...around, ...position, ...(end ? { include_observation: true } : {}) }, cancel);
+          if (captureResponseOwner() && readOwnerCurrent()) {
+            if (end && out.ok) observed = { latestTailProof: out.value.observation?.ended_turn_ids };
+            return out;
+          }
           if (!this.disposed && !cancel.cancelled && this.tailCancel === cancel && this.epoch === epoch && capability === this.acceptedView.currentCapability) this.tailAgain = true;
         };
-        let out = anchor?.nodeId ? await read({ node_id: anchor.nodeId }) : await read({});
+        let out = anchor?.nodeId ? await read({ node_id: anchor.nodeId }) : await read({}, follow);
         if (!out) return;
         if (!out.ok && anchor?.nodeId && out.error.kind === "owner" && out.error.code === "cursor_expired") {
           anchorLost = true;
           const details = out.error.details as { total?: unknown; revision?: unknown } | undefined;
           const count = details?.total;
           out = await read(!follow && typeof count === "number" && Number.isSafeInteger(count) && count > 0
-            ? { ordinal: Math.min(anchor.ordinal, count - 1) } : {});
+            ? { ordinal: Math.min(anchor.ordinal, count - 1) } : {}, follow);
           if (out?.ok && out.value.revision !== details?.revision) return;
         } else if (out.ok && anchor?.nodeId) {
           const page = out.value;
           if (!page.items.some(row => row.node_id === anchor.nodeId)) return;
           if (follow && page.items.at(-1)?.selection?.ordinal !== page.total - 1) {
-            out = await read({});
+            out = await read({}, true);
             if (out?.ok && out.value.revision !== page.revision) return;
           }
         }
@@ -676,7 +679,6 @@ export class ConversationWindow {
         if (out.value.revision < minimumRevision) return;
         ({ revision, total } = out.value);
         rows.push(...out.value.items);
-        if (follow) endedTurnIds = out.value.observation?.ended_turn_ids;
       } else {
         if(!follow&&(!range||range.last-range.first+1>expected.rows.length))return;
         const first=follow?0:range!.first,last=follow?0:range!.last;
@@ -703,7 +705,7 @@ export class ConversationWindow {
           const end=follow?page.total-1:Math.min(last,ordinal+2*WINDOW_NODES-1);
           if(page.items.length!==Math.max(0,end-begin+1))return;
           rows.push(...page.items);
-          if (follow) endedTurnIds = page.observation?.ended_turn_ids;
+          if (follow) observed = { latestTailProof: page.observation?.ended_turn_ids };
         }
       }
       if(!readOwnerCurrent()||revision===undefined||total===undefined)return;
@@ -730,7 +732,7 @@ export class ConversationWindow {
       const generation=this.nextAcceptedGeneration();
       const snapshot=this.snapshotForSelection({generation,epoch,rows:selected,range:selected.length?{first:firstOrdinal,last:lastOrdinal}:undefined,
         total:cursor.total,revision:cursor.revision,pending:false},capability);
-      const staged=this.prepareAccepted({ ...snapshot, ...this.tailEvidence(owner, follow ? { latestTailProof: endedTurnIds } : undefined) },capability,true,adopted);
+      const staged=this.prepareAccepted({ ...snapshot, ...this.tailEvidence(owner, observed ?? restore) },capability,true,adopted);
       if(!staged||!readOwnerCurrent()||generation!==this.acceptedGeneration||follow&&!this.following.peek())return;
       const replacement=new Map<number,Bucket>();
       for(const row of selected){const ordinal=row.selection!.ordinal!,index=Math.floor(ordinal/WINDOW_NODES);
@@ -945,7 +947,7 @@ export class ConversationWindow {
     const last = out.value.items.at(-1);
     const atTail = out.value.total === 0 || (last && ordinalOf(last) === out.value.total - 1);
     const adoptedAtTail = atTail ? adopted : undefined;
-    const proof = saved?.proof ?? (args.include_observation && atTail ? { latestTailProof: out.value.observation?.ended_turn_ids } : undefined);
+    const proof = saved?.proof ?? viewport ?? (args.include_observation && atTail ? { latestTailProof: out.value.observation?.ended_turn_ids } : undefined);
     if (!this.install(out.value, capability, adoptedAtTail, viewport ? () => {
       if (this.restoringViewport !== viewport) return;
       this.restoringViewport = undefined;
