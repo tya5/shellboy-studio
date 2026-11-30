@@ -6,7 +6,9 @@
 - **Source:** [Studio row actions (shadcn/ui, Radix, APG)](../../patterns/row-actions.md)
 
 A portal-rendered anchored surface for short controls or menus that must escape row
-and scroll-container clipping. It stores a separate optional focus-return target
+and scroll-container clipping. It portals into the nearest ancestor modal dialog when
+the anchor is inside one, keeping the surface in the dialog top layer; otherwise it
+uses the document body. It stores a separate optional focus-return target
 when opened; placement anchor and Escape target need not be the same element. Escape
 closes and synchronously restores the captured focus target; Tab closes and lets
 focus move naturally. While open, the transparent viewport layer consumes outside
