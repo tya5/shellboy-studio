@@ -92,5 +92,15 @@ export const decodeHistoryWindow: (v: unknown) => Decoded<HistoryWindowResult> =
       }
     }
   }
-  return { ok: true, value: {...v,items:(v.items as unknown as HistoryItem[]).map(sanitizeMessageRelation)} as unknown as HistoryWindowResult };
+  // Older owners return observations without the terminal fact.
+  const { observation, ...cut } = v;
+  const items = (v.items as unknown as HistoryItem[]).map(sanitizeMessageRelation);
+  if (isObject(observation) && Object.hasOwn(observation, 'ended_turn_ids')) {
+    const ids = observation.ended_turn_ids;
+    const represented = new Set(items.map(row => row.provenance?.turn_id));
+    if (!Array.isArray(ids) || ids.length > items.length || new Set(ids).size !== ids.length
+      || ids.some(id => typeof id !== 'string' || id.length === 0 || !represented.has(id))) return bad('invalid ended Turns in history window');
+    return { ok: true, value: {...cut, items, observation: { ended_turn_ids: ids }} as unknown as HistoryWindowResult };
+  }
+  return { ok: true, value: {...cut, items} as unknown as HistoryWindowResult };
 };

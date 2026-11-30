@@ -103,7 +103,6 @@ it("shows only the pending shell-wait caption from exact message.get held_by", a
     await act(async () => { f.t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false }); await settle(f.t, f.db); });
     expect(pending().textContent).toContain("Waiting for the shell to finish");
     expect([...pending().querySelectorAll("button")].some(button => button.textContent === "Open shell in Activity")).toBe(false);
-    expect(f.t.calls("history.window").every(call => !("include_observation" in (call.args as object)))).toBe(true);
   } finally { f.model.dispose(); f.data.stop(); }
 });
 

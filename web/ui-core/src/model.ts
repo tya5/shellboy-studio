@@ -9,7 +9,8 @@ import { localDateKey } from "./format";
 import { readCompactionEvent, type CompactionEvent } from "./analytics";
 import { seedUnreadMarkers, isUnread, markUnread, type UnreadRecord } from "./sidebar-unread";
 import { AttachmentSection } from "./attachment-section";
-import { captureConversationInput, createConversationIdentity, captureCurrentWork, savedEndTurn, EMPTY_WORK_SOURCE, type ConversationSemanticInput } from "./conversation-input";
+import { HISTORY_OBSERVATION_MAX_NODES } from "../../data/src/protocol";
+import { captureConversationInput, createConversationIdentity, captureCurrentWork, EMPTY_WORK_SOURCE, type ConversationSemanticInput } from "./conversation-input";
 import {localSendAdmission} from "./local-send-admission";
 import { ownSendPresentation } from "./own-send-presentation";
 import { SenderTitles } from "./sender-titles";
@@ -889,7 +890,9 @@ export class AppModel {
     if (!this.longReader.peek()) {
       this.readerThread = h.threadId;
       this.readerTick = h.historyTick.peek();
-      const reader = new ConversationWindow({ read: (args, cancel) => h.readWindow(args, cancel) }, { bodyStore: this.retainedBodies, budget: this.data.retainedBudget, cache: h.readCache, scope: h.threadId });
+      const reader = new ConversationWindow({ read: (args, cancel) => h.readWindow(
+        args.before !== undefined && args.after !== undefined && args.before + args.after + 1 <= HISTORY_OBSERVATION_MAX_NODES
+          ? { ...args, include_observation: true } : args, cancel) }, { bodyStore: this.retainedBodies, budget: this.data.retainedBudget, cache: h.readCache, scope: h.threadId });
       reader.bindCurrentThread(h);
       reader.bindConversationInput((snapshot, replacement, retiring) => this.captureWindowConversation(reader, h, snapshot, replacement, retiring),
         snapshot => this.applyCommittedOwnRegion(reader, h, snapshot));
@@ -911,7 +914,6 @@ export class AppModel {
     const lifetime = handle.liveEpoch();
     const workValue = handle.work.value.value;
     if (workValue) handle.detail.value; // Recompose when the existing detail read publishes.
-    const endedTurn = workValue ? savedEndTurn(handle.captureDetail()?.value.last_end_message) : undefined;
     const current = () => this.handle.peek() === handle
       && handle.liveEpoch() === lifetime && reader.acceptedView.currentCapability === capability;
     const records = replacement ?? handle.handoff.value;
@@ -920,15 +922,15 @@ export class AppModel {
     const sendCurrent = this.ownSendCurrent;
     const eligible = !!sendCurrent?.();
     const identity = createConversationIdentity({ scope, rows: snapshot.rows, revision: snapshot.revision, records,
-      work: { source: workValue ?? EMPTY_WORK_SOURCE, facts: [], endedTurn }, current: current() },
+      work: { source: workValue ?? EMPTY_WORK_SOURCE, facts: [], endedTurnIds: workValue ? snapshot.endedTurnIds : undefined }, current: current() },
       { accepted, pending, sendCurrent, eligible });
-    return { scope, workValue, endedTurn, current, records, accepted, pending, eligible, identity };
+    return { scope, workValue, current, records, accepted, pending, eligible, identity };
   }
 
   private captureWindowConversation(reader: ConversationWindow, handle: ThreadHandle, snapshot: WindowAcceptedSnapshot, replacement?: readonly import("../../data/src/handoff").HandoffRecord[], retiring?: ReadonlySet<string>) {
-    const { scope, workValue, endedTurn, current, records, accepted, pending, eligible, identity } = this.windowConversationSource(reader, handle, snapshot, replacement);
+    const { scope, workValue, current, records, accepted, pending, eligible, identity } = this.windowConversationSource(reader, handle, snapshot, replacement);
     const input = captureConversationInput(snapshot, { scope, threadId: handle.threadId, records,
-      work: captureCurrentWork(handle.threadId, workValue, endedTurn), current, retiring });
+      work: captureCurrentWork(handle.threadId, workValue, snapshot.endedTurnIds), current, retiring });
     const cohortAccepted = eligible ? accepted.filter(row => row.scope === scope && row.threadId === handle.threadId) : [];
     const cohortPending = eligible && pending?.scope === scope && pending.threadId === handle.threadId ? pending : undefined;
     const localRows = [...cohortAccepted, ...(cohortPending ? [cohortPending] : [])];
@@ -936,7 +938,6 @@ export class AppModel {
     return { ...input, identity: { ...identity, work: input.identity.work },
       decision: { cohortVersion: { accepted: cohortAccepted, pending: cohortPending }, localRegion: decision },
       isCurrent: () => current() && (replacement !== undefined || handle.handoff.peek() === input.identity.records)
-        && (!workValue || savedEndTurn(handle.captureDetail()?.value.last_end_message) === endedTurn)
         && (handle.work.peek().value === input.identity.work.source || handle.work.peek().value === undefined && input.identity.work.facts.length === 0) };
   }
 

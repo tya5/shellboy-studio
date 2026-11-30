@@ -127,6 +127,7 @@ export class FakeOwnerDb {
   details: Record<string, ReturnType<typeof details>> = {};
   replies: PendingReply[] = [];
   history: Record<string, Record<string, unknown>[]> = {};
+  historyEndedTurns: Record<string, readonly string[]> = {};
   historyRevisions: Record<string, number> = {};
   expiredCursors = new Set<string>();
   shells: Record<string, Record<string, unknown>[]> = {};
@@ -209,8 +210,8 @@ export class FakeOwnerDb {
       case "thread.get":
         return this.details[a.thread_id!] ? { ok: true, result: this.details[a.thread_id!] } : { ok: false, code: "not_found" };
       case "history.window": {
-        const args = c.args as { thread_id: string; before?: number; after?: number; ordinal?: number; node_id?: string; expect_node_id?: string; revision?: number };
-        if ((c.args as { include_observation?: boolean }).include_observation && (args.before ?? 0) + (args.after ?? 0) + 1 > 128)
+        const args = c.args as { thread_id: string; before?: number; after?: number; ordinal?: number; node_id?: string; expect_node_id?: string; revision?: number; include_observation?: boolean };
+        if (args.include_observation && (args.before ?? 0) + (args.after ?? 0) + 1 > 128)
           return { ok: false, code: "input_limit", message: "Selected observation exceeds its 128-node window bound" };
         const all = this.history[args.thread_id] ?? [];
         const total = all.length;
@@ -223,7 +224,10 @@ export class FakeOwnerDb {
         if (args.expect_node_id !== undefined && (all[anchor] as { node_id?: string } | undefined)?.node_id !== args.expect_node_id)
           return stale;
         const items = all.slice(selectedFirst, last + 1).map((item, index) => ({ ...item, selection: { ordinal: selectedFirst + index } }));
-        return { ok: true, result: { thread_id: args.thread_id, revision: this.historyRevisions[args.thread_id] ?? 1, total, items } };
+        const ownerEnded = this.historyEndedTurns[args.thread_id];
+        const represented = new Set(items.map(item => (item as { provenance?: { turn_id?: string } }).provenance?.turn_id));
+        const observation = args.include_observation && ownerEnded ? { ended_turn_ids: ownerEnded.filter(id => represented.has(id)) } : undefined;
+        return { ok: true, result: { thread_id: args.thread_id, revision: this.historyRevisions[args.thread_id] ?? 1, total, items, ...(observation ? {observation} : {}) } };
       }
       case "shell.list":
         return { ok: true, result: { items: this.shells[a.thread_id!] ?? [] } };

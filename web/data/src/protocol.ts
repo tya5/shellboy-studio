@@ -634,7 +634,9 @@ export interface TagResult {
 }
 /** Character budget used by bounded positional history.window reads. */
 export const HISTORY_WINDOW_EXCERPT_CHARS = 4096;
+export const HISTORY_OBSERVATION_MAX_NODES = 128;
 export interface HistoryWindowArgs {
+  include_observation?: boolean;
   items?: boolean;
   thread_id: string;
   /** With neither `ordinal` nor `node_id` the window ends at the last node. */
@@ -654,6 +656,7 @@ export interface HistoryWindowResult {
   total: number;
   /** selected-path items, ascending; `selection.ordinal` is the position. */
   items: HistoryItem[];
+  observation?: { readonly ended_turn_ids: readonly string[] };
 }
 export interface HistoryReadArgs {
   end_message_only?: boolean;

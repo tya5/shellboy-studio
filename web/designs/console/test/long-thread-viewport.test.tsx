@@ -351,9 +351,14 @@ it('updates the mounted suffix after a measured compaction cut at the same scrol
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
-it('removes the Working heading when the owner identifies the saved end of that Turn', async () => {
+it('settles Working from the same accepted History cut without a fresh Thread end marker', async () => {
   const f = await publicConversationFixture({
-    nodes: [{node_id: 'answer', kind: 'assistant_response', items: [{kind: 'text', item_identity: 'body', text: 'Saved reply', text_complete: true}]}],
+    nodes: [{node_id: 'old-0', kind: 'user', excerpt: 'Earlier question'},
+      {node_id: 'old-1', kind: 'user', excerpt: 'Another question'},
+      {node_id: 'previous-answer', kind: 'assistant_response', provenance: {turn_id: 'previous'},
+      items: [{kind: 'text', item_identity: 'previous-body', text: 'Previous reply', text_complete: true}]},
+      {node_id: 'answer', kind: 'assistant_response', provenance: {turn_id: 'current'},
+        items: [{kind: 'text', item_identity: 'body', text: 'Saved reply', text_complete: true}]}],
     work: [{kind: 'turn', id: 'current', turn_id: 'current', thread_id: 'lead', state: 'running'}],
   });
   const win = f.model.longReader.peek()!;
@@ -362,17 +367,20 @@ it('removes the Working heading when the owner identifies the saved end of that 
   try {
     await act(async () => render(<WindowedScroll model={f.model} win={win} live={null} renderRow={() => <div/>}
       renderAcceptedView={snapshot => <SavedWindowContent model={f.model} snapshot={snapshot}/>}/>, host));
-    const refreshEnd = async (turn_id: string, node_id: string) => {
-      f.db.details.lead = {...f.db.details.lead!, last_end_message: {turn_id, node_id}};
+    f.db.details.lead = {...f.db.details.lead!, last_end_message: {turn_id: 'previous', node_id: 'previous-answer'}};
+    const observe = async (ids: string[]) => {
+      f.db.historyEndedTurns.lead = ids;
+      f.db.history.lead!.shift(); // The selected path was trimmed.
+      f.db.historyRevisions.lead = (win.acceptedView.peek().revision ?? 0) + 1;
       await act(async () => {
         f.t.push({t: "changed", thread_ids: ["lead"], list: false, config_changed: false});
         await settle(f.t, f.db);
       });
     };
+    await observe(['previous']);
     expect(host.querySelector('[data-work-heading]')).not.toBeNull();
-    await refreshEnd('previous', 'previous-answer');
-    expect(host.querySelector('[data-work-heading]')).not.toBeNull();
-    await refreshEnd('current', 'answer');
+    expect(host.querySelector('[data-node="answer"]')?.textContent).toContain('Saved reply');
+    await observe(['previous', 'current']);
     expect(host.querySelector('[data-work-heading]')).toBeNull();
     expect(host.querySelector('[data-node="answer"]')?.textContent).toContain('Saved reply');
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
