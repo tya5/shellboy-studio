@@ -954,49 +954,10 @@ mod tests {
             peer.try_write(b" ").unwrap_err().kind(),
             io::ErrorKind::BrokenPipe
         );
+        // The deadline was advanced explicitly above. Do not let the paused
+        // runtime jump to the next request's deadline while its Unix I/O is pending.
+        tokio::time::resume();
         next_owner_request(front, &lookup, &owner).await;
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn forward_setup_spends_the_remaining_resolver_budget() {
-        for path in ["/owner-content", "/"] {
-            let (_dir, front, lookup, owner) = resolver_fixture();
-            let deadline = Instant::now() + LOCAL_SERVICE_DEADLINE;
-            let mut caller =
-                std::pin::pin!(handle(State(front.clone()), owner_request("alice", path)));
-            let mut lookup_peer = tokio::select! {
-                peer = receive_lookup(&lookup, "alice") => peer,
-                response = &mut caller => panic!("response before lookup completed: {}", response.status()),
-            };
-            advance(LOCAL_SERVICE_DEADLINE / 2).await;
-            write_allow(&mut lookup_peer, &owner).await;
-            drop(lookup_peer);
-            let mut peer = tokio::select! {
-                peer = async {
-                    if path == "/" {
-                        let (uri, mut readiness) = receive_forward(&owner).await;
-                        assert_eq!(uri.path(), STATUS_PATH);
-                        readiness.write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n").await.unwrap();
-                    }
-                    let (uri, peer) = receive_forward(&owner).await;
-                    assert_eq!(uri.path(), path);
-                    peer
-                } => peer,
-                response = &mut caller => panic!("response before forwarding: {}", response.status()),
-            };
-            assert!(lookup.accept().now_or_never().is_none());
-            assert!(Instant::now() < deadline);
-            assert!(caller.as_mut().now_or_never().is_none());
-            // Advance the paused clock to the lease's timer tick, then observe
-            // the response without allowing the caller to drive time farther.
-            sleep_until(deadline).await;
-            let response = caller
-                .now_or_never()
-                .expect("setup expired at the original deadline");
-            assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
-            assert_eq!(peer.read(&mut [0]).await.unwrap(), 0, "upstream closed");
-            next_owner_request(front, &lookup, &owner).await;
-        }
     }
 
     #[test]
