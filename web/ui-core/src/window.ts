@@ -37,6 +37,7 @@ export interface WindowOptions {
 
 export interface WindowAcceptedSnapshot {
   readonly displayPlan?: ConversationDisplayPlan;
+  readonly endedTurnIds?: readonly string[];
   readonly canonicalInput?: import("./conversation-input").CanonicalHistoryInput;
   readonly generation: number; readonly epoch: number; readonly disposed: boolean;
   readonly rows: readonly HistoryItem[]; readonly range: Readonly<{ first: number; last: number }> | undefined;
@@ -54,6 +55,14 @@ export interface Anchor {
 /** The scroll offset that keeps the anchor row where it was after rows above it changed height. */
 export const correctedScrollTop = (scrollTop: number, anchorOffsetBefore: number, anchorOffsetAfter: number): number =>
   scrollTop + (anchorOffsetAfter - anchorOffsetBefore);
+
+// Keep positive facts from qualified pages only while their Turns are represented.
+function selectedEndedTurns(rows: readonly HistoryItem[], prior?: readonly string[], incoming?: readonly string[]): readonly string[] | undefined {
+  if (!prior?.length && !incoming?.length) return undefined;
+  const represented = new Set(rows.map(row => row.provenance?.turn_id));
+  const next = [...new Set([...(prior ?? []), ...(incoming ?? [])])].filter(id => represented.has(id));
+  return next.length === 0 ? undefined : prior?.length === next.length && next.every((id, i) => id === prior[i]) ? prior : Object.freeze(next);
+}
 
 const ordinalOf = (item: HistoryItem): number | undefined => item.selection?.ordinal;
 
@@ -491,6 +500,7 @@ export class ConversationWindow {
     const old = prior?.ref === ref ? prior.identity : undefined;
     const retained = old && old.rows === input.identity.rows && old.revision === input.identity.revision
       && old.scope === input.identity.scope && old.current === input.identity.current && old.work.source === input.identity.work.source
+      && old.work.endedTurn === input.identity.work.endedTurn && old.work.endedTurnIds === input.identity.work.endedTurnIds
       ? ref.displayPlan : undefined;
     const staged=this.prepareCaptured({...ref,generation},capability,input,'bump',false,retained);
     if(!staged||!this.acceptedView.isCurrent(ref)||capability!==this.acceptedView.currentCapability)return false;
@@ -570,7 +580,7 @@ export class ConversationWindow {
     return { ...selection, rows: canonicalInput?.rows ?? selection.rows, canonicalInput, disposed: false };
   }
 
-  private bump(capability: AcceptedCapability = this.acceptedView.currentCapability, ownerRead = false, afterCommit?: () => void, adopted?: AdoptedBeforeRead): void {
+  private bump(capability: AcceptedCapability = this.acceptedView.currentCapability, ownerRead = false, afterCommit?: () => void, adopted?: AdoptedBeforeRead, endedTurnIds?: readonly string[]): void {
     if (this.disposed || capability !== this.acceptedView.currentCapability) return;
     const epoch = this.epoch, generation = this.nextAcceptedGeneration();
     const accepted = this.acceptedView.peek(), rows = this.rangeItems();
@@ -579,7 +589,9 @@ export class ConversationWindow {
       ? accepted.canonicalInput : undefined;
     const snapshot = this.snapshotForSelection({ generation, epoch, rows, range: this.renderRange(),
       total: this.total, revision: this.revision, pending: this.status.peek() === 'loading' }, capability, canonicalInput);
-    const staged = this.prepareAccepted(snapshot, capability, ownerRead, adopted);
+    const prior = accepted.revision === snapshot.revision && accepted.epoch === snapshot.epoch ? accepted.endedTurnIds : undefined;
+    const terminal = selectedEndedTurns(rows, prior, endedTurnIds);
+    const staged = this.prepareAccepted({ ...snapshot, endedTurnIds: terminal }, capability, ownerRead, adopted);
     if (staged && !this.disposed && epoch === this.epoch && generation === this.acceptedGeneration) {
       if (this.commitAccepted(staged, afterCommit)) this.version.value++;
     }
@@ -612,7 +624,8 @@ export class ConversationWindow {
       const ok=!state.disposed&&!state.cancelled&&state.tailCurrent&&state.epochMatch&&state.capMatch&&state.refCurrent;
       return ok;
     };
-    const range=expected.range,rows:HistoryItem[]=[];let revision:number|undefined,total:number|undefined;
+    const range=expected.range,rows:HistoryItem[]=[];
+    const endedTurnIds: string[] = [];let revision:number|undefined,total:number|undefined;
     const restore = this.restoringViewport;
     const anchor = follow ? this.tailKnown : restore?.anchor ?? this.lastAnchor ?? this.anchor(this.viewTop);
     let anchorLost = false;
@@ -648,6 +661,7 @@ export class ConversationWindow {
         if (out.value.revision < minimumRevision) return;
         ({ revision, total } = out.value);
         rows.push(...out.value.items);
+        endedTurnIds.push(...out.value.observation?.ended_turn_ids ?? []);
       } else {
         if(!follow&&(!range||range.last-range.first+1>expected.rows.length))return;
         const first=follow?0:range!.first,last=follow?0:range!.last;
@@ -674,6 +688,7 @@ export class ConversationWindow {
           const end=follow?page.total-1:Math.min(last,ordinal+2*WINDOW_NODES-1);
           if(page.items.length!==Math.max(0,end-begin+1))return;
           rows.push(...page.items);
+          endedTurnIds.push(...page.observation?.ended_turn_ids ?? []);
         }
       }
       if(!readOwnerCurrent()||revision===undefined||total===undefined)return;
@@ -700,7 +715,7 @@ export class ConversationWindow {
       const generation=this.nextAcceptedGeneration();
       const snapshot=this.snapshotForSelection({generation,epoch,rows:selected,range:selected.length?{first:firstOrdinal,last:lastOrdinal}:undefined,
         total:cursor.total,revision:cursor.revision,pending:false},capability);
-      const staged=this.prepareAccepted(snapshot,capability,true,adopted);
+      const staged=this.prepareAccepted({ ...snapshot, endedTurnIds: selectedEndedTurns(selected, undefined, endedTurnIds) },capability,true,adopted);
       if(!staged||!readOwnerCurrent()||generation!==this.acceptedGeneration||follow&&!this.following.peek())return;
       const replacement=new Map<number,Bucket>();
       for(const row of selected){const ordinal=row.selection!.ordinal!,index=Math.floor(ordinal/WINDOW_NODES);
@@ -1093,7 +1108,7 @@ export class ConversationWindow {
       this.reconcileBodyPositions();
       this.status.value = "ready";
       this.error.value = undefined;
-      this.bump(capability, true, afterCommit, adopted);
+      this.bump(capability, true, afterCommit, adopted, result.observation?.ended_turn_ids);
     });
     return true;
   }

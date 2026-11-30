@@ -29,20 +29,17 @@ export interface ConversationIdentity {
 export interface WorkCaptureDescriptor {
   readonly source: object;
   readonly facts: readonly NormalizedSavedItem[];
-  readonly endedTurn?: string;
+  readonly endedTurnIds?: readonly string[];
 }
 export const EMPTY_WORK_SOURCE = Object.freeze({});
 export const EMPTY_WORK_DESCRIPTOR: WorkCaptureDescriptor = Object.freeze({ source: EMPTY_WORK_SOURCE, facts: Object.freeze([]) });
-const workBySource = new WeakMap<object, { scope: string; endedTurn?: string; descriptor: WorkCaptureDescriptor }>();
-export function savedEndTurn(marker: EndMessageMarker | null | undefined): string | undefined {
-  return marker?.node_id ? marker.turn_id : undefined;
-}
-export function captureCurrentWork(scope: string, value: { readonly items: readonly WorkItem[] } | undefined, endedTurn?: string): WorkCaptureDescriptor {
+const workBySource = new WeakMap<object, { scope: string; endedTurnIds?: readonly string[]; descriptor: WorkCaptureDescriptor }>();
+export function captureCurrentWork(scope: string, value: { readonly items: readonly WorkItem[] } | undefined, endedTurnIds?: readonly string[]): WorkCaptureDescriptor {
   if (!value) return EMPTY_WORK_DESCRIPTOR;
   const previous = workBySource.get(value);
-  if (previous?.scope === scope && previous.endedTurn === endedTurn) return previous.descriptor;
-  const descriptor = Object.freeze({ source: value, endedTurn, facts: normalizeLiveWorkFacts({ scope, items: value.items, endedTurn }) });
-  workBySource.set(value, { scope, endedTurn, descriptor });
+  if (previous?.scope === scope && previous.endedTurnIds === endedTurnIds) return previous.descriptor;
+  const descriptor = Object.freeze({ source: value, endedTurnIds, facts: normalizeLiveWorkFacts({ scope, items: value.items, endedTurnIds }) });
+  workBySource.set(value, { scope, endedTurnIds, descriptor });
   return descriptor;
 }
 
@@ -59,7 +56,7 @@ function ownSendIdentityEqual(a: OwnSendIdentity | undefined, b: OwnSendIdentity
 }
 export function conversationIdentityEqual(a: ConversationIdentity, b: ConversationIdentity): boolean {
   return a.rows === b.rows && a.revision === b.revision && a.records === b.records
-    && a.work.source === b.work.source && a.work.endedTurn === b.work.endedTurn && ownSendIdentityEqual(a.own, b.own) && a.scope === b.scope && a.current === b.current;
+    && a.work.source === b.work.source && a.work.endedTurnIds === b.work.endedTurnIds && ownSendIdentityEqual(a.own, b.own) && a.scope === b.scope && a.current === b.current;
 }
 
 
