@@ -170,7 +170,8 @@ const decodeArtifactVersion = (thread: string, artifact: string, version: number
     ? { ok: true, value: raw as unknown as ArtifactSelected } : { ok: false, reason: "invalid selected artifact version identity" };
 
 const validEndMessage = (value: unknown): boolean => value == null
-  || (isObject(value) && (value.node_id === null || typeof value.node_id === "string"));
+  || (isObject(value) && (value.node_id === null || typeof value.node_id === "string")
+    && (value.turn_id === undefined || (typeof value.turn_id === "string" && value.turn_id.length > 0)));
 
 const summaryProblem = (v: unknown): string | undefined =>
   !(isObject(v) && typeof v.thread_id === "string" && typeof v.title === "string" && typeof v.state === "string")

@@ -170,6 +170,21 @@ describe("Operations", () => {
     else expect(outcome).toMatchObject({ ok: false, error: { kind: "invalid_response" } });
   });
 
+  it.each([
+    [{ node_id: "answer" }, true],
+    [{ node_id: "answer", turn_id: "turn" }, true],
+    [{ node_id: "answer", turn_id: "" }, false],
+    [{ node_id: "answer", turn_id: 42 }, false],
+    [{ node_id: "answer", turn_id: null }, false],
+  ])("thread get validates the optional saved answer Turn ID: %j", async (last_end_message, ok) => {
+    const { t, ops } = setup();
+    const read = ops.threadGet("a");
+    t.ok(t.calls("thread.get")[0]!.id, details("a", { last_end_message }));
+    expect(await read).toMatchObject(ok
+      ? { ok: true, value: { last_end_message } }
+      : { ok: false, error: { kind: "invalid_response" } });
+  });
+
   it("thread get and current positional history read", async () => {
     const { t, ops } = setup();
     const g = ops.threadGet("a");
