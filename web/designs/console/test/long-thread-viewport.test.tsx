@@ -364,7 +364,7 @@ it('removes the Working heading when the owner identifies the saved end of that 
     const refreshEnd = async (turn_id: string, node_id: string) => {
       f.db.details.lead = {...f.db.details.lead!, last_end_message: {turn_id, node_id}};
       await act(async () => {
-        void f.model.handle.peek()!.refresh();
+        f.t.push({t: "changed", thread_ids: ["lead"], list: false, config_changed: false});
         await settle(f.t, f.db);
       });
     };
