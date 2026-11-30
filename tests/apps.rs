@@ -77,7 +77,7 @@ struct Registered {
     mime: Option<String>,
     version: i64,
     updated: u64,
-    archived: bool,
+    created: u64,
 }
 
 #[derive(Clone)]
@@ -115,6 +115,8 @@ impl Fixture {
     fn register(&self, id: &str, thread: &str, title: &str, uri: String, mime: Option<&str>) {
         let mut registry = self.registry.lock().unwrap();
         let version = registry.get(id).map_or(1, |known| known.version + 1);
+        let updated = APP_UPDATED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let created = registry.get(id).map_or(updated, |known| known.created);
         registry.insert(
             id.to_owned(),
             Registered {
@@ -123,8 +125,8 @@ impl Fixture {
                 uri,
                 mime: mime.map(str::to_owned),
                 version,
-                updated: APP_UPDATED.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
-                archived: thread == "archived-owner",
+                updated,
+                created,
             },
         );
     }
@@ -284,18 +286,22 @@ async fn fixture() -> Fixture {
             let mut ordered: Vec<_> = registry
                 .iter()
                 .filter(|(_, found)| {
-                    !found.archived
-                        && args
-                            .thread_id
-                            .as_ref()
-                            .is_none_or(|thread| found.thread == *thread)
+                    args.thread_id
+                        .as_ref()
+                        .is_none_or(|thread| found.thread == *thread)
                         && args
                             .scheme
                             .as_ref()
                             .is_none_or(|scheme| found.uri.starts_with(&format!("{scheme}:")))
                 })
                 .collect();
-            ordered.sort_by_key(|(_, found)| std::cmp::Reverse(found.updated));
+            ordered.sort_by_key(|(_, found)| {
+                std::cmp::Reverse(if args.thread_id.is_none() {
+                    found.created
+                } else {
+                    found.updated
+                })
+            });
             let all: Vec<Value> = ordered
                 .iter()
                 .map(|(id, found)| summary(id, found))
@@ -1095,9 +1101,9 @@ async fn the_api_runs_over_the_web_uis_socket() {
     let first_page = response(&mut ws, 21).await["result"].clone();
     assert_eq!(first_page["apps"][0]["name"], "orphan");
     assert!(first_page["apps"][0].get("thread_title").is_none());
-    assert_eq!(first_page["apps"][1]["name"], "page-33");
+    assert_eq!(first_page["apps"][1]["name"], "archived-app");
     assert!(
-        !first_page["apps"]
+        first_page["apps"]
             .as_array()
             .unwrap()
             .iter()
