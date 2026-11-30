@@ -465,8 +465,19 @@ pub async fn serve<O: Owner>(
     poll: crate::events::PollConfig,
     cancel: tokio_util::sync::CancellationToken,
 ) -> std::io::Result<()> {
+    serve_with_setup(listener, state, poll, cancel, None).await
+}
+
+#[doc(hidden)]
+pub async fn serve_with_setup<O: Owner>(
+    listener: tokio::net::TcpListener,
+    state: AppState<O>,
+    poll: crate::events::PollConfig,
+    cancel: CancellationToken,
+    setup_done: Option<tokio::sync::oneshot::Receiver<()>>,
+) -> std::io::Result<()> {
     let app = router(state.clone()).into_make_service_with_connect_info::<SocketAddr>();
-    run_bridge(state, poll, cancel.clone(), async move {
+    run_bridge(state, poll, cancel.clone(), setup_done, async move {
         axum::serve(listener, app)
             .with_graceful_shutdown(cancel.cancelled_owned())
             .await
@@ -487,7 +498,7 @@ pub async fn serve_team_backend<O: Owner>(
         crate::team::STATUS_PATH,
         get(move || async move { crate::team::backend_status(hub.team_readiness()) }),
     );
-    run_bridge(state, poll, cancel.clone(), async move {
+    run_bridge(state, poll, cancel.clone(), None, async move {
         axum::serve(listener, app)
             .with_graceful_shutdown(cancel.cancelled_owned())
             .await
@@ -499,6 +510,7 @@ async fn run_bridge<O: Owner>(
     state: AppState<O>,
     poll: crate::events::PollConfig,
     cancel: CancellationToken,
+    setup_done: Option<tokio::sync::oneshot::Receiver<()>>,
     server: impl std::future::Future<Output = std::io::Result<()>>,
 ) -> std::io::Result<()> {
     // `serve` owns stopping: the same token ends the app listeners.
@@ -518,6 +530,7 @@ async fn run_bridge<O: Owner>(
             state.config.config_dir.clone(),
             state.config.data_dir.clone(),
         )),
+        setup_done,
     ));
     let result = server.await;
     cancel.cancel();

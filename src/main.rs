@@ -245,7 +245,9 @@ async fn run_bundle_server(
     let setup_warning = launch.setup_warning.clone();
     let recipes = launch.bundled_recipes();
     let mut lifecycle = launch.control.state.clone();
+    let (setup_pending, setup_done) = tokio::sync::oneshot::channel();
     let setup = async {
+        let _setup_pending = setup_pending;
         use shellboy_studio::launcher::Phase;
         tokio::select! {
             _ = cancel.cancelled() => return,
@@ -264,11 +266,12 @@ async fn run_bundle_server(
         );
     };
     let (result, (), ()) = tokio::join!(
-        serve(
+        shellboy_studio::server::serve_with_setup(
             listener,
             state.clone(),
             PollConfig::default(),
-            cancel.clone()
+            cancel.clone(),
+            Some(setup_done),
         ),
         async {
             tokio::select! {
