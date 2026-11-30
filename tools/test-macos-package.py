@@ -5,6 +5,7 @@ import plistlib
 import runpy
 import tempfile
 import unittest
+from unittest.mock import patch
 
 package = runpy.run_path(str(Path(__file__).with_name("package-macos.py")))
 
@@ -31,7 +32,16 @@ class MacosPackage(unittest.TestCase):
                 companion = services / "docs/companion.md"
                 companion.parent.mkdir()
                 companion.write_text("fixture-companion")
-                app = package["stage"](root, *binaries, "v0.3.0", studio, core, release, services)
+                def fake_run(args, **kwargs):
+                    output = Path(args[-1])
+                    if args[0] == "sips":
+                        output.write_bytes(b"PNG fixture")
+                    else:
+                        output.write_bytes(b"icns fixture")
+                    return None
+                with patch.object(package["subprocess"], "run", side_effect=fake_run) as run:
+                    app = package["stage"](root, *binaries, "v0.3.0", studio, core, release, services)
+                self.assertEqual(sum(call.args[0][0] == "sips" for call in run.call_args_list), 10)
                 name = package["app_name"]("v0.3.0", studio, core, release)
                 self.assertEqual(name, ("shellboy-studio-desktop-v0.3.0" if release else
                     f"shellboy-studio-desktop-candidate-{studio}-core-{core}") + "-aarch64-apple-darwin.zip")
@@ -45,6 +55,8 @@ class MacosPackage(unittest.TestCase):
                 self.assertEqual((packaged_recipe.parent / link).read_text(), "fixture-companion")
                 info = plistlib.loads((contents / "Info.plist").read_bytes())
                 self.assertTrue(info["LSUIElement"])
+                self.assertEqual(info["CFBundleIconFile"], "AppIcon.icns")
+                self.assertEqual((contents / "Resources/AppIcon.icns").read_bytes(), b"icns fixture")
                 self.assertEqual(info["ShellboyCandidate"], not release)
                 self.assertEqual(info["ShellboyCoreRevision"], core)
                 for source, path in zip(binaries, ("MacOS/shellboy-studio", "Resources/bin/shellboy")):
