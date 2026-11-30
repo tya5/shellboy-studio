@@ -607,7 +607,7 @@ export class Insights {
     this.bucketPanel.value = undefined;
   }
 
-  selectCompactionThread(threadId: string): void { this.compactionThread.value = threadId; }
+  selectCompactionThread(threadId: string | undefined): void { this.compactionThread.value = threadId; }
 
   /** One bounded history read; cancelling also removes its source from the reader. */
   private readCompaction(threadId: string, p: Period): ReadSource<CompactionRows> {

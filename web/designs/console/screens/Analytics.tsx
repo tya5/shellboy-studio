@@ -98,7 +98,7 @@ function usageCells(t: Translate, parts: UsageGroup["conversation"], incomplete:
   return [parts.input, parts.cached, parts.output].map(sum => tokenTotal(t, sum, incomplete));
 }
 
-function ModelUsage({ model, threadId, title, onClose }: { model: AppModel; threadId: string; title: string; onClose: () => void }) {
+function ModelUsage({ model, threadId, title, onClose, nested = false }: { model: AppModel; threadId: string; title: string; onClose: () => void; nested?: boolean }) {
   const t = model.t.value;
   const i = model.insights;
   const period = i.period.value;
@@ -106,8 +106,7 @@ function ModelUsage({ model, threadId, title, onClose }: { model: AppModel; thre
   useEffect(() => { void walk.start(); return () => walk.reset(); }, [walk]);
   const state = walk.state.value;
   const label = t("usage.models", { thread: title });
-  return <><div class="band"><h4 class="subhead">{label}</h4><IconButton glyph="settings.close" label={t("usage.closeModels")} onClick={onClose} /></div>
-    <div class="muted caption">{t("usage.modelScope")}</div>
+  const content = <>
     <WalkNotice t={t} state={state} onStop={() => walk.stop()} onContinue={() => void walk.continue()} onRetry={() => void walk.start()} />
     <Coverage t={t} walk={state} source="usage.get group_by=model" />
     {state.capped ? <Notice tone="wait">{t("usage.unfinished")}</Notice> : null}
@@ -115,6 +114,9 @@ function ModelUsage({ model, threadId, title, onClose }: { model: AppModel; thre
       rows={[...state.groups.values()].map(g => ({ key: g.key, cells: [g.key, ...usageCells(t, g.conversation, !walkComplete(state))] }))} />
       : state.status === "done" ? <Notice>{t("analytics.empty")}</Notice> : null}
   </>;
+  return nested ? <><div class="band"><h4 class="subhead">{label}</h4><IconButton glyph="settings.close" label={t("usage.closeModels")} onClick={onClose} /></div>
+    <div class="muted caption">{t("usage.modelScope")}</div>{content}</>
+    : <Section title={label} sub={t("usage.modelScope")} actions={<IconButton glyph="settings.close" label={t("usage.closeModels")} onClick={onClose} />}>{content}</Section>;
 }
 
 const RANK_METRICS = [
@@ -126,13 +128,7 @@ const RANK_METRICS = [
 const RANK_PARTS = ["ranking.other", "ranking.cached", "usage.summary"] as const;
 
 function compactionLink(model: AppModel, threadId: string) {
-  const route = { view: "analytics", section: "compaction" } as const;
-  return <a class="nav-link" href={formatRoute(route)} onClick={event => {
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    model.insights.selectCompactionThread(threadId);
-    model.navigate(route);
-  }}>{model.t.value("threads.show")}</a>;
+  return <a class="nav-link" href={formatRoute({ view: "analytics", section: "compaction", threadId })}>{model.t.value("threads.show")}</a>;
 }
 
 function ByThread({ model, weights }: { model: AppModel; weights: Weights }) {
@@ -189,7 +185,7 @@ function ByThread({ model, weights }: { model: AppModel; weights: Weights }) {
             rows={RANK_PARTS.map((part, index) => ({ key: part, cells: [t(part), detail.values[index] === undefined ? t("analytics.noValue") : number(detail.values[index])] }))} />
           {threadRows.has(detail.key) ? <a class="nav-link" href={formatRoute({ view: "conversation", threadId: detail.key })}>{detail.title}</a> : null}
           {compactionLink(model, detail.key)}
-          <ModelUsage model={model} threadId={detail.key} title={detail.title} onClose={() => select(undefined)} />
+          <ModelUsage model={model} threadId={detail.key} title={detail.title} onClose={() => select(undefined)} nested />
         </> : <>
           <RankedBarLegend labels={RANK_PARTS.map((part, index) => included.includes(index) ? t(part) : undefined)} />
           <DataTable flat centerRows compact caption={t(metric.label)} columns={[
@@ -503,7 +499,11 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
 export function Analytics({ context }: { context: DesignContext }) {
   const model = context.model;
   const t = model.t.value;
-  const section = analyticsSection(model.route.value);
+  const route = model.route.value;
+  const section = analyticsSection(route);
+  useEffect(() => {
+    model.insights.selectCompactionThread(section === "compaction" && route.threadId ? route.threadId : undefined);
+  }, [model, section, route.threadId]);
   return (
     <SubView
       title={t("view.analytics")}
