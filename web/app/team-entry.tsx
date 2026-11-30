@@ -31,8 +31,8 @@ render(<main class="team-entry">
   <div class="team-entry-content">
     <PageHeader title={heading} description={identity ? state === 'unreachable' ? copy.gatewayAccount(identity) : `${copy.account} ${identity}` : undefined} />
     <p>{description}</p>
-    {state === 'unreachable' && <div class="team-entry-actions">
-      <Button variant="primary" onClick={() => location.reload()}>{copy.retry}</Button>
+    {(state === 'unreachable' || (state === 'not_ready' && gateway)) && <div class="team-entry-actions">
+      {state === 'unreachable' && <Button variant="primary" onClick={() => location.reload()}>{copy.retry}</Button>}
       {gateway && <a class="nav-link" href={gateway}>{copy.manageGateway}</a>}
     </div>}
     {state === 'signed_out' && gateway && <div><Button variant="primary" href={gateway}>{copy.gateway}</Button></div>}
