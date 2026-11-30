@@ -13,7 +13,12 @@ const UUID_ASCII = 36;
 const RECEIPT_ASCII = UUID_ASCII + ".".length + "18446744073709551615".length + ":".length + UUID_ASCII;
 const asciiSlot = (length: number) => 32 + 2 * length;
 const OWN_HINT_UNITS = 512;
-const NOTICE_CONNECTION_UNITS = 256;
+// Core #504 (318dba732): docs/design/protocol-versions/next-504.md:5-9,
+// src/config/validation.rs:121-132, src/protocol.rs:24. The decoded name
+// has at most 256 UTF-8 bytes, hence at most 256 UTF-16 units. The retained
+// string charge is the larger of UTF-8 and twice UTF-16, worst case ASCII.
+const NOTICE_CONNECTION_UTF8_BYTES = 256;
+const noticeEncoder = new TextEncoder();
 const stringSlot = (units: number) => 32 + 3 * units;
 type TerminalFact = { outcome?: "adopted" | "not_adopted"; outputLimit?: AttemptOutputLimit };
 
@@ -195,7 +200,7 @@ export class Handoff {
   }
 
   private terminalBytes(attemptId: string): number {
-    return 144 + retainedStringBytes(attemptId) + stringSlot(NOTICE_CONNECTION_UNITS);
+    return 144 + retainedStringBytes(attemptId) + asciiSlot(NOTICE_CONNECTION_UTF8_BYTES);
   }
 
   private admitTerminal(attemptId: string): boolean {
@@ -216,9 +221,13 @@ export class Handoff {
     batch(() => {
       if (!this.admitTerminal(attemptId)) return;
       const prior = this.terminal.peek(attemptId)!;
-      const notice = outcome === "adopted" && outputLimit?.stop ? {
+      // An older or incompatible owner can report an out-of-contract name.
+      // Settle the outcome without retaining that notice; never rewrite the name.
+      const notice = outcome === "adopted" && outputLimit?.stop
+        && outputLimit.connection.length <= NOTICE_CONNECTION_UTF8_BYTES
+        && noticeEncoder.encode(outputLimit.connection).byteLength <= NOTICE_CONNECTION_UTF8_BYTES ? {
         stop: true, sent_max_tokens: outputLimit.sent_max_tokens, source: outputLimit.source,
-        connection: outputLimit.connection.length <= NOTICE_CONNECTION_UNITS ? outputLimit.connection : "",
+        connection: outputLimit.connection,
       } : undefined;
       if (prior.outcome && (prior.outcome !== "adopted" || !notice || prior.outputLimit)) return;
       this.terminal.set(attemptId, { outcome, outputLimit: notice }, this.terminalBytes(attemptId));

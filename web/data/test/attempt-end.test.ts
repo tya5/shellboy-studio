@@ -79,3 +79,21 @@ it('admits lifecycle metadata up front and settles admitted sends and answers at
   expect(h.outputLimitFor(attempt)).toEqual(limit);
   expect(h.records.peek()).toEqual([]);
 });
+
+it('reserves the UTF-8 connection name at history-first admission and retains it verbatim', () => {
+  const budget = new RetainedBudget(1024);
+  const h = new Handoff(fn => fn(), () => 0, budget);
+  const attempt = canonicalAttemptId(1);
+  h.observeSaved([{ kind: 'assistant_response', node_id: 'saved', provenance: { attempt_id: attempt } }]);
+  const reserved = budget.usage.peek().pinned;
+  expect(reserved).toBeGreaterThan(0);
+  budget.setLimit(reserved);
+  const limit = { stop: true, sent_max_tokens: 4096, source: 'connection' as const, connection: 'a'.repeat(253) + '\u00e9a' };
+  h.end(attempt, 'adopted', { ...limit, connection: limit.connection + 'a' });
+  expect(h.outputLimitFor(attempt)).toBeUndefined();
+  h.end(attempt, 'adopted', limit);
+  expect(h.outputLimitFor(attempt)).toEqual(limit);
+  expect(budget.usage.peek().pinned).toBe(reserved);
+  h.discard('resync');
+  expect(h.outputLimitFor(attempt)).toEqual(limit);
+});
