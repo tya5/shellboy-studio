@@ -114,7 +114,7 @@ pub async fn session<O: Owner>(
             return;
         }
     }
-    let mut stage = state.hub.startup_stage.subscribe();
+    let mut stage = state.hub.startup_stages();
     let initial_stage = *stage.borrow_and_update();
     if management
         && initial_stage.is_some()

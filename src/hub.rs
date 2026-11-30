@@ -58,6 +58,7 @@ struct Session {
 struct Inner {
     next: u64,
     owner: OwnerState,
+    owner_observed: bool,
     sessions: HashMap<u64, Session>,
     live: live::Store,
 }
@@ -71,8 +72,7 @@ pub(crate) enum TeamReadiness {
 
 pub struct Hub {
     inner: Mutex<Inner>,
-    pub(crate) team_readiness: tokio::sync::watch::Sender<TeamReadiness>,
-    pub(crate) startup_stage: tokio::sync::watch::Sender<Option<shellboy::app::StartupStage>>,
+    startup_stage: tokio::sync::watch::Sender<Option<shellboy::app::StartupStage>>,
 }
 
 /// Removes the session when dropped.
@@ -92,10 +92,10 @@ impl Hub {
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
             startup_stage: tokio::sync::watch::channel(None).0,
-            team_readiness: tokio::sync::watch::channel(TeamReadiness::NotReady).0,
             inner: Mutex::new(Inner {
                 next: 0,
                 owner: OwnerState::Unreachable,
+                owner_observed: false,
                 sessions: HashMap::new(),
                 live: live::Store::default(),
             }),
@@ -232,13 +232,45 @@ impl Hub {
         }
     }
 
-    /// Record the owner state and tell every session (the latest event wins).
-    pub fn set_owner(&self, state: OwnerState, event: OwnerEvent) {
+    pub(crate) fn startup_stages(
+        &self,
+    ) -> tokio::sync::watch::Receiver<Option<shellboy::app::StartupStage>> {
+        self.startup_stage.subscribe()
+    }
+
+    pub(crate) fn team_readiness(&self) -> TeamReadiness {
+        let inner = self.lock();
+        match inner.owner {
+            OwnerState::Connected { .. } => TeamReadiness::Connected,
+            OwnerState::Unreachable
+                if !inner.owner_observed || self.startup_stage.borrow().is_some() =>
+            {
+                TeamReadiness::NotReady
+            }
+            OwnerState::Unreachable => TeamReadiness::Unreachable,
+        }
+    }
+
+    pub(crate) fn owner_unreachable(
+        &self,
+        stage: Option<shellboy::app::StartupStage>,
+        announce: bool,
+    ) {
         let mut inner = self.lock();
-        inner.owner = state;
-        for session in inner.sessions.values_mut() {
-            session.pending.owner = Some(event);
-            session.wake.notify_one();
+        inner.owner = OwnerState::Unreachable;
+        inner.owner_observed = true;
+        self.startup_stage.send_if_modified(|previous| {
+            if *previous == stage {
+                return false;
+            }
+            *previous = stage;
+            true
+        });
+        if announce {
+            for session in inner.sessions.values_mut() {
+                session.pending.owner = Some(OwnerEvent::Unreachable);
+                session.wake.notify_one();
+            }
         }
     }
 
@@ -264,6 +296,9 @@ impl Hub {
         };
         if let Some((state, _)) = &owner {
             inner.owner = state.clone();
+            inner.owner_observed = true;
+            self.startup_stage
+                .send_if_modified(|stage| stage.take().is_some());
         }
         for session in inner.sessions.values_mut() {
             let mut touched = false;
@@ -485,8 +520,14 @@ mod tests {
         assert_eq!(start, OwnerState::Unreachable);
         hub.watch(&a, vec!["t1".into()], true).unwrap();
         hub.hint(["t1"]);
-        hub.set_owner(connected(Some("i".into())), OwnerEvent::Connected);
-        hub.set_owner(OwnerState::Unreachable, OwnerEvent::Unreachable);
+        hub.apply_events(
+            Some((connected(Some("i".into())), OwnerEvent::Connected)),
+            std::iter::empty(),
+            None,
+            vec![],
+            EventUpdate::default(),
+        );
+        hub.owner_unreachable(None, true);
         hub.apply_events(
             None,
             [],
