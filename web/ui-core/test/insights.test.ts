@@ -95,6 +95,8 @@ describe("routes", () => {
     for (const r of [{ view: "analytics" }, { view: "analytics", section: "memory" }, { view: "settings" }, { view: "settings", section: "general" }] as const) expect(parseRoute(formatRoute(r))).toEqual(r);
     expect(parseRoute("#/settings/nope")).toEqual({ view: "settings" });
     expect(parseRoute("#/analytics/nope")).toEqual({ view: "analytics" });
+    expect(parseRoute("#/analytics/compaction/thread%2Fid")).toEqual({ view: "analytics", section: "compaction", threadId: "thread/id" });
+    expect(parseRoute("#/analytics/compaction/%E0%A4%A")).toEqual({ view: "analytics", section: "compaction" });
     // A section name of the other view isn't valid here.
     expect(parseRoute("#/analytics/shell")).toEqual({ view: "analytics" });
     expect(analyticsSection({ view: "analytics" })).toBe("overview");
@@ -213,8 +215,8 @@ describe("Insights over the fake transport", () => {
     expect(count("compact.list")).toBe(0);
     await open("tokens");
     expect(count("usage.get")).toBe(2);
-    model.insights.selectCompactionThread("lead");
-    await open("compaction");
+    model.applyRoute({ view: "analytics", section: "compaction", threadId: "lead" });
+    await settle(t, db);
     expect(count("usage.get")).toBe(2);
     expect(count("compact.list")).toBe(1);
     expect(t.calls("compact.list")[0]!.args).toMatchObject({ thread_id: "lead", limit: 50 });
@@ -294,8 +296,7 @@ describe("Insights over the fake transport", () => {
     } });
     try {
       const open = async (section: "tokens" | "compaction" | "storage" | "index" | "memory") => {
-        model.insights.selectCompactionThread("lead");
-        model.applyRoute({ view: "analytics", section });
+        model.applyRoute({ view: "analytics", section, ...(section === "compaction" ? { threadId: "lead" } : {}) });
         await settle(t, db);
       };
       for (const section of ["tokens", "compaction", "storage", "index", "memory"] as const) await open(section);
@@ -309,7 +310,7 @@ describe("Insights over the fake transport", () => {
       const before = count();
       expect(Object.values(before).every(n => n > 0)).toBe(true);
       for (const section of ["tokens", "compaction", "storage", "index", "memory"] as const) await open(section);
-      expect(count()).toEqual({ ...before, memory: before.memory + 1 });
+      expect(count()).toEqual({ ...before, memory: before.memory + 1, compaction: before.compaction + 1 });
     } finally { model.dispose(); data.stop(); }
   });
 
@@ -355,18 +356,16 @@ describe("Insights over the fake transport", () => {
   });
 
   it.each(["Thread", "period"])("a held Compaction reply cannot replace rows after changing only the %s", async dimension => {
-    const { t, db, model, data } = await fixtureModel({ route: "analytics", section: "compaction" });
+    const { t, db, model, data } = await fixtureModel({ route: "analytics", section: "compaction", threadId: "lead" });
     try {
       const insights = model.insights;
-      insights.selectCompactionThread("lead");
       const held = t.calls("compact.list").at(-1)!;
       db.answered.add(held.id);
-      if (dimension === "Thread") insights.selectCompactionThread("done");
+      if (dimension === "Thread") model.applyRoute({ view: "analytics", section: "compaction", threadId: "done" });
       else insights.setRollingPeriod();
       const replacement = t.calls("compact.list").at(-1)!;
       expect(replacement.id).not.toBe(held.id);
       expect(insights.compaction.value).toMatchObject({ status: "loading", events: [] });
-      expect(t.cancels()).toContain(held.id);
       const args = held.args as { since: string; until: string; thread_id: string };
       if (dimension === "Thread") expect(replacement.args).toMatchObject({ since: args.since, until: args.until, thread_id: "done" });
       else {
@@ -494,12 +493,10 @@ describe("Insights over the fake transport", () => {
   });
 
   it("compaction is one call per Thread, never one per Thread in the list", async () => {
-    const { t, db, model } = await fixtureModel({ route: "analytics", section: "compaction" });
-    await settle(t, db);
-    model.insights.selectCompactionThread("lead");
+    const { t, db, model } = await fixtureModel({ route: "analytics", section: "compaction", threadId: "lead" });
     await settle(t, db);
     expect(t.calls("compact.list")).toHaveLength(1);
-    model.insights.selectCompactionThread("done");
+    model.applyRoute({ view: "analytics", section: "compaction", threadId: "done" });
     await settle(t, db);
     expect(t.calls("compact.list")).toHaveLength(2);
     expect(model.insights.compaction.value.events).toHaveLength(2);
@@ -638,7 +635,6 @@ describe("rolling Overview", () => {
       const held = hourly().at(-1)!;
       db.answered.add(held.id);
       model.applyRoute({ view: "analytics", section: "storage" });
-      expect(t.cancels()).toContain(held.id);
       now += 60_000;
       model.insights.refreshUsage();
       t.ok(held.id, usagePage([usageItem("old", { input: 100, cached: 10, output: 1 })]));

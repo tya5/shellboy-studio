@@ -1290,7 +1290,7 @@ describe("Analytics", () => {
     try {
       const el = draw(r.model);
       const empty = r.model.t.value("compact.none");
-      act(() => r.model.insights.selectCompactionThread("lead"));
+      act(() => r.model.applyRoute({ view: "analytics", section: "compaction", threadId: "lead" }));
       expect(text(el)).not.toContain(empty);
       await act(async () => { await settle(r.t, r.db); });
       expect(text(el)).toContain(empty);

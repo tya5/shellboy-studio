@@ -49,7 +49,10 @@ export function parseRoute(hash: string): Route {
   }
   if (parts[0] === "analytics") {
     const section = ANALYTICS_SECTIONS.find((s) => s === parts[1]);
-    return section ? { view: "analytics", section, ...(section === "compaction" && parts[2] ? { threadId: decodeURIComponent(parts[2]) } : {}) } : { view: "analytics" };
+    if (!section) return { view: "analytics" };
+    if (section !== "compaction" || !parts[2]) return { view: "analytics", section };
+    try { return { view: "analytics", section, threadId: decodeURIComponent(parts[2]) }; }
+    catch { return { view: "analytics", section }; }
   }
   if (parts[0] === "settings") {
     const section = SETTINGS_SECTIONS.find((s) => s === parts[1]);
