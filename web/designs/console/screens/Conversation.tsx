@@ -348,12 +348,9 @@ function outputLimitNoticeFacts(live: AttemptOutputLimit | null | undefined, sav
 
 function OwnSendContent({model,snapshot,plan,trailing,openThreadSettings}: {model:AppModel;snapshot:WindowAcceptedSnapshot;plan:ConversationDisplayPlan;trailing?:ComponentChildren;openThreadSettings?:OpenThreadSettings}) {
   const projection = useMemo(() => projectionFromDisplayPlan(plan), [plan.entries, plan.sequence, plan.workGroups]);
-  const openPhonePanelIfHidden = useContext(OpenPhonePanelIfHidden);
-  const renderLocal=(message:import("../../../ui-core/src/model").PendingOwnMessage | Extract<import("../../../ui-core/src/own-send-presentation").PositionedOwnSendRow,{kind:"live"}>)=> { if ("kind" in message) { const fact = outputLimitNoticeFacts(message.outputLimit); return fact ? <OutputLimitNotice model={model} fact={fact} openThreadSettings={openThreadSettings} /> : null; } const executionId = model.ownMessageBlockingShell(message); return <aside data-pending-own-message={message.operationId} data-pending-phase={message.phase}><Message bot={false} who={model.t.value("convo.you")} text={message.text} at={model.t.value(message.phase === "sending" || message.phase === "accepted" ? "composer.pending.waiting" : `composer.pending.${message.phase}`)} copyLabel={model.t.value("code.copy")} copiedLabel={model.t.value("code.copied")}/>
-    {executionId ? <div class="caption muted">{model.t.value("composer.pending.shellWait")}{" "}<Button panelLink onClick={event => {
-      model.openInPanel({ kind: "step", id: executionId }, panelFocusReturn(event.currentTarget), true, true);
-      openPhonePanelIfHidden?.();
-    }}>{model.t.value("composer.pending.openShell")}</Button></div> : null}
+  const held = model.heldOwnMessage.value;
+  const renderLocal=(message:import("../../../ui-core/src/model").PendingOwnMessage | Extract<import("../../../ui-core/src/own-send-presentation").PositionedOwnSendRow,{kind:"live"}>)=> { if ("kind" in message) { const fact = outputLimitNoticeFacts(message.outputLimit); return fact ? <OutputLimitNotice model={model} fact={fact} openThreadSettings={openThreadSettings} /> : null; } return <aside data-pending-own-message={message.operationId} data-pending-phase={message.phase}><Message bot={false} who={model.t.value("convo.you")} text={message.text} at={model.t.value(message.phase === "sending" || message.phase === "accepted" ? "composer.pending.waiting" : `composer.pending.${message.phase}`)} copyLabel={model.t.value("code.copy")} copiedLabel={model.t.value("code.copied")}/>
+    {message.phase === "accepted" && message.messageId === held?.messageId && held?.threadId === message.threadId && held?.foreground ? <div class="caption muted">{model.t.value("composer.pending.shellWait")}</div> : null}
     {message.heldAtAcceptance ? <div class="caption muted"><OwnerDiagnostic t={model.t.value} code="held" message={model.t.value("diagnostic.heldAtAcceptance")} hint={message.heldAtAcceptance.hint} operationId={message.heldAtAcceptance.operationId} /></div> : null}
     {message.phase==="failed"?<><Button variant="ghost" disabled={!model.canResend(message)} onClick={()=>void model.resend(message)}>{model.t.value("action.retry")}</Button>{!model.canResend(message)?<span class="caption">{model.t.value("composer.retryUnavailable")}</span>:null}</>:null}</aside>; };
   return <SavedConversationItems model={model} projection={projection} displayPlan={plan} nodes={snapshot.rows} snapshot={snapshot}
@@ -540,8 +537,8 @@ const OpenPhonePanelIfHidden = createContext<(() => void) | undefined>(undefined
 const RequestShellStop = createContext<(target: { executionId: string; command: string }) => void>(() => {});
 
 export function StepView({ model, step, display, openPolicy = CANONICAL_CASES.toolCall.openPolicy }: { model: AppModel; step: Step; display: WorkElementDisplay; openPolicy?: CanonicalCase["openPolicy"] }) {
-  const t = model.t.value;
   const openPhonePanelIfHidden = useContext(OpenPhonePanelIfHidden);
+  const t = model.t.value;
   const [full, setFull] = useState<{ id: string; command: string }>();
   const choice = model.toolStepChoices.value.get(step.executionId);
   const open = choice ?? (openPolicy !== "closed");

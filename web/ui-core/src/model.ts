@@ -315,6 +315,9 @@ export class AppModel {
 
   private readonly lastThread = signal<string | undefined>(undefined);
   private readonly watchedOutputs = new Map<string, { count: number; state: string | undefined; unpin: () => void }>();
+  readonly heldOwnMessage = signal<{ messageId: string; threadId: string; foreground: boolean } | undefined>(undefined);
+  private heldMessageRead = new Cancel();
+  private heldMessageKey?: string;
   private readonly retainedOutputs: RetainedMap<string, { completeAt?: string }>;
   private readonly nowMs: () => number;
   private readonly onNavigate: ((hash: string) => void) | undefined;
@@ -563,6 +566,38 @@ export class AppModel {
     this.disposers.push(effect(() => this.settlePanelOperations()));
     this.disposers.push(effect(() => this.syncWindow()));
     this.disposers.push(effect(() => {
+      const handle = this.handle.value;
+      const tick = handle?.historyTick.value;
+      const connection = this.data.connection.value;
+      this.data.owner.value;
+      const pending = this.pendingOwnMessage.value;
+      const accepted = this.acceptedOwnMessages.value;
+      const rows = [...accepted, ...(pending ? [pending] : [])].filter(row => row.phase === "accepted" && row.messageId && row.threadId === handle?.threadId);
+      const key = JSON.stringify([handle?.threadId, tick, connection, ...rows.map(row => [row.messageId, row.operationId])]);
+      if (key === this.heldMessageKey) return;
+      this.heldMessageKey = key;
+      this.heldMessageRead.cancel();
+      this.heldMessageRead = new Cancel();
+      this.heldOwnMessage.value = undefined;
+      const cancel = this.heldMessageRead;
+      if (!handle || connection !== "open" || this.data.owner.peek().state !== "connected" || !rows.length) return;
+      const candidates = [...rows];
+      void (async () => {
+        for (const row of candidates) {
+          if (cancel.cancelled || this.handle.peek() !== handle || this.pendingOwnMessage.peek() !== pending
+              || this.acceptedOwnMessages.peek() !== accepted) return;
+          const out = await this.ops.messageGet(row.messageId!, row.threadId, { cancel });
+          if (cancel.cancelled || this.handle.peek() !== handle || this.pendingOwnMessage.peek() !== pending
+              || this.acceptedOwnMessages.peek() !== accepted) return;
+          if (out.ok && out.value.thread_id === row.threadId && out.value.delivery_status === "pending"
+              && out.value.held_by?.kind === "foreground_shell") {
+            this.heldOwnMessage.value = { messageId: row.messageId!, threadId: row.threadId, foreground: true };
+            return;
+          }
+        }
+      })();
+    }));
+    this.disposers.push(effect(() => {
       const session = this.pickerSession.value;
       this.route.value; this.handle.value; this.data.owner.value; this.data.connection.value;
       if (session) {
@@ -733,6 +768,7 @@ export class AppModel {
   }
 
   dispose(): void {
+    this.heldMessageRead.cancel();
     this.releaseOwnSends();
     this.config.leave();
     this.attachmentSection.close();
@@ -852,7 +888,7 @@ export class AppModel {
     if (!this.longReader.peek()) {
       this.readerThread = h.threadId;
       this.readerTick = h.historyTick.peek();
-      const reader = new ConversationWindow({ read: (args, cancel) => h.readWindow({ ...args, include_observation: true }, cancel) }, { bodyStore: this.retainedBodies, budget: this.data.retainedBudget, cache: h.readCache, scope: h.threadId });
+      const reader = new ConversationWindow({ read: (args, cancel) => h.readWindow(args, cancel) }, { bodyStore: this.retainedBodies, budget: this.data.retainedBudget, cache: h.readCache, scope: h.threadId });
       reader.bindCurrentThread(h);
       reader.bindConversationInput((snapshot, replacement, retiring) => this.captureWindowConversation(reader, h, snapshot, replacement, retiring),
         snapshot => this.applyCommittedOwnRegion(reader, h, snapshot));
@@ -923,22 +959,23 @@ export class AppModel {
     }
   }
 
-  /** Shell facts for the steps in view, read while it shows some. */
+  /** Visible shell steps refresh ordinary shell.list facts; this never reads hold observations. */
   private readerShells(w: ConversationWindow, tick: number): void {
     const { rows } = w.acceptedView.current;
     const previous = this.shellScan;
-    // Live-only publications reuse the saved rows; only owner hints or a new range need a scan.
     if (previous?.reader === w && previous.rows === rows && previous.tick === tick) return;
     this.shellScan = { reader: w, rows, tick };
     if (this.toolStepChoices.peek().size || this.openToolGroups.peek().size)
-      this.retainToolState(materializeHistoryPresentation(w.rangeItems()).rows, new Set(w.heldSteps().flatMap((item) => (item.executions ?? []).map((step) => step.execution_id))));
-    const r = w.renderRange();
-    if (!r || !this.handle.peek()) return;
-    for (let i = r.first; i <= r.last; i++)
+      this.retainToolState(materializeHistoryPresentation(w.rangeItems()).rows, new Set(w.heldSteps().flatMap(item => (item.executions ?? []).map(step => step.execution_id))));
+    const range = w.renderRange();
+    const handle = this.handle.peek();
+    if (!range || !handle) return;
+    for (let i = range.first; i <= range.last; i++) {
       if ((w.itemAt(i)?.executions?.length ?? 0) > 0) {
-        void this.refreshShells(this.handle.peek()!.threadId);
+        void this.refreshShells(handle.threadId);
         return;
       }
+    }
   }
 
   /** Expansion choices live no longer than the history they describe. */
@@ -1633,26 +1670,6 @@ export class AppModel {
 
   async stopRun(runId: string): Promise<void> {
     this.report("action.stop", await this.ops.runStop(runId));
-  }
-
-  ownMessageBlockingShell(message: PendingOwnMessage): string | undefined {
-    const handle = this.handle.value;
-    const reader = this.longReader.value;
-    const snapshot = reader?.acceptedView.current;
-    const observed = snapshot?.shellHoldObservation;
-    const { items, stamp } = this.shellPage.value;
-    if (message.phase !== "accepted" || !message.messageId || !handle || handle.threadId !== message.threadId
-        || !reader || !snapshot || !reader.isCurrentThread(handle) || !reader.acceptedView.isCurrent(snapshot)
-        || stamp?.handle !== handle || stamp.epoch !== handle.liveEpoch() || stamp.tick !== handle.historyTick.value
-        || observed?.tick !== stamp.tick) return;
-    const { pending, runId, turnId } = observed.facts;
-    if (!runId || !turnId) return;
-    const matches = pending.filter(row => row.messageId === message.messageId);
-    if (matches.length !== 1) return;
-    const id = matches[0]!.executionId;
-    const shell = items.get(id);
-    if (shell?.foreground === true && shell.state === "running" && shell.thread_id === message.threadId
-        && shell.run_id === runId && shell.turn_id === turnId && this.work.value.running.some(row => row.id === id)) return id;
   }
 
   async backgroundShell(executionId: string): Promise<void> {

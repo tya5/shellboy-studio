@@ -1,5 +1,5 @@
 import {sanitizeMessageRelation,validHistoryProvenance} from "./message-provenance";
-import type {HistoryItem,HistoryWindowResult,WindowShellHolds} from "./protocol";
+import type {HistoryItem,HistoryWindowResult} from "./protocol";
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -28,19 +28,6 @@ function validToolDescriptor(value: unknown, result: boolean): value is Record<s
     } else if (Object.hasOwn(value, key)) return false;
   }
   return true;
-}
-function shellHolds(value: unknown): WindowShellHolds | undefined {
-  if (!isObject(value) || typeof value.read_sequence !== "number" || !Number.isSafeInteger(value.read_sequence)
-      || !isObject(value.activity) || !isObject(value.pending) || !Array.isArray(value.pending.items)
-      || value.pending.items.length > 128) return;
-  const id = (v: unknown) => typeof v === "string" && v.length > 0 && v.length <= 256 ? v : undefined;
-  const pending = value.pending.items.flatMap(row => {
-    if (!isObject(row) || !isObject(row.held_by) || row.held_by.kind !== "foreground_shell") return [];
-    const messageId = id(row.message_id), executionId = id(row.held_by.execution_id);
-    return messageId && executionId ? [Object.freeze({ messageId, executionId })] : [];
-  });
-  return Object.freeze({ sequence: value.read_sequence, runId: id(value.activity.run_id),
-    turnId: id(value.activity.turn_id), pending: Object.freeze(pending) });
 }
 export const decodeHistoryWindow: (v: unknown) => Decoded<HistoryWindowResult> = (v) => {
   const bad = (reason: string): { ok: false; reason: string } => ({ ok: false, reason });
@@ -105,5 +92,5 @@ export const decodeHistoryWindow: (v: unknown) => Decoded<HistoryWindowResult> =
       }
     }
   }
-  return { ok: true, value: {...v,shellHolds:shellHolds(v.observation),items:(v.items as unknown as HistoryItem[]).map(sanitizeMessageRelation)} as unknown as HistoryWindowResult };
+  return { ok: true, value: {...v,items:(v.items as unknown as HistoryItem[]).map(sanitizeMessageRelation)} as unknown as HistoryWindowResult };
 };
