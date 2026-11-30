@@ -4141,7 +4141,7 @@ async fn fixture_admission_matches_the_pinned_owner() {
             } else {
                 assert!(window.observation.is_none(), "{name}");
             }
-        } else if command == "thread.list" {
+        } else if ids["field"] == "thread_ids" {
             let page: ThreadListPage = serde_json::from_value(accepted).unwrap();
             assert_eq!(page.items.len(), 1, "missing IDs are omitted");
             assert_eq!(page.items[0].thread_id, thread);

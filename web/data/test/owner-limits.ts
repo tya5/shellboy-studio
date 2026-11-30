@@ -45,16 +45,21 @@ export function refuseOwnerArgs(call: CallFrame) {
   } else if (op === "history.list" && args.excerpt_chars !== undefined && !inRange(args.excerpt_chars, 0, 4096)) {
     return invalid("excerpt-chars must be in 0..=4096");
   }
-  if (op === "thread.list" && Array.isArray(args.thread_ids)) {
-    const ids = args.thread_ids;
-    if (typeof args.root === "string" && bytes(args.root) > 256) return invalid("root exceeds the Thread identity bound");
-    if (ids.length > 200) return inputLimit("thread_ids accepts at most 200 IDs");
-    if (args.cursor != null || (args.order !== undefined && args.order !== "updated") || args.query != null
-      || args.awaiting != null || (args.archived !== undefined && args.archived !== "exclude")
-      || (Array.isArray(args.tags) && args.tags.length > 0) || args.cwd != null)
-      return invalid("thread_ids cannot be combined with a cursor, non-default order, or discovery filters other than state");
-    if (ids.some(id => typeof id !== "string" || !id.trim().length)) return invalid("thread ID must not be empty");
-    if (new Set(ids).size !== ids.length) return invalid("thread_ids must not contain duplicates");
+  if (op === "thread.list") {
+    const ids = Array.isArray(args.thread_ids) ? args.thread_ids : undefined;
+    if (args.include_availability === true && (!ids?.length || args.root != null || args.state != null))
+      return invalid("include_availability requires nonempty exact Thread IDs without root or state");
+    if (ids) {
+      if (typeof args.root === "string" && bytes(args.root) > 256) return invalid("root exceeds the Thread identity bound");
+      if (ids.length > 200) return inputLimit("thread_ids accepts at most 200 IDs");
+      if (args.cursor != null || (args.order !== undefined && args.order !== "created") || args.query != null
+        || args.awaiting != null || (args.archived !== undefined && args.archived !== "exclude")
+        || (Array.isArray(args.tags) && args.tags.length > 0) || args.cwd != null)
+        return invalid("thread_ids cannot be combined with a cursor, non-default order, or discovery filters other than state");
+      if (ids.some(id => typeof id !== "string" || !id.trim().length)) return invalid("thread ID must not be empty");
+      if (args.include_availability === true && ids.some(id => !bounded(id, 256))) return invalid("thread ID exceeds 256 bytes");
+      if (new Set(ids).size !== ids.length) return invalid("thread_ids must not contain duplicates");
+    }
   }
   if (op === "attachment.list" && Array.isArray(args.attachment_ids)) {
     const ids = args.attachment_ids;
@@ -73,6 +78,10 @@ export function refuseOwnerArgs(call: CallFrame) {
       return invalid("Exact node selection cannot be combined with body options");
     if (!ids.length || ids.length > 200 || ids.some(id => !bounded(id, 256)) || new Set(ids).size !== ids.length)
       return invalid("Expected a bounded list of distinct node IDs");
+    if (args.excerpt_chars != null && !inRange(args.excerpt_chars, 1, 4096))
+      return invalid("excerpt_chars must be in 1..=4096");
+  } else if (op === "history.read" && args.excerpt_chars != null) {
+    return invalid("excerpt_chars requires node_ids");
   } else if ((op === "history.read" || op === "shell.read") && args.limit_bytes !== undefined
     && !inRange(args.limit_bytes, 1, 65536)) {
     return invalid("limit must be in 1..=65536");
