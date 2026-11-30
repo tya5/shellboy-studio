@@ -34,7 +34,7 @@ export function FilterMenu({ label, count, data, canTag, canCwd, entries }: {
   const [method, setMethod] = useState<"keyboard" | "pointer">("pointer");
   const trigger = useRef<HTMLButtonElement>(null);
   const id = useId();
-  return <><Button variant="ghost" icon label={count ? `${label} (${count})` : label} title={label} buttonRef={trigger} id={`${id}-trigger`} aria-expanded={open} aria-haspopup="menu" aria-controls={`${id}-filters`} onKeyDown={event => {
+  return <><Button icon label={count ? `${label} (${count})` : label} title={label} buttonRef={trigger} id={`${id}-trigger`} aria-expanded={open} aria-haspopup="menu" aria-controls={`${id}-filters`} onKeyDown={event => {
     if (!isMenuOpenKey(event.key)) return;
     event.preventDefault();
     if (!open) { setMethod("keyboard"); setOpen(true); }
