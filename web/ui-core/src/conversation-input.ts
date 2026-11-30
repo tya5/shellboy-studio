@@ -35,7 +35,7 @@ export const EMPTY_WORK_SOURCE = Object.freeze({});
 export const EMPTY_WORK_DESCRIPTOR: WorkCaptureDescriptor = Object.freeze({ source: EMPTY_WORK_SOURCE, facts: Object.freeze([]) });
 const workBySource = new WeakMap<object, { scope: string; endedTurn?: string; descriptor: WorkCaptureDescriptor }>();
 export function savedEndTurn(marker: EndMessageMarker | null | undefined): string | undefined {
-  return marker?.node_id && typeof marker.turn_id === 'string' && marker.turn_id ? marker.turn_id : undefined;
+  return marker?.node_id ? marker.turn_id : undefined;
 }
 export function captureCurrentWork(scope: string, value: { readonly items: readonly WorkItem[] } | undefined, endedTurn?: string): WorkCaptureDescriptor {
   if (!value) return EMPTY_WORK_DESCRIPTOR;
