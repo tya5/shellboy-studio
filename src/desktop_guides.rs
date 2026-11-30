@@ -29,6 +29,7 @@ pub async fn register<O: Owner>(
     mut owners: watch::Receiver<Option<OwnerIdentity>>,
     cancel: &CancellationToken,
     hub: &Hub,
+    report_warning: impl Fn(&[String]),
 ) {
     let mut attempted = None;
     loop {
@@ -45,32 +46,34 @@ pub async fn register<O: Owner>(
             owner: owner.clone(),
             current,
         };
-        tokio::select! {
+        let failures = tokio::select! {
             biased;
             _ = cancel.cancelled() => return,
-            () = write(&owner, &guides) => {},
-        }
-        hub.desktop_registration_finished(owner.current.instance_id);
+            failures = write(&owner, &guides) => failures,
+        };
+        hub.desktop_registration_finished(owner.current.instance_id, || report_warning(&failures));
     }
 }
 
-async fn write(owner: &impl Owner, guides: &Guides<'_>) {
+async fn write(owner: &impl Owner, guides: &Guides<'_>) -> Vec<String> {
+    let mut failures = Vec::new();
     if let Some(path) = guides.studio
         && let Err(error) = crate::docs_source::register(owner, guides.config, path).await
     {
-        crate::diagnostics::line(&format!(
-            "shellboy-studio: cannot set up the Studio docs source: {error}"
-        ));
+        let detail = format!("cannot set up the Studio docs source: {error}");
+        crate::diagnostics::line(&format!("shellboy-studio: {detail}"));
+        failures.push(detail);
     }
     if let Some(path) = guides.recipes
         && let Err(error) = crate::docs_source::register_recipes(owner, guides.config, path).await
     {
-        crate::diagnostics::line(&format!(
-            "shellboy-studio: cannot set up the bundled recipes source: {error}"
-        ));
+        let detail = format!("cannot set up the bundled recipes source: {error}");
+        crate::diagnostics::line(&format!("shellboy-studio: {detail}"));
+        failures.push(detail);
     }
     #[cfg(feature = "next-shellboy")]
     crate::guide_preference::register_with_diagnostics(owner, guides.config, guides.data).await;
+    failures
 }
 
 // Reads must come from the selected instance; mutations use the epoch from that
