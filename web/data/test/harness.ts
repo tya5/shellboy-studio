@@ -211,7 +211,7 @@ export class FakeOwnerDb {
       case "history.window": {
         const args = c.args as { thread_id: string; before?: number; after?: number; ordinal?: number; node_id?: string; expect_node_id?: string; revision?: number };
         if ((c.args as { include_observation?: boolean }).include_observation && (args.before ?? 0) + (args.after ?? 0) + 1 > 128)
-          return { ok: false, code: "invalid_argument", message: "observed history window exceeds 128 nodes" };
+          return { ok: false, code: "input_limit", message: "Selected observation exceeds its 128-node window bound" };
         const all = this.history[args.thread_id] ?? [];
         const total = all.length;
         const stale = { ok: false as const, code: "cursor_expired", details: { revision: this.historyRevisions[args.thread_id] ?? 1, total } };
