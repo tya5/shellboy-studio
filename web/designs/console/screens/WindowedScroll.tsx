@@ -72,25 +72,16 @@ export function WindowedScroll({ model, win, renderRow, live, liveBoundary, stat
   const [focusedKey, setFocusedKey] = useState<string>();
   const lastTop = useRef(0);
   const fallbackProbe = useRef<HTMLDivElement>(null);
-  const [viewportState, setViewport] = useState<{height: number; following: boolean; fallback: number; requested?: { publication: MountedViewport; range: readonly [number, number] }}>({height: 0, following: true, fallback: 0});
+  const [viewportState, setViewport] = useState({height: 0, following: true, fallback: 0});
   const refreshViewport = (box: HTMLElement, start: number) => {
     const top = Math.max(0, box.scrollTop - start), height = box.clientHeight;
     lastTop.current = top;
     const following = intent.current.following && win.following.peek();
     const fallback = fallbackProbe.current?.getBoundingClientRect().height ?? 0;
+    setViewport(previous => previous.height === height && previous.following === following && previous.fallback === fallback
+      ? previous : {height, following, fallback});
     const current = active.current;
-    const range = current && mountedRange(current.geometry, top, height, following, current.acceptedCount);
-    const requested = current && range && (range[0] !== current.first || range[1] !== current.end)
-      ? {publication: current, range} : undefined;
-    setViewport(previous => {
-      // The child can commit after this layout effect. Do not requeue the same
-      // range against the same publication while the child catches up.
-      const alreadyRequested = requested && previous.requested?.publication === requested.publication
-        && previous.requested.range[0] === requested.range[0] && previous.requested.range[1] === requested.range[1];
-      if (previous.height === height && previous.following === following && previous.fallback === fallback
-        && (!requested || alreadyRequested)) return previous;
-      return {height, following, fallback, requested};
-    });
+    if (current) current.reconcile(mountedRange(current.geometry, top, height, following, current.acceptedCount));
   };
   const mounted = useRef(new Map<Element, string>());
   const byKey = useRef(new Map<string, HTMLElement>());
