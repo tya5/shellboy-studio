@@ -1,6 +1,6 @@
 # Core main pin (Studio #177)
 
-The previous Core development pin `3637440a95e2509ea268444ecefe1673b3c63e4a`, protocol 60, included Core #489. The Studio v0.6.0 candidate pins Core v0.19.0 at `ee82d3d31df90cdb39ea3e80c4f59b761cf84f8d` (IPC 61). `message.recipients` is not exposed by the Studio bridge.
+The previous Core development pin `3637440a95e2509ea268444ecefe1673b3c63e4a`, protocol 60, included Core #489. Studio v0.6.0 and v0.6.1 pin Core v0.19.0 at `ee82d3d31df90cdb39ea3e80c4f59b761cf84f8d` (IPC 61). `message.recipients` is not exposed by the Studio bridge.
 
 | Core change | Studio adoption |
 | --- | --- |
