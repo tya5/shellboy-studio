@@ -1276,9 +1276,9 @@ describe("Analytics", () => {
       : text(button) === "Detailed usage table")!;
     act(() => entry.click());
     const show = [...el.querySelectorAll<HTMLAnchorElement>("a[href]")].find(link => text(link) === "Show compaction")!;
-    expect(show.getAttribute("href")).toBe("#/analytics/compaction");
-    await act(async () => { show.click(); await settle(t, db); });
-    expect(model.route.value).toEqual({ view: "analytics", section: "compaction" });
+    expect(show.getAttribute("href")).toBe("#/analytics/compaction/lead");
+    await act(async () => { model.applyRoute(parseRoute(show.getAttribute("href")!)); await settle(t, db); });
+    expect(model.route.value).toEqual({ view: "analytics", section: "compaction", threadId: "lead" });
     expect(model.insights.compaction.value.threadId).toBe("lead");
     expect(text(el)).toContain("Compaction effect");
   });

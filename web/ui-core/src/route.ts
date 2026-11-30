@@ -49,7 +49,7 @@ export function parseRoute(hash: string): Route {
   }
   if (parts[0] === "analytics") {
     const section = ANALYTICS_SECTIONS.find((s) => s === parts[1]);
-    return section ? { view: "analytics", section } : { view: "analytics" };
+    return section ? { view: "analytics", section, ...(section === "compaction" && parts[2] ? { threadId: decodeURIComponent(parts[2]) } : {}) } : { view: "analytics" };
   }
   if (parts[0] === "settings") {
     const section = SETTINGS_SECTIONS.find((s) => s === parts[1]);
@@ -68,6 +68,7 @@ export function formatRoute(route: Route): string {
     return route.nodeId ? `${thread}/${encodeURIComponent(route.nodeId)}` : thread;
   }
   if (route.view === "setup" && route.step) return `#/setup/${route.step}`;
+  if (route.view === "analytics" && route.section === "compaction" && route.threadId) return `#/analytics/compaction/${encodeURIComponent(route.threadId)}`;
   if ((route.view === "settings" || route.view === "analytics") && route.section) return `#/${route.view}/${route.section}`;
   return `#/${route.view}`;
 }
