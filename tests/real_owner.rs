@@ -4026,3 +4026,157 @@ s.serve_forever()
     stop_owner(&bin, &data, serve).await;
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[tokio::test]
+async fn fixture_admission_matches_the_pinned_owner() {
+    let bin = PathBuf::from(std::env::var_os("SHELLBOY_BIN").expect("SHELLBOY_BIN required"));
+    let root = temp_root();
+    let data = root.join("data");
+    let serve = start_owner_with(&bin, &root, &data, &mock_provider().await);
+    let owner = Arc::new(IpcOwner::new(data.clone()));
+    let (addr, state, cancel) = start(owner.clone(), true).await;
+    let cookie = login(addr, &state).await;
+    let mut request = format!("ws://{addr}/ws").into_client_request().unwrap();
+    request
+        .headers_mut()
+        .insert("origin", format!("http://{addr}").parse().unwrap());
+    request
+        .headers_mut()
+        .insert("cookie", cookie.parse().unwrap());
+    let (ws, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+    let mut client = Client { ws, next: 0 };
+    next_t(&mut client.ws, "hello").await;
+    let thread = client
+        .ok("thread.create", json!({"cwd": root.to_str().unwrap()}))
+        .await;
+    let thread = thread["thread_id"].as_str().unwrap();
+    for text in ["fixture question one", "fixture question two"] {
+        client
+            .ok("message.send", json!({"thread_id":thread,"text":text}))
+            .await;
+        client.settled(thread).await;
+    }
+    let history = client
+        .ok(
+            "history.window",
+            json!({"thread_id":thread,"before":3,"after":0}),
+        )
+        .await;
+    assert_eq!(history["total"], 4, "four-row #154 canary: {history}");
+    let node = history["items"][0]["node_id"].as_str().unwrap();
+    let cases: Vec<Value> =
+        serde_json::from_str(include_str!("../web/data/test/owner-limit-cases.json")).unwrap();
+    for case in cases {
+        let command = case["command"].as_str().unwrap();
+        let name = case["name"].as_str().unwrap();
+        let mut args = case["args"].as_object().unwrap().clone();
+        for value in args.values_mut() {
+            match value.as_str() {
+                Some("$thread") => *value = json!(thread),
+                Some("$node") => *value = json!(node),
+                _ => {}
+            }
+        }
+        let accepted = client.ok(command, json!(args)).await;
+        if command == "history.window" {
+            assert_eq!(accepted["total"], 4, "{name}: {accepted}");
+        }
+        args.extend(case["one_over"].as_object().unwrap().clone());
+        let refusal = client.call(command, json!(args)).await;
+        let code = refusal
+            .pointer("/response/error/code")
+            .or_else(|| refusal.pointer("/error/owner_error/code"));
+        assert_eq!(code, Some(&case["code"]), "{name}: {refusal}");
+    }
+
+    // An oversized native envelope fails before the operation runs, not as a Response refusal.
+    use shellboy::protocol::{ErrorCode, MAX_FRAME_BYTES, Request};
+    let epoch = owner
+        .call_with_welcome(
+            serde_json::from_value(json!({"command":"events.wait","args":{"timeout_ms":0}}))
+                .unwrap(),
+            None,
+            None,
+        )
+        .await
+        .unwrap()
+        .0
+        .operation_epoch;
+    let op = format!("{epoch}:{}", uuid::Uuid::new_v4());
+    let wait = |thread_id: String| -> CoreCommand {
+        serde_json::from_value(
+            json!({"command":"events.wait","args":{"timeout_ms":0,"thread_ids":[thread_id]}}),
+        )
+        .unwrap()
+    };
+    let base = Request::new(op.clone(), wait(String::new()));
+    let payload = MAX_FRAME_BYTES - serde_json::to_vec(&base).unwrap().len();
+    let mut padding = "\u{e9}".to_string() + &"a".repeat(payload - 2);
+    let (fixture, events_tx) = mock(|_| None);
+    events_tx
+        .send(events("fixture", "baseline", "cursor", &[], false))
+        .unwrap();
+    for over in [false, true] {
+        if over {
+            padding.push('a');
+        }
+        let command = wait(padding.clone());
+        let real = owner
+            .call_with_welcome(command.clone(), Some(op.clone()), None)
+            .await;
+        let fake = tokio::time::timeout(
+            Duration::from_secs(5),
+            fixture.call_with_welcome(command, Some(op.clone()), None),
+        )
+        .await
+        .expect("mock event frame watchdog");
+        if over {
+            assert_eq!(
+                real.err().expect("native owner oversized frame").code,
+                ErrorCode::InputLimit
+            );
+            assert_eq!(
+                fake.err().expect("mock oversized frame").code,
+                ErrorCode::InputLimit
+            );
+        } else {
+            assert!(real.unwrap().1.ok);
+            assert!(fake.unwrap().1.ok);
+        }
+    }
+    assert_eq!(fixture.event_args.lock().unwrap().len(), 1);
+
+    let origin = shellboy::protocol::Origin {
+        instance_id: "fixture".into(),
+        thread_id: "fixture-thread".into(),
+        run_id: "fixture-run".into(),
+        turn_id: "fixture-turn".into(),
+        execution_id: "fixture-execution".into(),
+        token: "fixture-token".into(),
+    };
+    // This request fits without provenance; its complete native envelope does not.
+    padding.pop();
+    let failure = tokio::time::timeout(
+        Duration::from_secs(5),
+        fixture.call_with_welcome(wait(padding), Some(op.clone()), Some(origin)),
+    )
+    .await
+    .expect("mock origin frame watchdog")
+    .err()
+    .expect("origin bytes must count toward the limit");
+    assert_eq!(failure.code, ErrorCode::InputLimit);
+    assert_eq!(fixture.event_args.lock().unwrap().len(), 1);
+
+    let mut oversized = events("fixture", "baseline", "cursor", &[], false).unwrap();
+    oversized.0.capabilities = vec!["a".repeat(MAX_FRAME_BYTES)];
+    events_tx.send(Ok(oversized)).unwrap();
+    let error = fixture
+        .call_with_welcome(wait("fixture".into()), Some(op), None)
+        .await
+        .err()
+        .expect("oversized Welcome must fail at the framing boundary");
+    assert_eq!(error.code, ErrorCode::InputLimit);
+    drop(client);
+    cancel.cancel();
+    stop_owner(&bin, &data, serve).await;
+}
