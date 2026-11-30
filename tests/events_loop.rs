@@ -579,56 +579,6 @@ mod guide_startup {
     }
 
     #[tokio::test]
-    async fn desktop_setup_defers_pointer_write_without_deferring_owner_events() {
-        let (owner, tx) = mock(|command| match command {
-            Command::ConfigGet(_) => Some(json!({"file": {
-                "valid": true, "content_hash": "after-sources",
-                "values": {"extra_instructions": []}
-            }})),
-            Command::ConfigSet(_) => Some(json!({})),
-            _ => None,
-        });
-        let state = app_state(owner.clone(), false, "127.0.0.1:0".parse().unwrap());
-        let hub = Hub::new();
-        let (tab, _) = hub.register().unwrap();
-        hub.watch(&tab, vec!["t1".into()], true).unwrap();
-        let cancel = CancellationToken::new();
-        let (setup, done) = tokio::sync::oneshot::channel();
-        let task = tokio::spawn(events::run_with_guide(
-            owner.clone(),
-            hub.clone(),
-            fast_poll(),
-            cancel.clone(),
-            Some((
-                state.config.config_dir.clone(),
-                state.config.data_dir.clone(),
-            )),
-            Some(done),
-        ));
-        tx.send(events("instance", "baseline", "c1", &[], false))
-            .unwrap();
-        drain_initial_resync(&owner, &hub, &tab).await;
-        tx.send(events("instance", "changed", "c2", &["t1"], false))
-            .unwrap();
-        until("owner hint delivered during setup", || {
-            hub.take(&tab).0.threads.contains("t1")
-        })
-        .await;
-        assert!(matches!(hub.owner_state(), OwnerState::Connected { .. }));
-        assert!(
-            owner.other_calls.lock().unwrap().is_empty(),
-            "pointer must not read a pre-setup config hash"
-        );
-
-        drop(setup);
-        until("pointer registered after setup", || owner.other_calls.lock().unwrap().iter().any(|call| {
-            matches!(call, Command::ConfigSet(args) if args.expected_hash.as_deref() == Some("after-sources"))
-        })).await;
-        cancel.cancel();
-        task.await.unwrap();
-    }
-
-    #[tokio::test]
     async fn slow_guide_config_delays_connected_until_released_without_losing_cursor() {
         startup(false, false).await;
     }
@@ -640,4 +590,158 @@ mod guide_startup {
     async fn guide_disabled_never_reads_owner_config() {
         startup(true, false).await;
     }
+}
+
+#[cfg(feature = "next-shellboy")]
+#[tokio::test]
+async fn desktop_reconciles_each_owner_without_blocking_replacement_hints() {
+    use shellboy::{
+        ipc::Welcome,
+        protocol::{Command, Origin},
+    };
+    use shellboy_studio::{desktop_guides, owner::Owner};
+    use std::sync::{Arc, Mutex};
+    use tokio::sync::{Semaphore, watch};
+
+    struct Script {
+        events: Arc<MockOwner>,
+        current: Mutex<String>,
+        entered: Mutex<Vec<String>>,
+        saved: Mutex<Vec<String>>,
+        release: Semaphore,
+    }
+    impl Owner for Script {
+        async fn call_with_welcome(
+            &self,
+            command: Command,
+            id: Option<String>,
+            origin: Option<Origin>,
+        ) -> EventReply {
+            if matches!(command, Command::EventsWait(_)) {
+                let reply = self.events.call_with_welcome(command, id, origin).await?;
+                *self.current.lock().unwrap() = reply.0.instance_id.clone();
+                return Ok(reply);
+            }
+            assert!(matches!(command, Command::ConfigGet(_)));
+            let id = self.current.lock().unwrap().clone();
+            let welcome = Welcome {
+                protocol_version: shellboy::protocol::PROTOCOL_VERSION,
+                instance_id: id.clone(),
+                operation_epoch: format!("{id}.0"),
+                capabilities: vec![],
+                owner_version: None,
+            };
+            Ok((
+                welcome,
+                ok(
+                    &id,
+                    json!({"file": {
+                        "valid": true, "content_hash": id, "values": {"extra_instructions": []}
+                    }}),
+                )?,
+            ))
+        }
+
+        async fn call(&self, command: Command, id: Option<String>, _: Option<Origin>) -> Reply {
+            let Command::ConfigSet(args) = command else {
+                panic!("unexpected guide operation")
+            };
+            let instance = self.current.lock().unwrap().clone();
+            assert_eq!(args.expected_hash.as_deref(), Some(instance.as_str()));
+            assert!(id.unwrap().starts_with(&format!("{instance}.0:")));
+            self.entered.lock().unwrap().push(instance.clone());
+            self.release.acquire().await.unwrap().forget();
+            self.saved.lock().unwrap().push(instance.clone());
+            ok(&instance, json!({}))
+        }
+    }
+
+    let (events, send) = mock(|_| None);
+    let owner = Arc::new(Script {
+        events: events.clone(),
+        current: Mutex::new(String::new()),
+        entered: Mutex::new(vec![]),
+        saved: Mutex::new(vec![]),
+        release: Semaphore::new(0),
+    });
+    let state = app_state(events.clone(), false, "127.0.0.1:0".parse().unwrap());
+    let hub = Hub::new();
+    let (tab, _) = hub.register().unwrap();
+    hub.watch(&tab, vec!["t1".into()], true).unwrap();
+    let cancel = CancellationToken::new();
+    let (publish, owners) = watch::channel(None);
+    let observer = tokio::spawn(events::run_with_guide(
+        owner.clone(),
+        hub.clone(),
+        fast_poll(),
+        cancel.clone(),
+        Some((
+            state.config.config_dir.clone(),
+            state.config.data_dir.clone(),
+        )),
+        Some(publish),
+    ));
+    let ready = Arc::new(Semaphore::new(0));
+    let worker = tokio::spawn({
+        let (owner, cancel, ready) = (owner.clone(), cancel.clone(), ready.clone());
+        async move {
+            desktop_guides::register(
+                &owner,
+                desktop_guides::Guides {
+                    config: &state.config.config_dir,
+                    data: &state.config.data_dir,
+                    studio: None,
+                    recipes: None,
+                },
+                owners,
+                &cancel,
+                || ready.add_permits(1),
+            )
+            .await;
+        }
+    });
+    send.send(common::events("first", "baseline", "c1", &[], false))
+        .unwrap();
+    drain_initial_resync(&events, &hub, &tab).await;
+    until("first write entered", || {
+        *owner.entered.lock().unwrap() == ["first"]
+    })
+    .await;
+    assert_eq!(ready.available_permits(), 0);
+
+    send.send(common::events("replacement", "baseline", "c2", &[], false))
+        .unwrap();
+    until("replacement published before write completes", || matches!(hub.owner_state(), OwnerState::Connected { info } if info.instance_id.as_deref() == Some("replacement"))).await;
+    hub.take(&tab);
+    send.send(common::events(
+        "replacement",
+        "changed",
+        "c3",
+        &["t1"],
+        false,
+    ))
+    .unwrap();
+    until("replacement hint delivered before write completes", || {
+        hub.take(&tab).0.threads.contains("t1")
+    })
+    .await;
+    assert!(owner.saved.lock().unwrap().is_empty());
+    assert_eq!(*owner.entered.lock().unwrap(), ["first"]);
+
+    owner.release.add_permits(1);
+    until("ready after first write", || ready.available_permits() == 1).await;
+    until("replacement write entered", || {
+        *owner.entered.lock().unwrap() == ["first", "replacement"]
+    })
+    .await;
+    assert_eq!(*owner.saved.lock().unwrap(), ["first"]);
+    owner.release.add_permits(1);
+    until("replacement write completed", || {
+        *owner.saved.lock().unwrap() == ["first", "replacement"]
+    })
+    .await;
+    assert_eq!(ready.available_permits(), 1);
+    cancel.cancel();
+    observer.await.unwrap();
+    worker.await.unwrap();
 }
