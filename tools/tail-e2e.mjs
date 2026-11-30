@@ -236,9 +236,9 @@ try {
   atFailure = browser.status();
   throw error;
 } finally {
-  const tail = await browser.close();
-  if (atFailure !== undefined) {
+  const { tail, stderrComplete } = await browser.close();
+  if (atFailure !== undefined || !stderrComplete) {
     const fragment = origin.slice(origin.indexOf('#') + 1);
-    console.error(`Chrome exit status: ${browser.status()} (when failure was detected: ${atFailure})\nChrome stderr tail:\n${(origin.includes('#') && fragment ? tail.replaceAll(fragment, '[redacted]') : tail) || '(empty)'}`);
+    console.error(`Chrome exit status: ${browser.status()}${atFailure === undefined ? "" : ` (when failure was detected: ${atFailure})`}\nChrome stderr tail${stderrComplete ? "" : " (incomplete)"}:\n${(origin.includes('#') && fragment ? tail.replaceAll(fragment, '[redacted]') : tail) || '(empty)'}`);
   }
 }

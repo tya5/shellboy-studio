@@ -96,7 +96,8 @@ profile. Chrome receives an inherited DevTools pipe, creates one fixture tab,
 and attaches to it before any Studio navigation. There is no listening debug
 port or `DevToolsActivePort` file. Startup has one 15-second hang watchdog;
 failed runs report Chrome's exit status or signal and the last 8,192 characters
-of stderr. Only the model is mocked; Studio sends through the real owner, which
+of stderr. Chrome exit and stderr drain share one three-second teardown watchdog;
+a tail cut short is marked incomplete. Only the model is mocked; Studio sends through the real owner, which
 enforces the production History and observation limits. Before releasing each
 work gate, the driver requires the owner acknowledgement for that exact message
 and its assignment to a running Turn. It compares the visible message sequence,
