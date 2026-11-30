@@ -1,0 +1,645 @@
+<!doctype html><html lang="en" data-ds="light"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Studio startup troubleshooting | Design mock</title><style>
+/* Generated from tokens.json by gen-tokens.mjs. Do not edit. */
+:root, :root[data-ds="console"] {
+  color-scheme: dark;
+  --bg: #0a1220;
+  --panel: #0e1827;
+  --raised: #132033;
+  --inset: #0b1524;
+  --stage: #060c16;
+  --line: #24364c;
+  --line-strong: #55789c;
+  --fg: #e7eef6;
+  --muted: #9db0c4;
+  --accent: #38bdf8;
+  --accent-bg: #0f3147;
+  --on-accent: #04202f;
+  --ok: #34d399;
+  --wait: #fbbf24;
+  --on-wait: #1b1503;
+  --wait-bg: #2a2110;
+  --bad: #f87171;
+  --on-bad: #210809;
+  --bad-bg: #2c1518;
+  --note-bg: #101a26;
+  --lead-bg: #0f2133;
+  --need-bg: #1a1810;
+  --err-bg: #1c1416;
+  --scrim: #060c16cc;
+  --chart-1: #3987e5;
+  --chart-2: #199e70;
+  --chart-3: #d95926;
+  --logo-face: #000810;
+  --logo-bright: #FEF2D1;
+  --hover: #132033;
+  --bad-soft: #2c1518;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font-sans: Inter, "Noto Sans JP", "Hiragino Sans", "Yu Gothic UI", system-ui, sans-serif;
+  --type-title: 700 24px/30px var(--font-sans);
+  --size-title: 24px;
+  --type-heading: 600 15px/22px var(--font-sans);
+  --size-heading: 15px;
+  --type-body: 400 14px/1.55 var(--font-sans);
+  --size-body: 14px;
+  --type-label: 400 13px/1.5 var(--font-sans);
+  --size-label: 13px;
+  --type-caption: 400 12px/1.5 var(--font-sans);
+  --size-caption: 12px;
+  --type-code: 400 13px/1.55 var(--font-mono);
+  --size-code: 13px;
+  --type-log: 400 12.5px/1.65 var(--font-mono);
+  --size-log: 12.5px;
+  --space-4: 4px;
+  --space-8: 8px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-24: 24px;
+  --space-6: 6px;
+  --space-2: 2px;
+  --space-10: 10px;
+  --size-move-list: 320px;
+  --letter-caps: 0.06em;
+  --radius-s: 6px;
+  --radius: 10px;
+  --radius-m: 8px;
+  --motion-spin: 1.6s;
+  /* Intrinsic size reserved for a skipped card in a long content list. */
+  --size-card-estimate: 180px;
+  /* Minimum width of an Analytics stat column. */
+  --size-stat-column: 170px;
+  /* Preferred minimum width of an Analytics chart. */
+  --size-chart-column: 420px;
+  /* Minimum width of an Analytics meter column. */
+  --size-meter-column: 220px;
+  /* Desktop bar list label width. */
+  --size-bar-label: 96px;
+  /* BarList plot bar thickness. */
+  --size-bar-thickness: 8px;
+  /* Minimum visible BarList fill width. */
+  --size-bar-min-fill: 2px;
+  /* Reserved height for an empty Chart. */
+  --size-chart-empty-height: 96px;
+  /* Chart legend square and tooltip key width. */
+  --size-chart-swatch: 10px;
+  /* Chart tooltip color key thickness. */
+  --size-chart-tip-key-thickness: 2px;
+  /* Meter track thickness. */
+  --size-meter-track: 6px;
+  /* Minimum RangeBar track width. */
+  --size-range-track-min: 96px;
+  /* RangeBar track height. */
+  --size-range-track-height: 12px;
+  /* RangeBar span thickness. */
+  --size-range-span: 6px;
+  /* RangeBar end mark width. */
+  --size-range-end-width: 3px;
+  /* RangeBar end mark height. */
+  --size-range-end-height: 10px;
+  /* Minimum QuestionCard reply textarea height in Inbox and Conversation. */
+  --size-question-answer-min: 64px;
+  /* Maximum width of an Apps tab. */
+  --size-app-tab-max: 240px;
+  /* Width of the Apps instance-name input. */
+  --size-app-instance-name: 120px;
+  /* Right inset reserved for the Copy button in message code blocks. */
+  --size-code-copy-room: 72px;
+  /* Maximum width of the WorkSheet. */
+  --size-work-sheet-width: 600px;
+  /* Maximum height of the scrollable work log. */
+  --size-log-max-height: 420px;
+  /* Maximum width of the setup column. */
+  --size-setup-column-width: 760px;
+  /* Minimum height of the SummaryStrip tool group header; WorkElementRow and step summaries use the separate 40px tool row token. */
+  --size-tool-group-summary-min: 38px;
+  /* Minimum height of WorkElementRow lines and step summaries; the SummaryStrip tool group header keeps its separate 38px token. */
+  --size-tool-row-min: 40px;
+  /* Bar list label column at phone width. */
+  --size-bar-label-compact: 80px;
+  /* Desktop section navigation column. */
+  --size-section-nav: 230px;
+  /* Minimum label column width in a fact list. */
+  --size-fact-label-min: 120px;
+  /* Maximum label column width in a fact list. */
+  --size-fact-label-max: 220px;
+  /* Preferred space for the Section heading before actions wrap. */
+  --size-section-heading-basis: 200px;
+  /* Sidebar width. */
+  --size-sidebar: 260px;
+  /* Portal popover layer above application panes. */
+  --z-popover: 35;
+  /* Conversation panel width and splitter boundary; can be overridden by the browser preference. */
+  --size-right-panel: var(--size-details);
+  /* Fixed preview frame in the possessions detail. */
+  --size-preview: 150px;
+  /* Execution details width. */
+  --size-details: 340px;
+  /* Shared height of the sidebar and main application headers, including their bottom divider. */
+  --size-header: 48px;
+  /* Button and field height on desktop. */
+  --size-control: 32px;
+  /* Minimum control height at phone width, including the right-panel footer and its toggle. */
+  --size-touch: 44px;
+  /* Icon footprint for actions inside row menus. */
+  --size-icon-menu: 16px;
+  /* Small icons used by existing compact controls and metadata. */
+  --size-icon-small: 15px;
+  /* Line icons. */
+  --size-icon: 18px;
+  /* Icon of the whole-view EmptyState. */
+  --size-icon-empty: 28px;
+  /* Minimum width of the shared row menu. */
+  --size-menu-min: 168px;
+  /* Conversation status artwork and its permanent footer reservation. */
+  --size-conversation-character: 24px;
+  /* Visual box for the desktop row action button. */
+  --size-row-action: 24px;
+  /* Visual box for the touch row action button. */
+  --size-row-action-touch: 28px;
+  /* 50px fixed icon column; the icon center is 25px from its corresponding window edge in expanded and rail states. */
+  --size-shell-column: 50px;
+  /* Desktop shell panel toggle footer height; the phone right-panel footer uses size-touch. */
+  --size-shell-footer: 36px;
+  /* VS Code-style shell panel visibility icon footprint. */
+  --size-shell-toggle-icon: 24px;
+  /* Shellboy mark size in the fixed sidebar brand row. */
+  --size-brand-mark: 24px;
+  /* Collapsed shell rail width: the shared 50px icon column plus its 1px divider. */
+  --size-shell-rail: 51px;
+  /* Compact children chip height. */
+  --size-chip-height: 20px;
+  /* Icon footprint inside a compact children chip. */
+  --size-chip-icon: 10px;
+  /* Tabular number size inside a compact children chip. */
+  --size-chip-text: 11px;
+  /* Equal inline padding inside a compact children chip. */
+  --space-chip-inline: 7px;
+  /* Shared right inset between row/band content and the trailing action column. */
+  --space-row-inset: 12px;
+  /* Fixed index and timestamp column in Branches message rows. */
+  --size-branch-message-index: 36px;
+  /* Branch topology lane width. */
+  --size-lane-column: 24px;
+  /* Branch topology node footprint. */
+  --size-lane-node: 10px;
+  /* Branch topology line and stroke width. */
+  --size-lane-line: 2px;
+  --shadow-popover: 0px 4px 10px rgba(0, 0, 0, 0.24);
+}
+
+/* Generated from tokens.json by gen-tokens.mjs. Do not edit. */
+:root[data-ds="light"] {
+  color-scheme: light;
+  --bg: #f4f6f8;
+  --panel: #ffffff;
+  --raised: #e8edf2;
+  --inset: #f0f3f6;
+  --stage: #dde3e9;
+  --line: #d3dbe3;
+  --line-strong: #728394;
+  --fg: #16202b;
+  --muted: #51616f;
+  --accent: #0369a1;
+  --accent-bg: #dbeefa;
+  --on-accent: #ffffff;
+  --ok: #047857;
+  --wait: #92400e;
+  --on-wait: #ffffff;
+  --wait-bg: #fdf3e0;
+  --bad: #b91c1c;
+  --on-bad: #ffffff;
+  --bad-bg: #fde8e8;
+  --note-bg: #f7f3e6;
+  --lead-bg: #eef7fd;
+  --need-bg: #fdf6e8;
+  --err-bg: #fdf0f0;
+  --scrim: #16202b66;
+  --chart-1: #2a78d6;
+  --chart-2: #16976a;
+  --chart-3: #eb6834;
+  --logo-face: #000810;
+  --logo-bright: #FEF2D1;
+  --hover: #e8edf2;
+  --bad-soft: #fde8e8;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font-sans: Inter, "Noto Sans JP", "Hiragino Sans", "Yu Gothic UI", system-ui, sans-serif;
+  --type-title: 700 24px/30px var(--font-sans);
+  --size-title: 24px;
+  --type-heading: 600 15px/22px var(--font-sans);
+  --size-heading: 15px;
+  --type-body: 400 14px/1.55 var(--font-sans);
+  --size-body: 14px;
+  --type-label: 400 13px/1.5 var(--font-sans);
+  --size-label: 13px;
+  --type-caption: 400 12px/1.5 var(--font-sans);
+  --size-caption: 12px;
+  --type-code: 400 13px/1.55 var(--font-mono);
+  --size-code: 13px;
+  --type-log: 400 12.5px/1.65 var(--font-mono);
+  --size-log: 12.5px;
+  --space-4: 4px;
+  --space-8: 8px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-24: 24px;
+  --space-6: 6px;
+  --space-2: 2px;
+  --space-10: 10px;
+  --size-move-list: 320px;
+  --letter-caps: 0.06em;
+  --radius-s: 6px;
+  --radius: 10px;
+  --radius-m: 8px;
+  --motion-spin: 1.6s;
+  /* Intrinsic size reserved for a skipped card in a long content list. */
+  --size-card-estimate: 180px;
+  /* Minimum width of an Analytics stat column. */
+  --size-stat-column: 170px;
+  /* Preferred minimum width of an Analytics chart. */
+  --size-chart-column: 420px;
+  /* Minimum width of an Analytics meter column. */
+  --size-meter-column: 220px;
+  /* Desktop bar list label width. */
+  --size-bar-label: 96px;
+  /* BarList plot bar thickness. */
+  --size-bar-thickness: 8px;
+  /* Minimum visible BarList fill width. */
+  --size-bar-min-fill: 2px;
+  /* Reserved height for an empty Chart. */
+  --size-chart-empty-height: 96px;
+  /* Chart legend square and tooltip key width. */
+  --size-chart-swatch: 10px;
+  /* Chart tooltip color key thickness. */
+  --size-chart-tip-key-thickness: 2px;
+  /* Meter track thickness. */
+  --size-meter-track: 6px;
+  /* Minimum RangeBar track width. */
+  --size-range-track-min: 96px;
+  /* RangeBar track height. */
+  --size-range-track-height: 12px;
+  /* RangeBar span thickness. */
+  --size-range-span: 6px;
+  /* RangeBar end mark width. */
+  --size-range-end-width: 3px;
+  /* RangeBar end mark height. */
+  --size-range-end-height: 10px;
+  /* Minimum QuestionCard reply textarea height in Inbox and Conversation. */
+  --size-question-answer-min: 64px;
+  /* Maximum width of an Apps tab. */
+  --size-app-tab-max: 240px;
+  /* Width of the Apps instance-name input. */
+  --size-app-instance-name: 120px;
+  /* Right inset reserved for the Copy button in message code blocks. */
+  --size-code-copy-room: 72px;
+  /* Maximum width of the WorkSheet. */
+  --size-work-sheet-width: 600px;
+  /* Maximum height of the scrollable work log. */
+  --size-log-max-height: 420px;
+  /* Maximum width of the setup column. */
+  --size-setup-column-width: 760px;
+  /* Minimum height of the SummaryStrip tool group header; WorkElementRow and step summaries use the separate 40px tool row token. */
+  --size-tool-group-summary-min: 38px;
+  /* Minimum height of WorkElementRow lines and step summaries; the SummaryStrip tool group header keeps its separate 38px token. */
+  --size-tool-row-min: 40px;
+  /* Bar list label column at phone width. */
+  --size-bar-label-compact: 80px;
+  /* Desktop section navigation column. */
+  --size-section-nav: 230px;
+  /* Minimum label column width in a fact list. */
+  --size-fact-label-min: 120px;
+  /* Maximum label column width in a fact list. */
+  --size-fact-label-max: 220px;
+  /* Preferred space for the Section heading before actions wrap. */
+  --size-section-heading-basis: 200px;
+  /* Sidebar width. */
+  --size-sidebar: 260px;
+  /* Portal popover layer above application panes. */
+  --z-popover: 35;
+  /* Conversation panel width and splitter boundary; can be overridden by the browser preference. */
+  --size-right-panel: var(--size-details);
+  /* Fixed preview frame in the possessions detail. */
+  --size-preview: 150px;
+  /* Execution details width. */
+  --size-details: 340px;
+  /* Shared height of the sidebar and main application headers, including their bottom divider. */
+  --size-header: 48px;
+  /* Button and field height on desktop. */
+  --size-control: 32px;
+  /* Minimum control height at phone width, including the right-panel footer and its toggle. */
+  --size-touch: 44px;
+  /* Icon footprint for actions inside row menus. */
+  --size-icon-menu: 16px;
+  /* Small icons used by existing compact controls and metadata. */
+  --size-icon-small: 15px;
+  /* Line icons. */
+  --size-icon: 18px;
+  /* Icon of the whole-view EmptyState. */
+  --size-icon-empty: 28px;
+  /* Minimum width of the shared row menu. */
+  --size-menu-min: 168px;
+  /* Conversation status artwork and its permanent footer reservation. */
+  --size-conversation-character: 24px;
+  /* Visual box for the desktop row action button. */
+  --size-row-action: 24px;
+  /* Visual box for the touch row action button. */
+  --size-row-action-touch: 28px;
+  /* 50px fixed icon column; the icon center is 25px from its corresponding window edge in expanded and rail states. */
+  --size-shell-column: 50px;
+  /* Desktop shell panel toggle footer height; the phone right-panel footer uses size-touch. */
+  --size-shell-footer: 36px;
+  /* VS Code-style shell panel visibility icon footprint. */
+  --size-shell-toggle-icon: 24px;
+  /* Shellboy mark size in the fixed sidebar brand row. */
+  --size-brand-mark: 24px;
+  /* Collapsed shell rail width: the shared 50px icon column plus its 1px divider. */
+  --size-shell-rail: 51px;
+  /* Compact children chip height. */
+  --size-chip-height: 20px;
+  /* Icon footprint inside a compact children chip. */
+  --size-chip-icon: 10px;
+  /* Tabular number size inside a compact children chip. */
+  --size-chip-text: 11px;
+  /* Equal inline padding inside a compact children chip. */
+  --space-chip-inline: 7px;
+  /* Shared right inset between row/band content and the trailing action column. */
+  --space-row-inset: 12px;
+  /* Fixed index and timestamp column in Branches message rows. */
+  --size-branch-message-index: 36px;
+  /* Branch topology lane width. */
+  --size-lane-column: 24px;
+  /* Branch topology node footprint. */
+  --size-lane-node: 10px;
+  /* Branch topology line and stroke width. */
+  --size-lane-line: 2px;
+  --shadow-popover: 0px 4px 10px rgba(25, 35, 45, 0.14);
+}
+@media (prefers-color-scheme: light) { :root[data-ds="auto"] {
+  color-scheme: light;
+  --bg: #f4f6f8;
+  --panel: #ffffff;
+  --raised: #e8edf2;
+  --inset: #f0f3f6;
+  --stage: #dde3e9;
+  --line: #d3dbe3;
+  --line-strong: #728394;
+  --fg: #16202b;
+  --muted: #51616f;
+  --accent: #0369a1;
+  --accent-bg: #dbeefa;
+  --on-accent: #ffffff;
+  --ok: #047857;
+  --wait: #92400e;
+  --on-wait: #ffffff;
+  --wait-bg: #fdf3e0;
+  --bad: #b91c1c;
+  --on-bad: #ffffff;
+  --bad-bg: #fde8e8;
+  --note-bg: #f7f3e6;
+  --lead-bg: #eef7fd;
+  --need-bg: #fdf6e8;
+  --err-bg: #fdf0f0;
+  --scrim: #16202b66;
+  --chart-1: #2a78d6;
+  --chart-2: #16976a;
+  --chart-3: #eb6834;
+  --logo-face: #000810;
+  --logo-bright: #FEF2D1;
+  --hover: #e8edf2;
+  --bad-soft: #fde8e8;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font-sans: Inter, "Noto Sans JP", "Hiragino Sans", "Yu Gothic UI", system-ui, sans-serif;
+  --type-title: 700 24px/30px var(--font-sans);
+  --size-title: 24px;
+  --type-heading: 600 15px/22px var(--font-sans);
+  --size-heading: 15px;
+  --type-body: 400 14px/1.55 var(--font-sans);
+  --size-body: 14px;
+  --type-label: 400 13px/1.5 var(--font-sans);
+  --size-label: 13px;
+  --type-caption: 400 12px/1.5 var(--font-sans);
+  --size-caption: 12px;
+  --type-code: 400 13px/1.55 var(--font-mono);
+  --size-code: 13px;
+  --type-log: 400 12.5px/1.65 var(--font-mono);
+  --size-log: 12.5px;
+  --space-4: 4px;
+  --space-8: 8px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-24: 24px;
+  --space-6: 6px;
+  --space-2: 2px;
+  --space-10: 10px;
+  --size-move-list: 320px;
+  --letter-caps: 0.06em;
+  --radius-s: 6px;
+  --radius: 10px;
+  --radius-m: 8px;
+  --motion-spin: 1.6s;
+  /* Intrinsic size reserved for a skipped card in a long content list. */
+  --size-card-estimate: 180px;
+  /* Minimum width of an Analytics stat column. */
+  --size-stat-column: 170px;
+  /* Preferred minimum width of an Analytics chart. */
+  --size-chart-column: 420px;
+  /* Minimum width of an Analytics meter column. */
+  --size-meter-column: 220px;
+  /* Desktop bar list label width. */
+  --size-bar-label: 96px;
+  /* BarList plot bar thickness. */
+  --size-bar-thickness: 8px;
+  /* Minimum visible BarList fill width. */
+  --size-bar-min-fill: 2px;
+  /* Reserved height for an empty Chart. */
+  --size-chart-empty-height: 96px;
+  /* Chart legend square and tooltip key width. */
+  --size-chart-swatch: 10px;
+  /* Chart tooltip color key thickness. */
+  --size-chart-tip-key-thickness: 2px;
+  /* Meter track thickness. */
+  --size-meter-track: 6px;
+  /* Minimum RangeBar track width. */
+  --size-range-track-min: 96px;
+  /* RangeBar track height. */
+  --size-range-track-height: 12px;
+  /* RangeBar span thickness. */
+  --size-range-span: 6px;
+  /* RangeBar end mark width. */
+  --size-range-end-width: 3px;
+  /* RangeBar end mark height. */
+  --size-range-end-height: 10px;
+  /* Minimum QuestionCard reply textarea height in Inbox and Conversation. */
+  --size-question-answer-min: 64px;
+  /* Maximum width of an Apps tab. */
+  --size-app-tab-max: 240px;
+  /* Width of the Apps instance-name input. */
+  --size-app-instance-name: 120px;
+  /* Right inset reserved for the Copy button in message code blocks. */
+  --size-code-copy-room: 72px;
+  /* Maximum width of the WorkSheet. */
+  --size-work-sheet-width: 600px;
+  /* Maximum height of the scrollable work log. */
+  --size-log-max-height: 420px;
+  /* Maximum width of the setup column. */
+  --size-setup-column-width: 760px;
+  /* Minimum height of the SummaryStrip tool group header; WorkElementRow and step summaries use the separate 40px tool row token. */
+  --size-tool-group-summary-min: 38px;
+  /* Minimum height of WorkElementRow lines and step summaries; the SummaryStrip tool group header keeps its separate 38px token. */
+  --size-tool-row-min: 40px;
+  /* Bar list label column at phone width. */
+  --size-bar-label-compact: 80px;
+  /* Desktop section navigation column. */
+  --size-section-nav: 230px;
+  /* Minimum label column width in a fact list. */
+  --size-fact-label-min: 120px;
+  /* Maximum label column width in a fact list. */
+  --size-fact-label-max: 220px;
+  /* Preferred space for the Section heading before actions wrap. */
+  --size-section-heading-basis: 200px;
+  /* Sidebar width. */
+  --size-sidebar: 260px;
+  /* Portal popover layer above application panes. */
+  --z-popover: 35;
+  /* Conversation panel width and splitter boundary; can be overridden by the browser preference. */
+  --size-right-panel: var(--size-details);
+  /* Fixed preview frame in the possessions detail. */
+  --size-preview: 150px;
+  /* Execution details width. */
+  --size-details: 340px;
+  /* Shared height of the sidebar and main application headers, including their bottom divider. */
+  --size-header: 48px;
+  /* Button and field height on desktop. */
+  --size-control: 32px;
+  /* Minimum control height at phone width, including the right-panel footer and its toggle. */
+  --size-touch: 44px;
+  /* Icon footprint for actions inside row menus. */
+  --size-icon-menu: 16px;
+  /* Small icons used by existing compact controls and metadata. */
+  --size-icon-small: 15px;
+  /* Line icons. */
+  --size-icon: 18px;
+  /* Icon of the whole-view EmptyState. */
+  --size-icon-empty: 28px;
+  /* Minimum width of the shared row menu. */
+  --size-menu-min: 168px;
+  /* Conversation status artwork and its permanent footer reservation. */
+  --size-conversation-character: 24px;
+  /* Visual box for the desktop row action button. */
+  --size-row-action: 24px;
+  /* Visual box for the touch row action button. */
+  --size-row-action-touch: 28px;
+  /* 50px fixed icon column; the icon center is 25px from its corresponding window edge in expanded and rail states. */
+  --size-shell-column: 50px;
+  /* Desktop shell panel toggle footer height; the phone right-panel footer uses size-touch. */
+  --size-shell-footer: 36px;
+  /* VS Code-style shell panel visibility icon footprint. */
+  --size-shell-toggle-icon: 24px;
+  /* Shellboy mark size in the fixed sidebar brand row. */
+  --size-brand-mark: 24px;
+  /* Collapsed shell rail width: the shared 50px icon column plus its 1px divider. */
+  --size-shell-rail: 51px;
+  /* Compact children chip height. */
+  --size-chip-height: 20px;
+  /* Icon footprint inside a compact children chip. */
+  --size-chip-icon: 10px;
+  /* Tabular number size inside a compact children chip. */
+  --size-chip-text: 11px;
+  /* Equal inline padding inside a compact children chip. */
+  --space-chip-inline: 7px;
+  /* Shared right inset between row/band content and the trailing action column. */
+  --space-row-inset: 12px;
+  /* Fixed index and timestamp column in Branches message rows. */
+  --size-branch-message-index: 36px;
+  /* Branch topology lane width. */
+  --size-lane-column: 24px;
+  /* Branch topology node footprint. */
+  --size-lane-node: 10px;
+  /* Branch topology line and stroke width. */
+  --size-lane-line: 2px;
+  --shadow-popover: 0px 4px 10px rgba(25, 35, 45, 0.14);
+} }
+
+.page-header{display:flex;flex-direction:column;gap:var(--space-12);min-width:0}
+.page-header-top{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:var(--space-8) var(--space-16)}
+.page-header-copy{display:flex;flex:1 1 auto;flex-direction:column;gap:var(--space-4);min-width:0}
+.page-header-copy h1{margin:0;font:var(--type-title);overflow-wrap:anywhere}
+.page-header-copy p{margin:0;font:var(--type-body);color:var(--muted)}
+.page-header-actions{display:flex;flex:none;flex-wrap:wrap;align-items:center;gap:var(--space-8)}
+.page-header-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-8);min-width:0}
+.page-header-toolbar>label{flex:1 1 auto;min-width:0}
+.page-header-count{flex:none;font:var(--type-caption);color:var(--muted);white-space:nowrap}
+@container app (max-width:899px){
+  .page-header-copy h1{font:var(--type-heading)}
+}
+
+.empty-state-root{display:flex;flex-direction:column;align-items:flex-start;gap:var(--space-8);min-width:0}
+.empty-state-root>.i{width:var(--size-icon-empty);height:var(--size-icon-empty);color:var(--muted)}
+.empty-state-root h2{margin:0;font:var(--type-heading);text-wrap:balance}
+.empty-state-root p{margin:0;color:var(--muted);font:var(--type-body)}
+.character-empty{width:128px;height:128px;max-width:100%}
+.empty-character{align-items:center;text-align:center;width:100%;margin:auto}
+.empty-compact{flex-direction:row}
+.empty-compact>.i{width:var(--size-icon-small);height:var(--size-icon-small);margin-top:var(--space-2)}
+.empty-compact-copy{display:flex;flex-direction:column;align-items:flex-start;gap:var(--space-4);min-width:0}
+.empty-compact .empty-compact-what{color:var(--fg);font:var(--type-label)}
+.empty-compact .empty-compact-how{font:var(--type-caption)}
+
+.btn-primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+.btn-primary:hover{background:var(--accent)}
+.btn-warn{border-color:var(--wait);color:var(--wait)}
+.btn-stop{border-color:var(--bad);color:var(--bad)}
+.btn-icon{width:var(--size-control);padding:0}
+.btn-ghost{border-color:transparent;background:transparent}
+.btn-ghost:hover,.btn-ghost:focus-visible,.btn-ghost[aria-haspopup][aria-expanded=true]{background:var(--hover)}
+.btn-ghost:disabled{background:transparent}
+.btn-ghost.btn-icon .i{color:var(--muted)}
+@container app (max-width:899px){
+  .btn-icon{width:var(--size-touch);min-height:var(--size-touch)}
+}
+
+/* An in-panel navigation target cannot be represented by a URL. */
+.btn-ghost.btn-panel-link{color:var(--accent)}
+.btn-panel-link:hover,.btn-panel-link:focus-visible{text-decoration:underline}
+
+.btn-stop-confirm{background:var(--bad);color:var(--on-bad);border-color:var(--bad)}
+
+*{box-sizing:border-box}body{margin:0;background:var(--panel);color:var(--fg);font:var(--type-body)}
+header{background:var(--bg);padding:var(--space-12) var(--space-24);border-bottom:1px solid var(--line);display:flex;gap:var(--space-16);align-items:baseline}.brand{font:var(--type-label);font-weight:600}.surface{color:var(--muted);font:var(--type-caption)}
+main{padding:var(--space-24);max-width:80ch;display:grid;gap:var(--space-24)}.actions:not([hidden]){display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-8);margin-top:var(--space-8)}
+:where(button){min-height:var(--size-control);cursor:pointer;border:1px solid var(--line);border-radius:var(--radius-s);padding:0 var(--space-12);color:inherit;background:var(--panel);font:var(--type-label)}button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.facts{border-top:1px solid var(--line);padding-top:var(--space-16)}.facts h2,dialog h2{margin:0;font:var(--type-heading)}dl{display:grid;grid-template-columns:max-content 1fr;gap:var(--space-8) var(--space-16);margin:var(--space-12) 0}dt{color:var(--muted)}dd{margin:0;overflow-wrap:anywhere}.path{font:var(--type-code)}.feedback{color:var(--muted);margin:0}dialog{max-width:50ch;padding:var(--space-24);border:1px solid var(--line);border-radius:var(--radius-s);color:var(--fg);background:var(--panel)}dialog::backdrop{background:var(--scrim)}
+@media(max-width:600px){main,header{padding-inline:var(--space-12)}dl{grid-template-columns:1fr}}
+</style><header><span class="brand">Shellboy Studio</span><span class="surface" id="surface"></span></header><main>
+<div class="page-header"><div class="page-header-copy"><h1>Startup troubleshooting</h1></div></div>
+<section class="empty-state-root" aria-labelledby="cause"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 3v1" stroke-linecap="round"/></svg><h2 id="cause"></h2><p id="explanation"></p><p id="next"></p><div class="actions" id="recovery-actions" hidden><button type="button" class="btn-primary" id="retry">Retry</button><button type="button" class="btn-stop" id="end" hidden>End that process and start again</button></div></section>
+<section class="facts" aria-labelledby="details"><h2 id="details">Startup details</h2><dl id="facts"></dl><button type="button" class="btn-ghost" id="copy">Copy details</button><p id="feedback" class="feedback" role="status"></p></section>
+</main><dialog aria-labelledby="confirm-title" aria-describedby="confirm-body"><h2 id="confirm-title">End that process and start again?</h2><p id="confirm-body">End Core process <strong>PID 8420</strong>, started on <strong>Nov 30, 2026 at 09:14:22 local time</strong>? Any work still running in that process may be interrupted. Studio will only proceed if the same process still holds the lock and is not answering.</p><form method="dialog" class="actions"><button autofocus value="cancel">Cancel</button><button class="btn-stop-confirm" value="end">End that process and start again</button></form></dialog>
+<script>
+const cases = {"starting":["Studio tab","Core is still starting","Studio is open. Core has not said it is ready yet.","Try again to check whether Core is ready. This does not stop or launch another process.","Startup stage","Waiting for Core to become ready"],"exited":["Studio tab","Core exited before it was ready","Look in the Core log for what happened before the process exited.","After checking the log, try starting Core again.","Exit status","1"],"locked":["Studio tab","The Core data directory is locked","A recorded Core process holds the lock and is not answering. Studio will not start another process over it.","Retry first. If it still does not answer, you can choose to end that specific process.","Last recorded by","PID 8420 started on Nov 30, 2026 at 09:14:22 local time at stage: opening data directory (coming with Core #512)"],"settings":["Local file","Startup settings are unavailable","Studio could not read its startup settings or resolve the Core data directory.","Check the selected configuration and directory, then open Studio again.","What happened","The configured data directory could not be resolved"],"storage":["Local file","Studio cannot use its settings or log folder","Studio could not open a file it needs to start.","Check that your account can write to the Studio settings folder. On a managed computer, ask IT to check access.","What happened","Access denied opening studio.log"],"missing":["Local file","The bundled Core is missing","Studio could not find the Core executable in this desktop package.","Extract the complete Studio download and open Studio from the extracted folder.","What happened","Bundled Shellboy executable not found"],"port":["Local file","Studio could not open a local port","Studio could not bind its preferred loopback port or a system-assigned alternative.","Check local network restrictions or ask IT for help, then open Studio again.","What happened","Loopback bind refused by the operating system"],"server":["Local file","The Studio server could not start","The Studio server stopped before it could open the regular tab.","Check the Studio log if it exists, then open Studio again.","What happened","Studio server exited with status 1"],"verify":["Local file","Studio could not verify its server","Studio could not confirm that the responding local server was the one it expected.","Check the Studio log, then open Studio again. This does not stop an existing server.","What happened","No verified Studio response before the startup deadline"],"directory":["Local file","Studio is open with another data directory","Studio will not change the directory of an existing session.","Use Exit in the already-running Studio, then open Studio again with the directory you want.","Running directory","{other}"],"attach":["Studio tab","Studio cannot connect to the existing Core","The existing Core refused the connection. Studio will not replace a running owner.","Check that Studio and Core are compatible, then try connecting again.","Example detail","Core reports an incompatible protocol version"],"config":["Studio tab","Core configuration could not be initialized","Core did not finish creating its initial configuration.","Check the Core log and configuration-folder access, then try again.","Example detail","Core config initialization timed out"],"spawn":["Studio tab","Core could not start","Studio could not launch Core. It has not confirmed that any new Core process is running.","Check the Core log, if available, and try again.","Example detail","The operating system refused to start Core"],"warning":["Studio tab","Studio opened with a setup warning","Core is available. The bundled Studio user guide could not be registered.","You can continue in Studio or retry guide setup without restarting Core.","Example detail","Studio user guide registration was refused"],"browser":["Local file","The browser could not open the Studio tab","Studio could not pass its tab to the default browser. This page can be opened independently.","Check your default browser settings, then open Studio again.","What happened","The operating system did not open the Studio URL"]};
+const q = new URLSearchParams(location.search);
+const id = Object.hasOwn(cases, q.get('case')) ? q.get('case') : 'starting';
+const win = q.get('os') === 'windows';
+const profile = win ? 'C:/Users/Example/AppData/Roaming/' : '/Users/example/Library/Application Support/';
+const data = profile + 'shellboy';
+const studio = profile + 'shellboy-studio';
+const [surface, cause, explanation, next, label, detail] = cases[id];
+const localFile = surface === 'Local file';
+const handoff = localFile && q.get('handoff') === 'authorized';
+const canRetry = !localFile || handoff;
+const el = name => document.getElementById(name);
+for (const [key, value] of Object.entries({surface: localFile ? 'Local troubleshooting page' : 'Desktop startup', cause, explanation, next: handoff ? next.replace('open Studio again.', 'choose Retry to reopen Studio.') : next})) el(key).textContent = value;
+const facts = [[label, detail.replace('{other}', data + '-work')], ['Data directory', id === 'settings' ? 'Not resolved' : data], ['Studio log', studio + '/studio.log' + (id === 'storage' ? ' (not writable)' : '')], ['Core log', studio + '/owner.log' + (surface === 'Local file' ? ' (if available)' : '')]];
+const pathText = value => win && value.startsWith('C:/') ? value.replaceAll('/', '\\') : value;
+for (const [key, value] of facts) { const dt = document.createElement('dt'); const dd = document.createElement('dd'); dt.textContent = key; dd.textContent = pathText(value); if (value.includes('/')) dd.className = 'path'; el('facts').append(dt, dd); }
+const say = text => { el('feedback').textContent = text; };
+if (canRetry) {
+  el('recovery-actions').hidden = false;
+  el('retry').onclick = () => say(handoff ? 'Mock: Retry handed off to the desktop launcher. No process was started.' : 'Mock: retry requested. No process was started.');
+} else {
+  el('recovery-actions').remove();
+}
+el('copy').onclick = async () => { const text = [cause, ...facts.map(([key, value]) => key + ': ' + pathText(value))].join('\n'); try { await navigator.clipboard.writeText(text); say('Details copied.'); } catch { say('Clipboard unavailable. Select the startup details to copy them.'); } };
+const dialog = document.querySelector('dialog');
+if (id === 'locked') { el('end').hidden = false; el('end').onclick = () => { dialog.returnValue = ''; dialog.showModal(); }; }
+dialog.onclose = () => { el('end').focus(); if (dialog.returnValue === 'end') say('Mock: confirmed. No process was ended.'); };
+document.documentElement.dataset.ready = 'true';
+</script></html>
