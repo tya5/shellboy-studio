@@ -39,13 +39,14 @@ export interface OwnerResponse {
 export const STARTUP_STAGES = ["configuration", "owner_lock", "database", "database_pragmas", "database_migration", "database_validate", "database_foreign_keys", "database_quick_check", "interrupted_work", "control", "endpoint", "closing"] as const;
 export type StartupStage = typeof STARTUP_STAGES[number];
 const launcherPhases = ["starting", "running", "stopping", "stopped", "exited", "failed", "external"] as const;
+const launcherFailures = ["owner_failure", "protocol_mismatch", "exited_before_ready", "configuration"] as const;
 export interface LauncherState {
   phase: typeof launcherPhases[number];
   instance_id: string | null;
   ready_at_ms: number | null;
   automatic_restart_available: boolean;
   restarted_after: string | null;
-  failure: { kind: "owner_failure" | "protocol_mismatch"; message: string } | null;
+  failure: { kind: typeof launcherFailures[number]; message: string } | null;
 }
 export type LauncherAction = "start" | "stop" | "restart" | "exit";
 
@@ -153,7 +154,7 @@ export function parseServerFrame(text: string): ParsedFrame {
         || ![state.instance_id, state.restarted_after].every(x => x === null || typeof x === "string")
         || !(state.ready_at_ms === null || Number.isSafeInteger(state.ready_at_ms))
         || !(state.failure === null || (isObject(state.failure)
-          && (state.failure.kind === "owner_failure" || state.failure.kind === "protocol_mismatch")
+          && launcherFailures.some(kind => isObject(state.failure) && kind === state.failure.kind)
           && typeof state.failure.message === "string"))
         || typeof state.automatic_restart_available !== "boolean") return bad("bad fields");
       return { ok: true, frame: v as unknown as ServerFrame };

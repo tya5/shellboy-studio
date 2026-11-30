@@ -97,18 +97,39 @@ fn owner_problem(data_dir: &std::path::Path, error: &shellboy::protocol::ApiErro
     format!("shellboy-studio: {} {next}{hint}", error.message)
 }
 
-#[tokio::main]
-async fn main() -> ExitCode {
-    match entry().await {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(message) => {
-            shellboy_studio::diagnostics::line(&format!("shellboy-studio: {message}"));
-            ExitCode::FAILURE
+struct EntryFailure {
+    detail: String,
+    code: u8,
+}
+
+impl From<String> for EntryFailure {
+    fn from(detail: String) -> Self {
+        Self { detail, code: 1 }
+    }
+}
+
+#[cfg(any(target_os = "macos", windows))]
+impl From<shellboy_studio::launcher::startup_report::Failure> for EntryFailure {
+    fn from(failure: shellboy_studio::launcher::startup_report::Failure) -> Self {
+        Self {
+            detail: failure.detail,
+            code: failure.cause.child_exit_code(),
         }
     }
 }
 
-async fn entry() -> Result<(), String> {
+#[tokio::main]
+async fn main() -> ExitCode {
+    match entry().await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(failure) => {
+            shellboy_studio::diagnostics::line(&format!("shellboy-studio: {}", failure.detail));
+            ExitCode::from(failure.code)
+        }
+    }
+}
+
+async fn entry() -> Result<(), EntryFailure> {
     #[cfg(target_os = "macos")]
     {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -122,70 +143,90 @@ async fn entry() -> Result<(), String> {
                         .is_some_and(|ext| ext == "app")
             });
         // Finder adds -psn_; only the desktop options select the launcher over the CLI.
-        let desktop = bundled
-            .then(|| {
-                shellboy_studio::launcher::desktop::PathArgs::from_args(
-                    std::env::args_os()
-                        .skip(1)
-                        .filter(|a| !a.to_string_lossy().starts_with("-psn_")),
-                )
-                .ok()
-            })
-            .flatten();
-        if let Some(paths) = desktop {
-            let result = match default_config_dir() {
-                Ok(dir) => shellboy_studio::launcher::desktop::open_or_start(&dir, paths).await,
-                Err(error) => Err(error),
-            };
-            if result.is_err() {
-                shellboy_studio::launcher::desktop::show_macos_startup_error().await;
+        if bundled {
+            let args = std::env::args_os()
+                .skip(1)
+                .filter(|a| !a.to_string_lossy().starts_with("-psn_"))
+                .collect::<Vec<_>>();
+            if args.first().is_some_and(|arg| arg == "bundle-server") {
+                return bundle_server_entry(args.into_iter().skip(1)).await;
             }
-            return result;
+            if shellboy_studio::launcher::desktop::PathArgs::from_args(args.iter().cloned())
+                .is_err()
+                && let Ok(cli) = Args::try_parse()
+            {
+                return run(cli).await.map_err(Into::into);
+            }
+            return desktop_open(args).await.map_err(Into::into);
         }
     }
     #[cfg(windows)]
     if env!("CARGO_BIN_NAME") == "shellboy-studio-desktop" {
-        // This dedicated Explorer entry point never inherits the CLI's no-auth option.
-        use shellboy_studio::launcher::desktop::PathArgs;
         let args = std::env::args_os().skip(1).collect::<Vec<_>>();
         if args.first().is_some_and(|arg| arg == "bundle-server") {
-            return run_bundle_server(PathArgs::from_args(args.into_iter().skip(1))?).await;
+            return bundle_server_entry(args.into_iter().skip(1)).await;
         }
-        let dir = default_config_dir();
-        let result = match (&dir, PathArgs::from_args(args)) {
-            (Ok(dir), Ok(paths)) => {
-                shellboy_studio::launcher::desktop::open_or_start(dir, paths).await
-            }
-            (Err(error), _) => Err(error.clone()),
-            (_, Err(error)) => Err(error),
-        };
-        if let Err(error) = &result {
-            shellboy_studio::launcher::windows::show_error(error, dir.as_deref().ok());
-        }
-        return result;
+        return desktop_open(args).await.map_err(Into::into);
     }
-    run(Args::parse()).await
+    run(Args::parse()).await.map_err(Into::into)
+}
+
+#[cfg(any(target_os = "macos", windows))]
+async fn desktop_open(args: Vec<std::ffi::OsString>) -> Result<(), String> {
+    use shellboy_studio::launcher::{
+        desktop::{self, PathArgs},
+        startup_report::{Cause, Failure},
+    };
+    let dir = default_config_dir();
+    let outcome = match (&dir, PathArgs::from_args(args)) {
+        (Ok(dir), Ok(paths)) => desktop::open_or_start(dir, paths).await,
+        (Err(error), _) => Err(Failure::new(Cause::Settings, error.clone())),
+        (_, Err(error)) => Err(Failure::new(Cause::Settings, error)),
+    };
+    if let Err(failure) = outcome {
+        desktop::show_startup_report(&failure, dir.as_deref().ok()).await;
+        return Err(failure.detail);
+    }
+    Ok(())
+}
+
+#[cfg(any(target_os = "macos", windows))]
+async fn bundle_server_entry(
+    args: impl IntoIterator<Item = std::ffi::OsString>,
+) -> Result<(), EntryFailure> {
+    use shellboy_studio::launcher::{
+        desktop::PathArgs,
+        startup_report::{Cause, Failure},
+    };
+    let paths = PathArgs::from_args(args).map_err(|e| Failure::new(Cause::Settings, e))?;
+    run_bundle_server(paths).await.map_err(Into::into)
 }
 
 #[cfg(any(target_os = "macos", windows))]
 async fn run_bundle_server(
     paths: shellboy_studio::launcher::desktop::PathArgs,
-) -> Result<(), String> {
+) -> Result<(), shellboy_studio::launcher::startup_report::Failure> {
     use shellboy_studio::launcher::desktop::{CorePaths, Launch};
-    let config_dir = default_config_dir()?;
+    use shellboy_studio::launcher::startup_report::{Cause, Failure};
+    let config_dir = default_config_dir().map_err(|e| Failure::new(Cause::Settings, e))?;
     // Another server runs: leave its log alone.
-    if !shellboy_studio::launcher::desktop::hold_running(&config_dir)? {
+    if !shellboy_studio::launcher::desktop::hold_running(&config_dir)
+        .map_err(|e| Failure::new(Cause::Storage, e))?
+    {
         return Ok(());
     }
     // From here this server's own lines and panics go to its capped studio.log.
-    shellboy_studio::launcher::desktop::studio_log(&config_dir)?;
-    let paths = CorePaths::resolved(paths)?;
-    let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
+    shellboy_studio::launcher::desktop::studio_log(&config_dir)
+        .map_err(|e| Failure::new(Cause::Storage, e))?;
+    let paths = CorePaths::resolved(paths).map_err(|e| Failure::new(Cause::Settings, e))?;
+    let cwd = std::env::current_dir().map_err(|e| Failure::new(Cause::Settings, e.to_string()))?;
     let mut launch = Launch::prepare(&config_dir, &cwd, paths).await?;
     // The launcher opens the token URL separately; this child's diagnostics are in studio.log.
     let listener = launch.listener.take().expect("prepared listener");
     let config = ServerConfig {
-        listen: listener.local_addr().map_err(|e| e.to_string())?,
+        listen: listener
+            .local_addr()
+            .map_err(|e| Failure::new(Cause::Port, e.to_string()))?,
         extra_hosts: Vec::new(),
         data_dir: launch.data_dir.clone(),
         config_dir,
@@ -201,8 +242,12 @@ async fn run_bundle_server(
     let signals = cancel_on_signal(cancel.clone());
     let installed = install_guides(&state.config.data_dir);
     let recipes = launch.bundled_recipes();
-    let initial_owner = launch.start_initial().await;
+    let (initial, initial_owner) =
+        tokio::sync::oneshot::channel::<Option<tokio::sync::watch::Receiver<Option<String>>>>();
     let setup = async {
+        let Ok(initial_owner) = initial_owner.await else {
+            return;
+        };
         if let Some(mut ready) = initial_owner {
             tokio::select! {
                 _ = cancel.cancelled() => return,
@@ -238,11 +283,18 @@ async fn run_bundle_server(
             PollConfig::default(),
             cancel.clone()
         ),
-        launch.supervise(cancel.clone()),
+        async {
+            let owner = tokio::select! {
+                _ = cancel.cancelled() => return,
+                owner = launch.start_initial() => owner,
+            };
+            let _ = initial.send(owner);
+            launch.supervise(cancel.clone()).await;
+        },
         setup,
     );
     signals.abort();
-    result.map_err(|e| e.to_string())
+    result.map_err(|e| Failure::new(Cause::Server, e.to_string()))
 }
 
 fn bridge_state(
@@ -311,7 +363,9 @@ fn cancel_on_signal(cancel: CancellationToken) -> tokio::task::JoinHandle<()> {
 async fn run(args: Args) -> Result<(), String> {
     match args.command {
         #[cfg(target_os = "macos")]
-        Some(CliCommand::BundleServer(paths)) => return run_bundle_server(paths).await,
+        Some(CliCommand::BundleServer(paths)) => {
+            return run_bundle_server(paths).await.map_err(|e| e.detail);
+        }
         Some(CliCommand::Guide { guide }) => {
             print!(
                 "{}",

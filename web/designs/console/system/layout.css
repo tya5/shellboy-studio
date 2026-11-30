@@ -268,3 +268,6 @@ html:has(dialog:modal){overflow:hidden}
 
 .rolling-overview{display:grid;min-inline-size:0;gap:var(--space-12)}
 .rolling-stepper{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:var(--space-8);text-align:center}
+
+.startup-troubleshooting{align-self:start;width:100%;max-width:80ch;overflow:auto;padding:var(--space-24);display:grid;gap:var(--space-24)}
+.startup-troubleshooting dd{overflow-wrap:anywhere;white-space:pre-wrap}

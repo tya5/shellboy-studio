@@ -42,13 +42,18 @@ pub struct State {
 pub enum Failure {
     OwnerFailure(String),
     ProtocolMismatch(String),
+    ExitedBeforeReady(String),
+    Configuration(String),
 }
 
 #[cfg(any(test, target_os = "macos", windows))]
 impl Failure {
     fn message(&self) -> &str {
         match self {
-            Self::OwnerFailure(message) | Self::ProtocolMismatch(message) => message,
+            Self::OwnerFailure(message)
+            | Self::ProtocolMismatch(message)
+            | Self::ExitedBeforeReady(message)
+            | Self::Configuration(message) => message,
         }
     }
 }
@@ -73,6 +78,9 @@ pub struct Control {
     pub state: watch::Receiver<State>,
     pub marker: String,
 }
+
+#[cfg(any(test, target_os = "macos", windows))]
+pub mod startup_report;
 
 #[cfg(any(target_os = "macos", windows))]
 pub mod desktop;
