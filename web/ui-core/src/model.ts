@@ -647,7 +647,7 @@ export class AppModel {
     this.disposers.push(effect(() => {
       if (!this.longReader.value) this.retainToolState(this.conversation.value);
     }));
-    // The period owner receives hints independently of the active Analytics section.
+    // Open Analytics reads from the route and period, not owner list hints.
     this.disposers.push(effect(() => {
       const route = this.route.value;
       if (route.view !== "branches") this.branches.leave();
@@ -657,9 +657,8 @@ export class AppModel {
       }
       const owner = this.data.owner.value;
       const connected = this.connection.value === "connected" && owner.state === "connected";
-      const hint = this.data.listHint.value;
       batch(() => {
-        if (connected) this.insights.observePeriodOwner(owner, hint);
+        if (connected) this.insights.observePeriodOwner(owner);
         const section = connected && route.view === "analytics" ? analyticsSection(route) : undefined;
         this.insights.activate(section, route.threadId);
         if (section) this.insights.ensureAnalytics(section);
