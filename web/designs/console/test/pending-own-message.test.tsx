@@ -651,6 +651,14 @@ it.each(['deferred', 'partial'] as const)('keeps saved answer visible through a 
   expect(host.textContent).not.toContain('FULL_BODY');
   expect(host.textContent).not.toContain(f.model.t.peek()('convo.live'));
   expect(handle.handoff.peek()[0]).toMatchObject({ attemptId: attempt, status: 'saved' });
+  const limitText = (host: HTMLElement) => [...host.querySelectorAll('[role="status"]')].filter(node => node.textContent?.includes('4096'));
+  expect(limitText(host)).toHaveLength(0);
+  const saved = () => [...host.querySelectorAll('[role="status"]')].filter(node => node.textContent?.trim() === f.model.t.peek()('convo.replySaved'));
+  expect(saved()).toHaveLength(1);
+  const sendEnd = () => f.t.push({t:'attempt_end',thread_id:'t',attempt_id:attempt,outcome:'adopted',seq:1,output_limit:{stop:true,sent_max_tokens:4096,source:'connection',connection:'fixture'}});
+  await act(async()=>{sendEnd();await flush(8);});
+  expect(limitText(host)).toHaveLength(1);
+  expect(saved()).toHaveLength(1);
   const automatic=f.t.calls('history.read').map(call=>requestedHistoryNode(call));
   expect(automatic).not.toContain('saved-assistant');
   const olderRow=host.querySelector('[data-node="saved-assistant"]');
@@ -664,6 +672,8 @@ it.each(['deferred', 'partial'] as const)('keeps saved answer visible through a 
   expect(host.textContent).not.toContain('live preview');
   expect(host.textContent).not.toContain(f.model.t.peek()('convo.live'));
   expect(handle.handoff.peek()).toEqual([]);
+  expect(limitText(host)).toHaveLength(1);
+  expect(saved()).toHaveLength(1);
  }finally{render(null,host);host.remove();f.data.stop()}
 });
 
@@ -757,7 +767,7 @@ it("mounted click joins the held old cursor read", async () => {
 
 
 
-async function witnessOwnSendPublication(scenario: 'streaming' | 'two sends' | 'held' | 'multi-item' | 'partial cut' | 'deferred') {
+async function witnessOwnSendPublication(scenario: 'streaming' | 'two sends' | 'held' | 'multi-item' | 'partial cut' | 'deferred' | 'deferred switch') {
  const operationIds = new Map<string,string>();
  const saved = (id: string, ordinal: number, attempt?: ReturnType<typeof canonicalAttemptId>): HistoryItem => ({ node_id: id,
   kind: attempt ? 'assistant_response' : 'user', selection: {ordinal},
@@ -771,7 +781,7 @@ async function witnessOwnSendPublication(scenario: 'streaming' | 'two sends' | '
  const r0 = canonicalAttemptId(71), r1 = canonicalAttemptId(72);
  const live = (attempt_id: string, text: string) => f.t.push({t:'live', thread_id:'lead', attempt_id, input_through_node_id: attempt_id === r0 ? 'H' : 'P', gap:false, deltas:[{offset:0, reasoning:false, text}]});
  const rows = () => [...host.querySelectorAll('.conversation-items > .conversation-row')];
- const order = () => rows().map(row => row.querySelector('.message-markdown')?.textContent?.trim());
+ const order = () => [...host.querySelectorAll('.conversation-items .message-markdown')].flatMap(node => { const text = node.textContent?.trim(); return text ? [text] : []; });
  const pendingRow = (id: string) => rows().find(row => row.querySelector('[data-pending-own-message]') && row.querySelector('.message-markdown')?.textContent?.trim() === id);
  const send = async (id: string, held = false) => {
   let promise!: Promise<boolean>;
@@ -786,39 +796,38 @@ async function witnessOwnSendPublication(scenario: 'streaming' | 'two sends' | '
   });
   const acknowledged = pendingRow(id);
   expect(acknowledged?.textContent).toContain('送信待ち');
-  expect(acknowledged).not.toBe(provisional);
-  return acknowledged;
+
+ };
+ const update = async () => {
+  f.db.historyRevisions.lead!++;
+  await act(async () => { f.t.push({t:'changed', config_changed:false, thread_ids:['lead'], list:false}); await settle(f.t,f.db); await flush(16); });
  };
  const adopt = async (...savedRows: HistoryItem[]) => {
-  history.push(...savedRows); f.db.history.lead = [...history]; f.db.historyRevisions.lead!++;
-  await act(async () => { f.t.push({t:'changed', config_changed: false,thread_ids:['lead'],list:false}); await settle(f.t,f.db); await flush(16); });
+  history.push(...savedRows); f.db.history.lead = [...history]; await update();
   expect(f.model.longReader.peek()!.acceptedView.peek().rows).toEqual(expect.arrayContaining(savedRows.map(row => expect.objectContaining({node_id:row.node_id}))));
  };
  try {
   await act(async () => { render(<App context={context}/>,host); await settle(f.t,f.db); });
   const streaming = scenario === 'streaming' || scenario === 'partial cut';
   if (streaming) await act(async () => { live(r0,'R0'); await flush(); expect(scheduled.length).toBeGreaterThan(0); });
-  const pRow = await send('P', scenario === 'held');
+  await send('P', scenario === 'held');
   if (streaming) await act(async () => {
    expect(f.model.handle.peek()!.handoff.peek()).toEqual([]);
    live(r1,'R1'); await flush(); scheduled.splice(0).forEach(publish => publish());
   });
-  const qRow = scenario === 'two sends' ? await send('Q') : undefined;
-  const expected = streaming ? ['H','R0','P','R1'] : scenario === 'two sends' ? ['H','P','Q'] : ['H','P'];
+  if (scenario === 'two sends' || scenario === 'deferred switch') await send('Q');
+  const expected = streaming ? ['H','R0','P','R1'] : (scenario === 'two sends' || scenario === 'deferred switch') ? ['H','P','Q'] : ['H','P'];
   expect(order()).toEqual(expected);
   const pIndex = expected.indexOf('P');
-  expect(rows()[pIndex]).toBe(pRow);
   if (scenario === 'partial cut') {
    await adopt(saved('P',1));
    expect(order()).toEqual(['H','R0','P','R1']);
-   expect(rows()[2]).toBe(pRow);
    expect(f.model.handle.peek()!.handoff.peek().map(record => record.attemptId)).toEqual([r0,r1]);
    await act(async () => {
     f.t.push({t:'attempt_end',thread_id:'lead',attempt_id:r0,outcome:'not_adopted',seq:12});
     live(r0,'R0'); await flush(); scheduled.splice(0).forEach(publish => publish());
    });
    expect(order()).toEqual(['H','P','R1']);
-   expect(rows()[1]).toBe(pRow);
    return;
   }
   if (streaming) {
@@ -826,35 +835,63 @@ async function witnessOwnSendPublication(scenario: 'streaming' | 'two sends' | '
    expect(order()).toEqual(expected);
   }
   const p = saved('P', streaming ? 2 : 1);
+  if (scenario === 'deferred switch') {
+   const q = saved('Q', 3);
+   const laterP = saved('P', 2);
+   const deferred = (node: HistoryItem): HistoryItem => ({ ...node, items: null, items_unavailable_reason:'response_budget' });
+   await adopt(saved('Z', 1), deferred(laterP), deferred(q));
+   expect(order()).toEqual(['H','Z','P','Q']);
+   expect(host.textContent).not.toContain('送信待ち');
+   f.db.threads.other = summary('other');
+   f.db.details.other = details('other');
+   await act(async () => { f.model.openThread('other'); await settle(f.t,f.db); });
+   expect(order()).not.toContain('P');
+   expect(order()).not.toContain('Q');
+   await act(async () => { f.model.openThread('lead'); await settle(f.t,f.db); });
+   expect(order()).toEqual(['H','Z','P','Q']);
+   const full = (node: HistoryItem, text: string): HistoryItem => ({ ...node, items: [{kind:'text', item_identity:`${node.node_id}-full`, text, text_complete:true}] });
+   f.db.history.lead = [history[0]!, history[1]!, full(laterP,'Full P'), deferred(q)];
+   await update();
+   expect(order()).toEqual(['H','Z','Full P','Q']);
+   f.db.history.lead = [history[0]!, history[1]!, full(laterP,'Full P'), full(q,'Full Q')];
+   await update();
+   expect(order()).toEqual(['H','Z','Full P','Full Q']);
+   expect(pendingRow('P')).toBeUndefined();
+   expect(pendingRow('Q')).toBeUndefined();
+   return;
+  }
   if (scenario === 'deferred') {
    await adopt({...p, items:null, items_unavailable_reason:'response_budget', excerpt:'P deferred'});
+   expect(order()).toEqual(['H','P']);
+   expect(host.textContent).not.toContain('送信待ち');
+   f.db.history.lead = [history[0]!, {...p, items:[p.items![0]!, {kind:'text', item_identity:'partial', text:'incomplete', text_complete:false}]}];
+   await update();
+   expect(order()).toEqual(['H','P']);
+   expect(host.textContent).not.toContain('incomplete');
+   f.db.history.lead = [history[0]!, {...p, items:[{kind:'text', item_identity:'p-full', text:'Full P', text_complete:true}]}];
+   await update();
+   expect(order()).toEqual(['H','Full P']);
    expect(pendingRow('P')).toBeUndefined();
-   expect(f.model.acceptedOwnMessages.peek()).toEqual([]);
-   expect(pRow?.isConnected).toBe(false);
    return;
   }
   if (scenario === 'multi-item') p.items = [...p.items!, {kind:'text', item_identity:JSON.stringify(['P','/content/1']), text:'extra', text_complete:true}];
   await adopt(...(streaming ? [saved('R0',1,r0), p] : [p]));
   expect(order()).toEqual(scenario === 'multi-item' ? [...expected, 'extra'] : expected);
   expect(rows()[pIndex]!.getAttribute('data-node')).toBe('P');
-  expect(rows()[pIndex]!.getAttribute('data-item-key')).toBe(JSON.stringify(['P', JSON.stringify(['P','/content/0'])]));
-  expect(rows()[pIndex]).toBe(pRow);
-  expect(f.model.longReader.peek()!.acceptedView.peek().displayPlan?.localRegion.retire).toEqual([]);
   if (scenario === 'two sends') {
    await adopt(saved('Q',2));
    expect(order()).toEqual(expected);
    expect(rows()[2]!.getAttribute('data-node')).toBe('Q');
-   expect(rows()[2]).toBe(qRow);
   } else {
    await adopt(saved('Z', history.length));
   }
-  expect(rows()[pIndex]).toBe(pRow);
   expect(f.model.acceptedOwnMessages.peek()).toEqual([]);
  } finally { render(null,host);host.remove();f.model.dispose();f.data.stop(); }
 }
 
-it.each(['streaming', 'two sends', 'held', 'multi-item'] as const)('keeps the acknowledged DOM row through mounted publications: %s', witnessOwnSendPublication);
-it('retires a deferred saved send without promising DOM continuity', () => witnessOwnSendPublication('deferred'));
+it.each(['streaming', 'two sends', 'held', 'multi-item'] as const)('keeps visible send order through mounted publications: %s', witnessOwnSendPublication);
+it('keeps retained text through deferred and mixed partial bodies until full replacement', () => witnessOwnSendPublication('deferred'));
+it('keeps two deferred sends through a Thread switch and places full bodies independently', () => witnessOwnSendPublication('deferred switch'));
 it('Studio #61: a delayed exact terminal removes only the fenced attempt after the saved send', () => witnessOwnSendPublication('partial cut'));
 
 

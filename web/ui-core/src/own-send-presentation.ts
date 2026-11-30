@@ -49,13 +49,18 @@ function placementIndex(rows: readonly HistoryItem[], projection?: SavedItemProj
   return result;
 }
 
+export function hasCompleteSavedText(row: HistoryItem): boolean {
+  return !!row.items?.some(item => item.kind === "text" && item.text !== "")
+    && row.items.every(item => item.kind !== "unavailable" && (item.kind !== "text" || item.text_complete === true));
+}
+
 export function ownSendPresentation(scope: string, cohort: readonly PendingOwnMessage[], rows: readonly HistoryItem[], live: readonly OwnSendTailRow[], projection?: SavedItemProjection): OwnSendLocalRegion {
   const { positions, last, afterByPosition } = placementIndex(rows, projection);
   const saved = new Map(rows.filter(row => row.kind === "user").map(row => [row.node_id, row]));
   const slots = new Set(projection?.items.flatMap(({ source }) => source.kind === "user" || source.kind === "unavailable" ? [source.nodeId] : []));
   const complete = new Set(projection?.items.flatMap(({ source }) => source.kind === "user" && source.textComplete === true && source.text !== "" ? [source.nodeId] : []));
   const matched = (row: PendingOwnMessage) => row.phase === "saved" && saved.has(row.messageId);
-  const retire = cohort.filter(row => matched(row) && complete.has(row.messageId));
+  const retire = cohort.filter(row => matched(row) && complete.has(row.messageId) && hasCompleteSavedText(saved.get(row.messageId)!));
   const localRows = cohort.filter(row => !matched(row) || !slots.has(row.messageId));
   const placed = live.flatMap(row => {
     if (row.kind !== "live") return [];

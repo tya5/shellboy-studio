@@ -84,7 +84,7 @@ export class Handoff {
 
   private held: Held[] = [];
   private readonly payloads: RetainedMap<symbol, true>;
-  private readonly terminal: RetainedMap<string, true>;
+  private readonly terminal: RetainedMap<string, { outcome: "adopted" | "not_adopted"; outputLimit?: AttemptOutputLimit }>;
   private retiring: Held[] = [];
   private readonly savedListeners = new Set<(attemptId: string) => void>();
   private terminalBlocked = false;
@@ -171,17 +171,34 @@ export class Handoff {
     return () => { this.savedListeners.delete(listener); };
   }
 
+  outputLimitFor(attemptId: string): AttemptOutputLimit | undefined {
+    return this.terminal.get(attemptId)?.outputLimit;
+  }
+
   /** State retires here; a saved body can remain for the display to swap in place. */
   end(attemptId: string, outcome: "adopted" | "not_adopted", outputLimit?: AttemptOutputLimit | null): void {
-    if (this.terminal.peek(attemptId)) return;
+    const prior = this.terminal.peek(attemptId);
+    const notice = outcome === "adopted" && outputLimit?.stop ? outputLimit : undefined;
     batch(() => {
-      if (!this.terminalBlocked && this.terminal.set(attemptId, true, 64 + retainedStringBytes(attemptId))) {
+      if (prior) {
+        if (prior.outcome !== "adopted" || !notice || prior.outputLimit) return;
+        if (!this.terminal.set(attemptId, { ...prior, outputLimit: notice }, 144 + retainedStringBytes(attemptId) + retainedStringBytes(notice.connection))) return;
+      } else if (!this.terminalBlocked && this.terminal.set(attemptId, { outcome, outputLimit: notice },
+        64 + retainedStringBytes(attemptId) + (notice ? 80 + retainedStringBytes(notice.connection) : 0))) {
         this.terminal.pin(attemptId);
       } else if (!this.terminalBlocked) {
         // Without dedup evidence, accepting a later preview could resurrect this attempt.
         this.terminalBlocked = true;
         this.overflowSig.value = true;
         this.advanceEpoch();
+      }
+      if (prior) {
+        for (const held of [...this.held, ...this.retiring]) {
+          if (held.attemptId === attemptId) this.updateRecord(held, { ...held.record, outputLimit: notice });
+        }
+        if (this.replacing) this.sig.value = this.sig.peek().map(record => this.retiring.find(h => h.attemptId === record.attemptId)?.record ?? record);
+        this.publish();
+        return;
       }
       if (this.active === attemptId) this.active = undefined;
       if (outcome === "not_adopted") {

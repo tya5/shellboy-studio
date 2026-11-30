@@ -2,7 +2,6 @@ import { useContext, useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import { conversationViewport } from "./conversationViewport";
 import { ViewportGeometry } from "./viewportGeometry";
 import { Fragment, type ComponentChildren, type RefCallback } from 'preact';
-import { canonicalSavedItemKey } from "../../../ui-core/src/conversation-items";
 import type { PendingOwnMessage } from '../../../ui-core/src/model';
 import type { PositionedOwnSendRow } from '../../../ui-core/src/own-send-presentation';
 
@@ -57,8 +56,7 @@ interface Props {
 
 function localKey(tail: PositionedOwnSendRow): string {
   if (tail.kind === "live") return tail.item.key;
-  const id = tail.row.messageId;
-  return id === undefined ? `own:${tail.row.operationId}` : canonicalSavedItemKey(id, JSON.stringify([id, "/content/0"]));
+  return `own:${tail.row.operationId}`;
 }
 
 /** Projection owns classification and membership; presentation only follows its sequence. */

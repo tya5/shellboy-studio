@@ -1,3 +1,4 @@
+import { hasCompleteSavedText } from "../../../ui-core/src/own-send-presentation";
 import { hasRenderableSavedAnswer } from "../../../ui-core/src/conversation-input";
 import { readWorkSummaryEdges, workSummaryCounts, workSummaryEdges, type WorkSummaryCounts } from "../../../ui-core/src/work-summary-counts";
 import { HistoryBodies } from "../../../ui-core/src/history-bodies";
@@ -281,7 +282,7 @@ export function SavedConversationItems({ model, projection: suppliedProjection, 
       if (sharedNode && snapshot && (item.source.kind === "text" || item.source.kind === "unavailable" || item.source.kind === "user" || item.source.kind === "ordinaryEmpty")) {
         const attempt = sharedNode.provenance?.attempt_id;
         const answer = sharedNode.kind === "assistant_response" && attempt && !hasRenderableSavedAnswer(sharedNode) ? savedAnswers.get(attempt) : undefined;
-        const send = sharedNode.kind === "user" && (item.source.kind !== "user" || item.source.textComplete !== true) ? savedSends.get(sharedNode.node_id) : undefined;
+        const send = sharedNode.kind === "user" && !hasCompleteSavedText(sharedNode) ? savedSends.get(sharedNode.node_id) : undefined;
         if (answer || send) return bodySlots.get(sharedNode.node_id!) === item.key
           ? <BodyReadMessage model={model} node={sharedNode} displayText={displayText} retained={answer ?? send}
               snapshot={snapshot} openThreadSettings={openThreadSettings} /> : null;
@@ -301,9 +302,11 @@ export function SavedConversationItems({ model, projection: suppliedProjection, 
         const nodeAuthoritative = allProseNode(node);
         const firstProseItem = node.items?.find(item => item.kind === "text")?.item_identity;
         const body = nodeAuthoritative ? model.bodyState(node.node_id!) : undefined;
-        if (nodeAuthoritative && body?.text !== undefined && item.source.kind === "text" && item.source.itemIdentity !== firstProseItem) return null;
+        if (nodeAuthoritative && body?.text !== undefined && (item.source.kind === "text" || item.source.kind === "user") && item.source.itemIdentity !== firstProseItem) return null;
         const speaker = speakerOf(node);
-        const savedLimit = item.source.kind === "text" ? outputLimitNoticeFacts(undefined, workDisplayMetadata(item)?.outputLimit) : undefined;
+        const attempt = node.provenance?.attempt_id;
+        const terminalLimit = attempt && bodySlots.get(node.node_id!) === item.key ? handle?.provisional.outputLimitFor(attempt) : undefined;
+        const savedLimit = item.source.kind === "text" ? outputLimitNoticeFacts(terminalLimit, workDisplayMetadata(item)?.outputLimit) : undefined;
         return <><ProjectedMessage model={model} relationship={messageRelationship(node.provenance?.message,node.node_id)} authorizedText={displayText ?? ""} bodyPartial={item.source.kind === "text" && item.source.textComplete === false} bodyUnavailable={!nodeAuthoritative && item.source.kind === "text" && item.source.textComplete === false} nodeAuthoritative={nodeAuthoritative} row={{ type: "message", id: node.node_id!, itemIdentity: nodeAuthoritative ? undefined : item.source.kind === "text" ? item.source.itemIdentity : undefined, speaker, text: displayText ?? "", truncated: false, at: node.provenance?.created_at }} />{savedLimit ? <OutputLimitNotice model={model} fact={savedLimit} openThreadSettings={openThreadSettings} /> : null}{(item.source.kind === "text" || item.source.kind === "user" || item.source.kind === "summary") && (displayEntry?.body.kind === "preview" || displayEntry?.body.kind === "typed-partial") && body?.text === undefined ? <div class="caption muted" data-item-partial="">{t("history.partialMessage")}</div> : null}</>;
       }
       if (item.source.kind === "tool") {
@@ -619,13 +622,14 @@ function BodyReadMessage({model,node,displayText,retained,snapshot,openThreadSet
   const itemIdentity = nodeAuthoritative ? undefined : node.items?.find(item => item.kind === "text")?.item_identity;
   const body = useDisplayedBody(model, node.node_id!, itemIdentity);
   const handle = model.handle.value, reader = model.longReader.value;
-  const placed = body?.text !== undefined && !body.loading && body.error === undefined && body.continuation === undefined;
+  const placed = !!body?.text && !body.loading && body.error === undefined && body.continuation === undefined;
   useLayoutEffect(() => {
     if (!retained || !placed || !snapshot || !reader?.acceptedView.isCurrent(snapshot) || model.handle.peek() !== handle) return;
     if ("attemptId" in retained) handle?.releasePlacedHandoff(retained.attemptId);
     else handle?.provisional.placeOwn(retained, node.node_id!);
   }, [retained, placed, snapshot, reader, handle, node, model]);
-  const limit = outputLimitNoticeFacts(retained && "attemptId" in retained ? retained.outputLimit : undefined, node.provenance?.output_limit);
+  const attempt = node.provenance?.attempt_id;
+  const limit = outputLimitNoticeFacts(attempt ? handle?.provisional.outputLimitFor(attempt) : undefined, node.provenance?.output_limit);
   const t = model.t.value;
   const at = useClockText(model.localDate, date => formatClock(node.provenance?.created_at, false, date, model.lang.value), [node.provenance?.created_at, model.lang.value]);
   const speaker = speakerOf(node);
