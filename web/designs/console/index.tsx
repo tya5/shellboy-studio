@@ -11,6 +11,6 @@ import "./system/layout.css";
 
 export const mount: DesignModule["mount"] = (target, context: DesignContext) => {
   const element = target as HTMLElement;
-  render(<App context={context} />, element);
+  render(<App context={context} selectionMockVariant={(context as DesignContext & { selectionMockVariant?: "A" | "B" | "C" }).selectionMockVariant} />, element);
   return () => render(null, element);
 };
