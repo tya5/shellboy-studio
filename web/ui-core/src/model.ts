@@ -839,7 +839,7 @@ export class AppModel {
     if (!active || !deleted.has(active)) return;
     const fallback = this.rows.peek().find(row => !deleted.has(row.summary.thread_id))?.summary.thread_id;
     this.lastThread.value = fallback;
-    if (route.threadId === active || route.view === "conversation") {
+    if (route.view === "conversation" || (route.view === "branches" && route.threadId === active)) {
       this.navigate(fallback ? { view: "conversation", threadId: fallback } : { view: "conversation" });
     }
   }

@@ -7,6 +7,15 @@ import { fixtureModel, fixturePendingAdapter } from "./fixture";
 import { canonicalAttemptId } from "../../data/test/work-fixture";
 
 describe("AppModel over the fake transport", () => {
+  it("keeps Analytics Compaction open when its reader Thread is deleted", async () => {
+    const { model, data } = await fixtureModel({ route: "analytics", section: "compaction", threadId: "lead" });
+    try {
+      expect(model.selectedId.value).toBe("lead");
+      model.onThreadSetDeleted(["lead"]);
+      expect(model.route.value).toEqual({ view: "analytics", section: "compaction", threadId: "lead" });
+    } finally { model.dispose(); data.stop(); }
+  });
+
   it("keeps cold-start and changed active Threads plus Inbox-only membership in Monitor rows and counts", async () => {
     const { model, data, t, db } = await fixtureModel({ route: "inbox", configure(owner) {
       owner.threads = { ...owner.threads, cold: summary("cold", { activity: "tools" }), changed: summary("changed", { activity: "idle" }), inbox: summary("inbox", { activity: "idle" }) };
