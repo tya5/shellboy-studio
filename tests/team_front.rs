@@ -317,12 +317,18 @@ async fn resolver_admits_then_refuses_the_same_signed_in_member() {
         let owner_task = backend(&owner, "Assigned owner", owner_cancel.clone());
         let listener = UnixListener::bind(&resolver).unwrap();
         let allow = json!({"backend":{"socket":owner,"uid":uid}}).to_string();
+        let oversized_allow = format!("{allow:4097}");
+        assert_eq!(oversized_allow.len(), 4097);
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&oversized_allow).unwrap(),
+            serde_json::from_str::<serde_json::Value>(&allow).unwrap(),
+        );
         let lookup = tokio::spawn(async move {
             for (name, reply) in [
                 ("alice", allow.clone()), ("alice", allow.clone()),
                 ("alice", r#"{"denied":true}"#.into()), ("bob", allow.clone()),
                 ("alice", format!("{}{{}}", allow)),
-                ("alice", " ".repeat(4097)),
+                ("alice", oversized_allow),
             ] {
                 let (mut peer, _) = listener.accept().await.unwrap();
                 let mut request = Vec::new();

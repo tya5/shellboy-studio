@@ -22,6 +22,7 @@ use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::UnixStream,
     sync::{Notify, OwnedSemaphorePermit, Semaphore},
+    time::{Instant, sleep_until},
 };
 use tokio_util::sync::CancellationToken;
 
@@ -201,7 +202,7 @@ enum Routing {
 }
 
 impl Routing {
-    async fn admit(&self, identity: &str) -> Result<Lease, Entry> {
+    async fn admit(&self, identity: &str, deadline: Option<Instant>) -> Result<Lease, Entry> {
         match self {
             Self::File(admission) => admission.lock().unwrap().admit(identity),
             Self::Resolver {
@@ -213,6 +214,7 @@ impl Routing {
                 let backend = tokio::select! {
                     biased;
                     _ = shutdown.cancelled() => return Err(Entry::ResolverUnavailable),
+                    _ = sleep_until(deadline.expect("resolver request has a deadline")) => return Err(Entry::ResolverUnavailable),
                     result = resolver.resolve(identity) => result?,
                 };
                 Ok((backend, shutdown.clone(), permit))
@@ -547,7 +549,11 @@ async fn handle(State(front): State<Arc<Front>>, request: Request<Body>) -> Resp
         )
             .into_response();
     }
-    let (socket, retired, permit) = match front.routing.admit(&identity).await {
+    // In resolver mode the readiness probe and forward spend the same budget
+    // as the lookup. File routing keeps its existing per-forward deadline.
+    let deadline = matches!(&front.routing, Routing::Resolver { .. })
+        .then(|| Instant::now() + LOCAL_SERVICE_DEADLINE);
+    let (socket, retired, permit) = match front.routing.admit(&identity, deadline).await {
         Ok(lease) => lease,
         Err(state) => return entry_state(entry, state, &identity, &front.config.gateway_url),
     };
@@ -563,6 +569,7 @@ async fn handle(State(front): State<Arc<Front>>, request: Request<Body>) -> Resp
             &front.identity,
             retired.clone(),
             permit.clone(),
+            deadline,
         )
         .await
         .ok()
@@ -576,7 +583,7 @@ async fn handle(State(front): State<Arc<Front>>, request: Request<Body>) -> Resp
             return entry_state(true, state, &identity, &front.config.gateway_url);
         }
     }
-    match forward(request, &socket, &front.identity, retired, permit).await {
+    match forward(request, &socket, &front.identity, retired, permit, deadline).await {
         Ok(mut response) => {
             response
                 .headers_mut()
@@ -640,6 +647,7 @@ async fn forward(
     identity: &HeaderName,
     retired: CancellationToken,
     permit: Arc<tokio::sync::OwnedSemaphorePermit>,
+    deadline: Option<Instant>,
 ) -> Result<Response, ()> {
     let ws = request.uri().path() == "/ws"
         && request
@@ -680,10 +688,12 @@ async fn forward(
         });
         send.send_request(request).await.map_err(|_| ())
     };
+    let until = deadline.unwrap_or_else(|| Instant::now() + LOCAL_SERVICE_DEADLINE);
     let mut response = tokio::select! {
         biased;
         _ = retired.cancelled() => return Err(()),
-        response = tokio::time::timeout(LOCAL_SERVICE_DEADLINE, connection) => response.map_err(|_| ())??,
+        _ = sleep_until(until) => return Err(()),
+        response = connection => response?,
     };
     let upgraded = response.status() == StatusCode::SWITCHING_PROTOCOLS;
     if upgraded {
@@ -746,6 +756,75 @@ fn strip(headers: &mut HeaderMap, websocket: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn incomplete_resolver_reply_expires_without_forwarding() {
+        use futures_util::FutureExt;
+        use tokio::net::UnixListener;
+
+        struct SocketDir(PathBuf);
+        impl Drop for SocketDir {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let path = std::env::temp_dir().canonicalize().unwrap().join(format!(
+            "s232-{}",
+            &uuid::Uuid::new_v4().simple().to_string()[..10]
+        ));
+        fs::create_dir(&path).unwrap();
+        let dir = SocketDir(path);
+        let resolver = dir.0.join("resolver");
+        let backend = dir.0.join("owner");
+        let lookup = UnixListener::bind(&resolver).unwrap();
+        let owner = UnixListener::bind(&backend).unwrap();
+        let uid = unsafe { libc::geteuid() };
+        let forwards = Arc::new(Semaphore::new(1));
+        let front = Arc::new(Front {
+            config: serde_json::from_value(serde_json::json!({
+                "listen_socket": dir.0.join("front"),
+                "public_host": "studio.example.test",
+                "gateway_url": "https://gateway.example.test/",
+                "trusted_proxy": { "uid": uid, "identity_header": "x-team-identity" }
+            }))
+            .unwrap(),
+            identity: HeaderName::from_static("x-team-identity"),
+            routing: Routing::Resolver {
+                resolver: Resolver {
+                    socket: resolver,
+                    uid,
+                },
+                shutdown: CancellationToken::new(),
+                forwards: forwards.clone(),
+            },
+        });
+        let request = Request::builder()
+            .uri("/")
+            .header(header::HOST, "studio.example.test")
+            .header("x-team-identity", "alice")
+            .body(Body::empty())
+            .unwrap();
+        let (response, peer) = tokio::join!(handle(State(front), request), async {
+            let (mut peer, _) = lookup.accept().await.unwrap();
+            let mut input = Vec::new();
+            peer.read_to_end(&mut input).await.unwrap();
+            assert_eq!(input, br#"{"identity":"alice"}"#);
+            assert_eq!(forwards.available_permits(), 0);
+            let reply = serde_json::json!({"backend": {"socket": backend, "uid": uid}});
+            peer.write_all(reply.to_string().as_bytes()).await.unwrap();
+            // A valid object isn't a complete authorization until EOF.
+            tokio::time::advance(LOCAL_SERVICE_DEADLINE).await;
+            peer
+        });
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(forwards.available_permits(), 1);
+        assert!(owner.accept().now_or_never().is_none());
+        peer.writable().await.unwrap();
+        assert!(
+            peer.try_write(b" ").is_err(),
+            "resolver peer must be closed"
+        );
+    }
 
     #[test]
     fn failed_watcher_cannot_admit_startup_routes() {
