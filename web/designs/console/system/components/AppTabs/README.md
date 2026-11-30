@@ -9,6 +9,8 @@ Tabs over the app pane: the app list first, then each open app. An app with unre
 
 Design system v2 sizes: the strip is `size-header` high, the current tab has a `space-2` accent edge, close is a `size-row-action` ghost icon button and add a `size-control` one (both `size-touch` at phone width), with the `hover` surface; the named-instance Open is ghost.
 
+Close and add use shared `IconButton` for ghost styling and same-name tooltips. Close opts into `compactIcon`; the shared Button owns both desktop and phone target sizes.
+
 Styles are colocated in `system/components/AppTabs/style.css`.
 
 Styles: style.css in this directory

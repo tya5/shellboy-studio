@@ -12,6 +12,7 @@ import { threadMenuEntries } from "../system/components/thread-menu";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CAPABILITY_TAGS, CAPABILITY_CWDS, CAPABILITY_REPARENT, formatRoute, readSidebarWidth, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN, statusLabel, viewShortcut, navShortcut, panelShortcut, type DesignContext, type ViewName } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
+import { Tooltip } from "../system/components/Tooltip";
 import { Field } from "../system/components/Field";
 import { FilterChips } from "../system/components/FilterChips";
 import { FilterMenu } from "../system/components/FilterMenu";
@@ -296,7 +297,7 @@ export function App({ context }: { context: DesignContext }) {
             <div class="brand">
               <BrandLogo />
               <span class="brand-label">{t("brand")}</span>
-              {narrow ? <Button variant="ghost" icon buttonRef={drawerClose} label={t("threads.close")} onClick={closeDrawer}><Icon role="settings.close" /></Button> : null}
+              {narrow ? <Tooltip label={t("threads.close")}><Button variant="ghost" icon buttonRef={drawerClose} label={t("threads.close")} onClick={closeDrawer}><Icon role="settings.close" /></Button></Tooltip> : null}
             </div>
           </div>
           <div class="side-middle">
