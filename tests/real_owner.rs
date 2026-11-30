@@ -4077,9 +4077,70 @@ async fn fixture_admission_matches_the_pinned_owner() {
                 _ => {}
             }
         }
+        let ids = &case["ids"];
+        if let Some(field) = ids["field"].as_str() {
+            let count = ids["count"].as_u64().unwrap();
+            let first = match ids["first"].as_str().unwrap() {
+                "$thread" => thread,
+                "$node" => node,
+                other => panic!("unexpected fixture identity: {other}"),
+            };
+            let mut list = vec![json!(first)];
+            list.extend((1..count).map(|i| json!(format!("missing-{i}"))));
+            args.insert(field.into(), Value::Array(list));
+        }
         let accepted = client.ok(command, json!(args)).await;
+        use shellboy::protocol::{
+            HistoryNodeAvailability, HistoryReadResult, HistoryWindow, ThreadListPage,
+        };
         if command == "history.window" {
-            assert_eq!(accepted["total"], 4, "{name}: {accepted}");
+            let window: HistoryWindow = serde_json::from_value(accepted).unwrap();
+            assert_eq!(window.total, 4, "{name}");
+            assert_eq!(window.items.len(), 4, "{name}");
+            if args.get("include_observation") == Some(&Value::Bool(true)) {
+                let pending = window.observation.expect("observed window").pending;
+                assert_eq!((pending.total, pending.total_exact), (0, true), "{name}");
+            } else {
+                assert!(window.observation.is_none(), "{name}");
+            }
+        } else if command == "thread.list" {
+            let page: ThreadListPage = serde_json::from_value(accepted).unwrap();
+            assert_eq!(page.items.len(), 1, "missing IDs are omitted");
+            assert_eq!(page.items[0].thread_id, thread);
+            assert!(page.next_cursor.is_none(), "exact selection does not page");
+        } else if ids["field"] == "node_ids" {
+            let HistoryReadResult::Selection(selection) = serde_json::from_value(accepted).unwrap()
+            else {
+                panic!("expected typed exact selection");
+            };
+            assert_eq!(selection.items.len(), 200);
+            assert_eq!(selection.items[0].node_id, node);
+            assert_eq!(
+                selection.items[0].availability,
+                HistoryNodeAvailability::Available
+            );
+            for item in &selection.items[1..] {
+                assert_eq!(item.availability, HistoryNodeAvailability::Tombstoned);
+                assert!(item.source_revision.is_none());
+            }
+        } else if args.get("limit_bytes").and_then(Value::as_u64) == Some(1) {
+            let HistoryReadResult::Body(body) = serde_json::from_value(accepted).unwrap() else {
+                panic!("expected typed body page");
+            };
+            assert_eq!(body.node_id, node);
+            assert_eq!(body.text.len(), 1);
+            assert!(
+                body.next_cursor.is_some(),
+                "truncated body must be continuable"
+            );
+        }
+        if let Some(field) = ids["field"].as_str() {
+            let count = ids["count"].as_u64().unwrap();
+            args.get_mut(field)
+                .unwrap()
+                .as_array_mut()
+                .unwrap()
+                .push(json!(format!("missing-{count}")));
         }
         args.extend(case["one_over"].as_object().unwrap().clone());
         let refusal = client.call(command, json!(args)).await;
@@ -4114,7 +4175,7 @@ async fn fixture_admission_matches_the_pinned_owner() {
     let mut padding = "\u{e9}".to_string() + &"a".repeat(payload - 2);
     let (fixture, events_tx) = mock(|_| None);
     events_tx
-        .send(events("fixture", "baseline", "cursor", &[], false))
+        .send(events("fixture", "baseline", 1, &[], false))
         .unwrap();
     for over in [false, true] {
         if over {
@@ -4167,7 +4228,7 @@ async fn fixture_admission_matches_the_pinned_owner() {
     assert_eq!(failure.code, ErrorCode::InputLimit);
     assert_eq!(fixture.event_args.lock().unwrap().len(), 1);
 
-    let mut oversized = events("fixture", "baseline", "cursor", &[], false).unwrap();
+    let mut oversized = events("fixture", "baseline", 1, &[], false).unwrap();
     oversized.0.capabilities = vec!["a".repeat(MAX_FRAME_BYTES)];
     events_tx.send(Ok(oversized)).unwrap();
     let error = fixture

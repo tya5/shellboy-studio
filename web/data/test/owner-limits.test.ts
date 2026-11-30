@@ -28,12 +28,15 @@ function send(link: Link, command: string, args: object) {
 }
 
 describe("fixture owner admission (also exercised by the pinned-owner CI suite)", () => {
-  it.each(cases)("$name", async ({ command, args, one_over, code }) => {
+  it.each(cases)("$name", async ({ command, args, one_over, ids, code }) => {
     const { transport, link } = fixture();
-    const result = await send(link, command, args);
+    const boundary = ids ? Array.from({ length: ids.count }, (_, i) => i === 0 ? ids.first : `missing-${i}`) : [];
+    const atLimit = ids ? { ...args, [ids.field]: boundary } : args;
+    const overLimit = ids ? { ...args, [ids.field]: [...boundary, `missing-${ids.count}`] } : { ...args, ...one_over };
+    const result = await send(link, command, atLimit);
     expect(result).toMatchObject(accepted);
     if (command === "history.window") expect(result).toMatchObject({ response: { result: { total: 4 } } });
     transport.onCall = () => { throw new Error("refused request reached the scenario override"); };
-    await expect(send(link, command, { ...args, ...one_over })).resolves.toMatchObject(refused(code));
+    await expect(send(link, command, overLimit)).resolves.toMatchObject(refused(code));
   });
 });

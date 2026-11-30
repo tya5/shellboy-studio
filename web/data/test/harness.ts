@@ -157,8 +157,6 @@ export class FakeOwnerDb {
   }
 
   answer(c: CallFrame): { ok: true; result: unknown } | { ok: false; code: string; message?: string; details?: unknown } {
-    const refusal = refuseOwnerArgs(c);
-    if (refusal) return refusal;
     const a = (c.args ?? {}) as Record<string, string>;
     this.reads.push(`${c.command}${a.thread_id ? ":" + a.thread_id : ""}${a.cursor ? "@" + a.cursor : ""}`);
     switch (c.command) {

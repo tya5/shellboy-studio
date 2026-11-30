@@ -4,7 +4,8 @@
 use serde::Serialize;
 use serde_json::{Value, json};
 use shellboy::protocol::{
-    ApiError, Command, ErrorCode, EventsWaitArgs, Origin, Request, Response, write_frame,
+    ApiError, Command, ErrorCode, EventCursor, EventsWaitArgs, Origin, Request, Response,
+    write_frame,
 };
 use shellboy_studio::{
     auth::Auth,
@@ -39,20 +40,14 @@ pub fn ok_reply(result: Value) -> Option<Reply> {
     Some(ok("inst1", result))
 }
 
-pub fn events(
-    instance: &str,
-    status: &str,
-    cursor: &str,
-    changes: &[&str],
-    more: bool,
-) -> EventReply {
-    events_with_config(instance, status, cursor, changes, more, false)
+pub fn events(instance: &str, status: &str, seq: u64, changes: &[&str], more: bool) -> EventReply {
+    events_with_config(instance, status, seq, changes, more, false)
 }
 
 pub fn events_with_config(
     instance: &str,
     status: &str,
-    cursor: &str,
+    seq: u64,
     changes: &[&str],
     more: bool,
     config_changed: bool,
@@ -64,8 +59,17 @@ pub fn events_with_config(
         .collect();
     event_reply(
         instance,
-        json!({"status": status, "change_cursor": cursor, "changes": changes, "more": more, "config_changed": config_changed, "index_changed": false, "retention_changed": false}),
+        json!({"status": status, "change_cursor": event_cursor(instance, seq), "changes": changes, "more": more, "config_changed": config_changed, "index_changed": false, "retention_changed": false}),
     )
+}
+
+pub fn event_cursor(instance: &str, seq: u64) -> String {
+    EventCursor {
+        v: 1,
+        instance_id: instance.into(),
+        seq,
+    }
+    .encode()
 }
 
 pub fn event_reply(instance: &str, result: Value) -> EventReply {
@@ -136,10 +140,7 @@ async fn native_request(
         command,
     );
     request.origin = origin;
-    // Scripted event cursors are opaque test tokens. The frame boundary does not interpret them.
-    if !matches!(request.command, Command::EventsWait(_)) {
-        request.validate()?;
-    }
+    request.validate()?;
     native_frame(&request).await?;
     Ok(request)
 }

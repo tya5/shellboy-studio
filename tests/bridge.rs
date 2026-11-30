@@ -499,7 +499,7 @@ async fn lost_gateway_announcement_reaches_client_escrow() {
         }
     });
     events_tx
-        .send(events("inst1", "baseline", "first", &[], false))
+        .send(events("inst1", "baseline", 1, &[], false))
         .unwrap();
     let (addr, state, cancel) = start(owner, false).await;
     let cookie = login(addr, &state).await;
@@ -643,12 +643,11 @@ async fn hints_reach_only_the_tabs_that_watch_and_resync_reaches_all() {
         next_t(ws, "result").await;
     }
 
-    tx.send(events("inst1", "baseline", "c1", &[], false))
-        .unwrap();
+    tx.send(events("inst1", "baseline", 1, &[], false)).unwrap();
     for ws in [&mut list_tab, &mut thread_tab, &mut idle_tab] {
         next_t(ws, "resync").await;
     }
-    tx.send(events("inst1", "changed", "c2", &["t1", "t2"], false))
+    tx.send(events("inst1", "changed", 2, &["t1", "t2"], false))
         .unwrap();
     let on_list = next_t(&mut list_tab, "changed").await;
     assert_eq!(on_list["list"], true);
@@ -661,7 +660,7 @@ async fn hints_reach_only_the_tabs_that_watch_and_resync_reaches_all() {
     assert_eq!(on_thread["thread_ids"], json!(["t1"]));
     assert_eq!(on_thread["list"], false);
 
-    tx.send(events("inst1", "resync_required", "c3", &[], false))
+    tx.send(events("inst1", "resync_required", 3, &[], false))
         .unwrap();
     for ws in [&mut list_tab, &mut thread_tab, &mut idle_tab] {
         next_t(ws, "resync").await;
@@ -755,8 +754,7 @@ async fn new_tabs_start_from_the_current_owner_state_and_hear_about_changes() {
         hello["owner"]["state"], "unreachable",
         "nothing answered yet"
     );
-    tx.send(events("inst1", "baseline", "c1", &[], false))
-        .unwrap();
+    tx.send(events("inst1", "baseline", 1, &[], false)).unwrap();
     let event = next_t(&mut early, "owner").await;
     assert_eq!(event["event"], "connected");
     assert_eq!(event["owner"]["info"]["instance_id"], "inst1");
@@ -1313,7 +1311,7 @@ async fn desktop_restart_follows_owner_transition_for_each_instance() {
     let mut ws = connect(addr, Some(&cookie), Some(&origin)).await.unwrap();
     assert_eq!(next_t(&mut ws, "hello").await["desktop"], true);
     for instance in ["attached", "spawned"] {
-        tx.send(events(instance, "baseline", "c1", &[], false))
+        tx.send(events(instance, "baseline", 1, &[], false))
             .unwrap();
         assert_eq!(
             next_t(&mut ws, "owner").await["owner"]["state"],
