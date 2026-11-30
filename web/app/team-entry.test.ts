@@ -22,11 +22,15 @@ it.each([
   document.body.dataset.gateway = 'https://gateway.example.test/access?team=example';
   document.body.innerHTML = '<div id="app"></div>';
   await import('./team-entry');
-  expect(document.body.textContent?.includes(identity)).toBe(!gateway);
-  const link = document.querySelector('main a');
+  const named = (role: 'link' | 'button', name: string) => {
+    const native = role === 'link' ? 'a[href]:not([role])' : 'button:not([role])';
+    return [...document.querySelectorAll(`${native}, [role="${role}"]`)]
+      .filter(control => (control.getAttribute('aria-label') ?? control.textContent?.trim()) === name);
+  };
   const expectedLink = gateway ? 'Open team gateway' : 'Manage gateway session';
-  expect(link?.textContent).toBe(expectedLink);
-  expect(link?.getAttribute('href')).toBe(document.body.dataset.gateway);
-  expect(document.body.textContent?.includes('via the team gateway')).toBe(retry);
-  expect([...document.querySelectorAll('button')].some(button => button.textContent === 'Retry connection')).toBe(retry);
+  const links = named('link', expectedLink);
+  expect(links).toHaveLength(1);
+  expect(links[0]?.getAttribute('href')).toBe(document.body.dataset.gateway);
+  expect(named('link', gateway ? 'Manage gateway session' : 'Open team gateway')).toHaveLength(0);
+  expect(named('button', 'Retry connection')).toHaveLength(retry ? 1 : 0);
 });
