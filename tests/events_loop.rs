@@ -38,20 +38,18 @@ async fn keeps_the_cursor_drains_more_with_zero_timeout_and_fans_out_hints() {
     hub.watch(&tab, vec!["t1".into()], true).unwrap();
     let cancel = start_loop(owner.clone(), hub.clone());
 
-    tx.send(events("inst1", "baseline", "c1", &[], false))
-        .unwrap();
+    tx.send(events("inst1", "baseline", 1, &[], false)).unwrap();
     let _ = drain_initial_resync(&owner, &hub, &tab).await;
     tx.send(events_with_config(
         "inst1",
         "changed",
-        "c2",
+        2,
         &["t1", "t9"],
         true,
         true,
     ))
     .unwrap();
-    tx.send(events("inst1", "timeout", "c3", &[], false))
-        .unwrap();
+    tx.send(events("inst1", "timeout", 3, &[], false)).unwrap();
     until("4 polls", || owner.event_args.lock().unwrap().len() == 4).await;
 
     let args = owner.event_args.lock().unwrap().clone();
@@ -61,12 +59,18 @@ async fn keeps_the_cursor_drains_more_with_zero_timeout_and_fans_out_hints() {
         args.iter().all(|a| a.thread_ids.is_empty()),
         "empty filter = all Threads"
     );
-    assert_eq!(args[1].change_cursor.as_deref(), Some("c1"));
-    assert_eq!(args[2].change_cursor.as_deref(), Some("c2"));
+    assert_eq!(
+        args[1].change_cursor.as_deref(),
+        Some(event_cursor("inst1", 1).as_str())
+    );
+    assert_eq!(
+        args[2].change_cursor.as_deref(),
+        Some(event_cursor("inst1", 2).as_str())
+    );
     assert_eq!(args[2].timeout_ms, 0, "more=true is drained at once");
     assert_eq!(
         args[3].change_cursor.as_deref(),
-        Some("c3"),
+        Some(event_cursor("inst1", 3).as_str()),
         "cursor survives a timeout"
     );
     assert_eq!(args[3].timeout_ms, 30_000);
@@ -96,14 +100,13 @@ async fn resync_required_resyncs_every_tab_and_continues_with_the_new_cursor() {
     let (b, _) = hub.register().unwrap();
     hub.watch(&a, vec!["t1".into()], false).unwrap();
     let cancel = start_loop(owner.clone(), hub.clone());
-    tx.send(events("inst1", "baseline", "c1", &[], false))
-        .unwrap();
-    tx.send(events("inst1", "resync_required", "c9", &[], false))
+    tx.send(events("inst1", "baseline", 1, &[], false)).unwrap();
+    tx.send(events("inst1", "resync_required", 9, &[], false))
         .unwrap();
     until("3 polls", || owner.event_args.lock().unwrap().len() == 3).await;
     assert_eq!(
         owner.event_args.lock().unwrap()[2].change_cursor.as_deref(),
-        Some("c9")
+        Some(event_cursor("inst1", 9).as_str())
     );
     assert!(hub.take(&a).0.resync);
     assert!(hub.take(&b).0.resync);
@@ -116,13 +119,11 @@ async fn unreachable_owner_backs_off_restarts_from_baseline_and_resyncs() {
     let hub = Hub::new();
     let (tab, _) = hub.register().unwrap();
     let cancel = start_loop(owner.clone(), hub.clone());
-    tx.send(events("inst1", "baseline", "c1", &[], false))
-        .unwrap();
+    tx.send(events("inst1", "baseline", 1, &[], false)).unwrap();
     tx.send(unreachable_owner()).unwrap();
     tx.send(unreachable_owner()).unwrap();
     // Same instance comes back (owner was only briefly unreachable).
-    tx.send(events("inst1", "baseline", "c2", &[], false))
-        .unwrap();
+    tx.send(events("inst1", "baseline", 2, &[], false)).unwrap();
     until("5 polls", || owner.event_args.lock().unwrap().len() == 5).await;
     let args = owner.event_args.lock().unwrap().clone();
     assert_eq!(
@@ -130,7 +131,10 @@ async fn unreachable_owner_backs_off_restarts_from_baseline_and_resyncs() {
         "after an error the loop starts again without a cursor"
     );
     assert_eq!(args[3].change_cursor, None);
-    assert_eq!(args[4].change_cursor.as_deref(), Some("c2"));
+    assert_eq!(
+        args[4].change_cursor.as_deref(),
+        Some(event_cursor("inst1", 2).as_str())
+    );
     let (pending, state) = hub.take(&tab);
     assert_eq!(
         pending.owner,
@@ -151,15 +155,13 @@ async fn a_new_owner_instance_is_reported_as_restarted() {
     let hub = Hub::new();
     let (tab, _) = hub.register().unwrap();
     let cancel = start_loop(owner.clone(), hub.clone());
-    tx.send(events("inst1", "baseline", "c1", &[], false))
-        .unwrap();
+    tx.send(events("inst1", "baseline", 1, &[], false)).unwrap();
     until("first poll answered", || {
         owner.event_args.lock().unwrap().len() == 2
     })
     .await;
     let _ = hub.take(&tab);
-    tx.send(events("inst2", "baseline", "d1", &[], false))
-        .unwrap();
+    tx.send(events("inst2", "baseline", 1, &[], false)).unwrap();
     until("new Welcome on successful wait", || {
         matches!(hub.owner_state(), OwnerState::Connected { info } if info.instance_id.as_deref() == Some("inst2"))
     }).await;
@@ -190,8 +192,7 @@ async fn only_one_poll_is_ever_in_flight() {
     let hub = Hub::new();
     let _sessions: Vec<_> = (0..10).map(|_| hub.register().unwrap().0).collect();
     let cancel = start_loop(owner.clone(), hub);
-    tx.send(events("inst1", "baseline", "c1", &[], false))
-        .unwrap();
+    tx.send(events("inst1", "baseline", 1, &[], false)).unwrap();
     until("second poll", || {
         owner.event_args.lock().unwrap().len() == 2
     })
@@ -211,8 +212,7 @@ async fn work_capacity_busy_is_a_routine_retry_with_the_same_cursor() {
     let hub = Hub::new();
     let (tab, _) = hub.register().unwrap();
     let cancel = start_loop(owner.clone(), hub.clone());
-    tx.send(events("inst1", "baseline", "c1", &[], false))
-        .unwrap();
+    tx.send(events("inst1", "baseline", 1, &[], false)).unwrap();
     let baseline = drain_initial_resync(&owner, &hub, &tab).await;
     assert_eq!(baseline.owner, Some(OwnerEvent::Connected));
     let busy = || {
@@ -224,18 +224,26 @@ async fn work_capacity_busy_is_a_routine_retry_with_the_same_cursor() {
     };
     tx.send(busy()).unwrap();
     tx.send(busy()).unwrap();
-    tx.send(events("inst1", "timeout", "c2", &[], false))
-        .unwrap();
+    tx.send(events("inst1", "timeout", 2, &[], false)).unwrap();
     until("5 polls", || owner.event_args.lock().unwrap().len() == 5).await;
     let args = owner.event_args.lock().unwrap().clone();
-    assert_eq!(args[1].change_cursor.as_deref(), Some("c1"));
+    assert_eq!(
+        args[1].change_cursor.as_deref(),
+        Some(event_cursor("inst1", 1).as_str())
+    );
     assert_eq!(
         args[2].change_cursor.as_deref(),
-        Some("c1"),
+        Some(event_cursor("inst1", 1).as_str()),
         "same cursor after busy"
     );
-    assert_eq!(args[3].change_cursor.as_deref(), Some("c1"));
-    assert_eq!(args[4].change_cursor.as_deref(), Some("c2"));
+    assert_eq!(
+        args[3].change_cursor.as_deref(),
+        Some(event_cursor("inst1", 1).as_str())
+    );
+    assert_eq!(
+        args[4].change_cursor.as_deref(),
+        Some(event_cursor("inst1", 2).as_str())
+    );
     let (pending, state) = hub.take(&tab);
     assert!(
         pending.owner.is_none(),
@@ -252,8 +260,7 @@ async fn other_invalid_state_errors_are_still_an_unreachable_owner() {
     let hub = Hub::new();
     let (tab, _) = hub.register().unwrap();
     let cancel = start_loop(owner.clone(), hub.clone());
-    tx.send(events("inst1", "baseline", "c1", &[], false))
-        .unwrap();
+    tx.send(events("inst1", "baseline", 1, &[], false)).unwrap();
     tx.send(Err(shellboy::protocol::ApiError::new(
         shellboy::protocol::ErrorCode::InvalidState,
         "something else",
@@ -274,10 +281,10 @@ mod live_text {
     use serde_json::Value;
     use shellboy_studio::live::Out;
 
-    fn text(status: &str, cursor: &str, live: Value, more: bool) -> EventReply {
+    fn text(status: &str, seq: u64, live: Value, more: bool) -> EventReply {
         event_reply(
             "inst1",
-            json!({"status": status, "change_cursor": cursor, "changes": [], "more": more, "config_changed": false, "index_changed": false, "retention_changed": false, "live_text": live}),
+            json!({"status": status, "change_cursor": event_cursor("inst1", seq), "changes": [], "more": more, "config_changed": false, "index_changed": false, "retention_changed": false, "live_text": live}),
         )
     }
     fn entry(thread: &str, attempt: &str, gap: bool, deltas: Value) -> Value {
@@ -314,7 +321,7 @@ mod live_text {
         // A baseline mid-attempt carries the retained tail.
         tx.send(text(
             "baseline",
-            "c1",
+            1,
             json!([entry("t1", "a1", false, json!([delta(5, "tail")]))]),
             false,
         ))
@@ -322,7 +329,7 @@ mod live_text {
         let _ = drain_initial_resync(&owner, &hub, &tab).await;
         tx.send(text(
             "text",
-            "c2",
+            2,
             json!([entry("t1", "a1", false, json!([delta(9, " more")]))]),
             false,
         ))
@@ -339,7 +346,7 @@ mod live_text {
         // A gap: the tab must discard first.
         tx.send(text(
             "text",
-            "c3",
+            3,
             json!([entry("t1", "a1", true, json!([delta(40, "after")]))]),
             false,
         ))
@@ -352,7 +359,7 @@ mod live_text {
         // A timeout lists the attempt with no deltas: nothing to send.
         tx.send(text(
             "timeout",
-            "c4",
+            4,
             json!([entry("t1", "a1", false, json!([]))]),
             false,
         ))
@@ -360,7 +367,7 @@ mod live_text {
         until("5 polls", || owner.event_args.lock().unwrap().len() == 5).await;
         assert!(hub.take_live(&tab).is_empty());
         // Absent from live_text: no text is held (ended, or past the cap).
-        tx.send(text("timeout", "c5", json!([]), false)).unwrap();
+        tx.send(text("timeout", 5, json!([]), false)).unwrap();
         until("6 polls", || owner.event_args.lock().unwrap().len() == 6).await;
         assert_eq!(
             texts(hub.take_live(&tab)),
@@ -376,9 +383,9 @@ mod live_text {
         let (tab, _) = hub.register().unwrap();
         hub.watch(&tab, vec!["t1".into()], false).unwrap();
         let cancel = start_loop(owner.clone(), hub.clone());
-        tx.send(text("baseline", "b", json!([]), false)).unwrap();
+        tx.send(text("baseline", 1, json!([]), false)).unwrap();
         let _ = drain_initial_resync(&owner, &hub, &tab).await;
-        tx.send(event_reply("inst1", json!({"status":"text","change_cursor":"c","changes":[],"more":false,"config_changed":false,"index_changed":false,"retention_changed":false,
+        tx.send(event_reply("inst1", json!({"status":"text","change_cursor":event_cursor("inst1", 2),"changes":[],"more":false,"config_changed":false,"index_changed":false,"retention_changed":false,
             "attempt_ends":[{"thread_id":"t1","attempt_id":"r0","outcome":"not_adopted","seq":2}],
             "live_text":[{"thread_id":"t1","attempt_id":"r1","input_through_node_id":"p","gap":false,"deltas":[delta(0,"next")]}]}))).unwrap();
         until("3 polls", || owner.event_args.lock().unwrap().len() == 3).await;
@@ -404,7 +411,7 @@ mod live_text {
         let cancel = start_loop(owner.clone(), hub.clone());
         tx.send(text(
             "baseline",
-            "c1",
+            1,
             json!([entry("t1", "a1", false, json!([delta(0, "hi")]))]),
             false,
         ))
@@ -420,7 +427,7 @@ mod live_text {
         .unwrap();
         tx.send(text(
             "text",
-            "c2",
+            2,
             json!([entry("t1", "a1", false, json!([delta(2, "!")]))]),
             false,
         ))
@@ -428,7 +435,7 @@ mod live_text {
         until("4 polls", || owner.event_args.lock().unwrap().len() == 4).await;
         assert_eq!(
             owner.event_args.lock().unwrap()[2].change_cursor.as_deref(),
-            Some("c1")
+            Some(event_cursor("inst1", 1).as_str())
         );
         assert_eq!(
             texts(hub.take_live(&tab)),
@@ -439,7 +446,7 @@ mod live_text {
             matches!(hub.owner_state(), OwnerState::Unreachable)
         })
         .await;
-        tx.send(text("baseline", "d1", json!([]), false)).unwrap();
+        tx.send(text("baseline", 1, json!([]), false)).unwrap();
         until("reconnected", || {
             matches!(hub.owner_state(), OwnerState::Connected { .. })
         })
@@ -533,7 +540,7 @@ mod guide_startup {
                 state.config.data_dir.clone(),
             )),
         ));
-        tx.send(events("instance", "baseline", "c1", &[], false))
+        tx.send(events("instance", "baseline", 1, &[], false))
             .unwrap();
         if !disabled {
             until("registration entered", || {
@@ -549,7 +556,7 @@ mod guide_startup {
             owner.release.add_permits(1);
         }
         let _ = drain_initial_resync(&inner, &hub, &tab).await;
-        tx.send(events("instance", "changed", "c2", &["t1"], false))
+        tx.send(events("instance", "changed", 2, &["t1"], false))
             .unwrap();
         until("changed consumed", || {
             inner.event_args.lock().unwrap().len() == 3
@@ -558,7 +565,7 @@ mod guide_startup {
         assert_eq!(owner.entered.load(Ordering::SeqCst), usize::from(!disabled));
         assert_eq!(
             inner.event_args.lock().unwrap()[1].change_cursor.as_deref(),
-            Some("c1")
+            Some(event_cursor("instance", 1).as_str())
         );
         let (pending, owner_state) = hub.take(&tab);
         assert!(matches!(owner_state, OwnerState::Connected { .. }));
