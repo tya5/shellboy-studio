@@ -307,7 +307,7 @@ describe("production accepted window live retirement", () => {
       expect(f.handle.handoff.value.filter(record => record.attemptId === unmatchedAttempt)).toHaveLength(1);
       const call = f.calls().find(item => item.command === "history.window" && !f.owner.answered.has(item.id));
       expect(call).toBeDefined();
-      expect(call!.args).toEqual(captured.request);
+      expect(call!.args).toEqual({ ...captured.request, include_observation: true });
       f.t.push({ t: "live", thread_id: captured.result.thread_id, attempt_id: attempt, gap: false, deltas: [{ offset: 0, reasoning: false, text: "captured live" }] });
       await flush(8);
       expect(f.handle.handoff.value.filter(record => record.attemptId === attempt)).toHaveLength(1);

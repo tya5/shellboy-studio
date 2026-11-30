@@ -353,8 +353,7 @@ it('updates the mounted suffix after a measured compaction cut at the same scrol
 
 it('settles Working from the same accepted History cut without a fresh Thread end marker', async () => {
   const f = await publicConversationFixture({
-    nodes: [{node_id: 'old-0', kind: 'user', excerpt: 'Earlier question'},
-      {node_id: 'old-1', kind: 'user', excerpt: 'Another question'},
+    nodes: [...Array.from({length: 202}, (_, i) => ({node_id: `older-${i}`, kind: 'user' as const, excerpt: `Earlier ${i}`})),
       {node_id: 'previous-answer', kind: 'assistant_response', provenance: {turn_id: 'previous'},
       items: [{kind: 'text', item_identity: 'previous-body', text: 'Previous reply', text_complete: true}]},
       {node_id: 'answer', kind: 'assistant_response', provenance: {turn_id: 'current'},
@@ -367,7 +366,7 @@ it('settles Working from the same accepted History cut without a fresh Thread en
   try {
     await act(async () => render(<WindowedScroll model={f.model} win={win} live={null} renderRow={() => <div/>}
       renderAcceptedView={snapshot => <SavedWindowContent model={f.model} snapshot={snapshot}/>}/>, host));
-    f.db.details.lead = {...f.db.details.lead!, last_end_message: {turn_id: 'previous', node_id: 'previous-answer'}};
+    f.db.details.lead = {...f.db.details.lead!, last_end_message: {turn_id: 'current', node_id: 'answer'}};
     const observe = async (ids: string[]) => {
       f.db.historyEndedTurns.lead = ids;
       f.db.history.lead!.shift(); // The selected path was trimmed.
@@ -383,5 +382,12 @@ it('settles Working from the same accepted History cut without a fresh Thread en
     await observe(['previous', 'current']);
     expect(host.querySelector('[data-work-heading]')).toBeNull();
     expect(host.querySelector('[data-node="answer"]')?.textContent).toContain('Saved reply');
+    const mark = f.t.calls('history.window').length;
+    f.db.historyEndedTurns.lead = [];
+    await act(async () => { win.requestOlder(); await settle(f.t, f.db); });
+    const shared = f.t.calls('history.window').slice(mark);
+    expect(shared.length).toBeGreaterThan(0);
+    for (const call of shared) expect(call.args).not.toHaveProperty('include_observation');
+    expect(host.querySelector('[data-work-heading]')).toBeNull();
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });

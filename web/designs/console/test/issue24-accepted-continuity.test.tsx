@@ -162,14 +162,14 @@ it.each([
     await Promise.resolve();
     const pending = () => r.t.calls('history.window').filter(call => !r.db.answered.has(call.id));
     const targetCall = pending().find(call => (call.args as { ordinal?: number; after?: number }).ordinal === 94 && (call.args as { after?: number }).after === 0)!;
-    const fullCall = pending().find(call => (call.args as { ordinal?: number; after?: number }).ordinal === 94 && (call.args as { after?: number }).after === 199)!;
+    const fullCall = pending().find(call => (call.args as { ordinal?: number; after?: number }).ordinal === 94 && (call.args as { include_observation?: boolean }).include_observation === true)!;
     expect(targetCall).toBeDefined();
     expect(fullCall).toBeDefined();
     const fullRevision = changedRevision ? 5 : revision;
     const fullRows = changedRevision ? [...rows, { ...rows[94], node_id: 'n95', selection: { ...rows[94]!.selection, ordinal: 95 } }] : rows;
     const targetValue = { thread_id: 'lead', revision, total: 95, items: [rows[94]] };
-    expect(fullCall.args).toMatchObject({ordinal:94,before:0,after:199,expect_node_id:'n94',items:true});
-    const fullValue=selectedCoverageWindow('lead',fullRevision,fullRows.length,fullRows,{ordinal:94,before:0,after:199});
+    expect(fullCall.args).toMatchObject({ordinal:94,before:0,include_observation:true,expect_node_id:'n94',items:true});
+    const fullValue=selectedCoverageWindow('lead',fullRevision,fullRows.length,fullRows,fullCall.args as { ordinal: number; before: number; after: number });
     const answerCall = (call: typeof targetCall, value: typeof fullValue|typeof targetValue) => {
       trace.push({kind:'declared-reply',args:call.args,revision:value.revision,total:value.total,nodes:value.items.map(row=>row?.node_id)});
       r.db.answered.add(call.id); r.t.ok(call.id, value);
