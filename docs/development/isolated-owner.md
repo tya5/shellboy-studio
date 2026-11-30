@@ -114,3 +114,8 @@ handoffs while an acknowledged send is still waiting:
 - Scrolled away: use the keyboard to leave the latest edge, observe the saved
   answer through the isolated Core while the reader remains away, then use
   **Jump to the newest** before comparing with reload.
+
+A separate streaming send holds the model after its first text delta. The
+browser must see the partial answer before completion, while Core History
+still has no answer. After the final delta and save, the same exact-node and
+full-sequence comparison checks that the preview was replaced.
