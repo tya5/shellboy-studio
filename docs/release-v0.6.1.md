@@ -9,7 +9,7 @@ Studio v0.6.1 pairs with Core v0.19.0 (IPC 61), the same Core version as Studio 
 ### Changes since v0.6.0
 
 - **Sent messages and replies settle without a reload (#154).** The saved message replaces its pending row, and **Composing** clears when the saved reply appears. Sending no longer causes the erroneous **Could not load the conversation** message. When a foreground shell holds a pending message, **Waiting for the shell to finish** explains the wait but is no longer a link. To move or stop the shell, use its row menu or details in **Activity**.
-- **After compaction, earlier loaded conversation rows that belong in the current view appear without scrolling or reloading (#225).**
+- **After compaction, earlier loaded conversation rows that belong in the current view appear without scrolling or reloading (#225).** The Working heading clears when Core reports the saved answer for that Turn.
 - **Request lists say who answers whom (#206, #207, #213).** **Received** shows requests this Thread answers; **Sent** shows requests it sent. **Requests by recipient** groups pending requests by name. Answer requests under **You**; other named groups are read-only. In the **From → To** detail, an available Thread title links to its conversation. Named parties are plain text.
 - **The macOS and Windows desktop ZIPs include Shellboy Services v0.1.0 tools and recipes (#218).** Studio adds the tools to the PATH of Core it starts, not to the PATH of Core already running. Ask a Thread to search the `recipes` Docs source. Studio does not configure or start these services.
 - **Apps remain usable without a Thread title (#219).** Open an app or load more even if its owning Thread title cannot be read.
@@ -36,7 +36,7 @@ Studio v0.6.1 は Core v0.19.0（IPC 61）と組み合わせます。Studio v0.6
 ### v0.6.0 からの変更
 
 - **再読み込みしなくても送信と応答の表示が切り替わります（#154）。** 保存したメッセージが送信待ちの行に置き換わり、保存した応答が表示されると **応答作成中** の表示が消えます。送信後に誤って会話を読み込めない旨が表示される問題を修正しました。**シェルの終わりを待っています** は、前面のシェルが送信を待たせていることを示す案内で、リンクではありません。シェルを裏に移すか停止するには、**動作** の行メニューまたは詳細を使います。
-- **圧縮後も、現在の表示範囲に入る読み込み済みの会話行が、スクロールや再読み込みなしで表示されます（#225）。**
+- **圧縮後も、現在の表示範囲に入る読み込み済みの会話行が、スクロールや再読み込みなしで表示されます（#225）。** Core がその Turn の保存済み回答を報告すると、作業中の見出しが消えます。
 - **どちらが返答する依頼かがわかります（#206、#207、#213）。** **受けた依頼** はこのスレッドが返答する依頼、**出した依頼** はこのスレッドが送った依頼です。**宛先ごとの依頼** は返答待ちの依頼を宛先の名前ごとにまとめます。**あなた** 宛てには回答でき、ほかは閲覧のみです。詳細の **送信元 → 宛先** にスレッド名が表示されていれば、リンクから会話を開けます。名前で指定された相手にはリンクがありません。
 - **macOS と Windows のデスクトップ ZIP に Shellboy Services v0.1.0 のツールとレシピが入ります（#218）。** ツールが PATH に追加されるのは Studio が起動した Core だけです。レシピを探すには、スレッドに Docs の `recipes` ソースを検索するよう頼みます。Studio はサービスの設定や起動を行いません。
 - **スレッド名を読み込めなくてもアプリを使えます（#219）。** 所有スレッドの名前が取得できない場合でも、アプリを開いたり一覧の続きを読み込んだりできます。

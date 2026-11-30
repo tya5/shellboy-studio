@@ -294,7 +294,7 @@ export interface PendingReply {
 /** A stop settlement failed and the Run is still `stopping`; cleared on successful settlement. */
 export type RunStopSettlementFailure = "storage" | "invariant";
 
-export interface EndMessageMarker { node_id: string | null }
+export interface EndMessageMarker { node_id: string | null; turn_id?: string }
 
 export interface ThreadDetails {
   summarizing?: boolean;
