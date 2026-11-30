@@ -99,9 +99,10 @@ Only the live tail read (up to 128 requested positions) requests the existing
 History observation. Its accepted terminal IDs clear Working for the exact
 Turn (Core #511). Ordinary reads and warm cuts carry the tail's accepted state;
 they neither request observation nor update it. A later cut omitting the Turn
-does not revoke the proof; it retires with the current Work identity or owner
-epoch. Work normalization does not
-infer completion from assistant text or subscribe to Thread detail.
+does not revoke the proof. The tail keeps the proven IDs for the owner epoch
+independently of Work loading. The projection joins Work rows and proof when
+either arrives, without inferring completion from assistant text or subscribing
+to Thread detail.
 
 受理した履歴が同じ Turn の終了を示すと、会話の「処理中」見出しが消えます。
 応答文から終了を推測したり、別の更新を待ったりはしません。
