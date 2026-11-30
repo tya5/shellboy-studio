@@ -484,14 +484,8 @@ pub async fn serve_team_backend<O: Owner>(
     let (listener, _socket) = crate::team_socket::bind(path, 0o660)?;
     let hub = state.hub.clone();
     let app = router(state.clone()).route(
-        "/_team/backend-status",
-        get(move || async move {
-            match hub.team_readiness() {
-                crate::hub::TeamReadiness::Connected => StatusCode::NO_CONTENT,
-                crate::hub::TeamReadiness::NotReady => StatusCode::SERVICE_UNAVAILABLE,
-                crate::hub::TeamReadiness::Unreachable => StatusCode::BAD_GATEWAY,
-            }
-        }),
+        crate::team::STATUS_PATH,
+        get(move || async move { crate::team::backend_status(hub.team_readiness()) }),
     );
     run_bridge(state, poll, cancel.clone(), async move {
         axum::serve(listener, app)

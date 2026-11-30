@@ -15,24 +15,23 @@ use std::{
     fs, io,
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
-    sync::{
-        Arc,
-        atomic::{AtomicBool, AtomicU64, Ordering},
-    },
-    time::{Duration, SystemTime},
+    sync::{Arc, Mutex},
+    time::SystemTime,
 };
 use tokio::{
     io::AsyncReadExt,
     net::UnixStream,
-    sync::{Mutex, Notify, Semaphore},
+    sync::{Notify, OwnedSemaphorePermit, Semaphore},
 };
 use tokio_util::sync::CancellationToken;
 
 const CONFIG_BYTES: u64 = 256 * 1024;
-const MAX_ROUTES: usize = 1024;
-const MAX_FORWARDS: u32 = 128;
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
-const STATUS_PATH: &str = "/_team/backend-status";
+use crate::{
+    events::LOCAL_SERVICE_DEADLINE,
+    hub::{MAX_SESSIONS, TeamReadiness},
+};
+
+pub(crate) const STATUS_PATH: &str = "/_team/backend-status";
 
 type Routes = BTreeMap<String, Backend>;
 
@@ -73,57 +72,95 @@ impl Generation {
             routes,
             revision,
             retired: cancel.child_token(),
-            forwards: Arc::new(Semaphore::new(MAX_FORWARDS as usize)),
+            forwards: Arc::new(Semaphore::new(MAX_SESSIONS)),
         }
     }
 
-    // Admission holds the generation lock. Once cancelled, wait until each HTTP driver and
-    // upgraded tunnel has dropped its transports, not just received the retirement signal.
-    async fn retire(&self) {
-        self.retired.cancel();
-        let _closed = self
-            .forwards
-            .acquire_many(MAX_FORWARDS)
+    async fn drain(forwards: Arc<Semaphore>) {
+        let _closed = forwards
+            .acquire_many(MAX_SESSIONS as u32)
             .await
             .expect("generation semaphore remains open");
+    }
+}
+
+#[derive(Default)]
+struct Admission {
+    revision: u64,
+    watcher_failed: bool,
+    current: Option<Generation>,
+}
+
+type Lease = (Backend, CancellationToken, Arc<OwnedSemaphorePermit>);
+
+impl Admission {
+    fn invalidate(&mut self, failed: bool) {
+        self.watcher_failed |= failed;
+        self.revision += 1;
+    }
+
+    fn admit(&self, identity: &str) -> Result<Lease, Entry> {
+        let current = self
+            .current
+            .as_ref()
+            .filter(|g| g.revision == self.revision && !g.retired.is_cancelled())
+            .ok_or(Entry::NotReady)?;
+        let routes = current.routes.as_ref().ok_or(Entry::Unreachable)?;
+        let backend = routes.get(identity).ok_or(Entry::NotReady)?;
+        let permit = current
+            .forwards
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| Entry::Busy)?;
+        Ok((backend.clone(), current.retired.clone(), Arc::new(permit)))
     }
 }
 
 struct Front {
     config: Config,
     identity: HeaderName,
-    generation: Mutex<Generation>,
-    revision: Arc<AtomicU64>,
+    admission: Arc<Mutex<Admission>>,
 }
 
-impl Front {
-    async fn reload<Fut: Future<Output = Option<Routes>> + Send>(
-        &self,
-        cancel: &CancellationToken,
-        mut read: impl FnMut() -> Fut + Send,
-    ) {
-        let mut current = self.generation.lock().await;
-        while !cancel.is_cancelled() {
-            let revision = self.revision.load(Ordering::Acquire);
-            if current.revision == revision && !current.retired.is_cancelled() {
+async fn reload<Fut: Future<Output = Option<Routes>> + Send>(
+    admission: &Mutex<Admission>,
+    cancel: &CancellationToken,
+    mut read: impl FnMut() -> Fut + Send,
+) {
+    while !cancel.is_cancelled() {
+        let (revision, failed) = {
+            let gate = admission.lock().unwrap();
+            if gate
+                .current
+                .as_ref()
+                .is_some_and(|g| g.revision == gate.revision)
+            {
                 return;
             }
-            let routes = read().await;
-            if !current.retired.is_cancelled() && current.routes != routes {
-                current.retire().await;
-                // The file may have changed again while transports were closing.
+            (gate.revision, gate.watcher_failed)
+        };
+        let routes = if failed { None } else { read().await };
+        let draining = {
+            let mut gate = admission.lock().unwrap();
+            if gate.revision != revision {
                 continue;
             }
-            if revision != self.revision.load(Ordering::Acquire) {
-                continue;
-            }
-            if current.retired.is_cancelled() {
-                *current = Generation::new(routes, revision, cancel);
+            if let Some(current) = gate.current.as_mut() {
+                if current.routes == routes {
+                    current.revision = revision;
+                    return;
+                }
+                current.retired.cancel();
+                let forwards = current.forwards.clone();
+                gate.current = None;
+                forwards
             } else {
-                current.revision = revision;
+                gate.current = Some(Generation::new(routes, revision, cancel));
+                return;
             }
-            return;
-        }
+        };
+        // Keep admission closed until the old drivers have dropped their transports.
+        Generation::drain(draining).await;
     }
 }
 
@@ -165,9 +202,6 @@ struct Assignment {
 
 async fn load_routes(path: &Path) -> Result<Routes, String> {
     let assignments: Vec<Assignment> = read(path).await?;
-    if assignments.len() > MAX_ROUTES {
-        return Err("too many owner routes".into());
-    }
     let mut routes = BTreeMap::new();
     let mut sockets = BTreeSet::new();
     for Assignment { identity, backend } in assignments {
@@ -255,12 +289,10 @@ pub async fn serve(path: &Path, cancel: CancellationToken) -> Result<(), String>
         .canonicalize()
         .map_err(|e| e.to_string())?;
     let changed = Arc::new(Notify::new());
-    let revision = Arc::new(AtomicU64::new(0));
-    let watcher_failed = Arc::new(AtomicBool::new(false));
+    let admission = Arc::new(Mutex::new(Admission::default()));
     let mut watcher = notify::recommended_watcher({
         let changed = changed.clone();
-        let revision = revision.clone();
-        let watcher_failed = watcher_failed.clone();
+        let admission = admission.clone();
         let route_file = parent.join(
             config
                 .owner_routes
@@ -268,33 +300,32 @@ pub async fn serve(path: &Path, cancel: CancellationToken) -> Result<(), String>
                 .ok_or("expected a route file")?,
         );
         let mut stamp = route_file_stamp(&route_file);
-        move |event: notify::Result<Event>| match event {
-            Ok(event) if routes_invalidated(&event, &route_file, &mut stamp) => {
-                revision.fetch_add(1, Ordering::AcqRel);
-                changed.notify_one()
+        move |event: notify::Result<Event>| {
+            if event
+                .as_ref()
+                .is_ok_and(|event| !routes_invalidated(event, &route_file, &mut stamp))
+            {
+                return;
             }
-            Ok(_) => (),
-            Err(_) => {
-                watcher_failed.store(true, Ordering::Release);
-                revision.fetch_add(1, Ordering::AcqRel);
-                changed.notify_one();
-            }
+            admission.lock().unwrap().invalidate(event.is_err());
+            changed.notify_one();
         }
     })
     .map_err(|e| e.to_string())?;
     watcher
         .watch(&parent, RecursiveMode::NonRecursive)
         .map_err(|e| e.to_string())?;
-    let initial_revision = revision.load(Ordering::Acquire);
+    let initial_revision = admission.lock().unwrap().revision;
     let routes = load_routes(&config.owner_routes).await?;
     let (listener, _socket) =
         crate::team_socket::bind(&config.listen_socket, 0o660).map_err(|e| e.to_string())?;
+    admission.lock().unwrap().current =
+        Some(Generation::new(Some(routes), initial_revision, &cancel));
     let uid = config.trusted_proxy.uid;
     let front = Arc::new(Front {
         config,
         identity,
-        generation: Mutex::new(Generation::new(Some(routes), initial_revision, &cancel)),
-        revision,
+        admission,
     });
     let refresh = front.clone();
     let shutdown = cancel.clone();
@@ -303,13 +334,14 @@ pub async fn serve(path: &Path, cancel: CancellationToken) -> Result<(), String>
             tokio::select! {
                 _ = shutdown.cancelled() => break,
                 _ = changed.notified() => {
-                    refresh.reload(&shutdown, || async {
-                        if watcher_failed.load(Ordering::Acquire) { None } else { load_routes(&refresh.config.owner_routes).await.ok() }
-                    }).await;
+                    reload(&refresh.admission, &shutdown, || async { load_routes(&refresh.config.owner_routes).await.ok() }).await;
                 }
             }
         }
-        refresh.generation.lock().await.retire().await;
+        let current = refresh.admission.lock().unwrap().current.take();
+        if let Some(current) = current {
+            Generation::drain(current.forwards).await;
+        }
     });
     let app = Router::new().fallback(handle).with_state(front);
     let result = axum::serve(Gateway { listener, uid }, app)
@@ -380,28 +412,10 @@ async fn handle(State(front): State<Arc<Front>>, request: Request<Body>) -> Resp
         )
             .into_response();
     }
-    let current = front.generation.lock().await;
-    if current.revision != front.revision.load(Ordering::Acquire) || current.retired.is_cancelled()
-    {
-        return entry_state(entry, Entry::NotReady, &identity, &front.config.gateway_url);
-    }
-    let Some(routes) = current.routes.as_ref() else {
-        return entry_state(
-            entry,
-            Entry::Unreachable,
-            &identity,
-            &front.config.gateway_url,
-        );
+    let (socket, retired, permit) = match front.admission.lock().unwrap().admit(&identity) {
+        Ok(lease) => lease,
+        Err(state) => return entry_state(entry, state, &identity, &front.config.gateway_url),
     };
-    let Some(socket) = routes.get(&identity).cloned() else {
-        return entry_state(entry, Entry::NotReady, &identity, &front.config.gateway_url);
-    };
-    let Ok(permit) = current.forwards.clone().try_acquire_owned() else {
-        return rejection(StatusCode::SERVICE_UNAVAILABLE, "team front is busy");
-    };
-    let permit = Arc::new(permit);
-    let retired = current.retired.clone();
-    drop(current);
     if entry {
         let status = Request::builder()
             .uri(STATUS_PATH)
@@ -417,17 +431,16 @@ async fn handle(State(front): State<Arc<Front>>, request: Request<Body>) -> Resp
         )
         .await
         {
-            Ok(response) if response.status() == StatusCode::NO_CONTENT => (),
-            Ok(response) if response.status() == StatusCode::SERVICE_UNAVAILABLE => {
-                return entry_state(true, Entry::NotReady, &identity, &front.config.gateway_url);
-            }
-            _ => {
-                return entry_state(
-                    true,
-                    Entry::Unreachable,
-                    &identity,
-                    &front.config.gateway_url,
-                );
+            Ok(response) if response.status() == backend_status(TeamReadiness::Connected) => (),
+            result => {
+                let not_ready =
+                    result.is_ok_and(|r| r.status() == backend_status(TeamReadiness::NotReady));
+                let state = if not_ready {
+                    Entry::NotReady
+                } else {
+                    Entry::Unreachable
+                };
+                return entry_state(true, state, &identity, &front.config.gateway_url);
             }
         }
     }
@@ -447,17 +460,27 @@ async fn handle(State(front): State<Arc<Front>>, request: Request<Body>) -> Resp
     }
 }
 
+pub(crate) fn backend_status(readiness: TeamReadiness) -> StatusCode {
+    match readiness {
+        TeamReadiness::Connected => StatusCode::NO_CONTENT,
+        TeamReadiness::NotReady => StatusCode::SERVICE_UNAVAILABLE,
+        TeamReadiness::Unreachable => StatusCode::BAD_GATEWAY,
+    }
+}
+
 #[derive(Clone, Copy)]
 enum Entry {
     SignedOut,
     NotReady,
     Unreachable,
+    Busy,
 }
 fn entry_state(entry: bool, state: Entry, identity: &str, gateway: &str) -> Response {
     let (status, key) = match state {
         Entry::SignedOut => (StatusCode::UNAUTHORIZED, "signed_out"),
         Entry::NotReady => (StatusCode::SERVICE_UNAVAILABLE, "not_ready"),
         Entry::Unreachable => (StatusCode::BAD_GATEWAY, "unreachable"),
+        Entry::Busy => return rejection(StatusCode::SERVICE_UNAVAILABLE, "team front is busy"),
     };
     if entry {
         crate::assets::team_entry(status, key, identity, gateway)
@@ -519,7 +542,7 @@ async fn forward(
     let mut response = tokio::select! {
         biased;
         _ = retired.cancelled() => return Err(()),
-        response = tokio::time::timeout(CONNECT_TIMEOUT, connection) => response.map_err(|_| ())??,
+        response = tokio::time::timeout(LOCAL_SERVICE_DEADLINE, connection) => response.map_err(|_| ())??,
     };
     let upgraded = response.status() == StatusCode::SWITCHING_PROTOCOLS;
     if upgraded {
@@ -584,32 +607,8 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn replacement_superseded_during_retirement_is_never_published() {
-        let cancel = CancellationToken::new();
-        let old = Generation::new(Some(Routes::new()), 0, &cancel);
-        let permit = old.forwards.clone().try_acquire_owned().unwrap();
-        let retired = old.retired.clone();
-        let front = Front {
-            config: Config {
-                listen_socket: PathBuf::new(),
-                public_host: "studio.example.test".into(),
-                gateway_url: "https://gateway.example.test/".into(),
-                trusted_proxy: TrustedProxy {
-                    uid: 0,
-                    identity_header: "x-principal".into(),
-                },
-                owner_routes: PathBuf::new(),
-            },
-            identity: HeaderName::from_static("x-principal"),
-            generation: Mutex::new(old),
-            revision: Arc::new(AtomicU64::new(1)),
-        };
-        let assignment = || {
-            let socket = if front.revision.load(Ordering::Acquire) == 1 {
-                "/superseded"
-            } else {
-                "/current"
-            };
+    async fn replacement_superseded_during_retirement_cannot_admit() {
+        let routes = |socket: &str| {
             Some(BTreeMap::from([(
                 "alice".into(),
                 Backend {
@@ -618,19 +617,36 @@ mod tests {
                 },
             )]))
         };
+        let cancel = CancellationToken::new();
+        let admission = Mutex::new(Admission {
+            current: Some(Generation::new(routes("/old"), 0, &cancel)),
+            ..Admission::default()
+        });
+        let (_, retired, permit) = admission
+            .lock()
+            .unwrap()
+            .admit("alice")
+            .unwrap_or_else(|_| panic!("old route should admit"));
+        admission.lock().unwrap().invalidate(false);
+        assert!(admission.lock().unwrap().admit("alice").is_err());
         tokio::join!(
-            front.reload(&cancel, || std::future::ready(assignment())),
+            reload(&admission, &cancel, || async {
+                if admission.lock().unwrap().revision == 1 {
+                    routes("/superseded")
+                } else {
+                    assert!(admission.lock().unwrap().admit("alice").is_err());
+                    routes("/current")
+                }
+            }),
             async {
                 retired.cancelled().await;
-                front.revision.store(2, Ordering::Release);
+                admission.lock().unwrap().invalidate(false);
+                assert!(admission.lock().unwrap().admit("alice").is_err());
                 drop(permit);
             }
         );
-        let generation = front.generation.lock().await;
-        assert_eq!(generation.revision, 2);
-        assert_eq!(
-            generation.routes.as_ref().unwrap()["alice"].socket,
-            Path::new("/current")
+        assert!(
+            matches!(admission.lock().unwrap().admit("alice"), Ok((backend, ..)) if backend.socket == Path::new("/current"))
         );
     }
 }
