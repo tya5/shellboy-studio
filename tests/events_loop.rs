@@ -747,14 +747,8 @@ async fn desktop_reconciles_each_owner_without_blocking_replacement_hints() {
         .unwrap();
     until("replacement published before write completes", || matches!(hub.owner_state(), OwnerState::Connected { info } if info.instance_id.as_deref() == Some("replacement"))).await;
     hub.take(&tab);
-    send.send(common::events(
-        "replacement",
-        "changed",
-        3,
-        &["t1"],
-        false,
-    ))
-    .unwrap();
+    send.send(common::events("replacement", "changed", 3, &["t1"], false))
+        .unwrap();
     until("replacement hint delivered before write completes", || {
         hub.take(&tab).0.threads.contains("t1")
     })
