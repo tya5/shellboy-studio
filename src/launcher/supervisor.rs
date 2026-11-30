@@ -76,14 +76,26 @@ pub(super) fn ready_instance_line(line: &[u8]) -> Option<String> {
         .then(|| value.get("instance_id")?.as_str().map(str::to_owned))?
 }
 
-pub(super) fn startup_error_line(line: &[u8]) -> Option<String> {
+#[derive(Debug, PartialEq)]
+pub(super) struct StartupDiagnostic {
+    pub message: String,
+    pub stage: Option<shellboy::app::StartupStage>,
+}
+
+pub(super) fn startup_error_line(line: &[u8]) -> Option<StartupDiagnostic> {
     let value = serde_json::from_slice::<serde_json::Value>(line).ok()?;
     let error = value.get("error")?;
     let message = error.get("message")?.as_str()?;
     let hint = error.get("hint").and_then(|hint| hint.as_str());
-    Some(match hint {
-        Some(hint) if !hint.is_empty() => format!("{message} {hint}"),
-        _ => message.to_owned(),
+    let stage = error
+        .pointer("/details/startup_stage")
+        .and_then(|stage| serde_json::from_value(stage.clone()).ok());
+    Some(StartupDiagnostic {
+        stage,
+        message: match hint {
+            Some(hint) if !hint.is_empty() => format!("{message} {hint}"),
+            _ => message.to_owned(),
+        },
     })
 }
 
@@ -131,7 +143,8 @@ mod tests {
         assert_eq!(
             startup_error_line(
                 br#"{"ok":false,"error":{"message":"bad config","hint":"check config"}}"#
-            ),
+            )
+            .map(|diagnostic| diagnostic.message),
             Some("bad config check config".into())
         );
         assert_eq!(startup_error_line(br#"{"event":"ready"}"#), None);

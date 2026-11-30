@@ -232,6 +232,9 @@ impl Launch {
                 requests: send,
                 state: state_rx,
                 marker: identity,
+                setup: Default::default(),
+                studio_log: Some(dir.join("studio.log").display().to_string()),
+                core_log: Some(owner.log.display().to_string()),
             },
             marker: marker_path,
             owner,
@@ -242,10 +245,8 @@ impl Launch {
         })
     }
 
-    /// Return a receiver tied to the first child, never to a later restart.
-    pub async fn start_initial(&mut self) -> Option<watch::Receiver<Option<String>>> {
+    pub async fn start_initial(&mut self) {
         self.start().await;
-        self.owner.child.as_ref().map(|_| self.owner.ready.clone())
     }
 
     pub async fn supervise(&mut self, cancel: CancellationToken) {
@@ -361,7 +362,9 @@ impl Launch {
                 ready,
                 status.as_ref().map(std::process::ExitStatus::success),
                 status_text,
-                startup_failure,
+                startup_failure
+                    .as_ref()
+                    .map(|diagnostic| diagnostic.message.clone()),
             );
             let decision = restart_state.exited(ready, child_exit);
             match decision {
@@ -370,6 +373,8 @@ impl Launch {
                         phase: Phase::Exited,
                         failure: (!ready)
                             .then(|| super::Failure::ExitedBeforeReady(exit_detail.clone())),
+                        startup_stage: startup_failure.as_ref().and_then(|d| d.stage),
+                        startup_diagnostic: startup_failure.map(|d| d.message),
                         automatic_restart_available: restart_state.available(),
                         ..State::starting()
                     });
@@ -380,6 +385,8 @@ impl Launch {
                         state.phase = Phase::Failed;
                         state.instance_id = None;
                         state.ready_at_ms = None;
+                        state.startup_stage = startup_failure.as_ref().and_then(|d| d.stage);
+                        state.startup_diagnostic = startup_failure.map(|d| d.message);
                         state.failure = Some(if ready {
                             super::Failure::OwnerFailure(super::startup::OWNER_FAILURE.into())
                         } else {
@@ -443,6 +450,7 @@ impl Launch {
                 self.state.send_modify(|state| {
                     state.phase = super::Phase::Failed;
                     state.failure = Some(reason.failure);
+                    state.startup_diagnostic = Some(reason.reason);
                 });
                 self.publish_crash(message);
             }
@@ -471,7 +479,7 @@ struct ManagedOwner {
 }
 
 impl ManagedOwner {
-    fn startup_failure(&self) -> Option<String> {
+    fn startup_failure(&self) -> Option<super::supervisor::StartupDiagnostic> {
         use std::io::{Read, Seek, SeekFrom};
         let mut file = File::open(&self.log).ok()?;
         let length = file.metadata().ok()?.len();
@@ -947,12 +955,14 @@ async fn endpoint_matches(marker: &Marker) -> bool {
 
 /// A failed launch creates one private report in the user's temporary location.
 /// Leave it available after the launcher exits so the browser can load it.
-pub async fn show_startup_report(
+async fn open_local_report<F: std::future::Future<Output = Result<(), String>>>(
     failure: &super::startup_report::Failure,
     settings: Option<&Path>,
-) {
-    let report = (|| -> Result<PathBuf, String> {
-        let dir = std::env::temp_dir().join(format!("shellboy-studio-{}", random_hex()?));
+    root: &Path,
+    open: impl FnOnce(String) -> F,
+) -> Result<(), String> {
+    let path = (|| -> Result<PathBuf, String> {
+        let dir = root.join(format!("shellboy-studio-{}", random_hex()?));
         #[cfg(target_os = "macos")]
         {
             use std::os::unix::fs::DirBuilderExt;
@@ -971,30 +981,65 @@ pub async fn show_startup_report(
             return Err(io(error));
         }
         Ok(path)
-    })();
-    if let Ok(path) = &report
-        && let Ok(url) = url::Url::from_file_path(path)
-        && platform::open_browser(url.as_str()).await.is_ok()
-    {
-        return;
-    }
-    // If the system opener itself fails, no application can guarantee a browser tab.
-    let message = match report {
-        Ok(path) => format!(
-            "Open this troubleshooting page manually: {}",
-            path.display()
-        ),
-        Err(error) => format!(
+    })()
+    .map_err(|error| {
+        format!(
             "Studio could not write a troubleshooting page: {error}. {}",
             failure.detail
-        ),
+        )
+    })?;
+    let url = url::Url::from_file_path(&path).map_err(|()| manual_path(&path))?;
+    open(url.into()).await.map_err(|_| manual_path(&path))
+}
+
+fn manual_path(path: &Path) -> String {
+    format!(
+        "Open this troubleshooting page manually: {}",
+        path.display()
+    )
+}
+
+pub async fn recover_startup(
+    outcome: Result<(), super::startup_report::Failure>,
+    settings: Option<&Path>,
+) -> Result<(), String> {
+    recover_startup_with(
+        outcome,
+        settings,
+        &std::env::temp_dir(),
+        |url| async move { platform::open_browser(&url).await },
+        |message| async move { show_manual_error(&message, settings).await },
+    )
+    .await
+}
+
+async fn recover_startup_with<F, G>(
+    outcome: Result<(), super::startup_report::Failure>,
+    settings: Option<&Path>,
+    root: &Path,
+    open: impl FnOnce(String) -> F,
+    manual: impl FnOnce(String) -> G,
+) -> Result<(), String>
+where
+    F: std::future::Future<Output = Result<(), String>>,
+    G: std::future::Future<Output = ()>,
+{
+    let Err(failure) = outcome else {
+        return Ok(());
     };
+    if let Err(message) = open_local_report(&failure, settings, root, open).await {
+        manual(message).await;
+    }
+    Err(failure.detail)
+}
+
+async fn show_manual_error(message: &str, _settings: Option<&Path>) {
     #[cfg(windows)]
-    platform::show_error(&message, settings);
+    platform::show_error(message, _settings);
     #[cfg(target_os = "macos")]
     {
         let _ = Process::new("/usr/bin/osascript")
-            .args(["-e", "on run argv", "-e", "display alert \"Shellboy Studio could not open\" message (item 1 of argv) as critical", "-e", "end run", "--", &message])
+            .args(["-e", "on run argv", "-e", "display alert \"Shellboy Studio could not open\" message (item 1 of argv) as critical", "-e", "end run", "--", message])
             .status().await;
     }
 }
@@ -1310,12 +1355,12 @@ mod tests {
         let reason = failing
             .startup_failure()
             .expect("typed startup error from child log");
-        assert_eq!(reason, "bad config repair the config");
+        assert_eq!(reason.message, "bad config repair the config");
         let failure = crate::launcher::supervisor::classify(
             failing.ready.borrow().is_some(),
             Some(status.success()),
             format!("Core exited before ready with {status}"),
-            Some(reason),
+            Some(reason.message),
         );
         assert_eq!(
             state.exited(false, failure),
@@ -1326,7 +1371,7 @@ mod tests {
         let mut cut = make_owner();
         fake_core(&mut cut, "long-then-error").await;
         assert_eq!(
-            cut.startup_failure().as_deref(),
+            cut.startup_failure().as_ref().map(|d| d.message.as_str()),
             Some("bad config repair the config")
         );
     }
@@ -1606,6 +1651,123 @@ mod tests {
             "live\n"
         );
         assert!(!dir.join("studio.log.1").exists());
+    }
+
+    #[tokio::test]
+    async fn desktop_handoff_opens_verified_http_before_core_is_ready_or_a_local_report() {
+        use crate::{
+            hub::Hub,
+            owner::IpcOwner,
+            server::{ServerConfig, Shared, router},
+        };
+        let dir = Temp::new();
+        let auth = Auth::load_or_create(&dir.0).unwrap();
+        let token = auth.token().to_owned();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let identity = "a".repeat(64);
+        let data_dir = dir.0.join("data");
+        let current = std::process::id();
+        let marker = Marker {
+            version: 2,
+            pid: current,
+            started: platform::process_start(current).await.unwrap(),
+            address,
+            identity: identity.clone(),
+            token_file: dir.0.join("token"),
+            data_dir: data_dir.clone(),
+        };
+        fs::write(
+            dir.0.join("running.json"),
+            serde_json::to_vec(&marker).unwrap(),
+        )
+        .unwrap();
+        let running = launcher_lock(&dir.0, "running.lock").unwrap();
+        running.try_lock().unwrap();
+        let (_phase, state) = watch::channel(super::super::State::starting());
+        let mut app = Shared::new(
+            Arc::new(IpcOwner::new(data_dir.clone())),
+            Hub::new(),
+            auth,
+            ServerConfig {
+                listen: address,
+                extra_hosts: vec![],
+                data_dir: data_dir.clone(),
+                config_dir: dir.0.clone(),
+                debug: false,
+            },
+        );
+        Arc::get_mut(&mut app).unwrap().launcher = Some(Control {
+            marker: identity,
+            state: state.clone(),
+            setup: Default::default(),
+            diagnostic: watch::channel(None).1,
+            requests: mpsc::channel(1).0,
+            studio_log: None,
+            core_log: None,
+        });
+        let server = tokio::spawn(async move { axum::serve(listener, router(app)).await.unwrap() });
+        let outcome = open_or_start_with(
+            &dir.0,
+            &data_dir,
+            || panic!("verified server already exists"),
+            |url| async move {
+                let url = url::Url::parse(&url).unwrap();
+                assert_eq!(url.scheme(), "http");
+                assert_eq!(url.socket_addrs(|| None).unwrap(), [address]);
+                assert_eq!(
+                    url.fragment()
+                        .and_then(|fragment| fragment.strip_prefix("token=")),
+                    Some(token.as_str())
+                );
+                assert_eq!(state.borrow().phase, super::super::Phase::Starting);
+                Ok(())
+            },
+        )
+        .await;
+        recover_startup_with(
+            outcome,
+            Some(&dir.0),
+            &dir.0,
+            |_| async { panic!("verified HTTP must not open a file") },
+            |_| async { panic!("verified HTTP must not open a popup") },
+        )
+        .await
+        .unwrap();
+        server.abort();
+        let _ = server.await;
+        drop(running);
+
+        let failure = open_or_start_with(
+            &dir.0,
+            &data_dir,
+            || {
+                Err(super::super::startup_report::Failure::new(
+                    super::super::startup_report::Cause::Server,
+                    "fixture <launch> failed",
+                ))
+            },
+            |_| async { panic!("no serving endpoint") },
+        )
+        .await;
+        assert!(
+            recover_startup_with(
+                failure,
+                Some(&dir.0),
+                &dir.0,
+                |url| async move {
+                    let path = url::Url::parse(&url).unwrap().to_file_path().unwrap();
+                    let page = fs::read_to_string(path).unwrap();
+                    assert!(page.contains("fixture &lt;launch&gt; failed"));
+                    assert!(page.contains(">Copy details</button>"));
+                    assert!(!page.contains(">Retry</button>"));
+                    Ok(())
+                },
+                |_| async { panic!("working file opener must not open a popup") }
+            )
+            .await
+            .is_err()
+        );
     }
 
     #[tokio::test]
