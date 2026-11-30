@@ -6,7 +6,8 @@ Release pairing: Core v0.19.0 (`ee82d3d31df90cdb39ea3e80c4f59b761cf84f8d`, IPC 6
 
 ### Changes since v0.6.0
 
-- **Sending no longer leaves a pending message or a stuck Composing indicator (#154).** [Pending: confirm the landed fix and record its commit before release.] After a send, the saved message should replace the pending row, and the saved reply should replace **Composing** without a reload or a **Could not load the conversation** error.
+- **Sending no longer leaves a stuck pending message (#154).** [Pending: confirm the landed fix and record its commit before release.] The saved message replaces the pending row without a reload or a **Could not load the conversation** error.
+- **Composing clears as soon as the reply is saved (#223).** [Pending: confirm the landed fix and record its commit before release.] The answer stays visible until the saved reply replaces it.
 - **Request tabs show which way a request went (#206).** **Received** uses an inbox icon for requests this Thread answers; **Sent** uses a paper plane for requests it sent. This does not rename the per-message **Awaiting reply** status.
 - **Requests by recipient lists requests awaiting a reply, grouped by who can answer (#207).** Answer requests in **You** as before. Requests addressed to another named recipient are read-only. Each recipient group shows its count and can load more requests separately.
 - **Request details show From and To (#213).** In **Received** and **Sent**, a known Thread title links to its conversation. Named parties and unavailable Thread titles appear as plain text.
@@ -16,7 +17,7 @@ Release pairing: Core v0.19.0 (`ee82d3d31df90cdb39ea3e80c4f59b761cf84f8d`, IPC 6
 
 ### Re-check after upgrading from v0.6.0
 
-- **Send in an existing conversation (#154).** Try an idle Thread and one with a running foreground shell. When the owner accepts the send, check that the pending row gives way to the saved message in order, and that the streamed answer becomes a saved reply without reloading. While a shell really is holding a message, check for **Waiting for the shell to finish**; use the running shell's menu to move it to the background (#159).
+- **Send in an existing conversation (#154).** Try an idle Thread and one with a running foreground shell. When the owner accepts the send, check that the pending row gives way to the saved message in order, and that **Composing** clears when the reply is saved without the answer disappearing or requiring a reload (#223). While a shell really is holding a message, check for **Waiting for the shell to finish**; use the running shell's menu to move it to the background (#159).
 - **Activity refreshes (#202).** With Activity open on a busy Thread, check that Context commands keeps its rows or its empty message while refreshes are in flight, without flashing an unavailable state.
 - **Conversation scrolling during tool activity (#208).** Watch while following the latest message, then scroll up and read earlier messages. Tool updates and streaming replies should not make the scrollbar disappear or shift the reading position unexpectedly.
 
