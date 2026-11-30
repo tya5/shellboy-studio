@@ -35,7 +35,8 @@ export function RollingOverview({ context }: { context: DesignContext }) {
   const comparing = rolling.comparison.enabled.value;
   const prior = rolling.comparison.walk.state.value;
   const priorInterval = rolling.comparison.interval.value;
-  const aligned = priorInterval?.until === interval.since && priorInterval.zone === interval.zone;
+  const aligned = priorInterval?.until === interval.since && priorInterval.zone === interval.zone &&
+    Date.parse(priorInterval.until) - Date.parse(priorInterval.since) === Date.parse(interval.until) - Date.parse(interval.since);
   const bothComplete = comparing && !cutIncomplete && aligned && prior.status === "done" &&
     !prior.coverage.scopeIncomplete && prior.coverage.excludedTime === 0;
   const bothEmpty = bothComplete && !walk.groups.size && !prior.groups.size;

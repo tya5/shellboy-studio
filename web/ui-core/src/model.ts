@@ -658,7 +658,7 @@ export class AppModel {
       const owner = this.data.owner.value;
       const connected = this.connection.value === "connected" && owner.state === "connected";
       batch(() => {
-        if (connected) this.insights.observePeriodOwner(owner);
+        if (connected) this.insights.observePeriodOwner(owner.info.instance_id);
         const section = connected && route.view === "analytics" ? analyticsSection(route) : undefined;
         this.insights.activate(section, route.threadId);
         if (section) this.insights.ensureAnalytics(section);

@@ -29,10 +29,13 @@ function CacheMeter({ t, c }: { t: Translate; c: CacheFact }) {
   return <Meter prose={used === undefined} label={name} value={c.retained} limit={c.limit} text={text} aria={t("res.cacheAria", { name, used: c.retained ?? "", limit: c.limit ?? "" })} />;
 }
 
-function Head({ t, title, sub, loading, onRefresh, retry = false }: { t: Translate; title: string; sub: string; loading: boolean; onRefresh: () => void; retry?: boolean }) {
-  return (
-    <PageHeader title={title} description={sub} actions={<><Button variant="ghost" disabled={loading} onClick={onRefresh}>{t(retry ? "convo.retryLoad" : "common.refresh")}</Button>{loading ? <span class="muted caption" role="status">{t("common.loading")}</span> : null}</>} />
-  );
+function Head({ model, title, sub, loading, readAt, retry }: { model: AppModel; title: string; sub: string; loading: boolean; readAt?: string; retry?: () => void }) {
+  const t = model.t.value;
+  const time = formatClock(readAt, false, model.localDate.value, model.lang.value);
+  const description = time ? `${sub} ${t("analytics.asOf", { time })}` : sub;
+  return <PageHeader title={title} description={description} actions={loading && !time
+    ? <span class="muted caption" role="status">{t("common.loading")}</span>
+    : retry && <Button variant="ghost" disabled={loading} onClick={retry}>{t("convo.retryLoad")}</Button>} />;
 }
 
 export function StoragePane({ model }: { model: AppModel }) {
@@ -45,7 +48,7 @@ export function StoragePane({ model }: { model: AppModel }) {
   const bytes = (n: number | undefined) => (n !== undefined ? { value: formatBytes(n), mono: true } : {});
   return (
     <>
-      <Head t={t} title={t("res.storage")} sub={t("ana.sub.storage")} loading={storage.loading || receipts.loading} onRefresh={() => { i.refreshRead("storage"); i.refreshRead("receipts"); }} />
+      <Head model={model} title={t("res.storage")} sub={t("ana.sub.storage")} loading={storage.loading || receipts.loading} readAt={storage.readAt} retry={(storage.error || receipts.error) && (() => { i.refreshRead("storage"); i.refreshRead("receipts"); })} />
       <Section
         title={t("res.cat")}
         sub={<>{s ? t(s.limitReached ? "res.storageLimit" : s.warning ? "res.storageWarning" : "res.storageOk") : null}</>}
@@ -109,7 +112,7 @@ export function MemoryPane({ model }: { model: AppModel }) {
   const memoryFailure = ownerBusy ? t("res.memory.ownerBusy") : readIssue === "unsupported" ? t("res.memory.unsupported") : readIssue === "invalid_response" ? t("res.memory.invalid_response") : readIssue === "disconnected" ? t("res.memory.disconnected") : memory.error ? t("res.memory.readFailed") : undefined;
   return (
     <>
-      <Head t={t} title={t("ana.section.memory")} sub={t("ana.sub.memory")} loading={memory.loading || (!ownerBusy && bridge.loading)} retry={ownerBusy} onRefresh={() => { if (ownerBusy) i.refreshRead("memory"); else { i.refreshRead("memory"); i.refreshRead("bridge"); } }} />
+      <Head model={model} title={t("ana.section.memory")} sub={t("ana.sub.memory")} loading={memory.loading || (!ownerBusy && bridge.loading)} readAt={memory.readAt} retry={(memory.error || bridge.error) && (() => { i.refreshRead("memory"); if (!ownerBusy) i.refreshRead("bridge"); })} />
       <Section
         title={t("res.memory")}
         sub={memory.value?.observedAt ? t("res.memorySub", { at: observedAt ?? "" }) : undefined}
@@ -146,7 +149,7 @@ export function IndexPane({ model }: { model: AppModel }) {
   const missing = t("common.notReported");
   return (
     <>
-      <Head t={t} title={t("res.index")} sub={t("ana.sub.index")} loading={index.loading} onRefresh={() => i.refreshRead("index")} />
+      <Head model={model} title={t("res.index")} sub={t("ana.sub.index")} loading={index.loading} readAt={index.readAt} retry={index.error && (() => i.refreshRead("index"))} />
       <Section title={t("res.spaces")} sub={index.value ? t("res.indexCounts", { pending: index.value.pending ?? 0, running: index.value.running ?? 0, done: index.value.done ?? 0, failed: index.value.failed ?? 0, held: index.value.held ?? 0 }) : undefined} source={<>{t("common.source", { source: "" })}<code>index.status</code></>}>
         {index.error ? <Notice tone="bad"><ReadDiagnostic t={t} error={index.error} ownerOperationId={index.ownerOperationId} log /></Notice> : null}
         {index.value?.paused ? <Notice tone="wait">{t("res.indexPaused")}</Notice> : null}

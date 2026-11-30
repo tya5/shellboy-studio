@@ -284,6 +284,18 @@ export function periodOf(days: PeriodDays, nowMs: number, offsetMinutes: number)
   return { days, since: new Date(start).toISOString(), until: new Date(nowMs).toISOString(), zone: zoneOf(offsetMinutes), offsetMinutes, dayKeys };
 }
 
+/** Extend the accepted period without changing the bounds of already-read buckets. */
+export function extendPeriod<P extends Period>(period: P, now: number): P {
+  const offset = period.offsetMinutes * 60_000;
+  const dayKeys = [...period.dayKeys];
+  const today = Math.floor((now - 1 + offset) / DAY_MS);
+  for (let day = Math.floor((Date.parse(period.until) - 1 + offset) / DAY_MS) + 1; day <= today; day++) {
+    const key = dayKey(day * DAY_MS - offset, period.offsetMinutes);
+    if (key !== dayKeys.at(-1)) dayKeys.push(key);
+  }
+  return { ...period, until: new Date(now).toISOString(), dayKeys };
+}
+
 /** Month and day of a `YYYY-MM-DD` key. */
 export const shortDay = (key: string): string => `${Number(key.slice(5, 7))}/${Number(key.slice(8, 10))}`;
 

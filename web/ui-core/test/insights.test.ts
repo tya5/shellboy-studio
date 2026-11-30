@@ -214,10 +214,10 @@ describe("Insights over the fake transport", () => {
     expect(t.calls("usage.get").every((c) => (c.args as { group_by: string }).group_by === "day")).toBe(true);
     expect(count("compact.list")).toBe(0);
     await open("tokens");
-    expect(count("usage.get")).toBe(2);
+    expect(count("usage.get")).toBe(4);
     model.applyRoute({ view: "analytics", section: "compaction", threadId: "lead" });
     await settle(t, db);
-    expect(count("usage.get")).toBe(2);
+    expect(count("usage.get")).toBe(6);
     expect(count("compact.list")).toBe(1);
     expect(t.calls("compact.list")[0]!.args).toMatchObject({ thread_id: "lead", limit: 50 });
     await open("threads");
@@ -232,7 +232,7 @@ describe("Insights over the fake transport", () => {
     await settle(t, db);
     expect(t.calls("bridge.memory")).toHaveLength(1);
     expect(model.insights.bridge.value.value?.rssBytes).toBe(41943040);
-    model.applyRoute({ view: "analytics", section: "overview" });
+    model.applyRoute({ view: "inbox" });
     model.applyRoute({ view: "analytics", section: "memory" });
     await settle(t, db);
     expect(t.calls("bridge.memory")).toHaveLength(1);
@@ -256,14 +256,13 @@ describe("Insights over the fake transport", () => {
     await flush();
     const second = t.calls("usage.get")[1]!;
     expect((second.args as { cursor: string }).cursor).toBe("w1");
-    model.applyRoute({ view: "analytics", section: "storage" });
+    model.applyRoute({ view: "inbox" });
     await flush();
     expect(t.cancels()).toContain(second.id);
     db.answered.add(second.id);
     await settle(t, db);
     expect(t.calls("usage.get")).toHaveLength(2);
-    model.applyRoute({ view: "inbox" });
-    model.applyRoute({ view: "analytics", section: "overview" });
+    model.applyRoute({ view: "analytics", section: "tokens" });
     await settle(t, db);
     const cursors = t.calls("usage.get").map((c) => (c.args as { cursor?: string }).cursor);
     expect(cursors).toEqual([undefined, "w1", "w1", "w2"]);
@@ -287,7 +286,7 @@ describe("Insights over the fake transport", () => {
     expect(model.insights.storage.value.value).toBeDefined();
   });
 
-  it("retries owner IPC loss on section reopen only for Memory", async () => {
+  it("reads each section again when switching sections after owner IPC loss", async () => {
     const { t, db, model, data } = await fixtureModel({ configure(db) {
       const answer = db.answer.bind(db);
       db.answer = call => ["usage.get", "compact.list", "storage.status", "index.status", "status", "bridge.memory"].includes(call.command)
@@ -310,7 +309,7 @@ describe("Insights over the fake transport", () => {
       const before = count();
       expect(Object.values(before).every(n => n > 0)).toBe(true);
       for (const section of ["tokens", "compaction", "storage", "index", "memory"] as const) await open(section);
-      expect(count()).toEqual({ ...before, memory: before.memory + 1 });
+      expect(count()).toEqual(Object.fromEntries(Object.entries(before).map(([name, n]) => [name, n * 2])));
     } finally { model.dispose(); data.stop(); }
   });
 
@@ -323,19 +322,49 @@ describe("Insights over the fake transport", () => {
     expect(t.cancels()).toHaveLength(0);
   });
 
-  it("walked data survives switching sections, also while a walk runs", async () => {
-    const { t, db, model } = await fixtureModel({ route: "analytics", section: "overview" });
-    await settle(t, db);
-    const walked = model.insights.daily.state.value;
-    expect(walked.status).toBe("done");
-    model.applyRoute({ view: "analytics", section: "storage" });
-    await settle(t, db);
-    model.applyRoute({ view: "settings" });
-    await settle(t, db);
-    model.applyRoute({ view: "analytics", section: "tokens" });
-    await settle(t, db);
-    expect(model.insights.daily.state.value).toBe(walked);
-    expect(t.calls("usage.get")).toHaveLength(2);
+  it.each(["tokens", "compaction"] as const)("%s keeps the chart cut across owner hints and replaces only the open suffix on return", async section => {
+    let now = Date.parse("2026-11-07T10:20:00Z");
+    const previousRead = now;
+    const { t, db, model, data } = await fixtureModel({ route: "analytics", section, nowMs: () => now,
+      usage: { first: usagePage([usageItem("2026-11-06", { input: 1500, cached: 0, output: 1 }), usageItem("2026-11-07", { input: 2500, cached: 0, output: 1 })]) } });
+    const state = () => model.insights.daily.state.value;
+    const value = (key: string) => state().groups.get(key)?.conversation.input.known;
+    const snapshot = () => {
+      expect(state().status).toBe("done");
+      expect(value("2026-11-06")).toBe(1500);
+      expect(value("2026-11-07")).toBe(2500);
+      expect(state().readAt).toBe(new Date(previousRead).toISOString());
+    };
+    try {
+      const reads = t.calls("usage.get").length;
+      now += 86_400_000;
+      t.push({ t: "changed", thread_ids: ["lead"], config_changed: false, list: true });
+      await settle(t, db);
+      expect(t.calls("usage.get")).toHaveLength(reads);
+      snapshot();
+      model.applyRoute({ view: "inbox" });
+      await settle(t, db);
+      model.applyRoute({ view: "analytics", section });
+      await flush();
+      const held = t.calls("usage.get").at(-1)!;
+      expect(held.args).toMatchObject({ since: "2026-11-06T15:00:00.000Z", until: new Date(now).toISOString(), group_by: "day" });
+      expect(held.args).not.toHaveProperty("cursor");
+      snapshot();
+      db.answered.add(held.id);
+      t.ok(held.id, usagePage([usageItem("2026-11-07", { input: 3500, cached: 0, output: 1 })], "more"));
+      await flush();
+      snapshot();
+      const continuation = t.calls("usage.get").at(-1)!;
+      expect(continuation.args).toMatchObject({ cursor: "more" });
+      db.answered.add(continuation.id);
+      t.ok(continuation.id, usagePage([usageItem("2026-11-08", { input: 4500, cached: 0, output: 1 })]));
+      await flush();
+      expect(state().status).toBe("done");
+      expect(value("2026-11-06")).toBe(1500);
+      expect(value("2026-11-07")).toBe(3500);
+      expect(value("2026-11-08")).toBe(4500);
+      expect(state().readAt).toBe(new Date(now).toISOString());
+    } finally { model.dispose(); data.stop(); }
   });
 
   it("a period change drops the old period; only the open section reads the new one", async () => {
