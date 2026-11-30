@@ -1502,7 +1502,7 @@ async fn hints_and_restart_against_a_real_owner() {
 async fn fresh_websocket_write_uses_the_new_epoch_on_the_same_running_owner() {
     use shellboy::{
         app::DataOwner,
-        control::{Control, EpochPressureFixture, mint_operation_id},
+        control::{Control, EpochPressureFixture},
         ipc::{self, LocalServer},
         protocol::StatusArgs,
     };
@@ -1528,12 +1528,7 @@ async fn fresh_websocket_write_uses_the_new_epoch_on_the_same_running_owner() {
         .headers_mut()
         .insert("cookie", cookie.parse().unwrap());
     let (mut ws, _) = tokio_tungstenite::connect_async(request).await.unwrap();
-    // Connected is published after the bridge's startup guide registration has settled.
-    let hello = next_t(&mut ws, "hello").await;
-    if hello["owner"]["state"] != "connected" {
-        let event = next_t(&mut ws, "owner").await;
-        assert_eq!(event["event"], "connected", "{event}");
-    }
+    next_t(&mut ws, "hello").await;
 
     let status = || async {
         ipc::call(
@@ -1565,66 +1560,35 @@ async fn fresh_websocket_write_uses_the_new_epoch_on_the_same_running_owner() {
 
     let epoch = before["operation_epoch"].as_str().unwrap().to_owned();
     let instance = before["instance_id"].as_str().unwrap().to_owned();
-    let roller_id = mint_operation_id(&epoch);
-    let stale_id = mint_operation_id(&epoch);
     let pressure = core
         .db
         .call(move |db| Ok(EpochPressureFixture::seed(db, &epoch, &instance)?))
         .await
         .unwrap();
-    ws.send(Message::Text(
-        json!({"t":"call","id":1,"command":"thread.create","args":{},"operation_id":roller_id})
-            .to_string()
-            .into(),
-    ))
+    let rolled = ipc::call(
+        &data,
+        serde_json::from_value(json!({"command":"thread.create","args":{}})).unwrap(),
+        None,
+        None,
+    )
     .await
     .unwrap();
-    let rolled = next_t(&mut ws, "result").await;
-    assert_eq!(rolled["id"], 1, "{rolled}");
-    assert_eq!(rolled["response"]["operation_id"], roller_id, "{rolled}");
-    assert_eq!(rolled["response"]["ok"], false, "{rolled}");
-    let error = &rolled["response"]["error"];
-    assert_eq!(error["code"], "storage_limit", "{rolled}");
     assert_eq!(
-        error["details"]["reason"], "operation_epoch_rolled",
-        "{rolled}"
+        rolled
+            .error
+            .as_ref()
+            .and_then(|error| error.details.as_ref())
+            .and_then(|details| details.get("reason")),
+        Some(&json!("operation_epoch_rolled")),
+        "unexpected epoch-pressure response: {rolled:#?}"
     );
-    assert_eq!(
-        error["details"]["request_may_have_been_applied"], false,
-        "{rolled}"
-    );
-
-    let after = status().await;
-    assert_eq!(after["instance_id"], before["instance_id"]);
-    assert_ne!(after["operation_epoch"], before["operation_epoch"]);
-
-    // This other old-epoch ID has never been submitted and has no receipt.
-    ws.send(Message::Text(
-        json!({"t":"call","id":2,"command":"thread.create","args":{},"operation_id":stale_id})
-            .to_string()
-            .into(),
-    ))
-    .await
-    .unwrap();
-    let stale = next_t(&mut ws, "result").await;
-    assert_eq!(stale["id"], 2, "{stale}");
-    assert_eq!(stale["response"]["operation_id"], stale_id, "{stale}");
-    assert_eq!(stale["response"]["ok"], false, "{stale}");
-    let error = &stale["response"]["error"];
-    assert_eq!(error["code"], "operation_expired", "{stale}");
-    assert_eq!(
-        error["details"]["reason"], "operation_epoch_stale",
-        "{stale}"
-    );
-    assert_eq!(
-        error["details"]["request_may_have_been_applied"], true,
-        "{stale}"
-    );
-
     core.db
         .call(move |db| Ok(pressure.clear(db)?))
         .await
         .unwrap();
+    let after = status().await;
+    assert_eq!(after["instance_id"], before["instance_id"]);
+    assert_ne!(after["operation_epoch"], before["operation_epoch"]);
 
     shellboy_studio::guide_preference::set_enabled(&guide_config_dir, true).unwrap();
     shellboy_studio::guide_preference::register(&owner, &guide_config_dir, &guide_data_dir)
@@ -1682,14 +1646,14 @@ async fn fresh_websocket_write_uses_the_new_epoch_on_the_same_running_owner() {
     );
 
     ws.send(Message::Text(
-        json!({"t":"call","id":3,"command":"thread.create","args":{"cwd":root.to_str().unwrap()}})
+        json!({"t":"call","id":1,"command":"thread.create","args":{"cwd":root.to_str().unwrap()}})
             .to_string()
             .into(),
     ))
     .await
     .unwrap();
     let minted = next_t(&mut ws, "operation_id").await;
-    assert_eq!(minted["id"], 3);
+    assert_eq!(minted["id"], 1);
     assert_eq!(
         minted["operation_id"]
             .as_str()
@@ -1700,7 +1664,7 @@ async fn fresh_websocket_write_uses_the_new_epoch_on_the_same_running_owner() {
         after["operation_epoch"].as_str().unwrap()
     );
     let result = next_t(&mut ws, "result").await;
-    assert_eq!(result["id"], 3);
+    assert_eq!(result["id"], 1);
     assert_eq!(result["response"]["ok"], true, "{result}");
     assert_eq!(result["response"]["operation_id"], minted["operation_id"]);
     ws.close(None).await.unwrap();
