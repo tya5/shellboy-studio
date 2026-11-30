@@ -1917,7 +1917,7 @@ describe("Apps", () => {
       if (c.command === "apps.list" && created) return { ok: true, result: { apps: [{ name: "board", title: "Board", instances: ["alpha"] }] } };
       return plain(c);
     };
-    act(() => el.querySelector<HTMLButtonElement>(".apptab-add")!.click());
+    act(() => el.querySelector<HTMLButtonElement>('button[aria-label="Open with another name"]')!.click());
     const input = el.querySelector<HTMLInputElement>(".apptab-name input")!;
     act(() => { input.value = "bad/name"; input.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(el.querySelector<HTMLButtonElement>(".apptab-name button")!.disabled).toBe(true);
@@ -2044,7 +2044,7 @@ describe("Apps", () => {
   it("closing a tab removes its page and returns to the list", async () => {
     const { el, model } = await open("board");
     await act(async () => {
-      el.querySelector<HTMLButtonElement>(".apptab-close")!.click();
+      el.querySelector<HTMLButtonElement>('button[aria-label="Close Board"]')!.click();
     });
     expect(el.querySelector("iframe")).toBeNull();
     expect(model.route.value).toEqual({ view: "apps" });
