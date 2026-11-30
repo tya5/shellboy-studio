@@ -918,7 +918,7 @@ export class AppModel {
     const sendCurrent = this.ownSendCurrent;
     const eligible = !!sendCurrent?.();
     const identity = createConversationIdentity({ scope, rows: snapshot.rows, revision: snapshot.revision, records,
-      work: { source: workValue ?? EMPTY_WORK_SOURCE, facts: [], endedTurnIds: workValue ? snapshot.endedTurnIds : undefined }, current: current() },
+      work: { source: workValue ?? EMPTY_WORK_SOURCE, facts: [], endedTurnIds: workValue ? snapshot.heldEnds : undefined }, current: current() },
       { accepted, pending, sendCurrent, eligible });
     return { scope, workValue, current, records, accepted, pending, eligible, identity };
   }
@@ -926,7 +926,7 @@ export class AppModel {
   private captureWindowConversation(reader: ConversationWindow, handle: ThreadHandle, snapshot: WindowAcceptedSnapshot, replacement?: readonly import("../../data/src/handoff").HandoffRecord[], retiring?: ReadonlySet<string>) {
     const { scope, workValue, current, records, accepted, pending, eligible, identity } = this.windowConversationSource(reader, handle, snapshot, replacement);
     const input = captureConversationInput(snapshot, { scope, threadId: handle.threadId, records,
-      work: captureCurrentWork(handle.threadId, workValue, snapshot.endedTurnIds), current, retiring });
+      work: captureCurrentWork(handle.threadId, workValue, snapshot.heldEnds), current, retiring });
     const cohortAccepted = eligible ? accepted.filter(row => row.scope === scope && row.threadId === handle.threadId) : [];
     const cohortPending = eligible && pending?.scope === scope && pending.threadId === handle.threadId ? pending : undefined;
     const localRows = [...cohortAccepted, ...(cohortPending ? [cohortPending] : [])];

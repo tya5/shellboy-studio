@@ -4,7 +4,7 @@ import { HistoryBodies, RetainedBodies } from "./history-bodies";
 import type { HistoryWindowInput } from '../../data/src/history-input';
 import { captureConversationInput, conversationIdentityEqual, savedAttemptIds, captureCurrentWork, type ConversationIdentity, type ConversationSemanticInput } from "./conversation-input";
 import type { ThreadHandle } from "../../data/src/store";
-import { projectHistoryWindowItems } from './conversation-items';
+import { isActiveWorkTurn, projectHistoryWindowItems } from './conversation-items';
 import type { HistoryBody } from "../../data/src/protocol";
 import { AcceptedView, makeConversationPublication, type AcceptedCapability, type AcceptedPublication, type PublicationReason } from "./accepted-view";
 import { composeConversationDisplayPlan, conversationCohortKey, type ConversationDisplayPlan } from './conversation-display-plan';
@@ -35,9 +35,10 @@ export interface WindowOptions {
   setTimer?: (fn: () => void, ms: number) => () => void;
 }
 
-export interface WindowAcceptedSnapshot {
+type TailProof = { readonly latestTailProof?: readonly string[]; readonly heldEnds?: readonly string[] };
+
+export interface WindowAcceptedSnapshot extends TailProof {
   readonly displayPlan?: ConversationDisplayPlan;
-  readonly endedTurnIds?: readonly string[];
   readonly canonicalInput?: import("./conversation-input").CanonicalHistoryInput;
   readonly generation: number; readonly epoch: number; readonly disposed: boolean;
   readonly rows: readonly HistoryItem[]; readonly range: Readonly<{ first: number; last: number }> | undefined;
@@ -110,7 +111,7 @@ function revisionIsCurrentOrNewer(candidate: number, current: number | undefined
 type AdoptedBeforeRead = { handle: ThreadHandle; epoch: number; ids: ReadonlySet<string> };
 type PreparedConversationPublication = { retiring?: ReadonlySet<string>; replacement: boolean; publication: AcceptedPublication<WindowAcceptedSnapshot, import("./conversation-input").ConversationIdentity>; binding: { handle: ThreadHandle; threadId: string; epoch: number } };
 
-type SavedTail = { revision: number; total: number; endedTurnIds?: readonly string[] };
+type SavedTail = TailProof & { revision: number; total: number };
 type SavedViewport = SavedTail & { anchor: Anchor; range: { first: number; last: number } };
 const terminalBytes = (ids?: readonly string[]) => ids?.reduce((bytes, id) => bytes + Math.max(new TextEncoder().encode(id).length, id.length * 2) + 16, 0) ?? 0;
 
@@ -418,8 +419,8 @@ export class ConversationWindow {
     if (this.disposed) return;
     if (this.lastAnchor && !this.following.peek()) {
       const range = this.renderRange();
-      const { endedTurnIds } = this.acceptedView.peek();
-      if (range) this.cache.store(this.scope, "history.viewport", { anchor: this.lastAnchor, range, revision: this.revision, total: this.total, endedTurnIds }, terminalBytes(endedTurnIds)).release();
+      const { latestTailProof, heldEnds } = this.acceptedView.peek();
+      if (range) this.cache.store(this.scope, "history.viewport", { anchor: this.lastAnchor, range, revision: this.revision, total: this.total, latestTailProof, heldEnds }, terminalBytes(latestTailProof) + terminalBytes(heldEnds)).release();
     }
     this.disposed = true;
     batch(() => {
@@ -489,16 +490,19 @@ export class ConversationWindow {
     const capability=this.acceptedView.currentCapability;
     if(this.disposed||!this.acceptedView.isCurrent(ref))return false;
     const prior=this.acceptedInput;
-    if (prior?.ref === ref && identify && conversationIdentityEqual(prior.identity, identify())) return true;
-    const input=this.captureConversationInput(ref);
-    if(prior?.ref===ref&&conversationIdentityEqual(prior.identity,input.identity))return true;
+    const proof = this.tailEvidence(ref);
+    const sameProof = proof.latestTailProof === ref.latestTailProof && proof.heldEnds === ref.heldEnds;
+    if (sameProof && prior?.ref === ref && identify && conversationIdentityEqual(prior.identity, identify())) return true;
+    const snapshot = sameProof ? ref : { ...ref, ...proof };
+    const input=this.captureConversationInput(snapshot);
+    if(sameProof&&prior?.ref===ref&&conversationIdentityEqual(prior.identity,input.identity))return true;
     const generation=this.nextAcceptedGeneration();
     const old = prior?.ref === ref ? prior.identity : undefined;
     const retained = old && old.rows === input.identity.rows && old.revision === input.identity.revision
       && old.scope === input.identity.scope && old.current === input.identity.current && old.work.source === input.identity.work.source
       && old.work.endedTurnIds === input.identity.work.endedTurnIds
       ? ref.displayPlan : undefined;
-    const staged=this.prepareCaptured({...ref,generation},capability,input,'bump',false,retained);
+    const staged=this.prepareCaptured({...snapshot,generation},capability,input,'bump',false,retained);
     if(!staged||!this.acceptedView.isCurrent(ref)||capability!==this.acceptedView.currentCapability)return false;
     return staged ? this.commitAccepted(staged) : false;
   }
@@ -576,19 +580,23 @@ export class ConversationWindow {
     return { ...selection, rows: canonicalInput?.rows ?? selection.rows, canonicalInput, disposed: false };
   }
 
-  // Work can arrive after the tail. Only observed replies add evidence, and
-  // the Work projection joins against it without changing the accepted set.
-  private tailEvidence(snapshot: WindowAcceptedSnapshot, incoming?: readonly string[]): readonly string[] | undefined {
+  private tailEvidence(snapshot: WindowAcceptedSnapshot, observed?: TailProof): TailProof {
     const binding = this.currentThread;
-    if (!binding || binding.epoch !== binding.handle.liveEpoch()) return undefined;
-    const prior = snapshot.epoch === this.epoch ? snapshot.endedTurnIds : undefined;
-    if (!incoming?.length) return prior;
-    const next = new Set(prior);
-    for (const id of incoming) next.add(id);
-    return next.size === prior?.length ? prior : Object.freeze([...next]);
+    if (!binding || binding.epoch !== binding.handle.liveEpoch()) return { latestTailProof: undefined, heldEnds: undefined };
+    const prior = snapshot.epoch === this.epoch ? snapshot : undefined;
+    const latestTailProof = observed ? observed.latestTailProof : prior?.latestTailProof;
+    const work = binding.handle.work.peek().value;
+    const held = prior?.heldEnds ?? (work ? observed?.heldEnds : undefined);
+    if (!work || (!held?.length && !latestTailProof?.length)) return { latestTailProof, heldEnds: held };
+    const next = new Set<string>();
+    for (const item of work.items) {
+      if (isActiveWorkTurn(item) && typeof item.turn_id === 'string' && (held?.includes(item.turn_id) || latestTailProof?.includes(item.turn_id))) next.add(item.turn_id);
+    }
+    const heldEnds = !next.size ? undefined : held?.length === next.size && held.every(id => next.has(id)) ? held : Object.freeze([...next]);
+    return { latestTailProof, heldEnds };
   }
 
-  private bump(capability: AcceptedCapability = this.acceptedView.currentCapability, ownerRead = false, afterCommit?: () => void, adopted?: AdoptedBeforeRead, endedTurnIds?: readonly string[]): void {
+  private bump(capability: AcceptedCapability = this.acceptedView.currentCapability, ownerRead = false, afterCommit?: () => void, adopted?: AdoptedBeforeRead, observed?: TailProof): void {
     if (this.disposed || capability !== this.acceptedView.currentCapability) return;
     const epoch = this.epoch, generation = this.nextAcceptedGeneration();
     const accepted = this.acceptedView.peek(), rows = this.rangeItems();
@@ -597,8 +605,8 @@ export class ConversationWindow {
       ? accepted.canonicalInput : undefined;
     const snapshot = this.snapshotForSelection({ generation, epoch, rows, range: this.renderRange(),
       total: this.total, revision: this.revision, pending: this.status.peek() === 'loading' }, capability, canonicalInput);
-    const terminal = this.tailEvidence(accepted, endedTurnIds);
-    const staged = this.prepareAccepted({ ...snapshot, endedTurnIds: terminal }, capability, ownerRead, adopted);
+    const terminal = this.tailEvidence(accepted, observed);
+    const staged = this.prepareAccepted({ ...snapshot, ...terminal }, capability, ownerRead, adopted);
     if (staged && !this.disposed && epoch === this.epoch && generation === this.acceptedGeneration) {
       if (this.commitAccepted(staged, afterCommit)) this.version.value++;
     }
@@ -722,7 +730,7 @@ export class ConversationWindow {
       const generation=this.nextAcceptedGeneration();
       const snapshot=this.snapshotForSelection({generation,epoch,rows:selected,range:selected.length?{first:firstOrdinal,last:lastOrdinal}:undefined,
         total:cursor.total,revision:cursor.revision,pending:false},capability);
-      const staged=this.prepareAccepted({ ...snapshot, endedTurnIds: this.tailEvidence(owner, endedTurnIds) },capability,true,adopted);
+      const staged=this.prepareAccepted({ ...snapshot, ...this.tailEvidence(owner, follow ? { latestTailProof: endedTurnIds } : undefined) },capability,true,adopted);
       if(!staged||!readOwnerCurrent()||generation!==this.acceptedGeneration||follow&&!this.following.peek())return;
       const replacement=new Map<number,Bucket>();
       for(const row of selected){const ordinal=row.selection!.ordinal!,index=Math.floor(ordinal/WINDOW_NODES);
@@ -937,12 +945,12 @@ export class ConversationWindow {
     const last = out.value.items.at(-1);
     const atTail = out.value.total === 0 || (last && ordinalOf(last) === out.value.total - 1);
     const adoptedAtTail = atTail ? adopted : undefined;
-    const endedTurnIds = saved?.endedTurnIds ?? (args.include_observation && atTail ? out.value.observation?.ended_turn_ids : undefined);
+    const proof = saved?.proof ?? (args.include_observation && atTail ? { latestTailProof: out.value.observation?.ended_turn_ids } : undefined);
     if (!this.install(out.value, capability, adoptedAtTail, viewport ? () => {
       if (this.restoringViewport !== viewport) return;
       this.restoringViewport = undefined;
       if (this.lastAnchor) this.scrollRequest = this.viewTop = this.scrollFor(this.lastAnchor);
-    } : undefined, endedTurnIds)) {
+    } : undefined, proof)) {
       this.tailFailed = true;
       this.jumping = false;
       return;
@@ -950,9 +958,8 @@ export class ConversationWindow {
     if (capability !== this.acceptedView.currentCapability || epoch !== this.epoch || this.disposed) return;
 
     if (!saved && !viewport && (out.value.total === 0 || last && ordinalOf(last) === out.value.total - 1)) {
-      const accepted = this.acceptedView.peek();
-      const endedTurnIds = accepted.endedTurnIds;
-      const manifest = this.cache.store(this.scope, "history.tail", { total: out.value.total, revision: out.value.revision, endedTurnIds }, terminalBytes(endedTurnIds));
+      const { latestTailProof, heldEnds } = this.acceptedView.peek();
+      const manifest = this.cache.store(this.scope, "history.tail", { total: out.value.total, revision: out.value.revision, latestTailProof, heldEnds }, terminalBytes(latestTailProof) + terminalBytes(heldEnds));
       manifest.release();
     }
 
@@ -1011,7 +1018,7 @@ export class ConversationWindow {
     this.bodies.reconcile(({ nodeId, ordinal }) => ordinal !== undefined && this.itemAt(ordinal)?.node_id === nodeId ? ordinal : undefined);
   }
 
-  private cachedSelection(viewport?: SavedViewport): { window: HistoryWindowResult; endedTurnIds?: readonly string[] } | undefined {
+  private cachedSelection(viewport?: SavedViewport): { window: HistoryWindowResult; proof: TailProof } | undefined {
     const manifest = viewport ?? this.cache.find<SavedTail>(this.scope, "history.tail")?.peek();
     if (!manifest) return;
     const { total, revision } = manifest;
@@ -1024,7 +1031,7 @@ export class ConversationWindow {
       if (!row) return;
       items.push(row);
     }
-    return { window: { thread_id: this.scope, total, revision, items }, endedTurnIds: manifest.endedTurnIds };
+    return { window: { thread_id: this.scope, total, revision, items }, proof: { latestTailProof: manifest.latestTailProof, heldEnds: manifest.heldEnds } };
   }
 
   private bucketKey(index: number, revision = this.revision): string {
@@ -1082,7 +1089,7 @@ export class ConversationWindow {
     for (let i = b * WINDOW_NODES; i < (b + 1) * WINDOW_NODES; i++) this.heights.clear(i);
   }
 
-  private install(result: HistoryWindowResult, capability = this.acceptedView.currentCapability, adopted?: AdoptedBeforeRead, afterCommit?: () => void, endedTurnIds?: readonly string[]): boolean {
+  private install(result: HistoryWindowResult, capability = this.acceptedView.currentCapability, adopted?: AdoptedBeforeRead, afterCommit?: () => void, observed?: TailProof): boolean {
     if (capability !== this.acceptedView.currentCapability || this.disposed) return false;
     this.applyHeights(() => {
       const staged = new Map<number, Bucket>();
@@ -1119,7 +1126,7 @@ export class ConversationWindow {
       this.reconcileBodyPositions();
       this.status.value = "ready";
       this.error.value = undefined;
-      this.bump(capability, true, afterCommit, adopted, endedTurnIds);
+      this.bump(capability, true, afterCommit, adopted, observed);
     });
     return true;
   }

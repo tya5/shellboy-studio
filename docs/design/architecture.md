@@ -98,11 +98,13 @@ conflict machinery without an authorized change.
 Only the live tail read (up to 128 requested positions) requests the existing
 History observation. Its accepted terminal IDs clear Working for the exact
 Turn (Core #511). Ordinary reads and warm cuts carry the tail's accepted state;
-they neither request observation nor update it. A later cut omitting the Turn
-does not revoke the proof. The tail keeps the proven IDs for the owner epoch
-independently of Work loading. The projection joins Work rows and proof when
-either arrives, without inferring completion from assistant text or subscribing
-to Thread detail.
+they neither request observation nor replace the latest proof. The tail keeps
+only the latest observed reply (at most 128 IDs), even before Work loads.
+Whenever either side arrives, the join holds proven ends only for Turns still
+listed as active in Work. A later tail cut cannot revoke a held end, but a Work
+page that drops the active Turn retires it. Both parts retire with the owner
+epoch. The projection does not infer completion from assistant text or
+subscribe to Thread detail.
 
 受理した履歴が同じ Turn の終了を示すと、会話の「処理中」見出しが消えます。
 応答文から終了を推測したり、別の更新を待ったりはしません。

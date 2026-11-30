@@ -406,12 +406,14 @@ it('settles Working from the same accepted History cut without a fresh Thread en
     await observe([]);
     f.db.work.lead = work;
     await observe([]);
-    expect(host.querySelector('[data-work-heading]')).toBeNull();
+    expect(host.querySelector('[data-work-heading]')).not.toBeNull();
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
-
-it('does not show Working when the Work page arrives after the ended tail', async () => {
+it.each([
+  { scenario: 'Work arrives after the ended tail', replaceTail: false, working: false },
+  { scenario: 'a newer tail replaces unmatched proof before Work arrives', replaceTail: true, working: true },
+])('projects Working when $scenario', async ({replaceTail, working}) => {
   const f = await fixtureModel({ route: 'conversation', threadId: 'lead', settle: false, configure(db) {
     db.history.lead = [{node_id: 'answer', kind: 'assistant_response', provenance: {turn_id: 'current'},
       items: [{kind: 'text', item_identity: 'body', text: 'Saved reply', text_complete: true}]}];
@@ -434,11 +436,19 @@ it('does not show Working when the Work page arrives after the ended tail', asyn
     const pending = f.t.calls('status').filter(call => (call.args as {thread_id?: string}).thread_id === 'lead');
     expect(pending).toHaveLength(1);
     expect(host.querySelector('[data-node="answer"]')?.textContent).toContain('Saved reply');
+    if (replaceTail) {
+      const reader = f.model.longReader.peek()!;
+      f.db.historyEndedTurns.lead = [];
+      f.db.history.lead = [{node_id: 'new-tail', kind: 'user', excerpt: 'New tail'}];
+      f.db.historyRevisions.lead = (reader.acceptedView.peek().revision ?? 0) + 1;
+      await act(async () => { reader.changed(); await settle(f.t, f.db); });
+      expect(host.querySelector('[data-node="new-tail"]')).not.toBeNull();
+    }
     const historyReads = f.t.calls('history.window').length;
     const page = f.db.answer(pending[0]!);
     if (!page.ok) throw new Error('expected a Work page');
     await act(async () => { f.t.ok(pending[0]!.id, page.result); await settle(f.t, f.db); });
     expect(f.t.calls('history.window')).toHaveLength(historyReads);
-    expect(host.querySelector('[data-work-heading]')).toBeNull();
+    expect(host.querySelector('[data-work-heading]') !== null).toBe(working);
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
