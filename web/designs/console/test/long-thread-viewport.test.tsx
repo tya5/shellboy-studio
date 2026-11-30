@@ -296,3 +296,53 @@ it.each(['following', 'anchored'] as const)('keeps an open Work group when new r
     }
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
+
+it('updates the mounted suffix after a measured compaction cut at the same scroll position', async () => {
+  const user = (id: string) => ({node_id: id, kind: 'user' as const, excerpt: id});
+  const suffix = Array.from({length: 12}, (_, i) => user(i === 4 ? 'shell-start' : `saved-${i}`));
+  const f = await publicConversationFixture({nodes: [user('trimmed'), ...suffix]});
+  const win = f.model.longReader.peek()!;
+  let notifyResize!: ResizeObserverCallback;
+  let frame: FrameRequestCallback | undefined;
+  let tall = true;
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: ResizeObserverCallback) { notifyResize = callback; }
+    observe() {} unobserve() {} disconnect() {}
+  });
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { frame = callback; return 1; });
+  vi.stubGlobal('cancelAnimationFrame', () => { frame = undefined; });
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(160);
+  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(800);
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    const top = this.matches('.vspace') ? -(this.closest<HTMLElement>('.scroll')?.scrollTop ?? 0) : 0;
+    const height = this.matches('.scroll') ? 160 : tall && ['saved-10', 'saved-11'].includes(this.dataset.node ?? '') ? 160 : 40;
+    return {top, bottom: top + height, height} as DOMRect;
+  });
+  const host = document.createElement('div');
+  document.body.append(host);
+  try {
+    await act(async () => render(<WindowedScroll model={f.model} win={win} live={null} renderRow={() => <div/>}
+      renderAcceptedView={snapshot => <SavedWindowContent model={f.model} snapshot={snapshot}/>}/>, host));
+    const summary = {node_id: 'summary', kind: 'summary' as const, items: [{kind: 'text' as const, item_identity: 'summary', text: 'Trimmed prefix', text_complete: true}]};
+    await act(async () => f.publish({nodes: [summary, ...suffix]}));
+    const box = host.querySelector<HTMLElement>('.scroll')!;
+    const accepted = win.acceptedView.peek();
+    expect(accepted.rows.map(row => row.node_id)).toEqual(['summary', ...suffix.map(row => row.node_id)]);
+    expect(box.querySelector('[data-node="shell-start"]')).toBeNull();
+    const top = box.scrollTop;
+    const reads = f.t.calls('history.window').length;
+    const last = [...box.querySelectorAll('[data-node="saved-10"], [data-node="saved-11"]')];
+    expect(last).toHaveLength(2);
+    tall = false;
+    await act(async () => {
+      notifyResize(last.map(target => ({target}) as ResizeObserverEntry), {} as ResizeObserver);
+      const callback = frame;
+      frame = undefined;
+      callback?.(0);
+    });
+    expect(box.scrollTop).toBe(top);
+    expect(win.acceptedView.peek()).toBe(accepted);
+    expect(f.t.calls('history.window')).toHaveLength(reads);
+    expect([...box.querySelectorAll<HTMLElement>('[data-node]')].flatMap(row => row.dataset.node ?? [])).toEqual(suffix.slice(4).map(row => row.node_id));
+  } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
+});

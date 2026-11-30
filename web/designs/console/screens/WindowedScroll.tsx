@@ -73,28 +73,29 @@ export function WindowedScroll({ model, win, renderRow, live, liveBoundary, stat
   const lastTop = useRef(0);
   const fallbackProbe = useRef<HTMLDivElement>(null);
   const [viewportState, setViewport] = useState({top: 0, height: 0, following: true, fallback: 0});
-  const refreshViewport = (box: HTMLElement, start: number) => {
+  const refreshViewport = (box: HTMLElement, start: number, measurementsChanged: boolean) => {
     const top = Math.max(0, box.scrollTop - start), height = box.clientHeight;
     lastTop.current = top;
     const following = intent.current.following && win.following.peek();
     const fallback = fallbackProbe.current?.getBoundingClientRect().height ?? 0;
     const current = active.current;
     const range = current && mountedRange(current.geometry, top, height, following, current.acceptedCount);
+    // Measurements can move the mounted boundary without moving scrollTop.
     setViewport(previous => previous.height === height && previous.following === following && previous.fallback === fallback
-      && (previous.top === top || !range || (range[0] === current?.first && range[1] === current?.end)) ? previous : {top, height, following, fallback});
+      && ((!measurementsChanged && previous.top === top) || !range || (range[0] === current?.first && range[1] === current?.end)) ? previous : {top, height, following, fallback});
   };
   const mounted = useRef(new Map<Element, string>());
   const byKey = useRef(new Map<string, HTMLElement>());
   const dirty = useRef(new Set<HTMLElement>());
   const resize = useRef<ResizeObserver>();
   const viewport = useMountedViewport(viewportState, focusedKey, lastTop, active, mounted, byKey, dirty, resize);
-  const tellWindow = (box: HTMLElement, start: number, following: boolean) => {
+  const tellWindow = (box: HTMLElement, start: number, following: boolean, measurementsChanged = false) => {
     const top = box.scrollTop - start;
     const current = active.current;
     const index = current?.geometry.locate(top);
     const ordinal = index === undefined ? undefined : current?.ordinals[index];
     win.view(top, box.clientHeight, following, ordinal === undefined || !current ? undefined : { ordinal, totalHeight: current.geometry.offset(current.geometry.keys.length), range: accepted?.range });
-    if (renderAcceptedView) refreshViewport(box, start);
+    if (renderAcceptedView) refreshViewport(box, start, measurementsChanged);
   };
   const readingIndex = useMemo(() => ({
     nodes: new Set(accepted?.rows.flatMap(row => row.node_id ? [row.node_id] : [])),
@@ -134,7 +135,7 @@ export function WindowedScroll({ model, win, renderRow, live, liveBoundary, stat
   const sync = () => {
     const box = el.current;
     if (!box || win.status.peek() === "loading" || (renderAcceptedView && !win.acceptedView.isCurrent(accepted!))) return;
-    let start = 0;
+    let start = 0, measurementsChanged = false;
     writer.current.run(port, {
         measure: (ref) => {
           if (renderAcceptedView && ref !== accepted) return;
@@ -143,7 +144,7 @@ export function WindowedScroll({ model, win, renderRow, live, liveBoundary, stat
           if (current) {
             for (const node of dirty.current) {
               const key = mounted.current.get(node);
-              if (key !== undefined) current.geometry.measure(key, node.getBoundingClientRect().height);
+              if (key !== undefined && current.geometry.measure(key, node.getBoundingClientRect().height)) measurementsChanged = true;
             }
             dirty.current.clear();
             const { geometry, spacers } = current;
@@ -172,7 +173,7 @@ export function WindowedScroll({ model, win, renderRow, live, liveBoundary, stat
               else if (origin.current !== undefined && start !== origin.current)
                 intent.current.program(box, box.scrollTop + start - origin.current);
               origin.current = start;
-              tellWindow(box, start, intent.current.following);
+              tellWindow(box, start, intent.current.following, measurementsChanged);
             },
             capture: () => readingAnchor.current.capture(box, context),
           };
