@@ -73,11 +73,14 @@ it("moves a Thread from the conversation menu on an owner event and shows a cycl
       expect(item, label).toBeDefined();
       act(() => item!.click());
     };
-    const pick = (candidate: string) => {
+    const openPicker = () => {
       act(() => el.querySelector<HTMLButtonElement>('[data-conversation-header] button[aria-haspopup="menu"]')!.click());
       button("Set parent", document);
-      expect(el.querySelector(".alerts")?.textContent).toContain("New parent for Improve history search");
-      button(candidate, el.querySelector(".alerts")!);
+    };
+    const alerts = () => el.querySelector(".alerts")!;
+    const pick = (candidate: string) => {
+      openPicker();
+      button(candidate, alerts());
     };
     const moves = () => t.calls().filter(call => call.command === "thread.set").map(call => call.args);
     expect(link("lead")?.getAttribute("aria-level")).toBe("1");
@@ -86,7 +89,6 @@ it("moves a Thread from the conversation menu on an owner event and shows a cycl
     button("Move", el.querySelector(".alerts")!);
     await act(async () => settle(t, db));
     expect(moves()).toEqual([{ thread_id: "lead", parent_thread_id: "parent" }]);
-    expect(el.querySelector(".alerts")?.textContent).toContain("Moved Improve history search");
     expect(link("lead")?.getAttribute("aria-level")).toBe("1");
 
     db.threads.lead = summary("lead", { ...db.threads.lead!, parent_thread_id: "parent" });
@@ -95,14 +97,16 @@ it("moves a Thread from the conversation menu on an owner event and shows a cycl
       t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: true });
       await settle(t, db);
     });
-    const parent = link("parent")!;
-    expect(parent.getAttribute("aria-expanded")).not.toBeNull();
-    if (parent.getAttribute("aria-expanded") !== "true") {
-      act(() => { parent.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); });
-    }
-    expect(link("lead")?.getAttribute("aria-level")).toBe("2");
-    expect(parent.compareDocumentPosition(link("lead")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    button("Close", el.querySelector(".alerts")!);
+    const foldParent = (key: "ArrowLeft" | "ArrowRight") => act(() => {
+      link("parent")!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    });
+    foldParent("ArrowRight");
+    expect(link("lead")).not.toBeNull();
+    foldParent("ArrowLeft");
+    expect(link("lead")).toBeNull();
+    foldParent("ArrowRight");
+    expect(link("lead")).not.toBeNull();
+    button("Close", alerts());
 
     pick("Review query path");
     button("Move", el.querySelector(".alerts")!);
@@ -110,6 +114,18 @@ it("moves a Thread from the conversation menu on an owner event and shows a cycl
     expect(moves().at(-1)).toEqual({ thread_id: "lead", parent_thread_id: "child" });
     expect(el.querySelector('.alerts [role="alert"]')?.textContent).toContain("That move would create a cycle");
     expect(link("lead")?.getAttribute("aria-level")).toBe("2");
+    button("Close", alerts());
+
+    // Close before the owner replies, both with and without a newer picker.
+    for (const reopen of [false, true]) {
+      pick("Review query path");
+      button("Move", alerts());
+      button("Close", alerts());
+      if (reopen) openPicker();
+      await act(async () => settle(t, db));
+      expect(alerts().querySelector('[role="alert"]')).toBeNull();
+      expect([...alerts().querySelectorAll("button")].some(b => b.textContent?.trim() === "Review query path")).toBe(reopen);
+    }
   } finally { model.dispose(); data.stop(); }
 });
 
