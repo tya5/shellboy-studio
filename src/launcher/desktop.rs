@@ -793,9 +793,6 @@ pub async fn open_or_start(
                 .args(paths.server_args())
                 .stdin(Stdio::null())
                 .stderr(Stdio::null());
-            #[cfg(target_os = "linux")]
-            command.stdout(Stdio::piped());
-            #[cfg(not(target_os = "linux"))]
             command.stdout(Stdio::null());
             command
                 .spawn()
@@ -884,18 +881,24 @@ async fn open_or_start_with<F: std::future::Future<Output = Result<(), String>>>
             let auth =
                 Auth::load_or_create(dir).map_err(|e| Failure::new(Cause::Verification, e))?;
             let opened = open(format!("http://{}/#token={}", marker.address, auth.token())).await;
+            if let Err(error) = opened {
+                #[cfg(target_os = "linux")]
+                if let Some(child) = child {
+                    platform::stop_child(Some(child), data_dir, None).await;
+                }
+                return Err(Failure::new(
+                    Cause::Browser,
+                    format!(
+                        "The operating system did not open Studio in the default browser: {error}"
+                    ),
+                ));
+            }
             #[cfg(target_os = "linux")]
             if let Some(child) = child {
-                platform::retain_payload(child)
+                platform::wait_for_payload(child)
                     .await
                     .map_err(|detail| Failure::new(Cause::Server, detail))?;
             }
-            opened.map_err(|_| {
-                Failure::new(
-                    Cause::Browser,
-                    "The operating system did not open Studio in the default browser.",
-                )
-            })?;
             return Ok(());
         }
         if let Some(child) = &mut child
