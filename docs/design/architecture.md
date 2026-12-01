@@ -95,6 +95,17 @@ ordinal prefix, scoped unmatched unsaved suffix, own-send, identity, no-loss and
 multiplicity. No full-body gate. Do not restore the retired anchor, slot or
 conflict machinery without an authorized change.
 
+An accepted local message that is waiting for a foreground shell stays in place
+through unrelated History updates (#241). Its caption joins the current receipt,
+the last exact `message.get` hold for that ID, and the accepted History plan:
+saved membership replaces the local row. Read unresolved holds on owner hints;
+recheck a qualified hold when the exact shell is observed in the background or
+terminal. A missing shell in a bounded page does not invalidate it. Observations
+are bounded by the local receipt cohort and retire with it or its owner scope.
+
+前面のシェルを待つ送信済みメッセージは、無関係な履歴更新で表示位置や待機表示が変わりません。
+待機表示は対象メッセージの確認結果に従い、履歴に保存された行があればその行に置き換わります。
+
 Only the live tail read (up to 128 requested positions) requests the existing
 History observation. Its accepted terminal IDs clear Working for the exact
 Turn (Core #511). The rewrite anchor probe is ordinary, even if it reaches the
