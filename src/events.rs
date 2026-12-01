@@ -22,6 +22,7 @@ use std::{
 };
 use tokio_util::sync::CancellationToken;
 
+#[cfg(unix)]
 pub(crate) const LOCAL_SERVICE_DEADLINE: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, Copy)]
