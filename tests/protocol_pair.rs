@@ -62,17 +62,19 @@ fn thread_details_have_directional_reply_counts_and_awaiting_own_ask() {
         ),
         ("duty", "question")
     );
-    let provenance: shellboy::protocol::MessageProvenance =
-        serde_json::from_value(json!({"expect_reply":true,"reply_state":"awaiting_own_ask"}))
-            .unwrap();
-    assert_eq!(
-        provenance.reply_state,
-        Some(shellboy::protocol::MessageReplyState::AwaitingOwnAsk)
-    );
+    let message: shellboy::protocol::MessageDetails = serde_json::from_value(json!({
+        "sender": {"kind":"human"}, "context":{"state":"active"},
+        "message_id":"duty", "thread_id":"t", "delivery_status":"applied",
+        "assignment":"existing_turn", "expect_reply":true, "reply":{"state":"awaiting_own_ask"}
+    }))
+    .unwrap();
+    assert!(message.expect_reply);
+    assert_eq!(message.reply.unwrap()["state"], "awaiting_own_ask");
     assert_eq!(details.shells_count, 1);
     assert_eq!(details.parent_thread_id.as_deref(), Some("organization"));
     assert_eq!(
         access(&Command::MessageList(shellboy::protocol::MessageListArgs {
+            reply_state: None,
             owed_by_thread_id: Some("t".into()),
             asked_by_thread_id: None,
             to: None,
