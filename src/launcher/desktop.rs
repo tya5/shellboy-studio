@@ -42,7 +42,7 @@ pub(super) const OWNER_START_TIMEOUT: Duration = Duration::from_secs(15);
 enum ServerOwnership {
     Reused,
     Started {
-        child: tokio::process::Child,
+        child: Box<tokio::process::Child>,
         retirement: Retirement,
     },
 }
@@ -926,7 +926,10 @@ async fn open_or_start_with<F: std::future::Future<Output = Result<(), String>>>
         let retirement =
             Retirement::register().map_err(|error| Failure::new(Cause::Server, error))?;
         match spawn()? {
-            Some(child) => ServerOwnership::Started { child, retirement },
+            Some(child) => ServerOwnership::Started {
+                child: Box::new(child),
+                retirement,
+            },
             None => ServerOwnership::Reused,
         }
     } else {
@@ -1003,7 +1006,7 @@ async fn finish_handoff(handoff: ServerHandoff) -> Result<(), super::startup_rep
             #[cfg(target_os = "linux")]
             {
                 use super::startup_report::{Cause, Failure};
-                let child_result = platform::wait_for_payload(child, retirement, result.is_err())
+                let child_result = platform::wait_for_payload(*child, retirement, result.is_err())
                     .await
                     .map_err(|detail| Failure::new(Cause::Server, detail));
                 let child_result = match child_result {
