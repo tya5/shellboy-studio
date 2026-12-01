@@ -5,9 +5,9 @@ import { useClockPane, useClockText } from "./clock-display";
 // their Core-ID keys across re-reads, loading shows only on the first read and on Show more, and the selection,
 // its open actions and the scroll position survive event refreshes.
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { CAPABILITY_HISTORY_WINDOW, type HistoryItem } from "../../../data/src";
-import { anchorCandidate, branchTitle, headNeed, formatAge, formatRoute, laneGraph, leavingRows, plainExcerpt, type AppModel, type BranchFamily, type BranchItem, type BranchTarget, type CompareSide, type Lane, type LaneGraph, type LaneNeed, type LaneRow, type NodeExcerpt, type RewindFacts, type Translate } from "../../../ui-core/src";
+import { anchorCandidate, branchTitle, headNeed, formatAge, formatRoute, leavingRows, plainExcerpt, type AppModel, type BranchFamily, type BranchItem, type BranchTarget, type CompareSide, type Lane, type LaneGraph, type LaneNeed, type LaneRow, type NodeExcerpt, type RewindFacts, type Translate } from "../../../ui-core/src";
 import { BranchLanes, LaneName, LaneTinted, type LaneMark, type LaneRowView } from "../system/components/BranchLanes";
 import { Button } from "../system/components/Button";
 import { Check } from "../system/components/Check";
@@ -162,13 +162,13 @@ export function Branches({ model }: { model: AppModel }) {
   const c = model.branchCompare;
   const reader = b.lanes;
   const state = b.state.value;
-  const family = state.family;
+  const family = b.graphFamily.value;
   const threadId = model.selectedId.value;
-  const version = reader.version.value;
   const opening = b.opening.value;
   const openFailed = b.openFailed.value;
   const compare = c.state.value;
-  const target = b.target.value;
+  const graphCurrent = b.graphCurrent.value;
+  const target = b.actionTarget.value;
   const rewind = b.rewind.value;
   const linesPane = useClockPane();
   const comparePane = useClockPane();
@@ -182,8 +182,8 @@ export function Branches({ model }: { model: AppModel }) {
   const held = useRef<Held>(new Map());
   const picked = useRef<string | undefined>(undefined);
 
-  const graph = useMemo(() => family ? laneGraph(family, (id, o) => reader.nodeAt(id, o), (id) => b.opened(id)) : undefined, [family, version]);
-  const name = (i: BranchItem) => i.title ?? rowsById.get(i.threadId)?.summary.title ?? branchTitle(i);
+  const graph = b.graph.value;
+  const name = (i: BranchItem) => rowsById.get(i.threadId)?.summary.title ?? i.title ?? branchTitle(i);
 
   const needOf = (row: LaneRow): LaneNeed | undefined => {
     const lane = graph?.byId.get(row.lane);
@@ -283,13 +283,13 @@ export function Branches({ model }: { model: AppModel }) {
     if (row.kind === "run") {
       const from = row.from!, to = row.to!;
       const busy = opening.has(row.key);
-      const canOpen = supported && b.canOpenMore();
+      const canOpen = graphCurrent && supported && b.canOpenMore();
       return { ...base, run: {
         text: from === to ? t("branches.runOne", { n: from + 1 }) : t("branches.run", { n: (to - from + 1).toLocaleString("en-US"), from: from + 1, to: to + 1 }),
-        action: busy ? t("common.loading") : openFailed.has(row.key) ? t("branches.showFailed") : canOpen ? t("branches.showMore") : supported ? t("branches.openedMax") : undefined,
+        action: !graphCurrent ? undefined : busy ? t("common.loading") : openFailed.has(row.key) ? t("branches.showFailed") : canOpen ? t("branches.showMore") : supported ? t("branches.openedMax") : undefined,
         busy,
         label: t("branches.showMoreAria", { from: from + 1, to: to + 1 }),
-        ...(canOpen ? { onOpen: () => void b.open(row.lane, row.key, from, to) } : {}),
+        ...(canOpen ? { onOpen: () => void b.open(row.lane, row.key, from, to, family) } : {}),
       }, leavingNote: targetOrdinal !== undefined ? t("branches.leavingNote", { lane: laneName, n: targetOrdinal + 1 }) : undefined };
     }
     const excerpt = reader.node(row.nodeId);
@@ -316,6 +316,7 @@ export function Branches({ model }: { model: AppModel }) {
     c.choose(id);
   };
   const choose = (key: string) => {
+    if (!graphCurrent || b.graphFamily.peek() !== family) return;
     const row = graph?.rows.find((r) => r.key === key);
     if (!row?.nodeId) return;
     b.choose(key === selectedKey ? undefined : { threadId: row.lane, nodeId: row.nodeId });

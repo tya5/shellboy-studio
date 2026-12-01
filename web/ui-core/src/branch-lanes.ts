@@ -1,6 +1,7 @@
 // Branch rows use owner ordinals and stable node IDs.
+import { retainedStringBytes } from "../../data/src/retained-budget";
 import { signal } from "@preact/signals-core";
-import type { HistoryItem, HistoryWindowResult } from "../../data/src";
+import type { HistoryItem } from "../../data/src";
 import type { BranchFamily, BranchItem } from "./branches";
 
 export type LaneRowKind = "start" | "message" | "split" | "run" | "tip";
@@ -155,6 +156,8 @@ export const LANE_CONCURRENCY = 2;
 export const needKey = (n: LaneNeed): string => n.kind === "head" ? `head:${n.threadId}:${n.start}:${n.split ?? ""}` : `node:${n.threadId}:${n.nodeId}`;
 
 /** Positions are a projection of accepted Branches evidence; excerpts are immutable. */
+export type LaneSlice = { thread_id: string; items: Pick<HistoryItem, "node_id" | "kind" | "excerpt" | "selection">[] };
+
 export class LaneReader {
   readonly version = signal(0);
   private nodes = new Map<string, NodeExcerpt>();
@@ -162,25 +165,26 @@ export class LaneReader {
   node(id: string | undefined): NodeExcerpt | undefined { return id === undefined ? undefined : this.nodes.get(id); }
   nodeAt(id: string, ordinal: number): string | undefined { return this.positions.get(id)?.get(ordinal); }
   touch(): void { this.version.value = this.version.peek() + 1; }
-  cache(items: HistoryItem[]): void {
-    for (const i of items) if (i.node_id) {
-      this.nodes.delete(i.node_id);
-      this.nodes.set(i.node_id, { kind: i.kind, excerpt: i.excerpt, ordinal: i.selection?.ordinal });
-    }
-    while (this.nodes.size > LANE_NODES_MAX) this.nodes.delete(this.nodes.keys().next().value!);
-  }
-  project(snapshots: readonly HistoryWindowResult[], replace = false): void {
-    if (replace) this.positions.clear();
+  projected(snapshots: readonly LaneSlice[], replace: boolean): { lanes: LaneReader; bytes: number } {
+    const lanes = new LaneReader();
+    const positions = lanes.positions = replace ? new Map() : new Map([...this.positions].map(([id, at]) => [id, new Map(at)]));
+    const nodes = lanes.nodes = new Map(this.nodes);
     for (const { thread_id, items } of snapshots) {
-      let at = this.positions.get(thread_id);
-      if (!at) this.positions.set(thread_id, at = new Map());
-      for (const i of items) if (i.node_id && i.selection?.ordinal !== undefined) at.set(i.selection.ordinal, i.node_id);
-      this.cache(items);
+      let at = positions.get(thread_id);
+      if (!at) positions.set(thread_id, at = new Map());
+      for (const i of items) if (i.node_id) {
+        if (i.selection?.ordinal !== undefined) at.set(i.selection.ordinal, i.node_id);
+        nodes.delete(i.node_id);
+        nodes.set(i.node_id, { kind: i.kind, excerpt: i.excerpt, ordinal: i.selection?.ordinal });
+      }
     }
-    this.touch();
-  }
-  reset(clearNodes: boolean): void {
-    if (clearNodes) this.nodes.clear();
-    if (this.positions.size || clearNodes) this.project([], true);
+    while (nodes.size > LANE_NODES_MAX) nodes.delete(nodes.keys().next().value!);
+    let bytes = 128;
+    for (const [id, at] of positions) {
+      bytes += 96 + retainedStringBytes(id);
+      for (const node of at.values()) bytes += 48 + retainedStringBytes(node);
+    }
+    for (const [id, node] of nodes) bytes += 96 + retainedStringBytes(id) + retainedStringBytes(JSON.stringify(node));
+    return { lanes, bytes };
   }
 }

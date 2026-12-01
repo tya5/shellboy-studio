@@ -1,14 +1,20 @@
 import { RetainedMap, retainedStringBytes, type RetainedBudget } from "../../data/src/retained-budget";
-import { batch, signal, type Signal } from "@preact/signals-core";
+import { batch, computed, signal, type Signal } from "@preact/signals-core";
 import { Cancel, type Operations, type OpError, type Outcome, type HistoryWindowArgs, type HistoryWindowResult } from "../../data/src";
-import { LANE_CONCURRENCY, LANE_EXCERPT_CHARS, LANE_OPENED_MAX, LANE_PAGE, LANE_QUEUE_MAX, LaneReader, laneGraph, needKey, type LaneNeed } from "./branch-lanes";
-import { readFamily, readRewind, type BranchFamily, type RewindFacts } from "./branches";
+import { LANE_CONCURRENCY, LANE_EXCERPT_CHARS, LANE_OPENED_MAX, LANE_PAGE, LANE_QUEUE_MAX, LaneReader, laneGraph, needKey, type LaneNeed, type LaneSlice } from "./branch-lanes";
+import { readFamily, readRewind, type BranchFamily, type BranchItem, type RewindFacts } from "./branches";
 import { CAPABILITY_TAGS, checkTag, TAGS_PER_CALL, type TagInvalid } from "./org";
 
 const BRANCH_PAGE = 200;
 const BRANCH_PAGES = 4;
 const BRANCH_RESTARTS = 3;
 const expired = (e: OpError) => e.kind === "owner" && e.code === "cursor_expired";
+
+// A family read can refresh labels without changing the path that qualifies a point.
+function samePath(shown: BranchItem | undefined, current: BranchItem | undefined): boolean {
+  return !!shown && !!current && shown.threadId === current.threadId && shown.selectionRevision === current.selectionRevision
+    && shown.tipNodeId === current.tipNodeId && shown.pathNodes === current.pathNodes;
+}
 
 export interface FamilyState {
   threadId: string | undefined;
@@ -18,30 +24,38 @@ export interface FamilyState {
 }
 
 /** One family read to its end. Also used for the marks in a conversation. */
-export async function readWholeFamily(ops: Operations, threadId: string, cancel?: Cancel): Promise<{ ok: true; family: BranchFamily } | { ok: false; error: OpError }> {
+export async function readWholeFamily(ops: Operations, threadId: string, cancel?: Cancel, budget?: RetainedBudget): Promise<{ ok: true; family: BranchFamily } | { ok: false; error: OpError }> {
   restart: for (let attempt = 0; ; attempt++) {
     const pages: Record<string, unknown>[] = [];
-    let cursor: string | undefined;
-    for (let n = 0; n < BRANCH_PAGES; n++) {
-      const out = await ops.threadBranches({ thread_id: threadId, limit: BRANCH_PAGE, ...(cursor !== undefined && { cursor }) }, cancel ? { cancel } : undefined);
-      if (!out.ok) {
-        if (expired(out.error) && attempt < BRANCH_RESTARTS) continue restart;
-        return { ok: false, error: out.error };
+    const staging = budget?.reserve(0, () => {});
+    if (budget && !staging) return { ok: false, error: { kind: "busy", message: "Family does not fit the retained read budget" } };
+    const unpin = staging?.pin();
+    let bytes = 0;
+    try {
+      let cursor: string | undefined;
+      for (let n = 0; n < BRANCH_PAGES; n++) {
+        const out = await ops.threadBranches({ thread_id: threadId, limit: BRANCH_PAGE, ...(cursor !== undefined && { cursor }) }, cancel ? { cancel } : undefined);
+        if (!out.ok) {
+          if (expired(out.error) && attempt < BRANCH_RESTARTS) continue restart;
+          return { ok: false, error: out.error };
+        }
+        bytes += retainedStringBytes(JSON.stringify(out.value));
+        if (staging && !staging.resize(bytes)) return { ok: false, error: { kind: "busy", message: "Family does not fit the retained read budget" } };
+        pages.push(out.value);
+        cursor = typeof out.value.next_cursor === "string" ? out.value.next_cursor : undefined;
+        if (cursor === undefined) break;
       }
-      pages.push(out.value);
-      cursor = typeof out.value.next_cursor === "string" ? out.value.next_cursor : undefined;
-      if (cursor === undefined) break;
-    }
-    const family = readFamily(pages);
-    const revisions = new Map(family.items.map(row => [row.threadId, row.selectionRevision]));
-    const inconsistent = family.items.some(row => row.parentId && revisions.has(row.parentId)
-      && row.divergence?.parentSelectionRevision !== undefined
-      && row.divergence.parentSelectionRevision !== revisions.get(row.parentId));
-    if (inconsistent) {
-      if (attempt < BRANCH_RESTARTS) continue;
-      return { ok: false, error: { kind: "invalid_response", message: "Branch parent path changed during read" } };
-    }
-    return { ok: true, family };
+      const family = readFamily(pages);
+      const revisions = new Map(family.items.map(row => [row.threadId, row.selectionRevision]));
+      const inconsistent = family.items.some(row => row.parentId && revisions.has(row.parentId)
+        && row.divergence?.parentSelectionRevision !== undefined
+        && row.divergence.parentSelectionRevision !== revisions.get(row.parentId));
+      if (inconsistent) {
+        if (attempt < BRANCH_RESTARTS) continue;
+        return { ok: false, error: { kind: "invalid_response", message: "Branch parent path changed during read" } };
+      }
+      return { ok: true, family };
+    } finally { pages.length = 0; staging?.release(); unpin?.(); }
   }
 }
 
@@ -90,7 +104,11 @@ const definiteRefusal = (error: OpError): boolean =>
   || (error.kind === "owner" && !error.code.startsWith("operation_") && error.code !== "owner_call_failed");
 
 export class Branches {
-  readonly state: Signal<FamilyState> = signal({ threadId: undefined, loading: false, family: undefined, error: undefined });
+  private readonly familyState = signal<Omit<FamilyState, "family">>({ threadId: undefined, loading: false, error: undefined });
+  private readonly families: RetainedMap<string, BranchFamily>;
+  private readonly familyKey = signal<string>();
+  readonly state = computed<FamilyState>(() => ({ ...this.familyState.value, family: this.familyKey.value ? this.families.get(this.familyKey.value) : undefined }));
+  readonly family = computed(() => this.state.value.family);
   readonly rewind: Signal<RewindState> = signal({ kind: "idle" });
   readonly actionError: Signal<string | undefined> = signal(undefined);
   private readonly requests: RetainedMap<string, string>;
@@ -119,6 +137,7 @@ export class Branches {
     this.leave();
     this.attempts.clear();
     this.requests.clear();
+    this.families.clear();
     this.requestPins.clear();
   }
 
@@ -135,17 +154,9 @@ export class Branches {
       this.ownerObserved = true;
       this.observedOwner = owner;
       ++this.ownerGeneration;
-      ++this.familyGeneration;
-      this.again = false;
-      const familyCancel = this.cancel;
-      const previewCancel = this.previewCancel;
-      this.previewCancel = new Cancel();
-      batch(() => {
-        this.resetLanes(true);
-        this.state.value = { threadId: this.state.peek().threadId, loading: false, family: undefined, error: undefined };
-        familyCancel.cancel();
-        previewCancel.cancel();
-      });
+      this.leave();
+      this.families.clear();
+      this.graphCuts.clear();
     }
   }
   private invocation(target?: BranchTarget): Invocation {
@@ -169,33 +180,86 @@ export class Branches {
   readonly target: Signal<BranchTarget | undefined> = signal(undefined);
   readonly targetRevision = signal<number | undefined>(undefined);
   private familyGeneration = 0;
-  private running = false;
-  private again = false;
-  private cancel = new Cancel();
+  private flight?: { cancel: Cancel; dirty: boolean; done: Promise<void> };
+  private projection?: Cancel;
+  private projectionRetries = 0;
+  private get running(): boolean { return this.projection !== undefined; }
 
-  readonly lanes = new LaneReader();
+  private readonly emptyLanes = new LaneReader();
+  private readonly graphCuts: RetainedMap<string, { family: BranchFamily; lanes: LaneReader; paths: Map<string, number> }>;
+  private readonly graphKey = signal<string | undefined>(undefined);
+  private readonly graphCut = computed(() => {
+    const key = this.graphKey.value;
+    return key ? this.graphCuts.get(key) : undefined;
+  });
+  get lanes(): LaneReader { return this.graphCut.value?.lanes ?? this.emptyLanes; }
+  readonly graphFamily = computed(() => this.graphCut.value?.family);
+  readonly graphCurrent = computed(() => {
+    const shown = this.graphFamily.value, current = this.family.value;
+    return !!shown && !!current && shown.items.length === current.items.length && shown.items.every((item, i) => {
+      const next = current.items[i];
+      return samePath(item, next) && item.parentId === next?.parentId && item.divergence?.nodeId === next?.divergence?.nodeId
+        && item.divergence?.ordinal === next?.divergence?.ordinal;
+    });
+  });
+  readonly actionTarget = computed(() => {
+    const target = this.target.value;
+    return target && this.currentPath(target.threadId, this.graphFamily.value, this.family.value) ? target : undefined;
+  });
+
+  private currentPath(id: string, shown = this.graphFamily.peek(), current = this.family.peek()): boolean {
+    return samePath(shown?.items.find(item => item.threadId === id), current?.items.find(item => item.threadId === id));
+  }
+  readonly graph = computed(() => {
+    const family = this.graphFamily.value;
+    if (!family) return undefined;
+    this.lanes.version.value;
+    return laneGraph(family, (id, ordinal) => this.lanes.nodeAt(id, ordinal), id => this.opened(id));
+  });
+  private graphShown = true;
+
   readonly opening = signal<ReadonlySet<string>>(new Set());
   readonly openFailed = signal<ReadonlySet<string>>(new Set());
   private disclosed = new Map<string, Set<number>>();
-  private revisions = new Map<string, number>();
+  private get revisions(): ReadonlyMap<string, number> | undefined { return this.graphCut.peek()?.paths; }
   private seen = new Map<string, number>();
   private failed = new Set<string>();
   private queued = new Map<string, LaneNeed>();
   private pending = new Set<string>();
   private laneCancel = new Cancel();
 
-  constructor(private readonly ops: Operations, budget: RetainedBudget, private readonly owner: () => string | undefined = () => "synthetic-owner", private readonly view?: () => string | undefined, private readonly historyWindow: () => boolean = () => true) {
+  constructor(private readonly ops: Operations, private readonly budget: RetainedBudget, private readonly owner: () => string | undefined = () => "synthetic-owner", private readonly view?: () => string | undefined, private readonly historyWindow: () => boolean = () => true) {
     this.requests = new RetainedMap(budget, undefined, true);
+    this.families = new RetainedMap(budget, undefined, true);
+    this.graphCuts = new RetainedMap(budget);
+
   }
 
-  private resetLanes(clear: boolean): void {
+  private retireLaneReads(): void {
     const old = this.laneCancel;
     this.laneCancel = new Cancel();
-    this.disclosed.clear(); this.revisions.clear(); this.seen.clear(); this.failed.clear(); this.queued.clear(); this.pending.clear();
+    this.failed.clear(); this.queued.clear(); this.pending.clear();
     if (this.opening.peek().size) this.opening.value = new Set();
     if (this.openFailed.peek().size) this.openFailed.value = new Set();
-    this.lanes.reset(clear);
     old.cancel();
+  }
+
+  private resetLanes(): void {
+    this.retireLaneReads();
+    this.disclosed.clear(); this.seen.clear();
+  }
+
+  private showGraph(key: string): void {
+    this.graphCuts.select(new Set([key]));
+    this.graphCuts.touch(key);
+    this.graphKey.value = key;
+  }
+
+  private admitGraph(family: BranchFamily, snapshots: readonly LaneSlice[], replace: boolean, paths: Map<string, number>): boolean {
+    const key = this.graphKey.peek();
+    if (!key) return false;
+    const { lanes, bytes } = this.lanes.projected(snapshots, replace);
+    return this.graphCuts.set(key, { family, lanes, paths }, retainedStringBytes(key) + retainedStringBytes(JSON.stringify(family)) + bytes + 64 * paths.size);
   }
 
   opened(id: string): number[] { return [...(this.disclosed.get(id) ?? [])].filter(o => this.lanes.nodeAt(id, o) !== undefined); }
@@ -217,7 +281,7 @@ export class Branches {
     const lane = family.items.find(i => i.threadId === id);
     if (!lane) return false;
     const { pathNodes: size, tipNodeId: tip, selectionRevision } = lane;
-    const paths = cut ?? this.revisions;
+    const paths = cut ?? new Map(this.revisions);
     let guard: HistoryWindowResult | undefined;
     if (!paths.has(id)) {
       if (size && tip && !s?.items.some(i => i.selection?.ordinal === size - 1 && i.node_id === tip)) {
@@ -227,7 +291,7 @@ export class Branches {
         guard = out.value;
       } else if (!cut && (!size || !tip)) return false;
     }
-    if (cancel.cancelled || (!cut && (this.running || this.state.peek().family !== family))) return false;
+    if (cancel.cancelled || (!cut && (this.running || this.graphFamily.peek() !== family || !this.graphCurrent.peek()))) return false;
     let rev = paths.get(id);
     for (const w of [guard, s]) {
       if (!w) continue;
@@ -239,13 +303,13 @@ export class Branches {
       rev = w.revision;
     }
     if (rev !== undefined) paths.set(id, rev);
-    if (!cut && s) this.lanes.project([s]);
+    if (!cut && s && !this.admitGraph(family, [s], false, paths)) return false;
     return true;
   }
 
   private async extend(s: HistoryWindowResult, family: BranchFamily, cancel: Cancel, fail: () => void) {
     const result = await this.admit(family, s.thread_id, cancel, s);
-    if (result === true || cancel.cancelled || this.running || this.state.peek().family !== family) return;
+    if (result === true || cancel.cancelled || this.running || this.graphFamily.peek() !== family || !this.graphCurrent.peek()) return;
     if (result === "changed") void this.read(this.state.peek().threadId!);
     else fail();
   }
@@ -253,15 +317,15 @@ export class Branches {
   want(need: LaneNeed): void {
     const key = needKey(need);
     const id = need.kind === "node" ? need.nodeId : this.lanes.nodeAt(need.threadId, need.start);
-    if (!this.historyWindow() || this.lanes.node(id) || this.failed.has(key) || this.pending.has(key)) return;
+    if (!this.graphCurrent.peek() || !this.historyWindow() || this.lanes.node(id) || this.failed.has(key) || this.pending.has(key)) return;
     this.queued.set(key, need);
     if (this.queued.size > LANE_QUEUE_MAX) this.queued.delete(this.queued.keys().next().value!);
     this.drain();
   }
 
   private drain(): void {
-    const family = this.state.peek().family;
-    if (!family || this.running) return;
+    const family = this.graphFamily.peek();
+    if (!family || !this.graphCurrent.peek() || this.running) return;
     while (this.pending.size < LANE_CONCURRENCY && this.queued.size) {
       const [key, need] = this.queued.entries().next().value!;
       this.queued.delete(key); this.pending.add(key);
@@ -271,39 +335,37 @@ export class Branches {
         if (cancel.cancelled) return;
         const fail = () => { this.failed.add(key); this.lanes.touch(); };
         if (out.ok && out.value.thread_id === need.threadId) {
-          this.observe(out.value);
-          if (this.running || this.state.peek().family !== family) this.lanes.cache(out.value.items);
-          else await this.extend(out.value, family, cancel, fail);
+          await this.extend(out.value, family, cancel, fail);
         } else fail();
         if (!cancel.cancelled) { this.pending.delete(key); this.drain(); }
       });
     }
   }
 
-  async open(id: string, key: string, from: number, to: number): Promise<void> {
-    const family = this.state.peek().family;
-    if (!family || !this.historyWindow() || this.opening.peek().size || !this.canOpenMore()) return;
+  async open(id: string, key: string, from: number, to: number, family = this.graphFamily.peek()): Promise<void> {
+    if (!family || family !== this.graphFamily.peek() || !this.graphCurrent.peek() || this.running || !this.historyWindow() || this.opening.peek().size || !this.canOpenMore()) return;
     const count = Math.min(LANE_PAGE, to - from + 1, LANE_OPENED_MAX - this.disclosedCount);
     const anchor = this.lanes.nodeAt(id, from - 1);
     const cancel = this.laneCancel;
     this.opening.value = new Set([key]); this.openFailed.value = new Set();
     const out = await this.history({ thread_id: id, ...(anchor ? { ordinal: from - 1, expect_node_id: anchor, after: count } : { ordinal: from, after: count - 1 }) }, cancel);
-    if (cancel.cancelled) return;
+    if (cancel.cancelled || family !== this.graphFamily.peek() || !this.graphCurrent.peek()) return;
+    const result = out.ok && out.value.thread_id === id ? await this.admit(family, id, cancel, out.value) : false;
+    if (cancel.cancelled || family !== this.graphFamily.peek() || !this.graphCurrent.peek()) return;
     batch(() => {
       this.opening.value = new Set();
-      if (!out.ok || out.value.thread_id !== id) { this.openFailed.value = new Set([key]); return; }
+      if (result !== true) { this.openFailed.value = new Set([key]); return; }
       const shown = this.disclosed.get(id) ?? new Set<number>();
       this.disclosed.set(id, shown);
       for (let o = from; o < from + count; o++) shown.add(o);
-      this.observe(out.value);
-      if (this.running) this.again = true;
-      else void this.extend(out.value, this.state.peek().family ?? family, cancel, () => this.openFailed.value = new Set([key]));
+      this.lanes.touch();
     });
+    if (result === "changed" && family.threadId) void this.read(family.threadId);
   }
 
-  private async readCut(family: BranchFamily, target: BranchTarget | undefined, cancel: Cancel) {
+  private async readCut(family: BranchFamily, target: BranchTarget | undefined, cancel: Cancel, stage: (out: HistoryWindowResult) => boolean) {
     const paths = new Map<string, number>();
-    const snapshots: HistoryWindowResult[] = [];
+    const busy: OpError = { kind: "busy", message: "Branch History staging does not fit the retained read budget" };
     for (const { item: { threadId, pathNodes }, start } of laneGraph(family).lanes) {
       const ordinals = new Set(this.disclosed.get(threadId));
       if (this.lanes.nodeAt(threadId, start) !== undefined) ordinals.add(start);
@@ -320,7 +382,7 @@ export class Branches {
         const out = await this.history({ thread_id: threadId, ordinal: from, after: to - from }, cancel);
         if (!out.ok) return expired(out.error) ? undefined : { error: out.error };
         if (await this.admit(family, threadId, cancel, out.value, paths) !== true) return;
-        snapshots.push(out.value);
+        if (!stage(out.value)) return { error: busy };
       }
     }
     let point: number | undefined;
@@ -340,78 +402,156 @@ export class Branches {
         selected = { thread_id: target.threadId, revision: revision!, total: total!, items: [] };
       }
       if (await this.admit(family, target.threadId, cancel, selected, paths) !== true) return;
-      if (out.ok) snapshots.push(selected);
+      if (out.ok && !stage(selected)) return { error: busy };
     }
     if ([...paths].some(([id, revision]) => revision < (this.seen.get(id) ?? 0))) return;
-    return { paths, snapshots, point };
+    return { paths, point };
   }
   private currentView(): string | undefined { return this.view ? this.view() : this.state.peek().threadId; }
 
   leave(): void {
+    ++this.familyGeneration;
+    const flight = this.flight;
+    this.flight = undefined;
+    flight?.cancel.cancel();
+    this.leaveGraph();
+    batch(() => {
+      this.familyKey.value = undefined;
+      this.familyState.value = { threadId: undefined, loading: false, error: undefined };
+      this.families.select(new Set());
+    });
+  }
+
+  private leaveGraph(): void {
     ++this.projectionEpoch;
-    const generation = ++this.familyGeneration;
-    this.again = false;
-    const previous = this.previewCancel;
-    const marker = this.previewCancel = new Cancel();
-    const familyCancel = this.cancel;
-    this.resetLanes(false);
-    familyCancel.cancel();
-    previous.cancel();
-    if (marker !== this.previewCancel || generation !== this.familyGeneration) return;
-    if (this.state.peek().loading) this.state.value = { ...this.state.peek(), loading: false };
-  }
-
-  /** One family cut at a time, with bounded retries and one trailing hint. */
-  async read(threadId: string): Promise<void> {
-    if (!this.owner()) return;
-    const generation = ++this.familyGeneration;
-    this.cancel.cancel();
-    if (generation !== this.familyGeneration) return;
-    const had = this.state.peek();
-    this.state.value = { threadId, loading: true, family: had.threadId === threadId ? had.family : undefined, error: had.threadId === threadId ? had.error : undefined };
-    if (generation !== this.familyGeneration) return;
-    if (had.threadId !== threadId) this.clearActions();
-    if (generation !== this.familyGeneration) return;
-    this.again = true;
-    if (this.running) return;
-    this.running = true;
-    try {
-      let retries = 0;
-      while (this.again) {
-        this.again = false;
-        const id = this.state.peek().threadId!;
-        const epoch = this.familyGeneration;
-        const cancel = this.cancel = new Cancel();
-        const out = await readWholeFamily(this.ops, id, cancel);
-        if (epoch !== this.familyGeneration) continue;
-        const target = this.target.peek();
-        const cut = out.ok && this.historyWindow() ? await this.readCut(out.family, target, cancel) : undefined;
-        if (epoch !== this.familyGeneration) continue;
-        if (out.ok && this.historyWindow() && (!cut || target !== this.target.peek() || this.again)) {
-          if (++retries <= BRANCH_RESTARTS) { this.again = true; continue; }
-          this.again = false;
-          this.clearPreview();
-          this.state.value = { ...this.state.peek(), loading: false, error: { kind: "invalid_response", message: "Branch path changed during read" } };
-        } else if (!out.ok || cut?.error) this.state.value = { ...this.state.peek(), loading: false, error: out.ok ? cut?.error : out.error };
-        else batch(() => {
-          if (cut?.paths) {
-            this.revisions = cut.paths;
-            this.lanes.project(cut.snapshots, true);
-            if (target && cut.point === undefined) this.choose(undefined);
-            else if (this.targetRevision.peek() !== cut.point) {
-              this.targetRevision.value = cut.point;
-              if (["ready", "previewing", "refused"].includes(this.rewind.peek().kind)) this.clearPreview();
-            }
-          }
-          this.state.value = { threadId: id, loading: false, family: out.family, error: undefined };
-        });
+    this.projectionRetries = 0;
+    const projection = this.projection;
+    this.projection = undefined;
+    projection?.cancel();
+    batch(() => {
+      if (this.graphKey.peek()) {
+        this.target.value = undefined;
+        this.targetRevision.value = undefined;
       }
-    } finally { this.running = false; this.drain(); }
+      this.graphKey.value = undefined;
+      this.graphCuts.select(new Set());
+      this.resetLanes();
+      this.clearActions();
+    });
   }
 
-  ensure(threadId: string): void {
-    const s = this.state.peek();
-    if (s.threadId !== threadId || (!s.family && !s.loading)) void this.read(threadId);
+  /** One owner/Thread family flight, with one trailing dirty level. */
+  async read(threadId: string): Promise<void> {
+    const owner = this.owner();
+    this.ownerChanged(owner);
+    if (!owner) return;
+    const key = JSON.stringify([owner, threadId]);
+    if (this.familyKey.peek() !== key) {
+      this.leave();
+      batch(() => {
+        this.families.select(new Set([key]));
+        this.familyKey.value = key;
+        this.familyState.value = { threadId, loading: true, error: undefined };
+      });
+    }
+    if (this.graphShown && this.graphKey.peek() !== key) this.showGraph(key);
+    if (this.flight) { this.flight.dirty = true; return this.flight.done; }
+    const flight = { cancel: new Cancel(), dirty: false, done: Promise.resolve() };
+    this.flight = flight;
+    flight.done = this.runFamily(key, threadId, flight);
+    return flight.done;
+  }
+
+  private async runFamily(key: string, threadId: string, flight: NonNullable<Branches["flight"]>): Promise<void> {
+    try {
+      do {
+        flight.dirty = false;
+        const out = await readWholeFamily(this.ops, threadId, flight.cancel, this.budget);
+        if (this.flight !== flight) return;
+        if (!out.ok) this.familyState.value = { threadId, loading: false, error: out.error };
+        else {
+          batch(() => {
+            const accepted = this.families.set(key, out.family, retainedStringBytes(key) + retainedStringBytes(JSON.stringify(out.family)));
+            this.familyState.value = { threadId, loading: false, error: accepted ? undefined : { kind: "busy", message: "Family does not fit the retained read budget" } };
+            const target = this.target.peek();
+            if (accepted && target && this.graphFamily.peek() && !this.currentPath(target.threadId)
+              && ["ready", "previewing", "refused"].includes(this.rewind.peek().kind)) this.clearPreview();
+          });
+          if (this.graphShown && this.family.peek() === out.family) void this.projectFamily(out.family);
+        }
+      } while (this.flight === flight && flight.dirty);
+    } finally { if (this.flight === flight) this.flight = undefined; }
+  }
+
+  private async projectFamily(family: BranchFamily): Promise<void> {
+    if (!this.graphShown) return;
+    const refused = () => { this.familyState.value = { ...this.familyState.peek(), error: { kind: "busy", message: "Branch graph does not fit the retained read budget" } }; };
+    this.retireLaneReads();
+    if (!this.historyWindow()) { batch(() => { if (!this.admitGraph(family, [], true, new Map())) refused(); }); return; }
+    this.projection?.cancel();
+    const cancel = this.projection = new Cancel();
+    const target = this.target.peek();
+    const slices: LaneSlice[] = [];
+    // Keep the candidate separate until both the lane positions and their family fit.
+    let bytes = 128 + 64 * family.items.length;
+    const hold = this.budget.reserve(bytes, () => {});
+    const drop = () => { slices.length = 0; hold?.release(); };
+    const off = cancel.add(drop);
+    try {
+      if (!hold) { refused(); return; }
+      hold.pin();
+      const cut = await this.readCut(family, target, cancel, ({ thread_id, items }) => {
+        const slice = { thread_id, items: items.map(({ node_id, kind, excerpt, selection }) => ({ node_id, kind, excerpt, selection: selection && { ordinal: selection.ordinal } })) };
+        bytes += retainedStringBytes(JSON.stringify(slice));
+        if (!hold.resize(bytes)) return false;
+        slices.push(slice);
+        return true;
+      });
+      if (cancel.cancelled || this.family.peek() !== family) return;
+      if (!cut) {
+        const threadId = this.state.peek().threadId;
+        if (threadId && this.projectionRetries++ < BRANCH_RESTARTS) void this.read(threadId);
+        else this.familyState.value = { threadId, loading: false, error: { kind: "invalid_response", message: "Branch path changed during read" } };
+        return;
+      }
+      if (cut.error) { this.familyState.value = { ...this.familyState.peek(), error: cut.error }; return; }
+      if (target !== this.target.peek()) { void this.projectFamily(family); return; }
+      this.projectionRetries = 0;
+      batch(() => {
+        hold.release();
+        if (!this.admitGraph(family, slices, true, cut.paths)) { refused(); return; }
+        if (target && cut.point === undefined) this.choose(undefined);
+        else if (this.targetRevision.peek() !== cut.point) {
+          this.targetRevision.value = cut.point;
+          if (["ready", "previewing", "refused"].includes(this.rewind.peek().kind)) this.clearPreview();
+        }
+      });
+    } finally {
+      off(); drop();
+      if (this.projection === cancel) { this.projection = undefined; this.drain(); }
+    }
+  }
+
+  show(owner: string | undefined, threadId: string | undefined, graph: boolean): void {
+    this.ownerChanged(owner);
+    const graphChanged = graph !== this.graphShown;
+    this.graphShown = graph;
+    if (!owner || !threadId) { if (this.familyKey.peek()) this.leave(); return; }
+    if (graphChanged && !graph) this.leaveGraph();
+    if (this.familyKey.peek() !== JSON.stringify([owner, threadId])) void this.read(threadId);
+    else if (graphChanged && graph) {
+      this.showGraph(JSON.stringify([owner, threadId]));
+      const family = this.family.peek();
+      if (family) void this.projectFamily(family);
+    }
+  }
+
+  hint(threadId: string, ids?: readonly string[]): void {
+    const state = this.state.peek();
+    if (state.threadId !== threadId) return;
+    // Core marks the child and both parents on a move. A not-yet-seen child
+    // therefore still intersects a known family through its new parent.
+    if (!ids || ids.some(id => id === threadId || state.family?.items.some(row => row.threadId === id || row.parentId === id))) void this.read(threadId);
   }
 
   private clearPreview(): void {
@@ -437,14 +577,14 @@ export class Branches {
     const cur = this.target.peek();
     if (next ? sameTarget(cur, next) : cur === undefined) return;
     batch(() => {
-      this.targetRevision.value = next ? this.revisions.get(next.threadId) : undefined;
+      this.targetRevision.value = next ? this.revisions?.get(next.threadId) : undefined;
       this.target.value = next ? { ...next } : undefined;
       this.clearActions();
     });
   }
 
   select(viewed: string | undefined, nodeId: string | undefined): void {
-    const family = this.state.peek().family;
+    const family = this.graphFamily.peek() ?? this.family.peek();
     if (!nodeId || !viewed) return this.choose(undefined);
     const items = family?.items ?? [];
     const ids = new Set(items.map(i => i.threadId));
@@ -453,12 +593,12 @@ export class Branches {
   }
 
   private superseded({ threadId }: BranchTarget): boolean {
-    return (this.seen.get(threadId) ?? 0) > (this.targetRevision.peek() ?? this.revisions.get(threadId) ?? 0);
+    return (this.seen.get(threadId) ?? 0) > (this.targetRevision.peek() ?? this.revisions?.get(threadId) ?? 0);
   }
 
   async previewRewind(target: BranchTarget): Promise<void> {
     const token = this.invocation(target);
-    if (this.state.peek().error || this.superseded(target)) return;
+    if (this.state.peek().error || this.superseded(target) || (this.graphFamily.peek() && !this.currentPath(target.threadId))) return;
     const previewOwner = { owner: token.owner };
     if (!this.visible(previewOwner, token)) return;
     const previous = this.previewCancel;
@@ -484,7 +624,7 @@ export class Branches {
 
   private submit(kind: BranchKind, target: BranchTarget, text?: string, facts?: RewindFacts): Promise<void> | undefined {
     const token = this.invocation(target);
-    if (!this.visible(token, token) || this.superseded(target) || this.state.peek().error) return;
+    if (!this.visible(token, token) || this.superseded(target) || this.state.peek().error || (this.graphFamily.peek() && !this.currentPath(target.threadId))) return;
     const draft = this.requestDraft(kind, target);
     const request = (text ?? draft).trim();
     const active = [...this.attempts.values()].find(a => a.kind === kind && a.running && a.state.kind === "branch_write" && sameTarget(target, a.target));
