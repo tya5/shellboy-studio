@@ -14,9 +14,15 @@ The desktop app opens your default browser and signs in locally. It attaches to 
 
 Starting with Studio v0.6.1, the macOS and Windows desktop bundles include the pinned Shellboy Services tools and recipes. On macOS, look inside `Shellboy Studio.app/Contents/Resources`: the tools are in `bin/` and the recipes in `recipes/`. On Windows, the tools sit next to `shellboy.exe`, and the recipes are in `recipes/` in the extracted folder. The tools are on the PATH of Core that Studio starts, not on the system PATH or the PATH of an already running Core. Ask a Thread to search the `recipes` Docs source, or run `shellboy docs search --source recipes --query team`. Studio does not configure or start these services.
 
+### Run the Linux desktop AppImage
+
+On x86_64 Linux, verify the `.AppImage` against the release’s `SHA256SUMS`, make it executable (for example, `chmod +x shellboy-studio-desktop-v0.8.0-x86_64.AppImage`), and run it from a graphical desktop session. You need FUSE 2, `xdg-open` (from `xdg-utils`), and a default browser. Studio opens that browser and starts the bundled Core when no owner is running. FUSE-free extract-and-run is not supported; use the CLI instead if the desktop requirements cannot be met. The release smoke check covers the bundled tools and headless launch; use on a real Linux desktop has not been verified.
+
+The AppImage includes `shellboy-acp`, `shellboy-editor`, `shellboy-mcp`, and Services recipes. As on macOS and Windows, Studio makes the tools available on the PATH of the Core it starts; it does not install them onto your system PATH or configure Zed for you.
+
 ### Use bundled Shellboy in Zed
 
-The desktop bundles with Shellboy Services v0.3.0 include `shellboy-acp` for Zed and `shellboy-editor` for editor commands. Open Studio first so the intended Core owner is running. In Zed's `settings.json`, merge the `Shellboy` entry into `agent_servers`. Set `command` to the bundled ACP executable and pass the bundled Core executable immediately after `--shellboy`.
+The desktop bundles include `shellboy-acp` for Zed and `shellboy-editor` for editor commands. Open Studio first so the intended Core owner is running. In Zed's `settings.json`, merge the `Shellboy` entry into `agent_servers`. Set `command` to the bundled ACP executable and pass the bundled Core executable immediately after `--shellboy`.
 
 Use one JSON string per argument, even for paths containing spaces. Replace the paths in the examples with your actual app location and the Core data directory selected by Studio. Do not add shell quotes inside the JSON strings.
 
@@ -66,9 +72,9 @@ In a local Zed project, choose **Shellboy** as the external agent. Studio does n
 
 **Removal.** Quit Studio, then remove the extracted folder and the Studio startup shortcut if present. This leaves Studio settings, its token and logs, and Core's separate config, credentials and conversation data. Keep the Core files if another client uses them.
 
-### Schedules and services
+### See what a Thread is doing
 
-Open **Thread panel > Activity**. **Running** shows active work; **Schedules** and **Services** show existing definitions for this Thread (Core allows at most 64 combined). On a phone open the **Thread panel** sheet and select the **Activity** tab. Open a row for timing, command, working directory, and latest output, then go Back to **Activity**. A schedule row shows its next run and whether it is **On** or **Off**. Open the row’s **⋮** menu and choose **Turn on** or **Turn off** to control future runs. **Remove schedule** asks for confirmation and stops the shell if it is running. For a service use **Start** or **Stop**; services have no next run time. A completed one-shot leaves the schedule list, but its shell execution remains in the Thread history.
+Open **Thread panel > Activity**. **Running** shows active work. Check pending deliveries and recent shells here without leaving the conversation. A shell’s row opens its details; **Foreground** means the Turn is waiting on it, while **Background** runs independently. **Schedules** and **Services** are saved definitions, not the running shell list. Core allows at most 64 schedules and services combined per Thread. On a phone open the **Thread panel** sheet and select the **Activity** tab. Open a row for timing, command, working directory, and latest output, then go Back to **Activity**. A schedule row shows its next run and whether it is **On** or **Off**. Open the row’s **⋮** menu and choose **Turn on** or **Turn off** to control future runs. **Remove schedule** asks for confirmation and stops the shell if it is running. For a service use **Start** or **Stop**; services have no next run time. A completed one-shot leaves the schedule list, but its shell execution remains in the Thread history.
 
 Context commands are experimental. The **Context commands** group appears after **Schedules** in **Activity**, including in the phone sheet. It shows **None** if the Thread has no saved commands. Open a row to read the saved command and timeout. This panel cannot run or edit Context commands.
 
@@ -90,6 +96,14 @@ Received asks show their reply state on the message when it is available.
 Choose **View reply** to read the saved reply. With Core v0.20.0, an ask that
 was already answered in another Thread may not show its reply state when you
 first open the conversation.
+
+### Find child Threads
+
+Expand the parent’s disclosure in the Thread sidebar to see children in the currently loaded list. If a child is not there, check your filters and archive state, or find it by name. Use **Set parent** in the row menu to change where a Thread appears in the sidebar. This organization is separate from **Branches**, which shows where lines of conversation history diverged.
+
+### Copy a message, code, or output
+
+On a saved message, use **Copy** for its body. If the message is abbreviated, choose **Show the full message** first and use **Copy** when the body loads. Use the code block’s own Copy control for just the code, or Copy on an expanded tool step for that output. Line wrapping does not change the copied text.
 
 ### Conversation side panel
 
@@ -149,10 +163,24 @@ Token totals and Thread rankings use reported usage. When some requests have no 
 
 Select an hour to see its Threads ranked by requests. **Open conversation** opens that Thread without scrolling to the selected hour. Use **Show models for Thread** to see the selected hour's requests by model for one Thread. The Overview chart and totals still cover all Threads.
 
-Open the global **Analytics** screen and choose a **Period**. Under **By Thread**, compare **Excl. cached** (conversation other plus all summaries), **Total**, **Cached input** (conversation only), or **Summary tokens**. The bars and shares follow the selected metric. An incomplete scan does not show rankings. Open a Thread row for its exact breakdown and model usage in the same period; **Back to ranking** returns to that row. **Detailed usage table** keeps the recorded counters, cache rates and weighted values available. Summary usage is separate and is not attributed to models. **Show more usage rows** reveals more rows already read. Incomplete totals can be lower bounds; a missing value is not zero. **Cache rate** is the cached share of conversation input where the counters support a comparison. **Effective tokens** uses editable cached-input and output weights stored in this browser. Neither that value nor **Summary cost** is a currency amount or a provider bill.
+Open the global **Analytics** screen and choose a **Period**. Under **By Thread**, compare **Excl. cached** (conversation other plus all summaries), **Total**, **Cached input** (conversation only), or **Summary tokens**. The bars and shares follow the selected metric. Bars share one scale: the highest value fills its track, and other bars show their size relative to it. Read the adjacent token count for the exact value. An incomplete scan does not show rankings. Open a Thread row for its exact breakdown and model usage in the same period; **Back to ranking** returns to that row. **Detailed usage table** keeps the recorded counters, cache rates and weighted values available. Summary usage is separate and is not attributed to models. **Show more usage rows** reveals more rows already read. Incomplete totals can be lower bounds; a missing value is not zero. **Cache rate** is the cached share of conversation input where the counters support a comparison. **Effective tokens** uses editable cached-input and output weights stored in this browser. Neither that value nor **Summary cost** is a currency amount or a provider bill.
 
 
-**By Thread** includes **Comparison metric**: **Excl. cached** (default; other conversation tokens plus all summary tokens), **Total**, **Cached input** (conversation only), and **Summary tokens**. Rank, bars, exact counts and shares follow the selected metric. An incomplete scan does not show a ranking. Open a Thread's breakdown for the same **Period**, then use **Back to ranking**. The older counters and model breakdowns remain under **Detailed usage table**.
+### Check a resource or a compaction
+
+- **Tokens**: Check recorded input, output, and cached input for the period. Use the table for exact values.
+- **Compaction**: Inspect when summaries were made, their reported cost in tokens, and the before/after input where available.
+- **Storage**: Check Core’s storage usage and limit, and review recent cleanup receipts.
+- **Memory**: Check the reported Core and Studio bridge memory and cache information. Unavailable readings are not zero.
+- **Index**: Check indexing spaces and job counts, including held or failed jobs. Use **Settings > Indexing** to change indexing settings.
+
+## Find a setting
+
+Open global **Settings** and search by setting name. **General** and **Connections** cover Core defaults and model services. Use **Summary**, **Indexing**, or **Storage & capacity** for their respective Core settings and limits. **Appearance** changes this browser’s display; **Studio** contains app preferences such as startup, retained data, and phone pairing. **Core** manages the owner lifecycle. For just one conversation, open **Thread settings** from its header instead.
+
+### Change the Guide preference
+
+Under **Settings > Guide registration**, use **Enable guide registration** or **Disable guide registration** to control whether Studio registers its guide pointer with the owner’s common instruction files. Check the status there: when applied live, it affects new turns, not the one already running. If a restart is required, use **Settings > Core** when work can safely stop. If the pointer is not registered, **Guide your agent** supplies a line you can copy into that folder’s `AGENTS.md`; Studio does not edit the file.
 
 ## Studio retained data
 
@@ -168,7 +196,7 @@ In **Settings > Studio > Application information**, **Retained data budget (MiB)
 
 In authenticated desktop Studio, go to **Settings > Studio > Startup** and choose **Open Studio at login**. It is off by default and Studio does not prompt during setup. This opens Studio as if you opened the app normally, with the default launch arguments. It does not register Core as an OS service.
 
-On macOS, manage or approve the app in **System Settings > General > Login Items & Extensions > Open at Login**. macOS may refuse registration, including for a bundle that does not meet its code-signing requirements. On Windows, Studio creates one shortcut for your account in `shell:startup`. If Studio cannot verify if Windows will launch it, check **Settings > Apps > Startup**; if it is not listed there, remove the **Shellboy Studio** shortcut from `shell:startup` to turn it off. Changes made outside Studio aren't undone. This option is unavailable on Linux (no desktop launcher) and in remote browsers.
+On macOS, manage or approve the app in **System Settings > General > Login Items & Extensions > Open at Login**. macOS may refuse registration, including for a bundle that does not meet its code-signing requirements. On Windows, Studio creates one shortcut for your account in `shell:startup`. If Studio cannot verify if Windows will launch it, check **Settings > Apps > Startup**; if it is not listed there, remove the **Shellboy Studio** shortcut from `shell:startup` to turn it off. Changes made outside Studio aren't undone. This option is unavailable on the Linux desktop AppImage and in remote browsers.
 
 ## Stop or restart the desktop app
 
@@ -193,13 +221,17 @@ Use your computer's full MagicDNS hostname. See [Tailscale Serve](https://tailsc
 
 If you lose a paired device, revoke its access in the Tailscale admin console first, then restart the Studio bridge to drop all Studio sessions. Restarting only the Core owner does not revoke Studio sessions. Pair your remaining devices again as needed.
 
+After pairing, use the phone browser at the same private HTTPS address. Open the Thread sidebar to navigate, then **Thread panel** to switch to Activity or Possessions. Keep Studio and the private tunnel running on the host; the phone is a browser client, not a separate Core installation.
+
 ## Explicit Development Authentication Opt-Out
 
 Keep default authentication for normal use. Explicit `--no-auth` is for disposable development over loopback or deliberately trusted private access through HTTPS with an exact allowed host. Any tailnet peer or local process that can reach Studio in this mode can read conversations, send messages, start or stop runs, and delete threads without signing in. Host and Origin checks are not authentication. Never use this mode on the public internet or via Funnel. Studio does not configure or verify your proxy or VPN. **Authentication off** is visible and phone pairing is disabled. If you enable `/debug`, it also lacks token/session protection in this mode. Use the console CLI for `--no-auth`, not the desktop launcher.
 
 ## Apps, guides, and troubleshooting
 
-**Apps** lists `shellboy-app:` artifacts. With a Thread selected it lists that Thread's apps; with no Thread selected it lists apps across live, non-archived Threads and shows the owning Thread’s title when available. You can still open apps and continue through the list without a title. Use **Show more apps** to continue through Core's newest-first pages. A Thread registers a web app built in a folder with `shellboy artifact add --uri shellboy-app:./FOLDER`. The same app opens from the Thread's Possessions, and an HTML file registered as an artifact opens there as one static page without the app API. Review an app before using it: its Thread may also have started a background service for it, which runs as a program on the owner's machine. `shellboy-studio guide user` and `shellboy-studio guide agent` print the bundled guides without starting the bridge. Startup rewrites `$SHELLBOY_DATA_DIR/studio/agent-guide.md`; the app API guide is in the `studio` docs source and is also served at `/_shellboy/guide.md`. If values go missing after an update, the app may use the earlier layout; ask its Thread to follow “Moving an app made for an earlier layout.”
+**Apps** lists `shellboy-app:` artifacts. Use **All apps** for apps across live, non-archived Threads, or select a Thread to see its apps. The owner-wide list shows each app’s Thread title when available. You can still open apps and continue through the list without a title. Use **Show more apps** to continue through Core's newest-first pages. A Thread registers a web app built in a folder with `shellboy artifact add --uri shellboy-app:./FOLDER`. The same app opens from the Thread's Possessions, and an HTML file registered as an artifact opens there as one static page without the app API. Review an app before using it: its Thread may also have started a background service for it, which runs as a program on the owner's machine. `shellboy-studio guide user` and `shellboy-studio guide agent` print the bundled guides without starting the bridge. Startup rewrites `$SHELLBOY_DATA_DIR/studio/agent-guide.md`; the app API guide is in the `studio` docs source and is also served at `/_shellboy/guide.md`. If values go missing after an update, the app may use the earlier layout; ask its Thread to follow “Moving an app made for an earlier layout.”
+
+Use **New app** or choose a template to start a request. Review the prompt and working folder before sending. The app appears after the Thread builds and registers it.
 
 **How an app fits together.** An app is one picture with four parts, and the Thread owns all of it:
 
@@ -237,9 +269,15 @@ If Studio cannot reach Core, check that Core is running under the same OS accoun
 
 Studio v0.6.1 から、macOS と Windows のデスクトップ版には、バージョンを固定した Shellboy Services のツールとレシピが同梱されています。macOS では `Shellboy Studio.app/Contents/Resources` 内の `bin/` にツール、`recipes/` にレシピがあります。Windows では展開したフォルダの `shellboy.exe` と同じ場所にツールがあり、`recipes/` にレシピがあります。ツールは Studio が起動した Core の PATH で使えます。システムや、すでに稼働中の Core の PATH は変わりません。レシピを探すには、スレッドに Docs の `recipes` ソースを検索するよう頼むか、`shellboy docs search --source recipes --query team` を実行します。Studio はこれらのサービスの設定や起動を行いません。
 
+### Linux でデスクトップ版 AppImage を起動する
+
+x86_64 Linux では、リリースの `SHA256SUMS` で `.AppImage` を検証し、`chmod +x shellboy-studio-desktop-v0.8.0-x86_64.AppImage` など で実行権限を付け、グラフィカルなデスクトップから起動します。FUSE 2、`xdg-utils` の `xdg-open`、既定のブラウザが必要です。Studio は既定のブラウザを開き、稼働中のオーナーがなければ同梱の Core を起動します。FUSE を使わずに展開して起動する方法はサポートしません。要件を満たせない場合は CLI 版を使ってください。リリースのスモークテストは同梱ツールと画面を使わない起動が対象です。実際の Linux デスクトップ環境での利用は未確認です。
+
+AppImage には `shellboy-acp`、`shellboy-editor`、`shellboy-mcp` と Services のレシピが含まれます。macOS・Windows と同様に、ツールは Studio が起動した Core の PATH から使えます。システムの PATH や Zed の設定は変更しません。
+
 ### 同梱の Shellboy を Zed で使う
 
-Shellboy Services v0.3.0 を含むデスクトップ版には、Zed 用の `shellboy-acp` とエディター操作用の `shellboy-editor` が同梱されています。先に Studio を開き、利用する Core オーナーを起動してください。Zed の `settings.json` で、[上の macOS・Windows の設定例](#use-bundled-shellboy-in-zed)の `Shellboy` を既存の `agent_servers` に追加します。
+デスクトップ版には、Zed 用の `shellboy-acp` とエディター操作用の `shellboy-editor` が同梱されています。先に Studio を開き、利用する Core オーナーを起動してください。Zed の `settings.json` で、[上の macOS・Windows の設定例](#use-bundled-shellboy-in-zed)の `Shellboy` を既存の `agent_servers` に追加します。
 
 macOS の `command` には `Shellboy Studio.app/Contents/Resources/bin/shellboy-acp` の絶対パスを指定します。Windows では、デスクトップ ZIP の展開先にある `Shellboy Studio.exe` と同じフォルダの `shellboy-acp.exe` を指定します。`args` では `--shellboy` の直後に同じフォルダの `shellboy`（Windows は `shellboy.exe`）の絶対パスを、`--data-dir` の直後に Studio が使っている Core のデータディレクトリを指定します。空白を含むパスも 1 つの JSON 文字列にし、文字列の中にシェル用の引用符を追加しないでください。
 
@@ -261,9 +299,9 @@ Zed でローカルプロジェクトを開き、外部エージェントとし�
 
 **削除。** Studio を終了し、展開したフォルダと、あれば Studio の自動起動ショートカットを削除します。Studio の設定・トークン・ログと、Core の設定・資格情報・会話データは残ります。他のクライアントでも使う Core のファイルは残してください。
 
-### スケジュールとサービス
+### スレッドの動作を確認する
 
-**スレッドパネル > 動作** を開きます。**実行中** に現在の作業が、**スケジュール** と **サービス** にこのスレッドの登録内容が表示されます（Core の上限は合計64件）。スマホでは **スレッドパネル** のシートを開き、**動作** タブを選びます。行を開くと実行時刻、コマンド、作業ディレクトリ、直近の出力を確認でき、**動作** に戻れます。スケジュールの行には次回実行時刻と **オン** または **オフ** が表示されます。行の **⋮** メニューで **オンにする** または **オフにする** を選ぶと、今後の実行を切り替えられます。**スケジュールを削除** は確認が必要で、実行中のシェルも停止します。サービスには次回実行時刻がなく、**開始** と **停止** で操作します。一回限りのスケジュールは完了すると一覧から消えますが、シェルの実行結果はスレッドの履歴に残ります。
+**スレッドパネル > 動作** を開きます。**実行中** に現在の作業が表示されます。送信待ちや最近のシェルも、会話を離れずに確認できます。シェルの行から詳細を開けます。**フォアグラウンド** は Turn がシェルを待つ状態、**バックグラウンド** は独立して実行する状態です。**スケジュール** と **サービス** は実行中のシェル一覧ではなく登録内容です（Core の上限は合計64件）。スマホでは **スレッドパネル** のシートを開き、**動作** タブを選びます。行を開くと実行時刻、コマンド、作業ディレクトリ、直近の出力を確認でき、**動作** に戻れます。スケジュールの行には次回実行時刻と **オン** または **オフ** が表示されます。行の **⋮** メニューで **オンにする** または **オフにする** を選ぶと、今後の実行を切り替えられます。**スケジュールを削除** は確認が必要で、実行中のシェルも停止します。サービスには次回実行時刻がなく、**開始** と **停止** で操作します。一回限りのスケジュールは完了すると一覧から消えますが、シェルの実行結果はスレッドの履歴に残ります。
 
 コンテキストコマンドは実験的な機能です。**動作** の **スケジュール** の次に **コンテキストコマンド** が表示されます。スマホのシートでも同じです。保存済みのコマンドがない場合は **なし** と表示されます。行を開くと保存済みのコマンドとタイムアウトを確認できます。このパネルではコマンドの実行や編集はできません。
 
@@ -280,6 +318,14 @@ Zed でローカルプロジェクトを開き、外部エージェントとし�
 - サイドバーの **あなた待ち** は検索語、タグ、ディレクトリと組み合わせられます。同じ条件が **ピン留め**、**すべて**、**アーカイブ済み** に適用されます。
 - **宛先ごとの依頼** を開くと、返答待ちの依頼が宛先の名前ごとに並びます。**あなた** 宛ての依頼があれば先頭に、そのほかは名前順に表示されます。グループ内の続きを見るには **質問をさらに表示**、グループを追加で見るには一覧の下の **宛先をさらに表示** を選びます。`+` 付きの件数は下限です。依頼を開くと **送信元 → 宛先** が表示されます。スレッド名が表示されていれば、そのリンクから会話を開けます。名前で指定された宛先にはリンクがありません。Studio で回答できるのは **あなた** 宛ての依頼だけです。
 - **会話** の入力欄は、既定の次の安全な区切りでモデルにメッセージを送ります。Studio から実行中のシェルへ入力を送ることはできません。モデルは自分が開始したシェルに書き込みます。Studio は常に次の安全な区切りでメッセージを送り、**今すぐ** の選択肢はありません。右パネルの **バックグラウンドに移動** と **このシェルを停止** でシェルを操作します。**モデルを止める** は現在の Turn のみを中断し、シェルは停止しません。Run とそのシェルを止めるには、**動作** タブの **実行中** セクションで ⋮ メニューを開き、**すべて止める…** を選んで確認します。復旧待ちでは、入力欄の上に Core が保存した理由と利用できる操作が表示されます。**停止** を選んで確認すると Run とそのシェルが止まります。**モデルを変更** するか、新しい指示を送信して処理を再開することもできます。**再試行** では追加の利用量が発生する場合があります。使えないときは通知に理由が表示されます。復旧待ちになっても返信義務は消えません。書きかけはスレッドを切り替えても元のスレッドに残ります。フォアグラウンドのシェルが送信を待たせているとき、送信待ちのメッセージに **シェルの終わりを待っています** と表示される場合があります。この表示は状態を知らせるものです。**動作** タブの実行中シェルの行メニューまたは詳細から、バックグラウンドに移動できます。
+
+#### 子スレッドを探す
+
+サイドバーで親スレッドの開閉ボタンを開くと、現在読み込み済みの一覧にある子が表示されます。見つからない場合は絞り込みやアーカイブの状態を確認するか、名前で検索してください。行メニューの **親を設定** でサイドバー上の所属先を変更できます。会話履歴が分かれた位置を示す **分岐** とは別の機能です。
+
+#### メッセージ、コード、出力をコピーする
+
+保存済みメッセージの **コピー** は本文をコピーします。省略表示の場合は **メッセージ全体を表示** を選び、本文が読み込まれてからコピーします。コードだけをコピーするにはコードブロックのコピー、出力だけをコピーするには展開したツールステップのコピーを使います。行の折り返しを変えてもコピー内容は変わりません。
 
 #### 右パネル
 
@@ -341,10 +387,24 @@ Tab または Shift+Tab で行メニューから出ると、その行の外の�
 
 時間帯を選ぶと、その時間帯のリクエスト数が多い順にスレッドが並びます。**会話を開く** でそのスレッドを開けますが、選んだ時間帯までは移動しません。**Thread のモデルを表示** でスレッドを 1 つ選ぶと、その時間帯のリクエスト数をモデル別に確認できます。概要のグラフと合計は引き続き全スレッドが対象です。
 
-全体の **分析** で **期間** を選び、**スレッド別** で **キャッシュを除く**（会話のその他と要約全体）、**合計**、**キャッシュ済み入力**（会話のみ）、**要約のトークン** を比較できます。棒と割合は選択項目に対応し、集計が不完全なときは順位を表示しません。行を開くと同じ期間の内訳とモデル別使用量を確認でき、**ランキングに戻る** で元の行に戻ります。**詳細な使用量の表** では記録済みの内訳、キャッシュ率、実効トークンを引き続き確認できます。要約は別集計で、モデル別には配分しません。**使用量の続きを表示** は読み込み済みの行を追加で表示します。集計が不完全な場合は下限になり、値がない場合はゼロとは限りません。**キャッシュ率** は比較できる会話入力のうちキャッシュを使った割合です。**実効トークン** のキャッシュ入力と出力の重みはブラウザに保存されます。実効トークンも **要約コスト** も金額ではありません。
+全体の **分析** で **期間** を選び、**スレッド別** で **キャッシュを除く**（会話のその他と要約全体）、**合計**、**キャッシュ済み入力**（会話のみ）、**要約のトークン** を比較できます。棒と割合は選択項目に対応します。棒は共通の尺度で比較でき、最大値の棒が枠いっぱいに伸びます。正確な値は隣のトークン数を確認してください。集計が不完全なときは順位を表示しません。行を開くと同じ期間の内訳とモデル別使用量を確認でき、**ランキングに戻る** で元の行に戻ります。**詳細な使用量の表** では記録済みの内訳、キャッシュ率、実効トークンを引き続き確認できます。要約は別集計で、モデル別には配分しません。**使用量の続きを表示** は読み込み済みの行を追加で表示します。集計が不完全な場合は下限になり、値がない場合はゼロとは限りません。**キャッシュ率** は比較できる会話入力のうちキャッシュを使った割合です。**実効トークン** のキャッシュ入力と出力の重みはブラウザに保存されます。実効トークンも **要約コスト** も金額ではありません。
 
 
-**スレッド別** の **比較する項目** で **キャッシュを除く**（既定。会話のその他と要約全体）、**合計**、**キャッシュ済み入力**（会話のみ）、**要約のトークン** を選べます。順位、棒、件数、割合は選んだ項目に対応します。集計が不完全な場合は順位を表示しません。行を開くと同じ **期間** の内訳を確認でき、**ランキングに戻る** で元の行に戻ります。従来の使用量やモデル別の内訳は **詳細な使用量の表** にあります。
+#### リソースや圧縮を確認する
+
+- **トークン**：期間内に記録された入力、出力、キャッシュ済み入力を確認します。正確な値は表で確認できます。
+- **圧縮**：要約の作成時刻、報告された使用トークン、取得できる場合は圧縮前後の入力を確認します。
+- **保存領域**：Core の使用量と上限、最近のクリーンアップ結果を確認します。
+- **メモリ**：Core と Studio ブリッジのメモリやキャッシュの報告値を確認します。取得できない値はゼロではありません。
+- **インデックス**：インデックス対象と、保留・失敗などのジョブ件数を確認します。設定の変更は **設定 > 索引** で行います。
+
+### 設定項目を探す
+
+全体の **設定** を開き、項目名で検索します。**一般** と **接続** では Core の既定値やモデルサービスを設定します。**要約**、**索引**、**保存と容量**では、対応する Core の設定や上限を確認できます。**外観** はこのブラウザの表示、**Studio** は起動・保持データ・スマホとのペアリング、**Core** はオーナーの起動や停止を管理します。会話ごとの設定は、その会話のヘッダーから **スレッド設定** を開きます。
+
+#### ガイドの登録を切り替える
+
+**設定 > ガイドの登録** で **ガイドの登録を有効にする** または **ガイドの登録を無効にする** を選び、オーナーの共通の指示ファイルに Studio ガイドへの案内を登録するかどうかを切り替えます。適用状態は同じ画面で確認できます。稼働中のオーナーに適用された場合も、対象は新しい Turn です。再起動が必要なら、作業を安全に止められるときに **設定 > Core** を使います。未登録の場合は **エージェントへの案内** の一行を対象フォルダの `AGENTS.md` に貼り付けられます。Studio はそのファイルを編集しません。
 
 ### Studio の保持データ
 
@@ -360,11 +420,11 @@ Tab または Shift+Tab で行メニューから出ると、その行の外の�
 
 認証付きのデスクトップ版で **設定 > Studio > 起動 > ログイン時に Studio を開く** を選びます。既定はオフで、初期設定時に確認は出ません。通常どおり既定の起動引数で Studio を開きます。Core を OS のサービスとして登録することはありません。
 
-macOS では **システム設定 > 一般 > ログイン項目と機能拡張 > ログイン時に開く** で管理・承認できます。署名の要件を満たさない場合など、macOS が登録を拒否することがあります。Windows では自分の `shell:startup` にショートカットを 1 つ作ります。Studio で起動状態を確認できない場合は **設定 > アプリ > スタートアップ** を確認してください。そこに表示されない場合は、`shell:startup` から **Shellboy Studio** のショートカットを削除すると無効にできます。Studio が外部での変更を元に戻すことはありません。Linux（デスクトップランチャー未提供）とリモートブラウザでは利用できません。
+macOS では **システム設定 > 一般 > ログイン項目と機能拡張 > ログイン時に開く** で管理・承認できます。署名の要件を満たさない場合など、macOS が登録を拒否することがあります。Windows では自分の `shell:startup` にショートカットを 1 つ作ります。Studio で起動状態を確認できない場合は **設定 > アプリ > スタートアップ** を確認してください。そこに表示されない場合は、`shell:startup` から **Shellboy Studio** のショートカットを削除すると無効にできます。Studio が外部での変更を元に戻すことはありません。Linux 版 AppImageとリモートブラウザでは利用できません。
 
 ### デスクトップ版の終了と再起動
 
-ブラウザのタブを閉じても Studio は停止しません。**終了** は Studio を止め、Studio が起動した Core に通常終了を要求します。要求に失敗した場合や猶予時間内に終了しない場合だけ強制終了します。別途起動したオーナーはそのまま動きます。
+ブラウザのタブを閉じても Studio は停止しません。デスクトップ版の **設定 > Core** で **Studio を終了** を選び、確認すると Studio を止め、Studio が起動した Core に通常終了を要求します。要求に失敗した場合や猶予時間内に終了しない場合だけ強制終了します。別途起動したオーナーはそのまま動きます。
 
 デスクトップのステータスバー、または起動中・停止中・起動失敗時に表示されるバナーから **設定 › Core** を開きます。起動中は Core が最後に報告した段階を表示し、進捗率や残り時間は表示しません。**実行中の作業** の行を選ぶと、そのスレッドを開きます。シェルの場合は右パネルの「動作」も開きます。実行中の Run やシェルがある場合、**オーナーを再起動** の前に確認します。**Core を停止** は確認ダイアログを表示せず、すぐに停止を要求します。中断された Run は再開されません。**Core を起動** で同梱 Core を起動できます。明示的な停止や再起動では自動再起動しません。準備完了後の予期しない終了に対して自動再起動は一度だけで、手動で起動または再起動すると回数が戻ります。
 
@@ -376,13 +436,17 @@ Studio はループバックのまま、別の端末から届くプライベー�
 
 ペアリングした端末を紛失した場合は、先に Tailscale 管理画面でその端末のアクセスを取り消し、その後 Studio ブリッジを再起動して Studio の全セッションを失効させます。Core オーナーだけを再起動しても Studio のセッションは失効しません。残りの端末は必要に応じて再ペアリングしてください。
 
+ペアリング後はスマホのブラウザで同じ非公開 HTTPS アドレスを使います。スレッド一覧から会話を開き、**スレッドパネル** で **動作** や **所有物** に切り替えます。ホスト側で Studio と非公開トンネルを動かしておいてください。スマホに Core を別途インストールする必要はありません。
+
 ### 開発時の認証なしモード
 
 通常は既定の認証を使います。`--no-auth` はループバック、または正確な許可ホストと HTTPS を設定した、信頼できる非公開の開発環境向けです。到達できる tailnet 上の端末やローカルプロセスは、ログインなしで会話の閲覧、メッセージの送信、Run の開始・停止、スレッドの削除ができます。Host と Origin の検査は認証ではありません。インターネットや Funnel には絶対に公開しないでください。Studio はプロキシや VPN の設定を検証しません。**認証なし** が表示され、スマホのペアリングは使えなくなります。`/debug` を有効にすると、その画面もトークン・セッションなしで接続できます。このフラグはデスクトップ版ではなく CLI 版で使います。
 
 ### アプリ、ガイド、トラブル対応
 
-**アプリ** は `shellboy-app:` 成果物の一覧です。スレッドを選択中はそのスレッドのアプリを表示し、スレッドを選択していない場合は、アーカイブされていない全スレッドのアプリを表示し、取得できる場合は所有スレッド名も表示します。スレッド名がなくても、アプリを開いたり一覧の続きを表示したりできます。**さらにアプリを表示** で Core の新しい順のページを続けて読み込めます。スレッドがフォルダに作り、`shellboy artifact add --uri shellboy-app:./FOLDER` で登録した Web アプリです。同じアプリはスレッドの所有物からも開けます。HTML ファイルを成果物として登録した場合は、アプリ API なしの単一ページとして開きます。スレッドがアプリ用のバックグラウンドサービスを起動している場合があり、それはオーナーの端末上のプログラムとして動くので、使う前にアプリを確認してください。`shellboy-studio guide user` と `shellboy-studio guide agent` で Studio を起動せずに同梱ガイドを読めます。起動時には `$SHELLBOY_DATA_DIR/studio/agent-guide.md` が上書きされます。アプリ API のガイドは `studio` の Docs ソースと `/_shellboy/guide.md` で読めます。更新後に値が表示されないときは、以前の配置を使っている可能性があります。作成したスレッドに「Moving an app made for an earlier layout」に沿った移行を依頼してください。
+**アプリ** は `shellboy-app:` 成果物の一覧です。**すべてのアプリ** ではアーカイブされていない全スレッドのアプリを、スレッドを選ぶとそのスレッドのアプリを確認できます。全体の一覧では取得できる場合に所有スレッド名も表示します。スレッド名がなくても、アプリを開いたり一覧の続きを表示したりできます。**さらにアプリを表示** で Core の新しい順のページを続けて読み込めます。スレッドがフォルダに作り、`shellboy artifact add --uri shellboy-app:./FOLDER` で登録した Web アプリです。同じアプリはスレッドの所有物からも開けます。HTML ファイルを成果物として登録した場合は、アプリ API なしの単一ページとして開きます。スレッドがアプリ用のバックグラウンドサービスを起動している場合があり、それはオーナーの端末上のプログラムとして動くので、使う前にアプリを確認してください。`shellboy-studio guide user` と `shellboy-studio guide agent` で Studio を起動せずに同梱ガイドを読めます。起動時には `$SHELLBOY_DATA_DIR/studio/agent-guide.md` が上書きされます。アプリ API のガイドは `studio` の Docs ソースと `/_shellboy/guide.md` で読めます。更新後に値が表示されないときは、以前の配置を使っている可能性があります。作成したスレッドに「Moving an app made for an earlier layout」に沿った移行を依頼してください。
+
+**新しいアプリ** またはテンプレートから作成を依頼できます。送信前に依頼文と作業フォルダを確認してください。スレッドが作成して登録すると一覧に表示されます。
 
 **アプリの仕組み。** アプリは次の1枚の図で表せます。全体はスレッドが所有します。
 
