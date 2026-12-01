@@ -665,7 +665,8 @@ async fn desktop_reconciles_each_owner_without_blocking_replacement_hints() {
             let instance = self.current.lock().unwrap().clone();
             if selected != instance {
                 self.refused.lock().unwrap().push(selected.to_owned());
-                return Err(ApiError::new(ErrorCode::ProtocolMismatch, "owner changed"));
+                return Err(ApiError::new(ErrorCode::InvalidState, "owner changed")
+                    .details(json!({"request_may_have_been_applied": false})));
             }
             if let Some(announce) = announce {
                 announce(&format!("{instance}.1:test"));
