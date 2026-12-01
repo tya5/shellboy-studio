@@ -1,10 +1,10 @@
-# Studio v0.7.2 (draft)
+# Studio v0.7.2
 
 [日本語](#日本語)
 
 ## English
 
-Core v0.20.0 (IPC 71) is the current Studio main baseline and the proposed pairing for v0.7.2. Publishing requires user approval and verification of the final release cut.
+Studio v0.7.2 pairs with Core v0.20.0 (IPC 71).
 
 ### Changes since v0.7.1
 
@@ -26,23 +26,20 @@ Core v0.20.0 (IPC 71) is the current Studio main baseline and the proposed pairi
 - **Desktop Quit moves to Settings > Core (#258).** It no longer appears in the status bar and asks for confirmation before quitting.
 - **Analytics > Threads bars start at the same position and share a scale (#261).** Long names no longer shift the bars; the full name is available on hover or focus.
 - **Two scripted checks wait for the right signals (#249, #253).** The headless browser check uses Chrome’s readiness signals, and the Windows named-ask History test waits for the real owner’s Run to end.
-
-### Pending release inclusion
-
-- **Pending: Simpler Apps, Analytics, and Awaiting you screens (#254).** Apps shows tabs only when an app is open and hides redundant IDs; Analytics puts weights behind Adjust weights; Awaiting you leads with the empty state when nothing awaits.
-- **Pending: Bundle Shellboy Services v0.3.0 in the desktop app (#260).** Adds `shellboy-acp` and `shellboy-editor` to desktop packages and documents how to point Zed to the bundled bridge.
+- **Simpler Apps, Analytics, and Awaiting you screens (#254).** Apps shows tabs only when an app is open and hides redundant IDs; Analytics puts weights behind Adjust weights; Awaiting you leads with the empty state when nothing awaits.
+- **Desktop packages include Shellboy Services v0.3.0 (#260).** Adds `shellboy-acp` and `shellboy-editor` to desktop packages and documents how to point Zed to the bundled bridge.
 
 ### Upgrade
 
-Quit Studio and shut down Core before upgrading. Back up the entire Core data directory and any configuration stored outside it. If you start Core separately, use the version specified in the final, approved release notes. Core may migrate data on startup; there is no automatic downgrade.
+Quit Studio and shut down Core before upgrading. Back up the entire Core data directory and any configuration stored outside it. If you start Core separately, use Core v0.20.0. Core may migrate data on startup; there is no automatic downgrade.
 
 ### Verification
 
-See the corresponding Issues for focused verification and [acceptance validation](validation/acceptance.md) for recorded scope and limitations. No real IdP or Zed acceptance is claimed. Desktop tests cover owner replacement before a guide write starts; same-instance epoch rollover on a real desktop remains unverified. Final release artifacts, installed upgrades, and all-platform acceptance are not verified by this draft. Run release CI and package checks on the exact release commit.
+See the corresponding Issues for focused verification and [acceptance validation](validation/acceptance.md) for recorded scope and limitations. No real IdP or Zed acceptance is claimed. Desktop tests cover owner replacement before a guide write starts; same-instance epoch rollover on a real desktop remains unverified. Final release artifacts, installed upgrades, and all-platform acceptance are not established by these focused checks. Run release CI and package checks on the exact release commit.
 
 ## 日本語
 
-現在の Studio main は Core v0.20.0（IPC 71）を基準としており、v0.7.2 でもこの組み合わせを予定しています。公開には、最終リリース候補の検証とユーザーの承認が必要です。
+Studio v0.7.2 は Core v0.20.0（IPC 71）と組み合わせて使います。
 
 ### v0.7.1 からの変更
 
@@ -64,16 +61,13 @@ See the corresponding Issues for focused verification and [acceptance validation
 - **デスクトップ版の終了操作を「設定 > Core」に移しました（#258）。** ステータスバーからは取り除き、終了前に確認します。
 - **Analytics の Threads では、棒の開始位置と尺度を揃えます（#261）。** 長い名前でも棒の位置はずれず、マウスを重ねるかフォーカスすると名前全体を確認できます。
 - **2 件のスクリプトテストが実際の通知を待ちます（#249、#253）。** ヘッドレスブラウザーのテストは Chrome の準備完了を、Windows の名前付き依頼の履歴テストは実オーナーの Run 終了を待ちます。
-
-### リリースへの収録待ち
-
-- **収録待ち：Apps、Analytics、「あなたの対応待ち」の表示を整理します（#254）。** Apps はアプリを開いたときだけタブを表示し、名前と重複する ID は省きます。Analytics の重み設定は折りたたみ、対応待ちがなければ空の状態を最初に表示します。
-- **収録待ち：デスクトップ版に Shellboy Services v0.3.0 を同梱します（#260）。** `shellboy-acp` と `shellboy-editor` をパッケージに追加し、同梱のブリッジを Zed で指定する方法を案内します。
+- **Apps、Analytics、「あなたの対応待ち」の表示を整理します（#254）。** Apps はアプリを開いたときだけタブを表示し、名前と重複する ID は省きます。Analytics の重み設定は折りたたみ、対応待ちがなければ空の状態を最初に表示します。
+- **デスクトップ版に Shellboy Services v0.3.0 を同梱します（#260）。** `shellboy-acp` と `shellboy-editor` をパッケージに追加し、同梱のブリッジを Zed で指定する方法を案内します。
 
 ### 更新時
 
-更新前に Studio と Core を終了し、Core のデータディレクトリ全体と、その外にある設定ファイルをバックアップしてください。Core を別に起動する場合は、承認済みの最終リリースノートで指定されたバージョンを使ってください。Core は起動時にデータを移行する場合があり、自動では元に戻せません。
+更新前に Studio と Core を終了し、Core のデータディレクトリ全体と、その外にある設定ファイルをバックアップしてください。Core を別に起動する場合は、Core v0.20.0を使ってください。Core は起動時にデータを移行する場合があり、自動では元に戻せません。
 
 ### 検証
 
-変更ごとの検証は対象 Issue を、検証範囲と制約は[受け入れ検証](validation/acceptance.md)を参照してください。実際の IdP や Zed での受け入れ確認は行っていません。デスクトップ版のテストでは、ガイドの書き込み開始前にオーナーが切り替わる場合を確認しています。同一インスタンス内での世代の切り替わりは、実機では未確認です。この下書きは、最終リリース成果物、インストール済み環境からの更新、全プラットフォームでの受け入れを証明するものではありません。リリース CI とパッケージ検証は、リリース用コミットそのもので実行してください。
+変更ごとの検証は対象 Issue を、検証範囲と制約は[受け入れ検証](validation/acceptance.md)を参照してください。実際の IdP や Zed での受け入れ確認は行っていません。デスクトップ版のテストでは、ガイドの書き込み開始前にオーナーが切り替わる場合を確認しています。同一インスタンス内での世代の切り替わりは、実機では未確認です。これらの検証は、最終リリース成果物、インストール済み環境からの更新、全プラットフォームでの受け入れを証明するものではありません。リリース CI とパッケージ検証は、リリース用コミットそのもので実行してください。
