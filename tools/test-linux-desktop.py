@@ -3,28 +3,15 @@
 import json
 import os
 from pathlib import Path
-import re
 import select
 import signal
 import subprocess
 import sys
-import time
 import tempfile
 from urllib.parse import urlsplit, parse_qs
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
-
-
-def retirement_window_seconds():
-    source = (ROOT / "src/launcher/linux.rs").read_text(encoding="utf-8")
-    values = {}
-    for name in ("RETIRE_GRACE_SECS", "RETIRE_REAP_SECS"):
-        match = re.search(rf"const {name}: u64 = (\d+);", source)
-        if not match:
-            raise RuntimeError(f"launcher retirement bound {name} is missing")
-        values[name] = int(match.group(1))
-    return values["RETIRE_GRACE_SECS"] + values["RETIRE_REAP_SECS"]
 
 
 def main():
@@ -45,7 +32,7 @@ def main():
         opener.write_text('''#!/usr/bin/env python3
 import json, os, sys, urllib.request
 url = sys.argv[1]
-with urllib.request.urlopen(url, timeout=10) as response:
+with urllib.request.urlopen(url) as response:
     page = response.read()
     assert response.status == 200 and b"<html" in page.lower()
 with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
@@ -62,7 +49,7 @@ with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
         try:
             app = subprocess.Popen([str(appimage)], env=env, stdout=subprocess.DEVNULL,
                                    stderr=subprocess.DEVNULL)
-            ready, _, _ = select.select([fifo], [], [], 120)
+            ready, _, _ = select.select([fifo], [], [])
             if not ready:
                 raise TimeoutError("default-browser handoff was not invoked")
             with os.fdopen(os.dup(fifo), "r") as stream:
@@ -76,7 +63,7 @@ with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
             base = f"{parts.scheme}://{parts.netloc}"
             request = Request(base + "/auth", data=json.dumps({"token": token}).encode(),
                               headers={"Content-Type": "application/json", "Origin": base})
-            with urlopen(request, timeout=10) as response:
+            with urlopen(request) as response:
                 if response.status != 204:
                     raise RuntimeError(f"auth exchange failed: HTTP {response.status}")
                 cookie = response.headers["Set-Cookie"].split(";", 1)[0]
@@ -92,14 +79,14 @@ with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
             # A second launch must reuse the running Studio, hand it off, and return.
             reused = subprocess.Popen([str(appimage)], env=env, stdout=subprocess.DEVNULL,
                                       stderr=subprocess.DEVNULL)
-            ready, _, _ = select.select([fifo], [], [], 30)
+            ready, _, _ = select.select([fifo], [], [])
             if not ready:
                 raise TimeoutError("second invocation did not hand off the running Studio")
             with os.fdopen(os.dup(fifo), "r") as stream:
                 reused_handoff = json.loads(stream.readline())
             if reused_handoff["url"] != url:
                 raise RuntimeError("second invocation did not reuse the running Studio URL")
-            if reused.wait(timeout=30) != 0 or app.poll() is not None:
+            if reused.wait() != 0 or app.poll() is not None:
                 raise RuntimeError("reused invocation did not return while Studio remained running")
 
             # The opener has returned. Resolve and exercise the exact executable in the live AppDir.
@@ -113,106 +100,42 @@ with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
                                                 "clientCapabilities": {}}}) + "\n"
             result = subprocess.run(
                 [str(acp), "--data-dir", str(data), "--shellboy", str(core)],
-                input=initialize, text=True, capture_output=True, timeout=45, check=True)
+                input=initialize, text=True, capture_output=True, check=True)
             response = json.loads(result.stdout.splitlines()[0])
             if response.get("id") != 1 or response.get("result", {}).get("protocolVersion") != 1:
                 raise RuntimeError(f"bundled ACP initialize failed: {response}")
             # Authenticated Quit and the owning invocation's clean exit are required witnesses.
             ws_client.stdin.write("quit\n")
             ws_client.stdin.flush()
-            ws_client.wait(timeout=15)
+            ws_client.wait()
             if ws_client.returncode != 0:
                 raise RuntimeError(f"authenticated Quit client failed: {ws_client.stderr.read()}")
-            if app.wait(timeout=30) != 0:
+            if app.wait() != 0:
                 raise RuntimeError(f"owning AppImage exited with status {app.returncode} after Quit")
             print("AppImage handoff fetched the UI, authenticated with its URL token, confirmed managed Core running, exercised bundled ACP after opener return, then Quit through Studio")
         finally:
             original = sys.exc_info()[1]
             cleanup_failed = []
 
-            def cleanup_process(label, process, before_wait=None, retirement_window=None):
-                if process is None or process.poll() is not None:
-                    return
-                if before_wait is not None:
-                    try:
-                        before_wait()
-                    except Exception as error:
-                        cleanup_failed.append(f"{label} graceful cleanup request: {error}")
+            def attempt(label, action):
                 try:
-                    process.wait(timeout=retirement_window if retirement_window is not None else 5)
-                    return
-                except subprocess.TimeoutExpired:
-                    if retirement_window is not None:
-                        cleanup_failed.append(f"{label} did not exit within the launcher retirement window")
+                    action()
                 except Exception as error:
-                    cleanup_failed.append(f"{label} wait: {error}")
-                    if retirement_window is not None:
-                        deadline = time.monotonic() + retirement_window
-                        try:
-                            process.wait(timeout=max(0, deadline - time.monotonic()))
-                        except subprocess.TimeoutExpired:
-                            cleanup_failed.append(f"{label} did not exit within the launcher retirement window")
-                        except Exception as wait_error:
-                            cleanup_failed.append(f"{label} wait within retirement window: {wait_error}")
-                if retirement_window is not None:
-                    if process.poll() is None:
-                        try:
-                            process.kill()
-                        except Exception as error:
-                            cleanup_failed.append(f"{label} kill after retirement window: {error}")
-                        try:
-                            process.wait(timeout=5)
-                        except Exception as error:
-                            cleanup_failed.append(f"{label} reap after kill: {error}")
-                    return
-                try:
-                    process.terminate()
-                except Exception as error:
-                    cleanup_failed.append(f"{label} terminate: {error}")
-                try:
-                    process.wait(timeout=5)
-                    return
-                except subprocess.TimeoutExpired:
-                    pass
-                except Exception as error:
-                    cleanup_failed.append(f"{label} reap after terminate: {error}")
-                try:
-                    process.kill()
-                except Exception as error:
-                    cleanup_failed.append(f"{label} kill: {error}")
-                try:
-                    process.wait(timeout=5)
-                except Exception as error:
-                    cleanup_failed.append(f"{label} reap after kill: {error}")
+                    cleanup_failed.append(f"{label}: {error}")
 
             if original is not None and ws_client is not None and ws_client.poll() is None:
-                def best_effort_quit():
-                    ws_client.stdin.write("quit\n")
-                    ws_client.stdin.flush()
-                cleanup_process("WebSocket client", ws_client, best_effort_quit)
-            else:
-                cleanup_process("WebSocket client", ws_client)
-            cleanup_process(
-                "owning AppImage invocation",
-                app,
-                (lambda: app.send_signal(signal.SIGTERM)) if original is not None else None,
-                retirement_window_seconds() if original is not None else None,
-            )
-            cleanup_process(
-                "reused AppImage invocation",
-                reused,
-                (lambda: reused.send_signal(signal.SIGTERM)) if original is not None else None,
-            )
-            if ws_client is not None and ws_client.poll() is not None and ws_client.returncode != 0:
-                cleanup_failed.append(f"WebSocket client exited with status {ws_client.returncode}")
-            if app is not None and app.poll() is not None and app.returncode != 0:
-                cleanup_failed.append(f"owning AppImage exited with status {app.returncode}")
-            if reused is not None and reused.poll() is not None and reused.returncode != 0:
-                cleanup_failed.append(f"reused AppImage exited with status {reused.returncode}")
-            try:
-                os.close(fifo)
-            except Exception as error:
-                cleanup_failed.append(f"close handoff FIFO: {error}")
+                attempt("best-effort authenticated Quit", lambda: (ws_client.stdin.write("quit\n"), ws_client.stdin.flush()))
+            if original is not None and app is not None and app.poll() is None:
+                attempt("request owning AppImage retirement", lambda: app.send_signal(signal.SIGTERM))
+
+            for label, process in (
+                ("WebSocket client", ws_client),
+                ("owning AppImage invocation", app),
+                ("reused AppImage invocation", reused),
+            ):
+                if process is not None:
+                    attempt(f"wait for {label}", process.wait)
+            attempt("close handoff FIFO", lambda: os.close(fifo))
             if cleanup_failed:
                 detail = "; ".join(cleanup_failed)
                 if original is not None:

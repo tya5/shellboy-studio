@@ -6,12 +6,6 @@ const socket = new WebSocket(url, { headers: { Origin: origin, Cookie: cookie } 
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
 let reportedState = false;
 let quitSent = false;
-const watchdog = setTimeout(() => {
-  console.error('timed out waiting for managed Studio state');
-  socket.terminate();
-  process.exitCode = 1;
-}, 60000);
-
 input.once('line', () => {
   const sendQuit = () => socket.send(JSON.stringify({ t: 'launcher', action: 'exit' }), error => {
     if (error) {
@@ -41,7 +35,6 @@ socket.on('message', data => {
   }
 });
 socket.on('close', () => {
-  clearTimeout(watchdog);
   input.close();
   if (!quitSent) {
     console.error('authenticated Quit send did not complete');

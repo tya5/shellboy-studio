@@ -60,7 +60,6 @@ pub(super) async fn wait_for_payload(
     }
     tokio::select! {
         status = child.wait() => {
-            retirement.stop();
             Ok(PayloadOutcome::Exited(status.map_err(io)?))
         }
         _ = retirement.cancelled() => retire_bundle_server(child, retirement).await,
@@ -72,7 +71,6 @@ async fn retire_bundle_server(
     retirement: super::desktop::Retirement,
 ) -> Result<PayloadOutcome, String> {
     if let Some(status) = child.try_wait().map_err(io)? {
-        retirement.stop();
         return Ok(PayloadOutcome::Exited(status));
     }
     let mut signal_error = None;
@@ -104,7 +102,6 @@ async fn retire_bundle_server(
                         })?
                         .map_err(io)?;
                 if let Some(error) = force_error {
-                    retirement.stop();
                     return Err(format!(
                         "Could not force-kill retired Studio bundle server: {error}"
                     ));
@@ -112,7 +109,6 @@ async fn retire_bundle_server(
                 (status, true)
             }
         };
-    retirement.stop();
     if let Some(error) = signal_error {
         return Err(format!(
             "Could not send SIGTERM to Studio bundle server: {error}"
