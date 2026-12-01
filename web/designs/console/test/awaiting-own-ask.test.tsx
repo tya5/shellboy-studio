@@ -40,6 +40,14 @@ describe('Core protocol 43 awaiting_own_ask reply state', () => {
         { node_id: 'withdrawn', kind: 'user', excerpt: 'Withdrawn ask', provenance: { message: { expect_reply: true, reply_state: 'cancelled' } } },
       ];
       db.messages.duty = { ...receipt, reply: { state: 'pending' } };
+      const answer = db.answer.bind(db);
+      db.answer = call => {
+        const args = call.args as { message_id?: string; source_thread_id?: string };
+        if (call.command === 'message.get' && args.message_id === 'duty' && args.source_thread_id !== undefined) {
+          return { ok: true, result: { source: 'Please review' } };
+        }
+        return answer(call);
+      };
       db.bodies['saved-reply'] = 'Exact saved reply body';
     });
     const gets = () => r.t.calls('message.get').map(c => c.args);
@@ -47,7 +55,7 @@ describe('Core protocol 43 awaiting_own_ask reply state', () => {
       r.t.push({ t: 'changed', config_changed: false, thread_ids: [thread], list: false });
       await settle(r.t, r.db);
     });
-    const exact = { message_id: 'duty', source_thread_id: 'lead' };
+    const exact = { message_id: 'duty' };
     expect(gets()).toEqual([exact]);
     expect(r.host.textContent).toContain(r.model.t.value('convo.relation.pending'));
     expect(r.host.textContent).toContain(r.model.t.value('convo.relation.cancelled'));
@@ -79,6 +87,14 @@ describe('Core protocol 43 awaiting_own_ask reply state', () => {
     await act(async () => { await settle(r.t, r.db); });
     expect(r.host.querySelector('[data-message-relation="request"] details')?.textContent).toContain('Exact saved reply body');
     await hint('lead');
+    expect(gets()).toEqual([exact, exact]);
+
+    await act(async () => { r.model.showView('inbox'); await settle(r.t, r.db); });
+    expect(r.model.longReader.peek()).toBeUndefined();
+    await act(async () => { r.model.openThread('lead'); await settle(r.t, r.db); });
+    const reopened = r.host.querySelector('[data-message-relation="request"]');
+    expect(reopened?.textContent).toContain(r.model.t.value('convo.relation.replied'));
+    expect(reopened?.querySelector('summary')?.textContent).toBe(r.model.t.value('convo.viewReply'));
     expect(gets()).toEqual([exact, exact]);
   });
 
