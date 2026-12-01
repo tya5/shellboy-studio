@@ -254,8 +254,6 @@ const decodeShellPage = pageOf<ShellEntry, ShellListFilters>((v) =>
     : "shell entry lacks execution_id or state, or has a non-Boolean foreground", recordFilters.shells,
 );
 export const ACTIVE_STATUS_PAGE_LIMIT = 200;
-// Runs use `live`; Turns and executions use `running`.
-export const THREAD_WORK_STATES = ["live", "starting", "running", "stopping", "accepted", "held"] as const;
 
 const workPage = pageOf<WorkItem, StatusFilters>((v) =>
   isObject(v) && typeof v.kind === "string" && typeof v.id === "string" && typeof v.state === "string" && typeof v.thread_id === "string"
@@ -668,7 +666,7 @@ export class Operations {
     const decode=decodeThreadWorkPage(threadId);
     const owned=(raw:unknown)=>captureDecode(raw,(value)=>{const out=decode(value);if(!out.ok)throw new InputCaptureError('invalid-input');
       Object.freeze(out.value.items); for(const item of out.value.items){if(item.response_nodes)Object.freeze(item.response_nodes);Object.freeze(item);} Object.freeze(out.value); return out.value;});
-    return this.run("status", { thread_id: threadId, state: THREAD_WORK_STATES, limit: 200 }, owned, undefined, read);
+    return this.run("status", { thread_id: threadId, state: ["starting", "running", "stopping", "accepted", "held"], limit: 200 }, owned, undefined, read);
   }
   coreStatus(instance: string, cursor?: string, read?: ReadOptions): Promise<Outcome<Page<WorkItem, StatusFilters>>> {
     return this.run("status", { limit: ACTIVE_STATUS_PAGE_LIMIT, ...(cursor ? { cursor } : {}) }, outcomeDecoder(raw => {

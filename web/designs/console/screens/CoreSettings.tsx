@@ -43,11 +43,8 @@ export function CoreBanner({ model }: { model: AppModel }) {
 }
 
 type Snapshot = { instance: string; rows: readonly WorkItem[]; complete: boolean };
-function sameWork(confirmed: Snapshot, current: Snapshot | undefined): boolean {
-  if (!current || current.instance !== confirmed.instance || current.complete !== confirmed.complete || current.rows.length !== confirmed.rows.length) return false;
-  const keys = new Set(current.rows.map(coreWorkKey));
-  return confirmed.rows.every(row => keys.has(coreWorkKey(row)));
-}
+// Confirmation retains identity and coverage, not a second copy of the displayed rows.
+const workStamp = (snapshot: Snapshot) => JSON.stringify([snapshot.instance, snapshot.complete, snapshot.rows.map(coreWorkKey).sort()]);
 
 type Manual = "restart" | "stop";
 
@@ -55,7 +52,7 @@ export function CoreSettings({ model }: { model: AppModel }) {
   const t = model.t.value;
   const { instance, managed, lifecycle, phase, label, stageLabel } = coreState(model);
   const allowed = model.data.coreManagement.value;
-  const [confirm, setConfirm] = useState<{ action: Manual; snapshot: Snapshot }>();
+  const [restartStamp, setRestartStamp] = useState<string>();
   const [feedback, setFeedback] = useState<string>();
   const [busy, setBusy] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
@@ -65,7 +62,7 @@ export function CoreSettings({ model }: { model: AppModel }) {
   const current = snapshot?.instance === instance ? snapshot : undefined;
   const rows = current?.rows ?? [];
   const available = !error && current !== undefined && (current.complete || current.rows.length > 0);
-  const confirmationChanged = !!confirm && (!!error || !sameWork(confirm.snapshot, current));
+  const confirmationChanged = !!restartStamp && (!!error || !current || restartStamp !== workStamp(current));
   const canStart = allowed && model.data.owner.value.state === "unreachable" && !!lifecycle && ["stopped", "exited", "failed", "external"].includes(lifecycle.phase);
   const canStop = allowed && !refused && (phase === "starting" ? lifecycle?.phase === "starting" && !instance : phase === "running" && !!instance && (!lifecycle || managed || ["external", "exited", "stopped", "failed"].includes(lifecycle.phase)));
 
@@ -87,17 +84,15 @@ export function CoreSettings({ model }: { model: AppModel }) {
       setBusy(false);
     }
   };
-  const request = (action: Manual, button: HTMLButtonElement) => {
-    if (phase === "starting") { void execute(action); return; }
+  const requestRestart = (button: HTMLButtonElement) => {
     if (!available || !current) return;
-    if (!current.rows.length && current.complete) { void execute(action); return; }
+    if (!current.rows.length && current.complete) { void execute("restart"); return; }
     opener.current = button;
-    setConfirm({ action, snapshot: current });
+    setRestartStamp(workStamp(current));
   };
-  const title = (action: Manual) => t(action === "stop" ? "core.stop" : "launcher.restart");
   const buttons = <>{canStart ? <Button variant="primary" onClick={() => { if (!model.data.link.launcherAction("start")) setFeedback(t("core.notSent")); }}><Icon role="core.start" size="small" /><span data-icon-label="">{t("core.start")}</span></Button> : null}
-    {managed ? <Button variant="primary" disabled={!available || busy} onClick={event => request("restart", event.currentTarget)}><Icon role="action.retry" size="small" /><span data-icon-label="">{title("restart")}</span></Button> : null}
-    {canStop ? <Button variant="warn" disabled={busy || (phase !== "starting" && !available)} onClick={event => request("stop", event.currentTarget)}>{title("stop")}</Button> : null}</>;
+    {managed ? <Button variant="primary" disabled={!available || busy} onClick={event => requestRestart(event.currentTarget)}><Icon role="action.retry" size="small" /><span data-icon-label="">{t("launcher.restart")}</span></Button> : null}
+    {canStop ? <Button variant="warn" disabled={busy} onClick={() => void execute("stop")}>{t("core.stop")}</Button> : null}</>;
   const work = (items: readonly WorkItem[], links: boolean) => <ul class="steps-list">{items.map(row => {
     const href = formatRoute({ view: "conversation", threadId: row.thread_id });
     const text = `${row.thread_title || row.thread_id} · ${t(row.kind === "shell" ? "core.shell" : "core.run")}`;
@@ -123,15 +118,15 @@ export function CoreSettings({ model }: { model: AppModel }) {
     </Section>
     {pending.length ? <Section title={t("core.pendingShort")} sub={t("core.pendingScope")}><ul class="steps-list">{pending.map(field => <li key={field}><code>{field}</code></li>)}</ul>{!managed ? <div>{t("setup.restartExternal")}</div> : null}</Section> : null}
     {allowed && instance ? <Section title={t("core.work")}>
-      {error ? <Notice tone="bad" actions={<Button onClick={() => model.data.refreshCoreWork()}>{t("common.refresh")}</Button>}>{error}</Notice> : null}
+      {error ? <Notice tone="bad">{error}</Notice> : null}
       {rows.length ? work(rows, true) : current?.complete ? <div>{t("core.empty")}</div> : !current && !error ? <div>{t("core.reading")}</div> : null}
       {current && !current.complete && !error ? <div>{t("core.partial")}</div> : null}
     </Section> : null}
-    {confirm ? <WorkSheet open role="alertdialog" dismissOnOutside={false} focusCloseOnOpen title={title(confirm.action)} closeLabel={t("core.cancel")} onClose={() => setConfirm(undefined)} getReturnFocusTarget={() => opener.current}>
+    {restartStamp ? <WorkSheet open role="alertdialog" dismissOnOutside={false} focusCloseOnOpen title={t("launcher.restart")} closeLabel={t("core.cancel")} onClose={() => setRestartStamp(undefined)} getReturnFocusTarget={() => opener.current}>
       <div>{t("core.interrupted")}</div><div>{t("core.rule")}</div>{work(current?.rows ?? [], false)}
       {current && !current.complete ? <div>{t("core.partial")}</div> : null}
       {confirmationChanged ? <div>{t("core.changed")}</div> : null}
-      <Button variant={confirm.action === "stop" ? "warn" : "primary"} disabled={confirmationChanged || !canStop || busy || (confirm.action === "restart" && !managed)} onClick={() => { const action = confirm.action; setConfirm(undefined); void execute(action); }}>{title(confirm.action)}</Button>
+      <Button variant="primary" disabled={confirmationChanged || !canStop || busy || !managed} onClick={() => { setRestartStamp(undefined); void execute("restart"); }}>{t("launcher.restart")}</Button>
     </WorkSheet> : null}
   </>;
 }

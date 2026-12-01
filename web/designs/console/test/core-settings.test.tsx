@@ -61,7 +61,8 @@ it("shows the reported stage, then Start after Stop or a failed launch; no time 
   expect(button(host, "Start Core")).toBeDefined();
 }));
 
-it.each(["Restart owner", "Stop Core"] as const)("confirms %s only while work is running", title => mount(async (f, host, step) => {
+it("confirms a managed Restart when work is running", () => mount(async (f, host, step) => {
+  const title = "Restart owner";
   await step(() => f.t.push({ t: "launcher_state", state: launcher("running", { instance_id: "i1", restarted_after: "fixture crash", automatic_restart_available: false }) }));
   expect(host.textContent).toContain("fixture crash");
   const shell = [...host.querySelectorAll("a")].find(a => a.textContent?.includes("Shell Thread"))!;
@@ -73,7 +74,7 @@ it.each(["Restart owner", "Stop Core"] as const)("confirms %s only while work is
   expect(document.activeElement).toBe(button(dialog, "Cancel"));
   expect(f.t.sent.some(frame => frame.t === "launcher")).toBe(false);
   await step(() => button(dialog, title)!.click());
-  expect(f.t.sent).toContainEqual({ t: "launcher", action: title === "Stop Core" ? "stop" : "restart", instance_id: "i1" });
+  expect(f.t.sent).toContainEqual({ t: "launcher", action: "restart", instance_id: "i1" });
   await step(() => shell.click());
   expect(f.model.route.value).toEqual({ view: "conversation", threadId: "lead" });
   expect(f.model.coreActivityThread.value).toBe("lead");
@@ -110,12 +111,12 @@ it("keeps actions and confirmation enabled on unchanged hints, but rejects chang
   return mount(async (f, host, step) => {
     const hint = () => f.t.push({ t: "changed", thread_ids: ["lead"], list: true, config_changed: false });
     await step(() => f.t.push({ t: "launcher_state", state: launcher("running", { instance_id: "i1" }) }));
-    const stop = button(host, "Stop Core")!;
+    const stop = button(host, "Restart owner")!;
     await act(async () => { hint(); });
     expect(stop.disabled).toBe(false);
     await step(() => stop.click());
     const dialog = host.querySelector("dialog[open]")!;
-    const confirm = button(dialog, "Stop Core")!;
+    const confirm = button(dialog, "Restart owner")!;
     items.reverse();
     await step(hint);
     expect(confirm.disabled).toBe(false);
@@ -129,76 +130,51 @@ it("keeps actions and confirmation enabled on unchanged hints, but rejects chang
 });
 
 
-it("finishes the current owner walk, coalesces hints and applies a stopped Run with Thread Work", () => mount(async (f, host, step) => {
+it("coalesces owner hints without mixing Conversation Work or resetting the accepted snapshot", () => mount(async (f, host, step) => {
   const calls = () => f.t.calls("status").filter(call => !(call.args as { thread_id?: string }).thread_id);
-  const hold = () => {
-    const call = calls().at(-1)!;
-    f.db.answered.add(call.id); // leave this particular request on the wire
-    return call;
-  };
   const hint = (id: string) => f.t.push({ t: "changed", thread_ids: [id], list: true, config_changed: false });
-  const opened = f.data.openThread("lead", () => 0);
-  if (!opened.ok) throw new Error(opened.error.message);
-  const thread = opened.value;
-  f.db.work.lead = work.map(row => ({ ...row }));
+  await step(() => {
+    f.db.work.lead = [{ kind: "message", id: "pending", message_id: "pending", thread_id: "lead", state: "held", excerpt: "Conversation only" }];
+    f.model.applyRoute({ view: "conversation", threadId: "lead" });
+    f.t.push({ t: "launcher_state", state: launcher("running", { instance_id: "i1" }) });
+  });
+  expect(f.model.work.value.pending.map(row => row.id)).toEqual(["pending"]);
+  const count = calls().length;
+  let first = 0, second = 0;
+  f.t.onCall = call => {
+    if (call.command !== "status" || (call.args as { thread_id?: string }).thread_id) return;
+    f.db.answered.add(call.id);
+    if ((call.args as { cursor?: string }).cursor === "next") second = call.id;
+    else first = call.id;
+  };
+  await step(() => hint("unrelated"));
+  expect(first).not.toBe(0);
+  await step(() => f.t.ok(first, { instance_id: "i1", items: [], next_cursor: "next" }));
+  expect(second).not.toBe(0);
+  expect(calls()).toHaveLength(count + 2);
+  await step(() => {
+    f.db.work.lead = [];
+    hint("lead"); hint("unrelated"); hint("another");
+  });
+  expect(f.model.work.value.pending).toEqual([]);
+  expect(calls()).toHaveLength(count + 2);
+  expect(f.t.cancels()).not.toContain(second);
+  expect(host.textContent).toContain("Run Thread");
+  expect(host.textContent).toContain("Shell Thread");
+  await step(() => button(host, "Stop Core")!.click());
+  expect(host.querySelector("dialog")).toBeNull();
+  expect(f.t.sent).toContainEqual({ t: "launcher", action: "stop", instance_id: "i1" });
+
+  const observed: string[][] = [];
+  const dispose = effect(() => { observed.push(f.data.coreWork.value.snapshot?.rows.map(row => row.id) ?? []); });
   try {
-    await step(() => thread.setWorkActive(true));
-    await step(() => button(host, "Stop Core")!.click());
-    const dialog = host.querySelector("dialog[open]")!;
-    const count = calls().length;
-    let first = 0, second = 0;
-    await step(() => { hint("unrelated"); first = hold().id; });
-    await step(() => {
-      f.t.ok(first, { instance_id: "i1", items: [], next_cursor: "next" });
-      // The next page is held after its request is sent, before fixture settlement.
-      f.t.onCall = call => {
-        if (call.command === "status" && (call.args as { cursor?: string }).cursor === "next") {
-          second = call.id;
-          f.db.answered.add(call.id);
-        }
-      };
-    });
-    expect(second).not.toBe(0);
-    const beforeHints = calls().length;
-    expect(beforeHints).toBe(count + 2);
-    await step(() => { hint("unrelated"); hint("another"); });
-    expect(calls()).toHaveLength(beforeHints);
-    expect(f.t.cancels()).not.toContain(second);
-    expect(dialog.textContent).toContain("Run Thread");
-    expect(button(dialog, "Stop Core")!.disabled).toBe(false);
-
-    // A bounded Thread page can update a known row, but its omissions prove nothing.
-    f.t.onCall = call => {
-      if (call.command !== "status" || (call.args as { thread_id?: string }).thread_id !== "lead") return;
-      f.db.answered.add(call.id);
-      f.t.ok(call.id, { items: [work[1]], next_cursor: "thread-tail" });
-    };
-    await step(() => hint("lead"));
-    expect(thread.work.value.value?.next_cursor).toBe("thread-tail");
-    expect(dialog.textContent).toContain("Run Thread");
-    f.t.onCall = undefined;
-
-    // Only the Thread page is allowed to settle the Run for now.
-    f.db.work.lead = [{ ...work[1]! }];
-    await step(() => hint("lead"));
-    expect(thread.work.value.value?.items.map(row => row.id)).toEqual(["s"]);
-    expect(host.textContent).not.toContain("Run Thread");
+    await step(() => f.t.ok(second, { instance_id: "i1", items: [work[1]] }));
+    expect(calls()).toHaveLength(count + 3);
+    expect(observed).toEqual([["r", "s"], ["s"]]);
+    await step(() => f.t.ownerError(first, "unavailable", "Owner work unavailable"));
+    expect(host.textContent).toContain("Owner work unavailable");
     expect(host.textContent).toContain("Shell Thread");
-    expect(button(dialog, "Stop Core")!.disabled).toBe(true);
-    expect(calls()).toHaveLength(beforeHints);
-
-    // The older owner walk may still contain the stopped ID. One follow-up reconciles it.
-    const observed: string[][] = [];
-    const dispose = effect(() => { observed.push(f.data.coreWork.value.snapshot?.rows.map(row => row.id) ?? []); });
-    try {
-      f.t.onCall = call => {
-        if (call.command !== "status" || (call.args as { thread_id?: string }).thread_id) return;
-        f.db.answered.add(call.id);
-        f.t.ok(call.id, { instance_id: "i1", items: [work[1]] });
-      };
-      await step(() => f.t.ok(second, { instance_id: "i1", items: work }));
-      expect(calls()).toHaveLength(beforeHints + 1);
-      expect(observed.every(rows => rows.length === 1 && rows[0] === "s")).toBe(true);
-    } finally { dispose(); f.t.onCall = undefined; }
-  } finally { thread.close(); }
+    expect(button(host, "Refresh")).toBeUndefined();
+    expect(calls()).toHaveLength(count + 3);
+  } finally { dispose(); f.t.onCall = undefined; }
 }, work));
