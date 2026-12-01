@@ -268,7 +268,7 @@ export interface ThreadSummary {
   created_at?: string | null;
   excerpt: string;
   /** Whether this Thread has any direct children; Core #529. */
-  has_children?: boolean;
+  has_children: boolean;
   parent_thread_id?: string;
   archived_at?: string;
   /** Sorted; absent when the Thread has none, and on an owner without tags. */
@@ -608,7 +608,7 @@ export type Deliver = "next" | "complete";
 
 export interface ThreadListArgs {
   /** Return direct children of one Thread, independently paged. */
-  parent_thread_id?: string;
+  parent?: string;
   /** Return exact summaries without paging. */
   thread_ids?: string[];
   order?: "updated" | "created";
