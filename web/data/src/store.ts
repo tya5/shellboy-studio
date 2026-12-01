@@ -95,6 +95,8 @@ export interface ThreadHandle extends Handle {
   readonly detail: ReadonlySignal<Resource<ThreadDetails>>;
   readonly work: ReadonlySignal<Resource<Page<WorkItem>>>;
   readonly workBodies: ReadonlySignal<ReadonlyMap<string, string>>;
+  pause(): void;
+  resume(): void;
   setWorkActive(active: boolean): void;
   readonly definitions: Readonly<Record<DefinitionKind, ReadonlySignal<Resource<ReadonlyMap<string, ShellDefinition>>>>>;
   observeDefinitions(): () => void;
@@ -138,6 +140,40 @@ const emptyPaged = <T>(): PagedState<T> => ({
   error: undefined,
 });
 
+const EMPTY_WORK_BODIES: ReadonlyMap<string, string> = new Map();
+
+/** One accepted Work cut owns label reads and the pins for its settled labels. */
+class WorkLabelObservation {
+  readonly bodies = signal<ReadonlyMap<string, string>>(EMPTY_WORK_BODIES);
+  readonly cancel = new Cancel();
+  readonly lease = new ReadLease(true);
+  private phase: "reading" | "settled" | "retired" = "reading";
+  private detach?: () => void;
+  constructor(readonly cut: Page<WorkItem>) {}
+
+  get reading(): boolean { return this.phase === "reading"; }
+  attach(detach: () => void): void {
+    if (this.phase === "reading") this.detach = detach;
+    else detach();
+  }
+  settle(bodies: ReadonlyMap<string, string>): void {
+    if (this.phase !== "reading") return;
+    this.phase = "settled";
+    this.detach?.();
+    this.detach = undefined;
+    this.bodies.value = bodies;
+  }
+  retire(): void {
+    if (this.phase === "retired") return;
+    this.phase = "retired";
+    this.detach?.();
+    this.detach = undefined;
+    this.cancel.cancel();
+    this.lease.close();
+    this.bodies.value = EMPTY_WORK_BODIES;
+  }
+}
+
 class ThreadEntry {
   readonly retained: RetainedMap<string, true>;
   refs = 0;
@@ -151,10 +187,8 @@ class ThreadEntry {
   }
   detail = signal<Resource<ThreadDetails>>({ value: undefined, loading: false, stale: false, error: undefined });
   work = signal<Resource<Page<WorkItem>>>({ value: undefined, loading: false, stale: false, error: undefined });
-  workBodies = signal<ReadonlyMap<string, string>>(new Map());
-  workLabelLease?: ReadLease;
-  workLabelCancel?: Cancel;
-  workLabelDetach?: () => void;
+  workLabel = signal<WorkLabelObservation | undefined>(undefined);
+  workBodies = computed(() => this.workLabel.value?.bodies.value ?? EMPTY_WORK_BODIES);
   workRefs = 0;
   definitionRefs = 0;
   definitions = {
@@ -641,7 +675,6 @@ export class ShellboyData {
       for (const rows of Object.values(entry.definitions)) rows.value = { ...rows.peek(), stale: true, loading: false };
       entry.live.advanceEpoch();
       entry.cancel.cancel();
-      this.retireWorkLabels(entry);
       this.scheduleWatch();
     });
   }
@@ -822,6 +855,7 @@ export class ShellboyData {
     const previous = this.ownerSig.peek();
     if (previous.state === "connected" && owner.state === "connected" && previous.info.instance_id !== owner.info.instance_id) {
       this.discardAllPreviews("owner_restarted");
+      for (const entry of this.entries.values()) this.retireWorkLabels(entry);
       this.retainedRows.clear();
       for (const target of [this.listPages, this.archivePages]) for (const lease of target.displayed.splice(0)) lease.close();
       this.pinnedCancel?.cancel();
@@ -1267,13 +1301,8 @@ export class ShellboyData {
   }
 
   private retireWorkLabels(entry: ThreadEntry): void {
-    entry.workLabelCancel?.cancel();
-    entry.workLabelDetach?.();
-    entry.workLabelCancel = undefined;
-    entry.workLabelDetach = undefined;
-    entry.workLabelLease?.close();
-    entry.workLabelLease = undefined;
-    entry.workBodies.value = new Map();
+    entry.workLabel.value?.retire();
+    entry.workLabel.value = undefined;
   }
 
   /** ADR-C1: one status resolver; bounded body reads enrich labels separately. */
@@ -1285,71 +1314,65 @@ export class ShellboyData {
     entry.work.value = { ...entry.work.value, loading: true };
     if (!valid()) return;
     const lease = new ReadLease();
-    const off = cancel.add(() => lease.close());
-    let keepLease = false;
+    const detachStatus = cancel.add(() => lease.close());
+    let accepted = false;
     try {
-      const retain = { scope: entry.id, lease };
-      const out = await this.operations.threadWork(entry.id, { onSent, cancel, retain });
-      off();
-      if (!valid()) return;
-      const cur = entry.work.value;
-      if (!out.ok) {
-        if (out.error.kind !== "cancelled") entry.work.value = { ...cur, loading: false, stale: cur.value !== undefined, error: out.error };
+      const out = await this.operations.threadWork(entry.id, { onSent, cancel, retain: { scope: entry.id, lease } });
+      if (!valid() || !out.ok) {
+        if (valid() && !out.ok && out.error.kind !== "cancelled") {
+          const cur = entry.work.value;
+          entry.work.value = { ...cur, loading: false, stale: cur.value !== undefined, error: out.error };
+        }
         return;
       }
 
       const ids = out.value.items.filter(item => item.kind === "message" && item.message_id && ["accepted", "held"].includes(item.state))
         .slice(0, 8).map(item => item.message_id!);
+      const observation = ids.length ? new WorkLabelObservation(out.value) : undefined;
       batch(() => {
         entry.display("work", lease);
         this.retireWorkLabels(entry);
         entry.work.value = { value: out.value, loading: false, stale: false, error: undefined };
+        entry.workLabel.value = observation;
       });
-      keepLease = true;
-      if (!ids.length) off();
-      else {
-        const labelLease = new ReadLease();
-        const labelCancel = new Cancel();
-        entry.workLabelLease = labelLease;
-        entry.workLabelCancel = labelCancel;
-        const detachLabels = cancel.add(() => labelCancel.cancel());
-        entry.workLabelDetach = detachLabels;
-        const labelValid = () => valid() && entry.workLabelLease === labelLease && !labelLease.closed
-          && entry.workLabelCancel === labelCancel && !labelCancel.cancelled;
-        void this.readWorkBodies(entry, ids, labelValid, labelCancel, { scope: entry.id, lease: labelLease }, labelLease)
-          .finally(() => {
-            if (entry.workLabelCancel === labelCancel) {
-              detachLabels();
-              entry.workLabelDetach = undefined;
-              entry.workLabelCancel = undefined;
-            }
-          });
+      accepted = true;
+      if (observation) {
+        observation.attach(cancel.add(() => observation.retire()));
+        void this.readWorkBodies(entry, observation, ids, owner, this.readQualificationEpoch);
       }
     } finally {
-      if (!keepLease) {
-        off();
-        if (entry.displayed.get("work") !== lease) lease.close();
-      }
+      detachStatus();
+      if (!accepted && entry.displayed.get("work") !== lease) lease.close();
     }
   }
 
   private async readWorkBodies(
     entry: ThreadEntry,
+    observation: WorkLabelObservation,
     ids: readonly string[],
-    valid: () => boolean,
-    cancel: Cancel,
-    retain: { scope: string; lease: ReadLease },
-    labelLease: ReadLease,
+    owner: OwnerView,
+    qualificationEpoch: number,
   ): Promise<void> {
+    const current = () => observation.reading
+      && entry.workLabel.peek() === observation
+      && entry.work.peek().value === observation.cut
+      && this.entries.get(entry.id) === entry
+      && !entry.closed && !entry.paused
+      && owner === this.ownerSig.peek()
+      && qualificationEpoch === this.readQualificationEpoch
+      && this.canRead();
     const bodies = await Promise.all(ids.map(async id => {
-      if (!valid()) return [id, undefined] as const;
-      const out = await this.operations.historyGet({ node_id: id, limit_bytes: 1024 }, { cancel, retain });
+      if (!current()) return [id, undefined] as const;
+      const out = await this.operations.historyGet({ node_id: id, limit_bytes: 1024 }, {
+        cancel: observation.cancel,
+        retain: { scope: entry.id, lease: observation.lease },
+      });
       return [id, out.ok && out.value.kind === "user" ? out.value.text : undefined] as const;
     }));
-    if (!valid() || entry.workLabelLease !== labelLease || labelLease.closed) return;
-    const next = new Map<string, string>();
-    for (const [id, text] of bodies) if (text !== undefined) next.set(id, text);
-    entry.workBodies.value = next;
+    if (!current()) return;
+    const labels = new Map<string, string>();
+    for (const [id, text] of bodies) if (text !== undefined) labels.set(id, text);
+    observation.settle(labels);
   }
 
 
