@@ -673,7 +673,7 @@ describe("AppModel over the fake transport", () => {
     model.openThread("broken");
     await settle(t, db);
     expect(model.recovery.value?.message).toBe("provider: connection interrupted");
-    expect(model.canRetry.value).toBe(true);
+    expect(model.recovery.value?.retry).toMatchObject({ target: { runId: "run-2" } });
   });
 
   it("switching Threads keeps only passive hints for the cold work snapshot", async () => {

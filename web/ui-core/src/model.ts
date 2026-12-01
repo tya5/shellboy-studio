@@ -68,6 +68,18 @@ type PanelOperation = Readonly<{ kind: "cancel" | "answer" } & (
 type PanelFailure = { disposition: "failed" | "unconfirmed"; error: string };
 type PanelPreference = Readonly<{ visible: () => boolean; collapsed: () => boolean; write: (collapsed: boolean) => void }>;
 
+export type RecoveryRunTarget = { ownerId: string; runId: string };
+type RetryUnavailable = "recovery.retryStopping" | "recovery.retryChecking" | "action.retryNoRun" | "recovery.retryNotReady" | "recovery.retryDisconnected";
+type RecoveryProjection = RecoveryFacts & {
+  retry: { target: RecoveryRunTarget } | { reason: RetryUnavailable };
+  stop?: RecoveryRunTarget;
+  changeModel?: { ownerId: string; threadId: string };
+};
+
+function sameRecoveryRun(current: RecoveryRunTarget | undefined, target: RecoveryRunTarget): boolean {
+  return current?.ownerId === target.ownerId && current.runId === target.runId;
+}
+
 export interface PendingOwnMessage {
   readonly threadId: string;
   readonly scope: string;
@@ -278,9 +290,8 @@ export class AppModel {
   readonly selectedRow: ReadonlySignal<ThreadRow | undefined>;
   readonly conversation: ReadonlySignal<ConversationRow[]>;
   readonly context: ReadonlySignal<ContextFacts | undefined>;
-  readonly recovery: ReadonlySignal<(RecoveryFacts & { runId?: string; canChangeModel: boolean; activity?: string; canRetry: boolean }) | undefined>;
+  readonly recovery: ReadonlySignal<RecoveryProjection | undefined>;
   readonly canStop: ReadonlySignal<boolean>;
-  readonly canRetry: ReadonlySignal<boolean>;
   readonly work: ReadonlySignal<WorkRegions>;
 
   private readonly shellPage = signal<{ items: ReadonlyMap<string, ShellEntry>; stamp?: ShellReadScope }>({ items: new Map() });
@@ -547,18 +558,24 @@ export class AppModel {
     this.context = computed(() => contextFacts(this.details.value));
     // The open Thread's own facts: its row-cache activity (read by ID, in the list or not) and thread.get.
     // The merged attention mark is not consulted: an open question must not hide recovery.
-    this.recovery = computed(() => {
+    this.recovery = computed<RecoveryProjection | undefined>(() => {
       const row = this.selectedRow.value?.summary;
       if (row?.state !== "recovery_wait" && !isThreadRecovery(row?.activity)) return undefined;
       const details = this.details.value;
       const current = details && details.thread_id === row?.thread_id ? details : undefined;
+      const owner = this.data.owner.value;
+      const ownerId = this.connection.value === "connected" && owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined;
       const runId = current?.run_id;
-      const activity = row?.activity;
-      return { message: undefined, hint: undefined, ...recoveryFacts(current), runId,
-        canChangeModel: !!current, activity, canRetry: !!runId && isThreadRecovery(activity) };
+      const stop = ownerId !== undefined && runId ? { ownerId, runId } : undefined;
+      const retry: RecoveryProjection["retry"] = stop && isThreadRecovery(row?.activity) ? { target: stop } : {
+        reason: row?.activity === "stopping" ? "recovery.retryStopping"
+          : ownerId === undefined ? "recovery.retryDisconnected"
+          : !current ? "recovery.retryChecking" : !runId ? "action.retryNoRun" : "recovery.retryNotReady",
+      };
+      return { message: undefined, hint: undefined, ...recoveryFacts(current), retry, stop,
+        changeModel: ownerId !== undefined && current ? { ownerId, threadId: current.thread_id } : undefined };
     });
     this.canStop = computed(() => this.details.value?.run_id !== undefined);
-    this.canRetry = computed(() => this.recovery.value?.canRetry ?? false);
     this.selectedStep = computed(() => {
       const id = this.selectedStepId.value;
       if (!id) return undefined;
@@ -1775,18 +1792,30 @@ export class AppModel {
     this.report("action.shellStop", await this.ops.shellStop(executionId));
   }
 
-  /** Retry the open Thread, or any Thread: its Run is read first, the list doesn't carry it. */
-  async retry(threadId?: string): Promise<void> {
-    if (threadId === undefined) {
-      const runId = this.recovery.peek()?.runId;
-      if (runId && this.canRetry.peek() && this.connection.peek() === "connected")
-        this.report("action.retry", await this.ops.runRetry(runId));
-      return;
-    }
+  async stopRecovery(target: RecoveryRunTarget): Promise<void> {
+    if (sameRecoveryRun(this.recovery.peek()?.stop, target)) await this.stopRun(target.runId);
+  }
+
+  changeRecoveryModel(target: NonNullable<RecoveryProjection["changeModel"]>): void {
+    const current = this.recovery.peek()?.changeModel;
+    if (current?.ownerId === target.ownerId && current.threadId === target.threadId) this.openModelPicker();
+  }
+
+  async retryRecovery(target: RecoveryRunTarget): Promise<void> {
+    const retry = this.recovery.peek()?.retry;
+    if (retry && "target" in retry && sameRecoveryRun(retry.target, target)) await this.retryRun(target.runId);
+  }
+
+  /** Explicit Thread retry reads the named Thread's current Run. */
+  async retry(threadId: string): Promise<void> {
     const details = await this.ops.threadGet(threadId);
     if (!details.ok) return this.report("action.retry", details);
     const runId = details.value.run_id;
     if (runId === undefined) { this.actionError.value = { kind: "error", text: this.t.value("action.retryNoRun") }; return; }
+    await this.retryRun(runId);
+  }
+
+  private async retryRun(runId: string): Promise<void> {
     this.report("action.retry", await this.ops.runRetry(runId));
   }
 

@@ -202,6 +202,34 @@ describe("Open Thread facts (#103)", () => {
     } finally { model.dispose(); model.data.stop(); }
   });
 
+  it("keeps recovery Stop open through preview invalidation but not owner replacement", async () => {
+    const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "broken" });
+    try {
+      const el = draw(model);
+      await act(async () => { await settle(t, db); });
+      const stop = () => [...el.querySelectorAll<HTMLButtonElement>(".dock button")]
+        .find(button => button.textContent?.trim() === model.t.value("action.stop"));
+      const confirmation = () => document.querySelector('[role="alertdialog"]');
+      act(() => stop()!.click());
+      expect(confirmation()).not.toBeNull();
+      // Refuse the terminal preview receipt without evicting unrelated Thread facts.
+      const pressure = vi.spyOn(model.data.retainedBudget, "reserve").mockReturnValueOnce(undefined);
+      try {
+        await act(async () => { t.push({ t: "attempt_end", thread_id: "broken", attempt_id: "unheld", outcome: "not_adopted", seq: 1 }); await settle(t, db); });
+      } finally { pressure.mockRestore(); }
+      expect(confirmation()).not.toBeNull();
+      await act(async () => {
+        t.push({ t: "hello", bridge_version: "0.0.1", data_dir: "/temp/owner-a", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i2", capabilities: ["history.window"] } } });
+        await settle(t, db);
+      });
+      expect(stop()?.disabled).toBe(false);
+      expect(confirmation()).toBeNull();
+      expect(t.calls("run.stop")).toHaveLength(0);
+      act(() => stop()!.click());
+      expect(confirmation()).not.toBeNull();
+    } finally { model.dispose(); model.data.stop(); }
+  });
+
   it("sends one explicit recovery instruction from the mounted composer", async () => {
     const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "broken" });
     try {

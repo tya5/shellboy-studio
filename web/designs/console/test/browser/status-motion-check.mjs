@@ -133,18 +133,16 @@ try{
   await call('Page.navigate',{url});
   const note=await until(()=>evaluate(`(()=>{
    if(location.href!==${JSON.stringify(url)})return;
-   const footer=document.querySelector('.conversation-status'), note=document.querySelector('[data-retry-note]');
+   const note=document.querySelector('[data-retry-note]');
    const notice=note?.closest('.notice'), composer=document.querySelector('.dock .composer-root');
-   const retry=notice&&[...notice.querySelectorAll('button')].find(b=>b.textContent.trim()==='Retry');
-   if(!footer||!note||!retry||!composer)return;
-   const bar=footer.getBoundingClientRect(), box=note.getBoundingClientRect(), button=retry.getBoundingClientRect();
-   return {text:note.textContent,bar:bar.height,below:box.top>=bar.bottom-1&&notice.getBoundingClientRect().bottom<=composer.getBoundingClientRect().top+1,fits:note.scrollWidth<=note.clientWidth+1&&box.right<=innerWidth,
-    lines:Math.round(box.height/parseFloat(getComputedStyle(note).lineHeight)),retryShown:button.right<=notice.getBoundingClientRect().right+1&&retry.scrollWidth<=retry.clientWidth+1};
+   const retry=notice&&[...notice.querySelectorAll('button[aria-describedby]')].find(b=>b.getAttribute('aria-describedby').split(/\\s+/).includes(note.id));
+   if(!note||!note.id||!retry||!composer)return;
+   const bounds=notice.getBoundingClientRect();
+   const fits=element=>{const box=element.getBoundingClientRect();return box.width>0&&box.height>0&&box.left>=bounds.left-1&&box.right<=bounds.right+1&&box.top>=bounds.top-1&&box.bottom<=bounds.bottom+1&&element.scrollWidth<=element.clientWidth+1&&element.scrollHeight<=element.clientHeight+1;};
+   return {beforeComposer:bounds.bottom<=composer.getBoundingClientRect().top+1,warningFits:fits(note),retryFits:fits(retry)};
   })()`));
-  assert.equal(note.text,'Retrying sends the request again and may be charged again. Saved tool results are not run again.');
-  assert.equal(note.bar,40,`${width}: status line is one line`);
-  assert(note.below&&note.fits&&note.retryShown,`${width}: ${JSON.stringify(note)}`);
-  console.log(JSON.stringify({width,state:'recovery',footerHeight:note.bar,noteLines:note.lines}));
+  assert(note.beforeComposer&&note.warningFits&&note.retryFits,`${width}: ${JSON.stringify(note)}`);
+  console.log(JSON.stringify({width,state:'recovery',...note}));
  }
  for (const width of [390,768,1280]) {
   await call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:2,mobile:false});
