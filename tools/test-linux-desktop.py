@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import select
+import signal
 import subprocess
 import sys
 import tempfile
@@ -124,19 +125,34 @@ with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
                     except subprocess.TimeoutExpired:
                         ws_client.kill()
                         ws_client.wait(timeout=5)
+            cleanup_failed = []
+            if app is not None and app.poll() is None:
+                try:
+                    app.send_signal(signal.SIGTERM)
+                    app.wait(timeout=22)
+                except subprocess.TimeoutExpired:
+                    cleanup_failed.append("owning AppImage invocation did not retire its bundle child")
+                    app.kill()
+                except OSError as error:
+                    cleanup_failed.append(f"could not signal owning AppImage invocation: {error}")
+                try:
+                    app.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    cleanup_failed.append("owning AppImage invocation could not be reaped")
             if reused is not None and reused.poll() is None:
                 try:
                     reused.wait(timeout=30)
                 except subprocess.TimeoutExpired:
                     reused.kill()
-                    reused.wait(timeout=5)
-            if app is not None and app.poll() is None:
+                except OSError as error:
+                    cleanup_failed.append(f"could not signal reused AppImage invocation: {error}")
                 try:
-                    app.wait(timeout=30)
+                    reused.wait(timeout=5)
                 except subprocess.TimeoutExpired:
-                    app.kill()
-                    app.wait(timeout=5)
+                    cleanup_failed.append("reused AppImage invocation could not be reaped")
             os.close(fifo)
+            if cleanup_failed:
+                raise RuntimeError("; ".join(cleanup_failed))
 
 
 if __name__ == "__main__":
