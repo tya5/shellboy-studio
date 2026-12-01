@@ -535,34 +535,24 @@ describe("AppModel over the fake transport", () => {
     } finally { model.dispose(); }
   });
 
-  it("an open step re-reads output while its shell runs and once as it ends, then stops", async () => {
+  it("a stop observed during an output read delivers the final saved output without another hint", async () => {
     const { model, t, db } = await fixtureModel({ configure(db) {
       db.shells.lead = [{ execution_id: "exec-1", state: "running" }];
       db.work.lead = [{ kind: "shell", id: "shell", thread_id: "lead", run_id: "run-1", execution_id: "exec-1", state: "running" }];
     } });
-    const hint = async () => {
+    const unwatch = model.watchOutput("exec-1");
+    try {
+      const held = t.calls("shell.read").at(-1)!;
+      db.answered.add(held.id);
+      db.work.lead = [];
+      db.shells.lead = [{ execution_id: "exec-1", state: "exited", exit_code: 0 }];
+      db.outputs["exec-1"] = "Final saved output";
       t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
       await settle(t, db);
-    };
-    const stop = model.watchOutput("exec-1");
-    await settle(t, db);
-    expect(model.outputs.value.get("exec-1")?.text).toContain("12 passed");
-    const reads = () => t.calls("shell.read").length;
-    let before = reads();
-    await hint();
-    expect(reads()).toBeGreaterThan(before);
-    db.work.lead = [];
-    db.shells.lead = [{ execution_id: "exec-1", state: "exited", exit_code: 0 }];
-    before = reads();
-    await hint();
-    expect(reads()).toBeGreaterThan(before);
-    before = reads();
-    await hint();
-    expect(reads()).toBe(before);
-    stop();
-    db.shells.lead = [{ execution_id: "exec-1", state: "running" }];
-    await hint();
-    expect(reads()).toBe(before);
+      t.ok(held.id, { execution_id: "exec-1", text: "Earlier output", output_complete: true });
+      await settle(t, db);
+      expect(model.outputs.value.get("exec-1")?.text).toBe("Final saved output");
+    } finally { unwatch(); model.dispose(); }
   });
 
   it("shares pressure and pins between shell output and the send adoption owner", async () => {

@@ -333,7 +333,7 @@ export class AppModel {
   /** Cancels reads for the open Thread (steps, bodies, marks) when another opens or the view is left. */
   private threadReads = new Cancel();
   /** A step's output read, cancelled when its row closes. */
-  private outputReads = new Map<string, Cancel>();
+  private outputReads = new Map<string, { cancel: Cancel; changed: boolean }>();
   private autoBodyReads = new WeakMap<ThreadHandle, WeakMap<ConversationWindow, string>>();
 
 
@@ -749,7 +749,7 @@ export class AppModel {
         for (const [id, watch] of this.watchedOutputs) {
           const fact = shells.get(id);
           const state = fact && statusOfShell(fact.state, fact.exit_code) !== "running" ? fact.state : executions.get(id) ?? fact?.state;
-          if (state === undefined || this.outputReads.has(id)) continue;
+          if (state === undefined) continue;
           if (state !== watch.state || (changed && statusOfShell(state, fact?.exit_code) === "running")) {
             watch.state = state;
             void this.readOutput(id);
@@ -1136,12 +1136,9 @@ export class AppModel {
   private readonly shellExecutions = computed(() => {
     const handle = this.handle.value;
     const executions = new Map<string, string | undefined>();
-    const reader = this.longReader.value;
-    if (reader) {
-      reader.version.value;
-      for (const item of reader.rangeItems()) for (const step of item.executions ?? [])
-        executions.set(step.execution_id, step.state);
-    }
+    const snapshot = this.longReader.value?.acceptedView.current;
+    for (const item of snapshot?.rows ?? []) for (const step of item.executions ?? [])
+      executions.set(step.execution_id, step.state);
     for (const item of handle?.work.value.value?.items ?? [])
       if (item.kind === "shell" && item.execution_id) executions.set(item.execution_id, item.state);
     return executions;
@@ -1152,9 +1149,9 @@ export class AppModel {
     return executions.size ? JSON.stringify([...executions].sort(([a], [b]) => a.localeCompare(b))) : "";
   });
 
-  private async refreshShells(scope: ShellReadScope, force = false): Promise<void> {
+  private async refreshShells(scope: ShellReadScope): Promise<void> {
     const previous = this.shellRead;
-    if (!force && sameShellScope(previous?.scope, scope)) return;
+    if (sameShellScope(previous?.scope, scope)) return;
     previous?.cancel.cancel();
     if (!scope.executions) { this.shellRead = undefined; return; }
     const attempt = { scope, cancel: new Cancel() };
@@ -1178,10 +1175,10 @@ export class AppModel {
   }
 
   private releaseOutput(id: string): void {
-    const cancel = this.outputReads.get(id);
+    const active = this.outputReads.get(id);
     this.outputReads.delete(id);
     if (!this.retainedOutputs.peek(id)) this.writeOutput(id);
-    cancel?.cancel();
+    active?.cancel.cancel();
     this.watchedOutputs.get(id)?.unpin();
   }
 
@@ -1222,16 +1219,20 @@ export class AppModel {
   }
 
   private async readOutput(executionId: string): Promise<void> {
-    const previous = this.outputReads.get(executionId);
+    const current = this.outputReads.get(executionId);
+    if (current) { current.changed = true; return; }
     const cancel = new Cancel();
-    this.outputReads.set(executionId, cancel);
-    previous?.cancel();
+    const read = { cancel, changed: false };
+    this.outputReads.set(executionId, read);
     const forget = this.threadReads.add(() => cancel.cancel());
     try {
-      await this.readOutputPages(executionId, cancel);
+      do {
+        read.changed = false;
+        await this.readOutputPages(executionId, cancel);
+      } while (read.changed && !cancel.cancelled && this.outputReads.get(executionId) === read);
     } finally {
       forget();
-      if (this.outputReads.get(executionId) === cancel) this.outputReads.delete(executionId);
+      if (this.outputReads.get(executionId) === read) this.outputReads.delete(executionId);
     }
   }
 
@@ -1244,13 +1245,13 @@ export class AppModel {
     let expired = false;
     let complete = false;
     const stamp = this.outputStamp();
-    const current = () => !cancel.cancelled && this.outputReads.get(id) === cancel;
+    const current = () => !cancel.cancelled && this.outputReads.get(id)?.cancel === cancel;
     const bytes = (payload: string, ranges: readonly StderrRange[], next?: string) =>
       96 + retainedStringBytes(id) + retainedStringBytes(payload) + ranges.length * 48 + (next === undefined ? 0 : retainedStringBytes(next));
     const reservation = this.data.retainedBudget.reserve(bytes(text, stderr, cursor), () => {}, true)!;
     const releaseOnCancel = cancel.add(() => {
       reservation.release();
-      if (this.outputReads.get(id) === cancel && this.outputs.peek().get(id)?.loading) this.writeOutput(id);
+      if (this.outputReads.get(id)?.cancel === cancel && this.outputs.peek().get(id)?.loading) this.writeOutput(id);
     });
     try {
       if (!cur) this.writeOutput(id, { text: "", loading: true, error: undefined });
@@ -1761,23 +1762,14 @@ export class AppModel {
   }
 
   async backgroundShell(executionId: string): Promise<void> {
-    await this.mutateShell(executionId, "action.shellBackground", () => this.ops.shellBackground(executionId));
+    if (!this.canActOnShell(executionId)) return;
+    this.report("action.shellBackground", await this.ops.shellBackground(executionId));
   }
 
   async stopShell(executionId: string): Promise<void> {
-    await this.mutateShell(executionId, "action.shellStop", () => this.ops.shellStop(executionId));
+    if (!this.canActOnShell(executionId)) return;
+    this.report("action.shellStop", await this.ops.shellStop(executionId));
   }
-
-  private async mutateShell(executionId: string, action: "action.shellBackground" | "action.shellStop", mutate: () => Promise<{ ok: true } | { ok: false; error: OpError }>): Promise<void> {
-    const handle = this.handle.peek();
-    if (!handle || !this.canActOnShell(executionId)) return;
-    const epoch = handle.liveEpoch();
-    const out = await mutate();
-    this.report(action, out);
-    if (out.ok && this.handle.peek() === handle && handle.liveEpoch() === epoch && this.connection.peek() === "connected")
-      void this.refreshShells({ handle, epoch, executions: this.shellDemand.peek() }, true);
-  }
-
 
   /** Retry the open Thread, or any Thread: its Run is read first, the list doesn't carry it. */
   async retry(threadId?: string): Promise<void> {
