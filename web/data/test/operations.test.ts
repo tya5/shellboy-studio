@@ -118,7 +118,7 @@ describe("Operations", () => {
     const { t, ops } = setup(); let calls = 0; const metadata = { value: "kept" };
     Object.defineProperty(metadata, "toJSON", { enumerable: false, get: () => { calls++; throw new Error("must not run"); } });
     const pending = ops.threadWork("selected");
-    t.okRaw(t.calls("status")[0]!.id, { limit: 200, filters: { all: false, state: ["live", "starting", "running", "stopping", "accepted", "held"], thread_id: "selected" },
+    t.okRaw(t.calls("status")[0]!.id, { limit: 200, filters: { all: false, state: ["starting", "running", "stopping", "accepted", "held"], thread_id: "selected" },
       items: [{ kind: "run", id: "r", thread_id: "selected", state: "live", metadata }] });
     const out = await pending; expect(out.ok).toBe(true); expect(calls).toBe(0);
   });

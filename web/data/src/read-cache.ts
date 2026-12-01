@@ -20,7 +20,7 @@ export class ReadLease {
 }
 
 export const LIST_READ_SCOPE = Symbol("Thread list hints");
-export type ReadScope = string | typeof LIST_READ_SCOPE;
+export type ReadScope = string | symbol;
 
 type Scope = { id: ReadScope; watch?: HintWatch; slots: Map<string, Slot> };
 type Slot = { scope: Scope; key: string; users: number; valid: boolean; listeners?: Set<() => void> };
