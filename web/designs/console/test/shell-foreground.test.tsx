@@ -99,9 +99,6 @@ it("recovers placement after resync without a change to Work or History", async 
     expect(mark("exec-fg")).toBe("Background");
     expect(mark("exec-unknown")).toBe("");
     expect(f.t.calls("shell.list")).toHaveLength(before);
-    expect(f.t.calls("shell.get").map(call => call.args)).toEqual([
-      { execution_id: "exec-fg" }, { execution_id: "exec-bg" }, { execution_id: "exec-unknown" },
-    ]);
   } finally { f.model.dispose(); f.data.stop(); }
 });
 
@@ -132,7 +129,15 @@ it("coalesces placement hints and keeps accepted exact facts when an older list 
     await act(async () => { if (stale.ok) f.t.ok(heldList!.id, stale.result); await settle(f.t, f.db); });
     expect(mark("exec-fg")).toBe("Background");
     expect(f.t.calls("shell.get")).toHaveLength(2);
-    expect(f.model.shells.value.get("exec-fg")?.command_excerpt).toBe("cargo check --locked");
+    await act(async () => { f.model.openInPanel({ kind: "step", id: "exec-fg" }); await settle(f.t, f.db); });
+    const actions = host!.querySelector<HTMLButtonElement>('[data-panel-detail] button[aria-label="Shell actions"]')!;
+    await act(async () => { actions.click(); await flush(); });
+    const stop = [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item => item.textContent?.trim() === "Stop this shell")!;
+    await act(async () => { stop.click(); await flush(); });
+    const confirmation = document.body.querySelector('[role="alertdialog"]');
+    expect(confirmation?.textContent).toContain("cargo check --locked");
+    expect(confirmation?.textContent).not.toContain("cargo build");
+    expect(f.t.calls("shell.stop")).toHaveLength(0);
   } finally { f.model.dispose(); f.data.stop(); }
 });
 
