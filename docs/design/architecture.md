@@ -101,8 +101,9 @@ the last exact `message.get` hold for that ID, and the accepted History plan:
 saved membership replaces the local row. Read unresolved holds on owner hints;
 recheck a qualified hold when the exact shell is observed in the background or
 terminal. Each message consumes the evidence for that execution once while it
-is retained; a replacement holder can have different evidence on the same page.
-A missing shell does not invalidate a hold. Consumed evidence is bounded by the
+is retained and the read returns a qualified reply. A refusal or unqualified
+reply leaves the caption in place and waits for the next owner hint. A replacement
+holder can have different evidence on the same page. A missing shell does not invalidate a hold. Consumed evidence is bounded by the
 accepted shell page and current holder, and retires with the receipt or owner scope.
 
 前面のシェルを待つ送信済みメッセージは、無関係な履歴更新で表示位置や待機表示が変わりません。

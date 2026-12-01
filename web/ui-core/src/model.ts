@@ -740,7 +740,11 @@ export class AppModel {
   private observeOwnHolds(): void {
     let scope: { handle: ThreadHandle; epoch: number; ownerId: string | null } | undefined;
     type ShellEvidence = "background" | "terminal";
-    type HoldRead = { unresolvedTick?: number; consumed: Map<string, ShellEvidence>; pending?: Cancel };
+    type HoldRead = {
+      last?: { kind: "qualified" | "unresolved"; tick: number };
+      consumed: Map<string, ShellEvidence>;
+      pending?: Cancel;
+    };
     const reads = new Map<string, HoldRead>();
     const completed = signal(0);
     const clear = () => {
@@ -794,19 +798,19 @@ export class AppModel {
         const status = statusOfShell(shell?.state, shell?.exit_code);
         const evidence = status !== undefined && status !== "running" ? "terminal"
           : shell?.foreground === false ? "background" : undefined;
-        if (fact) {
-          if (!executionId || !evidence || read.consumed.get(executionId) === evidence) continue;
-        } else if (read.unresolvedTick === tick) continue;
+        if (read.last?.kind === "unresolved" || !fact) {
+          if (read.last?.tick === tick) continue;
+        } else if (!executionId || !evidence || read.consumed.get(executionId) === evidence) continue;
         const cancel = new Cancel();
         read.pending = cancel;
         reads.set(id, read);
         void this.ops.messageGet(id, handle.threadId, { cancel }).then(out => {
           if (cancel.cancelled || reads.get(id)?.pending !== cancel) return;
           read.pending = undefined;
-          read.unresolvedTick = tick;
-          if (executionId && evidence) read.consumed.set(executionId, evidence);
           batch(() => {
             if (out.ok && out.value.thread_id === handle.threadId) {
+              read.last = { kind: "qualified", tick };
+              if (executionId && evidence) read.consumed.set(executionId, evidence);
               const message = out.value;
               const next = new Map(this.ownHoldFacts.peek());
               if (message.delivery_status !== "pending") next.set(id, { threadId: handle.threadId });
@@ -814,6 +818,9 @@ export class AppModel {
                 next.set(id, { threadId: handle.threadId, executionId: message.held_by.execution_id });
               } else next.delete(id);
               this.ownHoldFacts.value = next;
+            } else {
+              // Keep the accepted caption and wait for a new owner event after this failure.
+              read.last = { kind: "unresolved", tick: handle.historyTick.peek() };
             }
             completed.value = completed.peek() + 1;
           });
