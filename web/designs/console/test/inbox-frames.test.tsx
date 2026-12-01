@@ -85,9 +85,18 @@ it("holds the successful page across several RAFs while a real synthetic transpo
     expect(host!.querySelector(".empty-state-root")).toBeNull(); expect(host!.querySelector(".q .question-card-text")?.textContent).toBe(question.question); expect(inbox.items.peek()).toBe(before);
   }
   transport.ok(pending.id, { items: [] });
+  db.threads.lead = { ...db.threads.lead!, activity: "running" };
   db.replies = [];
   await act(async () => { t.push({ t: "changed", thread_ids: [], list: true, config_changed: false }); await settle(t, db); await flush(); });
-  expect(inbox.items.peek()).toEqual([]); expect(host!.querySelector(".empty-state-root")).not.toBeNull();
+  expect(inbox.items.peek()).toEqual([]);
+  const empty = host!.querySelector(".empty-state-root")!;
+  expect(empty.closest(".qlist")).not.toBeNull();
+  expect(host!.querySelector(".qdetail .empty-state-root")).toBeNull();
+  expect(host!.querySelector(".qlist section h2")).toBeNull();
+  const emptyIndex = [...host!.querySelectorAll(".qlist > *")].indexOf(empty);
+  const otherIndex = [...host!.querySelectorAll(".qlist > *")].findIndex(node => node.classList.contains("other"));
+  expect(otherIndex).toBeGreaterThan(emptyIndex);
+  expect(host!.querySelector(".other .group-label")?.textContent).toBe("Other activity");
 });
 
 it("cancels the selected human question and waits for the owner hint to remove it", async () => {

@@ -1,15 +1,10 @@
 # AppCard
 
-- **Use for:** Show one app library entry, its folder and bound Thread; replace the open link with the reason if unavailable.
+- **Use for:** Show one app library entry, its folder and bound Thread; the app title is the primary link to open it, with named-instance links kept separately operable.
 - **Do not use for:** For an open app's page use AppFrame; for a Thread summary use the sidebar ThreadItem.
-- **Why:** The card makes the app's identity and whether it can open visible before opening it.
-- **Source:** [Studio Apps design](../../../../../../docs/design/apps.md)
+- **Why:** A stretched title link makes the card surface navigable without nested links or a card click handler.
+- **Source:** [Studio Apps design](../../../../../../docs/design/apps.md); [Bootstrap 5.3 Stretched link](https://getbootstrap.com/docs/5.3/helpers/stretched-link/); [Inclusive Components: Cards](https://inclusive-components.design/cards/)
 
-One app in the app list: title, folder name, and its bound Thread. Design system v2: "Open" and named instances are navigation, so they are standalone text links (`.nav-link`), not buttons.
+The app title is the one primary native link. Its stretched pseudo-element covers the card; named-instance links remain sibling anchors layered above it and independently focusable. The folder name is shown only when it differs from the title ignoring case. Bound Thread context remains visible.
 
-Styles: style.css in this directory
-
-The Open link icon and label follow [Icon alignment](../Icon/README.md).
-
-Show the folder name only when it differs from the app title ignoring case.
-Keep distinct folder names and bound Thread context visible.
+Styles are colocated in `style.css`.

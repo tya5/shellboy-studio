@@ -1,1 +1,4 @@
-
+.app-card{position:relative}
+.app-card-title{color:inherit;text-decoration:none}
+.app-card-title::after{content:"";position:absolute;inset:0}
+.app-names{position:relative;z-index:1}

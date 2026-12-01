@@ -84,7 +84,6 @@ function AppList({ context }: { context: DesignContext }) {
               title={a.title}
               name={a.name}
               href={formatRoute({ view: "apps", appName: a.name })}
-              openLabel={t("apps.open")}
               note={list.thread === undefined
                 ? (a.threadTitle === undefined ? null : t("apps.bound", { title: a.threadTitle }))
                 : a.thread ? boundNote(a.thread) : t("apps.unbound")}
@@ -143,9 +142,10 @@ export function AppsHost({ context }: { context: DesignContext }) {
 
   if (!showing && tabs.length === 0) return null;
   const open = tabs.find((x) => x.name === current && x.instance === instance);
+  const showLibrary = current === undefined || !open;
   return (
     <div class={showing ? "apps-host" : "apps-host off"}>
-      <AppTabs
+      {showing && open ? <AppTabs
         label={t("apps.tabs")}
         allLabel={t("apps.all")}
         allHref={formatRoute({ view: "apps" })}
@@ -167,11 +167,11 @@ export function AppsHost({ context }: { context: DesignContext }) {
               if (tab.name === current && tab.instance === instance) model.navigate({ view: "apps" });
             },
           }))}
-      />
+      /> : null}
       {open && apps.openError.value?.name === open.name ? <Notice tone="bad">{t("apps.openFailed", { name: open.name, message: apps.openError.value.message })}</Notice> : null}
       {open ? <div class="apps-toolbar"><strong>{open.instance ? `${open.title}: ${open.instance}` : open.title}</strong><Button variant="ghost" onClick={() => void apps.reload(open.name, open.instance)}>{t("apps.reloadTab")}</Button></div> : null}
       {open ? <Alerts model={model} tab={open} /> : null}
-      {current === undefined || !open ? <AppList context={context} /> : null}
+      {showLibrary ? <AppList context={context} /> : null}
       {tabs.map((tab) => (
         <AppFrame
           key={`${appTabKey(tab.name, tab.instance)}:${tab.url}`}
