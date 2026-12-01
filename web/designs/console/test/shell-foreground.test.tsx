@@ -107,6 +107,57 @@ it("removes a stopped shell from Activity and its saved detail actions without w
   } finally { f.model.dispose(); f.data.stop(); }
 });
 
+it("keeps selected output across Work departure before a saved step is available", async () => {
+  const f = await open();
+  const id = "exec-bg"; // Only Work knows this execution; there is no saved History row.
+  const panel = () => host!.querySelector('[data-panel-detail]')!;
+  const actions = () => panel().querySelector('button[aria-label="Shell actions"]');
+  const reads = () => f.t.calls("shell.read").filter(call => (call.args as { execution_id: string }).execution_id === id);
+  const hint = () => f.t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
+  try {
+    const onCall = f.t.onCall;
+    let workUpdate: number | undefined;
+    let holdWork = false;
+    f.t.onCall = call => {
+      onCall?.(call);
+      if (call.command === "shell.read" && (call.args as { execution_id: string }).execution_id === id) f.db.answered.add(call.id);
+      if (holdWork && call.command === "status" && (call.args as { thread_id?: string }).thread_id === "lead") {
+        workUpdate = call.id;
+        f.db.answered.add(call.id);
+      }
+    };
+    const answerOutput = (callId: number, text: string, output_complete: boolean) =>
+      f.t.ok(callId, { execution_id: id, text, output_complete });
+    await act(async () => { f.model.openInPanel({ kind: "step", id }); await settle(f.t, f.db); });
+    await act(async () => { answerOutput(reads().at(-1)!.id, "Initial output", false); await settle(f.t, f.db); });
+    expect(actions()).not.toBeNull();
+    expect(panel().textContent).toContain("Initial output");
+
+    holdWork = true;
+    const initial = reads().at(-1)!.id;
+    await act(async () => { hint(); await settle(f.t, f.db); });
+    const earlier = reads().at(-1)!.id;
+    expect(earlier).not.toBe(initial);
+    f.db.work.lead = f.db.work.lead!.filter(item => item.execution_id !== id);
+    const status = f.db.answer(f.t.calls("status").find(call => call.id === workUpdate)!);
+    if (!status.ok) throw new Error("fixture status failed");
+    holdWork = false;
+    await act(async () => { f.t.ok(workUpdate!, status.result); await settle(f.t, f.db); });
+    expect(row(id)).toBeNull();
+    expect(actions()).toBeNull();
+    expect(panel().textContent).toContain("Initial output");
+
+    await act(async () => { answerOutput(earlier, "Earlier output", false); await settle(f.t, f.db); });
+    const followUp = reads().at(-1)!.id;
+    expect(followUp).not.toBe(earlier);
+    await act(async () => { answerOutput(followUp, "Final saved output", true); await settle(f.t, f.db); });
+    expect(panel().textContent).toContain("Final saved output");
+    const settled = reads().length;
+    await act(async () => { hint(); await settle(f.t, f.db); });
+    expect(reads()).toHaveLength(settled);
+  } finally { f.model.dispose(); f.data.stop(); }
+});
+
 it("uses the Japanese words 前面 and 裏", async () => {
   const f = await open("ja");
   try {

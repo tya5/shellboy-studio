@@ -743,15 +743,17 @@ export class AppModel {
       const tick = this.handle.value?.historyTick.value;
       const changed = tick !== outputTick;
       outputTick = tick;
-      const observe = this.outputObservation.value;
+      const observations = this.shellObservations.value;
       untracked(() => {
         for (const [id, watch] of this.watchedOutputs) {
-          const { state, inWork, running } = observe(id);
+          const observation = observations.get(id);
+          const state = observation?.outputState;
+          const inWork = observation?.workState !== undefined;
           const observedChange = state !== watch.state || inWork !== watch.inWork;
           watch.state = state;
           watch.inWork = inWork;
           if (this.retainedOutputs.peek(id)?.completeAt === undefined &&
-              (observedChange || (changed && running))) void this.readOutput(id);
+              (observedChange || (changed && statusOfShell(state, undefined) === "running"))) void this.readOutput(id);
         }
       });
     }));
@@ -1131,20 +1133,34 @@ export class AppModel {
 
   // ---- reads on demand ----
 
-  private readonly shellExecutions = computed(() => {
-    const handle = this.handle.value;
-    const executions = new Map<string, string | undefined>();
+  private readonly shellObservations = computed(() => {
+    const observations = new Map<string, { accepted?: { state?: string }; workState?: string; outputState?: string }>();
+    const entry = (id: string) => {
+      let observation = observations.get(id);
+      if (!observation) { observation = {}; observations.set(id, observation); }
+      return observation;
+    };
     const snapshot = this.longReader.value?.acceptedView.current;
     for (const item of snapshot?.rows ?? []) for (const step of item.executions ?? [])
-      executions.set(step.execution_id, step.state);
-    for (const item of handle?.work.value.value?.items ?? [])
-      if (item.kind === "shell" && item.execution_id) executions.set(item.execution_id, item.state);
-    return executions;
+      entry(step.execution_id).accepted = { state: step.state };
+    for (const item of this.handle.value?.work.value.value?.items ?? [])
+      if (item.kind === "shell" && item.execution_id) entry(item.execution_id).accepted = { state: item.state };
+    for (const row of this.work.value.running) entry(row.id).workState = row.state;
+    const metadata = this.shells.value;
+    for (const id of metadata.keys()) entry(id);
+    for (const [id, observation] of observations) {
+      const fact = metadata.get(id);
+      const status = statusOfShell(fact?.state, fact?.exit_code);
+      // Only recognized terminal metadata can supersede an accepted execution state.
+      observation.outputState = status && status !== "running" ? fact?.state : observation.accepted?.state ?? fact?.state;
+    }
+    return observations;
   });
 
   private readonly shellDemand = computed(() => {
-    const executions = this.shellExecutions.value;
-    return executions.size ? JSON.stringify([...executions].sort(([a], [b]) => a.localeCompare(b))) : "";
+    const executions = [...this.shellObservations.value].flatMap(([id, observation]) =>
+      observation.accepted ? [[id, observation.accepted.state] as const] : []);
+    return executions.length ? JSON.stringify(executions.sort(([a], [b]) => a.localeCompare(b))) : "";
   });
 
   private async refreshShells(scope: ShellReadScope): Promise<void> {
@@ -1190,21 +1206,6 @@ export class AppModel {
     this.outputs.value = new Map();
   }
 
-  private readonly outputObservation = computed(() => {
-    const executions = this.shellExecutions.value;
-    const work = this.work.value.running;
-    const shells = this.shells.value;
-    return (id: string) => {
-      const fact = shells.get(id);
-      const state = fact && statusOfShell(fact.state, fact.exit_code) !== "running" ? fact.state : executions.get(id) ?? fact?.state;
-      return {
-        state,
-        inWork: work.some(row => row.id === id),
-        running: state !== undefined && statusOfShell(state, fact?.exit_code) === "running",
-      };
-    };
-  });
-
   private outputStamp(): string {
     const handle = this.handle.peek();
     return JSON.stringify([handle?.threadId, handle?.historyTick.peek()]);
@@ -1216,8 +1217,8 @@ export class AppModel {
     if (watch) watch.count++;
     else {
       this.retainedOutputs.touch(executionId);
-      const { state, inWork } = this.outputObservation.peek()(executionId);
-      watch = { count: 1, state, inWork, unpin: this.retainedOutputs.pin(executionId) };
+      const observation = this.shellObservations.peek().get(executionId);
+      watch = { count: 1, state: observation?.outputState, inWork: observation?.workState !== undefined, unpin: this.retainedOutputs.pin(executionId) };
       this.watchedOutputs.set(executionId, watch);
       const retained = this.retainedOutputs.get(executionId);
       if (retained?.completeAt !== this.outputStamp()) void this.readOutput(executionId);
@@ -1772,7 +1773,7 @@ export class AppModel {
   }
 
   canActOnShell(executionId: string): boolean {
-    return this.connection.value === "connected" && this.work.value.running.some(row => row.id === executionId && row.state === "running");
+    return this.connection.value === "connected" && this.shellObservations.value.get(executionId)?.workState === "running";
   }
 
   async backgroundShell(executionId: string): Promise<void> {
