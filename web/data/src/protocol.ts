@@ -710,6 +710,7 @@ export interface MessageDetails {
 
 export interface MessageSendArgs {
   thread_id: string;
+  resume_recovery?: true;
   text: string;
   deliver?: Deliver;
 }

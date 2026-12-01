@@ -29,7 +29,7 @@ import { ConversationItems, type ConversationItem, type ConversationToolSummary,
 import { ConversationCharacter } from "../system/components/ConversationCharacter";
 import { computed, effect } from "@preact/signals-core";
 import { memo } from "preact/compat";
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { readRightPanelWidth, RIGHT_PANEL_WIDTH_MAX, RIGHT_PANEL_WIDTH_MIN, collectExecutionSteps, toolLabel, activityLabel, activityStatus, activityStatusLabel, statusLabel, renderOutput, projectStderrLines, type OutputLine, formatClock, formatDuration, formatRoute, formatTokens, formatCount, errorMessage, parseTime, type AppModel, type ConversationRow, type StepRow as Step } from "../../../ui-core/src";
 import { ThreadSettingsPanel, type SettingsDestination } from "./ThreadSettingsPanel";
 import { WindowedScroll } from "./WindowedScroll";
@@ -401,8 +401,6 @@ export function ConversationStatus({ model }: { model: AppModel }) {
   const running = work.running[0];
   const start = running?.startedAt ? parseTime(running.startedAt) : undefined;
   const activity = row?.summary.activity;
-  // The one place for the recovery reason and Retry; it shows under an awaiting word too.
-  const recovery = model.recovery.value;
   const errorActivity = status === "error" && (activity === "recovery" || activity === "failed") ? activity : undefined;
   const character = errorActivity ?? status;
   const label = errorActivity ? t(`status.${errorActivity}`) : status === "running" && activity ? activityLabel(model.lang.value, activity) : status ? activityStatusLabel(t, status) : "";
@@ -417,15 +415,49 @@ export function ConversationStatus({ model }: { model: AppModel }) {
         {start === undefined ? null : <span data-run-elapsed><ClockElapsed clock={model.now} started={start} /></span>}
       </span>
     </span> : null}
-    {recovery ? <>{model.canRetry.value ? <Button aria-describedby="conversation-retry-note" onClick={() => void model.retry()}>{t("action.retry")}</Button> : null}{recovery.configuration ? <ConnectionRecovery model={model} /> : null}</> : null}
   </> : " "}</div>;
   // Supporting text under the status (Material 3 supporting text): it wraps in full, never ellipsized.
-  return <>{line}{recovery && model.canRetry.value ? <div key="conversation-retry-note" id="conversation-retry-note" class="conversation-retry-note muted" data-retry-note>{t("recovery.body")}</div> : null}
-    {recovery ? <div key="conversation-recovery-evidence" class="conversation-retry-note muted"><OwnerDiagnostic t={t} {...recovery} /></div> : null}
+  return <>{line}
     {settlement ? <div key="conversation-stop-settlement" class="conversation-retry-note muted" data-stop-settlement-failure={settlement.failure} data-stop-settlement-run={settlement.runId}>{t(`run.stopSettlement.${settlement.failure}`, { run: settlement.runId })}</div> : null}
     <span key="conversation-announcement" class="conversation-announcement" data-conversation-announcement role="status" aria-live="polite" aria-atomic="true">
       {interrupted ? t("core.runInterrupted") : status === "idle" ? statusLabel(t, "idle") : label}
     </span>
+  </>;
+}
+
+type RunStopTarget = { runId: string; opener: HTMLElement };
+
+function RunStopConfirmation({ model, target, close }: { model: AppModel; target: RunStopTarget; close: () => void }) {
+  const t = model.t.value;
+  const description = useId();
+  return <WorkSheet open role="alertdialog" dismissOnOutside={false} focusCloseOnOpen
+    footerActions={<Button variant="stop-confirm" onClick={() => { close(); void model.stopRun(target.runId); }}>{t("action.stopEverything")}</Button>}
+    title={t("action.stopEverything")} closeLabel={t("thread.deleteCancel")} describedBy={description} onClose={close} getReturnFocusTarget={() => target.opener}>
+    <p id={description}>{t("action.stopEverythingDescription")}</p>
+  </WorkSheet>;
+}
+
+function RecoveryNotice({ model }: { model: AppModel }) {
+  const recovery = model.recovery.value;
+  const t = model.t.value;
+  const note = useId();
+  const [stop, setStop] = useState<RunStopTarget>();
+  if (!recovery) return null;
+  const connected = model.connection.value === "connected";
+  const retry = model.canRetry.value;
+  const runId = recovery.runId;
+  return <>
+    <Notice tone="wait" title={t("status.recovery")} actions={<>
+      {retry ? <Button disabled={!connected} aria-describedby={note} onClick={() => void model.retry()}>{t("action.retry")}</Button> : null}
+      {runId ? <Button variant="stop" disabled={!connected} onClick={event => setStop({ runId, opener: event.currentTarget })}>{t("action.stop")}</Button> : null}
+      {recovery.canChangeModel ? <Button variant="ghost" disabled={!connected} onClick={() => model.openModelPicker()}>{t("recovery.changeModel")}</Button> : null}
+      {recovery.configuration ? <ConnectionRecovery model={model} /> : null}
+    </>}>
+      <OwnerDiagnostic t={t} {...recovery} />
+      {retry ? <div id={note} data-retry-note>{t("recovery.body")}</div> : <div>{t(recovery.stopping ? "recovery.retryStopping" : recovery.canChangeModel ? "action.retryNoRun" : "recovery.retryChecking")}</div>}
+      <div>{t("recovery.continue")}</div>
+    </Notice>
+    {stop && connected && stop.runId === runId ? <RunStopConfirmation model={model} target={stop} close={() => setStop(undefined)} /> : null}
   </>;
 }
 
@@ -786,9 +818,7 @@ function PanelActivity({ model, visible }: { model: AppModel; visible: boolean }
         </ListRow></SectionRow>;
       })}</PanelSection>;
     })}
-    {runStopConfirm ? <WorkSheet open role="alertdialog" dismissOnOutside={false} focusCloseOnOpen footerActions={<Button variant="stop-confirm" onClick={() => { const { runId } = runStopConfirm; setRunStopConfirm(undefined); void model.stopRun(runId); }}>{t("action.stopEverything")}</Button>} title={t("action.stopEverything")} closeLabel={t("thread.deleteCancel")} describedBy="run-stop-description" onClose={() => setRunStopConfirm(undefined)} getReturnFocusTarget={() => runStopConfirm?.opener}>
-      <p id="run-stop-description">{t("action.stopEverythingDescription")}</p>
-    </WorkSheet> : null}
+    {runStopConfirm ? <RunStopConfirmation model={model} target={runStopConfirm} close={() => setRunStopConfirm(undefined)} /> : null}
   </div>;
 }
 
@@ -1210,6 +1240,7 @@ export function Conversation({ model, panelCollapsed = false, rightPanelWidth, o
         ) : null}
         {handle ? <div class="dock">
           {send.kind === "failed" ? <Notice tone="bad" actions={send.configuration ? <ConnectionRecovery model={model} /> : undefined}><OwnerDiagnostic t={t} {...send.diagnostic} message={t("composer.failed", { message: send.message })} /></Notice> : null}
+          <RecoveryNotice key={handle.threadId} model={model} />
           <Composer
             label={t("composer.label")}
             placeholder={t("composer.placeholder")}

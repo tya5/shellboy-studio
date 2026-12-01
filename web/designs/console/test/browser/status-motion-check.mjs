@@ -126,7 +126,7 @@ try{
  assert(await evaluate(`document.activeElement.matches(${JSON.stringify(sendSelector)})`));
  assert.equal(await evaluate(`document.querySelector('[role="tooltip"]:popover-open')?.textContent`),shortcut);
 
- // #103: the retry charge warning is its own row under the one-line status and is never ellipsized.
+ // #252: the recovery Notice sits above the composer, without truncating the Retry warning.
  for (const width of [390,768,1280]) {
   await call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:2,mobile:false});
   const url=`${base}?state=recovery&width=${width}`;
@@ -134,11 +134,12 @@ try{
   const note=await until(()=>evaluate(`(()=>{
    if(location.href!==${JSON.stringify(url)})return;
    const footer=document.querySelector('.conversation-status'), note=document.querySelector('[data-retry-note]');
-   const retry=footer&&[...footer.querySelectorAll('button')].find(b=>b.textContent.trim()==='Retry');
-   if(!footer||!note||!retry)return;
+   const notice=note?.closest('.notice'), composer=document.querySelector('.dock .composer-root');
+   const retry=notice&&[...notice.querySelectorAll('button')].find(b=>b.textContent.trim()==='Retry');
+   if(!footer||!note||!retry||!composer)return;
    const bar=footer.getBoundingClientRect(), box=note.getBoundingClientRect(), button=retry.getBoundingClientRect();
-   return {text:note.textContent,bar:bar.height,below:box.top>=bar.bottom-1,fits:note.scrollWidth<=note.clientWidth+1&&box.right<=innerWidth,
-    lines:Math.round(box.height/parseFloat(getComputedStyle(note).lineHeight)),retryShown:button.right<=bar.right+1&&retry.scrollWidth<=retry.clientWidth+1};
+   return {text:note.textContent,bar:bar.height,below:box.top>=bar.bottom-1&&notice.getBoundingClientRect().bottom<=composer.getBoundingClientRect().top+1,fits:note.scrollWidth<=note.clientWidth+1&&box.right<=innerWidth,
+    lines:Math.round(box.height/parseFloat(getComputedStyle(note).lineHeight)),retryShown:button.right<=notice.getBoundingClientRect().right+1&&retry.scrollWidth<=retry.clientWidth+1};
   })()`));
   assert.equal(note.text,'Retrying sends the request again and may be charged again. Saved tool results are not run again.');
   assert.equal(note.bar,40,`${width}: status line is one line`);

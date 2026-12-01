@@ -11,10 +11,6 @@ import { settle, summary, type FakeOwnerDb } from "../../../data/test/harness";
 import type { AppModel, DesignContext, Prefs } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
 import { App } from "../screens/App";
-// @ts-expect-error Node file reads give happy-dom the layout rules for computed styles.
-import { readFileSync } from "node:fs";
-
-const layoutCss = readFileSync("designs/console/system/layout.css", "utf8");
 
 let host: HTMLElement | undefined;
 afterEach(() => {
@@ -137,15 +133,14 @@ describe("Open Thread facts (#103)", () => {
       expect(footer(el).textContent).toContain("Recovery wait");
       expect(el.querySelector("[data-owner-diagnostic]")?.textContent).toContain("provider: connection interrupted");
       expect(retryButtons(el)).toHaveLength(1);
-      expect(footer(el).contains(retryButtons(el)[0]!)).toBe(true);
-      // The charge warning is supporting text on its own row under the status line, not a hover-only title.
+      expect(el.querySelector(".dock .notice")?.contains(retryButtons(el)[0]!)).toBe(true);
+      // The charge warning remains visible, and is associated with the Retry action.
       const note = el.querySelector<HTMLElement>("[data-retry-note]")!;
       expect(footer(el).contains(note)).toBe(false);
-      expect(footer(el).nextElementSibling).toBe(note);
+      expect(el.querySelector(".dock .notice")?.contains(note)).toBe(true);
       expect(note.textContent).toBe(model.t.value("recovery.body"));
       expect(retryButtons(el)[0]!.getAttribute("aria-describedby")).toBe(note.id);
       expect(retryButtons(el)[0]!.hasAttribute("title")).toBe(false);
-      expect(el.querySelector(".dock [data-tone=bad], .dock .btn-warn")).toBeNull();
       expect(el.querySelector("[data-conversation-header] [data-status]")?.getAttribute("data-status")).toBe("error");
       const entries = await headerMenu(el);
       expect(entries).toEqual(expect.arrayContaining(["Rename Thread", "Archive", "Retry", "Stop", "Review deletion"]));
@@ -154,37 +149,50 @@ describe("Open Thread facts (#103)", () => {
     } finally { model.dispose(); }
   });
 
-  it("wraps the full charge warning on its own row at phone width while the status line stays one line", async () => {
-    (window as unknown as { happyDOM: { setWindowSize(size: { width: number; height: number }): void } }).happyDOM.setWindowSize({ width: 390, height: 844 });
-    const style = document.createElement("style");
-    style.id = "retry-note-styles";
-    style.textContent = layoutCss;
-    document.head.append(style);
+  it("puts the saved reason, Stop and model change above the composer when Retry is unavailable", async () => {
+    const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "broken", configure(db) {
+      db.details.broken!.recovery_reason = JSON.stringify({ code: "unsupported_item", message: "No request sent" });
+      db.work.broken = [{ kind: "run", thread_id: "broken", id: "run-2", state: "stopping" }];
+    } });
+    try {
+      const el = draw(model);
+      await act(async () => { await settle(t, db); });
+      const notice = el.querySelector(".dock .notice")!;
+      expect(notice.textContent).toContain("No request sent");
+      expect(notice.textContent).toContain(model.t.value("recovery.retryStopping"));
+      expect(notice.textContent).toContain(model.t.value("recovery.continue"));
+      expect(retryButtons(el)).toHaveLength(0);
+      const action = (label: string) => [...notice.querySelectorAll("button")].find(button => button.textContent?.trim() === label)!;
+      await act(async () => { action(model.t.value("recovery.changeModel")).click(); await settle(t, db); });
+      expect(model.modelPicker.value).toMatchObject({ open: true, thread: "broken" });
+      act(() => model.closeModelPicker());
+      await act(async () => { action(model.t.value("action.stop")).click(); await settle(t, db); });
+      expect(t.calls("run.stop")).toHaveLength(0);
+      const confirm = [...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')]
+        .find(button => button.textContent?.trim() === model.t.value("action.stopEverything"))!;
+      await act(async () => { confirm.click(); await settle(t, db); });
+      expect(t.calls("run.stop").map(call => call.args)).toEqual([{ run_id: "run-2" }]);
+    } finally { model.dispose(); model.data.stop(); }
+  });
+
+  it("sends one explicit recovery instruction from the mounted composer", async () => {
     const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "broken" });
     try {
       const el = draw(model);
       await act(async () => { await settle(t, db); });
-      const note = el.querySelector<HTMLElement>("[data-retry-note]")!;
-      const warning = "Retrying sends the request again and may be charged again. Saved tool results are not run again.";
-      expect(note.textContent).toBe(warning);
-      const noteStyle = getComputedStyle(note);
-      expect(noteStyle.whiteSpace).toBe("normal");
-      expect(noteStyle.textOverflow).not.toBe("ellipsis");
-      expect(noteStyle.overflow).not.toBe("hidden");
-      expect(note.closest(".conversation-status")).toBeNull();
-      // The status line stays one line; the evidence and hint wrap together below it.
-      expect(getComputedStyle(footer(el)).whiteSpace).toBe("nowrap");
-      const evidence = el.querySelector('[data-owner-diagnostic]')!.parentElement!;
-      expect(getComputedStyle(evidence).whiteSpace).toBe("normal");
-      expect(getComputedStyle(evidence).overflowWrap).toBe("anywhere");
-      expect(evidence.textContent).toContain("Choose an action");
-    } finally {
-      model.dispose(); style.remove();
-      (window as unknown as { happyDOM: { setWindowSize(size: { width: number; height: number }): void } }).happyDOM.setWindowSize({ width: 1024, height: 768 });
-    }
+      expect(t.calls("message.send")).toHaveLength(0);
+      const input = el.querySelector<HTMLTextAreaElement>(".dock textarea")!;
+      act(() => { input.value = "Use a different approach"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+      const send = el.querySelector<HTMLButtonElement>(".dock .composer-root .btn-primary")!;
+      await act(async () => { send.click(); await settle(t, db); });
+      expect(t.calls("message.send").map(call => call.args)).toEqual([
+        { thread_id: "broken", text: "Use a different approach", deliver: "next", resume_recovery: true },
+      ]);
+      expect(t.calls("run.retry")).toHaveLength(0);
+    } finally { model.dispose(); model.data.stop(); }
   });
 
-  it("keeps recovery and Retry in the status line while an open question makes the mark awaiting", async () => {
+  it("keeps recovery and Retry above the composer while an open question makes the mark awaiting", async () => {
     const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "broken", configure: db => outsideList(db, { awaiting_named_count: 1 }) });
     try {
       const el = draw(model);
@@ -192,7 +200,7 @@ describe("Open Thread facts (#103)", () => {
       expect(el.querySelector("[data-conversation-header] [data-status]")?.getAttribute("data-status")).toBe("awaiting");
       expect(el.querySelector("[data-owner-diagnostic]")?.textContent).toContain("provider: connection interrupted");
       expect(retryButtons(el)).toHaveLength(1);
-      expect(footer(el).contains(retryButtons(el)[0]!)).toBe(true);
+      expect(el.querySelector(".dock .notice")?.contains(retryButtons(el)[0]!)).toBe(true);
     } finally { model.dispose(); }
   });
 

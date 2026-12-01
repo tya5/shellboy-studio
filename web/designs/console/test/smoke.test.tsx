@@ -601,13 +601,11 @@ describe("Conversation", () => {
       model.openThread("broken");
       await (await import("../../../data/test/harness")).settle(t, db);
     });
-    // The status line keeps the only Retry; the supporting row shows evidence and the next action.
-    const status = el.querySelector(".conversation-status")!;
-    const diagnostic = el.querySelector(".convo > .conversation-retry-note [data-owner-diagnostic]")!;
+    const notice = el.querySelector(".dock .notice")!;
+    const diagnostic = notice.querySelector("[data-owner-diagnostic]")!;
     expect(text(diagnostic)).toContain("provider: connection interrupted");
     expect(text(diagnostic)).toContain("Choose an action");
-    expect([...el.querySelectorAll("button")].filter(button => text(button).trim() === "Retry").map(button => status.contains(button))).toEqual([true]);
-    expect(text(el.querySelector(".dock")!)).not.toContain("provider: connection interrupted");
+    expect([...el.querySelectorAll("button")].filter(button => text(button).trim() === "Retry").map(button => notice.contains(button))).toEqual([true]);
   });
   it("loads Thread totals only in a visible Analytics observation, including reopening", async () => {
     const observers = new Map<Element, ResizeObserverCallback>();

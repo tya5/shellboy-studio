@@ -78,6 +78,7 @@ export interface PendingOwnMessage {
   readonly messageId?: string;
   readonly heldAtAcceptance?: { hint?: string; operationId?: string };
   readonly plainMessageSend?: true;
+  readonly resumeRecovery?: true;
   readonly clientOrdinal: number;
 }
 
@@ -277,7 +278,7 @@ export class AppModel {
   readonly selectedRow: ReadonlySignal<ThreadRow | undefined>;
   readonly conversation: ReadonlySignal<ConversationRow[]>;
   readonly context: ReadonlySignal<ContextFacts | undefined>;
-  readonly recovery: ReadonlySignal<RecoveryFacts | undefined>;
+  readonly recovery: ReadonlySignal<(RecoveryFacts & { runId?: string; canChangeModel: boolean; stopping: boolean }) | undefined>;
   readonly canStop: ReadonlySignal<boolean>;
   readonly canRetry: ReadonlySignal<boolean>;
   readonly work: ReadonlySignal<WorkRegions>;
@@ -546,9 +547,18 @@ export class AppModel {
     this.context = computed(() => contextFacts(this.details.value));
     // The open Thread's own facts: its row-cache activity (read by ID, in the list or not) and thread.get.
     // The merged attention mark is not consulted: an open question must not hide recovery.
-    this.recovery = computed(() => (isThreadRecovery(this.selectedRow.value?.summary.activity) ? recoveryFacts(this.details.value) : undefined));
+    this.recovery = computed(() => {
+      const row = this.selectedRow.value?.summary;
+      if (row?.state !== "recovery_wait" && !isThreadRecovery(row?.activity)) return undefined;
+      const details = this.details.value;
+      const current = details && details.thread_id === row?.thread_id ? details : undefined;
+      const runId = current?.run_id;
+      const stopping = !!runId && !!this.handle.value?.work.value.value?.items.some(item =>
+        item.kind === "run" && item.id === runId && item.thread_id === row?.thread_id && item.state === "stopping");
+      return { message: undefined, hint: undefined, ...recoveryFacts(current), runId, canChangeModel: !!current, stopping };
+    });
     this.canStop = computed(() => this.details.value?.run_id !== undefined);
-    this.canRetry = computed(() => this.details.value?.run_id !== undefined && isThreadRecovery(this.selectedRow.value?.summary.activity));
+    this.canRetry = computed(() => !!this.recovery.value?.runId && !this.recovery.value.stopping);
     this.selectedStep = computed(() => {
       const id = this.selectedStepId.value;
       if (!id) return undefined;
@@ -1527,7 +1537,8 @@ export class AppModel {
         (now.state !== "connected" || now.info.instance_id === owner.info.instance_id);
     };
     this.ownSendCurrent = current;
-    this.pendingOwnMessage.value = {threadId,scope,operationId,text,receiptId:old?.phase === "failed" ? old.receiptId : undefined,phase:"sending",plainMessageSend:true,clientOrdinal:old?.clientOrdinal ?? this.nextTailOrdinal()};
+    const resumeRecovery = old ? old.resumeRecovery : route.view === "conversation" && this.recovery.peek() ? true : undefined;
+    this.pendingOwnMessage.value = {threadId,scope,operationId,text,resumeRecovery,receiptId:old?.phase === "failed" ? old.receiptId : undefined,phase:"sending",plainMessageSend:true,clientOrdinal:old?.clientOrdinal ?? this.nextTailOrdinal()};
     this.sendState.value = { kind: "sending" };
     let originalPlainOperation=this.pendingOwnMessage.peek();
     if(current()&&originalPlainOperation?.operationId===operationId){
@@ -1541,7 +1552,7 @@ export class AppModel {
       }
       return false;
     }
-    const out = await this.ops.messageSend({ thread_id: threadId, text, deliver: "next" }, old?.phase === "failed" ? old.receiptId : undefined, announced => {
+    const out = await this.ops.messageSend({ thread_id: threadId, text, deliver: "next", ...(resumeRecovery ? { resume_recovery: true } : {}) }, old?.phase === "failed" ? old.receiptId : undefined, announced => {
       if (this.pendingOwnMessage.peek() !== originalPlainOperation) return;
       originalPlainOperation = { ...originalPlainOperation!, receiptId: announced };
       this.pendingOwnMessage.value = originalPlainOperation;
@@ -1766,9 +1777,13 @@ export class AppModel {
 
   /** Retry the open Thread, or any Thread: its Run is read first, the list doesn't carry it. */
   async retry(threadId?: string): Promise<void> {
-    const id = threadId ?? this.selectedId.value;
-    if (id === undefined) return;
-    const details = await this.ops.threadGet(id);
+    if (threadId === undefined) {
+      const runId = this.recovery.peek()?.runId;
+      if (runId && this.canRetry.peek() && this.connection.peek() === "connected")
+        this.report("action.retry", await this.ops.runRetry(runId));
+      return;
+    }
+    const details = await this.ops.threadGet(threadId);
     if (!details.ok) return this.report("action.retry", details);
     const runId = details.value.run_id;
     if (runId === undefined) { this.actionError.value = { kind: "error", text: this.t.value("action.retryNoRun") }; return; }
