@@ -176,7 +176,9 @@ const validEndMessage = (value: unknown): boolean => value == null
 const summaryProblem = (v: unknown): string | undefined =>
   !(isObject(v) && typeof v.thread_id === "string" && typeof v.title === "string" && typeof v.state === "string")
     ? "thread summary lacks thread_id, title or state"
-    : [v.awaiting_named_count_exact, v.awaiting_replies_count_exact, v.awaiting_thread_count_exact].some(flag => typeof flag !== "boolean")
+    : typeof v.has_children !== "boolean"
+      ? "thread summary lacks has_children"
+      : [v.awaiting_named_count_exact, v.awaiting_replies_count_exact, v.awaiting_thread_count_exact].some(flag => typeof flag !== "boolean")
       ? "thread summary lacks reply count exactness"
       : v.tags !== undefined && !(Array.isArray(v.tags) && v.tags.every((t) => typeof t === "string"))
       ? "thread summary tags is not a list of strings"
