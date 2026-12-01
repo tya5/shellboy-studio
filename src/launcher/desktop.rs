@@ -80,10 +80,6 @@ impl Retirement {
         })
     }
 
-    pub(super) async fn cancelled(&self) {
-        self.cancel.cancelled().await;
-    }
-
     pub(super) fn stop(&self) {
         #[cfg(target_os = "linux")]
         self.task.abort();
@@ -931,15 +927,16 @@ async fn open_or_start_with<F: std::future::Future<Output = Result<(), String>>>
             Retirement::register().map_err(|error| Failure::new(Cause::Server, error))?;
         match spawn()? {
             Some(child) => ServerOwnership::Started { child, retirement },
-            None => {
-                retirement.stop();
-                ServerOwnership::Reused
-            }
+            None => ServerOwnership::Reused,
         }
     } else {
         ServerOwnership::Reused
     };
-    let result = async {
+    let retirement_cancel = match &ownership {
+        ServerOwnership::Started { retirement, .. } => Some(retirement.cancel.clone()),
+        ServerOwnership::Reused => None,
+    };
+    let handoff = async {
         let deadline = tokio::time::Instant::now() + OWNER_START_TIMEOUT;
         loop {
             if let Some(marker) = read_marker(&dir.join("running.json"), dir)
@@ -951,7 +948,8 @@ async fn open_or_start_with<F: std::future::Future<Output = Result<(), String>>>
                         Cause::OtherDirectory,
                         format!(
                             "Studio is already running with another data directory.\n\nRunning: {}\nRequested: {}\n\nUse Exit in the running Studio, then open it again.",
-                            marker.data_dir.display(), data_dir.display()
+                            marker.data_dir.display(),
+                            data_dir.display()
                         ),
                     ));
                 }
@@ -960,13 +958,7 @@ async fn open_or_start_with<F: std::future::Future<Output = Result<(), String>>>
                     Err(error) => break Err(Failure::new(Cause::Verification, error)),
                 };
                 let opened = open(format!("http://{}/#token={}", marker.address, auth.token()));
-                let opened = match &ownership {
-                    ServerOwnership::Started { retirement, .. } => tokio::select! {
-                        result = opened => result,
-                        _ = retirement.cancelled() => break Err(Failure::new(Cause::Server, "Studio launcher was asked to retire")),
-                    },
-                    ServerOwnership::Reused => opened.await,
-                };
+                let opened = opened.await;
                 break opened.map_err(|error| Failure::new(
                     Cause::Browser,
                     format!("The operating system did not open Studio in the default browser: {error}"),
@@ -988,15 +980,17 @@ async fn open_or_start_with<F: std::future::Future<Output = Result<(), String>>>
                     "No verified Studio response before the startup deadline.",
                 ));
             }
-            match &ownership {
-                ServerOwnership::Started { retirement, .. } => tokio::select! {
-                    _ = tokio::time::sleep(Duration::from_millis(100)) => {},
-                    _ = retirement.cancelled() => break Err(Failure::new(Cause::Server, "Studio launcher was asked to retire")),
-                },
-                ServerOwnership::Reused => tokio::time::sleep(Duration::from_millis(100)).await,
-            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
         }
-    }.await;
+    };
+    let result = if let Some(cancel) = retirement_cancel {
+        tokio::select! {
+            result = handoff => result,
+            _ = cancel.cancelled() => Err(Failure::new(Cause::Server, "Studio launcher was asked to retire")),
+        }
+    } else {
+        handoff.await
+    };
     drop(_guard);
     Ok(ServerHandoff { ownership, result })
 }
@@ -1009,38 +1003,30 @@ async fn finish_handoff(handoff: ServerHandoff) -> Result<(), super::startup_rep
             #[cfg(target_os = "linux")]
             {
                 use super::startup_report::{Cause, Failure};
-                let outcome = platform::wait_for_payload(child, retirement, result.is_err())
+                let child_result = platform::wait_for_payload(child, retirement, result.is_err())
                     .await
                     .map_err(|detail| Failure::new(Cause::Server, detail));
-                match (result, outcome) {
-                    (Err(original), Err(cleanup)) => Err(Failure::new(
-                        original.cause,
-                        format!(
-                            "{}; bundle-server retirement failed: {}",
-                            original.detail, cleanup.detail
-                        ),
-                    )),
-                    (Err(original), Ok(platform::PayloadOutcome::Forced)) => Err(Failure::new(
-                        original.cause,
-                        format!(
-                            "{}; bundle server required force-kill, so managed Core shutdown is not confirmed",
-                            original.detail
-                        ),
-                    )),
-                    (Err(original), Ok(_)) => Err(original),
-                    (Ok(()), Err(cleanup)) => Err(cleanup),
-                    (Ok(()), platform::PayloadOutcome::Exited(status)) if status.success() => {
-                        Ok(())
-                    }
-                    (Ok(()), platform::PayloadOutcome::Exited(_)) => Err(Failure::new(
+                let child_result = match child_result {
+                    Ok(platform::PayloadOutcome::Exited(status)) if status.success() => Ok(()),
+                    Ok(platform::PayloadOutcome::Exited(_)) => Err(Failure::new(
                         Cause::Server,
                         "Studio bundle server exited unsuccessfully",
                     )),
-                    (Ok(()), platform::PayloadOutcome::Retired) => Ok(()),
-                    (Ok(()), platform::PayloadOutcome::Forced) => Err(Failure::new(
+                    Ok(platform::PayloadOutcome::Retired) => Ok(()),
+                    Ok(platform::PayloadOutcome::Forced) => Err(Failure::new(
                         Cause::Server,
                         "Studio bundle server required force-kill; managed Core shutdown is not confirmed",
                     )),
+                    Err(failure) => Err(failure),
+                };
+                match (result, child_result) {
+                    (Err(original), Err(child)) => Err(Failure::new(
+                        original.cause,
+                        format!("{}; {}", original.detail, child.detail),
+                    )),
+                    (Err(original), Ok(())) => Err(original),
+                    (Ok(()), Err(child)) => Err(child),
+                    (Ok(()), Ok(())) => Ok(()),
                 }
             }
             #[cfg(not(target_os = "linux"))]
