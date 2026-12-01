@@ -174,10 +174,7 @@ async fn entry() -> Result<(), EntryFailure> {
             return bundle_server_entry(args.into_iter().skip(1)).await;
         }
         #[cfg(all(target_os = "linux", feature = "linux-desktop"))]
-        if env!("CARGO_BIN_NAME") == "shellboy-studio-desktop"
-            && args.len() == 1
-            && args[0] == "--version"
-        {
+        if args.len() == 1 && args[0] == "--version" {
             if let Err(info) = Args::try_parse_from([
                 std::ffi::OsString::from("shellboy-studio"),
                 std::ffi::OsString::from("--version"),

@@ -4,6 +4,8 @@ import json
 import os
 from pathlib import Path
 import select
+import signal
+import time
 import subprocess
 import sys
 import tempfile
@@ -45,6 +47,7 @@ with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
         app = subprocess.Popen([str(appimage)], env=env, stdout=subprocess.DEVNULL,
                                stderr=subprocess.DEVNULL)
         ws_client = None
+        reused = None
         try:
             ready, _, _ = select.select([fifo], [], [], 120)
             if not ready:
@@ -73,6 +76,19 @@ with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
             if state.get("phase") != "running" or not state.get("instance_id"):
                 raise RuntimeError(f"managed Core did not reach running state: {state}")
 
+            # A second launch must reuse the running Studio, hand it off, and return.
+            reused = subprocess.Popen([str(appimage)], env=env, stdout=subprocess.DEVNULL,
+                                      stderr=subprocess.DEVNULL)
+            ready, _, _ = select.select([fifo], [], [], 30)
+            if not ready:
+                raise TimeoutError("second invocation did not hand off the running Studio")
+            with os.fdopen(os.dup(fifo), "r") as stream:
+                reused_handoff = json.loads(stream.readline())
+            if reused_handoff["url"] != url:
+                raise RuntimeError("second invocation did not reuse the running Studio URL")
+            if reused.wait(timeout=30) != 0 or app.poll() is not None:
+                raise RuntimeError("reused invocation did not return while Studio remained running")
+
             # The opener has returned. Resolve and exercise the exact executable in the live AppDir.
             acp = appdir / "usr/bin/shellboy-acp"
             core = appdir / "usr/bin/shellboy"
@@ -97,6 +113,8 @@ with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
                 raise RuntimeError("AppImage parent reported an unsuccessful bundle-server exit")
             print("AppImage handoff fetched the UI, authenticated with its URL token, confirmed managed Core running, exercised bundled ACP after opener return, then Quit through Studio")
         finally:
+            if reused is not None and reused.poll() is None:
+                reused.wait(timeout=30)
             if ws_client is not None and ws_client.poll() is None:
                 try:
                     ws_client.stdin.write("quit\n")
@@ -105,7 +123,22 @@ with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
                 except (BrokenPipeError, subprocess.TimeoutExpired):
                     pass
             if app.poll() is None:
-                app.wait(timeout=30)
+                marker = config / "shellboy-studio" / "running.json"
+                try:
+                    server_pid = json.loads(marker.read_text(encoding="utf-8"))["pid"]
+                    os.kill(server_pid, signal.SIGTERM)
+                    deadline = time.monotonic() + 5
+                    while time.monotonic() < deadline and app.poll() is None:
+                        time.sleep(0.05)
+                except (FileNotFoundError, KeyError, ValueError, ProcessLookupError):
+                    pass
+                if app.poll() is None:
+                    app.terminate()
+                    try:
+                        app.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        app.kill()
+                        app.wait(timeout=5)
             os.close(fifo)
 
 
