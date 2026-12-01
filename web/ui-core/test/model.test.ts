@@ -588,6 +588,31 @@ describe("AppModel over the fake transport", () => {
     } finally { unwatch(); model.dispose(); }
   });
 
+  it("stops refreshing incomplete running output after the last watch closes", async () => {
+    const id = "running-unwatched";
+    const { model, t, db } = await fixtureModel({ configure(db) {
+      db.shells.lead = [{ execution_id: id, state: "running" }];
+      db.work.lead = [{ kind: "shell", id, thread_id: "lead", run_id: "run-1", execution_id: id, state: "running" }];
+      db.outputs[id] = "Initial output";
+    } });
+    const close = model.watchOutput(id);
+    const hint = () => t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
+    try {
+      await settle(t, db);
+      db.outputs[id] = "Output while watched";
+      hint();
+      await settle(t, db);
+      expect(model.outputs.value.get(id)?.text).toBe("Output while watched");
+
+      close();
+      const before = t.calls("shell.read").length;
+      db.outputs[id] = "Output after unwatch";
+      hint();
+      await settle(t, db);
+      expect(t.calls("shell.read")).toHaveLength(before);
+    } finally { close(); model.dispose(); }
+  });
+
   it("shares pressure and pins between shell output and the send adoption owner", async () => {
     const { model, data, t, db } = await fixtureModel();
     const budget = data.retainedBudget;
