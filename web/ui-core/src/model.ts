@@ -1,6 +1,6 @@
 import type { DefinitionAction, DefinitionKind, ShellDefinition } from "../../data/src/schedules";
 import { PageRun } from "../../data/src/page-run";
-import type { ContextCommand, ReceivedAsk } from "../../data/src/protocol";
+import type { ContextCommand, MessageProvenance, ReceivedAsk } from "../../data/src/protocol";
 import { RetainedMap, retainedStringBytes } from "../../data/src/retained-budget";
 import { HistoryBodies, RetainedBodies, type BodyState } from "./history-bodies";
 export type { BodyState } from "./history-bodies";
@@ -142,6 +142,24 @@ function latestAssistant(rows: readonly import("../../data/src").HistoryItem[]) 
 export const errorMessage = (e: OpError): string => e.message;
 
 export type ActionNotice = { kind: "error" | "success"; text: string };
+
+type RetainedReceivedAsk = { fact: ReceivedAsk; exact?: boolean };
+const isTerminalAsk = (ask: ReceivedAsk) => ask.reply_state !== "pending" && ask.reply_state !== "awaiting_own_ask";
+
+function acceptedReceivedAsk(history: MessageProvenance | undefined, cached: RetainedReceivedAsk | undefined): ReceivedAsk | undefined {
+  if (history === undefined) return cached?.fact;
+  if (!history.expect_reply) return undefined;
+  if (!cached) return history;
+  if (isTerminalAsk(cached.fact)) return cached.fact;
+  return isTerminalAsk(history) || !cached.exact ? history : cached.fact;
+}
+
+function retainedReceivedAskBytes(key: string, row: RetainedReceivedAsk): number {
+  // Two records (entry and fact), fixed reply fields, and the variable strings.
+  const recordsAndFlags = 2 * 32 + 2 * 8;
+  return recordsAndFlags + retainedStringBytes(key) + retainedStringBytes(row.fact.reply_state)
+    + (row.fact.reply_node_id === undefined ? 0 : retainedStringBytes(row.fact.reply_node_id));
+}
 
 export class AppModel {
   readonly pairing = signal<{ hosts: string[]; links: Record<string, { url: string; expires: number }>; error?: string }>({ hosts: [], links: {} });
@@ -766,20 +784,19 @@ export class AppModel {
     this.data.start();
   }
 
-  private readonly receivedAsks: RetainedMap<string, { fact: ReceivedAsk; exact?: boolean }>;
+  private readonly receivedAsks: RetainedMap<string, RetainedReceivedAsk>;
 
-  receivedAsk(id: string): ReceivedAsk | undefined {
+  receivedAsk(id: string, history: MessageProvenance | undefined): MessageProvenance | undefined {
     const handle = this.handle.value;
     const owner = this.data.owner.value;
     const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
-    return handle && instance ? this.receivedAsks.get(JSON.stringify([instance, handle.threadId, id]))?.fact : undefined;
+    const cached = handle && instance ? this.receivedAsks.get(JSON.stringify([instance, handle.threadId, id])) : undefined;
+    return acceptedReceivedAsk(history, cached) ?? history;
   }
 
   private observeReceivedAsks(): void {
     const rows = this.receivedAsks;
-    const terminal = (ask: ReceivedAsk) => ask.reply_state !== "pending" && ask.reply_state !== "awaiting_own_ask";
-    const save = (key: string, row: { fact: ReceivedAsk; exact?: boolean }) =>
-      rows.set(key, row, 192 + retainedStringBytes(key) + (row.fact.reply_node_id === undefined ? 0 : retainedStringBytes(row.fact.reply_node_id)));
+    const save = (key: string, row: RetainedReceivedAsk) => rows.set(key, row, retainedReceivedAskBytes(key, row));
     let factOwner: string | undefined;
     this.disposers.push(() => rows.clear());
     this.disposers.push(effect(() => {
@@ -795,7 +812,7 @@ export class AppModel {
       const visited = new Set<string>();
       let lastTick = handle.historyTick.peek();
       let dirty = false;
-      let passOpen = false;
+      let remaining: string[] = [];
       let pending: { key: string; cancel: Cancel } | undefined;
       const stop = effect(() => {
         const snapshot = reader.acceptedView.current;
@@ -805,45 +822,36 @@ export class AppModel {
         const connected = this.data.connection.value === "open";
         if (!reader.acceptedView.isCurrent(snapshot)) return;
         const inWindow = new Set<string>();
+        const eligible = new Map<string, string>();
+        const updates: [string, ReceivedAsk][] = [];
         for (const row of snapshot.rows) {
-          if (!row.node_id || row.kind !== "user") continue;
-          const key = keyOf(row.node_id);
-          if (row.provenance?.message?.expect_reply || rows.peek(key)) inWindow.add(key);
+          const id = row.node_id;
+          if (!id || row.kind !== "user") continue;
+          const key = keyOf(id);
+          const cached = rows.peek(key);
+          const accepted = acceptedReceivedAsk(row.provenance?.message, cached);
+          if (!accepted) continue;
+          inWindow.add(key);
+          if (!isTerminalAsk(accepted)) eligible.set(key, id);
+          if (accepted !== cached?.fact && accepted.reply_state !== cached?.fact.reply_state) updates.push([key, accepted]);
         }
         rows.select(inWindow);
+        for (const [key, fact] of updates) save(key, { fact });
         for (const key of visited) if (!inWindow.has(key)) visited.delete(key);
-        for (const row of snapshot.rows) {
-          const fact = row.provenance?.message;
-          if (!row.node_id || row.kind !== "user" || !fact?.expect_reply) continue;
-          const key = keyOf(row.node_id);
-          const previous = rows.peek(key);
-          if (!previous || (!terminal(previous.fact) &&
-              (terminal(fact) || (!previous.exact && previous.fact.reply_state !== fact.reply_state)))) {
-            save(key, { fact });
-          }
-        }
-        const active = pending && rows.peek(pending.key);
-        if (pending && (!inWindow.has(pending.key) || !active || terminal(active.fact) || !connected)) {
+        remaining = remaining.filter(key => eligible.has(key));
+        if (pending && (!eligible.has(pending.key) || !connected)) {
           pending.cancel.cancel();
           pending = undefined;
         }
         if (pending || !connected) return;
-        const eligible = snapshot.rows.flatMap(row => {
-          if (!row.node_id || row.kind !== "user") return [];
-          const key = keyOf(row.node_id);
-          const cached = rows.peek(key);
-          return cached && !terminal(cached.fact) ? [{ id: row.node_id, key }] : [];
-        });
-        let next = eligible.find(({ key }) => !visited.has(key));
-        // A hint during a pass requests one follow-up, never a rewind.
-        if (dirty && (!passOpen || !next)) {
-          dirty = false;
-          visited.clear();
-          next = eligible[0];
+        if (!remaining.length) {
+          // A hint during a pass requests one follow-up, never a rewind.
+          if (dirty) { dirty = false; visited.clear(); }
+          remaining = [...eligible.keys()].filter(key => !visited.has(key));
         }
-        passOpen = next !== undefined;
-        if (next) {
-          const { id, key } = next;
+        const key = remaining.shift();
+        if (key !== undefined) {
+          const id = eligible.get(key)!;
           visited.add(key);
           const cancel = new Cancel();
           pending = { key, cancel };
@@ -852,7 +860,7 @@ export class AppModel {
             pending = undefined;
             batch(() => {
               const current = rows.peek(key);
-              if (current && !terminal(current.fact) && out.ok && out.value.thread_id === handle.threadId && out.value.receivedAsk) {
+              if ((!current || !isTerminalAsk(current.fact)) && out.ok && out.value.thread_id === handle.threadId && out.value.receivedAsk) {
                 save(key, { fact: out.value.receivedAsk, exact: true });
               }
               settled.value = settled.peek() + 1;
