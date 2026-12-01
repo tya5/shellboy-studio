@@ -1,10 +1,10 @@
-# Studio next release (draft)
+# Studio v0.7.2 (draft)
 
 [日本語](#日本語)
 
 ## English
 
-The current Studio main baseline pairs with Core v0.20.0 (IPC 71). The final Core pairing has not been decided. Publishing the release requires user approval.
+Studio v0.7.2 pairs with Core v0.20.0 (IPC 71).
 
 ### Changes since v0.7.1
 
@@ -13,24 +13,36 @@ The current Studio main baseline pairs with Core v0.20.0 (IPC 71). The final Cor
 - **Connect a model service uses one form in personal and team mode (#220).** Choose a provider, enter an endpoint if needed and an API key, test the connection, choose a model, then save. Testing does not save the configuration or credentials.
 - **Desktop guide setup follows the selected Core owner (#227).** The current owner's guide registration attempt finishes before desktop readiness is reported, even if the attempt reports a warning. If the owner changes before a pending write is sent, Studio does not send that write to the replacement owner.
 
+- **Core management keeps work visible during refresh (#245).** Owner hints trigger a refresh without clearing the last accepted rows. **Stop Core** sends immediately; **Restart owner** still asks for confirmation when work is running.
+- **The sidebar and Branches share accepted Thread facts (#247).** The sidebar derives active membership from accepted Thread summaries. Conversation marks and Branches share family information, while the graph waits for matching History before showing the new paths.
+- **Team mode supports OIDC sign-in (#246).** OIDC is a sign-in alternative to trusted-proxy identity and works with the existing forward-auth resolver for owner assignment.
+- **Received requests show their reply state in Conversation (#244).** A request shows whether it is awaiting a reply, replied to, or withdrawn. Replied requests link to the reply when Studio has the reply state. With Core v0.20.0, an already-answered cross-Thread request may show no reply state when the conversation first opens. Full coverage requires a released Core containing [Core #522](https://github.com/tya5/shellboy/issues/522) and verification on that exact Studio/Core pair.
+
+- **Branches keeps deep links and expansion in sync with the current family (#250).** Show is disabled while an expansion is being prepared, rather than silently dropping another request.
+- **The recovery bar explains what to do even when Retry is unavailable (#252).** It shows the saved reason and applicable controls above the composer, including Stop and the option to change the Thread’s model. It explains when Retry is unavailable and that a new message continues the Thread.
+- **Sidebar, Analytics, and pane controls are easier to read and use (#255).** Sidebar band labels and localized dates and counts are more consistent, resize handles are easier to see, and scrolling the Work sheet does not scroll the layer beneath it.
+- **Copy a message or a code block in Conversation (#256).** Message Copy copies the saved Markdown source; code-block Copy copies only its contents.
+- **A live answer stays below the message it answers (#257).** Messages held for later delivery remain below the answer, and saving replaces the live rows without moving the exchange.
+- **Desktop Quit moves to Settings > Core (#258).** It no longer appears in the status bar and asks for confirmation before quitting.
+- **Analytics > Threads bars start at the same position and share a scale (#261).** Long names no longer shift the bars; the full name is available on hover or focus.
+- **Two scripted checks wait for the right signals (#249, #253).** The headless browser check uses Chrome’s readiness signals, and the Windows named-ask History test waits for the real owner’s Run to end.
+
 ### Pending release inclusion
 
-- **Pending: Core management keeps work visible during refresh (#245).** Landed on main; listed here pending release inclusion. Owner hints trigger a refresh without clearing the last accepted rows. **Stop Core** sends immediately; **Restart owner** still asks for confirmation when work is running.
-- **Pending: The sidebar and Branches share accepted Thread facts (#247).** The sidebar derives active membership from accepted Thread summaries. Conversation marks and Branches share family information, while the graph waits for matching History before showing the new paths.
-- **Pending: Team mode supports OIDC sign-in (#246).** OIDC is a sign-in alternative to trusted-proxy identity and works with the existing forward-auth resolver for owner assignment.
-- **Pending: Received requests show their reply state in Conversation (#244).** A request shows whether it is awaiting a reply, replied to, or withdrawn. Replied requests link to the reply when Studio has the reply state. With Core v0.20.0, an already-answered cross-Thread request may show no reply state when the conversation first opens. Full coverage requires a released Core containing [Core #522](https://github.com/tya5/shellboy/issues/522) and verification on that exact Studio/Core pair.
+- **Pending: Simpler Apps, Analytics, and Awaiting you screens (#254).** Apps shows tabs only when an app is open and hides redundant IDs; Analytics puts weights behind Adjust weights; Awaiting you leads with the empty state when nothing awaits.
+- **Pending: Bundle Shellboy Services v0.3.0 in the desktop app (#260).** Adds `shellboy-acp` and `shellboy-editor` to desktop packages and documents how to point Zed to the bundled bridge.
 
 ### Upgrade
 
-Quit Studio and shut down Core before upgrading. Back up the entire Core data directory and any configuration stored outside it. If you start Core separately, use the Core version specified in the final release notes. Core may migrate data on startup; there is no automatic downgrade.
+Quit Studio and shut down Core before upgrading. Back up the entire Core data directory and any configuration stored outside it. If you start Core separately, use Core v0.20.0. Core may migrate data on startup; there is no automatic downgrade.
 
 ### Verification
 
-See the corresponding Issues for focused verification of landed changes. Desktop tests cover owner replacement before a guide write starts; same-instance epoch rollover on a real desktop remains unverified. Final release artifacts, installed upgrades, and all-platform acceptance are not verified by this draft. Run release CI and package checks on the exact release commit.
+See the corresponding Issues for focused verification and [acceptance validation](validation/acceptance.md) for recorded scope and limitations. No real IdP or Zed acceptance is claimed. Desktop tests cover owner replacement before a guide write starts; same-instance epoch rollover on a real desktop remains unverified. Final release artifacts, installed upgrades, and all-platform acceptance are not verified by this draft. Run release CI and package checks on the exact release commit.
 
 ## 日本語
 
-現在の Studio main は Core v0.20.0（IPC 71）と組み合わせます。最終リリースで組み合わせる Core は未決定です。リリースの公開にはユーザーの承認が必要です。
+Studio v0.7.2 は Core v0.20.0（IPC 71）と組み合わせます。
 
 ### v0.7.1 からの変更
 
@@ -39,17 +51,29 @@ See the corresponding Issues for focused verification of landed changes. Desktop
 - **個人モードとチームモードで、モデルサービスへの接続に共通のフォームを使います（#220）。** プロバイダーを選び、必要に応じてエンドポイントを指定し、API キーを入力します。接続をテストしてモデルを選んでから保存します。テストでは設定や認証情報を保存しません。
 - **デスクトップ版のガイド設定は、選択中の Core オーナーに対して行います（#227）。** 現在のオーナーへのガイド登録処理が終わってから、デスクトップ版の準備完了を通知します。登録処理が警告を返した場合も同様です。書き込みの送信前にオーナーが切り替わった場合、その書き込みを切り替え先には送りません。
 
+- **Core の管理画面は更新中も作業一覧を表示します（#245）。** オーナーからの通知で更新し、直前に受理した一覧は消しません。**Core を停止** はすぐに停止を要求します。作業が実行中の場合、**オーナーを再起動** では引き続き確認します。
+- **サイドバーと Branches は、受理した Thread 情報を共有します（#247）。** サイドバーは Thread の要約からアクティブな Thread を判断します。会話内の分岐マークと Branches は同じ分岐関係を参照し、グラフには対応する History が取得できてから新しい経路を表示します。
+- **チームモードで OIDC サインインを使えます（#246）。** 信頼済みプロキシによる認証の代わりに OIDC でサインインできます。オーナーの割り当てには既存の Forward Auth リゾルバーを引き続き使えます。
+- **会話で受け取った依頼の返信状態を表示します（#244）。** 返信待ち、返信済み、取り下げ済みの状態を表示し、返信済みと確認できた依頼からは返信に移動できます。Core v0.20.0 では、別の Thread から届いた返信済みの依頼について、会話を最初に開いたときに返信状態が出ない場合があります。すべての場合に対応するには、[Core #522](https://github.com/tya5/shellboy/issues/522) を含む Core のリリースと、その Studio・Core の組み合わせでの検証が必要です。
+
+- **Branches のディープリンクと表示範囲の拡張が、現在の分岐関係に従います（#250）。** 拡張の準備中は表示ボタンを無効にし、追加の操作が黙って無視されることを防ぎます。
+- **再試行できないときも、復旧バーで次にできることがわかります（#252）。** 入力欄の上に保存済みの理由と、停止や Thread のモデル変更など、その場で使える操作を表示します。再試行できない場合はその旨を示し、新しいメッセージで Thread を続けられることも案内します。
+- **サイドバーや Analytics の表示とペイン操作を改善しました（#255）。** サイドバーの区分ラベルと日付・件数の言語別表記を揃え、サイズ変更ハンドルを見やすくしました。Work シートをスクロールしても背後はスクロールしません。
+- **会話のメッセージやコードブロックをコピーできます（#256）。** メッセージは保存済みの Markdown 原文を、コードブロックはその内容だけをコピーします。
+- **生成中の回答は、回答先のメッセージの下に表示されます（#257）。** 後で配信する保留メッセージは回答より下に並び、保存時もやり取りの位置は変わりません。
+- **デスクトップ版の終了操作を「設定 > Core」に移しました（#258）。** ステータスバーからは取り除き、終了前に確認します。
+- **Analytics の Threads では、棒の開始位置と尺度を揃えます（#261）。** 長い名前でも棒の位置はずれず、マウスを重ねるかフォーカスすると名前全体を確認できます。
+- **2 件のスクリプトテストが実際の通知を待ちます（#249、#253）。** ヘッドレスブラウザーのテストは Chrome の準備完了を、Windows の名前付き依頼の履歴テストは実オーナーの Run 終了を待ちます。
+
 ### リリースへの収録待ち
 
-- **収録待ち：Core の管理画面は更新中も作業一覧を表示します（#245）。** main には取り込み済みです。オーナーからの通知で更新し、直前に受理した一覧は消しません。**Core を停止** はすぐに停止を要求します。作業が実行中の場合、**オーナーを再起動** では引き続き確認します。
-- **収録待ち：サイドバーと Branches は、受理した Thread 情報を共有します（#247）。** サイドバーは Thread の要約からアクティブな Thread を判断します。会話内の分岐マークと Branches は同じ分岐関係を参照し、グラフには対応する History が取得できてから新しい経路を表示します。
-- **収録待ち：チームモードで OIDC サインインを使えます（#246）。** 信頼済みプロキシによる認証の代わりに OIDC でサインインできます。オーナーの割り当てには既存の Forward Auth リゾルバーを引き続き使えます。
-- **収録待ち：会話で受け取った依頼の返信状態を表示します（#244）。** 返信待ち、返信済み、取り下げ済みの状態を表示し、返信済みと確認できた依頼からは返信に移動できます。Core v0.20.0 では、別の Thread から届いた返信済みの依頼について、会話を最初に開いたときに返信状態が出ない場合があります。すべての場合に対応するには、[Core #522](https://github.com/tya5/shellboy/issues/522) を含む Core のリリースと、その Studio・Core の組み合わせでの検証が必要です。
+- **収録待ち：Apps、Analytics、「あなたの対応待ち」の表示を整理します（#254）。** Apps はアプリを開いたときだけタブを表示し、名前と重複する ID は省きます。Analytics の重み設定は折りたたみ、対応待ちがなければ空の状態を最初に表示します。
+- **収録待ち：デスクトップ版に Shellboy Services v0.3.0 を同梱します（#260）。** `shellboy-acp` と `shellboy-editor` をパッケージに追加し、同梱のブリッジを Zed で指定する方法を案内します。
 
 ### 更新時
 
-更新前に Studio と Core を終了し、Core のデータディレクトリ全体と、その外にある設定ファイルをバックアップしてください。Core を別に起動する場合は、最終リリースノートで指定されたバージョンを使ってください。Core は起動時にデータを移行する場合があり、自動では元に戻せません。
+更新前に Studio と Core を終了し、Core のデータディレクトリ全体と、その外にある設定ファイルをバックアップしてください。Core を別に起動する場合は、Core v0.20.0を使ってください。Core は起動時にデータを移行する場合があり、自動では元に戻せません。
 
 ### 検証
 
-取り込み済みの変更ごとの検証は、対象 Issue を参照してください。デスクトップ版のテストでは、ガイドの書き込み開始前にオーナーが切り替わる場合を確認しています。同一インスタンス内での世代の切り替わりは、実機では未確認です。この下書きは、最終リリース成果物、インストール済み環境からの更新、全プラットフォームでの受け入れを証明するものではありません。リリース CI とパッケージ検証は、リリース用コミットそのもので実行してください。
+変更ごとの検証は対象 Issue を、検証範囲と制約は[受け入れ検証](validation/acceptance.md)を参照してください。実際の IdP や Zed での受け入れ確認は行っていません。デスクトップ版のテストでは、ガイドの書き込み開始前にオーナーが切り替わる場合を確認しています。同一インスタンス内での世代の切り替わりは、実機では未確認です。この下書きは、最終リリース成果物、インストール済み環境からの更新、全プラットフォームでの受け入れを証明するものではありません。リリース CI とパッケージ検証は、リリース用コミットそのもので実行してください。
