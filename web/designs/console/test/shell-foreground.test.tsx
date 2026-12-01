@@ -106,14 +106,18 @@ it("shows only the pending shell-wait caption from exact message.get held_by", a
   } finally { f.model.dispose(); f.data.stop(); }
 });
 
-it("keeps shell-wait captions for every held own message ID", async () => {
+it("keeps both held messages in place across unrelated History and re-reads only the invalidated hold", async () => {
   const f = await open("en", true);
   try {
     const heldIds = new Set(["own-held-1", "own-held-2"]);
     const base = f.db.answer.bind(f.db);
-    f.db.answer = call => call.command === "message.get"
-      ? { ok: true, result: { message_id: (call.args as { message_id: string }).message_id, thread_id: "lead", delivery_status: "pending", ...(heldIds.has((call.args as { message_id: string }).message_id) ? { held_by: { kind: "foreground_shell", execution_id: "exec-fg" } } : {}) } }
-      : base(call);
+    const holder = new Map([["own-held-1", "exec-fg"], ["own-held-2", "exec-unknown"]]);
+    f.db.answer = call => {
+      if (call.command !== "message.get") return base(call);
+      const { message_id } = call.args as { message_id: string };
+      return { ok: true, result: { message_id, thread_id: "lead", delivery_status: "pending",
+        ...(heldIds.has(message_id) ? { held_by: { kind: "foreground_shell", execution_id: holder.get(message_id) } } : {}) } };
+    };
     for (const [text, messageId] of [["First queued update", "own-held-1"], ["Second queued update", "own-held-2"]] as const) {
       let sending!: Promise<boolean>;
       await act(async () => { sending = f.model.send(text); await flush(8); });
@@ -121,10 +125,29 @@ it("keeps shell-wait captions for every held own message ID", async () => {
       f.db.answered.add(call.id);
       await act(async () => { f.t.ok(call.id, { message_id: messageId, thread_id: "lead", delivery_status: "accepted" }); await sending; await flush(8); });
     }
-    await act(async () => { f.t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false }); await settle(f.t, f.db); });
-    const rows = [...host!.querySelectorAll<HTMLElement>("[data-pending-own-message]")];
-    expect(rows).toHaveLength(2);
-    expect(rows.map(row => row.textContent).filter(text => text?.includes("Waiting for the shell to finish"))).toHaveLength(2);
-    expect(f.t.calls("message.get").map(call => (call.args as { message_id: string }).message_id)).toEqual(expect.arrayContaining([...heldIds]));
+    await act(async () => { await settle(f.t, f.db); });
+    const rows = () => [...host!.querySelectorAll<HTMLElement>("[data-pending-own-message]")];
+    const caption = "Waiting for the shell to finish";
+    expect(rows().map(row => row.textContent)).toEqual([
+      expect.stringContaining("First queued update"), expect.stringContaining("Second queued update"),
+    ]);
+    expect(rows().every(row => row.textContent?.includes(caption))).toBe(true);
+    const readsBefore = f.t.calls("message.get").length;
+    await act(async () => {
+      f.t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
+      await flush(); // Leave the ordinary History and shell reads unanswered for this assertion.
+    });
+    expect(rows().every(row => row.textContent?.includes(caption))).toBe(true);
+    expect(f.t.calls("message.get").slice(readsBefore)).toEqual([]);
+    await act(async () => { await settle(f.t, f.db); });
+    expect(rows().every(row => row.textContent?.includes(caption))).toBe(true);
+    expect(f.t.calls("message.get").slice(readsBefore)).toEqual([]);
+
+    heldIds.delete("own-held-1");
+    await confirmBackground(f);
+    expect(f.t.calls("message.get").slice(readsBefore).map(call => call.args)).toEqual([
+      { message_id: "own-held-1", source_thread_id: "lead" },
+    ]);
+    expect(rows().map(row => row.textContent?.includes(caption))).toEqual([false, true]);
   } finally { f.model.dispose(); f.data.stop(); }
 });

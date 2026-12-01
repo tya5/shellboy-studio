@@ -315,9 +315,12 @@ export class AppModel {
 
   private readonly lastThread = signal<string | undefined>(undefined);
   private readonly watchedOutputs = new Map<string, { count: number; state: string | undefined; unpin: () => void }>();
-  readonly heldOwnMessages = signal<ReadonlyMap<string, { messageId: string; threadId: string; foreground: boolean }>>(new Map());
-  private heldMessageRead = new Cancel();
-  private heldMessageKey?: string;
+  private readonly ownHoldFacts = signal<ReadonlyMap<string, { threadId: string; executionId?: string }>>(new Map());
+  // The screen calls this only for local rows that the accepted History plan has not replaced.
+  ownMessageWaitsForShell(row: PendingOwnMessage): boolean {
+    const fact = row.phase === "accepted" && row.messageId ? this.ownHoldFacts.value.get(row.messageId) : undefined;
+    return fact?.threadId === row.threadId && fact.executionId !== undefined;
+  }
   private readonly retainedOutputs: RetainedMap<string, { completeAt?: string }>;
   private readonly nowMs: () => number;
   private readonly onNavigate: ((hash: string) => void) | undefined;
@@ -565,39 +568,7 @@ export class AppModel {
     }));
     this.disposers.push(effect(() => this.settlePanelOperations()));
     this.disposers.push(effect(() => this.syncWindow()));
-    this.disposers.push(effect(() => {
-      const handle = this.handle.value;
-      const tick = handle?.historyTick.value;
-      const connection = this.data.connection.value;
-      this.data.owner.value;
-      const pending = this.pendingOwnMessage.value;
-      const accepted = this.acceptedOwnMessages.value;
-      const rows = [...accepted, ...(pending ? [pending] : [])].filter(row => row.phase === "accepted" && row.messageId && row.threadId === handle?.threadId);
-      const key = JSON.stringify([handle?.threadId, tick, connection, ...rows.map(row => [row.messageId, row.operationId])]);
-      if (key === this.heldMessageKey) return;
-      this.heldMessageKey = key;
-      this.heldMessageRead.cancel();
-      this.heldMessageRead = new Cancel();
-      this.heldOwnMessages.value = new Map();
-      const cancel = this.heldMessageRead;
-      if (!handle || connection !== "open" || this.data.owner.peek().state !== "connected" || !rows.length) return;
-      const candidates = [...rows];
-      void (async () => {
-        const held = new Map<string, { messageId: string; threadId: string; foreground: boolean }>();
-        for (const row of candidates) {
-          if (cancel.cancelled || this.handle.peek() !== handle || this.pendingOwnMessage.peek() !== pending
-              || this.acceptedOwnMessages.peek() !== accepted) return;
-          const out = await this.ops.messageGet(row.messageId!, row.threadId, { cancel });
-          if (cancel.cancelled || this.handle.peek() !== handle || this.pendingOwnMessage.peek() !== pending
-              || this.acceptedOwnMessages.peek() !== accepted) return;
-          if (out.ok && out.value.thread_id === row.threadId && out.value.delivery_status === "pending"
-              && out.value.held_by?.kind === "foreground_shell") {
-            held.set(row.messageId!, { messageId: row.messageId!, threadId: row.threadId, foreground: true });
-          }
-        }
-        if (!cancel.cancelled) this.heldOwnMessages.value = held;
-      })();
-    }));
+    this.observeOwnHolds();
     this.disposers.push(effect(() => {
       const session = this.pickerSession.value;
       this.route.value; this.handle.value; this.data.owner.value; this.data.connection.value;
@@ -766,8 +737,79 @@ export class AppModel {
     this.data.start();
   }
 
+  private observeOwnHolds(): void {
+    let scope: { handle: ThreadHandle; epoch: number; ownerId: string | null } | undefined;
+    const reads = new Map<string, { tick: number; invalidated: boolean; pending?: Cancel }>();
+    const completed = signal(0);
+    const clear = () => {
+      for (const read of reads.values()) read.pending?.cancel();
+      reads.clear();
+    };
+    this.disposers.push(effect(() => {
+      const handle = this.handle.value;
+      const epoch = handle?.liveEpochSignal.value;
+      const tick = handle?.historyTick.value;
+      const owner = this.data.owner.value;
+      const connected = owner.state === "connected" && this.data.connection.value === "open";
+      const ownerId = owner.state === "connected" ? owner.info.instance_id : scope?.ownerId ?? null;
+      const pending = this.pendingOwnMessage.value;
+      const accepted = this.acceptedOwnMessages.value;
+      const shellPage = this.shellPage.value;
+      let facts = this.ownHoldFacts.value;
+      completed.value;
+      if (scope?.handle !== handle || scope?.epoch !== epoch || scope?.ownerId !== ownerId) {
+        clear();
+        scope = handle && epoch !== undefined ? { handle, epoch, ownerId } : undefined;
+        if (facts.size) this.ownHoldFacts.value = facts = new Map();
+      }
+      const ids = new Set([...accepted, ...(pending ? [pending] : [])].flatMap(row =>
+        row.phase === "accepted" && row.threadId === handle?.threadId && row.messageId ? [row.messageId] : []));
+      for (const [id, read] of reads) {
+        if (!ids.has(id) || (!connected && read.pending)) {
+          read.pending?.cancel();
+          reads.delete(id);
+        }
+      }
+      if ([...facts.keys()].some(id => !ids.has(id))) {
+        this.ownHoldFacts.value = facts = new Map([...facts].filter(([id]) => ids.has(id)));
+      }
+      if (!handle || tick === undefined || !connected || [...reads.values()].some(read => read.pending)) return;
+      for (const id of ids) {
+        const previous = reads.get(id);
+        const fact = facts.get(id);
+        const shell = fact?.executionId && shellPage.stamp?.handle === handle && shellPage.stamp.epoch === epoch
+          ? shellPage.items.get(fact.executionId) : undefined;
+        const status = statusOfShell(shell?.state, shell?.exit_code);
+        // Absence from a bounded shell page proves nothing about this execution.
+        const invalidated = shell?.foreground === false || (status !== undefined && status !== "running");
+        if (fact && !invalidated) continue;
+        if (previous?.tick === tick && (!invalidated || previous.invalidated)) continue;
+        const cancel = new Cancel();
+        const read: { tick: number; invalidated: boolean; pending?: Cancel } = { tick, invalidated, pending: cancel };
+        reads.set(id, read);
+        void this.ops.messageGet(id, handle.threadId, { cancel }).then(out => {
+          if (cancel.cancelled || reads.get(id) !== read) return;
+          read.pending = undefined;
+          batch(() => {
+            if (out.ok && out.value.thread_id === handle.threadId) {
+              const message = out.value;
+              const next = new Map(this.ownHoldFacts.peek());
+              if (message.delivery_status !== "pending") next.set(id, { threadId: handle.threadId });
+              else if (message.held_by?.kind === "foreground_shell") {
+                next.set(id, { threadId: handle.threadId, executionId: message.held_by.execution_id });
+              } else next.delete(id);
+              this.ownHoldFacts.value = next;
+            }
+            completed.value = completed.peek() + 1;
+          });
+        });
+        // One hold read at a time; unanswered observations must not crowd out sends.
+        break;
+      }
+    }), clear);
+  }
+
   dispose(): void {
-    this.heldMessageRead.cancel();
     this.releaseOwnSends();
     this.config.leave();
     this.attachmentSection.close();
