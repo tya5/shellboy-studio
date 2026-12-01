@@ -10,3 +10,9 @@ node designs/console/test/browser/drawer-popovers-check.mjs
 ```
 
 Thread ranking geometry: from `web/`, run `node designs/console/test/browser/thread-bar-ranking.mjs` (set `CHROME_BIN` if needed). An optional screenshot directory enables the matched light/dark desktop and narrow captures. The fixture checks the shared baseline and scale, the numeric edge, and full name on hover and keyboard focus.
+
+The Apps stretched-link check runs the synthetic Apps fixture in headless Chrome at desktop and phone widths. It locates blank card and instance-row points from element geometry, verifies the title pseudo-link wins blank-space hit tests, and clicks the named-instance anchor independently. It also checks the phone Analytics disclosure trigger against `size-touch`:
+
+```sh
+node designs/console/test/browser/app-card-hit-test.mjs
+```

@@ -26,7 +26,7 @@ async function fixture(hasRecipient = true) {
   host = document.createElement("div"); document.body.append(host);
   const draw = () => act(() => render(<Inbox model={model} />, host!));
   const frame = async () => { await act(async () => { await settle(t, db); await new Promise<void>(resolve => requestAnimationFrame(() => resolve())); }); return { empty: !!host!.querySelector(".empty-state-root"), question: host!.querySelector(".q .question-card-text")?.textContent, text: host!.textContent }; };
-  return { items, loading, stale, error, loaded, complete, hasMore, draw, frame };
+  return { items, loading, stale, error, loaded, complete, hasMore, draw, frame, model };
 }
 for (const state of ["loading", "stale"] as const) it(`does not paint confirmed empty while ${state} before the first question`, async () => {
   const f = await fixture(); act(() => { f[state].value = true; }); f.draw();
@@ -48,6 +48,19 @@ it("paints confirmed empty only after empty loading finishes, and keeps error di
   act(() => { f.loading.value = false; }); expect((await f.frame()).empty).toBe(true);
   act(() => { f.error.value = { kind: "owner", code: "synthetic_error", message: "Synthetic error" }; });
   const failed = await f.frame(); expect(failed.empty).toBe(false); expect(host!.querySelector(".qlist [role=alert]")).toBeTruthy();
+});
+it("uses the human page for rows and continuation when recipients omit human", async () => {
+  const f = await fixture(false);
+  act(() => { f.items.value = [question]; f.complete.value = false; f.hasMore.value = true; });
+  f.draw();
+  expect((await f.frame()).question).toBe(question.question);
+  const more = [...host!.querySelectorAll<HTMLButtonElement>(".qlist section button")]
+    .find(button => button.textContent === f.model.t.value("inbox.more"));
+  expect(more).toBeDefined();
+  act(() => { f.complete.value = true; f.hasMore.value = false; });
+  const complete = await f.frame();
+  expect(complete.empty).toBe(false);
+  expect(complete.question).toBe(question.question);
 });
 it("keeps the human continuation visible until the request list is complete", async () => {
   const f = await fixture();
