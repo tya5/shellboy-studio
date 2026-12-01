@@ -83,6 +83,28 @@ it("labels running shells from the typed foreground fact and puts shell actions 
   } finally { f.model.dispose(); f.data.stop(); }
 });
 
+it("recovers placement after resync without a change to Work or History", async () => {
+  const f = await open();
+  try {
+    const before = f.t.calls("shell.list").length;
+    const answer = f.db.answer.bind(f.db);
+    f.db.answer = call => {
+      if (call.command !== "shell.get") return answer(call);
+      const id = (call.args as { execution_id: string }).execution_id;
+      const shell = f.db.shells.lead!.find(shell => shell.execution_id === id)!;
+      return { ok: true, result: id === "exec-fg" ? { ...shell, foreground: false } : shell };
+    };
+    expect(mark("exec-fg")).toBe("Foreground");
+    await act(async () => { f.t.push({ t: "resync" }); await settle(f.t, f.db); });
+    expect(mark("exec-fg")).toBe("Background");
+    expect(mark("exec-unknown")).toBe("");
+    expect(f.t.calls("shell.list")).toHaveLength(before);
+    expect(f.t.calls("shell.get").map(call => call.args)).toEqual([
+      { execution_id: "exec-fg" }, { execution_id: "exec-bg" }, { execution_id: "exec-unknown" },
+    ]);
+  } finally { f.model.dispose(); f.data.stop(); }
+});
+
 it("coalesces placement hints and keeps accepted exact facts when an older list returns", async () => {
   const f = await open();
   try {
@@ -95,6 +117,8 @@ it("coalesces placement hints and keeps accepted exact facts when an older list 
     f.db.work.lead!.push(work("exec-new"));
     await act(async () => { f.t.push({ t: "changed", thread_ids: ["lead"], config_changed: false, list: false }); await settle(f.t, f.db); });
     expect(heldList).toBeDefined();
+    f.db.shells.lead = f.db.shells.lead!.map(shell => shell.execution_id === "exec-fg"
+      ? { ...shell, command_excerpt: "cargo check --locked" } : shell);
     const stale = f.db.answer(heldList!);
     await act(async () => { placement(f, "exec-fg", 1); placement(f, "exec-fg", 2); placement(f, "exec-fg", 3); await settle(f.t, f.db); });
     expect(f.t.calls("shell.get")).toHaveLength(1);
@@ -108,6 +132,7 @@ it("coalesces placement hints and keeps accepted exact facts when an older list 
     await act(async () => { if (stale.ok) f.t.ok(heldList!.id, stale.result); await settle(f.t, f.db); });
     expect(mark("exec-fg")).toBe("Background");
     expect(f.t.calls("shell.get")).toHaveLength(2);
+    expect(f.model.shells.value.get("exec-fg")?.command_excerpt).toBe("cargo check --locked");
   } finally { f.model.dispose(); f.data.stop(); }
 });
 
