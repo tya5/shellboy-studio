@@ -44,6 +44,7 @@ pub(super) async fn owner_environment(bin: &Path) -> Result<OwnerEnvironment, St
 pub(super) enum PayloadOutcome {
     Exited(std::process::ExitStatus),
     Retired,
+    Forced(std::process::ExitStatus),
 }
 
 pub(super) async fn wait_for_payload(
@@ -82,8 +83,8 @@ async fn retire_bundle_server(
             }
         }
     }
-    let status = match tokio::time::timeout(Duration::from_secs(15), child.wait()).await {
-        Ok(status) => status.map_err(io)?,
+    let (status, forced) = match tokio::time::timeout(Duration::from_secs(15), child.wait()).await {
+        Ok(status) => (status.map_err(io)?, false),
         Err(_) => {
             let force_error = child.start_kill().err().map(io);
             let status = tokio::time::timeout(Duration::from_secs(5), child.wait())
@@ -103,7 +104,7 @@ async fn retire_bundle_server(
                     "Could not force-kill retired Studio bundle server: {error}"
                 ));
             }
-            status
+            (status, true)
         }
     };
     retirement.stop();
@@ -112,7 +113,9 @@ async fn retire_bundle_server(
             "Could not send SIGTERM to Studio bundle server: {error}"
         ));
     }
-    Ok(if status.success() {
+    Ok(if forced {
+        PayloadOutcome::Forced(status)
+    } else if status.success() {
         PayloadOutcome::Retired
     } else {
         PayloadOutcome::Exited(status)
@@ -184,9 +187,11 @@ mod tests {
             .args(["-c", "exit 0"])
             .spawn()
             .unwrap();
-        while child.try_wait().unwrap().is_none() {
-            tokio::task::yield_now().await;
-        }
+        let status = tokio::time::timeout(Duration::from_secs(5), child.wait())
+            .await
+            .expect("witness child did not exit before watchdog")
+            .unwrap();
+        assert!(status.success());
         assert!(matches!(
             wait_for_payload(
                 child,
