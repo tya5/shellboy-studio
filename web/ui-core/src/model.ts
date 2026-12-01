@@ -57,8 +57,8 @@ export type SendState =
   | { kind: "failed"; message: string; configuration?: boolean; diagnostic?: { code?: string; hint?: string; operationId?: string } }
   | { kind: "unconfirmed"; operationId: string; text: string };
 
-type ShellReadScope = { handle: ThreadHandle; epoch: number; tick: number };
-const sameShellScope = (a: ShellReadScope | undefined, b: ShellReadScope) => a?.handle === b.handle && a.epoch === b.epoch && a.tick === b.tick;
+type ShellReadScope = { handle: ThreadHandle; epoch: number; executions: string };
+const sameShellScope = (a: ShellReadScope | undefined, b: ShellReadScope) => a?.handle === b.handle && a.epoch === b.epoch && a.executions === b.executions;
 export type RightPanelTab = "work" | "reply-needed" | "awaiting-reply" | "possessions" | "info" | "settings";
 export type RightPanelTarget = Readonly<{ kind: "step" | "message" | "reply" | "attachment" | "artifact" | "schedule" | "service" | "context-command"; id: string; replySide?: ReplySide }>;
 export type RightPanelDetail = RightPanelTarget & Readonly<{ opener?: () => boolean; activityRowOnPhone?: boolean }>;
@@ -282,8 +282,7 @@ export class AppModel {
   readonly canRetry: ReadonlySignal<boolean>;
   readonly work: ReadonlySignal<WorkRegions>;
 
-  private readonly shellPage = signal<{ items: ReadonlyMap<string, ShellEntry>; stamp?: ShellReadScope }>({ items: new Map() });
-  readonly shells = computed(() => this.shellPage.value.items);
+  readonly shells = signal<ReadonlyMap<string, ShellEntry>>(new Map());
   readonly outputs: Signal<ReadonlyMap<string, OutputState>> = signal(new Map());
   bodyState(nodeId: string, itemIdentity?: string): BodyState | undefined {
     return this.longReader.value?.bodies.get(nodeId, itemIdentity);
@@ -328,7 +327,7 @@ export class AppModel {
   private handlePaused = false;
   private readerThread: string | undefined;
   private readerTick = 0;
-  private shellScan?: { reader: ConversationWindow; rows: WindowAcceptedSnapshot['rows']; tick: number };
+  private shellScan?: { reader: ConversationWindow; rows: WindowAcceptedSnapshot['rows'] };
   private disposers: (() => void)[] = [];
   private shellRead?: { scope: ShellReadScope; cancel: Cancel };
   /** Cancels reads for the open Thread (steps, bodies, marks) when another opens or the view is left. */
@@ -724,16 +723,34 @@ export class AppModel {
       untracked(() => h.setWorkActive(active));
       return () => untracked(() => h.setWorkActive(false));
     }));
-    // Shell facts follow the hints: the store re-reads the Thread on each, and so do we.
-    this.disposers.push(
-      effect(() => {
-        const h = this.handle.value;
-        if (!h) return;
-        h.historyTick.value;
-        h.liveEpochSignal.value;
-        if (this.route.value.view === "conversation" && h.work.value.value?.items.some((i) => i.kind === "shell")) void this.refreshShells(h.threadId);
-      }),
-    );
+    // Only accepted shell demand changes renew metadata; History notifications alone do not.
+    this.disposers.push(effect(() => {
+      const handle = this.handle.value;
+      const executions = this.shellDemand.value;
+      if (!handle || this.route.value.view !== "conversation" || this.connection.value !== "connected") return;
+      const epoch = handle.liveEpochSignal.value;
+      untracked(() => { void this.refreshShells({ handle, epoch, executions }); });
+    }));
+    let outputTick: number | undefined;
+    this.disposers.push(effect(() => {
+      if (this.route.value.view !== "conversation" || this.connection.value !== "connected") return;
+      const tick = this.handle.value?.historyTick.value;
+      const changed = tick !== outputTick;
+      outputTick = tick;
+      const work = this.work.value.running;
+      const shells = this.shells.value;
+      untracked(() => {
+        for (const [id, watch] of this.watchedOutputs) {
+          const fact = shells.get(id);
+          const state = work.find(row => row.id === id)?.state ?? fact?.state;
+          if (state === undefined || this.outputReads.has(id)) continue;
+          if (state !== watch.state || (changed && statusOfShell(state, fact?.exit_code) === "running")) {
+            watch.state = state;
+            void this.readOutput(id);
+          }
+        }
+      });
+    }));
     this.data.start();
   }
 
@@ -963,7 +980,7 @@ export class AppModel {
     if (tickChanged) this.readerTick = tick;
     const reader = this.longReader.peek()!;
     this.composeWindowDisplay(reader, h);
-    this.readerShells(reader, tick);
+    this.retainReaderToolState(reader);
     if (tickChanged && this.longReader.peek() === reader && this.handle.peek() === h) reader.changed();
   }
 
@@ -1022,23 +1039,14 @@ export class AppModel {
     }
   }
 
-  /** Visible shell steps refresh ordinary shell.list facts; this never reads hold observations. */
-  private readerShells(w: ConversationWindow, tick: number): void {
+  /** Keep expansion choices only for saved steps still held in the reader. */
+  private retainReaderToolState(w: ConversationWindow): void {
     const { rows } = w.acceptedView.current;
     const previous = this.shellScan;
-    if (previous?.reader === w && previous.rows === rows && previous.tick === tick) return;
-    this.shellScan = { reader: w, rows, tick };
+    if (previous?.reader === w && previous.rows === rows) return;
+    this.shellScan = { reader: w, rows };
     if (this.toolStepChoices.peek().size || this.openToolGroups.peek().size)
       this.retainToolState(materializeHistoryPresentation(w.rangeItems()).rows, new Set(w.heldSteps().flatMap(item => (item.executions ?? []).map(step => step.execution_id))));
-    const range = w.renderRange();
-    const handle = this.handle.peek();
-    if (!range || !handle) return;
-    for (let i = range.first; i <= range.last; i++) {
-      if ((w.itemAt(i)?.executions?.length ?? 0) > 0) {
-        void this.refreshShells(handle.threadId);
-        return;
-      }
-    }
   }
 
   /** Expansion choices live no longer than the history they describe. */
@@ -1055,7 +1063,6 @@ export class AppModel {
   }
 
   private cancelThreadReads(): void {
-    this.shellPage.value = { items: this.shellPage.peek().items };
     this.threadReads.cancel();
     this.threadReads = new Cancel();
     const shellRead = this.shellRead;
@@ -1103,7 +1110,7 @@ export class AppModel {
     if (current) this.releaseConversationReader();
     current?.close();
     this.lastThread.value = id;
-    this.shellPage.value = { items: new Map() };
+    this.shells.value = new Map();
     this.panelTab.value = "work";
     this.panelOpener.value = {};
     this.panelOperations.value = new Map();
@@ -1120,29 +1127,32 @@ export class AppModel {
 
   // ---- reads on demand ----
 
-  private async refreshShells(threadId: string): Promise<void> {
-    const handle = this.handle.peek();
-    if (!handle || handle.threadId !== threadId) return;
-    const scope = { handle, epoch: handle.liveEpoch(), tick: handle.historyTick.peek() };
+  private readonly shellDemand = computed(() => {
+    const handle = this.handle.value;
+    const executions = new Map<string, string | undefined>();
+    const reader = this.longReader.value;
+    if (reader) {
+      reader.version.value;
+      for (const item of reader.rangeItems()) for (const step of item.executions ?? [])
+        executions.set(step.execution_id, step.state);
+    }
+    for (const item of handle?.work.value.value?.items ?? [])
+      if (item.kind === "shell" && item.execution_id) executions.set(item.execution_id, item.state);
+    return executions.size ? JSON.stringify([...executions].sort(([a], [b]) => a.localeCompare(b))) : "";
+  });
+
+  private async refreshShells(scope: ShellReadScope, force = false): Promise<void> {
     const previous = this.shellRead;
-    if (sameShellScope(previous?.scope, scope)) return;
+    if (!force && sameShellScope(previous?.scope, scope)) return;
+    previous?.cancel.cancel();
+    if (!scope.executions) { this.shellRead = undefined; return; }
     const attempt = { scope, cancel: new Cancel() };
     this.shellRead = attempt;
-    previous?.cancel.cancel();
-    const out = await this.ops.shellList({ thread_id: threadId, limit: SHELL_LIST_LIMIT }, { cancel: attempt.cancel });
+    const { handle, epoch } = scope;
+    const out = await this.ops.shellList({ thread_id: handle.threadId, limit: SHELL_LIST_LIMIT }, { cancel: attempt.cancel });
     if (!out.ok || this.shellRead !== attempt || attempt.cancel.cancelled || this.handle.peek() !== handle
-        || handle.liveEpoch() !== scope.epoch || handle.historyTick.peek() !== scope.tick) return;
-    const items = new Map(out.value.items.map(s => [s.execution_id, s]));
-    this.shellPage.value = { items, stamp: scope };
-    // Saved output changes only while a shell runs, and once more as it ends.
-    for (const [id, watch] of this.watchedOutputs) {
-      const fact = items.get(id);
-      if (!fact || this.outputReads.has(id)) continue;
-      if (fact.state !== watch.state || statusOfShell(fact.state, fact.exit_code) === "running") {
-        watch.state = fact.state;
-        void this.readOutput(id);
-      }
-    }
+        || handle.liveEpoch() !== epoch || this.connection.peek() !== "connected") return;
+    this.shells.value = new Map(out.value.items.map(s => [s.execution_id, s]));
   }
 
   private writeOutput(id: string, next?: OutputState): void {
@@ -1735,16 +1745,26 @@ export class AppModel {
     this.report("action.stop", await this.ops.runStop(runId));
   }
 
+  canActOnShell(executionId: string): boolean {
+    return this.connection.value === "connected" && this.work.value.running.some(row => row.id === executionId && row.state === "running");
+  }
+
   async backgroundShell(executionId: string): Promise<void> {
-    const threadId = this.handle.peek()?.threadId;
-    if (!threadId || this.shells.peek().get(executionId)?.thread_id !== threadId) return;
-    this.report("action.shellBackground", await this.ops.shellBackground(executionId));
+    await this.mutateShell(executionId, "action.shellBackground", () => this.ops.shellBackground(executionId));
   }
 
   async stopShell(executionId: string): Promise<void> {
-    const threadId = this.handle.peek()?.threadId;
-    if (!threadId || this.shells.peek().get(executionId)?.thread_id !== threadId) return;
-    this.report("action.shellStop", await this.ops.shellStop(executionId));
+    await this.mutateShell(executionId, "action.shellStop", () => this.ops.shellStop(executionId));
+  }
+
+  private async mutateShell(executionId: string, action: "action.shellBackground" | "action.shellStop", mutate: () => Promise<{ ok: true } | { ok: false; error: OpError }>): Promise<void> {
+    const handle = this.handle.peek();
+    if (!handle || !this.canActOnShell(executionId)) return;
+    const epoch = handle.liveEpoch();
+    const out = await mutate();
+    this.report(action, out);
+    if (out.ok && this.handle.peek() === handle && handle.liveEpoch() === epoch && this.connection.peek() === "connected")
+      void this.refreshShells({ handle, epoch, executions: this.shellDemand.peek() }, true);
   }
 
 

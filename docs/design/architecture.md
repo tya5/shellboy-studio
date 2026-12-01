@@ -268,9 +268,12 @@ Views below are data-layer view models; their layout belongs to presentation.
   a copy button. Tool calls render as collapsible rows (collapsed by default
   once settled, expanded while running); body from `shell.get`/`shell.read`.
 - **Live progress**: streamed model text (§3.1) while a Turn runs, then the saved output; Run/Turn state from the open Thread's `status` work rows (one bounded page; a stopping Run row carries `stop_settlement_failure`) and the history reads (`history.window`, `history.read`), with `thread.get` naming the current Run and Turn; no `run.get`/`turn.get`,
-  tool start/finish from `shell.list`, re-read on each `changed` for the open
-  Thread. Elapsed time ticks client-side from saved `started_at`; it is a
-  display tick, not a data poll.
+  current-Run shell membership and action eligibility from the same Work rows.
+  `shell.list` supplies metadata and saved outcomes when accepted Work or visible
+  History execution IDs/states change, or after a successful local shell action.
+  Watched output refresh is independent. An external foreground-only change not
+  reflected in Work/History does not invalidate metadata. Elapsed time ticks
+  client-side from saved `started_at`; it is a display tick, not a data poll.
 - **Composer**: Send uses `message.send` with default delivery; Stop model uses `turn.interrupt` for the current Turn and never stops shells. Stop everything (`run.stop`) is in the Activity panel behind confirmation.
   Held/queued input shows the owner's delivery state from `message.get`.
 
