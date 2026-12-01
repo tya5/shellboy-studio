@@ -1,6 +1,5 @@
 // Chrome's inherited DevTools pipe: fd 3 to Chrome, fd 4 from Chrome.
 import { spawn } from 'node:child_process';
-import { performance } from 'node:perf_hooks';
 import { finished } from 'node:stream/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -17,12 +16,13 @@ export function launchChrome(chromeBin, profile, onEvent = () => {}) {
   const pending = new Map();
   let next = 0;
   let failure;
-  let observeStartupTarget;
+  let startup;
   let tail = '';
   let frame = '';
   const status = () => browser.pid ? (browser.exitCode ?? browser.signalCode ?? 'running') : 'not started';
   const fail = error => {
     failure ??= error;
+    startup?.reject(failure);
     for (const { reject } of pending.values()) reject(failure);
   };
   let signalError;
@@ -60,7 +60,7 @@ export function launchChrome(chromeBin, profile, onEvent = () => {}) {
         frame = frame.slice(end + 1);
         if (response.id !== undefined) pending.get(response.id)?.resolve(response);
         else {
-          observeStartupTarget?.(response);
+          startup?.observe(response);
           onEvent(response);
         }
       }
@@ -69,49 +69,56 @@ export function launchChrome(chromeBin, profile, onEvent = () => {}) {
     } catch (error) { fail(error); }
   });
 
-  async function call(method, params = {}, sessionId, deadline = performance.now() + 5000) {
+  async function request(method, params, sessionId, watchdog) {
     if (failure) throw failure;
-    const remaining = deadline - performance.now();
-    if (remaining <= 0) throw new Error(`${method}: no DevTools response before deadline`);
+    const timedOut = new Error(`${method}: no DevTools response`);
+    if (watchdog.aborted) throw timedOut;
     const id = ++next;
-    const timer = new AbortController();
+    let onTimeout;
     try {
-      const response = await Promise.race([
-        new Promise((resolve, reject) => {
-          pending.set(id, { resolve, reject });
-          input.write(JSON.stringify({ id, method, params, sessionId }) + '\0');
-        }),
-        delay(remaining, null, { ref: false, signal: timer.signal }),
-      ]);
-      if (!response || response.error) throw new Error(`${method}: ${response?.error.message ?? 'no DevTools response'}`);
+      const response = await new Promise((resolve, reject) => {
+        pending.set(id, { resolve, reject });
+        onTimeout = () => reject(timedOut);
+        watchdog.addEventListener('abort', onTimeout, { once: true });
+        input.write(JSON.stringify({ id, method, params, sessionId }) + '\0');
+      });
+      if (response.error) throw new Error(`${method}: ${response.error.message}`);
       return response.result;
     } finally {
-      timer.abort();
+      watchdog.removeEventListener('abort', onTimeout);
       pending.delete(id);
     }
   }
 
-  async function attachStartupPage(deadline) {
-    const timer = new AbortController();
-    const page = new Promise(resolve => {
-      observeStartupTarget = ({ method, params }) => {
-        if (!['Target.targetCreated', 'Target.targetInfoChanged'].includes(method)) return;
-        const { type, url, targetId } = params.targetInfo;
-        if (type === 'page' && url === 'about:blank') resolve(targetId);
+  function call(method, params = {}, sessionId) {
+    return request(method, params, sessionId, AbortSignal.timeout(5000));
+  }
+
+  async function attachStartupPage() {
+    const watchdog = AbortSignal.timeout(15_000);
+    let onTimeout;
+    const page = new Promise((resolve, reject) => {
+      startup = {
+        reject,
+        observe({ method, params }) {
+          if (!['Target.targetCreated', 'Target.targetInfoChanged'].includes(method)) return;
+          const { type, url, targetId } = params.targetInfo;
+          if (type === 'page' && url === 'about:blank') resolve(targetId);
+        },
       };
+      onTimeout = () => reject(new Error('Chrome did not report its startup page'));
+      watchdog.addEventListener('abort', onTimeout, { once: true });
     });
     try {
       // Subscribe before discovery, which also reports already-created targets.
-      const [, targetId] = await Promise.race([
-        Promise.all([call('Target.setDiscoverTargets', { discover: true }, undefined, deadline), page]),
-        delay(Math.max(0, deadline - performance.now()), undefined, { ref: false, signal: timer.signal }).then(() => {
-          throw new Error('Chrome did not report its startup page');
-        }),
+      const [, targetId] = await Promise.all([
+        request('Target.setDiscoverTargets', { discover: true }, undefined, watchdog),
+        page,
       ]);
-      return await call('Target.attachToTarget', { targetId, flatten: true }, undefined, deadline);
+      return await request('Target.attachToTarget', { targetId, flatten: true }, undefined, watchdog);
     } finally {
-      observeStartupTarget = undefined;
-      timer.abort();
+      startup = undefined;
+      watchdog.removeEventListener('abort', onTimeout);
     }
   }
 
