@@ -1,6 +1,7 @@
 use super::*;
 use crate::team_oidc::{Login, tests::*};
-use axum::body::to_bytes;
+use axum::body::{Bytes, to_bytes};
+use futures_util::{StreamExt, stream};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 const HOST: &str = "studio.example.test";
@@ -86,20 +87,21 @@ async fn oidc_front_session(use_resolver: bool) {
     let socket = short.join("backend");
     let backend = tokio::net::UnixListener::bind(&socket).unwrap();
     let hits = Arc::new(AtomicUsize::new(0));
-    let held = Arc::new(Notify::new());
     let backend_hits = hits.clone();
-    let backend_held = held.clone();
     let backend_task = tokio::spawn(async move {
         let app = Router::new().fallback(move |request: Request<Body>| {
-            let (hits, held) = (backend_hits.clone(), backend_held.clone());
+            let hits = backend_hits.clone();
             async move {
                 hits.fetch_add(1, Ordering::Relaxed);
                 assert!(!request.headers().contains_key(header::COOKIE));
-                if request.uri().path() == "/slow" {
-                    held.notify_one();
-                    std::future::pending::<()>().await;
+                if request.uri().path() == "/stream" {
+                    let data = stream::once(async {
+                        Ok::<_, std::convert::Infallible>(Bytes::from_static(b"open"))
+                    })
+                    .chain(stream::pending());
+                    return Body::from_stream(data);
                 }
-                "assigned owner"
+                Body::from("assigned owner")
             }
         });
         axum::serve(backend, app).await.unwrap();
@@ -178,7 +180,7 @@ async fn oidc_front_session(use_resolver: bool) {
         },
         auth: Auth::Oidc(Box::new(OidcFront {
             client,
-            scopes: AsyncMutex::new(BTreeMap::new()),
+            sessions: Mutex::new(BTreeMap::new()),
         })),
         routing,
         cancel: cancel.clone(),
@@ -213,13 +215,15 @@ async fn oidc_front_session(use_resolver: bool) {
         );
     }
 
-    let slow = tokio::spawn(handle(
+    // No upstream setup deadline can close this already established stream.
+    let established = handle(
         State(front.clone()),
-        request(Method::GET, "/slow", &session),
-    ));
-    tokio::time::timeout(LOCAL_SERVICE_DEADLINE, held.notified())
-        .await
-        .expect("backend saw request");
+        request(Method::GET, "/stream", &session),
+    )
+    .await;
+    assert_eq!(established.status(), StatusCode::OK);
+    let mut data = established.into_body().into_data_stream();
+    assert_eq!(data.next().await.unwrap().unwrap(), "open");
     let mut cross_site = request(Method::POST, LOGOUT_PATH, &session);
     cross_site.headers_mut().insert(
         header::ORIGIN,
@@ -239,7 +243,10 @@ async fn oidc_front_session(use_resolver: bool) {
         response_cookie(&response, SESSION_COOKIE),
         format!("{SESSION_COOKIE}=")
     );
-    assert_eq!(slow.await.unwrap().status(), StatusCode::BAD_GATEWAY);
+    let closed = tokio::time::timeout(LOCAL_SERVICE_DEADLINE, data.next())
+        .await
+        .expect("stream closes after sign-out");
+    assert!(closed.is_none_or(|frame| frame.is_err()));
     for (cookie, expected) in [
         (session, StatusCode::UNAUTHORIZED),
         (second_session, StatusCode::OK),

@@ -28,12 +28,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function draw(model: AppModel, prefs: Partial<Prefs> = {}) {
+function draw(model: AppModel, prefs: Partial<Prefs> = {}, teamSession?: DesignContext["teamSession"]) {
   const value = signal<Prefs>({ design: "console", theme: "console", lang: "en", weights: { cached: 0.1, output: 5 }, ...prefs });
   const context: DesignContext = {
     model,
     designs: DESIGNS,
     prefs: value,
+    ...(teamSession ? { teamSession } : {}),
     setPrefs(change) {
       value.value = { ...value.value, ...change };
       model.lang.value = value.value.lang;
@@ -2639,4 +2640,31 @@ it("real HumanInbox reread does not transiently unmount or lose the message draf
     expect(el.querySelector("textarea")).toBe(box); await act(async()=>settle(t,db));
     expect(el.querySelector("textarea")).toBe(box);expect(box.value).toBe("kept draft");
   } finally {model.dispose();}
+});
+
+
+it("only offers team sign-out in the application panel while auth mode confirms OIDC", async () => {
+  const { model } = await fixtureModel({ route: "conversation", threadId: "lead" });
+  const t = model.t.value;
+  const { showAuthMode, teamOidc } = await import("../../../app/auth-mode");
+  const { signOut } = await import("../../../app/team-session");
+  const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ authentication_required: true }) });
+  vi.stubGlobal("fetch", fetcher);
+  await showAuthMode();
+  const page = draw(model, {}, { confirmed: teamOidc, signOut });
+  act(() => page.querySelector<HTMLButtonElement>("[data-settings-toggle]")!.click());
+  const action = () => [...page.querySelectorAll<HTMLButtonElement>("aside button")]
+    .find(button => [t("team.signOut"), t("team.retrySignOut")].includes(button.textContent ?? ""));
+  expect(action()).toBeUndefined();
+  fetcher.mockResolvedValue({ ok: true, json: async () => ({ authentication_required: true, team_oidc: true }) });
+  await act(async () => { await showAuthMode(); });
+  const button = action()!;
+  expect(button.disabled).toBe(false);
+  fetcher.mockResolvedValue({ ok: false, status: 503 });
+  await act(async () => { button.click(); });
+  expect(fetcher).toHaveBeenLastCalledWith("/_team/sign-out", expect.objectContaining({ method: "POST" }));
+  await vi.waitFor(() => expect(action()?.disabled).toBe(false));
+  fetcher.mockResolvedValue({ ok: false, status: 401 });
+  await act(async () => { await showAuthMode(); });
+  expect(action()).toBeUndefined();
 });

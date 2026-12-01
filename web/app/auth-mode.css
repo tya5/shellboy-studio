@@ -2,6 +2,3 @@
 body.studio-no-auth-mode { padding-top: 25px; box-sizing: border-box; }
 
 body.studio-no-auth-mode .app { height: calc(100dvh - 25px); }
-
-body.studio-team-session-mode .app { height: calc(100dvh - 36px); }
-.studio-team-session { display: flex; justify-content: flex-end; align-items: center; height: 36px; padding-inline: var(--space-3); }
