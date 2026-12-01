@@ -158,6 +158,9 @@ jobs:
           cargo +1.99.1 install --target-dir "$GITHUB_WORKSPACE/target" --locked --path "$owner" --root "$RUNNER_TEMP/linux-owner" --target "$RELEASE_TARGET"
           "$RUNNER_TEMP/linux-owner/bin/shellboy" --version > "$RUNNER_TEMP/linux-owner-version.txt"
           python tools/verify-desktop-core.py --owner "$owner" --release --binary-version "$RUNNER_TEMP/linux-owner-version.txt"
+      - name: Install AppImage FUSE runtime for the artifact witness
+        if: matrix.archive == 'AppImage'
+        run: sudo apt-get update && sudo apt-get install -y libfuse2
       - name: Build desktop AppImage
         if: matrix.archive == 'AppImage'
         env:

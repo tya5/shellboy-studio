@@ -1,12 +1,13 @@
 use super::desktop::{OwnerEnvironment, io};
 use std::{
     ffi::OsString,
-    fs::{File, OpenOptions},
+    fs::OpenOptions,
     os::unix::{fs::OpenOptionsExt, process::CommandExt},
     path::{Path, PathBuf},
     process::{Child, Stdio},
+    time::Duration,
 };
-use tokio::process::{Child as TokioChild, Command as Process};
+use tokio::process::Command as Process;
 
 pub(super) fn bundled_core(exe: &Path) -> Result<PathBuf, String> {
     Ok(exe.with_file_name("shellboy"))
@@ -22,13 +23,6 @@ pub(super) fn protect_file(options: &mut OpenOptions, private: bool) {
     options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     if private {
         options.mode(0o600);
-    }
-}
-pub(super) fn check_file(file: &File) -> std::io::Result<()> {
-    if file.metadata()?.is_file() {
-        Ok(())
-    } else {
-        Err(std::io::Error::other("not a regular file"))
     }
 }
 pub(super) fn check_directory(_: &Path) -> std::io::Result<()> {
@@ -62,11 +56,35 @@ pub(super) async fn owner_environment(bin: &Path) -> Result<OwnerEnvironment, St
 }
 
 pub(super) async fn wait_for_payload(child: Child) -> Result<std::process::ExitStatus, String> {
-    let status = tokio::task::spawn_blocking(move || child.wait())
-        .await
-        .map_err(|error| error.to_string())?
-        .map_err(io)?;
+    let status = tokio::task::spawn_blocking(move || {
+        let mut child = child;
+        child.wait()
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(io)?;
     Ok(status)
+}
+
+pub(super) async fn retire_bundle_server(mut child: Child) {
+    if !matches!(child.try_wait(), Ok(Some(_))) {
+        let pid = child.id();
+        let _ = Process::new("/bin/kill")
+            .args(["-TERM", &pid.to_string()])
+            .status()
+            .await;
+        let mut waiter = tokio::task::spawn_blocking(move || child.wait());
+        if tokio::time::timeout(Duration::from_secs(15), &mut waiter)
+            .await
+            .is_err()
+        {
+            let _ = Process::new("/bin/kill")
+                .args(["-KILL", &pid.to_string()])
+                .status()
+                .await;
+        }
+        let _ = waiter.await;
+    }
 }
 
 pub(super) async fn open_browser(url: &str) -> Result<(), String> {
