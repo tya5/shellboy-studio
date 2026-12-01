@@ -418,7 +418,7 @@ export function ConversationStatus({ model }: { model: AppModel }) {
   </> : " "}</div>;
   // Supporting text under the status (Material 3 supporting text): it wraps in full, never ellipsized.
   return <>{line}
-    {settlement ? <div key="conversation-stop-settlement" class="conversation-retry-note muted" data-stop-settlement-failure={settlement.failure} data-stop-settlement-run={settlement.runId}>{t(`run.stopSettlement.${settlement.failure}`, { run: settlement.runId })}</div> : null}
+    {settlement ? <div key="conversation-stop-settlement" class="conversation-stop-note muted" data-stop-settlement-failure={settlement.failure} data-stop-settlement-run={settlement.runId}>{t(`run.stopSettlement.${settlement.failure}`, { run: settlement.runId })}</div> : null}
     <span key="conversation-announcement" class="conversation-announcement" data-conversation-announcement role="status" aria-live="polite" aria-atomic="true">
       {interrupted ? t("core.runInterrupted") : status === "idle" ? statusLabel(t, "idle") : label}
     </span>
@@ -437,27 +437,35 @@ function RunStopConfirmation({ model, target, close }: { model: AppModel; target
   </WorkSheet>;
 }
 
+function RecoveryStop({ model, runId }: { model: AppModel; runId: string }) {
+  const [target, setTarget] = useState<RunStopTarget>();
+  return <>
+    <Button variant="stop" onClick={event => setTarget({ runId, opener: event.currentTarget })}>{model.t.value("action.stop")}</Button>
+    {target ? <RunStopConfirmation model={model} target={target} close={() => setTarget(undefined)} /> : null}
+  </>;
+}
+
 function RecoveryNotice({ model }: { model: AppModel }) {
   const recovery = model.recovery.value;
   const t = model.t.value;
   const note = useId();
-  const [stop, setStop] = useState<RunStopTarget>();
   if (!recovery) return null;
   const connected = model.connection.value === "connected";
   const retry = model.canRetry.value;
   const runId = recovery.runId;
+  const epoch = model.handle.value?.liveEpochSignal.value;
   return <>
     <Notice tone="wait" title={t("status.recovery")} actions={<>
       {retry ? <Button disabled={!connected} aria-describedby={note} onClick={() => void model.retry()}>{t("action.retry")}</Button> : null}
-      {runId ? <Button variant="stop" disabled={!connected} onClick={event => setStop({ runId, opener: event.currentTarget })}>{t("action.stop")}</Button> : null}
+      {runId && connected ? <RecoveryStop key={JSON.stringify([epoch, runId])} model={model} runId={runId} />
+        : runId ? <Button variant="stop" disabled>{t("action.stop")}</Button> : null}
       {recovery.canChangeModel ? <Button variant="ghost" disabled={!connected} onClick={() => model.openModelPicker()}>{t("recovery.changeModel")}</Button> : null}
       {recovery.configuration ? <ConnectionRecovery model={model} /> : null}
     </>}>
       <OwnerDiagnostic t={t} {...recovery} />
-      {retry ? <div id={note} data-retry-note>{t("recovery.body")}</div> : <div>{t(recovery.stopping ? "recovery.retryStopping" : recovery.canChangeModel ? "action.retryNoRun" : "recovery.retryChecking")}</div>}
+      {retry ? <div id={note} data-retry-note>{t("recovery.body")}</div> : <div>{t(recovery.activity === "stopping" ? "recovery.retryStopping" : !recovery.canChangeModel ? "recovery.retryChecking" : !runId ? "action.retryNoRun" : "recovery.retryNotReady")}</div>}
       <div>{t("recovery.continue")}</div>
     </Notice>
-    {stop && connected && stop.runId === runId ? <RunStopConfirmation model={model} target={stop} close={() => setStop(undefined)} /> : null}
   </>;
 }
 

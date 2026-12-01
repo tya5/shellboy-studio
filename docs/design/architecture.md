@@ -274,7 +274,7 @@ Views below are data-layer view models; their layout belongs to presentation.
   Foreground-only changes, local or external, do not invalidate metadata unless
   reflected in accepted Work/History; an action acknowledgment is not saved state. Elapsed time ticks
   client-side from saved `started_at`; it is a display tick, not a data poll.
-- **Composer**: Send uses `message.send` with default delivery. The recovery Notice above the composer shows the accepted recovery state and saved reason, with applicable actions. A new human instruction in recovery wait sets `resume_recovery` on that send; Stop model uses `turn.interrupt` for the current Turn and never stops shells. Stop everything (`run.stop`) is in the Activity panel behind confirmation.
+- **Composer**: Send uses `message.send` with default delivery. The recovery Notice above the composer shows the accepted recovery state and saved reason, with applicable actions. A new human instruction in recovery wait sets `resume_recovery` on that send; Stop model uses `turn.interrupt` for the current Turn and never stops shells. Stop everything (`run.stop`) requires confirmation, whether opened from the Activity panel or through Stop in the recovery Notice.
   Held/queued input shows the owner's delivery state from `message.get`.
 
 ### 4.2 Vocabulary (no text glyphs)

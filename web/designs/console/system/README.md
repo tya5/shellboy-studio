@@ -113,7 +113,7 @@ A group label is clearly a label, not an item: `type-caption`, `muted`, weight 5
 The composer's control row is always one line, in every state and width:
 
 - Start: the model control as a ghost button showing the connection and model in `type-code` and the effort in `type-label` `muted`, then the hint in `type-caption` `muted`.
-- End, in this order: ContextRing (ghost), Stop model (only while the model works), Send (`primary`, always last). Stop everything is a separate confirmed Activity action; shell Stop/Background remain on shell rows.
+- End, in this order: ContextRing (ghost), Stop model (only while the model works), Send (`primary`, always last). Stop everything is a separate confirmed action in Activity and in the recovery Notice; shell Stop/Background remain on shell rows.
 - When space runs out: first the hint truncates, then the model name truncates; at phone width the hint is hidden. Nothing wraps.
 - A long running status goes in a status line above the composer (`type-caption` `muted`, truncated), not in the row.
 - Attachments are removable tokens (bordered, `type-code`, a `size-row-action` remove button with the `composer.removeAttachment` icon) in a row above the text area.
@@ -179,7 +179,7 @@ The shared row-action pattern and its references are recorded in `patterns/row-a
 
 ### Conversation status artwork
 
-The permanent one-line footer in Conversation uses the existing status artwork. Only its description may ellipsize; activity, the lower-bound count when two or more, elapsed time from the actual start, and actions retain their own fields. It is the one place for a recovery reason and Retry (Retry only when `canRetry`); no Notice above the composer repeats them. The status line stays one line and only the reason ellipsizes. When Retry is offered, the warning that a retry may be charged again is supporting text on its own `muted` row under the status line (Material 3 supporting text, https://m3.material.io/components/text-fields/guidelines), in the same gutter, wrapping in full and never ellipsized or hover-only; Retry points to it with `aria-describedby`. Its facts are the open Thread's own: `thread.get` and that Thread's row in the row cache, whether or not a list page holds it.
+The permanent one-line Conversation footer shows the existing status artwork, activity, count, and elapsed time. Only the description may ellipsize. The Notice above the composer owns the saved recovery reason and applicable actions (Retry, Stop, and Change model). The charge warning wraps in the Notice and Retry references it with `aria-describedby`. Retry uses accepted recovery activity and the current Run from `thread.get`, not the merged attention mark or a Work slice. Sending a new instruction explicitly continues recovery.
 
 The `ConversationCharacter` component owns running-only dot motion inside the existing artwork.
 
