@@ -225,16 +225,17 @@ function ThreadUsageDetails({ model, weights }: { model: AppModel; weights: Weig
           const rate = cacheRate(g.conversation, g.unknownPairs, g.cachePairs);
           const mean = meanInput(g);
           const count = t("usage.requests");
+          const requests = formatNumber(g.summaryRequests, model.lang.value);
           const summary = g.summaryRequests || !complete ? <>
             {usageCells(t, model.lang.value, g.summary, !complete).map((value, index) => <div key={index}>{usageColumns(t)[index]!.label}: {value}</div>)}
-            <div>{count}: {complete ? g.summaryRequests : t("usage.minimum", { value: g.summaryRequests })}</div>
-          </> : `${count}: 0`;
+            <div>{count}: {complete ? requests : t("usage.minimum", { value: requests })}</div>
+          </> : `${count}: ${requests}`;
           return { key: g.key, cells: [
             <>{threadRows.has(g.key) ? <a class="nav-link" href={formatRoute({ view: "conversation", threadId: g.key })}>{nameOf(g.key)}</a> : <span class="mono">{nameOf(g.key)}</span>}
               {groupIncomplete(g) ? <div class="muted caption">{t("common.incomplete")}</div> : null}</>,
             ...usageCells(t, model.lang.value, g.conversation, !complete), walk.status === "loading" || effective.value === undefined ? placeholder : effectiveLabel(t, effective.value, effective.lowerBound || !complete), !complete || rate.value === undefined ? placeholder : <>{percent(rate.value)}{rate.excluded ? <div class="muted caption">{excludedNote(t, rate.excluded)}</div> : null}</>, summary,
             mean !== undefined ? formatTokens(Math.round(mean)) : t("analytics.noValue"),
-            g.inputMax !== undefined ? formatTokens(g.inputMax) : t("analytics.noValue"), g.compactions,
+            g.inputMax !== undefined ? formatTokens(g.inputMax) : t("analytics.noValue"), formatNumber(g.compactions, model.lang.value),
             <><Button variant="ghost" aria-pressed={selected === g.key} aria-label={`${t("usage.showModels")}: ${nameOf(g.key)}`} onClick={() => select(selected === g.key ? undefined : g.key)}>{t("usage.showModels")}</Button>
               {compactionLink(model, g.key)}</>,
           ] };
@@ -354,15 +355,15 @@ function Coverage({ language, t, walk, source }: { language: string; t: Translat
   const c = walk.coverage;
 
   const exclusions = [
-    c.excludedTime > 0 && t("analytics.excludedStarts", { n: c.excludedTime }),
-    c.unknownTimeCompactions > 0 && t("analytics.excludedSummaryStarts", { n: c.unknownTimeCompactions }),
-    c.malformedCompactions > 0 && t("analytics.excludedMalformed", { n: c.malformedCompactions }),
+    c.excludedTime > 0 && t("analytics.excludedStarts", { n: formatNumber(c.excludedTime, language) }),
+    c.unknownTimeCompactions > 0 && t("analytics.excludedSummaryStarts", { n: formatNumber(c.unknownTimeCompactions, language) }),
+    c.malformedCompactions > 0 && t("analytics.excludedMalformed", { n: formatNumber(c.malformedCompactions, language) }),
   ].filter(Boolean).join(" ");
 
   return (
     <Disclosure class="muted caption">
       <summary>{t("analytics.details")}</summary>
-      {walk.status === "done" ? <div>{walk.suffix ? `${t("analytics.suffixCoverage")} ` : ""}{t("analytics.covered", { windows: c.windows, ms: formatDuration(c.elapsedMs), requests: formatNumber(c.matchedAttempts, language), compactions: formatNumber(c.matchedCompactions, language) })}{" "}
+      {walk.status === "done" ? <div>{walk.suffix ? `${t("analytics.suffixCoverage")} ` : ""}{t("analytics.covered", { windows: formatNumber(c.windows, language), ms: formatDuration(c.elapsedMs), requests: formatNumber(c.matchedAttempts, language), compactions: formatNumber(c.matchedCompactions, language) })}{" "}
       {c.scopeIncomplete ? t("usage.unfinished") : null}{" "}
       {exclusions}
       </div> : null}

@@ -50,6 +50,24 @@ try {
     await waitFor(`!document.querySelector('[role=menu]') && document.querySelector('.side')?.matches(':modal') && document.querySelector('button[aria-label="${openerName}"]')===document.activeElement`);
   };
 
+  await command('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  await command('Page.navigate', { url: `http://127.0.0.1:${appPort}/designs/console/test/browser/integration-fixture.html?view=sidebar&lang=ja#/conversation/lead` });
+  const chip = `document.querySelector('#thread-sidebar a[href="#/conversation/parent"]')?.closest('[data-thread-row]')?.querySelector('button[aria-expanded]')`;
+  await waitFor(`!!(${chip})?.getClientRects().length`);
+  const { result: { objectId } } = await command('Runtime.evaluate', { expression: chip });
+  const { nodes } = await command('Accessibility.getPartialAXTree', { objectId, fetchRelatives: false });
+  const name = nodes.find(node => node.role?.value === 'button')?.name?.value;
+  const counts = await evaluate(`Array.from((${chip}).querySelectorAll('[data-icon-label]'), label => label.textContent)`);
+  if (!name || !counts.length || counts.some(count => !count || !name.includes(count))) throw new Error('Descendant button does not name the counts it displays');
+  const visibleExplanation = `Array.from(document.querySelectorAll(':popover-open')).some(tip => tip.innerText === ${JSON.stringify(name)} && tip.checkVisibility())`;
+  if (await evaluate(visibleExplanation)) throw new Error('Descendant explanation starts open');
+  const point = await evaluate(`(() => { const r = (${chip}).getBoundingClientRect(); return { x: r.x+r.width/2, y: r.y+r.height/2 }; })()`);
+  await command('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+  await waitFor(visibleExplanation);
+  await command('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
+  await waitFor(`!(${visibleExplanation})`);
+  console.log('Descendant chip explanation opens on hover and dismisses with Escape');
+
   await command('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await command('Page.navigate', { url: `http://127.0.0.1:${appPort}/designs/console/test/browser/integration-fixture.html?view=sidebar&theme=light#/conversation/lead` });
   await waitFor("!!document.querySelector('.app .shell') && !!document.querySelector('.side')");

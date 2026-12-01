@@ -348,13 +348,15 @@ export function App({ context }: { context: DesignContext }) {
                     const id = r.summary.thread_id;
                     const expanded = openParents.includes(r.key);
                     const unread = model.sidebarUnread(r.summary);
+                    const number = (value: number) => formatNumber(value, model.lang.value);
+                    const counts = r.descendants ? { n: number(r.descendants), awaiting: number(r.awaiting), running: number(r.running) } : undefined;
                     hiddenBelow = r.childCount && !expanded ? r.depth : undefined;
                     return <ThreadItem key={r.key} sidebar treePosition={positions[index]} unread={unread} beforeLink={threadSelection.checkbox(id, r.summary.title, r.summary.archived_at !== undefined)} linkId={sidebarLinkId(r.key)}
                       href={formatRoute({ view: "conversation", threadId: id })} title={r.summary.title}
                       status={r.status} statusLabel={r.status ? statusLabel(t, r.status) : ""}
                       depth={r.depth} current={id === sidebarSelected} pending={r.pending} pendingExact={r.pendingExact} age={clockAge(sidebarClock, r.summary.updated_at)}
-                      childrenFold={r.descendants ? { count: r.descendants, awaiting: r.awaiting, running: r.running, open: expanded,
-                        label: t("sidebar.children", { n: formatNumber(r.descendants, model.lang.value), awaiting: formatNumber(r.awaiting, model.lang.value), running: formatNumber(r.running, model.lang.value) }),
+                      childrenFold={counts ? { count: counts.n, awaiting: r.awaiting ? counts.awaiting : undefined, running: r.running ? counts.running : undefined, open: expanded,
+                        label: t("sidebar.children", counts),
                         awaitingLabel: t("sidebar.needsYou"), runningLabel: statusLabel(t, "running"),
                         onToggle: value => {
                           if (!value) { setFold("sidebarOpenParents", r.key, false); return; }

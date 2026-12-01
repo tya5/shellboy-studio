@@ -26,4 +26,5 @@ has no hit area, and the title and menu keep their own targets.
 Icon-and-count pairs use [Icon alignment](../Icon/README.md).
 
 Use the shared Tooltip (#255) to explain the same descendant and subset counts
-as the accessible name. [APG Tooltip](https://www.w3.org/WAI/ARIA/apg/patterns/tooltip/).
+as the accessible name. The caller formats the displayed counts in the app
+language and omits zero status subsets from the chip. [APG Tooltip](https://www.w3.org/WAI/ARIA/apg/patterns/tooltip/).

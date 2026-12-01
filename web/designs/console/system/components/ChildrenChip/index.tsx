@@ -3,7 +3,7 @@ import { Icon } from "../Icon";
 import { Tooltip } from "../Tooltip";
 import { StatusMark } from "../StatusMark";
 
-export interface ChildrenChipProps { label: string; awaitingLabel: string; runningLabel: string; count: number; awaiting: number; running: number; open: boolean; onToggle?: (open: boolean) => void; }
+export interface ChildrenChipProps { label: string; awaitingLabel: string; runningLabel: string; count: string; awaiting: string | undefined; running: string | undefined; open: boolean; onToggle?: (open: boolean) => void; }
 export function ChildrenChip(p: ChildrenChipProps) {
   const parts = <><Icon role="thread.children" size="small" /><span data-icon-label="">{p.count}</span>
     {p.awaiting ? <><StatusMark status="awaiting" label={p.awaitingLabel} word={false} /><span data-icon-label="">{p.awaiting}</span></> : null}
