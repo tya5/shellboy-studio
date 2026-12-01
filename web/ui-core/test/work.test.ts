@@ -43,9 +43,12 @@ describe("bounded conversation work", () => {
   it("keeps the last status observation when the saved conversation arrives first", async () => {
     const { model, t, db } = await fixtureModel();
     db.bodies.m = "Delivered message";
-    db.work.lead = [{ kind: "message", id: "m", message_id: "m", thread_id: "lead", state: "held" }];
+    db.work.lead = [
+      { kind: "message", id: "m", message_id: "m", thread_id: "lead", state: "held" },
+      { kind: "message", id: "other", message_id: "other", thread_id: "lead", state: "accepted" },
+    ];
     t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false }); await settle(t, db);
-    expect(model.work.value.pending.map((r) => r.id)).toEqual(["m"]);
+    expect(model.work.value.pending.map((r) => r.id)).toEqual(["m", "other"]);
     db.work.lead = [];
     db.history.lead!.push({ node_id: "m", kind: "user", excerpt: "Delivered message", execution_count: 0 });
     t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false }); await flush();
@@ -56,7 +59,7 @@ describe("bounded conversation work", () => {
     }
     await flush();
     expect(model.conversation.value.some((row) => row.type === "message" && row.text === "Delivered message")).toBe(true);
-    expect(model.work.value.pending.map((r) => r.id)).toEqual(["m"]);
+    expect(model.work.value.pending.map((r) => r.id)).toEqual(["other"]);
     await model.runPanelOperation("m", { kind: "cancel", target: "pending" });
     expect(t.calls("message.cancel")).toHaveLength(0);
     await settle(t, db); expect(model.work.value.pending).toEqual([]); model.dispose();
