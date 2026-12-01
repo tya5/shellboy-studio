@@ -121,7 +121,7 @@ fn status_run_item_carries_stop_settlement_failure() {
 fn directional_exact_flags_distinguish_exact_counts_and_lower_bounds() {
     let mut value = json!({"thread_id":"t","title":"synthetic","cwd":"/","state":"idle","activity":"idle",
         "latest_run_stop_reason":null,"updated_at":"2026-01-01T00:00:00Z","excerpt":"",
-        "awaiting_named_count":16,"awaiting_replies":16,"awaiting_thread_count":3,"excerpt_complete":true,
+        "awaiting_named_count":16,"awaiting_replies":16,"awaiting_thread_count":3,"excerpt_complete":true,"has_children":false,
         "awaiting_named_count_exact":true,"awaiting_replies_count_exact":true,"awaiting_thread_count_exact":true});
     let exact: ThreadSummary = serde_json::from_value(value.clone()).unwrap();
     assert!(exact.awaiting_named_count_exact);
