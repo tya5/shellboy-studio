@@ -131,6 +131,40 @@ describe("Activity status publication", () => {
     handle.close(); data.stop();
   });
 
+  it("retires a disqualified label observation when the owner session closes", async () => {
+    const { t, data, db } = await setup();
+    db.work.lead = [
+      { kind: "message", id: "held", message_id: "held", thread_id: "lead", state: "held" },
+      { kind: "message", id: "next", message_id: "next", thread_id: "lead", state: "accepted" },
+    ];
+    db.bodies.held = "Held excerpt";
+    db.bodies.next = "Next excerpt";
+    const handle = mustOpen(data.openThread("lead", nextOrdinal()));
+    await settle(t, db);
+    handle.setWorkActive(true);
+    await flush();
+    const status = t.calls("status").filter(call => (call.args as { thread_id?: string }).thread_id === "lead").at(-1)!;
+    replyOk(t, db, status);
+    await flush();
+    const heldRead = historyRead(t, "held")!;
+    const nextRead = historyRead(t, "next")!;
+    expect(heldRead).toBeDefined();
+    expect(nextRead).toBeDefined();
+    replyOk(t, db, heldRead);
+    await flush();
+    expect(handle.workBodies.value.get("held")).toBeUndefined();
+    const pinnedWithRead = data.retainedBudget.usage.peek().pinned;
+
+    t.drop();
+    expect(handle.workBodies.value.has("held")).toBe(false);
+    expect(data.retainedBudget.usage.peek().pinned).toBeLessThan(pinnedWithRead);
+
+    replyOk(t, db, nextRead);
+    await flush();
+    expect(handle.workBodies.value.has("held")).toBe(false);
+    handle.close(); data.stop();
+  });
+
   it("settles the displayed Work cut after a hinted refresh is refused", async () => {
     const { t, data, db } = await setup();
     db.work.lead = [{ kind: "message", id: "old", message_id: "old", thread_id: "lead", state: "held" }];

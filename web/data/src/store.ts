@@ -95,8 +95,6 @@ export interface ThreadHandle extends Handle {
   readonly detail: ReadonlySignal<Resource<ThreadDetails>>;
   readonly work: ReadonlySignal<Resource<Page<WorkItem>>>;
   readonly workBodies: ReadonlySignal<ReadonlyMap<string, string>>;
-  pause(): void;
-  resume(): void;
   setWorkActive(active: boolean): void;
   readonly definitions: Readonly<Record<DefinitionKind, ReadonlySignal<Resource<ReadonlyMap<string, ShellDefinition>>>>>;
   observeDefinitions(): () => void;
@@ -729,6 +727,7 @@ export class ShellboyData {
           this.startupStage.value = null;
           this.coreManagement.value = false;
           this.ownerSig.value = { state: "unknown" };
+          for (const entry of this.entries.values()) this.retireWorkLabels(entry);
           this.markAllStale();
           this.discardAllPreviews("connection_closed");
         });
@@ -867,6 +866,7 @@ export class ShellboyData {
     }
     this.ownerSig.value = owner;
     if (owner.state === "unreachable") {
+      for (const entry of this.entries.values()) this.retireWorkLabels(entry);
       this.markAllStale();
       this.discardAllPreviews("owner_unreachable");
     }
@@ -1367,7 +1367,10 @@ export class ShellboyData {
       });
       return [id, out.ok && out.value.kind === "user" ? out.value.text : undefined] as const;
     }));
-    if (!current()) return;
+    if (!current()) {
+      if (entry.workLabel.peek() === observation) this.retireWorkLabels(entry);
+      return;
+    }
     const labels = new Map<string, string>();
     for (const [id, text] of bodies) if (text !== undefined) labels.set(id, text);
     observation.settle(labels);
