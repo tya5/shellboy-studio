@@ -41,7 +41,59 @@ pub(super) const OWNER_START_TIMEOUT: Duration = Duration::from_secs(15);
 
 enum ServerOwnership {
     Reused,
-    Started(std::process::Child),
+    Started {
+        child: tokio::process::Child,
+        retirement: Retirement,
+    },
+}
+
+pub(super) struct Retirement {
+    pub(super) cancel: CancellationToken,
+    #[cfg(target_os = "linux")]
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Retirement {
+    pub(super) fn register() -> Result<Self, String> {
+        let cancel = CancellationToken::new();
+        #[cfg(target_os = "linux")]
+        let task = {
+            let mut terminate =
+                tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+                    .map_err(io)?;
+            let mut interrupt =
+                tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())
+                    .map_err(io)?;
+            let signal_cancel = cancel.clone();
+            tokio::spawn(async move {
+                tokio::select! {
+                    _ = terminate.recv() => {},
+                    _ = interrupt.recv() => {},
+                }
+                signal_cancel.cancel();
+            })
+        };
+        Ok(Self {
+            cancel,
+            #[cfg(target_os = "linux")]
+            task,
+        })
+    }
+
+    pub(super) async fn cancelled(&self) {
+        self.cancel.cancelled().await;
+    }
+
+    pub(super) fn stop(&self) {
+        #[cfg(target_os = "linux")]
+        self.task.abort();
+    }
+}
+
+impl Drop for Retirement {
+    fn drop(&mut self) {
+        self.stop();
+    }
 }
 
 struct ServerHandoff {
@@ -797,8 +849,8 @@ pub async fn open_or_start(
                     ),
                 ));
             }
-            let mut command = std::process::Command::new(exe);
-            platform::detach(&mut command);
+            let mut command = Process::new(exe);
+            platform::detach(command.as_std_mut());
             command
                 .args(paths.server_args())
                 .stdin(Stdio::null())
@@ -825,7 +877,7 @@ pub async fn open_or_start(
 async fn open_or_start_with<F: std::future::Future<Output = Result<(), String>>>(
     dir: &Path,
     data_dir: &Path,
-    spawn: impl FnOnce() -> Result<Option<std::process::Child>, super::startup_report::Failure>,
+    spawn: impl FnOnce() -> Result<Option<tokio::process::Child>, super::startup_report::Failure>,
     open: impl FnOnce(String) -> F,
 ) -> Result<ServerHandoff, super::startup_report::Failure> {
     use super::startup_report::{Cause, Failure};
@@ -875,7 +927,15 @@ async fn open_or_start_with<F: std::future::Future<Output = Result<(), String>>>
     };
     // Spawn is the last fallible setup operation; ownership then stays in this handoff result.
     let mut ownership = if can_start {
-        spawn()?.map_or(ServerOwnership::Reused, ServerOwnership::Started)
+        let retirement =
+            Retirement::register().map_err(|error| Failure::new(Cause::Server, error))?;
+        match spawn()? {
+            Some(child) => ServerOwnership::Started { child, retirement },
+            None => {
+                retirement.stop();
+                ServerOwnership::Reused
+            }
+        }
     } else {
         ServerOwnership::Reused
     };
@@ -899,21 +959,28 @@ async fn open_or_start_with<F: std::future::Future<Output = Result<(), String>>>
                     Ok(auth) => auth,
                     Err(error) => break Err(Failure::new(Cause::Verification, error)),
                 };
-                let opened = open(format!("http://{}/#token={}", marker.address, auth.token())).await;
+                let opened = open(format!("http://{}/#token={}", marker.address, auth.token()));
+                let opened = match &ownership {
+                    ServerOwnership::Started { retirement, .. } => tokio::select! {
+                        result = opened => result,
+                        _ = retirement.cancelled() => break Err(Failure::new(Cause::Server, "Studio launcher was asked to retire")),
+                    },
+                    ServerOwnership::Reused => opened.await,
+                };
                 break opened.map_err(|error| Failure::new(
                     Cause::Browser,
                     format!("The operating system did not open Studio in the default browser: {error}"),
                 ));
             }
-            if let ServerOwnership::Started(child) = &mut ownership {
-                match child.try_wait() {
-                    Ok(Some(status)) => break Err(Failure::new(
-                        Cause::from_child_exit(status.code()),
-                        format!("Studio server stopped ({status}). See studio.log."),
-                    )),
-                    Ok(None) => {}
-                    Err(error) => break Err(Failure::new(Cause::Server, io(error))),
-                }
+            if let ServerOwnership::Started { child, .. } = &mut ownership
+                && let Some(status) = child
+                    .try_wait()
+                    .map_err(|error| Failure::new(Cause::Server, io(error)))?
+            {
+                break Err(Failure::new(
+                    Cause::from_child_exit(status.code()),
+                    format!("Studio server stopped ({status}). See studio.log."),
+                ));
             }
             if tokio::time::Instant::now() >= deadline {
                 break Err(Failure::new(
@@ -921,7 +988,13 @@ async fn open_or_start_with<F: std::future::Future<Output = Result<(), String>>>
                     "No verified Studio response before the startup deadline.",
                 ));
             }
-            tokio::time::sleep(Duration::from_millis(100)).await;
+            match &ownership {
+                ServerOwnership::Started { retirement, .. } => tokio::select! {
+                    _ = tokio::time::sleep(Duration::from_millis(100)) => {},
+                    _ = retirement.cancelled() => break Err(Failure::new(Cause::Server, "Studio launcher was asked to retire")),
+                },
+                ServerOwnership::Reused => tokio::time::sleep(Duration::from_millis(100)).await,
+            }
         }
     }.await;
     drop(_guard);
@@ -929,50 +1002,42 @@ async fn open_or_start_with<F: std::future::Future<Output = Result<(), String>>>
 }
 
 async fn finish_handoff(handoff: ServerHandoff) -> Result<(), super::startup_report::Failure> {
-    match handoff.result {
-        Err(failure) => {
+    let ServerHandoff { ownership, result } = handoff;
+    match ownership {
+        ServerOwnership::Reused => result,
+        ServerOwnership::Started { child, retirement } => {
             #[cfg(target_os = "linux")]
-            if let ServerOwnership::Started(child) = handoff.ownership {
-                let child = tokio::process::Child::from_std(child)
-                    .expect("bundle child has an active Tokio runtime");
-                if let Err(error) = platform::retire_bundle_server(child).await {
-                    return Err(super::startup_report::Failure::new(
-                        failure.cause,
+            {
+                use super::startup_report::{Cause, Failure};
+                let outcome = platform::wait_for_payload(child, retirement, result.is_err())
+                    .await
+                    .map_err(|detail| Failure::new(Cause::Server, detail));
+                match (result, outcome) {
+                    (Err(original), Err(cleanup)) => Err(Failure::new(
+                        original.cause,
                         format!(
-                            "{}; bundle-server retirement failed: {error}",
-                            failure.detail
+                            "{}; bundle-server retirement failed: {}",
+                            original.detail, cleanup.detail
                         ),
-                    ));
-                }
-            }
-            Err(failure)
-        }
-        Ok(()) => match handoff.ownership {
-            ServerOwnership::Reused => Ok(()),
-            ServerOwnership::Started(child) => {
-                #[cfg(target_os = "linux")]
-                {
-                    match platform::wait_for_payload(child).await? {
-                        platform::PayloadOutcome::Exited(status) if status.success() => {}
-                        platform::PayloadOutcome::Exited(_) => {
-                            return Err(super::startup_report::Failure::new(
-                                super::startup_report::Cause::Server,
-                                "Studio bundle server exited unsuccessfully",
-                            ));
-                        }
-                        platform::PayloadOutcome::Retired => {
-                            return Err(super::startup_report::Failure::new(
-                                super::startup_report::Cause::Server,
-                                "Studio bundle server retired at the launcher's request",
-                            ));
-                        }
+                    )),
+                    (Err(original), Ok(_)) => Err(original),
+                    (Ok(()), Err(cleanup)) => Err(cleanup),
+                    (Ok(()), platform::PayloadOutcome::Exited(status)) if status.success() => {
+                        Ok(())
                     }
+                    (Ok(()), platform::PayloadOutcome::Exited(_)) => Err(Failure::new(
+                        Cause::Server,
+                        "Studio bundle server exited unsuccessfully",
+                    )),
+                    (Ok(()), platform::PayloadOutcome::Retired) => Ok(()),
                 }
-                #[cfg(not(target_os = "linux"))]
-                drop(child);
-                Ok(())
             }
-        },
+            #[cfg(not(target_os = "linux"))]
+            {
+                drop((child, retirement));
+                result
+            }
+        }
     }
 }
 
