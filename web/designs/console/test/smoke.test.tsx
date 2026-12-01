@@ -793,7 +793,10 @@ describe("Awaiting you", () => {
     expect(text(el)).toContain("No pending requests");
     expect(el.querySelector(".count")).toBeNull();
     expect(text(el)).toContain("Other activity");
-    expect(text(el).split("Other activity").at(-1)).toContain("No activity");
+    const empty = el.querySelector(".qlist > .empty-state-root")!;
+    const other = el.querySelector(".qlist > .other")!;
+    expect(empty.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(el.querySelector(".qlist section h2")).toBeNull();
   });
   it("renders synthetic legacy 17+ without fabricating an oldest age", async () => {
     const pending = fixturePendingAdapter([{ id: "legacy", threadId: "lead", question: "Synthetic legacy question", askedAt: undefined }]);
@@ -1321,7 +1324,9 @@ describe("Analytics", () => {
   it("keeps Overview weights behind the native Adjust weights disclosure", async () => {
     const { model, el } = await open("overview");
     try {
-      const disclosure = el.querySelector<HTMLDetailsElement>(".subview-main details");
+      const disclosure = [...el.querySelectorAll<HTMLDetailsElement>(".subview-main details")]
+        .find(node => node.querySelector("summary")?.textContent === model.t.value("weights.adjust"));
+      expect(disclosure).toBeDefined();
       expect(disclosure?.querySelector("summary")?.textContent).toBe(model.t.value("weights.adjust"));
       expect(disclosure?.open).toBe(false);
       expect(disclosure?.querySelector("input")).toBeNull();
@@ -1940,8 +1945,8 @@ describe("Apps", () => {
     const el = draw(model);
     await act(async () => { model.applyRoute({ view: "apps" }); await settle(t, db); });
     for (const name of ["one", "two"]) {
-      const link = el.querySelector(`a[href="#/apps/${name}"]`);
-      expect(link?.textContent).toBe(model.t.value("apps.open"));
+      const link = el.querySelector<HTMLAnchorElement>(`.app-card h2 a[href="#/apps/${name}"]`);
+      expect(link?.textContent).toBe(name === "one" ? "First board" : "Second board");
     }
     expect(text(el)).toContain("Live owner");
     expect(text(el)).toContain("Second board");
