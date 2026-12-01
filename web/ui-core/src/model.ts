@@ -523,7 +523,6 @@ export class AppModel {
     this.work = computed(() => {
       const publication = this.longReader.value?.acceptedView.current;
       const savedMessageIds = new Set((publication?.displayPlan?.entries ?? [])
-        .filter(entry => entry.item.source.classificationCase === "human")
         .flatMap(entry => entry.item.source.nodeId ? [entry.item.source.nodeId] : []));
       return workRegions(this.handle.value?.work.value.value, this.details.value?.run_id, this.shells.value, savedMessageIds);
     });

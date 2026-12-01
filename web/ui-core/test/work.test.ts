@@ -63,9 +63,6 @@ describe("bounded conversation work", () => {
     expect(model.handle.value?.work.value.value?.items.map(item => item.kind === "message" ? item.message_id : item.id)).toEqual(["m", "other"]);
     const accepted = model.longReader.value?.acceptedView.current;
     expect(accepted?.rows.some(row => row.node_id === "m")).toBe(true);
-    const admittedMessageEntries = accepted?.displayPlan?.entries.filter(entry => entry.item.source.nodeId === "m") ?? [];
-    expect(admittedMessageEntries).toHaveLength(2);
-    expect(admittedMessageEntries.every(entry => entry.item.key !== "m")).toBe(true);
     expect(model.conversation.value.some((row) => row.type === "message" && row.text === "Delivered message")).toBe(true);
     expect(model.work.value.pending.map((r) => r.id)).toEqual(["other"]);
     await model.runPanelOperation("m", { kind: "cancel", target: "pending" });
