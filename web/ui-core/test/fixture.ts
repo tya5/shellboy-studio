@@ -73,6 +73,9 @@ export const fixturePendingAdapter = (items: PendingItem[] = fixturePending): Pe
   const answers: [string, string][] = [];
   return {
     items: signal(items),
+    loaded: signal(true),
+    complete: signal(true),
+    hasMore: signal(false),
     answers,
     answer: async (id, text) => {
       answers.push([id, text]);

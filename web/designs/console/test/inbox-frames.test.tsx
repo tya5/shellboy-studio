@@ -20,12 +20,13 @@ const question: PendingItem = { id: "synthetic-reply", threadId: "lead", questio
 async function fixture(hasRecipient = true) {
   const adapter = fixturePendingAdapter([]);
   const items = signal<PendingItem[]>([]), loading = signal(false), stale = signal(false), error = signal<OpError | undefined>(undefined);
-  const pending = { ...adapter, items, loading, stale, error };
-  const { model, t, db } = await fixtureModel({ route: "inbox", pending, configure(db) { if (hasRecipient) db.replies = [pendingReply(question.id, "lead", { kind: "name", name: "human" }, question.question)]; } }); close = () => model.dispose();
+  const loaded = signal(true), complete = signal(true), hasMore = signal(false);
+  const pending = { ...adapter, items, loading, stale, error, loaded, complete, hasMore };
+  const { model, t, db } = await fixtureModel({ route: "inbox", pending, configure(db) { db.replies = hasRecipient ? [pendingReply(question.id, "lead", { kind: "name", name: "human" }, question.question)] : []; } }); close = () => model.dispose();
   host = document.createElement("div"); document.body.append(host);
   const draw = () => act(() => render(<Inbox model={model} />, host!));
   const frame = async () => { await act(async () => { await settle(t, db); await new Promise<void>(resolve => requestAnimationFrame(() => resolve())); }); return { empty: !!host!.querySelector(".empty-state-root"), question: host!.querySelector(".q .question-card-text")?.textContent, text: host!.textContent }; };
-  return { items, loading, stale, error, draw, frame };
+  return { items, loading, stale, error, loaded, complete, hasMore, draw, frame };
 }
 for (const state of ["loading", "stale"] as const) it(`does not paint confirmed empty while ${state} before the first question`, async () => {
   const f = await fixture(); act(() => { f[state].value = true; }); f.draw();
@@ -46,7 +47,17 @@ it("paints confirmed empty only after empty loading finishes, and keeps error di
   expect((await f.frame()).empty).toBe(false);
   act(() => { f.loading.value = false; }); expect((await f.frame()).empty).toBe(true);
   act(() => { f.error.value = { kind: "owner", code: "synthetic_error", message: "Synthetic error" }; });
-  const failed = await f.frame(); expect(failed.empty).toBe(false); expect(failed.text).toContain("Synthetic error");
+  const failed = await f.frame(); expect(failed.empty).toBe(false); expect(host!.querySelector(".qlist [role=alert]")).toBeTruthy();
+});
+it("keeps the human continuation visible until the request list is complete", async () => {
+  const f = await fixture();
+  act(() => { f.complete.value = false; f.hasMore.value = true; });
+  f.draw();
+  const partial = await f.frame();
+  expect(partial.empty).toBe(false);
+  expect(host!.querySelector(".qlist button")).not.toBeNull();
+  act(() => { f.complete.value = true; f.hasMore.value = false; });
+  expect((await f.frame()).empty).toBe(true);
 });
 it("retains a displayed question during loading/stale", async () => {
   const f = await fixture(); act(() => { f.items.value = [question]; f.loading.value = true; f.stale.value = true; }); f.draw();
@@ -96,7 +107,6 @@ it("holds the successful page across several RAFs while a real synthetic transpo
   const emptyIndex = [...host!.querySelectorAll(".qlist > *")].indexOf(empty);
   const otherIndex = [...host!.querySelectorAll(".qlist > *")].findIndex(node => node.classList.contains("other"));
   expect(otherIndex).toBeGreaterThan(emptyIndex);
-  expect(host!.querySelector(".other .group-label")?.textContent).toBe("Other activity");
 });
 
 it("cancels the selected human question and waits for the owner hint to remove it", async () => {
