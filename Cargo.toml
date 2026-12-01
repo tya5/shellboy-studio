@@ -42,8 +42,8 @@ next-tags = ["next-shellboy"]
 next-cwds = ["next-tags"]
 
 [dependencies]
-# Studio #251 candidate from Core main (IPC 74). Verify the released tag and exact pair before landing.
-shellboy = { git = "https://github.com/tya5/shellboy", rev = "3c1be247cf7f67280af5e1683ea3f7fc9fe789d0" }
+# Core v0.21.0 (IPC 78), pinned to the published tag's commit.
+shellboy = { git = "https://github.com/tya5/shellboy", rev = "cce22ebab2570ffea226d33fcfbb7a0232dc7331" }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "signal", "process", "fs", "io-util"] }
 tokio-util = { version = "=0.7.20", features = ["rt", "io"] }
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio", "ws", "json"] }
