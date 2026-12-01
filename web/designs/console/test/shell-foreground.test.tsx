@@ -60,16 +60,15 @@ it("labels running shells from the typed foreground fact and puts shell actions 
     const background = items.find(item => item.textContent?.trim() === "Move to background");
     expect(background).toBeDefined();
     expect(items.find(item => item.textContent?.trim() === "Stop this shell")).toBeDefined();
-    const read = f.db.answer.bind(f.db);
-    f.db.answer = call => {
-      if (call.command === "shell.background") {
-        f.db.shells.lead = f.db.shells.lead!.map(shell => shell.execution_id === "exec-fg" ? { ...shell, foreground: false } : shell);
-        return { ok: true, result: { execution_id: "exec-fg", requested: true } };
-      }
-      return read(call);
-    };
     await act(async () => { background!.click(); await settle(f.t, f.db); });
     expect(f.t.calls("shell.background").at(-1)?.args).toEqual({ execution_id: "exec-fg" });
+    expect(mark("exec-fg")).toBe("Foreground");
+    f.db.shells.lead = f.db.shells.lead!.map(shell => shell.execution_id === "exec-fg" ? { ...shell, foreground: false } : shell);
+    const changed = () => f.t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
+    await act(async () => { changed(); await settle(f.t, f.db); });
+    expect(mark("exec-fg")).toBe("Foreground");
+    f.db.work.lead!.push(work("exec-new"));
+    await act(async () => { changed(); await settle(f.t, f.db); });
     expect(mark("exec-fg")).toBe("Background");
   } finally { f.model.dispose(); f.data.stop(); }
 });
