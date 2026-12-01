@@ -4,7 +4,7 @@
 
 ## English
 
-Studio v0.7.2 pairs with Core v0.20.0 (IPC 71).
+Core v0.20.0 (IPC 71) is the current Studio main baseline and the proposed pairing for v0.7.2. Publishing requires user approval and verification of the final release cut.
 
 ### Changes since v0.7.1
 
@@ -14,11 +14,11 @@ Studio v0.7.2 pairs with Core v0.20.0 (IPC 71).
 - **Desktop guide setup follows the selected Core owner (#227).** The current owner's guide registration attempt finishes before desktop readiness is reported, even if the attempt reports a warning. If the owner changes before a pending write is sent, Studio does not send that write to the replacement owner.
 
 - **Core management keeps work visible during refresh (#245).** Owner hints trigger a refresh without clearing the last accepted rows. **Stop Core** sends immediately; **Restart owner** still asks for confirmation when work is running.
-- **The sidebar and Branches share accepted Thread facts (#247).** The sidebar derives active membership from accepted Thread summaries. Conversation marks and Branches share family information, while the graph waits for matching History before showing the new paths.
+- **The sidebar uses accepted Thread summaries for its Active section (#247).** Those summaries determine which Threads appear in Active.
 - **Team mode supports OIDC sign-in (#246).** OIDC is a sign-in alternative to trusted-proxy identity and works with the existing forward-auth resolver for owner assignment.
-- **Received requests show their reply state in Conversation (#244).** A request shows whether it is awaiting a reply, replied to, or withdrawn. Replied requests link to the reply when Studio has the reply state. With Core v0.20.0, an already-answered cross-Thread request may show no reply state when the conversation first opens. Full coverage requires a released Core containing [Core #522](https://github.com/tya5/shellboy/issues/522) and verification on that exact Studio/Core pair.
+- **Received requests show their reply state in Conversation (#244).** A request shows whether it is awaiting a reply, replied to, or withdrawn. Replied requests link to the reply when Studio has the reply state. With Core v0.20.0, a received request may show no reply state when the conversation first opens if its saved reply is in a different Thread from the request. Full coverage requires a released Core containing [Core #522](https://github.com/tya5/shellboy/issues/522) and verification on that exact Studio/Core pair.
 
-- **Branches keeps deep links and expansion in sync with the current family (#250).** Show is disabled while an expansion is being prepared, rather than silently dropping another request.
+- **Branches keeps deep links and expansion in sync with the current family (#250).** The graph waits for matching History before showing new paths. Show stays disabled while the graph view is being prepared.
 - **The recovery bar explains what to do even when Retry is unavailable (#252).** It shows the saved reason and applicable controls above the composer, including Stop and the option to change the Thread’s model. It explains when Retry is unavailable and that a new message continues the Thread.
 - **Sidebar, Analytics, and pane controls are easier to read and use (#255).** Sidebar band labels and localized dates and counts are more consistent, resize handles are easier to see, and scrolling the Work sheet does not scroll the layer beneath it.
 - **Copy a message or a code block in Conversation (#256).** Message Copy copies the saved Markdown source; code-block Copy copies only its contents.
@@ -34,7 +34,7 @@ Studio v0.7.2 pairs with Core v0.20.0 (IPC 71).
 
 ### Upgrade
 
-Quit Studio and shut down Core before upgrading. Back up the entire Core data directory and any configuration stored outside it. If you start Core separately, use Core v0.20.0. Core may migrate data on startup; there is no automatic downgrade.
+Quit Studio and shut down Core before upgrading. Back up the entire Core data directory and any configuration stored outside it. If you start Core separately, use the version specified in the final, approved release notes. Core may migrate data on startup; there is no automatic downgrade.
 
 ### Verification
 
@@ -42,7 +42,7 @@ See the corresponding Issues for focused verification and [acceptance validation
 
 ## 日本語
 
-Studio v0.7.2 は Core v0.20.0（IPC 71）と組み合わせます。
+現在の Studio main は Core v0.20.0（IPC 71）を基準としており、v0.7.2 でもこの組み合わせを予定しています。公開には、最終リリース候補の検証とユーザーの承認が必要です。
 
 ### v0.7.1 からの変更
 
@@ -52,11 +52,11 @@ Studio v0.7.2 は Core v0.20.0（IPC 71）と組み合わせます。
 - **デスクトップ版のガイド設定は、選択中の Core オーナーに対して行います（#227）。** 現在のオーナーへのガイド登録処理が終わってから、デスクトップ版の準備完了を通知します。登録処理が警告を返した場合も同様です。書き込みの送信前にオーナーが切り替わった場合、その書き込みを切り替え先には送りません。
 
 - **Core の管理画面は更新中も作業一覧を表示します（#245）。** オーナーからの通知で更新し、直前に受理した一覧は消しません。**Core を停止** はすぐに停止を要求します。作業が実行中の場合、**オーナーを再起動** では引き続き確認します。
-- **サイドバーと Branches は、受理した Thread 情報を共有します（#247）。** サイドバーは Thread の要約からアクティブな Thread を判断します。会話内の分岐マークと Branches は同じ分岐関係を参照し、グラフには対応する History が取得できてから新しい経路を表示します。
+- **サイドバーの Active 欄は、受理した Thread の要約に従います（#247）。** どの Thread を Active 欄に表示するかは、その要約に基づいて決まります。
 - **チームモードで OIDC サインインを使えます（#246）。** 信頼済みプロキシによる認証の代わりに OIDC でサインインできます。オーナーの割り当てには既存の Forward Auth リゾルバーを引き続き使えます。
-- **会話で受け取った依頼の返信状態を表示します（#244）。** 返信待ち、返信済み、取り下げ済みの状態を表示し、返信済みと確認できた依頼からは返信に移動できます。Core v0.20.0 では、別の Thread から届いた返信済みの依頼について、会話を最初に開いたときに返信状態が出ない場合があります。すべての場合に対応するには、[Core #522](https://github.com/tya5/shellboy/issues/522) を含む Core のリリースと、その Studio・Core の組み合わせでの検証が必要です。
+- **会話で受け取った依頼の返信状態を表示します（#244）。** 返信待ち、返信済み、取り下げ済みの状態を表示し、返信済みと確認できた依頼からは返信に移動できます。Core v0.20.0 では、受け取った依頼とは別の Thread に返信が保存されていると、会話を最初に開いたときに返信状態が表示されない場合があります。すべての場合に対応するには、[Core #522](https://github.com/tya5/shellboy/issues/522) を含む Core のリリースと、その Studio・Core の組み合わせでの検証が必要です。
 
-- **Branches のディープリンクと表示範囲の拡張が、現在の分岐関係に従います（#250）。** 拡張の準備中は表示ボタンを無効にし、追加の操作が黙って無視されることを防ぎます。
+- **Branches のディープリンクと表示範囲の拡張が、現在の分岐関係に従います（#250）。** グラフに新しい経路を表示するのは、対応する History を取得してからです。グラフの表示を準備している間は、表示ボタンを無効にします。
 - **再試行できないときも、復旧バーで次にできることがわかります（#252）。** 入力欄の上に保存済みの理由と、停止や Thread のモデル変更など、その場で使える操作を表示します。再試行できない場合はその旨を示し、新しいメッセージで Thread を続けられることも案内します。
 - **サイドバーや Analytics の表示とペイン操作を改善しました（#255）。** サイドバーの区分ラベルと日付・件数の言語別表記を揃え、サイズ変更ハンドルを見やすくしました。Work シートをスクロールしても背後はスクロールしません。
 - **会話のメッセージやコードブロックをコピーできます（#256）。** メッセージは保存済みの Markdown 原文を、コードブロックはその内容だけをコピーします。
@@ -72,7 +72,7 @@ Studio v0.7.2 は Core v0.20.0（IPC 71）と組み合わせます。
 
 ### 更新時
 
-更新前に Studio と Core を終了し、Core のデータディレクトリ全体と、その外にある設定ファイルをバックアップしてください。Core を別に起動する場合は、Core v0.20.0を使ってください。Core は起動時にデータを移行する場合があり、自動では元に戻せません。
+更新前に Studio と Core を終了し、Core のデータディレクトリ全体と、その外にある設定ファイルをバックアップしてください。Core を別に起動する場合は、承認済みの最終リリースノートで指定されたバージョンを使ってください。Core は起動時にデータを移行する場合があり、自動では元に戻せません。
 
 ### 検証
 
