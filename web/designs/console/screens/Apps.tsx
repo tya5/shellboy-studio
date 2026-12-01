@@ -149,7 +149,6 @@ export function AppsHost({ context }: { context: DesignContext }) {
         label={t("apps.tabs")}
         allLabel={t("apps.all")}
         allHref={formatRoute({ view: "apps" })}
-        allCurrent={showing && current === undefined}
         addLabel={t("apps.openNamed")}
         nameLabel={t("apps.nameLabel")}
         openLabel={t("apps.open")}

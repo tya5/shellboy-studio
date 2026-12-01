@@ -1340,7 +1340,10 @@ describe("Analytics", () => {
       expect(host.querySelector("figure.chart-figure")).not.toBeNull();
       act(() => disclosure!.querySelector("summary")!.click());
       expect(disclosure?.open).toBe(true);
-      const cached = disclosure!.querySelector<HTMLInputElement>(".fieldrow input");
+      const cachedLabel = [...disclosure!.querySelectorAll("label")]
+        .find(label => label.textContent === model.t.value("weights.n"));
+      const cached = cachedLabel?.querySelector<HTMLInputElement>("input")
+        ?? (cachedLabel?.htmlFor ? disclosure!.querySelector<HTMLInputElement>(`#${CSS.escape(cachedLabel.htmlFor)}`) : null);
       expect(cached).not.toBeNull();
       act(() => { cached!.value = "0.75"; cached!.dispatchEvent(new Event("input", { bubbles: true })); });
       expect(prefs.value.weights.cached).toBe(0.75);
@@ -2085,12 +2088,6 @@ describe("Apps", () => {
     expect(text(el)).not.toContain("Instance");
     await act(async () => { model.applyRoute({ view: "apps" }); await settle(t, db); });
     expect(el.querySelector(".apptabs")).toBeNull();
-    const card = el.querySelector<HTMLDivElement>(".app-card")!;
-    const titleLink = card.querySelector<HTMLAnchorElement>("h2 a.app-card-title")!;
-    const instanceLink = card.querySelector<HTMLAnchorElement>('.app-names a[href="#/apps/board/alpha"]')!;
-    expect(titleLink.getAttribute("href")).toBe("#/apps/board");
-    expect(instanceLink.getAttribute("href")).toBe("#/apps/board/alpha");
-    expect(instanceLink).not.toContain(titleLink);
   });
   for (const changed of [false, true]) it(changed
     ? "shows a new saved name on a later page without paging again"

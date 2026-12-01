@@ -5,6 +5,6 @@
 - **Why:** A stretched title link makes the card surface navigable without nested links or a card click handler.
 - **Source:** [Studio Apps design](../../../../../../docs/design/apps.md); [Bootstrap 5.3 Stretched link](https://getbootstrap.com/docs/5.3/helpers/stretched-link/); [Inclusive Components: Cards](https://inclusive-components.design/cards/)
 
-The app title is the one primary native link. Its stretched pseudo-element covers the card; named-instance links remain sibling anchors layered above it and independently focusable. The folder name is shown only when it differs from the title ignoring case. Bound Thread context remains visible.
+Keep the title heading and its primary native link before the sibling instance links in DOM order. The app title is the one primary native link. Its stretched pseudo-element covers the card; named-instance links remain sibling anchors layered above it and independently focusable. The folder name is shown only when it differs from the title ignoring case. Bound Thread context remains visible.
 
 Styles: style.css in this directory

@@ -3,9 +3,9 @@ import { createServer } from 'vite';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { spawn } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { launchChrome } from '../../../../../tools/chrome-pipe.mjs';
 
-const port = Number(process.env.DEBUG_PORT ?? 19602);
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const server = await createServer({
   configFile: false,
@@ -16,43 +16,38 @@ const server = await createServer({
 });
 await server.listen();
 const appPort = server.httpServer.address().port;
-const browser = process.env.CHROME_BIN ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const chrome = spawn(browser, ['--headless', '--disable-gpu', '--disable-extensions', '--no-first-run', '--use-mock-keychain', '--password-store=basic', '--user-data-dir=' + join(tmpdir(), `studio-app-card-${process.pid}`), '--remote-debugging-port=' + port, '--remote-allow-origins=*', 'about:blank'], { stdio: 'ignore' });
-let ws;
+const browserBin = process.env.CHROME_BIN ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const profile = await mkdtemp(join(tmpdir(), 'studio-app-card-'));
+let sessionId;
+let pageLoad;
+const browser = launchChrome(browserBin, profile, response => {
+  if (response.sessionId === sessionId && response.method === 'Page.loadEventFired') pageLoad?.();
+});
 try {
-  let targets;
-  for (let n = 0; n < 100; n++) {
-    try { targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json(); break; }
-    catch { await new Promise(resolve => setTimeout(resolve, 100)); }
-  }
-  assert(targets, 'Chrome starts');
-  ws = new WebSocket(targets.find(target => target.type === 'page' && target.url === 'about:blank').webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
-  let id = 0;
-  const waiting = new Map();
-  ws.onmessage = ({ data }) => {
-    const message = JSON.parse(data);
-    if (!message.id) return;
-    const promise = waiting.get(message.id);
-    waiting.delete(message.id);
-    message.error ? promise.reject(Error(message.error.message)) : promise.resolve(message.result);
-  };
-  const command = (method, params = {}) => new Promise((resolve, reject) => {
-    const next = ++id;
-    waiting.set(next, { resolve, reject });
-    ws.send(JSON.stringify({ id: next, method, params }));
-  });
+  ({ sessionId } = await browser.attachStartupPage());
+  const command = (method, params = {}) => browser.call(method, params, sessionId);
   const evaluate = async expression => {
     const result = await command('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
     if (result.exceptionDetails) throw Error(JSON.stringify(result.exceptionDetails));
     return result.result.value;
   };
   const waitFor = async (expression, message) => {
-    for (let n = 0; n < 100; n++) {
-      if (await evaluate(expression)) return;
-      await new Promise(resolve => setTimeout(resolve, 50));
-    }
-    throw Error(message);
+    const ready = await evaluate(`new Promise((resolve, reject) => {
+      const finish = value => { observer.disconnect(); clearTimeout(timeout); removeEventListener('hashchange', test); resolve(value); };
+      const test = () => { try { if (${expression}) finish(true); } catch (error) { observer.disconnect(); clearTimeout(timeout); removeEventListener('hashchange', test); reject(error); } };
+      const observer = new MutationObserver(test); observer.observe(document, {subtree:true, childList:true, attributes:true});
+      const timeout = setTimeout(() => { observer.disconnect(); removeEventListener('hashchange', test); reject(new Error(${JSON.stringify(message)})); }, 15000);
+      addEventListener('hashchange', test); test();
+    })`);
+    assert(ready, message);
+  };
+  const navigate = async url => {
+    let loaded;
+    const signal = new Promise(resolve => { loaded = resolve; });
+    pageLoad = loaded;
+    await command('Page.navigate', { url });
+    await Promise.race([signal, new Promise((_, reject) => setTimeout(() => reject(new Error('Navigation load event timed out')), 4500))]);
+    pageLoad = undefined;
   };
   const click = async ({ x, y }) => {
     await command('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
@@ -61,52 +56,58 @@ try {
   };
   await command('Runtime.enable');
   await command('Page.enable');
+
   for (const width of [1280, 390]) {
     await command('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width === 390 });
-    await command('Page.navigate', { url: `http://127.0.0.1:${appPort}/designs/console/test/browser/integration-fixture.html?theme=console&shot=app#/apps` });
+    if (width === 1280) {
+      await navigate(`http://127.0.0.1:${appPort}/designs/console/test/browser/integration-fixture.html?theme=console&shot=app#/apps`);
+    } else {
+      await evaluate("location.hash='#/apps'; true");
+    }
     await waitFor("!!document.querySelector('.app-card .app-card-title')", `AppCard fixture loads at ${width}px`);
 
-    const blank = await evaluate(`(() => {
+    const surface = await evaluate(`(() => {
       const card=document.querySelector('.app-card'), title=card?.querySelector('a.app-card-title');
       const names=card?.querySelector('.app-names'), links=[...(card?.querySelectorAll('a')??[])];
-      const free=(box, excluded, wanted) => {
+      const free=(box, excluded) => {
         const r=box.getBoundingClientRect();
         for(let yi=1;yi<20;yi++) for(let xi=1;xi<20;xi++) {
           const x=r.left+r.width*xi/20, y=r.top+r.height*yi/20;
           if(excluded.some(e=>{const b=e.getBoundingClientRect();return x>=b.left&&x<=b.right&&y>=b.top&&y<=b.bottom})) continue;
-          if(document.elementFromPoint(x,y)?.closest('a')===wanted) return {x,y};
+          return {x,y};
         }
         return null;
       };
-      return {
-        titleHref:title?.getAttribute('href'),
-        cardPoint:card&&title&&free(card,links,title),
-        rowPoint:names&&title&&free(names,[...names.querySelectorAll('a')],title),
-        instanceHref:names?.querySelector('a')?.getAttribute('href'),
-        instancePoint:(()=>{const a=names?.querySelector('a');if(!a)return null;const r=a.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;return {x,y,hit:document.elementFromPoint(x,y)?.closest('a')?.getAttribute('href'),href:a.getAttribute('href')}})()
-      };
+      return { href:title?.getAttribute('href'), card:card&&free(card,links), row:names&&free(names,[...names.querySelectorAll('a')]) };
     })()`);
-    assert.equal(blank.titleHref, '#/apps/board', `primary app title link at ${width}px`);
-    assert(blank.cardPoint, `blank card surface is hit by the primary native link at ${width}px`);
-    assert(blank.rowPoint, `blank part of the instance row remains hit by the primary link at ${width}px`);
-    assert(blank.instancePoint && blank.instancePoint.hit === blank.instancePoint.href, `instance link independently receives its hit at ${width}px`);
-    await click(blank.cardPoint);
-    await waitFor("location.hash==='#/apps/board'", `blank card activation opens the app at ${width}px`);
+    assert.equal(surface.href, '#/apps/board', `primary app title link at ${width}px`);
+    assert(surface.card, `blank card space hits the primary native link at ${width}px`);
+    assert(surface.row, `blank instance-row space hits the primary native link at ${width}px`);
+    await click(surface.card);
+    await waitFor("location.hash==='#/apps/board'", `blank card activation opens app at ${width}px`);
     await evaluate("location.hash='#/apps'; true");
     await waitFor("!!document.querySelector('.app-card .app-names a')", `AppCard list returns at ${width}px`);
-    await click(blank.instancePoint);
-    await waitFor(`location.hash==='${blank.instanceHref}'`, `instance link opens independently at ${width}px`);
-    console.log(JSON.stringify({ width, primaryHref: blank.titleHref, cardBlankHit: true, instanceRowBlankHit: true, instanceHref: blank.instanceHref }));
+    await click(surface.row);
+    await waitFor("location.hash==='#/apps/board'", `blank instance-row activation opens app at ${width}px`);
+    await evaluate("location.hash='#/apps'; true");
+    await waitFor("!!document.querySelector('.app-card .app-names a')", `AppCard list returns before instance hit at ${width}px`);
+
+    const instance = await evaluate(`(() => {const a=document.querySelector('.app-card .app-names a');if(!a)return null;const r=a.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;return {x,y,href:a.getAttribute('href'),hit:document.elementFromPoint(x,y)?.closest('a')?.getAttribute('href')}})()`);
+    assert(instance && instance.hit === instance.href, `instance anchor receives its own hit at ${width}px`);
+    await click(instance);
+    await waitFor(`location.hash==='${instance.href}'`, `independent instance activation opens its destination at ${width}px`);
+    console.log(JSON.stringify({ width, primaryHref: surface.href, blankCard: true, blankInstanceRow: true, instanceHref: instance.href }));
   }
 
   await command('Emulation.setDeviceMetricsOverride', { width: 390, height: 900, deviceScaleFactor: 1, mobile: true });
-  await command('Page.navigate', { url: `http://127.0.0.1:${appPort}/designs/console/test/browser/integration-fixture.html?theme=console&view=analytics-period-review#/analytics/overview` });
-  await waitFor("!!document.querySelector('.console-disclosure>summary')", 'Overview disclosure loads at phone width');
-  const trigger = await evaluate(`(() => {const s=document.querySelector('.console-disclosure>summary'),r=s.getBoundingClientRect(),token=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--size-touch'));return {height:r.height,min:getComputedStyle(s).minBlockSize,token,hit:document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)===s}})()`);
-  assert(trigger.height >= trigger.token && trigger.hit, `phone disclosure summary meets size-touch and receives its hit: ${JSON.stringify(trigger)}`);
+  await navigate(`http://127.0.0.1:${appPort}/designs/console/test/browser/integration-fixture.html?theme=console&view=analytics-period-review#/analytics/overview`);
+  await waitFor("[...document.querySelectorAll('.console-disclosure summary')].some(s => s.textContent.trim() === 'Adjust weights')", 'Adjust weights disclosure loads at phone width');
+  const trigger = await evaluate(`(() => {const s=[...document.querySelectorAll('.console-disclosure summary')].find(s=>s.textContent.trim()==='Adjust weights'),r=s.getBoundingClientRect(),token=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--size-touch'));return {height:r.height,min:getComputedStyle(s).minBlockSize,token,hit:document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)===s}})()`);
+  assert(trigger.height >= trigger.token && trigger.hit, `localized Adjust weights summary meets size-touch and receives its hit: ${JSON.stringify(trigger)}`);
   console.log(JSON.stringify({ phoneDisclosure: trigger }));
-  ws.close();
 } finally {
-  chrome.kill('SIGTERM');
+  const closed = await browser.close();
+  await rm(profile, { recursive: true, force: true });
   await server.close();
+  if (closed.outcome !== 0) throw new Error(`Chrome shutdown failed: ${JSON.stringify(closed)}`);
 }

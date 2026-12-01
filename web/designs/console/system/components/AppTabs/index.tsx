@@ -4,11 +4,11 @@ import { Button, IconButton } from "../Button";
 type Tab = { key: string; title: string; href: string; current: boolean; alert?: boolean; closeLabel: string; onClose: () => void; onOpenNamed: (name: string) => void };
 
 /** The list entrance stays fixed while the open tabs scroll. */
-export function AppTabs({ label, allLabel, allHref, allCurrent, tabs, addLabel, nameLabel, openLabel, validName }: { label: string; allLabel: string; allHref: string; allCurrent: boolean; tabs: Tab[]; addLabel: string; nameLabel: string; openLabel: string; validName: (value: string) => boolean }) {
+export function AppTabs({ label, allLabel, allHref, tabs, addLabel, nameLabel, openLabel, validName }: { label: string; allLabel: string; allHref: string; tabs: Tab[]; addLabel: string; nameLabel: string; openLabel: string; validName: (value: string) => boolean }) {
   const [editing, setEditing] = useState<string | undefined>();
   const [value, setValue] = useState("");
   return <nav class="apptabs" aria-label={label}>
-    <a class="apptabs-all" href={allHref} aria-current={allCurrent ? "page" : undefined}>{allLabel}</a>
+    <a class="apptabs-all" href={allHref}>{allLabel}</a>
     <div class="apptabs-scroll">
       {tabs.map((t) => <div key={t.key} class="apptab-group">
         <div class="apptab" aria-current={t.current ? "page" : undefined}>

@@ -18,7 +18,6 @@ export function Inbox({ model }: { model: AppModel }) {
   const counts = model.counts.value;
   const inbox = useMemo(() => new NamedInbox(model.data), [model]);
   useEffect(() => inbox.observe(), [inbox]);
-  inbox.groupMembership.value;
   const directory = inbox.names.state.value;
   const human = directory.items.find(row => row.name === "human");
   const groups = directory.items.filter(row => row.name !== "human").map(row => {
@@ -57,15 +56,12 @@ export function Inbox({ model }: { model: AppModel }) {
     return <QuestionItem key={p.id} title={title} age={clockAge(model.now, p.askedAt)} question={p.question} current={p.id === current?.id} onClick={() => setPicked(p.id)} />;
   };
   const others = STATUS_KEYS.filter((k) => k !== "awaiting" && (counts[k] ?? 0) > 0);
-  const completePage = (state: { loaded?: boolean; complete?: boolean; cursor?: string; error?: unknown; loading?: boolean; loadingMore?: boolean; refreshing?: boolean } | undefined) =>
-    state?.loaded === true && state.complete === true && state.cursor === undefined && !state.error && !state.loading && !state.loadingMore && !state.refreshing;
-  const groupsLoaded = groups.every(({ state }) => completePage(state));
-  const pendingComplete = model.pending.loaded?.value === true && model.pending.complete?.value === true
-    && !model.pending.hasMore?.value && !model.pending.error?.value && !model.pending.loading?.value
-    && !model.pending.loadingMore?.value && !model.pending.stale?.value;
+  const directoryComplete = inbox.names.complete.value;
+  const groupsComplete = groups.every(({ page }) => page?.complete.value === true);
+  const pendingComplete = model.pending.settled?.value === true && model.pending.complete?.value === true;
   const humanEmpty = pendingComplete && items.length === 0;
   const showHumanSection = items.length > 0 || !pendingComplete;
-  const showEmpty = humanEmpty && held.length === 0 && completePage(directory) && groupsLoaded && groups.every(group => group.items.length === 0);
+  const showEmpty = humanEmpty && held.length === 0 && directoryComplete && groupsComplete && groups.every(group => group.items.length === 0);
   return (
     <div class="inbox">
       <PageHeader title={t("view.inbox")} />
@@ -73,7 +69,7 @@ export function Inbox({ model }: { model: AppModel }) {
         {showEmpty ? <EmptyState role="empty.inbox" title={t("inbox.emptyTitle")} body={t("inbox.emptyBody")} /> : null}
         {!directory.loaded && directory.loading ? <p class="muted caption" role="status">{t("inbox.loadingRecipients")}</p> : null}
         {directory.error ? <p role="alert">{t(directory.loaded ? "inbox.refreshFailed" : "inbox.recipientsFailed")}</p> : null}
-        {showHumanSection ? <Section title={t("inbox.recipientYou")} count={formatCount(human?.pending ?? { count: items.length, exact: true })}>
+        {showHumanSection ? <Section title={t("inbox.recipientYou")} count={human ? formatCount(human.pending) : undefined}>
           {visible.filter(p => p.recipient === "human").map(renderRow)}
           {model.pending.loading?.value && !model.pending.loaded?.value && !model.pending.error?.value ? <p class="muted caption" role="status">{t("inbox.loadingQuestions")}</p> : null}
 

@@ -73,5 +73,5 @@ export class NamedInbox {
     if (changed) this.groupMembership.value++;
   }
 
-  group(name: string): PageRun<PendingReply> | undefined { return this.groups.get(name); }
+  group(name: string): PageRun<PendingReply> | undefined { this.groupMembership.value; return this.groups.get(name); }
 }
