@@ -30,7 +30,6 @@ socket.on('message', data => {
   if (!reportedState && frame.t === 'launcher_state' &&
       (frame.state.phase === 'running' || ['failed', 'exited', 'stopped'].includes(frame.state.phase))) {
     reportedState = true;
-    clearTimeout(watchdog);
     console.log(JSON.stringify(frame.state));
   }
 });
