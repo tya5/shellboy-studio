@@ -103,7 +103,7 @@ Expand the parent’s disclosure in the Thread sidebar to see children in the cu
 
 ### Copy a message, code, or output
 
-On a saved message, use **Copy** for its body. If the message is abbreviated, choose **Show the full message** first and use **Copy** when the body loads. Use the code block’s own Copy control for just the code, or Copy on an expanded tool step for that output. Line wrapping does not change the copied text.
+Use **Copy message** when it appears on a saved message to copy its complete body. If **Show the full message** is offered, open it first, even if the visible parts are not abbreviated. If Studio cannot obtain the complete body, **Copy message** is not available. Use the code block’s own Copy control for just the code, or Copy on an expanded tool step for that output. Line wrapping does not change the copied text.
 
 ### Conversation side panel
 
@@ -176,11 +176,11 @@ Open the global **Analytics** screen and choose a **Period**. Under **By Thread*
 
 ## Find a setting
 
-Open global **Settings** and search by setting name. **General** and **Connections** cover Core defaults and model services. Use **Summary**, **Indexing**, or **Storage & capacity** for their respective Core settings and limits. **Appearance** changes this browser’s display; **Studio** contains app preferences such as startup, retained data, and phone pairing. **Core** manages the owner lifecycle. For just one conversation, open **Thread settings** from its header instead.
+Open global **Settings** and search by setting name. **General** and **Connections** cover Core defaults and model services. Use **Summary**, **Indexing**, or **Storage & capacity** for their respective Core settings and limits. **Appearance** changes this browser’s display; **Studio** contains app preferences such as startup, retained data, and phone pairing. **Core** manages the owner lifecycle. For just one conversation, choose **Open settings** in its header instead.
 
 ### Change the Guide preference
 
-Under **Settings > Guide registration**, use **Enable guide registration** or **Disable guide registration** to control whether Studio registers its guide pointer with the owner’s common instruction files. Check the status there: when applied live, it affects new turns, not the one already running. If a restart is required, use **Settings > Core** when work can safely stop. If the pointer is not registered, **Guide your agent** supplies a line you can copy into that folder’s `AGENTS.md`; Studio does not edit the file.
+Open **Settings > Guide registration**. If the owner supports guide registration, use **Enable guide registration** or **Disable guide registration** to control whether Studio registers its guide pointer with the owner’s common instruction files. Check the status there: when applied live, it affects new turns, not the one already running. If a restart is required, use **Settings > Core** when work can safely stop. If the owner does not support registration or the pointer is not registered, use the line shown under **Guide your agent** in that folder’s `AGENTS.md`; Studio does not edit the file.
 
 ## Studio retained data
 
@@ -229,7 +229,7 @@ Keep default authentication for normal use. Explicit `--no-auth` is for disposab
 
 ## Apps, guides, and troubleshooting
 
-**Apps** lists `shellboy-app:` artifacts. Use **All apps** for apps across live, non-archived Threads, or select a Thread to see its apps. The owner-wide list shows each app’s Thread title when available. You can still open apps and continue through the list without a title. Use **Show more apps** to continue through Core's newest-first pages. A Thread registers a web app built in a folder with `shellboy artifact add --uri shellboy-app:./FOLDER`. The same app opens from the Thread's Possessions, and an HTML file registered as an artifact opens there as one static page without the app API. Review an app before using it: its Thread may also have started a background service for it, which runs as a program on the owner's machine. `shellboy-studio guide user` and `shellboy-studio guide agent` print the bundled guides without starting the bridge. Startup rewrites `$SHELLBOY_DATA_DIR/studio/agent-guide.md`; the app API guide is in the `studio` docs source and is also served at `/_shellboy/guide.md`. If values go missing after an update, the app may use the earlier layout; ask its Thread to follow “Moving an app made for an earlier layout.”
+**Apps** lists `shellboy-app:` artifacts. Use **All apps** for apps across the current Core owner, including archived Threads, or select a Thread to see just its apps. The owner-wide list shows each app’s Thread title when available. You can still open apps and continue through the list without a title. Use **Show more apps** to continue through Core’s pages in newest creation order. A Thread registers a web app built in a folder with `shellboy artifact add --uri shellboy-app:./FOLDER`. The same app opens from the Thread's Possessions, and an HTML file registered as an artifact opens there as one static page without the app API. Review an app before using it: its Thread may also have started a background service for it, which runs as a program on the owner's machine. `shellboy-studio guide user` and `shellboy-studio guide agent` print the bundled guides without starting the bridge. Startup rewrites `$SHELLBOY_DATA_DIR/studio/agent-guide.md`; the app API guide is in the `studio` docs source and is also served at `/_shellboy/guide.md`. If values go missing after an update, the app may use the earlier layout; ask its Thread to follow “Moving an app made for an earlier layout.”
 
 Use **New app** or choose a template to start a request. Review the prompt and working folder before sending. The app appears after the Thread builds and registers it.
 
@@ -325,7 +325,7 @@ Zed でローカルプロジェクトを開き、外部エージェントとし�
 
 #### メッセージ、コード、出力をコピーする
 
-保存済みメッセージの **コピー** は本文をコピーします。省略表示の場合は **メッセージ全体を表示** を選び、本文が読み込まれてからコピーします。コードだけをコピーするにはコードブロックのコピー、出力だけをコピーするには展開したツールステップのコピーを使います。行の折り返しを変えてもコピー内容は変わりません。
+保存済みメッセージに **メッセージをコピー** が表示されていれば、本文全体をコピーできます。**メッセージ全体を表示** がある場合は、見えている部分が省略されていなくても先に開きます。本文全体を取得できない場合は **メッセージをコピー** は使えません。コードだけをコピーするにはコードブロックのコピー、出力だけをコピーするには展開したツールステップのコピーを使います。行の折り返しを変えてもコピー内容は変わりません。
 
 #### 右パネル
 
@@ -400,11 +400,11 @@ Tab または Shift+Tab で行メニューから出ると、その行の外の�
 
 ### 設定項目を探す
 
-全体の **設定** を開き、項目名で検索します。**一般** と **接続** では Core の既定値やモデルサービスを設定します。**要約**、**索引**、**保存と容量**では、対応する Core の設定や上限を確認できます。**外観** はこのブラウザの表示、**Studio** は起動・保持データ・スマホとのペアリング、**Core** はオーナーの起動や停止を管理します。会話ごとの設定は、その会話のヘッダーから **スレッド設定** を開きます。
+全体の **設定** を開き、項目名で検索します。**一般** と **接続** では Core の既定値やモデルサービスを設定します。**要約**、**索引**、**保存と容量**では、対応する Core の設定や上限を確認できます。**外観** はこのブラウザの表示、**Studio** は起動・保持データ・スマホとのペアリング、**Core** はオーナーの起動や停止を管理します。会話ごとの設定は、その会話のヘッダーで **設定を開く** を選びます。
 
 #### ガイドの登録を切り替える
 
-**設定 > ガイドの登録** で **ガイドの登録を有効にする** または **ガイドの登録を無効にする** を選び、オーナーの共通の指示ファイルに Studio ガイドへの案内を登録するかどうかを切り替えます。適用状態は同じ画面で確認できます。稼働中のオーナーに適用された場合も、対象は新しい Turn です。再起動が必要なら、作業を安全に止められるときに **設定 > Core** を使います。未登録の場合は **エージェントへの案内** の一行を対象フォルダの `AGENTS.md` に貼り付けられます。Studio はそのファイルを編集しません。
+**設定 > ガイドの登録** を開きます。オーナーがガイドの登録に対応している場合は、**ガイドの登録を有効にする** または **ガイドの登録を無効にする** を選び、オーナーの共通の指示ファイルに Studio ガイドへの案内を登録するかどうかを切り替えます。適用状態は同じ画面で確認できます。稼働中のオーナーに適用された場合も、対象は新しい Turn です。再起動が必要なら、作業を安全に止められるときに **設定 > Core** を使います。オーナーが登録に対応していない場合や未登録の場合は、**エージェントへの案内** の一行を対象フォルダの `AGENTS.md` に貼り付けられます。Studio はそのファイルを編集しません。
 
 ### Studio の保持データ
 
@@ -444,7 +444,7 @@ Studio はループバックのまま、別の端末から届くプライベー�
 
 ### アプリ、ガイド、トラブル対応
 
-**アプリ** は `shellboy-app:` 成果物の一覧です。**すべてのアプリ** ではアーカイブされていない全スレッドのアプリを、スレッドを選ぶとそのスレッドのアプリを確認できます。全体の一覧では取得できる場合に所有スレッド名も表示します。スレッド名がなくても、アプリを開いたり一覧の続きを表示したりできます。**さらにアプリを表示** で Core の新しい順のページを続けて読み込めます。スレッドがフォルダに作り、`shellboy artifact add --uri shellboy-app:./FOLDER` で登録した Web アプリです。同じアプリはスレッドの所有物からも開けます。HTML ファイルを成果物として登録した場合は、アプリ API なしの単一ページとして開きます。スレッドがアプリ用のバックグラウンドサービスを起動している場合があり、それはオーナーの端末上のプログラムとして動くので、使う前にアプリを確認してください。`shellboy-studio guide user` と `shellboy-studio guide agent` で Studio を起動せずに同梱ガイドを読めます。起動時には `$SHELLBOY_DATA_DIR/studio/agent-guide.md` が上書きされます。アプリ API のガイドは `studio` の Docs ソースと `/_shellboy/guide.md` で読めます。更新後に値が表示されないときは、以前の配置を使っている可能性があります。作成したスレッドに「Moving an app made for an earlier layout」に沿った移行を依頼してください。
+**アプリ** は `shellboy-app:` 成果物の一覧です。**すべてのアプリ** には、アーカイブ済みのスレッドも含め、現在の Core オーナー全体のアプリが表示されます。スレッドを選ぶと、そのスレッドのアプリだけを確認できます。全体の一覧では取得できる場合に所有スレッド名も表示します。スレッド名がなくても、アプリを開いたり一覧の続きを表示したりできます。**さらにアプリを表示** で Core が作成日時の新しい順で返すページを続けて読み込めます。スレッドがフォルダに作り、`shellboy artifact add --uri shellboy-app:./FOLDER` で登録した Web アプリです。同じアプリはスレッドの所有物からも開けます。HTML ファイルを成果物として登録した場合は、アプリ API なしの単一ページとして開きます。スレッドがアプリ用のバックグラウンドサービスを起動している場合があり、それはオーナーの端末上のプログラムとして動くので、使う前にアプリを確認してください。`shellboy-studio guide user` と `shellboy-studio guide agent` で Studio を起動せずに同梱ガイドを読めます。起動時には `$SHELLBOY_DATA_DIR/studio/agent-guide.md` が上書きされます。アプリ API のガイドは `studio` の Docs ソースと `/_shellboy/guide.md` で読めます。更新後に値が表示されないときは、以前の配置を使っている可能性があります。作成したスレッドに「Moving an app made for an earlier layout」に沿った移行を依頼してください。
 
 **新しいアプリ** またはテンプレートから作成を依頼できます。送信前に依頼文と作業フォルダを確認してください。スレッドが作成して登録すると一覧に表示されます。
 
