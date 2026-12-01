@@ -1040,7 +1040,7 @@ it("Studio #158: simple composer keeps model delivery while Activity shell contr
  }finally{render(null,host);host.remove();f.model.dispose();f.data.stop();}
 });
 
-it('keeps the current input before its streaming answer and the held send after it through save', async () => {
+it.each(['accepted', 'unconfirmed'] as const)('keeps Conversation order through live output and save (%s ACK)', async outcome => {
  const first = 'Current instruction', reply = 'Live answer', held = 'Follow-up instruction';
  const node = (id: string, text: string, ordinal: number, provenance?: HistoryItem['provenance']): HistoryItem => ({
   node_id: id, kind: provenance?.attempt_id ? 'assistant_response' : 'user', selection: { ordinal }, provenance,
@@ -1053,6 +1053,8 @@ it('keeps the current input before its streaming answer and the held send after 
  const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: 'console', themes: [{ name: 'light' }] }])), setPrefs() {}, designs: [], submitToken: async () => false };
  const attempt = canonicalAttemptId(100);
  const order = () => [...host.querySelectorAll('.message-markdown')].map(message => message.textContent?.trim());
+ const rowFor = (text: string) => [...host.querySelectorAll('.conversation-row')].find(row => row.querySelector('.message-markdown')?.textContent?.trim() === text);
+ const canCopy = (text: string) => [...(rowFor(text)?.querySelectorAll('button') ?? [])].some(button => button.getAttribute('aria-label') === f.model.t.value('convo.copyMessage'));
  const send = async (text: string) => {
   const input = host.querySelector('textarea')!;
   await act(async () => {
@@ -1092,8 +1094,23 @@ it('keeps the current input before its streaming answer and the held send after 
   expect(order()).toEqual(['Earlier instruction', first]);
   await stream(reply, 0);
   expect(order()).toEqual(['Earlier instruction', first]);
-  await ack(firstCall, 'input', 'accepted');
+  const savedInput = node('input', first, 1, { client_operation_id: receiptId(f.t, firstCall)! });
+  if (outcome === 'unconfirmed') {
+   await act(async () => {
+    f.db.answered.add(firstCall.id);
+    f.t.ok(firstCall.id, {});
+    await flush();
+   });
+   expect(rowFor(first)?.textContent).toContain(f.model.t.value('composer.pending.unconfirmed'));
+   expect(order()).toEqual(['Earlier instruction', first]);
+   await save(savedInput);
+   expect(canCopy(first)).toBe(true);
+  } else {
+   await ack(firstCall, 'input', 'accepted');
+  }
   expect(order()).toEqual(['Earlier instruction', first, reply]);
+
+  if (outcome === 'unconfirmed') return;
 
   const heldCall = await send(held);
   await stream(' continues', reply.length);
@@ -1102,13 +1119,17 @@ it('keeps the current input before its streaming answer and the held send after 
   expect(order()).toEqual(expected);
   await ack(heldCall, 'held-input', 'held');
   expect(order()).toEqual(expected);
-  const heldRow = [...host.querySelectorAll('.conversation-row')].find(row => row.querySelector('.message-markdown')?.textContent?.trim() === held);
-  expect(heldRow?.textContent).toContain(f.model.t.value('diagnostic.heldAtAcceptance'));
+  expect(rowFor(held)?.textContent).toContain(f.model.t.value('diagnostic.heldAtAcceptance'));
 
-  await save(node('input', first, 1, { client_operation_id: receiptId(f.t, firstCall)! }));
+  expect(canCopy(first)).toBe(false);
+  await save(savedInput);
+  expect(canCopy(first)).toBe(true);
+  expect(canCopy(finalReply)).toBe(false);
   expect(order()).toEqual(expected);
   await save(node('answer', finalReply, 2, { attempt_id: attempt }), node('held-input', held, 3, { client_operation_id: receiptId(f.t, heldCall)! }));
   expect(order()).toEqual(expected);
+  expect(canCopy(finalReply)).toBe(true);
+  expect(rowFor(held)?.textContent).not.toContain(f.model.t.value('diagnostic.heldAtAcceptance'));
  } finally {
   render(null, host); host.remove(); f.model.dispose(); f.data.stop();
  }
