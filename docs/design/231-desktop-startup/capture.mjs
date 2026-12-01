@@ -15,8 +15,7 @@ const profile = await mkdtemp(join(tmpdir(),'studio-look231-'));
 const chrome = launchChrome(process.env.CHROME_BIN ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', profile);
 try {
   const wait = async fn => { for (let i=0;i<120;i++){if(await fn())return;await new Promise(r=>setTimeout(r,50));} throw Error('Timed out waiting for the fixture'); };
-  const {targetId} = await chrome.call('Target.createTarget', {url: 'about:blank'});
-  const {sessionId} = await chrome.call('Target.attachToTarget', {targetId, flatten: true});
+  const {sessionId} = await chrome.attachStartupPage();
   const cmd = (method, params = {}) => chrome.call(method, params, sessionId);
   const ev=async expression=>(await cmd('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true})).result.value;
   await cmd('Page.enable'); await cmd('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});

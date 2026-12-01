@@ -5,7 +5,6 @@ import { promisify } from 'node:util';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { performance } from 'node:perf_hooks';
 import { launchChrome } from './chrome-pipe.mjs';
 
 const runFile = promisify(execFile);
@@ -54,7 +53,7 @@ let atFailure;
 try {
   // Let Chrome create its initial tab as part of startup, then attach to the
   // page it actually reports. One watchdog detects a hung startup.
-  ({ sessionId } = await browser.attachStartupPage(performance.now() + 15_000));
+  ({ sessionId } = await browser.attachStartupPage());
   const call = (method, params = {}) => browser.call(method, params, sessionId);
   async function evaluate(fn, ...args) {
     const response = await call('Runtime.evaluate', {
