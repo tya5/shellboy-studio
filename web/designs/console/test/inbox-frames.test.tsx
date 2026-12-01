@@ -1,7 +1,7 @@
 import { RetainedBudget } from "../../../data/src/retained-budget";
 // @vitest-environment happy-dom
 import "@preact/signals";
-import { computed, signal } from "@preact/signals-core";
+import { signal } from "@preact/signals-core";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it } from "vitest";
@@ -21,7 +21,7 @@ async function fixture(hasRecipient = true) {
   const adapter = fixturePendingAdapter([]);
   const items = signal<PendingItem[]>([]), loading = signal(false), stale = signal(false), error = signal<OpError | undefined>(undefined);
   const loaded = signal(true), complete = signal(true), hasMore = signal(false);
-  const settledComplete = computed(() => loaded.value && complete.value && !hasMore.value && !loading.value && !stale.value && !error.value);
+  const settledComplete = signal(true);
   const pending = { ...adapter, items, loading, stale, error, loaded, complete, hasMore, settledComplete };
   const { model, t, db } = await fixtureModel({ route: "inbox", pending, configure(db) { db.replies = hasRecipient ? [pendingReply(question.id, "lead", { kind: "name", name: "human" }, question.question)] : []; } }); close = () => model.dispose();
   host = document.createElement("div"); document.body.append(host);
@@ -30,7 +30,7 @@ async function fixture(hasRecipient = true) {
   return { items, loading, stale, error, loaded, settledComplete, complete, hasMore, draw, frame, model };
 }
 for (const state of ["loading", "stale"] as const) it(`does not paint confirmed empty while ${state} before the first question`, async () => {
-  const f = await fixture(); act(() => { f[state].value = true; }); f.draw();
+  const f = await fixture(); act(() => { f[state].value = true; f.settledComplete.value = false; }); f.draw();
   const first = await f.frame(); expect(first.empty).toBe(false);
   act(() => { f.items.value = [question]; }); expect((await f.frame()).question).toBe(question.question);
   act(() => { f[state].value = false; }); expect((await f.frame()).question).toBe(question.question);
@@ -38,21 +38,21 @@ for (const state of ["loading", "stale"] as const) it(`does not paint confirmed 
 it("does not paint empty between separate refresh invalidation and replacement frames", async () => {
   const f = await fixture(); act(() => { f.items.value = [question]; }); f.draw();
   expect((await f.frame()).question).toBe(question.question);
-  act(() => { f.stale.value = true; f.items.value = []; }); expect((await f.frame()).empty).toBe(false);
+  act(() => { f.stale.value = true; f.settledComplete.value = false; f.items.value = []; }); expect((await f.frame()).empty).toBe(false);
   act(() => { f.loading.value = true; }); expect((await f.frame()).empty).toBe(false);
   act(() => { f.items.value = [question]; }); expect((await f.frame()).question).toBe(question.question);
-  act(() => { f.stale.value = false; f.loading.value = false; }); expect((await f.frame()).question).toBe(question.question);
+  act(() => { f.stale.value = false; f.loading.value = false; f.settledComplete.value = true; }); expect((await f.frame()).question).toBe(question.question);
 });
 it("paints confirmed empty only after empty loading finishes, and keeps error distinct", async () => {
-  const f = await fixture(false); act(() => { f.loading.value = true; }); f.draw();
+  const f = await fixture(false); act(() => { f.loading.value = true; f.settledComplete.value = false; }); f.draw();
   expect((await f.frame()).empty).toBe(false);
-  act(() => { f.loading.value = false; }); expect((await f.frame()).empty).toBe(true);
-  act(() => { f.error.value = { kind: "owner", code: "synthetic_error", message: "Synthetic error" }; });
+  act(() => { f.loading.value = false; f.settledComplete.value = true; }); expect((await f.frame()).empty).toBe(true);
+  act(() => { f.error.value = { kind: "owner", code: "synthetic_error", message: "Synthetic error" }; f.settledComplete.value = false; });
   const failed = await f.frame(); expect(failed.empty).toBe(false); expect(host!.querySelector(".qlist [role=alert]")).toBeTruthy();
 });
 it("uses the human page for rows and continuation when recipients omit human", async () => {
   const f = await fixture(false);
-  act(() => { f.items.value = [question]; f.complete.value = false; f.hasMore.value = true; });
+  act(() => { f.items.value = [question]; f.complete.value = false; f.hasMore.value = true; f.settledComplete.value = false; });
   f.draw();
   expect((await f.frame()).question).toBe(question.question);
   const more = [...host!.querySelectorAll<HTMLButtonElement>(".qlist section button")]
@@ -65,12 +65,12 @@ it("uses the human page for rows and continuation when recipients omit human", a
 });
 it("keeps the human continuation visible until the request list is complete", async () => {
   const f = await fixture();
-  act(() => { f.complete.value = false; f.hasMore.value = true; });
+  act(() => { f.complete.value = false; f.hasMore.value = true; f.settledComplete.value = false; });
   f.draw();
   const partial = await f.frame();
   expect(partial.empty).toBe(false);
   expect(host!.querySelector(".qlist button")).not.toBeNull();
-  act(() => { f.complete.value = true; f.hasMore.value = false; });
+  act(() => { f.complete.value = true; f.hasMore.value = false; f.settledComplete.value = true; });
   expect((await f.frame()).empty).toBe(true);
 });
 it("retains a displayed question during loading/stale", async () => {
@@ -81,7 +81,7 @@ it("retains a displayed question during loading/stale", async () => {
 it("clears old question content on adapter scope replacement and recovers from error without empty flash", async () => {
   const f = await fixture(); act(() => { f.items.value = [question]; }); f.draw();
   expect((await f.frame()).question).toBe(question.question);
-  act(() => { f.items.value = []; f.stale.value = true; f.error.value = { kind: "owner", code: "synthetic_error", message: "Synthetic retry" }; });
+  act(() => { f.items.value = []; f.stale.value = true; f.settledComplete.value = false; f.error.value = { kind: "owner", code: "synthetic_error", message: "Synthetic retry" }; });
   const failed = await f.frame(); expect(failed.empty).toBe(false); expect(failed.question).toBeUndefined();
   act(() => { f.error.value = undefined; f.loading.value = true; }); expect((await f.frame()).empty).toBe(false);
   act(() => { f.items.value = [{ ...question, id: "replacement", threadId: "other", question: "Other synthetic question" }]; f.stale.value = false; f.loading.value = false; });

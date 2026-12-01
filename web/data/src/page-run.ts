@@ -20,7 +20,7 @@ export class PageRun<T, H = never> {
   readonly settledComplete = computed(() => {
     const state = this.state.value;
     return state.loaded === true && !state.loading && !state.loadingMore && !state.refreshing
-      && !state.error && state.complete === true && state.cursor === undefined;
+      && !state.error && state.complete === true;
   });
   private session?: Session<T, H>;
 

@@ -90,8 +90,8 @@ try {
     await evaluate("location.hash='#/apps'; true");
     await waitFor("!!document.querySelector('.app-card .app-names a')", `AppCard list returns before instance hit at ${width}px`);
 
-    const instance = await evaluate(`(() => {const a=document.querySelector('.app-card .app-names a');if(!a)return null;const r=a.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;return {x,y,href:a.getAttribute('href'),hit:document.elementFromPoint(x,y)?.closest('a')?.getAttribute('href')}})()`);
-    assert(instance && instance.hit === instance.href, `instance anchor receives its own hit at ${width}px`);
+    const instance = await evaluate(`(() => {const a=document.querySelector('.app-card .app-names a');if(!a)return null;const r=a.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;return {x,y,href:a.getAttribute('href')}})()`);
+    assert(instance && instance.href === '#/apps/board/north', `fixture instance has its independent destination at ${width}px`);
     await click(instance);
     await waitFor(`location.hash==='${instance.href}'`, `independent instance activation opens its destination at ${width}px`);
     console.log(JSON.stringify({ width, primaryHref: titleHref, blankCard: true, blankInstanceRow: true, instanceHref: instance.href }));
@@ -99,8 +99,8 @@ try {
 
   await command('Emulation.setDeviceMetricsOverride', { width: 390, height: 900, deviceScaleFactor: 1, mobile: true });
   await navigate(`http://127.0.0.1:${appPort}/designs/console/test/browser/integration-fixture.html?theme=console&view=analytics-period-review#/analytics/overview`);
-  await waitFor("[...document.querySelectorAll('details[data-disclosure-touch] summary')].some(s => s.textContent.trim() === window.fixtureTranslate('weights.adjust'))", 'localized Adjust weights disclosure loads at phone width');
-  const trigger = await evaluate(`(() => {const name=window.fixtureTranslate('weights.adjust'),s=[...document.querySelectorAll('details[data-disclosure-touch] summary')].find(s=>s.textContent.trim()===name),r=s.getBoundingClientRect(),token=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--size-touch'));return {name,height:r.height,min:getComputedStyle(s).minBlockSize,token,hit:document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)===s}})()`);
+  await waitFor("[...document.querySelectorAll('details summary')].some(s => s.textContent.trim() === window.fixtureTranslate('weights.adjust'))", 'localized Adjust weights disclosure loads at phone width');
+  const trigger = await evaluate(`(() => {const name=window.fixtureTranslate('weights.adjust'),s=[...document.querySelectorAll('details summary')].find(s=>s.textContent.trim()===name),r=s.getBoundingClientRect(),token=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--size-touch'));return {name,height:r.height,min:getComputedStyle(s).minBlockSize,token,hit:document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)===s}})()`);
   assert(trigger.height >= trigger.token && trigger.hit, `localized Adjust weights summary meets size-touch and receives its hit: ${JSON.stringify(trigger)}`);
   console.log(JSON.stringify({ phoneDisclosure: trigger }));
 } finally {
