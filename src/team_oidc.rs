@@ -1,4 +1,4 @@
-//! OIDC authentication and process-local login/session state, independent of owner routing.
+//! OIDC authentication and process-local login state, independent of owner routing.
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use openidconnect::{
     AuthorizationCode, ClientId, ClientSecret, CsrfToken, EndpointMaybeSet, EndpointNotSet,
@@ -17,7 +17,7 @@ use tokio::{
 };
 use url::Url;
 
-const LOGIN_TTL: Duration = Duration::from_secs(300);
+pub(crate) const LOGIN_TTL: Duration = Duration::from_secs(300);
 const SESSION_TTL: Duration = Duration::from_secs(3600);
 const LOGIN_LIMIT: usize = 256;
 const EXCHANGE_LIMIT: usize = 16;

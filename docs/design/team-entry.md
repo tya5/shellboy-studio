@@ -121,6 +121,11 @@ actual UID and does not identify a user. Do not set `gateway_url` or
 }
 ```
 
+The callback rejects raw queries over 8 KiB before percent-decoding, including
+parameter names, separators, and any provider-supplied fields. The separate
+decoded limits for code and state do not guarantee that every percent-encoded
+response within those field limits fits the aggregate query budget.
+
 Register that exact HTTPS callback for authorization code with S256 PKCE.
 For confidential clients, set `client_secret_env` to the name of an environment
 variable populated by the front service manager. Do not put the secret in the

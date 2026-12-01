@@ -15,7 +15,10 @@ use std::{
     fs, io,
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::SystemTime,
 };
 use tokio::{
@@ -26,7 +29,7 @@ use tokio::{
 };
 use tokio_util::sync::CancellationToken;
 
-use crate::team_oidc::{Oidc, Principal, VerifiedSession, random_id};
+use crate::team_oidc::{LOGIN_TTL, Oidc, Principal, VerifiedSession, random_id};
 
 const CONFIG_BYTES: u64 = 256 * 1024;
 use crate::{
@@ -291,7 +294,7 @@ struct OidcFront {
 
 struct FrontSession {
     verified: VerifiedSession,
-    forwards: SessionForwards,
+    forwards: Arc<SessionForwards>,
 }
 
 impl OidcFront {
@@ -307,7 +310,11 @@ impl OidcFront {
         let std::collections::btree_map::Entry::Vacant(slot) = sessions.entry(id.clone()) else {
             return None;
         };
-        let forwards = SessionForwards::new(&front.cancel);
+        let forwards = Arc::new(SessionForwards {
+            retired: front.cancel.child_token(),
+            in_flight: AtomicUsize::new(0),
+            drained: Notify::new(),
+        });
         let cancelled = forwards.retired.clone();
         let expires_at = verified.expires_at;
         let expiring = id.clone();
@@ -343,34 +350,33 @@ impl OidcFront {
 
 struct SessionForwards {
     retired: CancellationToken,
-    permits: Arc<Semaphore>,
+    in_flight: AtomicUsize,
+    drained: Notify,
 }
 
 impl SessionForwards {
-    fn new(cancel: &CancellationToken) -> Self {
-        Self {
-            retired: cancel.child_token(),
-            permits: Arc::new(Semaphore::new(MAX_SESSIONS)),
-        }
-    }
-
     async fn drain(&self) {
-        let _closed = self
-            .permits
-            .acquire_many(MAX_SESSIONS as u32)
-            .await
-            .expect("permits remain open");
+        // Removal from the registry prevents new registrations. Only this
+        // retirement waits for the final registered forward to drop.
+        while self.in_flight.load(Ordering::Acquire) != 0 {
+            self.drained.notified().await;
+        }
     }
 }
 
-struct SessionLease {
-    retired: CancellationToken,
-    _permit: OwnedSemaphorePermit,
+struct SessionLease(Arc<SessionForwards>);
+
+impl Drop for SessionLease {
+    fn drop(&mut self) {
+        if self.0.in_flight.fetch_sub(1, Ordering::AcqRel) == 1 {
+            self.0.drained.notify_one();
+        }
+    }
 }
 
 async fn session_retired(session: Option<&SessionLease>) {
     match session {
-        Some(session) => session.retired.cancelled().await,
+        Some(session) => session.0.retired.cancelled().await,
         None => std::future::pending().await,
     }
 }
@@ -469,10 +475,7 @@ async fn load_routes(path: &Path, issuer: Option<&str>) -> Result<Routes, String
             _ => false,
         };
         if !valid_identity
-            || !socket.is_absolute()
-            || socket
-                .components()
-                .any(|p| matches!(p, std::path::Component::ParentDir))
+            || !absolute_socket(socket)
             || !sockets.insert(socket.clone())
             || routes.insert(identity, backend).is_some()
         {
@@ -744,15 +747,15 @@ async fn handle(State(front): State<Arc<Front>>, request: Request<Body>) -> Resp
         return crate::assets::asset(axum::extract::Path(asset.to_owned())).await;
     }
     let mode_read = path == "/auth-mode" && request.method() == Method::GET;
-    let (identity, display, entry_link, identity_header, session_lease) = match &front.auth {
-        Auth::Gateway { identity, url } => {
+    let (identity, display, identity_header, session_lease) = match &front.auth {
+        Auth::Gateway { identity, .. } => {
             let mut values = headers.get_all(identity).iter();
             let Some(value) = values
                 .next()
                 .and_then(|v| v.to_str().ok())
                 .filter(|v| principal(v) && values.next().is_none())
             else {
-                return entry_state(entry, Entry::SignedOut, "", url);
+                return entry_state(&front.auth, entry, Entry::SignedOut, "");
             };
             if mode_read {
                 return auth_mode(false);
@@ -760,7 +763,6 @@ async fn handle(State(front): State<Arc<Front>>, request: Request<Body>) -> Resp
             (
                 RouteIdentity::Gateway(value.to_owned()),
                 value.to_owned(),
-                url.as_str(),
                 Some(identity),
                 None,
             )
@@ -770,21 +772,19 @@ async fn handle(State(front): State<Arc<Front>>, request: Request<Body>) -> Resp
                 return oidc_endpoint(&front, oidc, request).await;
             }
             let Some(id) = cookie(headers, SESSION_COOKIE) else {
-                return entry_state(entry, Entry::SignedOut, "", LOGIN_PATH);
+                return entry_state(&front.auth, entry, Entry::SignedOut, "");
             };
             let sessions = oidc.sessions.lock().unwrap();
             let Some(session) = sessions
                 .get(id)
                 .filter(|session| session.verified.expires_at > Instant::now())
             else {
-                return entry_state(entry, Entry::SignedOut, "", LOGIN_PATH);
+                return entry_state(&front.auth, entry, Entry::SignedOut, "");
             };
             if mode_read {
                 return auth_mode(true);
             }
-            let Ok(permit) = session.forwards.permits.clone().try_acquire_owned() else {
-                return rejection(StatusCode::SERVICE_UNAVAILABLE, "team front is busy");
-            };
+            session.forwards.in_flight.fetch_add(1, Ordering::Relaxed);
             let Principal { issuer, subject } = session.verified.principal.clone();
             (
                 RouteIdentity::Oidc {
@@ -792,21 +792,17 @@ async fn handle(State(front): State<Arc<Front>>, request: Request<Body>) -> Resp
                     subject: subject.clone(),
                 },
                 subject,
-                LOGIN_PATH,
                 None,
-                Some(SessionLease {
-                    retired: session.forwards.retired.clone(),
-                    _permit: permit,
-                }),
+                Some(SessionLease(session.forwards.clone())),
             )
         }
     };
     let mut lease = tokio::select! {
         biased;
-        _ = session_retired(session_lease.as_ref()) => return entry_state(entry, Entry::SignedOut, "", entry_link),
+        _ = session_retired(session_lease.as_ref()) => return entry_state(&front.auth, entry, Entry::SignedOut, ""),
         admitted = front.routing.admit(&identity) => match admitted {
             Ok(lease) => lease,
-            Err(state) => return entry_state(entry, state, &display, entry_link),
+            Err(state) => return entry_state(&front.auth, entry, state, &display),
         },
     };
     lease.session = session_lease;
@@ -827,7 +823,7 @@ async fn handle(State(front): State<Arc<Front>>, request: Request<Body>) -> Resp
                 Entry::Unreachable
             };
             drop(lease);
-            return entry_state(true, state, &display, entry_link);
+            return entry_state(&front.auth, true, state, &display);
         }
     }
     match prepare_forward(request, identity_header, &lease).await {
@@ -840,7 +836,7 @@ async fn handle(State(front): State<Arc<Front>>, request: Request<Body>) -> Resp
         }
         Err(()) => {
             drop(lease);
-            entry_state(entry, Entry::Unreachable, &display, entry_link)
+            entry_state(&front.auth, entry, Entry::Unreachable, &display)
         }
     }
 }
@@ -908,6 +904,9 @@ fn redirect(target: &str) -> Response {
         .into_response()
 }
 
+// Budget raw query bytes before percent-decoding; decoded fields have separate bounds.
+const CALLBACK_QUERY_BYTES: usize = 8192;
+
 struct Callback {
     state: String,
     code: String,
@@ -922,7 +921,7 @@ async fn oidc_endpoint(front: &Arc<Front>, oidc: &OidcFront, request: Request<Bo
                     &mut response,
                     LOGIN_COOKIE,
                     &login.browser_binding,
-                    Some(300),
+                    Some(LOGIN_TTL.as_secs()),
                 );
                 response
             }
@@ -932,7 +931,7 @@ async fn oidc_endpoint(front: &Arc<Front>, oidc: &OidcFront, request: Request<Bo
             let parsed = request
                 .uri()
                 .query()
-                .filter(|s| s.len() <= 8192)
+                .filter(|s| s.len() <= CALLBACK_QUERY_BYTES)
                 .and_then(|query| {
                     let pairs = url::form_urlencoded::parse(query.as_bytes());
                     let mut issuer_seen = false;
@@ -1015,7 +1014,7 @@ enum Entry {
     Denied,
     ResolverUnavailable,
 }
-fn entry_state(entry: bool, state: Entry, identity: &str, gateway: &str) -> Response {
+fn entry_state(auth: &Auth, entry: bool, state: Entry, identity: &str) -> Response {
     let (status, key) = match state {
         Entry::SignedOut => (StatusCode::UNAUTHORIZED, "signed_out"),
         Entry::NotReady => (StatusCode::SERVICE_UNAVAILABLE, "not_ready"),
@@ -1030,7 +1029,11 @@ fn entry_state(entry: bool, state: Entry, identity: &str, gateway: &str) -> Resp
         Entry::Busy => return rejection(StatusCode::SERVICE_UNAVAILABLE, "team front is busy"),
     };
     if entry {
-        crate::assets::team_entry(status, key, identity, gateway)
+        let (mode, destination) = match auth {
+            Auth::Gateway { url, .. } => ("gateway", url.as_str()),
+            Auth::Oidc(_) => ("oidc", LOGIN_PATH),
+        };
+        crate::assets::team_entry(status, key, identity, destination, mode)
     } else {
         rejection(status, key)
     }
