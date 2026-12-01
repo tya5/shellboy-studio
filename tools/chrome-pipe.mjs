@@ -11,12 +11,13 @@ export function launchChrome(chromeBin, profile, onEvent = () => {}) {
   const browser = spawn(chromeBin, [
     '--headless', '--window-size=1440,960', '--lang=en-US', '--no-first-run', '--no-default-browser-check',
     '--use-mock-keychain', '--password-store=basic', '--disable-background-networking', '--disable-extensions', '--no-proxy-server',
-    '--remote-debugging-pipe', '--no-startup-window', `--user-data-dir=${profile}`,
+    '--remote-debugging-pipe', `--user-data-dir=${profile}`, 'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
   const [, , stderr, input, output] = browser.stdio;
   const pending = new Map();
   let next = 0;
   let failure;
+  let observeStartupTarget;
   let tail = '';
   let frame = '';
   const status = () => browser.pid ? (browser.exitCode ?? browser.signalCode ?? 'running') : 'not started';
@@ -58,7 +59,10 @@ export function launchChrome(chromeBin, profile, onEvent = () => {}) {
         const response = JSON.parse(frame.slice(0, end));
         frame = frame.slice(end + 1);
         if (response.id !== undefined) pending.get(response.id)?.resolve(response);
-        else onEvent(response);
+        else {
+          observeStartupTarget?.(response);
+          onEvent(response);
+        }
       }
       // Keep malformed or unterminated output from growing without bound.
       if (frame.length > MAX_FRAME_CODE_UNITS) throw new Error('Oversized DevTools pipe frame');
@@ -87,7 +91,32 @@ export function launchChrome(chromeBin, profile, onEvent = () => {}) {
     }
   }
 
+  async function attachStartupPage(deadline) {
+    const timer = new AbortController();
+    const page = new Promise(resolve => {
+      observeStartupTarget = ({ method, params }) => {
+        if (!['Target.targetCreated', 'Target.targetInfoChanged'].includes(method)) return;
+        const { type, url, targetId } = params.targetInfo;
+        if (type === 'page' && url === 'about:blank') resolve(targetId);
+      };
+    });
+    try {
+      // Subscribe before discovery, which also reports already-created targets.
+      const [, targetId] = await Promise.race([
+        Promise.all([call('Target.setDiscoverTargets', { discover: true }, undefined, deadline), page]),
+        delay(Math.max(0, deadline - performance.now()), undefined, { ref: false, signal: timer.signal }).then(() => {
+          throw new Error('Chrome did not report its startup page');
+        }),
+      ]);
+      return await call('Target.attachToTarget', { targetId, flatten: true }, undefined, deadline);
+    } finally {
+      observeStartupTarget = undefined;
+      timer.abort();
+    }
+  }
+
   return {
+    attachStartupPage,
     call,
     check() { if (failure) throw failure; },
     status,

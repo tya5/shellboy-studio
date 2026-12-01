@@ -52,10 +52,9 @@ const browser = launchChrome(chromeBin, profile, response => {
 
 let atFailure;
 try {
-  // One startup watchdog covers both commands; no discovery poll or retry.
-  const deadline = performance.now() + 15_000;
-  const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' }, undefined, deadline);
-  ({ sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true }, undefined, deadline));
+  // Let Chrome create its initial tab as part of startup, then attach to the
+  // page it actually reports. One watchdog detects a hung startup.
+  ({ sessionId } = await browser.attachStartupPage(performance.now() + 15_000));
   const call = (method, params = {}) => browser.call(method, params, sessionId);
   async function evaluate(fn, ...args) {
     const response = await call('Runtime.evaluate', {
