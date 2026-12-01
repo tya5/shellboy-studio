@@ -7,7 +7,6 @@ import re
 import shutil
 import subprocess
 import tempfile
-import tomllib
 
 import desktop_services
 
@@ -107,7 +106,7 @@ def main():
             raise ValueError("appimagetool did not produce an executable AppImage")
         if output.read_bytes()[:4] != b"\x7fELF":
             raise ValueError("AppImage does not begin with an ELF runtime")
-        unpack = root / "unpack"
+        unpack = Path(tmp) / "unpack"
         unpack.mkdir()
         extracted = subprocess.run([str(output), "--appimage-extract"], cwd=unpack, env=env,
                                    capture_output=True, text=True)

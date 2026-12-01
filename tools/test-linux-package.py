@@ -4,8 +4,6 @@ from pathlib import Path
 import runpy
 import tempfile
 
-import desktop_services
-
 package = runpy.run_path(str(Path(__file__).with_name("package-linux.py")))
 
 
