@@ -4,7 +4,7 @@
 
 ## English
 
-Publication of the final Studio v0.8.0 cut is user-approved (2026-12-01) and happens once Core v0.21.0 and Shellboy Services v0.4.0 are published and the cut passes CI on all OSes. The planned pairing is with that Core version, and the desktop packages will bundle that Services version.
+Publication of the final Studio v0.8.0 cut is user-approved (2026-12-01) and happens once Core v0.21.0 and Shellboy Services v0.4.0 are published, the cut passes CI on all OSes, and the tag’s release workflow passes its packaged smoke checks. The planned pairing is with that Core version, and the desktop packages will bundle that Services version.
 
 ### Changes since v0.7.2 — pending release inclusion
 
@@ -22,7 +22,7 @@ The Linux package check is intended to verify bundled tools and a headless launc
 
 ## 日本語
 
-Studio v0.8.0 の最終リリースの公開は、2026-12-01 にユーザーの承認を得ています。Core v0.21.0 と Shellboy Services v0.4.0 が公開され、最終リリース候補がすべての OS の CI に合格した時点で公開します。上記の Core バージョンとの組み合わせを予定しており、デスクトップ版には上記の Services バージョンを同梱する予定です。
+Studio v0.8.0 の最終リリースの公開は、2026-12-01 にユーザーの承認を得ています。Core v0.21.0 と Shellboy Services v0.4.0 が公開され、最終リリース候補がすべての OS の CI に合格し、タグのリリースワークフローでパッケージのスモークテストに合格した時点で公開します。上記の Core バージョンとの組み合わせを予定しており、デスクトップ版には上記の Services バージョンを同梱する予定です。
 
 ### v0.7.2 からの変更（リリースへの収録待ち）
 
