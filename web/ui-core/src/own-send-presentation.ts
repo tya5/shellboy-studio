@@ -56,12 +56,15 @@ export function ownSendPresentation(scope: string, cohort: readonly PendingOwnMe
   const retire = cohort.filter(row => row.plainMessageSend === true && row.receiptId !== undefined && saved.has(row.receiptId));
   const retiring = new Set(retire.map(row => row.operationId));
   const localRows = cohort.filter(row => !retiring.has(row.operationId));
+  const awaitingInputId = localRows.some(row => row.plainMessageSend && row.phase === "sending" && row.messageId === undefined);
   const placed = live.flatMap(row => {
     if (row.kind !== "live") return [];
     const boundary = row.inputThroughNodeId;
     const position = boundary === null ? -1 : boundary === undefined ? undefined : positions.get(boundary);
     const afterSequenceIndex = position === undefined ? last : afterByPosition[position] ?? -1;
     const afterOwn = position !== undefined || boundary == null ? -1 : localRows.findIndex(own => own.messageId === boundary);
+    // A live node ID cannot be joined to a provisional send until its receipt or History arrives.
+    if (boundary != null && position === undefined && afterOwn === -1 && awaitingInputId) return [];
     return [{ row: { ...row, afterSequenceIndex }, afterOwn }];
   });
   const tailRows: PositionedOwnSendRow[] = placed.filter(entry => entry.afterOwn === -1).map(entry => entry.row);
