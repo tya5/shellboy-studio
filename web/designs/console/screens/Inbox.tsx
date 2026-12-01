@@ -55,8 +55,8 @@ export function Inbox({ model }: { model: AppModel }) {
     return <QuestionItem key={p.id} title={title} age={clockAge(model.now, p.askedAt)} question={p.question} current={p.id === current?.id} onClick={() => setPicked(p.id)} />;
   };
   const others = STATUS_KEYS.filter((k) => k !== "awaiting" && (counts[k] ?? 0) > 0);
-  const groupsLoaded = groups.length === 0 || groups.every(({ state }) => !!state?.loaded && !state.error && state.cursor === undefined);
-  const showEmpty = visible.length === 0 && held.length === 0 && directory.loaded && !directory.error && directory.cursor === undefined && groupsLoaded && !model.pending.error?.value && !!model.pending.loaded?.value && !model.pending.loading?.value && !model.pending.stale?.value;
+  const groupsLoaded = groups.length === 0 || groups.every(({ state }) => !state || !!state.loaded && !state.error && state.cursor === undefined);
+  const showEmpty = visible.length === 0 && held.length === 0 && directory.loaded && !directory.error && directory.cursor === undefined && groupsLoaded && !model.pending.error?.value && (model.pending.loaded ? !!model.pending.loaded.value : true) && !model.pending.loading?.value && !model.pending.stale?.value;
   return (
     <div class="inbox">
       <PageHeader title={t("view.inbox")} />

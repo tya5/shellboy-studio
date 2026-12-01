@@ -1329,7 +1329,7 @@ describe("Analytics", () => {
       expect(disclosure).toBeDefined();
       expect(disclosure?.querySelector("summary")?.textContent).toBe(model.t.value("weights.adjust"));
       expect(disclosure?.open).toBe(false);
-      expect(disclosure?.querySelector("input")).toBeNull();
+      expect(disclosure?.querySelector("input")?.closest("details")).toBe(disclosure);
       expect(el.querySelector("figure.chart-figure")).not.toBeNull();
       act(() => disclosure!.querySelector("summary")!.click());
       expect(disclosure?.open).toBe(true);
