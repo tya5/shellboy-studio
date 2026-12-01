@@ -838,7 +838,11 @@ async fn open_or_start_with<F: std::future::Future<Output = Result<(), String>>>
     .map_err(|e| Failure::new(Cause::Storage, io(e)))?;
     let running = launcher_lock(dir, "running.lock")
         .map_err(|e| storage_error(&dir.join("running.lock"), &e))?;
-    let mut child = match running.try_lock() {
+    enum ServerOwnership {
+        Reused,
+        Started(std::process::Child),
+    }
+    let ownership = match running.try_lock() {
         Ok(()) => {
             let marker = dir.join("running.json");
             fs::remove_file(&marker)
@@ -854,12 +858,16 @@ async fn open_or_start_with<F: std::future::Future<Output = Result<(), String>>>
             let path = dir.join("studio.log");
             open_log(&path).map_err(|e| storage_error(&path, &e))?;
             drop(running);
-            spawn()?
+            spawn()?.map_or(ServerOwnership::Reused, ServerOwnership::Started)
         }
-        Err(std::fs::TryLockError::WouldBlock) => None,
+        Err(std::fs::TryLockError::WouldBlock) => ServerOwnership::Reused,
         Err(std::fs::TryLockError::Error(error)) => {
             return Err(Failure::new(Cause::Storage, io(error)));
         }
+    };
+    let mut child = match ownership {
+        ServerOwnership::Reused => None,
+        ServerOwnership::Started(child) => Some(child),
     };
     let deadline = tokio::time::Instant::now() + OWNER_START_TIMEOUT;
     loop {
@@ -881,6 +889,7 @@ async fn open_or_start_with<F: std::future::Future<Output = Result<(), String>>>
             let auth =
                 Auth::load_or_create(dir).map_err(|e| Failure::new(Cause::Verification, e))?;
             let opened = open(format!("http://{}/#token={}", marker.address, auth.token())).await;
+            drop(_guard);
             if let Err(error) = opened {
                 #[cfg(target_os = "linux")]
                 if let Some(child) = child {
@@ -895,9 +904,15 @@ async fn open_or_start_with<F: std::future::Future<Output = Result<(), String>>>
             }
             #[cfg(target_os = "linux")]
             if let Some(child) = child {
-                platform::wait_for_payload(child)
+                let status = platform::wait_for_payload(child)
                     .await
                     .map_err(|detail| Failure::new(Cause::Server, detail))?;
+                if !status.success() {
+                    return Err(Failure::new(
+                        Cause::Server,
+                        "Studio bundle server exited unsuccessfully".into(),
+                    ));
+                }
             }
             return Ok(());
         }

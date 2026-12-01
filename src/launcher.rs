@@ -115,6 +115,11 @@ pub mod desktop;
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(any(
+    target_os = "macos",
+    all(target_os = "linux", feature = "linux-desktop")
+))]
+mod unix;
 #[cfg(windows)]
 pub mod windows;
 
