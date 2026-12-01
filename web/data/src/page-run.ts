@@ -16,17 +16,11 @@ export type HintSource = string | ((notify: () => void) => Handle);
 export class PageRun<T, H = never> {
   private readonly stateSignal = signal<Section<T, H>>({ items: [], loading: false });
   readonly state: ReadonlySignal<Section<T, H>> = this.stateSignal;
-  /** True for a loaded cut whose current read ended without error or continuation work. */
-  readonly settled = computed(() => {
-    const state = this.state.value;
-    return state.loaded === true && !state.loading && !state.loadingMore && !state.refreshing && !state.error;
-  });
-  /** True only for a successfully settled cut that reached the end of the list. */
-  readonly complete = computed(() => this.state.value.complete === true);
-  /** True only when this accepted cut is both settled and terminal. */
+  /** True only when this accepted cut is settled and reached the end of the list. */
   readonly settledComplete = computed(() => {
     const state = this.state.value;
-    return this.settled.value && state.complete === true && state.cursor === undefined;
+    return state.loaded === true && !state.loading && !state.loadingMore && !state.refreshing
+      && !state.error && state.complete === true && state.cursor === undefined;
   });
   private session?: Session<T, H>;
 
