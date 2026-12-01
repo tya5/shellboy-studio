@@ -2,8 +2,7 @@ use super::desktop::{OwnerEnvironment, io};
 use crate::auth::random_hex;
 use std::{
     ffi::OsString,
-    fs::OpenOptions,
-    os::unix::{ffi::OsStringExt, fs::OpenOptionsExt, process::CommandExt},
+    os::unix::ffi::OsStringExt,
     path::{Path, PathBuf},
     process::Stdio,
     time::Duration,
@@ -18,21 +17,9 @@ pub(super) fn bundled_core(exe: &Path) -> Result<PathBuf, String> {
         .join("Resources/bin/shellboy"))
 }
 
-pub(super) fn detach(command: &mut std::process::Command) {
-    command.process_group(0);
-}
-pub(super) fn configure_owner(command: &mut Process, env: &OwnerEnvironment) {
-    command.env_clear().envs(env.vars.iter().cloned());
-}
-pub(super) fn protect_file(options: &mut OpenOptions, private: bool) {
-    options.custom_flags(0x100 | 0x4); // O_NOFOLLOW | O_NONBLOCK
-    if private {
-        options.mode(0o600);
-    }
-}
-pub(super) fn check_directory(_: &Path) -> std::io::Result<()> {
-    Ok(())
-}
+pub(super) use super::unix::{
+    check_directory, check_file, configure_owner, detach, process_start, protect_file, stop_child,
+};
 
 fn decode_env(bytes: &[u8], marker: &[u8]) -> Option<Vec<(OsString, OsString)>> {
     let offset = bytes.windows(marker.len()).position(|w| w == marker)? + marker.len();
@@ -121,8 +108,6 @@ pub(super) async fn open_browser(url: &str) -> Result<(), String> {
     }
     Ok(())
 }
-
-pub(super) use super::unix::{check_file, process_start, stop_child};
 
 #[cfg(test)]
 mod tests {

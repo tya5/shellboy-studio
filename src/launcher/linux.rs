@@ -1,33 +1,19 @@
 use super::desktop::{OwnerEnvironment, io};
 use std::{
     ffi::OsString,
-    fs::OpenOptions,
-    os::unix::{fs::OpenOptionsExt, process::CommandExt},
     path::{Path, PathBuf},
-    process::{Child, Stdio},
+    process::Stdio,
     time::Duration,
 };
-use tokio::process::{Child as TokioChild, Command as Process};
+use tokio::process::{Child, Command as Process};
 
 pub(super) fn bundled_core(exe: &Path) -> Result<PathBuf, String> {
     Ok(exe.with_file_name("shellboy"))
 }
 
-pub(super) fn detach(command: &mut std::process::Command) {
-    command.process_group(0);
-}
-pub(super) fn configure_owner(command: &mut Process, env: &OwnerEnvironment) {
-    command.env_clear().envs(env.vars.iter().cloned());
-}
-pub(super) fn protect_file(options: &mut OpenOptions, private: bool) {
-    options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    if private {
-        options.mode(0o600);
-    }
-}
-pub(super) fn check_directory(_: &Path) -> std::io::Result<()> {
-    Ok(())
-}
+pub(super) use super::unix::{
+    check_directory, check_file, configure_owner, detach, process_start, protect_file, stop_child,
+};
 
 fn owner_environment_vars(
     bin: &Path,
@@ -60,47 +46,77 @@ pub(super) enum PayloadOutcome {
     Retired,
 }
 
-pub(super) async fn wait_for_payload(child: Child) -> Result<PayloadOutcome, String> {
-    let mut child = TokioChild::from_std(child).map_err(io)?;
-    let mut terminate =
-        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
-            Ok(signal) => signal,
-            Err(error) => {
-                let _ = retire_bundle_server(child).await;
-                return Err(io(error));
-            }
-        };
-    let mut interrupt =
-        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt()) {
-            Ok(signal) => signal,
-            Err(error) => {
-                let _ = retire_bundle_server(child).await;
-                return Err(io(error));
-            }
-        };
-    let status = tokio::select! {
-        status = child.wait() => Some(status.map_err(io)?),
-        _ = terminate.recv() => None,
-        _ = interrupt.recv() => None,
-    };
-    if let Some(status) = status {
-        return Ok(PayloadOutcome::Exited(status));
+pub(super) async fn wait_for_payload(
+    mut child: Child,
+    retirement: super::desktop::Retirement,
+    retire_now: bool,
+) -> Result<PayloadOutcome, String> {
+    if retire_now || retirement.cancel.is_cancelled() {
+        return retire_bundle_server(child, retirement).await;
     }
-    retire_bundle_server(child).await?;
-    Ok(PayloadOutcome::Retired)
+    tokio::select! {
+        status = child.wait() => {
+            retirement.stop();
+            Ok(PayloadOutcome::Exited(status.map_err(io)?))
+        }
+        _ = retirement.cancelled() => retire_bundle_server(child, retirement).await,
+    }
 }
 
-pub(super) async fn retire_bundle_server(mut child: TokioChild) -> Result<(), String> {
-    let _ = child.start_kill();
-    if let Ok(status) = tokio::time::timeout(Duration::from_secs(15), child.wait()).await {
-        return status.map(|_| ()).map_err(io);
+async fn retire_bundle_server(
+    mut child: Child,
+    retirement: super::desktop::Retirement,
+) -> Result<PayloadOutcome, String> {
+    if let Some(status) = child.try_wait().map_err(io)? {
+        retirement.stop();
+        return Ok(PayloadOutcome::Exited(status));
     }
-    let _ = child.start_kill();
-    tokio::time::timeout(Duration::from_secs(5), child.wait())
-        .await
-        .map_err(|_| "Timed out reaping the retired Studio bundle server".to_owned())?
-        .map(|_| ())
-        .map_err(io)
+    let mut signal_error = None;
+    if let Some(pid) = child.id() {
+        // The owned Child is still unreaped here, so its PID cannot have been reused.
+        let result = unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) };
+        if result != 0 {
+            let error = std::io::Error::last_os_error();
+            if error.raw_os_error() != Some(libc::ESRCH) {
+                signal_error = Some(io(error));
+            }
+        }
+    }
+    let status = match tokio::time::timeout(Duration::from_secs(15), child.wait()).await {
+        Ok(status) => status.map_err(io)?,
+        Err(_) => {
+            let force_error = child.start_kill().err().map(io);
+            let status = tokio::time::timeout(Duration::from_secs(5), child.wait())
+                .await
+                .map_err(|_| {
+                    format!(
+                        "Timed out reaping the retired Studio bundle server{}",
+                        force_error
+                            .as_deref()
+                            .map_or_else(String::new, |error| format!(": {error}"))
+                    )
+                })?
+                .map_err(io)?;
+            if let Some(error) = force_error {
+                retirement.stop();
+                return Err(format!(
+                    "Could not force-kill retired Studio bundle server: {error}"
+                ));
+            }
+            status
+        }
+    };
+    retirement.stop();
+    if let Some(error) = signal_error {
+        return Err(format!(
+            "Could not send SIGTERM to Studio bundle server: {error}"
+        ));
+    }
+    Ok(if status.success() {
+        PayloadOutcome::Retired
+    } else {
+        PayloadOutcome::Exited(status)
+    })
 }
 
 pub(super) async fn open_browser(url: &str) -> Result<(), String> {
@@ -116,8 +132,6 @@ pub(super) async fn open_browser(url: &str) -> Result<(), String> {
     }
     Ok(())
 }
-
-pub(super) use super::unix::{check_file, process_start, stop_child};
 
 #[cfg(test)]
 mod tests {
@@ -145,22 +159,43 @@ mod tests {
 
     #[tokio::test]
     async fn payload_wait_reports_typed_child_exit_outcome() {
-        let success = std::process::Command::new("/bin/sh")
+        let success = Process::new("/bin/sh")
             .args(["-c", "exit 0"])
             .spawn()
             .unwrap();
         assert!(matches!(
-            wait_for_payload(success).await.unwrap(),
+            wait_for_payload(success, super::super::desktop::Retirement::register().unwrap(), false).await.unwrap(),
             PayloadOutcome::Exited(status) if status.success()
         ));
 
-        let failure = std::process::Command::new("/bin/sh")
+        let failure = Process::new("/bin/sh")
             .args(["-c", "exit 7"])
             .spawn()
             .unwrap();
         assert!(matches!(
-            wait_for_payload(failure).await.unwrap(),
+            wait_for_payload(failure, super::super::desktop::Retirement::register().unwrap(), false).await.unwrap(),
             PayloadOutcome::Exited(status) if status.code() == Some(7)
+        ));
+    }
+
+    #[tokio::test]
+    async fn retirement_does_not_signal_a_child_after_try_wait_reaped_it() {
+        let mut child = Process::new("/bin/sh")
+            .args(["-c", "exit 0"])
+            .spawn()
+            .unwrap();
+        while child.try_wait().unwrap().is_none() {
+            tokio::task::yield_now().await;
+        }
+        assert!(matches!(
+            wait_for_payload(
+                child,
+                super::super::desktop::Retirement::register().unwrap(),
+                true
+            )
+            .await
+            .unwrap(),
+            PayloadOutcome::Exited(status) if status.success()
         ));
     }
 }

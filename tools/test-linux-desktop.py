@@ -104,55 +104,99 @@ with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
             response = json.loads(result.stdout.splitlines()[0])
             if response.get("id") != 1 or response.get("result", {}).get("protocolVersion") != 1:
                 raise RuntimeError(f"bundled ACP initialize failed: {response}")
-            ws_client.stdin.write("quit\n")
-            ws_client.stdin.flush()
-            ws_client.wait(timeout=15)
-            if ws_client.returncode != 0:
-                raise RuntimeError(ws_client.stderr.read())
-            if app.wait(timeout=30) != 0:
-                raise RuntimeError("AppImage parent reported an unsuccessful bundle-server exit")
-            print("AppImage handoff fetched the UI, authenticated with its URL token, confirmed managed Core running, exercised bundled ACP after opener return, then Quit through Studio")
         finally:
+            original = sys.exc_info()[1]
+            cleanup_failed = []
+            quit_succeeded = False
+
+            def attempt(label, action):
+                try:
+                    action()
+                except Exception as error:
+                    cleanup_failed.append(f"{label}: {error}")
+
             if ws_client is not None and ws_client.poll() is None:
                 try:
                     ws_client.stdin.write("quit\n")
                     ws_client.stdin.flush()
                     ws_client.wait(timeout=15)
-                except (BrokenPipeError, subprocess.TimeoutExpired):
-                    ws_client.terminate()
+                    if ws_client.returncode != 0:
+                        raise RuntimeError(ws_client.stderr.read())
+                    quit_succeeded = True
+                except Exception as error:
+                    cleanup_failed.append(f"authenticated Quit/WebSocket client: {error}")
+                    attempt("terminate WebSocket client", ws_client.terminate)
                     try:
                         ws_client.wait(timeout=5)
-                    except subprocess.TimeoutExpired:
-                        ws_client.kill()
-                        ws_client.wait(timeout=5)
-            cleanup_failed = []
+                    except Exception as terminate_error:
+                        cleanup_failed.append(f"reap WebSocket client after terminate: {terminate_error}")
+                        attempt("kill WebSocket client", ws_client.kill)
+                        try:
+                            ws_client.wait(timeout=5)
+                        except Exception as kill_error:
+                            cleanup_failed.append(f"reap WebSocket client after kill: {kill_error}")
             if app is not None and app.poll() is None:
+                retirement_requested = not quit_succeeded
+                if retirement_requested:
+                    attempt("request retirement through owning AppImage invocation",
+                            lambda: app.send_signal(signal.SIGTERM))
                 try:
-                    app.send_signal(signal.SIGTERM)
-                    app.wait(timeout=22)
+                    app.wait(timeout=30 if quit_succeeded else 22)
                 except subprocess.TimeoutExpired:
-                    cleanup_failed.append("owning AppImage invocation did not retire its bundle child")
-                    app.kill()
-                except OSError as error:
-                    cleanup_failed.append(f"could not signal owning AppImage invocation: {error}")
-                try:
-                    app.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    cleanup_failed.append("owning AppImage invocation could not be reaped")
+                    cleanup_failed.append("owning AppImage did not exit after handoff cleanup")
+                    if not retirement_requested:
+                        attempt("request retirement through owning AppImage invocation",
+                                lambda: app.send_signal(signal.SIGTERM))
+                    try:
+                        app.wait(timeout=22)
+                    except Exception as error:
+                        cleanup_failed.append(f"reap owning AppImage after retirement request: {error}")
+                        attempt("force owning AppImage invocation", app.kill)
+                        try:
+                            app.wait(timeout=5)
+                        except Exception as kill_error:
+                            cleanup_failed.append(f"reap owning AppImage after force: {kill_error}")
+                except Exception as error:
+                    cleanup_failed.append(f"wait for owning AppImage invocation: {error}")
+                    attempt("request retirement through owning AppImage invocation",
+                            lambda: app.send_signal(signal.SIGTERM))
+                    try:
+                        app.wait(timeout=22)
+                    except Exception as reap_error:
+                        cleanup_failed.append(f"reap owning AppImage after retirement request: {reap_error}")
+                        attempt("force owning AppImage invocation", app.kill)
+                        try:
+                            app.wait(timeout=5)
+                        except Exception as kill_error:
+                            cleanup_failed.append(f"reap owning AppImage after force: {kill_error}")
+            if app is not None and app.poll() is not None and app.returncode != 0:
+                cleanup_failed.append(f"owning AppImage exited with status {app.returncode}")
+            if ws_client is not None and ws_client.poll() is not None and ws_client.returncode != 0:
+                cleanup_failed.append(f"WebSocket client exited with status {ws_client.returncode}")
             if reused is not None and reused.poll() is None:
                 try:
                     reused.wait(timeout=30)
                 except subprocess.TimeoutExpired:
-                    reused.kill()
-                except OSError as error:
-                    cleanup_failed.append(f"could not signal reused AppImage invocation: {error}")
-                try:
-                    reused.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    cleanup_failed.append("reused AppImage invocation could not be reaped")
-            os.close(fifo)
+                    attempt("request retirement through reused invocation", lambda: reused.send_signal(signal.SIGTERM))
+                    try:
+                        reused.wait(timeout=22)
+                    except Exception as error:
+                        cleanup_failed.append(f"reap reused invocation after retirement request: {error}")
+                        attempt("force reused invocation", reused.kill)
+                        try:
+                            reused.wait(timeout=5)
+                        except Exception as kill_error:
+                            cleanup_failed.append(f"reap reused invocation after force: {kill_error}")
+                except Exception as error:
+                    cleanup_failed.append(f"wait for reused invocation: {error}")
+            attempt("close handoff FIFO", lambda: os.close(fifo))
             if cleanup_failed:
-                raise RuntimeError("; ".join(cleanup_failed))
+                detail = "; ".join(cleanup_failed)
+                if original is not None:
+                    raise RuntimeError(f"original failure: {original}; cleanup failures: {detail}") from original
+                raise RuntimeError(f"cleanup failures: {detail}")
+            if original is None:
+                print("AppImage handoff fetched the UI, authenticated with its URL token, confirmed managed Core running, exercised bundled ACP after opener return, then Quit through Studio")
 
 
 if __name__ == "__main__":

@@ -73,9 +73,9 @@ def main():
         parser.add_argument(f"--{path}", type=Path, required=True)
     parser.add_argument("--release-tag", required=True)
     args = parser.parse_args()
-    name = artifact_name(args.release_tag)
+    artifact = artifact_name(args.release_tag)
     args.out.mkdir(parents=True, exist_ok=True)
-    output = args.out / name
+    output = args.out / artifact
     if output.exists():
         raise FileExistsError(output)
     with tempfile.TemporaryDirectory(prefix="studio-linux-appimage-") as tmp:
@@ -98,10 +98,10 @@ def main():
             raise ValueError("AppImage is missing its launcher or desktop entry")
         if not (packaged / "usr/bin/shellboy-studio-desktop").is_file() or not (packaged / "usr/bin/shellboy").is_file():
             raise ValueError("AppImage is missing Studio or Core")
-        for name in entries:
-            if not (packaged / name).is_file():
-                raise ValueError(f"AppImage is missing bundled service {name}")
-        print(f"packaged {name}; bundled Core and services: {', '.join(sorted(entries))}")
+        for service_name in entries:
+            if not (packaged / service_name).is_file():
+                raise ValueError(f"AppImage is missing bundled service {service_name}")
+        print(f"packaged {artifact}; bundled Core and services: {', '.join(sorted(entries))}")
     print(output)
 
 
