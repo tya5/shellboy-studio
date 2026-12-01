@@ -1122,7 +1122,8 @@ describe('right panel purpose',()=>{
  it('puts the issued description before the command and falls back to command alone',async()=>{
   const f=await setup();
   try {
-   const row=()=>f.host.querySelector('[data-panel-row-id="shell-running"]')!;
+   let execution = "shell-running";
+   const row=()=>f.host.querySelector(`[data-panel-row-id="${execution}"]`)!;
    const titles=()=>[...row().querySelectorAll('.panel-list-title')].map(node=>node.textContent);
    const heading=()=>f.host.querySelector('[data-panel-detail] .cmd')!;
    expect(titles()).toEqual(['Current verification','npm test']);
@@ -1130,7 +1131,9 @@ describe('right panel purpose',()=>{
    expect(heading().textContent).toBe('Current verificationnpm test');
    expect(heading().querySelector('.mono.caption')?.textContent).toBe('npm test');
    await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
-   f.db.shells.lead=[{execution_id:'shell-running',state:'running',command_excerpt:'npm test'}];
+   execution = 'shell-without-description';
+   f.db.work.lead = f.db.work.lead!.map(item => item.execution_id === 'shell-running' ? { ...item, id: execution, execution_id: execution } : item);
+   f.db.shells.lead=[{execution_id:execution,state:'running',command_excerpt:'npm test'}];
    await act(async()=>{f.t.push({t:'changed',thread_ids:['lead'],list:false,config_changed:false});await settle(f.t,f.db);});
    expect(titles()).toEqual(['npm test']);
    await act(async()=>row().querySelector('button')!.click());
