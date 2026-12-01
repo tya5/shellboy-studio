@@ -143,11 +143,39 @@ it("keeps both held messages in place across unrelated History and re-reads only
     expect(rows().every(row => row.textContent?.includes(caption))).toBe(true);
     expect(f.t.calls("message.get").slice(readsBefore)).toEqual([]);
 
+    const args = { message_id: "own-held-1", source_thread_id: "lead" };
+    const rechecks = () => f.t.calls("message.get").slice(readsBefore);
+    holder.set("own-held-1", "exec-bg"); // B is already known to be in the background.
+    // Deliver A's recheck response, but leave the recheck for B unanswered.
+    const ok = f.t.ok.bind(f.t);
+    let heldRead: number | undefined;
+    f.t.ok = (id, result) => {
+      if (rechecks()[1]?.id === id) heldRead = id;
+      else ok(id, result);
+    };
+    try { await confirmBackground(f); } finally { f.t.ok = ok; }
+    expect(rechecks().map(call => call.args)).toEqual([args, args]);
+    expect(heldRead).toBeDefined();
+    expect(rows().every(row => row.textContent?.includes(caption))).toBe(true);
+    await act(async () => {
+      ok(heldRead!, { message_id: "own-held-1", thread_id: "lead", delivery_status: "pending",
+        held_by: { kind: "foreground_shell", execution_id: "exec-bg" } });
+      await flush();
+    });
+    await act(async () => {
+      f.t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
+      await settle(f.t, f.db);
+    });
+    expect(rechecks().map(call => call.args)).toEqual([args, args]);
+    expect(rows().every(row => row.textContent?.includes(caption))).toBe(true);
+
     heldIds.delete("own-held-1");
-    await confirmBackground(f);
-    expect(f.t.calls("message.get").slice(readsBefore).map(call => call.args)).toEqual([
-      { message_id: "own-held-1", source_thread_id: "lead" },
-    ]);
+    await act(async () => {
+      f.db.shells.lead = f.db.shells.lead!.map(shell => shell.execution_id === "exec-bg" ? { ...shell, state: "exited", exit_code: 0 } : shell);
+      f.t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
+      await settle(f.t, f.db);
+    });
+    expect(rechecks().map(call => call.args)).toEqual([args, args, args]);
     expect(rows().map(row => row.textContent?.includes(caption))).toEqual([false, true]);
   } finally { f.model.dispose(); f.data.stop(); }
 });
