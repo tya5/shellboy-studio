@@ -211,6 +211,9 @@ const { model, t, db } = await fixtureModel({ ...fixtureOptions, ...(threadBarRa
     { execution_id: 'inspect', state: 'running', ...(panelReview ? { description: 'Inspect diff' } : {}), command_excerpt: 'git diff --check' },
   ];
 } });
+
+Object.assign(window, { fixtureTranslate: (key: Parameters<typeof model.t.value>[0]) => model.t.value(key) });
+
 if (holdAnalyticsPage) {
   let held: ReturnType<typeof t.calls>[number] | undefined;
   const onCall = t.onCall;

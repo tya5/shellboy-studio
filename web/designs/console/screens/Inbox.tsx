@@ -56,9 +56,9 @@ export function Inbox({ model }: { model: AppModel }) {
     return <QuestionItem key={p.id} title={title} age={clockAge(model.now, p.askedAt)} question={p.question} current={p.id === current?.id} onClick={() => setPicked(p.id)} />;
   };
   const others = STATUS_KEYS.filter((k) => k !== "awaiting" && (counts[k] ?? 0) > 0);
-  const directoryComplete = inbox.names.complete.value;
-  const groupsComplete = groups.every(({ page }) => page?.complete.value === true);
-  const pendingComplete = model.pending.settled?.value === true && model.pending.complete?.value === true;
+  const directoryComplete = inbox.names.settledComplete.value;
+  const groupsComplete = groups.every(({ page }) => page?.settledComplete.value === true);
+  const pendingComplete = model.pending.settledComplete?.value === true;
   const humanEmpty = pendingComplete && items.length === 0;
   const showHumanSection = items.length > 0 || !pendingComplete;
   const showEmpty = humanEmpty && held.length === 0 && directoryComplete && groupsComplete && groups.every(group => group.items.length === 0);

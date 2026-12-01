@@ -34,8 +34,8 @@ export interface PendingAdapter {
   readonly hasMore?: ReadonlySignal<boolean>;
   /** True only when the last read reached the end of Core's list within the retention bound. */
   readonly complete?: ReadonlySignal<boolean>;
-  /** The currently accepted page cut has finished its read without an error. */
-  readonly settled?: ReadonlySignal<boolean>;
+  /** The accepted cut reached its end and the read is idle and successful. */
+  readonly settledComplete?: ReadonlySignal<boolean>;
   /** The retention bound stopped Show more. */
   more?(): Promise<void>;
   answer(id: string, text: string): Promise<Outcome<unknown>>;
@@ -58,7 +58,7 @@ export class HumanInbox implements PendingAdapter {
   readonly loaded: ReadonlySignal<boolean>;
   readonly stale: ReadonlySignal<boolean>;
   readonly complete: ReadonlySignal<boolean>;
-  readonly settled: ReadonlySignal<boolean>;
+  readonly settledComplete: ReadonlySignal<boolean>;
   /** The owner the retained pages belong to; any new owner value is a new scope. */
   private scope: Connected | undefined;
   private scopeEpoch = 0;
@@ -88,8 +88,8 @@ export class HumanInbox implements PendingAdapter {
     this.loadingMore = computed(() => state.value.loadingMore === true);
     this.loaded = computed(() => state.value.loaded === true);
     this.stale = computed(() => { const s = state.value; return s.error !== undefined || !s.loaded; });
-    this.settled = computed(() => { const s = state.value; return s.loaded === true && !s.loading && !s.loadingMore && !s.refreshing && !s.error; });
-    this.complete = computed(() => { const s = state.value; return this.settled.value && s.complete === true && s.cursor === undefined; });
+    this.settledComplete = this.pages.settledComplete;
+    this.complete = computed(() => state.value.complete === true);
     // Observe disconnects even if reactive subscribers coalesce an unknown -> same-owner ABA.
     this.stopSession = data.link.subscribe(event => {
       if (event.kind === "closed") { this.scope = undefined; this.resetScope(); }
