@@ -800,9 +800,10 @@ checks these independent consumers during a failed body lookup.
 ### Received Ask Reply State (#244)
 
 Conversation shows saved reply state for received asks identified by admitted
-History provenance. The accepted History window bounds the candidate and fact
-maps. For an open ask, one exact `message.get` is admitted per message ID per
-current Thread hint, with one read in flight across the window. Hints received
+History provenance. One keyed store shares the retained-data LRU byte budget
+and pins facts for the accepted window. For an open ask, one exact
+`message.get` is admitted initially and then only when the current
+`ThreadHandle.historyTick` advances, with one read in flight across the window. Hints received
 while busy coalesce. A refused read leaves the accepted caption in place; a
 terminal fact stops reads for the row. Row departure or lifetime retirement
 releases the observation. There is no timer or terminal list query.

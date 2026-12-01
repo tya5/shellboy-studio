@@ -492,6 +492,7 @@ export class AppModel {
     this.embedding = new EmbeddingSetup(this.ops, this.setup);
     this.retainedOutputs = new RetainedMap(this.data.retainedBudget, id => this.writeOutput(id), true);
     this.ownSendHolds = new RetainedMap(this.data.retainedBudget);
+    this.receivedAsks = new RetainedMap(this.data.retainedBudget, undefined, true);
     this.apps = new AppsModel(this.ops, this.data);
     this.appFolders = computed(() => recentAppFolders(this.apps.folders.value.names, this.data.threadList.value.items.map((item) => item.cwd)));
 
@@ -765,63 +766,63 @@ export class AppModel {
     this.data.start();
   }
 
-  readonly receivedAsks = signal<ReadonlyMap<string, ReceivedAsk>>(new Map());
+  private readonly receivedAsks: RetainedMap<string, { fact: ReceivedAsk; tick?: number; exact?: boolean }>;
+
+  receivedAsk(id: string): ReceivedAsk | undefined { return this.receivedAsks.get(id)?.fact; }
 
   private observeReceivedAsks(): void {
-    const hint = signal(0);
     const settled = signal(0);
+    const rows = this.receivedAsks;
     const terminal = (ask: ReceivedAsk) => ask.reply_state !== "pending" && ask.reply_state !== "awaiting_own_ask";
+    const save = (id: string, row: { fact: ReceivedAsk; tick?: number; exact?: boolean }) =>
+      rows.set(id, row, 192 + retainedStringBytes(id) + (row.fact.reply_node_id === undefined ? 0 : retainedStringBytes(row.fact.reply_node_id)));
     this.disposers.push(effect(() => {
       const handle = this.handle.value;
       const reader = this.longReader.value;
       const epoch = handle?.liveEpochSignal.value;
       if (!handle || !reader) return;
-      const watch = this.data.watchHints(handle.threadId, () => { hint.value = hint.peek() + 1; });
-      const rows = new Map<string, { fact: ReceivedAsk; tick?: number; exact?: boolean }>();
       let pending: { id: string; cancel: Cancel } | undefined;
       const stop = effect(() => {
         const snapshot = reader.acceptedView.current;
-        const tick = hint.value;
+        const tick = handle.historyTick.value;
         settled.value;
         const connected = this.data.connection.value === "open" && this.data.owner.value.state === "connected";
-        // The accepted window bounds both the read candidates and retained facts.
         const inWindow = new Set<string>();
-        let changed = false;
         for (const row of snapshot.rows) {
           const id = row.node_id;
-          if (!id || row.kind !== "user") continue;
-          inWindow.add(id);
+          if (id && row.kind === "user" && (row.provenance?.message?.expect_reply || rows.peek(id))) inWindow.add(id);
+        }
+        rows.select(inWindow);
+        for (const id of rows.keys()) if (!inWindow.has(id)) rows.delete(id);
+        for (const row of snapshot.rows) {
+          const id = row.node_id;
           const fact = row.provenance?.message;
-          const previous = rows.get(id);
-          if (fact?.expect_reply && !previous) {
-            rows.set(id, { fact });
-            changed = true;
-          } else if (fact?.expect_reply && previous && !terminal(previous.fact) &&
-              (terminal(fact) || (!previous.exact && previous.fact.reply_state !== fact.reply_state))) {
-            previous.fact = fact;
-            changed = true;
+          if (!id || !inWindow.has(id) || !fact?.expect_reply) continue;
+          const previous = rows.peek(id);
+          if (!previous || (!terminal(previous.fact) &&
+              (terminal(fact) || (!previous.exact && previous.fact.reply_state !== fact.reply_state)))) {
+            save(id, { ...previous, fact });
           }
         }
-        for (const id of rows.keys()) if (!inWindow.has(id)) { rows.delete(id); changed = true; }
-        if (changed) this.receivedAsks.value = new Map([...rows].map(([id, row]) => [id, row.fact]));
-        if (pending && (!rows.has(pending.id) || terminal(rows.get(pending.id)!.fact) || !connected)) {
+        const active = pending && rows.peek(pending.id);
+        if (pending && (!active || terminal(active.fact) || !connected)) {
           pending.cancel.cancel();
           pending = undefined;
         }
         if (pending || !connected || !reader.acceptedView.isCurrent(snapshot)) return;
-        for (const [id, row] of rows) {
-          if (terminal(row.fact) || row.tick === tick) continue;
+        for (const id of inWindow) {
+          const row = rows.peek(id);
+          if (!row || terminal(row.fact) || row.tick === tick) continue;
+          row.tick = tick;
           const cancel = new Cancel();
           pending = { id, cancel };
-          row.tick = tick;
           void this.ops.messageGet(id, handle.threadId, { cancel }).then(out => {
             if (cancel.cancelled || pending?.cancel !== cancel || handle.liveEpoch() !== epoch) return;
             pending = undefined;
             batch(() => {
-              if (out.ok && out.value.thread_id === handle.threadId && out.value.receivedAsk) {
-                row.fact = out.value.receivedAsk;
-                row.exact = true;
-                this.receivedAsks.value = new Map([...rows].map(([key, value]) => [key, value.fact]));
+              const current = rows.peek(id);
+              if (current && !terminal(current.fact) && out.ok && out.value.thread_id === handle.threadId && out.value.receivedAsk) {
+                save(id, { ...current, fact: out.value.receivedAsk, exact: true });
               }
               settled.value = settled.peek() + 1;
             });
@@ -831,9 +832,8 @@ export class AppModel {
       });
       return () => {
         stop();
-        watch?.close();
         pending?.cancel.cancel();
-        this.receivedAsks.value = new Map();
+        rows.clear();
       };
     }));
   }

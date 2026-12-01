@@ -293,7 +293,7 @@ export function SavedConversationItems({ model, projection: suppliedProjection, 
         if (nodeAuthoritative && body?.text !== undefined && !primaryProse) return null;
         const speaker = speakerOf(node);
         const savedLimit = item.source.kind === "text" ? outputLimitNoticeFacts(undefined, workDisplayMetadata(item)?.outputLimit) : undefined;
-        return <><ProjectedMessage model={model} relationship={messageRelationship(model.receivedAsks.value.get(node.node_id!) ?? node.provenance?.message,node.node_id)} authorizedText={displayText ?? ""} wholeMessage={wholeMessage} bodyPartial={item.source.kind === "text" && item.source.textComplete === false} bodyUnavailable={!nodeAuthoritative && item.source.kind === "text" && item.source.textComplete === false} nodeAuthoritative={nodeAuthoritative} row={{ type: "message", id: node.node_id!, itemIdentity: nodeAuthoritative ? undefined : item.source.kind === "text" ? item.source.itemIdentity : undefined, speaker, text: displayText ?? "", truncated: false, at: node.provenance?.created_at }} />{savedLimit ? <OutputLimitNotice model={model} fact={savedLimit} openThreadSettings={openThreadSettings} /> : null}{(item.source.kind === "text" || item.source.kind === "user" || item.source.kind === "summary") && (displayEntry?.body.kind === "preview" || displayEntry?.body.kind === "typed-partial") && body?.text === undefined ? <div class="caption muted" data-item-partial="">{t("history.partialMessage")}</div> : null}</>;
+        return <><ProjectedMessage model={model} relationship={messageRelationship(model.receivedAsk(node.node_id!) ?? node.provenance?.message,node.node_id)} authorizedText={displayText ?? ""} wholeMessage={wholeMessage} bodyPartial={item.source.kind === "text" && item.source.textComplete === false} bodyUnavailable={!nodeAuthoritative && item.source.kind === "text" && item.source.textComplete === false} nodeAuthoritative={nodeAuthoritative} row={{ type: "message", id: node.node_id!, itemIdentity: nodeAuthoritative ? undefined : item.source.kind === "text" ? item.source.itemIdentity : undefined, speaker, text: displayText ?? "", truncated: false, at: node.provenance?.created_at }} />{savedLimit ? <OutputLimitNotice model={model} fact={savedLimit} openThreadSettings={openThreadSettings} /> : null}{(item.source.kind === "text" || item.source.kind === "user" || item.source.kind === "summary") && (displayEntry?.body.kind === "preview" || displayEntry?.body.kind === "typed-partial") && body?.text === undefined ? <div class="caption muted" data-item-partial="">{t("history.partialMessage")}</div> : null}</>;
       }
       if (item.source.kind === "tool") {
         const ids = item.source.executionIds ?? (item.source.executionId ? [item.source.executionId] : []);
@@ -650,7 +650,7 @@ function BodyReadMessage({model,node,displayText}:{model:AppModel;node:HistoryIt
   const speaker = speakerOf(node);
   const sender = speakerDisplay(speaker, model);
   return <Message bot={speaker.kind === "shellboy"} who={sender.header ? { ...sender.header, role: t("convo.modelSender") } : sender.label} at={at} text={body?.text ?? displayText ?? ""} copyMessage={(node.items === null || nodeAuthoritative) && completeBody(body) ? t("convo.copyMessage") : undefined} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")}>
-    <MessageRelation model={model} relationship={messageRelationship(model.receivedAsks.value.get(node.node_id!) ?? node.provenance?.message, node.node_id)} />
+    <MessageRelation model={model} relationship={messageRelationship(model.receivedAsk(node.node_id!) ?? node.provenance?.message, node.node_id)} />
     {sender.claim ? <div class="caption">{sender.claim}</div> : null}
     <BodyReadButton model={model} nodeId={node.node_id!} itemIdentity={itemIdentity} typedNode={nodeAuthoritative} unavailable={!nodeAuthoritative && node.items !== null} />
   </Message>;
@@ -685,16 +685,19 @@ function MessageRelation({ relationship, model }: { relationship: ReturnType<typ
 function ReplyBody({ model, id }: { model: AppModel; id: string }) {
   const t = model.t.value;
   const [open, setOpen] = useState(false);
+  const handle = model.handle.value;
+  const epoch = handle?.liveEpochSignal.value;
   const reader = model.longReader.value;
-  const bodies = useMemo(() => new HistoryBodies(model.retainedBodies), [model, reader, open]);
+  const route = model.route.value;
+  const bodies = useMemo(() => new HistoryBodies(model.retainedBodies), [model, id, handle, epoch, reader, route, open]);
   useEffect(() => {
-    if (!open) return;
+    if (!open || !handle) return;
     const unpin = bodies.pin(HistoryBodies.key(id));
     void model.loadBody(id, undefined, bodies);
     return () => { bodies.dispose(); unpin(); };
-  }, [model, id, bodies, open]);
+  }, [model, id, bodies, handle, open]);
   const body = open ? bodies.get(id) : undefined;
-  return <Disclosure onToggle={event => setOpen(event.currentTarget.open)}>
+  return <Disclosure touchTarget onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>{t("convo.viewReply")}</summary>
     {body?.text !== undefined ? <Markdown text={body.text} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")} /> : null}
     {open && (!body || body.loading) ? <span role="status">{t("convo.loadingBody")}</span> : null}

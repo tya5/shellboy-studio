@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 type Toggle = NonNullable<ComponentProps<"details">["onToggle"]>;
 
 /** Native disclosure behavior, kept behind the Console system boundary. */
-export function Disclosure({ onToggle, ...props }: ComponentProps<"details">) {
+export function Disclosure({ onToggle, touchTarget, ...props }: ComponentProps<"details"> & { touchTarget?: boolean }) {
   const details = useRef<HTMLDetailsElement>(null);
   const handler = useRef(onToggle);
   useLayoutEffect(() => { handler.current = onToggle; }, [onToggle]);
@@ -21,5 +21,5 @@ export function Disclosure({ onToggle, ...props }: ComponentProps<"details">) {
       handler.current = undefined;
     };
   }, [listens]);
-  return <details {...props} ref={details} />;
+  return <details {...props} data-disclosure-touch={touchTarget ? "" : undefined} ref={details} />;
 }
