@@ -153,19 +153,21 @@ describe("AppsModel over the fake transport", () => {
   });
   it("drops a global rebuild response after the catalog scope is replaced", async () => {
     const { t, db, model } = await fixtureModel({ route: "apps" });
+    // Hold only catalog replies; the sidebar also requalifies on a list-only hint.
+    t.onCall = call => { if (call.command === "apps.list") db.answered.add(call.id); };
     t.push({ t: "changed", thread_ids: [], list: true, config_changed: false });
-    await flush();
+    await settle(t, db);
     const globalRebuild = t.calls("apps.list").at(-1)!;
     model.applyRoute({ view: "conversation", threadId: "lead" });
     model.applyRoute({ view: "apps", threadId: "lead" });
-    await flush();
+    await settle(t, db);
     const threadRead = t.calls("apps.list").at(-1)!;
     expect(threadRead.args).toEqual({ thread: "lead" });
     t.ok(globalRebuild.id, { apps: [{ name: "obsolete-global" }] });
-    await flush();
+    await settle(t, db);
     expect(model.apps.list.value).toMatchObject({ thread: "lead", apps: [], loading: true });
     t.ok(threadRead.id, { apps: [{ name: "thread-app" }] });
-    await flush();
+    await settle(t, db);
     expect(model.apps.list.value.apps.map((app) => app.name)).toEqual(["thread-app"]);
     model.dispose();
   });
