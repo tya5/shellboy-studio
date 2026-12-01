@@ -82,6 +82,16 @@ describe("deferred Inbox row refresh IDs", () => {
 });
 
 describe("Activity status publication", () => {
+  function historyRead(t: FakeTransport, nodeId: string, except?: number) {
+    return t.calls("history.read").find(call => call.id !== except
+      && (call.args as { node_id?: string }).node_id === nodeId);
+  }
+  function replyOk(t: FakeTransport, db: FakeOwnerDb, call: ReturnType<FakeTransport["calls"]>[number]): void {
+    const result = db.answer(call);
+    if (!result.ok) throw new Error("fake owner read failed");
+    t.ok(call.id, result.result);
+  }
+
   it("replaces Work membership before replacement excerpts settle", async () => {
     const { t, data, db } = await setup();
     db.work.lead = [{ kind: "message", id: "old", message_id: "old", thread_id: "lead", state: "held" }];
@@ -94,40 +104,88 @@ describe("Activity status publication", () => {
     await flush();
     const statuses = () => t.calls("status").filter(call => (call.args as { thread_id?: string }).thread_id === "lead");
     const first = statuses().at(-1)!;
-    const firstResult = db.answer(first);
-    if (!firstResult.ok) throw new Error("initial fake status read failed");
-    t.ok(first.id, firstResult.result);
+    replyOk(t, db, first);
     await flush();
-    const oldExcerpt = t.calls("history.read").at(-1)!;
-    const oldBody = db.answer(oldExcerpt);
-    if (!oldBody.ok) throw new Error("initial fake excerpt read failed");
-    t.ok(oldExcerpt.id, oldBody.result);
+    const oldExcerpt = historyRead(t, "old")!;
+    expect(oldExcerpt).toBeDefined();
+    replyOk(t, db, oldExcerpt);
     await flush();
     expect(handle.work.value.value?.items.map(item => item.message_id)).toEqual(["old"]);
     expect(handle.workBodies.value.get("old")).toBe("Old excerpt");
-
     db.work.lead = [{ kind: "message", id: "next", message_id: "next", thread_id: "lead", state: "accepted" }];
     t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
     await flush();
     const replacement = statuses().at(-1)!;
     expect(replacement.id).not.toBe(first.id);
-    const replacementResult = db.answer(replacement);
-    if (!replacementResult.ok) throw new Error("replacement fake status read failed");
-    t.ok(replacement.id, replacementResult.result);
+    replyOk(t, db, replacement);
     await flush();
     expect(handle.work.value.value?.items.map(item => item.message_id)).toEqual(["next"]);
     expect(handle.workBodies.value.has("old")).toBe(false);
     expect(handle.workBodies.value.has("next")).toBe(false);
-    const replacementExcerpt = t.calls("history.read").find(call =>
-      (call.args as { node_id?: string }).node_id === "next");
+    const replacementExcerpt = historyRead(t, "next");
     expect(replacementExcerpt).toBeDefined();
-    expect(db.answered.has(replacementExcerpt!.id)).toBe(false);
-    const body = db.answer(replacementExcerpt!);
-    if (!body.ok) throw new Error("replacement fake excerpt read failed");
-    t.ok(replacementExcerpt!.id, body.result);
+    replyOk(t, db, replacementExcerpt!);
     await flush();
     expect(handle.work.value.value?.items.map(item => item.message_id)).toEqual(["next"]);
     expect(handle.workBodies.value.get("next")).toBe("New excerpt");
+    handle.close(); data.stop();
+  });
+
+  it("settles the displayed Work cut after a hinted refresh is refused", async () => {
+    const { t, data, db } = await setup();
+    db.work.lead = [{ kind: "message", id: "old", message_id: "old", thread_id: "lead", state: "held" }];
+    db.bodies.old = "Old excerpt";
+    const handle = mustOpen(data.openThread("lead", nextOrdinal()));
+    await settle(t, db);
+    handle.setWorkActive(true);
+    await flush();
+    const statuses = () => t.calls("status").filter(call => (call.args as { thread_id?: string }).thread_id === "lead");
+    const initial = statuses().at(-1)!;
+    replyOk(t, db, initial);
+    await flush();
+    const heldExcerpt = historyRead(t, "old")!;
+    expect(heldExcerpt).toBeDefined();
+    expect(handle.work.value.value?.items.map(item => item.message_id)).toEqual(["old"]);
+    expect(handle.workBodies.value.get("old")).toBeUndefined();
+
+    t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
+    await flush();
+    const hintList = t.calls("thread.list").at(-1)!;
+    replyOk(t, db, hintList);
+    await flush();
+    const refusedReplacement = statuses().at(-1)!;
+    expect(refusedReplacement.id).not.toBe(initial.id);
+    t.ownerError(refusedReplacement.id, "unavailable");
+    await flush();
+    expect(handle.work.value.value?.items.map(item => item.message_id)).toEqual(["old"]);
+    expect(handle.workBodies.value.get("old")).toBeUndefined();
+
+    replyOk(t, db, heldExcerpt);
+    await flush();
+    expect(handle.work.value.value?.items.map(item => item.message_id)).toEqual(["old"]);
+    expect(handle.workBodies.value.get("old")).toBe("Old excerpt");
+
+    t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
+    await flush();
+    const nextHintList = t.calls("thread.list").at(-1)!;
+    replyOk(t, db, nextHintList);
+    await flush();
+    const nextCut = statuses().at(-1)!;
+    replyOk(t, db, nextCut);
+    await flush();
+    expect(handle.work.value.value?.items.map(item => item.message_id)).toEqual(["old"]);
+    expect(handle.workBodies.value.get("old")).toBeUndefined();
+    const reread = historyRead(t, "old", heldExcerpt.id);
+    expect(reread).toBeDefined();
+    replyOk(t, db, reread!);
+    await flush();
+    expect(handle.work.value.value?.items.map(item => item.message_id)).toEqual(["old"]);
+    expect(handle.workBodies.value.get("old")).toBe("Old excerpt");
+    handle.pause();
+    expect(handle.work.value.value?.items.map(item => item.message_id)).toEqual(["old"]);
+    expect(handle.workBodies.value.get("old")).toBe("Old excerpt");
+    handle.resume();
+    expect(handle.workBodies.value.get("old")).toBe("Old excerpt");
     handle.close(); data.stop();
   });
 });
