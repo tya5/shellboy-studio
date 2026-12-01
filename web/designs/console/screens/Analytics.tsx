@@ -434,7 +434,10 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
             {summaryStat}
             {eventsStat}
           </div>
-          <Weighting context={context} />
+          <Disclosure>
+            <summary>{t("weights.adjust")}</summary>
+            <Weighting context={context} />
+          </Disclosure>
           <Chart
             kind="columns"
             title={t(hourly ? "chart.hour.effective" : "chart.effective")}

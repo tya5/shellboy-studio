@@ -1318,6 +1318,20 @@ describe("Analytics", () => {
     const el = draw(made.model);
     return { ...made, el };
   };
+  it("keeps Overview weights behind the native Adjust weights disclosure", async () => {
+    const { model, el } = await open("overview");
+    try {
+      const disclosure = el.querySelector<HTMLDetailsElement>(".subview-main details");
+      expect(disclosure?.querySelector("summary")?.textContent).toBe(model.t.value("weights.adjust"));
+      expect(disclosure?.open).toBe(false);
+      expect(disclosure?.querySelector("input")).toBeNull();
+      expect(el.querySelector("figure.chart-figure")).not.toBeNull();
+      act(() => disclosure!.querySelector("summary")!.click());
+      expect(disclosure?.open).toBe(true);
+      expect(disclosure?.querySelectorAll("input[type=number]")).toHaveLength(2);
+      expect(disclosure?.textContent).toContain(model.t.value("weights.formula"));
+    } finally { model.dispose(); }
+  });
   it("lists its sections with the shared navigation and shows one pane at a time", async () => {
     const { el } = await open("overview");
     expect([...el.querySelectorAll(".secnav-item")].map(text)).toEqual(["Overview", "Tokens", "Compaction", "By Thread", "Storage", "Memory", "Index"]);
@@ -2019,12 +2033,14 @@ describe("Apps", () => {
     expect([...el.querySelectorAll(".apptab a")].map(text)).toEqual(["Board"]);
     expect(text(el.querySelector(".apptabs-all")!)).toBe("All apps");
     expect([...el.querySelectorAll("button")].some(button => text(button) === "Reload")).toBe(true);
+    expect(el.querySelector(".apptabs")).not.toBeNull();
     const before = frame(el);
     await act(async () => {
       model.applyRoute({ view: "inbox" });
     });
     expect(frame(el)).toBe(before);
     expect(el.querySelector(".apps-host.off")).toBeTruthy();
+    expect(el.querySelector(".apptabs")).toBeNull();
     await act(async () => {
       model.applyRoute({ view: "apps", appName: "board" });
     });
@@ -2054,7 +2070,14 @@ describe("Apps", () => {
     expect(text(el.querySelector(".apps-toolbar strong")!)).toBe("Board: alpha");
     expect(text(el)).not.toContain("Instance");
     await act(async () => { model.applyRoute({ view: "apps" }); await settle(t, db); });
-    expect(el.querySelector('.card .app-names a[href="#/apps/board/alpha"]')).toBeTruthy();
+    expect(el.querySelector(".apptabs")).toBeNull();
+    const card = el.querySelector<HTMLDivElement>(".app-card")!;
+    const titleLink = card.querySelector<HTMLAnchorElement>("h2 a.app-card-title")!;
+    const instanceLink = card.querySelector<HTMLAnchorElement>('.app-names a[href="#/apps/board/alpha"]')!;
+    expect(titleLink.getAttribute("href")).toBe("#/apps/board");
+    expect(titleLink.parentElement).toBe(card.querySelector("h2"));
+    expect(instanceLink).not.toContain(titleLink);
+    expect(instanceLink.compareDocumentPosition(titleLink) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
   for (const changed of [false, true]) it(changed
     ? "shows a new saved name on a later page without paging again"

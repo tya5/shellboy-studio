@@ -55,25 +55,28 @@ export function Inbox({ model }: { model: AppModel }) {
     return <QuestionItem key={p.id} title={title} age={clockAge(model.now, p.askedAt)} question={p.question} current={p.id === current?.id} onClick={() => setPicked(p.id)} />;
   };
   const others = STATUS_KEYS.filter((k) => k !== "awaiting" && (counts[k] ?? 0) > 0);
+  const groupsLoaded = groups.length === 0 || groups.every(({ state }) => !!state?.loaded && !state.error && state.cursor === undefined);
+  const showEmpty = visible.length === 0 && held.length === 0 && directory.loaded && !directory.error && directory.cursor === undefined && groupsLoaded && !model.pending.error?.value && !!model.pending.loaded?.value && !model.pending.loading?.value && !model.pending.stale?.value;
   return (
     <div class="inbox">
       <PageHeader title={t("view.inbox")} />
       <div class="qlist">
+        {showEmpty ? <EmptyState role="empty.inbox" title={t("inbox.emptyTitle")} body={t("inbox.emptyBody")} /> : null}
         {!directory.loaded && directory.loading ? <p class="muted caption" role="status">{t("inbox.loadingRecipients")}</p> : null}
         {directory.error ? <p role="alert">{t(directory.loaded ? "inbox.refreshFailed" : "inbox.recipientsFailed")}</p> : null}
-        {human ? <Section title={t("inbox.recipientYou")} count={formatCount(human.pending)}>
+        {human && !showEmpty ? <Section title={t("inbox.recipientYou")} count={formatCount(human.pending)}>
           {visible.filter(p => p.recipient === "human").map(renderRow)}
           {model.pending.loading?.value && !model.pending.loaded?.value && !model.pending.error?.value ? <p class="muted caption" role="status">{t("inbox.loadingQuestions")}</p> : null}
 
           {model.pending.hasMore?.value ? <Button variant="ghost" disabled={model.pending.loadingMore?.value} onClick={() => void model.pending.more?.()}>{t("inbox.more")}</Button> : null}
         </Section> : null}
         {model.pending.error?.value ? <p role="alert">{t(model.pending.loaded?.value ? "inbox.refreshFailed" : "inbox.questionsFailed")} {!model.pending.loaded?.value ? errorMessage(model.pending.error.value) : null}</p> : null}
-        {groups.map(({ row, page, state, items }) => <Section key={row.name} title={row.name} count={formatCount(row.pending)}>
+        {!showEmpty ? groups.map(({ row, page, state, items }) => <Section key={row.name} title={row.name} count={formatCount(row.pending)}>
           {items.map(renderRow)}
           {!state?.loaded && state?.loading && !state.error ? <p class="muted caption" role="status">{t("inbox.loadingQuestions")}</p> : null}
           {state?.error ? <p role="alert">{t(state.loaded ? "inbox.refreshFailed" : "inbox.questionsFailed")}</p> : null}
           {state?.cursor !== undefined ? <Button variant="ghost" disabled={state.loadingMore} onClick={() => void page?.more()}>{t("inbox.more")}</Button> : null}
-        </Section>)}
+        </Section>) : null}
         {directory.cursor !== undefined ? <Button variant="ghost" disabled={directory.loadingMore} onClick={() => void inbox.names.more()}>{t("inbox.moreRecipients")}</Button> : null}
         {others.length > 0 ? (
           <div class="other">
@@ -113,9 +116,7 @@ export function Inbox({ model }: { model: AppModel }) {
             onAnswer={(text) => { void actOn(current.id, () => model.pending.answer(current.id, text), "inbox.answerFailed"); }}
             extra={!readOnly && model.pending.cancel ? <Button variant="ghost" disabled={busy !== undefined} onClick={() => void actOn(current.id, () => model.pending.cancel!(current.id), "work.cancelFailed")}>{t("work.cancel")}</Button> : undefined}
           />
-        ) : held.length || !directory.loaded || directory.error || directory.items.length || directory.cursor !== undefined || model.pending.error?.value || (!model.pending.loaded?.value && (model.pending.loading?.value || model.pending.stale?.value)) ? null : (
-          <EmptyState role="empty.inbox" title={t("inbox.emptyTitle")} body={t("inbox.emptyBody")} />
-        )}
+        ) : null}
       </div>
     </div>
   );
