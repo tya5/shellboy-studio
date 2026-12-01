@@ -1039,3 +1039,77 @@ it("Studio #158: simple composer keeps model delivery while Activity shell contr
   expect(f.t.calls("shell.stop").at(-1)?.args).toMatchObject({execution_id:"exec-2"});
  }finally{render(null,host);host.remove();f.model.dispose();f.data.stop();}
 });
+
+it('keeps the current input before its streaming answer and the held send after it through save', async () => {
+ const first = 'Current instruction', reply = 'Live answer', held = 'Follow-up instruction';
+ const node = (id: string, text: string, ordinal: number, provenance?: HistoryItem['provenance']): HistoryItem => ({
+  node_id: id, kind: provenance?.attempt_id ? 'assistant_response' : 'user', selection: { ordinal }, provenance,
+  items: [{ kind: 'text', item_identity: `${id}-text`, text, text_complete: true }],
+ });
+ const history = [node('base', 'Earlier instruction', 0)];
+ const scheduled: (() => void)[] = [];
+ const f = await fixtureConversation({ nodes: history, schedule: fn => scheduled.push(fn) });
+ const host = document.body.appendChild(document.createElement('div'));
+ const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: 'console', themes: [{ name: 'light' }] }])), setPrefs() {}, designs: [], submitToken: async () => false };
+ const attempt = canonicalAttemptId(100);
+ const order = () => [...host.querySelectorAll('.message-markdown')].map(message => message.textContent?.trim());
+ const send = async (text: string) => {
+  const input = host.querySelector('textarea')!;
+  await act(async () => {
+   input.value = text;
+   input.dispatchEvent(new Event('input', { bubbles: true }));
+   input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+   await flush();
+  });
+  return f.t.calls('message.send').at(-1)!;
+ };
+ const ack = async (call: Awaited<ReturnType<typeof send>>, id: string, delivery_status: 'accepted' | 'held') => {
+  await act(async () => {
+   f.db.answered.add(call.id);
+   f.t.ok(call.id, { thread_id: 'lead', message_id: id, delivery_status });
+   await flush();
+  });
+ };
+ const stream = async (text: string, offset: number) => {
+  await act(async () => {
+   f.t.push({ t: 'live', thread_id: 'lead', attempt_id: attempt, input_through_node_id: 'input', gap: false, deltas: [{ offset, reasoning: false, text }] });
+   await flush();
+   scheduled.splice(0).forEach(publish => publish());
+  });
+ };
+ const save = async (...rows: HistoryItem[]) => {
+  history.push(...rows);
+  f.db.history.lead = [...history];
+  f.db.historyRevisions.lead!++;
+  await act(async () => {
+   f.t.push({ t: 'changed', config_changed: false, thread_ids: ['lead'], list: false });
+   await settle(f.t, f.db);
+  });
+ };
+ try {
+  await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
+  const firstCall = await send(first);
+  expect(order()).toEqual(['Earlier instruction', first]);
+  await stream(reply, 0);
+  expect(order()).toEqual(['Earlier instruction', first]);
+  await ack(firstCall, 'input', 'accepted');
+  expect(order()).toEqual(['Earlier instruction', first, reply]);
+
+  const heldCall = await send(held);
+  await stream(' continues', reply.length);
+  const finalReply = `${reply} continues`;
+  const expected = ['Earlier instruction', first, finalReply, held];
+  expect(order()).toEqual(expected);
+  await ack(heldCall, 'held-input', 'held');
+  expect(order()).toEqual(expected);
+  const heldRow = [...host.querySelectorAll('.conversation-row')].find(row => row.querySelector('.message-markdown')?.textContent?.trim() === held);
+  expect(heldRow?.textContent).toContain(f.model.t.value('diagnostic.heldAtAcceptance'));
+
+  await save(node('input', first, 1, { client_operation_id: receiptId(f.t, firstCall)! }));
+  expect(order()).toEqual(expected);
+  await save(node('answer', finalReply, 2, { attempt_id: attempt }), node('held-input', held, 3, { client_operation_id: receiptId(f.t, heldCall)! }));
+  expect(order()).toEqual(expected);
+ } finally {
+  render(null, host); host.remove(); f.model.dispose(); f.data.stop();
+ }
+});
