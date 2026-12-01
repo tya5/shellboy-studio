@@ -241,7 +241,7 @@ jobs:
 
           The desktop packages are unsigned; the macOS app is not notarized. Verify with SHA256SUMS and follow your organization's security policy. See the [macOS](https://github.com/$GITHUB_REPOSITORY/blob/$RELEASE_TAG/README.md#macos-desktop-zip) and [Windows](https://github.com/$GITHUB_REPOSITORY/blob/$RELEASE_TAG/docs/guides/windows-desktop.txt) guides.
 
-          Draft. Built from tag $RELEASE_TAG. Pairing for separately installed Core: see README.
+          Draft. Built from tag $RELEASE_TAG. Pairing for separately installed Core: see the [release notes](https://github.com/$GITHUB_REPOSITORY/blob/$RELEASE_TAG/docs/release-$RELEASE_TAG.md).
 
           Desktop packages checked on real devices: not recorded (before publishing, list each package checked, the OS/device and scope; mark the others as not checked).
           NOTES
