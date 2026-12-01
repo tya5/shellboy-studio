@@ -743,12 +743,12 @@ export class AppModel {
       const tick = this.handle.value?.historyTick.value;
       const changed = tick !== outputTick;
       outputTick = tick;
-      const work = this.work.value.running;
+      const executions = this.shellExecutions.value;
       const shells = this.shells.value;
       untracked(() => {
         for (const [id, watch] of this.watchedOutputs) {
           const fact = shells.get(id);
-          const state = work.find(row => row.id === id)?.state ?? fact?.state;
+          const state = fact && statusOfShell(fact.state, fact.exit_code) !== "running" ? fact.state : executions.get(id) ?? fact?.state;
           if (state === undefined || this.outputReads.has(id)) continue;
           if (state !== watch.state || (changed && statusOfShell(state, fact?.exit_code) === "running")) {
             watch.state = state;
@@ -1133,7 +1133,7 @@ export class AppModel {
 
   // ---- reads on demand ----
 
-  private readonly shellDemand = computed(() => {
+  private readonly shellExecutions = computed(() => {
     const handle = this.handle.value;
     const executions = new Map<string, string | undefined>();
     const reader = this.longReader.value;
@@ -1144,6 +1144,11 @@ export class AppModel {
     }
     for (const item of handle?.work.value.value?.items ?? [])
       if (item.kind === "shell" && item.execution_id) executions.set(item.execution_id, item.state);
+    return executions;
+  });
+
+  private readonly shellDemand = computed(() => {
+    const executions = this.shellExecutions.value;
     return executions.size ? JSON.stringify([...executions].sort(([a], [b]) => a.localeCompare(b))) : "";
   });
 
