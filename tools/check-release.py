@@ -64,7 +64,8 @@ def main():
     subprocess.run([sys.executable, str(ROOT / "tools/test-exact-owner.py")], check=True)
     subprocess.run([sys.executable, str(ROOT / "tools/test-owner-binary-cache.py")], check=True)
     subprocess.run([sys.executable, str(ROOT / "tools/test-macos-package.py")], check=True)
-    subprocess.run([sys.executable, str(ROOT / "tools/test-linux-package.py")], check=True)
+    if sys.platform == "linux":
+        subprocess.run([sys.executable, str(ROOT / "tools/test-linux-package.py")], check=True)
 
     subprocess.run([sys.executable, str(ROOT / "tools/test-desktop-services.py")], check=True)
 
