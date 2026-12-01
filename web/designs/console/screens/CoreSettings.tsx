@@ -52,6 +52,9 @@ export function CoreSettings({ model }: { model: AppModel }) {
   const t = model.t.value;
   const { instance, managed, lifecycle, phase, label, stageLabel } = coreState(model);
   const allowed = model.data.coreManagement.value;
+  const desktop = model.data.desktop.value;
+  const [confirmExit, setConfirmExit] = useState(false);
+  const exitOpener = useRef<HTMLButtonElement>(null);
   const [restartStamp, setRestartStamp] = useState<string>();
   const [feedback, setFeedback] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -92,7 +95,8 @@ export function CoreSettings({ model }: { model: AppModel }) {
   };
   const buttons = <>{canStart ? <Button variant="primary" onClick={() => { if (!model.data.link.launcherAction("start")) setFeedback(t("core.notSent")); }}><Icon role="core.start" size="small" /><span data-icon-label="">{t("core.start")}</span></Button> : null}
     {managed ? <Button variant="primary" disabled={!available || busy} onClick={event => requestRestart(event.currentTarget)}><Icon role="action.retry" size="small" /><span data-icon-label="">{t("launcher.restart")}</span></Button> : null}
-    {canStop ? <Button variant="warn" disabled={busy} onClick={() => void execute("stop")}>{t("core.stop")}</Button> : null}</>;
+    {canStop ? <Button variant="warn" disabled={busy} onClick={() => void execute("stop")}>{t("core.stop")}</Button> : null}
+    {desktop ? <Button buttonRef={exitOpener} onClick={() => setConfirmExit(true)}>{t("launcher.exit")}</Button> : null}</>;
   const work = (items: readonly WorkItem[], links: boolean) => <ul class="steps-list">{items.map(row => {
     const href = formatRoute({ view: "conversation", threadId: row.thread_id });
     const text = `${row.thread_title || row.thread_id} · ${t(row.kind === "shell" ? "core.shell" : "core.run")}`;
@@ -122,6 +126,12 @@ export function CoreSettings({ model }: { model: AppModel }) {
       {rows.length ? work(rows, true) : current?.complete ? <div>{t("core.empty")}</div> : !current && !error ? <div>{t("core.reading")}</div> : null}
       {current && !current.complete && !error ? <div>{t("core.partial")}</div> : null}
     </Section> : null}
+    {desktop && confirmExit ? <WorkSheet open role="alertdialog" dismissOnOutside={false} focusCloseOnOpen title={t("launcher.exit")} closeLabel={t("core.cancel")} onClose={() => setConfirmExit(false)} getReturnFocusTarget={() => exitOpener.current} footerActions={<Button variant="warn" onClick={() => {
+      setConfirmExit(false);
+      setFeedback(model.data.link.launcherAction("exit") ? undefined : t("launcher.exitNotSent"));
+    }}>{t("launcher.exit")}</Button>}>
+      <p>{t("launcher.exitScope")}</p>
+    </WorkSheet> : null}
     {restartStamp ? <WorkSheet open role="alertdialog" dismissOnOutside={false} focusCloseOnOpen title={t("launcher.restart")} closeLabel={t("core.cancel")} onClose={() => setRestartStamp(undefined)} getReturnFocusTarget={() => opener.current}>
       <div>{t("core.interrupted")}</div><div>{t("core.rule")}</div>{work(current?.rows ?? [], false)}
       {current && !current.complete ? <div>{t("core.partial")}</div> : null}

@@ -273,7 +273,6 @@ export function App({ context }: { context: DesignContext }) {
       : connectionState === "disconnected" ? <a class="nav-link" href={formatRoute({ view: "setup" })}>{t("setup.openConnection")}</a> : null}
     <div class="right">
       {connectionState === "connected" ? <span>{t("conn.live")}</span> : null}
-      {desktop ? <Button onClick={() => model.data.link.launcherAction("exit")}>{t("launcher.exit")}</Button> : null}
     </div>
   </footer>;
 
