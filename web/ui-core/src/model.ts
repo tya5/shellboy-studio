@@ -1,6 +1,6 @@
 import type { DefinitionAction, DefinitionKind, ShellDefinition } from "../../data/src/schedules";
 import { PageRun } from "../../data/src/page-run";
-import type { ContextCommand } from "../../data/src/protocol";
+import type { ContextCommand, ReceivedAsk } from "../../data/src/protocol";
 import { RetainedMap, retainedStringBytes } from "../../data/src/retained-budget";
 import { HistoryBodies, RetainedBodies, type BodyState } from "./history-bodies";
 export type { BodyState } from "./history-bodies";
@@ -601,6 +601,7 @@ export class AppModel {
     this.disposers.push(effect(() => this.settlePanelOperations()));
     this.disposers.push(effect(() => this.syncWindow()));
     this.observeOwnHolds();
+    this.observeReceivedAsks();
     this.disposers.push(effect(() => {
       const session = this.pickerSession.value;
       this.route.value; this.handle.value; this.data.owner.value; this.data.connection.value;
@@ -762,6 +763,79 @@ export class AppModel {
       });
     }));
     this.data.start();
+  }
+
+  readonly receivedAsks = signal<ReadonlyMap<string, ReceivedAsk>>(new Map());
+
+  private observeReceivedAsks(): void {
+    const hint = signal(0);
+    const settled = signal(0);
+    const terminal = (ask: ReceivedAsk) => ask.reply_state !== "pending" && ask.reply_state !== "awaiting_own_ask";
+    this.disposers.push(effect(() => {
+      const handle = this.handle.value;
+      const reader = this.longReader.value;
+      const epoch = handle?.liveEpochSignal.value;
+      if (!handle || !reader) return;
+      const watch = this.data.watchHints(handle.threadId, () => { hint.value = hint.peek() + 1; });
+      const rows = new Map<string, { fact: ReceivedAsk; tick?: number; exact?: boolean }>();
+      let pending: { id: string; cancel: Cancel } | undefined;
+      const stop = effect(() => {
+        const snapshot = reader.acceptedView.current;
+        const tick = hint.value;
+        settled.value;
+        const connected = this.data.connection.value === "open" && this.data.owner.value.state === "connected";
+        // The accepted window bounds both the read candidates and retained facts.
+        const inWindow = new Set<string>();
+        let changed = false;
+        for (const row of snapshot.rows) {
+          const id = row.node_id;
+          if (!id || row.kind !== "user") continue;
+          inWindow.add(id);
+          const fact = row.provenance?.message;
+          const previous = rows.get(id);
+          if (fact?.expect_reply && !previous) {
+            rows.set(id, { fact });
+            changed = true;
+          } else if (fact?.expect_reply && previous && !terminal(previous.fact) &&
+              (terminal(fact) || (!previous.exact && previous.fact.reply_state !== fact.reply_state))) {
+            previous.fact = fact;
+            changed = true;
+          }
+        }
+        for (const id of rows.keys()) if (!inWindow.has(id)) { rows.delete(id); changed = true; }
+        if (changed) this.receivedAsks.value = new Map([...rows].map(([id, row]) => [id, row.fact]));
+        if (pending && (!rows.has(pending.id) || terminal(rows.get(pending.id)!.fact) || !connected)) {
+          pending.cancel.cancel();
+          pending = undefined;
+        }
+        if (pending || !connected || !reader.acceptedView.isCurrent(snapshot)) return;
+        for (const [id, row] of rows) {
+          if (terminal(row.fact) || row.tick === tick) continue;
+          const cancel = new Cancel();
+          pending = { id, cancel };
+          row.tick = tick;
+          void this.ops.messageGet(id, handle.threadId, { cancel }).then(out => {
+            if (cancel.cancelled || pending?.cancel !== cancel || handle.liveEpoch() !== epoch) return;
+            pending = undefined;
+            batch(() => {
+              if (out.ok && out.value.thread_id === handle.threadId && out.value.receivedAsk) {
+                row.fact = out.value.receivedAsk;
+                row.exact = true;
+                this.receivedAsks.value = new Map([...rows].map(([key, value]) => [key, value.fact]));
+              }
+              settled.value = settled.peek() + 1;
+            });
+          });
+          break;
+        }
+      });
+      return () => {
+        stop();
+        watch?.close();
+        pending?.cancel.cancel();
+        this.receivedAsks.value = new Map();
+      };
+    }));
   }
 
   private observeOwnHolds(): void {

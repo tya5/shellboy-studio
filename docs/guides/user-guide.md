@@ -50,6 +50,11 @@ The v2 interface uses consistent headings, links, action buttons, and loading an
 - Open **Requests by recipient** to see pending requests grouped by name: **You** appears first when present, then other recipients by name. Choose **Show more questions** within a group or **Show more recipients** below the groups. A count with `+` is a lower bound. Open a request to see **From → To**: a Thread title links to its conversation when available; a named recipient is plain text. Answer requests for **You** here; other groups are read-only.
 - In **Conversation**, the composer sends text to the model using the default next-safe-boundary delivery. Studio does not send input to a running shell; the model writes to the shells it starts. Studio always sends messages at the next safe boundary and has no **Now** choice. Use **Move to background** and **Stop this shell** in the right panel to manage shell execution. **Stop model** interrupts the current Turn without stopping shells. To stop the Run and its shells, open the **Running** section’s ⋮ menu in **Activity**, choose **Stop everything…**, then confirm. In recovery wait, the notice above the composer shows Core’s saved reason and the available actions. Use **Stop** and confirm to stop the Run and its shells, choose **Change model**, or send a new instruction to explicitly continue recovery. **Retry** may incur additional usage; if it is unavailable, the notice explains why. Recovery wait does not clear a reply duty. Drafts stay with their Thread when you switch. A queued message may show **Waiting for the shell to finish** while a foreground shell is holding it; the caption is informational. Find that shell in **Activity** and use its row menu or details to move it to the background.
 
+Received asks show their reply state on the message when it is available.
+Choose **View reply** to read the saved reply. With Core v0.20.0, an ask that
+was already answered in another Thread may not show its reply state when you
+first open the conversation.
+
 ### Conversation side panel
 
 With a Thread open in **Conversation**, use **Expand right panel** when the panel is collapsed, or press the number row `9` key with `Alt` (Option on Mac). On a phone, open the **Thread panel** sheet and use its tabs to switch sections. When only icons fit, the sheet title names the selected tab. Details open full-screen. Use the button named after the section (for example, **Activity**) to go back. When formatted output is available in an expanded shell step, turn **Formatted** off to see raw text. When Core supplies stream information, the expanded step counts lines containing standard error. It marks those lines with a `stderr` label and an edge line where the display preserves the original line boundaries. Output without stream information is not labeled. Raw view and Copy keep the original text without labels. **Wrap lines** does not change what is copied. Use **Load earlier messages** when earlier history is available. The composer adjusts to the on-screen keyboard, and the sidebar row menu has its own touch target.
@@ -277,6 +282,8 @@ Tab または Shift+Tab で行メニューから出ると、その行の外の�
 - スマートフォンではレーンが画面幅いっぱいに大きな行で表示され、下部のバーの **比較** で比較画面を開きます。**分岐** で元の位置に戻ります。
 
 スレッドが変わっても画面はその場で更新され、行、選んだメッセージ、スクロール位置はそのまま残ります。
+
+受信した依頼には、確認できる場合に返信の状態が表示されます。保存された返信を読むには **返信を表示** を選びます。Core v0.20.0 では、別のスレッドですでに返信された依頼を含む会話を初めて開いたとき、返信の状態が表示されないことがあります。
 
 ### 使用量とコストを確認する
 

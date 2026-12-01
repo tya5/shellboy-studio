@@ -31,6 +31,57 @@ describe('Core protocol 43 awaiting_own_ask reply state', () => {
     expect(relation?.textContent).toBe(r.model.t.value('convo.relation.awaiting_own_ask'));
   });
 
+  it('opens the exact cross-Thread reply after a hint without probing ordinary or terminal rows', async () => {
+    const receipt = { message_id: 'duty', thread_id: 'lead', delivery_status: 'applied', expect_reply: true };
+    const r = await mount(db => {
+      db.history.lead = [
+        { node_id: 'duty', kind: 'user', excerpt: 'Please review', provenance: { message: { expect_reply: true, reply_state: 'pending' } } },
+        { node_id: 'ordinary', kind: 'user', excerpt: 'Ordinary text' },
+        { node_id: 'withdrawn', kind: 'user', excerpt: 'Withdrawn ask', provenance: { message: { expect_reply: true, reply_state: 'cancelled' } } },
+      ];
+      db.messages.duty = { ...receipt, reply: { state: 'pending' } };
+      db.bodies['saved-reply'] = 'Exact saved reply body';
+    });
+    const gets = () => r.t.calls('message.get').map(c => c.args);
+    const hint = async (thread: string) => act(async () => {
+      r.t.push({ t: 'changed', config_changed: false, thread_ids: [thread], list: false });
+      await settle(r.t, r.db);
+    });
+    const exact = { message_id: 'duty', source_thread_id: 'lead' };
+    expect(gets()).toEqual([exact]);
+    expect(r.host.textContent).toContain(r.model.t.value('convo.relation.pending'));
+    expect(r.host.textContent).toContain(r.model.t.value('convo.relation.cancelled'));
+    expect(r.host.querySelector('[data-message-relation="request"] summary')).toBeNull();
+    r.db.messages.duty = { ...receipt, reply: { state: 'replied', node_id: 'saved-reply' } };
+    r.db.history.lead = r.db.history.lead!.map(row => row.node_id === 'duty' ? { ...row, provenance: undefined } : row);
+    await hint('unrelated');
+    expect(gets()).toEqual([exact]);
+    const onCall = r.t.onCall;
+    r.t.onCall = call => {
+      onCall?.(call);
+      if (call.command === 'message.get') r.db.answered.add(call.id);
+    };
+    await hint('lead');
+    expect(gets()).toEqual([exact, exact]);
+    await hint('lead');
+    expect(gets()).toEqual([exact, exact]);
+    const held = r.t.calls('message.get')[1]!;
+    r.t.onCall = onCall;
+    await act(async () => { r.t.ok(held.id, r.db.messages.duty); await settle(r.t, r.db); });
+    const relation = r.host.querySelector('[data-message-relation="request"]')!;
+    expect(relation.textContent).toContain(r.model.t.value('convo.relation.replied'));
+    const detail = relation.querySelector('details')!;
+    expect(detail.querySelector('summary')?.textContent).toBe(r.model.t.value('convo.viewReply'));
+    const readsReply = () => r.t.calls('history.read').some(c => (c.args as { node_id?: string }).node_id === 'saved-reply');
+    expect(readsReply()).toBe(false);
+    await act(async () => { detail.open = true; detail.dispatchEvent(new Event('toggle')); });
+    expect(readsReply()).toBe(true);
+    await act(async () => { await settle(r.t, r.db); });
+    expect(r.host.querySelector('[data-message-relation="request"] details')?.textContent).toContain('Exact saved reply body');
+    await hint('lead');
+    expect(gets()).toEqual([exact, exact]);
+  });
+
   it('counts an owed duty held by an own ask as open and captions only the duty Core lists', async () => {
     const r = await mount(db => {
       db.threads = { lead: summary('lead'), child: { ...summary('child'), title: 'Child Thread' } };

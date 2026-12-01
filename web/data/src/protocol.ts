@@ -701,11 +701,14 @@ export interface MessageReplied {
 export type MessageHeldBy =
   | { kind: "foreground_shell"; execution_id: string }
   | { kind: "response_generation" | "run_completion" | "recovery_wait" | "stopping" | "previous_instance_interrupted" | "terminal_before_path_admission" | "uncertain_path_admission" | "unknown" };
+export type ReceivedAsk = Extract<MessageProvenance, { expect_reply: true }>;
+
 export interface MessageDetails {
   message_id: string;
   thread_id: string;
   delivery_status: string;
   held_by?: MessageHeldBy;
+  receivedAsk?: ReceivedAsk;
 }
 
 export interface MessageSendArgs {
