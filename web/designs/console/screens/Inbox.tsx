@@ -18,6 +18,7 @@ export function Inbox({ model }: { model: AppModel }) {
   const counts = model.counts.value;
   const inbox = useMemo(() => new NamedInbox(model.data), [model]);
   useEffect(() => inbox.observe(), [inbox]);
+  inbox.revision.value;
   const directory = inbox.names.state.value;
   const human = directory.items.find(row => row.name === "human");
   const groups = directory.items.filter(row => row.name !== "human").map(row => {
@@ -55,8 +56,13 @@ export function Inbox({ model }: { model: AppModel }) {
     return <QuestionItem key={p.id} title={title} age={clockAge(model.now, p.askedAt)} question={p.question} current={p.id === current?.id} onClick={() => setPicked(p.id)} />;
   };
   const others = STATUS_KEYS.filter((k) => k !== "awaiting" && (counts[k] ?? 0) > 0);
-  const groupsLoaded = groups.length === 0 || groups.every(({ state }) => !state || !!state.loaded && !state.error && state.cursor === undefined);
-  const showEmpty = visible.length === 0 && held.length === 0 && directory.loaded && !directory.error && directory.cursor === undefined && groupsLoaded && !model.pending.error?.value && (model.pending.loaded ? !!model.pending.loaded.value : true) && !model.pending.loading?.value && !model.pending.stale?.value;
+  const completePage = (state: { loaded?: boolean; complete?: boolean; cursor?: string; error?: unknown; loading?: boolean; loadingMore?: boolean; refreshing?: boolean } | undefined) =>
+    state?.loaded === true && state.complete === true && state.cursor === undefined && !state.error && !state.loading && !state.loadingMore && !state.refreshing;
+  const groupsLoaded = groups.every(({ state }) => completePage(state));
+  const pendingComplete = model.pending.loaded?.value === true && model.pending.complete?.value === true
+    && !model.pending.hasMore?.value && !model.pending.error?.value && !model.pending.loading?.value
+    && !model.pending.loadingMore?.value && !model.pending.stale?.value;
+  const showEmpty = visible.length === 0 && held.length === 0 && completePage(directory) && groupsLoaded && pendingComplete;
   return (
     <div class="inbox">
       <PageHeader title={t("view.inbox")} />

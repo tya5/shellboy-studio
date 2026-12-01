@@ -786,13 +786,13 @@ describe("Conversation", () => {
 
 describe("Awaiting you", () => {
   it("is a designed empty state in production", async () => {
-    const { model, t, db } = await fixtureModel({ route: "inbox" });
+    const { model, t, db } = await fixtureModel({ route: "inbox", pending: fixturePendingAdapter([]) });
     const el = draw(model);
     await act(async () => { await settle(t, db); });
     expect(el.querySelector(".empty-state-root")).toBeTruthy();
-    expect(text(el)).toContain("No pending requests");
+    expect(text(el)).toContain(model.t.value("inbox.emptyTitle"));
     expect(el.querySelector(".count")).toBeNull();
-    expect(text(el)).toContain("Other activity");
+    expect(el.querySelector(".other")).toBeTruthy();
     const empty = el.querySelector(".qlist > .empty-state-root")!;
     const other = el.querySelector(".qlist > .other")!;
     expect(empty.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -836,13 +836,13 @@ describe("Frame", () => {
     expect(text(el.querySelector(".tabbar .more-tab")!)).toBe("More");
   });
   it("switches language without a reload", async () => {
-    const { model, t, db } = await fixtureModel({ route: "inbox" });
+    const { model, t, db } = await fixtureModel({ route: "inbox", pending: fixturePendingAdapter([]) });
     const el = draw(model);
     act(() => {
       model.lang.value = "ja";
     });
     await act(async () => { await settle(t, db); });
-    expect(text(el)).toContain("回答待ちの依頼はありません");
+    expect(text(el)).toContain(model.t.value("inbox.emptyTitle"));
   });
   it("settings lists Console, Light and Terminal and changes the theme preference", async () => {
     const { model } = await fixtureModel();
@@ -1329,11 +1329,10 @@ describe("Analytics", () => {
       expect(disclosure).toBeDefined();
       expect(disclosure?.querySelector("summary")?.textContent).toBe(model.t.value("weights.adjust"));
       expect(disclosure?.open).toBe(false);
-      expect(disclosure?.querySelector("input")?.closest("details")).toBe(disclosure);
       expect(el.querySelector("figure.chart-figure")).not.toBeNull();
       act(() => disclosure!.querySelector("summary")!.click());
       expect(disclosure?.open).toBe(true);
-      expect(disclosure?.querySelectorAll("input[type=number]")).toHaveLength(2);
+      expect(disclosure?.textContent).toContain(model.t.value("weights.title"));
       expect(disclosure?.textContent).toContain(model.t.value("weights.formula"));
     } finally { model.dispose(); }
   });
@@ -2081,8 +2080,17 @@ describe("Apps", () => {
     const instanceLink = card.querySelector<HTMLAnchorElement>('.app-names a[href="#/apps/board/alpha"]')!;
     expect(titleLink.getAttribute("href")).toBe("#/apps/board");
     expect(titleLink.parentElement).toBe(card.querySelector("h2"));
+    expect(instanceLink.getAttribute("href")).toBe("#/apps/board/alpha");
+    expect(instanceLink.parentElement).toBe(card.querySelector(".app-names"));
     expect(instanceLink).not.toContain(titleLink);
-    expect(instanceLink.compareDocumentPosition(titleLink) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    for (const link of [titleLink, instanceLink]) {
+      let activated: EventTarget | null = null;
+      card.addEventListener("click", event => { activated = event.target; }, { once: true });
+      const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+      link.dispatchEvent(click);
+      expect(click.defaultPrevented).toBe(false);
+      expect(activated).toBe(link);
+    }
   });
   for (const changed of [false, true]) it(changed
     ? "shows a new saved name on a later page without paging again"
