@@ -4,7 +4,7 @@ import { signal, type ReadonlySignal } from '@preact/signals-core';
 const confirmed = signal(false);
 export const teamOidc: ReadonlySignal<boolean> = confirmed;
 let generation = 0;
-/** The public endpoint exposes one configuration bit, never credentials or owner data. */
+/** The endpoint reports authentication mode, never credentials or owner data. */
 export async function showAuthMode(): Promise<void> {
   const current = ++generation;
   try {

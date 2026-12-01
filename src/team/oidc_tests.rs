@@ -224,6 +224,42 @@ async fn oidc_front_session(use_resolver: bool) {
     assert_eq!(established.status(), StatusCode::OK);
     let mut data = established.into_body().into_data_stream();
     assert_eq!(data.next().await.unwrap().unwrap(), "open");
+    let mut saturated_streams = Vec::new();
+    if !use_resolver {
+        // Keep admitted body streams open while checking the local mode read.
+        for _ in 0..MAX_SESSIONS {
+            let response = handle(
+                State(front.clone()),
+                request(Method::GET, "/stream", &session),
+            )
+            .await;
+            if response.status() == StatusCode::SERVICE_UNAVAILABLE {
+                break;
+            }
+            assert_eq!(response.status(), StatusCode::OK);
+            let mut body = response.into_body().into_data_stream();
+            assert_eq!(body.next().await.unwrap().unwrap(), "open");
+            saturated_streams.push(body);
+        }
+        assert_eq!(
+            handle(
+                State(front.clone()),
+                request(Method::GET, "/stream", &session)
+            )
+            .await
+            .status(),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        let mode = handle(
+            State(front.clone()),
+            request(Method::GET, "/auth-mode", &session),
+        )
+        .await;
+        assert_eq!(mode.status(), StatusCode::OK);
+        let body = to_bytes(mode.into_body(), 1024).await.unwrap();
+        let mode: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(mode["team_oidc"], true);
+    }
     let mut cross_site = request(Method::POST, LOGOUT_PATH, &session);
     cross_site.headers_mut().insert(
         header::ORIGIN,
@@ -247,6 +283,7 @@ async fn oidc_front_session(use_resolver: bool) {
         .await
         .expect("stream closes after sign-out");
     assert!(closed.is_none_or(|frame| frame.is_err()));
+    drop(saturated_streams);
     for (cookie, expected) in [
         (session, StatusCode::UNAUTHORIZED),
         (second_session, StatusCode::OK),
