@@ -17,29 +17,39 @@ const statusOf = (s: ThreadSummary, pending: number): StatusKey | undefined =>
   pending > 0 ? "awaiting" : statusOfActivity(s.activity);
 
 /** Depth-first by parent, keeping the owner's order among siblings. A child whose parent isn't listed is a root. */
-export function threadTree(items: ThreadSummary[], pending: ReadonlyMap<string, number> = new Map()): ThreadRow[] {
-  const known = new Map(items.map((s) => [s.thread_id, s]));
+export function threadTree(items: ThreadSummary[], pending: ReadonlyMap<string, number> = new Map(), acceptedChildren?: ReadonlyMap<string, readonly ThreadSummary[]>): ThreadRow[] {
+  const listed = new Map(items.map(row => [row.thread_id, row]));
+  const accepted = acceptedChildren ? [...acceptedChildren.values()].flat().filter(row => !listed.has(row.thread_id)) : [];
+  const all = [...items, ...accepted];
+  const visibleIds = acceptedChildren ? new Set(all.map(row => row.thread_id)) : undefined;
+  const known = new Map(all.map((s) => [s.thread_id, s]));
   const children = new Map<string, ThreadSummary[]>();
   const roots: ThreadSummary[] = [];
-  for (const s of items) {
-    if (s.parent_thread_id !== undefined && known.has(s.parent_thread_id)) {
-      const list = children.get(s.parent_thread_id);
-      if (list) list.push(s);
-      else children.set(s.parent_thread_id, [s]);
-    } else roots.push(s);
+  if (acceptedChildren) {
+    for (const [parentId, rows] of acceptedChildren) children.set(parentId, [...rows]);
+    for (const s of items) if (s.parent_thread_id === undefined) roots.push(s);
+  } else {
+    for (const s of items) {
+      if (s.parent_thread_id !== undefined && known.has(s.parent_thread_id)) {
+        const list = children.get(s.parent_thread_id);
+        if (list) list.push(s);
+        else children.set(s.parent_thread_id, [s]);
+      } else roots.push(s);
+    }
   }
   const out: ThreadRow[] = [];
   const seen = new Set<string>();
   const walk = (s: ThreadSummary, depth: number): void => {
     if (seen.has(s.thread_id)) return;
     seen.add(s.thread_id);
-    const kids = children.get(s.thread_id) ?? [];
+    const kids = (children.get(s.thread_id) ?? []).filter(child => !visibleIds || visibleIds.has(child.thread_id));
     const count = s.awaiting_named_count ?? pending.get(s.thread_id) ?? 0;
+    const listedChildCount = acceptedChildren ? (acceptedChildren.get(s.thread_id)?.length ?? 0) : kids.length;
     out.push({
       summary: s,
       status: statusOf(s, count),
       depth,
-      childCount: kids.length,
+      childCount: listedChildCount,
       parentTitle: s.parent_thread_id !== undefined ? known.get(s.parent_thread_id)?.title : undefined,
       pending: count,
       pendingExact: s.awaiting_named_count_exact === true,
@@ -48,7 +58,14 @@ export function threadTree(items: ThreadSummary[], pending: ReadonlyMap<string, 
   };
   for (const r of roots) walk(r, 0);
   // A parent cycle can't come from the owner, but must not hide a Thread.
-  for (const s of items) walk(s, 0);
+  if (!acceptedChildren) for (const s of all) walk(s, 0);
+  else {
+    const listedChildren = new Set([...acceptedChildren.values()].flat().map(row => row.thread_id));
+    for (const s of items) {
+      const parentIsListed = s.parent_thread_id !== undefined && known.has(s.parent_thread_id);
+      if (!listedChildren.has(s.thread_id) && !parentIsListed && !seen.has(s.thread_id)) walk(s, 0);
+    }
+  }
   return out;
 }
 

@@ -209,9 +209,9 @@ it("keeps status updates in place, persists child folds, and adds a pinned copy 
     expect(parent.getAttribute("aria-expanded")).toBe("false");
     expect(tree.querySelectorAll('[role="treeitem"][tabindex="0"]')).toHaveLength(1);
     expect(link("child")).toBeNull();
-    expect(parent.closest("[data-thread-row]")?.querySelector('.children-chip[data-urgency="awaiting"] button')?.getAttribute("aria-expanded")).toBe("false");
+    expect(parent.closest("[data-thread-row]")?.querySelector('.children-chip button')?.getAttribute("aria-expanded")).toBe("false");
     const open = (key: string) => parent.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
-    await act(async () => { open("ArrowRight"); });
+    await act(async () => { open("ArrowRight"); await flush(); await settle(f.t, f.db); await settle(f.t, f.db); });
     const child = link("child")!;
     expect(child.getAttribute("aria-level")).toBe("2");
     expect(child.getAttribute("aria-posinset")).toBe("1");
@@ -276,7 +276,7 @@ it("keeps the owner's created order on status hints and inserts a new Thread at 
     await settle(f.t, f.db);
   };
   try {
-    await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, setPrefs: (change: Partial<DesignContext["prefs"]["value"]>) => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
+    await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, setPrefs: (change: Partial<DesignContext["prefs"]["value"]>) => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); await flush(); await settle(f.t, f.db); await settle(f.t, f.db); });
     expect(order()).toEqual(["other", "lead", "child"]);
     f.db.threads.other = { ...f.db.threads.other!, activity: "tools", updated_at: "2099-01-01T00:00:00Z" };
     await act(() => hint("other"));

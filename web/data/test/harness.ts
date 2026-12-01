@@ -112,8 +112,10 @@ export const okResponse = (result: unknown): OwnerResponse => ({
 export const connected: OwnerState = { state: "connected", info: { protocol_version: 5, instance_id: "i1", capabilities: [] } };
 export const connectedWithHistory: OwnerState = { state: "connected", info: { protocol_version: 5, instance_id: "i1", capabilities: ["history.window"] } };
 
-export function summary(id: string, extra: Record<string, unknown> = {}) {
-  return { thread_id: id, title: `t-${id}`, cwd: "/", state: "idle", activity: "idle", updated_at: "u", excerpt: "", awaiting_named_count_exact: true, awaiting_replies_count_exact: true, awaiting_thread_count_exact: true, ...extra };
+export function summary(id: string, extra: Record<string, unknown> = {}): import("../src/protocol").ThreadSummary {
+  const parent = typeof extra.parent_thread_id === "string" ? extra.parent_thread_id : undefined;
+  return { thread_id: id, title: `t-${id}`, cwd: "/", state: "idle", activity: "idle", updated_at: "u", excerpt: "", has_children: false, awaiting_named_count_exact: true, awaiting_replies_count_exact: true, awaiting_thread_count_exact: true,
+    ...extra, ...(parent === undefined ? {} : { parent_thread_id: parent }) };
 }
 export function details(id: string, extra: Record<string, unknown> = {}): ThreadDetails {
   return { thread_id: id, title: `t-${id}`, cwd: "/", connection: "c", model: "m", shells_count: 0, ...extra };
@@ -179,11 +181,14 @@ export class FakeOwnerDb {
         return this.page(rows, Number(a.limit), a.cursor);
       }
       case "thread.list": {
-        const f = c.args as { thread_ids?: string[]; tags?: string[]; cwd?: string; limit?: number; cursor?: string; state?: string; archived?: "exclude" | "include" | "only" };
-        if (f.thread_ids !== undefined) return { ok: true, result: { items: f.thread_ids.flatMap(id => this.threads[id] ? [this.threads[id]] : []) } };
+        const f = c.args as { thread_ids?: string[]; parent?: string; tags?: string[]; cwd?: string; limit?: number; cursor?: string; state?: string; archived?: "exclude" | "include" | "only" };
+        if (f.thread_ids !== undefined) return { ok: true, result: { items: f.thread_ids.flatMap(id => this.threads[id] ? [{ ...this.threads[id], has_children: Object.values(this.threads).some(child => child.parent_thread_id === id) }] : []) } };
+        if (f.parent !== undefined) return this.page(Object.values(this.threads).filter(row => row.parent_thread_id === f.parent && (f.archived === "include" || (f.archived === "only") === isArchived(row))).map(row => ({ ...row,
+          has_children: Object.values(this.threads).some(child => child.parent_thread_id === row.thread_id && (f.archived === "include" || (f.archived === "only") === isArchived(child))) })), f.limit, f.cursor);
         // Like the owner: archived Threads are excluded unless asked for (by-ID reads above include them).
         const archived = f.archived ?? "exclude";
-        const scoped = Object.values(this.threads).filter(row => archived === "include" || (archived === "only") === isArchived(row));
+        const isInScope = (row: ReturnType<typeof summary>) => archived === "include" || (archived === "only") === isArchived(row);
+        const scoped = Object.values(this.threads).filter(isInScope).map(row => ({ ...row, has_children: Object.values(this.threads).some(child => child.parent_thread_id === row.thread_id && isInScope(child)) }));
         if (f.state !== undefined) return this.page(scoped.filter(row => row.state === f.state), f.limit, f.cursor);
         if (f.tags === undefined && f.cwd === undefined) return { ok: true, result: { items: scoped } };
         // Like the owner: every tag must match (AND), the cwd is exact, a cursor continues one filter.
