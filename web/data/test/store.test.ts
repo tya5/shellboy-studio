@@ -82,31 +82,52 @@ describe("deferred Inbox row refresh IDs", () => {
 });
 
 describe("Activity status publication", () => {
-  it("publishes status membership before held history excerpts enrich labels", async () => {
+  it("replaces Work membership before replacement excerpts settle", async () => {
     const { t, data, db } = await setup();
-    db.work.lead = [{ kind: "message", id: "m", message_id: "m", thread_id: "lead", state: "held" }];
-    db.bodies.m = "Pending excerpt";
+    db.work.lead = [{ kind: "message", id: "old", message_id: "old", thread_id: "lead", state: "held" }];
+    db.bodies.old = "Old excerpt";
+    db.bodies.next = "New excerpt";
     const opened = data.openThread("lead", nextOrdinal());
     if (!opened.ok) throw new Error("could not open Thread");
     const handle = opened.value;
     handle.setWorkActive(true);
     await flush();
-    const status = t.calls("status").find(call => (call.args as { thread_id?: string }).thread_id === "lead")!;
-    expect(status).toBeDefined();
-    const result = db.answer(status);
-    if (!result.ok) throw new Error("fake status read failed");
-    t.ok(status.id, result.result);
+    const statuses = () => t.calls("status").filter(call => (call.args as { thread_id?: string }).thread_id === "lead");
+    const first = statuses().at(-1)!;
+    const firstResult = db.answer(first);
+    if (!firstResult.ok) throw new Error("initial fake status read failed");
+    t.ok(first.id, firstResult.result);
     await flush();
-    expect(handle.work.value.value?.items.map(item => item.message_id)).toEqual(["m"]);
-    expect(handle.workBodies.value.get("m")).toBeUndefined();
-    const excerpt = t.calls("history.read").at(-1)!;
-    expect(excerpt).toBeDefined();
-    const body = db.answer(excerpt);
-    if (!body.ok) throw new Error("fake excerpt read failed");
-    t.ok(excerpt.id, body.result);
+    const oldExcerpt = t.calls("history.read").at(-1)!;
+    const oldBody = db.answer(oldExcerpt);
+    if (!oldBody.ok) throw new Error("initial fake excerpt read failed");
+    t.ok(oldExcerpt.id, oldBody.result);
     await flush();
-    expect(handle.work.value.value?.items.map(item => item.message_id)).toEqual(["m"]);
-    expect(handle.workBodies.value.get("m")).toBe("Pending excerpt");
+    expect(handle.work.value.value?.items.map(item => item.message_id)).toEqual(["old"]);
+    expect(handle.workBodies.value.get("old")).toBe("Old excerpt");
+
+    db.work.lead = [{ kind: "message", id: "next", message_id: "next", thread_id: "lead", state: "accepted" }];
+    t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
+    await flush();
+    const replacement = statuses().at(-1)!;
+    expect(replacement.id).not.toBe(first.id);
+    const replacementResult = db.answer(replacement);
+    if (!replacementResult.ok) throw new Error("replacement fake status read failed");
+    t.ok(replacement.id, replacementResult.result);
+    await flush();
+    expect(handle.work.value.value?.items.map(item => item.message_id)).toEqual(["next"]);
+    expect(handle.workBodies.value.has("old")).toBe(false);
+    expect(handle.workBodies.value.has("next")).toBe(false);
+    const excerptCalls = t.calls("history.read").filter(call => call.id !== oldExcerpt.id);
+    expect(excerptCalls).toHaveLength(1);
+
+    const replacementExcerpt = excerptCalls[0]!;
+    const body = db.answer(replacementExcerpt);
+    if (!body.ok) throw new Error("replacement fake excerpt read failed");
+    t.ok(replacementExcerpt.id, body.result);
+    await flush();
+    expect(handle.work.value.value?.items.map(item => item.message_id)).toEqual(["next"]);
+    expect(handle.workBodies.value.get("next")).toBe("New excerpt");
     handle.close(); data.stop();
   });
 });
