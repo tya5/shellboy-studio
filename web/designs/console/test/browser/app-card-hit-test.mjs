@@ -87,7 +87,9 @@ try {
     await waitFor("location.hash==='#/apps/board'", `blank card activation opens app at ${width}px`);
     await evaluate("location.hash='#/apps'; true");
     await waitFor("!!document.querySelector('.app-card .app-names a')", `AppCard list returns at ${width}px`);
-    await click(surface.row);
+    const blankRow = await evaluate(`(() => {const row=document.querySelector('.app-card .app-names'),links=[...row.querySelectorAll('a')],r=row.getBoundingClientRect();for(let yi=1;yi<20;yi++)for(let xi=1;xi<20;xi++){const x=r.left+r.width*xi/20,y=r.top+r.height*yi/20;if(links.some(a=>{const b=a.getBoundingClientRect();return x>=b.left&&x<=b.right&&y>=b.top&&y<=b.bottom}))continue;return {x,y}}return null})()`);
+    assert(blankRow, `blank instance-row point is available from current library layout at ${width}px`);
+    await click(blankRow);
     await waitFor("location.hash==='#/apps/board'", `blank instance-row activation opens app at ${width}px`);
     await evaluate("location.hash='#/apps'; true");
     await waitFor("!!document.querySelector('.app-card .app-names a')", `AppCard list returns before instance hit at ${width}px`);
@@ -101,8 +103,8 @@ try {
 
   await command('Emulation.setDeviceMetricsOverride', { width: 390, height: 900, deviceScaleFactor: 1, mobile: true });
   await navigate(`http://127.0.0.1:${appPort}/designs/console/test/browser/integration-fixture.html?theme=console&view=analytics-period-review#/analytics/overview`);
-  await waitFor("[...document.querySelectorAll('.console-disclosure summary')].some(s => s.textContent.trim() === 'Adjust weights')", 'Adjust weights disclosure loads at phone width');
-  const trigger = await evaluate(`(() => {const s=[...document.querySelectorAll('.console-disclosure summary')].find(s=>s.textContent.trim()==='Adjust weights'),r=s.getBoundingClientRect(),token=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--size-touch'));return {height:r.height,min:getComputedStyle(s).minBlockSize,token,hit:document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)===s}})()`);
+  await waitFor("[...document.querySelectorAll('.console-disclosure summary')].some(s => s.textContent.trim() === window.fixtureTranslate('weights.adjust'))", 'localized Adjust weights disclosure loads at phone width');
+  const trigger = await evaluate(`(() => {const name=window.fixtureTranslate('weights.adjust'),s=[...document.querySelectorAll('.console-disclosure summary')].find(s=>s.textContent.trim()===name),r=s.getBoundingClientRect(),token=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--size-touch'));return {name,height:r.height,min:getComputedStyle(s).minBlockSize,token,hit:document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)===s}})()`);
   assert(trigger.height >= trigger.token && trigger.hit, `localized Adjust weights summary meets size-touch and receives its hit: ${JSON.stringify(trigger)}`);
   console.log(JSON.stringify({ phoneDisclosure: trigger }));
 } finally {

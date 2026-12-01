@@ -21,13 +21,13 @@ async function fixture(hasRecipient = true) {
   const adapter = fixturePendingAdapter([]);
   const items = signal<PendingItem[]>([]), loading = signal(false), stale = signal(false), error = signal<OpError | undefined>(undefined);
   const loaded = signal(true), complete = signal(true), hasMore = signal(false);
-  const settled = computed(() => loaded.value && !loading.value && !stale.value && !error.value);
-  const pending = { ...adapter, items, loading, stale, error, loaded, settled, complete, hasMore };
+  const settledComplete = computed(() => loaded.value && complete.value && !hasMore.value && !loading.value && !stale.value && !error.value);
+  const pending = { ...adapter, items, loading, stale, error, loaded, complete, hasMore, settledComplete };
   const { model, t, db } = await fixtureModel({ route: "inbox", pending, configure(db) { db.replies = hasRecipient ? [pendingReply(question.id, "lead", { kind: "name", name: "human" }, question.question)] : []; } }); close = () => model.dispose();
   host = document.createElement("div"); document.body.append(host);
   const draw = () => act(() => render(<Inbox model={model} />, host!));
   const frame = async () => { await act(async () => { await settle(t, db); await new Promise<void>(resolve => requestAnimationFrame(() => resolve())); }); return { empty: !!host!.querySelector(".empty-state-root"), question: host!.querySelector(".q .question-card-text")?.textContent, text: host!.textContent }; };
-  return { items, loading, stale, error, loaded, settled, complete, hasMore, draw, frame, model };
+  return { items, loading, stale, error, loaded, settledComplete, complete, hasMore, draw, frame, model };
 }
 for (const state of ["loading", "stale"] as const) it(`does not paint confirmed empty while ${state} before the first question`, async () => {
   const f = await fixture(); act(() => { f[state].value = true; }); f.draw();

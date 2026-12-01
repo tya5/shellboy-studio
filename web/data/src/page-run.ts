@@ -22,7 +22,9 @@ export class PageRun<T, H = never> {
     return state.loaded === true && !state.loading && !state.loadingMore && !state.refreshing && !state.error;
   });
   /** True only for a successfully settled cut that reached the end of the list. */
-  readonly complete = computed(() => {
+  readonly complete = computed(() => this.state.value.complete === true);
+  /** True only when this accepted cut is both settled and terminal. */
+  readonly settledComplete = computed(() => {
     const state = this.state.value;
     return this.settled.value && state.complete === true && state.cursor === undefined;
   });
