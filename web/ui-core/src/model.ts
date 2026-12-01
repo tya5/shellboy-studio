@@ -737,19 +737,15 @@ export class AppModel {
       const tick = this.handle.value?.historyTick.value;
       const changed = tick !== outputTick;
       outputTick = tick;
-      const executions = this.shellExecutions.value;
-      const running = this.work.value.running;
-      const shells = this.shells.value;
+      const observe = this.outputObservation.value;
       untracked(() => {
         for (const [id, watch] of this.watchedOutputs) {
-          const fact = shells.get(id);
-          const state = fact && statusOfShell(fact.state, fact.exit_code) !== "running" ? fact.state : executions.get(id) ?? fact?.state;
-          const inWork = running.some(row => row.id === id);
+          const { state, inWork, running } = observe(id);
           const observedChange = state !== watch.state || inWork !== watch.inWork;
           watch.state = state;
           watch.inWork = inWork;
           if (this.retainedOutputs.peek(id)?.completeAt === undefined &&
-              (observedChange || (changed && state !== undefined && statusOfShell(state, fact?.exit_code) === "running"))) void this.readOutput(id);
+              (observedChange || (changed && running))) void this.readOutput(id);
         }
       });
     }));
@@ -1188,6 +1184,21 @@ export class AppModel {
     this.outputs.value = new Map();
   }
 
+  private readonly outputObservation = computed(() => {
+    const executions = this.shellExecutions.value;
+    const work = this.work.value.running;
+    const shells = this.shells.value;
+    return (id: string) => {
+      const fact = shells.get(id);
+      const state = fact && statusOfShell(fact.state, fact.exit_code) !== "running" ? fact.state : executions.get(id) ?? fact?.state;
+      return {
+        state,
+        inWork: work.some(row => row.id === id),
+        running: state !== undefined && statusOfShell(state, fact?.exit_code) === "running",
+      };
+    };
+  });
+
   private outputStamp(): string {
     const handle = this.handle.peek();
     return JSON.stringify([handle?.threadId, handle?.historyTick.peek()]);
@@ -1199,9 +1210,7 @@ export class AppModel {
     if (watch) watch.count++;
     else {
       this.retainedOutputs.touch(executionId);
-      const fact = this.shells.peek().get(executionId);
-      const state = fact && statusOfShell(fact.state, fact.exit_code) !== "running" ? fact.state : this.shellExecutions.peek().get(executionId) ?? fact?.state;
-      const inWork = this.work.peek().running.some(row => row.id === executionId);
+      const { state, inWork } = this.outputObservation.peek()(executionId);
       watch = { count: 1, state, inWork, unpin: this.retainedOutputs.pin(executionId) };
       this.watchedOutputs.set(executionId, watch);
       const retained = this.retainedOutputs.get(executionId);
