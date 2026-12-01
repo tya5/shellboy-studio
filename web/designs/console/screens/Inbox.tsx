@@ -57,11 +57,11 @@ export function Inbox({ model }: { model: AppModel }) {
   };
   const others = STATUS_KEYS.filter((k) => k !== "awaiting" && (counts[k] ?? 0) > 0);
   const directoryComplete = inbox.names.settledComplete.value;
-  const groupsComplete = groups.every(({ page }) => page?.settledComplete.value === true);
+  const namedGroupsEmpty = groups.every(({ page, items }) => page?.settledComplete.value === true && items.length === 0);
   const pendingComplete = model.pending.settledComplete?.value === true;
   const humanEmpty = pendingComplete && items.length === 0;
   const showHumanSection = items.length > 0 || !pendingComplete;
-  const showEmpty = humanEmpty && held.length === 0 && directoryComplete && groupsComplete && groups.every(group => group.items.length === 0);
+  const showEmpty = humanEmpty && held.length === 0 && directoryComplete && namedGroupsEmpty;
   return (
     <div class="inbox">
       <PageHeader title={t("view.inbox")} />
