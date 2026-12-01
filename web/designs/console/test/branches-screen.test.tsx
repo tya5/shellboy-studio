@@ -532,6 +532,35 @@ describe("Branches screen", () => {
     expect(text(row("rel|tip"))).toBe(prior);
   });
 
+  it("disables Show during same-path renewal, then admits one guarded expansion", async () => {
+    const { row, point, t, db, refresh, flush } = await open();
+    await act(async () => point("Compare provider behavior")!.click());
+    const show = () => row("rel|run|6")!.querySelector<HTMLButtonElement>("button.lanes-run")!;
+    expect(show().disabled).toBe(false);
+    let held: ReturnType<typeof t.calls>[number] | undefined;
+    t.onCall = call => {
+      if (!held && call.command === "history.window") { held = call; db.answered.add(call.id); }
+    };
+    await refresh();
+    expect(held).toBeDefined();
+    const before = t.calls("history.window").length;
+    expect(show().disabled).toBe(true);
+    await act(async () => show().click());
+    expect(t.calls("history.window")).toHaveLength(before);
+    const reply = db.answer(held!);
+    expect(reply.ok).toBe(true);
+    if (reply.ok) t.ok(held!.id, reply.result);
+    await flush();
+    expect(show().disabled).toBe(false);
+    const renewed = t.calls("history.window").length;
+    await act(async () => show().click());
+    await flush();
+    expect(t.calls("history.window").slice(renewed).map(call => call.args)).toEqual([
+      { thread_id: "rel", ordinal: 5, expect_node_id: "r6", before: 0, after: 7, excerpt_chars: 160 },
+    ]);
+    expect(row("rel|run|6")).toBeNull();
+  });
+
   it("Show opens a run with one guarded read; loading shows only on that run", async () => {
     const { el, row, point, flush, t } = await open();
     const run = row("rel|run|6")!;
@@ -905,6 +934,34 @@ describe("Branches screen", () => {
     expect(text(pinned)).toContain("#3 on Release notes");
     expect(text(pinned)).toContain("Group them by area.");
     expect(text(pinned)).toContain("New branch from here");
+  });
+
+  it("routes a shared point to its new parent after the family updates while Branches is hidden", async () => {
+    const { model, family, db, t, row, button, flush } = await open();
+    expect(row("rel|split|r6")).not.toBeNull();
+    await act(async () => model.navigate({ view: "conversation", threadId: "rel" }));
+    await flush();
+    family.paths.alt = [...family.paths.rel!.slice(0, 6), { node_id: "alt-tip", kind: "user", excerpt: "New parent tip" }];
+    family.extra.push({ thread_id: "alt", parent: "rel", at: "r5", title: "New parent" });
+    const answer = db.answer.bind(db);
+    db.answer = call => {
+      const out = answer(call);
+      if (call.command !== "thread.branches" || !out.ok) return out;
+      const page = out.result as { items: Array<{ thread_id: string; divergence: Record<string, unknown> }> };
+      return { ...out, result: { ...page, items: page.items.map(item => item.thread_id === "stream"
+        ? { ...item, parent_thread_id: "alt", divergence: { ...item.divergence, parent_selection_revision: family.paths.alt!.length } } : item) } };
+    };
+    await act(async () => t.push({ t: "changed", list: false, thread_ids: ["rel", "stream", "alt"], config_changed: false }));
+    await flush();
+    await act(async () => model.navigate({ view: "branches", threadId: "rel", nodeId: "r6" }));
+    await flush();
+    expect(row("alt|split|r6")?.hasAttribute("data-selected")).toBe(true);
+    expect(row("rel|split|r6")).toBeNull();
+    const rewind = button("Rewind New parent to here");
+    expect(rewind).toBeDefined();
+    await act(async () => rewind!.click());
+    await flush();
+    expect(t.calls("thread.rewind").map(call => call.args)).toEqual([{ thread_id: "alt", node_id: "r6", dry_run: true }]);
   });
 
   it("the phone Compare bar opens the comparison view and Back returns to the lanes", async () => {

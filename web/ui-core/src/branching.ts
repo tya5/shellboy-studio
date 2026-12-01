@@ -181,9 +181,9 @@ export class Branches {
   readonly targetRevision = signal<number | undefined>(undefined);
   private familyGeneration = 0;
   private flight?: { cancel: Cancel; dirty: boolean; done: Promise<void> };
-  private projection?: Cancel;
+  private readonly projection = signal<Cancel>();
   private projectionRetries = 0;
-  private get running(): boolean { return this.projection !== undefined; }
+  private get running(): boolean { return this.projection.peek() !== undefined; }
 
   private readonly emptyLanes = new LaneReader();
   private readonly graphCuts: RetainedMap<string, { family: BranchFamily; lanes: LaneReader; paths: Map<string, number> }>;
@@ -199,7 +199,8 @@ export class Branches {
     return !!shown && !!current && shown.items.length === current.items.length && shown.items.every((item, i) => {
       const next = current.items[i];
       return samePath(item, next) && item.parentId === next?.parentId && item.divergence?.nodeId === next?.divergence?.nodeId
-        && item.divergence?.ordinal === next?.divergence?.ordinal;
+        && item.divergence?.ordinal === next?.divergence?.ordinal
+        && item.divergence?.parentSelectionRevision === next?.divergence?.parentSelectionRevision;
     });
   });
   readonly actionTarget = computed(() => {
@@ -216,6 +217,7 @@ export class Branches {
     this.lanes.version.value;
     return laneGraph(family, (id, ordinal) => this.lanes.nodeAt(id, ordinal), id => this.opened(id));
   });
+  private readonly rangeRows = computed(() => new Map(this.graph.value?.rows.filter(row => row.kind === "run").map(row => [row.key, row])));
   private graphShown = true;
 
   readonly opening = signal<ReadonlySet<string>>(new Set());
@@ -264,7 +266,17 @@ export class Branches {
 
   opened(id: string): number[] { return [...(this.disclosed.get(id) ?? [])].filter(o => this.lanes.nodeAt(id, o) !== undefined); }
   private get disclosedCount(): number { return [...this.disclosed.values()].reduce((n, set) => n + set.size, 0); }
-  canOpenMore(): boolean { return this.disclosedCount < LANE_OPENED_MAX; }
+  expansion(key: string) {
+    const family = this.graphFamily.value;
+    if (!family || !this.graphCurrent.value || !this.historyWindow()) return { kind: "unavailable" } as const;
+    const row = this.rangeRows.value.get(key);
+    if (row?.from === undefined || row.to === undefined) return { kind: "unavailable" } as const;
+    const opening = this.opening.value;
+    if (opening.has(key)) return { kind: "opening" } as const;
+    if (this.disclosedCount >= LANE_OPENED_MAX) return { kind: "limit" } as const;
+    if (this.projection.value || opening.size) return { kind: "blocked" } as const;
+    return { kind: "ready", family, id: row.lane, from: row.from, to: row.to } as const;
+  }
   failedFor(need: LaneNeed): boolean { return this.failed.has(needKey(need)); }
   release(need: LaneNeed): void { this.queued.delete(needKey(need)); }
 
@@ -342,8 +354,10 @@ export class Branches {
     }
   }
 
-  async open(id: string, key: string, from: number, to: number, family = this.graphFamily.peek()): Promise<void> {
-    if (!family || family !== this.graphFamily.peek() || !this.graphCurrent.peek() || this.running || !this.historyWindow() || this.opening.peek().size || !this.canOpenMore()) return;
+  async open(key: string): Promise<void> {
+    const admission = this.expansion(key);
+    if (admission.kind !== "ready") return;
+    const { family, id, from, to } = admission;
     const count = Math.min(LANE_PAGE, to - from + 1, LANE_OPENED_MAX - this.disclosedCount);
     const anchor = this.lanes.nodeAt(id, from - 1);
     const cancel = this.laneCancel;
@@ -425,8 +439,8 @@ export class Branches {
   private leaveGraph(): void {
     ++this.projectionEpoch;
     this.projectionRetries = 0;
-    const projection = this.projection;
-    this.projection = undefined;
+    const projection = this.projection.peek();
+    this.projection.value = undefined;
     projection?.cancel();
     batch(() => {
       if (this.graphKey.peek()) {
@@ -486,10 +500,14 @@ export class Branches {
   private async projectFamily(family: BranchFamily): Promise<void> {
     if (!this.graphShown) return;
     const refused = () => { this.familyState.value = { ...this.familyState.peek(), error: { kind: "busy", message: "Branch graph does not fit the retained read budget" } }; };
-    this.retireLaneReads();
     if (!this.historyWindow()) { batch(() => { if (!this.admitGraph(family, [], true, new Map())) refused(); }); return; }
-    this.projection?.cancel();
-    const cancel = this.projection = new Cancel();
+    const prior = this.projection.peek();
+    const cancel = new Cancel();
+    batch(() => {
+      this.projection.value = cancel;
+      this.retireLaneReads();
+    });
+    prior?.cancel();
     const target = this.target.peek();
     const slices: LaneSlice[] = [];
     // Keep the candidate separate until both the lane positions and their family fit.
@@ -528,7 +546,7 @@ export class Branches {
       });
     } finally {
       off(); drop();
-      if (this.projection === cancel) { this.projection = undefined; this.drain(); }
+      if (this.projection.peek() === cancel) { this.projection.value = undefined; this.drain(); }
     }
   }
 
@@ -584,8 +602,9 @@ export class Branches {
   }
 
   select(viewed: string | undefined, nodeId: string | undefined): void {
-    const family = this.graphFamily.peek() ?? this.family.peek();
     if (!nodeId || !viewed) return this.choose(undefined);
+    const family = this.family.peek();
+    if (family?.threadId !== viewed) return;
     const items = family?.items ?? [];
     const ids = new Set(items.map(i => i.threadId));
     const parents = items.filter(i => i.parentId && ids.has(i.parentId) && i.divergence?.nodeId === nodeId).map(i => i.parentId!);

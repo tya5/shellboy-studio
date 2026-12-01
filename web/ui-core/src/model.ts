@@ -689,12 +689,13 @@ export class AppModel {
     this.disposers.push(
       effect(() => {
         const route = this.route.value;
-        const hasFamily = !!this.branches.state.value.family;
         if (route.view !== "branches") { routedNode = undefined; return; }
-        const key = JSON.stringify([this.selectedId.value, route.nodeId, hasFamily]);
+        const selected = this.selectedId.value;
+        if (route.nodeId && (!selected || this.branches.family.value?.threadId !== selected)) return;
+        const key = JSON.stringify([selected, route.nodeId]);
         if (key === routedNode) return;
         routedNode = key;
-        this.branches.select(this.selectedId.value, route.nodeId);
+        untracked(() => this.branches.select(selected, route.nodeId));
       }),
     );
     this.disposers.push(effect(() => {

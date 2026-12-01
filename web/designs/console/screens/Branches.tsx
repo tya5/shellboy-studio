@@ -164,7 +164,6 @@ export function Branches({ model }: { model: AppModel }) {
   const state = b.state.value;
   const family = b.graphFamily.value;
   const threadId = model.selectedId.value;
-  const opening = b.opening.value;
   const openFailed = b.openFailed.value;
   const compare = c.state.value;
   const graphCurrent = b.graphCurrent.value;
@@ -282,14 +281,16 @@ export function Branches({ model }: { model: AppModel }) {
     const base = { key: row.key, kind: row.kind, lane: markOf(lane), pass: row.pass.map((id) => markOf(graph.byId.get(id)!)), branchTo: row.branchTo.map((id) => markOf(graph.byId.get(id)!)), leaving: leaving.has(row.key) };
     if (row.kind === "run") {
       const from = row.from!, to = row.to!;
-      const busy = opening.has(row.key);
-      const canOpen = graphCurrent && supported && b.canOpenMore();
+      const admission = b.expansion(row.key).kind;
+      const busy = admission === "opening";
+      const button = admission === "ready" || admission === "blocked" || busy;
       return { ...base, run: {
         text: from === to ? t("branches.runOne", { n: from + 1 }) : t("branches.run", { n: (to - from + 1).toLocaleString("en-US"), from: from + 1, to: to + 1 }),
-        action: !graphCurrent ? undefined : busy ? t("common.loading") : openFailed.has(row.key) ? t("branches.showFailed") : canOpen ? t("branches.showMore") : supported ? t("branches.openedMax") : undefined,
+        action: admission === "unavailable" ? undefined : busy ? t("common.loading") : admission === "limit" ? t("branches.openedMax") : openFailed.has(row.key) ? t("branches.showFailed") : t("branches.showMore"),
         busy,
+        disabled: admission === "blocked",
         label: t("branches.showMoreAria", { from: from + 1, to: to + 1 }),
-        ...(canOpen ? { onOpen: () => void b.open(row.lane, row.key, from, to, family) } : {}),
+        ...(button ? { onOpen: () => void b.open(row.key) } : {}),
       }, leavingNote: targetOrdinal !== undefined ? t("branches.leavingNote", { lane: laneName, n: targetOrdinal + 1 }) : undefined };
     }
     const excerpt = reader.node(row.nodeId);
