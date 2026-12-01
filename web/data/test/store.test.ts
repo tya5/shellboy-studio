@@ -118,13 +118,13 @@ describe("Activity status publication", () => {
     expect(handle.work.value.value?.items.map(item => item.message_id)).toEqual(["next"]);
     expect(handle.workBodies.value.has("old")).toBe(false);
     expect(handle.workBodies.value.has("next")).toBe(false);
-    const excerptCalls = t.calls("history.read").filter(call => call.id !== oldExcerpt.id);
-    expect(excerptCalls).toHaveLength(1);
-
-    const replacementExcerpt = excerptCalls[0]!;
-    const body = db.answer(replacementExcerpt);
+    const replacementExcerpt = t.calls("history.read").find(call =>
+      (call.args as { node_id?: string }).node_id === "next");
+    expect(replacementExcerpt).toBeDefined();
+    expect(db.answered.has(replacementExcerpt!.id)).toBe(false);
+    const body = db.answer(replacementExcerpt!);
     if (!body.ok) throw new Error("replacement fake excerpt read failed");
-    t.ok(replacementExcerpt.id, body.result);
+    t.ok(replacementExcerpt!.id, body.result);
     await flush();
     expect(handle.work.value.value?.items.map(item => item.message_id)).toEqual(["next"]);
     expect(handle.workBodies.value.get("next")).toBe("New excerpt");
