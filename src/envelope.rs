@@ -128,6 +128,10 @@ pub enum ServerFrame {
         #[serde(flatten)]
         fact: shellboy::protocol::EventAttemptEnd,
     },
+    ShellPlacement {
+        #[serde(flatten)]
+        fact: shellboy::protocol::EventShellPlacementChange,
+    },
     Resync,
     Owner {
         event: OwnerEvent,

@@ -123,8 +123,8 @@ where
         .ok_or_else(|| serde_json::json!({"code": "invalid_reply", "message": "The owner's artifact reply was not understood"}))
 }
 
-/// One Core page of a Thread's artifacts, most recently updated first: the apps in it and Core's cursor
-/// for the next page, if any. The person decides how far to read.
+/// One Core page in its requested scope. All apps uses Core's owner-wide scheme filter and
+/// creation order; the Thread view keeps Core's Thread order. Forward the opaque cursor unchanged.
 pub async fn list<F, Fut>(
     call: &F,
     thread: Option<&str>,

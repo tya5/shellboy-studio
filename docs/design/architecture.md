@@ -271,8 +271,11 @@ Views below are data-layer view models; their layout belongs to presentation.
   current-Run shell membership and action eligibility from the same Work rows.
   `shell.list` supplies metadata and saved outcomes when accepted Work or visible
   History execution IDs/states change. Watched output refresh is independent.
-  Foreground-only changes, local or external, do not invalidate metadata unless
-  reflected in accepted Work/History; an action acknowledgment is not saved state. Elapsed time ticks
+  A watched `shell_placement` hint dirties that execution and reads `shell.get` without
+  waiting for Work or History. One exact read is active per Conversation; duplicate
+  hints coalesce and an in-flight hint leaves one trailing dirty level. A listing
+  started before an accepted exact read cannot overwrite it. A placement hint or
+  action acknowledgment is not saved state. Elapsed time ticks
   client-side from saved `started_at`; it is a display tick, not a data poll.
 - **Composer**: Send uses `message.send` with default delivery. The recovery Notice above the composer shows the accepted recovery state and saved reason, with applicable actions. A new human instruction in recovery wait sets `resume_recovery` on that send; Stop model uses `turn.interrupt` for the current Turn and never stops shells. Stop everything (`run.stop`) requires confirmation, whether opened from the Activity panel or through Stop in the recovery Notice.
   Held/queued input shows the owner's delivery state from `message.get`.

@@ -29,7 +29,6 @@ linux-desktop = ["desktop"]
 # Explicit integration suite: never part of owner-free unit/synthetic checks.
 real-owner-tests = []
 default = ["next-shellboy", "next-connection-setup", "next-tags", "next-cwds"]
-# Core v0.20.0 preparation: 577d6eff8c66766a39d06c9acbb6ff6059574cd8 (IPC 71); repoint to the published tag before landing.
 next-shellboy = []
 # #262 owner branch adds message.ask; never forward it from Studio.
 next-reply = ["next-shellboy"]
@@ -43,8 +42,8 @@ next-tags = ["next-shellboy"]
 next-cwds = ["next-tags"]
 
 [dependencies]
-# Core main pre-tag snapshot for Studio #230; repoint to the v0.20.0 tag before landing.
-shellboy = { git = "https://github.com/tya5/shellboy", rev = "577d6eff8c66766a39d06c9acbb6ff6059574cd8" }
+# Studio #251 candidate from Core main (IPC 74). Verify the released tag and exact pair before landing.
+shellboy = { git = "https://github.com/tya5/shellboy", rev = "3c1be247cf7f67280af5e1683ea3f7fc9fe789d0" }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "signal", "process", "fs", "io-util"] }
 tokio-util = { version = "=0.7.20", features = ["rt", "io"] }
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio", "ws", "json"] }

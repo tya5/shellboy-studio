@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Studio #167 (Core #437): running shells in Activity say Foreground or Background from the typed
-// `foreground` fact on shell.list only, and the row menu acts on the exact shell execution.
+// owner foreground fact, and the row menu acts on the exact shell execution.
 import "@preact/signals";
 import { useState } from "preact/hooks";
 import { render } from "preact";
@@ -42,6 +42,10 @@ async function open(lang: Lang = "en", phone = false) {
   return f;
 }
 
+function placement(f: Awaited<ReturnType<typeof open>>, execution_id = "exec-fg", seq = 1, thread_id = "lead") {
+  f.t.push({ t: "shell_placement", thread_id, execution_id, seq });
+}
+
 const row = (id: string) => host!.querySelector<HTMLElement>(`[data-panel-row-id="${id}"]`)!;
 const mark = (id: string) => row(id).querySelector(".panel-list-main [data-status]")?.textContent ?? "";
 async function openActions(container: HTMLElement) {
@@ -63,13 +67,47 @@ it("labels running shells from the typed foreground fact and puts shell actions 
     await act(async () => { background!.click(); await settle(f.t, f.db); });
     expect(f.t.calls("shell.background").at(-1)?.args).toEqual({ execution_id: "exec-fg" });
     expect(mark("exec-fg")).toBe("Foreground");
-    f.db.shells.lead = f.db.shells.lead!.map(shell => shell.execution_id === "exec-fg" ? { ...shell, foreground: false } : shell);
-    const changed = () => f.t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
-    await act(async () => { changed(); await settle(f.t, f.db); });
+    const reads = f.t.calls("shell.list").length;
+    const ordinary = f.db.answer.bind(f.db);
+    f.db.answer = call => call.command === "shell.get"
+      ? { ok: true, result: { execution_id: "exec-fg", thread_id: "lead", state: "running", foreground: false } }
+      : ordinary(call);
+    await act(async () => { placement(f, "exec-fg", 1, "other"); await settle(f.t, f.db); });
+    expect(f.t.calls("shell.get")).toHaveLength(0);
     expect(mark("exec-fg")).toBe("Foreground");
-    f.db.work.lead!.push(work("exec-new"));
-    await act(async () => { changed(); await settle(f.t, f.db); });
+    await act(async () => { placement(f); await settle(f.t, f.db); });
+    expect(f.t.calls("shell.get").map(call => call.args)).toEqual([{ execution_id: "exec-fg" }]);
+    expect(f.t.calls("shell.list")).toHaveLength(reads);
     expect(mark("exec-fg")).toBe("Background");
+    expect(mark("exec-unknown")).toBe("");
+  } finally { f.model.dispose(); f.data.stop(); }
+});
+
+it("coalesces placement hints and keeps accepted exact facts when an older list returns", async () => {
+  const f = await open();
+  try {
+    let heldList: ReturnType<typeof f.t.calls>[number] | undefined;
+    f.t.onCall = call => {
+      if (call.command === "shell.list") heldList = call;
+      else if (call.command !== "shell.get") return;
+      f.db.answered.add(call.id);
+    };
+    f.db.work.lead!.push(work("exec-new"));
+    await act(async () => { f.t.push({ t: "changed", thread_ids: ["lead"], config_changed: false, list: false }); await settle(f.t, f.db); });
+    expect(heldList).toBeDefined();
+    const stale = f.db.answer(heldList!);
+    await act(async () => { placement(f, "exec-fg", 1); placement(f, "exec-fg", 2); placement(f, "exec-fg", 3); await settle(f.t, f.db); });
+    expect(f.t.calls("shell.get")).toHaveLength(1);
+    const reply = (i: number, foreground: boolean) => f.t.ok(f.t.calls("shell.get")[i]!.id, { thread_id: "lead", execution_id: "exec-fg", state: "running", foreground });
+    await act(async () => { reply(0, true); await settle(f.t, f.db); });
+    expect(f.t.calls("shell.get")).toHaveLength(2);
+    expect(mark("exec-fg")).toBe("Foreground");
+    await act(async () => { reply(1, false); await settle(f.t, f.db); });
+    expect(mark("exec-fg")).toBe("Background");
+    expect(stale.ok).toBe(true);
+    await act(async () => { if (stale.ok) f.t.ok(heldList!.id, stale.result); await settle(f.t, f.db); });
+    expect(mark("exec-fg")).toBe("Background");
+    expect(f.t.calls("shell.get")).toHaveLength(2);
   } finally { f.model.dispose(); f.data.stop(); }
 });
 
@@ -243,9 +281,11 @@ it("keeps both held messages in place across unrelated History and re-reads only
     try {
       await act(async () => {
         f.db.shells.lead = f.db.shells.lead!.map(shell => shell.execution_id === "exec-fg" ? { ...shell, foreground: false } : shell);
-        // Foreground alone is not an admission signal on the pinned owner.
-        f.db.work.lead!.push(work("exec-new"));
-        f.t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
+        const source = f.db.answer.bind(f.db);
+        f.db.answer = call => call.command === "shell.get"
+          ? { ok: true, result: f.db.shells.lead!.find(shell => shell.execution_id === (call.args as { execution_id: string }).execution_id)! }
+          : source(call);
+        placement(f);
         await settle(f.t, f.db);
       });
     } finally { f.t.ok = ok; }

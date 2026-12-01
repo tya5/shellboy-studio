@@ -632,6 +632,14 @@ export class Operations {
   shellList(args: ShellListArgs, read?: ReadOptions): Promise<Outcome<Page<ShellEntry, ShellListFilters>>> {
     return this.run("shell.list", args, outcomeDecoder(decodeShellPage), undefined, read);
   }
+  shellPlacement(threadId: string, executionId: string, read?: ReadOptions): Promise<Outcome<Pick<ShellEntry, "execution_id" | "thread_id" | "state" | "exit_code" | "foreground">>> {
+    return this.run("shell.get", { execution_id: executionId }, outcomeDecoder(raw => {
+      if (!isObject(raw) || raw.execution_id !== executionId || raw.thread_id !== threadId || typeof raw.state !== "string"
+        || (raw.foreground != null && typeof raw.foreground !== "boolean") || (raw.exit_code != null && (typeof raw.exit_code !== "number" || !Number.isSafeInteger(raw.exit_code))))
+        return { ok: false, reason: "shell.get did not return placement for this Thread and execution" };
+      return { ok: true, value: { execution_id: executionId, thread_id: threadId, state: raw.state, foreground: raw.foreground, exit_code: raw.exit_code } };
+    }), undefined, read);
+  }
   shellCommand(executionId: string, read?: ReadOptions): Promise<Outcome<string>> {
     return this.run("shell.get", { execution_id: executionId }, outcomeDecoder(raw =>
       isObject(raw) && raw.execution_id === executionId && typeof raw.command === "string" && raw.command.length > 0

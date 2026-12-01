@@ -146,7 +146,7 @@ impl<O: Owner> Apps<O> {
             .map_err(owner_fail)
     }
 
-    /// One page of a Thread's apps: its `shellboy-app:` artifacts, read from the owner on each call.
+    /// One owner page of apps, either Thread-scoped or across all Threads.
     pub async fn list(&self, thread: Option<&str>, cursor: Option<&str>) -> Result<Value, Fail> {
         if thread == Some("") {
             return Err((

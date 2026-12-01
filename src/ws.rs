@@ -212,6 +212,10 @@ pub async fn session<O: Owner>(
                     if !open { break }
                 }
                 if !open { break }
+                for fact in pending.shell_placements.into_values() {
+                    if !send(&mut socket, &ServerFrame::ShellPlacement { fact }).await { open = false; break }
+                }
+                if !open { break }
                 for out in live {
                     open = send(&mut socket, &out.into()).await;
                     if !open { break }
