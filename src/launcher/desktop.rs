@@ -39,6 +39,16 @@ use tokio_util::sync::CancellationToken;
 
 pub(super) const OWNER_START_TIMEOUT: Duration = Duration::from_secs(15);
 
+enum ServerOwnership {
+    Reused,
+    Started(std::process::Child),
+}
+
+struct ServerHandoff {
+    ownership: ServerOwnership,
+    result: Result<(), super::startup_report::Failure>,
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Marker {
@@ -771,7 +781,7 @@ pub async fn open_or_start(
     let cwd = std::env::current_dir().map_err(|e| Failure::new(Cause::Settings, io(e)))?;
     let paths = CorePaths::resolve(&args, &cwd, &PathEnvironment::current())
         .map_err(|e| Failure::new(Cause::Settings, e))?;
-    open_or_start_with(
+    let handoff = open_or_start_with(
         dir,
         &paths.data_dir,
         || {
@@ -803,6 +813,10 @@ pub async fn open_or_start(
     )
     .await
     .map_err(|mut failure| {
+        failure.data_dir = Some(paths.data_dir.clone());
+        failure
+    })?;
+    finish_handoff(handoff).await.map_err(|mut failure| {
         failure.data_dir = Some(paths.data_dir);
         failure
     })
@@ -813,7 +827,7 @@ async fn open_or_start_with<F: std::future::Future<Output = Result<(), String>>>
     data_dir: &Path,
     spawn: impl FnOnce() -> Result<Option<std::process::Child>, super::startup_report::Failure>,
     open: impl FnOnce(String) -> F,
-) -> Result<(), super::startup_report::Failure> {
+) -> Result<ServerHandoff, super::startup_report::Failure> {
     use super::startup_report::{Cause, Failure};
     let storage_error = |path: &Path, cause: &dyn std::fmt::Display| {
         Failure::new(
@@ -828,7 +842,6 @@ async fn open_or_start_with<F: std::future::Future<Output = Result<(), String>>>
     platform::check_directory(dir).map_err(|e| storage_error(dir, &e))?;
     let guard = launcher_lock(dir, "launcher.lock")
         .map_err(|e| storage_error(&dir.join("launcher.lock"), &e))?;
-    // Serializes desktop launchers, not the separate server's lifetime.
     let _guard = tokio::task::spawn_blocking(move || {
         guard.lock()?;
         Ok::<_, std::io::Error>(guard)
@@ -838,11 +851,7 @@ async fn open_or_start_with<F: std::future::Future<Output = Result<(), String>>>
     .map_err(|e| Failure::new(Cause::Storage, io(e)))?;
     let running = launcher_lock(dir, "running.lock")
         .map_err(|e| storage_error(&dir.join("running.lock"), &e))?;
-    enum ServerOwnership {
-        Reused,
-        Started(std::process::Child),
-    }
-    let ownership = match running.try_lock() {
+    let can_start = match running.try_lock() {
         Ok(()) => {
             let marker = dir.join("running.json");
             fs::remove_file(&marker)
@@ -854,85 +863,103 @@ async fn open_or_start_with<F: std::future::Future<Output = Result<(), String>>>
                     }
                 })
                 .map_err(|e| storage_error(&marker, &e))?;
-            // The server owns studio.log (`studio_log`); this only checks it can be written first.
             let path = dir.join("studio.log");
             open_log(&path).map_err(|e| storage_error(&path, &e))?;
             drop(running);
-            spawn()?.map_or(ServerOwnership::Reused, ServerOwnership::Started)
+            true
         }
-        Err(std::fs::TryLockError::WouldBlock) => ServerOwnership::Reused,
+        Err(std::fs::TryLockError::WouldBlock) => false,
         Err(std::fs::TryLockError::Error(error)) => {
             return Err(Failure::new(Cause::Storage, io(error)));
         }
     };
-    let mut child = match ownership {
-        ServerOwnership::Reused => None,
-        ServerOwnership::Started(child) => Some(child),
+    // Spawn is the last fallible setup operation; ownership then stays in this handoff result.
+    let mut ownership = if can_start {
+        spawn()?.map_or(ServerOwnership::Reused, ServerOwnership::Started)
+    } else {
+        ServerOwnership::Reused
     };
-    let deadline = tokio::time::Instant::now() + OWNER_START_TIMEOUT;
-    loop {
-        if let Some(marker) = read_marker(&dir.join("running.json"), dir)
-            && platform::process_start(marker.pid).await.as_deref() == Some(&marker.started)
-            && endpoint_matches(&marker).await
-        {
-            // One Studio per user: never switch a running Studio to another data directory.
-            if !same_dir(&marker.data_dir, data_dir) {
-                return Err(Failure::new(
-                    Cause::OtherDirectory,
-                    format!(
-                        "Studio is already running with another data directory.\n\nRunning: {}\nRequested: {}\n\nUse Exit in the running Studio, then open it again.",
-                        marker.data_dir.display(),
-                        data_dir.display()
-                    ),
-                ));
-            }
-            let auth =
-                Auth::load_or_create(dir).map_err(|e| Failure::new(Cause::Verification, e))?;
-            let opened = open(format!("http://{}/#token={}", marker.address, auth.token())).await;
-            drop(_guard);
-            if let Err(error) = opened {
-                #[cfg(target_os = "linux")]
-                if let Some(child) = child {
-                    platform::stop_child(Some(child), data_dir, None).await;
-                }
-                return Err(Failure::new(
-                    Cause::Browser,
-                    format!(
-                        "The operating system did not open Studio in the default browser: {error}"
-                    ),
-                ));
-            }
-            #[cfg(target_os = "linux")]
-            if let Some(child) = child {
-                let status = platform::wait_for_payload(child)
-                    .await
-                    .map_err(|detail| Failure::new(Cause::Server, detail))?;
-                if !status.success() {
-                    return Err(Failure::new(
-                        Cause::Server,
-                        "Studio bundle server exited unsuccessfully".into(),
+    let result = async {
+        let deadline = tokio::time::Instant::now() + OWNER_START_TIMEOUT;
+        loop {
+            if let Some(marker) = read_marker(&dir.join("running.json"), dir)
+                && platform::process_start(marker.pid).await.as_deref() == Some(&marker.started)
+                && endpoint_matches(&marker).await
+            {
+                if !same_dir(&marker.data_dir, data_dir) {
+                    break Err(Failure::new(
+                        Cause::OtherDirectory,
+                        format!(
+                            "Studio is already running with another data directory.\n\nRunning: {}\nRequested: {}\n\nUse Exit in the running Studio, then open it again.",
+                            marker.data_dir.display(), data_dir.display()
+                        ),
                     ));
                 }
+                let auth = match Auth::load_or_create(dir) {
+                    Ok(auth) => auth,
+                    Err(error) => break Err(Failure::new(Cause::Verification, error)),
+                };
+                let opened = open(format!("http://{}/#token={}", marker.address, auth.token())).await;
+                break opened.map_err(|error| Failure::new(
+                    Cause::Browser,
+                    format!("The operating system did not open Studio in the default browser: {error}"),
+                ));
             }
-            return Ok(());
+            if let ServerOwnership::Started(child) = &mut ownership {
+                match child.try_wait() {
+                    Ok(Some(status)) => break Err(Failure::new(
+                        Cause::from_child_exit(status.code()),
+                        format!("Studio server stopped ({status}). See studio.log."),
+                    )),
+                    Ok(None) => {}
+                    Err(error) => break Err(Failure::new(Cause::Server, io(error))),
+                }
+            }
+            if tokio::time::Instant::now() >= deadline {
+                break Err(Failure::new(
+                    Cause::Verification,
+                    "No verified Studio response before the startup deadline.",
+                ));
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        if let Some(child) = &mut child
-            && let Some(status) = child
-                .try_wait()
-                .map_err(|e| Failure::new(Cause::Server, io(e)))?
-        {
-            return Err(Failure::new(
-                Cause::from_child_exit(status.code()),
-                format!("Studio server stopped ({status}). See studio.log."),
-            ));
+    }.await;
+    drop(_guard);
+    Ok(ServerHandoff { ownership, result })
+}
+
+async fn finish_handoff(handoff: ServerHandoff) -> Result<(), super::startup_report::Failure> {
+    match handoff.result {
+        Err(failure) => {
+            #[cfg(target_os = "linux")]
+            if let ServerOwnership::Started(child) = handoff.ownership {
+                platform::retire_bundle_server(child).await;
+            }
+            Err(failure)
         }
-        if tokio::time::Instant::now() >= deadline {
-            return Err(Failure::new(
-                Cause::Verification,
-                "No verified Studio response before the startup deadline.",
-            ));
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        Ok(()) => match handoff.ownership {
+            ServerOwnership::Reused => Ok(()),
+            ServerOwnership::Started(child) => {
+                #[cfg(target_os = "linux")]
+                {
+                    let status = platform::wait_for_payload(child).await.map_err(|detail| {
+                        super::startup_report::Failure::new(
+                            super::startup_report::Cause::Server,
+                            detail,
+                        )
+                    })?;
+                    if !status.success() {
+                        return Err(super::startup_report::Failure::new(
+                            super::startup_report::Cause::Server,
+                            "Studio bundle server exited unsuccessfully",
+                        ));
+                    }
+                }
+                #[cfg(not(target_os = "linux"))]
+                drop(child);
+                Ok(())
+            }
+        },
     }
 }
 
@@ -1429,6 +1456,8 @@ mod tests {
                 |_| std::future::ready(Err("browser was called".into())),
             )
             .await
+            .map(|handoff| handoff.result)
+            .and_then(|result| result)
             .unwrap_err();
             assert!(
                 error.detail.contains(&blocked.display().to_string()),
@@ -1473,8 +1502,8 @@ mod tests {
             task.abort();
             let _ = task.await;
         }
-        first.unwrap();
-        second.unwrap();
+        first.unwrap().result.unwrap();
+        second.unwrap().result.unwrap();
         let expected = format!("http://{address}/#token={}", token.token());
         assert_eq!(opens.into_inner(), vec![expected.clone(), expected]);
     }
@@ -1530,6 +1559,8 @@ mod tests {
             |_: String| std::future::ready(Err("opened another data directory".into())),
         )
         .await
+        .map(|handoff| handoff.result)
+        .and_then(|result| result)
         .unwrap_err();
         assert!(
             error.detail.contains(&running.display().to_string()),
@@ -1550,7 +1581,9 @@ mod tests {
                 Ok(())
             },
         )
-        .await;
+        .await
+        .unwrap()
+        .result;
         // The running folder spelled differently is the same folder, not a refusal.
         fs::create_dir_all(running.join("sub")).unwrap();
         let respelled = open_or_start_with(
@@ -1702,7 +1735,9 @@ mod tests {
             },
             |_| async { panic!("no serving endpoint") },
         )
-        .await;
+        .await
+        .map(|handoff| handoff.result)
+        .and_then(|result| result);
         assert!(
             recover_startup_with(
                 failure,

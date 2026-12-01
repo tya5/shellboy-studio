@@ -4,8 +4,6 @@ import json
 import os
 from pathlib import Path
 import select
-import signal
-import time
 import subprocess
 import sys
 import tempfile
@@ -42,13 +40,14 @@ with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
         opener.chmod(0o755)
         env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(config),
                    SHELLBOY_DATA_DIR=str(data), PATH=f"{fakebin}:{os.environ['PATH']}",
-                   APPIMAGE_EXTRACT_AND_RUN="1", STUDIO_HANDOFF_FIFO=str(handoff))
+                   STUDIO_HANDOFF_FIFO=str(handoff))
         fifo = os.open(handoff, os.O_RDWR | os.O_NONBLOCK)
-        app = subprocess.Popen([str(appimage)], env=env, stdout=subprocess.DEVNULL,
-                               stderr=subprocess.DEVNULL)
+        app = None
         ws_client = None
         reused = None
         try:
+            app = subprocess.Popen([str(appimage)], env=env, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL)
             ready, _, _ = select.select([fifo], [], [], 120)
             if not ready:
                 raise TimeoutError("default-browser handoff was not invoked")
@@ -113,32 +112,30 @@ with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
                 raise RuntimeError("AppImage parent reported an unsuccessful bundle-server exit")
             print("AppImage handoff fetched the UI, authenticated with its URL token, confirmed managed Core running, exercised bundled ACP after opener return, then Quit through Studio")
         finally:
-            if reused is not None and reused.poll() is None:
-                reused.wait(timeout=30)
             if ws_client is not None and ws_client.poll() is None:
                 try:
                     ws_client.stdin.write("quit\n")
                     ws_client.stdin.flush()
                     ws_client.wait(timeout=15)
                 except (BrokenPipeError, subprocess.TimeoutExpired):
-                    pass
-            if app.poll() is None:
-                marker = config / "shellboy-studio" / "running.json"
-                try:
-                    server_pid = json.loads(marker.read_text(encoding="utf-8"))["pid"]
-                    os.kill(server_pid, signal.SIGTERM)
-                    deadline = time.monotonic() + 5
-                    while time.monotonic() < deadline and app.poll() is None:
-                        time.sleep(0.05)
-                except (FileNotFoundError, KeyError, ValueError, ProcessLookupError):
-                    pass
-                if app.poll() is None:
-                    app.terminate()
+                    ws_client.terminate()
                     try:
-                        app.wait(timeout=5)
+                        ws_client.wait(timeout=5)
                     except subprocess.TimeoutExpired:
-                        app.kill()
-                        app.wait(timeout=5)
+                        ws_client.kill()
+                        ws_client.wait(timeout=5)
+            if reused is not None and reused.poll() is None:
+                try:
+                    reused.wait(timeout=30)
+                except subprocess.TimeoutExpired:
+                    reused.kill()
+                    reused.wait(timeout=5)
+            if app is not None and app.poll() is None:
+                try:
+                    app.wait(timeout=30)
+                except subprocess.TimeoutExpired:
+                    app.kill()
+                    app.wait(timeout=5)
             os.close(fifo)
 
 
