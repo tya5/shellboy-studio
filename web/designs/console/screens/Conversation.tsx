@@ -772,8 +772,7 @@ function PanelActivity({ model, visible }: { model: AppModel; visible: boolean }
         const state = row.state === "accepted" ? t("work.accepted") : t("work.held");
         const command = section.kind === "step" ? row.command : undefined;
         // The Work projection already uses toolLabel for the owner description.
-        const enrichedLabel = section.kind === "message" ? model.workLabels.value.get(row.id) ?? row.label : row.label;
-        const label = toolLabel(enrichedLabel, command, t("work.textUnavailable"));
+        const label = toolLabel(row.label, command, t("work.textUnavailable"));
         const shell = section.kind === "step" ? model.shells.value.get(row.id) : undefined;
         const shellRunning = shell?.state === "running";
         // Only Core's typed foreground fact on a running shell; absent or null shows no word.
@@ -960,7 +959,7 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
     const row = model.work.value.pending.find(item => item.id === detail.id);
     const action = row ? panelCancel(model, row.id) : undefined;
     return <section class="panel-detail" data-panel-detail=""><div class="panel-detail-head">{back}<h3>{t("work.pending")}</h3></div>
-      {row ? <KeyValue rows={[{ key: t("work.pending"), value: detailBody?.text ?? (model.workLabels.value.get(row.id) || t("work.textUnavailable")) }, { key: t("details.status"), value: deliveryStateLabel(t, row.state) }]} /> : <p class="muted caption">{t("work.textUnavailable")}</p>}
+      {row ? <KeyValue rows={[{ key: t("work.pending"), value: detailBody?.text ?? (row.label || t("work.textUnavailable")) }, { key: t("details.status"), value: deliveryStateLabel(t, row.state) }]} /> : <p class="muted caption">{t("work.textUnavailable")}</p>}
       {action ? <Button disabled={action.disabled} onClick={action.run}>{action.label}</Button> : null}
       {error ? <p role="alert">{error}</p> : null}
       {detailBody?.loading ? <p role="status">{t("convo.loadingBody")}</p> : null}

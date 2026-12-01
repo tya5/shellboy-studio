@@ -152,6 +152,7 @@ class ThreadEntry {
   detail = signal<Resource<ThreadDetails>>({ value: undefined, loading: false, stale: false, error: undefined });
   work = signal<Resource<Page<WorkItem>>>({ value: undefined, loading: false, stale: false, error: undefined });
   workBodies = signal<ReadonlyMap<string, string>>(new Map());
+  workLabelLease?: ReadLease;
   workRefs = 0;
   definitionRefs = 0;
   definitions = {
@@ -620,6 +621,7 @@ export class ShellboyData {
           e.retained.clear();
           e.detail.value = { value: undefined, loading: false, stale: true, error: undefined };
           e.work.value = { value: undefined, loading: false, stale: true, error: undefined };
+          e.workLabelLease?.close(); e.workLabelLease = undefined;
           e.workBodies.value = new Map();
           for (const resource of Object.values(e.definitions)) resource.value = { value: undefined, loading: false, stale: true, error: undefined };
           this.scheduleWatch();
@@ -638,6 +640,8 @@ export class ShellboyData {
       for (const rows of Object.values(entry.definitions)) rows.value = { ...rows.peek(), stale: true, loading: false };
       entry.live.advanceEpoch();
       entry.cancel.cancel();
+      entry.workLabelLease?.close(); entry.workLabelLease = undefined;
+      entry.workBodies.value = new Map();
       this.scheduleWatch();
     });
   }
@@ -1285,18 +1289,22 @@ export class ShellboyData {
 
       const ids = out.value.items.filter(item => item.kind === "message" && item.message_id && ["accepted", "held"].includes(item.state))
         .slice(0, 8).map(item => item.message_id!);
-      const allowed = new Set(ids);
       batch(() => {
         entry.display("work", lease);
-        entry.workBodies.value = new Map([...entry.workBodies.peek()].filter(([id]) => allowed.has(id)));
+        entry.workLabelLease?.close();
+        entry.workLabelLease = undefined;
+        entry.workBodies.value = new Map();
         entry.work.value = { value: out.value, loading: false, stale: false, error: undefined };
       });
       keepLease = true;
       if (!ids.length) off();
-      else void this.readWorkBodies(entry, ids, valid, cancel, retain).finally(() => {
-        off();
-        if (entry.displayed.get("work") !== lease) lease.close();
-      });
+      else {
+        const labelLease = new ReadLease();
+        entry.workLabelLease = labelLease;
+        const offLabels = cancel.add(() => labelLease.close());
+        void this.readWorkBodies(entry, ids, valid, cancel, { scope: entry.id, lease: labelLease }, labelLease)
+          .finally(() => { offLabels(); });
+      }
     } finally {
       if (!keepLease) {
         off();
@@ -1311,14 +1319,15 @@ export class ShellboyData {
     valid: () => boolean,
     cancel: Cancel,
     retain: { scope: string; lease: ReadLease },
+    labelLease: ReadLease,
   ): Promise<void> {
     const bodies = await Promise.all(ids.map(async id => {
       if (!valid()) return [id, undefined] as const;
       const out = await this.operations.historyGet({ node_id: id, limit_bytes: 1024 }, { cancel, retain });
       return [id, out.ok && out.value.kind === "user" ? out.value.text : undefined] as const;
     }));
-    if (!valid()) return;
-    const next = new Map(entry.workBodies.peek());
+    if (!valid() || entry.workLabelLease !== labelLease || labelLease.closed) return;
+    const next = new Map<string, string>();
     for (const [id, text] of bodies) if (text !== undefined) next.set(id, text);
     entry.workBodies.value = next;
   }
