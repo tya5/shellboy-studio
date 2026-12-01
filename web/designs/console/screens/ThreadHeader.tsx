@@ -43,7 +43,7 @@ export function ThreadHeader({ model, settings, onSettings, onList, listButtonRe
   };
   const entries: MenuEntry[] = id ? [
     { key: "rename", icon: "thread.rename", label: t("header.rename"), onSelect: (focus) => open("title", focus) },
-    ...(row ? threadMenuEntries(model, row, target => onDelete(target.thread_id), { ...(model.data.capabilities.value.includes(CAPABILITY_TAGS) ? { onEditTags: () => onEditTags(row.thread_id, row.archived_at !== undefined) } : {}), ...(model.data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: () => model.threadActions.pickParent(row.thread_id) } : {}) }) : []),
+    ...(row ? threadMenuEntries(model, row, target => onDelete(target.thread_id), { ...(model.data.capabilities.value.includes(CAPABILITY_TAGS) ? { onEditTags: () => onEditTags(row.thread_id, row.archived_at !== undefined) } : {}), ...(model.data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: () => model.threadActions.pickParent(row.thread_id, row.title, row.parent_thread_id) } : {}) }) : []),
   ] : [];
   if (phone) entries.push(
     ...(cwd ? [{ key: "cwd", icon: "thread.directory" as const, label: t("header.directory"), onSelect: (focus: HTMLElement | null) => open("cwd", focus) }] : []),
