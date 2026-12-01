@@ -65,7 +65,7 @@ export function Markdown({ text, copyLabel, copiedLabel, copyFailedLabel, live =
   return <div class="message-markdown" data-reading-body="">{blocks.stable.map(block => <MarkdownBlock key={keyed(block)} text={block} copyLabel={copyLabel} copiedLabel={copiedLabel} copyFailedLabel={copyFailedLabel} create={create} />)}{blocks.tail ? <MarkdownBlock key={keyed(blocks.tail)} text={blocks.tail} copyLabel={copyLabel} copiedLabel={copiedLabel} copyFailedLabel={copyFailedLabel} create={create} /> : null}</div>;
 }
 
-export function Message({ bot, who, at, text, copyLabel, copiedLabel, copyFailedLabel, live = false, children }: { bot: boolean; who: string | {readonly label:string;readonly href:string;readonly sourceId:string;readonly role:string;readonly fallbackId?:string}; at?: string | undefined; text: string; copyLabel: string; copiedLabel: string; copyFailedLabel?: string; live?: boolean; children?: ComponentChildren }) {
+export function Message({ bot, who, at, text, copyLabel, copiedLabel, copyFailedLabel, live = false, actions, copyMessage, children }: { actions?: ComponentChildren; copyMessage?: string; bot: boolean; who: string | {readonly label:string;readonly href:string;readonly sourceId:string;readonly role:string;readonly fallbackId?:string}; at?: string | undefined; text: string; copyLabel: string; copiedLabel: string; copyFailedLabel?: string; live?: boolean; children?: ComponentChildren }) {
   return (
     <div class="msg">
       <div class={bot ? "av message-bot" : "av"}>
@@ -78,6 +78,10 @@ export function Message({ bot, who, at, text, copyLabel, copiedLabel, copyFailed
         </div>
         <Markdown text={text} copyLabel={copyLabel} copiedLabel={copiedLabel} copyFailedLabel={copyFailedLabel} live={live} />
         {children}
+        {(copyMessage && text) || actions ? <div class="msg-acts">
+          {copyMessage && text ? <span class="message-copy"><CopyButton text={text} label={copyMessage} copiedLabel={copiedLabel} failedLabel={copyFailedLabel} /></span> : null}
+          {actions}
+        </div> : null}
       </div>
     </div>
   );
