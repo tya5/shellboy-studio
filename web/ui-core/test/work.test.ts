@@ -41,7 +41,7 @@ describe("bounded conversation work", () => {
     model.dispose();
   });
   it("keeps the last status observation when the saved conversation arrives first", async () => {
-    const { model, t, db } = await fixtureModel();
+    const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "lead" });
     db.bodies.m = "Delivered message";
     db.work.lead = [
       { kind: "message", id: "m", message_id: "m", thread_id: "lead", state: "held" },
@@ -50,14 +50,22 @@ describe("bounded conversation work", () => {
     t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false }); await settle(t, db);
     expect(model.work.value.pending.map((r) => r.id)).toEqual(["m", "other"]);
     db.work.lead = [];
-    db.history.lead!.push({ node_id: "m", kind: "user", excerpt: "Delivered message", execution_count: 0 });
+    db.history.lead!.push({ node_id: "m", kind: "user", provenance: { sender: { kind: "human" } }, items: [
+      { kind: "text", item_identity: "first", text: "Delivered message", text_complete: true },
+      { kind: "text", item_identity: "second", text: "Additional saved text", text_complete: true },
+    ], execution_count: 0 });
     t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false }); await flush();
-    const status = t.calls("status").at(-1)!;
-    for (const call of t.calls().filter((c) => !db.answered.has(c.id) && c.id !== status.id)) {
+    for (const call of t.calls().filter(c => !db.answered.has(c.id))) {
       db.answered.add(call.id); const response = db.answer(call);
       if (response.ok) t.ok(call.id, response.result); else t.ownerError(call.id, response.code);
     }
     await flush();
+    expect(model.handle.value?.work.value.value?.items.map(item => item.kind === "message" ? item.message_id : item.id)).toEqual(["m", "other"]);
+    const accepted = model.longReader.value?.acceptedView.current;
+    expect(accepted?.rows.some(row => row.node_id === "m")).toBe(true);
+    const admittedMessageEntries = accepted?.displayPlan?.entries.filter(entry => entry.item.source.nodeId === "m") ?? [];
+    expect(admittedMessageEntries).toHaveLength(2);
+    expect(admittedMessageEntries.every(entry => entry.item.key !== "m")).toBe(true);
     expect(model.conversation.value.some((row) => row.type === "message" && row.text === "Delivered message")).toBe(true);
     expect(model.work.value.pending.map((r) => r.id)).toEqual(["other"]);
     await model.runPanelOperation("m", { kind: "cancel", target: "pending" });

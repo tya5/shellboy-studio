@@ -521,7 +521,10 @@ export class AppModel {
     });
     this.details = computed(() => this.handle.value?.detail.value.value);
     this.work = computed(() => {
-      const savedMessageIds = new Set(this.conversation.value.filter(row => row.type === "message").map(row => row.id));
+      const publication = this.longReader.value?.acceptedView.current;
+      const savedMessageIds = new Set((publication?.displayPlan?.entries ?? [])
+        .filter(entry => entry.item.source.classificationCase === "human")
+        .flatMap(entry => entry.item.source.nodeId ? [entry.item.source.nodeId] : []));
       return workRegions(this.handle.value?.work.value.value, this.details.value?.run_id, this.shells.value, savedMessageIds);
     });
     this.selectedRow = computed(() => {
