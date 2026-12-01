@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import "@preact/signals";
+import { effect } from "@preact/signals-core";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it } from "vitest";
@@ -17,7 +18,7 @@ const button = (host: ParentNode, title: string) => [...host.querySelectorAll("b
 async function mount(test: (f: Awaited<ReturnType<typeof fixtureModel>>, host: HTMLElement, step: (change: () => void) => Promise<void>) => Promise<void>, items: WorkItem[] = []) {
   const f = await fixtureModel({ route: "settings", configure(db) {
     const answer = db.answer.bind(db);
-    db.answer = call => call.command === "status" && (call.args as { limit?: number })?.limit === 200
+    db.answer = call => call.command === "status" && (call.args as { limit?: number })?.limit === 200 && !(call.args as { thread_id?: string }).thread_id
       ? { ok: true, result: { instance_id: "i1", items } }
       : call.command === "config.set"
         ? { ok: true, result: { written: true, restart_required: true, changes: [{ field: "ui.language", restart_required: true }, { field: "ui.motion", restart_required: false }] } }
@@ -126,3 +127,78 @@ it("keeps actions and confirmation enabled on unchanged hints, but rejects chang
     expect(f.t.sent.some(frame => frame.t === "launcher")).toBe(false);
   }, items);
 });
+
+
+it("finishes the current owner walk, coalesces hints and applies a stopped Run with Thread Work", () => mount(async (f, host, step) => {
+  const calls = () => f.t.calls("status").filter(call => !(call.args as { thread_id?: string }).thread_id);
+  const hold = () => {
+    const call = calls().at(-1)!;
+    f.db.answered.add(call.id); // leave this particular request on the wire
+    return call;
+  };
+  const hint = (id: string) => f.t.push({ t: "changed", thread_ids: [id], list: true, config_changed: false });
+  const opened = f.data.openThread("lead", () => 0);
+  if (!opened.ok) throw new Error(opened.error.message);
+  const thread = opened.value;
+  f.db.work.lead = work.map(row => ({ ...row }));
+  try {
+    await step(() => thread.setWorkActive(true));
+    await step(() => button(host, "Stop Core")!.click());
+    const dialog = host.querySelector("dialog[open]")!;
+    const count = calls().length;
+    let first = 0, second = 0;
+    await step(() => { hint("unrelated"); first = hold().id; });
+    await step(() => {
+      f.t.ok(first, { instance_id: "i1", items: [], next_cursor: "next" });
+      // The next page is held after its request is sent, before fixture settlement.
+      f.t.onCall = call => {
+        if (call.command === "status" && (call.args as { cursor?: string }).cursor === "next") {
+          second = call.id;
+          f.db.answered.add(call.id);
+        }
+      };
+    });
+    expect(second).not.toBe(0);
+    const beforeHints = calls().length;
+    expect(beforeHints).toBe(count + 2);
+    await step(() => { hint("unrelated"); hint("another"); });
+    expect(calls()).toHaveLength(beforeHints);
+    expect(f.t.cancels()).not.toContain(second);
+    expect(dialog.textContent).toContain("Run Thread");
+    expect(button(dialog, "Stop Core")!.disabled).toBe(false);
+
+    // A bounded Thread page can update a known row, but its omissions prove nothing.
+    f.t.onCall = call => {
+      if (call.command !== "status" || (call.args as { thread_id?: string }).thread_id !== "lead") return;
+      f.db.answered.add(call.id);
+      f.t.ok(call.id, { items: [work[1]], next_cursor: "thread-tail" });
+    };
+    await step(() => hint("lead"));
+    expect(thread.work.value.value?.next_cursor).toBe("thread-tail");
+    expect(dialog.textContent).toContain("Run Thread");
+    f.t.onCall = undefined;
+
+    // Only the Thread page is allowed to settle the Run for now.
+    f.db.work.lead = [{ ...work[1]! }];
+    await step(() => hint("lead"));
+    expect(thread.work.value.value?.items.map(row => row.id)).toEqual(["s"]);
+    expect(host.textContent).not.toContain("Run Thread");
+    expect(host.textContent).toContain("Shell Thread");
+    expect(button(dialog, "Stop Core")!.disabled).toBe(true);
+    expect(calls()).toHaveLength(beforeHints);
+
+    // The older owner walk may still contain the stopped ID. One follow-up reconciles it.
+    const observed: string[][] = [];
+    const dispose = effect(() => { observed.push(f.data.coreWork.value.snapshot?.rows.map(row => row.id) ?? []); });
+    try {
+      f.t.onCall = call => {
+        if (call.command !== "status" || (call.args as { thread_id?: string }).thread_id) return;
+        f.db.answered.add(call.id);
+        f.t.ok(call.id, { instance_id: "i1", items: [work[1]] });
+      };
+      await step(() => f.t.ok(second, { instance_id: "i1", items: work }));
+      expect(calls()).toHaveLength(beforeHints + 1);
+      expect(observed.every(rows => rows.length === 1 && rows[0] === "s")).toBe(true);
+    } finally { dispose(); f.t.onCall = undefined; }
+  } finally { thread.close(); }
+}, work));

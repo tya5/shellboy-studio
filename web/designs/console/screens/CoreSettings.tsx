@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Cancel } from "../../../data/src/operations";
+import { coreWorkKey } from "../../../data/src/store";
 import type { StartupStage, WorkItem } from "../../../data/src/protocol";
 import { formatRoute, type AppModel } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
@@ -42,12 +42,11 @@ export function CoreBanner({ model }: { model: AppModel }) {
   return <Notice banner tone={phase === "failed" ? "bad" : "wait"} actions={<a class="nav-link" href={coreHref}>{model.t.value("core.open")}</a>}>{label}{stageLabel ? `: ${stageLabel}` : ""}</Notice>;
 }
 
-type Snapshot = { instance: string; rows: readonly WorkItem[]; complete: boolean; error?: string };
-const workKey = (row: WorkItem) => `${row.kind}:${row.id}`;
+type Snapshot = { instance: string; rows: readonly WorkItem[]; complete: boolean };
 function sameWork(confirmed: Snapshot, current: Snapshot | undefined): boolean {
-  if (!current || current.instance !== confirmed.instance || current.error || current.complete !== confirmed.complete || current.rows.length !== confirmed.rows.length) return false;
-  const keys = new Set(current.rows.map(workKey));
-  return confirmed.rows.every(row => keys.has(workKey(row)));
+  if (!current || current.instance !== confirmed.instance || current.complete !== confirmed.complete || current.rows.length !== confirmed.rows.length) return false;
+  const keys = new Set(current.rows.map(coreWorkKey));
+  return confirmed.rows.every(row => keys.has(coreWorkKey(row)));
 }
 
 type Manual = "restart" | "stop";
@@ -56,56 +55,24 @@ export function CoreSettings({ model }: { model: AppModel }) {
   const t = model.t.value;
   const { instance, managed, lifecycle, phase, label, stageLabel } = coreState(model);
   const allowed = model.data.coreManagement.value;
-  const [snapshot, setSnapshot] = useState<Snapshot>();
   const [confirm, setConfirm] = useState<{ action: Manual; snapshot: Snapshot }>();
   const [feedback, setFeedback] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const [retry, setRetry] = useState(0);
   const opener = useRef<HTMLButtonElement>(null);
-  const hint = model.data.coreStatusHint.value;
   const refused = instance && instance === model.coreShutdownRefusal.value?.instance ? model.coreShutdownRefusal.value : undefined;
   const pending = model.config.pendingRestart.value;
-  const current = snapshot && snapshot.instance === instance ? snapshot : undefined;
+  const { snapshot, error } = model.data.coreWork.value;
+  const current = snapshot?.instance === instance ? snapshot : undefined;
   const rows = current?.rows ?? [];
-  const available = current !== undefined && (current.complete || current.rows.length > 0);
-  const confirmationChanged = !!confirm && !sameWork(confirm.snapshot, current);
+  const available = !error && current !== undefined && (current.complete || current.rows.length > 0);
+  const confirmationChanged = !!confirm && (!!error || !sameWork(confirm.snapshot, current));
   const canStart = allowed && model.data.owner.value.state === "unreachable" && !!lifecycle && ["stopped", "exited", "failed", "external"].includes(lifecycle.phase);
   const canStop = allowed && !refused && (phase === "starting" ? lifecycle?.phase === "starting" && !instance : phase === "running" && !!instance && (!lifecycle || managed || ["external", "exited", "stopped", "failed"].includes(lifecycle.phase)));
 
   useEffect(() => {
-    if (!instance || !allowed) return;
     const handle = model.data.watchCoreStatus();
     return () => handle.close();
-  }, [model, instance, allowed]);
-  useEffect(() => {
-    if (!instance || !allowed) return;
-    const cancel = new Cancel();
-    const load = async () => {
-      const rows: WorkItem[] = [];
-      const seen = new Set<string>();
-      let cursor: string | undefined;
-      for (let page = 0; page < 4; page++) {
-        const out = await model.ops.coreStatus(instance, cursor, { cancel });
-        if (cancel.cancelled) return;
-        if (!out.ok) {
-          setSnapshot({ instance, rows, complete: false, error: out.error.message });
-          return;
-        }
-        for (const row of out.value.items) {
-          const key = workKey(row);
-          if ((row.kind === "run" || row.kind === "shell") && !seen.has(key)) { rows.push(row); seen.add(key); }
-        }
-        const next = out.value.next_cursor;
-        if (!next) { setSnapshot({ instance, rows, complete: true }); return; }
-        if (next === cursor) break;
-        cursor = next;
-      }
-      setSnapshot({ instance, rows, complete: false });
-    };
-    void load();
-    return () => cancel.cancel();
-  }, [model, instance, allowed, hint, retry]);
-
+  }, [model]);
   const execute = async (action: Manual) => {
     setFeedback(undefined);
     if (managed || phase === "starting") {
@@ -134,7 +101,7 @@ export function CoreSettings({ model }: { model: AppModel }) {
   const work = (items: readonly WorkItem[], links: boolean) => <ul class="steps-list">{items.map(row => {
     const href = formatRoute({ view: "conversation", threadId: row.thread_id });
     const text = `${row.thread_title || row.thread_id} · ${t(row.kind === "shell" ? "core.shell" : "core.run")}`;
-    return <li key={workKey(row)}>{links ? <a class="nav-link" href={href} onClick={event => {
+    return <li key={coreWorkKey(row)}>{links ? <a class="nav-link" href={href} onClick={event => {
       if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
       if (row.kind === "shell") model.coreActivityThread.value = row.thread_id;
@@ -156,13 +123,13 @@ export function CoreSettings({ model }: { model: AppModel }) {
     </Section>
     {pending.length ? <Section title={t("core.pendingShort")} sub={t("core.pendingScope")}><ul class="steps-list">{pending.map(field => <li key={field}><code>{field}</code></li>)}</ul>{!managed ? <div>{t("setup.restartExternal")}</div> : null}</Section> : null}
     {allowed && instance ? <Section title={t("core.work")}>
-      {current?.error ? <Notice tone="bad" actions={<Button onClick={() => { setSnapshot(undefined); setRetry(value => value + 1); }}>{t("common.refresh")}</Button>}>{current.error}</Notice> : null}
-      {rows.length ? work(rows, true) : current?.complete ? <div>{t("core.empty")}</div> : !current ? <div>{t("core.reading")}</div> : null}
-      {current && !current.complete && !current.error ? <div>{t("core.partial")}</div> : null}
+      {error ? <Notice tone="bad" actions={<Button onClick={() => model.data.refreshCoreWork()}>{t("common.refresh")}</Button>}>{error}</Notice> : null}
+      {rows.length ? work(rows, true) : current?.complete ? <div>{t("core.empty")}</div> : !current && !error ? <div>{t("core.reading")}</div> : null}
+      {current && !current.complete && !error ? <div>{t("core.partial")}</div> : null}
     </Section> : null}
     {confirm ? <WorkSheet open role="alertdialog" dismissOnOutside={false} focusCloseOnOpen title={title(confirm.action)} closeLabel={t("core.cancel")} onClose={() => setConfirm(undefined)} getReturnFocusTarget={() => opener.current}>
-      <div>{t("core.interrupted")}</div><div>{t("core.rule")}</div>{work(confirm.snapshot.rows, false)}
-      {!confirm.snapshot.complete ? <div>{t("core.partial")}</div> : null}
+      <div>{t("core.interrupted")}</div><div>{t("core.rule")}</div>{work(current?.rows ?? [], false)}
+      {current && !current.complete ? <div>{t("core.partial")}</div> : null}
       {confirmationChanged ? <div>{t("core.changed")}</div> : null}
       <Button variant={confirm.action === "stop" ? "warn" : "primary"} disabled={confirmationChanged || !canStop || busy || (confirm.action === "restart" && !managed)} onClick={() => { const action = confirm.action; setConfirm(undefined); void execute(action); }}>{title(confirm.action)}</Button>
     </WorkSheet> : null}
