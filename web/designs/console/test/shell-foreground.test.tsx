@@ -169,13 +169,35 @@ it("keeps both held messages in place across unrelated History and re-reads only
     expect(rechecks().map(call => call.args)).toEqual([args, args]);
     expect(rows().every(row => row.textContent?.includes(caption))).toBe(true);
 
-    heldIds.delete("own-held-1");
+    // Terminal evidence starts a read. Neither a refusal nor a reply for a
+    // different Thread can replace the last qualified hold or settle that evidence.
+    const answer = f.db.answer;
+    f.db.answer = call => call.command === "message.get" ? { ok: false, code: "unavailable" } : answer(call);
     await act(async () => {
       f.db.shells.lead = f.db.shells.lead!.map(shell => shell.execution_id === "exec-bg" ? { ...shell, state: "exited", exit_code: 0 } : shell);
       f.t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
       await settle(f.t, f.db);
     });
     expect(rechecks().map(call => call.args)).toEqual([args, args, args]);
+    expect(rows().every(row => row.textContent?.includes(caption))).toBe(true);
+
+    const ownerHint = async () => {
+      await act(async () => {
+        f.t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
+        await settle(f.t, f.db);
+      });
+    };
+    f.db.answer = call => call.command === "message.get"
+      ? { ok: true, result: { message_id: "own-held-1", thread_id: "other", delivery_status: "pending" } }
+      : answer(call);
+    await ownerHint();
+    expect(rechecks().map(call => call.args)).toEqual([args, args, args, args]);
+    expect(rows().every(row => row.textContent?.includes(caption))).toBe(true);
+
+    f.db.answer = answer;
+    heldIds.delete("own-held-1");
+    await ownerHint();
+    expect(rechecks().map(call => call.args)).toEqual([args, args, args, args, args]);
     expect(rows().map(row => row.textContent?.includes(caption))).toEqual([false, true]);
   } finally { f.model.dispose(); f.data.stop(); }
 });
