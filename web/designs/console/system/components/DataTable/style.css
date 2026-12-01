@@ -25,8 +25,8 @@
 .tbl[data-compact="true"] th.num{inline-size:1%}
 .tbl[data-compact="true"] td:not(.num){inline-size:50%;max-inline-size:0}
 .tbl[data-compact="true"] td.num .cell{white-space:nowrap;overflow-wrap:normal}
-.tbl[data-compact="true"] .cell>.tooltip-anchor{display:block}
-.tbl[data-compact="true"] .cell>.tooltip-anchor>button{display:block;inline-size:100%;min-inline-size:0;min-block-size:var(--size-touch);overflow:hidden;text-overflow:ellipsis;text-align:start}
+.tbl[data-compact="true"] .cell>:has(>button){display:block}
+.tbl[data-compact="true"] .cell>*>button{display:block;inline-size:100%;min-inline-size:0;min-block-size:var(--size-touch);overflow:hidden;text-overflow:ellipsis;text-align:start}
 @container app (max-width:899px){
   .tbl[data-compact="true"] :is(th,td){padding-inline:var(--space-4)}
 }
