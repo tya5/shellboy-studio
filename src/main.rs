@@ -46,7 +46,11 @@ struct Args {
 
 #[derive(Subcommand)]
 enum CliCommand {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(
+        target_os = "macos",
+        windows,
+        all(target_os = "linux", feature = "linux-desktop")
+    ))]
     #[command(hide = true)]
     BundleServer(shellboy_studio::launcher::desktop::PathArgs),
     /// Print a bundled Studio guide without starting the bridge.
@@ -108,7 +112,11 @@ impl From<String> for EntryFailure {
     }
 }
 
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(
+    target_os = "macos",
+    windows,
+    all(target_os = "linux", feature = "linux-desktop")
+))]
 impl From<shellboy_studio::launcher::startup_report::Failure> for EntryFailure {
     fn from(failure: shellboy_studio::launcher::startup_report::Failure) -> Self {
         Self {
@@ -174,10 +182,22 @@ async fn entry() -> Result<(), EntryFailure> {
         }
         return desktop_open(args).await.map_err(Into::into);
     }
+    #[cfg(all(target_os = "linux", feature = "linux-desktop"))]
+    if env!("CARGO_BIN_NAME") == "shellboy-studio-desktop" {
+        let args = std::env::args_os().skip(1).collect::<Vec<_>>();
+        if args.first().is_some_and(|arg| arg == "bundle-server") {
+            return bundle_server_entry(args.into_iter().skip(1)).await;
+        }
+        return desktop_open(args).await.map_err(Into::into);
+    }
     run(Args::parse()).await.map_err(Into::into)
 }
 
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(
+    target_os = "macos",
+    windows,
+    all(target_os = "linux", feature = "linux-desktop")
+))]
 async fn desktop_open(args: Vec<std::ffi::OsString>) -> Result<(), String> {
     use shellboy_studio::launcher::{
         desktop::{self, PathArgs},
@@ -192,7 +212,11 @@ async fn desktop_open(args: Vec<std::ffi::OsString>) -> Result<(), String> {
     desktop::recover_startup(outcome, dir.as_deref().ok()).await
 }
 
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(
+    target_os = "macos",
+    windows,
+    all(target_os = "linux", feature = "linux-desktop")
+))]
 async fn bundle_server_entry(
     args: impl IntoIterator<Item = std::ffi::OsString>,
 ) -> Result<(), EntryFailure> {
@@ -204,7 +228,11 @@ async fn bundle_server_entry(
     run_bundle_server(paths).await.map_err(Into::into)
 }
 
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(
+    target_os = "macos",
+    windows,
+    all(target_os = "linux", feature = "linux-desktop")
+))]
 async fn run_bundle_server(
     paths: shellboy_studio::launcher::desktop::PathArgs,
 ) -> Result<(), shellboy_studio::launcher::startup_report::Failure> {
@@ -381,7 +409,11 @@ fn cancel_on_signal(cancel: CancellationToken) -> tokio::task::JoinHandle<()> {
 
 async fn run(args: Args) -> Result<(), String> {
     match args.command {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(
+            target_os = "macos",
+            windows,
+            all(target_os = "linux", feature = "linux-desktop")
+        ))]
         Some(CliCommand::BundleServer(paths)) => {
             return run_bundle_server(paths).await.map_err(|e| e.detail);
         }

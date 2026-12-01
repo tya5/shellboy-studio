@@ -118,6 +118,9 @@ jobs:
       - name: Check Windows desktop entry point
         if: runner.os == 'Windows'
         run: cargo +1.99.1 clippy --locked --features windows-desktop --bin shellboy-studio-desktop -- -D warnings
+      - name: Check Linux desktop entry point
+        if: runner.os == 'Linux'
+        run: cargo +1.99.1 clippy --locked --features linux-desktop --bin shellboy-studio-desktop -- -D warnings
       - name: Embedded frontend is present in the binary
         if: ${{ !cancelled() }}
         run: |
