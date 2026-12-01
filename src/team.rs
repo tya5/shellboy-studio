@@ -21,12 +21,12 @@ use std::{
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::UnixStream,
-    sync::{Mutex as AsyncMutex, Notify, OwnedSemaphorePermit, Semaphore},
+    sync::{Notify, OwnedSemaphorePermit, Semaphore},
     time::{Instant, sleep_until},
 };
 use tokio_util::sync::CancellationToken;
 
-use crate::team_oidc::{Oidc, Principal};
+use crate::team_oidc::{Oidc, Principal, VerifiedSession, random_id};
 
 const CONFIG_BYTES: u64 = 256 * 1024;
 use crate::{
@@ -282,24 +282,61 @@ enum Auth {
     Oidc(Box<OidcFront>),
 }
 
+const SESSION_LIMIT: usize = 1024;
+
 struct OidcFront {
     client: Oidc,
-    scopes: AsyncMutex<BTreeMap<String, SessionForwards>>,
+    sessions: Mutex<BTreeMap<String, FrontSession>>,
+}
+
+struct FrontSession {
+    verified: VerifiedSession,
+    forwards: SessionForwards,
 }
 
 impl OidcFront {
-    async fn revoke(&self, id: &str, expired: bool) {
-        let mut scopes = self.scopes.lock().await;
-        let principal = if expired {
-            self.client.expire(id).await
-        } else {
-            self.client.sign_out(id).await
-        };
-        if principal.is_some()
-            && let Some(scope) = scopes.remove(id)
+    fn publish(&self, front: &Arc<Front>, verified: VerifiedSession) -> Option<String> {
+        let mut sessions = self.sessions.lock().unwrap();
+        if sessions.len() >= SESSION_LIMIT
+            || verified.expires_at <= Instant::now()
+            || front.cancel.is_cancelled()
         {
-            drop(scopes);
-            scope.retire().await;
+            return None;
+        }
+        let id = random_id().ok()?;
+        let std::collections::btree_map::Entry::Vacant(slot) = sessions.entry(id.clone()) else {
+            return None;
+        };
+        let forwards = SessionForwards::new(&front.cancel);
+        let cancelled = forwards.retired.clone();
+        let expires_at = verified.expires_at;
+        let expiring = id.clone();
+        let front = Arc::downgrade(front);
+        slot.insert(FrontSession { verified, forwards });
+        tokio::spawn(async move {
+            tokio::select! {
+                _ = cancelled.cancelled() => (),
+                _ = sleep_until(expires_at) => {
+                    if let Some(front) = front.upgrade() && let Auth::Oidc(oidc) = &front.auth {
+                        oidc.revoke(&expiring).await;
+                    }
+                }
+            }
+        });
+        Some(id)
+    }
+
+    async fn revoke(&self, id: &str) {
+        let session = {
+            let mut sessions = self.sessions.lock().unwrap();
+            let session = sessions.remove(id);
+            if let Some(session) = &session {
+                session.forwards.retired.cancel();
+            }
+            session
+        };
+        if let Some(session) = session {
+            session.forwards.drain().await;
         }
     }
 }
@@ -317,8 +354,7 @@ impl SessionForwards {
         }
     }
 
-    async fn retire(&self) {
-        self.retired.cancel();
+    async fn drain(&self) {
         let _closed = self
             .permits
             .acquire_many(MAX_SESSIONS as u32)
@@ -611,7 +647,7 @@ pub async fn serve(path: &Path, cancel: CancellationToken) -> Result<(), String>
             (
                 Auth::Oidc(Box::new(OidcFront {
                     client,
-                    scopes: AsyncMutex::new(BTreeMap::new()),
+                    sessions: Mutex::new(BTreeMap::new()),
                 })),
                 oidc.peer_uid,
             )
@@ -732,17 +768,17 @@ async fn handle(State(front): State<Arc<Front>>, request: Request<Body>) -> Resp
             let Some(id) = cookie(headers, SESSION_COOKIE) else {
                 return entry_state(entry, Entry::SignedOut, "", LOGIN_PATH);
             };
-            let scopes = oidc.scopes.lock().await;
-            let Some(scope) = scopes.get(id) else {
+            let sessions = oidc.sessions.lock().unwrap();
+            let Some(session) = sessions
+                .get(id)
+                .filter(|session| session.verified.expires_at > Instant::now())
+            else {
                 return entry_state(entry, Entry::SignedOut, "", LOGIN_PATH);
             };
-            let Some(session) = oidc.client.session(id).await else {
-                return entry_state(entry, Entry::SignedOut, "", LOGIN_PATH);
-            };
-            let Ok(permit) = scope.permits.clone().try_acquire_owned() else {
+            let Ok(permit) = session.forwards.permits.clone().try_acquire_owned() else {
                 return rejection(StatusCode::SERVICE_UNAVAILABLE, "team front is busy");
             };
-            let Principal { issuer, subject } = session.principal;
+            let Principal { issuer, subject } = session.verified.principal.clone();
             (
                 RouteIdentity::Oidc {
                     issuer,
@@ -752,7 +788,7 @@ async fn handle(State(front): State<Arc<Front>>, request: Request<Body>) -> Resp
                 LOGIN_PATH,
                 None,
                 Some(SessionLease {
-                    retired: scope.retired.clone(),
+                    retired: session.forwards.retired.clone(),
                     _permit: permit,
                 }),
             )
@@ -924,34 +960,21 @@ async fn oidc_endpoint(front: &Arc<Front>, oidc: &OidcFront, request: Request<Bo
                 _ => None,
             };
             let mut response = rejection(StatusCode::UNAUTHORIZED, "sign-in failed");
-            if let Some(id) = result
-                && let Some(session) = oidc.client.session(&id).await
-            {
+            if let Some(verified) = result {
                 if let Some(old) = cookie(request.headers(), SESSION_COOKIE) {
-                    oidc.revoke(old, false).await;
+                    oidc.revoke(old).await;
                 }
-                let scope = SessionForwards::new(&front.cancel);
-                let cancelled = scope.retired.clone();
-                oidc.scopes.lock().await.insert(id.clone(), scope);
-                let front = front.clone();
-                let expiring = id.clone();
-                tokio::spawn(async move {
-                    tokio::select! {
-                        _ = cancelled.cancelled() => (),
-                        _ = tokio::time::sleep_until(session.expires_at) => {
-                            if let Auth::Oidc(oidc) = &front.auth { oidc.revoke(&expiring, true).await; }
-                        }
-                    }
-                });
-                response = redirect("/");
-                set_cookie(&mut response, SESSION_COOKIE, &id, None);
+                if let Some(id) = oidc.publish(front, verified) {
+                    response = redirect("/");
+                    set_cookie(&mut response, SESSION_COOKIE, &id, None);
+                }
             }
             set_cookie(&mut response, LOGIN_COOKIE, "", Some(0));
             response
         }
         (LOGOUT_PATH, &Method::POST) => {
             if let Some(id) = cookie(request.headers(), SESSION_COOKIE) {
-                oidc.revoke(id, false).await;
+                oidc.revoke(id).await;
             }
             let mut response = (
                 StatusCode::NO_CONTENT,

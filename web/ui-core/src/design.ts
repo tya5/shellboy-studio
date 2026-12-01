@@ -20,6 +20,8 @@ export interface DesignContext {
   prefs: ReadonlySignal<Prefs>;
   /** Stored per browser. A theme switch needs no reload. */
   setPrefs(change: Partial<Prefs>): void;
+  /** Present only for designs mounted with the browser team front. */
+  teamSession?: { confirmed: ReadonlySignal<boolean>; signOut(): Promise<boolean> };
   /** Exchange a pasted token for a session and reconnect. False when the bridge rejects it. */
   submitToken(token: string): Promise<boolean>;
 }

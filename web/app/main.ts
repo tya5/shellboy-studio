@@ -1,5 +1,6 @@
 import { RetainedBudget } from "../data/src/retained-budget";
-import { showAuthMode } from "./auth-mode";
+import { showAuthMode, teamOidc } from "./auth-mode";
+import { signOut } from "./team-session";
 // Entry point: session exchange, preferences, routing to the fragment, the selected design.
 // The only module that touches browser globals besides the WebSocket transport and the design.
 import { effect, signal } from "@preact/signals-core";
@@ -101,6 +102,7 @@ async function main(): Promise<void> {
     model,
     designs: DESIGNS,
     prefs,
+    teamSession: { confirmed: teamOidc, signOut },
     setPrefs(change) {
       if (change.guideOptOut !== undefined) {
         const desired = change.guideOptOut;

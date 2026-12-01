@@ -20,7 +20,6 @@ use url::Url;
 const LOGIN_TTL: Duration = Duration::from_secs(300);
 const SESSION_TTL: Duration = Duration::from_secs(3600);
 const LOGIN_LIMIT: usize = 256;
-const SESSION_LIMIT: usize = 1024;
 const EXCHANGE_LIMIT: usize = 16;
 const RESPONSE_BYTES: usize = 256 * 1024;
 
@@ -39,8 +38,8 @@ pub struct Principal {
     pub subject: String,
 }
 
-#[derive(Clone)]
-pub struct Session {
+#[derive(Debug, PartialEq)]
+pub struct VerifiedSession {
     pub principal: Principal,
     pub expires_at: Instant,
 }
@@ -73,7 +72,6 @@ pub struct Oidc {
     client: Client,
     http: Http,
     pending: Mutex<HashMap<String, Pending>>,
-    sessions: Mutex<HashMap<String, Session>>,
     exchanges: Semaphore,
 }
 
@@ -138,7 +136,6 @@ impl Oidc {
             client,
             http,
             pending: Mutex::new(HashMap::new()),
-            sessions: Mutex::new(HashMap::new()),
             exchanges: Semaphore::new(EXCHANGE_LIMIT),
         })
     }
@@ -182,7 +179,7 @@ impl Oidc {
         binding: &str,
         state: &str,
         code: String,
-    ) -> Result<String, Error> {
+    ) -> Result<VerifiedSession, Error> {
         if binding.len() != 43
             || state.is_empty()
             || state.len() > 256
@@ -229,53 +226,13 @@ impl Oidc {
         let lifetime = Duration::from_secs(exp)
             .checked_sub(now)
             .ok_or(Error::InvalidToken)?;
-        let session = Session {
+        Ok(VerifiedSession {
             principal: Principal {
                 issuer: claims.issuer().as_str().to_owned(),
                 subject: subject.to_owned(),
             },
             expires_at: Instant::now() + lifetime.min(SESSION_TTL),
-        };
-        drop(tokens);
-        let mut sessions = self.sessions.lock().await;
-        // The front retires expired sessions through expire(), preserving the
-        // identity for revocation instead of silently dropping it.
-        if sessions.len() >= SESSION_LIMIT {
-            return Err(Error::Busy);
-        }
-        let id = random_id()?;
-        sessions.insert(id.clone(), session);
-        Ok(id)
-    }
-
-    pub async fn session(&self, id: &str) -> Option<Session> {
-        self.sessions
-            .lock()
-            .await
-            .get(id)
-            .filter(|s| s.expires_at > Instant::now())
-            .cloned()
-    }
-
-    /// After this session's deadline, remove it and return the principal to revoke.
-    pub async fn expire(&self, id: &str) -> Option<Principal> {
-        let mut sessions = self.sessions.lock().await;
-        if sessions
-            .get(id)
-            .is_some_and(|s| s.expires_at <= Instant::now())
-        {
-            return sessions.remove(id).map(|s| s.principal);
-        }
-        None
-    }
-
-    /// Remove exactly this session, not all sessions with the same identity.
-    pub async fn sign_out(&self, id: &str) -> Option<Principal> {
-        self.sessions
-            .lock()
-            .await
-            .remove(id)
-            .map(|session| session.principal)
+        })
     }
 }
 
@@ -314,7 +271,7 @@ fn endpoint(url: &Url, allow_test_http: bool) -> bool {
         && url.fragment().is_none()
 }
 
-fn random_id() -> Result<String, Error> {
+pub(crate) fn random_id() -> Result<String, Error> {
     let mut bytes = [0; 32];
     getrandom::fill(&mut bytes).map_err(|_| Error::Randomness)?;
     Ok(URL_SAFE_NO_PAD.encode(bytes))

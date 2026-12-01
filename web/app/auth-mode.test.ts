@@ -43,19 +43,3 @@ it.each(['en', 'ja'])('prohibits public exposure generically in no-auth mode (%s
   expect(title).not.toMatch(/tailnet/i);
   expect(title).toMatch(/Never|禁止/);
 });
-
-it('offers a POST sign-out only when the front confirms an OIDC session', async () => {
-  vi.stubGlobal('navigator', { language: 'en' });
-  const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ authentication_required: true }) });
-  vi.stubGlobal('fetch', fetcher);
-  await showAuthMode();
-  expect(document.querySelector('button')).toBeNull();
-  fetcher.mockResolvedValue({ ok: true, json: async () => ({ authentication_required: true, team_oidc: true }) });
-  await showAuthMode();
-  const button = document.querySelector('button');
-  expect(button?.textContent).toBe('Sign out');
-  fetcher.mockResolvedValue({ ok: false, status: 503 });
-  button?.click();
-  await vi.waitFor(() => expect(button?.textContent).toBe('Retry sign-out'));
-  expect(fetcher).toHaveBeenLastCalledWith('/_team/sign-out', expect.objectContaining({ method: 'POST' }));
-});

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "preact/hooks";
 import { formatRoute, type DesignContext } from "../../../ui-core/src";
+import { SignOut } from "../system/components/SignOut";
 import { AppearanceChoices } from "./Appearance";
 
 /** Closes on Escape or a press outside it; the button that opened it toggles it itself. */
@@ -33,6 +34,7 @@ export function Settings({ context, onClose }: { context: DesignContext; onClose
       <a class="btn link" href={formatRoute({ view: "settings", section: "general" })} onClick={onClose}>
         {t("settings.all")}
       </a>
+      {context.teamSession?.confirmed.value ? <SignOut onSignOut={context.teamSession.signOut} label={t("team.signOut")} retry={t("team.retrySignOut")} /> : null}
       {version ? <div class="muted caption">{t("settings.version", { version })}</div> : null}
       {invalid.count > 0 ? <div class="muted caption">{t("settings.problems", { n: invalid.count, last: invalid.last ?? "" })}</div> : null}
     </aside>

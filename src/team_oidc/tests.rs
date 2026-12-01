@@ -199,7 +199,7 @@ async fn state_binds_to_browser_and_is_consumed_once() {
             Err(Error::InvalidCallback)
         );
     }
-    let id = oidc
+    let verified = oidc
         .complete(&login.browser_binding, &state, "fixture-code".into())
         .await
         .unwrap();
@@ -208,35 +208,13 @@ async fn state_binds_to_browser_and_is_consumed_once() {
             .await,
         Err(Error::InvalidCallback)
     );
-    let principal = Principal {
-        issuer: fake.base.clone(),
-        subject: "person-42".into(),
-    };
-    assert_eq!(oidc.session(&id).await.unwrap().principal, principal);
-    let second = oidc.begin().await.unwrap();
-    let second_state = fake.code(&second, Fault::None).await;
-    let same_principal_id = oidc
-        .complete(
-            &second.browser_binding,
-            &second_state,
-            "fixture-code".into(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(oidc.sign_out(&id).await, Some(principal.clone()));
-    assert!(oidc.session(&id).await.is_none());
     assert_eq!(
-        oidc.session(&same_principal_id).await.unwrap().principal,
-        principal
+        verified.principal,
+        Principal {
+            issuer: fake.base.clone(),
+            subject: "person-42".into()
+        }
     );
-    assert_eq!(oidc.sign_out(&id).await, None);
-
-    tokio::time::pause();
-    assert!(oidc.expire(&same_principal_id).await.is_none());
-    tokio::time::advance(SESSION_TTL).await;
-    assert!(oidc.session(&same_principal_id).await.is_none());
-    assert_eq!(oidc.expire(&same_principal_id).await, Some(principal));
-    assert_eq!(oidc.expire(&same_principal_id).await, None);
     task.abort();
 }
 
