@@ -94,6 +94,7 @@ export interface ThreadHandle extends Handle {
   readonly threadId: string;
   readonly detail: ReadonlySignal<Resource<ThreadDetails>>;
   readonly work: ReadonlySignal<Resource<Page<WorkItem>>>;
+  readonly workBodies: ReadonlySignal<ReadonlyMap<string, string>>;
   setWorkActive(active: boolean): void;
   readonly definitions: Readonly<Record<DefinitionKind, ReadonlySignal<Resource<ReadonlyMap<string, ShellDefinition>>>>>;
   observeDefinitions(): () => void;
@@ -150,6 +151,7 @@ class ThreadEntry {
   }
   detail = signal<Resource<ThreadDetails>>({ value: undefined, loading: false, stale: false, error: undefined });
   work = signal<Resource<Page<WorkItem>>>({ value: undefined, loading: false, stale: false, error: undefined });
+  workBodies = signal<ReadonlyMap<string, string>>(new Map());
   workRefs = 0;
   definitionRefs = 0;
   definitions = {
@@ -157,7 +159,6 @@ class ThreadEntry {
     service: signal<Resource<ReadonlyMap<string, ShellDefinition>>>({ value: undefined, loading: false, stale: true, error: undefined }),
   };
   workGen = 0;
-  workBodies = new Map<string, string>();
   /** Unsaved model text; its signal is the handle's `preview`. */
   live: Handoff;
   historyTick = signal(0);
@@ -560,6 +561,7 @@ export class ShellboyData {
       threadId,
       detail: e.detail,
       work: e.work,
+      workBodies: e.workBodies,
       setWorkActive,
       definitions: e.definitions,
       observeDefinitions: () => {
@@ -618,7 +620,7 @@ export class ShellboyData {
           e.retained.clear();
           e.detail.value = { value: undefined, loading: false, stale: true, error: undefined };
           e.work.value = { value: undefined, loading: false, stale: true, error: undefined };
-          e.workBodies = new Map();
+          e.workBodies.value = new Map();
           for (const resource of Object.values(e.definitions)) resource.value = { value: undefined, loading: false, stale: true, error: undefined };
           this.scheduleWatch();
         }
@@ -1260,7 +1262,7 @@ export class ShellboyData {
     if (listChanged && !archiveReplaced && archiveMayChange && this.listRefs > 0) void this.refresher.requestFresh("archive");
   }
 
-  /** ADR-C1: one resolver, at most eight starts until explicit retry/open. Hints never refill. */
+  /** ADR-C1: one status resolver; bounded body reads enrich labels separately. */
   private async readWork(entry: ThreadEntry, onSent: () => void): Promise<void> {
     if (entry.workRefs === 0 || entry.paused) return;
     const cancel = entry.cancel; const epoch = entry.live.epoch;
@@ -1270,40 +1272,55 @@ export class ShellboyData {
     if (!valid()) return;
     const lease = new ReadLease();
     const off = cancel.add(() => lease.close());
+    let keepLease = false;
     try {
-    const retain = { scope: entry.id, lease };
-    const out = await this.operations.threadWork(entry.id, { onSent, cancel, retain });
-    if (!valid()) return;
-    let value = out.ok ? out.value : undefined;
-    let workBodies = entry.workBodies;
-    if (value && entry.workRefs > 0 && !entry.paused) {
-      // Only the first eight pending originals are read. The cache belongs to this open
-      // Thread and is replaced on every observation, so neither memory nor reads grow.
-      const ids = value.items.filter((i) => i.kind === "message" && i.message_id && ["accepted", "held"].includes(i.state)).slice(0, 8).map((i) => i.message_id!);
-      const bodies = await Promise.all(ids.map(async (id) => {
-        if (!valid()) return [id, undefined] as const;
-        const body = await this.operations.historyGet({ node_id: id, limit_bytes: 1024 }, { cancel, retain });
-        return [id, body.ok && body.value.kind === "user" ? body.value.text : undefined] as const;
-      }));
+      const retain = { scope: entry.id, lease };
+      const out = await this.operations.threadWork(entry.id, { onSent, cancel, retain });
       if (!valid()) return;
-      workBodies = new Map(bodies.filter((pair): pair is readonly [string, string] => pair[1] !== undefined));
-      value = { ...value, items: value.items.map((item) => {
-        const text = item.message_id ? workBodies.get(item.message_id) : undefined;
-        return text !== undefined ? { ...item, excerpt: text } : item;
-      }) };
+      const cur = entry.work.value;
+      if (!out.ok) {
+        if (out.error.kind !== "cancelled") entry.work.value = { ...cur, loading: false, stale: cur.value !== undefined, error: out.error };
+        return;
+      }
+
+      const ids = out.value.items.filter(item => item.kind === "message" && item.message_id && ["accepted", "held"].includes(item.state))
+        .slice(0, 8).map(item => item.message_id!);
+      const allowed = new Set(ids);
+      batch(() => {
+        entry.display("work", lease);
+        entry.workBodies.value = new Map([...entry.workBodies.peek()].filter(([id]) => allowed.has(id)));
+        entry.work.value = { value: out.value, loading: false, stale: false, error: undefined };
+      });
+      keepLease = true;
+      if (!ids.length) off();
+      else void this.readWorkBodies(entry, ids, valid, cancel, retain).finally(() => {
+        off();
+        if (entry.displayed.get("work") !== lease) lease.close();
+      });
+    } finally {
+      if (!keepLease) {
+        off();
+        if (entry.displayed.get("work") !== lease) lease.close();
+      }
     }
+  }
+
+  private async readWorkBodies(
+    entry: ThreadEntry,
+    ids: readonly string[],
+    valid: () => boolean,
+    cancel: Cancel,
+    retain: { scope: string; lease: ReadLease },
+  ): Promise<void> {
+    const bodies = await Promise.all(ids.map(async id => {
+      if (!valid()) return [id, undefined] as const;
+      const out = await this.operations.historyGet({ node_id: id, limit_bytes: 1024 }, { cancel, retain });
+      return [id, out.ok && out.value.kind === "user" ? out.value.text : undefined] as const;
+    }));
     if (!valid()) return;
-    const cur = entry.work.value;
-    if (entry.workRefs === 0 || entry.paused || (!out.ok && out.error.kind === "cancelled")) {
-      entry.work.value = { ...cur, loading: false };
-      return;
-    }
-    if (out.ok) entry.display("work", lease);
-    if (out.ok) entry.workBodies = workBodies;
-    entry.work.value = out.ok
-      ? { value: value!, loading: false, stale: false, error: undefined }
-      : { ...cur, loading: false, stale: cur.value !== undefined, error: out.error };
-    } finally { off(); if (entry.displayed.get("work") !== lease) lease.close(); }
+    const next = new Map(entry.workBodies.peek());
+    for (const [id, text] of bodies) if (text !== undefined) next.set(id, text);
+    entry.workBodies.value = next;
   }
 
 
