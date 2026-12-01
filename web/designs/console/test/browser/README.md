@@ -8,3 +8,5 @@ The drawer-popover regression check runs the integration fixture in headless Chr
 ```sh
 node designs/console/test/browser/drawer-popovers-check.mjs
 ```
+
+Thread ranking geometry: from `web/`, run `node designs/console/test/browser/thread-bar-ranking.mjs` (set `CHROME_BIN` if needed). An optional screenshot directory enables the matched light/dark desktop and narrow captures. The fixture checks the shared baseline and scale, the numeric edge, and full name on hover and keyboard focus.

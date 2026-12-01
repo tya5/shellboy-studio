@@ -16,6 +16,7 @@ import { RangeBar } from "../system/components/RangeBar";
 import { RankedBar, RankedBarLegend } from "../system/components/RankedBar";
 import { Section } from "../system/components/Section";
 import { Stat } from "../system/components/Stat";
+import { Tooltip } from "../system/components/Tooltip";
 import { SubView } from "../system/components/SubView";
 import { type IconRole } from "../system/components/Icon";
 import { IndexPane, MemoryPane, StoragePane } from "./Resources";
@@ -189,11 +190,12 @@ function ByThread({ model, weights }: { model: AppModel; weights: Weights }) {
         </> : <>
           <RankedBarLegend labels={RANK_PARTS.map((part, index) => included.includes(index) ? t(part) : undefined)} />
           <DataTable flat centerRows compact caption={t(metric.label)} columns={[
-            { label: t("ranking.rank"), numeric: true }, { label: t("threads.thread") },
+            { label: t("ranking.rank"), numeric: true }, { label: t("threads.thread") }, { label: "" },
             { label: t("ranking.tokens"), numeric: true }, { label: t("ranking.share"), numeric: true },
           ]} rows={rows.slice(0, limit).map(({ key, title, parts, sum, excluded }, index) => ({ key, cells: [sum === undefined ? "—" : index + 1,
-            <><Button variant="ghost" aria-label={t("ranking.open", { title })} title={title} buttonRef={node => { if (node) buttons.current.set(key, node); else buttons.current.delete(key); }}
-              onClick={() => { returnTo.current = key; select(key); }}>{sum === undefined ? title : <RankedBar name={title} parts={parts.map(value => value ?? 0)} max={top} />}</Button>{excluded ? <div class="muted caption">{excludedNote(t, excluded)}</div> : null}</>,
+            <><Tooltip label={title}><Button variant="ghost" aria-label={t("ranking.open", { title })} buttonRef={node => { if (node) buttons.current.set(key, node); else buttons.current.delete(key); }}
+              onClick={() => { returnTo.current = key; select(key); }}>{title}</Button></Tooltip>{excluded ? <div class="muted caption">{excludedNote(t, excluded)}</div> : null}</>,
+            sum === undefined ? null : <RankedBar parts={parts.map(value => value ?? 0)} max={top} />,
             sum === undefined ? t("analytics.noValue") : excluded ? t("usage.minimum", { value: number(sum) }) : number(sum), total === 0 || sum === undefined ? t("analytics.noValue") : sum === 0 ? "0%" : `${shareText(sum / total)}%`,
           ] }))} />
           {rows.length > limit ? <Button variant="ghost" onClick={() => setLimit(limit + 25)}>{t("usage.moreRows")}</Button> : null}

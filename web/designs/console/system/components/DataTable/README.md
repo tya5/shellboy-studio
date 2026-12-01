@@ -12,3 +12,5 @@ Rows of facts that compare down a column. Numeric columns align right in the mon
 Styles are colocated in `system/components/DataTable/style.css`.
 
 Styles: style.css in this directory
+
+Compact flat rankings may dedicate a non-numeric column to a decorative bar. The table owns the shared column bounds. A tooltip-wrapped row button can truncate its visible label while keeping the full name on focus and hover.
