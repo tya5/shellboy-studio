@@ -61,6 +61,10 @@ jobs:
             target: x86_64-unknown-linux-gnu
             executable: shellboy-studio
             archive: tar.gz
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            executable: shellboy-studio-desktop
+            archive: AppImage
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
@@ -121,9 +125,49 @@ jobs:
       - name: Build the locked release binary
         run: |
           if [[ "$RELEASE_TARGET" == "aarch64-apple-darwin" ]]; then export MACOSX_DEPLOYMENT_TARGET=14.0; fi
-          cargo +1.99.1 build --locked --release --bin shellboy-studio --target "$RELEASE_TARGET"
+          if [[ "$RELEASE_ARCHIVE" == "AppImage" ]]; then
+            cargo +1.99.1 build --locked --release --features linux-desktop --bin shellboy-studio-desktop --target "$RELEASE_TARGET"
+          else
+            cargo +1.99.1 build --locked --release --bin shellboy-studio --target "$RELEASE_TARGET"
+          fi
           "target/$RELEASE_TARGET/release/$RELEASE_EXECUTABLE" --version
-      - name: Package
+      - name: Download pinned AppImage tooling
+        if: matrix.archive == 'AppImage'
+        run: |
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/appimagetool" \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          echo "e8c1169c4af66c3184d7ee110713d4be04befe671fa358e2c1591ee840553b03  $RUNNER_TEMP/appimagetool" | sha256sum --check
+          chmod +x "$RUNNER_TEMP/appimagetool"
+      - name: Verify and stage pinned desktop services
+        if: matrix.archive == 'AppImage'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/desktop_services.py "$RELEASE_TARGET" "$RUNNER_TEMP/studio-services"
+      - name: Build bundled Core for the Linux desktop AppImage
+        if: matrix.archive == 'AppImage'
+        run: |
+          core_pin=$(python -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["dependencies"]["shellboy"]["rev"])')
+          owner="$RUNNER_TEMP/linux-owner-source"
+          git init "$owner"
+          git -C "$owner" remote add origin https://github.com/tya5/shellboy
+          git -C "$owner" fetch --depth 1 origin "$core_pin"
+          git -C "$owner" checkout --detach "$core_pin"
+          python tools/verify-desktop-core.py --owner "$owner" --release
+          cargo +1.99.1 install --target-dir "$GITHUB_WORKSPACE/target" --locked --path "$owner" --root "$RUNNER_TEMP/linux-owner" --target "$RELEASE_TARGET"
+          "$RUNNER_TEMP/linux-owner/bin/shellboy" --version > "$RUNNER_TEMP/linux-owner-version.txt"
+          python tools/verify-desktop-core.py --owner "$owner" --release --binary-version "$RUNNER_TEMP/linux-owner-version.txt"
+      - name: Build desktop AppImage
+        if: matrix.archive == 'AppImage'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python tools/package-linux.py --studio "$SOURCE_SHA" --core "$(git -C "$RUNNER_TEMP/linux-owner-source" rev-parse HEAD)" \
+            --studio-bin "target/$RELEASE_TARGET/release/$RELEASE_EXECUTABLE" \
+            --core-bin "$RUNNER_TEMP/linux-owner/bin/shellboy" --services "$RUNNER_TEMP/studio-services" \
+            --appimagetool "$RUNNER_TEMP/appimagetool" --out dist --release-tag "$RELEASE_TAG"
+          python tools/test-linux-desktop.py "dist/shellboy-studio-desktop-$RELEASE_TAG-x86_64.AppImage"
+      - name: Package CLI archive
+        if: matrix.archive != 'AppImage'
         run: |
           python - <<'PY'
           import os, shutil, tarfile, zipfile
@@ -147,6 +191,7 @@ jobs:
                   t.add(stage, arcname=name)
           PY
       - name: Smoke-test the packaged executable
+        if: matrix.archive != 'AppImage'
         run: |
           python - <<'PY'
           import os, subprocess, tarfile, tempfile, zipfile
@@ -167,7 +212,7 @@ jobs:
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: release-${{ matrix.target }}
+          name: release-${{ matrix.target }}-${{ matrix.archive }}
           path: dist/*
           if-no-files-found: error
           compression-level: 0
@@ -221,6 +266,7 @@ jobs:
             "shellboy-studio-$RELEASE_TAG-aarch64-apple-darwin.tar.gz"
             "shellboy-studio-$RELEASE_TAG-x86_64-pc-windows-msvc.zip"
             "shellboy-studio-$RELEASE_TAG-x86_64-unknown-linux-gnu.tar.gz"
+            "shellboy-studio-desktop-$RELEASE_TAG-x86_64.AppImage"
             "shellboy-studio-desktop-$RELEASE_TAG-aarch64-apple-darwin.zip"
             "shellboy-studio-desktop-$RELEASE_TAG-x86_64-pc-windows-msvc.zip"
           )
@@ -238,8 +284,9 @@ jobs:
 
           - [macOS desktop ZIP](https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/shellboy-studio-desktop-$RELEASE_TAG-aarch64-apple-darwin.zip) (Apple silicon, macOS 14+): extract and open **Shellboy Studio.app**.
           - [Windows desktop ZIP](https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/shellboy-studio-desktop-$RELEASE_TAG-x86_64-pc-windows-msvc.zip) (x64): extract the entire ZIP, keep both executables together, and open **Shellboy Studio.exe**.
+          - [Linux desktop AppImage](https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/shellboy-studio-desktop-$RELEASE_TAG-x86_64.AppImage) (x86_64): make executable if needed and open it in a graphical desktop with `xdg-open` and a default browser.
 
-          The desktop packages are unsigned; the macOS app is not notarized. Verify with SHA256SUMS and follow your organization's security policy. See the [macOS](https://github.com/$GITHUB_REPOSITORY/blob/$RELEASE_TAG/README.md#macos-desktop-zip) and [Windows](https://github.com/$GITHUB_REPOSITORY/blob/$RELEASE_TAG/docs/guides/windows-desktop.txt) guides.
+          The desktop packages are unsigned; the macOS app is not notarized. Verify with SHA256SUMS and follow your organization's security policy. See the [Linux](https://github.com/$GITHUB_REPOSITORY/blob/$RELEASE_TAG/README.md#linux-desktop-appimage), [macOS](https://github.com/$GITHUB_REPOSITORY/blob/$RELEASE_TAG/README.md#macos-desktop-zip) and [Windows](https://github.com/$GITHUB_REPOSITORY/blob/$RELEASE_TAG/docs/guides/windows-desktop.txt) guides.
 
           Draft. Built from tag $RELEASE_TAG. Pairing for separately installed Core: see the [release notes](https://github.com/$GITHUB_REPOSITORY/blob/$RELEASE_TAG/docs/release-$RELEASE_TAG.md).
 

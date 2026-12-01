@@ -11,7 +11,7 @@ Studio is the browser and desktop interface for [Shellboy](https://github.com/ty
 - **Keep track of replies.** The [Conversation side panel](docs/guides/user-guide.md#conversation-side-panel) separates **Received** (受けた依頼), **Sent** (出した依頼), and **Activity** (動作).
 - **See how your Threads use tokens.** In [Analytics](docs/guides/user-guide.md#inspect-usage-and-cost), explore hourly requests and compare recorded usage by Thread.
 - **Continue from your phone.** [Pair over private HTTPS](docs/guides/user-guide.md#open-on-another-device) on a trusted network.
-- **Launch from your desktop.** The [macOS and Windows desktop app](docs/guides/user-guide.md#install-and-open-studio) includes Core and opens Studio in your browser.
+- **Launch from your desktop.** The [macOS, Windows, and Linux desktop app](docs/guides/user-guide.md#install-and-open-studio) includes Core and opens Studio in your browser.
 
 ![Light-theme Studio with the Threads sidebar, conversation, and the Received request panel](docs/assets/studio-reply-duties.png)
 
@@ -34,6 +34,12 @@ Download the matching archive from [Releases](https://github.com/tya5/shellboy-s
 1. On Apple silicon with macOS 14 or later, download and extract the `aarch64-apple-darwin` desktop ZIP. It includes Core.
 2. Open **Shellboy Studio.app**. The app is unsigned and not notarized; use **Open Anyway** in **System Settings > Privacy & Security** only if you trust the verified download.
 3. Continue in the browser that opens. The launcher attaches to Core or starts the bundled copy.
+
+### Linux desktop AppImage
+
+1. On x86_64 Linux, download `shellboy-studio-desktop-vX.Y.Z-x86_64.AppImage` and verify it against `SHA256SUMS`.
+2. Make it executable (`chmod +x shellboy-studio-desktop-vX.Y.Z-x86_64.AppImage`) and run it from a graphical desktop session. It includes Core and the pinned services; `xdg-utils` (`xdg-open`) and a default browser are required to open Studio.
+3. Studio opens in your default browser. Real Linux desktop use has not yet been verified; see the release notes for package test coverage.
 
 ### Windows desktop ZIP
 

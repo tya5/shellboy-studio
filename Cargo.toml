@@ -22,7 +22,9 @@ path = "tests/real_owner.rs"
 required-features = ["real-owner-tests"]
 
 [features]
-windows-desktop = []
+desktop = []
+windows-desktop = ["desktop"]
+linux-desktop = ["desktop"]
 
 # Explicit integration suite: never part of owner-free unit/synthetic checks.
 real-owner-tests = []
@@ -84,7 +86,7 @@ futures-util = "=0.3.34"
 [[bin]]
 name = "shellboy-studio-desktop"
 path = "src/desktop_main.rs"
-required-features = ["windows-desktop"]
+required-features = ["desktop"]
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Threading", "Win32_System_SystemInformation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

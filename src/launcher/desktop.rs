@@ -1,3 +1,5 @@
+#[cfg(target_os = "linux")]
+use super::linux as platform;
 #[cfg(target_os = "macos")]
 use super::macos as platform;
 #[cfg(windows)]
@@ -143,7 +145,7 @@ impl Launch {
             .bundled
             .parent()
             .expect("bundled Core has a parent");
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         let bin = bin.parent().expect("Core bin is in Resources");
         bin.join("recipes")
     }
@@ -966,7 +968,7 @@ async fn open_local_report<F: std::future::Future<Output = Result<(), String>>>(
 ) -> Result<(), String> {
     let path = (|| -> Result<PathBuf, String> {
         let dir = root.join(format!("shellboy-studio-{}", random_hex()?));
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         {
             use std::os::unix::fs::DirBuilderExt;
             fs::DirBuilder::new().mode(0o700).create(&dir).map_err(io)?;
@@ -1045,6 +1047,8 @@ async fn show_manual_error(message: &str, _settings: Option<&Path>) {
             .args(["-e", "on run argv", "-e", "display alert \"Shellboy Studio could not open\" message (item 1 of argv) as critical", "-e", "end run", "--", message])
             .status().await;
     }
+    #[cfg(target_os = "linux")]
+    crate::diagnostics::line(message);
 }
 
 #[cfg(test)]

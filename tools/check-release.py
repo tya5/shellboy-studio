@@ -51,6 +51,10 @@ def main():
         assert "needs: guard" in workflow and ".github/scripts/packaging-proof.py" in workflow
         assert "uses: ./.github/workflows/exact-owner.yml" not in workflow
     assert "needs: [guard, build, macos-release-app, windows-release-desktop]" in release
+    assert "tools/package-linux.py" in release and "tools/test-linux-desktop.py" in release
+    assert "features linux-desktop --bin shellboy-studio-desktop" in release
+    assert "Check Linux desktop entry point" in ci
+    assert "shellboy-studio-desktop-$RELEASE_TAG-x86_64.AppImage" in release
     assert "--features real-owner-tests --test real_owner" in owner
     assert "SHELLBOY_BIN:" in owner and "CORE_REV=$(python3" in owner and "checkout --detach \"$CORE_REV\"" in owner
     assert "tools/exact-owner.py" in owner and "--binary-version" in owner
@@ -66,11 +70,12 @@ def main():
     subprocess.run([sys.executable, str(ROOT / "tools/test-exact-owner.py")], check=True)
     subprocess.run([sys.executable, str(ROOT / "tools/test-owner-binary-cache.py")], check=True)
     subprocess.run([sys.executable, str(ROOT / "tools/test-macos-package.py")], check=True)
+    subprocess.run([sys.executable, str(ROOT / "tools/test-linux-package.py")], check=True)
 
     subprocess.run([sys.executable, str(ROOT / "tools/test-desktop-services.py")], check=True)
 
     print(f"Source local links checked: {local_links(ROOT)}")
-    block = release.split("      - name: Package\n", 1)[1].split("      - name:", 1)[0]
+    block = release.split("      - name: Package CLI archive\n", 1)[1].split("      - name:", 1)[0]
     code = textwrap.dedent(block.split("python - <<'PY'\n", 1)[1].rsplit("\n          PY", 1)[0])
     # Run only packaging Python with synthetic non-executable data. Never run a binary.
     for target, executable, archive in [

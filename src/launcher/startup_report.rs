@@ -15,7 +15,11 @@ pub enum Cause {
 
 impl Cause {
     // Private exit statuses from our own bundle-server child, never from Core.
-    #[cfg(any(target_os = "macos", windows))]
+    #[cfg(any(
+        target_os = "macos",
+        windows,
+        all(target_os = "linux", feature = "linux-desktop")
+    ))]
     pub fn child_exit_code(self) -> u8 {
         match self {
             Self::Settings => 64,
@@ -27,7 +31,11 @@ impl Cause {
         }
     }
 
-    #[cfg(any(target_os = "macos", windows))]
+    #[cfg(any(
+        target_os = "macos",
+        windows,
+        all(target_os = "linux", feature = "linux-desktop")
+    ))]
     pub(crate) fn from_child_exit(code: Option<i32>) -> Self {
         [
             Self::Settings,
@@ -163,7 +171,11 @@ pub fn page(failure: &Failure, settings: Option<&Path>) -> String {
 mod tests {
     use super::*;
 
-    #[cfg(any(target_os = "macos", windows))]
+    #[cfg(any(
+        target_os = "macos",
+        windows,
+        all(target_os = "linux", feature = "linux-desktop")
+    ))]
     #[test]
     fn bundle_server_preserves_typed_failures_without_parsing_details() {
         for cause in [
