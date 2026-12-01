@@ -7,6 +7,7 @@ afterEach(() => {
   delete document.body.dataset.entryState;
   delete document.body.dataset.identity;
   delete document.body.dataset.gateway;
+  delete document.body.dataset.authMode;
 });
 
 it.each([
@@ -18,6 +19,7 @@ it.each([
   vi.stubGlobal('navigator', { language: 'en' });
   const identity = 'alice@example.test';
   document.body.dataset.entryState = state;
+  document.body.dataset.authMode = 'gateway';
   document.body.dataset.identity = gateway ? '' : identity;
   document.body.dataset.gateway = 'https://gateway.example.test/access?team=example';
   document.body.innerHTML = '<div id="app"></div>';
