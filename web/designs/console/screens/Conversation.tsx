@@ -951,8 +951,8 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
           ...(step?.cwd ? [{ key: t("details.directory"), value: step.cwd, mono: true }] : []),
         ]} />
         {model.canActOnShell(detail.id) ? <ShellActionMenu model={model} executionId={detail.id} command={shellCommand} /> : null}
-      </> : <p class="muted caption">{t("work.textUnavailable")}</p>}
-        <Output model={model} id={detail.id} command={command ?? ""} complete={step?.status === "completed" || step?.status === "failed" || step?.state === "exited"} boxed />
+      </> : null}
+      <Output model={model} id={detail.id} command={command ?? ""} complete={step?.status === "completed" || step?.status === "failed" || step?.state === "exited"} boxed />
     </section>;
   }
   if (detail.kind === "message") {
