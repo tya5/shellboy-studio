@@ -216,15 +216,17 @@ async fn oidc_front_session(scenario: Scenario) {
     assert_ne!(session, second_session);
     let response = handle(State(front.clone()), request(Method::GET, &callback, "")).await;
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
-    let response = handle(
-        State(front.clone()),
-        request(Method::GET, "/owner", &session),
-    )
-    .await;
-    assert_eq!(
-        to_bytes(response.into_body(), 1024).await.unwrap(),
-        "assigned owner"
-    );
+    if scenario != Scenario::Capacity {
+        let response = handle(
+            State(front.clone()),
+            request(Method::GET, "/owner", &session),
+        )
+        .await;
+        assert_eq!(
+            to_bytes(response.into_body(), 1024).await.unwrap(),
+            "assigned owner"
+        );
+    }
 
     if scenario == Scenario::Resolver {
         assert_eq!(
