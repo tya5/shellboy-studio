@@ -313,7 +313,7 @@ export class AppModel {
   readonly appRequestState: Signal<{ kind: "idle" | "sending" | "failed" | "unconfirmed"; message?: string }> = signal({ kind: "idle" });
 
   private readonly lastThread = signal<string | undefined>(undefined);
-  private readonly watchedOutputs = new Map<string, { count: number; state: string | undefined; unpin: () => void }>();
+  private readonly watchedOutputs = new Map<string, { count: number; state: string | undefined; inWork: boolean; unpin: () => void }>();
   private readonly ownHoldFacts = signal<ReadonlyMap<string, { threadId: string; executionId?: string }>>(new Map());
   // The screen calls this only for local rows that the accepted History plan has not replaced.
   ownMessageWaitsForShell(row: PendingOwnMessage): boolean {
@@ -738,16 +738,18 @@ export class AppModel {
       const changed = tick !== outputTick;
       outputTick = tick;
       const executions = this.shellExecutions.value;
+      const running = this.work.value.running;
       const shells = this.shells.value;
       untracked(() => {
         for (const [id, watch] of this.watchedOutputs) {
           const fact = shells.get(id);
           const state = fact && statusOfShell(fact.state, fact.exit_code) !== "running" ? fact.state : executions.get(id) ?? fact?.state;
-          if (state === undefined) continue;
-          if (state !== watch.state || (changed && statusOfShell(state, fact?.exit_code) === "running")) {
-            watch.state = state;
-            void this.readOutput(id);
-          }
+          const inWork = running.some(row => row.id === id);
+          const observedChange = state !== watch.state || inWork !== watch.inWork;
+          watch.state = state;
+          watch.inWork = inWork;
+          if (this.retainedOutputs.peek(id)?.completeAt === undefined &&
+              (observedChange || (changed && state !== undefined && statusOfShell(state, fact?.exit_code) === "running"))) void this.readOutput(id);
         }
       });
     }));
@@ -1179,7 +1181,7 @@ export class AppModel {
   private clearOutputs(keepWatches = false): void {
     if (keepWatches) {
       for (const id of this.watchedOutputs.keys()) this.releaseOutput(id);
-      for (const watch of this.watchedOutputs.values()) watch.state = undefined;
+      for (const watch of this.watchedOutputs.values()) { watch.state = undefined; watch.inWork = false; }
     } else this.releaseOutputWatches();
     this.retainedOutputs.clear();
     if (keepWatches) for (const [id, watch] of this.watchedOutputs) watch.unpin = this.retainedOutputs.pin(id);
@@ -1197,7 +1199,10 @@ export class AppModel {
     if (watch) watch.count++;
     else {
       this.retainedOutputs.touch(executionId);
-      watch = { count: 1, state: this.shells.peek().get(executionId)?.state, unpin: this.retainedOutputs.pin(executionId) };
+      const fact = this.shells.peek().get(executionId);
+      const state = fact && statusOfShell(fact.state, fact.exit_code) !== "running" ? fact.state : this.shellExecutions.peek().get(executionId) ?? fact?.state;
+      const inWork = this.work.peek().running.some(row => row.id === executionId);
+      watch = { count: 1, state, inWork, unpin: this.retainedOutputs.pin(executionId) };
       this.watchedOutputs.set(executionId, watch);
       const retained = this.retainedOutputs.get(executionId);
       if (retained?.completeAt !== this.outputStamp()) void this.readOutput(executionId);
@@ -1223,7 +1228,7 @@ export class AppModel {
       do {
         read.changed = false;
         await this.readOutputPages(executionId, cancel);
-      } while (read.changed && !cancel.cancelled && this.outputReads.get(executionId) === read);
+      } while (read.changed && this.retainedOutputs.peek(executionId)?.completeAt === undefined && !cancel.cancelled && this.outputReads.get(executionId) === read);
     } finally {
       forget();
       if (this.outputReads.get(executionId) === read) this.outputReads.delete(executionId);

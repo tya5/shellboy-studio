@@ -242,8 +242,11 @@ export class FakeOwnerDb {
       }
       case "shell.list":
         return { ok: true, result: { items: this.shells[a.thread_id!] ?? [] } };
-      case "shell.read":
-        return { ok: true, result: { execution_id: a.execution_id, text: this.outputs[a.execution_id!] ?? "", output_complete: true } };
+      case "shell.read": {
+        const execution = Object.values(this.shells).flat().find(shell => shell.execution_id === a.execution_id);
+        const active = execution && ["starting", "running", "stopping"].includes(String(execution.state));
+        return { ok: true, result: { execution_id: a.execution_id, text: this.outputs[a.execution_id!] ?? "", output_complete: !active } };
+      }
       case "history.read":
         return { ok: true, result: { node_id: a.node_id, kind: Object.values(this.work).some((rows) => rows.some((i) => i.message_id === a.node_id)) ? "user" : "assistant_response", text: this.bodies[a.node_id!] ?? "" } };
       default:
