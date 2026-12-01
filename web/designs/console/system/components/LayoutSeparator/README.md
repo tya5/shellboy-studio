@@ -10,3 +10,6 @@ Use the [WAI-ARIA APG Window Splitter](https://www.w3.org/WAI/ARIA/apg/patterns/
 Drag or press Left/Right to move the boundary (left widens the right panel). Shift uses a larger step; Home/End select minimum/maximum width. When any pointer is coarse, the sidebar splitter is hidden: use ShellToggle to collapse or expand the sidebar. The right panel splitter keeps its 44 px touch target.
 
 Styles: style.css in this directory
+
+Both idle rails use the same strong boundary token so they are visible before
+focus; do not replace the existing focus treatment or change the hit area.

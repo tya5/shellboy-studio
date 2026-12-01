@@ -870,9 +870,9 @@ function ThreadAnalytics({ model, threadId }: { model: AppModel; threadId: strin
   const t = model.t.value;
   const usage = observation?.usage.value;
   const rows = usage ? [
-    { key: t("usage.input"), value: tokenTotal(t, usage.conversation.input, usage.scopeIncomplete), mono: true },
-    { key: t("usage.output"), value: tokenTotal(t, usage.conversation.output, usage.scopeIncomplete), mono: true },
-    { key: t("usage.cached"), value: tokenTotal(t, usage.conversation.cached, usage.scopeIncomplete), mono: true },
+    { key: t("usage.input"), value: tokenTotal(t, usage.conversation.input, usage.scopeIncomplete, model.lang.value), mono: true },
+    { key: t("usage.output"), value: tokenTotal(t, usage.conversation.output, usage.scopeIncomplete, model.lang.value), mono: true },
+    { key: t("usage.cached"), value: tokenTotal(t, usage.conversation.cached, usage.scopeIncomplete, model.lang.value), mono: true },
     { key: t("series.cacheRate"), value: usage.cachedPercent === undefined ? t("analytics.noValue") : `${usage.cachedPercent}%${usage.cacheExcluded ? ` · ${excludedUsageLabel(t, usage.cacheExcluded)}` : ""}`, mono: true },
     { key: t("usage.attempts"), value: usage.attempts, mono: true },
   ] : [];
@@ -889,9 +889,9 @@ function ThreadAnalytics({ model, threadId }: { model: AppModel; threadId: strin
     </Section>
     <Section title={t("usage.summary")} source={<code>usage.get</code>}>
       {summary ? <KeyValue rows={[
-        { key: t("usage.input"), value: tokenTotal(t, summary.parts.input, summary.incomplete), mono: true },
-        { key: t("usage.cached"), value: tokenTotal(t, summary.parts.cached, summary.incomplete), mono: true },
-        { key: t("usage.output"), value: tokenTotal(t, summary.parts.output, summary.incomplete), mono: true },
+        { key: t("usage.input"), value: tokenTotal(t, summary.parts.input, summary.incomplete, model.lang.value), mono: true },
+        { key: t("usage.cached"), value: tokenTotal(t, summary.parts.cached, summary.incomplete, model.lang.value), mono: true },
+        { key: t("usage.output"), value: tokenTotal(t, summary.parts.output, summary.incomplete, model.lang.value), mono: true },
         { key: t("usage.requests"), value: summary.requests === undefined ? t("analytics.noValue") : summary.incomplete ? t("usage.minimum", { value: summary.requests }) : summary.requests, mono: true },
       ]} /> : <p class="muted caption">{usageUnavailable}</p>}
     </Section>

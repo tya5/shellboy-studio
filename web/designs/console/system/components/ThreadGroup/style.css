@@ -19,7 +19,7 @@
 .tgroup[data-group-heading="section"] .tgroup-toggle:focus-visible{outline-offset:-2px}
 .tgroup[data-group-heading="section"] .tgroup-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;overflow-wrap:normal;font-weight:500}
 :lang(en) .tgroup[data-group-heading="section"] .tgroup-name:not(.mono):not(.tgroup-name-verbatim){text-transform:uppercase;letter-spacing:var(--letter-caps)}
-.tgroup[data-group-heading="section"] .tgroup-count{flex:none;color:var(--muted);font:var(--type-code);font-size:var(--size-caption);font-variant-numeric:tabular-nums}
+.tgroup[data-group-heading="section"] .tgroup-count{flex:none;color:var(--muted);font-variant-numeric:tabular-nums}
 .tgroup-chevron{display:grid;place-items:center;flex:none;width:var(--size-row-action);min-width:var(--size-row-action);height:var(--size-control);margin-left:auto;color:var(--muted)}
 .tgroup-toggle:hover .tgroup-chevron{color:var(--fg)}
 @container app (max-width:899px){

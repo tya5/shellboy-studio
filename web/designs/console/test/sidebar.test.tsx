@@ -210,7 +210,10 @@ it("keeps status updates in place, persists child folds, and adds a pinned copy 
     expect(tree.querySelectorAll('[role="treeitem"][tabindex="0"]')).toHaveLength(1);
     expect(link("child")).toBeNull();
     expect(parent.closest("[data-thread-row]")?.querySelector('.children-chip[data-urgency="awaiting"] button')?.getAttribute("aria-expanded")).toBe("false");
-    expect(parent.closest("[data-thread-row]")?.querySelector('.children-chip[data-urgency="awaiting"] button')?.getAttribute("aria-label")).toContain("1 children");
+    const chip = parent.closest("[data-thread-row]")?.querySelector('.children-chip button');
+    const name = chip?.getAttribute("aria-label");
+    expect(name).toContain("1 need you");
+    expect(chip?.closest(".tooltip-anchor")?.querySelector(".tooltip-bubble")?.textContent).toBe(name);
     const open = (key: string) => parent.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
     await act(async () => { open("ArrowRight"); });
     const child = link("child")!;

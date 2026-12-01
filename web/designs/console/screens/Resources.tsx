@@ -1,6 +1,6 @@
 import { ReadDiagnostic } from "./OwnerDiagnostic";
 import { memoryReadIssue, type CacheFact } from "../../../data/src";
-import { formatBytes, formatClock, type AppModel, type Translate } from "../../../ui-core/src";
+import { formatNumber, formatBytes, formatClock, type AppModel, type Translate } from "../../../ui-core/src";
 import { BarList } from "../system/components/BarList";
 import { Button } from "../system/components/Button";
 import { DataTable } from "../system/components/DataTable";
@@ -164,7 +164,7 @@ export function IndexPane({ model }: { model: AppModel }) {
                 <code>{sp.connection ?? ""} / {sp.model ?? ""}</code>,
                 <>{sp.state ?? ""}{sp.selected ? <div class="muted caption">{t("res.space.selected")}</div> : null}</>,
                 sp.dimension ?? missing,
-                sp.segments?.toLocaleString("en-US") ?? missing,
+                sp.segments === undefined ? missing : formatNumber(sp.segments, model.lang.value),
                 sp.vectorBytes !== undefined ? formatBytes(sp.vectorBytes) : missing,
               ],
             }))}

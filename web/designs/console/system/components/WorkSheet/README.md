@@ -14,7 +14,7 @@ the hook calls the supplied focus-target
 getter then; it does not capture a DOM element during render or infer a fallback.
 `showModal()` contains modal focus. The single `html:has(dialog:modal)` rule locks
 document scrolling while the top-layer modal backdrop prevents input from reaching
-the app panes; `.work-sheet-body` remains scrollable.
+the app panes; `.work-sheet-body` remains scrollable and [contains overscroll](https://developer.mozilla.org/en-US/docs/Web/CSS/overscroll-behavior) so scroll gestures stop at the sheet boundary.
 
 Only a primary pointer click whose coordinates are outside the dialog bounds dismisses
 the sheet. Clicks on its padding, Ctrl+primary context clicks, and right-click do not.

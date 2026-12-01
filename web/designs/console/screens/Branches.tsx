@@ -7,7 +7,7 @@ import { useClockPane, useClockText } from "./clock-display";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { CAPABILITY_HISTORY_WINDOW, type HistoryItem } from "../../../data/src";
-import { anchorCandidate, branchTitle, headNeed, formatAge, formatRoute, leavingRows, plainExcerpt, type AppModel, type BranchFamily, type BranchItem, type BranchTarget, type CompareSide, type Lane, type LaneGraph, type LaneNeed, type LaneRow, type NodeExcerpt, type RewindFacts, type Translate } from "../../../ui-core/src";
+import { formatNumber, anchorCandidate, branchTitle, headNeed, formatAge, formatRoute, leavingRows, plainExcerpt, type AppModel, type BranchFamily, type BranchItem, type BranchTarget, type CompareSide, type Lane, type LaneGraph, type LaneNeed, type LaneRow, type NodeExcerpt, type RewindFacts, type Translate } from "../../../ui-core/src";
 import { BranchLanes, LaneName, LaneTinted, type LaneMark, type LaneRowView } from "../system/components/BranchLanes";
 import { Button } from "../system/components/Button";
 import { Check } from "../system/components/Check";
@@ -39,11 +39,11 @@ function LaneStatus({ t, item }: { t: Translate; item: BranchItem }) {
 }
 
 /** One line of work: its colour and name, where it came from, its size and age, and the Compare choice. */
-function LineCard({ t, lane, name, parentName, now, picked, onPick }: { t: Translate; lane: Lane; name: string; parentName: string | undefined; now: AppModel["coarseNow"] | undefined; picked: boolean; onPick: () => void }) {
+function LineCard({ t, language, lane, name, parentName, now, picked, onPick }: { t: Translate; language: string; lane: Lane; name: string; parentName: string | undefined; now: AppModel["coarseNow"] | undefined; picked: boolean; onPick: () => void }) {
   const i = lane.item;
   const origin = i.divergence && !lane.detached && parentName ? t("branches.splitFrom", { parent: parentName, n: i.divergence.ordinal + 1 }) : lane.detached && parentName ? t("branches.apart", { parent: parentName }) : t("branches.original");
   const age = useClockText(now, clock => formatAge(i.tipAt, clock), [i.tipAt]);
-  const facts = [origin, ...(i.pathNodes !== undefined ? [t("branches.messages", { n: i.pathNodes.toLocaleString("en-US") })] : []), ...(age ? [t("branches.lastAt", { age })] : [])];
+  const facts = [origin, ...(i.pathNodes !== undefined ? [t("branches.messages", { n: formatNumber(i.pathNodes, language) })] : []), ...(age ? [t("branches.lastAt", { age })] : [])];
   return <LaneTinted as="li" mark={markOf(lane)} class="branch-line" data-picked={picked || undefined}>
     <span class="branch-line-head"><LaneName mark={markOf(lane)} name={name} strong /><LaneStatus t={t} item={i} /></span>
     <span class="caption muted">{facts.join(" · ")}</span>
@@ -108,7 +108,7 @@ function afterSplit(pages: readonly (readonly HistoryItem[])[]): HistoryItem[] {
   return pages.flatMap((page) => page.slice(1));
 }
 
-function CompareSideView({ t, side, lane, name, now, onMore }: { t: Translate; side: CompareSide; lane: Lane | undefined; name: string; now: AppModel["coarseNow"] | undefined; onMore: () => void }) {
+function CompareSideView({ t, language, side, lane, name, now, onMore }: { t: Translate; language: string; side: CompareSide; lane: Lane | undefined; name: string; now: AppModel["coarseNow"] | undefined; onMore: () => void }) {
   const mark = lane ? markOf(lane) : { column: 0, tone: 0 };
   const rows = afterSplit(side.pages);
   const count = side.total !== undefined && side.ordinal !== undefined ? side.total - side.ordinal - 1 : undefined;
@@ -116,7 +116,7 @@ function CompareSideView({ t, side, lane, name, now, onMore }: { t: Translate; s
   const first = side.busy && side.pages.length === 0;
   return <LaneTinted as="article" mark={mark} class="branch-side">
     <header class="branch-side-head"><LaneName mark={mark} name={name} strong /><LaneStatus t={t} item={side.item} /></header>
-    {count !== undefined ? <p class="caption muted">{[t("branches.afterSplit", { n: count.toLocaleString("en-US") }), ...(age ? [t("branches.lastAt", { age })] : [])].join(" · ")}</p> : null}
+    {count !== undefined ? <p class="caption muted">{[t("branches.afterSplit", { n: formatNumber(count, language) }), ...(age ? [t("branches.lastAt", { age })] : [])].join(" · ")}</p> : null}
     {first ? <LoadingRows label={t("common.loading")} rows={2} /> : null}
     {side.error ? <Notice tone="wait">{t("branches.compareError")}</Notice> : null}
     <ol class="branch-msgs">{rows.map((row) => <li key={row.node_id}>
@@ -152,7 +152,7 @@ function Compare({ model, family, graph, name, held, visible }: { model: AppMode
   const split = first?.ordinal;
   return <>
     {split !== undefined ? <p class="branch-shared"><Icon role="branch.mark" size="small" /><span>{anchor?.excerpt ? t("branches.shared", { n: split + 1, text: (plainExcerpt(anchor.excerpt) ?? "").replace(/[.。]+$/u, "") }) : t("branches.sharedNoText", { n: split + 1 })}</span></p> : null}
-    <div class="branch-sides">{sides.map((side, index) => side ? <CompareSideView key={side.item.threadId} t={t} side={side} lane={graph.byId.get(side.item.threadId)} name={name(side.item)} now={now} onMore={() => void c.more(index)} /> : null)}</div>
+    <div class="branch-sides">{sides.map((side, index) => side ? <CompareSideView language={model.lang.value} key={side.item.threadId} t={t} side={side} lane={graph.byId.get(side.item.threadId)} name={name(side.item)} now={now} onMore={() => void c.more(index)} /> : null)}</div>
   </>;
 }
 
@@ -285,7 +285,7 @@ export function Branches({ model }: { model: AppModel }) {
       const busy = admission === "opening";
       const button = admission === "ready" || admission === "blocked" || busy;
       return { ...base, run: {
-        text: from === to ? t("branches.runOne", { n: from + 1 }) : t("branches.run", { n: (to - from + 1).toLocaleString("en-US"), from: from + 1, to: to + 1 }),
+        text: from === to ? t("branches.runOne", { n: from + 1 }) : t("branches.run", { n: formatNumber(to - from + 1, model.lang.value), from: from + 1, to: to + 1 }),
         action: admission === "unavailable" ? undefined : busy ? t("common.loading") : admission === "limit" ? t("branches.openedMax") : openFailed.has(row.key) ? t("branches.showFailed") : t("branches.showMore"),
         busy,
         disabled: admission === "blocked",
@@ -336,7 +336,7 @@ export function Branches({ model }: { model: AppModel }) {
       </div>
       {graph ? <section ref={linesPane.ref} class="branches-lines" aria-label={t("branches.linesAria")}>
         <h2 class="branches-h branches-phone-only">{t("branches.compareTwo")}</h2>
-        <ul class="branch-lines">{lanes.map((l) => <LineCard key={l.item.threadId} t={t} lane={l} name={name(l.item)} parentName={l.parent ? name(l.parent) : undefined} now={now} picked={compare.selected.includes(l.item.threadId)} onPick={() => pick(l.item.threadId)} />)}</ul>
+        <ul class="branch-lines">{lanes.map((l) => <LineCard language={model.lang.value} key={l.item.threadId} t={t} lane={l} name={name(l.item)} parentName={l.parent ? name(l.parent) : undefined} now={now} picked={compare.selected.includes(l.item.threadId)} onPick={() => pick(l.item.threadId)} />)}</ul>
       </section> : null}
       {graph ? <div class="branches-columns">
         <section class="branches-where" aria-label={t("branches.where")}>

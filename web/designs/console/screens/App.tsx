@@ -29,7 +29,7 @@ import { ThreadTagEditor } from "../system/components/ThreadTagEditor";
 import { ThreadMovePicker } from "../system/components/ThreadMovePicker";
 import { ShellFooter, ShellToggle } from "../system/components/ShellToggle";
 import { useSidebarThreadSelection } from "../system/components/SidebarThreadSelection";
-import { formatCount } from "../../../ui-core/src";
+import { formatCount, formatNumber } from "../../../ui-core/src";
 import { ThreadHeader } from "./ThreadHeader";
 import { Conversation } from "./Conversation";
 import { Inbox } from "./Inbox";
@@ -337,7 +337,7 @@ export function App({ context }: { context: DesignContext }) {
                 const fold = { open, show: t("sidebar.expand"), hide: t("sidebar.collapse"), showLabel: t("sidebar.expandGroup", { name: label }), hideLabel: t("sidebar.collapseGroup", { name: label }),
                   onToggle: () => setFold("sidebarClosedBands", group.key, open) };
                 const pages = group.key === "archive" ? archive : list;
-                const count = pages.loaded ? t("org.bandCount", { n: `${group.count}${lowerBound[group.key] ? "+" : ""}` }) : "";
+                const count = pages.loaded ? t("org.bandCount", { n: `${formatNumber(group.count, model.lang.value)}${lowerBound[group.key] ? "+" : ""}` }) : "";
                 const treeName = count ? `${label}, ${count}` : label;
                 const positions = siblingPositions(group.rows, !!lowerBound[group.key]);
                 let hiddenBelow: number | undefined;
@@ -354,7 +354,7 @@ export function App({ context }: { context: DesignContext }) {
                       status={r.status} statusLabel={r.status ? statusLabel(t, r.status) : ""}
                       depth={r.depth} current={id === sidebarSelected} pending={r.pending} pendingExact={r.pendingExact} age={clockAge(sidebarClock, r.summary.updated_at)}
                       childrenFold={r.descendants ? { count: r.descendants, awaiting: r.awaiting, running: r.running, open: expanded,
-                        label: t("sidebar.children", { n: r.descendants, awaiting: r.awaiting, running: r.running }),
+                        label: t("sidebar.children", { n: formatNumber(r.descendants, model.lang.value), awaiting: formatNumber(r.awaiting, model.lang.value), running: formatNumber(r.running, model.lang.value) }),
                         awaitingLabel: t("sidebar.needsYou"), runningLabel: statusLabel(t, "running"),
                         onToggle: value => {
                           if (!value) { setFold("sidebarOpenParents", r.key, false); return; }
