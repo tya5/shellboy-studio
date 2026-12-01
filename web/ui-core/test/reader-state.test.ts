@@ -6,7 +6,7 @@ import { flush, settle } from "../../data/test/harness";
 import { fixtureModel } from "./fixture";
 import { WindowOwner } from "./window-owner";
 
-async function open(thread: string) {
+async function open(thread: string, branchNode?: number, count = 1) {
   const owner = new WindowOwner(400);
   owner.decorate = (i, item) =>
     i === 390 ? { ...item, kind: "assistant_response", execution_count: 1, executions: [{ execution_id: "ex-far", command_excerpt: "make", state: "exited" }] } : item;
@@ -14,7 +14,9 @@ async function open(thread: string) {
     route: "conversation", threadId: thread, capabilities: ["history.window"], settle: false,
     configure: (db) => {
       const base = db.answer.bind(db);
-      db.answer = (c) => (c.command === "history.window" ? owner.answer(c) : base(c));
+      db.answer = c => c.command === "history.window" ? owner.answer(c) : c.command === "thread.branches" && branchNode !== undefined
+        ? { ok: true, result: { thread_id: thread, root_thread_id: thread, items: Array.from({ length: count }, (_, i) => ({ thread_id: `child-${i}`, selection_revision: 1, parent_thread_id: thread, divergence: { node_id: `n0-${branchNode}`, ordinal: branchNode, parent_selection_revision: 1 } })) } }
+        : base(c);
     },
   });
   await settle(r.t, r.db);
@@ -60,9 +62,8 @@ describe("the reader keeps Stop, recovery, marks and steps working", () => {
   });
 
   it("branch marks follow the windows in view", async () => {
-    const { model, goTo, w } = await open("lead");
+    const { model, goTo, w } = await open("lead", 396, 2);
     await goTo(390);
-    model.marks.value = new Map([["n0-396", 2]]);
     expect(w.isLoaded(396)).toBe(true);
     expect(model.rowMarks.value.get("n0-396")).toEqual({ nodeId: "n0-396", branches: 2 });
     await goTo(150, true);
@@ -75,9 +76,8 @@ describe("the reader keeps Stop, recovery, marks and steps working", () => {
   });
 
   it("a mark on a retained canonical event stays on its actual node row", async () => {
-    const { model, goTo, w } = await open("lead");
+    const { model, goTo, w } = await open("lead", 395); // A retained event record.
     await goTo(390);
-    model.marks.value = new Map([["n0-395", 1]]); // 395 % 7 === 3: a retained event record.
     const view = materializeHistoryPresentation(w.rangeItems());
     const event = view.rows.find(row => row.id === "n0-395");
     expect(event).toMatchObject({ type: "note", kind: "record", text: "" });
@@ -96,4 +96,41 @@ describe("the reader keeps Stop, recovery, marks and steps working", () => {
     expect(model.selectedStep.value).toBeUndefined();
     expect(t.calls("history.list")).toHaveLength(0);
   });
+});
+
+
+it("shares the accepted family across views and updates same-count marks only for a family hint", async () => {
+  let node = "old-fork";
+  const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: [], configure(db) {
+    const answer = db.answer.bind(db);
+    db.answer = call => call.command === "thread.branches" ? { ok: true, result: {
+      thread_id: "lead", root_thread_id: "lead", family_threads: 2,
+      items: [{ thread_id: "lead", state: "current", selection_revision: 1 }, {
+        thread_id: "child", parent_thread_id: "lead", selection_revision: 1,
+        divergence: { node_id: node, ordinal: 1, parent_selection_revision: 1 },
+      }],
+    } } : answer(call);
+  } });
+  const hint = (thread_id: string) => t.push({ t: "changed", list: true, thread_ids: [thread_id], config_changed: false });
+  try {
+    expect([...model.marks.value]).toEqual([["old-fork", 1]]);
+    const count = t.calls("thread.branches").length;
+    model.applyRoute({ view: "branches", threadId: "lead" });
+    await settle(t, db);
+    hint("unrelated");
+    await settle(t, db);
+    expect(t.calls("thread.branches")).toHaveLength(count);
+    expect([...model.marks.value]).toEqual([["old-fork", 1]]);
+    node = "new-fork";
+    hint("child");
+    await settle(t, db);
+    expect(t.calls("thread.branches")).toHaveLength(count + 1);
+    expect([...model.marks.value]).toEqual([["new-fork", 1]]);
+    expect(model.branches.graph.value?.byId.get("child")?.item.divergence?.nodeId).toBe("new-fork");
+    node = "replacement-owner-fork";
+    t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { protocol_version: 71, instance_id: "replacement", capabilities: [] } } });
+    await settle(t, db);
+    expect(t.calls("thread.branches")).toHaveLength(count + 2);
+    expect([...model.marks.value]).toEqual([["replacement-owner-fork", 1]]);
+  } finally { model.dispose(); }
 });

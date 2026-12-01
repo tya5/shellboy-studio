@@ -142,7 +142,7 @@ describe("Branches screen", () => {
   });
 
   it("a refresh with the same data keeps every row element, focus, the selection, its open actions and the scroll position, with no loading row", async () => {
-    const { el, rows, point, refresh, t } = await open();
+    const { el, rows, point, refresh, t, db, flush } = await open();
     await act(async () => { point("Compare provider behavior")!.click(); });
     const field = el.querySelector<HTMLInputElement>(".lanes-actions input")!;
     act(() => { field.focus(); field.value = "Make it a changelog"; field.dispatchEvent(new Event("input", { bubbles: true })); });
@@ -154,7 +154,22 @@ describe("Branches screen", () => {
     let loadingSeen = false;
     const watch = new MutationObserver(() => { if (el.querySelector(".loadrows, .lanes-pending, [aria-busy=true]")) loadingSeen = true; });
     watch.observe(el, { subtree: true, childList: true, attributes: true });
+    let held: ReturnType<typeof t.calls>[number] | undefined;
+    t.onCall = call => {
+      if (call.command === "history.window" && (call.args as { node_id?: string }).node_id === "r6") {
+        held = call;
+        db.answered.add(call.id);
+      }
+    };
     await refresh();
+    expect(held).toBeDefined();
+    expect(document.activeElement).toBe(field);
+    expect(el.querySelector(".lanes-actions input")).toBe(field);
+    const reply = db.answer(held!);
+    expect(reply.ok).toBe(true);
+    if (reply.ok) t.ok(held!.id, reply.result);
+    t.onCall = undefined;
+    await flush();
     await refresh();
     watch.disconnect();
     expect(t.calls("thread.branches").length).toBeGreaterThanOrEqual(3);
@@ -318,7 +333,6 @@ describe("Branches screen", () => {
     await flush();
     await act(async () => { point("Compare provider behavior")!.click(); });
     const retained = row("rel|n|r9");
-    const previous = model.branches.state.peek().family;
     const previousAction = el.querySelector(".lanes-actions input");
     const path = family.paths.rel!;
     const length = path.length;
@@ -338,7 +352,6 @@ describe("Branches screen", () => {
         replaced = true;
       }
       if (call.command === "thread.branches" && replaced) {
-        expect(model.branches.state.peek().family).toBe(previous);
         expect(row("rel|n|r9")).toBe(retained);
         expect(el.querySelector(".lanes-actions input")).toBe(previousAction);
       }
@@ -351,6 +364,172 @@ describe("Branches screen", () => {
     expect(text(row("rel|tip"))).toContain("Same-length replacement");
     expect(el.querySelector(".lanes-actions input")).not.toBeNull();
     expect(el.querySelector(".lanes-actions input")).not.toBe(previousAction);
+  });
+
+  it("admits refreshed Conversation marks while graph History is held, then cancels the graph cut on leaving", async () => {
+    const { model, t, db, point, flush, el, row } = await open();
+    await act(async () => { point("Compare provider behavior")!.click(); });
+    await flush();
+    const target = model.branches.target.value!;
+    const action = el.querySelector(".lanes-actions input");
+    expect(action).not.toBeNull();
+    const answer = db.answer.bind(db);
+    const prior = [...model.marks.value];
+    const oldTip = row("rel|tip")?.textContent;
+    expect(prior.length).toBeGreaterThan(0);
+    db.answer = call => {
+      const out = answer(call);
+      if (call.command !== "thread.branches" || !out.ok) return out;
+      const result = out.result as { items: Array<{ thread_id: string }> };
+      return { ...out, result: { ...result, items: result.items.filter(row => row.thread_id === "rel") } };
+    };
+    let held: number | undefined;
+    t.onCall = call => {
+      const args = call.args as { thread_id?: string; node_id?: string; expect_node_id?: string };
+      if (call.command === "history.window" && args.thread_id === target.threadId && (args.expect_node_id || args.node_id === target.nodeId)) {
+        held = call.id;
+        db.answered.add(call.id);
+      }
+    };
+    await act(async () => { t.push({ t: "changed", thread_ids: ["rel"], list: false, config_changed: false }); });
+    await flush();
+    expect(held).toBeDefined();
+    expect(model.marks.value.size).toBe(0);
+    expect(row("rel|tip")?.textContent).toBe(oldTip);
+    expect(el.querySelector(".lanes-actions input")).toBe(action);
+    const pending = held;
+    t.onCall = undefined;
+    await act(async () => model.navigate({ view: "conversation", threadId: "rel" }));
+    await flush();
+    expect(t.cancels()).toContain(pending);
+    expect(model.marks.value.size).toBe(0);
+  });
+
+  it("retires a held expansion without displacing the replacement graph", async () => {
+    const { model, t, db, family, row, point, flush } = await open();
+    await act(async () => point("Compare provider behavior")!.click());
+    await flush();
+    const path = family.paths.rel!;
+    let expansion: ReturnType<typeof t.calls>[number] | undefined;
+    let replacement: ReturnType<typeof t.calls>[number] | undefined;
+    t.onCall = call => {
+      const args = call.args as { thread_id?: string; ordinal?: number; expect_node_id?: string };
+      if (call.command !== "history.window" || args.thread_id !== "rel") return;
+      if (args.ordinal === 5 && args.expect_node_id === "r6") expansion = call;
+      else if (args.expect_node_id === "new-tip") replacement = call;
+      else return;
+      db.answered.add(call.id);
+    };
+    await act(async () => row("rel|run|6")!.querySelector<HTMLButtonElement>("button.lanes-run")!.click());
+    expect(expansion).toBeDefined();
+    const stale = db.answer(expansion!);
+    family.revisions.rel = (family.revisions.rel ?? path.length) + 1;
+    path.pop();
+    family.append("rel", { node_id: "new-tip", kind: "user", excerpt: "Replacement path" });
+    await act(async () => t.push({ t: "changed", thread_ids: ["rel"], list: false, config_changed: false }));
+    await flush();
+    expect(replacement).toBeDefined();
+    expect(t.cancels()).toContain(expansion!.id);
+    expect(row("rel|run|6")?.querySelector("button.lanes-run")).toBeNull();
+    if (stale.ok) t.ok(expansion!.id, stale.result);
+    expect(t.cancels()).not.toContain(replacement!.id);
+    const fresh = db.answer(replacement!);
+    expect(fresh.ok).toBe(true);
+    if (fresh.ok) t.ok(replacement!.id, fresh.result);
+    t.onCall = undefined;
+    await flush();
+    expect(text(row("rel|tip"))).toContain("Replacement path");
+    expect(model.branches.state.value.error).toBeUndefined();
+  });
+
+  it("keeps the displayed family and coordinates when final cut admission is refused", async () => {
+    const { model, family, t, db, row, point, flush } = await open();
+    await act(async () => row("rel|run|6")!.querySelector<HTMLButtonElement>("button.lanes-run")!.click());
+    await flush();
+    await act(async () => point("Compare provider behavior")!.click());
+    await flush();
+    const budget = model.data.retainedBudget;
+    const prior = text(row("rel|tip"));
+    const oldCoordinate = row("rel|n|r9");
+    expect(oldCoordinate).not.toBeNull();
+    const path = family.paths.rel!;
+    family.revisions.rel = (family.revisions.rel ?? path.length) + 1;
+    path.pop();
+    path[8] = { ...path[8]!, node_id: "replacement-coordinate" };
+    family.append("rel", { node_id: "budget-tip", kind: "user", excerpt: "Not admitted" });
+    const answer = db.answer.bind(db);
+    db.answer = call => {
+      const result = answer(call);
+      if (call.command !== "thread.branches" || !result.ok) return result;
+      const page = result.result as { items: Array<{ thread_id: string; title: string }> };
+      return { ...result, result: { ...page, items: page.items.map(item => item.thread_id === "rel" ? { ...item, title: "Larger candidate ".repeat(200) } : item) } };
+    };
+    let pressured = false;
+    let stopWatching: (() => void) | undefined;
+    t.onCall = call => {
+      if (call.command !== "history.window" || (call.args as { node_id?: string }).node_id !== "r6") return;
+      const beforeLastSlice = budget.usage.peek().pinned;
+      // Apply pressure only after the last slice has been charged, so staging succeeds.
+      stopWatching = budget.usage.subscribe(({ pinned }) => {
+        if (pressured || pinned <= beforeLastSlice) return;
+        pressured = true;
+        budget.setLimit(0);
+      });
+    };
+    try {
+      await act(async () => t.push({ t: "changed", thread_ids: ["rel"], list: false, config_changed: false }));
+      await flush();
+      expect(pressured).toBe(true);
+      expect(model.branches.state.value.error?.message).toContain("Branch graph");
+      expect(text(row("rel|tip"))).toBe(prior);
+      expect(row("rel|n|r9")).toBe(oldCoordinate);
+      expect(row("rel|n|replacement-coordinate")).toBeNull();
+    } finally { stopWatching?.(); }
+  });
+
+  it("accepts a rewind preview reply while the same target path is renewing", async () => {
+    const { el, point, button, t, db, refresh, flush } = await open();
+    await act(async () => point("Compare provider behavior")!.click());
+    let preview: ReturnType<typeof t.calls>[number] | undefined;
+    let graph: ReturnType<typeof t.calls>[number] | undefined;
+    t.onCall = call => {
+      if (call.command === "thread.rewind") preview = call;
+      else if (call.command === "history.window" && (call.args as { node_id?: string }).node_id === "r6") graph = call;
+      else return;
+      db.answered.add(call.id);
+    };
+    await act(async () => button("Rewind Release notes to here")!.click());
+    await refresh();
+    expect(graph).toBeDefined();
+    expect(preview).toBeDefined();
+    const release = (call: NonNullable<typeof preview>) => {
+      const reply = db.answer(call);
+      expect(reply.ok).toBe(true);
+      if (reply.ok) t.ok(call.id, reply.result);
+    };
+    release(preview!);
+    await flush();
+    expect(text(el.querySelector(".lanes-actions"))).toContain("Rewind Release notes to #6?");
+    release(graph!);
+    await flush();
+    expect(button("Rewind Release notes")?.disabled).toBe(false);
+    expect(t.calls("thread.rewind")).toHaveLength(1);
+  });
+
+  it("reopens the same graph from the retained cut before History returns", async () => {
+    const { model, t, db, row, flush } = await open();
+    const prior = text(row("rel|tip"));
+    await act(async () => model.navigate({ view: "conversation", threadId: "rel" }));
+    await flush();
+    let held: number | undefined;
+    t.onCall = call => {
+      const args = call.args as { expect_node_id?: string };
+      if (call.command === "history.window" && args.expect_node_id) { held = call.id; db.answered.add(call.id); }
+    };
+    await act(async () => model.navigate({ view: "branches", threadId: "rel" }));
+    await flush();
+    expect(held).toBeDefined();
+    expect(text(row("rel|tip"))).toBe(prior);
   });
 
   it("Show opens a run with one guarded read; loading shows only on that run", async () => {

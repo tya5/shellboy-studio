@@ -98,21 +98,24 @@ describe("lane graph", () => {
 });
 
 describe("lane reads", () => {
-  const setup = (supported = true) => {
+  const setup = async (supported = true) => {
     const t = new FakeTransport();
     const link = new Link(t);
     link.start();
     t.open();
     const ops = new Operations(link, () => "op", () => true);
     const b = new Branches(ops, new RetainedBudget(), undefined, undefined, () => supported);
-    b.state.value = { threadId: "lead", loading: false, family: family(), error: undefined };
+    const read = b.read("lead");
+    t.ok(t.calls("thread.branches").at(-1)!.id, fixtureBranches);
+    await read;
+    await flush();
     return { t, b, reader: b.lanes };
   };
   const answer = (t: FakeTransport, id: number, threadId: string, items: { node_id: string; kind: string; excerpt: string; ordinal: number }[]) =>
     t.ok(id, { thread_id: threadId, revision: 1, total: family().items.find(i => i.threadId === threadId)?.pathNodes, items: items.map(({ ordinal, ...i }) => ({ ...i, execution_count: 0, selection: { ordinal } })) });
 
   it("reads one node or one head window per row, at most two at once, and never twice", async () => {
-    const { t, b, reader } = setup();
+    const { t, b, reader } = await setup();
     const g = laneGraph(family());
     b.want({ kind: "node", threadId: "lead", nodeId: "n225" });
     b.want(headNeed(g.byId.get("lead")!));
@@ -127,60 +130,59 @@ describe("lane reads", () => {
     answer(t, calls[0]!.id, "lead", [{ node_id: "n225", kind: "assistant_response", excerpt: "after", ordinal: 225 }]);
     await flush();
     expect(t.calls("history.window")[2]!.args).toEqual({ thread_id: "fork-a", node_id: "n100", before: 0, after: 1, excerpt_chars: 160 });
-    expect(reader.node("n225")).toEqual({ kind: "assistant_response", excerpt: "after", ordinal: 225 });
+    expect(b.lanes.node("n225")).toEqual({ kind: "assistant_response", excerpt: "after", ordinal: 225 });
     b.want({ kind: "node", threadId: "lead", nodeId: "n225" });
     expect(t.calls("history.window")).toHaveLength(3);
   });
 
   it("discards a newer window at the family's same tip and size, then rereads the family", async () => {
-    const { t, b, reader } = setup();
+    const { t, b, reader } = await setup();
     const makeFamily = (revision: number) => ({ ...fixtureBranches, limit: 200, filters: { thread_id: "lead" },
       items: fixtureBranches.items.map(row => ({ ...row, selection_revision: revision,
         ...(row.divergence ? { divergence: { ...row.divergence, parent_selection_revision: revision } } : {}) })) });
-    b.state.value = { threadId: "lead", loading: false, family: readFamily([makeFamily(1)]), error: undefined };
     b.want({ kind: "node", threadId: "lead", nodeId: "n225" });
     const reply = (id: number, excerpt: string) => t.ok(id, { thread_id: "lead", revision: 2, total: 226,
       items: [{ node_id: "n225", kind: "assistant_response", excerpt, selection: { ordinal: 225 } }] });
     reply(t.calls("history.window")[0]!.id, "not admitted");
     await flush();
-    expect(reader.node("n225")).toBeUndefined();
-    expect(t.calls("thread.branches")).toHaveLength(1);
-    t.ok(t.calls("thread.branches")[0]!.id, makeFamily(2)); await flush();
+    expect(b.lanes.node("n225")).toBeUndefined();
+    expect(t.calls("thread.branches")).toHaveLength(2);
+    t.ok(t.calls("thread.branches")[1]!.id, makeFamily(2)); await flush();
     expect(b.state.value.family?.items[0]?.selectionRevision).toBe(2);
-    expect(reader.node("n225")).toBeUndefined();
+    expect(b.lanes.node("n225")).toBeUndefined();
     b.want({ kind: "node", threadId: "lead", nodeId: "n225" });
     expect(t.calls("history.window")).toHaveLength(2);
     reply(t.calls("history.window")[1]!.id, "admitted"); await flush();
-    expect(reader.node("n225")?.excerpt).toBe("admitted");
+    expect(b.lanes.node("n225")?.excerpt).toBe("admitted");
   });
 
-  it("keeps a bounded queue, drops rows that left the screen, and reads nothing without the capability", () => {
-    const { t, b, reader } = setup();
+  it("keeps a bounded queue, drops rows that left the screen, and reads nothing without the capability", async () => {
+    const { t, b, reader } = await setup();
     for (let n = 0; n < LANE_QUEUE_MAX + 10; n++) b.want({ kind: "node", threadId: "lead", nodeId: `x${n}` });
     expect(t.calls("history.window")).toHaveLength(LANE_CONCURRENCY);
     b.release({ kind: "node", threadId: "lead", nodeId: `x${LANE_QUEUE_MAX + 9}` });
     expect((b as unknown as { queued: Map<string, unknown> }).queued.size).toBe(LANE_QUEUE_MAX - 1);
-    const off = setup(false);
+    const off = await setup(false);
     off.b.want({ kind: "node", threadId: "lead", nodeId: "n1" });
     expect(off.t.calls("history.window")).toHaveLength(0);
   });
 
   it("a reset (owner change or leaving) drops late results and positions", async () => {
-    const { t, b, reader } = setup();
+    const { t, b, reader } = await setup();
     b.want(headNeed(laneGraph(family()).byId.get("fork-a")!));
     const call = t.calls("history.window")[0]!;
     b.ownerChanged("different");
     answer(t, call.id, "fork-a", [{ node_id: "n100", kind: "user", excerpt: "late", ordinal: 100 }, { node_id: "f101", kind: "user", excerpt: "late", ordinal: 101 }]);
     await flush();
-    expect(reader.node("n100")).toBeUndefined();
-    expect(reader.nodeAt("fork-a", 101)).toBeUndefined();
+    expect(b.lanes.node("n100")).toBeUndefined();
+    expect(b.lanes.nodeAt("fork-a", 101)).toBeUndefined();
   });
 
   it("projects replacement membership while retaining immutable excerpts", () => {
-    const reader = new LaneReader();
     const item = { node_id: "before", kind: "user", excerpt: "old text", execution_count: 0, selection: { ordinal: 5 } };
-    reader.project([{ thread_id: "lead", revision: 1, total: 7, items: [item] }], true);
-    reader.project([{ thread_id: "lead", revision: 2, total: 8, items: [{ ...item, node_id: "next", excerpt: "new text" }] }], true);
+    const before = new LaneReader().projected([{ thread_id: "lead", items: [item] }], true).lanes;
+    const reader = before.projected([{ thread_id: "lead", items: [{ ...item, node_id: "next", excerpt: "new text" }] }], true).lanes;
+    expect(before.nodeAt("lead", 5)).toBe("before");
     expect(reader.nodeAt("lead", 5)).toBe("next");
     expect(reader.node("before")?.excerpt).toBe("old text");
   });

@@ -30,7 +30,7 @@ import { branchRowMarks, collectExecutionSteps, materializeHistoryPresentation, 
 import { translator, type Lang, type Translate } from "./i18n";
 import { AppsModel } from "./apps";
 import { branchMarks } from "./branches";
-import { Branches, readWholeFamily, ThreadActions } from "./branching"
+import { Branches, ThreadActions } from "./branching"
 import { CAPABILITY_CONFIG, ConfigEditor } from "./config";
 import { Insights } from "./insights";
 import { EmbeddingSetup } from "./embedding";
@@ -246,7 +246,7 @@ export class AppModel {
   readonly apps: AppsModel;
   readonly appFolders: ReadonlySignal<string[]>;
   /** Conversation: node id to branches leaving there, for the open Thread. Empty when it has no family. */
-  readonly marks: Signal<ReadonlyMap<string, number>> = signal(new Map());
+  readonly marks: ReadonlySignal<ReadonlyMap<string, number>>;
   /** Conversation row id to the mark it shows. */
   readonly rowMarks: ReadonlySignal<ReadonlyMap<string, { nodeId: string; branches: number }>>;
   readonly lang: Signal<Lang>;
@@ -434,11 +434,12 @@ export class AppModel {
     });
     this.t = computed(() => translator(this.lang.value));
     this.branches = new Branches(this.ops, this.data.retainedBudget, () => { const owner = this.data.owner.peek(); return owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined; }, () => this.selectedId.peek(), () => this.data.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW));
+    this.marks = computed(() => {
+      const family = this.branches.family.value;
+      const selected = this.selectedId.value;
+      return family && selected && family.threadId === selected ? branchMarks(family, selected) : new Map();
+    });
     this.threadActions = new ThreadActions(this.ops);
-    this.disposers.push(effect(() => {
-      const owner = this.data.owner.value;
-      this.branches.ownerChanged(owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined);
-    }));
     this.branchCompare = new BranchCompare(this.ops);
     this.disposers.push(effect(() => {
       const owner = this.data.owner.value;
@@ -559,8 +560,6 @@ export class AppModel {
   }
 
   start(): void {
-    let lastList: unknown;
-    let marksFor: string | undefined;
     this.listHandle = this.data.trackThreadList();
     this.disposers.push(effect(() => this.syncOpenThread()));
     this.trackSidebarRead();
@@ -627,7 +626,6 @@ export class AppModel {
     // Open Analytics reads from the route and period, not owner list hints.
     this.disposers.push(effect(() => {
       const route = this.route.value;
-      if (route.view !== "branches") this.branches.leave();
       if (route.view !== "setup") {
         this.setup.leave();
         this.embedding.leave();
@@ -668,23 +666,23 @@ export class AppModel {
         }
       }),
     );
-    // Both views follow the list: a list hint re-reads it, and each change here re-reads once.
-    this.disposers.push(
-      effect(() => {
-        const view = this.route.value.view;
-        // Items, not the whole state: its loading flags change without a new list.
-        const listState = this.data.threadListMeta.value;
-        const list = this.data.listThreadIds.value;
-        if (this.connection.value !== "connected" || (view === "branches" && (listState.stale || listState.loading))) return;
-        const id = this.selectedId.value;
-        if (view === "branches" && id !== undefined) {
-          const b = this.branches.state.peek();
-          if (b.threadId === id && b.family && lastList !== list) void this.branches.read(id);
-          else this.branches.ensure(id);
-        }
-        lastList = list;
-      }),
-    );
+    const selectedFamily = computed(() => {
+      const view = this.route.value.view;
+      return this.connection.value === "connected" && (view === "conversation" || view === "branches") ? this.selectedId.value : undefined;
+    });
+    this.disposers.push(effect(() => {
+      const id = selectedFamily.value;
+      const graph = this.route.value.view === "branches";
+      const owner = this.data.owner.value;
+      untracked(() => this.branches.show(owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined, id, graph));
+    }));
+    this.disposers.push(this.data.link.subscribe(event => {
+      const id = selectedFamily.peek();
+      if (!id || event.kind !== "frame") return;
+      const frame = event.frame;
+      if (frame.t === "resync") this.branches.hint(id);
+      else if (frame.t === "changed") this.branches.hint(id, frame.thread_ids);
+    }));
     // The route's node is applied when the route changes or the family first arrives, never on a re-read:
     // a message chosen on the graph stays chosen across event refreshes.
     let routedNode: string | undefined;
@@ -697,30 +695,6 @@ export class AppModel {
         if (key === routedNode) return;
         routedNode = key;
         this.branches.select(this.selectedId.value, route.nodeId);
-      }),
-    );
-    // Marks need one family read per Thread opened, again when the list shows its children changed.
-    // Organizational family membership comes from the bounded branches read, not Run ownership.
-    this.disposers.push(
-      effect(() => {
-        const h = this.handle.value;
-        const childCount = this.selectedRow.value?.childCount ?? 0;
-        if (h && marksFor !== undefined && !marksFor.startsWith(`${h.threadId}:`)) {
-          marksFor = undefined;
-          this.marks.value = new Map();
-        }
-        if (this.route.value.view !== "conversation" || !h || this.connection.value !== "connected") return;
-        const stamp = `${h.threadId}:${childCount}`;
-        if (stamp === marksFor) return;
-        marksFor = stamp;
-        void readWholeFamily(this.ops, h.threadId, this.threadReads).then((out) => {
-          if (marksFor !== stamp) return;
-          if (!out.ok && out.error.kind === "cancelled") {
-            marksFor = undefined;
-            return;
-          }
-          this.marks.value = out.ok ? branchMarks(out.family, h.threadId) : new Map();
-        });
       }),
     );
     this.disposers.push(effect(() => {

@@ -157,7 +157,11 @@ it("a refused explicit Send does not lose the confirmed branch or its unsent req
 it.each(["fork", "rewind"] as const)("%s joins an in-flight mutation and explicitly reuses its receipt after a lost reply", async action => {
   const f = fixture();
   try {
-    f.b.state.value = { ...f.b.state.peek(), threadId: "parent" };
+    f.b.choose(undefined);
+    const familyRead = f.b.read("parent");
+    f.t.ok(f.t.calls("thread.branches").at(-1)!.id, { thread_id: "parent", items: [{ thread_id: "parent", selection_revision: 1 }] });
+    await familyRead;
+    f.b.choose(f.target);
     const command = action === "fork" ? "thread.fork" : "thread.rewind";
     if (action === "rewind") {
       const preview = f.b.previewRewind(f.target);
@@ -231,7 +235,11 @@ it("checks a follow-up receipt against the fork's destination, not any accepted 
 it.each(["fork", "rewind"] as const)("keeps the unsent %s follow-up after checking a successful initial receipt", async kind => {
   const f = fixture();
   try {
-    f.b.state.value = { ...f.b.state.peek(), threadId: "parent" };
+    f.b.choose(undefined);
+    const familyRead = f.b.read("parent");
+    f.t.ok(f.t.calls("thread.branches").at(-1)!.id, { thread_id: "parent", items: [{ thread_id: "parent", selection_revision: 1 }] });
+    await familyRead;
+    f.b.choose(f.target);
     const command = kind === "fork" ? "thread.fork" : "thread.rewind";
     const outcome = kind === "fork" ? child : { thread_id: "parent", node_id: "point" };
     if (kind === "rewind") {

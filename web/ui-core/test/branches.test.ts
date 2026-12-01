@@ -206,32 +206,34 @@ describe("Branches over the fake transport", () => {
     expect(t.announcedIds.has(t.calls("thread.fork")[0]!.id)).toBe(true);
     expect(t.calls("thread.branches").length).toBe(before + 1);
   });
-  it("a list hint re-reads while open and not after leaving", async () => {
+  it("only family hints re-read while open, and not after leaving", async () => {
     const { t, db, model } = await branches();
     const before = t.calls("thread.branches").length;
     db.threads.fresh = { ...db.threads.lead!, thread_id: "fresh" };
     t.push({ t: "changed", config_changed: false, thread_ids: ["fresh"], list: true });
     await settle(t, db);
+    expect(t.calls("thread.branches")).toHaveLength(before);
+    t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
+    await settle(t, db);
     const after = t.calls("thread.branches").length;
-    expect(after).toBeGreaterThan(before);
+    expect(after).toBe(before + 1);
     model.applyRoute({ view: "inbox" });
-    db.threads.fresh2 = { ...db.threads.lead!, thread_id: "fresh2" };
-    t.push({ t: "changed", config_changed: false, thread_ids: ["fresh2"], list: true });
+    t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: true });
     await settle(t, db);
     expect(t.calls("thread.branches").length).toBe(after);
   });
-  it("a conversation reads marks once per Thread opened, not per hint", async () => {
+  it("a conversation refreshes marks on the selected family key", async () => {
     const { t, db, model } = await branches("conversation");
     expect(t.calls("thread.branches")).toHaveLength(1);
     expect(model.marks.value.get("n100")).toBe(1);
     t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
     await settle(t, db);
-    expect(t.calls("thread.branches")).toHaveLength(1);
+    expect(t.calls("thread.branches")).toHaveLength(2);
     const plain = db.answer;
     db.answer = (c) => (c.command === "thread.branches" ? { ok: true, result: { ...fixtureBranches, items: [] } } : plain(c));
     model.openThread("broken");
     await settle(t, db);
-    expect(t.calls("thread.branches")).toHaveLength(2);
+    expect(t.calls("thread.branches")).toHaveLength(3);
     expect(model.marks.value.size).toBe(0);
   });
 });
@@ -239,16 +241,21 @@ describe("Branches over the fake transport", () => {
 describe("leaving these views cancels their reads", () => {
   it("Branches: leaving, and then a hint does nothing; returning reads", async () => {
     const { t, db, model } = await fixtureModel();
-    model.applyRoute({ view: "branches" });
+    model.applyRoute({ view: "branches", threadId: "lead" });
+    await settle(t, db);
+    const count = t.calls("thread.branches").length;
+    t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: true });
     await flush();
+    expect(t.calls("thread.branches")).toHaveLength(count + 1);
     const first = t.calls("thread.branches").at(-1)!;
     model.applyRoute({ view: "inbox" });
     await flush();
     expect(t.cancels()).toContain(first.id);
     db.answered.add(first.id);
     await settle(t, db);
-    expect(model.branches.state.value).toMatchObject({ loading: false, family: undefined, error: undefined });
-    model.applyRoute({ view: "branches" });
+    expect(model.branches.state.value).toMatchObject({ loading: false, error: undefined });
+    expect(t.calls("thread.branches").at(-1)?.id).toBe(first.id);
+    model.applyRoute({ view: "branches", threadId: "lead" });
     await settle(t, db);
     expect(model.branches.state.value.family).toBeDefined();
   });
