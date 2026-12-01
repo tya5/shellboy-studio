@@ -152,6 +152,7 @@ it("keeps selected output across Work departure before a saved step is available
     expect(followUp).not.toBe(earlier);
     await act(async () => { answerOutput(followUp, "Final saved output", true); await settle(f.t, f.db); });
     expect(panel().textContent).toContain("Final saved output");
+    expect(panel().textContent).not.toContain(f.model.t.value("work.textUnavailable"));
     const settled = reads().length;
     await act(async () => { hint(); await settle(f.t, f.db); });
     expect(reads()).toHaveLength(settled);
@@ -239,7 +240,15 @@ it("keeps both held messages in place across unrelated History and re-reads only
       if (rechecks()[1]?.id === id) heldRead = id;
       else ok(id, result);
     };
-    try { await confirmBackground(f); } finally { f.t.ok = ok; }
+    try {
+      await act(async () => {
+        f.db.shells.lead = f.db.shells.lead!.map(shell => shell.execution_id === "exec-fg" ? { ...shell, foreground: false } : shell);
+        // Foreground alone is not an admission signal on the pinned owner.
+        f.db.work.lead!.push(work("exec-new"));
+        f.t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
+        await settle(f.t, f.db);
+      });
+    } finally { f.t.ok = ok; }
     expect(rechecks().map(call => call.args)).toEqual([args, args]);
     expect(heldRead).toBeDefined();
     expect(rows().every(row => row.textContent?.includes(caption))).toBe(true);
@@ -261,6 +270,7 @@ it("keeps both held messages in place across unrelated History and re-reads only
     f.db.answer = call => call.command === "message.get" ? { ok: false, code: "unavailable" } : answer(call);
     await act(async () => {
       f.db.shells.lead = f.db.shells.lead!.map(shell => shell.execution_id === "exec-bg" ? { ...shell, state: "exited", exit_code: 0 } : shell);
+      f.db.work.lead = f.db.work.lead!.filter(item => item.execution_id !== "exec-bg");
       f.t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
       await settle(f.t, f.db);
     });

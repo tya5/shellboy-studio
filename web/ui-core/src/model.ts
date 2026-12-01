@@ -282,7 +282,8 @@ export class AppModel {
   readonly canRetry: ReadonlySignal<boolean>;
   readonly work: ReadonlySignal<WorkRegions>;
 
-  readonly shells = signal<ReadonlyMap<string, ShellEntry>>(new Map());
+  private readonly shellPage = signal<{ items: ReadonlyMap<string, ShellEntry>; stamp?: ShellReadScope }>({ items: new Map() });
+  readonly shells = computed(() => this.shellPage.value.items);
   readonly outputs: Signal<ReadonlyMap<string, OutputState>> = signal(new Map());
   bodyState(nodeId: string, itemIdentity?: string): BodyState | undefined {
     return this.longReader.value?.bodies.get(nodeId, itemIdentity);
@@ -1069,6 +1070,7 @@ export class AppModel {
   }
 
   private cancelThreadReads(): void {
+    this.shellPage.value = { items: this.shellPage.peek().items };
     this.threadReads.cancel();
     this.threadReads = new Cancel();
     const shellRead = this.shellRead;
@@ -1116,7 +1118,7 @@ export class AppModel {
     if (current) this.releaseConversationReader();
     current?.close();
     this.lastThread.value = id;
-    this.shells.value = new Map();
+    this.shellPage.value = { items: new Map() };
     this.panelTab.value = "work";
     this.panelOpener.value = {};
     this.panelOperations.value = new Map();
@@ -1174,7 +1176,7 @@ export class AppModel {
     const out = await this.ops.shellList({ thread_id: handle.threadId, limit: SHELL_LIST_LIMIT }, { cancel: attempt.cancel });
     if (!out.ok || this.shellRead !== attempt || attempt.cancel.cancelled || this.handle.peek() !== handle
         || handle.liveEpoch() !== epoch || this.connection.peek() !== "connected") return;
-    this.shells.value = new Map(out.value.items.map(s => [s.execution_id, s]));
+    this.shellPage.value = { items: new Map(out.value.items.map(s => [s.execution_id, s])), stamp: scope };
   }
 
   private writeOutput(id: string, next?: OutputState): void {
