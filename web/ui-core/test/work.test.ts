@@ -49,13 +49,18 @@ describe("bounded conversation work", () => {
     ];
     t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false }); await settle(t, db);
     expect(model.work.value.pending.map((r) => r.id)).toEqual(["m", "other"]);
-    db.work.lead = [];
     db.history.lead!.push({ node_id: "m", kind: "user", provenance: { sender: { kind: "model", thread_id: "source" } }, items: [
       { kind: "text", item_identity: "first", text: "Delivered message", text_complete: true },
       { kind: "text", item_identity: "second", text: "Additional saved text", text_complete: true },
     ], execution_count: 0 });
+    let heldWork: ReturnType<typeof t.calls>[number] | undefined;
+    const normalOnCall = t.onCall;
+    t.onCall = call => {
+      if (call.command === "status" && (call.args as { thread_id?: string }).thread_id === "lead") heldWork = call;
+      else normalOnCall?.(call);
+    };
     t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false }); await flush();
-    for (const call of t.calls().filter(c => !db.answered.has(c.id))) {
+    for (const call of t.calls().filter(c => !db.answered.has(c.id) && c.id !== heldWork?.id)) {
       db.answered.add(call.id); const response = db.answer(call);
       if (response.ok) t.ok(call.id, response.result); else t.ownerError(call.id, response.code);
     }
@@ -65,9 +70,18 @@ describe("bounded conversation work", () => {
     expect(accepted?.displayPlan?.entries.some(entry => entry.item.source.nodeId === "m")).toBe(true);
     expect(model.conversation.value.some((row) => row.type === "message" && row.text === "Delivered message")).toBe(true);
     expect(model.work.value.pending.map((r) => r.id)).toEqual(["other"]);
+    db.work.lead = [];
     await model.runPanelOperation("m", { kind: "cancel", target: "pending" });
     expect(t.calls("message.cancel")).toHaveLength(0);
-    await settle(t, db); expect(model.work.value.pending).toEqual([]); model.dispose();
+    expect(heldWork).toBeDefined();
+    db.work.lead = [
+      { kind: "message", id: "m", message_id: "m", thread_id: "lead", state: "held" },
+      { kind: "message", id: "other", message_id: "other", thread_id: "lead", state: "accepted" },
+    ];
+    const workResponse = db.answer(heldWork!); if (workResponse.ok) t.ok(heldWork!.id, workResponse.result); else t.ownerError(heldWork!.id, workResponse.code);
+    await flush();
+    expect(model.work.value.pending.map((r) => r.id)).toEqual(["other"]);
+    model.dispose();
   });
   it("reads no more than eight pending bodies", async () => {
     const { model, t, db } = await fixtureModel();
