@@ -1338,7 +1338,7 @@ export class ShellboyData {
       accepted = true;
       if (observation) {
         observation.attach(cancel.add(() => observation.retire()));
-        void this.readWorkBodies(entry, observation, ids, owner, this.readQualificationEpoch);
+        void this.readWorkBodies(entry, observation, ids, owner);
       }
     } finally {
       detachStatus();
@@ -1351,7 +1351,6 @@ export class ShellboyData {
     observation: WorkLabelObservation,
     ids: readonly string[],
     owner: OwnerView,
-    qualificationEpoch: number,
   ): Promise<void> {
     const current = () => observation.reading
       && entry.workLabel.peek() === observation
@@ -1359,7 +1358,6 @@ export class ShellboyData {
       && this.entries.get(entry.id) === entry
       && !entry.closed && !entry.paused
       && owner === this.ownerSig.peek()
-      && qualificationEpoch === this.readQualificationEpoch
       && this.canRead();
     const bodies = await Promise.all(ids.map(async id => {
       if (!current()) return [id, undefined] as const;
