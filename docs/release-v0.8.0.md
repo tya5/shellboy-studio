@@ -17,7 +17,7 @@ Quit Studio and shut down Core before upgrading. Back up the entire Core data di
 
 ### Verification
 
-Linux verification is limited to bundled tools and headless launch. Real Linux desktop use has not been verified.
+The release-tag smoke test for Linux checks the bundled tools and a headless launch. Real Linux desktop use has not been verified.
 
 ## 日本語
 
@@ -34,4 +34,4 @@ Studio v0.8.0 の最終リリースの公開は、2026-12-01 にユーザーの�
 
 ### 検証
 
-Linux で確認したのは、同梱ツールと画面を使わない起動のみです。実際の Linux デスクトップ環境での利用は未確認です。
+Linux 向けのリリースタグのスモークテストでは、同梱ツールと画面を使わない起動を確認します。実際の Linux デスクトップ環境での利用は未確認です。
