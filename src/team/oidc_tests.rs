@@ -118,24 +118,46 @@ async fn oidc_front_session(use_resolver: bool) {
                 let (mut peer, _) = listener.accept().await.unwrap();
                 let mut request = Vec::new();
                 peer.read_to_end(&mut request).await.unwrap();
-                assert_eq!(serde_json::from_slice::<serde_json::Value>(&request).unwrap(), serde_json::json!({"identity":"person-42"}));
+                assert_eq!(
+                    serde_json::from_slice::<serde_json::Value>(&request).unwrap(),
+                    serde_json::json!({"identity":"person-42"})
+                );
                 let attempt = hits.fetch_add(1, Ordering::Relaxed);
                 let reply = if attempt == 1 {
                     serde_json::json!({"denied":true})
                 } else {
                     serde_json::json!({"backend":{"socket":socket,"uid":uid}})
                 };
-                peer.write_all(&serde_json::to_vec(&reply).unwrap()).await.unwrap();
+                peer.write_all(&serde_json::to_vec(&reply).unwrap())
+                    .await
+                    .unwrap();
                 peer.shutdown().await.unwrap();
             }
         });
-        (Routing::Resolver { resolver: Resolver { socket: resolver_socket, uid }, shutdown: cancel.clone(), forwards: Arc::new(Semaphore::new(MAX_SESSIONS)) }, Some(task))
+        (
+            Routing::Resolver {
+                resolver: Resolver {
+                    socket: resolver_socket,
+                    uid,
+                },
+                shutdown: cancel.clone(),
+                forwards: Arc::new(Semaphore::new(MAX_SESSIONS)),
+            },
+            Some(task),
+        )
     } else {
         let mut admission = Admission::default();
-        assert!(admission.publish(Some(BTreeMap::from([(
-            RouteIdentity::Oidc { issuer: fake.base.clone(), subject: "person-42".into() },
-            Backend { socket, uid },
-        )])), 0, &cancel));
+        assert!(admission.publish(
+            Some(BTreeMap::from([(
+                RouteIdentity::Oidc {
+                    issuer: fake.base.clone(),
+                    subject: "person-42".into()
+                },
+                Backend { socket, uid },
+            )])),
+            0,
+            &cancel
+        ));
         (Routing::File(Arc::new(Mutex::new(admission))), None)
     };
     let front = Arc::new(Front {
@@ -144,11 +166,20 @@ async fn oidc_front_session(use_resolver: bool) {
             public_host: HOST.into(),
             gateway_url: None,
             trusted_proxy: None,
-            oidc: Some(OidcConfig { peer_uid: uid, issuer: fake.base.clone(), client_id: "studio".into(), client_secret_env: None, callback }),
+            oidc: Some(OidcConfig {
+                peer_uid: uid,
+                issuer: fake.base.clone(),
+                client_id: "studio".into(),
+                client_secret_env: None,
+                callback,
+            }),
             owner_routes: None,
             owner_resolver: None,
         },
-        auth: Auth::Oidc(Box::new(OidcFront { client, scopes: AsyncMutex::new(BTreeMap::new()) })),
+        auth: Auth::Oidc(Box::new(OidcFront {
+            client,
+            scopes: AsyncMutex::new(BTreeMap::new()),
+        })),
         routing,
         cancel: cancel.clone(),
     });
@@ -171,7 +202,15 @@ async fn oidc_front_session(use_resolver: bool) {
     );
 
     if use_resolver {
-        assert_eq!(handle(State(front.clone()), request(Method::GET, "/owner", &session)).await.status(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            handle(
+                State(front.clone()),
+                request(Method::GET, "/owner", &session)
+            )
+            .await
+            .status(),
+            StatusCode::FORBIDDEN
+        );
     }
 
     let slow = tokio::spawn(handle(
