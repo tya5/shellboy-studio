@@ -75,6 +75,15 @@ interface ListPages {
   readonly args: (filter: ListFilter) => ThreadListArgs;
 }
 
+interface ChildListPages {
+  readonly parentId: string;
+  readonly state: Signal<PagedState<ThreadSummary>>;
+  refs: number;
+  cancel?: Cancel;
+  cursor?: string;
+  cursors: Set<string>;
+}
+
 export type OwnerView = { state: "unknown" } | OwnerState;
 
 export interface HintWatch extends Handle { cool(): void }
@@ -373,6 +382,9 @@ export class ShellboyData {
   private readonly invalidSig = signal<{ count: number; last: string | undefined }>({ count: 0, last: undefined });
   private readonly bridgeErrorSig = signal<{ code: string; message: string } | undefined>(undefined);
   private readonly listSig = signal<ThreadListState>(emptyPaged());
+  private readonly childPages = new Map<string, ChildListPages>();
+  private readonly childListsSig = signal<ReadonlyMap<string, PagedState<ThreadSummary>>>(new Map());
+  readonly childLists: ReadonlySignal<ReadonlyMap<string, PagedState<ThreadSummary>>> = this.childListsSig;
   private readonly listPages: ListPages = { state: this.listSig, depth: 1, displayed: [], cancel: undefined, args: listArgs };
   /** The Archive band: the same filter with `archived: "only"`, in pages like the list. */
   private readonly archivePages: ListPages = { state: signal<ThreadListState>(emptyPaged()), depth: 1, displayed: [], cancel: undefined, args: filter => listArgs({ ...filter, archived: "only" }) };
@@ -567,6 +579,7 @@ export class ShellboyData {
       this.pinRows();
       this.scheduleWatch();
       if (this.canRead()) {
+        for (const pages of this.childPages.values()) if (pages.refs > 0) void this.readChildren(pages);
         void this.refresher.request("list");
         void this.refresher.request("active");
       }
@@ -584,6 +597,80 @@ export class ShellboyData {
         }
       },
     };
+  }
+
+  /** Read direct children only while their parent is expanded in the visible sidebar. */
+  trackParentChildren(parentId: string): Handle {
+    let pages = this.childPages.get(parentId);
+    if (!pages) {
+      pages = { parentId, state: signal(emptyPaged()), refs: 0, cursors: new Set() };
+      this.childPages.set(parentId, pages);
+    }
+    pages.refs++;
+    this.publishChildLists();
+    if (pages.refs === 1 && this.canRead()) void this.refresher.request(`children:${parentId}`);
+    let closed = false;
+    return { close: () => {
+      if (closed) return;
+      closed = true;
+      if (--pages!.refs === 0) pages!.cancel?.cancel();
+    } };
+  }
+
+  canLoadMoreParentChildren(parentId: string): boolean {
+    const state = this.childPages.get(parentId)?.state.peek();
+    return !!state?.nextCursor && !state.loading && !state.loadingMore;
+  }
+
+  loadMoreParentChildren(parentId: string): Promise<void> {
+    const pages = this.childPages.get(parentId);
+    const state = pages?.state.peek();
+    if (!pages || !state?.nextCursor || state.loading || state.loadingMore) return Promise.resolve();
+    return this.readChildren(pages, state.nextCursor);
+  }
+
+  private publishChildLists(): void {
+    this.childListsSig.value = new Map([...this.childPages].map(([id, pages]) => [id, pages.state.value]));
+  }
+
+  private markChildListsStale(): void {
+    for (const pages of this.childPages.values()) {
+      if (pages.state.peek().loaded) pages.state.value = { ...pages.state.peek(), stale: true, loading: false, loadingMore: false };
+    }
+    this.publishChildLists();
+  }
+
+  private async readChildren(pages: ChildListPages, cursor?: string): Promise<void> {
+    if (!this.canRead() || pages.refs === 0) return;
+    if (cursor !== undefined && pages.cursors.has(cursor)) return;
+    pages.cancel?.cancel();
+    const cancel = new Cancel();
+    pages.cancel = cancel;
+    const first = cursor === undefined;
+    pages.state.value = { ...pages.state.peek(), loading: first, loadingMore: !first, stale: false, error: undefined };
+    this.publishChildLists();
+    const out = await this.operations.threadList({ parent_thread_id: pages.parentId, limit: PAGE_LIMIT, ...(cursor ? { cursor } : {}) }, { cancel });
+    if (pages.cancel !== cancel || cancel.cancelled || pages.refs === 0) return;
+    if (!out.ok) {
+      pages.state.value = { ...pages.state.peek(), loading: false, loadingMore: false, stale: true, error: out.error };
+      this.publishChildLists();
+      return;
+    }
+    this.admitThreadFacts(out.value.items.map(row => [row.thread_id, row] as const));
+    const previous = first ? [] : pages.state.peek().items;
+    if (first) pages.cursors.clear();
+    const previousCursor = pages.cursor;
+    const byId = new Map(previous.map(row => [row.thread_id, row]));
+    for (const row of out.value.items) byId.set(row.thread_id, row);
+    pages.cursor = out.value.next_cursor;
+    if (previousCursor !== undefined) pages.cursors.add(previousCursor);
+    if (pages.cursor !== undefined && pages.cursors.has(pages.cursor)) {
+      pages.state.value = { ...pages.state.peek(), loading: false, loadingMore: false, stale: true, error: { kind: "invalid_response", message: "Thread children returned a repeated cursor" } };
+    } else {
+      pages.state.value = { items: [...byId.values()], nextCursor: pages.cursor, loaded: true, loading: false, loadingMore: false, stale: false, error: undefined };
+    }
+    this.publishChildLists();
+    this.pinRows();
   }
 
   private retireList(target: ListPages): void {
@@ -807,6 +894,7 @@ export class ShellboyData {
   resyncAll(): Promise<void> {
     const jobs: Promise<void>[] = [];
     if (this.listRefs > 0) {
+      for (const pages of this.childPages.values()) if (pages.refs > 0) jobs.push(this.refresher.requestFresh(`children:${pages.parentId}`));
       jobs.push(this.refresher.request("list"));
       jobs.push(this.refresher.request("archive"));
       jobs.push(this.refresher.request("active"));
@@ -843,6 +931,7 @@ export class ShellboyData {
           this.ownerSig.value = { state: "unknown" };
           for (const entry of this.entries.values()) this.retireWorkLabels(entry);
           this.markAllStale();
+          this.markChildListsStale();
           this.discardAllPreviews("connection_closed");
         });
         break;
@@ -889,6 +978,7 @@ export class ShellboyData {
         if (f.event === "restarted") { this.notifyHints(); void this.resyncAll(); }
         break;
       case "resync":
+        this.markChildListsStale();
         this.listCacheWatch?.();
         this.refreshCoreWork();
         this.invalidateDeletePreviews();
@@ -928,6 +1018,9 @@ export class ShellboyData {
             replaceArchive = this.replaceBandReads(listOnly);
           }
           this.listHint.value++;
+          if (this.listRefs > 0) for (const pages of this.childPages.values()) {
+            if (pages.refs > 0) void this.refresher.requestFresh(`children:${pages.parentId}`);
+          }
         }
         { const inboxIds = this.inboxThreadIdsSig.peek();
           const rows = f.list ? f.thread_ids : f.thread_ids.filter(id => this.entries.has(id) || inboxIds.includes(id));
@@ -980,6 +1073,7 @@ export class ShellboyData {
       const replacing = this.activeOwner !== undefined;
       this.activeOwner = owner.info.instance_id;
       this.activePartialSig.value = false;
+      this.markChildListsStale();
       if (replacing) {
         this.discardAllPreviews("owner_restarted");
         for (const entry of this.entries.values()) this.retireWorkLabels(entry);
@@ -1029,7 +1123,7 @@ export class ShellboyData {
 
   private pinRows(): void {
     const held = new Set([...this.entries.keys(), ...this.inboxThreadIdsSig.peek()]);
-    if (this.listRefs > 0) for (const id of [...this.activeThreadIdsSig.peek(), ...this.listSig.peek().items, ...this.archivePages.state.peek().items, ...this.pinnedThreadIdsSig.peek()]) held.add(id);
+    if (this.listRefs > 0) for (const id of [...this.activeThreadIdsSig.peek(), ...this.listSig.peek().items, ...this.archivePages.state.peek().items, ...this.pinnedThreadIdsSig.peek(), ...[...this.childPages.values()].filter(pages => pages.refs > 0).flatMap(pages => pages.state.peek().items.map(row => row.thread_id))]) held.add(id);
     this.retainedRows.select(held);
   }
 
@@ -1113,6 +1207,11 @@ export class ShellboyData {
     if (key === "pinned") return this.readPinned(onSent);
     if (key === "active") return this.readActive(onSent);
     if (key === "archive") return this.readList(this.archivePages, onSent);
+    if (key.startsWith("children:")) {
+      const pages = this.childPages.get(key.slice("children:".length));
+      if (pages) return this.readChildren(pages);
+      return;
+    }
     if (key === "list") {
       const shape = this.nextListRead === "shape";
       this.nextListRead = undefined;
