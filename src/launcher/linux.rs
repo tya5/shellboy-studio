@@ -2,16 +2,11 @@ use super::desktop::{OwnerEnvironment, io};
 use std::{
     ffi::OsString,
     fs::{File, OpenOptions},
-    io::BufRead,
     os::unix::{fs::OpenOptionsExt, process::CommandExt},
     path::{Path, PathBuf},
     process::{Child, Stdio},
-    time::Duration,
 };
-use tokio::{
-    process::{Child as TokioChild, Command as Process},
-    time::timeout,
-};
+use tokio::process::{Child as TokioChild, Command as Process};
 
 pub(super) fn bundled_core(exe: &Path) -> Result<PathBuf, String> {
     Ok(exe.with_file_name("shellboy"))
@@ -66,31 +61,16 @@ pub(super) async fn owner_environment(bin: &Path) -> Result<OwnerEnvironment, St
     })
 }
 
-pub(super) async fn retain_payload(mut child: Child) -> Result<(), String> {
-    let output = child
-        .stdout
-        .take()
-        .ok_or("bundle server readiness pipe is missing")?;
-    let ready = tokio::task::spawn_blocking(move || {
-        let mut reader = std::io::BufReader::new(output);
-        let mut line = String::new();
-        reader.read_line(&mut line)?;
-        let status = child.wait()?;
-        Ok::<_, std::io::Error>((line, status))
-    })
-    .await
-    .map_err(|error| error.to_string())?
-    .map_err(io)?;
-    if !ready.0.starts_with("open http://") {
-        return Err(format!(
-            "bundled Core did not report ready before the bundle server exited ({})",
-            ready.1
-        ));
+pub(super) async fn wait_for_payload(child: Child) -> Result<(), String> {
+    let status = tokio::task::spawn_blocking(move || child.wait())
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(io)?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("Studio bundle server exited with {status}"))
     }
-    eprintln!(
-        "shellboy-studio: bundled Core ready; keeping the AppImage payload available until Studio exits"
-    );
-    Ok(())
 }
 
 pub(super) async fn stop_child(child: Option<Child>, _data_dir: &Path, _instance_id: Option<&str>) {
@@ -165,6 +145,26 @@ mod tests {
         assert!(
             env.iter()
                 .any(|(key, value)| key == "PATH" && value == "/app/usr/bin:/usr/bin")
+        );
+    }
+
+    #[tokio::test]
+    async fn payload_wait_reports_typed_child_exit_outcome() {
+        let success = std::process::Command::new("/bin/sh")
+            .args(["-c", "exit 0"])
+            .spawn()
+            .unwrap();
+        assert!(wait_for_payload(success).await.is_ok());
+
+        let failure = std::process::Command::new("/bin/sh")
+            .args(["-c", "exit 7"])
+            .spawn()
+            .unwrap();
+        assert!(
+            wait_for_payload(failure)
+                .await
+                .unwrap_err()
+                .contains("exit status: 7")
         );
     }
 }

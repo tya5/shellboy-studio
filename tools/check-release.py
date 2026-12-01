@@ -43,7 +43,6 @@ def main():
     tests = (ROOT / "tests/real_owner.rs").read_text(encoding="utf-8")
     assert "SKIPPED" not in tests
     ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-    release = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
     candidate = (ROOT / ".github/workflows/candidate.yml").read_text(encoding="utf-8")
     owner = (ROOT / ".github/workflows/exact-owner.yml").read_text(encoding="utf-8")
     assert "uses: ./.github/workflows/exact-owner.yml" in ci
@@ -70,9 +69,7 @@ def main():
     subprocess.run([sys.executable, str(ROOT / "tools/test-desktop-services.py")], check=True)
 
     print(f"Source local links checked: {local_links(ROOT)}")
-    block = release.split("      - name: Package CLI archive\n", 1)[1].split("      - name:", 1)[0]
-    code = textwrap.dedent(block.split("python - <<'PY'\n", 1)[1].rsplit("\n          PY", 1)[0])
-    # Run only packaging Python with synthetic non-executable data. Never run a binary.
+    # Exercise the exact packaging program invoked by the workflow, not its display name.
     for target, executable, archive in [
         ("x86_64-pc-windows-msvc", "shellboy-studio.exe", "zip"),
         ("aarch64-apple-darwin", "shellboy-studio", "tar.gz"),
@@ -86,16 +83,10 @@ def main():
             binary = root / "target" / target / "release" / executable
             binary.parent.mkdir(parents=True)
             binary.write_bytes(b"synthetic non-executable fixture\n")
-            old_cwd, old_env = Path.cwd(), os.environ.copy()
-            try:
-                os.chdir(root)
-                os.environ.update(RELEASE_TAG="v" + manifest["package"]["version"], RELEASE_TARGET=target,
-                                  RELEASE_EXECUTABLE=executable, RELEASE_ARCHIVE=archive)
-                exec(compile(code, "release packaging fixture", "exec"), {})
-            finally:
-                os.chdir(old_cwd)
-                os.environ.clear()
-                os.environ.update(old_env)
+            env = dict(os.environ, RELEASE_TAG="v" + manifest["package"]["version"],
+                       RELEASE_TARGET=target, RELEASE_EXECUTABLE=executable, RELEASE_ARCHIVE=archive)
+            subprocess.run([sys.executable, str(ROOT / "tools/package-cli-archive.py")],
+                           cwd=root, env=env, check=True)
             artifact, = (root / "dist").iterdir()
             unpack = root / "unpack"
             if archive == "zip":

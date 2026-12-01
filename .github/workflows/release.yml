@@ -170,28 +170,7 @@ jobs:
           python tools/test-linux-desktop.py "dist/shellboy-studio-desktop-$RELEASE_TAG-x86_64.AppImage"
       - name: Package CLI archive
         if: matrix.archive != 'AppImage'
-        run: |
-          python - <<'PY'
-          import os, shutil, tarfile, zipfile
-          from pathlib import Path
-          name = f"shellboy-studio-{os.environ['RELEASE_TAG']}-{os.environ['RELEASE_TARGET']}"
-          stage = Path('package') / name
-          stage.mkdir(parents=True)
-          exe = os.environ['RELEASE_EXECUTABLE']
-          shutil.copy2(Path('target') / os.environ['RELEASE_TARGET'] / 'release' / exe, stage / exe)
-          for f in ('LICENSE', 'README.md', 'AGENTS.md'):
-              shutil.copy2(f, stage / f)
-          shutil.copytree('docs', stage / 'docs')
-          out = Path('dist'); out.mkdir()
-          archive = out / f"{name}.{os.environ['RELEASE_ARCHIVE']}"
-          if os.environ['RELEASE_ARCHIVE'] == 'zip':
-              with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as z:
-                  for p in sorted(stage.rglob('*')):
-                      if p.is_file(): z.write(p, p.relative_to(stage.parent))
-          else:
-              with tarfile.open(archive, 'w:gz') as t:
-                  t.add(stage, arcname=name)
-          PY
+        run: python tools/package-cli-archive.py
       - name: Smoke-test the packaged executable
         if: matrix.archive != 'AppImage'
         run: |

@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
-"""Exercise AppImage handoff, bundled tool availability and managed-Core readiness."""
+"""Exercise AppImage handoff, bundled ACP after handoff and managed-owner Quit."""
+import json
 import os
 from pathlib import Path
+import select
 import subprocess
 import sys
 import tempfile
+from urllib.parse import urlsplit, parse_qs
+from urllib.request import Request, urlopen
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def main():
@@ -19,93 +25,88 @@ def main():
         home.mkdir(exist_ok=True)
         data.mkdir()
         fakebin.mkdir()
-        result = root / "handoff-result"
+        handoff = root / "browser-handoff"
+        os.mkfifo(handoff)
         opener = fakebin / "xdg-open"
         opener.write_text('''#!/usr/bin/env python3
-import base64, json, os, secrets, socket, struct, subprocess, sys, urllib.request
-from pathlib import Path
-from urllib.parse import urlsplit
+import json, os, sys, urllib.request
 url = sys.argv[1]
-parts = urlsplit(url)
-base = f"{parts.scheme}://{parts.netloc}"
-with urllib.request.urlopen(url, timeout=5) as response:
+with urllib.request.urlopen(url, timeout=10) as response:
     page = response.read()
     assert response.status == 200 and b"<html" in page.lower()
-# Run an actual bundled executable only after the browser handoff has fetched the UI.
-tool = subprocess.run(["shellboy-acp", "--version"], check=True, capture_output=True, text=True)
-with open(os.environ["STUDIO_SMOKE_RESULT"], "w") as output:
-    output.write(tool.stdout)
-token = Path(os.environ["XDG_CONFIG_HOME"]) / "shellboy-studio" / "token"
-body = json.dumps({"token": token.read_text().strip()}).encode()
-request = urllib.request.Request(base + "/auth", data=body, headers={"Content-Type": "application/json", "Origin": base})
-with urllib.request.urlopen(request, timeout=5) as response:
-    cookie = response.headers["Set-Cookie"].split(";", 1)[0]
-key = base64.b64encode(secrets.token_bytes(16)).decode()
-sock = socket.create_connection((parts.hostname, parts.port), timeout=60)
-sock.sendall((f"GET /ws HTTP/1.1\\r\\nHost: {parts.netloc}\\r\\nOrigin: {base}\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Version: 13\\r\\nSec-WebSocket-Key: {key}\\r\\nCookie: {cookie}\\r\\n\\r\\n").encode())
-buffer = b""
-while b"\\r\\n\\r\\n" not in buffer:
-    buffer += sock.recv(4096)
-headers, buffer = buffer.split(b"\\r\\n\\r\\n", 1)
-assert b" 101 " in headers.split(b"\\r\\n", 1)[0], headers
-def read_exact(size):
-    global buffer
-    while len(buffer) < size:
-        buffer += sock.recv(4096)
-    result, buffer = buffer[:size], buffer[size:]
-    return result
-def read_frame():
-    first, second = read_exact(2)
-    length = second & 0x7f
-    if length == 126:
-        length = struct.unpack("!H", read_exact(2))[0]
-    elif length == 127:
-        length = struct.unpack("!Q", read_exact(8))[0]
-    payload = read_exact(length)
-    if second & 0x80:
-        mask = read_exact(4)
-        payload = bytes(value ^ mask[i % 4] for i, value in enumerate(payload))
-    return first & 0x0f, payload
-while True:
-    opcode, frame = read_frame()
-    if opcode == 1:
-        message = json.loads(frame)
-        if message.get("t") == "launcher_state":
-            state = message["state"]
-            if state.get("phase") == "running" and state.get("instance_id"):
-                break
-        if message.get("t") == "error":
-            raise RuntimeError(message)
-payload = b'{"t":"launcher","action":"exit"}'
-mask = secrets.token_bytes(4)
-masked = bytes(value ^ mask[i % 4] for i, value in enumerate(payload))
-sock.sendall(bytes([0x81, 0x80 | len(payload)]) + mask + masked)
-sock.close()
+with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
+    pipe.write(json.dumps({"url": url, "appdir": os.environ["APPDIR"]}) + "\\n")
 ''', encoding="utf-8")
         opener.chmod(0o755)
         env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(config),
                    SHELLBOY_DATA_DIR=str(data), PATH=f"{fakebin}:{os.environ['PATH']}",
-                   APPIMAGE_EXTRACT_AND_RUN="1", STUDIO_SMOKE_RESULT=str(result))
-        child = subprocess.Popen([str(appimage)], env=env, stdout=subprocess.DEVNULL,
-                                 stderr=subprocess.PIPE, text=True)
+                   APPIMAGE_EXTRACT_AND_RUN="1", STUDIO_HANDOFF_FIFO=str(handoff))
+        fifo = os.open(handoff, os.O_RDWR | os.O_NONBLOCK)
+        app = subprocess.Popen([str(appimage)], env=env, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL)
+        ws_client = None
         try:
-            returncode = child.wait(timeout=120)
-            stderr = child.stderr.read()
-            if returncode != 0:
-                raise RuntimeError(f"AppImage exited {returncode}: {stderr}")
-            if not result.is_file() or not result.read_text().strip():
-                raise RuntimeError("bundled shellboy-acp did not run after browser handoff")
-            if "bundled Core ready; keeping the AppImage payload" not in stderr:
-                raise RuntimeError(f"bundle server did not report managed Core readiness: {stderr}")
-            print("AppImage handoff fetched Studio, ran bundled shellboy-acp, observed managed Core readiness, and exited via Studio Quit")
+            ready, _, _ = select.select([fifo], [], [], 120)
+            if not ready:
+                raise TimeoutError("default-browser handoff was not invoked")
+            with os.fdopen(os.dup(fifo), "r") as stream:
+                handoff_data = json.loads(stream.readline())
+            url = handoff_data["url"]
+            appdir = Path(handoff_data["appdir"])
+            parts = urlsplit(url)
+            token = parse_qs(parts.fragment).get("token", [None])[0]
+            if not token:
+                raise RuntimeError("browser handoff URL did not carry the session token")
+            base = f"{parts.scheme}://{parts.netloc}"
+            request = Request(base + "/auth", data=json.dumps({"token": token}).encode(),
+                              headers={"Content-Type": "application/json", "Origin": base})
+            with urlopen(request, timeout=10) as response:
+                if response.status != 204:
+                    raise RuntimeError(f"auth exchange failed: HTTP {response.status}")
+                cookie = response.headers["Set-Cookie"].split(";", 1)[0]
+            ws_client = subprocess.Popen(
+                ["node", str(ROOT / "tools/linux-ws-client.mjs"),
+                 f"ws://{parts.netloc}/ws", base, cookie],
+                cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE, text=True)
+            state = json.loads(ws_client.stdout.readline())
+            if state.get("phase") != "running" or not state.get("instance_id"):
+                raise RuntimeError(f"managed Core did not reach running state: {state}")
+
+            # The opener has returned. Resolve and exercise the exact executable in the live AppDir.
+            acp = appdir / "usr/bin/shellboy-acp"
+            core = appdir / "usr/bin/shellboy"
+            if not acp.is_file() or not core.is_file():
+                raise RuntimeError("AppImage payload is unavailable after browser handoff")
+            initialize = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                                     "params": {"protocolVersion": 1,
+                                                "clientInfo": {"name": "appimage-smoke"},
+                                                "clientCapabilities": {}}}) + "\n"
+            result = subprocess.run(
+                [str(acp), "--data-dir", str(data), "--shellboy", str(core)],
+                input=initialize, text=True, capture_output=True, timeout=45, check=True)
+            response = json.loads(result.stdout.splitlines()[0])
+            if response.get("id") != 1 or response.get("result", {}).get("protocolVersion") != 1:
+                raise RuntimeError(f"bundled ACP initialize failed: {response}")
+            ws_client.stdin.write("quit\n")
+            ws_client.stdin.flush()
+            ws_client.wait(timeout=15)
+            if ws_client.returncode != 0:
+                raise RuntimeError(ws_client.stderr.read())
+            if app.wait(timeout=30) != 0:
+                raise RuntimeError("AppImage parent reported an unsuccessful bundle-server exit")
+            print("AppImage handoff fetched the UI, authenticated with its URL token, confirmed managed Core running, exercised bundled ACP after opener return, then Quit through Studio")
         finally:
-            if child.poll() is None:
-                child.terminate()
+            if ws_client is not None and ws_client.poll() is None:
                 try:
-                    child.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    child.kill()
-                    child.wait()
+                    ws_client.stdin.write("quit\n")
+                    ws_client.stdin.flush()
+                    ws_client.wait(timeout=15)
+                except (BrokenPipeError, subprocess.TimeoutExpired):
+                    pass
+            if app.poll() is None:
+                app.wait(timeout=30)
+            os.close(fifo)
 
 
 if __name__ == "__main__":

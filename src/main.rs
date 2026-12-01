@@ -173,12 +173,16 @@ async fn entry() -> Result<(), EntryFailure> {
         if args.first().is_some_and(|arg| arg == "bundle-server") {
             return bundle_server_entry(args.into_iter().skip(1)).await;
         }
-        if args.len() == 1 && (args[0] == "--version" || args[0] == "--help") {
-            let cli_args = std::iter::once(std::ffi::OsString::from("shellboy-studio"))
-                .chain(args.iter().cloned());
-            if let Err(info) = Args::try_parse_from(cli_args) {
-                use clap::error::ErrorKind::{DisplayHelp, DisplayVersion};
-                if matches!(info.kind(), DisplayHelp | DisplayVersion) {
+        #[cfg(all(target_os = "linux", feature = "linux-desktop"))]
+        if env!("CARGO_BIN_NAME") == "shellboy-studio-desktop"
+            && args.len() == 1
+            && args[0] == "--version"
+        {
+            if let Err(info) = Args::try_parse_from([
+                std::ffi::OsString::from("shellboy-studio"),
+                std::ffi::OsString::from("--version"),
+            ]) {
+                if info.kind() == clap::error::ErrorKind::DisplayVersion {
                     return info.print().map_err(|error| error.to_string().into());
                 }
             }
