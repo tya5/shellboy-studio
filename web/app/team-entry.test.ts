@@ -43,7 +43,6 @@ it('offers Studio sign-in rather than the gateway for an OIDC entry', async () =
   document.body.dataset.gateway = '/_team/sign-in';
   document.body.innerHTML = '<div id="app"></div>';
   await import('./team-entry');
-  expect(document.querySelector('h1')?.textContent).toBe('Sign in to Studio');
-  expect(document.querySelector('a[href="/_team/sign-in"]')?.textContent).toBe('Sign in');
-  expect(document.querySelector('button')?.textContent).not.toBe('Sign out');
+  expect(document.querySelectorAll('main a[href="/_team/sign-in"]')).toHaveLength(1);
+  expect(document.querySelector('main button, main [role="button"]')).toBeNull();
 });

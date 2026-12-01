@@ -743,6 +743,7 @@ async fn handle(State(front): State<Arc<Front>>, request: Request<Body>) -> Resp
         let asset = path.trim_start_matches("/assets/");
         return crate::assets::asset(axum::extract::Path(asset.to_owned())).await;
     }
+    let mode_read = path == "/auth-mode" && request.method() == Method::GET;
     let (identity, display, entry_link, identity_header, session_lease) = match &front.auth {
         Auth::Gateway { identity, url } => {
             let mut values = headers.get_all(identity).iter();
@@ -753,6 +754,9 @@ async fn handle(State(front): State<Arc<Front>>, request: Request<Body>) -> Resp
             else {
                 return entry_state(entry, Entry::SignedOut, "", url);
             };
+            if mode_read {
+                return auth_mode(false);
+            }
             (
                 RouteIdentity::Gateway(value.to_owned()),
                 value.to_owned(),
@@ -775,6 +779,9 @@ async fn handle(State(front): State<Arc<Front>>, request: Request<Body>) -> Resp
             else {
                 return entry_state(entry, Entry::SignedOut, "", LOGIN_PATH);
             };
+            if mode_read {
+                return auth_mode(true);
+            }
             let Ok(permit) = session.forwards.permits.clone().try_acquire_owned() else {
                 return rejection(StatusCode::SERVICE_UNAVAILABLE, "team front is busy");
             };
@@ -794,12 +801,6 @@ async fn handle(State(front): State<Arc<Front>>, request: Request<Body>) -> Resp
             )
         }
     };
-    if path == "/auth-mode" && request.method() == Method::GET {
-        return (
-            [(header::CACHE_CONTROL, "no-store")],
-            axum::Json(serde_json::json!({"authentication_required": true, "team_oidc": session_lease.is_some()})),
-        ).into_response();
-    }
     let mut lease = tokio::select! {
         biased;
         _ = session_retired(session_lease.as_ref()) => return entry_state(entry, Entry::SignedOut, "", entry_link),
@@ -842,6 +843,14 @@ async fn handle(State(front): State<Arc<Front>>, request: Request<Body>) -> Resp
             entry_state(entry, Entry::Unreachable, &display, entry_link)
         }
     }
+}
+
+fn auth_mode(team_oidc: bool) -> Response {
+    (
+        [(header::CACHE_CONTROL, "no-store")],
+        axum::Json(serde_json::json!({"authentication_required": true, "team_oidc": team_oidc})),
+    )
+        .into_response()
 }
 
 const LOGIN_PATH: &str = "/_team/sign-in";
