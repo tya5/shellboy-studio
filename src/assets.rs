@@ -63,6 +63,7 @@ pub(crate) fn team_entry(
     state: &str,
     identity: &str,
     gateway: &str,
+    mode: &str,
 ) -> Response {
     fn escape(value: &str) -> String {
         value
@@ -84,10 +85,11 @@ pub(crate) fn team_entry(
     let document = document.replace(
         "data-entry-state=\"pending\"",
         &format!(
-            "data-entry-state=\"{}\" data-identity=\"{}\" data-gateway=\"{}\"",
+            "data-entry-state=\"{}\" data-identity=\"{}\" data-gateway=\"{}\" data-auth-mode=\"{}\"",
             escape(state),
             escape(identity),
             escape(gateway),
+            escape(mode),
         ),
     );
     (

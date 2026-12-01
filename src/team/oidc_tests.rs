@@ -63,15 +63,34 @@ async fn login(front: &Arc<Front>, fake: &Fake) -> (String, String) {
 
 #[tokio::test]
 async fn oidc_front_routes_only_a_verified_session_and_drains_on_sign_out() {
-    oidc_front_session(false).await;
+    oidc_front_session(Scenario::SignOut).await;
 }
 
 #[tokio::test]
 async fn oidc_front_resolves_verified_subject_on_every_forward() {
-    oidc_front_session(true).await;
+    oidc_front_session(Scenario::Resolver).await;
 }
 
-async fn oidc_front_session(use_resolver: bool) {
+#[tokio::test]
+async fn oidc_auth_mode_remains_available_at_routing_capacity() {
+    oidc_front_session(Scenario::Capacity).await;
+}
+
+#[tokio::test]
+async fn oidc_front_drains_only_the_expired_session() {
+    oidc_front_session(Scenario::Expiry).await;
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Scenario {
+    SignOut,
+    Resolver,
+    Capacity,
+    Expiry,
+}
+
+async fn oidc_front_session(scenario: Scenario) {
+    let use_resolver = matches!(scenario, Scenario::Resolver | Scenario::Capacity);
     let (fake, issuer_task) = issuer().await;
     let dir = std::env::temp_dir().join(format!("s221b-{}", uuid::Uuid::new_v4().simple()));
     // Use a short directory on macOS, where sockaddr_un paths are limited.
@@ -125,7 +144,7 @@ async fn oidc_front_session(use_resolver: bool) {
                     serde_json::json!({"identity":"person-42"})
                 );
                 let attempt = hits.fetch_add(1, Ordering::Relaxed);
-                let reply = if attempt == 1 {
+                let reply = if scenario == Scenario::Resolver && attempt == 1 {
                     serde_json::json!({"denied":true})
                 } else {
                     serde_json::json!({"backend":{"socket":socket,"uid":uid}})
@@ -143,7 +162,11 @@ async fn oidc_front_session(use_resolver: bool) {
                     uid,
                 },
                 shutdown: cancel.clone(),
-                forwards: Arc::new(Semaphore::new(MAX_SESSIONS)),
+                forwards: Arc::new(Semaphore::new(if scenario == Scenario::Capacity {
+                    1
+                } else {
+                    MAX_SESSIONS
+                })),
             },
             Some(task),
         )
@@ -203,7 +226,7 @@ async fn oidc_front_session(use_resolver: bool) {
         "assigned owner"
     );
 
-    if use_resolver {
+    if scenario == Scenario::Resolver {
         assert_eq!(
             handle(
                 State(front.clone()),
@@ -215,6 +238,28 @@ async fn oidc_front_session(use_resolver: bool) {
         );
     }
 
+    let expires_at = Instant::now() + std::time::Duration::from_secs(30);
+    let session = if scenario == Scenario::Expiry {
+        // Exercise front expiry without changing the IdP's wall clock.
+        let Auth::Oidc(oidc) = &front.auth else {
+            unreachable!()
+        };
+        let id = oidc
+            .publish(
+                &front,
+                VerifiedSession {
+                    principal: Principal {
+                        issuer: fake.base.clone(),
+                        subject: "person-42".into(),
+                    },
+                    expires_at,
+                },
+            )
+            .unwrap();
+        format!("{SESSION_COOKIE}={id}")
+    } else {
+        session
+    };
     // No upstream setup deadline can close this already established stream.
     let established = handle(
         State(front.clone()),
@@ -224,23 +269,7 @@ async fn oidc_front_session(use_resolver: bool) {
     assert_eq!(established.status(), StatusCode::OK);
     let mut data = established.into_body().into_data_stream();
     assert_eq!(data.next().await.unwrap().unwrap(), "open");
-    let mut saturated_streams = Vec::new();
-    if !use_resolver {
-        // Keep admitted body streams open while checking the local mode read.
-        for _ in 0..MAX_SESSIONS {
-            let response = handle(
-                State(front.clone()),
-                request(Method::GET, "/stream", &session),
-            )
-            .await;
-            if response.status() == StatusCode::SERVICE_UNAVAILABLE {
-                break;
-            }
-            assert_eq!(response.status(), StatusCode::OK);
-            let mut body = response.into_body().into_data_stream();
-            assert_eq!(body.next().await.unwrap().unwrap(), "open");
-            saturated_streams.push(body);
-        }
+    if scenario == Scenario::Capacity {
         assert_eq!(
             handle(
                 State(front.clone()),
@@ -260,44 +289,56 @@ async fn oidc_front_session(use_resolver: bool) {
         let mode: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(mode["team_oidc"], true);
     }
-    let mut cross_site = request(Method::POST, LOGOUT_PATH, &session);
-    cross_site.headers_mut().insert(
-        header::ORIGIN,
-        "https://different.example.test".parse().unwrap(),
-    );
-    assert_eq!(
-        handle(State(front.clone()), cross_site).await.status(),
-        StatusCode::FORBIDDEN
-    );
-    let response = handle(
-        State(front.clone()),
-        request(Method::POST, LOGOUT_PATH, &session),
-    )
-    .await;
-    assert_eq!(response.status(), StatusCode::NO_CONTENT);
-    assert_eq!(
-        response_cookie(&response, SESSION_COOKIE),
-        format!("{SESSION_COOKIE}=")
-    );
-    let closed = tokio::time::timeout(LOCAL_SERVICE_DEADLINE, data.next())
-        .await
-        .expect("stream closes after sign-out");
-    assert!(closed.is_none_or(|frame| frame.is_err()));
-    drop(saturated_streams);
-    for (cookie, expected) in [
-        (session, StatusCode::UNAUTHORIZED),
-        (second_session, StatusCode::OK),
-    ] {
+    if scenario == Scenario::Expiry {
+        tokio::time::pause();
+        tokio::time::advance(expires_at.saturating_duration_since(Instant::now())).await;
+        tokio::time::resume();
+    } else if scenario == Scenario::SignOut {
+        let mut cross_site = request(Method::POST, LOGOUT_PATH, &session);
+        cross_site.headers_mut().insert(
+            header::ORIGIN,
+            "https://different.example.test".parse().unwrap(),
+        );
         assert_eq!(
+            handle(State(front.clone()), cross_site).await.status(),
+            StatusCode::FORBIDDEN
+        );
+        let response = tokio::time::timeout(
+            LOCAL_SERVICE_DEADLINE,
             handle(
                 State(front.clone()),
-                request(Method::GET, "/owner", &cookie)
-            )
-            .await
-            .status(),
-            expected
+                request(Method::POST, LOGOUT_PATH, &session),
+            ),
+        )
+        .await
+        .expect("sign-out drains the established forward");
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        assert_eq!(
+            response_cookie(&response, SESSION_COOKIE),
+            format!("{SESSION_COOKIE}=")
         );
     }
+    if matches!(scenario, Scenario::SignOut | Scenario::Expiry) {
+        let closed = tokio::time::timeout(LOCAL_SERVICE_DEADLINE, data.next())
+            .await
+            .expect("retired session stream closes");
+        assert!(closed.is_none_or(|frame| frame.is_err()));
+        for (cookie, expected) in [
+            (session, StatusCode::UNAUTHORIZED),
+            (second_session, StatusCode::OK),
+        ] {
+            assert_eq!(
+                handle(
+                    State(front.clone()),
+                    request(Method::GET, "/owner", &cookie)
+                )
+                .await
+                .status(),
+                expected
+            );
+        }
+    }
+    drop(data);
     cancel.cancel();
     if let Some(task) = resolver_task {
         task.abort();

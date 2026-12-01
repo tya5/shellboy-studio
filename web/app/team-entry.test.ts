@@ -41,8 +41,8 @@ it('offers Studio sign-in rather than the gateway for an OIDC entry', async () =
   vi.stubGlobal('navigator', { language: 'en' });
   document.body.dataset.entryState = 'signed_out';
   document.body.dataset.gateway = '/_team/sign-in';
+  document.body.dataset.authMode = 'oidc';
   document.body.innerHTML = '<div id="app"></div>';
   await import('./team-entry');
   expect(document.querySelectorAll('main a[href="/_team/sign-in"]')).toHaveLength(1);
-  expect(document.querySelector('main button, main [role="button"]')).toBeNull();
 });

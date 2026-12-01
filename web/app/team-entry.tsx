@@ -9,8 +9,8 @@ import './team-entry.css';
 import { SignOut } from '../designs/console/system/components/SignOut';
 import { signOut } from './team-session';
 
-const { entryState, identity, gateway } = document.body.dataset;
-const oidc = gateway === '/_team/sign-in';
+const { entryState, identity, gateway, authMode } = document.body.dataset;
+const oidc = authMode === 'oidc';
 const ja = navigator.language.startsWith('ja');
 const copy = ja ? ({
   oidc: ['Studio にサインイン', 'チームのアカウントでサインインしてください。'], signIn: 'サインイン', signOut: 'サインアウト', retrySignOut: 'サインアウトを再試行',

@@ -24,12 +24,12 @@ describe('explicit no-auth bootstrap indicator', () => {
   });
 });
 
-it('does not duplicate the indicator and removes it only on explicit authenticated mode', async () => {
+it('does not duplicate the indicator and removes it when no-auth is no longer confirmed', async () => {
   const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ authentication_required: false }) });
   vi.stubGlobal('fetch', fetcher);
   await showAuthMode(); await showAuthMode();
   expect(document.querySelectorAll('.studio-no-auth')).toHaveLength(1);
-  fetcher.mockResolvedValue({ ok: true, json: async () => ({ authentication_required: true }) });
+  fetcher.mockResolvedValue({ ok: false });
   await showAuthMode(); expect(document.querySelector('.studio-no-auth')).toBeNull();
 });
 
