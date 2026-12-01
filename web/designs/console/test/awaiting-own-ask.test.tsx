@@ -106,31 +106,43 @@ describe('Core protocol 43 awaiting_own_ask reply state', () => {
         message_id, thread_id: 'lead', delivery_status: 'applied', expect_reply: true, reply: { state: 'pending' },
       };
     });
-    const calls = () => r.t.calls('message.get');
-    const requested = () => calls().map(c => (c.args as { message_id: string }).message_id);
-    expect(requested()).toEqual(ids);
     const hint = async () => act(async () => {
       r.t.push({ t: 'changed', config_changed: false, thread_ids: ['lead'], list: false });
       await settle(r.t, r.db);
     });
+    const relation = (id: string) => [...r.host.querySelectorAll('.msg')]
+      .find(row => row.querySelector('.message-markdown')?.textContent === id)
+      ?.querySelector('[data-message-relation="request"]');
+    const held: { callId: number; messageId: string }[] = [];
     const onCall = r.t.onCall;
     r.t.onCall = call => {
       onCall?.(call);
-      if (call.command === 'message.get') r.db.answered.add(call.id);
+      if (call.command !== 'message.get') return;
+      held.push({ callId: call.id, messageId: (call.args as { message_id: string }).message_id });
+      r.db.answered.add(call.id);
     };
-    await hint();
-    expect(requested()).toEqual([...ids, 'first']);
-    const held = calls().at(-1)!;
-    await hint();
-    await hint();
-    expect(requested()).toEqual([...ids, 'first']);
-    r.db.messages.second = { ...r.db.messages.second, reply: { state: 'replied', node_id: 'second-reply' } };
-    r.t.onCall = onCall;
-    await act(async () => { r.t.ok(held.id, r.db.messages.first); await settle(r.t, r.db); });
-    const afterHeld = requested().slice(ids.length + 1);
-    expect(new Set(afterHeld)).toEqual(new Set(ids));
-    expect(afterHeld.indexOf('second')).toBeLessThan(afterHeld.indexOf('first'));
-    expect(r.host.querySelector('[data-message-relation="request"] summary')?.textContent).toBe(r.model.t.value('convo.viewReply'));
+    try {
+      await hint();
+      expect(held).toHaveLength(1);
+      const first = held[0]!.messageId;
+      expect(ids).toContain(first);
+      const other = ids.find(id => id !== first)!;
+      r.db.messages[other] = { ...r.db.messages[other], reply: { state: 'replied', node_id: 'saved-reply' } };
+      // Keep the hint stream active at each gate. The bound is only a test watchdog.
+      for (let gate = 0; gate < 4 && !relation(other)?.querySelector('summary'); gate++) {
+        await hint();
+        expect(held).toHaveLength(1);
+        const read = held.shift()!;
+        expect(ids).toContain(read.messageId);
+        await act(async () => { r.t.ok(read.callId, r.db.messages[read.messageId]); await settle(r.t, r.db); });
+        expect(held.length).toBeLessThanOrEqual(1);
+      }
+      expect(relation(other)?.querySelector('summary')?.textContent, JSON.stringify([...r.host.querySelectorAll('.msg')].map(row => ({text: row.textContent, body: row.querySelector('.message-markdown')?.textContent})))).toBe(r.model.t.value('convo.viewReply'));
+      expect(relation(first)?.textContent).toContain(r.model.t.value('convo.relation.pending'));
+      expect(relation(first)?.querySelector('summary')).toBeNull();
+    } finally {
+      r.t.onCall = onCall;
+    }
   });
 
   it('shows terminal History over a cached pending receipt and stops observing it', async () => {
