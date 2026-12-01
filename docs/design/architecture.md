@@ -803,8 +803,9 @@ Conversation shows saved reply state for received asks identified by admitted
 History provenance. One keyed store shares the retained-data LRU byte budget
 and pins facts for the accepted window. For an open ask, one exact
 `message.get` is admitted initially and then only when the current
-`ThreadHandle.historyTick` advances, with one read in flight across the window. Hints received
-while busy coalesce. A refused read leaves the accepted caption in place; a
+`ThreadHandle.historyTick` advances, with one read in flight across the window.
+Hints received while busy request one trailing pass without restarting the
+current pass. A refused read leaves the accepted caption in place; a
 terminal fact stops reads for the row. Row departure or view retirement
 releases pins and cancels the observation; qualified facts remain evictable
 until owner retirement. There is no timer or terminal list query.

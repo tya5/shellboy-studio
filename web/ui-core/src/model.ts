@@ -792,11 +792,15 @@ export class AppModel {
       if (!handle || !reader || !instance) return;
       const keyOf = (id: string) => JSON.stringify([instance, handle.threadId, id]);
       const settled = signal(0);
-      const tried = new Map<string, number>();
+      const visited = new Set<string>();
+      let lastTick = handle.historyTick.peek();
+      let dirty = false;
+      let passOpen = false;
       let pending: { key: string; cancel: Cancel } | undefined;
       const stop = effect(() => {
         const snapshot = reader.acceptedView.current;
         const tick = handle.historyTick.value;
+        if (tick !== lastTick) { lastTick = tick; dirty = true; }
         settled.value;
         const connected = this.data.connection.value === "open";
         if (!reader.acceptedView.isCurrent(snapshot)) return;
@@ -807,7 +811,7 @@ export class AppModel {
           if (row.provenance?.message?.expect_reply || rows.peek(key)) inWindow.add(key);
         }
         rows.select(inWindow);
-        for (const key of tried.keys()) if (!inWindow.has(key)) tried.delete(key);
+        for (const key of visited) if (!inWindow.has(key)) visited.delete(key);
         for (const row of snapshot.rows) {
           const fact = row.provenance?.message;
           if (!row.node_id || row.kind !== "user" || !fact?.expect_reply) continue;
@@ -824,13 +828,23 @@ export class AppModel {
           pending = undefined;
         }
         if (pending || !connected) return;
-        for (const row of snapshot.rows) {
-          const id = row.node_id;
-          if (!id || row.kind !== "user") continue;
-          const key = keyOf(id);
+        const eligible = snapshot.rows.flatMap(row => {
+          if (!row.node_id || row.kind !== "user") return [];
+          const key = keyOf(row.node_id);
           const cached = rows.peek(key);
-          if (!cached || terminal(cached.fact) || tried.get(key) === tick) continue;
-          tried.set(key, tick);
+          return cached && !terminal(cached.fact) ? [{ id: row.node_id, key }] : [];
+        });
+        let next = eligible.find(({ key }) => !visited.has(key));
+        // A hint during a pass requests one follow-up, never a rewind.
+        if (dirty && (!passOpen || !next)) {
+          dirty = false;
+          visited.clear();
+          next = eligible[0];
+        }
+        passOpen = next !== undefined;
+        if (next) {
+          const { id, key } = next;
+          visited.add(key);
           const cancel = new Cancel();
           pending = { key, cancel };
           void this.ops.messageReceipt(id, { cancel }).then(out => {
@@ -844,7 +858,6 @@ export class AppModel {
               settled.value = settled.peek() + 1;
             });
           });
-          break;
         }
       });
       return () => {
