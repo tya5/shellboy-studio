@@ -4,11 +4,13 @@
 
 ## Install and open Studio
 
-Download Studio for your platform from the [published releases](https://github.com/tya5/shellboy-studio/releases) and verify the archive against that release’s `SHA256SUMS`. Use the Core version listed in the notes for your Studio release, especially if you start Core separately or attach to one already running. Studio v0.6.0 and v0.6.1 pair with Core v0.19.0 (IPC 61); see the [v0.6.0 pairing notes](../release-v0.6.0.md). Before upgrading an existing installation, quit Studio and shut down Core, then back up the entire Core data directory and any config outside it. Core applies migrations on startup; there is no automatic downgrade.
+Download Studio for your platform from the [published releases](https://github.com/tya5/shellboy-studio/releases) and verify the archive against that release’s `SHA256SUMS`. Use the Core version listed in the notes for your Studio release, especially if you start Core separately or attach to one already running. Studio v0.7.1 pairs with Core v0.20.0 (IPC 71); see the [v0.7.1 release notes](../release-v0.7.1.md). Before upgrading an existing installation, quit Studio and shut down Core, then back up the entire Core data directory and any config outside it. Core applies migrations on startup; there is no automatic downgrade.
 
 - **macOS 14 or later, Apple silicon:** Extract the desktop ZIP and open **Shellboy Studio.app**. It is unsigned and not notarized. If Gatekeeper blocks it, review the warning and use **Open Anyway** in System Settings > Privacy & Security only if you trust the download.
 - **Windows x64:** Extract the entire desktop ZIP, keep all extracted files and folders together, and open `Shellboy Studio.exe`. See the [Windows desktop guide](windows-desktop.txt) for security warnings and shortcut arguments. The executable is unsigned; follow your organization's policy.
 - **CLI (including Linux x64):** Start `shellboy serve` or use a running Shellboy TUI that owns the same data directory. In another terminal run `shellboy-studio` and open the printed URL. Keep its token private. The bridge binds to `127.0.0.1:8751` by default. If you use a custom Core data directory, pass the same `--data-dir DIR` to Studio or set `SHELLBOY_DATA_DIR`.
+
+The Windows executable contains the Studio icon. On macOS, Finder and items you pin to the Dock use the bundled icon. Opening Studio does not add a running-app icon to the Dock.
 
 The desktop app opens your default browser and signs in locally. It attaches to an owner already running on the selected data directory or starts its bundled Core if needed. To use custom Core settings, launch with `--config PATH` and `--data-dir PATH`; relative paths are resolved from the launch folder. Don't start a second owner for the same data. Opening the app again reopens the running Studio, but a different requested data directory requires quitting the existing Studio first.
 
@@ -38,7 +40,7 @@ Context commands are experimental. The **Context commands** group appears after 
 
 ## Connect a model
 
-If there is no model connection, choose **Connect a model service**. Select your provider or proxy, verify the address and API format, and provide a key if required. A Claude or ChatGPT subscription login is not an API key. Supported presets can offer to use a key already in the Core owner's environment. **Test connection** asks for the model list; it doesn't send a conversation or guarantee that the provider verified the key. Choose a model in the same card or enter its exact ID. Testing writes nothing; only Save writes the connection. Then select **Save and use this connection** and **Go to Conversation**. Embeddings are optional. If you already have a portable TOML file, choose **Import settings** instead.
+If there is no model connection, choose **Connect a model service**. In the same form in personal and team mode, select a **Provider**. Fill in **Address** and **Format** when shown, or use **Change address or format** to edit preset values. Enter an **API key** if required. A Claude or ChatGPT subscription login is not an API key. Supported presets can offer to use a key already in the Core owner's environment. **Test connection** asks for the model list; it doesn't send a conversation or guarantee that the provider verified the key. Choose a model in the same form or use **Or type a model ID** to enter its exact ID. Testing saves neither connection settings nor credentials. Then select **Save and use this connection** and **Go to Conversation**. Embeddings are optional. If you already have a portable TOML file, choose **Import settings** instead.
 
 ## Find Threads and read a conversation
 
@@ -68,7 +70,7 @@ The sidebar also gains screen-reader tree navigation, focused conversation rows 
 
 | Tab | What to look for |
 | --- | --- |
-| **Activity** | Running work and pending deliveries. A running shell shows **Foreground** when the model's Turn is waiting on it, or **Background** when it runs on its own. Open the running shell’s own menu for **Move to background** or **Stop this shell** (confirmation required to stop). Both actions are also available in the shell’s details. |
+| **Activity** | Running work and pending deliveries. Status rows and counts appear without waiting for message excerpts. When a pending message is saved in Conversation, its pending row disappears without waiting for another Work read. A running shell shows **Foreground** when the model's Turn is waiting on it, or **Background** when it runs on its own. Open the running shell’s own menu for **Move to background** or **Stop this shell** (confirmation required to stop). For shells in the current Run, the row menu and details use the same Work status to decide which actions are available. An open shell detail keeps its output visible after the execution leaves the running list. |
 | **Received** | Requests this Thread owes a reply to. Open the request and use its reply action when available. A request shows **Asked back** while this Thread waits for the answer to a question it asked; it stays here until it is answered. In the conversation, the request's caption also reads **Asked back** next to the other states (**Awaiting reply**, **Replied**, **Ignored**, **Cancelled**). |
 | **Sent** | Requests this Thread is waiting to have answered, not requests you need to answer. |
 | **Possessions** | **Artifacts** and **Attachments** when supported. Open an artifact to inspect its available preview and versions. Versions record references, not copies of files. |
@@ -83,7 +85,9 @@ For model messages, **From Thread** is the recorded sender ID; **Current title**
 
 ### Delete selected Threads
 
-In the sidebar use **Select Threads**, select the rows, then use **Delete**, **Archive**, or **Unarchive** in the selection bar. Archive applies in one press and can be reversed with Unarchive. **Include descendants** controls the archive scope. For Delete, review the exact names and IDs; active scheduled executions listed in the preview will be stopped. Live or stopping Runs block deletion. **Delete selected Threads** permanently deletes the selected set in a single all-or-none operation (up to 256 on the matching owner). Unselected descendants stay. If the selection or targets change, review and confirm the new preview. Use a Thread row's **Set parent** action to choose a parent, and **Edit tags** to add or remove tags for that Thread.
+In the sidebar use **Select Threads**, select the rows, then use **Delete**, **Archive**, or **Unarchive** in the selection bar. Archive applies in one press and can be reversed with Unarchive. **Include descendants** controls the archive scope. For Delete, review the exact names and IDs; active scheduled executions listed in the preview will be stopped. Live or stopping Runs block deletion. **Delete selected Threads** permanently deletes the selected set in a single all-or-none operation (up to 256 on the matching owner). Unselected descendants stay. If the selection or targets change, review and confirm the new preview. Use a Thread row's **Edit tags** action to add or remove its tags.
+
+From the sidebar row menu or the menu at the top of Conversation, choose **Set parent**. Pick the new parent or **No parent (independent)**, review the preview, then choose **Move**. The tree updates when Core confirms the move.
 
 ### Follow a Thread's branches
 
@@ -100,7 +104,7 @@ The screen updates in place as Threads change: rows, your selected message and t
 
 In **Analytics > Overview**, choose **24 hours** under **Period** to see hourly request bars for the last 24 hours across all Threads. Select a bar or use **Previous bucket** and **Next bucket** to move between hours. Open **Show values as a table** for exact counts.
 
-With **Today** or **24 hours**, charts group values by hour. A 24-hour window that ends between clock hours shows 25 buckets, with partial hours at both ends. Longer periods group values by day. **Overview** keeps the same totals for every period. **Tokens**, **Compaction**, and **By Thread** also support **24 hours**. Opening Analytics or changing its period or section reads the full selected period as of that time. When you return to the same section, charts read from the start of the last previously open bucket through now, keep earlier buckets, and show the actual range and read time. If that would extend the range beyond the selected preset, Studio reads the full preset again instead. The chart stays visible until the read finishes. **By Thread**, **Storage**, **Memory**, and **Index** keep their last result on return. **Storage**, **Memory**, and **Index** do not use a period.
+With **Today** or **24 hours**, charts group values by hour. A 24-hour window that ends between clock hours shows 25 buckets, with partial hours at both ends. Longer periods group values by day. **Overview** keeps the same totals for every period. **Tokens**, **Compaction**, and **By Thread** also support **24 hours**. Opening Analytics or changing its period or section reads the full selected period as of that time. When you return to the same section, charts read from the start of the last previously open bucket through now, keep earlier buckets, and show the actual range and read time (**As of**). New live activity does not trigger a reread of saved history. If that would extend the range beyond the selected preset, Studio reads the full preset again instead. The chart stays visible until the read finishes. **By Thread**, **Storage**, **Memory**, and **Index** keep their last result on return. **Storage**, **Memory**, and **Index** do not use a period.
 
 Token totals and Thread rankings use reported usage. When some requests have no usage, sums are shown as lower bounds and the cache rate uses only requests with both input and cached input reported. Missing usage is never counted as zero.
 
@@ -133,7 +137,7 @@ On macOS, manage or approve the app in **System Settings > General > Login Items
 
 Closing the browser tab does not stop Studio. Use **Quit Studio** to stop the bridge and request a normal shutdown of the Core child it started. Studio force-terminates that child only if shutdown fails or it does not exit within the grace period. An independently started Core keeps running.
 
-Open **Settings › Core** from the desktop status bar or the banner shown when Core is starting, stopped, or unable to start. Startup shows the last stage reported by Core, not a percentage or finish time. **Running now** links to the work’s Thread; a shell opens Activity. **Restart owner** asks for confirmation when Runs or shells are running. **Stop Core** sends the stop request immediately, without a confirmation dialog. Interrupted Runs do not resume. **Start Core** starts the bundled owner again. An explicit Stop or Restart never triggers automatic restart. After an unexpected exit following readiness, Studio tries once; a manual Start or Restart resets that allowance.
+Open **Settings › Core** from the desktop status bar or the banner shown when Core is starting, stopped, or unable to start. Startup shows the last stage reported by Core, not a percentage or finish time. **Running now** links to the work’s Thread; a shell opens Activity. The list updates when Core reports changes and keeps the previous rows visible until the next result is ready. **Restart owner** asks for confirmation if work is running or the list may be incomplete. **Stop Core** sends the stop request immediately, without a confirmation dialog, and the page shows the result. Interrupted Runs do not resume. **Start Core** starts the bundled owner again. An explicit Stop or Restart never triggers automatic restart. After an unexpected exit following readiness, Studio tries once; a manual Start or Restart resets that allowance.
 
 For an independently started Core, the page offers **Stop Core** and a terminal start command but does not restart it. If a TUI-hosted Core refuses shutdown, quit the TUI in its terminal. **Restart pending** lists only settings saved in this tab that Core marked as requiring a restart. For diagnostics, see `studio.log` and `owner.log` under `~/Library/Application Support/shellboy-studio` on macOS or `%APPDATA%\shellboy-studio` on Windows. Each keeps at most 8 MiB, with the previous part in `studio.log.1` and `owner.log.1`. Don't share tokens or private log contents.
 
@@ -158,7 +162,7 @@ Keep default authentication for normal use. Explicit `--no-auth` is for disposab
 
 ## Apps, guides, and troubleshooting
 
-**Apps** lists `shellboy-app:` artifacts. With a Thread selected it lists that Thread's apps; with no Thread selected it lists apps across live, non-archived Threads and shows the owning Thread’s title when available. You can still open apps and continue through the list without a title. Use **Show more apps** to continue through Core's newest-first pages. A Thread registers a web app built in a folder with `shellboy artifact add --uri shellboy-app:./FOLDER`. The same app opens from the Thread's Possessions, and an HTML file registered as an artifact opens there as one static page without the app API. Review an app before using it: its Thread may also have started a background service for it, which runs as a program on the owner's machine. `shellboy-studio guide user` and `shellboy-studio guide agent` print the bundled guides without starting the bridge. Startup rewrites `$SHELLBOY_DATA_DIR/studio/agent-guide.md`; the app API guide is in the `studio` docs source and is also served at `/_shellboy/guide.md`. If values go missing after an update, the app may use the earlier layout; ask its Thread to follow “Moving an app made for an earlier layout.”
+**Apps** lists `shellboy-app:` artifacts. Choose **All apps** to list apps across non-archived Threads, regardless of the last Conversation you opened. An explicitly selected Thread limits the list to that Thread. The list shows the owning Thread’s title when available. You can still open apps and continue through the list without a title. Use **Show more apps** to continue through Core's newest-first pages. A Thread registers a web app built in a folder with `shellboy artifact add --uri shellboy-app:./FOLDER`. The same app opens from the Thread's Possessions, and an HTML file registered as an artifact opens there as one static page without the app API. Review an app before using it: its Thread may also have started a background service for it, which runs as a program on the owner's machine. `shellboy-studio guide user` and `shellboy-studio guide agent` print the bundled guides without starting the bridge. Startup rewrites `$SHELLBOY_DATA_DIR/studio/agent-guide.md`; the app API guide is in the `studio` docs source and is also served at `/_shellboy/guide.md`. If values go missing after an update, the app may use the earlier layout; ask its Thread to follow “Moving an app made for an earlier layout.”
 
 **How an app fits together.** An app is one picture with four parts, and the Thread owns all of it:
 
@@ -186,11 +190,13 @@ If Studio cannot reach Core, check that Core is running under the same OS accoun
 
 ### インストールと起動
 
-[リリース一覧](https://github.com/tya5/shellboy-studio/releases)からお使いの環境向けの Studio をダウンロードし、そのリリースの `SHA256SUMS` でアーカイブを照合してください。Core を別に起動する場合や稼働中の Core に接続する場合は、使う Studio のリリースノートにある Core のバージョンを確認してください。Studio v0.6.0 と v0.6.1 の組み合わせは Core v0.19.0（IPC 61）です。[v0.6.0 の組み合わせの説明](../release-v0.6.0.md)も参照できます。更新前に Studio と Core を終了し、Core のデータディレクトリ全体と、その外にある設定ファイルをバックアップしてください。Core は起動時にデータを移行し、自動では元に戻せません。
+[リリース一覧](https://github.com/tya5/shellboy-studio/releases)からお使いの環境向けの Studio をダウンロードし、そのリリースの `SHA256SUMS` でアーカイブを照合してください。Core を別に起動する場合や稼働中の Core に接続する場合は、使う Studio のリリースノートにある Core のバージョンを確認してください。Studio v0.7.1 の組み合わせは Core v0.20.0（IPC 71）です。[v0.7.1 のリリースノート](../release-v0.7.1.md)も参照できます。更新前に Studio と Core を終了し、Core のデータディレクトリ全体と、その外にある設定ファイルをバックアップしてください。Core は起動時にデータを移行し、自動では元に戻せません。
 
 - **Apple シリコン搭載 Mac（macOS 14 以降）：** デスクトップ ZIP を展開し、**Shellboy Studio.app** を開きます。署名・公証はありません。Gatekeeper に止められた場合は警告を確認し、入手元を信頼できる場合だけ「システム設定」>「プライバシーとセキュリティ」から開いてください。
 - **Windows x64：** デスクトップ ZIP をすべて展開し、展開したファイルとフォルダをまとめて保管し、 `Shellboy Studio.exe` を開きます。署名はありません。警告やショートカットの設定は [Windows デスクトップガイド](windows-desktop.txt)を参照し、所属組織の方針に従ってください。
 - **CLI（Linux x64 を含む）：** `shellboy serve` を起動するか、同じデータディレクトリを使用中の Shellboy TUI を使います。別のターミナルで `shellboy-studio` を実行し、表示された URL を開きます。URL のトークンは共有しないでください。既定の待ち受け先は `127.0.0.1:8751` です。Core のデータディレクトリを変更している場合は、Studio にも同じ `--data-dir DIR` または `SHELLBOY_DATA_DIR` を指定してください。
+
+Windows の実行ファイルには Studio のアイコンが含まれます。macOS では Finder と Dock に追加した項目に同梱のアイコンが使われます。起動しただけでは Dock に実行中のアプリアイコンは追加されません。
 
 デスクトップ版は既定のブラウザを開き、ローカルで認証します。指定のデータディレクトリに稼働中のオーナーがいれば接続し、いなければ同梱の Core を起動します。Core の設定とデータの場所は `--config PATH` と `--data-dir PATH` で指定でき、相対パスの基準は起動フォルダです。同じデータに対して別のオーナーを起動しないでください。アプリをもう一度開くと既存の Studio が開きます。別のデータディレクトリを使う場合は、先に既存の Studio を終了してください。
 
@@ -220,7 +226,7 @@ Studio v0.6.1 から、macOS と Windows のデスクトップ版には、バー
 
 ### モデルの初期設定
 
-接続がなければ **モデルのサービスに接続** を選びます。サービスやプロキシを選び、接続先と API 形式を確認して、必要な場合はキーを入力します。Claude や ChatGPT の購読ログインは API キーではありません。一部のサービスでは Core オーナーの環境にあるキーを使えます。**接続を確認** はモデル一覧の取得で、会話は送らず、キーが提供元で検証されたとは限りません。同じカードで一覧からモデルを選ぶか、正確な ID を入力します。接続の確認では書き込まず、保存時に接続を記録します。**保存してこの接続を使う**、**会話へ進む** の順に進みます。埋め込みは任意です。共有用の TOML がある場合は **設定を取り込む** を選べます。
+接続がなければ **モデルのサービスに接続** を選びます。個人モードとチームモードで同じフォームを使います。**プロバイダー** を選び、表示される場合は **アドレス** と **形式** を指定します。プリセットの値を編集するには **アドレスや形式を変更** を選びます。必要な場合は **APIキー** を入力します。Claude や ChatGPT の購読ログインは API キーではありません。一部のサービスでは Core オーナーの環境にあるキーを使えます。**接続を確認** はモデル一覧の取得で、会話は送らず、キーが提供元で検証されたとは限りません。同じフォームで一覧からモデルを選ぶか、**またはモデルIDを入力** に正確な ID を入力します。接続の確認では設定も認証情報も保存しません。**保存してこの接続を使う**、**会話へ進む** の順に進みます。埋め込みは任意です。共有用の TOML がある場合は **設定を取り込む** を選べます。
 
 ### スレッド一覧と会話
 
@@ -250,7 +256,7 @@ Tab または Shift+Tab で行メニューから出ると、その行の外の�
 
 | タブ | 内容 |
 | --- | --- |
-| **動作** | 実行中の作業や配信待ちの項目。行を開くとツール出力などの詳細と利用できる操作が表示されます。実行中のシェルには、モデルの Turn がそのシェルを待っているときは **前面**、待たずに動いているときは **裏** と表示されます。実行中のシェルの行メニューから **バックグラウンドに移動** と **このシェルを停止**（停止時は確認あり）を選べます。シェルの詳細からも両方の操作を使えます。 |
+| **動作** | 実行中の作業や配信待ちの項目。メッセージの抜粋を待たずに状態と件数を表示します。配信待ちのメッセージが会話に保存されると、Work の次の読み込みを待たずに保留行が消えます。行を開くとツール出力などの詳細と利用できる操作が表示されます。実行中のシェルには、モデルの Turn がそのシェルを待っているときは **前面**、待たずに動いているときは **裏** と表示されます。実行中のシェルの行メニューから **バックグラウンドに移動** と **このシェルを停止**（停止時は確認あり）を選べます。現在の Run のシェルについては、行メニューと詳細が同じ Work 状態を使って利用できる操作を判断します。開いている詳細では、シェルが実行中の一覧から外れても出力を引き続き確認できます。 |
 | **受けた依頼** | このスレッドが返答する依頼。依頼を開き、利用できる場合は返信操作を使います。このスレッドが自分から質問を返して答えを待っている間、その依頼には **質問返し中** と表示され、返答するまでここに残ります。会話の中でも、依頼の注記はほかの状態（**返信待ち**、**返信済み**、**無視済み**、**取消済み**）と同じ位置に **質問返し中** と表示されます。 |
 | **出した依頼** | このスレッドが送った依頼のうち、相手の返答を待っているもの。 |
 | **持ち物** | 対応する場合に **成果物** と **添付** を表示します。成果物を開くと利用できるプレビューと版を確認できます。版に記録されるのは参照先で、ファイルのコピーではありません。 |
@@ -265,7 +271,9 @@ Tab または Shift+Tab で行メニューから出ると、その行の外の�
 
 #### スレッドの一括削除
 
-サイドバーで **スレッドを選択** を選び、対象にチェックを入れます。選択バーの **削除**、**アーカイブ**、**アーカイブ解除** を使います。アーカイブとアーカイブ解除は1回押すと適用され、削除はプレビューを表示します。**子孫も含める** で子孫にも適用できます。削除では、プレビューで名前と ID、停止対象となるスケジュール実行を確認してください。実行中または停止処理中の Run があると削除できません。**選択したスレッドを削除** は、対応するオーナーでは最大 256 件を一度の操作で全件削除するか、何も削除しません。選択していない子孫は残ります。対象が変わった場合は新しいプレビューで確認し直してください。行メニューの **親を設定** で親を選び、**タグを編集** でそのスレッドのタグを追加・削除できます。
+サイドバーで **スレッドを選択** を選び、対象にチェックを入れます。選択バーの **削除**、**アーカイブ**、**アーカイブ解除** を使います。アーカイブとアーカイブ解除は1回押すと適用され、削除はプレビューを表示します。**子孫も含める** で子孫にも適用できます。削除では、プレビューで名前と ID、停止対象となるスケジュール実行を確認してください。実行中または停止処理中の Run があると削除できません。**選択したスレッドを削除** は、対応するオーナーでは最大 256 件を一度の操作で全件削除するか、何も削除しません。選択していない子孫は残ります。対象が変わった場合は新しいプレビューで確認し直してください。行メニューの **タグを編集** でそのスレッドのタグを追加・削除できます。
+
+サイドバーの行メニューまたは会話の上部にあるメニューで **親を設定** を選びます。新しい親（または **親なし (独立)**）を選び、プレビューを確認して **移動** を押します。ツリーには Core が確定した移動が反映されます。
 
 #### スレッドの分岐を見る
 
@@ -282,7 +290,7 @@ Tab または Shift+Tab で行メニューから出ると、その行の外の�
 
 全体の **分析 > 概要** で **期間** を **24 時間** にすると、直近 24 時間のリクエスト数を 1 時間ごとの棒で確認できます。棒を選ぶか、**前の区間** と **次の区間** で表示する時間帯を切り替えます。正確な件数は **値を表で表示** で確認できます。
 
-**今日** と **24 時間** のグラフは時間別、それより長い期間は日別です。24 時間の範囲が正時に終わらない場合は、両端の途中の時間帯を含め、25 個の時間枠が表示されます。**概要** にはどの期間でも同じ集計項目が表示されます。**トークン**、**圧縮**、**スレッド別** でも **24 時間** を選べます。分析を開くか、期間やセクションを切り替えると、その時点の対象期間全体を読み込みます。同じセクションに戻ると、グラフは前回まだ途中だった区間の開始から現在までを読み直し、それより前の区間はそのまま表示します。実際の対象範囲と読み取り時刻も表示します。対象範囲が選んだ期間より長くなる場合は、その時点の対象期間全体を読み直します。読み取りが終わるまでは前回のグラフを表示します。**スレッド別**、**保存領域**、**メモリ**、**インデックス** は、戻ったときに前回の結果をそのまま表示します。**保存領域**、**メモリ**、**インデックス** には期間の選択はありません。
+**今日** と **24 時間** のグラフは時間別、それより長い期間は日別です。24 時間の範囲が正時に終わらない場合は、両端の途中の時間帯を含め、25 個の時間枠が表示されます。**概要** にはどの期間でも同じ集計項目が表示されます。**トークン**、**圧縮**、**スレッド別** でも **24 時間** を選べます。分析を開くか、期間やセクションを切り替えると、その時点の対象期間全体を読み込みます。同じセクションに戻ると、グラフは前回まだ途中だった区間の開始から現在までを読み直し、それより前の区間はそのまま表示します。実際の対象範囲と読み取り時刻（**時点**）も表示します。新しい動作があっても、保存済みの履歴をそのたびに読み直すことはありません。対象範囲が選んだ期間より長くなる場合は、その時点の対象期間全体を読み直します。読み取りが終わるまでは前回のグラフを表示します。**スレッド別**、**保存領域**、**メモリ**、**インデックス** は、戻ったときに前回の結果をそのまま表示します。**保存領域**、**メモリ**、**インデックス** には期間の選択はありません。
 
 トークンの合計とスレッドの順位には報告済みの使用量を使います。使用量が不明なリクエストがある場合、合計は下限として表示し、キャッシュ率は入力とキャッシュ入力の両方が報告されたリクエストだけで計算します。不明な使用量をゼロとして扱うことはありません。
 
@@ -315,7 +323,7 @@ macOS では **システム設定 > 一般 > ログイン項目と機能拡張 >
 
 ブラウザのタブを閉じても Studio は停止しません。**終了** は Studio を止め、Studio が起動した Core に通常終了を要求します。要求に失敗した場合や猶予時間内に終了しない場合だけ強制終了します。別途起動したオーナーはそのまま動きます。
 
-デスクトップのステータスバー、または起動中・停止中・起動失敗時に表示されるバナーから **設定 › Core** を開きます。起動中は Core が最後に報告した段階を表示し、進捗率や残り時間は表示しません。**実行中の作業** の行を選ぶと、そのスレッドを開きます。シェルの場合は右パネルの「動作」も開きます。実行中の Run やシェルがある場合、**オーナーを再起動** の前に確認します。**Core を停止** は確認ダイアログを表示せず、すぐに停止を要求します。中断された Run は再開されません。**Core を起動** で同梱 Core を起動できます。明示的な停止や再起動では自動再起動しません。準備完了後の予期しない終了に対して自動再起動は一度だけで、手動で起動または再起動すると回数が戻ります。
+デスクトップのステータスバー、または起動中・停止中・起動失敗時に表示されるバナーから **設定 › Core** を開きます。起動中は Core が最後に報告した段階を表示し、進捗率や残り時間は表示しません。**実行中の作業** の行を選ぶと、そのスレッドを開きます。シェルの場合は右パネルの「動作」も開きます。Core から変更通知が届くと一覧を更新し、新しい結果がそろうまでは前回の一覧を表示します。実行中の作業がある場合や一覧が不完全な場合、**オーナーを再起動** の前に確認します。**Core を停止** は確認ダイアログを表示せず、すぐに停止を要求して結果を表示します。中断された Run は再開されません。**Core を起動** で同梱 Core を起動できます。明示的な停止や再起動では自動再起動しません。準備完了後の予期しない終了に対して自動再起動は一度だけで、手動で起動または再起動すると回数が戻ります。
 
 別途起動した Core には **Core を停止** と端末で起動するコマンドを表示しますが、Studio は再起動しません。TUI が停止を拒否した場合は、その端末で TUI を終了してください。**再起動待ち** には、このタブで保存した設定のうち、Core が再起動を必要と判定したものだけを表示します。診断ログ `studio.log` と `owner.log` は macOS では `~/Library/Application Support/shellboy-studio`、Windows では `%APPDATA%\shellboy-studio` にあります。各ログは最大 8 MiB で、それより前の部分は `studio.log.1` と `owner.log.1` に残ります。トークンや非公開ログを共有しないでください。
 
@@ -331,7 +339,7 @@ Studio はループバックのまま、別の端末から届くプライベー�
 
 ### アプリ、ガイド、トラブル対応
 
-**アプリ** は `shellboy-app:` 成果物の一覧です。スレッドを選択中はそのスレッドのアプリを表示し、スレッドを選択していない場合は、アーカイブされていない全スレッドのアプリを表示し、取得できる場合は所有スレッド名も表示します。スレッド名がなくても、アプリを開いたり一覧の続きを表示したりできます。**さらにアプリを表示** で Core の新しい順のページを続けて読み込めます。スレッドがフォルダに作り、`shellboy artifact add --uri shellboy-app:./FOLDER` で登録した Web アプリです。同じアプリはスレッドの所有物からも開けます。HTML ファイルを成果物として登録した場合は、アプリ API なしの単一ページとして開きます。スレッドがアプリ用のバックグラウンドサービスを起動している場合があり、それはオーナーの端末上のプログラムとして動くので、使う前にアプリを確認してください。`shellboy-studio guide user` と `shellboy-studio guide agent` で Studio を起動せずに同梱ガイドを読めます。起動時には `$SHELLBOY_DATA_DIR/studio/agent-guide.md` が上書きされます。アプリ API のガイドは `studio` の Docs ソースと `/_shellboy/guide.md` で読めます。更新後に値が表示されないときは、以前の配置を使っている可能性があります。作成したスレッドに「Moving an app made for an earlier layout」に沿った移行を依頼してください。
+**アプリ** は `shellboy-app:` 成果物の一覧です。**すべてのアプリ** を選ぶと、最後に開いた会話にかかわらず、アーカイブされていないスレッドのアプリを表示します。スレッドを明示的に選んだ場合は、そのスレッドのアプリだけを表示します。所有スレッド名は取得できる場合に表示します。スレッド名がなくても、アプリを開いたり一覧の続きを表示したりできます。**さらにアプリを表示** で Core の新しい順のページを続けて読み込めます。スレッドがフォルダに作り、`shellboy artifact add --uri shellboy-app:./FOLDER` で登録した Web アプリです。同じアプリはスレッドの所有物からも開けます。HTML ファイルを成果物として登録した場合は、アプリ API なしの単一ページとして開きます。スレッドがアプリ用のバックグラウンドサービスを起動している場合があり、それはオーナーの端末上のプログラムとして動くので、使う前にアプリを確認してください。`shellboy-studio guide user` と `shellboy-studio guide agent` で Studio を起動せずに同梱ガイドを読めます。起動時には `$SHELLBOY_DATA_DIR/studio/agent-guide.md` が上書きされます。アプリ API のガイドは `studio` の Docs ソースと `/_shellboy/guide.md` で読めます。更新後に値が表示されないときは、以前の配置を使っている可能性があります。作成したスレッドに「Moving an app made for an earlier layout」に沿った移行を依頼してください。
 
 **アプリの仕組み。** アプリは次の1枚の図で表せます。全体はスレッドが所有します。
 
