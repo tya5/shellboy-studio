@@ -16,7 +16,7 @@ Starting with Studio v0.6.1, the macOS and Windows desktop bundles include the p
 
 ### Use bundled Shellboy in Zed
 
-The desktop bundles with Shellboy Services v0.3.0 include `shellboy-acp` for Zed and `shellboy-editor` for editor commands. Open Studio first so the intended Core owner is running. In Zed's `settings.json`, merge the `Shellboy` entry into `agent_servers`. Set `command` to the bundled ACP executable and pass the bundled Core executable immediately after `--shellboy`.
+The desktop bundles include `shellboy-acp` for Zed and `shellboy-editor` for editor commands. Open Studio first so the intended Core owner is running. In Zed's `settings.json`, merge the `Shellboy` entry into `agent_servers`. Set `command` to the bundled ACP executable and pass the bundled Core executable immediately after `--shellboy`.
 
 Use one JSON string per argument, even for paths containing spaces. Replace the paths in the examples with your actual app location and the Core data directory selected by Studio. Do not add shell quotes inside the JSON strings.
 
@@ -239,7 +239,7 @@ Studio v0.6.1 から、macOS と Windows のデスクトップ版には、バー
 
 ### 同梱の Shellboy を Zed で使う
 
-Shellboy Services v0.3.0 を含むデスクトップ版には、Zed 用の `shellboy-acp` とエディター操作用の `shellboy-editor` が同梱されています。先に Studio を開き、利用する Core オーナーを起動してください。Zed の `settings.json` で、[上の macOS・Windows の設定例](#use-bundled-shellboy-in-zed)の `Shellboy` を既存の `agent_servers` に追加します。
+デスクトップ版には、Zed 用の `shellboy-acp` とエディター操作用の `shellboy-editor` が同梱されています。先に Studio を開き、利用する Core オーナーを起動してください。Zed の `settings.json` で、[上の macOS・Windows の設定例](#use-bundled-shellboy-in-zed)の `Shellboy` を既存の `agent_servers` に追加します。
 
 macOS の `command` には `Shellboy Studio.app/Contents/Resources/bin/shellboy-acp` の絶対パスを指定します。Windows では、デスクトップ ZIP の展開先にある `Shellboy Studio.exe` と同じフォルダの `shellboy-acp.exe` を指定します。`args` では `--shellboy` の直後に同じフォルダの `shellboy`（Windows は `shellboy.exe`）の絶対パスを、`--data-dir` の直後に Studio が使っている Core のデータディレクトリを指定します。空白を含むパスも 1 つの JSON 文字列にし、文字列の中にシェル用の引用符を追加しないでください。
 
