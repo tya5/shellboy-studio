@@ -152,7 +152,8 @@ describe("Open Thread facts (#103)", () => {
   it("puts the saved reason, Stop and model change above the composer when Retry is unavailable", async () => {
     const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "broken", configure(db) {
       db.details.broken!.recovery_reason = JSON.stringify({ code: "unsupported_item", message: "No request sent" });
-      db.work.broken = [{ kind: "run", thread_id: "broken", id: "run-2", state: "stopping" }];
+      db.threads.broken = summary("broken", { ...db.threads.broken, activity: "stopping" });
+      db.work.broken = []; // The accepted Thread activity must win even without a stopping Work row.
     } });
     try {
       const el = draw(model);
@@ -164,14 +165,40 @@ describe("Open Thread facts (#103)", () => {
       expect(retryButtons(el)).toHaveLength(0);
       const action = (label: string) => [...notice.querySelectorAll("button")].find(button => button.textContent?.trim() === label)!;
       await act(async () => { action(model.t.value("recovery.changeModel")).click(); await settle(t, db); });
-      expect(model.modelPicker.value).toMatchObject({ open: true, thread: "broken" });
-      act(() => model.closeModelPicker());
+      const picker = [...el.querySelectorAll('[role="dialog"]')].find(dialog => dialog.getAttribute("aria-label") === model.t.value("model.change"));
+      expect(picker?.textContent).toContain(model.t.value("model.note"));
+      act(() => { picker!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+      expect(el.contains(picker!)).toBe(false);
       await act(async () => { action(model.t.value("action.stop")).click(); await settle(t, db); });
       expect(t.calls("run.stop")).toHaveLength(0);
       const confirm = [...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')]
         .find(button => button.textContent?.trim() === model.t.value("action.stopEverything"))!;
       await act(async () => { confirm.click(); await settle(t, db); });
       expect(t.calls("run.stop").map(call => call.args)).toEqual([{ run_id: "run-2" }]);
+    } finally { model.dispose(); model.data.stop(); }
+  });
+
+  it("does not reopen an old recovery Stop confirmation when the same Run returns", async () => {
+    const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "broken" });
+    try {
+      const el = draw(model);
+      await act(async () => { await settle(t, db); });
+      const stop = () => [...el.querySelectorAll<HTMLButtonElement>(".dock button")]
+        .find(button => button.textContent?.trim() === model.t.value("action.stop"));
+      const confirmation = () => document.querySelector('[role="alertdialog"]');
+      act(() => stop()!.click());
+      expect(confirmation()).not.toBeNull();
+      const reason = db.threads.broken!;
+      db.threads.broken = summary("broken", { ...reason, state: "running", activity: "tools" });
+      await act(async () => { t.push({ t: "changed", thread_ids: ["broken"], list: false, config_changed: false }); await settle(t, db); });
+      expect(confirmation()).toBeNull();
+      db.threads.broken = reason;
+      await act(async () => { t.push({ t: "changed", thread_ids: ["broken"], list: false, config_changed: false }); await settle(t, db); });
+      expect(stop()?.disabled).toBe(false);
+      expect(confirmation()).toBeNull();
+      expect(t.calls("run.stop")).toHaveLength(0);
+      act(() => stop()!.click());
+      expect(confirmation()).not.toBeNull();
     } finally { model.dispose(); model.data.stop(); }
   });
 

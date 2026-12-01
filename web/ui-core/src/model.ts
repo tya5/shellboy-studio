@@ -278,7 +278,7 @@ export class AppModel {
   readonly selectedRow: ReadonlySignal<ThreadRow | undefined>;
   readonly conversation: ReadonlySignal<ConversationRow[]>;
   readonly context: ReadonlySignal<ContextFacts | undefined>;
-  readonly recovery: ReadonlySignal<(RecoveryFacts & { runId?: string; canChangeModel: boolean; stopping: boolean }) | undefined>;
+  readonly recovery: ReadonlySignal<(RecoveryFacts & { runId?: string; canChangeModel: boolean; activity?: string; canRetry: boolean }) | undefined>;
   readonly canStop: ReadonlySignal<boolean>;
   readonly canRetry: ReadonlySignal<boolean>;
   readonly work: ReadonlySignal<WorkRegions>;
@@ -553,12 +553,12 @@ export class AppModel {
       const details = this.details.value;
       const current = details && details.thread_id === row?.thread_id ? details : undefined;
       const runId = current?.run_id;
-      const stopping = !!runId && !!this.handle.value?.work.value.value?.items.some(item =>
-        item.kind === "run" && item.id === runId && item.thread_id === row?.thread_id && item.state === "stopping");
-      return { message: undefined, hint: undefined, ...recoveryFacts(current), runId, canChangeModel: !!current, stopping };
+      const activity = row?.activity;
+      return { message: undefined, hint: undefined, ...recoveryFacts(current), runId,
+        canChangeModel: !!current, activity, canRetry: !!runId && isThreadRecovery(activity) };
     });
     this.canStop = computed(() => this.details.value?.run_id !== undefined);
-    this.canRetry = computed(() => !!this.recovery.value?.runId && !this.recovery.value.stopping);
+    this.canRetry = computed(() => this.recovery.value?.canRetry ?? false);
     this.selectedStep = computed(() => {
       const id = this.selectedStepId.value;
       if (!id) return undefined;
