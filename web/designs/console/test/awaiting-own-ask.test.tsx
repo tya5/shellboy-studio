@@ -111,7 +111,7 @@ describe('Core protocol 43 awaiting_own_ask reply state', () => {
       await settle(r.t, r.db);
     });
     const relation = (id: string) => [...r.host.querySelectorAll('.msg')]
-      .find(row => row.querySelector('.message-markdown')?.textContent === id)
+      .find(row => row.querySelector('.message-markdown')?.textContent?.replace(/\s+/g, ' ').trim() === id)
       ?.querySelector('[data-message-relation="request"]');
     const held: { callId: number; messageId: string }[] = [];
     const onCall = r.t.onCall;
@@ -137,7 +137,7 @@ describe('Core protocol 43 awaiting_own_ask reply state', () => {
         await act(async () => { r.t.ok(read.callId, r.db.messages[read.messageId]); await settle(r.t, r.db); });
         expect(held.length).toBeLessThanOrEqual(1);
       }
-      expect(relation(other)?.querySelector('summary')?.textContent, JSON.stringify([...r.host.querySelectorAll('.msg')].map(row => ({text: row.textContent, body: row.querySelector('.message-markdown')?.textContent})))).toBe(r.model.t.value('convo.viewReply'));
+      expect(relation(other)?.querySelector('summary')?.textContent).toBe(r.model.t.value('convo.viewReply'));
       expect(relation(first)?.textContent).toContain(r.model.t.value('convo.relation.pending'));
       expect(relation(first)?.querySelector('summary')).toBeNull();
     } finally {
