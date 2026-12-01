@@ -22,9 +22,10 @@ const panelTabsFixture = params.get('view') === 'panel-tabs';
 const sectionGeometryFixture = params.get('view') === 'section-geometry';
 const fixtureOptions = panelReview ? { capabilities: ['history.window', 'attachment.list.page', 'artifact.list.page', 'thread.settings'] } : analyticsDrilldownFixture ? { route: 'analytics' as const, section: 'overview' as const, lang: fixtureLang } : simpleComposerFixture ? { route: 'conversation' as const, threadId: 'lead' } : sectionGeometryFixture ? { route: 'inbox' as const, capabilities: ['history.window', 'thread.tags', 'thread.cwds'] } : footerFixture ? { route: 'conversation' as const, threadId: 'lead', ...(params.get('panel') === 'all-tabs' ? { capabilities: ['attachment.list.page'] } : {}) } : ownSendFixture ? { route: 'conversation' as const, threadId: 'lead', capabilities: ['history.window'] } : panelTabsFixture ? { route: 'conversation' as const, threadId: 'lead', lang: fixtureLang } : params.get('view') === 'memory' ? { route: 'analytics' as const, section: 'memory' as const, lang: fixtureLang } : (params.get('view') === 'sidebar') ? { lang: fixtureLang, ...(params.get('state') === 'running' ? { realPending: true } : {}), capabilities: ['thread.tags', 'thread.cwds', 'thread.reparent', 'history.window'] } : {};
 if (params.get('view') === 'memory') document.documentElement.dataset.memoryFixture = fixtureLang;
+const threadBarRanking = params.get('view') === 'thread-bar-ranking';
 const analyticsPeriodReview = params.get("view") === "analytics-period-review";
 const initialRoute = parseRoute(location.hash);
-const { model, t, db } = await fixtureModel({ ...fixtureOptions, ...(analyticsPeriodReview ? { lang: fixtureLang, nowMs: () => ANALYTICS_NOW, section: initialRoute.view === "analytics" ? initialRoute.section : undefined } : {}), ...(params.get('view') === 'recipient-wiring' ? { lang: fixtureLang, realPending: true } : {}), ...(holdAnalyticsPage ? { settle: false } : {}), ...(['analytics-24h','work-count-review','request-tabs-review'].includes(params.get('view') ?? '') ? { lang: fixtureLang } : {}), route: initialRoute.view, ...(initialRoute.view === 'conversation' && initialRoute.threadId ? { threadId: initialRoute.threadId } : {}), configure(db) {
+const { model, t, db } = await fixtureModel({ ...fixtureOptions, ...(threadBarRanking ? { section: 'threads' as const } : {}), ...(analyticsPeriodReview ? { lang: fixtureLang, nowMs: () => ANALYTICS_NOW, section: initialRoute.view === "analytics" ? initialRoute.section : undefined } : {}), ...(params.get('view') === 'recipient-wiring' ? { lang: fixtureLang, realPending: true } : {}), ...(holdAnalyticsPage ? { settle: false } : {}), ...(['analytics-24h','work-count-review','request-tabs-review'].includes(params.get('view') ?? '') ? { lang: fixtureLang } : {}), route: initialRoute.view, ...(initialRoute.view === 'conversation' && initialRoute.threadId ? { threadId: initialRoute.threadId } : {}), configure(db) {
   if (params.get('view') === 'message-copy') { db.history.lead = copyNodes; db.work.lead = []; }
   if (params.get('view') === 'recipient-wiring') {
     db.threads.child = summary('child', {title:'Check app loading'});
@@ -47,6 +48,20 @@ const { model, t, db } = await fixtureModel({ ...fixtureOptions, ...(analyticsPe
     const title = 'Long app title that must fit beside the Reload button even on a very narrow screen';
     db.answer = call => call.command === 'apps.list' ? { ok: true, result: { apps: [{ name: 'board', title, thread: 'lead' }] } }
       : call.command === 'apps.open' ? { ok: true, result: { name: 'board', title, url: "data:text/html," + encodeURIComponent(`<style>body{margin:0}</style><button onclick="this.textContent='Tapped';parent.postMessage('fixture-app-tapped','*')">Tap page edge</button><script>parent.postMessage('fixture-app-ready','*')</script>`), thread: 'lead' } } : answer(call);
+  }
+  if (threadBarRanking) {
+    const entries = [
+      ['lead', 'Short', 120000],
+      ['long', 'An exceptionally long Thread title that must stay available without pushing the bar or numbers out of alignment', 30000],
+      ['medium', 'Another ranked Thread', 12000],
+    ] as const;
+    db.threads = Object.fromEntries(entries.map(([id, title]) => [id, summary(id, { title })]));
+    for (const [id] of entries) db.details[id] = details(id);
+    const answer = db.answer.bind(db);
+    db.answer = call => call.command === 'usage.get' && (call.args as { group_by?: string }).group_by === 'thread'
+      ? { ok: true, result: { ...usagePage(entries.map(([id, , input]) => usageItem(id, { input, cached: 0, output: 0 }))), group_by: 'thread' } }
+      : answer(call);
+    return;
   }
   if (analyticsDrilldownFixture) {
     const answer = db.answer.bind(db);
