@@ -14,6 +14,42 @@ The desktop app opens your default browser and signs in locally. It attaches to 
 
 Starting with Studio v0.6.1, the macOS and Windows desktop bundles include the pinned Shellboy Services tools and recipes. On macOS, look inside `Shellboy Studio.app/Contents/Resources`: the tools are in `bin/` and the recipes in `recipes/`. On Windows, the tools sit next to `shellboy.exe`, and the recipes are in `recipes/` in the extracted folder. The tools are on the PATH of Core that Studio starts, not on the system PATH or the PATH of an already running Core. Ask a Thread to search the `recipes` Docs source, or run `shellboy docs search --source recipes --query team`. Studio does not configure or start these services.
 
+### Use bundled Shellboy in Zed
+
+The desktop bundles with Shellboy Services v0.3.0 include `shellboy-acp` for Zed and `shellboy-editor` for editor commands. Open Studio first so the intended Core owner is running. In Zed's `settings.json`, merge the `Shellboy` entry into `agent_servers`. Set `command` to the bundled ACP executable and pass the bundled Core executable immediately after `--shellboy`.
+
+Use one JSON string per argument, even for paths containing spaces. Replace the paths in the examples with your actual app location and the Core data directory selected by Studio. Do not add shell quotes inside the JSON strings.
+
+**macOS example** (app in `/Applications`):
+
+```json
+{
+  "agent_servers": {
+    "Shellboy": {
+      "type": "custom",
+      "command": "/Applications/Shellboy Studio.app/Contents/Resources/bin/shellboy-acp",
+      "args": ["--shellboy", "/Applications/Shellboy Studio.app/Contents/Resources/bin/shellboy", "--data-dir", "/Users/example/Shellboy Data"]
+    }
+  }
+}
+```
+
+**Windows example** (desktop ZIP extracted to `C:\Apps\Shellboy Studio`):
+
+```json
+{
+  "agent_servers": {
+    "Shellboy": {
+      "type": "custom",
+      "command": "C:\\Apps\\Shellboy Studio\\shellboy-acp.exe",
+      "args": ["--shellboy", "C:\\Apps\\Shellboy Studio\\shellboy.exe", "--data-dir", "C:\\Users\\example\\AppData\\Local\\shellboy\\data"]
+    }
+  }
+}
+```
+
+In a local Zed project, choose **Shellboy** as the external agent. Studio does not edit Zed settings. Studio prepends its bundled executable directory to `PATH` when it starts Core, so shell commands in Threads on that Core can find `shellboy-editor` and `shellboy-mcp` by name. For a separately started Core, put that directory on the owner's `PATH` before starting it, or use the tools' absolute paths from the Thread.
+
 ### Windows on a company PC
 
 **Downloaded ZIP.** Verify the download and extract it in full. Mark of the Web may carry through to the unsigned executables. Only unblock a verified ZIP if your organization explicitly permits it or IT directs you to; ask IT about a block on any bundled executable. Do not disable Defender or bypass your organization's SmartScreen or application-control policy.
@@ -200,6 +236,14 @@ If Studio cannot reach Core, check that Core is running under the same OS accoun
 デスクトップ版は既定のブラウザを開き、ローカルで認証します。指定のデータディレクトリに稼働中のオーナーがいれば接続し、いなければ同梱の Core を起動します。Core の設定とデータの場所は `--config PATH` と `--data-dir PATH` で指定でき、相対パスの基準は起動フォルダです。同じデータに対して別のオーナーを起動しないでください。アプリをもう一度開くと既存の Studio が開きます。別のデータディレクトリを使う場合は、先に既存の Studio を終了してください。
 
 Studio v0.6.1 から、macOS と Windows のデスクトップ版には、バージョンを固定した Shellboy Services のツールとレシピが同梱されています。macOS では `Shellboy Studio.app/Contents/Resources` 内の `bin/` にツール、`recipes/` にレシピがあります。Windows では展開したフォルダの `shellboy.exe` と同じ場所にツールがあり、`recipes/` にレシピがあります。ツールは Studio が起動した Core の PATH で使えます。システムや、すでに稼働中の Core の PATH は変わりません。レシピを探すには、スレッドに Docs の `recipes` ソースを検索するよう頼むか、`shellboy docs search --source recipes --query team` を実行します。Studio はこれらのサービスの設定や起動を行いません。
+
+### 同梱の Shellboy を Zed で使う
+
+Shellboy Services v0.3.0 を含むデスクトップ版には、Zed 用の `shellboy-acp` とエディター操作用の `shellboy-editor` が同梱されています。先に Studio を開き、利用する Core オーナーを起動してください。Zed の `settings.json` で、[上の macOS・Windows の設定例](#use-bundled-shellboy-in-zed)の `Shellboy` を既存の `agent_servers` に追加します。
+
+macOS の `command` には `Shellboy Studio.app/Contents/Resources/bin/shellboy-acp` の絶対パスを指定します。Windows では、デスクトップ ZIP の展開先にある `Shellboy Studio.exe` と同じフォルダの `shellboy-acp.exe` を指定します。`args` では `--shellboy` の直後に同じフォルダの `shellboy`（Windows は `shellboy.exe`）の絶対パスを、`--data-dir` の直後に Studio が使っている Core のデータディレクトリを指定します。空白を含むパスも 1 つの JSON 文字列にし、文字列の中にシェル用の引用符を追加しないでください。
+
+Zed でローカルプロジェクトを開き、外部エージェントとして **Shellboy** を選びます。Studio は Zed の設定を変更しません。Studio が Core を起動するときに同梱の実行ファイルのフォルダを `PATH` の先頭に加えるため、その Core 上の Thread のシェルコマンドでは `shellboy-editor` と `shellboy-mcp` を名前で呼び出せます。別に起動する Core では、起動前にそのフォルダをオーナーの `PATH` に追加するか、Thread からツールの絶対パスを指定してください。
 
 ### 会社の Windows PC で使う
 
