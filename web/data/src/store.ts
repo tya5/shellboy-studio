@@ -9,7 +9,7 @@ import { batch, computed, effect, signal, untracked, type ReadonlySignal, type S
 import type { OpError, Outcome } from "./errors";
 import { Link, type ConnectionState, type LinkEvent } from "./link";
 import { microtaskSchedule, type Preview, type PreviewDiscardReason, type Schedule } from "./live";
-import { Cancel, ownerReadKey, Operations } from "./operations";
+import { Cancel, ownerReadKey, Operations, THREAD_WORK_STATES } from "./operations";
 import { isActiveThreadActivity } from "./activity";
 
 import type {
@@ -172,6 +172,13 @@ class WorkLabelObservation {
   }
 }
 
+type WorkObservation = { instance: string; order: number; page: Page<WorkItem> };
+type CoreWorkCut = { instance: string; order: number; pages: readonly Page<WorkItem>[] };
+
+export const coreWorkKey = (row: WorkItem) => `${row.kind}:${row.id}`;
+const isCoreWork = (row: WorkItem) => row.kind === "run" || row.kind === "shell";
+const threadWorkStates = new Set<string>(THREAD_WORK_STATES);
+
 class ThreadEntry {
   readonly retained: RetainedMap<string, true>;
   refs = 0;
@@ -194,6 +201,7 @@ class ThreadEntry {
     service: signal<Resource<ReadonlyMap<string, ShellDefinition>>>({ value: undefined, loading: false, stale: true, error: undefined }),
   };
   workGen = 0;
+  workObservation?: WorkObservation;
   /** Unsaved model text; its signal is the handle's `preview`. */
   live: Handoff;
   historyTick = signal(0);
@@ -252,13 +260,122 @@ export class ShellboyData {
   readonly managedInstance = computed(() => this.launcher.value?.instance_id ?? null);
   readonly startupStage = signal<StartupStage | null>(null);
   readonly coreManagement = signal(false);
-  readonly coreStatusHint = signal(0);
   private coreStatusRefs = 0;
+  private coreWorkScope?: { instance: string; cancel: Cancel };
+  private workOrder = 0;
+  private readonly coreWorkCut = signal<CoreWorkCut>();
+  private readonly coreWorkError = signal<string>();
+  // Overlap is bounded by the accepted owner cut, and never adds coverage.
+  private readonly coreWorkOverlap = signal<ReadonlyMap<string, WorkItem | null>>(new Map());
+  readonly coreWork = computed(() => {
+    const cut = this.coreWorkCut.value;
+    const error = this.coreWorkError.value;
+    if (!cut) return { error };
+    const overlap = this.coreWorkOverlap.value;
+    const rows: WorkItem[] = [];
+    const seen = new Set<string>();
+    for (const page of cut.pages) for (const row of page.items) {
+      if (!isCoreWork(row)) continue;
+      const key = coreWorkKey(row);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const latest = overlap.has(key) ? overlap.get(key) : row;
+      if (latest) rows.push(latest);
+    }
+    return { error, snapshot: { instance: cut.instance, rows, complete: !cut.pages.at(-1)?.next_cursor } };
+  });
+
+  private stopCoreWorkWatch?: () => void;
   watchCoreStatus(): Handle {
-    this.coreStatusRefs++;
-    this.scheduleWatch();
+    if (++this.coreStatusRefs === 1) {
+      const instance = computed(() => {
+        const owner = this.ownerSig.value;
+        return this.coreManagement.value && owner.state === "connected" ? owner.info.instance_id : undefined;
+      });
+      this.stopCoreWorkWatch = effect(() => {
+        const id = instance.value;
+        untracked(() => {
+          this.retireCoreWork();
+          if (id) {
+            this.coreWorkScope = { instance: id, cancel: new Cancel() };
+            this.refreshCoreWork();
+          }
+          this.scheduleWatch();
+        });
+      });
+    }
     let closed = false;
-    return { close: () => { if (!closed) { closed = true; this.coreStatusRefs--; this.scheduleWatch(); } } };
+    return { close: () => {
+      if (closed) return;
+      closed = true;
+      if (--this.coreStatusRefs === 0) {
+        this.stopCoreWorkWatch?.();
+        this.stopCoreWorkWatch = undefined;
+        this.retireCoreWork();
+        this.scheduleWatch();
+      }
+    } };
+  }
+
+  refreshCoreWork(): void {
+    if (this.coreWorkScope) void this.refresher.requestFresh("core-work");
+  }
+
+  private retireCoreWork(): void {
+    this.coreWorkScope?.cancel.cancel();
+    this.coreWorkScope = undefined;
+    batch(() => {
+      this.coreWorkCut.value = undefined;
+      this.coreWorkError.value = undefined;
+      this.coreWorkOverlap.value = new Map();
+    });
+  }
+
+  private applyCoreWorkOverlap(cut: CoreWorkCut, overlap: Map<string, WorkItem | null>, threadId: string, observation: WorkObservation): void {
+    if (observation.instance !== cut.instance || observation.order <= cut.order) return;
+    const byKey = new Map(observation.page.items.filter(isCoreWork).map(row => [coreWorkKey(row), row]));
+    for (const page of cut.pages) for (const row of page.items) {
+      if (row.thread_id !== threadId || !isCoreWork(row)) continue;
+      const key = coreWorkKey(row);
+      const latest = byKey.get(key);
+      // Missing IDs are evidence only in an exhausted Thread page with the same state scope.
+      if (latest) overlap.set(key, { ...latest, thread_title: latest.thread_title ?? row.thread_title });
+      else if (!observation.page.next_cursor && threadWorkStates.has(row.state)) overlap.set(key, null);
+    }
+  }
+
+  private async readCoreWork(onSent: () => void): Promise<void> {
+    const scope = this.coreWorkScope;
+    const owner = this.ownerSig.peek();
+    if (!scope || owner.state !== "connected" || owner.info.instance_id !== scope.instance || !this.canRead()) return;
+    const valid = () => this.coreWorkScope === scope && !scope.cancel.cancelled && this.canRead();
+    const order = ++this.workOrder;
+    const pages: Page<WorkItem>[] = [];
+    const cursors = new Set<string>();
+    let cursor: string | undefined;
+    onSent();
+    for (let index = 0; index < 4; index++) {
+      const out = await this.operations.coreStatus(scope.instance, cursor, { cancel: scope.cancel });
+      if (!valid()) return;
+      if (!out.ok) {
+        this.coreWorkError.value = out.error.message;
+        return;
+      }
+      pages.push(out.value);
+      cursor = out.value.next_cursor;
+      if (!cursor || cursors.has(cursor)) break;
+      cursors.add(cursor);
+    }
+    const cut = { instance: scope.instance, order, pages };
+    const overlap = new Map<string, WorkItem | null>();
+    for (const entry of this.entries.values()) {
+      if (entry.workObservation) this.applyCoreWorkOverlap(cut, overlap, entry.id, entry.workObservation);
+    }
+    batch(() => {
+      this.coreWorkCut.value = cut;
+      this.coreWorkOverlap.value = overlap;
+      this.coreWorkError.value = undefined;
+    });
   }
   private readonly desktopDiagnosticSig = signal<string | null>(null);
   readonly desktopDiagnostic: ReadonlySignal<string | null> = this.desktopDiagnosticSig;
@@ -776,7 +893,7 @@ export class ShellboyData {
         break;
       case "resync":
         this.listCacheWatch?.();
-        this.coreStatusHint.value++;
+        this.refreshCoreWork();
         this.invalidateDeletePreviews();
         this.configChanged.value++;
         this.discardAllPreviews("resync");
@@ -788,7 +905,7 @@ export class ShellboyData {
         if (f.list || f.thread_ids.length) {
           const hadWalk = this.activeWalk !== undefined;
           this.activeWalk = undefined;
-          this.coreStatusHint.value++;
+          this.refreshCoreWork();
           if (this.listRefs > 0 && (hadWalk || this.activePartialSig.peek())) void this.refresher.requestFresh("active");
         }
         if (f.thread_ids.length) this.deletionHint.value = { ids: f.thread_ids };
@@ -932,7 +1049,7 @@ export class ShellboyData {
 
   private flushWatch(): void {
     const watched = [...new Set([...this.entries.values()].filter((e) => !e.paused).map((e) => e.id).concat([...this.hintWatchers.keys()]))];
-    const list = this.listRefs > 0 || this.coreStatusRefs > 0 || this.listCacheWatch !== undefined;
+    const list = this.listRefs > 0 || this.coreWorkScope !== undefined || this.listCacheWatch !== undefined;
     const key = JSON.stringify([watched, list]);
     if (key === this.watchKey) return;
     this.watchKey = key;
@@ -965,6 +1082,7 @@ export class ShellboyData {
   }
 
   private async readKey(key: string, onSent: () => void): Promise<void> {
+    if (key === "core-work") return this.readCoreWork(onSent);
     if (key === "inbox-rows") return this.readInboxRows();
     if (key === "open-rows") return this.refreshActiveRows([...this.entries.keys()], this.readQualificationEpoch);
     if (key === "pinned") return this.readPinned(onSent);
@@ -1313,6 +1431,7 @@ export class ShellboyData {
     const valid = () => generation === entry.workGen && owner === this.ownerSig.peek() && !entry.closed && !entry.paused && entry.workRefs > 0 && entry.cancel === cancel && !cancel.cancelled && epoch === entry.live.epoch && this.canRead();
     entry.work.value = { ...entry.work.value, loading: true };
     if (!valid()) return;
+    const order = ++this.workOrder;
     const lease = new ReadLease();
     const detachStatus = cancel.add(() => lease.close());
     let accepted = false;
@@ -1334,6 +1453,16 @@ export class ShellboyData {
         this.retireWorkLabels(entry);
         entry.work.value = { value: out.value, loading: false, stale: false, error: undefined };
         entry.workLabel.value = observation;
+        if (owner.state === "connected" && owner.info.instance_id) {
+          const fact = { instance: owner.info.instance_id, order, page: out.value };
+          entry.workObservation = fact;
+          const cut = this.coreWorkCut.peek();
+          if (cut && fact.instance === cut.instance && fact.order > cut.order) {
+            const overlap = new Map(this.coreWorkOverlap.peek());
+            this.applyCoreWorkOverlap(cut, overlap, entry.id, fact);
+            this.coreWorkOverlap.value = overlap;
+          }
+        }
       });
       accepted = true;
       if (observation) {

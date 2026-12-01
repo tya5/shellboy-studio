@@ -379,9 +379,9 @@ describe("resync, restart and loss", () => {
     const displayed = new ReadLease(true);
     const refresh = new ReadLease(true);
     const read = (lease: ReadLease) => data.operations.messageRecipients(undefined, { retain: { scope: LIST_READ_SCOPE, lease } });
-    const before = data.coreStatusHint.peek();
+    const before = data.configChanged.peek();
     let reread: ReturnType<typeof read> | undefined;
-    const stop = effect(() => { if (data.coreStatusHint.value !== before) reread = read(refresh); });
+    const stop = effect(() => { if (data.configChanged.value !== before) reread = read(refresh); });
     try {
       db.replies = [pendingReply("request", "lead", { kind: "name", name: "mika" }, "Review this")];
       const first = read(displayed);
