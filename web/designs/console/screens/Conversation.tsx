@@ -19,6 +19,7 @@ import { speakerOf, speakerDisplay as projectSpeakerDisplay, type Speaker } from
 import { CANONICAL_CASES, scopeIssuedWorkFacts, type CanonicalCase, projectHistoryWindowItems, projectSavedItems, withPresentationContainers, normalizeLiveWorkFacts, projectOwnedHandoffFacts, workDisplayMetadata, type NormalizedSavedItem } from "../../../ui-core/src/conversation-items";
 import type { HistoryItem, AttemptOutputLimit } from "../../../data/src/protocol";
 import { Markdown } from "../system/components/Message";
+import type { RecoveryRunTarget } from "../../../ui-core/src/model";
 import type { WindowAcceptedSnapshot } from "../../../ui-core/src/window";
 import { projectionFromDisplayPlan, type ConversationDisplayPlan } from "../../../ui-core/src/conversation-display-plan";
 import { createContext, type ComponentChildren } from "preact";
@@ -427,21 +428,21 @@ export function ConversationStatus({ model }: { model: AppModel }) {
 
 type RunStopTarget = { runId: string; opener: HTMLElement };
 
-function RunStopConfirmation({ model, target, close }: { model: AppModel; target: RunStopTarget; close: () => void }) {
+function RunStopConfirmation({ model, target, close, confirm }: { model: AppModel; target: RunStopTarget; close: () => void; confirm: (runId: string) => void }) {
   const t = model.t.value;
   const description = useId();
   return <WorkSheet open role="alertdialog" dismissOnOutside={false} focusCloseOnOpen
-    footerActions={<Button variant="stop-confirm" onClick={() => { close(); void model.stopRun(target.runId); }}>{t("action.stopEverything")}</Button>}
+    footerActions={<Button variant="stop-confirm" onClick={() => { close(); confirm(target.runId); }}>{t("action.stopEverything")}</Button>}
     title={t("action.stopEverything")} closeLabel={t("thread.deleteCancel")} describedBy={description} onClose={close} getReturnFocusTarget={() => target.opener}>
     <p id={description}>{t("action.stopEverythingDescription")}</p>
   </WorkSheet>;
 }
 
-function RecoveryStop({ model, runId }: { model: AppModel; runId: string }) {
+function RecoveryStop({ model, action }: { model: AppModel; action: RecoveryRunTarget }) {
   const [target, setTarget] = useState<RunStopTarget>();
   return <>
-    <Button variant="stop" onClick={event => setTarget({ runId, opener: event.currentTarget })}>{model.t.value("action.stop")}</Button>
-    {target ? <RunStopConfirmation model={model} target={target} close={() => setTarget(undefined)} /> : null}
+    <Button variant="stop" onClick={event => setTarget({ runId: action.runId, opener: event.currentTarget })}>{model.t.value("action.stop")}</Button>
+    {target ? <RunStopConfirmation model={model} target={target} close={() => setTarget(undefined)} confirm={() => void model.stopRecovery(action)} /> : null}
   </>;
 }
 
@@ -450,24 +451,17 @@ function RecoveryNotice({ model }: { model: AppModel }) {
   const t = model.t.value;
   const note = useId();
   if (!recovery) return null;
-  const connected = model.connection.value === "connected";
-  const retry = model.canRetry.value;
-  const runId = recovery.runId;
-  const owner = model.data.owner.value;
-  const ownerId = owner.state === "connected" ? owner.info.instance_id : undefined;
-  return <>
-    <Notice tone="wait" title={t("status.recovery")} actions={<>
-      {retry ? <Button disabled={!connected} aria-describedby={note} onClick={() => void model.retry()}>{t("action.retry")}</Button> : null}
-      {runId && connected && ownerId !== undefined ? <RecoveryStop key={JSON.stringify([ownerId, runId])} model={model} runId={runId} />
-        : runId ? <Button variant="stop" disabled>{t("action.stop")}</Button> : null}
-      {recovery.canChangeModel ? <Button variant="ghost" disabled={!connected} onClick={() => model.openModelPicker()}>{t("recovery.changeModel")}</Button> : null}
-      {recovery.configuration ? <ConnectionRecovery model={model} /> : null}
-    </>}>
-      <OwnerDiagnostic t={t} {...recovery} />
-      {retry ? <div id={note} data-retry-note>{t("recovery.body")}</div> : <div>{t(recovery.activity === "stopping" ? "recovery.retryStopping" : !recovery.canChangeModel ? "recovery.retryChecking" : !runId ? "action.retryNoRun" : "recovery.retryNotReady")}</div>}
-      <div>{t("recovery.continue")}</div>
-    </Notice>
-  </>;
+  const { retry, stop, changeModel } = recovery;
+  return <Notice tone="wait" title={t("status.recovery")} actions={<>
+    {"target" in retry ? <Button aria-describedby={note} onClick={() => void model.retryRecovery(retry.target)}>{t("action.retry")}</Button> : null}
+    {stop ? <RecoveryStop key={JSON.stringify([stop.ownerId, stop.runId])} model={model} action={stop} /> : null}
+    {changeModel ? <Button variant="ghost" onClick={() => model.changeRecoveryModel(changeModel)}>{t("recovery.changeModel")}</Button> : null}
+    {recovery.configuration ? <ConnectionRecovery model={model} /> : null}
+  </>}>
+    <OwnerDiagnostic t={t} {...recovery} />
+    {"reason" in retry ? <div>{t(retry.reason)}</div> : <div id={note} data-retry-note>{t("recovery.body")}</div>}
+    <div>{t("recovery.continue")}</div>
+  </Notice>;
 }
 
 type OutputProps = { model: AppModel; id: string; command: string; complete: boolean; boxed?: boolean };
@@ -827,7 +821,7 @@ function PanelActivity({ model, visible }: { model: AppModel; visible: boolean }
         </ListRow></SectionRow>;
       })}</PanelSection>;
     })}
-    {runStopConfirm ? <RunStopConfirmation model={model} target={runStopConfirm} close={() => setRunStopConfirm(undefined)} /> : null}
+    {runStopConfirm ? <RunStopConfirmation model={model} target={runStopConfirm} close={() => setRunStopConfirm(undefined)} confirm={id => void model.stopRun(id)} /> : null}
   </div>;
 }
 

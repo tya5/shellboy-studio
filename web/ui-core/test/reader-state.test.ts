@@ -54,11 +54,11 @@ describe("the reader keeps Stop, recovery, marks and steps working", () => {
   it("recovery and retry show for a Thread in recovery after scrolling away", async () => {
     const { model, goTo, w } = await open("broken");
     expect(model.recovery.value).toBeDefined();
-    expect(model.canRetry.value).toBe(true);
+    expect(model.recovery.value?.retry).toMatchObject({ target: { runId: "run-2" } });
     await goTo(150, true);
     expect(w.renderRange()!.last).toBeLessThan(300); // the end is out of view
     expect(model.recovery.value?.message).toContain("connection interrupted");
-    expect(model.canRetry.value).toBe(true);
+    expect(model.recovery.value?.retry).toMatchObject({ target: { runId: "run-2" } });
   });
 
   it("branch marks follow the windows in view", async () => {
