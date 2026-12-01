@@ -1,4 +1,4 @@
-import { LIST_READ_SCOPE, ReadCache, ReadLease, type ReadRef } from "./read-cache";
+import { LIST_READ_SCOPE, ReadCache, ReadLease } from "./read-cache";
 import { RetainedBudget, RetainedMap, retainedStringBytes, type RetainedReservation } from "./retained-budget";
 import type { DefinitionKind, ShellDefinition } from "./schedules";
 import type { HistoryWindowInput } from './history-input';
@@ -172,7 +172,7 @@ class WorkLabelObservation {
   }
 }
 
-type CoreWorkCut = { instance: string; pages: readonly ReadRef<Page<WorkItem>>[]; lease: ReadLease };
+type CoreWorkCut = { pages: readonly Page<WorkItem>[] };
 
 export const coreWorkKey = (row: WorkItem) => `${row.kind}:${row.id}`;
 const isCoreWork = (row: WorkItem) => row.kind === "run" || row.kind === "shell";
@@ -259,20 +259,22 @@ export class ShellboyData {
   readonly coreManagement = signal(false);
   private coreStatusRefs = 0;
   private coreWorkScope?: { instance: string; cancel: Cancel };
-  private readonly coreWorkCut = signal<CoreWorkCut>();
+  private readonly coreWorkCache: RetainedMap<string, CoreWorkCut>;
+  private readonly coreWorkInstance = signal<string>();
+  private lastCoreWorkOwner?: string | null;
   private readonly coreWorkError = signal<string>();
   readonly coreWork = computed(() => {
-    const cut = this.coreWorkCut.value;
+    const instance = this.coreWorkInstance.value;
+    const cut = instance ? this.coreWorkCache.get(instance) : undefined;
     const error = this.coreWorkError.value;
-    if (!cut) return { error };
-    const pages = cut.pages.map(ref => ref.peek());
-    if (pages.some(page => !page)) return { error };
+    if (!instance || !cut) return { error };
+    const pages = cut.pages;
     const rows = new Map<string, WorkItem>();
-    for (const page of pages) for (const row of page!.items) {
+    for (const page of pages) for (const row of page.items) {
       const key = coreWorkKey(row);
       if (isCoreWork(row) && !rows.has(key)) rows.set(key, row);
     }
-    return { error, snapshot: { instance: cut.instance, rows: [...rows.values()], complete: pages.at(-1)?.next_cursor === undefined } };
+    return { error, snapshot: { instance, rows: [...rows.values()], complete: pages.at(-1)?.next_cursor === undefined } };
   });
 
   private stopCoreWorkWatch?: () => void;
@@ -288,6 +290,8 @@ export class ShellboyData {
           this.retireCoreWork();
           if (id) {
             this.coreWorkScope = { instance: id, cancel: new Cancel() };
+            this.coreWorkCache.select(new Set([id]));
+            this.coreWorkInstance.value = id;
             this.refreshCoreWork();
           }
           this.scheduleWatch();
@@ -314,12 +318,11 @@ export class ShellboyData {
   private retireCoreWork(): void {
     this.coreWorkScope?.cancel.cancel();
     this.coreWorkScope = undefined;
-    const cut = this.coreWorkCut.peek();
     batch(() => {
-      this.coreWorkCut.value = undefined;
+      this.coreWorkInstance.value = undefined;
+      this.coreWorkCache.select(new Set());
       this.coreWorkError.value = undefined;
     });
-    cut?.lease.close();
   }
 
   private async readCoreWork(onSent: () => void): Promise<void> {
@@ -330,10 +333,10 @@ export class ShellboyData {
     const lease = new ReadLease();
     const detach = scope.cancel.add(() => lease.close());
     const walk = Symbol("Owner work snapshot");
-    const pages: ReadRef<Page<WorkItem>>[] = [];
+    const pages: Page<WorkItem>[] = [];
+    let bytes = 128;
     const cursors = new Set<string>();
     let cursor: string | undefined;
-    let accepted = false;
     try {
       onSent();
       for (let index = 0; index < 4; index++) {
@@ -345,21 +348,19 @@ export class ShellboyData {
         }
         const { ref, release } = this.reads.store(walk, String(index), out.value, 0);
         lease.hold(ref, () => release);
-        pages.push(ref);
+        const page = ref.peek();
+        if (!page) return;
+        pages.push(page);
+        bytes += retainedStringBytes(JSON.stringify(page));
         cursor = out.value.next_cursor;
         if (cursor === undefined || cursors.has(cursor)) break;
         cursors.add(cursor);
       }
-      const previous = this.coreWorkCut.peek();
-      accepted = true;
-      batch(() => {
-        this.coreWorkCut.value = { instance: scope.instance, pages, lease };
-        this.coreWorkError.value = undefined;
-      });
-      previous?.lease.close();
+      const accepted = this.coreWorkCache.set(scope.instance, { pages }, bytes + retainedStringBytes(scope.instance));
+      this.coreWorkError.value = accepted ? undefined : "Owner work snapshot could not be retained";
     } finally {
       detach();
-      if (!accepted) lease.close();
+      lease.close();
     }
   }
   private readonly desktopDiagnosticSig = signal<string | null>(null);
@@ -446,6 +447,7 @@ export class ShellboyData {
 
   constructor(options: DataOptions) {
     this.retainedBudget = options.retainedBudget;
+    this.coreWorkCache = new RetainedMap(this.retainedBudget, undefined, true);
     this.reads = new ReadCache(this.retainedBudget, (scope, invalidate) => {
       if (typeof scope === "string") return this.watchHints(scope, invalidate);
       if (scope !== LIST_READ_SCOPE) return undefined;
@@ -954,6 +956,10 @@ export class ShellboyData {
     ++this.readQualificationEpoch;
     this.reads.clear();
     this.activeWalk = undefined;
+    if (owner.state === "connected" && owner.info.instance_id !== this.lastCoreWorkOwner) {
+      this.coreWorkCache.clear();
+      this.lastCoreWorkOwner = owner.info.instance_id;
+    }
     const previous = this.ownerSig.peek();
     if (previous.state === "connected" && owner.state === "connected" && previous.info.instance_id !== owner.info.instance_id) {
       this.discardAllPreviews("owner_restarted");

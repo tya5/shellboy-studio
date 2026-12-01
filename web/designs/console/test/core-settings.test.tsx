@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 import "@preact/signals";
-import { effect } from "@preact/signals-core";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it } from "vitest";
@@ -165,16 +164,30 @@ it("coalesces owner hints without mixing Conversation Work or resetting the acce
   expect(host.querySelector("dialog")).toBeNull();
   expect(f.t.sent).toContainEqual({ t: "launcher", action: "stop", instance_id: "i1" });
 
-  const observed: string[][] = [];
-  const dispose = effect(() => { observed.push(f.data.coreWork.value.snapshot?.rows.map(row => row.id) ?? []); });
   try {
     await step(() => f.t.ok(second, { instance_id: "i1", items: [work[1]] }));
     expect(calls()).toHaveLength(count + 3);
-    expect(observed).toEqual([["r", "s"], ["s"]]);
+    expect(host.textContent).not.toContain("Run Thread");
+    expect(host.textContent).toContain("Shell Thread");
     await step(() => f.t.ownerError(first, "unavailable", "Owner work unavailable"));
     expect(host.textContent).toContain("Owner work unavailable");
     expect(host.textContent).toContain("Shell Thread");
     expect(button(host, "Refresh")).toBeUndefined();
     expect(calls()).toHaveLength(count + 3);
-  } finally { dispose(); f.t.onCall = undefined; }
+  } finally { f.t.onCall = undefined; }
+}, work));
+
+
+it("reuses an accepted snapshot on reopening until the owner answers", () => mount(async (f, host, step) => {
+  expect(host.textContent).toContain("Run Thread");
+  await step(() => render(null, host));
+  f.t.onCall = call => {
+    if (call.command === "status" && !(call.args as { thread_id?: string }).thread_id) f.db.answered.add(call.id);
+  };
+  try {
+    await step(() => render(<CoreSettings model={f.model} />, host));
+    expect(host.textContent).toContain("Run Thread");
+    await step(() => f.t.push({ t: "owner", event: "restarted", owner: connected("i2") }));
+    expect(host.textContent).not.toContain("Run Thread");
+  } finally { f.t.onCall = undefined; }
 }, work));
