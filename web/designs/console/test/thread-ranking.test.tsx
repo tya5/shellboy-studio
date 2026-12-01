@@ -36,12 +36,12 @@ it("ranks by the selected metric and scales only its decorative segments", async
   try {
     const rows = () => [...f.host.querySelectorAll("table[data-compact] tbody tr")];
     const width = (row: Element) => [...row.querySelectorAll<HTMLElement>("[aria-hidden] [data-series]")].reduce((n, s) => n + parseFloat(s.style.flexBasis), 0);
-    expect(rows().map(row => row.querySelector("button")?.title)).toEqual(["Improve history search", "Review query path"]);
+    expect(rows().map(row => row.querySelector("button")?.getAttribute("aria-label"))).toEqual(["Improve history search", "Review query path"].map(title => f.model.t.value("ranking.open", { title })));
     expect(rows()[0]!.textContent).toContain("160");
     expect(width(rows()[0]!)).toBe(100);
     expect(width(rows()[1]!)).toBe(12.5);
     act(() => [...f.host.querySelectorAll("button")].find(b => b.textContent === "Cached input")!.click());
-    expect(rows().map(row => row.querySelector("button")?.title)).toEqual(["Review query path", "Improve history search"]);
+    expect(rows().map(row => row.querySelector("button")?.getAttribute("aria-label"))).toEqual(["Review query path", "Improve history search"].map(title => f.model.t.value("ranking.open", { title })));
     expect(width(rows()[1]!)).toBeCloseTo(100 * 20 / 150);
     expect(rows()[1]!.querySelectorAll("[aria-hidden] [data-series]")).toHaveLength(1);
     expect(rows()[1]!.querySelector("[aria-hidden] [data-series]")?.getAttribute("data-series")).toBe("1");
@@ -66,7 +66,7 @@ it("opens the same-period model view and restores the row on Back", async () => 
     expect(document.activeElement).toBe(back);
     expect(f.t.calls("usage.get").at(-1)?.args).toMatchObject({ group_by: "model", thread_id: "lead", since: f.model.insights.period.value.since, until: f.model.insights.period.value.until });
     act(() => back.click());
-    expect((document.activeElement as HTMLElement).title).toBe("Improve history search");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe(f.model.t.value("ranking.open", { title: "Improve history search" }));
   } finally { f.done(); }
 });
 
