@@ -3728,21 +3728,24 @@ async fn named_ask_history_window_carries_the_saved_model_sender() {
         .as_str()
         .unwrap()
         .to_owned();
-    client
+    let sent = client
         .ok(
             "message.send",
             json!({"thread_id":thread,"text":"ask the person"}),
         )
         .await;
-    client.settled(&thread).await;
+    let run_id = sent["run_id"].as_str().expect("message Run");
+    wait_run_ended(owner.as_ref(), &thread, run_id).await;
+    // Wait for the in-Turn shell result before taking the History snapshot. Run completion is
+    // the owner's event; Thread state can appear settled before the saved message is readable.
+    let accepted = saved_shell_result(owner.as_ref(), &thread, "studio-named-ask").await;
+    assert_eq!(accepted["ok"], true, "named Ask accepted: {accepted}");
     let window = client
         .ok(
             "history.window",
             json!({"thread_id":thread,"items":true,"before":20,"after":0,"excerpt_chars":160}),
         )
         .await;
-    let accepted = saved_shell_result(owner.as_ref(), &thread, "studio-named-ask").await;
-    assert_eq!(accepted["ok"], true, "named Ask accepted: {accepted}");
     let ask = window["items"]
         .as_array()
         .and_then(|items| {
