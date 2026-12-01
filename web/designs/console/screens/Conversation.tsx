@@ -453,11 +453,12 @@ function RecoveryNotice({ model }: { model: AppModel }) {
   const connected = model.connection.value === "connected";
   const retry = model.canRetry.value;
   const runId = recovery.runId;
-  const epoch = model.handle.value?.liveEpochSignal.value;
+  const owner = model.data.owner.value;
+  const ownerId = owner.state === "connected" ? owner.info.instance_id : undefined;
   return <>
     <Notice tone="wait" title={t("status.recovery")} actions={<>
       {retry ? <Button disabled={!connected} aria-describedby={note} onClick={() => void model.retry()}>{t("action.retry")}</Button> : null}
-      {runId && connected ? <RecoveryStop key={JSON.stringify([epoch, runId])} model={model} runId={runId} />
+      {runId && connected && ownerId !== undefined ? <RecoveryStop key={JSON.stringify([ownerId, runId])} model={model} runId={runId} />
         : runId ? <Button variant="stop" disabled>{t("action.stop")}</Button> : null}
       {recovery.canChangeModel ? <Button variant="ghost" disabled={!connected} onClick={() => model.openModelPicker()}>{t("recovery.changeModel")}</Button> : null}
       {recovery.configuration ? <ConnectionRecovery model={model} /> : null}
