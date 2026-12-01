@@ -1,9 +1,9 @@
-import { formatTokens, type Sum, type Translate } from "../../../ui-core/src";
+import { formatNumber, formatTokens, type Sum, type Translate } from "../../../ui-core/src";
 
-export function tokenTotal(t: Translate, sum: Sum, incomplete: boolean, compact = false): string {
+export function tokenTotal(t: Translate, sum: Sum, incomplete: boolean, language: string, compact = false): string {
   if (sum.overflow) return t("common.inconsistent");
   if (sum.known === undefined) return t("analytics.noValue");
-  const value = compact ? formatTokens(sum.known) : sum.known.toLocaleString("en-US");
+  const value = compact ? formatTokens(sum.known) : formatNumber(sum.known, language);
   return incomplete || sum.unknown > 0 ? t("usage.minimum", { value }) : value;
 }
 

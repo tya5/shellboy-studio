@@ -26,3 +26,5 @@ The band is one reusable ThreadGroup part, not screen-owned styling. Consumers s
 Styles: style.css in this directory
 
 Foldable group headings pair their chevron and label using [Icon alignment](../Icon/README.md).
+
+Sidebar band counts use the body font family at caption size, not the code font.

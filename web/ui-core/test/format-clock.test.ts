@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 // @ts-ignore -- Node built-in; the browser test bundle has no Node type declarations.
 import process from "node:process";
 process.env.TZ = "Asia/Tokyo";
-const { formatClock } = await import("../src/format");
+const { formatClock, formatDayKey } = await import("../src/format");
 
 const dateParts = (date: Date, language: string, year: boolean) => {
   const parts = new Intl.DateTimeFormat(language, {
@@ -56,4 +56,13 @@ describe("formatClock", () => {
     expect(before).toBe(timeParts(instant));
     expect(after).toBe(`${expectDateParts(instant, "ja", ["11", "7"])} ${timeParts(instant)}`);
   });
+});
+
+it("formats calendar bucket days in the requested language", () => {
+  const day = new Date("2026-11-07T00:00:00Z");
+  for (const language of ["en", "ja"]) {
+    expect(formatDayKey("2026-11-07", language)).toBe(new Intl.DateTimeFormat(language, {
+      month: "short", day: "numeric", timeZone: "UTC",
+    }).format(day));
+  }
 });

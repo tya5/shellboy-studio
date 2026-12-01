@@ -309,9 +309,6 @@ export function extendPeriod<P extends Period>(period: P, now: number): P {
   return { ...period, until: new Date(now).toISOString(), dayKeys };
 }
 
-/** Month and day of a `YYYY-MM-DD` key. */
-export const shortDay = (key: string): string => `${Number(key.slice(5, 7))}/${Number(key.slice(8, 10))}`;
-
 // ---- chart scale ----
 
 /** The smallest of 1, 2, 5 x 10^k at or above the value. */

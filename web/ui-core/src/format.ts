@@ -69,6 +69,19 @@ export function localDateKey(nowMs: number): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
+export function formatNumber(value: number, language: string, options?: Intl.NumberFormatOptions): string {
+  return new Intl.NumberFormat(language, options).format(value);
+}
+
+export function formatDate(value: number | Date, language: string, options: Intl.DateTimeFormatOptions): string {
+  return new Intl.DateTimeFormat(language, options).format(value);
+}
+
+/** Calendar bucket keys are not instants in the viewer's time zone. */
+export function formatDayKey(key: string, language: string): string {
+  return formatDate(new Date(`${key}T00:00:00Z`), language, { month: "short", day: "numeric", timeZone: "UTC" });
+}
+
 /** Local wall-clock time today; otherwise the UI-language date followed by that time. */
 export function formatClock(
   iso: string | undefined,
@@ -84,11 +97,11 @@ export function formatClock(
   const todayKey = typeof now === "number" ? localDateKey(now) : now;
   if (localDateKey(at) === todayKey) return time;
   const todayYear = Number(todayKey.slice(0, 4));
-  const datePart = new Intl.DateTimeFormat(language, {
+  const datePart = formatDate(date, language, {
     month: "numeric",
     day: "numeric",
     ...(date.getFullYear() !== todayYear ? { year: "numeric" } : {}),
-  }).format(date);
+  });
   return `${datePart} ${time}`;
 }
 

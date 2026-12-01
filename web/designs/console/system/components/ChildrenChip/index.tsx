@@ -1,5 +1,6 @@
 import { Button } from "../Button";
 import { Icon } from "../Icon";
+import { Tooltip } from "../Tooltip";
 import { StatusMark } from "../StatusMark";
 
 export interface ChildrenChipProps { label: string; awaitingLabel: string; runningLabel: string; count: number; awaiting: number; running: number; open: boolean; onToggle?: (open: boolean) => void; }
@@ -7,8 +8,8 @@ export function ChildrenChip(p: ChildrenChipProps) {
   const parts = <><Icon role="thread.children" size="small" /><span data-icon-label="">{p.count}</span>
     {p.awaiting ? <><StatusMark status="awaiting" label={p.awaitingLabel} word={false} /><span data-icon-label="">{p.awaiting}</span></> : null}
     {p.running ? <><StatusMark status="running" label={p.runningLabel} word={false} /><span data-icon-label="">{p.running}</span></> : null}</>;
-  return <span class="children-chip" data-urgency={p.awaiting ? "awaiting" : p.running ? "running" : undefined}>
+  return <Tooltip label={p.label}><span class="children-chip" data-urgency={p.awaiting ? "awaiting" : p.running ? "running" : undefined}>
     {p.onToggle ? <Button variant="ghost" aria-expanded={p.open} aria-label={p.label} onClick={() => p.onToggle?.(!p.open)}>{parts}</Button>
       : <span class="children-chip-count" role="img" aria-label={p.label}>{parts}</span>}
-  </span>;
+  </span></Tooltip>;
 }
