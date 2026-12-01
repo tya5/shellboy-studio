@@ -26,12 +26,13 @@ describe("bounded conversation work", () => {
   });
 
   it("reads a bounded page only while viewing and follows hints", async () => {
-    const { model, t, db } = await fixtureModel();
+    const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "lead" });
     db.bodies.m = "Hello pending message";
     db.work.lead = [{ kind: "message", id: "m", message_id: "m", thread_id: "lead", state: "held" }];
     t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
     await settle(t, db);
-    expect(model.work.value.pending.map((r) => r.label)).toEqual(["Hello pending message"]);
+    expect(model.work.value.pending.map((r) => r.id)).toEqual(["m"]);
+    expect(model.workLabels.value.get("m")).toBe("Hello pending message");
     const calls = t.calls("status");
     expect(calls.at(-1)?.args).toMatchObject({ thread_id: "lead", limit: 200 });
     db.work.lead = [];

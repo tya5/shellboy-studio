@@ -281,6 +281,7 @@ export class AppModel {
   readonly canStop: ReadonlySignal<boolean>;
   readonly canRetry: ReadonlySignal<boolean>;
   readonly work: ReadonlySignal<WorkRegions>;
+  readonly workLabels: ReadonlySignal<ReadonlyMap<string, string>>;
 
   private readonly shellPage = signal<{ items: ReadonlyMap<string, ShellEntry>; stamp?: ShellReadScope }>({ items: new Map() });
   readonly shells = computed(() => this.shellPage.value.items);
@@ -525,6 +526,13 @@ export class AppModel {
       const savedMessageIds = new Set((publication?.displayPlan?.entries ?? [])
         .flatMap(entry => entry.item.source.nodeId ? [entry.item.source.nodeId] : []));
       return workRegions(this.handle.value?.work.value.value, this.details.value?.run_id, this.shells.value, savedMessageIds);
+    });
+    this.workLabels = computed(() => {
+      const handle = this.handle.value;
+      const page = handle?.work.value.value;
+      const bodies = handle?.workBodies.value ?? new Map();
+      return new Map((page?.items ?? []).flatMap(item => item.kind === "message" && item.message_id
+        ? [[item.message_id, bodies.get(item.message_id) ?? item.excerpt ?? ""] as const] : []));
     });
     this.selectedRow = computed(() => {
       const id = this.selectedId.value;

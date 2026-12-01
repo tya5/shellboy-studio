@@ -81,6 +81,36 @@ describe("deferred Inbox row refresh IDs", () => {
   });
 });
 
+describe("Activity status publication", () => {
+  it("publishes status membership before held history excerpts enrich labels", async () => {
+    const { t, data, db } = await setup();
+    db.work.lead = [{ kind: "message", id: "m", message_id: "m", thread_id: "lead", state: "held" }];
+    db.bodies.m = "Pending excerpt";
+    const opened = data.openThread("lead", nextOrdinal());
+    if (!opened.ok) throw new Error("could not open Thread");
+    const handle = opened.value;
+    handle.setWorkActive(true);
+    await flush();
+    const status = t.calls("status").find(call => (call.args as { thread_id?: string }).thread_id === "lead")!;
+    expect(status).toBeDefined();
+    const result = db.answer(status);
+    if (!result.ok) throw new Error("fake status read failed");
+    t.ok(status.id, result.result);
+    await flush();
+    expect(handle.work.value.value?.items.map(item => item.message_id)).toEqual(["m"]);
+    expect(handle.workBodies.value.get("m")).toBeUndefined();
+    const excerpt = t.calls("history.read").at(-1)!;
+    expect(excerpt).toBeDefined();
+    const body = db.answer(excerpt);
+    if (!body.ok) throw new Error("fake excerpt read failed");
+    t.ok(excerpt.id, body.result);
+    await flush();
+    expect(handle.work.value.value?.items.map(item => item.message_id)).toEqual(["m"]);
+    expect(handle.workBodies.value.get("m")).toBe("Pending excerpt");
+    handle.close(); data.stop();
+  });
+});
+
 describe("shared subscription", () => {
   it("sends one coalesced watch frame replacing the subscription as tabs of the UI come and go", async () => {
     const { t, data, db } = await setup();
