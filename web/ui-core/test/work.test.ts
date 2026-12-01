@@ -50,7 +50,7 @@ describe("bounded conversation work", () => {
     t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false }); await settle(t, db);
     expect(model.work.value.pending.map((r) => r.id)).toEqual(["m", "other"]);
     db.work.lead = [];
-    db.history.lead!.push({ node_id: "m", kind: "user", provenance: { sender: { kind: "human" } }, items: [
+    db.history.lead!.push({ node_id: "m", kind: "user", provenance: { sender: { kind: "model", thread_id: "source" } }, items: [
       { kind: "text", item_identity: "first", text: "Delivered message", text_complete: true },
       { kind: "text", item_identity: "second", text: "Additional saved text", text_complete: true },
     ], execution_count: 0 });
@@ -62,7 +62,7 @@ describe("bounded conversation work", () => {
     await flush();
     expect(model.handle.value?.work.value.value?.items.map(item => item.kind === "message" ? item.message_id : item.id)).toEqual(["m", "other"]);
     const accepted = model.longReader.value?.acceptedView.current;
-    expect(accepted?.rows.some(row => row.node_id === "m")).toBe(true);
+    expect(accepted?.displayPlan?.entries.some(entry => entry.item.source.nodeId === "m")).toBe(true);
     expect(model.conversation.value.some((row) => row.type === "message" && row.text === "Delivered message")).toBe(true);
     expect(model.work.value.pending.map((r) => r.id)).toEqual(["other"]);
     await model.runPanelOperation("m", { kind: "cancel", target: "pending" });
