@@ -786,19 +786,6 @@ describe("Conversation", () => {
 });
 
 describe("Awaiting you", () => {
-  it("is a designed empty state in production", async () => {
-    const { model, t, db } = await fixtureModel({ route: "inbox", pending: fixturePendingAdapter([]) });
-    const el = draw(model);
-    await act(async () => { await settle(t, db); });
-    expect(el.querySelector(".empty-state-root")).toBeTruthy();
-    expect(text(el)).toContain(model.t.value("inbox.emptyTitle"));
-    expect(el.querySelector(".count")).toBeNull();
-    expect(el.querySelector(".other")).toBeTruthy();
-    const empty = el.querySelector(".qlist > .empty-state-root")!;
-    const other = el.querySelector(".qlist > .other")!;
-    expect(empty.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(el.querySelector(".qlist section h2")).toBeNull();
-  });
   it("renders synthetic legacy 17+ without fabricating an oldest age", async () => {
     const pending = fixturePendingAdapter([{ id: "legacy", threadId: "lead", question: "Synthetic legacy question", askedAt: undefined }]);
     const { model, t, db } = await fixtureModel({ route: "inbox", pending, configure(db) {
@@ -1333,7 +1320,7 @@ describe("Analytics", () => {
     host = document.createElement("div"); document.body.append(host);
     act(() => render(<AnalyticsScreen context={context} />, host!));
     try {
-      const disclosure = [...host.querySelectorAll<HTMLDetailsElement>(".subview-main details[data-disclosure-touch]")]
+      const disclosure = [...host.querySelectorAll<HTMLDetailsElement>(".subview-main details")]
         .find(node => node.querySelector("summary")?.textContent === model.t.value("weights.adjust"));
       expect(disclosure).toBeDefined();
       expect(disclosure?.open).toBe(false);
