@@ -99,8 +99,8 @@ try {
 
   await command('Emulation.setDeviceMetricsOverride', { width: 390, height: 900, deviceScaleFactor: 1, mobile: true });
   await navigate(`http://127.0.0.1:${appPort}/designs/console/test/browser/integration-fixture.html?theme=console&view=analytics-period-review#/analytics/overview`);
-  await waitFor("[...document.querySelectorAll('.console-disclosure summary')].some(s => s.textContent.trim() === window.fixtureTranslate('weights.adjust'))", 'localized Adjust weights disclosure loads at phone width');
-  const trigger = await evaluate(`(() => {const name=window.fixtureTranslate('weights.adjust'),s=[...document.querySelectorAll('.console-disclosure summary')].find(s=>s.textContent.trim()===name),r=s.getBoundingClientRect(),token=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--size-touch'));return {name,height:r.height,min:getComputedStyle(s).minBlockSize,token,hit:document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)===s}})()`);
+  await waitFor("[...document.querySelectorAll('details[data-disclosure-touch] summary')].some(s => s.textContent.trim() === window.fixtureTranslate('weights.adjust'))", 'localized Adjust weights disclosure loads at phone width');
+  const trigger = await evaluate(`(() => {const name=window.fixtureTranslate('weights.adjust'),s=[...document.querySelectorAll('details[data-disclosure-touch] summary')].find(s=>s.textContent.trim()===name),r=s.getBoundingClientRect(),token=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--size-touch'));return {name,height:r.height,min:getComputedStyle(s).minBlockSize,token,hit:document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)===s}})()`);
   assert(trigger.height >= trigger.token && trigger.hit, `localized Adjust weights summary meets size-touch and receives its hit: ${JSON.stringify(trigger)}`);
   console.log(JSON.stringify({ phoneDisclosure: trigger }));
 } finally {
