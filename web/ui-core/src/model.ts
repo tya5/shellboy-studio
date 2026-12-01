@@ -739,7 +739,9 @@ export class AppModel {
 
   private observeOwnHolds(): void {
     let scope: { handle: ThreadHandle; epoch: number; ownerId: string | null } | undefined;
-    const reads = new Map<string, { tick: number; invalidated: boolean; pending?: Cancel }>();
+    type ShellEvidence = "background" | "terminal";
+    type HoldRead = { unresolvedTick?: number; consumed: Map<string, ShellEvidence>; pending?: Cancel };
+    const reads = new Map<string, HoldRead>();
     const completed = signal(0);
     const clear = () => {
       for (const read of reads.values()) read.pending?.cancel();
@@ -765,9 +767,12 @@ export class AppModel {
       const ids = new Set([...accepted, ...(pending ? [pending] : [])].flatMap(row =>
         row.phase === "accepted" && row.threadId === handle?.threadId && row.messageId ? [row.messageId] : []));
       for (const [id, read] of reads) {
-        if (!ids.has(id) || (!connected && read.pending)) {
+        if (!ids.has(id)) {
           read.pending?.cancel();
           reads.delete(id);
+        } else if (!connected && read.pending) {
+          read.pending.cancel();
+          read.pending = undefined;
         }
       }
       if ([...facts.keys()].some(id => !ids.has(id))) {
@@ -775,21 +780,31 @@ export class AppModel {
       }
       if (!handle || tick === undefined || !connected || [...reads.values()].some(read => read.pending)) return;
       for (const id of ids) {
-        const previous = reads.get(id);
+        const read: HoldRead = reads.get(id) ?? { consumed: new Map() };
         const fact = facts.get(id);
-        const shell = fact?.executionId && shellPage.stamp?.handle === handle && shellPage.stamp.epoch === epoch
-          ? shellPage.items.get(fact.executionId) : undefined;
+        const executionId = fact?.executionId;
+        const shells = shellPage.stamp?.handle === handle && shellPage.stamp.epoch === epoch ? shellPage.items : undefined;
+        if (shells) {
+          // Keep consumed evidence bounded by the accepted shell page and the current holder.
+          for (const consumedId of read.consumed.keys()) {
+            if (consumedId !== executionId && !shells.has(consumedId)) read.consumed.delete(consumedId);
+          }
+        }
+        const shell = executionId ? shells?.get(executionId) : undefined;
         const status = statusOfShell(shell?.state, shell?.exit_code);
-        // Absence from a bounded shell page proves nothing about this execution.
-        const invalidated = shell?.foreground === false || (status !== undefined && status !== "running");
-        if (fact && !invalidated) continue;
-        if (previous?.tick === tick && (!invalidated || previous.invalidated)) continue;
+        const evidence = status !== undefined && status !== "running" ? "terminal"
+          : shell?.foreground === false ? "background" : undefined;
+        if (fact) {
+          if (!executionId || !evidence || read.consumed.get(executionId) === evidence) continue;
+        } else if (read.unresolvedTick === tick) continue;
         const cancel = new Cancel();
-        const read: { tick: number; invalidated: boolean; pending?: Cancel } = { tick, invalidated, pending: cancel };
+        read.pending = cancel;
         reads.set(id, read);
         void this.ops.messageGet(id, handle.threadId, { cancel }).then(out => {
-          if (cancel.cancelled || reads.get(id) !== read) return;
+          if (cancel.cancelled || reads.get(id)?.pending !== cancel) return;
           read.pending = undefined;
+          read.unresolvedTick = tick;
+          if (executionId && evidence) read.consumed.set(executionId, evidence);
           batch(() => {
             if (out.ok && out.value.thread_id === handle.threadId) {
               const message = out.value;
