@@ -933,7 +933,17 @@ async fn finish_handoff(handoff: ServerHandoff) -> Result<(), super::startup_rep
         Err(failure) => {
             #[cfg(target_os = "linux")]
             if let ServerOwnership::Started(child) = handoff.ownership {
-                platform::retire_bundle_server(child).await;
+                let child = tokio::process::Child::from_std(child)
+                    .expect("bundle child has an active Tokio runtime");
+                if let Err(error) = platform::retire_bundle_server(child).await {
+                    return Err(super::startup_report::Failure::new(
+                        failure.cause,
+                        format!(
+                            "{}; bundle-server retirement failed: {error}",
+                            failure.detail
+                        ),
+                    ));
+                }
             }
             Err(failure)
         }
@@ -942,17 +952,20 @@ async fn finish_handoff(handoff: ServerHandoff) -> Result<(), super::startup_rep
             ServerOwnership::Started(child) => {
                 #[cfg(target_os = "linux")]
                 {
-                    let status = platform::wait_for_payload(child).await.map_err(|detail| {
-                        super::startup_report::Failure::new(
-                            super::startup_report::Cause::Server,
-                            detail,
-                        )
-                    })?;
-                    if !status.success() {
-                        return Err(super::startup_report::Failure::new(
-                            super::startup_report::Cause::Server,
-                            "Studio bundle server exited unsuccessfully",
-                        ));
+                    match platform::wait_for_payload(child).await? {
+                        platform::PayloadOutcome::Exited(status) if status.success() => {}
+                        platform::PayloadOutcome::Exited(_) => {
+                            return Err(super::startup_report::Failure::new(
+                                super::startup_report::Cause::Server,
+                                "Studio bundle server exited unsuccessfully",
+                            ));
+                        }
+                        platform::PayloadOutcome::Retired => {
+                            return Err(super::startup_report::Failure::new(
+                                super::startup_report::Cause::Server,
+                                "Studio bundle server retired at the launcher's request",
+                            ));
+                        }
                     }
                 }
                 #[cfg(not(target_os = "linux"))]
@@ -1596,10 +1609,12 @@ mod tests {
             },
         )
         .await;
+        let respelled = respelled.unwrap();
+        assert!(matches!(respelled.ownership, ServerOwnership::Reused));
+        assert!(respelled.result.is_ok());
         task.abort();
         let _ = task.await;
-        opened.unwrap();
-        respelled.unwrap();
+        assert!(opened.is_ok());
     }
 
     #[test]
