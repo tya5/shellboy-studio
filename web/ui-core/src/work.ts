@@ -20,7 +20,7 @@ export function toolLabel(description: string | undefined, command: string | und
 }
 
 /** Only facts on this bounded page. A continuation means counts are lower bounds. */
-export function workRegions(page: Page<WorkItem> | undefined, runId: string | undefined, shells: ReadonlyMap<string, ShellEntry>, savedMessageIds: ReadonlySet<string> = new Set()): WorkRegions {
+export function workRegions(page: Page<WorkItem> | undefined, runId: string | undefined, shells: ReadonlyMap<string, ShellEntry>, savedMessageIds: ReadonlySet<string> = new Set(), messageBodies: ReadonlyMap<string, string> = new Map()): WorkRegions {
   const running: WorkRow[] = [];
   const pending: WorkRow[] = [];
   let stopSettlementFailure: WorkRegions["stopSettlementFailure"];
@@ -31,7 +31,8 @@ export function workRegions(page: Page<WorkItem> | undefined, runId: string | un
       const shell = shells.get(item.execution_id);
       running.push({ id: item.execution_id, state: item.state, command: shell?.command_excerpt, label: toolLabel(typeof shell?.description === "string" ? shell.description : undefined, shell?.command_excerpt, item.execution_id), ...((item.started_at || shell?.started_at) ? { startedAt: item.started_at || shell?.started_at } : {}) });
     } else if (item.kind === "message" && item.message_id && !savedMessageIds.has(item.message_id) && ["accepted", "held"].includes(item.state)) {
-      pending.push({ id: item.message_id, state: item.state, startedAt: item.created_at ?? undefined, label: item.excerpt?.replace(/\s+/g, " ").trim().slice(0, 512) || "" });
+      const label = messageBodies.get(item.message_id) ?? item.excerpt ?? "";
+      pending.push({ id: item.message_id, state: item.state, startedAt: item.created_at ?? undefined, label: label.replace(/\s+/g, " ").trim().slice(0, 512) });
     }
   }
   return { running, pending, partial: page?.next_cursor !== undefined, ...(stopSettlementFailure ? { stopSettlementFailure } : {}) };
