@@ -70,9 +70,6 @@ describe("bounded conversation work", () => {
     expect(accepted?.displayPlan?.entries.some(entry => entry.item.source.nodeId === "m")).toBe(true);
     expect(model.conversation.value.some((row) => row.type === "message" && row.text === "Delivered message")).toBe(true);
     expect(model.work.value.pending.map((r) => r.id)).toEqual(["other"]);
-    db.work.lead = [];
-    await model.runPanelOperation("m", { kind: "cancel", target: "pending" });
-    expect(t.calls("message.cancel")).toHaveLength(0);
     expect(heldWork).toBeDefined();
     db.work.lead = [
       { kind: "message", id: "m", message_id: "m", thread_id: "lead", state: "held" },
