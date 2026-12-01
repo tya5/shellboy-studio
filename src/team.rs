@@ -620,7 +620,12 @@ pub async fn serve(path: &Path, cancel: CancellationToken) -> Result<(), String>
     };
     let (routing, file) = match (config.owner_routes.take(), config.owner_resolver.take()) {
         (Some(path), None) if path.is_absolute() => {
-            let (routing, watcher, task) = file_routes(path, config.oidc.as_ref().map(|oidc| oidc.issuer.clone()), cancel.clone()).await?;
+            let (routing, watcher, task) = file_routes(
+                path,
+                config.oidc.as_ref().map(|oidc| oidc.issuer.clone()),
+                cancel.clone(),
+            )
+            .await?;
             (routing, Some((watcher, task)))
         }
         (None, Some(resolver)) if absolute_socket(&resolver.socket) => (
@@ -746,7 +751,10 @@ async fn handle(State(front): State<Arc<Front>>, request: Request<Body>) -> Resp
                 subject,
                 LOGIN_PATH,
                 None,
-                Some(SessionLease { retired: scope.retired.clone(), _permit: permit }),
+                Some(SessionLease {
+                    retired: scope.retired.clone(),
+                    _permit: permit,
+                }),
             )
         }
     };
@@ -795,12 +803,7 @@ async fn handle(State(front): State<Arc<Front>>, request: Request<Body>) -> Resp
         }
         Err(()) => {
             drop(lease);
-            entry_state(
-                entry,
-                Entry::Unreachable,
-                &display,
-                entry_link,
-            )
+            entry_state(entry, Entry::Unreachable, &display, entry_link)
         }
     }
 }
@@ -1014,7 +1017,10 @@ struct PreparedForward<D> {
 impl<D: Future<Output = Result<(), hyper::Error>> + Send + 'static> PreparedForward<D> {
     fn start_streaming(self, lease: SetupLease) -> Response {
         let SetupLease {
-            retired, permit, session, ..
+            retired,
+            permit,
+            session,
+            ..
         } = lease;
         let Self {
             mut response,
@@ -1202,7 +1208,10 @@ mod tests {
                 "trusted_proxy": { "uid": uid, "identity_header": "x-team-identity" }
             }))
             .unwrap(),
-            auth: Auth::Gateway { identity: HeaderName::from_static("x-team-identity"), url: "https://gateway.example.test/".into() },
+            auth: Auth::Gateway {
+                identity: HeaderName::from_static("x-team-identity"),
+                url: "https://gateway.example.test/".into(),
+            },
             cancel: CancellationToken::new(),
             routing: Routing::Resolver {
                 resolver: Resolver {
@@ -1383,7 +1392,11 @@ mod tests {
                 admission.invalidate(true);
             }
             admission.publish(routes.clone(), revision, &cancel);
-            assert!(admission.admit(&RouteIdentity::Gateway("alice".into())).is_err());
+            assert!(
+                admission
+                    .admit(&RouteIdentity::Gateway("alice".into()))
+                    .is_err()
+            );
         }
     }
 
@@ -1411,20 +1424,38 @@ mod tests {
             .admit(&RouteIdentity::Gateway("alice".into()))
             .unwrap_or_else(|_| panic!("old route should admit"));
         admission.lock().unwrap().invalidate(false);
-        assert!(admission.lock().unwrap().admit(&RouteIdentity::Gateway("alice".into())).is_err());
+        assert!(
+            admission
+                .lock()
+                .unwrap()
+                .admit(&RouteIdentity::Gateway("alice".into()))
+                .is_err()
+        );
         tokio::join!(
             reload(&admission, &cancel, || async {
                 if admission.lock().unwrap().revision == 1 {
                     routes("/superseded")
                 } else {
-                    assert!(admission.lock().unwrap().admit(&RouteIdentity::Gateway("alice".into())).is_err());
+                    assert!(
+                        admission
+                            .lock()
+                            .unwrap()
+                            .admit(&RouteIdentity::Gateway("alice".into()))
+                            .is_err()
+                    );
                     routes("/current")
                 }
             }),
             async {
                 retired.cancelled().await;
                 admission.lock().unwrap().invalidate(false);
-                assert!(admission.lock().unwrap().admit(&RouteIdentity::Gateway("alice".into())).is_err());
+                assert!(
+                    admission
+                        .lock()
+                        .unwrap()
+                        .admit(&RouteIdentity::Gateway("alice".into()))
+                        .is_err()
+                );
                 drop(permit);
             }
         );
