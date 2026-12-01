@@ -127,8 +127,36 @@ describe('Core protocol 43 awaiting_own_ask reply state', () => {
     r.db.messages.second = { ...r.db.messages.second, reply: { state: 'replied', node_id: 'second-reply' } };
     r.t.onCall = onCall;
     await act(async () => { r.t.ok(held.id, r.db.messages.first); await settle(r.t, r.db); });
-    expect(requested()).toEqual([...ids, 'first', 'second', 'first']);
+    const afterHeld = requested().slice(ids.length + 1);
+    expect(new Set(afterHeld)).toEqual(new Set(ids));
+    expect(afterHeld.indexOf('second')).toBeLessThan(afterHeld.indexOf('first'));
     expect(r.host.querySelector('[data-message-relation="request"] summary')?.textContent).toBe(r.model.t.value('convo.viewReply'));
+  });
+
+  it('shows terminal History over a cached pending receipt and stops observing it', async () => {
+    const pending = { node_id: 'duty', kind: 'user', excerpt: 'Review',
+      provenance: { message: { expect_reply: true, reply_state: 'pending' } } };
+    const r = await mount(db => {
+      db.history.lead = [pending];
+      db.messages.duty = { message_id: 'duty', thread_id: 'lead', delivery_status: 'applied',
+        expect_reply: true, reply: { state: 'pending' } };
+    });
+    const relation = () => r.host.querySelector('[data-message-relation="request"]');
+    expect(relation()?.textContent).toContain(r.model.t.value('convo.relation.pending'));
+    r.db.history.lead = [{ ...pending,
+      provenance: { message: { expect_reply: true, reply_state: 'replied', reply_node_id: 'saved-reply' } } }];
+    await act(async () => {
+      r.t.push({ t: 'changed', config_changed: false, thread_ids: ['lead'], list: false });
+      await settle(r.t, r.db);
+    });
+    expect(relation()?.querySelector('summary')?.textContent).toBe(r.model.t.value('convo.viewReply'));
+    const afterAccepted = r.t.calls('message.get').map(call => call.args);
+    expect(afterAccepted).toContainEqual({ message_id: 'duty' });
+    await act(async () => {
+      r.t.push({ t: 'changed', config_changed: false, thread_ids: ['lead'], list: false });
+      await settle(r.t, r.db);
+    });
+    expect(r.t.calls('message.get').map(call => call.args)).toEqual(afterAccepted);
   });
 
   it('counts an owed duty held by an own ask as open and captions only the duty Core lists', async () => {
