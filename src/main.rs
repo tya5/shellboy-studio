@@ -174,15 +174,15 @@ async fn entry() -> Result<(), EntryFailure> {
             return bundle_server_entry(args.into_iter().skip(1)).await;
         }
         #[cfg(all(target_os = "linux", feature = "linux-desktop"))]
-        if args.len() == 1 && args[0] == "--version" {
-            if let Err(info) = Args::try_parse_from([
+        if args.len() == 1
+            && args[0] == "--version"
+            && let Err(info) = Args::try_parse_from([
                 std::ffi::OsString::from("shellboy-studio"),
                 std::ffi::OsString::from("--version"),
-            ]) {
-                if info.kind() == clap::error::ErrorKind::DisplayVersion {
-                    return info.print().map_err(|error| error.to_string().into());
-                }
-            }
+            ])
+            && info.kind() == clap::error::ErrorKind::DisplayVersion
+        {
+            return info.print().map_err(|error| error.to_string().into());
         }
         return desktop_open(args).await.map_err(Into::into);
     }
