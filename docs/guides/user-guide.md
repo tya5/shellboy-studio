@@ -136,7 +136,7 @@ On macOS, manage or approve the app in **System Settings > General > Login Items
 
 ## Stop or restart the desktop app
 
-Closing the browser tab does not stop Studio. Use **Quit Studio** to stop the bridge and request a normal shutdown of the Core child it started. Studio force-terminates that child only if shutdown fails or it does not exit within the grace period. An independently started Core keeps running.
+Closing the browser tab does not stop Studio. In **Settings → Core**, choose **Quit Studio** and confirm to stop the bridge and request a normal shutdown of the Core child it started. Studio force-terminates that child only if shutdown fails or it does not exit within the grace period. An independently started Core keeps running.
 
 Open **Settings › Core** from the desktop status bar or the banner shown when Core is starting, stopped, or unable to start. Startup shows the last stage reported by Core, not a percentage or finish time. **Running now** links to the work’s Thread; a shell opens Activity. **Restart owner** asks for confirmation when Runs or shells are running. **Stop Core** sends the stop request immediately, without a confirmation dialog. Interrupted Runs do not resume. **Start Core** starts the bundled owner again. An explicit Stop or Restart never triggers automatic restart. After an unexpected exit following readiness, Studio tries once; a manual Start or Restart resets that allowance.
 

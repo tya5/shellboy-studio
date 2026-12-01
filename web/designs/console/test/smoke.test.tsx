@@ -132,19 +132,34 @@ it("moves a Thread from the conversation menu on an owner event and shows a cycl
 });
 
 describe("Desktop navigation", () => {
-  it("renders one status footer, with the desktop Exit, in the shell and on Settings", async () => {
+  it("moves desktop Quit from the status footer to a confirmation in Core settings", async () => {
     const { model, t, data } = await fixtureModel({ route: "inbox" });
     try {
       t.push({ t: "hello", bridge_version: "0.0.1", desktop: true, data_dir: "/temp/owner-a",
         owner: { state: "connected", info: { protocol_version: 10, instance_id: "i1", capabilities: ["history.window"] } } });
       const el = draw(model);
       const footers = () => el.querySelectorAll("footer.status");
+      const button = (scope: ParentNode, name: string) => [...scope.querySelectorAll("button")].find(b => b.textContent?.trim() === name);
+      const quitButton = (scope: ParentNode) => button(scope, model.t.value("launcher.exit"));
+      const sent = () => t.sent.filter(frame => frame.t === "launcher");
       expect(footers()).toHaveLength(1);
-      expect(footers()[0]?.querySelector("button")?.textContent).toBe(model.t.value("launcher.exit"));
+      expect(quitButton(footers()[0]!)).toBeUndefined();
       act(() => model.applyRoute({ view: "settings", section: "general" }));
       expect(footers()).toHaveLength(1);
       expect(footers()[0]?.textContent).not.toContain("/temp/owner-a");
-      expect(footers()[0]?.querySelector("button")?.textContent).toBe(model.t.value("launcher.exit"));
+      expect(quitButton(footers()[0]!)).toBeUndefined();
+      expect(quitButton(el)).toBeUndefined();
+      act(() => model.applyRoute({ view: "settings", section: "core" }));
+      act(() => quitButton(el)!.click());
+      const dialog = () => el.querySelector('[role="alertdialog"]')!;
+      expect(dialog().textContent).toContain(model.t.value("launcher.exitScope"));
+      expect(sent()).toEqual([]);
+      act(() => button(dialog(), model.t.value("core.cancel"))!.click());
+      expect(dialog()).toBeNull();
+      expect(sent()).toEqual([]);
+      act(() => quitButton(el)!.click());
+      act(() => quitButton(dialog())!.click());
+      expect(sent()).toEqual([{ t: "launcher", action: "exit" }]);
     } finally { model.dispose(); data.stop(); }
   });
 
