@@ -76,6 +76,7 @@ struct Registered {
     uri: String,
     mime: Option<String>,
     version: i64,
+    created: u64,
     updated: u64,
     archived: bool,
 }
@@ -115,6 +116,8 @@ impl Fixture {
     fn register(&self, id: &str, thread: &str, title: &str, uri: String, mime: Option<&str>) {
         let mut registry = self.registry.lock().unwrap();
         let version = registry.get(id).map_or(1, |known| known.version + 1);
+        let updated = APP_UPDATED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let created = registry.get(id).map_or(updated, |known| known.created);
         registry.insert(
             id.to_owned(),
             Registered {
@@ -123,7 +126,8 @@ impl Fixture {
                 uri,
                 mime: mime.map(str::to_owned),
                 version,
-                updated: APP_UPDATED.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+                created,
+                updated,
                 archived: thread == "archived-owner",
             },
         );
@@ -295,7 +299,14 @@ async fn fixture() -> Fixture {
                             .is_none_or(|scheme| found.uri.starts_with(&format!("{scheme}:")))
                 })
                 .collect();
-            ordered.sort_by_key(|(_, found)| std::cmp::Reverse(found.updated));
+            ordered.sort_by_key(|(id, found)| {
+                let order = if args.thread_id.is_none() {
+                    found.created
+                } else {
+                    found.updated
+                };
+                (std::cmp::Reverse(order), *id)
+            });
             let all: Vec<Value> = ordered
                 .iter()
                 .map(|(id, found)| summary(id, found))
@@ -1113,6 +1124,8 @@ async fn the_api_runs_over_the_web_uis_socket() {
         assert_eq!(actual["name"], original["name"]);
         assert!(actual.get("thread_title").is_none());
     }
+    // Updating an older artifact must not move it across the owner-wide cursor.
+    write_app(&f, "one", "bound", &[PAGE]);
     let opaque = failed_titles["next_cursor"].as_str().unwrap();
     ws.send(send(22, "apps.list", json!({"cursor":opaque})))
         .await
@@ -1134,6 +1147,16 @@ async fn the_api_runs_over_the_web_uis_socket() {
             .iter()
             .all(|app| app.get("thread_title").is_none())
     );
+    {
+        let calls = f.owner.other_calls.lock().unwrap();
+        assert!(
+            !calls
+                .iter()
+                .any(|call| matches!(call, Command::ThreadList(args) if args.thread_ids.is_none()))
+        );
+        assert!(calls.iter().any(|call| matches!(call, Command::ArtifactList(args)
+            if args.thread_id.is_none() && args.scheme.as_deref() == Some("shellboy-app") && args.cursor.as_deref() == Some(opaque))));
+    }
     *f.title_fault.lock().unwrap() = false;
 
     ws.send(send(2, "apps.open", json!({"name":"one"})))

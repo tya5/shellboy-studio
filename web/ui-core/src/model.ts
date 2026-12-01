@@ -360,7 +360,8 @@ export class AppModel {
   private readerTick = 0;
   private shellScan?: { reader: ConversationWindow; rows: WindowAcceptedSnapshot['rows'] };
   private disposers: (() => void)[] = [];
-  private shellRead?: { scope: ShellReadScope; cancel: Cancel };
+  private shellRead?: { scope: ShellReadScope; cancel: Cancel; overtaken?: Set<string> };
+  private placementReads?: { handle: ThreadHandle; epoch: number; cancel: Cancel; dirty: Set<string>; reading: boolean };
   /** Cancels reads for the open Thread (steps, bodies, marks) when another opens or the view is left. */
   private threadReads = new Cancel();
   /** A step's output read, cancelled when its row closes. */
@@ -760,6 +761,13 @@ export class AppModel {
       if (!handle || this.route.value.view !== "conversation" || this.connection.value !== "connected") return;
       const epoch = handle.liveEpochSignal.value;
       untracked(() => { void this.refreshShells({ handle, epoch, executions }); });
+    }));
+    this.disposers.push(this.data.link.subscribe(event => {
+      if (event.kind !== "frame" || event.frame.t !== "shell_placement") return;
+      const { thread_id, execution_id } = event.frame;
+      const handle = this.handle.peek();
+      if (handle?.threadId === thread_id && this.route.peek().view === "conversation" && this.connection.peek() === "connected")
+        this.dirtyShellPlacement(handle, execution_id);
     }));
     let outputTick: number | undefined;
     this.disposers.push(effect(() => {
@@ -1191,6 +1199,7 @@ export class AppModel {
     const shellRead = this.shellRead;
     this.shellRead = undefined;
     shellRead?.cancel.cancel();
+    this.clearPlacementReads();
   }
 
   private syncOpenThread(): void {
@@ -1285,13 +1294,88 @@ export class AppModel {
     if (sameShellScope(previous?.scope, scope)) return;
     previous?.cancel.cancel();
     if (!scope.executions) { this.shellRead = undefined; return; }
-    const attempt = { scope, cancel: new Cancel() };
+    if (this.placementReads && (this.placementReads.handle !== scope.handle || this.placementReads.epoch !== scope.epoch)) this.clearPlacementReads();
+    const attempt = { scope, cancel: new Cancel(), overtaken: new Set<string>() };
     this.shellRead = attempt;
     const { handle, epoch } = scope;
     const out = await this.ops.shellList({ thread_id: handle.threadId, limit: SHELL_LIST_LIMIT }, { cancel: attempt.cancel });
+    const overtaken = attempt.overtaken;
+    if (this.shellRead === attempt) this.shellRead.overtaken = undefined;
     if (!out.ok || this.shellRead !== attempt || attempt.cancel.cancelled || this.handle.peek() !== handle
         || handle.liveEpoch() !== epoch || this.connection.peek() !== "connected") return;
-    this.shellPage.value = { items: new Map(out.value.items.map(s => [s.execution_id, s])), stamp: scope };
+    const items = new Map(out.value.items.map(s => [s.execution_id, s]));
+    for (const id of overtaken) {
+      const exact = this.shellPage.peek().items.get(id);
+      if (exact) items.set(id, { ...items.get(id), ...exact });
+    }
+    this.publishShellPage(items, scope);
+  }
+
+  private clearPlacementReads(): void {
+    const reads = this.placementReads;
+    this.placementReads = undefined;
+    reads?.cancel.cancel();
+  }
+
+  private dirtyShellPlacement(handle: ThreadHandle, id: string): void {
+    const epoch = handle.liveEpoch();
+    let reads = this.placementReads;
+    if (reads?.handle !== handle || reads.epoch !== epoch) {
+      this.clearPlacementReads();
+      this.placementReads = reads = { handle, epoch, cancel: new Cancel(), dirty: new Set(), reading: false };
+    }
+    // Keep dirty work scoped to live Work and current delivery holds, not historical executions.
+    if (!this.placementRelevant(id)) return;
+    for (const pending of reads.dirty) if (!this.placementRelevant(pending)) reads.dirty.delete(pending);
+    reads.dirty.add(id);
+    if (!reads.reading) void this.refreshShellPlacements(reads);
+  }
+
+  private placementRelevant(id: string): boolean {
+    return this.shellObservations.peek().get(id)?.workState === "running"
+      || [...this.ownHoldFacts.peek().values()].some(fact => fact.executionId === id);
+  }
+
+  private publishShellPage(items: Map<string, ShellEntry>, stamp: ShellReadScope): void {
+    // An exact admission may add a live execution outside the bounded listing.
+    for (const id of items.keys()) {
+      if (items.size <= SHELL_LIST_LIMIT) break;
+      if (!this.placementRelevant(id)) items.delete(id);
+    }
+    while (items.size > SHELL_LIST_LIMIT) items.delete(items.keys().next().value!);
+    this.shellPage.value = { items, stamp };
+  }
+
+  private async refreshShellPlacements(reads: NonNullable<AppModel["placementReads"]>): Promise<void> {
+    const { handle, epoch, cancel, dirty } = reads;
+    const current = () => this.placementReads === reads && !cancel.cancelled && this.handle.peek() === handle
+      && handle.liveEpoch() === epoch && this.route.peek().view === "conversation" && this.connection.peek() === "connected";
+    reads.reading = true;
+    try {
+      for (const id of dirty) {
+        if (!current()) break;
+        dirty.delete(id);
+        if (!this.placementRelevant(id)) continue;
+        const out = await this.ops.shellPlacement(handle.threadId, id, { cancel });
+        if (!current()) break;
+        if (!out.ok || dirty.has(id)) continue;
+        const scope = this.shellRead?.scope;
+        const page = this.shellPage.peek();
+        const items = new Map(page.stamp?.handle === handle && page.stamp.epoch === epoch ? page.items : []);
+        items.set(id, { ...items.get(id), ...out.value });
+        if (scope?.handle === handle && scope.epoch === epoch) {
+          const overtaken = this.shellRead?.overtaken;
+          if (overtaken) {
+            for (const old of overtaken) if (!items.has(old)) overtaken.delete(old);
+            overtaken.add(id);
+          }
+        }
+        this.publishShellPage(items, scope?.handle === handle && scope.epoch === epoch ? scope : { handle, epoch, executions: "" });
+      }
+    } finally {
+      reads.reading = false;
+      if (!current()) dirty.clear();
+    }
   }
 
   private writeOutput(id: string, next?: OutputState): void {

@@ -11,7 +11,7 @@
 use crate::envelope::{OwnerEvent, OwnerInfo, OwnerState};
 use crate::live::{self, Seen};
 use std::{
-    collections::{BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     sync::{Arc, Mutex},
 };
 use tokio::sync::{Notify, oneshot};
@@ -19,6 +19,7 @@ use tokio::sync::{Notify, oneshot};
 pub const MAX_SESSIONS: usize = 64;
 pub const MAX_WATCH: usize = 64;
 const MAX_PENDING_THREADS: usize = 256;
+const MAX_PENDING_PLACEMENTS: usize = 256;
 const MAX_ID_BYTES: usize = 128;
 
 /// What a session has not been told yet.
@@ -30,6 +31,7 @@ pub struct Pending {
     pub list: bool,
     pub config_changed: bool,
     pub attempt_ends: Vec<shellboy::protocol::EventAttemptEnd>,
+    pub shell_placements: BTreeMap<(String, String), shellboy::protocol::EventShellPlacementChange>,
 }
 
 impl Pending {
@@ -40,6 +42,7 @@ impl Pending {
 
 #[derive(Default)]
 pub struct EventUpdate {
+    pub shell_placements: Vec<shellboy::protocol::EventShellPlacementChange>,
     pub reset: bool,
     pub resync: bool,
     pub config_changed: bool,
@@ -226,6 +229,10 @@ impl Hub {
                 .pending
                 .attempt_ends
                 .retain(|end| watch.contains(&end.thread_id));
+            session
+                .pending
+                .shell_placements
+                .retain(|(thread, _), _| watch.contains(thread));
             session.live_seen.retain(|id, _| watch.contains(id));
             session.live_dirty.retain(|id| watch.contains(id));
             // A tab that starts watching a Thread mid-attempt is sent what is held.
@@ -249,6 +256,7 @@ impl Hub {
         session.pending.threads.clear();
         session.pending.list = false;
         session.pending.attempt_ends.clear();
+        session.pending.shell_placements.clear();
     }
 
     fn mark_thread_dirty(session: &mut Session, id: &str) -> bool {
@@ -342,6 +350,7 @@ impl Hub {
             reset,
             resync,
             config_changed,
+            shell_placements,
         }: EventUpdate,
     ) {
         const MAX_PENDING_ENDS: usize = 256;
@@ -394,6 +403,26 @@ impl Hub {
                     session.pending.attempt_ends.push(end.clone());
                 }
             }
+            if !resync && !session.pending.resync {
+                for placement in shell_placements
+                    .iter()
+                    .filter(|fact| session.watch.contains(&fact.thread_id))
+                {
+                    let key = (placement.thread_id.clone(), placement.execution_id.clone());
+                    if !session.pending.shell_placements.contains_key(&key)
+                        && session.pending.shell_placements.len() == MAX_PENDING_PLACEMENTS
+                    {
+                        Self::supersede_with_resync(session);
+                        touched = true;
+                        break;
+                    }
+                    session
+                        .pending
+                        .shell_placements
+                        .insert(key, placement.clone());
+                    touched = true;
+                }
+            }
             if resync || session.pending.resync {
                 Self::supersede_with_resync(session);
                 touched |= resync;
@@ -429,6 +458,7 @@ impl Hub {
         inner.live.clear();
         for session in inner.sessions.values_mut() {
             session.pending.attempt_ends.clear();
+            session.pending.shell_placements.clear();
             session.live_seen.clear();
             session.live_dirty.clear();
         }

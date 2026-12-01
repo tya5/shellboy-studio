@@ -67,6 +67,7 @@ export type ServerFrame =
   | { t: "result"; id: number; response?: OwnerResponse; error?: BridgeError }
   | { t: "changed"; thread_ids: string[]; list: boolean; config_changed: boolean }
   | { t: "live"; thread_id: string; attempt_id: string; input_through_node_id?: string | null; gap: boolean; deltas: { offset: number; reasoning: boolean; text: string }[] }
+  | { t: "shell_placement"; thread_id: string; execution_id: string; seq: number }
   | { t: "attempt_end"; thread_id: string; attempt_id: string; outcome: "adopted" | "not_adopted"; output_limit?: AttemptOutputLimit | null; seq: number }
   | { t: "live_end"; thread_id: string }
   | { t: "resync" }
@@ -142,6 +143,9 @@ export function parseServerFrame(text: string): ParsedFrame {
         )
       )
         return bad("bad fields");
+      return { ok: true, frame: v as unknown as ServerFrame };
+    case "shell_placement":
+      if (typeof v.thread_id !== "string" || !v.thread_id || typeof v.execution_id !== "string" || !v.execution_id || !Number.isSafeInteger(v.seq)) return bad("bad fields");
       return { ok: true, frame: v as unknown as ServerFrame };
     case "attempt_end":
       if (typeof v.thread_id !== "string" || typeof v.attempt_id !== "string"
@@ -470,7 +474,7 @@ export interface ShellEntry {
   started_at?: string;
   ended_at?: string;
   exit_code?: number | null;
-  /** Running items only: the current Turn waits on exactly this execution. Not used by the UI yet. */
+  /** Running items only: the current Turn waits on exactly this execution. */
   foreground?: boolean | null;
   [extra: string]: unknown;
 }

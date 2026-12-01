@@ -199,6 +199,7 @@ pub async fn run_with_guide<O: Owner>(
                 reset,
                 resync: owner_changed || matches!(result.status, EventsWaitStatus::ResyncRequired),
                 config_changed: result.config_changed,
+                shell_placements: result.shell_placement_changes,
             },
         );
         if let ObserverMode::Desktop { publish, .. } = &mode {
