@@ -605,6 +605,9 @@ async fn desktop_reconciles_each_owner_without_blocking_replacement_hints() {
     struct Script {
         events: Arc<MockOwner>,
         current: Mutex<String>,
+        read_started: Semaphore,
+        release_read: Semaphore,
+        refused: Mutex<Vec<String>>,
         entered: Mutex<Vec<String>>,
         saved: Mutex<Vec<String>>,
         release: Semaphore,
@@ -623,6 +626,10 @@ async fn desktop_reconciles_each_owner_without_blocking_replacement_hints() {
             }
 
             let id = self.current.lock().unwrap().clone();
+            if id == "first" && matches!(command, Command::DocsSourceList(_)) {
+                self.read_started.add_permits(1);
+                self.release_read.acquire().await.unwrap().forget();
+            }
             let welcome = Welcome {
                 protocol_version: shellboy::protocol::PROTOCOL_VERSION,
                 instance_id: id.clone(),
@@ -657,6 +664,7 @@ async fn desktop_reconciles_each_owner_without_blocking_replacement_hints() {
         ) -> Reply {
             let instance = self.current.lock().unwrap().clone();
             if selected != instance {
+                self.refused.lock().unwrap().push(selected.to_owned());
                 return Err(ApiError::new(ErrorCode::ProtocolMismatch, "owner changed"));
             }
             if let Some(announce) = announce {
@@ -675,13 +683,6 @@ async fn desktop_reconciles_each_owner_without_blocking_replacement_hints() {
             }
             self.entered.lock().unwrap().push(instance.clone());
             self.release.acquire().await.unwrap().forget();
-            if instance == "first" {
-                return Ok(Response::failure(
-                    "first-refused",
-                    ApiError::new(ErrorCode::OperationConflict, "configuration changed")
-                        .details(json!({"written": false})),
-                ));
-            }
             self.saved.lock().unwrap().push(instance.clone());
             ok(&instance, json!({}))
         }
@@ -691,6 +692,9 @@ async fn desktop_reconciles_each_owner_without_blocking_replacement_hints() {
     let owner = Arc::new(Script {
         events: events.clone(),
         current: Mutex::new(String::new()),
+        read_started: Semaphore::new(0),
+        release_read: Semaphore::new(0),
+        refused: Mutex::new(vec![]),
         entered: Mutex::new(vec![]),
         saved: Mutex::new(vec![]),
         release: Semaphore::new(0),
@@ -734,10 +738,14 @@ async fn desktop_reconciles_each_owner_without_blocking_replacement_hints() {
     send.send(common::events("first", "baseline", 1, &[], false))
         .unwrap();
     drain_initial_resync(&events, &hub, &tab).await;
-    until("first write entered", || {
-        *owner.entered.lock().unwrap() == ["first"]
-    })
-    .await;
+    tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        owner.read_started.acquire(),
+    )
+    .await
+    .unwrap()
+    .unwrap()
+    .forget();
     assert_eq!(
         ready.try_recv(),
         Err(tokio::sync::oneshot::error::TryRecvError::Empty)
@@ -745,20 +753,19 @@ async fn desktop_reconciles_each_owner_without_blocking_replacement_hints() {
 
     send.send(common::events("replacement", "baseline", 2, &[], false))
         .unwrap();
-    until("replacement published before write completes", || matches!(hub.owner_state(), OwnerState::Connected { info } if info.instance_id.as_deref() == Some("replacement"))).await;
+    until("replacement published before stale write starts", || matches!(hub.owner_state(), OwnerState::Connected { info } if info.instance_id.as_deref() == Some("replacement"))).await;
+    assert!(owner.entered.lock().unwrap().is_empty());
+    owner.release_read.add_permits(1);
+    until("replacement write entered", || {
+        *owner.entered.lock().unwrap() == ["replacement"]
+    })
+    .await;
+    assert_eq!(*owner.refused.lock().unwrap(), ["first"]);
     hub.take(&tab);
     send.send(common::events("replacement", "changed", 3, &["t1"], false))
         .unwrap();
     until("replacement hint delivered before write completes", || {
         hub.take(&tab).0.threads.contains("t1")
-    })
-    .await;
-    assert!(owner.saved.lock().unwrap().is_empty());
-    assert_eq!(*owner.entered.lock().unwrap(), ["first"]);
-
-    owner.release.add_permits(1);
-    until("replacement write entered", || {
-        *owner.entered.lock().unwrap() == ["first", "replacement"]
     })
     .await;
     assert!(owner.saved.lock().unwrap().is_empty());
