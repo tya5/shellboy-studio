@@ -596,7 +596,7 @@ mod guide_startup {
 async fn desktop_reconciles_each_owner_without_blocking_replacement_hints() {
     use shellboy::{
         ipc::Welcome,
-        protocol::{ApiError, Command, ErrorCode, Origin, Response},
+        protocol::{ApiError, Command, ErrorCode, Origin},
     };
     use shellboy_studio::{desktop_guides, owner::Owner};
     use std::sync::{Arc, Mutex};
