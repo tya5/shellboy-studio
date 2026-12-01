@@ -55,8 +55,12 @@ for attempt in range(80):
                 time.sleep(0.1)
             if not (root / "opened-url").is_file():
                 raise RuntimeError("timed out waiting for the packaged launcher to serve Studio")
-            if result.returncode != 0:
-                raise RuntimeError(f"AppImage launch failed ({result.returncode}): {result.stderr}")
+            try:
+                returncode = child.wait(timeout=30)
+            except subprocess.TimeoutExpired as error:
+                raise RuntimeError("desktop launcher did not return after opening the UI") from error
+            if returncode != 0:
+                raise RuntimeError(f"AppImage launch failed ({returncode}): {child.stderr.read()}")
             opened = root / "opened-url"
             if not opened.is_file():
                 raise RuntimeError("launcher did not invoke xdg-open")
