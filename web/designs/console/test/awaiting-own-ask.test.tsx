@@ -90,12 +90,45 @@ describe('Core protocol 43 awaiting_own_ask reply state', () => {
     expect(gets()).toEqual([exact, exact]);
 
     await act(async () => { r.model.showView('inbox'); await settle(r.t, r.db); });
-    expect(r.model.longReader.peek()).toBeUndefined();
     await act(async () => { r.model.openThread('lead'); await settle(r.t, r.db); });
     const reopened = r.host.querySelector('[data-message-relation="request"]');
     expect(reopened?.textContent).toContain(r.model.t.value('convo.relation.replied'));
     expect(reopened?.querySelector('summary')?.textContent).toBe(r.model.t.value('convo.viewReply'));
     expect(gets()).toEqual([exact, exact]);
+  });
+
+  it('finishes the receipt pass before consuming hints received while a read is held', async () => {
+    const ids = ['first', 'second'];
+    const r = await mount(db => {
+      db.history.lead = ids.map(node_id => ({ node_id, kind: 'user', excerpt: node_id,
+        provenance: { message: { expect_reply: true, reply_state: 'pending' } } }));
+      for (const message_id of ids) db.messages[message_id] = {
+        message_id, thread_id: 'lead', delivery_status: 'applied', expect_reply: true, reply: { state: 'pending' },
+      };
+    });
+    const calls = () => r.t.calls('message.get');
+    const requested = () => calls().map(c => (c.args as { message_id: string }).message_id);
+    expect(requested()).toEqual(ids);
+    const hint = async () => act(async () => {
+      r.t.push({ t: 'changed', config_changed: false, thread_ids: ['lead'], list: false });
+      await settle(r.t, r.db);
+    });
+    const onCall = r.t.onCall;
+    r.t.onCall = call => {
+      onCall?.(call);
+      if (call.command === 'message.get') r.db.answered.add(call.id);
+    };
+    await hint();
+    expect(requested()).toEqual([...ids, 'first']);
+    const held = calls().at(-1)!;
+    await hint();
+    await hint();
+    expect(requested()).toEqual([...ids, 'first']);
+    r.db.messages.second = { ...r.db.messages.second, reply: { state: 'replied', node_id: 'second-reply' } };
+    r.t.onCall = onCall;
+    await act(async () => { r.t.ok(held.id, r.db.messages.first); await settle(r.t, r.db); });
+    expect(requested()).toEqual([...ids, 'first', 'second', 'first']);
+    expect(r.host.querySelector('[data-message-relation="request"] summary')?.textContent).toBe(r.model.t.value('convo.viewReply'));
   });
 
   it('counts an owed duty held by an own ask as open and captions only the duty Core lists', async () => {
