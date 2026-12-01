@@ -430,7 +430,11 @@ describe("Branches screen", () => {
     await flush();
     expect(replacement).toBeDefined();
     expect(t.cancels()).toContain(expansion!.id);
-    expect(row("rel|run|6")?.querySelector("button.lanes-run")).toBeNull();
+    const blocked = row("rel|run|6")!.querySelector<HTMLButtonElement>("button.lanes-run")!;
+    expect(blocked.disabled).toBe(true);
+    const reads = t.calls("history.window").length;
+    await act(async () => blocked.click());
+    expect(t.calls("history.window")).toHaveLength(reads);
     if (stale.ok) t.ok(expansion!.id, stale.result);
     expect(t.cancels()).not.toContain(replacement!.id);
     const fresh = db.answer(replacement!);
@@ -439,6 +443,7 @@ describe("Branches screen", () => {
     t.onCall = undefined;
     await flush();
     expect(text(row("rel|tip"))).toContain("Replacement path");
+    expect(row("rel|run|6")?.querySelector<HTMLButtonElement>("button.lanes-run")?.disabled).toBe(false);
     expect(model.branches.state.value.error).toBeUndefined();
   });
 
@@ -962,6 +967,19 @@ describe("Branches screen", () => {
     await act(async () => rewind!.click());
     await flush();
     expect(t.calls("thread.rewind").map(call => call.args)).toEqual([{ thread_id: "alt", node_id: "r6", dry_run: true }]);
+  });
+
+  it("resolves the same deep link again on owner replacement, not on ordinary refresh", async () => {
+    const { el, model, t, point, flush, refresh } = await open();
+    await act(async () => model.applyRoute({ view: "branches", threadId: "rel", nodeId: "r3" }));
+    await flush();
+    expect(text(el.querySelector(".branch-pinned"))).toContain("Group them by area.");
+    await act(async () => point("Compare provider behavior")!.click());
+    await refresh();
+    expect(el.querySelector(".branch-pinned")).toBeNull();
+    await act(async () => t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { protocol_version: 5, instance_id: "replacement", capabilities: ["history.window"] } } }));
+    await flush();
+    expect(text(el.querySelector(".branch-pinned"))).toContain("Group them by area.");
   });
 
   it("the phone Compare bar opens the comparison view and Back returns to the lanes", async () => {

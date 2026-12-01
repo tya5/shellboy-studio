@@ -691,8 +691,9 @@ export class AppModel {
         const route = this.route.value;
         if (route.view !== "branches") { routedNode = undefined; return; }
         const selected = this.selectedId.value;
-        if (route.nodeId && (!selected || this.branches.family.value?.threadId !== selected)) return;
-        const key = JSON.stringify([selected, route.nodeId]);
+        const scope = this.branches.familyScope.value;
+        if (!scope || this.branches.family.value?.threadId !== selected) { routedNode = undefined; return; }
+        const key = JSON.stringify([scope, route.nodeId]);
         if (key === routedNode) return;
         routedNode = key;
         untracked(() => this.branches.select(selected, route.nodeId));

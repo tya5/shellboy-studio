@@ -109,6 +109,7 @@ export class Branches {
   private readonly familyKey = signal<string>();
   readonly state = computed<FamilyState>(() => ({ ...this.familyState.value, family: this.familyKey.value ? this.families.get(this.familyKey.value) : undefined }));
   readonly family = computed(() => this.state.value.family);
+  readonly familyScope = computed(() => this.family.value ? this.familyKey.value : undefined);
   readonly rewind: Signal<RewindState> = signal({ kind: "idle" });
   readonly actionError: Signal<string | undefined> = signal(undefined);
   private readonly requests: RetainedMap<string, string>;
@@ -268,13 +269,13 @@ export class Branches {
   private get disclosedCount(): number { return [...this.disclosed.values()].reduce((n, set) => n + set.size, 0); }
   expansion(key: string) {
     const family = this.graphFamily.value;
-    if (!family || !this.graphCurrent.value || !this.historyWindow()) return { kind: "unavailable" } as const;
+    if (!family || !this.historyWindow()) return { kind: "unavailable" } as const;
     const row = this.rangeRows.value.get(key);
     if (row?.from === undefined || row.to === undefined) return { kind: "unavailable" } as const;
     const opening = this.opening.value;
     if (opening.has(key)) return { kind: "opening" } as const;
+    if (this.projection.value || !this.graphCurrent.value || opening.size) return { kind: "blocked" } as const;
     if (this.disclosedCount >= LANE_OPENED_MAX) return { kind: "limit" } as const;
-    if (this.projection.value || opening.size) return { kind: "blocked" } as const;
     return { kind: "ready", family, id: row.lane, from: row.from, to: row.to } as const;
   }
   failedFor(need: LaneNeed): boolean { return this.failed.has(needKey(need)); }
