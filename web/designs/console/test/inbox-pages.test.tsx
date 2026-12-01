@@ -145,7 +145,7 @@ it.each(["changed", "resync"] as const)("shows named groups in Core order after 
   } finally { model.dispose(); }
 });
 
-it("uses the directory count and removes You even while the human answer read retains old questions", async () => {
+it("retains human rows when the recipients directory omits You", async () => {
   let humanInDirectory = true;
   const { model, t, db } = await fixtureModel({ route: "inbox", realPending: true, configure: db => {
     db.replies = questions(2);
@@ -162,9 +162,10 @@ it("uses the directory count and removes You even while the human answer read re
     expect(badge(el)).toBe("2");
     humanInDirectory = false;
     await act(async () => { t.push({ t: "changed", thread_ids: [], list: true, config_changed: false }); await settle(t, db); });
-    expect(region(el, "You")).toBeUndefined();
-    expect(rows(el)).toHaveLength(0);
-    expect(el.querySelector("textarea")).toBeNull();
+    expect(region(el, "You")).toBeDefined();
+    expect(rows(el)).toHaveLength(2);
+    expect(countShown(region(el, "You")!, "2")).toBe(true);
+    expect(el.querySelector("textarea")).toBeTruthy();
     expect(badge(el)).toBe("2");
   } finally { model.dispose(); }
 });

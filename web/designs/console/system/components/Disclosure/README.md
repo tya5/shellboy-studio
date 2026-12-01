@@ -12,6 +12,6 @@ open choices. Keep raw details markup inside this system boundary.
 
 Disclosure owns one native `toggle` listener per mounted details element. The listener reads the latest caller callback from a ref rather than being re-registered on each render. On teardown, remove the listener and clear the callback so a detached element cannot retain or invoke a retired render callback.
 
-In Conversation, place **View reply** directly below the received ask's state caption, only when the saved reply has a node ID. Set `touchTarget` to give the native summary the `size-touch` phone target.
+In Conversation, place **View reply** directly below the received ask's state caption, only when the saved reply has a node ID. Opt into `touchTarget` only when the design requires a phone-sized summary target, such as View reply and Analytics Overview “Adjust weights”; do not apply it globally to passive disclosures.
 
 Styles: style.css in this directory

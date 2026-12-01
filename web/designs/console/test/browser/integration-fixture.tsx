@@ -51,7 +51,7 @@ const { model, t, db } = await fixtureModel({ ...fixtureOptions, ...(threadBarRa
   if (params.get('shot') === 'app') {
     const answer = db.answer;
     const title = 'Long app title that must fit beside the Reload button even on a very narrow screen';
-    db.answer = call => call.command === 'apps.list' ? { ok: true, result: { apps: [{ name: 'board', title, thread: 'lead' }] } }
+    db.answer = call => call.command === 'apps.list' ? { ok: true, result: { apps: [{ name: 'board', title, thread: 'lead', instances: ['north', 'south'] }] } }
       : call.command === 'apps.open' ? { ok: true, result: { name: 'board', title, url: "data:text/html," + encodeURIComponent(`<style>body{margin:0}</style><button onclick="this.textContent='Tapped';parent.postMessage('fixture-app-tapped','*')">Tap page edge</button><script>parent.postMessage('fixture-app-ready','*')</script>`), thread: 'lead' } } : answer(call);
   }
   if (threadBarRanking) {

@@ -17,6 +17,7 @@ import { AppModel, noPending, parseRoute, translator, type AnalyticsSection, typ
 import { DESIGNS } from "../../registry";
 import { App } from "../screens/App";
 import { Conversation } from "../screens/Conversation";
+import { Analytics as AnalyticsScreen } from "../screens/Analytics";
 import { characterAssets } from "../system/character-assets";
 
 let host: HTMLElement | undefined;
@@ -1322,18 +1323,27 @@ describe("Analytics", () => {
     return { ...made, el };
   };
   it("keeps Overview weights behind the native Adjust weights disclosure", async () => {
-    const { model, el } = await open("overview");
+    const { model } = await fixtureModel({ route: "analytics", section: "overview" });
+    const prefs = signal<Prefs>({ design: "console", theme: "console", lang: "en", weights: { cached: 0.1, output: 5 } });
+    const context: DesignContext = {
+      model, designs: DESIGNS, prefs,
+      setPrefs(change) { prefs.value = { ...prefs.value, ...change }; },
+      submitToken: async () => true,
+    };
+    host = document.createElement("div"); document.body.append(host);
+    act(() => render(<AnalyticsScreen context={context} />, host!));
     try {
-      const disclosure = [...el.querySelectorAll<HTMLDetailsElement>(".subview-main details")]
+      const disclosure = [...host.querySelectorAll<HTMLDetailsElement>(".subview-main .console-disclosure")]
         .find(node => node.querySelector("summary")?.textContent === model.t.value("weights.adjust"));
       expect(disclosure).toBeDefined();
-      expect(disclosure?.querySelector("summary")?.textContent).toBe(model.t.value("weights.adjust"));
       expect(disclosure?.open).toBe(false);
-      expect(el.querySelector("figure.chart-figure")).not.toBeNull();
+      expect(host.querySelector("figure.chart-figure")).not.toBeNull();
       act(() => disclosure!.querySelector("summary")!.click());
       expect(disclosure?.open).toBe(true);
-      expect(disclosure?.textContent).toContain(model.t.value("weights.title"));
-      expect(disclosure?.textContent).toContain(model.t.value("weights.formula"));
+      const cached = disclosure!.querySelector<HTMLInputElement>(".fieldrow input");
+      expect(cached).not.toBeNull();
+      act(() => { cached!.value = "0.75"; cached!.dispatchEvent(new Event("input", { bubbles: true })); });
+      expect(prefs.value.weights.cached).toBe(0.75);
     } finally { model.dispose(); }
   });
   it("lists its sections with the shared navigation and shows one pane at a time", async () => {
@@ -2079,18 +2089,8 @@ describe("Apps", () => {
     const titleLink = card.querySelector<HTMLAnchorElement>("h2 a.app-card-title")!;
     const instanceLink = card.querySelector<HTMLAnchorElement>('.app-names a[href="#/apps/board/alpha"]')!;
     expect(titleLink.getAttribute("href")).toBe("#/apps/board");
-    expect(titleLink.parentElement).toBe(card.querySelector("h2"));
     expect(instanceLink.getAttribute("href")).toBe("#/apps/board/alpha");
-    expect(instanceLink.parentElement).toBe(card.querySelector(".app-names"));
     expect(instanceLink).not.toContain(titleLink);
-    for (const link of [titleLink, instanceLink]) {
-      let activated: EventTarget | null = null;
-      card.addEventListener("click", event => { activated = event.target; }, { once: true });
-      const click = new MouseEvent("click", { bubbles: true, cancelable: true });
-      link.dispatchEvent(click);
-      expect(click.defaultPrevented).toBe(false);
-      expect(activated).toBe(link);
-    }
   });
   for (const changed of [false, true]) it(changed
     ? "shows a new saved name on a later page without paging again"

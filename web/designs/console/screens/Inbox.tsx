@@ -18,7 +18,7 @@ export function Inbox({ model }: { model: AppModel }) {
   const counts = model.counts.value;
   const inbox = useMemo(() => new NamedInbox(model.data), [model]);
   useEffect(() => inbox.observe(), [inbox]);
-  inbox.revision.value;
+  inbox.groupMembership.value;
   const directory = inbox.names.state.value;
   const human = directory.items.find(row => row.name === "human");
   const groups = directory.items.filter(row => row.name !== "human").map(row => {
@@ -32,7 +32,8 @@ export function Inbox({ model }: { model: AppModel }) {
   const [busy, setBusy] = useState<string>();
   const running = useRef<string | undefined>(undefined);
   const previous = useRef<string | undefined>(undefined);
-  const visible = [...(human ? items : []).map(item => ({ ...item, recipient: "human", sender: undefined })), ...groups.flatMap(group => group.items)];
+  const humanItems = items.map(item => ({ ...item, recipient: "human", sender: undefined }));
+  const visible = [...humanItems, ...groups.flatMap(group => group.items)];
   const current = visible.find(p => p.id === picked) ?? visible.find(p => p.id === previous.current) ?? visible[0];
   const readOnly = current !== undefined && current.recipient !== "human";
   const threadTitle = (id: string | null, sender?: string) => id ? model.rowById.value.get(id)?.summary.title : sender || t("inbox.unknownSender");
@@ -62,7 +63,9 @@ export function Inbox({ model }: { model: AppModel }) {
   const pendingComplete = model.pending.loaded?.value === true && model.pending.complete?.value === true
     && !model.pending.hasMore?.value && !model.pending.error?.value && !model.pending.loading?.value
     && !model.pending.loadingMore?.value && !model.pending.stale?.value;
-  const showEmpty = visible.length === 0 && held.length === 0 && completePage(directory) && groupsLoaded && pendingComplete;
+  const humanEmpty = pendingComplete && items.length === 0;
+  const showHumanSection = items.length > 0 || !pendingComplete;
+  const showEmpty = humanEmpty && held.length === 0 && completePage(directory) && groupsLoaded && groups.every(group => group.items.length === 0);
   return (
     <div class="inbox">
       <PageHeader title={t("view.inbox")} />
@@ -70,7 +73,7 @@ export function Inbox({ model }: { model: AppModel }) {
         {showEmpty ? <EmptyState role="empty.inbox" title={t("inbox.emptyTitle")} body={t("inbox.emptyBody")} /> : null}
         {!directory.loaded && directory.loading ? <p class="muted caption" role="status">{t("inbox.loadingRecipients")}</p> : null}
         {directory.error ? <p role="alert">{t(directory.loaded ? "inbox.refreshFailed" : "inbox.recipientsFailed")}</p> : null}
-        {human && !showEmpty ? <Section title={t("inbox.recipientYou")} count={formatCount(human.pending)}>
+        {showHumanSection ? <Section title={t("inbox.recipientYou")} count={formatCount(human?.pending ?? { count: items.length, exact: true })}>
           {visible.filter(p => p.recipient === "human").map(renderRow)}
           {model.pending.loading?.value && !model.pending.loaded?.value && !model.pending.error?.value ? <p class="muted caption" role="status">{t("inbox.loadingQuestions")}</p> : null}
 
