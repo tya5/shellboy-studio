@@ -3,15 +3,28 @@
 import json
 import os
 from pathlib import Path
+import re
 import select
 import signal
 import subprocess
 import sys
+import time
 import tempfile
 from urllib.parse import urlsplit, parse_qs
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def retirement_window_seconds():
+    source = (ROOT / "src/launcher/linux.rs").read_text(encoding="utf-8")
+    values = {}
+    for name in ("RETIRE_GRACE_SECS", "RETIRE_REAP_SECS"):
+        match = re.search(rf"const {name}: u64 = (\d+);", source)
+        if not match:
+            raise RuntimeError(f"launcher retirement bound {name} is missing")
+        values[name] = int(match.group(1))
+    return values["RETIRE_GRACE_SECS"] + values["RETIRE_REAP_SECS"]
 
 
 def main():
@@ -117,7 +130,7 @@ with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
             original = sys.exc_info()[1]
             cleanup_failed = []
 
-            def cleanup_process(label, process, before_wait=None):
+            def cleanup_process(label, process, before_wait=None, retirement_window=None):
                 if process is None or process.poll() is not None:
                     return
                 if before_wait is not None:
@@ -126,12 +139,32 @@ with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
                     except Exception as error:
                         cleanup_failed.append(f"{label} graceful cleanup request: {error}")
                 try:
-                    process.wait(timeout=5)
+                    process.wait(timeout=retirement_window if retirement_window is not None else 5)
                     return
                 except subprocess.TimeoutExpired:
-                    pass
+                    if retirement_window is not None:
+                        cleanup_failed.append(f"{label} did not exit within the launcher retirement window")
                 except Exception as error:
                     cleanup_failed.append(f"{label} wait: {error}")
+                    if retirement_window is not None:
+                        deadline = time.monotonic() + retirement_window
+                        try:
+                            process.wait(timeout=max(0, deadline - time.monotonic()))
+                        except subprocess.TimeoutExpired:
+                            cleanup_failed.append(f"{label} did not exit within the launcher retirement window")
+                        except Exception as wait_error:
+                            cleanup_failed.append(f"{label} wait within retirement window: {wait_error}")
+                if retirement_window is not None:
+                    if process.poll() is None:
+                        try:
+                            process.kill()
+                        except Exception as error:
+                            cleanup_failed.append(f"{label} kill after retirement window: {error}")
+                        try:
+                            process.wait(timeout=5)
+                        except Exception as error:
+                            cleanup_failed.append(f"{label} reap after kill: {error}")
+                    return
                 try:
                     process.terminate()
                 except Exception as error:
@@ -163,6 +196,7 @@ with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
                 "owning AppImage invocation",
                 app,
                 (lambda: app.send_signal(signal.SIGTERM)) if original is not None else None,
+                retirement_window_seconds() if original is not None else None,
             )
             cleanup_process(
                 "reused AppImage invocation",

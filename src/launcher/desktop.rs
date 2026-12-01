@@ -1020,7 +1020,7 @@ async fn finish_handoff(handoff: ServerHandoff) -> Result<(), super::startup_rep
                             original.detail, cleanup.detail
                         ),
                     )),
-                    (Err(original), Ok(platform::PayloadOutcome::Forced(_))) => Err(Failure::new(
+                    (Err(original), Ok(platform::PayloadOutcome::Forced)) => Err(Failure::new(
                         original.cause,
                         format!(
                             "{}; bundle server required force-kill, so managed Core shutdown is not confirmed",
@@ -1037,7 +1037,7 @@ async fn finish_handoff(handoff: ServerHandoff) -> Result<(), super::startup_rep
                         "Studio bundle server exited unsuccessfully",
                     )),
                     (Ok(()), platform::PayloadOutcome::Retired) => Ok(()),
-                    (Ok(()), platform::PayloadOutcome::Forced(_)) => Err(Failure::new(
+                    (Ok(()), platform::PayloadOutcome::Forced) => Err(Failure::new(
                         Cause::Server,
                         "Studio bundle server required force-kill; managed Core shutdown is not confirmed",
                     )),
