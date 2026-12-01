@@ -12,6 +12,8 @@ describe("PageRun continuation", () => {
     let hint = () => {};
     const pending: { cursor?: string; resolve: (out: Outcome<{ page: Page<number> }>) => void }[] = [];
     pages.observe(notify => { hint = notify; return { close() {} }; }, cursor => new Promise(resolve => pending.push({ cursor, resolve })));
+    expect(pages.settled.value).toBe(false);
+    expect(pages.complete.value).toBe(false);
     const finish = (cursor: string | undefined, page: Page<number>) => {
       const read = pending.shift();
       expect(read).toBeDefined();
@@ -21,6 +23,8 @@ describe("PageRun continuation", () => {
     try {
       finish(undefined, { items: [1], next_cursor: "old" });
       await flush();
+      expect(pages.settled.value).toBe(true);
+      expect(pages.complete.value).toBe(false);
       hint();
       const more = pages.more();
       hint();
@@ -68,6 +72,8 @@ describe("PageRun continuation", () => {
         take()({ ok: false, error: transport });
         await flush();
         expect(pages.state.value).toMatchObject({ items: [1], cursor: "retained", error: transport });
+        expect(pages.settled.value).toBe(false);
+        expect(pages.complete.value).toBe(false);
         const more = pages.more();
         take("retained")({ ok: true, value: { page: { items: [2] } } });
         await more;

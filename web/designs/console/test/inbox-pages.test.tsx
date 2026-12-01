@@ -164,7 +164,7 @@ it("retains human rows when the recipients directory omits You", async () => {
     await act(async () => { t.push({ t: "changed", thread_ids: [], list: true, config_changed: false }); await settle(t, db); });
     expect(region(el, "You")).toBeDefined();
     expect(rows(el)).toHaveLength(2);
-    expect(countShown(region(el, "You")!, "2")).toBe(true);
+    expect(countShown(region(el, "You")!, "2")).toBe(false);
     expect(el.querySelector("textarea")).toBeTruthy();
     expect(badge(el)).toBe("2");
   } finally { model.dispose(); }

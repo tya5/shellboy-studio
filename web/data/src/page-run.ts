@@ -1,5 +1,5 @@
 import { ReadLease } from "./read-cache";
-import { signal, type ReadonlySignal } from "@preact/signals-core";
+import { computed, signal, type ReadonlySignal } from "@preact/signals-core";
 import { Cancel } from "./operations";
 import { type ShellboyData, type Handle } from "./store";
 import type { Page } from "./protocol";
@@ -16,6 +16,16 @@ export type HintSource = string | ((notify: () => void) => Handle);
 export class PageRun<T, H = never> {
   private readonly stateSignal = signal<Section<T, H>>({ items: [], loading: false });
   readonly state: ReadonlySignal<Section<T, H>> = this.stateSignal;
+  /** True for a loaded cut whose current read ended without error or continuation work. */
+  readonly settled = computed(() => {
+    const state = this.state.value;
+    return state.loaded === true && !state.loading && !state.loadingMore && !state.refreshing && !state.error;
+  });
+  /** True only for a successfully settled cut that reached the end of the list. */
+  readonly complete = computed(() => {
+    const state = this.state.value;
+    return this.settled.value && state.complete === true && state.cursor === undefined;
+  });
   private session?: Session<T, H>;
 
   constructor(private readonly data: ShellboyData, private readonly key: (row: T) => string | number, private readonly invalidContinuation: string) {}

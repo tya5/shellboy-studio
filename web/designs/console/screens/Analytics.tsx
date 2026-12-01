@@ -434,7 +434,7 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
             {summaryStat}
             {eventsStat}
           </div>
-          <Disclosure>
+          <Disclosure touchTarget>
             <summary>{t("weights.adjust")}</summary>
             <Weighting context={context} />
           </Disclosure>
