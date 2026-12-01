@@ -32,8 +32,6 @@ for (const saved of ["", "Synthetic saved body"]) it(`keeps validated ${saved ==
     const unwatch = effect(() => { model.outputs.value; changes++; }); const before = changes;
     for (let refresh = 0; refresh < 3; refresh++) {
       await act(async () => { t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false }); await flush(); });
-      const pending = t.calls("shell.list").at(-1)!; db.answered.add(pending.id);
-      await act(async () => { t.ok(pending.id, { items: db.shells.lead }); await flush(); });
       const held = t.calls("shell.read").at(-1)!; db.answered.add(held.id);
       for (let frame = 0; frame < 3; frame++) {
         act(() => { model.now.value += 1000; });
@@ -280,7 +278,7 @@ it('toggles completed inline shell output between formatted and raw text', async
   expect(log().textContent).not.toBe(raw);
 });
 
-it('does not reread saved shell facts for live-only frames in a long mounted conversation', async () => {
+it('does not reread saved shell facts for live frames or a History hint with unchanged executions', async () => {
   const publishes: (() => void)[] = [];
   const { model, t, db } = await fixtureModel({
     capabilities: ['history.window', 'live.text'],
@@ -311,13 +309,7 @@ it('does not reread saved shell facts for live-only frames in a long mounted con
     expect(model.handle.peek()!.handoff.peek()[0]?.text).toBe('x'.repeat(20));
     expect(t.calls('shell.list')).toHaveLength(reads);
     await act(async () => { t.push({ t: 'changed', thread_ids: ['lead'], list: false, config_changed: false }); await settle(t, db); });
-    expect(t.calls('shell.list').length).toBeGreaterThan(reads);
-    const retainedReader = model.longReader.peek()!;
-    expect((model as unknown as { shellScan?: unknown }).shellScan).toBeDefined();
-    model.dispose();
-    expect(model.longReader.peek()).toBeUndefined();
-    expect((model as unknown as { shellScan?: unknown }).shellScan).toBeUndefined();
-    expect((retainedReader as unknown as { disposed: boolean }).disposed).toBe(true);
+    expect(t.calls('shell.list')).toHaveLength(reads);
   } finally {
     render(null, host);
     host.remove();

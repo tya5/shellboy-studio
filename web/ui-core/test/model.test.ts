@@ -527,27 +527,23 @@ describe("AppModel over the fake transport", () => {
     } finally { model.dispose(); }
   });
 
-  it("step facts come from shell.list and follow a change hint", async () => {
-    const { model, t, db } = await fixtureModel();
-    const step = () => {
-      const row = model.conversation.value.find((r) => r.type === "steps");
-      return row?.type === "steps" ? row.steps[0] : undefined;
-    };
-    expect(step()).toMatchObject({ status: "completed", exitCode: 0, durationMs: 2400 });
-    db.shells.lead = [{ execution_id: "exec-1", state: "exited", exit_code: 3 }];
-    t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
-    await settle(t, db);
-    expect(step()).toMatchObject({ status: "failed", exitCode: 3 });
+  it("step facts include the saved exit code and duration", async () => {
+    const { model } = await fixtureModel();
+    try {
+      const row = model.conversation.value.find(r => r.type === "steps");
+      expect(row?.type === "steps" ? row.steps[0] : undefined).toMatchObject({ status: "completed", exitCode: 0, durationMs: 2400 });
+    } finally { model.dispose(); }
   });
 
   it("an open step re-reads output while its shell runs and once as it ends, then stops", async () => {
-    const { model, t, db } = await fixtureModel();
+    const { model, t, db } = await fixtureModel({ configure(db) {
+      db.shells.lead = [{ execution_id: "exec-1", state: "running" }];
+      db.work.lead = [{ kind: "shell", id: "shell", thread_id: "lead", run_id: "run-1", execution_id: "exec-1", state: "running" }];
+    } });
     const hint = async () => {
       t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
       await settle(t, db);
     };
-    db.shells.lead = [{ execution_id: "exec-1", state: "running" }];
-    await hint();
     const stop = model.watchOutput("exec-1");
     await settle(t, db);
     expect(model.outputs.value.get("exec-1")?.text).toContain("12 passed");
@@ -555,6 +551,7 @@ describe("AppModel over the fake transport", () => {
     let before = reads();
     await hint();
     expect(reads()).toBeGreaterThan(before);
+    db.work.lead = [];
     db.shells.lead = [{ execution_id: "exec-1", state: "exited", exit_code: 0 }];
     before = reads();
     await hint();

@@ -25,6 +25,7 @@ async function open(lang: Lang = "en", phone = false) {
   const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["history.window"], lang, configure(db) {
     db.details.lead = details("lead", { run_id: "run-1", turn_id: "turn-1" });
     db.work.lead = [work("exec-fg"), work("exec-bg"), work("exec-unknown")];
+    db.history.lead = [{ node_id: "shell-node", kind: "assistant_response", items: [{ kind: "tool_call", item_identity: "shell-call", execution_ids: ["exec-fg"] }], executions: [{ execution_id: "exec-fg", kind: "shell", state: "running" }] }];
     db.shells.lead = [
       { execution_id: "exec-fg", thread_id: "lead", run_id: "run-1", turn_id: "turn-1", state: "running", started_at: started, command_excerpt: "cargo build", foreground: true },
       { execution_id: "exec-bg", thread_id: "lead", run_id: "run-1", turn_id: "turn-1", state: "running", started_at: started, command_excerpt: "python -m http.server", foreground: false },
@@ -39,12 +40,6 @@ async function open(lang: Lang = "en", phone = false) {
   };
   await act(async () => { render(<View />, host!); await settle(f.t, f.db); });
   return f;
-}
-
-/** The owner's saved fact moves the foreground shell to the background and sends its ordinary hint. */
-async function confirmBackground(f: Awaited<ReturnType<typeof open>>) {
-  f.db.shells.lead = f.db.shells.lead!.map(shell => shell.execution_id === "exec-fg" ? { ...shell, foreground: false } : shell);
-  await act(async () => { f.t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false }); await settle(f.t, f.db); });
 }
 
 const row = (id: string) => host!.querySelector<HTMLElement>(`[data-panel-row-id="${id}"]`)!;
@@ -65,10 +60,51 @@ it("labels running shells from the typed foreground fact and puts shell actions 
     const background = items.find(item => item.textContent?.trim() === "Move to background");
     expect(background).toBeDefined();
     expect(items.find(item => item.textContent?.trim() === "Stop this shell")).toBeDefined();
+    const read = f.db.answer.bind(f.db);
+    f.db.answer = call => {
+      if (call.command === "shell.background") {
+        f.db.shells.lead = f.db.shells.lead!.map(shell => shell.execution_id === "exec-fg" ? { ...shell, foreground: false } : shell);
+        return { ok: true, result: { execution_id: "exec-fg", requested: true } };
+      }
+      return read(call);
+    };
     await act(async () => { background!.click(); await settle(f.t, f.db); });
     expect(f.t.calls("shell.background").at(-1)?.args).toEqual({ execution_id: "exec-fg" });
-    await confirmBackground(f);
     expect(mark("exec-fg")).toBe("Background");
+  } finally { f.model.dispose(); f.data.stop(); }
+});
+
+it("removes a stopped shell from Activity and its saved detail actions without waiting for shell metadata", async () => {
+  const f = await open();
+  const detailActions = () => host!.querySelector('[data-panel-detail] button[aria-label="Shell actions"]');
+  try {
+    await act(async () => { f.model.openInPanel({ kind: "step", id: "exec-fg" }); await settle(f.t, f.db); });
+    expect(row("exec-fg")).not.toBeNull();
+    expect(detailActions()).not.toBeNull();
+    const read = f.db.answer.bind(f.db);
+    f.db.answer = call => {
+      if (call.command === "shell.stop") {
+        f.db.work.lead = f.db.work.lead!.filter(item => item.execution_id !== "exec-fg");
+        f.t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
+        return { ok: true, result: { accepted: true } };
+      }
+      return read(call);
+    };
+    const onCall = f.t.onCall;
+    f.t.onCall = call => {
+      onCall?.(call);
+      // Leave the previously accepted running metadata in place during settlement.
+      if (call.command === "shell.list") f.db.answered.add(call.id);
+    };
+    await act(async () => { (detailActions() as HTMLButtonElement).click(); await flush(); });
+    const stop = [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item => item.textContent?.trim() === "Stop this shell")!;
+    await act(async () => { stop.click(); await flush(); });
+    const confirm = [...document.body.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')].find(button => button.textContent?.trim() === "Stop this shell")!;
+    await act(async () => { confirm.click(); await settle(f.t, f.db); });
+    expect(row("exec-fg")).toBeNull();
+    expect(row("exec-bg")).not.toBeNull();
+    expect(host!.querySelector('[data-panel-detail] .cmd')).not.toBeNull();
+    expect(detailActions()).toBeNull();
   } finally { f.model.dispose(); f.data.stop(); }
 });
 

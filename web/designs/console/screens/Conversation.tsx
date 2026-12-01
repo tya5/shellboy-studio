@@ -774,14 +774,14 @@ function PanelActivity({ model, visible }: { model: AppModel; visible: boolean }
         // The Work projection already uses toolLabel for the owner description.
         const label = toolLabel(row.label, command, t("work.textUnavailable"));
         const shell = section.kind === "step" ? model.shells.value.get(row.id) : undefined;
-        const shellRunning = shell?.state === "running";
+        const shellRunning = section.kind === "step" && row.state === "running";
         // Only Core's typed foreground fact on a running shell; absent or null shows no word.
         const placement = shellRunning && typeof shell?.foreground === "boolean" ? shell.foreground ? "foreground" : "background" : undefined;
         return <SectionRow key={row.id}><ListRow card id={row.id} title={label} stacked={shellRunning} command={command?.trim() !== label ? command : undefined}
           subtitle={panelSubtitle(model, section.kind === "step" ? [] : [state], visible ? row.startedAt : undefined)} icon={section.icon}
           selected={selected?.kind === section.kind && selected.id === row.id}
           onSelect={opener => model.openInPanel({ kind: section.kind, id: row.id }, panelFocusReturn(opener), true)} menuLabel={t("panel.rowActions")}
-          actions={section.kind === "message" ? [panelCancel(model, row.id)] : shellRunning ? shellActionEntries(model, row.id, command ?? row.label, requestStop) : undefined} error={panelOperationError(model, row.id)}>
+          actions={section.kind === "message" ? [panelCancel(model, row.id)] : section.kind === "step" && model.canActOnShell(row.id) ? shellActionEntries(model, row.id, command ?? row.label, requestStop) : undefined} error={panelOperationError(model, row.id)}>
           {placement ? <StatusMark shell status="running" label={t(`work.${placement}`)} /> : null}
         </ListRow></SectionRow>;
       })}</PanelSection>;
@@ -950,7 +950,7 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
           ...(started ? [{ key: t("details.started"), value: started, mono: true }] : []),
           ...(step?.cwd ? [{ key: t("details.directory"), value: step.cwd, mono: true }] : []),
         ]} />
-        {model.shells.value.get(detail.id)?.state === "running" ? <ShellActionMenu model={model} executionId={detail.id} command={shellCommand} /> : null}
+        {model.canActOnShell(detail.id) ? <ShellActionMenu model={model} executionId={detail.id} command={shellCommand} /> : null}
         <Output model={model} id={detail.id} command={command ?? ""} complete={step?.status === "completed" || step?.status === "failed" || step?.state === "exited"} boxed />
       </> : <p class="muted caption">{t("work.textUnavailable")}</p>}
     </section>;
