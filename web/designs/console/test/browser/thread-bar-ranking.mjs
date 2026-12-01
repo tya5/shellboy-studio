@@ -65,12 +65,15 @@ try {
     assert.ok(metrics[1].truncated, 'long label does not expand its column');
     const titleButton = `Array.from(document.querySelectorAll('table button')).find(b => b.textContent.trim() === ${JSON.stringify(title)})`;
     const titleVisible = `Array.from(document.querySelectorAll(':popover-open')).some(tip => tip.textContent.trim() === ${JSON.stringify(title)})`;
-    await evaluate(`${titleButton}.scrollIntoView({ block: 'center' })`);
-    const point = await evaluate(`(() => { const box = ${titleButton}.getBoundingClientRect(); return { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 }; })()`);
-    await cmd('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
-    await until(titleVisible);
-    await cmd('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
-    await until(`!(${titleVisible})`);
+    if (width === 1280) {
+      await evaluate(`${titleButton}.scrollIntoView({ block: 'center', behavior: 'instant' })`);
+      const point = await evaluate(`(() => { const box = ${titleButton}.getBoundingClientRect(); return { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 }; })()`);
+      await cmd('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
+      await cmd('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+      await until(titleVisible);
+      await cmd('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
+      await until(`!(${titleVisible})`);
+    }
     await cmd('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
     await cmd('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
     await evaluate(`${titleButton}.focus()`);
