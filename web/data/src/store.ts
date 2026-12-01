@@ -153,6 +153,8 @@ class ThreadEntry {
   work = signal<Resource<Page<WorkItem>>>({ value: undefined, loading: false, stale: false, error: undefined });
   workBodies = signal<ReadonlyMap<string, string>>(new Map());
   workLabelLease?: ReadLease;
+  workLabelCancel?: Cancel;
+  workLabelDetach?: () => void;
   workRefs = 0;
   definitionRefs = 0;
   definitions = {
@@ -621,8 +623,7 @@ export class ShellboyData {
           e.retained.clear();
           e.detail.value = { value: undefined, loading: false, stale: true, error: undefined };
           e.work.value = { value: undefined, loading: false, stale: true, error: undefined };
-          e.workLabelLease?.close(); e.workLabelLease = undefined;
-          e.workBodies.value = new Map();
+          this.retireWorkLabels(e);
           for (const resource of Object.values(e.definitions)) resource.value = { value: undefined, loading: false, stale: true, error: undefined };
           this.scheduleWatch();
         }
@@ -640,8 +641,7 @@ export class ShellboyData {
       for (const rows of Object.values(entry.definitions)) rows.value = { ...rows.peek(), stale: true, loading: false };
       entry.live.advanceEpoch();
       entry.cancel.cancel();
-      entry.workLabelLease?.close(); entry.workLabelLease = undefined;
-      entry.workBodies.value = new Map();
+      this.retireWorkLabels(entry);
       this.scheduleWatch();
     });
   }
@@ -1266,6 +1266,16 @@ export class ShellboyData {
     if (listChanged && !archiveReplaced && archiveMayChange && this.listRefs > 0) void this.refresher.requestFresh("archive");
   }
 
+  private retireWorkLabels(entry: ThreadEntry): void {
+    entry.workLabelCancel?.cancel();
+    entry.workLabelDetach?.();
+    entry.workLabelCancel = undefined;
+    entry.workLabelDetach = undefined;
+    entry.workLabelLease?.close();
+    entry.workLabelLease = undefined;
+    entry.workBodies.value = new Map();
+  }
+
   /** ADR-C1: one status resolver; bounded body reads enrich labels separately. */
   private async readWork(entry: ThreadEntry, onSent: () => void): Promise<void> {
     if (entry.workRefs === 0 || entry.paused) return;
@@ -1280,6 +1290,7 @@ export class ShellboyData {
     try {
       const retain = { scope: entry.id, lease };
       const out = await this.operations.threadWork(entry.id, { onSent, cancel, retain });
+      off();
       if (!valid()) return;
       const cur = entry.work.value;
       if (!out.ok) {
@@ -1291,19 +1302,28 @@ export class ShellboyData {
         .slice(0, 8).map(item => item.message_id!);
       batch(() => {
         entry.display("work", lease);
-        entry.workLabelLease?.close();
-        entry.workLabelLease = undefined;
-        entry.workBodies.value = new Map();
+        this.retireWorkLabels(entry);
         entry.work.value = { value: out.value, loading: false, stale: false, error: undefined };
       });
       keepLease = true;
       if (!ids.length) off();
       else {
         const labelLease = new ReadLease();
+        const labelCancel = new Cancel();
         entry.workLabelLease = labelLease;
-        const offLabels = cancel.add(() => labelLease.close());
-        void this.readWorkBodies(entry, ids, valid, cancel, { scope: entry.id, lease: labelLease }, labelLease)
-          .finally(() => { offLabels(); });
+        entry.workLabelCancel = labelCancel;
+        const detachLabels = cancel.add(() => labelCancel.cancel());
+        entry.workLabelDetach = detachLabels;
+        const labelValid = () => valid() && entry.workLabelLease === labelLease && !labelLease.closed
+          && entry.workLabelCancel === labelCancel && !labelCancel.cancelled;
+        void this.readWorkBodies(entry, ids, labelValid, labelCancel, { scope: entry.id, lease: labelLease }, labelLease)
+          .finally(() => {
+            if (entry.workLabelCancel === labelCancel) {
+              detachLabels();
+              entry.workLabelDetach = undefined;
+              entry.workLabelCancel = undefined;
+            }
+          });
       }
     } finally {
       if (!keepLease) {
