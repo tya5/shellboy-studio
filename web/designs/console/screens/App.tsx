@@ -74,7 +74,6 @@ export function App({ context }: { context: DesignContext }) {
   const threadSelection = useSidebarThreadSelection(model, () => document.getElementById("sidebar-thread-list-heading"));
   const [deleteThread, setDeleteThread] = useState<ThreadDeleteTarget & { rowKey: string }>();
   const [tagEditorId, setTagEditorId] = useState<string>();
-  const [movePickerOpen, setMovePickerOpen] = useState(false);
   const sidebarListRef = useRef<HTMLDivElement>(null);
   const setSidebarPane = useCallback((node: HTMLDivElement | null) => {
     sidebarListRef.current = node;
@@ -367,7 +366,7 @@ export function App({ context }: { context: DesignContext }) {
                         } } : undefined}
                       onSelect={() => setDrawer(false)}
                       menu={{ label: t("thread.rowMenu"), entries: [{ key: "read-state", icon: unread ? "thread.markRead" : "thread.markUnread", label: t(unread ? "sidebar.markRead" : "sidebar.markUnread"), disabled: !r.summary.last_end_message?.node_id, onSelect: () => model.markSidebarUnread(id, !unread) }, ...threadMenuEntries(model, r.summary,
-                        target => setDeleteThread({ threadId: target.thread_id, rowKey: r.key }), { ...(canTag ? { onEditTags: () => editThreadTags(id) } : {}), ...(model.data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: () => { model.threadActions.pickParent(id, r.summary.title, r.summary.parent_thread_id); setMovePickerOpen(true); setDrawer(false); } } : {}) })] }} />;
+                        target => setDeleteThread({ threadId: target.thread_id, rowKey: r.key }), { ...(canTag ? { onEditTags: () => editThreadTags(id) } : {}), ...(model.data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: () => { model.threadActions.pickParent(id, r.summary.title, r.summary.parent_thread_id); setDrawer(false); } } : {}) })] }} />;
                   })}
                   </SidebarTree> : null}
                   {/* Each paged band ends with its own Show more, so All's does not sit under Archive; `.side-note` gives it the rows' space-8 inset. */}
@@ -399,7 +398,7 @@ export function App({ context }: { context: DesignContext }) {
             {model.threadOpenError.value ? <Notice tone="wait">{model.threadOpenError.value}</Notice> : null}
             {model.actionError.value ? <Notice tone={model.actionError.value.kind === "error" ? "bad" : undefined}>{model.actionError.value.text}</Notice> : null}
             {tagEditorId ? <ThreadTagEditor model={model} threadId={tagEditorId} /> : null}
-            {movePickerOpen ? <ThreadMovePicker model={model} /> : null}
+            {model.threadActions.move.value.kind !== "idle" ? <ThreadMovePicker model={model} /> : null}
           </div>
           {threadSelection.dialog(id => sidebarRows.find(row => row.thread_id === id)?.title)}
           {deleteThread ? <ThreadDeleteDialog key={deleteThread.threadId} model={model} target={deleteThread} getReturnFocusTarget={id => resolveSidebarLink(sidebarLinkId(deleteThread.rowKey), id)} onClose={() => setDeleteThread(undefined)} /> : null}

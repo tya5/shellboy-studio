@@ -5,7 +5,7 @@ import { Field } from "../Field";
 import { Notice } from "../Notice";
 import { Section } from "../Section";
 
-/** Existing Thread parent picker, launched by the sidebar row menu's Move action. */
+/** Shared Thread parent picker for the conversation header and sidebar row menus. */
 export function ThreadMovePicker({ model }: { model: AppModel }) {
   const t = model.t.value;
   const org = model.threadActions;

@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { WindowOwner } from "../../../ui-core/test/window-owner";
 import { fixtureCompaction, fixtureDb, fixtureModel, fixturePendingAdapter, usageItem, usagePage } from "../../../ui-core/test/fixture";
 import { ShellboyData, type ServerFrame } from "../../../data/src";
-import { connected, FakeTransport, settle, summary } from "../../../data/test/harness";
+import { connected, details, FakeTransport, settle, summary } from "../../../data/test/harness";
 import { AppModel, noPending, parseRoute, translator, type AnalyticsSection, type DesignContext, type Prefs } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
 import { App } from "../screens/App";
@@ -49,6 +49,69 @@ const flushPromises = async () => {
   for (let i = 0; i < 8; i++) await Promise.resolve();
 };
 const text = (el: Element) => el.textContent ?? "";
+
+it("moves a Thread from the conversation menu on an owner event and shows a cycle refusal", async () => {
+  const { model, t, db, data } = await fixtureModel({ route: "conversation", threadId: "lead",
+    capabilities: ["history.window", "thread.reparent"], configure(db) {
+      db.threads.parent = summary("parent", { title: "Destination parent" });
+      db.details.parent = details("parent", { title: "Destination parent" });
+      const answer = db.answer.bind(db);
+      db.answer = call => {
+        if (call.command !== "thread.set") return answer(call);
+        const args = call.args as { thread_id: string; parent_thread_id: string };
+        return args.parent_thread_id === "child"
+          ? { ok: false, code: "invalid_argument", message: "That move would create a cycle" }
+          : { ok: true, result: { ...db.details[args.thread_id], parent_thread_id: args.parent_thread_id } };
+      };
+    },
+  });
+  try {
+    const el = draw(model);
+    const link = (id: string) => el.querySelector(`#thread-sidebar [role="treeitem"][href="#/conversation/${id}"]`);
+    const button = (label: string, scope: ParentNode = el) => {
+      const item = [...scope.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+      expect(item, label).toBeDefined();
+      act(() => item!.click());
+    };
+    const pick = (candidate: string) => {
+      act(() => el.querySelector<HTMLButtonElement>('[data-conversation-header] button[aria-haspopup="menu"]')!.click());
+      button("Set parent", document);
+      expect(el.querySelector(".alerts")?.textContent).toContain("New parent for Improve history search");
+      button(candidate, el.querySelector(".alerts")!);
+    };
+    const moves = () => t.calls().filter(call => call.command === "thread.set").map(call => call.args);
+    expect(link("lead")?.getAttribute("aria-level")).toBe("1");
+    pick("Destination parent");
+    expect(moves()).toEqual([]);
+    button("Move", el.querySelector(".alerts")!);
+    await act(async () => settle(t, db));
+    expect(moves()).toEqual([{ thread_id: "lead", parent_thread_id: "parent" }]);
+    expect(el.querySelector(".alerts")?.textContent).toContain("Moved Improve history search");
+    expect(link("lead")?.getAttribute("aria-level")).toBe("1");
+
+    db.threads.lead = summary("lead", { ...db.threads.lead!, parent_thread_id: "parent" });
+    db.details.lead = { ...db.details.lead!, parent_thread_id: "parent" };
+    await act(async () => {
+      t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: true });
+      await settle(t, db);
+    });
+    const parent = link("parent")!;
+    expect(parent.getAttribute("aria-expanded")).not.toBeNull();
+    if (parent.getAttribute("aria-expanded") !== "true") {
+      act(() => { parent.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); });
+    }
+    expect(link("lead")?.getAttribute("aria-level")).toBe("2");
+    expect(parent.compareDocumentPosition(link("lead")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    button("Close", el.querySelector(".alerts")!);
+
+    pick("Review query path");
+    button("Move", el.querySelector(".alerts")!);
+    await act(async () => settle(t, db));
+    expect(moves().at(-1)).toEqual({ thread_id: "lead", parent_thread_id: "child" });
+    expect(el.querySelector('.alerts [role="alert"]')?.textContent).toContain("That move would create a cycle");
+    expect(link("lead")?.getAttribute("aria-level")).toBe("2");
+  } finally { model.dispose(); data.stop(); }
+});
 
 describe("Desktop navigation", () => {
   it("renders one status footer, with the desktop Exit, in the shell and on Settings", async () => {
