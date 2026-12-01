@@ -805,8 +805,9 @@ and pins facts for the accepted window. For an open ask, one exact
 `message.get` is admitted initially and then only when the current
 `ThreadHandle.historyTick` advances, with one read in flight across the window. Hints received
 while busy coalesce. A refused read leaves the accepted caption in place; a
-terminal fact stops reads for the row. Row departure or lifetime retirement
-releases the observation. There is no timer or terminal list query.
+terminal fact stops reads for the row. Row departure or view retirement
+releases pins and cancels the observation; qualified facts remain evictable
+until owner retirement. There is no timer or terminal list query.
 
 **View reply** opens the saved node by exact ID using the existing bounded
 History body reader and shared disclosure. It does not infer a destination

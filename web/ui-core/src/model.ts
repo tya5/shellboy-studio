@@ -766,63 +766,80 @@ export class AppModel {
     this.data.start();
   }
 
-  private readonly receivedAsks: RetainedMap<string, { fact: ReceivedAsk; tick?: number; exact?: boolean }>;
+  private readonly receivedAsks: RetainedMap<string, { fact: ReceivedAsk; exact?: boolean }>;
 
-  receivedAsk(id: string): ReceivedAsk | undefined { return this.receivedAsks.get(id)?.fact; }
+  receivedAsk(id: string): ReceivedAsk | undefined {
+    const handle = this.handle.value;
+    const owner = this.data.owner.value;
+    const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
+    return handle && instance ? this.receivedAsks.get(JSON.stringify([instance, handle.threadId, id]))?.fact : undefined;
+  }
 
   private observeReceivedAsks(): void {
-    const settled = signal(0);
     const rows = this.receivedAsks;
     const terminal = (ask: ReceivedAsk) => ask.reply_state !== "pending" && ask.reply_state !== "awaiting_own_ask";
-    const save = (id: string, row: { fact: ReceivedAsk; tick?: number; exact?: boolean }) =>
-      rows.set(id, row, 192 + retainedStringBytes(id) + (row.fact.reply_node_id === undefined ? 0 : retainedStringBytes(row.fact.reply_node_id)));
+    const save = (key: string, row: { fact: ReceivedAsk; exact?: boolean }) =>
+      rows.set(key, row, 192 + retainedStringBytes(key) + (row.fact.reply_node_id === undefined ? 0 : retainedStringBytes(row.fact.reply_node_id)));
+    let factOwner: string | undefined;
+    this.disposers.push(() => rows.clear());
     this.disposers.push(effect(() => {
+      const owner = this.data.owner.value;
+      const instance = owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined;
+      if (instance !== factOwner) { factOwner = instance; rows.clear(); }
       const handle = this.handle.value;
       const reader = this.longReader.value;
       const epoch = handle?.liveEpochSignal.value;
-      if (!handle || !reader) return;
-      let pending: { id: string; cancel: Cancel } | undefined;
+      if (!handle || !reader || !instance) return;
+      const keyOf = (id: string) => JSON.stringify([instance, handle.threadId, id]);
+      const settled = signal(0);
+      const tried = new Map<string, number>();
+      let pending: { key: string; cancel: Cancel } | undefined;
       const stop = effect(() => {
         const snapshot = reader.acceptedView.current;
         const tick = handle.historyTick.value;
         settled.value;
-        const connected = this.data.connection.value === "open" && this.data.owner.value.state === "connected";
+        const connected = this.data.connection.value === "open";
+        if (!reader.acceptedView.isCurrent(snapshot)) return;
         const inWindow = new Set<string>();
         for (const row of snapshot.rows) {
-          const id = row.node_id;
-          if (id && row.kind === "user" && (row.provenance?.message?.expect_reply || rows.peek(id))) inWindow.add(id);
+          if (!row.node_id || row.kind !== "user") continue;
+          const key = keyOf(row.node_id);
+          if (row.provenance?.message?.expect_reply || rows.peek(key)) inWindow.add(key);
         }
         rows.select(inWindow);
-        for (const id of rows.keys()) if (!inWindow.has(id)) rows.delete(id);
+        for (const key of tried.keys()) if (!inWindow.has(key)) tried.delete(key);
         for (const row of snapshot.rows) {
-          const id = row.node_id;
           const fact = row.provenance?.message;
-          if (!id || !inWindow.has(id) || !fact?.expect_reply) continue;
-          const previous = rows.peek(id);
+          if (!row.node_id || row.kind !== "user" || !fact?.expect_reply) continue;
+          const key = keyOf(row.node_id);
+          const previous = rows.peek(key);
           if (!previous || (!terminal(previous.fact) &&
               (terminal(fact) || (!previous.exact && previous.fact.reply_state !== fact.reply_state)))) {
-            save(id, { ...previous, fact });
+            save(key, { fact });
           }
         }
-        const active = pending && rows.peek(pending.id);
-        if (pending && (!active || terminal(active.fact) || !connected)) {
+        const active = pending && rows.peek(pending.key);
+        if (pending && (!inWindow.has(pending.key) || !active || terminal(active.fact) || !connected)) {
           pending.cancel.cancel();
           pending = undefined;
         }
-        if (pending || !connected || !reader.acceptedView.isCurrent(snapshot)) return;
-        for (const id of inWindow) {
-          const row = rows.peek(id);
-          if (!row || terminal(row.fact) || row.tick === tick) continue;
-          row.tick = tick;
+        if (pending || !connected) return;
+        for (const row of snapshot.rows) {
+          const id = row.node_id;
+          if (!id || row.kind !== "user") continue;
+          const key = keyOf(id);
+          const cached = rows.peek(key);
+          if (!cached || terminal(cached.fact) || tried.get(key) === tick) continue;
+          tried.set(key, tick);
           const cancel = new Cancel();
-          pending = { id, cancel };
-          void this.ops.messageGet(id, handle.threadId, { cancel }).then(out => {
+          pending = { key, cancel };
+          void this.ops.messageReceipt(id, { cancel }).then(out => {
             if (cancel.cancelled || pending?.cancel !== cancel || handle.liveEpoch() !== epoch) return;
             pending = undefined;
             batch(() => {
-              const current = rows.peek(id);
+              const current = rows.peek(key);
               if (current && !terminal(current.fact) && out.ok && out.value.thread_id === handle.threadId && out.value.receivedAsk) {
-                save(id, { ...current, fact: out.value.receivedAsk, exact: true });
+                save(key, { fact: out.value.receivedAsk, exact: true });
               }
               settled.value = settled.peek() + 1;
             });
@@ -833,7 +850,7 @@ export class AppModel {
       return () => {
         stop();
         pending?.cancel.cancel();
-        rows.clear();
+        rows.select(new Set());
       };
     }));
   }

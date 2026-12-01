@@ -780,6 +780,9 @@ export class Operations {
     return this.run("thread.create", args, outcomeDecoder(decodeDetails), { operationId });
   }
   /** Sender identity (`human`, `sender_label: "web"`) is set by the bridge, not here. */
+  messageReceipt(messageId: string, read?: ReadOptions): Promise<Outcome<MessageDetails>> {
+    return this.run("message.get", { message_id: messageId }, outcomeDecoder(decodeMessageDetailsFor(messageId)), undefined, read);
+  }
   messageGet(messageId: string, sourceThreadId: string, read?: ReadOptions): Promise<Outcome<MessageDetails>> {
     return this.run("message.get", { message_id: messageId, source_thread_id: sourceThreadId }, outcomeDecoder(decodeMessageDetailsFor(messageId)), undefined, read);
   }
