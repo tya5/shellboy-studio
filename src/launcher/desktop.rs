@@ -50,14 +50,14 @@ enum ServerOwnership {
 pub(super) struct Retirement {
     pub(super) cancel: CancellationToken,
     #[cfg(target_os = "linux")]
-    _task: tokio::task::JoinHandle<()>,
+    task: tokio::task::JoinHandle<()>,
 }
 
 impl Retirement {
     pub(super) fn register() -> Result<Self, String> {
         let cancel = CancellationToken::new();
         #[cfg(target_os = "linux")]
-        let _task = {
+        let task = {
             let mut terminate =
                 tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
                     .map_err(io)?;
@@ -76,7 +76,7 @@ impl Retirement {
         Ok(Self {
             cancel,
             #[cfg(target_os = "linux")]
-            _task,
+            task,
         })
     }
 

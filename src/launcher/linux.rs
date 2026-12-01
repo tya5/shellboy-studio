@@ -56,20 +56,17 @@ pub(super) async fn wait_for_payload(
     retire_now: bool,
 ) -> Result<PayloadOutcome, String> {
     if retire_now || retirement.cancel.is_cancelled() {
-        return retire_bundle_server(child, retirement).await;
+        return retire_bundle_server(child).await;
     }
     tokio::select! {
         status = child.wait() => {
             Ok(PayloadOutcome::Exited(status.map_err(io)?))
         }
-        _ = retirement.cancelled() => retire_bundle_server(child, retirement).await,
+        _ = retirement.cancel.cancelled() => retire_bundle_server(child).await,
     }
 }
 
-async fn retire_bundle_server(
-    mut child: Child,
-    retirement: super::desktop::Retirement,
-) -> Result<PayloadOutcome, String> {
+async fn retire_bundle_server(mut child: Child) -> Result<PayloadOutcome, String> {
     if let Some(status) = child.try_wait().map_err(io)? {
         return Ok(PayloadOutcome::Exited(status));
     }
