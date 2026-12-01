@@ -44,8 +44,11 @@ pub(super) async fn owner_environment(bin: &Path) -> Result<OwnerEnvironment, St
 pub(super) enum PayloadOutcome {
     Exited(std::process::ExitStatus),
     Retired,
-    Forced(std::process::ExitStatus),
+    Forced,
 }
+
+const RETIRE_GRACE_SECS: u64 = 15;
+const RETIRE_REAP_SECS: u64 = 5;
 
 pub(super) async fn wait_for_payload(
     mut child: Child,
@@ -83,30 +86,32 @@ async fn retire_bundle_server(
             }
         }
     }
-    let (status, forced) = match tokio::time::timeout(Duration::from_secs(15), child.wait()).await {
-        Ok(status) => (status.map_err(io)?, false),
-        Err(_) => {
-            let force_error = child.start_kill().err().map(io);
-            let status = tokio::time::timeout(Duration::from_secs(5), child.wait())
-                .await
-                .map_err(|_| {
-                    format!(
-                        "Timed out reaping the retired Studio bundle server{}",
-                        force_error
-                            .as_deref()
-                            .map_or_else(String::new, |error| format!(": {error}"))
-                    )
-                })?
-                .map_err(io)?;
-            if let Some(error) = force_error {
-                retirement.stop();
-                return Err(format!(
-                    "Could not force-kill retired Studio bundle server: {error}"
-                ));
+    let (status, forced) =
+        match tokio::time::timeout(Duration::from_secs(RETIRE_GRACE_SECS), child.wait()).await {
+            Ok(status) => (status.map_err(io)?, false),
+            Err(_) => {
+                let force_error = child.start_kill().err().map(io);
+                let status =
+                    tokio::time::timeout(Duration::from_secs(RETIRE_REAP_SECS), child.wait())
+                        .await
+                        .map_err(|_| {
+                            format!(
+                                "Timed out reaping the retired Studio bundle server{}",
+                                force_error
+                                    .as_deref()
+                                    .map_or_else(String::new, |error| format!(": {error}"))
+                            )
+                        })?
+                        .map_err(io)?;
+                if let Some(error) = force_error {
+                    retirement.stop();
+                    return Err(format!(
+                        "Could not force-kill retired Studio bundle server: {error}"
+                    ));
+                }
+                (status, true)
             }
-            (status, true)
-        }
-    };
+        };
     retirement.stop();
     if let Some(error) = signal_error {
         return Err(format!(
@@ -114,7 +119,7 @@ async fn retire_bundle_server(
         ));
     }
     Ok(if forced {
-        PayloadOutcome::Forced(status)
+        PayloadOutcome::Forced
     } else if status.success() {
         PayloadOutcome::Retired
     } else {
@@ -187,7 +192,7 @@ mod tests {
             .args(["-c", "exit 0"])
             .spawn()
             .unwrap();
-        let status = tokio::time::timeout(Duration::from_secs(5), child.wait())
+        let status = tokio::time::timeout(Duration::from_secs(RETIRE_REAP_SECS), child.wait())
             .await
             .expect("witness child did not exit before watchdog")
             .unwrap();
