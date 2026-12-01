@@ -1,7 +1,7 @@
 import { effect, signal } from "@preact/signals-core";
 import { LIST_READ_SCOPE, ReadLease } from "../src/read-cache";
 import { HumanInbox } from "../src/human-inbox";
-import { RetainedBudget } from "../src/retained-budget";
+import { DEFAULT_RETAINED_BYTES, RetainedBudget } from "../src/retained-budget";
 import type { Outcome } from "../src/errors";
 const nextOrdinal = () => { let ordinal = 0; return () => ++ordinal; };
 import { describe, expect, it } from "vitest";
@@ -337,9 +337,10 @@ describe("resync, restart and loss", () => {
     expect(data.activePartial.value).toBe(true);
     data.stop();
   });
-  it("keeps active Threads and resumes an interrupted owner source despite cache pressure", async () => {
+  it("keeps shown active Threads pinned and restarts an evicted continuation", async () => {
     const { t, data, db } = await setup();
     const budget = data.retainedBudget;
+    const limit = DEFAULT_RETAINED_BYTES;
     const before = db.answer.bind(db);
     const prefix = summary("active-prefix", { state: "failed", activity: "failed" });
     const tail = Array.from({ length: 30 }, (_, index) => summary(`active-tail-${index}`, { state: "failed", activity: "failed" }));
@@ -348,7 +349,8 @@ describe("resync, restart and loss", () => {
     db.threads[prefix.thread_id] = prefix;
     for (const row of tail) db.threads[row.thread_id] = row;
     db.answer = call => {
-      const args = call.args as { cursor?: string; state?: string };
+      const args = call.args as { cursor?: string; state?: string; order?: string };
+      if (call.command === "thread.list" && args.order === "created") return { ok: true, result: { items: [prefix] } };
       if (call.command !== "thread.list" || args.state !== "failed") return before(call);
       requests.push(args.cursor);
       if (args.cursor === undefined) return { ok: true, result: { items: [prefix], next_cursor: "later" } };
@@ -359,21 +361,135 @@ describe("resync, restart and loss", () => {
       }
       return { ok: true, result: { items: tail } };
     };
-    const initial = data.refreshActiveStatus();
+    const list = data.trackThreadList();
     await settle(t, db);
-    await initial;
     expect(data.activeThreadIds.value).toEqual([prefix.thread_id]);
     expect(data.activePartial.value).toBe(true);
     const statuses = t.calls("status").length;
+    budget.setLimit(budget.usage.peek().pinned);
+    expect(data.activeThreadIds.value).toEqual([prefix.thread_id]);
+    budget.setLimit(limit);
     const retry = data.refreshActiveStatus();
     await settle(t, db);
     await retry;
-    expect(t.calls("status")).toHaveLength(statuses);
-    expect(requests).toEqual([undefined, "later", "later"]);
+    expect(t.calls("status")).toHaveLength(statuses + 1);
+    expect(requests).toEqual([undefined, "later", undefined, "later"]);
     expect(data.activeThreadIds.value).toEqual([prefix.thread_id, ...tail.map(row => row.thread_id)]);
     expect(data.activePartial.value).toBe(false);
-    data.stop();
+    list.close(); data.stop();
   });
+  it("does not let a held ordinary page revive an exact idle Thread", async () => {
+    const { t, data, db } = await setup();
+    const running = summary("lead", { title: "Old title", activity: "running" });
+    db.threads.lead = running;
+    let held: number | undefined;
+    t.onCall = call => {
+      if (call.command === "thread.list" && (call.args as { order?: string }).order === "created") {
+        held = call.id;
+        db.answered.add(call.id);
+      }
+    };
+    const thread = mustOpen(data.openThread("lead", nextOrdinal()));
+    const list = data.trackThreadList();
+    try {
+      await settle(t, db);
+      expect(held).toBeDefined();
+      db.threads.lead = summary("lead", { title: "Exact title", activity: "idle" });
+      t.push({ t: "changed", list: false, thread_ids: ["lead"], config_changed: false });
+      await settle(t, db);
+      expect(data.threadRows.value.get("lead")).toMatchObject({ title: "Exact title", activity: "idle" });
+      expect(t.cancels()).not.toContain(held);
+      t.ok(held!, { items: [running] });
+      await settle(t, db);
+      expect(data.threadList.value.items.map(row => row.title)).toEqual(["Exact title"]);
+      expect(data.activeThreadIds.value).not.toContain("lead");
+    } finally { thread.close(); list.close(); data.stop(); }
+  });
+
+  it("requalifies sidebar titles and complete Active coverage on a list-only hint", async () => {
+    const { t, data, db } = await setup();
+    db.threads.lead = summary("lead", { title: "Quiet", state: "completed", activity: "idle" });
+    const thread = mustOpen(data.openThread("lead", nextOrdinal()));
+    const list = data.trackThreadList();
+    try {
+      await settle(t, db);
+      t.push({ t: "changed", list: false, thread_ids: ["lead"], config_changed: false });
+      await settle(t, db);
+      expect(data.activePartial.value).toBe(false);
+      expect(data.activeThreadIds.value).not.toContain("lead");
+      const scans = () => t.calls("status").filter(call => (call.args as { limit?: number }).limit === 200).length;
+      const prior = scans();
+      db.threads.lead = summary("lead", { title: "Live again", state: "running", activity: "running" });
+      t.push({ t: "changed", list: true, thread_ids: [], config_changed: false });
+      expect(data.threadRows.value.get("lead")?.title).toBe("Quiet");
+      await settle(t, db);
+      expect(data.threadList.value.items.find(row => row.thread_id === "lead")?.title).toBe("Live again");
+      expect(data.activeThreadIds.value).toContain("lead");
+      expect(data.activePartial.value).toBe(false);
+      expect(scans()).toBeGreaterThan(prior);
+    } finally { thread.close(); list.close(); data.stop(); }
+  });
+
+  it("applies exact active facts during an incomplete discovery walk", async () => {
+    const { t, data, db } = await setup();
+    const lead = summary("lead", { state: "running", activity: "running" });
+    db.threads.lead = lead;
+    const answer = db.answer.bind(db);
+    db.answer = call => {
+      const args = call.args as { thread_id?: string; cursor?: string; limit?: number };
+      if (call.command === "status" && !args.thread_id && args.limit === 200 && !args.cursor) return {
+        ok: true, result: { items: [{ kind: "run", id: "run", state: "live", thread_id: "lead" }], next_cursor: "tail" },
+      };
+      return answer(call);
+    };
+    let tail: number | undefined;
+    t.onCall = call => {
+      if (call.command === "status" && (call.args as { cursor?: string }).cursor === "tail") {
+        tail = call.id;
+        db.answered.add(call.id);
+      }
+    };
+    const hint = (thread_id: string) => t.push({ t: "changed", list: true, thread_ids: [thread_id], config_changed: false });
+    const list = data.trackThreadList();
+    try {
+      await settle(t, db);
+      expect(tail).toBeDefined();
+      expect(data.activePartial.value).toBe(true);
+      expect(data.activeThreadIds.value).toEqual(["lead"]);
+      const count = t.calls("status").length;
+      hint("unrelated");
+      await settle(t, db);
+      expect(t.calls("status")).toHaveLength(count);
+      expect(data.activeThreadIds.value).toEqual(["lead"]);
+      db.threads.lead = summary("lead", { state: "completed", activity: "idle" });
+      db.threads.next = summary("next", { state: "running", activity: "running" });
+      t.push({ t: "changed", list: true, thread_ids: ["lead", "next"], config_changed: false });
+      await settle(t, db);
+      expect(data.activeThreadIds.value).toEqual(["next"]);
+      expect(data.threadRows.value.get("next")?.activity).toBe("running");
+      expect(t.calls("status")).toHaveLength(count);
+      expect(t.cancels()).not.toContain(tail);
+      t.onCall = undefined;
+      t.ok(tail!, { items: [] });
+      await settle(t, db);
+      expect(data.activePartial.value).toBe(false);
+      expect(data.activeThreadIds.value).toEqual(["next"]);
+
+      // Discovery can see a restarted Run even though an earlier exact row was idle.
+      db.threads.lead = lead;
+      const discover = db.answer.bind(db);
+      db.answer = call => {
+        const args = call.args as { thread_ids?: string[]; order?: string };
+        if (call.command === "thread.list" && !args.thread_ids && args.order === "created") return { ok: true, result: { items: [] } };
+        return discover(call);
+      };
+      t.push({ t: "resync" });
+      await settle(t, db);
+      expect(data.activePartial.value).toBe(false);
+      expect(data.activeThreadIds.value).toEqual(expect.arrayContaining(["lead", "next"]));
+    } finally { list.close(); data.stop(); }
+  });
+
   it("invalidates the retained list before synchronous resync observers read it", async () => {
     const { t, data, db } = await setup();
     const displayed = new ReadLease(true);

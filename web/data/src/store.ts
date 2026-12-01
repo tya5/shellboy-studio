@@ -376,7 +376,7 @@ export class ShellboyData {
   private readonly listPages: ListPages = { state: this.listSig, depth: 1, displayed: [], cancel: undefined, args: listArgs };
   /** The Archive band: the same filter with `archived: "only"`, in pages like the list. */
   private readonly archivePages: ListPages = { state: signal<ThreadListState>(emptyPaged()), depth: 1, displayed: [], cancel: undefined, args: filter => listArgs({ ...filter, archived: "only" }) };
-  private readonly retainedRows: RetainedMap<string, ThreadSummary>;
+  private readonly retainedRows: RetainedMap<string, { row?: ThreadSummary; exact?: { generation: number; sequence: number } }>;
   private nextListRead?: "shape" | "full";
   private listCacheWatch?: () => void;
   private readonly threadRowsSig = signal<ReadonlyMap<string, ThreadSummary>>(new Map());
@@ -384,7 +384,6 @@ export class ShellboyData {
   private pinnedCancel?: Cancel;
   private readonly pinnedThreadIdsSig = signal<readonly string[]>([]);
   private readonly pinnedErrorSig = signal<OpError | undefined>(undefined);
-  private activeIdHold?: RetainedReservation;
   private activeWalk?: {
     epoch: number;
     source: number;
@@ -392,14 +391,23 @@ export class ShellboyData {
     seen: Set<string>;
     cursorBytes: number;
     retryable: boolean;
-    published: boolean;
+    ids: Set<string>;
+    hold?: RetainedReservation;
   };
   private readonly inboxTitleSources = signal<ReadonlySet<() => Iterable<string>>>(new Set());
   private stopInboxTitles?: () => void;
   private inboxIdHold?: RetainedReservation;
   private readonly activePartialSig = signal(false);
   readonly activePartial: ReadonlySignal<boolean> = this.activePartialSig;
-  private readonly activeThreadIdsSig = signal<readonly string[]>([]);
+  private activeOwner?: string | null;
+  private activeIdsMemo: readonly string[] = [];
+  private readonly activeThreadIdsSig = computed(() => {
+    const ids = [...this.threadRowsSig.value.values()].filter(isActiveSummary).map(row => row.thread_id);
+    if (!sameIds(ids, this.activeIdsMemo)) this.activeIdsMemo = ids;
+    return this.activeIdsMemo;
+  });
+  private exactReadSequence = 0;
+  private listFactGeneration = 0;
   private readonly inboxThreadIdsSig = signal<readonly string[]>([]);
   private readonly filterSig = signal<ListFilter>({});
   private listRefs = 0;
@@ -505,6 +513,7 @@ export class ShellboyData {
   stop(): void {
     ++this.readQualificationEpoch;
     this.reads.clear();
+    this.retireActiveWalk();
     this.link.stop();
   }
 
@@ -889,10 +898,16 @@ export class ShellboyData {
         this.notifyHints();
         void this.resyncAll();
         break;
-      case "changed":
+      case "changed": {
+        const listOnly = f.list && !f.thread_ids.length;
+        if (listOnly) {
+          // Retain the displayed facts, but let reads launched after this hint qualify them again.
+          this.listFactGeneration++;
+          this.retireActiveWalk();
+          this.activePartialSig.value = true;
+        }
         if (f.list || f.thread_ids.length) {
           const hadWalk = this.activeWalk !== undefined;
-          this.activeWalk = undefined;
           this.refreshCoreWork();
           if (this.listRefs > 0 && (hadWalk || this.activePartialSig.peek())) void this.refresher.requestFresh("active");
         }
@@ -904,7 +919,7 @@ export class ShellboyData {
           this.listCacheWatch?.();
           if (!this.listRefs) this.markListsStale();
           else {
-            const list = this.listPages.state.peek(), listOnly = !f.thread_ids.length;
+            const list = this.listPages.state.peek();
             replaceMain = listOnly || !list.loaded || list.loading || list.loadingMore;
             if (replaceMain) {
               this.listPages.cancel?.cancel();
@@ -928,6 +943,7 @@ export class ShellboyData {
           if (this.entries.has(id)) void this.requestThread(id);
         }
         break;
+      }
       case "live":
         { const entry=this.entries.get(f.thread_id);
           entry?.live.apply(f); }
@@ -955,23 +971,25 @@ export class ShellboyData {
   private setOwner(owner: OwnerState): void {
     ++this.readQualificationEpoch;
     this.reads.clear();
-    this.activeWalk = undefined;
+    this.retireActiveWalk();
     if (owner.state === "connected" && owner.info.instance_id !== this.lastCoreWorkOwner) {
       this.coreWorkCache.clear();
       this.lastCoreWorkOwner = owner.info.instance_id;
     }
-    const previous = this.ownerSig.peek();
-    if (previous.state === "connected" && owner.state === "connected" && previous.info.instance_id !== owner.info.instance_id) {
-      this.discardAllPreviews("owner_restarted");
-      for (const entry of this.entries.values()) this.retireWorkLabels(entry);
-      this.retainedRows.clear();
-      for (const target of [this.listPages, this.archivePages]) for (const lease of target.displayed.splice(0)) lease.close();
-      this.pinnedCancel?.cancel();
-      this.pinnedDisplay?.close(); this.pinnedDisplay = undefined;
-      this.activeIdHold?.release(); this.activeIdHold = undefined;
-      this.inboxIdHold?.release(); this.inboxIdHold = undefined;
+    if (owner.state === "connected" && this.activeOwner !== owner.info.instance_id) {
+      const replacing = this.activeOwner !== undefined;
+      this.activeOwner = owner.info.instance_id;
       this.activePartialSig.value = false;
-      this.threadRowsSig.value = new Map(); this.pinnedThreadIdsSig.value = []; this.pinnedErrorSig.value = undefined; this.activeThreadIdsSig.value = []; this.inboxThreadIdsSig.value = [];
+      if (replacing) {
+        this.discardAllPreviews("owner_restarted");
+        for (const entry of this.entries.values()) this.retireWorkLabels(entry);
+        this.retainedRows.clear();
+        for (const target of [this.listPages, this.archivePages]) for (const lease of target.displayed.splice(0)) lease.close();
+        this.pinnedCancel?.cancel();
+        this.pinnedDisplay?.close(); this.pinnedDisplay = undefined;
+        this.inboxIdHold?.release(); this.inboxIdHold = undefined;
+        this.threadRowsSig.value = new Map(); this.pinnedThreadIdsSig.value = []; this.pinnedErrorSig.value = undefined; this.inboxThreadIdsSig.value = [];
+      }
     }
     this.ownerSig.value = owner;
     if (owner.state === "unreachable") {
@@ -981,22 +999,37 @@ export class ShellboyData {
     }
   }
 
-  private admitRows(rows: readonly ThreadSummary[]): void {
-    const changed = new Map<string, ThreadSummary>();
-    for (const row of rows) {
-      const id = row.thread_id;
-      if (sameRow(this.retainedRows.peek(id), row)) this.retainedRows.touch(id);
-      else if (this.retainedRows.set(id, row, rowBytes(row))) changed.set(id, row);
+  private admitRows(rows: readonly ThreadSummary[], generation: number): void {
+    if (generation !== this.listFactGeneration) return;
+    this.admitThreadFacts(rows.map(row => [row.thread_id, row] as const));
+  }
+
+  private admitThreadFacts(facts: Iterable<readonly [string, ThreadSummary | undefined]>, exact?: { generation: number; sequence: number }): boolean {
+    let complete = true;
+    const changed = new Map<string, ThreadSummary | undefined>();
+    for (const [id, row] of facts) {
+      const prior = this.retainedRows.peek(id);
+      if (prior?.exact?.generation === this.listFactGeneration && (exact === undefined || prior.exact.sequence > exact.sequence)) continue;
+      const same = row ? sameRow(prior?.row, row) : !prior?.row;
+      if (prior && same && prior.exact === exact) { this.retainedRows.touch(id); continue; }
+      const accepted = same && prior?.row ? prior.row : row;
+      if (!this.retainedRows.set(id, { row: accepted, exact }, 32 + (accepted ? rowBytes(accepted) : retainedStringBytes(id)))) complete = false;
+      else if (!same) changed.set(id, accepted);
     }
-    if (!changed.size) return;
-    const next = new Map(this.threadRowsSig.peek());
-    for (const [id, row] of changed) if (this.retainedRows.peek(id) === row) next.set(id, row);
-    this.threadRowsSig.value = next;
+    if (changed.size) {
+      const next = new Map(this.threadRowsSig.peek());
+      for (const [id, row] of changed) {
+        if (row && this.retainedRows.peek(id)?.row === row) next.set(id, row);
+        else if (!this.retainedRows.peek(id)?.row) next.delete(id);
+      }
+      this.threadRowsSig.value = next;
+    }
+    return complete;
   }
 
   private pinRows(): void {
-    const held = new Set([...this.entries.keys(), ...this.activeThreadIdsSig.peek(), ...this.inboxThreadIdsSig.peek()]);
-    if (this.listRefs > 0) for (const id of [...this.listSig.peek().items, ...this.archivePages.state.peek().items, ...this.pinnedThreadIdsSig.peek()]) held.add(id);
+    const held = new Set([...this.entries.keys(), ...this.inboxThreadIdsSig.peek()]);
+    if (this.listRefs > 0) for (const id of [...this.activeThreadIdsSig.peek(), ...this.listSig.peek().items, ...this.archivePages.state.peek().items, ...this.pinnedThreadIdsSig.peek()]) held.add(id);
     this.retainedRows.select(held);
   }
 
@@ -1020,7 +1053,7 @@ export class ShellboyData {
     batch(() => {
       ++this.readQualificationEpoch;
       this.reads.clear();
-      this.activeWalk = undefined;
+      this.retireActiveWalk();
       for (const e of this.entries.values()) {
         if (reason !== "resync") e.live.advanceEpoch();
         e.live.discard(reason);
@@ -1076,7 +1109,7 @@ export class ShellboyData {
   private async readKey(key: string, onSent: () => void): Promise<void> {
     if (key === "core-work") return this.readCoreWork(onSent);
     if (key === "inbox-rows") return this.readInboxRows();
-    if (key === "open-rows") return this.refreshActiveRows([...this.entries.keys()], this.readQualificationEpoch);
+    if (key === "open-rows") { await this.refreshActiveRows([...this.entries.keys()], this.readQualificationEpoch); return; }
     if (key === "pinned") return this.readPinned(onSent);
     if (key === "active") return this.readActive(onSent);
     if (key === "archive") return this.readList(this.archivePages, onSent);
@@ -1118,70 +1151,88 @@ export class ShellboyData {
 
   private idBytes(ids: Iterable<string>): number {
     let bytes = 128;
-    for (const id of ids) bytes += 48 + retainedStringBytes(id);
+    for (const id of ids) bytes += this.walkIdBytes(id);
     return bytes;
   }
 
-  private publishActiveIds(ids: readonly string[], cursorBytes = 0): void {
-    if (!cursorBytes && !this.activeWalk && sameIds(ids, this.activeThreadIdsSig.peek())) return;
-    const bytes = this.idBytes(ids) + cursorBytes;
-    if (this.activeIdHold) this.activeIdHold.resize(bytes);
-    else this.activeIdHold = this.retainedBudget.reserve(bytes, () => {}, true);
-    this.activeThreadIdsSig.value = ids;
+  private walkIdBytes(id: string): number { return 48 + retainedStringBytes(id); }
+
+  private retireActiveWalk(): void {
+    const walk = this.activeWalk;
+    this.activeWalk = undefined;
+    walk?.ids.clear();
+    walk?.seen.clear();
+    walk?.hold?.release();
   }
 
   private async readActive(onSent: () => void): Promise<void> {
     if (!this.canRead()) return;
     const epoch = this.readQualificationEpoch;
     const previous = this.activeWalk;
-    const resume = previous?.epoch === epoch && previous.retryable;
-    const walk = resume ? previous : { epoch, source: 0, seen: new Set<string>(), cursorBytes: 0, retryable: true, published: false };
+    if (previous && (previous.epoch !== epoch || !previous.retryable)) this.retireActiveWalk();
+    const walk: NonNullable<typeof this.activeWalk> = this.activeWalk ?? {
+      epoch, source: 0, seen: new Set(), cursorBytes: 0, retryable: true, ids: new Set(),
+    };
     this.activeWalk = walk;
-    let ids = resume && walk.published ? this.activeThreadIdsSig.peek() : [];
     const sources = [undefined, "failed", "recovery_wait"] as const;
-    for (; walk.source < sources.length;) {
-      const state = sources[walk.source];
-      const cursor = walk.cursor;
-      const out = state === undefined
-        ? await this.operations.activeStatus(cursor, { onSent })
-        : await this.operations.threadList({ state, archived: "include", limit: PAGE_LIMIT, ...(cursor ? { cursor } : {}) }, { onSent });
+    let unpin = walk.hold?.pin();
+    const currentWalk = () => epoch === this.readQualificationEpoch && this.activeWalk === walk;
+    try {
+      for (; walk.source < sources.length;) {
+        const state = sources[walk.source];
+        const cursor = walk.cursor;
+        const out = state === undefined
+          ? await this.operations.activeStatus(cursor, { onSent })
+          : await this.operations.threadList({ state, archived: "include", limit: PAGE_LIMIT, ...(cursor ? { cursor } : {}) }, { onSent });
+        if (epoch !== this.readQualificationEpoch || this.activeWalk !== walk) return;
+        if (!out.ok) {
+          walk.retryable = !(out.error.kind === "owner" && out.error.code === "cursor_expired");
+          this.activePartialSig.value = true;
+          return;
+        }
+        const next = out.value.next_cursor;
+        if (next !== undefined && walk.seen.has(next)) {
+          walk.retryable = false;
+          this.activePartialSig.value = true;
+          return;
+        }
+        const fresh = walk.ids.values();
+        for (let i = 0, n = walk.ids.size; i < n; i++) fresh.next();
+        for (const item of out.value.items) {
+          if ("activity" in item || (item.kind === "run" && ["live", "stopping", "running", "waiting", "recovery_wait"].includes(item.state))) walk.ids.add(item.thread_id);
+        }
+        const cursorBytes = next === undefined ? 0 : walk.cursorBytes + this.walkIdBytes(next);
+        const bytes = this.idBytes(walk.ids) + cursorBytes;
+        if (!walk.hold) {
+          walk.hold = this.retainedBudget.reserve(bytes, () => {
+            if (this.activeWalk === walk) this.retireActiveWalk();
+          });
+          unpin = walk.hold?.pin();
+        } else if (!walk.hold.resize(bytes)) this.retireActiveWalk();
+        this.activePartialSig.value = true;
+        if (!walk.hold || this.activeWalk !== walk) { if (this.activeWalk === walk) this.retireActiveWalk(); return; }
+        walk.cursor = next;
+        walk.cursorBytes = cursorBytes;
+        if (next !== undefined) walk.seen.add(next);
+        else { walk.seen.clear(); walk.source++; }
+        const store = this;
+        await this.refreshActiveRows((function* () {
+          for (const id of fresh) if (!store.threadRowsSig.peek().has(id)) yield id;
+        })(), epoch, currentWalk);
+        if (epoch !== this.readQualificationEpoch || this.activeWalk !== walk) return;
+      }
+      const current = this.activeThreadIdsSig.peek();
+      const reconcile = function* () {
+        yield* walk.ids;
+        for (const id of current) if (!walk.ids.has(id)) yield id;
+      };
+      const reconciled = await this.refreshActiveRows(reconcile(), epoch, currentWalk);
       if (epoch !== this.readQualificationEpoch || this.activeWalk !== walk) return;
-      if (!out.ok) {
-        walk.retryable = !(out.error.kind === "owner" && out.error.code === "cursor_expired");
-        this.activePartialSig.value = true;
-        return;
-      }
-      const next = out.value.next_cursor;
-      if (next !== undefined && walk.seen.has(next)) {
-        walk.retryable = false;
-        this.activePartialSig.value = true;
-        return;
-      }
-      const page = out.value.items.flatMap(item => "activity" in item || ("kind" in item && item.kind === "run" && ["running", "waiting", "recovery_wait"].includes(item.state)) ? [item.thread_id] : []);
-      const merged = [...new Set([...ids, ...page])];
-      const cursorBytes = next === undefined ? 0 : walk.cursorBytes + retainedStringBytes(next);
-      batch(() => { this.publishActiveIds(merged, cursorBytes); this.pinRows(); });
-      ids = merged;
-      walk.published = true;
-      walk.cursor = next;
-      walk.cursorBytes = cursorBytes;
-      if (next !== undefined) walk.seen.add(next);
-      else {
-        walk.seen.clear();
-        walk.source++;
-      }
-    }
-    const active = [...new Set([...ids, ...this.activeThreadIdsSig.peek().filter(id => {
-      const row = this.threadRowsSig.peek().get(id);
-      return row !== undefined && isActiveSummary(row);
-    })])];
-    batch(() => {
-      this.publishActiveIds(active);
-      this.activePartialSig.value = false;
-      this.activeWalk = undefined;
-      this.pinRows();
-    });
-    await this.refreshActiveRows(this.activeThreadIdsSig.peek(), epoch);
+      batch(() => {
+        this.activePartialSig.value = !reconciled;
+        this.retireActiveWalk();
+      });
+    } finally { unpin?.(); }
   }
 
   /** Derive one charged read set from the Inbox owners' accepted pages. */
@@ -1222,12 +1273,23 @@ export class ShellboyData {
     await this.refreshActiveRows(ids, epoch);
   }
 
-  private async refreshActiveRows(ids: readonly string[], epoch: number): Promise<void> {
-    for (let i = 0; i < ids.length; i += PAGE_LIMIT) {
-      if (epoch !== this.readQualificationEpoch) return;
-      await this.refreshThreadRows(ids.slice(i, i + PAGE_LIMIT), false);
-      if (epoch !== this.readQualificationEpoch) return;
+  private async refreshActiveRows(ids: Iterable<string>, epoch: number, current = () => true): Promise<boolean> {
+    let complete = true;
+    let page: string[] = [];
+    for (const id of ids) {
+      if (epoch !== this.readQualificationEpoch || !current()) return false;
+      page.push(id);
+      if (page.length === PAGE_LIMIT) {
+        const accepted = await this.refreshThreadRows(page, false);
+        complete &&= accepted;
+        page = [];
+      }
     }
+    if (page.length && epoch === this.readQualificationEpoch && current()) {
+      const accepted = await this.refreshThreadRows(page, false);
+      complete &&= accepted;
+    }
+    return complete && epoch === this.readQualificationEpoch && current();
   }
 
   private bandFilter(): Readonly<ListFilter> | undefined {
@@ -1242,6 +1304,7 @@ export class ShellboyData {
     const cancel = this.pinnedCancel = new Cancel(), lease = new ReadLease();
     const off = cancel.add(() => lease.close());
     const args = listArgs({ ...filter, archived: "include", tags: [...(filter.tags ?? []), "pin"] });
+    const generation = this.listFactGeneration;
     let rows: ThreadSummary[] = [], cursor: string | undefined;
     const seen = new Set<string>();
     try {
@@ -1264,7 +1327,7 @@ export class ShellboyData {
         if (!sameIds(ids, this.pinnedThreadIdsSig.peek())) this.pinnedThreadIdsSig.value = ids;
         this.pinnedErrorSig.value = undefined;
         this.pinRows();
-        this.admitRows(rows);
+        this.admitRows(rows, generation);
         prior?.close();
       });
     } finally { off(); if (this.pinnedDisplay !== lease) lease.close(); }
@@ -1273,7 +1336,7 @@ export class ShellboyData {
   private async readList(target: ListPages, onSent?: () => void, shapeOnly = false, append?: string): Promise<void> {
     const main = target === this.listPages;
     const applied = () => main ? this.filterSig.peek() : this.bandFilter();
-    const filter = applied(), epoch = this.readQualificationEpoch;
+    const filter = applied(), epoch = this.readQualificationEpoch, generation = this.listFactGeneration;
     if (!this.listRefs || !filter) return;
     target.cancel?.cancel();
     const previous = target.state.peek(), sameScope = previous.filter === filter;
@@ -1318,7 +1381,7 @@ export class ShellboyData {
         target.state.value = { filter, items: ids, nextCursor: shape ? previous.nextCursor : cursor,
           loaded: true, loading: false, loadingMore: false, stale: false, error: undefined };
         this.pinRows();
-        this.admitRows(items);
+        this.admitRows(items, generation);
         for (const old of replaced) old.close();
       });
       if (main && (!sameScope || !previous.loaded)) {
@@ -1351,26 +1414,43 @@ export class ShellboyData {
       : { ...cur, loading: false, stale: cur.value !== undefined, error: out.error };
   }
 
-  private async refreshThreadRows(ids: readonly string[], listChanged: boolean, mainReplaced = false, archiveReplaced = false): Promise<void> {
-    if (!ids.length || !this.canRead()) return;
+  private async refreshThreadRows(ids: readonly string[], listChanged: boolean, mainReplaced = false, archiveReplaced = false): Promise<boolean> {
+    if (!ids.length || !this.canRead()) return false;
     const epoch = this.readQualificationEpoch;
-    const before = this.threadRowsSig.peek();
+    const exact = { generation: this.listFactGeneration, sequence: ++this.exactReadSequence };
     const out = await this.operations.threadList({ thread_ids: [...new Set(ids)] });
-    if (!out.ok || epoch !== this.readQualificationEpoch) return;
-    const returned = new Map(out.value.items.map(row => [row.thread_id, row]));
-    const activeStatus = new Set(this.activeThreadIdsSig.peek());
-    for (const row of out.value.items) {
-      if (isActiveSummary(row)) activeStatus.add(row.thread_id);
-      else activeStatus.delete(row.thread_id);
-    }
-    for (const id of ids) if (!returned.has(id)) activeStatus.delete(id);
+    if (!out.ok || epoch !== this.readQualificationEpoch || exact.generation !== this.listFactGeneration) return false;
+    ids = ids.filter(id => {
+      const accepted = this.retainedRows.peek(id)?.exact;
+      return accepted?.generation !== exact.generation || accepted.sequence <= exact.sequence;
+    });
+    if (!ids.length) return true;
+    const requested = new Set(ids);
+    const accepted = out.value.items.filter(row => requested.has(row.thread_id));
+    const returned = new Map(accepted.map(row => [row.thread_id, row]));
+    if (out.value.next_cursor !== undefined) ids = ids.filter(id => returned.has(id));
+    const before = this.threadRowsSig.peek();
+    let admitted = false;
+    batch(() => {
+      const release = this.listRefs ? accepted.filter(isActiveSummary).map(row => this.retainedRows.pin(row.thread_id)) : [];
+      admitted = this.admitThreadFacts(ids.map(id => [id, returned.get(id)]), exact);
+      for (const { state } of [this.listPages, this.archivePages]) {
+        const list = state.peek();
+        if (!list.loaded) continue;
+        const items = list.items.filter(id => this.retainedRows.peek(id)?.exact === undefined || this.retainedRows.peek(id)?.row);
+        if (items.length !== list.items.length) state.value = { ...list, items };
+      }
+      this.pinRows();
+      for (const close of release) close();
+    });
+    const after = this.threadRowsSig.peek();
     const shapeChanged = ids.some(id => {
-      const old = before.get(id); const current = returned.get(id);
-      return !old || !current || old.parent_thread_id !== current.parent_thread_id;
+      const old = before.get(id); const current = after.get(id);
+      return old !== current && (!old || !current || old.parent_thread_id !== current.parent_thread_id);
     });
     const filter = this.listSig.peek().filter ?? {};
     const filterMembershipMayChange = ids.some(id => {
-      const old = before.get(id); const current = returned.get(id);
+      const old = before.get(id); const current = after.get(id);
       if (!old || !current) return false;
       return (filter.archived !== "include" && old.archived_at !== current.archived_at)
         || (!!filter.cwd && old.cwd !== current.cwd)
@@ -1379,35 +1459,10 @@ export class ShellboyData {
         || (!!filter.tags?.length && JSON.stringify(old.tags ?? []) !== JSON.stringify(current.tags ?? []));
     });
     // Archiving, unarchiving, a new parent or a changed filter field can move a Thread into or out of the Archive band.
-    const archiveMayChange = shapeChanged || filterMembershipMayChange || ids.some(id => before.get(id)?.archived_at !== returned.get(id)?.archived_at);
-    // Rows another read stored meanwhile stay: start from the current cache, not from `before`.
-    const current = this.threadRowsSig.peek();
-    // A hint that changed nothing keeps every identity, so nothing derived from the rows rebuilds.
-    const rowsChanged = out.value.items.some(row => !sameRow(current.get(row.thread_id), row))
-      || ids.some(id => !returned.has(id) && current.has(id));
-    const active = [...activeStatus];
-    const activeChanged = !sameIds(active, this.activeThreadIdsSig.peek());
-    batch(() => {
-      if (activeChanged && this.activeWalk?.epoch !== epoch) this.publishActiveIds(active);
-      for (const { state } of [this.listPages, this.archivePages]) {
-        const list = state.peek();
-        if (!list.loaded) continue;
-        const items = list.items.filter(id => !ids.includes(id) || returned.has(id));
-        if (items.length !== list.items.length) state.value = { ...list, items };
-      }
-      this.pinRows();
-      if (rowsChanged) {
-        this.admitRows(out.value.items);
-        const next = new Map(this.threadRowsSig.peek());
-        for (const id of ids) if (!returned.has(id)) {
-          next.delete(id);
-          this.retainedRows.delete(id);
-        }
-        this.threadRowsSig.value = next;
-      }
-    });
+    const archiveMayChange = shapeChanged || filterMembershipMayChange || ids.some(id => before.get(id)?.archived_at !== after.get(id)?.archived_at);
     if (listChanged && !mainReplaced && (shapeChanged || filterMembershipMayChange) && this.listRefs > 0) void this.requestList(shapeChanged);
     if (listChanged && !archiveReplaced && archiveMayChange && this.listRefs > 0) void this.refresher.requestFresh("archive");
+    return admitted && out.value.next_cursor === undefined;
   }
 
   private retireWorkLabels(entry: ThreadEntry): void {
