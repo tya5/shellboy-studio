@@ -517,7 +517,10 @@ export class AppModel {
       return r.threadId ?? this.lastThread.value ?? this.rows.value[0]?.summary.thread_id;
     });
     this.details = computed(() => this.handle.value?.detail.value.value);
-    this.work = computed(() => workRegions(this.handle.value?.work.value.value, this.details.value?.run_id, this.shells.value));
+    this.work = computed(() => {
+      const savedMessageIds = new Set(this.conversation.value.filter(row => row.type === "message").map(row => row.id));
+      return workRegions(this.handle.value?.work.value.value, this.details.value?.run_id, this.shells.value, savedMessageIds);
+    });
     this.selectedRow = computed(() => {
       const id = this.selectedId.value;
       return id === undefined ? undefined : this.rowById.value.get(id);
