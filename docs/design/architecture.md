@@ -797,6 +797,23 @@ are not gated. History is marked stale while held, with an explicit failed-row
 notice; pause/navigation or owner/session reset clears the old gate. A regression
 checks these independent consumers during a failed body lookup.
 
+### Received Ask Reply State (#244)
+
+Conversation shows saved reply state for received asks identified by admitted
+History provenance. The accepted History window bounds the candidate and fact
+maps. For an open ask, one exact `message.get` is admitted per message ID per
+current Thread hint, with one read in flight across the window. Hints received
+while busy coalesce. A refused read leaves the accepted caption in place; a
+terminal fact stops reads for the row. Row departure or lifetime retirement
+releases the observation. There is no timer or terminal list query.
+
+**View reply** opens the saved node by exact ID using the existing bounded
+History body reader and shared disclosure. It does not infer a destination
+Thread from the sender. With Core v0.20.0, History can omit the relationship
+when an already-answered ask first appears and its reply is in another Thread.
+Studio does not probe unmarked rows. That cold-load case needs a release with
+[Core #522](https://github.com/tya5/shellboy/issues/522).
+
 ### Sender Identity And Current Titles (#285, ADR-A285)
 
 Studio displays existing owner NodeProvenance.sender facts; it does not parse

@@ -3,7 +3,7 @@ import type { ReadCache, ReadLease, ReadScope } from "./read-cache";
 import { recordFilters, validPageFacts, type ArtifactScopeFilter, type MessageListFilters, type NameListFilters, type ShellListFilters, type StatusFilters, type ThreadListFilters, type ThreadScopeFilter } from "./record-pages";
 import {HistoryWindowInput} from './history-input';
 import {decodeHistoryWindow} from './history-decoder';
-import {sanitizeMessageRelation,validHistoryProvenance} from './message-provenance';
+import {admitMessageProvenance,sanitizeMessageRelation,validHistoryProvenance} from './message-provenance';
 import {captureDecode,InputCaptureError} from './immutable-input';
 // Typed operations: the UX boundary for requests. Stateless wrappers over `Link.call`;
 // they never touch the store (saved facts change only by re-reading after a hint).
@@ -434,7 +434,16 @@ const decodeMessageDetailsFor = (messageId: string): Decoder<MessageDetails> => 
         : !["response_generation", "run_completion", "recovery_wait", "stopping", "previous_instance_interrupted", "terminal_before_path_admission", "uncertain_path_admission", "unknown"].includes(hold.kind)))
       return { ok: false, reason: "message.get returned an invalid hold reason" };
   }
-  return { ok: true, value: value as unknown as MessageDetails };
+  const { message_id, thread_id, delivery_status, held_by, reply } = value;
+  const relation = value.expect_reply === true && isObject(reply) ? admitMessageProvenance({
+    expect_reply: true, reply_state: reply.state,
+    ...(Object.hasOwn(reply, "node_id") ? { reply_node_id: reply.node_id } : {}),
+  }, messageId) : undefined;
+  return { ok: true, value: {
+    message_id, thread_id, delivery_status,
+    held_by: held_by as MessageDetails["held_by"],
+    receivedAsk: relation?.expect_reply ? relation : undefined,
+  } };
 };
 
 const decodeSendFor = (threadId: string | undefined): Decoder<MessageAccepted> => value => {
