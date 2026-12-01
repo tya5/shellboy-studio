@@ -120,7 +120,13 @@ jobs:
         run: cargo +1.99.1 clippy --locked --features windows-desktop --bin shellboy-studio-desktop -- -D warnings
       - name: Check Linux desktop entry point
         if: runner.os == 'Linux'
-        run: cargo +1.99.1 clippy --locked --features linux-desktop --bin shellboy-studio-desktop -- -D warnings
+        run: |
+          cargo +1.99.1 clippy --locked --features linux-desktop --bin shellboy-studio-desktop -- -D warnings
+          cargo +1.99.1 build --locked --features linux-desktop --bin shellboy-studio-desktop
+          ./target/debug/shellboy-studio-desktop --version
+      - name: Test Linux desktop launcher
+        if: runner.os == 'Linux'
+        run: cargo +1.99.1 test --locked --features linux-desktop --lib launcher::linux::tests
       - name: Embedded frontend is present in the binary
         if: ${{ !cancelled() }}
         run: |

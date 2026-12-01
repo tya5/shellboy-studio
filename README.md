@@ -39,7 +39,7 @@ Download the matching archive from [Releases](https://github.com/tya5/shellboy-s
 
 1. On x86_64 Linux, download `shellboy-studio-desktop-vX.Y.Z-x86_64.AppImage` and verify it against `SHA256SUMS`.
 2. Make it executable (`chmod +x shellboy-studio-desktop-vX.Y.Z-x86_64.AppImage`) and run it from a graphical desktop session. It includes Core and the pinned services; `xdg-utils` (`xdg-open`) and a default browser are required to open Studio.
-3. Studio opens in your default browser. Real Linux desktop use has not yet been verified; see the release notes for package test coverage.
+3. Studio opens in your default browser. Ordinary AppImage execution requires FUSE 2; on systems without FUSE, use the supported `APPIMAGE_EXTRACT_AND_RUN=1 ./shellboy-studio-desktop-vX.Y.Z-x86_64.AppImage` invocation. Real Linux desktop use has not yet been verified; see the release notes for package test coverage.
 
 ### Windows desktop ZIP
 

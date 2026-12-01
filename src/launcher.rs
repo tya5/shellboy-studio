@@ -111,7 +111,7 @@ pub mod startup_report;
     all(target_os = "linux", feature = "linux-desktop")
 ))]
 pub mod desktop;
-#[cfg(any(test, all(target_os = "linux", feature = "linux-desktop")))]
+#[cfg(all(target_os = "linux", feature = "linux-desktop"))]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
@@ -256,11 +256,7 @@ mod startup {
 }
 
 /// Only called after resolving a locally registered, regular artifact version.
-#[cfg(any(
-    target_os = "macos",
-    windows,
-    all(target_os = "linux", feature = "linux-desktop")
-))]
+#[cfg(any(target_os = "macos", windows,))]
 pub(crate) async fn open_artifact_file(path: &std::path::Path) -> Result<(), String> {
     let path = path
         .to_str()
@@ -269,15 +265,9 @@ pub(crate) async fn open_artifact_file(path: &std::path::Path) -> Result<(), Str
     return macos::open_browser(path).await;
     #[cfg(windows)]
     return windows::open_browser(path).await;
-    #[cfg(all(target_os = "linux", feature = "linux-desktop"))]
-    return linux::open_browser(path).await;
 }
 
-#[cfg(not(any(
-    target_os = "macos",
-    windows,
-    all(target_os = "linux", feature = "linux-desktop")
-)))]
+#[cfg(not(any(target_os = "macos", windows)))]
 pub(crate) async fn open_artifact_file(_path: &std::path::Path) -> Result<(), String> {
     Err("Desktop launcher unavailable".into())
 }

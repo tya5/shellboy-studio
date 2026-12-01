@@ -145,6 +145,8 @@ jobs:
         run: python tools/desktop_services.py "$RELEASE_TARGET" "$RUNNER_TEMP/studio-services"
       - name: Build bundled Core for the Linux desktop AppImage
         if: matrix.archive == 'AppImage'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           core_pin=$(python -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["dependencies"]["shellboy"]["rev"])')
           owner="$RUNNER_TEMP/linux-owner-source"
@@ -284,7 +286,7 @@ jobs:
 
           - [macOS desktop ZIP](https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/shellboy-studio-desktop-$RELEASE_TAG-aarch64-apple-darwin.zip) (Apple silicon, macOS 14+): extract and open **Shellboy Studio.app**.
           - [Windows desktop ZIP](https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/shellboy-studio-desktop-$RELEASE_TAG-x86_64-pc-windows-msvc.zip) (x64): extract the entire ZIP, keep both executables together, and open **Shellboy Studio.exe**.
-          - [Linux desktop AppImage](https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/shellboy-studio-desktop-$RELEASE_TAG-x86_64.AppImage) (x86_64): make executable if needed and open it in a graphical desktop with `xdg-open` and a default browser.
+          - [Linux desktop AppImage](https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/shellboy-studio-desktop-$RELEASE_TAG-x86_64.AppImage) (x86_64): make executable if needed and open it in a graphical desktop with xdg-open and a default browser.
 
           The desktop packages are unsigned; the macOS app is not notarized. Verify with SHA256SUMS and follow your organization's security policy. See the [Linux](https://github.com/$GITHUB_REPOSITORY/blob/$RELEASE_TAG/README.md#linux-desktop-appimage), [macOS](https://github.com/$GITHUB_REPOSITORY/blob/$RELEASE_TAG/README.md#macos-desktop-zip) and [Windows](https://github.com/$GITHUB_REPOSITORY/blob/$RELEASE_TAG/docs/guides/windows-desktop.txt) guides.
 

@@ -46,13 +46,6 @@ struct Args {
 
 #[derive(Subcommand)]
 enum CliCommand {
-    #[cfg(any(
-        target_os = "macos",
-        windows,
-        all(target_os = "linux", feature = "linux-desktop")
-    ))]
-    #[command(hide = true)]
-    BundleServer(shellboy_studio::launcher::desktop::PathArgs),
     /// Print a bundled Studio guide without starting the bridge.
     Guide { guide: GuideKind },
 }
@@ -174,19 +167,21 @@ async fn entry() -> Result<(), EntryFailure> {
             return desktop_open(args).await.map_err(Into::into);
         }
     }
-    #[cfg(windows)]
+    #[cfg(any(windows, all(target_os = "linux", feature = "linux-desktop")))]
     if env!("CARGO_BIN_NAME") == "shellboy-studio-desktop" {
         let args = std::env::args_os().skip(1).collect::<Vec<_>>();
         if args.first().is_some_and(|arg| arg == "bundle-server") {
             return bundle_server_entry(args.into_iter().skip(1)).await;
         }
-        return desktop_open(args).await.map_err(Into::into);
-    }
-    #[cfg(all(target_os = "linux", feature = "linux-desktop"))]
-    if env!("CARGO_BIN_NAME") == "shellboy-studio-desktop" {
-        let args = std::env::args_os().skip(1).collect::<Vec<_>>();
-        if args.first().is_some_and(|arg| arg == "bundle-server") {
-            return bundle_server_entry(args.into_iter().skip(1)).await;
+        if args.len() == 1 && (args[0] == "--version" || args[0] == "--help") {
+            let cli_args = std::iter::once(std::ffi::OsString::from("shellboy-studio"))
+                .chain(args.iter().cloned());
+            if let Err(info) = Args::try_parse_from(cli_args) {
+                use clap::error::ErrorKind::{DisplayHelp, DisplayVersion};
+                if matches!(info.kind(), DisplayHelp | DisplayVersion) {
+                    return info.print().map_err(|error| error.to_string().into());
+                }
+            }
         }
         return desktop_open(args).await.map_err(Into::into);
     }
@@ -409,14 +404,6 @@ fn cancel_on_signal(cancel: CancellationToken) -> tokio::task::JoinHandle<()> {
 
 async fn run(args: Args) -> Result<(), String> {
     match args.command {
-        #[cfg(any(
-            target_os = "macos",
-            windows,
-            all(target_os = "linux", feature = "linux-desktop")
-        ))]
-        Some(CliCommand::BundleServer(paths)) => {
-            return run_bundle_server(paths).await.map_err(|e| e.detail);
-        }
         Some(CliCommand::Guide { guide }) => {
             print!(
                 "{}",
