@@ -1054,7 +1054,6 @@ it.each(['accepted', 'unconfirmed'] as const)('keeps Conversation order through 
  const attempt = canonicalAttemptId(100);
  const order = () => [...host.querySelectorAll('.message-markdown')].map(message => message.textContent?.trim());
  const rowFor = (text: string) => [...host.querySelectorAll('.conversation-row')].find(row => row.querySelector('.message-markdown')?.textContent?.trim() === text);
- const canCopy = (text: string) => [...(rowFor(text)?.querySelectorAll('button') ?? [])].some(button => button.getAttribute('aria-label') === f.model.t.value('convo.copyMessage'));
  const send = async (text: string) => {
   const input = host.querySelector('textarea')!;
   await act(async () => {
@@ -1104,7 +1103,7 @@ it.each(['accepted', 'unconfirmed'] as const)('keeps Conversation order through 
    expect(rowFor(first)?.textContent).toContain(f.model.t.value('composer.pending.unconfirmed'));
    expect(order()).toEqual(['Earlier instruction', first]);
    await save(savedInput);
-   expect(canCopy(first)).toBe(true);
+   expect(rowFor(first)?.textContent).not.toContain(f.model.t.value('composer.pending.unconfirmed'));
   } else {
    await ack(firstCall, 'input', 'accepted');
   }
@@ -1121,14 +1120,14 @@ it.each(['accepted', 'unconfirmed'] as const)('keeps Conversation order through 
   expect(order()).toEqual(expected);
   expect(rowFor(held)?.textContent).toContain(f.model.t.value('diagnostic.heldAtAcceptance'));
 
-  expect(canCopy(first)).toBe(false);
+  expect(rowFor(first)?.textContent).toContain(f.model.t.value('composer.pending.waiting'));
   await save(savedInput);
-  expect(canCopy(first)).toBe(true);
-  expect(canCopy(finalReply)).toBe(false);
+  expect(rowFor(first)?.textContent).not.toContain(f.model.t.value('composer.pending.waiting'));
+  expect(rowFor(finalReply)?.textContent).toContain(f.model.t.value('convo.live'));
   expect(order()).toEqual(expected);
   await save(node('answer', finalReply, 2, { attempt_id: attempt }), node('held-input', held, 3, { client_operation_id: receiptId(f.t, heldCall)! }));
   expect(order()).toEqual(expected);
-  expect(canCopy(finalReply)).toBe(true);
+  expect(rowFor(finalReply)?.textContent).not.toContain(f.model.t.value('convo.live'));
   expect(rowFor(held)?.textContent).not.toContain(f.model.t.value('diagnostic.heldAtAcceptance'));
  } finally {
   render(null, host); host.remove(); f.model.dispose(); f.data.stop();
