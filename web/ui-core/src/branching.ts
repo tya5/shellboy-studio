@@ -683,8 +683,11 @@ export class ThreadActions {
   async confirmMove(): Promise<void> {
     const m = this.move.peek();
     if (m.kind !== "preview") return;
-    this.move.value = { kind: "moving", threadId: m.threadId, parent: m.parent };
+    const attempt: MoveState = { kind: "moving", threadId: m.threadId, parent: m.parent };
+    this.move.value = attempt;
     const out = await this.ops.threadSetParent(m.threadId, m.parent);
+    // Closing dismisses this result without undoing the owner operation.
+    if (this.move.peek() !== attempt) return;
     if (!out.ok) {
       this.move.value = { kind: "refused", threadId: m.threadId, parent: m.parent, message: out.error.message };
       return;
