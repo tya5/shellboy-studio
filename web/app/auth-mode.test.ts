@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { showAuthMode } from './auth-mode';
+import { showAuthMode, teamOidc } from './auth-mode';
 afterEach(() => { vi.unstubAllGlobals(); document.body.innerHTML = ''; document.body.className = ''; });
 describe('explicit no-auth bootstrap indicator', () => {
   it('shows a persistent strip outside the swappable design only on explicit false', async () => {
@@ -24,13 +24,27 @@ describe('explicit no-auth bootstrap indicator', () => {
   });
 });
 
-it('does not duplicate the indicator and removes it when no-auth is no longer confirmed', async () => {
+it('does not duplicate the indicator and only clears it on explicit authentication', async () => {
   const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ authentication_required: false }) });
   vi.stubGlobal('fetch', fetcher);
   await showAuthMode(); await showAuthMode();
   expect(document.querySelectorAll('.studio-no-auth')).toHaveLength(1);
   fetcher.mockResolvedValue({ ok: false });
+  await showAuthMode();
+  expect(document.querySelectorAll('.studio-no-auth')).toHaveLength(1);
+  fetcher.mockResolvedValue({ ok: true, json: async () => ({ authentication_required: true }) });
   await showAuthMode(); expect(document.querySelector('.studio-no-auth')).toBeNull();
+});
+
+it('withdraws OIDC confirmation when a read is unknown without creating a no-auth warning', async () => {
+  const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ authentication_required: true, team_oidc: true }) });
+  vi.stubGlobal('fetch', fetcher);
+  await showAuthMode();
+  expect(teamOidc.value).toBe(true);
+  fetcher.mockResolvedValue({ ok: true, json: async () => ({}) });
+  await showAuthMode();
+  expect(teamOidc.value).toBe(false);
+  expect(document.querySelector('.studio-no-auth')).toBeNull();
 });
 
 it.each(['en', 'ja'])('prohibits public exposure generically in no-auth mode (%s)', async language => {

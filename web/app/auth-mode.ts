@@ -4,23 +4,25 @@ import { signal, type ReadonlySignal } from '@preact/signals-core';
 const confirmed = signal(false);
 export const teamOidc: ReadonlySignal<boolean> = confirmed;
 let generation = 0;
-function decodeMode(value: unknown): 'oidc' | 'no-auth' | 'other' {
-  if (typeof value !== 'object' || value === null || !('authentication_required' in value)) return 'other';
+function decodeMode(value: unknown): 'oidc' | 'authenticated' | 'no-auth' | 'unknown' {
+  if (typeof value !== 'object' || value === null || !('authentication_required' in value)) return 'unknown';
   if (value.authentication_required === false) return 'no-auth';
-  return value.authentication_required === true && 'team_oidc' in value && value.team_oidc === true ? 'oidc' : 'other';
+  if (value.authentication_required !== true) return 'unknown';
+  return 'team_oidc' in value && value.team_oidc === true ? 'oidc' : 'authenticated';
 }
 
 /** The endpoint reports authentication mode, never credentials or owner data. */
 export async function showAuthMode(): Promise<void> {
   const current = ++generation;
-  let mode: ReturnType<typeof decodeMode> = 'other';
+  let mode: ReturnType<typeof decodeMode> = 'unknown';
   try {
     const response = await fetch('/auth-mode', { credentials: 'same-origin', cache: 'no-store' });
     if (response.ok) mode = decodeMode(await response.json());
   } catch { /* Unavailable mode confirms neither OIDC nor no-auth. */ }
   if (current !== generation) return;
   confirmed.value = mode === 'oidc';
-  if (mode !== 'no-auth') {
+  if (mode === 'unknown') return;
+  if (mode === 'oidc' || mode === 'authenticated') {
     document.querySelector('.studio-no-auth')?.remove();
     document.body.classList.remove('studio-no-auth-mode');
     return;
