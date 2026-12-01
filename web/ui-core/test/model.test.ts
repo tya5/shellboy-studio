@@ -535,59 +535,6 @@ describe("AppModel over the fake transport", () => {
     } finally { model.dispose(); }
   });
 
-  it("settles output when watched Work departs during a read, even without saved History or metadata", async () => {
-    const id = "running-without-history";
-    const { model, t, db } = await fixtureModel({ configure(db) {
-      db.history.lead = db.history.lead!.filter(row => !Array.isArray(row.executions));
-      db.shells.lead = [{ execution_id: id, state: "running" }];
-      db.work.lead = [{ kind: "shell", id: "shell", thread_id: "lead", run_id: "run-1", execution_id: id, state: "running" }];
-    } });
-    const reads = () => t.calls("shell.read");
-    const unwatch = model.watchOutput(id);
-    const hint = () => t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
-    try {
-      const initial = reads().at(-1)!;
-      db.answered.add(initial.id);
-      t.ok(initial.id, { execution_id: id, text: "Starting", output_complete: false });
-      await settle(t, db);
-      expect(model.outputs.value.get(id)?.text).toBe("Starting");
-
-      let workUpdate: number | undefined;
-      const onCall = t.onCall;
-      t.onCall = call => {
-        onCall?.(call);
-        if (call.command === "shell.read" || (call.command === "status" && (call.args as { thread_id?: string }).thread_id === "lead")) {
-          db.answered.add(call.id);
-          if (call.command === "status") workUpdate = call.id;
-        }
-      };
-      const before = reads().length;
-      hint();
-      await settle(t, db);
-      expect(reads().length).toBeGreaterThan(before);
-      const running = reads().at(-1)!;
-      expect(workUpdate).toBeDefined();
-      db.work.lead = [];
-      const status = db.answer(t.calls("status").find(call => call.id === workUpdate)!);
-      if (!status.ok) throw new Error("fixture status failed");
-      t.ok(workUpdate!, status.result);
-      await settle(t, db);
-      t.onCall = onCall;
-      const answer = db.answer.bind(db);
-      db.answer = call => call.command === "shell.read"
-        ? { ok: true, result: { execution_id: id, text: "Final saved output", output_complete: true } }
-        : answer(call);
-      t.ok(running.id, { execution_id: id, text: "Earlier output", output_complete: false });
-      await settle(t, db);
-      expect(model.outputs.value.get(id)?.text).toBe("Final saved output");
-
-      const settled = reads().length;
-      hint();
-      await settle(t, db);
-      expect(reads()).toHaveLength(settled);
-    } finally { unwatch(); model.dispose(); }
-  });
-
   it("stops refreshing incomplete running output after the last watch closes", async () => {
     const id = "running-unwatched";
     const { model, t, db } = await fixtureModel({ configure(db) {

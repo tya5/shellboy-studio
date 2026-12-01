@@ -899,7 +899,7 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
   const startedAt = step?.startedAt ?? running?.startedAt;
   const started = useClockText(model.localDate, date => formatClock(startedAt, true, date, model.lang.value), [startedAt, model.lang.value]);
   const stepId = detail?.kind === "step" ? detail.id : undefined;
-  useEffect(() => stepId && (step || running) ? model.watchOutput(stepId) : undefined, [model, stepId, !!(step || running)]);
+  useEffect(() => stepId ? model.watchOutput(stepId) : undefined, [model, stepId]);
   const bodyId = detail?.kind === "message" || detail?.kind === "reply" ? detail.id : undefined;
   const bodyHandle = model.handle.value;
   const bodyEpoch = bodyHandle?.liveEpochSignal.value;
@@ -951,8 +951,8 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
           ...(step?.cwd ? [{ key: t("details.directory"), value: step.cwd, mono: true }] : []),
         ]} />
         {model.canActOnShell(detail.id) ? <ShellActionMenu model={model} executionId={detail.id} command={shellCommand} /> : null}
-        <Output model={model} id={detail.id} command={command ?? ""} complete={step?.status === "completed" || step?.status === "failed" || step?.state === "exited"} boxed />
       </> : <p class="muted caption">{t("work.textUnavailable")}</p>}
+        <Output model={model} id={detail.id} command={command ?? ""} complete={step?.status === "completed" || step?.status === "failed" || step?.state === "exited"} boxed />
     </section>;
   }
   if (detail.kind === "message") {
