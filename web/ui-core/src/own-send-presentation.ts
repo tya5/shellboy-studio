@@ -56,7 +56,7 @@ export function ownSendPresentation(scope: string, cohort: readonly PendingOwnMe
   const retire = cohort.filter(row => row.plainMessageSend === true && row.receiptId !== undefined && saved.has(row.receiptId));
   const retiring = new Set(retire.map(row => row.operationId));
   const localRows = cohort.filter(row => !retiring.has(row.operationId));
-  const awaitingInputId = localRows.some(row => row.plainMessageSend && row.phase === "sending" && row.messageId === undefined);
+  const awaitingInputId = localRows.some(row => row.plainMessageSend && (row.phase === "sending" || row.phase === "unconfirmed") && row.messageId === undefined);
   const placed = live.flatMap(row => {
     if (row.kind !== "live") return [];
     const boundary = row.inputThroughNodeId;
