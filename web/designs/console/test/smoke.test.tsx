@@ -1333,7 +1333,7 @@ describe("Analytics", () => {
     host = document.createElement("div"); document.body.append(host);
     act(() => render(<AnalyticsScreen context={context} />, host!));
     try {
-      const disclosure = [...host.querySelectorAll<HTMLDetailsElement>(".subview-main .console-disclosure")]
+      const disclosure = [...host.querySelectorAll<HTMLDetailsElement>(".subview-main details[data-disclosure-touch]")]
         .find(node => node.querySelector("summary")?.textContent === model.t.value("weights.adjust"));
       expect(disclosure).toBeDefined();
       expect(disclosure?.open).toBe(false);
