@@ -78,6 +78,7 @@ interface ListPages {
   key?: string;
   depth: number;
   moreFor?: Readonly<ListFilter>;
+  finishChildMore?: (rows?: readonly string[]) => void;
   displayed: ReadLease[];
   readonly state: Signal<ThreadListState>;
   cancel: Cancel | undefined;
@@ -677,17 +678,23 @@ export class ShellboyData {
 
   private childOwnerKey(parentId: string, archiveMode: "only" | "exclude"): string { return JSON.stringify([archiveMode, parentId]); }
 
-  async loadMoreParentChildren(band: "pins" | "all" | "archive", parentId: string, archiveMode?: "only" | "exclude"): Promise<readonly ThreadSummary[] | undefined> {
-    const effectiveArchiveMode = archiveMode ?? (band === "archive" ? "only" : "exclude");
-    const pages = this.childPages.get(this.childOwnerKey(parentId, effectiveArchiveMode));
-    if (!pages || !(pages.refs ?? 0)) return undefined;
+  loadMoreParentChildren(parentId: string, archiveMode: "only" | "exclude"): Promise<readonly string[] | undefined> {
+    const pages = this.childPages.get(this.childOwnerKey(parentId, archiveMode));
+    if (!pages?.refs || pages.finishChildMore) return Promise.resolve(undefined);
     const state = pages.state.peek();
-    if (state.loading || state.loadingMore || !state.nextCursor && !state.error) return undefined;
+    if (state.loading || state.loadingMore || !state.nextCursor && !state.error) return Promise.resolve(undefined);
     pages.moreFor = state.loaded ? state.filter ?? {} : undefined;
-    let admitted: readonly ThreadSummary[] | undefined;
-    const cursor = state.error || state.stale ? undefined : state.nextCursor;
-    await this.readList(pages, undefined, false, cursor, rows => { admitted = rows; });
-    return admitted;
+    return new Promise(resolve => {
+      pages.finishChildMore = resolve;
+      const cursor = state.error || state.stale ? undefined : state.nextCursor;
+      void this.readList(pages, undefined, false, cursor);
+    });
+  }
+
+  private finishChildMore(target: ListPages, rows?: readonly string[]): void {
+    const finish = target.finishChildMore;
+    target.finishChildMore = undefined;
+    finish?.(rows);
   }
 
   private publishChildLists(): void {
@@ -712,6 +719,7 @@ export class ShellboyData {
       for (const lease of pages.displayed.splice(0)) lease.close();
       pages.depth = 0;
       pages.moreFor = undefined;
+      this.finishChildMore(pages);
       pages.state.value = { ...emptyPaged(), filter: this.bandFilter() };
       if (!(pages.refs ?? 0)) this.childPages.delete(id);
     }
@@ -720,6 +728,7 @@ export class ShellboyData {
 
   private retireList(target: ListPages): void {
     target.moreFor = undefined;
+    this.finishChildMore(target);
     target.cancel?.cancel();
     target.state.value = { ...emptyPaged(), filter: target.state.peek().filter };
     for (const lease of target.displayed.splice(0)) lease.close();
@@ -1484,7 +1493,7 @@ export class ShellboyData {
     } finally { off(); if (this.pinnedDisplay !== lease) lease.close(); }
   }
 
-  private async readList(target: ListPages, onSent?: () => void, shapeOnly = false, append?: string, onAccepted?: (rows: readonly ThreadSummary[]) => void): Promise<void> {
+  private async readList(target: ListPages, onSent?: () => void, shapeOnly = false, append?: string): Promise<void> {
     const main = target === this.listPages;
     const applied = () => target.parentId ? {} : main ? this.filterSig.peek() : this.bandFilter();
     const filter = applied(), epoch = this.readQualificationEpoch, generation = this.listFactGeneration;
@@ -1522,7 +1531,10 @@ export class ShellboyData {
         }
         cursor = out.ok ? out.value.next_cursor : undefined;
         if (!out.ok || cursor !== undefined && seen.has(cursor)) {
-          if (out.ok || out.error.kind !== "cancelled") target.moreFor = undefined;
+          if (out.ok || out.error.kind !== "cancelled") {
+            target.moreFor = undefined;
+            this.finishChildMore(target);
+          }
           target.state.value = { ...previous, loading: false, loadingMore: false, stale: previous.loaded,
             error: out.ok ? { kind: "owner", code: "invalid_cursor", message: "Thread continuation did not advance" } : out.error.kind === "cancelled" ? undefined : out.error };
           if (target.parentId) this.publishChildLists();
@@ -1548,7 +1560,10 @@ export class ShellboyData {
         target.state.value = { filter, items: ids, nextCursor: shape ? previous.nextCursor : cursor,
           loaded: true, loading: false, loadingMore: false, stale: false, error: undefined,
           acceptedRows };
-        if (target.parentId && (append || more) && onAccepted) onAccepted(acceptedRows.filter(row => !previous.items.includes(row.thread_id)));
+        if (target.finishChildMore) {
+          const prior = new Set(previous.items);
+          this.finishChildMore(target, ids.filter(id => !prior.has(id)));
+        }
         this.pinRows();
         this.admitRows(items, generation);
         if (target.parentId) this.publishChildLists();

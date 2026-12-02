@@ -50,16 +50,16 @@ const dbData = (db: import("../../../../data/test/harness").FakeOwnerDb) => {
   }
 };
 const f = await fixtureModel({ route: "conversation", threadId: "all-parent", capabilities: ["history.window", "thread.tags"], settle: false, configure: dbData });
-async function answerOneParentPage(parentId: string) {
-  let call = f.t.calls("thread.list").find(frame => !f.db.answered.has(frame.id) && (frame.args as { parent?: string }).parent === parentId);
+async function answerOneParentPage(parentId: string, from = 0) {
+  let call = f.t.calls("thread.list").slice(from).find(frame => !f.db.answered.has(frame.id) && (frame.args as { parent?: string }).parent === parentId);
   for (let i = 0; !call && i < 100; i++) {
     await new Promise(resolve => requestAnimationFrame(() => resolve(undefined)));
-    call = f.t.calls("thread.list").find(frame => !f.db.answered.has(frame.id) && (frame.args as { parent?: string }).parent === parentId);
+    call = f.t.calls("thread.list").slice(from).find(frame => !f.db.answered.has(frame.id) && (frame.args as { parent?: string }).parent === parentId);
   }
   if (!call) throw new Error(`No pending parent page for ${parentId}`);
-  (call.args as { limit?: number }).limit = 3;
+  const previewCall = { ...call, args: { ...call.args as object, limit: 3 } };
   f.db.answered.add(call.id);
-  const response = f.db.answer(call);
+  const response = f.db.answer(previewCall);
   if (!response.ok) f.t.ownerError(call.id, response.code, response.message ?? response.code, response.details);
   else f.t.ok(call.id, response.result);
   await flush();
@@ -105,7 +105,7 @@ const ready = () => {
   if (state === "loading") return isMain ? true : ["All", "Pinned"].every(band => {
     const group = [...document.querySelectorAll<HTMLElement>(".tgroup")].find(node => node.getAttribute("aria-label") === band);
     const parent = group?.querySelector<HTMLAnchorElement>(`a[href="#/conversation/${band === "All" ? "all-parent" : "pin-parent"}"]`);
-    const branch = parent?.closest('[role="group"]');
+    const branch = parent?.closest('[role="treeitem"]')?.querySelector(':scope > [role="group"]');
     return !!group?.querySelector('[role=tree] button[id^="thread-tree-more-"]') && branch?.getAttribute("aria-busy") === "true";
   });
   if (state === "more") return isMain ? true : trees.some(tree => tree.querySelector('button[id^="thread-tree-more-"]'));
@@ -126,3 +126,23 @@ if (!ready()) throw new Error(`Preview state did not render: ${state}`);
 (document.documentElement as HTMLElement).dataset.previewVersion = isMain ? "main" : "current";
 (document.documentElement as HTMLElement).dataset.previewTheme = params.get("theme") ?? "light";
 (window as Window & { __previewData?: unknown }).__previewData = { calls: f.t.calls("thread.list").map(call => call.args) };
+
+if (!isMain && state === "more") {
+  // The browser drives Enter. Only owner-side fixture replies are controlled here.
+  Object.assign(window, { previewOwner: {
+    calls: () => f.t.calls("thread.list").filter(call => (call.args as { parent?: string }).parent === "all-parent").map(call => call.args),
+    offset: () => f.t.calls("thread.list").length,
+    refresh: () => f.t.push({ t: "changed", list: true, config_changed: false, thread_ids: [] }),
+    flushOtherReads: async () => {
+      for (const call of f.t.calls()) {
+        if (f.db.answered.has(call.id) || call.command === "thread.list" && (call.args as { parent?: string }).parent === "all-parent") continue;
+        f.db.answered.add(call.id);
+        const response = f.db.answer(call);
+        if (response.ok) f.t.ok(call.id, response.result);
+        else f.t.ownerError(call.id, response.code, response.message ?? response.code, response.details);
+      }
+      await flush();
+    },
+    answer: (from: number) => answerOneParentPage("all-parent", from),
+  } });
+}

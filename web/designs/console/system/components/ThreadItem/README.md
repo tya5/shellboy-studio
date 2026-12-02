@@ -15,9 +15,10 @@ The title truncates before the reserved action width. The menu follows shadcn/ui
 
 The question count is the owner's `awaiting_named_count`; pass `pendingExact={false}` when the owner marks it inexact, and the count shows `17+`.
 
-The caller's `linkId` identifies the row link for the owning list's focus claim. The
-list sets its claim on row focus and clears it when focus leaves the list. If the
-claimed row is removed, the list advances to the next link or its heading.
+The caller's `linkId` identifies the title link and names the stable treeitem. The
+treeitem owns both the row and its optional child group, and carries the sidebar's
+roving focus. If the claimed row is removed, the list advances to the next item
+or its heading.
 
 Styles are colocated in `system/components/ThreadItem/style.css`.
 
@@ -25,7 +26,7 @@ The `age` slot is noninteractive metadata. A live child owns its own clock subsc
 
 Styles: style.css in this directory
 
-Use the child disclosure only on parent rows. The link preserves Left/Right disclosure and the separate action keeps ArrowDown. See patterns/thread-list.md (Orca, shadcn/ui Sidebar, WAI-ARIA tree).
+Use the child disclosure only on parent rows. The treeitem preserves Left/Right disclosure and the separate action keeps ArrowDown. See patterns/thread-list.md (Orca, shadcn/ui Sidebar, WAI-ARIA tree).
 
 In the sidebar only, unread completion is shown by a bold title, not a badge or distinct status mark (Orca worktrees and sidebar mock 1d). The row menu offers Mark as read or Mark as unread. Do not signal child unread through the parent chip.
 
@@ -41,4 +42,4 @@ reflect the same Thread ID. Do not show it outside selection mode.
 The Thread title beside its status mark follows [Icon alignment](../Icon/README.md).
 
 
-The child fold may be uncounted when the accepted scoped list row says `has_children` but has not supplied count evidence. Never render zero in that state. The branch continuation is a separate `role=treeitem` placed after the visible subtree; it participates in SidebarTree arrow navigation and is not a tabbable control outside the tree.
+The child fold may be uncounted when the accepted scoped list row says `has_children` but has not supplied count evidence. Never render zero in that state. The branch continuation is a separate `role=treeitem` placed last inside its owning group; it participates in SidebarTree arrow navigation and is not a tabbable control outside the tree.
