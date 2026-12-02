@@ -8,8 +8,8 @@ export class ThreadActionScope {
 
   retire(): void { this.active = false; }
 
-  admit(work: () => void): void {
-    if (this.active) work();
+  admit<T>(work: () => T): T | undefined {
+    if (this.active) return work();
   }
 
   async submit<T>(work: () => Promise<T>, receive: (value: T) => void): Promise<void> {

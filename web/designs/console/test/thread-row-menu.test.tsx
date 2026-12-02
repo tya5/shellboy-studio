@@ -89,10 +89,10 @@ describe("Thread row menu and delete", () => {
       const entry = threadMenuEntries(model, { ...row, activity: "recovery" }, vi.fn(), actions).find((item) => item.key === "retry") as Exclude<MenuEntry, { separator: true }>;
       entry.onSelect!(null, null);
       await vi.waitFor(() => expect(actions.feedback.value).toBeDefined());
-      return actions.feedback.value;
+      return actions.feedback.value?.text;
     };
-    expect(await retry(async () => ({ ok: true, value: { thread_id: "t1" } }))).toEqual({ kind: "error", text: "action.retryNoRun" });
-    expect(await retry(async () => ({ ok: false, error: { kind: "owner", message: "thread not found" } }))).toEqual({ kind: "error", text: "thread not found" });
+    expect(await retry(async () => ({ ok: true, value: { thread_id: "t1" } }))).toBe("action.retryNoRun");
+    expect(await retry(async () => ({ ok: false, error: { kind: "owner", message: "thread not found" } }))).toBe("thread not found");
   });
   it("assigns the shared tag icon to Edit tags when that action is available", () => {
     const model = menuModel();

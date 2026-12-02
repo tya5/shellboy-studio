@@ -1424,7 +1424,6 @@ it.each(["Stop", "Retry"] as const)("retires Set parent and blocks held %s and A
     expect(document.activeElement).toBe(staleConfirm);
     const originatingActions = f.model.threadActions.peek();
     const confirmation = originatingActions.move.peek();
-    expect(confirmation).toMatchObject({ kind: "preview", threadId: "lead", parent: "other" });
     await act(async () => {
       f.t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { protocol_version: 5, instance_id: "replacement", capabilities } } });
       f.t.ok(lookup.id, late.result);

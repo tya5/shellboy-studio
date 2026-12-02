@@ -10,22 +10,18 @@ export function useWorkSheetDialog({ open, onClose, getReturnFocusTarget, focusO
   useLayoutEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
-    if (open) {
-      if (!dialog.open) dialog.showModal();
-      focusOnOpen?.();
-      return () => {
-        if (dialog.open) {
-          const focused = dialog.contains(document.activeElement);
-          dialog.close();
-          if (!committedReturn) returnTarget.current()?.focus();
-          else if (focused) returnFocusAfterCommit(() => returnTarget.current(), document.activeElement);
-        }
-      };
-    }
-    if (dialog.open) {
+    const close = () => {
+      if (!dialog.open) return;
+      const ownedFocus = dialog.contains(document.activeElement);
+      const resolve = returnTarget.current;
       dialog.close();
-      returnTarget.current()?.focus();
-    }
+      if (!committedReturn) resolve()?.focus();
+      else if (ownedFocus) returnFocusAfterCommit(resolve, document.activeElement);
+    };
+    if (!open) { close(); return; }
+    if (!dialog.open) dialog.showModal();
+    focusOnOpen?.();
+    return close;
   }, [open]);
   return { ref, onClick: (event: JSX.TargetedMouseEvent<HTMLDialogElement>) => {
     if (dismissOnOutside && event.target === event.currentTarget && event.button === 0 && !event.ctrlKey) {
