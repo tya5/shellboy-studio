@@ -43,7 +43,7 @@ export function useSidebarThreadSelection(model: AppModel, actions: ThreadAction
       <SelectionBar text={t("org.selected", { n: selected.size })}>
       {activeIds.length ? <Button variant="ghost" icon label={t("action.archive")} disabled={archiveRunning} onClick={() => void actions.archive("archive", activeIds)}><Icon role="action.archive" size="small" /></Button> : null}
       {archivedIds.length ? <Button variant="ghost" icon label={t("org.unarchive")} disabled={archiveRunning} onClick={() => void actions.archive("unarchive", archivedIds)}><Icon role="action.unarchive" size="small" /></Button> : null}
-      <Button variant="ghost" icon label={t("thread.deleteSetAction")} buttonRef={opener} disabled={!selected.size} onClick={() => { actions.opener = opener.current ?? undefined; update({ reviewing: true }); }}><Icon role="action.delete" size="small" /></Button>
+      <Button variant="ghost" icon label={t("thread.deleteSetAction")} buttonRef={opener} disabled={!selected.size} onClick={() => update({ reviewing: true })}><Icon role="action.delete" size="small" /></Button>
       <div data-row-menu-owner>{more.trigger}{more.menu}</div>
       <Button variant="ghost" onClick={() => { update({ selected: new Map(), choosing: false }); }}>{t("common.close")}</Button>
       </SelectionBar>
