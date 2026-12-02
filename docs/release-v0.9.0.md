@@ -1,3 +1,11 @@
+<!--
+Release cut checklist: #269 (starting view), #259 (expanded child Threads),
+and #272 (startup progress) are pending landing. Omit optional items that miss
+the cut. Do not release without Studio #272 and a released Core that includes
+Core #548. Confirm the Core tag and revision, the bundled Services version,
+and release verification before publication.
+-->
+
 # Studio v0.9.0
 
 [日本語](#日本語)
@@ -17,7 +25,7 @@ The entries marked **Pending landing** are not in Studio main at this preparatio
 
 ### Upgrade
 
-Quit Studio and let Core finish shutting down before upgrading. If you manage Core separately, shut it down yourself. Back up the entire Core data directory and any configuration files stored outside it before starting the new Core. Use the confirmed Core version listed above if you run Core separately. Core may migrate data at startup; there is no automatic downgrade.
+Quit Studio and let Core finish shutting down before upgrading. If you manage Core separately, shut it down yourself. Back up the entire Core data directory and any configuration files stored outside it before starting the new Core. If you run Core separately, use the version listed above once the pairing is confirmed. Core may migrate data at startup; there is no automatic downgrade.
 
 ### Verification
 
