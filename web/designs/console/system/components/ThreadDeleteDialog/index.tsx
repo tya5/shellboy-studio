@@ -79,7 +79,7 @@ function SetDeleteDialog({ target, ...sheet }: SheetProps & { target: SetTarget 
       committing.current = false;
       if (out.ok) {
         current.current.onAccepted(ids);
-        actions.notice.value = { kind: "success", text: t("thread.deleteDone") };
+        actions.feedback.value = { kind: "success", text: t("thread.deleteDone") };
         if (alive.current) onClose();
       } else if (alive.current) {
         setPending(false);
@@ -124,7 +124,7 @@ function SingleDeleteDialog({ model, actions, target, getReturnFocusTarget, onCl
     void actions.run(ops => ops.threadDeletePreview(target.threadId), outcome => {
       if (closed) return;
       if (outcome.ok) setPreview(outcome.value);
-      else actions.notice.value = { kind: "error", text: outcome.error.message };
+      else actions.feedback.value = { kind: "error", text: outcome.error.message };
     });
     return () => { closed = true; };
   }, [target.threadId, actions]);
@@ -134,7 +134,7 @@ function SingleDeleteDialog({ model, actions, target, getReturnFocusTarget, onCl
     const marker = preview.preview_marker;
     onClose();
     void actions.run(ops => ops.threadDelete(threadId, marker), outcome => {
-      actions.notice.value = outcome.ok ? { kind: "success", text: model.t.value("action.succeeded", { action: model.t.value("thread.deleteConfirm") }) } : { kind: "error", text: outcome.error.message };
+      actions.feedback.value = outcome.ok ? { kind: "success", text: model.t.value("action.succeeded", { action: model.t.value("thread.deleteConfirm") }) } : { kind: "error", text: outcome.error.message };
     });
   };
   return <DeleteSheet model={model} actions={actions} getReturnFocusTarget={() => getReturnFocusTarget(target.threadId)} onClose={onClose}>{preview ? <div class="delete-preview"><p id="thread-delete-description">{model.t.value("thread.deleteConfirmBody", { n: shown(preview.selection?.thread_count) })}</p><dl><dt>Children</dt><dd>{shown(preview.selection?.descendant_thread_count)}</dd><dt>Surviving children</dt><dd>{shown(preview.selection?.surviving_descendant_thread_count)}</dd></dl><h3>{model.t.value("thread.deleteBlockers")}</h3><dl><dt>{model.t.value("thread.blocker.live")}</dt><dd>{shown(preview.blockers.live_run_count)}</dd><dt>{model.t.value("thread.blocker.stopping")}</dt><dd>{shown(preview.blockers.stopping_run_count)}</dd>{preview.blockers.truncated ? <dt>{model.t.value("thread.blocker.truncated")}</dt> : null}{preview.preview_marker_unavailable_reason ? <><dt>{preview.preview_marker_unavailable_reason === "input_limit" ? model.t.value("thread.blocker.inputLimit") : `other reason (${preview.preview_marker_unavailable_reason})`}</dt><dd></dd></> : null}</dl>{preview.deletable_now && preview.preview_marker ? <Button variant="warn" onClick={() => void confirm()}>{model.t.value("thread.deleteConfirm")}</Button> : <p role="alert">{model.t.value("thread.deleteBlocked")}</p>}</div> : <p id="thread-delete-description">Loading…</p>}</DeleteSheet>;
