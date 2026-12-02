@@ -8,23 +8,21 @@ export interface SidebarRow extends ThreadRow { key: string; descendants: number
 export interface SidebarGroup { key: "pins" | "all" | "archive"; rows: SidebarRow[]; count: number; }
 
 export type ChildPagesByBand = Readonly<Record<"pins" | "all" | "archive", ReadonlyMap<string, readonly ThreadSummary[]>>>;
-export const childQueryIdentity = (band: "pins" | "all" | "archive", parent: string, archiveMode: "only" | "exclude"): string => JSON.stringify([band, archiveMode, parent]);
+export const childQueryIdentity = (parent: string, archiveMode: "only" | "exclude"): string => JSON.stringify([archiveMode, parent]);
 
 function groupsFor(items: readonly ThreadSummary[], pinIds: readonly string[], selected?: string, flat = false, allItems: readonly ThreadSummary[] = items, band: "pins" | "all" | "archive" = "all", pages?: ChildPagesByBand, urgencyRows: readonly ThreadSummary[] = items): SidebarGroup[] {
   const acceptedByQuery = pages?.[band];
   const acceptedChildren = new Map<string, readonly ThreadSummary[]>();
-  for (const parent of items) {
-    const archiveMode = parent.archived_at || band === "archive" ? "only" : "exclude";
-    const rows = acceptedByQuery?.get(childQueryIdentity(band, parent.thread_id, archiveMode));
-    if (rows) acceptedChildren.set(parent.thread_id, rows);
+  for (const [identity, rows] of acceptedByQuery ?? []) {
+    const [, parentId] = JSON.parse(identity) as ["only" | "exclude", string];
+    acceptedChildren.set(parentId, rows);
   }
   const acceptedRows = [...acceptedChildren.values()].flat();
-  const treeItems = flat ? items.map(item => ({ ...item, parent_thread_id: undefined })) : [...items, ...acceptedRows];
+  const treeItems = flat ? items.map(item => ({ ...item, parent_thread_id: undefined })) : items as ThreadSummary[];
   const tree = threadTree(treeItems, new Map(), flat ? new Map() : acceptedChildren, band === "pins" ? new Set(pinIds) : undefined);
   const byId = new Map(tree.map((row, index) => [row.summary.thread_id, index]));
   const ends: number[] = [];
   const totals = tree.map(() => ({ descendants: 0, awaiting: 0, running: 0 }));
-  const acceptedIds = new Set(acceptedRows.map(row => row.thread_id));
   const ancestors: number[] = [];
   // A preorder subtree is contiguous; close it once and roll its status totals up.
   const close = (end: number) => {
@@ -47,7 +45,7 @@ function groupsFor(items: readonly ThreadSummary[], pinIds: readonly string[], s
   // Preserve owner-provided urgency summaries without admitting unaccepted rows into tree membership.
   for (const row of urgencyRows) {
     const parentIndex = row.parent_thread_id ? byId.get(row.parent_thread_id) : undefined;
-    if (parentIndex === undefined || acceptedIds.has(row.thread_id)) continue;
+    if (parentIndex === undefined || acceptedRows.some(child => child.thread_id === row.thread_id)) continue;
     const status = row.awaiting_named_count ? "awaiting" : statusOfActivity(row.activity);
     if (status === "awaiting") totals[parentIndex]!.awaiting++;
     if (status === "running") totals[parentIndex]!.running++;
@@ -71,10 +69,10 @@ function groupsFor(items: readonly ThreadSummary[], pinIds: readonly string[], s
   };
   const roots = pinIds.flatMap(id => { const index = byId.get(id); return index === undefined ? [] : [index]; });
   const pins = roots.flatMap(index => project("pins", index, flat ? index + 1 : ends[index]!, tree[index]!.depth));
-  const allIds = new Set([...allItems.map(item => item.thread_id), ...acceptedRows.map(item => item.thread_id)]);
+  const allIds = new Set(allItems.map(item => item.thread_id));
   const all = flat
     ? allItems.flatMap(item => { const index = byId.get(item.thread_id); return index === undefined ? [] : project(band, index, index + 1, 0); })
-    : project(band, 0, tree.length, 0).filter(row => allIds.has(row.summary.thread_id));
+    : project(band, 0, tree.length, 0).filter(row => allIds.has(row.summary.thread_id) || acceptedRows.some(child => child.thread_id === row.summary.thread_id));
   return [...(pins.length ? [{ key: "pins" as const, rows: pins, count: roots.length }] : []), { key: band, rows: all, count: all.length }];
 }
 

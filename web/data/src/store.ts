@@ -86,6 +86,7 @@ interface ListPages {
   readonly band?: "pins" | "all" | "archive";
   readonly archiveMode?: "exclude" | "only";
   refs?: number;
+  bandRefs?: Map<"pins" | "all" | "archive", number>;
 }
 
 export type OwnerView = { state: "unknown" } | OwnerState;
@@ -97,6 +98,7 @@ export interface Handle {
 }
 
 export interface ParentChildrenHandle extends Handle {
+  setBands(bands: readonly ("pins" | "all" | "archive")[]): void;
 }
 
 /** One borrowed detail observation, qualified by its successful read's owner epoch. */
@@ -630,24 +632,38 @@ export class ShellboyData {
   }
 
   /** Read direct children only while their parent is visible and expanded in one sidebar band. */
-  trackParentChildren(band: "pins" | "all" | "archive", parentId: string, archiveMode: "only" | "exclude"): ParentChildrenHandle {
+  trackParentChildren(bands: readonly ("pins" | "all" | "archive")[], parentId: string, archiveMode: "only" | "exclude"): ParentChildrenHandle {
+    if (!bands.length) throw new Error("A child query must have a visible band owner");
     const effectiveArchiveMode = archiveMode;
-    const key = this.childOwnerKey(band, parentId, effectiveArchiveMode);
+    const key = this.childOwnerKey(parentId, effectiveArchiveMode);
     let pages = this.childPages.get(key);
     if (!pages) {
-      pages = { key, parentId, band, archiveMode: effectiveArchiveMode, refs: 0, depth: 1, displayed: [], state: signal({ ...emptyPaged(), filter: {} }), cancel: undefined,
+      pages = { key, parentId, band: bands[0], archiveMode: effectiveArchiveMode, refs: 0, bandRefs: new Map(), depth: 1, displayed: [], state: signal({ ...emptyPaged(), filter: {} }), cancel: undefined,
         args: _filter => ({ parent: parentId, archived: effectiveArchiveMode, limit: PAGE_LIMIT }) };
       this.childPages.set(key, pages);
     }
     pages.refs = (pages.refs ?? 0) + 1;
-    this.publishChildLists();
+    let ownedBands = new Set<"pins" | "all" | "archive">();
+    const setBands = (nextBands: readonly ("pins" | "all" | "archive")[]) => {
+      const next = new Set(nextBands);
+      if (next.size === ownedBands.size && [...next].every(band => ownedBands.has(band))) return;
+      const bandRefs = pages!.bandRefs!;
+      for (const band of ownedBands) if (!next.has(band)) {
+        const remaining = Math.max(0, (bandRefs.get(band) ?? 0) - 1);
+        if (remaining) bandRefs.set(band, remaining); else bandRefs.delete(band);
+      }
+      for (const band of next) if (!ownedBands.has(band)) bandRefs.set(band, (bandRefs.get(band) ?? 0) + 1);
+      ownedBands = next;
+      this.publishChildLists();
+    };
+    setBands(bands);
     if (pages.refs === 1 && this.canRead()) void this.refresher.requestFresh(`children:${key}`);
     let closed = false;
-    return { close: () => {
+    return { setBands, close: () => {
       if (closed) return;
       closed = true;
       pages!.refs = Math.max(0, (pages!.refs ?? 0) - 1);
-      this.publishChildLists();
+      setBands([]);
       if (pages!.refs === 0) {
         this.retireList(pages!);
         this.childPages.delete(key);
@@ -659,24 +675,25 @@ export class ShellboyData {
 
   childPageKey(band: "pins" | "all" | "archive", parentId: string, archiveMode: "only" | "exclude" = band === "archive" ? "only" : "exclude"): string { return JSON.stringify([band, archiveMode, parentId]); }
 
-  private childOwnerKey(band: "pins" | "all" | "archive", parentId: string, archiveMode: "only" | "exclude"): string { return JSON.stringify([band, archiveMode, parentId]); }
+  private childOwnerKey(parentId: string, archiveMode: "only" | "exclude"): string { return JSON.stringify([archiveMode, parentId]); }
 
   async loadMoreParentChildren(band: "pins" | "all" | "archive", parentId: string, archiveMode?: "only" | "exclude"): Promise<readonly ThreadSummary[] | undefined> {
     const effectiveArchiveMode = archiveMode ?? (band === "archive" ? "only" : "exclude");
-    const pages = this.childPages.get(this.childOwnerKey(band, parentId, effectiveArchiveMode));
+    const pages = this.childPages.get(this.childOwnerKey(parentId, effectiveArchiveMode));
     if (!pages || !(pages.refs ?? 0)) return undefined;
     const state = pages.state.peek();
-    if (state.error || !state.loaded) { await this.refresher.requestFresh(`children:${pages.key}`); return undefined; }
-    if (!state.nextCursor || state.loading || state.loadingMore) return undefined;
+    if (state.loading || state.loadingMore || !state.nextCursor && !state.error) return undefined;
+    pages.moreFor = state.loaded ? state.filter ?? {} : undefined;
     let admitted: readonly ThreadSummary[] | undefined;
-    await this.readList(pages, undefined, false, state.stale ? undefined : state.nextCursor, rows => { admitted = rows; });
+    const cursor = state.error || state.stale ? undefined : state.nextCursor;
+    await this.readList(pages, undefined, false, cursor, rows => { admitted = rows; });
     return admitted;
   }
 
   private publishChildLists(): void {
     const lists = new Map<string, ChildPageState>();
-    for (const pages of this.childPages.values()) {
-      const key = this.childPageKey(pages.band!, pages.parentId!, pages.archiveMode);
+    for (const pages of this.childPages.values()) for (const band of pages.bandRefs?.keys() ?? []) {
+      const key = this.childPageKey(band, pages.parentId!, pages.archiveMode);
       lists.set(key, { ...pages.state.value, rows: pages.state.value.acceptedRows ?? [] });
     }
     this.childListsSig.value = lists;
@@ -1531,7 +1548,7 @@ export class ShellboyData {
         target.state.value = { filter, items: ids, nextCursor: shape ? previous.nextCursor : cursor,
           loaded: true, loading: false, loadingMore: false, stale: false, error: undefined,
           acceptedRows };
-        if (target.parentId && append && onAccepted) onAccepted(acceptedRows.filter(row => !previous.items.includes(row.thread_id)));
+        if (target.parentId && (append || more) && onAccepted) onAccepted(acceptedRows.filter(row => !previous.items.includes(row.thread_id)));
         this.pinRows();
         this.admitRows(items, generation);
         if (target.parentId) this.publishChildLists();

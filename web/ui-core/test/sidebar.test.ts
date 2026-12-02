@@ -16,10 +16,10 @@ describe("sidebar parent trees", () => {
     const rows = [summary("A", { cwd: "/a", created_at: "2026-01-01T00:00:00Z", tags: tags("A") }), summary("B", { parent_thread_id: "A", cwd: "/b", tags: tags("B") }), summary("C", { parent_thread_id: "B" })];
     const pages = {
       pins: new Map([
-        ...(pins.includes("A") ? [[childQueryIdentity("pins", "A", "exclude"), [rows[1]!]] as const] : []),
-        ...(pins.includes("A") || pins.includes("B") ? [[childQueryIdentity("pins", "B", "exclude"), [rows[2]!]] as const] : []),
+        ...(pins.includes("A") ? [[childQueryIdentity("A", "exclude"), [rows[1]!]] as const] : []),
+        ...(pins.includes("A") || pins.includes("B") ? [[childQueryIdentity("B", "exclude"), [rows[2]!]] as const] : []),
       ]),
-      all: new Map([[childQueryIdentity("all", "A", "exclude"), [rows[1]!]], [childQueryIdentity("all", "B", "exclude"), [rows[2]!]]]),
+      all: new Map([[childQueryIdentity("A", "exclude"), [rows[1]!]], [childQueryIdentity("B", "exclude"), [rows[2]!]]]),
       archive: new Map(),
     };
     const groups = sidebarGroups(rows, pins, "C", false, rows, [], false, pages);
@@ -53,7 +53,7 @@ describe("sidebar parent trees", () => {
   it("keeps archived pinned child membership on the archive-scoped query identity", () => {
     const parent = summary("parent", { tags: ["pin"], archived_at: "2026-01-01T00:00:00Z", has_children: true });
     const child = summary("child", { parent_thread_id: "parent", archived_at: "2026-01-01T00:00:00Z" });
-    const pages = { pins: new Map([[childQueryIdentity("pins", "parent", "only"), [child]]]), all: new Map(), archive: new Map([[childQueryIdentity("archive", "parent", "only"), [child]]]) };
+    const pages = { pins: new Map([[childQueryIdentity("parent", "only"), [child]]]), all: new Map(), archive: new Map([[childQueryIdentity("parent", "only"), [child]]]) };
     const groups = sidebarGroups([parent], ["parent"], undefined, false, [], [parent], false, pages);
     expect(groups.find(group => group.key === "pins")).toBeUndefined();
     expect(groups.find(group => group.key === "archive")?.rows.map(row => row.summary.thread_id)).toContain("child");
@@ -61,7 +61,7 @@ describe("sidebar parent trees", () => {
 
   it("does not infer All membership from stale child parent links outside the accepted page", () => {
     const rows = [summary("parent", { has_children: true }), summary("stale-child", { parent_thread_id: "parent" })];
-    const pages = { pins: new Map(), all: new Map([[childQueryIdentity("all", "parent", "exclude"), []]]), archive: new Map() };
+    const pages = { pins: new Map(), all: new Map([[childQueryIdentity("parent", "exclude"), []]]), archive: new Map() };
     const groups = sidebarGroups(rows, [], undefined, false, rows, [], false, pages);
     expect(groups.find(group => group.key === "all")?.rows.map(row => row.summary.thread_id)).toEqual(["parent"]);
   });
