@@ -70,7 +70,7 @@ it("moves a Thread from the conversation menu on an owner event and shows a cycl
   });
   try {
     const el = draw(model);
-    const link = (id: string) => el.querySelector(`#thread-sidebar [role="treeitem"][href="#/conversation/${id}"]`);
+    const link = (id: string) => el.querySelector(`#thread-sidebar a[href="#/conversation/${id}"]`)?.closest('[role="treeitem"]') ?? null;
     const button = (label: string, scope: ParentNode = el) => {
       const item = [...scope.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
       expect(item, label).toBeDefined();

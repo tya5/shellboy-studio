@@ -86,15 +86,15 @@ describe("screen-owned thread-list focus", () => {
       const marker = { thread_count: 1, ids_hash: `${screen}-exact` };
       rig.model.ops.threadDeletePreview = vi.fn(async () => preview(marker.thread_count, marker.ids_hash)) as never;
       rig.model.ops.threadDelete = vi.fn(async () => ({ ok: true, value: {} })) as never;
-      await act(async () => { target!.focus(); });
-      expect(document.activeElement).toBe(target);
+      await act(async () => { target!.closest<HTMLElement>('[role="treeitem"]')!.focus(); });
+      expect(document.activeElement).toBe(target!.closest('[role="treeitem"]'));
       const dialog = await openDelete(rig, target!);
       await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
       const confirm = dialog.querySelector<HTMLButtonElement>(".delete-preview button");
       if (!confirm) throw new Error("Confirm missing after preview: " + dialog.textContent);
       await act(async () => { confirm.click(); await Promise.resolve(); });
       expect(dialog.open).toBe(false);
-      expect(document.activeElement).toBe(target);
+      expect(document.activeElement).toBe(target!.closest('[role="treeitem"]'));
       expect(rig.model.ops.threadDelete).toHaveBeenCalledTimes(1);
       expect(rig.model.ops.threadDelete).toHaveBeenCalledWith(threadIdOf(target!), marker);
       const deletedId = threadIdOf(target!);
@@ -102,7 +102,7 @@ describe("screen-owned thread-list focus", () => {
       // A parented child remains hidden until its visible parent explicitly accepts it.
       const expected = next?.isConnected ? next : rowLinks(rig).find(link => threadIdOf(link) !== deletedId);
       expect(expected).toBeDefined();
-      expect(document.activeElement).toBe(expected);
+      expect(document.activeElement).toBe(expected!.closest('[role="treeitem"]'));
     } finally { await unmount(rig); }
   });
 
@@ -119,7 +119,7 @@ describe("screen-owned thread-list focus", () => {
       const cancel = dialog.querySelector<HTMLButtonElement>(".work-sheet-head button")!;
       await act(async () => { cancel.click(); await Promise.resolve(); });
       expect(dialog.isConnected).toBe(false);
-      expect(document.activeElement).toBe(rowB);
+      expect(document.activeElement).toBe(rowB!.closest('[role="treeitem"]'));
     } finally { await unmount(rig, outside); }
   });
 
@@ -140,7 +140,7 @@ describe("screen-owned thread-list focus", () => {
       const cancel = dialog.querySelector<HTMLButtonElement>(".work-sheet-head button")!;
       await act(async () => { cancel.click(); await Promise.resolve(); });
       expect(dialog.isConnected).toBe(false);
-      expect(document.activeElement).toBe(rowC);
+      expect(document.activeElement).toBe(rowC!.closest('[role="treeitem"]'));
       outside.remove();
     } finally { await unmount(rig); }
   });
@@ -152,8 +152,8 @@ describe("screen-owned thread-list focus", () => {
     try {
       const [target] = rowLinks(rig);
       expect(target).toBeDefined();
-      await act(async () => { target!.focus(); });
-      expect(document.activeElement).toBe(target);
+      await act(async () => { target!.closest<HTMLElement>('[role="treeitem"]')!.focus(); });
+      expect(document.activeElement).toBe(target!.closest('[role="treeitem"]'));
       const toolbarControl = rig.host.querySelector<HTMLButtonElement>(".side-controls button[title]")!;
       toolbarControl.focus();
       expect(document.activeElement).toBe(toolbarControl);
@@ -183,7 +183,7 @@ describe("screen-owned thread-list focus", () => {
       expect(dialogA.textContent).toContain("Loading");
       await act(async () => { dialogA.querySelector<HTMLButtonElement>(".work-sheet-head button")!.click(); });
       expect(dialogA.isConnected).toBe(false);
-      expect(document.activeElement).toBe(rowA);
+      expect(document.activeElement).toBe(rowA!.closest('[role="treeitem"]'));
 
       const dialogB = await openDelete(rig, rowB!);
       await act(async () => { pending.get(idB)?.(preview(22, "marker-B")); await Promise.resolve(); });

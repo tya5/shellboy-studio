@@ -1,95 +1,103 @@
+import type { ChildPageState, ShellboyData } from "../../data/src/store";
 import type { ThreadSummary } from "../../data/src";
-import { threadTree, type ThreadRow } from "./threads";
-import { statusOfActivity } from "./status";
+import { statusOfActivity, type StatusKey } from "./status";
 
 export const SIDEBAR_PIN_TAG = "pin";
-export interface SidebarRow extends ThreadRow { key: string; descendants: number; awaiting: number; running: number; reveal: boolean; }
-/** `count` is the band's Threads: pinned roots for Pins, listed rows for All and Archive. */
-export interface SidebarGroup { key: "pins" | "all" | "archive"; rows: SidebarRow[]; count: number; }
-
-export type ChildPagesByBand = Readonly<Record<"pins" | "all" | "archive", ReadonlyMap<string, readonly ThreadSummary[]>>>;
-export const childQueryIdentity = (parent: string, archiveMode: "only" | "exclude"): string => JSON.stringify([archiveMode, parent]);
-
-function groupsFor(items: readonly ThreadSummary[], pinIds: readonly string[], selected?: string, flat = false, allItems: readonly ThreadSummary[] = items, band: "pins" | "all" | "archive" = "all", pages?: ChildPagesByBand, urgencyRows: readonly ThreadSummary[] = items): SidebarGroup[] {
-  const acceptedByQuery = pages?.[band];
-  const acceptedChildren = new Map<string, readonly ThreadSummary[]>();
-  for (const [identity, rows] of acceptedByQuery ?? []) {
-    const [, parentId] = JSON.parse(identity) as ["only" | "exclude", string];
-    acceptedChildren.set(parentId, rows);
-  }
-  const acceptedRows = [...acceptedChildren.values()].flat();
-  const treeItems = flat ? items.map(item => ({ ...item, parent_thread_id: undefined })) : items as ThreadSummary[];
-  const tree = threadTree(treeItems, new Map(), flat ? new Map() : acceptedChildren, band === "pins" ? new Set(pinIds) : undefined);
-  const byId = new Map(tree.map((row, index) => [row.summary.thread_id, index]));
-  const ends: number[] = [];
-  const totals = tree.map(() => ({ descendants: 0, awaiting: 0, running: 0 }));
-  const ancestors: number[] = [];
-  // A preorder subtree is contiguous; close it once and roll its status totals up.
-  const close = (end: number) => {
-    const index = ancestors.pop()!;
-    ends[index] = end;
-    const row = tree[index]!;
-    const total = totals[index]!;
-    total.descendants = end - index - 1;
-    const parent = ancestors.at(-1);
-    if (parent !== undefined) {
-      totals[parent]!.awaiting += total.awaiting + Number(row.status === "awaiting");
-      totals[parent]!.running += total.running + Number(row.status === "running");
-    }
-  };
-  tree.forEach((row, index) => {
-    while (ancestors.length > row.depth) close(index);
-    ancestors.push(index);
-  });
-  while (ancestors.length) close(tree.length);
-  // Preserve owner-provided urgency summaries without admitting unaccepted rows into tree membership.
-  for (const row of urgencyRows) {
-    const parentIndex = row.parent_thread_id ? byId.get(row.parent_thread_id) : undefined;
-    if (parentIndex === undefined || acceptedRows.some(child => child.thread_id === row.thread_id)) continue;
-    const status = row.awaiting_named_count ? "awaiting" : statusOfActivity(row.activity);
-    if (status === "awaiting") totals[parentIndex]!.awaiting++;
-    if (status === "running") totals[parentIndex]!.running++;
-  }
-
-  const project = (band: SidebarGroup["key"], start: number, end: number, baseDepth: number): SidebarRow[] => {
-    const rows: SidebarRow[] = [];
-    const path: SidebarRow[] = [];
-    for (let index = start; index < end; index++) {
-      const row = tree[index]!;
-      const depth = flat ? 0 : row.depth - baseDepth;
-      path.length = depth;
-      if (row.summary.thread_id === selected) for (const parent of path) parent.reveal = true;
-      const key = JSON.stringify([band, ...path.map(parent => parent.summary.thread_id), row.summary.thread_id]);
-      const counts = flat ? { descendants: 0, awaiting: 0, running: 0 } : totals[index]!;
-      const copy = { ...row, ...counts, childCount: flat ? 0 : row.childCount, depth, key, reveal: false };
-      rows.push(copy);
-      path.push(copy);
-    }
-    return rows;
-  };
-  const roots = pinIds.flatMap(id => { const index = byId.get(id); return index === undefined ? [] : [index]; });
-  const pins = roots.flatMap(index => project("pins", index, flat ? index + 1 : ends[index]!, tree[index]!.depth));
-  const allIds = new Set(allItems.map(item => item.thread_id));
-  const all = flat
-    ? allItems.flatMap(item => { const index = byId.get(item.thread_id); return index === undefined ? [] : project(band, index, index + 1, 0); })
-    : project(band, 0, tree.length, 0).filter(row => allIds.has(row.summary.thread_id) || acceptedRows.some(child => child.thread_id === row.summary.thread_id));
-  return [...(pins.length ? [{ key: "pins" as const, rows: pins, count: roots.length }] : []), { key: band, rows: all, count: all.length }];
+export type SidebarBand = "pins" | "all" | "archive";
+export type ChildQuery = { owner: ShellboyData; parent: string; archiveMode: "only" | "exclude" };
+export const childQueryIdentity = ({ parent, archiveMode }: ChildQuery): string => JSON.stringify([archiveMode, parent]);
+export interface SidebarOccurrence {
+  occurrence: string;
+  row: ThreadSummary;
+  query: ChildQuery;
+  children: SidebarOccurrence[];
+  depth: number;
+  expanded: boolean;
+  busy: boolean;
+  footer: boolean;
+  page?: ChildPageState;
+  position: { posinset: number; setsize: number };
+  status?: StatusKey;
+  descendants: number;
+  awaiting: number;
+  running: number;
 }
 
-/**
- * `items` holds every row a band may show (listed, archived and the owner's pinned rows); `pinIds` is
- * the owner's ordered pinned IDs (`thread.list` with the `pin` tag), the only source of Pins membership;
- * archived rows are dropped from All; archived rows are dropped from Pins, matching the base membership contract.
- * `allItems` and `archivedItems` are the owner's All and Archive reads, each its own tree, in Core order.
- */
-export function sidebarGroups(items: readonly ThreadSummary[], pinIds: readonly string[], selected?: string, flat = false, allItems: readonly ThreadSummary[] = items, archivedItems: readonly ThreadSummary[] = [], archiveHasMore = false, pages?: ChildPagesByBand): SidebarGroup[] {
-  // Archived Threads appear only in Archive; the owner supplies each band's order.
-  const unarchived = (rows: readonly ThreadSummary[]) => rows.filter(item => !item.archived_at);
-  const pinUrgency = [...allItems, ...archivedItems];
-  const pinned = groupsFor(unarchived(items), pinIds, selected, flat, [], "pins", pages, pinUrgency).find(group => group.key === "pins");
-  // Build the All tree from its own membership so hidden pin-only parents cannot affect depth or totals.
-  const all = groupsFor(unarchived(allItems), [], selected, flat, unarchived(allItems), "all", pages).find(group => group.key === "all")!;
-  // Archive is built the same way: archived children under their archived parent; an archived child of a listed parent is a root.
-  const archive = groupsFor(archivedItems, [], selected, flat, archivedItems, "archive", pages).find(group => group.key === "archive")!;
-  return [...(pinned?.rows.length ? [pinned] : []), all, ...(archive.rows.length || archiveHasMore ? [archive] : [])];
+export function sidebarTree({ owner, pins, pinIds, listed, archived, flat, visible, closed, open, allMore, archiveMore }: {
+  owner: ShellboyData;
+  pins: readonly ThreadSummary[];
+  pinIds: readonly string[];
+  listed: readonly ThreadSummary[];
+  archived: readonly ThreadSummary[];
+  flat: boolean;
+  visible: boolean;
+  closed: readonly string[];
+  open: readonly string[];
+  allMore: boolean;
+  archiveMore: boolean;
+}) {
+  const pages = owner.childLists.value;
+  const openKeys = new Set(open);
+  const rowStatus = (row: ThreadSummary) => row.awaiting_named_count ? "awaiting" as const : statusOfActivity(row.activity);
+  const urgency = (rows: readonly ThreadSummary[]) => {
+    const byParent = new Map<string, ThreadSummary[]>();
+    if (!flat) for (const row of rows) {
+      const parent = row.parent_thread_id;
+      if (parent === undefined || (rowStatus(row) !== "awaiting" && rowStatus(row) !== "running")) continue;
+      const siblings = byParent.get(parent);
+      if (siblings) siblings.push(row); else byParent.set(parent, [row]);
+    }
+    return byParent;
+  };
+  const demand = new Map<string, { bands: Set<SidebarBand>; query: ChildQuery }>();
+  function band(key: SidebarBand, rows: readonly ThreadSummary[], partial: boolean, urgencyRows = rows) {
+    const enabled = visible && !closed.includes(key);
+    const known = new Set(rows.map(row => row.thread_id));
+    const urgencyByParent = urgency(urgencyRows);
+    const admitted = new Set<string>();
+    const roots: SidebarOccurrence[] = [];
+    const visit = (row: ThreadSummary, ancestry: readonly string[], position: SidebarOccurrence["position"]): SidebarOccurrence => {
+      const parent = row.thread_id;
+      admitted.add(parent);
+      const path = [...ancestry, parent];
+      const occurrence = JSON.stringify([key, ...path]);
+      const query: ChildQuery = { owner, parent, archiveMode: row.archived_at || key === "archive" ? "only" : "exclude" };
+      const expanded = !flat && enabled && openKeys.has(occurrence) && row.has_children === true;
+      const page = !flat && row.has_children ? pages.get(owner.childPageKey(key, query.parent, query.archiveMode)) : undefined;
+      if (expanded) {
+        const id = childQueryIdentity(query);
+        const read = demand.get(id) ?? { bands: new Set<SidebarBand>(), query };
+        read.bands.add(key);
+        demand.set(id, read);
+      }
+      const direct = page?.rows.filter(child => !path.includes(child.thread_id)) ?? [];
+      const setsize = page?.nextCursor === undefined ? direct.length : -1;
+      const children = expanded ? direct.map((child, index) => visit(child, path, { posinset: index + 1, setsize })) : [];
+      const status = rowStatus(row);
+      const directIds = new Set(direct.map(child => child.thread_id));
+      const urgencyOnly = (urgencyByParent.get(parent) ?? []).filter(child => !directIds.has(child.thread_id));
+      // Listed summaries retain the existing urgency hints; only the exact page supplies membership.
+      const awaiting = [...direct, ...urgencyOnly].filter(child => rowStatus(child) === "awaiting").length
+        + children.reduce((sum, child) => sum + child.awaiting, 0);
+      const running = [...direct, ...urgencyOnly].filter(child => rowStatus(child) === "running").length
+        + children.reduce((sum, child) => sum + child.running, 0);
+      return { row, occurrence, query, children, depth: ancestry.length, expanded, busy: !!(page?.loading || page?.loadingMore),
+        footer: expanded && (!page?.loaded || page.nextCursor !== undefined || !!page.error), page, position, status,
+        descendants: direct.length + children.reduce((sum, child) => sum + child.descendants, 0), awaiting, running };
+    };
+    const add = (row: ThreadSummary) => roots.push(visit(row, [], { posinset: roots.length + 1, setsize: -1 }));
+    if (flat || key === "pins") rows.forEach(add);
+    else {
+      for (const row of rows) if (row.parent_thread_id === undefined) add(row);
+      // Keep roots whose parent is outside this band, after the owner's top-level roots.
+      for (const row of rows) if (row.parent_thread_id !== undefined && !known.has(row.parent_thread_id) && !admitted.has(row.thread_id) && !admitted.has(row.parent_thread_id)) add(row);
+    }
+    if (!partial) for (const root of roots) root.position.setsize = roots.length;
+    return { key, roots, count: key === "pins" ? roots.length : admitted.size, partial, open: !closed.includes(key) };
+  }
+  const pinsById = new Map(pins.filter(row => !row.archived_at).map(row => [row.thread_id, row]));
+  const pinned = band("pins", pinIds.flatMap(id => pinsById.get(id) ?? []), false, listed.filter(row => !row.archived_at));
+  const all = band("all", listed.filter(row => !row.archived_at), allMore);
+  const archive = band("archive", archived, archiveMore);
+  return { groups: [...(pinned.roots.length ? [pinned] : []), all, ...(archive.roots.length || archiveMore ? [archive] : [])], demand };
 }

@@ -73,14 +73,6 @@ describe("inbox", () => {
     expect(rows[0]!.childCount).toBe(1);
     expect(rows[1]!.parentTitle).toBe("t-p");
   });
-  it("hides parented rows until accepted from the expanded parent's page", () => {
-    const parent = s("p", { has_children: true });
-    const first = s("c", { parent_thread_id: "p" });
-    const second = s("d", { parent_thread_id: "p" });
-    expect(threadTree([parent, first, second], new Map(), new Map([["p", []]])).map(row => row.summary.thread_id)).toEqual(["p"]);
-    expect(threadTree([parent, first, second], new Map(), new Map([["p", [second, first]]])).map(row => [row.summary.thread_id, row.depth]))
-      .toEqual([["p", 0], ["d", 1], ["c", 1]]);
-  });
   it("a parent cycle can't hide a Thread", () => {
     expect(threadTree([s("a", { parent_thread_id: "b" }), s("b", { parent_thread_id: "a" })])).toHaveLength(2);
   });
