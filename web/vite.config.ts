@@ -9,6 +9,8 @@ const publicRoot = fileURLToPath(new URL("./app/public/", import.meta.url));
 // Node is needed at build time only. The output in web/dist is embedded into the bridge.
 export default defineConfig({
   root: "app",
+  // Permit dev-only fixture imports from this package while keeping production build output rooted at app.
+  server: { fs: { allow: [fileURLToPath(new URL("..", import.meta.url))] } },
   publicDir: false,
   plugins: [{
     name: "approved-studio-brand",
