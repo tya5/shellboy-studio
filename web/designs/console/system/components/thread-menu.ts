@@ -11,31 +11,24 @@ export function threadMenuEntries(model: AppModel, row: ThreadSummary, onDelete:
   const activity = statusOfActivity(row.activity);
   const liveRun = activity === "running" || activity === "waiting" || isThreadRecovery(row.activity);
   type Result = { ok: boolean; error?: { message: string } };
-  const publish = (action: string, result: Result, announceSuccess = true) => {
-    actions.feedback.value = result.ok ? (announceSuccess ? { kind: "success", text: model.t.value("action.succeeded", { action }) } : undefined) : { kind: "error", text: result.error?.message ?? model.t.value("action.failed", { action }) };
-  };
-  const begin = (attempt: object) => {
-    actions.feedbackAttempt = attempt;
-    actions.feedback.value = undefined;
-  };
+  const feedback = (action: string, result: Result, announceSuccess = true) => result.ok
+    ? (announceSuccess ? { kind: "success" as const, text: model.t.value("action.succeeded", { action }) } : undefined)
+    : { kind: "error" as const, text: result.error?.message ?? model.t.value("action.failed", { action }) };
   const report = (action: string, work: (ops: Operations) => Promise<Result>, announceSuccess = true) => {
-    const attempt = {};
-    return actions.run(ops => { begin(attempt); return work(ops); }, result => {
-      if (actions.feedbackAttempt === attempt) publish(action, result, announceSuccess);
-    });
+    const publish = actions.claimFeedback();
+    return actions.run(work, result => publish(feedback(action, result, announceSuccess)));
   };
   const runAction = (verb: "stop" | "retry") => {
     const action = model.t.value(verb === "stop" ? "action.stop" : "action.retry");
-    const attempt = {};
-    void actions.run(ops => { begin(attempt); return ops.threadGet(row.thread_id); }, details => {
+    const publish = actions.claimFeedback();
+    void actions.run(ops => ops.threadGet(row.thread_id), details => {
       const id = details.ok ? details.value.run_id : undefined;
       if (!id) {
-        if (actions.feedbackAttempt === attempt) publish(action, verb === "retry" && !details.ok ? details : { ok: false, error: { message: model.t.value(verb === "stop" ? "action.stopRefused" : "action.retryNoRun") } });
+        const result = verb === "retry" && !details.ok ? details : { ok: false, error: { message: model.t.value(verb === "stop" ? "action.stopRefused" : "action.retryNoRun") } };
+        publish(feedback(action, result));
         return;
       }
-      void actions.run(ops => verb === "stop" ? ops.runStop(id) : ops.runRetry(id), result => {
-        if (actions.feedbackAttempt === attempt) publish(action, result);
-      });
+      void actions.run(ops => verb === "stop" ? ops.runStop(id) : ops.runRetry(id), result => publish(feedback(action, result)));
     });
   };
   const intent = (work: (opener: HTMLElement | null) => void) => (opener: HTMLElement | null) => actions.scope.admit(() => work(opener));
@@ -54,6 +47,6 @@ export function threadMenuEntries(model: AppModel, row: ThreadSummary, onDelete:
     { key: "stop", icon: "action.stop", label: model.t.value("action.stop"), disabled: !liveRun, onSelect: () => runAction("stop") },
     { key: "retry", icon: "action.retry", label: model.t.value("action.retry"), disabled: !isThreadRecovery(row.activity), onSelect: () => runAction("retry") },
     { key: "actions-separator", separator: true },
-    { key: "delete", icon: "action.delete", label: model.t.value("thread.deletePreview"), destructive: true, onSelect: intent(opener => { begin({}); onDelete(row, opener); }) },
+    { key: "delete", icon: "action.delete", label: model.t.value("thread.deletePreview"), destructive: true, onSelect: intent(opener => onDelete(row, opener)) },
   ];
 }

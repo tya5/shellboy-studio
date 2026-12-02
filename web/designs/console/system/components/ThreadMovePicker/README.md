@@ -6,3 +6,9 @@ Provides the existing parent picker and preview/confirmation flow for a single T
 - **Do not use for:** bulk reparenting or a separate Threads destination; #138 removes those screens and keeps Move as a per-Thread operation.
 
 Styles: style.css in this directory.
+
+The inline surface owns focus return when dismissed while focused. After the
+commit it tries the visible invoking control, then the closed drawer's opener
+or the collapsed rail's expand button, otherwise the visible list heading.
+Callers supply the resolver and do not add a second return handler; already
+moved focus is left alone.

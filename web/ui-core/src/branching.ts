@@ -1,6 +1,6 @@
 import type { ThreadActionScope } from "../../data/src/thread-action-scope";
 import { RetainedMap, retainedStringBytes, type RetainedBudget } from "../../data/src/retained-budget";
-import { batch, computed, signal, type Signal } from "@preact/signals-core";
+import { batch, computed, signal, type ReadonlySignal, type Signal } from "@preact/signals-core";
 import { Cancel, type Operations, type OpError, type Outcome, type HistoryWindowArgs, type HistoryWindowResult } from "../../data/src";
 import { LANE_CONCURRENCY, LANE_EXCERPT_CHARS, LANE_OPENED_MAX, LANE_PAGE, LANE_QUEUE_MAX, LaneReader, laneGraph, needKey, type LaneNeed, type LaneSlice } from "./branch-lanes";
 import { readFamily, readRewind, type BranchFamily, type BranchItem, type RewindFacts } from "./branches";
@@ -823,14 +823,30 @@ export interface TagDraft {
   remove: ReadonlySet<string>;
 }
 
+type ThreadActionFeedback = { kind: "success" | "error"; text: string };
+
 export class ThreadActions {
+  moveOpener: HTMLElement | null = null;
+  tagOpener: HTMLElement | null = null;
   readonly move: Signal<MoveState> = signal({ kind: "idle" });
   readonly tagDraft: Signal<TagDraft> = signal({ id: 0, action: { kind: "idle" }, open: false, target: undefined, add: [], remove: new Set() });
 
   readonly selection = signal({ session: undefined as object | undefined, choosing: false, reviewing: false, descendants: true, selected: new Map<string, { title: string; archived: boolean }>(), archive: undefined as undefined | { kind: "pending" } | { kind: "error"; message: string } | { kind: "result"; verb: "archive" | "unarchive"; result: { archived?: string[]; unarchived?: string[]; already?: string[]; not_found?: string[] } } });
   readonly deletion = signal<{ threadId: string; rowKey?: string; opener: HTMLElement | null } | undefined>();
-  feedbackAttempt?: object;
-  readonly feedback = signal<{ kind: "success" | "error"; text: string } | undefined>();
+  private feedbackAttempt?: object;
+  private readonly feedbackSignal = signal<ThreadActionFeedback>();
+  readonly feedback: ReadonlySignal<ThreadActionFeedback | undefined> = this.feedbackSignal;
+
+  claimFeedback(): (value: ThreadActionFeedback | undefined) => void {
+    const attempt = {};
+    this.scope.admit(() => {
+      this.feedbackAttempt = attempt;
+      this.feedbackSignal.value = undefined;
+    });
+    return value => this.scope.admit(() => {
+      if (this.feedbackAttempt === attempt) this.feedbackSignal.value = value;
+    });
+  }
   constructor(private readonly ops: Operations, readonly scope: ThreadActionScope) {}
 
   run<T>(work: (ops: Operations) => Promise<T>, receive: (value: T) => void): Promise<void> {
@@ -856,7 +872,8 @@ export class ThreadActions {
     });
   }
 
-  pickParent(threadId: string, title?: string, parentId?: string): void {
+  pickParent(threadId: string, title?: string, parentId?: string, opener: HTMLElement | null = null): void {
+    this.moveOpener = opener;
     this.move.value = { kind: "picking", threadId, title, parentId };
   }
 
@@ -865,7 +882,7 @@ export class ThreadActions {
   }
 
   cancelMove(expected: MoveState): void {
-    this.scope.admit(() => { if (this.move.peek() === expected) this.move.value = { kind: "idle" }; });
+    this.scope.admit(() => { if (this.move.peek() === expected) { this.moveOpener = null; this.move.value = { kind: "idle" }; } });
   }
 
   async confirmMove(expected: MoveState): Promise<void> {
@@ -884,10 +901,11 @@ export class ThreadActions {
   }
 
   openTags(on: boolean, draftId: number): void {
-    this.scope.admit(() => { const draft = this.tagDraft.peek(); if (draft.id === draftId) this.tagDraft.value = { ...draft, open: on }; });
+    this.scope.admit(() => { const draft = this.tagDraft.peek(); if (draft.id === draftId) { if (!on) this.tagOpener = null; this.tagDraft.value = { ...draft, open: on }; } });
   }
 
-  openTagsFor(threadId: string): void {
+  openTagsFor(threadId: string, opener: HTMLElement | null = null): void {
+    this.tagOpener = opener;
     const draft = this.tagDraft.peek();
     if (draft.target === threadId) {
       this.tagDraft.value = { ...draft, open: true };

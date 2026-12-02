@@ -11,7 +11,7 @@ export function useInlineActionFocus(opener: () => HTMLElement | null, fallback:
     return () => {
       if (!surface?.contains(document.activeElement)) return;
       const { opener, fallback, dismissed } = current.current;
-      returnFocusAfterCommit(() => dismissed() ? visibleFocusTarget(opener()) ?? fallback() : null);
+      if (dismissed()) returnFocusAfterCommit(() => visibleFocusTarget(opener()) ?? fallback());
     };
   }, []);
   return panel;
