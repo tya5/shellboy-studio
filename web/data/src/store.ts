@@ -418,7 +418,9 @@ export class ShellboyData {
   private inboxIdHold?: RetainedReservation;
   private readonly activePartialSig = signal(false);
   readonly activePartial: ReadonlySignal<boolean> = this.activePartialSig;
-  private activeOwner?: string | null;
+  private readonly activeOwner = signal<string | null | undefined>(undefined);
+  /** Last accepted owner identity; transport gaps do not replace it. */
+  readonly ownerInstance: ReadonlySignal<string | null | undefined> = this.activeOwner;
   private activeIdsMemo: readonly string[] = [];
   private readonly activeThreadIdsSig = computed(() => {
     const ids = [...this.threadRowsSig.value.values()].filter(isActiveSummary).map(row => row.thread_id);
@@ -1084,9 +1086,9 @@ export class ShellboyData {
       this.coreWorkCache.clear();
       this.lastCoreWorkOwner = owner.info.instance_id;
     }
-    if (owner.state === "connected" && this.activeOwner !== owner.info.instance_id) {
-      const replacing = this.activeOwner !== undefined;
-      this.activeOwner = owner.info.instance_id;
+    if (owner.state === "connected" && this.activeOwner.peek() !== owner.info.instance_id) {
+      const replacing = this.activeOwner.peek() !== undefined;
+      this.activeOwner.value = owner.info.instance_id;
       this.activePartialSig.value = false;
       if (replacing) {
         this.discardAllPreviews("owner_restarted");

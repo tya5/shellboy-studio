@@ -1,3 +1,4 @@
+import type { ThreadActions } from "../../../../../ui-core/src/branching";
 import { useEffect, useState } from "preact/hooks";
 import type { AppModel, TagInvalid } from "../../../../../ui-core/src";
 import { Button } from "../Button";
@@ -7,11 +8,10 @@ import { Notice } from "../Notice";
 import { Section } from "../Section";
 
 /** Edits one Thread's tags from its existing row menu. */
-export function ThreadTagEditor({ model, threadId }: { model: AppModel; threadId: string }) {
+export function ThreadTagEditor({ model, actions: org, threadId }: { model: AppModel; actions: ThreadActions; threadId: string }) {
   const row = model.data.threadRows.value.get(threadId);
   if (!row) return null;
   const t = model.t.value;
-  const org = model.threadActions;
   const draft = org.tagDraft.value;
   const action = draft.action;
   const applying = action.kind === "running";

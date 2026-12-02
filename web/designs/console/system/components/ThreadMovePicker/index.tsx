@@ -1,3 +1,4 @@
+import type { ThreadActions } from "../../../../../ui-core/src/branching";
 import { useState } from "preact/hooks";
 import type { AppModel } from "../../../../../ui-core/src";
 import { Button } from "../Button";
@@ -6,9 +7,8 @@ import { Notice } from "../Notice";
 import { Section } from "../Section";
 
 /** Shared Thread parent picker for the conversation header and sidebar row menus. */
-export function ThreadMovePicker({ model }: { model: AppModel }) {
+export function ThreadMovePicker({ model, actions: org }: { model: AppModel; actions: ThreadActions }) {
   const t = model.t.value;
-  const org = model.threadActions;
   const move = org.move.value;
   const [filter, setFilter] = useState("");
   if (move.kind === "idle") return null;

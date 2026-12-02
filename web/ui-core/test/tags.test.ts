@@ -1,3 +1,4 @@
+import { ThreadActions } from "../src/branching";
 import { describe, expect, it } from "vitest";
 import { checkTag } from "../src";
 import { fixtureModel } from "./fixture";
@@ -13,10 +14,11 @@ describe("single-Thread tag editing", () => {
 
   it("applies one Thread's tag changes without an organizer read", async () => {
     const { model, t, db } = await fixtureModel({ capabilities: ["thread.tags"] });
+    const actions = new ThreadActions(model.ops, new AbortController().signal);
     try {
-      model.threadActions.openTagsFor("lead");
-      model.threadActions.addTag(" urgent ");
-      const write = model.threadActions.applyTags();
+      actions.openTagsFor("lead");
+      actions.addTag(" urgent ");
+      const write = actions.applyTags();
       await settle(t, db);
       await write;
       expect(t.calls("thread.tag").at(-1)?.args).toEqual({ thread_ids: ["lead"], add: ["urgent"] });

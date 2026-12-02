@@ -826,7 +826,7 @@ export class ThreadActions {
   readonly move: Signal<MoveState> = signal({ kind: "idle" });
   readonly tagDraft: Signal<TagDraft> = signal({ id: 0, action: { kind: "idle" }, open: false, target: undefined, add: [], remove: new Set() });
 
-  constructor(private readonly ops: Operations) {}
+  constructor(private readonly ops: Operations, private readonly lifetime: AbortSignal) {}
 
   pickParent(threadId: string, title?: string, parentId?: string): void {
     this.move.value = { kind: "picking", threadId, title, parentId };
@@ -842,12 +842,12 @@ export class ThreadActions {
 
   async confirmMove(): Promise<void> {
     const m = this.move.peek();
-    if (m.kind !== "preview") return;
+    if (this.lifetime.aborted || m.kind !== "preview") return;
     const attempt: MoveState = { kind: "moving", threadId: m.threadId, parent: m.parent };
     this.move.value = attempt;
     const out = await this.ops.threadSetParent(m.threadId, m.parent);
     // Closing dismisses this result without undoing the owner operation.
-    if (this.move.peek() !== attempt) return;
+    if (this.lifetime.aborted || this.move.peek() !== attempt) return;
     if (!out.ok) {
       this.move.value = { kind: "refused", threadId: m.threadId, parent: m.parent, message: out.error.message };
       return;
@@ -897,10 +897,11 @@ export class ThreadActions {
   async applyTags(): Promise<void> {
     const draft = this.tagDraft.peek();
     const id = draft.target;
-    if (!draft.open || draft.action.kind === "running" || !id || (draft.add.length === 0 && draft.remove.size === 0)) return;
+    if (this.lifetime.aborted || !draft.open || draft.action.kind === "running" || !id || (draft.add.length === 0 && draft.remove.size === 0)) return;
     this.tagDraft.value = { ...draft, action: { kind: "running" } };
     const remove = [...draft.remove];
     const out = await this.ops.threadTag({ thread_ids: [id], ...(draft.add.length > 0 && { add: draft.add }), ...(remove.length > 0 && { remove }) });
+    if (this.lifetime.aborted) return;
     const current = this.tagDraft.peek();
     if (current.id !== draft.id) return;
     if (!out.ok) {

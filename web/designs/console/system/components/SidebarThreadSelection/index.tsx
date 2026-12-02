@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { DELETE_SET_LIMIT } from "../../../../../data/src";
 import type { AppModel } from "../../../../../ui-core/src";
 import { Tooltip } from "../Tooltip";
@@ -11,7 +11,7 @@ import { Notice } from "../Notice";
 import { ThreadDeleteDialog } from "../ThreadDeleteDialog";
 
 /** Keeps selection keyed by Thread ID instead of by the sidebar's visible row copies. */
-export function useSidebarThreadSelection(model: AppModel, instance: string | null | undefined, getHeading: () => HTMLElement | null) {
+export function useSidebarThreadSelection(model: AppModel, lifetime: AbortSignal, getHeading: () => HTMLElement | null) {
   const t = model.t.value;
   const [selecting, setSelecting] = useState(false);
   const [reviewing, setReviewing] = useState(false);
@@ -28,13 +28,6 @@ export function useSidebarThreadSelection(model: AppModel, instance: string | nu
     current.current = next;
     setSelected(next);
   };
-  const ownerEpoch = useRef(0);
-  useLayoutEffect(() => {
-    update(new Map());
-    setSelecting(false); setReviewing(false); setIncludeDescendants(true);
-    setArchiveResult(undefined); setArchiveError(undefined); setArchiveRunning(false);
-    return () => { ownerEpoch.current++; };
-  }, [model.data, instance]);
   const toggle = (id: string, title: string, archived: boolean) => {
     const next = new Map(current.current);
     if (!next.delete(id)) {
@@ -45,17 +38,16 @@ export function useSidebarThreadSelection(model: AppModel, instance: string | nu
   };
   const archive = async (verb: "archive" | "unarchive", ids: string[]) => {
     if (!ids.length) return;
-    if (archiveRunning) return;
+    if (lifetime.aborted || archiveRunning) return;
     setArchiveResult(undefined); setArchiveError(undefined); setArchiveRunning(true);
-    const epoch = ownerEpoch.current;
     try {
       const out = verb === "archive" ? await model.ops.threadArchive(ids, { descendants: includeDescendants }) : await model.ops.threadUnarchive(ids, { descendants: includeDescendants });
-      if (epoch !== ownerEpoch.current) return;
+      if (lifetime.aborted) return;
       if (!out.ok) { setArchiveError(out.error.message); return; }
       setArchiveResult({ verb, result: out.value });
       for (const id of ((verb === "archive" ? out.value.archived : out.value.unarchived) ?? [])) current.current.delete(id);
       update(new Map(current.current));
-    } finally { if (epoch === ownerEpoch.current) setArchiveRunning(false); }
+    } finally { if (!lifetime.aborted) setArchiveRunning(false); }
   };
   const label = t("sidebar.threadActions");
   const menu = useRowMenu(!selecting ? { label, entries: [{ key: "select", label: t("thread.deleteSetSelect"), icon: "action.selectThreads", onSelect: () => { setSelecting(true); getHeading()?.focus(); } }] } : undefined);
@@ -79,7 +71,7 @@ export function useSidebarThreadSelection(model: AppModel, instance: string | nu
       checked={selected.has(id)} label={t("org.selectOne", { title })}
       disabled={selected.size >= DELETE_SET_LIMIT && !selected.has(id)} onToggle={() => toggle(id, title, archived)}
     /> : null,
-    dialog: (titleOf: (id: string) => string | undefined) => reviewing ? <ThreadDeleteDialog model={model} target={{
+    dialog: (titleOf: (id: string) => string | undefined) => reviewing ? <ThreadDeleteDialog model={model} lifetime={lifetime} target={{
       threadIds: [...selected.keys()],
       readSelection: () => [...current.current.keys()],
       titleOf: id => titleOf(id) ?? selected.get(id)?.title,
