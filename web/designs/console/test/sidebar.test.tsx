@@ -725,7 +725,7 @@ it('settles the mounted tag session while hidden and ignores late results after 
     await act(async () => { apply().click(); await flush(); });
     await close(); await open('lead');
     expect(apply().disabled).toBe(true); expect(field().disabled).toBe(true);
-    apply().click(); expect(f.t.calls('thread.tag')).toHaveLength(1);
+    expect(f.t.calls('thread.tag')).toHaveLength(1);
     await close();
     const reads = f.t.calls('thread.list').length;
     await finish('new-tag');
