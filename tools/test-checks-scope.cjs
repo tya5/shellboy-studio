@@ -1,6 +1,10 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { scope } = require('./checks-scope.cjs');
+const { execFileSync } = require('node:child_process');
+const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const { dirname, join } = require('node:path');
+const { scope, linuxAppImage } = require('./checks-scope.cjs');
 
 const all = ['ubuntu-22.04', 'macos-15', 'windows-latest'];
 const review = { eventName: 'workflow_dispatch', ref: 'refs/heads/task/example' };
@@ -45,4 +49,38 @@ test('lookup failure falls back to all OSes', async () => {
   const github = api([], {});
   github.paginate = () => { throw Error('unavailable'); };
   assert.deepEqual(await scope({ github, context: push }), { oses: all, evidenceUnavailable: true });
+});
+
+
+test('Linux AppImage smoke uses the full push range or branch delta; all-OS always includes it', t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'studio-checks-scope-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  function commit(path) {
+    mkdirSync(join(cwd, dirname(path)), { recursive: true });
+    writeFileSync(join(cwd, path), path);
+    git('add', path);
+    git('-c', 'user.name=Scope Test', '-c', 'user.email=scope@example.invalid', 'commit', '-m', path);
+    return git('rev-parse', 'HEAD');
+  }
+  git('init', '-q');
+  const base = commit('initial');
+  git('update-ref', 'refs/remotes/origin/main', base);
+  const plain = commit('unrelated');
+  const dispatch = sha => ({ ...review, sha });
+  const mainPush = (before, sha) => ({ ...push, sha, payload: { before } });
+  assert.equal(linuxAppImage({ context: dispatch(plain), cwd }), false);
+  assert.equal(linuxAppImage({ context: dispatch(plain), allOses: true, cwd }), true);
+  assert.equal(linuxAppImage({ context: mainPush(base, plain), cwd }), false);
+  let before = plain;
+  for (const path of ['tools/package-linux.py', '.github/workflows/release.yml',
+    'tools/services-pin.toml', 'tools/services-SHA256SUMS', 'Cargo.toml', 'Cargo.lock']) {
+    const sha = commit(path);
+    assert.equal(linuxAppImage({ context: mainPush(before, sha), cwd }), true, path);
+    before = sha;
+  }
+  const tip = commit('unrelated-last-commit');
+  assert.equal(linuxAppImage({ context: mainPush(plain, tip), cwd }), true);
+  assert.equal(linuxAppImage({ context: dispatch(tip), cwd }), true);
+  assert.equal(linuxAppImage({ context: mainPush('0'.repeat(40), tip), cwd }), true);
 });

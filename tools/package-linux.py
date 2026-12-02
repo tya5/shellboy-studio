@@ -74,14 +74,14 @@ def main():
     parser.add_argument("--release-tag", required=True)
     args = parser.parse_args()
     artifact = artifact_name(args.release_tag)
-    args.out.mkdir(parents=True, exist_ok=True)
-    output = args.out / artifact
+    output = (args.out / artifact).resolve()
+    output.parent.mkdir(parents=True, exist_ok=True)
     if output.exists():
         raise FileExistsError(output)
     with tempfile.TemporaryDirectory(prefix="studio-linux-appimage-") as tmp:
         appdir, entries = app_dir(Path(tmp), args.studio_bin, args.core_bin, args.services)
         env = dict(os.environ, ARCH="x86_64", APPIMAGE_EXTRACT_AND_RUN="1", SOURCE_DATE_EPOCH="0")
-        subprocess.run([str(args.appimagetool), "--no-appstream", str(appdir), str(output)], check=True, env=env)
+        subprocess.run([str(args.appimagetool.resolve()), "--no-appstream", str(appdir), str(output)], check=True, env=env)
         if not output.is_file() or not os.access(output, os.X_OK) or output.stat().st_size == 0:
             raise ValueError("appimagetool did not produce an executable AppImage")
         with output.open("rb") as image:

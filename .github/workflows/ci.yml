@@ -25,10 +25,12 @@ jobs:
     outputs:
       oses: ${{ steps.select.outputs.oses }}
       reuse: ${{ steps.select.outputs.reuse }}
+      linux_appimage: ${{ steps.select.outputs.linux_appimage }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Test the Checks scope policy
         run: node --test tools/test-checks-scope.cjs
       - name: Select Checks scope
@@ -38,10 +40,11 @@ jobs:
           ALL_OSES: ${{ inputs.all_oses }}
         with:
           script: |
-            const { scope } = require('./tools/checks-scope.cjs');
+            const { scope, linuxAppImage } = require('./tools/checks-scope.cjs');
             const result = await scope({ github, context, allOses: process.env.ALL_OSES === 'true' });
             core.setOutput('oses', JSON.stringify(result.oses));
             core.setOutput('reuse', String(Boolean(result.reused)));
+            core.setOutput('linux_appimage', String(linuxAppImage({ context, allOses: process.env.ALL_OSES === 'true' })));
             if (result.reused) {
               await core.summary.addHeading('Exact-SHA Checks reused').addLink(context.sha, result.reused).write();
             } else if (result.evidenceUnavailable) {
@@ -146,3 +149,4 @@ jobs:
     with:
       studio_ref: ${{ github.sha }}
       runner_os: ${{ matrix.os }}
+      linux_appimage: ${{ needs.scope.outputs.linux_appimage == 'true' }}

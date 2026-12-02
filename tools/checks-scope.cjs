@@ -1,3 +1,4 @@
+const { spawnSync } = require('node:child_process');
 const oses = ['ubuntu-22.04', 'macos-15', 'windows-latest'];
 const requiredJobs = oses.flatMap(os => [
   `Checks on ${os}`,
@@ -32,4 +33,22 @@ async function scope({ github, context, allOses }) {
   }
 }
 
-module.exports = { scope };
+const appImageInputs = [
+  'tools/package-linux.py', 'tools/build-linux-appimage.sh', 'tools/test-linux-desktop.py',
+  'tools/linux-ws-client.mjs', 'tools/desktop_services.py',
+  'tools/services-pin.toml', 'tools/services-SHA256SUMS', 'Cargo.toml', 'Cargo.lock',
+  '.github/workflows/release.yml', '.github/workflows/ci.yml', '.github/workflows/exact-owner.yml',
+];
+
+function linuxAppImage({ context, allOses, cwd }) {
+  if (allOses) return true;
+  // A main push needs the whole push range; a branch dispatch needs its delta from main.
+  const base = context.eventName === 'push' ? context.payload.before : 'origin/main';
+  if (!base) return true;
+  const args = context.eventName === 'push' ? [base, context.sha] : [`${base}...${context.sha}`];
+  const { status } = spawnSync('git', ['diff', '--quiet', ...args, '--', ...appImageInputs], { cwd });
+  // Missing history or an unresolvable base must not silently skip the smoke.
+  return status !== 0;
+}
+
+module.exports = { scope, linuxAppImage };
