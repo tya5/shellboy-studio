@@ -5,8 +5,10 @@ import type { ComponentChildren } from "preact";
 import { ListRow } from "../ListRow";
 import type { MenuEntry } from "../Menu";
 
+export const threadItemDepthClass = (depth: number) => `thread-item-depth-${Math.min(depth, 3)}`;
+
 export function ThreadItem(props: { href: string; linkId?: string; title: string; status: StatusKey | undefined; statusLabel: string; depth: number; treePosition?: { setsize: number; posinset: number }; group?: ComponentChildren; current: boolean; pending: number; pendingExact?: boolean; childrenFold?: ChildrenChipProps; sidebar?: boolean; beforeLink?: ComponentChildren; unread?: boolean; age?: ComponentChildren; onSelect?: () => void; menu?: { label: string; entries: MenuEntry[] } }) {
-  const depthClass = props.sidebar && props.depth > 0 ? ` thread-item-depth-${Math.min(props.depth, 3)}` : "";
+  const depthClass = props.sidebar && props.depth > 0 ? ` ${threadItemDepthClass(props.depth)}` : "";
   const link = <ListRow rowProps={{ class: `thread-item-root${props.depth > 0 ? " thread-item-child" : ""}${props.current ? " current" : ""}${depthClass}` }} sidebar={props.sidebar} selected={props.current} menu={props.menu}>{props.beforeLink}<a id={props.linkId} class="tree-link" href={props.href} tabIndex={props.treePosition ? -1 : undefined}
     aria-current={props.current ? "true" : undefined} onClick={props.onSelect} onKeyDown={event => {
     if (!props.treePosition && props.childrenFold?.onToggle && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {

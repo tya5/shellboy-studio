@@ -1,7 +1,8 @@
-.thread-item-root{box-sizing:border-box;width:100%;content-visibility:auto;contain-intrinsic-size:auto var(--size-control);gap:var(--space-8);min-height:var(--size-control);padding:0 var(--space-row-inset) 0 var(--space-8);border-radius:0;color:var(--fg);text-decoration:none;font:var(--type-label)}
-.thread-item-root.thread-item-depth-1{padding-left:calc(var(--space-8) + var(--space-16))}
-.thread-item-root.thread-item-depth-2{padding-left:calc(var(--space-8) + var(--space-16) + var(--space-16))}
-.thread-item-root.thread-item-depth-3{padding-left:calc(var(--space-8) + var(--space-16) + var(--space-16) + var(--space-16))}
+.thread-item-root{box-sizing:border-box;width:100%;content-visibility:auto;contain-intrinsic-size:auto var(--size-control);gap:var(--space-8);min-height:var(--size-control);padding:0 var(--space-row-inset) 0 calc(var(--space-8) + var(--thread-item-indent, 0px));border-radius:0;color:var(--fg);text-decoration:none;font:var(--type-label)}
+.thread-item-depth-1{--thread-item-indent:var(--space-16)}
+.thread-item-depth-2{--thread-item-indent:calc(var(--space-16) + var(--space-16))}
+.thread-item-depth-3{--thread-item-indent:calc(var(--space-16) + var(--space-16) + var(--space-16))}
+.thread-tree-continuation{margin-inline-start:var(--thread-item-indent)}
 .thread-item-root .thread-item-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .thread-item-root:hover{background:var(--hover)}
 .thread-item-root:has(> .tree-link[aria-current=true]){background:var(--accent-bg);color:var(--fg)}
