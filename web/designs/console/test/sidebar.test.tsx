@@ -1435,3 +1435,47 @@ it("discards Set parent intent and a late bulk Archive receipt on owner replacem
     expect(host.querySelector('.thread-move-list')).toBeNull();
   } finally { await act(async () => { render(null, host); }); host.remove(); f.model.dispose(); f.data.stop(); }
 });
+
+it.each(["rename", "move"] as const)("keeps the %s draft and focus with its own surface", async intent => {
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["thread.reparent"], configure(db) {
+    db.threads = { lead: summary("lead"), other: summary("other") };
+    db.details.lead = details("lead"); db.details.other = details("other");
+  } });
+  const host = document.createElement("div"); document.body.append(host);
+  const style = document.createElement("style");
+  if (intent === "move") { style.textContent = ".shell{--thread-sidebar-mode:drawer}"; document.head.append(style); }
+  const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
+  const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false,
+    setPrefs(change) { prefs.value = { ...prefs.peek(), ...change }; } };
+  const t = f.model.t.value;
+  const click = async (el: HTMLElement | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { el!.click(); await flush(); }); };
+  try {
+    await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
+    if (intent === "rename") {
+      const rename = () => host.querySelector<HTMLButtonElement>(`button[title="${t("header.rename")}"]`);
+      const field = () => host.querySelector<HTMLInputElement>(`dialog[open] input[aria-label="${t("header.rename")}"]`);
+      await click(rename());
+      const oldField = field()!;
+      await act(async () => { oldField.value = "unsaved lead"; oldField.dispatchEvent(new Event("input", { bubbles: true })); });
+      await act(async () => { f.model.openThread("other"); await settle(f.t, f.db); });
+      expect(oldField.isConnected).toBe(false);
+      expect(field()).toBeNull();
+      await click(rename());
+      expect(field()?.value).toBe("t-other");
+    } else {
+      const opener = host.querySelector<HTMLButtonElement>(`button[aria-label="${t("threads.open")}"]`)!;
+      await click(opener);
+      const drawer = host.querySelector<HTMLDialogElement>(`dialog[aria-label="${t("threads.title")}"]`)!;
+      const rowMenu = drawer.querySelector('a[href="#/conversation/lead"]')!.parentElement!.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
+      await click(rowMenu);
+      await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent?.trim() === "Set parent"));
+      expect(drawer.open).toBe(false);
+      const picker = host.querySelector(`section[aria-label="${t("org.moveTitle", { title: "t-lead" })}"]`)!;
+      const dismiss = [...picker.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent?.trim() === t("common.close"));
+      dismiss?.focus();
+      await click(dismiss);
+      expect(picker.isConnected).toBe(false);
+      expect(document.activeElement).toBe(opener);
+    }
+  } finally { await act(async () => { render(null, host); }); style.remove(); host.remove(); f.model.dispose(); f.data.stop(); }
+});
