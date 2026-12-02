@@ -23,20 +23,13 @@ export function ThreadHeader({ model, actions, settings, onSettings, onList, lis
   const title = details?.title ?? row?.title ?? "";
   const cwd = details?.cwd ?? row?.cwd;
   const status = selected?.status;
-  const draft = actions.headerEditor.value;
-  const edit = draft?.threadId === id ? draft : undefined;
+  const [draft, setDraft] = useState<{ owner: ThreadActions; threadId: string; kind: "title" | "cwd"; value: string; busy?: boolean; error?: string }>();
+  const edit = draft?.owner === actions ? draft : undefined;
   const editor = edit?.kind;
   const value = edit?.value ?? "";
   const error = edit?.error;
   const busy = edit?.busy;
-  const update = (change: Partial<NonNullable<typeof edit>>) => actions.scope.admit(() => {
-    if (edit) actions.headerEditor.value = { ...edit, ...change };
-  });
-  const close = () => actions.scope.admit(() => { if (actions.headerEditor.peek()?.threadId === id) actions.headerEditor.value = undefined; });
-  useEffect(() => () => {
-    // A route change within the same owner also dismisses the previous Thread's editor.
-    close();
-  }, [actions, id]);
+  const close = () => setDraft(undefined);
   const [phone, setPhone] = useState(() => matchMedia("(max-width: 899px)").matches);
   const titleButton = useRef<HTMLButtonElement>(null);
   const opener = useRef<HTMLElement | null>(null);
@@ -50,7 +43,7 @@ export function ThreadHeader({ model, actions, settings, onSettings, onList, lis
     opener.current = from ?? titleButton.current;
     actions.scope.admit(() => {
       if (!id) return;
-      actions.headerEditor.value = { threadId: id, kind, value: kind === "title" ? title : "" };
+      setDraft({ owner: actions, threadId: id, kind, value: kind === "title" ? title : "" });
     });
   };
   const entries: MenuEntry[] = id ? [
@@ -62,14 +55,12 @@ export function ThreadHeader({ model, actions, settings, onSettings, onList, lis
     { key: "settings", icon: "settings.applicationPanel", label: t("settings.open"), onSelect: onSettings },
   );
   const submit = async () => {
-    if (!id || busy || !editor || editor === "cwd") return;
-    if (!value.trim()) return;
-    const attempt = { threadId: id, kind: editor, value, busy: true };
-    await actions.run(ops => { actions.headerEditor.value = attempt; return ops.threadSetTitle(attempt.threadId, value.trim()); }, result => {
-      if (actions.headerEditor.peek() !== attempt) return;
-      if (!result.ok) { actions.headerEditor.value = { ...attempt, busy: false, error: result.error.message }; return; }
-      close();
-    });
+    if (!edit || edit.busy || edit.kind !== "title" || !edit.value.trim()) return;
+    const attempt = { ...edit, busy: true, error: undefined };
+    await edit.owner.run(ops => {
+      setDraft(attempt);
+      return ops.threadSetTitle(attempt.threadId, attempt.value.trim());
+    }, result => setDraft(current => current !== attempt ? current : result.ok ? undefined : { ...attempt, busy: false, error: result.error.message }));
   };
   const editorLabel = t(editor === "cwd" ? "header.directory" : "header.rename");
   return <>
@@ -81,7 +72,7 @@ export function ThreadHeader({ model, actions, settings, onSettings, onList, lis
     </ConversationHeader>
     {editor ? <WorkSheet open title={editorLabel} closeLabel={t("common.close")} onClose={() => { if (!busy) close(); }} getReturnFocusTarget={() => opener.current?.isConnected ? opener.current : titleButton.current}>
       {editor === "cwd" ? <code>{cwd}</code> : <form class="stack" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-        <Field ariaLabel={editorLabel} value={value} disabled={busy} onInput={(event) => update({ value: event.currentTarget.value })} />
+        <Field ariaLabel={editorLabel} value={value} disabled={busy} onInput={event => { if (edit) setDraft({ ...edit, value: event.currentTarget.value }); }} />
         {error ? <Notice tone="bad">{error}</Notice> : null}
         <Button type="submit" variant="primary" disabled={busy || (editor === "title" && !value.trim())}>{t("model.save")}</Button>
       </form>}
