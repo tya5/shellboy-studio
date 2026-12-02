@@ -30,7 +30,7 @@ import { branchRowMarks, collectExecutionSteps, materializeHistoryPresentation, 
 import { translator, type Lang, type Translate } from "./i18n";
 import { AppsModel } from "./apps";
 import { branchMarks } from "./branches";
-import { Branches, ThreadActions } from "./branching"
+import { Branches } from "./branching"
 import { CAPABILITY_CONFIG, ConfigEditor } from "./config";
 import { Insights } from "./insights";
 import { EmbeddingSetup } from "./embedding";
@@ -272,7 +272,6 @@ export class AppModel {
   /** Analytics, Resources and Settings reads. Nothing runs until one of those views opens. */
   readonly insights: Insights;
   readonly branches: Branches;
-  readonly threadActions: ThreadActions;
   readonly branchCompare: BranchCompare;
   readonly config: ConfigEditor;
   readonly guideRegistration: GuideRegistration;
@@ -476,7 +475,6 @@ export class AppModel {
       const selected = this.selectedId.value;
       return family && selected && family.threadId === selected ? branchMarks(family, selected) : new Map();
     });
-    this.threadActions = new ThreadActions(this.ops);
     this.branchCompare = new BranchCompare(this.ops);
     this.disposers.push(effect(() => {
       const owner = this.data.owner.value;

@@ -6,20 +6,20 @@ import { WorkSheet } from "../WorkSheet";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 export type ThreadDeleteTarget = { threadId: string };
 
-type SheetProps = { model: AppModel; getReturnFocusTarget: () => HTMLElement | null; onClose: () => void };
+type SheetProps = { model: AppModel; lifetime?: AbortSignal; getReturnFocusTarget: () => HTMLElement | null; onClose: () => void };
 function DeleteSheet({ model, getReturnFocusTarget, onClose, children }: SheetProps & { children: ComponentChildren }) {
   const t = model.t.value;
   return <WorkSheet open role="alertdialog" dismissOnOutside={false} focusCloseOnOpen title={t("thread.deletePreview")} closeLabel={t("thread.deleteCancel")} describedBy="thread-delete-description" getReturnFocusTarget={getReturnFocusTarget} onClose={onClose}>{children}</WorkSheet>;
 }
 
 type SetTarget = { threadIds: readonly string[]; readSelection: () => readonly string[]; titleOf: (id: string) => string | undefined; onAccepted: (ids: readonly string[]) => void };
-export function ThreadDeleteDialog({ target, model, getReturnFocusTarget, onClose }: { target: ThreadDeleteTarget | SetTarget; model: AppModel; getReturnFocusTarget: (id: string) => HTMLElement | null; onClose: () => void }) {
-  if ("threadIds" in target) return <SetDeleteDialog model={model} target={target} getReturnFocusTarget={() => getReturnFocusTarget(target.threadIds[0] ?? "")} onClose={onClose} />;
-  return <SingleDeleteDialog model={model} target={target} getReturnFocusTarget={getReturnFocusTarget} onClose={onClose} />;
+export function ThreadDeleteDialog({ target, model, lifetime, getReturnFocusTarget, onClose }: { lifetime?: AbortSignal; target: ThreadDeleteTarget | SetTarget; model: AppModel; getReturnFocusTarget: (id: string) => HTMLElement | null; onClose: () => void }) {
+  if ("threadIds" in target) return <SetDeleteDialog model={model} lifetime={lifetime} target={target} getReturnFocusTarget={() => getReturnFocusTarget(target.threadIds[0] ?? "")} onClose={onClose} />;
+  return <SingleDeleteDialog model={model} lifetime={lifetime} target={target} getReturnFocusTarget={getReturnFocusTarget} onClose={onClose} />;
 }
 
 function SetDeleteDialog({ target, ...sheet }: SheetProps & { target: SetTarget }) {
-  const { model, onClose } = sheet;
+  const { model, onClose, lifetime } = sheet;
   const t = model.t.value;
   const ids = [...target.threadIds].sort();
   const key = JSON.stringify(ids);
@@ -48,7 +48,7 @@ function SetDeleteDialog({ target, ...sheet }: SheetProps & { target: SetTarget 
       dirty = false;
       void model.ops.threadDeleteSetPreview(ids).then(out => {
         inFlight = false;
-        if (closed) return;
+        if (closed || lifetime?.aborted) return;
         if (dirty) { refresh(); return; }
         if (!sameSelection() || model.connection.peek() !== "connected") return;
         if (out.ok) { ready.current = out.value; setPreview(out.value); }
@@ -69,12 +69,13 @@ function SetDeleteDialog({ target, ...sheet }: SheetProps & { target: SetTarget 
 
   const confirm = () => {
     const observed = ready.current;
-    if (!observed?.deletable_now || committing.current || !sameSelection() || model.connection.peek() !== "connected") return;
+    if (lifetime?.aborted || !observed?.deletable_now || committing.current || !sameSelection() || model.connection.peek() !== "connected") return;
     committing.current = true;
     ready.current = undefined;
     setPending(true);
     setError(undefined);
     void model.ops.threadDeleteSet(ids, observed.preview_marker).then(out => {
+      if (lifetime?.aborted) return;
       committing.current = false;
       if (out.ok) {
         current.current.onAccepted(ids);
@@ -116,15 +117,16 @@ function SetDeleteDialog({ target, ...sheet }: SheetProps & { target: SetTarget 
 }
 
 const shown = (value: number | undefined): string => value === undefined ? "unknown" : String(value);
-function SingleDeleteDialog({ model, target, getReturnFocusTarget, onClose }: { model: AppModel; target: ThreadDeleteTarget; getReturnFocusTarget: (threadId: string) => HTMLElement | null; onClose: () => void }) {
+function SingleDeleteDialog({ model, lifetime, target, getReturnFocusTarget, onClose }: { lifetime?: AbortSignal; model: AppModel; target: ThreadDeleteTarget; getReturnFocusTarget: (threadId: string) => HTMLElement | null; onClose: () => void }) {
   const [preview, setPreview] = useState<ThreadDeletePreview>();
-  useEffect(() => { void model.ops.threadDeletePreview(target.threadId).then((outcome) => { if (outcome.ok) setPreview(outcome.value); else model.actionError.value = { kind: "error", text: outcome.error.message }; }); }, [model, target.threadId]);
+  useEffect(() => { void model.ops.threadDeletePreview(target.threadId).then((outcome) => { if (lifetime?.aborted) return; if (outcome.ok) setPreview(outcome.value); else model.actionError.value = { kind: "error", text: outcome.error.message }; }); }, [model, target.threadId, lifetime]);
   const confirm = () => {
-    if (!preview?.deletable_now || !preview.preview_marker) return;
+    if (lifetime?.aborted || !preview?.deletable_now || !preview.preview_marker) return;
     const threadId = target.threadId;
     const marker = preview.preview_marker;
     onClose();
     void model.ops.threadDelete(threadId, marker).then((outcome) => {
+      if (lifetime?.aborted) return;
       model.actionError.value = outcome.ok ? { kind: "success", text: model.t.value("action.succeeded", { action: model.t.value("thread.deleteConfirm") }) } : { kind: "error", text: outcome.error.message };
     });
   };
