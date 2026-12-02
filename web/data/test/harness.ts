@@ -182,13 +182,15 @@ export class FakeOwnerDb {
       }
       case "thread.list": {
         const f = c.args as { thread_ids?: string[]; parent?: string; tags?: string[]; cwd?: string; limit?: number; cursor?: string; state?: string; archived?: "exclude" | "include" | "only" };
-        if (f.thread_ids !== undefined) return { ok: true, result: { items: f.thread_ids.flatMap(id => this.threads[id] ? [{ ...this.threads[id], has_children: Object.values(this.threads).some(child => child.parent_thread_id === id) }] : []) } };
-        if (f.parent !== undefined) return this.page(Object.values(this.threads).filter(row => row.parent_thread_id === f.parent && (f.archived === "include" || (f.archived === "only") === isArchived(row))).map(row => ({ ...row,
-          has_children: Object.values(this.threads).some(child => child.parent_thread_id === row.thread_id && (f.archived === "include" || (f.archived === "only") === isArchived(child))) })), f.limit, f.cursor);
-        // Like the owner: archived Threads are excluded unless asked for (by-ID reads above include them).
-        const archived = f.archived ?? "exclude";
-        const isInScope = (row: ReturnType<typeof summary>) => archived === "include" || (archived === "only") === isArchived(row);
-        const scoped = Object.values(this.threads).filter(row => isInScope(row) && (c.args as { parent?: string }).parent === undefined).map(row => ({ ...row, has_children: Object.values(this.threads).some(child => child.parent_thread_id === row.thread_id && isInScope(child)) }));
+        const rows = Object.values(this.threads);
+        // The fake owner builds a parent index once per request, not once per row.
+        const archived = f.thread_ids !== undefined ? "include" : f.archived ?? "exclude";
+        const scopedRows = rows.filter(row => archived === "include" || (archived === "only") === isArchived(row));
+        const parents = new Set(scopedRows.map(row => row.parent_thread_id));
+        const withChildren = (row: (typeof rows)[number]) => ({ ...row, has_children: parents.has(row.thread_id) });
+        if (f.thread_ids !== undefined) return { ok: true, result: { items: f.thread_ids.flatMap(id => this.threads[id] ? [withChildren(this.threads[id])] : []) } };
+        if (f.parent !== undefined) return this.page(scopedRows.filter(row => row.parent_thread_id === f.parent).map(withChildren), f.limit, f.cursor);
+        const scoped = scopedRows.map(withChildren);
         if (f.state !== undefined) return this.page(scoped.filter(row => row.state === f.state), f.limit, f.cursor);
         if (f.tags === undefined && f.cwd === undefined) return this.page(scoped, f.limit, f.cursor);
         // Like the owner: every tag must match (AND), the cwd is exact, a cursor continues one filter.
