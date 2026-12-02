@@ -111,7 +111,9 @@ export function App({ context }: { context: DesignContext }) {
     collapsed: () => context.prefs.peek().panelCollapsed === true,
     write: panelCollapsed => context.setPrefs({ panelCollapsed }),
   }), [model, context]);
-  const threadSelection = useSidebarThreadSelection(model, () => document.getElementById("sidebar-thread-list-heading"));
+  const owner = model.data.owner.value;
+  const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
+  const threadSelection = useSidebarThreadSelection(model, instance, () => document.getElementById("sidebar-thread-list-heading"));
   const [deleteThread, setDeleteThread] = useState<ThreadDeleteTarget & { rowKey: string }>();
   const [tagEditorId, setTagEditorId] = useState<string>();
   const sidebarListRef = useRef<HTMLDivElement>(null);
@@ -253,8 +255,6 @@ export function App({ context }: { context: DesignContext }) {
   useLayoutEffect(() => () => { for (const handle of childHandles.current.handles.values()) handle.close(); childHandles.current.handles.clear(); }, [model.data]);
   // Apply each proven path once per selection. Disclosure after that is the user's decision.
   const revealed = useRef<{ bands: Set<string>; parents: Set<string> }>();
-  const owner = model.data.owner.value;
-  const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
   useLayoutEffect(() => { revealed.current = undefined; }, [model.data, instance, sidebarSelected]);
   useLayoutEffect(() => {
     const applied = revealed.current ??= { bands: new Set(), parents: new Set() };
@@ -272,6 +272,12 @@ export function App({ context }: { context: DesignContext }) {
       context.setPrefs({ sidebarClosedBands: nextClosed, sidebarOpenParents: [...parents, ...additions].slice(-1000) });
     }
   }, [context, model.data, instance, sidebarSelected, revealBands, revealParents]);
+  useLayoutEffect(() => {
+    lastSidebarFocus.current = undefined;
+    sidebarPosition.current = undefined;
+    setDeleteThread(undefined);
+    setTagEditorId(undefined);
+  }, [model.data, instance]);
   useLayoutEffect(() => {
     const links = sidebarLinks();
     if (sidebarPosition.current) rememberSidebarPosition(sidebarPosition.current.id, links);

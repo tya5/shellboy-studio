@@ -680,18 +680,12 @@ export class ShellboyData {
   }
 
   private retireChildLists(): void {
-    for (const pages of this.childPages.values()) {
-      pages.cancel?.cancel();
-      for (const lease of pages.displayed.splice(0)) lease.close();
-      pages.depth = 0;
-      pages.moreFor = undefined;
-      this.finishChildMore(pages);
-      pages.state.value = { ...emptyPaged(), filter: this.bandFilter() };
-    }
+    for (const pages of this.childPages.values()) this.retireList(pages);
     this.publishChildLists();
   }
 
   private retireList(target: ListPages): void {
+    target.depth = 1;
     target.moreFor = undefined;
     this.finishChildMore(target);
     target.cancel?.cancel();
@@ -978,7 +972,7 @@ export class ShellboyData {
         this.bridgeVersionSig.value = f.bridge_version;
         this.dataDirSig.value = f.data_dir;
         this.listenSig.value = typeof f.listen === "string" ? f.listen : undefined;
-        this.setOwner(f.owner);
+        batch(() => this.setOwner(f.owner));
         if (f.owner.state === "connected") { this.notifyHints(); void this.resyncAll(); }
         break;
       case "startup_stage":
@@ -1094,17 +1088,16 @@ export class ShellboyData {
       const replacing = this.activeOwner !== undefined;
       this.activeOwner = owner.info.instance_id;
       this.activePartialSig.value = false;
-      this.markChildListsStale();
       if (replacing) {
         this.discardAllPreviews("owner_restarted");
         for (const entry of this.entries.values()) this.retireWorkLabels(entry);
         this.retainedRows.clear();
-        for (const target of [this.listPages, this.archivePages]) for (const lease of target.displayed.splice(0)) lease.close();
+        this.nextListRead = undefined;
+        this.retireList(this.listPages);
+        this.retireBands();
         this.retireChildLists();
-        this.pinnedCancel?.cancel();
-        this.pinnedDisplay?.close(); this.pinnedDisplay = undefined;
         this.inboxIdHold?.release(); this.inboxIdHold = undefined;
-        this.threadRowsSig.value = new Map(); this.pinnedThreadIdsSig.value = []; this.pinnedErrorSig.value = undefined; this.inboxThreadIdsSig.value = [];
+        this.threadRowsSig.value = new Map(); this.inboxThreadIdsSig.value = [];
       }
     }
     this.ownerSig.value = owner;

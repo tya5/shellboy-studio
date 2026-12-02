@@ -1318,3 +1318,57 @@ it("P7-P8: keeps band roots independent of Pins and child demand", async () => {
     expect(f.t.calls("thread.list").map(call => call.args)).not.toContainEqual(expect.objectContaining({ cursor: expect.any(String) }));
   } finally { await act(async () => { render(null, host); }); host.remove(); f.model.dispose(); f.data.stop(); }
 });
+
+it("retires both band cuts and restarts an expanded child pager at page one on owner replacement", async () => {
+  const archived_at = "2026-12-02T00:00:00Z";
+  const f = await fixtureModel({ route: "conversation", threadId: "parent", capabilities: ["thread.tags"], configure(db) {
+    db.threads = { parent: summary("parent", { title: "Old parent", tags: ["pin"] }), oldArchive: summary("oldArchive", { archived_at }) };
+    for (let i = 0; i < 51; i++) db.threads[`old-${i}`] = summary(`old-${i}`, { parent_thread_id: "parent" });
+    db.details.parent = details("parent");
+  } });
+  const host = document.createElement("div"); document.body.append(host);
+  const prefs = signal({ ...loadPrefs({ read: () => null, write() {} }, DESIGNS), sidebarClosedBands: [] as string[] });
+  const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false,
+    setPrefs(change) { prefs.value = { ...prefs.peek(), ...change }; } };
+  const link = (band: string, id: string) => host.querySelector(`section[aria-label="${band}"] a[href="#/conversation/${id}"]`);
+  const branch = () => treeItem(link("All", "parent"))?.querySelector(':scope > [role="group"]');
+  const childReads = () => f.t.calls("thread.list").filter(call => (call.args as { parent?: string }).parent === "parent");
+  try {
+    await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
+    expect(link("Archived", "oldArchive")).not.toBeNull();
+    expect(link("Pinned", "parent")).not.toBeNull();
+    await act(async () => { press(treeItem(link("All", "parent"))!, "ArrowRight"); });
+    await act(async () => { await settle(f.t, f.db); });
+    expect(branch()?.querySelector('a[href="#/conversation/old-0"]')).not.toBeNull();
+    const footer = branch()?.querySelector<HTMLButtonElement>('button[id^="thread-tree-more-"]')!;
+    footer.focus();
+    await act(async () => { footer.click(); await flush(); });
+    const continuation = childReads().at(-1)!;
+    expect(continuation.args).toMatchObject({ cursor: expect.any(String) });
+    const late = f.db.answer(continuation);
+    if (!late.ok) throw new Error("Fixture could not prepare the old continuation");
+    f.db.answered.add(continuation.id);
+    const offset = childReads().length;
+    f.db.threads = { parent: summary("parent", { title: "New parent" }),
+      newChild: summary("newChild", { parent_thread_id: "parent" }), newArchive: summary("newArchive", { archived_at }) };
+    await act(async () => {
+      f.t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { protocol_version: 5, instance_id: "replacement", capabilities: ["thread.tags"] } } });
+      await flush();
+    });
+    expect(host.querySelectorAll('.side-list a.tree-link')).toHaveLength(0);
+    expect(host.querySelector('section[aria-label="Archived"]')).toBeNull();
+    expect(footer.isConnected).toBe(false);
+    const firstPage = { parent: "parent", archived: "exclude", limit: 50 };
+    expect(childReads().slice(offset).map(call => call.args)).toEqual([firstPage]);
+    await act(async () => { f.t.ok(continuation.id, late.result); await settle(f.t, f.db); });
+    await act(async () => { await settle(f.t, f.db); });
+    expect(link("All", "parent")?.textContent).toContain("New parent");
+    const newChild = branch()?.querySelector('a[href="#/conversation/newChild"]');
+    expect(newChild).not.toBeNull();
+    expect(document.activeElement).not.toBe(treeItem(newChild));
+    expect(link("Archived", "newArchive")).not.toBeNull();
+    expect(link("Archived", "oldArchive")).toBeNull();
+    expect(link("Pinned", "parent")).toBeNull();
+    for (const call of childReads().slice(offset)) expect(call.args).toEqual(firstPage);
+  } finally { await act(async () => { render(null, host); }); host.remove(); f.model.dispose(); f.data.stop(); }
+});
