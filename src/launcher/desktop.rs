@@ -1392,9 +1392,8 @@ mod tests {
             .spawn()
             .unwrap()
     }
-    #[tokio::test]
-    async fn graceful_shutdown_requires_positive_admission_without_force() {
-        let child = Process::new(std::env::current_exe().unwrap())
+    fn child_held_by_stdin() -> Child {
+        Process::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
                 "launcher::desktop::tests::graceful_child_fixture",
@@ -1405,8 +1404,12 @@ mod tests {
             .stderr(Stdio::null())
             .kill_on_drop(true)
             .spawn()
-            .unwrap();
-        let mut child = child;
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn graceful_shutdown_requires_positive_admission_without_force() {
+        let mut child = child_held_by_stdin();
         let stdin = child.stdin.take().unwrap();
         let forced = stop_owned_child(
             child,
@@ -1535,7 +1538,8 @@ mod tests {
             output: None,
             start_log_offset: Arc::default(),
         };
-        let mut external = sleeper();
+        // Keep the unrelated process alive until the witness explicitly releases it.
+        let mut external = child_held_by_stdin();
         owner
             .start_with(&Probe(true), |_| panic!("reachable owner must not spawn"))
             .await
@@ -1582,13 +1586,8 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(owner.child.as_ref().unwrap().id(), Some(pid));
-        platform::stop_child(
-            owner.child.take(),
-            &owner.data,
-            owner.instance_id.as_deref(),
-            owner.stop_budget,
-        )
-        .await;
+        // The synthetic child has no OwnerShutdown endpoint; fixture cleanup is not a drain.
+        owner.child.take().unwrap().kill().await.unwrap();
         assert!(external.try_wait().unwrap().is_none());
         external.kill().await.unwrap();
     }
