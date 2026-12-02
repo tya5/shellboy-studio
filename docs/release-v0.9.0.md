@@ -10,8 +10,9 @@ No post-v0.8.0 changes were on main at drafting time.
 - #259: pending landing; user mock acceptance still required. Add to the notes
   only if the pager-only change is in the release cut.
 
-At the cut, remove changes not included in the release and add any other landed
-changes since v0.8.0. Confirm the released Core tag and peeled revision, the
+This release waits for Studio #272 to land and for the paired Core to include
+Core #548. Do not cut the release without both. At the cut, remove only optional
+items not included in the release and add other landed changes since v0.8.0. Confirm the released Core tag and peeled revision, the
 bundled Services version, and the verification results before publication.
 -->
 
