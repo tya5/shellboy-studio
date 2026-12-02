@@ -11,7 +11,7 @@ import { Notice } from "../Notice";
 import { ThreadDeleteDialog } from "../ThreadDeleteDialog";
 
 /** Keeps selection keyed by Thread ID instead of by the sidebar's visible row copies. */
-export function useSidebarThreadSelection(model: AppModel, instance: string | undefined, getHeading: () => HTMLElement | null) {
+export function useSidebarThreadSelection(model: AppModel, instance: string | null | undefined, getHeading: () => HTMLElement | null) {
   const t = model.t.value;
   const [selecting, setSelecting] = useState(false);
   const [reviewing, setReviewing] = useState(false);
