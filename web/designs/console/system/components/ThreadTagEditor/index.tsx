@@ -1,3 +1,4 @@
+import { InlineThreadAction } from "../InlineThreadAction";
 import type { ThreadActions } from "../../../../../ui-core/src/branching";
 import { useEffect, useState } from "preact/hooks";
 import type { AppModel, TagInvalid } from "../../../../../ui-core/src";
@@ -8,7 +9,7 @@ import { Notice } from "../Notice";
 import { Section } from "../Section";
 
 /** Edits one Thread's tags from its existing row menu. */
-export function ThreadTagEditor({ model, actions: org, threadId }: { model: AppModel; actions: ThreadActions; threadId: string }) {
+export function ThreadTagEditor({ model, actions: org, focusFallback, threadId }: { model: AppModel; actions: ThreadActions; focusFallback: () => HTMLElement | null; threadId: string }) {
   const row = model.data.threadRows.value.get(threadId);
   if (!row) return null;
   const t = model.t.value;
@@ -26,7 +27,7 @@ export function ThreadTagEditor({ model, actions: org, threadId }: { model: AppM
     setProblem(why);
     if (!why) setText("");
   };
-  return <Section title={t("org.tag.title", { n: 1 })} sub={t("org.tag.sub")} actions={<Button variant="ghost" onClick={() => org.openTags(false)}>{t("common.close")}</Button>}>
+  return <InlineThreadAction actions={org} kind="tags" focusFallback={focusFallback} onDismiss={() => org.openTags(false)}>{dismiss => <Section title={t("org.tag.title", { n: 1 })} sub={t("org.tag.sub")} actions={<Button variant="ghost" onClick={dismiss}>{t("common.close")}</Button>}>
     <div class="band">
       <Field ariaLabel={t("org.tag.add")} placeholder={t("org.tag.add")} value={text} disabled={applying} onInput={e => setText(e.currentTarget.value)} onKeyDown={e => { if (e.key === "Enter") add(text); }} />
       <Button disabled={applying} onClick={() => add(text)}>{t("org.tag.addButton")}</Button>
@@ -38,5 +39,5 @@ export function ThreadTagEditor({ model, actions: org, threadId }: { model: AppM
     {applying ? <p role="status">{t("org.tag.applying")}</p> : null}
     {action.kind === "failed" ? <Notice tone="bad">{t(action.limit ? "org.tag.limit" : "org.tag.failed", { message: action.message })}</Notice> : null}
     {action.kind === "missing" ? <Notice tone="wait">{t("org.tag.missing", { targets: action.targets.join(", ") })}</Notice> : null}
-  </Section>;
+  </Section>}</InlineThreadAction>;
 }
