@@ -397,9 +397,8 @@ export class AppModel {
     return isUnread(this.unreadMarkers.value.get(row.thread_id), row.last_end_message);
   }
 
-  markSidebarUnread(thread: string, manual: boolean): void {
-    const row = this.data.threadList.peek().items.find(item => item.thread_id === thread);
-    if (row?.last_end_message?.node_id) this.recordSidebarRead(thread, row.last_end_message, manual);
+  markSidebarUnread(row: ThreadSummary, manual: boolean): void {
+    if (row.last_end_message?.node_id) this.recordSidebarRead(row.thread_id, row.last_end_message, manual);
   }
 
   private recordSidebarRead(thread: string, end: ThreadSummary["last_end_message"], manual = false): void {

@@ -459,7 +459,7 @@ export class ShellboyData {
   readonly invalidFrames: ReadonlySignal<{ count: number; last: string | undefined }>;
   /** Last `error` frame from the bridge (e.g. an invalid watch). */
   readonly bridgeError: ReadonlySignal<{ code: string; message: string } | undefined>;
-  readonly threadList: ReadonlySignal<PagedState<ThreadSummary> & { filter?: Readonly<ListFilter> }>;
+  readonly threadList: ReadonlySignal<PagedState<ThreadSummary> & Pick<ThreadListState, "filter" | "acceptedRows">>;
   readonly threadRows: ReadonlySignal<ReadonlyMap<string, ThreadSummary>>;
   readonly pinnedThreads: ReadonlySignal<readonly ThreadSummary[]>;
   readonly listThreadIds: ReadonlySignal<readonly string[]>;
@@ -467,7 +467,7 @@ export class ShellboyData {
   readonly pinnedThreadIds: ReadonlySignal<readonly string[]>;
   readonly pinnedError: ReadonlySignal<OpError | undefined>;
   /** Archived Threads for the sidebar's Archive band (`thread.list` with `archived: "only"`). */
-  readonly archivedList: ReadonlySignal<PagedState<ThreadSummary> & { filter?: Readonly<ListFilter> }>;
+  readonly archivedList: ReadonlySignal<PagedState<ThreadSummary> & Pick<ThreadListState, "filter" | "acceptedRows">>;
   readonly archivedThreadIds: ReadonlySignal<readonly string[]>;
   readonly activeThreadIds: ReadonlySignal<readonly string[]>;
   readonly inboxThreadIds: ReadonlySignal<readonly string[]>;
@@ -535,12 +535,10 @@ export class ShellboyData {
     this.archivedList = computed(() => rowsOf(this.archivePages.state.value));
     this.archivedThreadIds = computed(() => this.archivePages.state.value.items);
     this.threadRows = this.threadRowsSig;
-    this.pinnedThreads = computed(() => this.pinnedThreadIdsSig.value.flatMap(id => {
-      const row = this.threadRowsSig.value.get(id);
-      if (!row) return [];
-      const scoped = this.pinnedAcceptedRowsSig.value.get(id);
-      return [scoped ? { ...row, has_children: scoped.has_children } : row];
-    }));
+    this.pinnedThreads = computed(() => {
+      const accepted = this.pinnedAcceptedRowsSig.value;
+      return this.pinnedThreadIdsSig.value.flatMap(id => accepted.get(id) ?? []);
+    });
     this.listThreadIds = computed(() => this.listSig.value.items);
     this.threadListMeta = computed(() => { const { items: _ids, ...meta } = this.listSig.value; return meta; });
     this.pinnedThreadIds = this.pinnedThreadIdsSig;
@@ -1623,7 +1621,10 @@ export class ShellboyData {
         const list = state.peek();
         if (!list.loaded) continue;
         const items = list.items.filter(id => this.retainedRows.peek(id)?.exact === undefined || this.retainedRows.peek(id)?.row);
-        if (items.length !== list.items.length) state.value = { ...list, items };
+        if (items.length !== list.items.length) {
+          const remaining = new Set(items);
+          state.value = { ...list, items, acceptedRows: list.acceptedRows?.filter(row => remaining.has(row.thread_id)) };
+        }
       }
       this.pinRows();
       for (const close of release) close();

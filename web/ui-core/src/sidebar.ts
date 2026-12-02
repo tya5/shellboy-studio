@@ -55,20 +55,20 @@ export function sidebarTree({ owner, pins, pinIds, listed, archived, flat, visib
     revealBands.add(band);
     for (let i = 1; i < path.length; i++) revealParents.add(JSON.stringify([band, ...path.slice(0, i)]));
   };
+  const liveRows = listed.filter(row => !row.archived_at);
+  const liveIds = new Set(liveRows.map(row => row.thread_id));
+  const archiveIds = new Set(archived.map(row => row.thread_id));
   const demand = new Map<string, { bands: Set<SidebarBand>; query: ChildQuery }>();
   function band(key: SidebarBand, rows: readonly ThreadSummary[], partial: boolean, urgencyRows = rows) {
     const enabled = visible && !closed.includes(key);
     const known = new Set(rows.map(row => row.thread_id));
     const urgencyByParent = urgency(urgencyRows);
-    const admitted = new Set<string>();
-    const roots: SidebarOccurrence[] = [];
     const visit = (row: ThreadSummary, ancestry: readonly string[], position: SidebarOccurrence["position"]): SidebarOccurrence => {
       const parent = row.thread_id;
-      admitted.add(parent);
       const path = [...ancestry, parent];
       const occurrence = JSON.stringify([key, ...path]);
       if (parent === selected) reveal(key, path);
-      const query: ChildQuery = { owner, parent, archiveMode: row.archived_at || key === "archive" ? "only" : "exclude" };
+      const query: ChildQuery = { owner, parent, archiveMode: key === "archive" ? "only" : "exclude" };
       const expanded = !flat && enabled && openKeys.has(occurrence) && row.has_children === true;
       const page = !flat && row.has_children ? pages.get(owner.childPageKey(key, query.parent, query.archiveMode)) : undefined;
       if (expanded) {
@@ -95,18 +95,12 @@ export function sidebarTree({ owner, pins, pinIds, listed, archived, flat, visib
             || (expanded ? children.some(child => child.descendants.partial) : direct.some(child => child.has_children))),
         }, awaiting, running };
     };
-    const add = (row: ThreadSummary) => roots.push(visit(row, [], { posinset: roots.length + 1, setsize: -1 }));
-    if (flat || key === "pins") rows.forEach(add);
-    else {
-      for (const row of rows) if (row.parent_thread_id === undefined) add(row);
-      // A listed orphan may already be placed by a scoped descendant page.
-      for (const row of rows) if (row.parent_thread_id !== undefined && !known.has(row.parent_thread_id) && !admitted.has(row.thread_id) && !admitted.has(row.parent_thread_id)) add(row);
-    }
-    if (!flat && key !== "pins") {
-      const rank = new Map(rows.map((row, i) => [row.thread_id, i]));
-      roots.sort((a, b) => rank.get(a.row.thread_id)! - rank.get(b.row.thread_id)!);
-    }
-    roots.forEach((row, i) => { row.position = { posinset: i + 1, setsize: partial ? -1 : roots.length }; });
+    // Only an accepted opposite-band row proves a parent is outside this scope.
+    // A missing list prefix or an unexpanded branch is not that proof.
+    const outside = key === "archive" ? liveIds : archiveIds;
+    const base = flat || key === "pins" ? rows : rows.filter(({ parent_thread_id: parent }) =>
+      parent === undefined || (!known.has(parent) && outside.has(parent)));
+    const roots = base.map((row, i) => visit(row, [], { posinset: i + 1, setsize: partial ? -1 : base.length }));
     // Listed ancestry is a reveal hint only. Neither it nor selection supplies child membership.
     if (!flat && selected) {
       const knownRows = new Map([...urgencyRows, ...rows].map(row => [row.thread_id, row]));
@@ -127,8 +121,8 @@ export function sidebarTree({ owner, pins, pinIds, listed, archived, flat, visib
     return { key, roots, count: known.size, partial, open: !closed.includes(key) };
   }
   const pinsById = new Map(pins.filter(row => !row.archived_at).map(row => [row.thread_id, row]));
-  const pinned = band("pins", pinIds.flatMap(id => pinsById.get(id) ?? []), false, listed.filter(row => !row.archived_at));
-  const all = band("all", listed.filter(row => !row.archived_at), allMore);
+  const pinned = band("pins", pinIds.flatMap(id => pinsById.get(id) ?? []), false, liveRows);
+  const all = band("all", liveRows, allMore);
   const archive = band("archive", archived, archiveMore);
   return { groups: [...(pinned.roots.length ? [pinned] : []), all, ...(archive.count || archiveMore ? [archive] : [])], demand, revealBands: [...revealBands].sort(), revealParents: [...revealParents].sort() };
 }
