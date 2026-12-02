@@ -1,21 +1,3 @@
-<!--
-Draft, not a release candidate. The published Studio v0.8.0 tag peels to
-08cba4d82953e43bbfa70e365d0f4d0cb202896e, also main at drafting time.
-No post-v0.8.0 changes were on main at drafting time.
-
-- #269: pending landing; waits for user acceptance of the mock (reviewed with #272).
-- #272: pending landing; mock only, awaiting user acceptance before implementation.
-  Depends on Core #548. Recheck the final progress record and UI wording at the cut.
-- #270: pending landing; in review. Recheck the final behavior and platform evidence.
-- #259: pending landing; user mock acceptance still required. Add to the notes
-  only if the pager-only change is in the release cut.
-
-This release waits for Studio #272 to land and for the paired Core to include
-Core #548. Do not cut the release without both. At the cut, remove only optional
-items not included in the release and add other landed changes since v0.8.0. Confirm the released Core tag and peeled revision, the
-bundled Services version, and the verification results before publication.
--->
-
 # Studio v0.9.0
 
 [日本語](#日本語)
@@ -24,11 +6,14 @@ bundled Services version, and the verification results before publication.
 
 Studio, Core, and Shellboy Services are planned to release together after Core's safety changes land. The planned pairing is Core v0.22.0 (tag and revision not yet confirmed). The Services version bundled in desktop packages is still to be set at the release cut.
 
+The entries marked **Pending landing** are not in Studio main at this preparation cut. Release requires Studio #272 and a released Core with #548; the Core pin and bundled Services version are unchanged in this preparation.
+
 ### Changes since v0.8.0
 
-- **Desktop startup shows progress, not a troubleshooting screen (#269).** While Core is starting normally, Studio shows what it is doing. Troubleshooting and Retry appear only when startup actually fails or Core exits before it is ready.
-- **See the whole startup sequence and what is happening now (#272).** The startup view shows which steps are done, current, or not yet started. It explains why a database check is needed, shows elapsed time, and labels any estimate as such. A database-check estimate is based on the last comparable check on this database; a first check has no estimate. The current step also explains what quitting means, and technical stage names are available in Copy details.
-- **Desktop Quit lets the managed Core finish safely (#270).** If Core is still starting, quitting Studio leaves startup work running in the background and defers shutdown until Core is ready. Desktop Quit, TERM or HUP on macOS and Linux, and shutdown or sign-out on Windows use the same graceful shutdown path for the Core that Studio started. Studio does not stop a separately managed Core or force-stop a draining Core. If a clean shutdown cannot be confirmed, Studio records the exit as unconfirmed.
+- **Pending landing:** **Desktop startup shows progress, not a troubleshooting screen (#269).** While Core is starting normally, Studio shows what it is doing. Troubleshooting and Retry appear only when startup actually fails or Core exits before it is ready.
+- **Pending landing:** **See the current step in the startup sequence (#272).** Studio shows available activity, when progress was last reported, and elapsed time. It labels a fraction or remaining time as an estimate only when Core supplies it; a prior duration is shown as history, not an estimate. If the record lacks a fact, Studio uses neutral wording rather than guessing why a check is running, what steps will run, or whether progress has stalled (Core #550). The view explains what quitting Studio does and what happens if Core startup is interrupted. Technical stage names are available in Copy details.
+- **Pending landing:** **Find every child Thread under its expanded parent (#259).** Expanding a parent loads its own child pages, including older or re-parented Threads outside the loaded top-level pages. Use Show more in that group for further children. Collapsed parents do not fetch children. The Show more styling follow-up (#275) is not included.
+- **Desktop Quit lets the managed Core finish safely (#270).** If Core is still starting, quitting Studio leaves startup work running in the background and defers shutdown until Core is ready. Desktop Quit, TERM or HUP on macOS and Linux, and shutdown or sign-out on Windows use the same graceful shutdown path for the Core that Studio started. Studio does not stop a separately managed Core or force-stop a draining Core. Studio confirms a clean stop only after the child exits successfully and Core reports a successful stop for the same instance; otherwise it records the outcome as unconfirmed.
 
 ### Upgrade
 
@@ -36,17 +21,20 @@ Quit Studio and let Core finish shutting down before upgrading. If you manage Co
 
 ### Verification
 
-Verification of the final release cut is pending. Check all supported OSes and the release-tag packaged smoke tests before publication. Browser mocks do not verify native startup, and packaged smoke tests do not by themselves verify a real Windows shutdown or sign-out.
+[Hosted CI](https://github.com/tya5/shellboy-studio/actions/runs/46958296593) passed on main `45f8a43d6`, including owner acceptance on Linux, macOS, and Windows with the then-pinned Core. The pending UI mock evidence is not native startup evidence. The final cut, exact release pairing, and tagged package smoke tests are not yet qualified. Startup on the work PC and real Windows sign-out or shutdown have not been verified.
 
 ## 日本語
 
 Core の安全性に関する変更が取り込まれた後、Studio、Core、Shellboy Services を同時に公開する予定です。組み合わせる Core は v0.22.0 を予定していますが、タグとリビジョンは未確定です。デスクトップ版に同梱する Services のバージョンは、リリース対象の確定時に決まります。
 
+**取り込み待ち**の項目は、準備時点の Studio main に含まれていません。リリースには Studio #272 と #548 を含む公開済みの Core が必要です。この準備では Core の固定バージョンと同梱 Services のバージョンを変更していません。
+
 ### v0.8.0 からの変更
 
-- **デスクトップの通常起動中は、トラブルシューティングではなく進捗を表示します（#269）。** Core の起動中は、何を処理しているかを表示します。起動に失敗した場合、または準備が整う前に Core が終了した場合にのみ、トラブルシューティングと再試行を表示します。
-- **起動全体の手順と、現在の処理を確認できます（#272）。** 起動画面では、各手順が完了・実行中・未開始のどれかを表示します。データベースを確認する理由と経過時間を示し、見積もりを表示するときは目安であることを明記します。データベース確認の目安は同じデータベースでの前回の同種の確認に基づき、初回は表示しません。実行中の手順では、今終了するとどうなるかも説明します。技術的なステージ名は「詳細をコピー」で確認できます。
-- **デスクトップ版を終了すると、Studio が起動した Core は安全に終了するための処理を行います（#270）。** Core の起動中に Studio を終了しても、起動処理はバックグラウンドで続き、Core の準備が整ってから終了処理を始めます。デスクトップ版の終了、macOS と Linux の TERM・HUP、Windows のシャットダウン・サインアウトでは、Studio が起動した Core に同じ終了処理を要求します。別途管理されている Core は停止せず、終了処理中の Core を強制終了しません。正常に終了したことを確認できない場合、その終了は未確認として記録します。
+- **取り込み待ち:** **デスクトップの通常起動中は、トラブルシューティングではなく進捗を表示します（#269）。** Core の起動中は、何を処理しているかを表示します。起動に失敗した場合、または準備が整う前に Core が終了した場合にのみ、トラブルシューティングと再試行を表示します。
+- **取り込み待ち:** **起動全体の流れと現在の手順を確認できます（#272）。** Core の記録にある処理量、最後に進捗が記録された時点、経過時間を表示します。進捗割合や残り時間は Core が提供する場合だけ目安として表示し、前回の所要時間は実績として区別します。記録にない検査理由や今後の手順、処理が止まったかどうかは推測しません（Core #550）。Studio を終了した場合と、Core の起動が中断された場合に何が起こるかを説明します。技術的なステージ名は「詳細をコピー」で確認できます。
+- **取り込み待ち:** **親 Thread を展開して、すべての子 Thread をたどれます（#259）。** 親ごとに子 Thread をページ単位で読み込むため、親を付け替えた古い Thread など、読み込み済みの最上位ページにない子も表示できます。続きはそのグループ内の「さらに表示」から読み込みます。折りたたんだ親の子は取得しません。「さらに表示」の見た目の改善（#275）は今回の対象外です。
+- **デスクトップ版を終了すると、Studio が起動した Core は安全に終了するための処理を行います（#270）。** Core の起動中に Studio を終了しても、起動処理はバックグラウンドで続き、Core の準備が整ってから終了処理を始めます。デスクトップ版の終了、macOS と Linux の TERM・HUP、Windows のシャットダウン・サインアウトでは、Studio が起動した Core に同じ終了処理を要求します。別途管理されている Core は停止せず、終了処理中の Core を強制終了しません。子プロセスが正常に終了し、同じ Core インスタンスから正常停止の報告を得られた場合だけ正常停止と確認します。それ以外は未確認として記録します。
 
 ### 更新時
 
@@ -54,4 +42,4 @@ Core の安全性に関する変更が取り込まれた後、Studio、Core、Sh
 
 ### 検証
 
-最終リリース対象の検証は未完了です。公開前に、サポート対象の全 OS と、リリースタグで作成したパッケージのスモークテストを確認します。ブラウザーでのモック確認はネイティブ環境での起動を検証するものではなく、パッケージのスモークテストだけでは Windows の実際のシャットダウンやサインアウトは検証できません。
+main の `45f8a43d6` は [ホスト CI](https://github.com/tya5/shellboy-studio/actions/runs/46958296593) を通過しました。Linux、macOS、Windows で当時の固定バージョンの Core を使った受け入れテストも含みます。取り込み待ちの画面モックはネイティブ起動の検証ではありません。最終リリース対象、実際に組み合わせるバージョン、タグ付きパッケージのスモークテストは未検証です。業務用 PC での起動と、実機での Windows のサインアウトやシャットダウンも確認していません。
