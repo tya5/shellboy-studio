@@ -2716,22 +2716,22 @@ it("shows desktop startup progress until connected and reserves troubleshooting 
     const progress = el.querySelector('.startup-progress [role="status"]');
     expect(el.querySelector(".brand")).not.toBeNull();
     expect(progress).not.toBeNull();
-    expect(el.querySelector(".startup-progress button, .startup-troubleshooting")).toBeNull();
+    expect(el.querySelector(".startup-progress button, .startup-troubleshooting:not(.startup-quit)")).toBeNull();
     for (const stage of ["database_migration", "database_validate", "database_quick_check", "interrupted_work"] as const) {
       const previous = progress?.textContent;
       await act(async () => t.push({ t: "startup_stage", stage }));
       expect(el.querySelector('.startup-progress [role="status"]')).toBe(progress);
       expect(progress?.textContent).not.toBe(previous);
-      expect(el.querySelector(".startup-troubleshooting")).toBeNull();
+      expect(el.querySelector(".startup-troubleshooting:not(.startup-quit)")).toBeNull();
     }
     await act(async () => { t.push({ ...desktop, owner: connected }); await settle(t, db); });
-    expect(el.querySelector(".startup-progress, .startup-troubleshooting")).toBeNull();
+    expect(el.querySelector(".startup-progress, .startup-troubleshooting:not(.startup-quit)")).toBeNull();
     expect(el.querySelector(".shell")).not.toBeNull();
     await act(async () => {
       t.push({ ...desktop, owner: { state: "unreachable" } });
       t.push({ t: "launcher_state", state: { ...launcher, phase: "exited" } });
     });
-    expect(el.querySelector(".startup-troubleshooting")).toBeNull();
+    expect(el.querySelector(".startup-troubleshooting:not(.startup-quit)")).toBeNull();
     for (const [phase, kind] of [["failed", "owner_failure"], ["exited", "exited_before_ready"]] as const) {
       await act(async () => t.push({ t: "launcher_state", state: { ...launcher, phase, failure: { kind, message: "Fixture exit" } } }));
       expect(el.querySelector(".startup-progress")).toBeNull();

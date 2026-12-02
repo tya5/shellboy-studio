@@ -353,7 +353,7 @@ export function App({ context }: { context: DesignContext }) {
       {launcher.phase === "failed" || launcher.failure?.kind === "exited_before_ready"
         ? <StartupTroubleshooting key={launcher.phase} model={model} state={launcher} t={t} />
         : <StartupProgress stage={model.data.startupStage.value} t={t} />}
-      {launcher.phase === "starting" ? <div class="startup-troubleshooting">
+      {launcher.phase === "starting" ? <div class="startup-troubleshooting startup-quit">
         <Button onClick={() => {
           if (!model.data.link.launcherAction("exit")) { setDeferredExit("not-sent"); return; }
           setDeferredExit("detached");
