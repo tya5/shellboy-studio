@@ -4,14 +4,86 @@ import json
 import os
 from pathlib import Path
 import select
-import signal
 import subprocess
 import sys
 import tempfile
+import time
 from urllib.parse import urlsplit, parse_qs
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+WAIT = 30
+MAX_RECORD = 64 * 1024
+
+
+def read_record(fd, label, received):
+    deadline = time.monotonic() + WAIT
+    while len(received) < MAX_RECORD:
+        if not select.select([fd], [], [], max(0, deadline - time.monotonic()))[0]:
+            raise TimeoutError(f"{label}: no complete record")
+        chunk = os.read(fd, min(4096, MAX_RECORD - len(received)))
+        if not chunk:
+            raise RuntimeError(f"{label}: EOF before a complete record")
+        received.extend(chunk)
+        if b"\n" in received:
+            value = json.loads(received.split(b"\n", 1)[0])
+            if not isinstance(value, dict):
+                raise ValueError(f"{label}: expected a JSON object")
+            return value
+    raise ValueError(f"{label}: oversized record")
+
+
+def stop(process):
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
+
+
+def log_tail(stream):
+    end = stream.seek(0, os.SEEK_END)
+    stream.seek(max(0, end - MAX_RECORD))
+    return stream.read().decode(errors="replace")
+
+
+def check_acp(acp, core, data, env):
+    initialize = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                  "params": {"protocolVersion": 1, "clientInfo": {"name": "appimage-smoke"},
+                             "clientCapabilities": {}}}
+    received = bytearray()
+    with tempfile.TemporaryFile() as stderr, subprocess.Popen(
+        [str(acp), "--data-dir", str(data), "--shellboy", str(core)], env=env,
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr,
+    ) as process:
+        try:
+            # ACP retires in-flight effects at stdin EOF; close only after the matching reply.
+            process.stdin.write(json.dumps(initialize).encode() + b"\n")
+            process.stdin.flush()
+            response = read_record(process.stdout.fileno(), "ACP initialize", received)
+            result = response.get("result")
+            if (response.get("jsonrpc") != "2.0" or response.get("id") != 1
+                    or not isinstance(result, dict) or result.get("protocolVersion") != 1):
+                raise ValueError("expected the ACP initialize success response")
+            process.stdin.close()
+            if process.wait(timeout=WAIT) != 0:
+                raise RuntimeError("ACP failed after stdin closed")
+        except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
+            observed_exit = process.poll()
+            stop(process)
+            fd = process.stdout.fileno()
+            os.set_blocking(fd, False)
+            if select.select([fd], [], [], 0)[0]:
+                received.extend(os.read(fd, MAX_RECORD - len(received)))
+            raise RuntimeError(
+                f"bundled ACP initialize failed: {error}; exit={observed_exit!r} "
+                f"(final status={process.returncode}); stdout={bytes(received)!r}; "
+                f"stderr={log_tail(stderr)!r}"
+            ) from error
 
 
 def main():
@@ -32,7 +104,7 @@ def main():
         opener.write_text('''#!/usr/bin/env python3
 import json, os, sys, urllib.request
 url = sys.argv[1]
-with urllib.request.urlopen(url) as response:
+with urllib.request.urlopen(url, timeout=10) as response:
     page = response.read()
     assert response.status == 200 and b"<html" in page.lower()
 with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
@@ -46,16 +118,15 @@ with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
         app = None
         ws_client = None
         reused = None
+        ws_stderr = tempfile.TemporaryFile()
         try:
             app = subprocess.Popen([str(appimage)], env=env, stdout=subprocess.DEVNULL,
                                    stderr=subprocess.DEVNULL)
-            ready, _, _ = select.select([fifo], [], [])
-            if not ready:
-                raise TimeoutError("default-browser handoff was not invoked")
-            with os.fdopen(os.dup(fifo), "r") as stream:
-                handoff_data = json.loads(stream.readline())
+            handoff_data = read_record(fifo, "default-browser handoff", bytearray())
             url = handoff_data["url"]
             appdir = Path(handoff_data["appdir"])
+            if not appdir.is_absolute():
+                raise RuntimeError("AppImage handoff did not name an absolute AppDir")
             parts = urlsplit(url)
             token = parse_qs(parts.fragment).get("token", [None])[0]
             if not token:
@@ -63,59 +134,52 @@ with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
             base = f"{parts.scheme}://{parts.netloc}"
             request = Request(base + "/auth", data=json.dumps({"token": token}).encode(),
                               headers={"Content-Type": "application/json", "Origin": base})
-            with urlopen(request) as response:
+            with urlopen(request, timeout=WAIT) as response:
                 if response.status != 204:
                     raise RuntimeError(f"auth exchange failed: HTTP {response.status}")
-                cookie = response.headers["Set-Cookie"].split(";", 1)[0]
+                cookie = response.headers.get("Set-Cookie", "").split(";", 1)[0]
+                if not cookie:
+                    raise RuntimeError("auth exchange did not return a session cookie")
             ws_client = subprocess.Popen(
                 ["node", str(ROOT / "tools/linux-ws-client.mjs"),
                  f"ws://{parts.netloc}/ws", base, cookie],
                 cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE, text=True)
-            state = json.loads(ws_client.stdout.readline())
+                stderr=ws_stderr, text=True)
+            state = read_record(ws_client.stdout.fileno(), "launcher state", bytearray())
             if state.get("phase") != "running" or not state.get("instance_id"):
                 raise RuntimeError(f"managed Core did not reach running state: {state}")
 
             # A second launch must reuse the running Studio, hand it off, and return.
             reused = subprocess.Popen([str(appimage)], env=env, stdout=subprocess.DEVNULL,
                                       stderr=subprocess.DEVNULL)
-            ready, _, _ = select.select([fifo], [], [])
-            if not ready:
-                raise TimeoutError("second invocation did not hand off the running Studio")
-            with os.fdopen(os.dup(fifo), "r") as stream:
-                reused_handoff = json.loads(stream.readline())
+            reused_handoff = read_record(fifo, "reused browser handoff", bytearray())
             if reused_handoff["url"] != url:
                 raise RuntimeError("second invocation did not reuse the running Studio URL")
-            if reused.wait() != 0 or app.poll() is not None:
+            if reused.wait(timeout=WAIT) != 0 or app.poll() is not None:
                 raise RuntimeError("reused invocation did not return while Studio remained running")
 
             # The opener has returned. Resolve and exercise the exact executable in the live AppDir.
             acp = appdir / "usr/bin/shellboy-acp"
             core = appdir / "usr/bin/shellboy"
-            if not acp.is_file() or not core.is_file():
-                raise RuntimeError("AppImage payload is unavailable after browser handoff")
-            initialize = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize",
-                                     "params": {"protocolVersion": 1,
-                                                "clientInfo": {"name": "appimage-smoke"},
-                                                "clientCapabilities": {}}}) + "\n"
-            result = subprocess.run(
-                [str(acp), "--data-dir", str(data), "--shellboy", str(core)],
-                input=initialize, text=True, capture_output=True, check=True)
-            response = json.loads(result.stdout.splitlines()[0])
-            if response.get("id") != 1 or response.get("result", {}).get("protocolVersion") != 1:
-                raise RuntimeError(f"bundled ACP initialize failed: {response}")
+            if not all(path.is_file() and os.access(path, os.X_OK) for path in (acp, core)):
+                raise RuntimeError("AppImage ACP or Core executable unavailable after browser handoff")
+            check_acp(acp, core, data, env)
             # Authenticated Quit and the owning invocation's clean exit are required witnesses.
             ws_client.stdin.write("quit\n")
             ws_client.stdin.flush()
-            ws_client.wait()
-            if ws_client.returncode != 0:
-                raise RuntimeError(f"authenticated Quit client failed: {ws_client.stderr.read()}")
-            if app.wait() != 0:
+            if ws_client.wait(timeout=WAIT) != 0:
+                raise RuntimeError("authenticated Quit client failed")
+            if app.wait(timeout=WAIT) != 0:
                 raise RuntimeError(f"owning AppImage exited with status {app.returncode} after Quit")
             print("AppImage handoff fetched the UI, authenticated with its URL token, confirmed managed Core running, exercised bundled ACP after opener return, then Quit through Studio")
         finally:
             original = sys.exc_info()[1]
             cleanup_failed = []
+            if original is not None:
+                print(f"AppImage processes at failure: owning={app.poll() if app else None}, "
+                      f"reused={reused.poll() if reused else None}, "
+                      f"ws-client={ws_client.poll() if ws_client else None}; "
+                      f"ws stderr={log_tail(ws_stderr)!r}", file=sys.stderr)
 
             def attempt(label, action):
                 try:
@@ -124,9 +188,12 @@ with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
                     cleanup_failed.append(f"{label}: {error}")
 
             if original is not None and ws_client is not None and ws_client.poll() is None:
-                attempt("best-effort authenticated Quit", lambda: (ws_client.stdin.write("quit\n"), ws_client.stdin.flush()))
-            if original is not None and app is not None and app.poll() is None:
-                attempt("request owning AppImage retirement", lambda: app.send_signal(signal.SIGTERM))
+                def quit_client():
+                    ws_client.stdin.write("quit\n")
+                    ws_client.stdin.flush()
+                    ws_client.wait(timeout=5)
+
+                attempt("best-effort authenticated Quit", quit_client)
 
             for label, process in (
                 ("WebSocket client", ws_client),
@@ -134,8 +201,9 @@ with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
                 ("reused AppImage invocation", reused),
             ):
                 if process is not None:
-                    attempt(f"wait for {label}", process.wait)
+                    attempt(f"retire {label}", lambda: stop(process))
             attempt("close handoff FIFO", lambda: os.close(fifo))
+            ws_stderr.close()
             if cleanup_failed:
                 detail = "; ".join(cleanup_failed)
                 if original is not None:
