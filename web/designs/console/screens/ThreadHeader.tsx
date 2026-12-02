@@ -80,7 +80,7 @@ export function ThreadHeader({ model, actions, settings, onSettings, onList, lis
     </ConversationHeader>
     {editor ? <div data-thread-action-panel><WorkSheet open title={editorLabel} closeLabel={t("common.close")} onClose={() => { if (!busy) close(); }} getReturnFocusTarget={() => opener.current?.isConnected ? opener.current : titleButton.current}>
       {editor === "cwd" ? <code>{cwd}</code> : <form class="stack" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-        <Field ariaLabel={editorLabel} value={value} disabled={busy} onInput={(event) => setValue(event.currentTarget.value)} />
+        <Field ariaLabel={editorLabel} value={value} disabled={busy} onInput={(event) => update({ value: event.currentTarget.value })} />
         {error ? <Notice tone="bad">{error}</Notice> : null}
         <Button type="submit" variant="primary" disabled={busy || (editor === "title" && !value.trim())}>{t("model.save")}</Button>
       </form>}
