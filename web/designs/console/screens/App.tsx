@@ -158,7 +158,7 @@ export function App({ context }: { context: DesignContext }) {
   };
   const t = model.t.value;
   const route = model.route.value;
-  useEffect(() => { model.actionError.value = undefined; actions.notice.value = undefined; }, [model, actions, route]);
+  useEffect(() => { model.actionError.value = undefined; actions.feedback.value = undefined; }, [model, actions, route]);
   const [drawer, setDrawer] = useState(false);
   const shellRef = useRef<HTMLDivElement>(null);
   const [narrow, setNarrow] = useState(false);
@@ -484,7 +484,7 @@ export function App({ context }: { context: DesignContext }) {
             {conn === "connected" && launcher?.setup_warning ? <SetupWarning t={t} warning={launcher.setup_warning} dataDir={model.data.dataDir.value} log={launcher.studio_log} /> : null}
             {desktopDiagnostic ? <Notice tone="wait">{desktopDiagnostic}</Notice> : null}
             {model.threadOpenError.value ? <Notice tone="wait">{model.threadOpenError.value}</Notice> : null}
-            {actions.notice.value ? <Notice tone={actions.notice.value.kind === "error" ? "bad" : undefined}>{actions.notice.value.text}</Notice> : null}
+            {actions.feedback.value ? <Notice tone={actions.feedback.value.kind === "error" ? "bad" : undefined}>{actions.feedback.value.text}</Notice> : null}
             {model.actionError.value ? <Notice tone={model.actionError.value.kind === "error" ? "bad" : undefined}>{model.actionError.value.text}</Notice> : null}
             {tagEditorId && actions.tagDraft.value.open ? <div data-thread-action-panel><ThreadTagEditor model={model} actions={actions} threadId={tagEditorId} /></div> : null}
             {actions.move.value.kind !== "idle" ? <div data-thread-action-panel><ThreadMovePicker model={model} actions={actions} /></div> : null}
