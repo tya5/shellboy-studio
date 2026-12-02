@@ -12,3 +12,21 @@ export function tabStops(root: ParentNode): HTMLElement[] {
     return true;
   });
 }
+
+/** Resolve after Preact's synchronous DOM commit, not while a surface unmounts. */
+export function returnFocusAfterCommit(resolve: () => HTMLElement | null, previous: Element | null = null): void {
+  queueMicrotask(() => {
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== previous && active.isConnected) return;
+    visibleFocusTarget(resolve())?.focus();
+  });
+}
+
+export function visibleFocusTarget(node: HTMLElement | null | undefined): HTMLElement | null {
+  if (!node?.isConnected || node.matches(':disabled') || node.closest('[hidden],[inert],dialog:not([open])')) return null;
+  for (let current: HTMLElement | null = node; current; current = current.parentElement) {
+    const style = getComputedStyle(current);
+    if (style.display === 'none' || style.visibility === 'hidden') return null;
+  }
+  return node;
+}

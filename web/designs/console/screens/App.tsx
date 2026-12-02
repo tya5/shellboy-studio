@@ -1,5 +1,7 @@
 import { useSignal } from "@preact/signals";
 import { type ComponentChildren, type ComponentType } from "preact";
+import { visibleFocusTarget } from "../system/focus";
+import type { ThreadActions } from "../../../ui-core/src/branching";
 import { useWorkSheetDialog } from "../system/components/WorkSheet";
 import { clockAge, useClockPane } from "./clock-display";
 import { SetupWarning, StartupProgress, StartupTroubleshooting } from "./StartupTroubleshooting";
@@ -24,7 +26,7 @@ import { MoreMenu } from "../system/components/MoreMenu";
 import { NavItem } from "../system/components/NavItem";
 import { Notice } from "../system/components/Notice";
 import { StatusMark } from "../system/components/StatusMark";
-import { ThreadDeleteDialog, type ThreadDeleteTarget } from "../system/components/ThreadDeleteDialog";
+import { ThreadDeleteDialog } from "../system/components/ThreadDeleteDialog";
 import { ThreadGroup } from "../system/components/ThreadGroup";
 import { ThreadItem, ThreadItemContinuation } from "../system/components/ThreadItem";
 import { ThreadTagEditor } from "../system/components/ThreadTagEditor";
@@ -111,9 +113,12 @@ export function App({ context }: { context: DesignContext }) {
     collapsed: () => context.prefs.peek().panelCollapsed === true,
     write: panelCollapsed => context.setPrefs({ panelCollapsed }),
   }), [model, context]);
-  const threadSelection = useSidebarThreadSelection(model, () => document.getElementById("sidebar-thread-list-heading"));
-  const [deleteThread, setDeleteThread] = useState<ThreadDeleteTarget & { rowKey: string }>();
-  const [tagEditorId, setTagEditorId] = useState<string>();
+  const actions = model.threadActions.value;
+  const deleteThread = actions.deletion.value;
+  const [tagOpening, setTagOpening] = useState<{ actions: ThreadActions; opener: HTMLElement | null }>();
+  const [moveOpening, setMoveOpening] = useState<{ actions: ThreadActions; opener: HTMLElement | null }>();
+  const tagDraft = actions.tagDraft.value;
+  const move = actions.move.value;
   const sidebarListRef = useRef<HTMLDivElement>(null);
   const setSidebarPane = useCallback((node: HTMLDivElement | null) => {
     sidebarListRef.current = node;
@@ -147,6 +152,15 @@ export function App({ context }: { context: DesignContext }) {
   const [responsiveReady, setResponsiveReady] = useState(false);
   const drawerOpener = useRef<HTMLButtonElement>(null);
   const drawerClose = useRef<HTMLButtonElement>(null);
+  const fallback = () => {
+    const shell = shellRef.current;
+    if (shell?.querySelector('dialog#thread-sidebar:not([open])')) return visibleFocusTarget(drawerOpener.current);
+    if (shell?.classList.contains("nav-collapsed")) return visibleFocusTarget(shell.querySelector<HTMLButtonElement>('.shell-toggle-sidebar'));
+    return visibleFocusTarget(shell?.querySelector<HTMLElement>('#sidebar-thread-list-heading'));
+  };
+  const visibleSidebarTarget = (target: HTMLElement | null | undefined) =>
+    shellRef.current?.classList.contains("nav-collapsed") && target?.closest('#thread-sidebar') ? null : visibleFocusTarget(target);
+  const threadSelection = useSidebarThreadSelection(model, actions, fallback);
   const closeDrawer = () => setDrawer(false);
   useLayoutEffect(() => {
     const app = appRef.current;
@@ -289,9 +303,14 @@ export function App({ context }: { context: DesignContext }) {
     const keys = (context.prefs.peek()[field] ?? (field === "sidebarClosedBands" ? DEFAULT_CLOSED_SIDEBAR_BANDS : [])).filter(key => key !== id);
     context.setPrefs({ [field]: add ? [...keys, id].slice(-1000) : keys });
   };
-  const editThreadTags = (id: string) => {
-    model.threadActions.openTagsFor(id);
-    setTagEditorId(id);
+  const editThreadTags = (id: string, opener: HTMLElement | null) => {
+    actions.openTagsFor(id);
+    setTagOpening({ actions, opener });
+    setDrawer(false);
+  };
+  const moveThread = (id: string, title: string | undefined, parentId: string | undefined, opener: HTMLElement | null) => {
+    actions.pickParent(id, title, parentId);
+    setMoveOpening({ actions, opener });
     setDrawer(false);
   };
   const canTag = model.data.capabilities.value.includes(CAPABILITY_TAGS);
@@ -432,8 +451,8 @@ export function App({ context }: { context: DesignContext }) {
                       awaitingLabel: t("sidebar.needsYou"), runningLabel: statusLabel(t, "running"),
                       onToggle: value => setFold("sidebarOpenParents", occurrence, value) } : undefined}
                     onSelect={() => setDrawer(false)}
-                    menu={{ label: t("thread.rowMenu"), entries: [{ key: "read-state", icon: unread ? "thread.markRead" : "thread.markUnread", label: t(unread ? "sidebar.markRead" : "sidebar.markUnread"), disabled: !live.last_end_message?.node_id, onSelect: () => model.markSidebarUnread(live, !unread) }, ...threadMenuEntries(model, row,
-                      target => setDeleteThread({ threadId: target.thread_id, rowKey: occurrence }), { ...(canTag ? { onEditTags: () => editThreadTags(id) } : {}), ...(model.data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: () => { model.threadActions.pickParent(id, live.title, row.parent_thread_id); setDrawer(false); } } : {}) })] }} />;
+                    menu={{ label: t("thread.rowMenu"), entries: [{ key: "read-state", icon: unread ? "thread.markRead" : "thread.markUnread", label: t(unread ? "sidebar.markRead" : "sidebar.markUnread"), disabled: !live.last_end_message?.node_id, onSelect: () => actions.scope.admit(() => model.markSidebarUnread(live, !unread)) }, ...threadMenuEntries(model, row,
+                      (target, opener) => { actions.deletion.value = { threadId: target.thread_id, rowKey: occurrence, opener }; }, actions, { ...(canTag ? { onEditTags: opener => editThreadTags(id, opener) } : {}), ...(model.data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: opener => moveThread(id, live.title, row.parent_thread_id, opener) } : {}) })] }} />;
                 };
                 return <ThreadGroup key={group.key} label={label} count={count || (!pages.loaded && pages.loading ? <LoadingCount /> : "")} countLoading={!pages.loaded && pages.loading} fold={fold}>
                   {open && roots.length ? <SidebarTree name={treeName}>
@@ -453,7 +472,7 @@ export function App({ context }: { context: DesignContext }) {
           <ShellFooter side="left"><ShellToggle panel={false} expanded={!context.prefs.value.navCollapsed} label={context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} title={`${context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} (Cmd/Ctrl+B)`} onClick={() => context.setPrefs({ navCollapsed: !context.prefs.value.navCollapsed })} /></ShellFooter>
         </Sidebar>
         <div class="main">
-          {route.view === "conversation" ? <ThreadHeader key={selected} model={model} settings={settings} onSettings={() => setSettings(!settings)} listButtonRef={drawerOpener} onList={() => setDrawer(true)} onDelete={(threadId) => setDeleteThread({ threadId, rowKey: threadId })} onEditTags={threadId => { editThreadTags(threadId); setDrawer(false); }} /> : <header class="top">
+          {route.view === "conversation" ? <ThreadHeader key={selected} model={model} actions={actions} settings={settings} onSettings={() => setSettings(!settings)} listButtonRef={drawerOpener} onList={() => setDrawer(true)} onDelete={(threadId, opener) => { actions.deletion.value = { threadId, opener }; }} onEditTags={editThreadTags} onMove={moveThread} /> : <header class="top">
             <span class="menu"><Button variant="ghost" icon label={t("threads.open")} buttonRef={drawerOpener} onClick={() => setDrawer(true)}><Icon role="nav.openThreadList" /></Button></span>
             <div class="crumb"><b>{title ?? ""}</b></div>
             <div class="right"><Button variant="ghost" icon label={settings ? t("settings.close") : t("settings.open")} aria-expanded={settings} data-settings-toggle onClick={() => setSettings(!settings)}><Icon role="settings.applicationPanel" /></Button></div>
@@ -466,12 +485,13 @@ export function App({ context }: { context: DesignContext }) {
             {conn === "connected" && launcher?.setup_warning ? <SetupWarning t={t} warning={launcher.setup_warning} dataDir={model.data.dataDir.value} log={launcher.studio_log} /> : null}
             {desktopDiagnostic ? <Notice tone="wait">{desktopDiagnostic}</Notice> : null}
             {model.threadOpenError.value ? <Notice tone="wait">{model.threadOpenError.value}</Notice> : null}
+            {actions.feedback.value ? <Notice tone={actions.feedback.value.kind === "error" ? "bad" : undefined}>{actions.feedback.value.text}</Notice> : null}
             {model.actionError.value ? <Notice tone={model.actionError.value.kind === "error" ? "bad" : undefined}>{model.actionError.value.text}</Notice> : null}
-            {tagEditorId ? <ThreadTagEditor model={model} threadId={tagEditorId} /> : null}
-            {model.threadActions.move.value.kind !== "idle" ? <ThreadMovePicker model={model} /> : null}
+            {tagDraft.open && tagDraft.target ? <ThreadTagEditor key={tagDraft.id} model={model} actions={actions} threadId={tagDraft.target} opener={() => tagOpening?.actions === actions ? visibleSidebarTarget(tagOpening.opener) : null} fallback={fallback} /> : null}
+            {move.kind !== "idle" ? <ThreadMovePicker key={move.threadId} model={model} actions={actions} opener={() => moveOpening?.actions === actions ? visibleSidebarTarget(moveOpening.opener) : null} fallback={fallback} /> : null}
           </div>
           {threadSelection.dialog(id => model.data.threadRows.value.get(id)?.title ?? [...(listed ?? []), ...(archived ?? []), ...pinned].find(row => row.thread_id === id)?.title)}
-          {deleteThread ? <ThreadDeleteDialog key={deleteThread.threadId} model={model} target={deleteThread} getReturnFocusTarget={id => resolveSidebarLink(sidebarLinkId(deleteThread.rowKey), id)} onClose={() => setDeleteThread(undefined)} /> : null}
+          {deleteThread ? <ThreadDeleteDialog key={deleteThread.threadId} model={model} actions={actions} target={deleteThread} getReturnFocusTarget={id => (deleteThread.rowKey ? visibleSidebarTarget(resolveSidebarLink(sidebarLinkId(deleteThread.rowKey), id)) : visibleSidebarTarget(deleteThread.opener)) ?? fallback()} onClose={() => { if (actions.deletion.peek() === deleteThread) actions.deletion.value = undefined; }} /> : null}
           <section class="view" aria-label={title}>
             <AppsHost context={context} />
             {route.view === "apps" ? null : route.view === "conversation" ? <Conversation model={model} panelCollapsed={context.prefs.value.panelCollapsed} rightPanelWidth={context.prefs.value.rightPanelWidth} onPanelWidth={rightPanelWidth => context.setPrefs({ rightPanelWidth })} phonePanel={!!selected && phonePanel === selected} onTogglePhonePanel={togglePanelSheet} onClosePhonePanel={() => setPhonePanel(undefined)} onOpenPhonePanel={() => setPhonePanel(selected)} /> : route.view === "inbox" ? <Inbox model={model} /> : route.view === "analytics" ? <Analytics context={context} /> : route.view === "branches" ? <Branches model={model} /> : route.view === "setup" ? <Setup context={context} /> : <SettingsView context={context} />}

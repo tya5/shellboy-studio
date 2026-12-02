@@ -14,9 +14,9 @@ describe("single-Thread tag editing", () => {
   it("applies one Thread's tag changes without an organizer read", async () => {
     const { model, t, db } = await fixtureModel({ capabilities: ["thread.tags"] });
     try {
-      model.threadActions.openTagsFor("lead");
-      model.threadActions.addTag(" urgent ");
-      const write = model.threadActions.applyTags();
+      model.threadActions.value.openTagsFor("lead");
+      model.threadActions.value.addTag(" urgent ", model.threadActions.value.tagDraft.peek().id);
+      const write = model.threadActions.value.applyTags(model.threadActions.value.tagDraft.peek().id);
       await settle(t, db);
       await write;
       expect(t.calls("thread.tag").at(-1)?.args).toEqual({ thread_ids: ["lead"], add: ["urgent"] });

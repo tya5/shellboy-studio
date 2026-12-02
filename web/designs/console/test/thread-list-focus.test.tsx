@@ -202,6 +202,24 @@ describe("screen-owned thread-list focus", () => {
       expect(rig.model.ops.threadDelete).toHaveBeenCalledWith(idB, { thread_count: 22, ids_hash: "marker-B" });
     } finally { await unmount(rig); }
   });
+  it("rejects a held single Delete preview after accepted owner replacement", async () => {
+    const rig = await mount("sidebar");
+    try {
+      let resolve!: (result: PreviewResult) => void;
+      rig.model.ops.threadDeletePreview = vi.fn(() => new Promise<PreviewResult>(done => { resolve = done; })) as never;
+      rig.model.ops.threadDelete = vi.fn(async () => ({ ok: true, value: {} })) as never;
+      const dialog = await openDelete(rig, rowLinks(rig)[0]!);
+      expect(dialog.textContent).toContain("Loading");
+      await act(async () => {
+        rig.t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { protocol_version: 5, instance_id: "replacement", capabilities: [] } } });
+        resolve(preview(111, "old-owner"));
+      });
+      expect(dialog.isConnected).toBe(false);
+      expect(rig.host.querySelector('.delete-preview')).toBeNull();
+      expect(rig.model.ops.threadDelete).not.toHaveBeenCalled();
+    } finally { await unmount(rig); }
+  });
+
 });
 
 describe("sidebar exact-set delete", () => {

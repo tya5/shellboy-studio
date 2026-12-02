@@ -1,3 +1,5 @@
+import { visibleFocusTarget } from "../system/focus";
+import type { ThreadActions } from "../../../ui-core/src/branching";
 import type { Ref } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { CAPABILITY_REPARENT, CAPABILITY_TAGS, folderName, statusLabel, type AppModel } from "../../../ui-core/src";
@@ -11,8 +13,8 @@ import { WorkSheet } from "../system/components/WorkSheet";
 import type { MenuEntry } from "../system/components/Menu";
 import { threadMenuEntries } from "../system/components/thread-menu";
 
-export function ThreadHeader({ model, settings, onSettings, onList, listButtonRef, onDelete, onEditTags }: {
-  model: AppModel; settings: boolean; onSettings: () => void; onList: () => void; listButtonRef: Ref<HTMLButtonElement>; onDelete: (id: string) => void; onEditTags: (id: string, archived: boolean) => void;
+export function ThreadHeader({ model, actions, settings, onSettings, onList, listButtonRef, onDelete, onEditTags, onMove }: {
+  model: AppModel; actions: ThreadActions; settings: boolean; onSettings: () => void; onList: () => void; listButtonRef: Ref<HTMLButtonElement>; onDelete: (id: string, opener: HTMLElement | null) => void; onEditTags: (id: string, opener: HTMLElement | null) => void; onMove: (id: string, title: string | undefined, parent: string | undefined, opener: HTMLElement | null) => void;
 }) {
   const t = model.t.value;
   const selected = model.selectedRow.value;
@@ -22,10 +24,13 @@ export function ThreadHeader({ model, settings, onSettings, onList, listButtonRe
   const title = details?.title ?? row?.title ?? "";
   const cwd = details?.cwd ?? row?.cwd;
   const status = selected?.status;
-  const [editor, setEditor] = useState<"title" | "cwd">();
-  const [value, setValue] = useState("");
-  const [error, setError] = useState<string>();
-  const [busy, setBusy] = useState(false);
+  const [draft, setDraft] = useState<{ owner: ThreadActions; threadId: string; kind: "title" | "cwd"; value: string; busy?: boolean; error?: string }>();
+  const edit = draft?.owner === actions ? draft : undefined;
+  const editor = edit?.kind;
+  const value = edit?.value ?? "";
+  const error = edit?.error;
+  const busy = edit?.busy;
+  const close = () => setDraft(undefined);
   const [phone, setPhone] = useState(() => matchMedia("(max-width: 899px)").matches);
   const titleButton = useRef<HTMLButtonElement>(null);
   const opener = useRef<HTMLElement | null>(null);
@@ -37,28 +42,26 @@ export function ThreadHeader({ model, settings, onSettings, onList, listButtonRe
   }, []);
   const open = (kind: NonNullable<typeof editor>, from?: HTMLElement | null) => {
     opener.current = from ?? titleButton.current;
-    setError(undefined);
-    setValue(kind === "title" ? title : "");
-    setEditor(kind);
+    actions.scope.admit(() => {
+      if (!id) return;
+      setDraft({ owner: actions, threadId: id, kind, value: kind === "title" ? title : "" });
+    });
   };
   const entries: MenuEntry[] = id ? [
     { key: "rename", icon: "thread.rename", label: t("header.rename"), onSelect: (focus) => open("title", focus) },
-    ...(row ? threadMenuEntries(model, row, target => onDelete(target.thread_id), { ...(model.data.capabilities.value.includes(CAPABILITY_TAGS) ? { onEditTags: () => onEditTags(row.thread_id, row.archived_at !== undefined) } : {}), ...(model.data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: () => model.threadActions.pickParent(row.thread_id, row.title, row.parent_thread_id) } : {}) }) : []),
+    ...(row ? threadMenuEntries(model, row, (target, opener) => onDelete(target.thread_id, opener), actions, { ...(model.data.capabilities.value.includes(CAPABILITY_TAGS) ? { onEditTags: opener => onEditTags(row.thread_id, opener) } : {}), ...(model.data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: opener => onMove(row.thread_id, row.title, row.parent_thread_id, opener) } : {}) }) : []),
   ] : [];
   if (phone) entries.push(
     ...(cwd ? [{ key: "cwd", icon: "thread.directory" as const, label: t("header.directory"), onSelect: (focus: HTMLElement | null) => open("cwd", focus) }] : []),
     { key: "settings", icon: "settings.applicationPanel", label: t("settings.open"), onSelect: onSettings },
   );
   const submit = async () => {
-    if (!id || busy || !editor || editor === "cwd") return;
-    setError(undefined);
-    setBusy(true);
-    try {
-      if (!value.trim()) return;
-      const result = await model.ops.threadSetTitle(id, value.trim());
-      if (!result.ok) { setError(result.error.message); return; }
-      setEditor(undefined);
-    } finally { setBusy(false); }
+    if (!edit || edit.busy || edit.kind !== "title" || !edit.value.trim()) return;
+    const attempt = { ...edit, busy: true, error: undefined };
+    await edit.owner.run(ops => {
+      setDraft(attempt);
+      return ops.threadSetTitle(attempt.threadId, attempt.value.trim());
+    }, result => setDraft(current => current !== attempt ? current : result.ok ? undefined : { ...attempt, busy: false, error: result.error.message }));
   };
   const editorLabel = t(editor === "cwd" ? "header.directory" : "header.rename");
   return <>
@@ -68,9 +71,9 @@ export function ThreadHeader({ model, settings, onSettings, onList, listButtonRe
       actions={<Button variant="ghost" icon label={t(settings ? "settings.close" : "settings.open")} aria-expanded={settings} data-settings-toggle onClick={onSettings}><Icon role="settings.applicationPanel" /></Button>}>
       <span class="menu"><Button variant="ghost" icon label={t("threads.open")} buttonRef={listButtonRef} onClick={onList}><Icon role="nav.openThreadList" /></Button></span>
     </ConversationHeader>
-    {editor ? <WorkSheet open title={editorLabel} closeLabel={t("common.close")} onClose={() => { if (!busy) setEditor(undefined); }} getReturnFocusTarget={() => opener.current?.isConnected ? opener.current : titleButton.current}>
+    {editor ? <WorkSheet open committedReturn title={editorLabel} closeLabel={t("common.close")} onClose={() => { if (!busy) close(); }} getReturnFocusTarget={() => visibleFocusTarget(opener.current) ?? visibleFocusTarget(titleButton.current)}>
       {editor === "cwd" ? <code>{cwd}</code> : <form class="stack" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-        <Field ariaLabel={editorLabel} value={value} disabled={busy} onInput={(event) => setValue(event.currentTarget.value)} />
+        <Field ariaLabel={editorLabel} value={value} disabled={busy} onInput={event => { if (edit) setDraft({ ...edit, value: event.currentTarget.value }); }} />
         {error ? <Notice tone="bad">{error}</Notice> : null}
         <Button type="submit" variant="primary" disabled={busy || (editor === "title" && !value.trim())}>{t("model.save")}</Button>
       </form>}
