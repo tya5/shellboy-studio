@@ -499,26 +499,26 @@ impl Launch {
         };
         let mut child = child;
         // Leave startup alone. The ready watch retains the report even if the child exits immediately.
-        let instance = wait_for_ready(&mut child, &mut self.owner.ready).await;
-        let exit = if let Some(instance) = instance.as_deref() {
-            self.state
-                .send_modify(|state| state.phase = Phase::Stopping);
-            platform::stop_child(
-                Some(child),
-                &self.owner.data,
-                Some(instance),
-                self.owner.stop_budget,
-            )
-            .await
-        } else {
-            false
+        let reaped_successfully = match wait_for_ready(&mut child, &mut self.owner.ready).await {
+            Ok(instance) => {
+                self.state
+                    .send_modify(|state| state.phase = Phase::Stopping);
+                platform::stop_child(
+                    Some(child),
+                    &self.owner.data,
+                    Some(&instance),
+                    self.owner.stop_budget,
+                )
+                .await
+            }
+            Err(status) => status.is_ok_and(|status| status.success()),
         };
         if let Some(output) = self.owner.output.take() {
             let _ = output.await;
         }
         let reported = self.owner.stopped.borrow();
         let ready = self.owner.ready.borrow();
-        let outcome = match exit {
+        let outcome = match reaped_successfully {
             true if ready.is_some() && *reported == *ready => StopOutcome::Clean,
             _ => StopOutcome::Unconfirmed,
         };
@@ -827,14 +827,14 @@ fn clean_stop_instance(line: &[u8]) -> Option<String> {
 async fn wait_for_ready(
     child: &mut Child,
     ready: &mut watch::Receiver<Option<String>>,
-) -> Option<String> {
+) -> Result<String, std::io::Result<std::process::ExitStatus>> {
     loop {
         if let Some(instance) = ready.borrow_and_update().clone() {
-            return Some(instance);
+            return Ok(instance);
         }
         tokio::select! {
-            changed = ready.changed() => if changed.is_err() { let _ = child.wait().await; return None; },
-            _ = child.wait() => return ready.borrow().clone(),
+            changed = ready.changed() => if changed.is_err() { return Err(child.wait().await); },
+            status = child.wait() => return Err(status),
         }
     }
 }
@@ -844,15 +844,14 @@ pub(super) async fn stop_owned_child(
     shutdown: impl std::future::Future<Output = bool>,
     budget: Option<Duration>,
 ) -> bool {
-    if child.try_wait().ok().flatten().is_some() {
-        return false;
+    if let Ok(Some(status)) = child.try_wait() {
+        return status.success();
     }
     if !shutdown.await {
         crate::diagnostics::line(
             "Managed Core did not acknowledge shutdown; observing its actual exit without force.",
         );
-        let _ = child.wait().await;
-        return false;
+        return child.wait().await.is_ok_and(|status| status.success());
     }
     if let Some(budget) = budget {
         match timeout(budget, child.wait()).await {
@@ -1408,44 +1407,26 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn graceful_shutdown_requires_positive_admission_without_force() {
+    async fn reaping_does_not_depend_on_shutdown_admission() {
+        for acknowledged in [true, false] {
+            let mut child = child_held_by_stdin();
+            let stdin = child.stdin.take().unwrap();
+            assert!(
+                stop_owned_child(
+                    child,
+                    async move {
+                        drop(stdin);
+                        acknowledged
+                    },
+                    Some(Duration::from_secs(1))
+                )
+                .await
+            );
+        }
         let mut child = child_held_by_stdin();
-        let stdin = child.stdin.take().unwrap();
-        let forced = stop_owned_child(
-            child,
-            async move {
-                drop(stdin);
-                true
-            },
-            Some(Duration::from_secs(1)),
-        )
-        .await;
-        assert!(forced, "a successful graceful shutdown must not force-kill");
-
-        let child = Process::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "launcher::desktop::tests::graceful_child_fixture",
-                "--ignored",
-            ])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        assert!(!stop_owned_child(child, async { false }, None).await);
-    }
-
-    #[tokio::test]
-    async fn deferred_exit_waits_for_the_exact_child_readiness() {
-        let mut child = sleeper();
-        let (reported, mut ready) = watch::channel(None);
-        let mut wait = Box::pin(super::wait_for_ready(&mut child, &mut ready));
-        assert!(timeout(Duration::ZERO, &mut wait).await.is_err());
-        reported.send_replace(Some("actual-owner".into()));
-        assert_eq!(wait.await.as_deref(), Some("actual-owner"));
-        assert!(child.try_wait().unwrap().is_none());
-        child.kill().await.unwrap();
+        drop(child.stdin.take().unwrap());
+        assert!(child.wait().await.unwrap().success());
+        assert!(stop_owned_child(child, async { panic!("already reaped") }, None).await);
     }
 
     #[test]

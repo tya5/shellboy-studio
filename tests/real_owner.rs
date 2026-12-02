@@ -666,9 +666,19 @@ async fn desktop_start_registers_guide_without_an_existing_owner() {
     .await;
     assert_eq!(removed["result"]["removed"], true, "{removed}");
     stop(desktop, libc::SIGHUP).await;
-    assert_eq!(
-        std::fs::read(root.join("data/owner.lock")).unwrap(),
-        b"shellboy-owner-clean-v1\n"
+    let startup_log = root.join("data/logs/shellboy.log");
+    let quick_checks = || {
+        std::fs::read_to_string(&startup_log)
+            .unwrap()
+            .lines()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .filter(|row| row["startup_stage"]["stage"] == "database_quick_check")
+            .count()
+    };
+    let first_checks = quick_checks();
+    assert!(
+        first_checks > 0,
+        "fresh start must witness the recovery check"
     );
     let restarted = start().await;
     let list = cli_json(&core, &root, &["docs", "list"]).await;
@@ -677,8 +687,9 @@ async fn desktop_start_registers_guide_without_an_existing_owner() {
     assert!(items.iter().all(|item| item["id"] != "recipes"), "{list}");
     stop(restarted, libc::SIGTERM).await;
     assert_eq!(
-        std::fs::read(root.join("data/owner.lock")).unwrap(),
-        b"shellboy-owner-clean-v1\n"
+        quick_checks(),
+        first_checks,
+        "the clean restart must skip recovery checking"
     );
     std::fs::remove_dir_all(root).unwrap();
 }
