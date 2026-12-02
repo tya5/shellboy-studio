@@ -1,7 +1,7 @@
 import type { ThreadActionScope } from "../../data/src/thread-action-scope";
 import { RetainedMap, retainedStringBytes, type RetainedBudget } from "../../data/src/retained-budget";
 import { batch, computed, signal, type ReadonlySignal, type Signal } from "@preact/signals-core";
-import { Cancel, type Operations, type OpError, type Outcome, type HistoryWindowArgs, type HistoryWindowResult } from "../../data/src";
+import { Cancel, DELETE_SET_LIMIT, type Operations, type OpError, type Outcome, type HistoryWindowArgs, type HistoryWindowResult } from "../../data/src";
 import { LANE_CONCURRENCY, LANE_EXCERPT_CHARS, LANE_OPENED_MAX, LANE_PAGE, LANE_QUEUE_MAX, LaneReader, laneGraph, needKey, type LaneNeed, type LaneSlice } from "./branch-lanes";
 import { readFamily, readRewind, type BranchFamily, type BranchItem, type RewindFacts } from "./branches";
 import { CAPABILITY_TAGS, checkTag, TAGS_PER_CALL, type TagInvalid } from "./org";
@@ -823,6 +823,26 @@ export interface TagDraft {
   remove: ReadonlySet<string>;
 }
 
+type SelectedThread = { title: string; archived: boolean };
+type SelectionArchive = { kind: "pending" } | { kind: "error"; message: string } | { kind: "result"; verb: "archive" | "unarchive"; result: { archived?: string[]; unarchived?: string[]; already?: string[]; not_found?: string[] } };
+type SelectionState = {
+  session?: object;
+  reviewing: boolean;
+  descendants: boolean;
+  selected: ReadonlyMap<string, SelectedThread>;
+  archive?: SelectionArchive;
+};
+
+function emptySelection(): SelectionState {
+  return { reviewing: false, descendants: true, selected: new Map() };
+}
+
+function subtractSubmitted(selected: SelectionState["selected"], submitted: SelectionState["selected"], ids: readonly string[]) {
+  const next = new Map(selected);
+  for (const id of ids) if (next.get(id) === submitted.get(id)) next.delete(id);
+  return next;
+}
+
 type ThreadActionFeedback = { kind: "success" | "error"; text: string };
 
 export class ThreadActions {
@@ -831,7 +851,8 @@ export class ThreadActions {
   readonly move: Signal<MoveState> = signal({ kind: "idle" });
   readonly tagDraft: Signal<TagDraft> = signal({ id: 0, action: { kind: "idle" }, open: false, target: undefined, add: [], remove: new Set() });
 
-  readonly selection = signal({ session: undefined as object | undefined, choosing: false, reviewing: false, descendants: true, selected: new Map<string, { title: string; archived: boolean }>(), archive: undefined as undefined | { kind: "pending" } | { kind: "error"; message: string } | { kind: "result"; verb: "archive" | "unarchive"; result: { archived?: string[]; unarchived?: string[]; already?: string[]; not_found?: string[] } } });
+  private readonly selectionState = signal(emptySelection());
+  readonly selection: ReadonlySignal<SelectionState> = this.selectionState;
   readonly deletion = signal<{ threadId: string; rowKey?: string; opener: HTMLElement | null } | undefined>();
   private feedbackAttempt?: object;
   private readonly feedbackSignal = signal<ThreadActionFeedback>();
@@ -853,22 +874,84 @@ export class ThreadActions {
     return this.scope.submit(() => work(this.ops), receive);
   }
 
+  private selectionFor(session: object | undefined): SelectionState | undefined {
+    const current = this.selectionState.peek();
+    return session && current.session === session ? current : undefined;
+  }
+
+  private changeSelection(session: object | undefined, change: (current: SelectionState) => SelectionState): boolean {
+    return this.scope.admit(() => {
+      const current = this.selectionFor(session);
+      if (!current) return false;
+      this.selectionState.value = change(current);
+      return true;
+    }) ?? false;
+  }
+
+  startSelection(): boolean {
+    return this.scope.admit(() => {
+      if (this.selectionState.peek().session) return false;
+      this.selectionState.value = { ...emptySelection(), session: {} };
+      return true;
+    }) ?? false;
+  }
+
+  closeSelection(session: object | undefined): boolean {
+    return this.changeSelection(session, emptySelection);
+  }
+
+  toggleSelectedThread(session: object | undefined, id: string, title: string, archived: boolean): void {
+    this.changeSelection(session, current => {
+      const selected = new Map(current.selected);
+      if (!selected.delete(id)) {
+        if (selected.size >= DELETE_SET_LIMIT) return current;
+        selected.set(id, { title, archived });
+      }
+      return { ...current, selected };
+    });
+  }
+
+  toggleSelectionDescendants(session: object | undefined): void {
+    this.changeSelection(session, current => ({ ...current, descendants: !current.descendants }));
+  }
+
+  reviewSelectedDelete(session: object | undefined, reviewing: boolean): void {
+    this.changeSelection(session, current => ({ ...current, reviewing: reviewing && current.selected.size > 0 }));
+  }
+
+  selectedDeleteIds(session: object | undefined): string[] {
+    return this.scope.admit(() => {
+      const current = this.selectionFor(session);
+      return current?.reviewing ? [...current.selected.keys()] : [];
+    }) ?? [];
+  }
+
+  captureSelectedDelete(session: object | undefined, ids: readonly string[]): (() => boolean) | undefined {
+    return this.scope.admit(() => {
+      const current = this.selectionFor(session);
+      if (!current?.reviewing || current.selected.size !== ids.length || ids.some(id => !current.selected.has(id))) return;
+      const submitted = current.selected;
+      return () => this.changeSelection(session, state => {
+        const selected = subtractSubmitted(state.selected, submitted, ids);
+        return selected.size ? { ...state, selected, reviewing: false } : emptySelection();
+      });
+    });
+  }
+
   archive(verb: "archive" | "unarchive", ids: string[], session: object | undefined): Promise<void> {
-    const start = this.selection.peek();
-    if (!session || start.session !== session || !ids.length || ids.some(id => !start.selected.has(id)) || start.archive?.kind === "pending") return Promise.resolve();
+    const start = this.selectionFor(session);
+    if (!start || !ids.length || ids.some(id => !start.selected.has(id)) || start.archive?.kind === "pending") return Promise.resolve();
     const attempt = { kind: "pending" } as const;
     return this.run(ops => {
-      this.selection.value = { ...start, archive: attempt };
+      this.selectionState.value = { ...start, archive: attempt };
       return verb === "archive" ? ops.threadArchive(ids, { descendants: start.descendants }) : ops.threadUnarchive(ids, { descendants: start.descendants });
     }, out => {
       const state = this.selection.peek();
       if (state.archive !== attempt) return;
-      if (!out.ok) { this.selection.value = { ...state, archive: { kind: "error", message: out.error.message } }; return; }
-      const selected = new Map(state.selected);
-      for (const id of (verb === "archive" ? out.value.archived : out.value.unarchived) ?? []) {
-        if (ids.includes(id) && selected.get(id) === start.selected.get(id)) selected.delete(id);
-      }
-      this.selection.value = { ...state, selected, archive: { kind: "result", verb, result: out.value } };
+      if (!out.ok) { this.selectionState.value = { ...state, archive: { kind: "error", message: out.error.message } }; return; }
+      const confirmed = (verb === "archive" ? out.value.archived : out.value.unarchived) ?? [];
+      const selected = subtractSubmitted(state.selected, start.selected, confirmed.filter(id => ids.includes(id)));
+      this.selectionState.value = { ...state, selected, archive: { kind: "result", verb, result: out.value } };
     });
   }
 
@@ -914,11 +997,18 @@ export class ThreadActions {
     this.tagDraft.value = { id: draft.id + 1, action: { kind: "idle" }, open: true, target: threadId, add: [], remove: new Set() };
   }
 
+  private editableTags(draftId: number): TagDraft | undefined {
+    return this.scope.admit(() => {
+      const draft = this.tagDraft.peek();
+      return draft.id === draftId && draft.open && draft.action.kind !== "running" ? draft : undefined;
+    });
+  }
+
   addTag(raw: string, draftId: number): TagInvalid | undefined {
+    const draft = this.editableTags(draftId);
+    if (!draft) return;
     const checked = checkTag(raw);
     if (!checked.ok) return checked.invalid;
-    const draft = this.tagDraft.peek();
-    if (draft.id !== draftId || !draft.open || draft.action.kind === "running") return;
     if (draft.remove.has(checked.tag)) return "both";
     if (draft.add.includes(checked.tag)) return undefined;
     if (draft.add.length >= TAGS_PER_CALL) return "many";
@@ -927,23 +1017,23 @@ export class ThreadActions {
   }
 
   unaddTag(tag: string, draftId: number): void {
-    const draft = this.tagDraft.peek();
-    if (draft.id !== draftId || !draft.open || draft.action.kind === "running") return;
+    const draft = this.editableTags(draftId);
+    if (!draft) return;
     this.tagDraft.value = { ...draft, add: draft.add.filter((t) => t !== tag) };
   }
 
   toggleRemoveTag(tag: string, draftId: number): void {
-    const draft = this.tagDraft.peek();
-    if (draft.id !== draftId || !draft.open || draft.action.kind === "running") return;
+    const draft = this.editableTags(draftId);
+    if (!draft) return;
     const remove = new Set(draft.remove);
     if (!remove.delete(tag)) remove.add(tag);
     this.tagDraft.value = { ...draft, add: draft.add.filter((t) => t !== tag), remove };
   }
 
   async applyTags(draftId: number): Promise<void> {
-    const draft = this.tagDraft.peek();
-    const id = draft.target;
-    if (draft.id !== draftId || !draft.open || draft.action.kind === "running" || !id || (draft.add.length === 0 && draft.remove.size === 0)) return;
+    const draft = this.editableTags(draftId);
+    const id = draft?.target;
+    if (!draft || !id || (draft.add.length === 0 && draft.remove.size === 0)) return;
     const remove = [...draft.remove];
     await this.run(ops => {
       this.tagDraft.value = { ...draft, action: { kind: "running" } };

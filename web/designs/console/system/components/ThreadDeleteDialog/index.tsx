@@ -13,7 +13,7 @@ function DeleteSheet({ model, getReturnFocusTarget, onClose, children }: SheetPr
   return <WorkSheet open committedReturn role="alertdialog" dismissOnOutside={false} focusCloseOnOpen title={t("thread.deletePreview")} closeLabel={t("thread.deleteCancel")} describedBy="thread-delete-description" getReturnFocusTarget={getReturnFocusTarget} onClose={onClose}>{children}</WorkSheet>;
 }
 
-type SetTarget = { threadIds: readonly string[]; readSelection: () => readonly string[]; titleOf: (id: string) => string | undefined; onAccepted: (ids: readonly string[]) => void };
+type SetTarget = { threadIds: readonly string[]; session: object | undefined; titleOf: (id: string) => string | undefined };
 export function ThreadDeleteDialog({ target, model, actions, getReturnFocusTarget, onClose }: { actions: ThreadActions; target: ThreadDeleteTarget | SetTarget; model: AppModel; getReturnFocusTarget: (id: string) => HTMLElement | null; onClose: () => void }) {
   if ("threadIds" in target) return <SetDeleteDialog model={model} actions={actions} target={target} getReturnFocusTarget={() => getReturnFocusTarget(target.threadIds[0] ?? "")} onClose={onClose} />;
   return <SingleDeleteDialog model={model} actions={actions} target={target} getReturnFocusTarget={getReturnFocusTarget} onClose={onClose} />;
@@ -31,9 +31,7 @@ function SetDeleteDialog({ target, ...sheet }: SheetProps & { target: SetTarget 
   const committing = useRef(false);
   const resume = useRef<() => void>();
   const alive = useRef(false);
-  const current = useRef(target);
-  current.current = target;
-  const sameSelection = () => JSON.stringify([...current.current.readSelection()].sort()) === key;
+  const sameSelection = () => JSON.stringify(actions.selectedDeleteIds(target.session).sort()) === key;
   useLayoutEffect(() => {
     alive.current = true;
     return () => { alive.current = false; };
@@ -66,11 +64,13 @@ function SetDeleteDialog({ target, ...sheet }: SheetProps & { target: SetTarget 
     });
     const stopConnection = model.connection.subscribe(refresh);
     return () => { closed = true; ready.current = undefined; stop(); stopConnection(); };
-  }, [model, actions, key]);
+  }, [model, actions, target.session, key]);
 
   const confirm = () => {
     const observed = ready.current;
-    if (!observed?.deletable_now || committing.current || !sameSelection() || model.connection.peek() !== "connected") return;
+    if (!observed?.deletable_now || committing.current || model.connection.peek() !== "connected") return;
+    const settle = actions.captureSelectedDelete(target.session, ids);
+    if (!settle) return;
     committing.current = true;
     ready.current = undefined;
     setPending(true);
@@ -79,9 +79,8 @@ function SetDeleteDialog({ target, ...sheet }: SheetProps & { target: SetTarget 
     void actions.run(ops => ops.threadDeleteSet(ids, observed.preview_marker), out => {
       committing.current = false;
       if (out.ok) {
-        current.current.onAccepted(ids);
+        if (settle()) model.onThreadSetDeleted(ids);
         publish({ kind: "success", text: t("thread.deleteDone") });
-        if (alive.current) onClose();
       } else if (alive.current) {
         setPending(false);
         if (out.error.kind === "owner" && ["preview_stale", "invalid_state", "thread_not_found"].includes(out.error.code)) {

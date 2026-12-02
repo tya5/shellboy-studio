@@ -9,9 +9,10 @@ export function useInlineActionFocus(opener: () => HTMLElement | null, fallback:
   useLayoutEffect(() => {
     const surface = panel.current;
     return () => {
-      if (!surface?.contains(document.activeElement)) return;
+      const focused = document.activeElement;
+      if (!surface?.contains(focused)) return;
       const { opener, fallback, dismissed } = current.current;
-      if (dismissed()) returnFocusAfterCommit(() => visibleFocusTarget(opener()) ?? fallback());
+      if (dismissed()) returnFocusAfterCommit(() => visibleFocusTarget(opener()) ?? fallback(), focused);
     };
   }, []);
   return panel;

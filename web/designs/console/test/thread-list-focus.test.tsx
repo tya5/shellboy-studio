@@ -292,6 +292,24 @@ describe("sidebar exact-set delete", () => {
     } finally { await unmount(rig); }
   });
 
+  it("preserves a same-ID reselection while settling a sent exact Delete", async () => {
+    const { rig, open, button, click, select } = await setup();
+    try {
+      await open();
+      await act(async () => { button("Delete selected Threads")!.click(); });
+      const sent = rig.t.calls("thread.delete_set").at(-1)!;
+      expect(sent.args).toEqual({ thread_ids: ["broken", "lead"], preview_marker: marker });
+      rig.db.answered.add(sent.id);
+      await click(select("Improve history search"));
+      await click(select("Improve history search"));
+      expect(select("Improve history search").checked).toBe(true);
+      await act(async () => { rig.t.ok(sent.id, { accepted: true }); await settle(rig.t, rig.db); });
+      expect(rig.host.querySelector("dialog[open][role=alertdialog]")).toBeNull();
+      expect(select("Improve history search").checked).toBe(true);
+      expect(select("Check embedding endpoint").checked).toBe(false);
+    } finally { await unmount(rig); }
+  });
+
   it("keeps newer bulk Delete feedback when an earlier Stop receipt arrives", async () => {
     const { rig, open, button, click } = await setup(true);
     try {
