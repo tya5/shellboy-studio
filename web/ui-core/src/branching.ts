@@ -1,3 +1,4 @@
+import type { ThreadActionScope } from "../../data/src/thread-action-scope";
 import { RetainedMap, retainedStringBytes, type RetainedBudget } from "../../data/src/retained-budget";
 import { batch, computed, signal, type Signal } from "@preact/signals-core";
 import { Cancel, type Operations, type OpError, type Outcome, type HistoryWindowArgs, type HistoryWindowResult } from "../../data/src";
@@ -826,7 +827,30 @@ export class ThreadActions {
   readonly move: Signal<MoveState> = signal({ kind: "idle" });
   readonly tagDraft: Signal<TagDraft> = signal({ id: 0, action: { kind: "idle" }, open: false, target: undefined, add: [], remove: new Set() });
 
-  constructor(private readonly ops: Operations, private readonly lifetime: AbortSignal) {}
+  readonly selection = signal({ choosing: false, reviewing: false, descendants: true, selected: new Map<string, { title: string; archived: boolean }>(), archive: undefined as undefined | { kind: "pending" } | { kind: "error"; message: string } | { kind: "result"; verb: "archive" | "unarchive"; result: { archived?: string[]; unarchived?: string[]; already?: string[]; not_found?: string[] } } });
+  readonly deletion = signal<{ threadId: string; rowKey: string } | undefined>();
+  readonly notice = signal<{ kind: "success" | "error"; text: string } | undefined>();
+  readonly headerEditor = signal<{ kind: "title" | "cwd"; value: string; busy?: boolean; error?: string } | undefined>();
+  opener?: HTMLElement;
+  constructor(private readonly ops: Operations, readonly scope: ThreadActionScope) {}
+
+  run<T>(work: (ops: Operations) => Promise<T>, receive: (value: T) => void): Promise<void> {
+    return this.scope.submit(() => work(this.ops), receive);
+  }
+
+  archive(verb: "archive" | "unarchive", ids: string[]): Promise<void> {
+    return this.run(ops => {
+      const state = this.selection.peek();
+      this.selection.value = { ...state, archive: { kind: "pending" } };
+      return verb === "archive" ? ops.threadArchive(ids, { descendants: state.descendants }) : ops.threadUnarchive(ids, { descendants: state.descendants });
+    }, out => {
+      const state = this.selection.peek();
+      if (!out.ok) { this.selection.value = { ...state, archive: { kind: "error", message: out.error.message } }; return; }
+      const selected = new Map(state.selected);
+      for (const id of (verb === "archive" ? out.value.archived : out.value.unarchived) ?? []) selected.delete(id);
+      this.selection.value = { ...state, selected, archive: { kind: "result", verb, result: out.value } };
+    });
+  }
 
   pickParent(threadId: string, title?: string, parentId?: string): void {
     this.move.value = { kind: "picking", threadId, title, parentId };
@@ -842,17 +866,17 @@ export class ThreadActions {
 
   async confirmMove(): Promise<void> {
     const m = this.move.peek();
-    if (this.lifetime.aborted || m.kind !== "preview") return;
+    if (m.kind !== "preview") return;
     const attempt: MoveState = { kind: "moving", threadId: m.threadId, parent: m.parent };
-    this.move.value = attempt;
-    const out = await this.ops.threadSetParent(m.threadId, m.parent);
-    // Closing dismisses this result without undoing the owner operation.
-    if (this.lifetime.aborted || this.move.peek() !== attempt) return;
-    if (!out.ok) {
-      this.move.value = { kind: "refused", threadId: m.threadId, parent: m.parent, message: out.error.message };
-      return;
-    }
-    this.move.value = { kind: "moved", threadId: m.threadId, parent: m.parent };
+    await this.run(ops => { this.move.value = attempt; return ops.threadSetParent(m.threadId, m.parent); }, out => {
+      // Closing dismisses this result without undoing the owner operation.
+      if (this.move.peek() !== attempt) return;
+      if (!out.ok) {
+        this.move.value = { kind: "refused", threadId: m.threadId, parent: m.parent, message: out.error.message };
+        return;
+      }
+      this.move.value = { kind: "moved", threadId: m.threadId, parent: m.parent };
+    });
   }
 
   openTags(on: boolean): void {
@@ -897,19 +921,21 @@ export class ThreadActions {
   async applyTags(): Promise<void> {
     const draft = this.tagDraft.peek();
     const id = draft.target;
-    if (this.lifetime.aborted || !draft.open || draft.action.kind === "running" || !id || (draft.add.length === 0 && draft.remove.size === 0)) return;
-    this.tagDraft.value = { ...draft, action: { kind: "running" } };
+    if (!draft.open || draft.action.kind === "running" || !id || (draft.add.length === 0 && draft.remove.size === 0)) return;
     const remove = [...draft.remove];
-    const out = await this.ops.threadTag({ thread_ids: [id], ...(draft.add.length > 0 && { add: draft.add }), ...(remove.length > 0 && { remove }) });
-    if (this.lifetime.aborted) return;
-    const current = this.tagDraft.peek();
-    if (current.id !== draft.id) return;
-    if (!out.ok) {
-      this.tagDraft.value = { ...current, action: { kind: "failed", limit: out.error.kind === "owner" && out.error.code === "input_limit", message: out.error.message } };
-    } else {
-      const missing = out.value.not_found;
-      this.tagDraft.value = { ...current, add: [], remove: new Set(),
-        action: missing.length ? { kind: "missing", targets: missing } : { kind: "idle" } };
-    }
+    await this.run(ops => {
+      this.tagDraft.value = { ...draft, action: { kind: "running" } };
+      return ops.threadTag({ thread_ids: [id], ...(draft.add.length > 0 && { add: draft.add }), ...(remove.length > 0 && { remove }) });
+    }, out => {
+      const current = this.tagDraft.peek();
+      if (current.id !== draft.id) return;
+      if (!out.ok) {
+        this.tagDraft.value = { ...current, action: { kind: "failed", limit: out.error.kind === "owner" && out.error.code === "input_limit", message: out.error.message } };
+      } else {
+        const missing = out.value.not_found;
+        this.tagDraft.value = { ...current, add: [], remove: new Set(),
+          action: missing.length ? { kind: "missing", targets: missing } : { kind: "idle" } };
+      }
+    });
   }
 }

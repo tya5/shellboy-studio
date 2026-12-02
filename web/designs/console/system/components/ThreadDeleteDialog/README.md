@@ -40,3 +40,5 @@ to the selection bar Delete control or the sidebar heading if it is gone.
 The set preview aligns with the sheet content edge, with `space-8` between
 Threads, `space-4` between related lines, and a `space-12` inset for Run and
 scheduled-execution lists. IDs use `type-code`.
+
+Owner lifetime: the accepted-owner transition retires the shared Thread action controller before exposing the replacement. Submit through that controller; any follow-on operation must also be admitted by it. Retirement discards local intent and late receipts, not mutations already sent to Core. The Console remains mounted. If focus was inside the retired action surface, return it to its surviving opener or the Thread list.

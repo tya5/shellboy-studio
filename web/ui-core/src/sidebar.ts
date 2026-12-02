@@ -42,7 +42,8 @@ export function sidebarTree({ owner, pins, pinIds, listed, archived, flat, visib
     const byParent = new Map<string, ThreadSummary[]>();
     if (!flat) for (const row of rows) {
       const parent = row.parent_thread_id;
-      if (parent === undefined || (rowStatus(row) !== "awaiting" && rowStatus(row) !== "running")) continue;
+      const status = rowStatus(row);
+      if (parent === undefined || (status !== "awaiting" && status !== "running")) continue;
       const siblings = byParent.get(parent);
       if (siblings) siblings.push(row); else byParent.set(parent, [row]);
     }
@@ -72,21 +73,31 @@ export function sidebarTree({ owner, pins, pinIds, listed, archived, flat, visib
       if (expanded) demand.set(pageKey, query);
       const direct = page?.rows.filter(child => !path.includes(child.thread_id)) ?? [];
       const setsize = page?.nextCursor === undefined ? direct.length : -1;
-      const children = expanded ? direct.map((child, index) => visit(child, path, { posinset: index + 1, setsize })) : [];
-      const directIds = new Set(direct.map(child => child.thread_id));
-      const urgencyOnly = (urgencyByParent.get(parent) ?? []).filter(child => !directIds.has(child.thread_id));
-      // Listed summaries retain the existing urgency hints; only the exact page supplies membership.
-      const awaiting = [...direct, ...urgencyOnly].filter(child => rowStatus(child) === "awaiting").length
-        + children.reduce((sum, child) => sum + child.awaiting, 0);
-      const running = [...direct, ...urgencyOnly].filter(child => rowStatus(child) === "running").length
-        + children.reduce((sum, child) => sum + child.running, 0);
+      const directIds = new Set<string>();
+      const descendants = { count: 0, partial: !!row.has_children && !flat && (!page?.loaded || page.nextCursor !== undefined) };
+      let awaiting = 0, running = 0;
+      const addUrgency = (candidate: ThreadSummary) => {
+        const status = rowStatus(candidate);
+        if (status === "awaiting") awaiting++;
+        else if (status === "running") running++;
+      };
+      const children = direct.map((child, index) => {
+        directIds.add(child.thread_id);
+        addUrgency(child);
+        const node = visit(child, path, { posinset: index + 1, setsize });
+        awaiting += node.awaiting;
+        running += node.running;
+        descendants.count += 1 + node.descendants.count;
+        descendants.partial ||= node.descendants.partial;
+        return node;
+      });
+      // Listed urgency can annotate a branch but cannot admit children or complete a page.
+      for (const hint of urgencyByParent.get(parent) ?? []) {
+        if (!directIds.has(hint.thread_id)) { directIds.add(hint.thread_id); addUrgency(hint); }
+      }
       return { row, occurrence, query, children, depth: ancestry.length, expanded, busy: !!(page?.loading || page?.loadingMore),
         footer: expanded && (!page?.loaded || page.nextCursor !== undefined || !!page.error), page, position,
-        descendants: {
-          count: direct.length + children.reduce((sum, child) => sum + child.descendants.count, 0),
-          partial: !!row.has_children && !flat && (!page?.loaded || page.nextCursor !== undefined
-            || (expanded ? children.some(child => child.descendants.partial) : direct.some(child => child.has_children))),
-        }, awaiting, running };
+        descendants, awaiting, running };
     };
     // Band roots stay independent of folded or expansion-loaded occurrences.
     const base = flat || key === "pins" ? rows : rows.filter(({ parent_thread_id: parent }) =>
