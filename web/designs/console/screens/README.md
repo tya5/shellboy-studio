@@ -114,3 +114,10 @@ replacement is accepted. The viewport measures live and saved rows by key;
 unmeasured rows use the existing fallback height so measuring a growing row
 cannot shrink unrelated spacers. Real removal, navigation, and user scrolling
 still change the range normally.
+
+
+## Thread child paging (#259)
+
+All, Pins, and Archive each build a separate tree from that band's accepted parent-scoped `thread.list` pages. Sidebar expansion demand is derived from the same visible preorder rows used to render; closed bands and descendants hidden by a collapsed ancestor do not own reads. Handles reconcile by `(band, parent)` so unchanged visible branches retain their accepted prefix and leases. Core's `has_children` is scoped by each list's archive mode; it controls an uncounted fold until descendant count evidence arrives.
+
+A parent continuation appears after the last visible row in its branch as a `role=treeitem` at the direct-child level. It participates in SidebarTree's roving focus and arrow-key model; it is not a separate tabbable control beneath the tree.

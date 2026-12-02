@@ -14,7 +14,7 @@ References: Orca sidebar, shadcn/ui Sidebar, WAI-ARIA tree disclosure behavior.
 
 Styles: style.css in this directory
 
-When no child can be revealed inside the current group, the badge is a static summary with no disclosure button or Left/Right action.
+Core's scoped `has_children` fact controls availability, not currently loaded descendants. If true but no descendant count is known, render an uncounted disclosure and never show zero. A read error or empty accepted page does not turn the fold into a static count.
 
 
 Compact chips use the shared sizing tokens: 20px height, 10px status/meaning icons, 11px tabular numbers and symmetric 7px horizontal padding. Use the highest-priority represented state for the surface: waiting-for-you amber first, running blue next, otherwise neutral. References: Orca sidebar child count/urgency treatment; approved Studio sidebar mock v8, section 1a B1.
@@ -28,3 +28,6 @@ Icon-and-count pairs use [Icon alignment](../Icon/README.md).
 Use the shared Tooltip (#255) to explain the same descendant and subset counts
 as the accessible name. The caller formats the displayed counts in the app
 language and omits zero status subsets from the chip. [APG Tooltip](https://www.w3.org/WAI/ARIA/apg/patterns/tooltip/).
+
+
+The count may be omitted when Core reports `has_children` without count evidence. Keep the fold icon and localized accessible label; do not substitute a zero.

@@ -17,7 +17,7 @@ const statusOf = (s: ThreadSummary, pending: number): StatusKey | undefined =>
   pending > 0 ? "awaiting" : statusOfActivity(s.activity);
 
 /** Depth-first by parent, keeping the owner's order among siblings. A child whose parent isn't listed is a root. */
-export function threadTree(items: ThreadSummary[], pending: ReadonlyMap<string, number> = new Map(), acceptedChildren?: ReadonlyMap<string, readonly ThreadSummary[]>): ThreadRow[] {
+export function threadTree(items: ThreadSummary[], pending: ReadonlyMap<string, number> = new Map(), acceptedChildren?: ReadonlyMap<string, readonly ThreadSummary[]>, rootIds: ReadonlySet<string> = new Set()): ThreadRow[] {
   const listed = new Map(items.map(row => [row.thread_id, row]));
   const accepted = acceptedChildren ? [...acceptedChildren.values()].flat().filter(row => !listed.has(row.thread_id)) : [];
   const all = [...items, ...accepted];
@@ -27,7 +27,7 @@ export function threadTree(items: ThreadSummary[], pending: ReadonlyMap<string, 
   const roots: ThreadSummary[] = [];
   if (acceptedChildren) {
     for (const [parentId, rows] of acceptedChildren) children.set(parentId, [...rows]);
-    for (const s of items) if (s.parent_thread_id === undefined) roots.push(s);
+    for (const s of items) if (s.parent_thread_id === undefined || rootIds.has(s.thread_id)) roots.push(s);
   } else {
     for (const s of items) {
       if (s.parent_thread_id !== undefined && known.has(s.parent_thread_id)) {

@@ -99,8 +99,8 @@ describe("screen-owned thread-list focus", () => {
       expect(rig.model.ops.threadDelete).toHaveBeenCalledWith(threadIdOf(target!), marker);
       const deletedId = threadIdOf(target!);
       await resolveListWithout(rig, deletedId);
-      // Removing a sidebar parent promotes its formerly hidden child into the vacated slot.
-      const expected = screen === "sidebar" ? rowLinks(rig).find(link => threadIdOf(link) === "child") : next;
+      // A parented child remains hidden until its visible parent explicitly accepts it.
+      const expected = next?.isConnected ? next : rowLinks(rig).find(link => threadIdOf(link) !== deletedId);
       expect(expected).toBeDefined();
       expect(document.activeElement).toBe(expected);
     } finally { await unmount(rig); }

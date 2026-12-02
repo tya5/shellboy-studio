@@ -4,18 +4,21 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 export function SidebarTree({ name, children }: { name: string; children: ComponentChildren }) {
   const root = useRef<HTMLDivElement>(null);
   const current = useRef<string>();
-  const items = () => [...(root.current?.querySelectorAll<HTMLAnchorElement>('[role="treeitem"]') ?? [])];
-  const setStop = (nodes: HTMLAnchorElement[], target?: HTMLAnchorElement) => {
+  const items = () => [...(root.current?.querySelectorAll<HTMLElement>('[role="treeitem"]') ?? [])];
+  const setStop = (nodes: HTMLElement[], target?: HTMLElement) => {
     current.current = target?.id;
     for (const node of nodes) node.tabIndex = node === target ? 0 : -1;
   };
   useLayoutEffect(() => {
     const nodes = items();
-    setStop(nodes, nodes.find(node => node.id === current.current) ?? nodes.find(node => node.hasAttribute("aria-current")) ?? nodes[0]);
+    const remembered = nodes.find(node => node.id === current.current);
+    const currentRow = nodes.find(node => node.hasAttribute("aria-current"));
+    const focused = document.activeElement;
+    setStop(nodes, remembered ?? (focused instanceof HTMLElement && nodes.includes(focused) ? focused : undefined) ?? currentRow ?? nodes[0]);
   });
   return <div ref={root} role="tree" aria-label={name} onFocusIn={event => {
     const nodes = items();
-    const target = nodes.find(node => node === event.target);
+    const target = nodes.find(node => node === event.target || node.contains(event.target as Node));
     if (target) setStop(nodes, target);
   }} onKeyDown={event => {
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
@@ -24,7 +27,7 @@ export function SidebarTree({ name, children }: { name: string; children: Compon
     if (i < 0) return;
     const node = nodes[i]!;
     const level = Number(node.getAttribute("aria-level"));
-    let target: HTMLAnchorElement | undefined;
+    let target: HTMLElement | undefined;
     switch (event.key) {
       case "ArrowDown": target = nodes[i + 1]; break;
       case "ArrowUp": target = nodes[i - 1]; break;
