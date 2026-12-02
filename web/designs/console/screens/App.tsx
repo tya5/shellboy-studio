@@ -26,7 +26,7 @@ import { Notice } from "../system/components/Notice";
 import { StatusMark } from "../system/components/StatusMark";
 import { ThreadDeleteDialog, type ThreadDeleteTarget } from "../system/components/ThreadDeleteDialog";
 import { ThreadGroup } from "../system/components/ThreadGroup";
-import { ThreadItem } from "../system/components/ThreadItem";
+import { ThreadItem, threadItemDepthClass } from "../system/components/ThreadItem";
 import { ThreadTagEditor } from "../system/components/ThreadTagEditor";
 import { ThreadMovePicker } from "../system/components/ThreadMovePicker";
 import { ShellFooter, ShellToggle } from "../system/components/ShellToggle";
@@ -74,7 +74,7 @@ function SidebarOccurrenceNode({ node, renderRow, labels }: SidebarNodeProps) {
   const group = node.expanded ? <div role="group" aria-label={live.title} aria-busy={node.busy || undefined}>
     {node.children.map(child => <SidebarOccurrenceNode key={child.occurrence} node={child} renderRow={renderRow} labels={labels} />)}
     {node.footer || handoff.kind !== "idle" ? <Button key="continuation" id={`thread-tree-more-${encodeURIComponent(node.occurrence)}`} variant="ghost" role="treeitem"
-      buttonRef={opener} aria-level={node.depth + 2} aria-setsize={-1} aria-posinset={node.children.length + 1} tabIndex={-1}
+      class={`thread-tree-continuation ${threadItemDepthClass(node.depth + 1)}`} buttonRef={opener} aria-level={node.depth + 2} aria-setsize={-1} aria-posinset={node.children.length + 1} tabIndex={-1}
       aria-disabled={disabled || undefined} onBlur={revoke} onClick={() => {
         if (disabled || claim.peek().kind !== "idle") return;
         const token = document.activeElement === opener.current ? {} : undefined;
