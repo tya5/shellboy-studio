@@ -1,11 +1,17 @@
 import type { StatusKey } from "../../../../../ui-core/src";
 import { StatusMark } from "../StatusMark";
 import { ChildrenChip, type ChildrenChipProps } from "../ChildrenChip";
-import type { ComponentChildren } from "preact";
+import type { ComponentChildren, ComponentProps } from "preact";
+import { Button } from "../Button";
 import { ListRow } from "../ListRow";
 import type { MenuEntry } from "../Menu";
 
-export const threadItemDepthClass = (depth: number) => `thread-item-depth-${Math.min(depth, 3)}`;
+const threadItemDepthClass = (depth: number) => `thread-item-depth-${Math.min(depth, 3)}`;
+
+type ContinuationProps = Omit<Extract<ComponentProps<typeof Button>, { href?: never }>, "class" | "role" | "variant">;
+export function ThreadItemContinuation({ depth, ...props }: ContinuationProps & { depth: number }) {
+  return <Button {...props} variant="ghost" role="treeitem" class={`thread-tree-continuation ${threadItemDepthClass(depth)}`} />;
+}
 
 export function ThreadItem(props: { href: string; linkId?: string; title: string; status: StatusKey | undefined; statusLabel: string; depth: number; treePosition?: { setsize: number; posinset: number }; group?: ComponentChildren; current: boolean; pending: number; pendingExact?: boolean; childrenFold?: ChildrenChipProps; sidebar?: boolean; beforeLink?: ComponentChildren; unread?: boolean; age?: ComponentChildren; onSelect?: () => void; menu?: { label: string; entries: MenuEntry[] } }) {
   const depthClass = props.sidebar && props.depth > 0 ? ` ${threadItemDepthClass(props.depth)}` : "";
