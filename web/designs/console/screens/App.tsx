@@ -352,15 +352,11 @@ export function App({ context }: { context: DesignContext }) {
       <header class="brand"><BrandLogo /><span class="brand-label">{t("brand")}</span></header>
       {launcher.phase === "failed" || launcher.failure?.kind === "exited_before_ready"
         ? <StartupTroubleshooting key={launcher.phase} model={model} state={launcher} t={t} />
-        : <StartupProgress stage={model.data.startupStage.value} t={t} />}
-      {launcher.phase === "starting" ? <div class="startup-troubleshooting startup-quit">
-        <Button onClick={() => {
+        : <StartupProgress stage={model.data.startupStage.value} t={t} quitNotSent={deferredExit === "not-sent"} onQuit={() => {
           if (!model.data.link.launcherAction("exit")) { setDeferredExit("not-sent"); return; }
           setDeferredExit("detached");
           model.data.link.stop();
-        }}>{t("launcher.exit")}</Button>
-        {deferredExit === "not-sent" ? <Notice tone="bad">{t("launcher.exitNotSent")}</Notice> : null}
-      </div> : null}
+        }} />}
     </div>;
   }
 
