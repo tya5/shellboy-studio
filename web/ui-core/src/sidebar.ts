@@ -1,5 +1,6 @@
 import type { ThreadSummary } from "../../data/src";
 import { threadTree, type ThreadRow } from "./threads";
+import { statusOfActivity } from "./status";
 
 export const SIDEBAR_PIN_TAG = "pin";
 export interface SidebarRow extends ThreadRow { key: string; descendants: number; awaiting: number; running: number; reveal: boolean; }
@@ -7,13 +8,19 @@ export interface SidebarRow extends ThreadRow { key: string; descendants: number
 export interface SidebarGroup { key: "pins" | "all" | "archive"; rows: SidebarRow[]; count: number; }
 
 export type ChildPagesByBand = Readonly<Record<"pins" | "all" | "archive", ReadonlyMap<string, readonly ThreadSummary[]>>>;
+export const childQueryIdentity = (parent: string, archiveMode: "only" | "exclude"): string => JSON.stringify([archiveMode, parent]);
 
-function groupsFor(items: readonly ThreadSummary[], pinIds: readonly string[], selected?: string, flat = false, allItems: readonly ThreadSummary[] = items, band: "pins" | "all" | "archive" = "all", pages?: ChildPagesByBand): SidebarGroup[] {
-  const acceptedChildren = pages?.[band];
-  const tree = threadTree([...items, ...(acceptedChildren ? [...acceptedChildren.values()].flat() : [])], new Map(), acceptedChildren, band === "pins" ? new Set(pinIds) : undefined);
+function groupsFor(items: readonly ThreadSummary[], pinIds: readonly string[], selected?: string, flat = false, allItems: readonly ThreadSummary[] = items, band: "pins" | "all" | "archive" = "all", pages?: ChildPagesByBand, urgencyRows: readonly ThreadSummary[] = items): SidebarGroup[] {
+  const acceptedByQuery = pages?.[band];
+  const acceptedChildren = acceptedByQuery && new Map([...acceptedByQuery].map(([key, rows]) => {
+    const [archiveMode, parent] = JSON.parse(key) as ["only" | "exclude", string];
+    return [parent, rows] as const;
+  }));
+  const tree = threadTree([...items, ...(acceptedByQuery ? [...acceptedByQuery.values()].flat() : [])], new Map(), acceptedChildren, band === "pins" ? new Set(pinIds) : undefined);
   const byId = new Map(tree.map((row, index) => [row.summary.thread_id, index]));
   const ends: number[] = [];
   const totals = tree.map(() => ({ descendants: 0, awaiting: 0, running: 0 }));
+  const acceptedIds = new Set([...acceptedByQuery?.values() ?? []].flat().map(row => row.thread_id));
   const ancestors: number[] = [];
   // A preorder subtree is contiguous; close it once and roll its status totals up.
   const close = (end: number) => {
@@ -33,6 +40,14 @@ function groupsFor(items: readonly ThreadSummary[], pinIds: readonly string[], s
     ancestors.push(index);
   });
   while (ancestors.length) close(tree.length);
+  // Preserve owner-provided urgency summaries without admitting unaccepted rows into tree membership.
+  for (const row of urgencyRows) {
+    const parentIndex = row.parent_thread_id ? byId.get(row.parent_thread_id) : undefined;
+    if (parentIndex === undefined || acceptedIds.has(row.thread_id)) continue;
+    const status = row.awaiting_named_count ? "awaiting" : statusOfActivity(row.activity);
+    if (status === "awaiting") totals[parentIndex]!.awaiting++;
+    if (status === "running") totals[parentIndex]!.running++;
+  }
 
   const project = (band: SidebarGroup["key"], start: number, end: number, baseDepth: number): SidebarRow[] => {
     const rows: SidebarRow[] = [];
@@ -68,7 +83,8 @@ function groupsFor(items: readonly ThreadSummary[], pinIds: readonly string[], s
 export function sidebarGroups(items: readonly ThreadSummary[], pinIds: readonly string[], selected?: string, flat = false, allItems: readonly ThreadSummary[] = items, archivedItems: readonly ThreadSummary[] = [], archiveHasMore = false, pages?: ChildPagesByBand): SidebarGroup[] {
   // Archived Threads appear only in Archive; the owner supplies each band's order.
   const unarchived = (rows: readonly ThreadSummary[]) => rows.filter(item => !item.archived_at);
-  const pinned = groupsFor(items, pinIds, selected, flat, [], "pins", pages).find(group => group.key === "pins");
+  const pinUrgency = [...allItems, ...archivedItems];
+  const pinned = groupsFor(items, pinIds, selected, flat, [], "pins", pages, pinUrgency).find(group => group.key === "pins");
   // Build the All tree from its own membership so hidden pin-only parents cannot affect depth or totals.
   const all = groupsFor(unarchived(allItems), [], selected, flat, unarchived(allItems), "all", pages).find(group => group.key === "all")!;
   // Archive is built the same way: archived children under their archived parent; an archived child of a listed parent is a root.
