@@ -228,15 +228,16 @@ export function App({ context }: { context: DesignContext }) {
   const pinned = model.data.pinnedThreads.value;
   const pinnedIds = model.data.pinnedThreadIds.value;
   const archive = model.data.archivedList.value;
-  const archived = archive.items;
+  const listed = list.acceptedRows;
+  const archived = archive.acceptedRows;
   const sidebarVisible = !responsiveReady ? false : narrow ? drawer : !context.prefs.value.navCollapsed;
   const closedBands = context.prefs.value.sidebarClosedBands ?? DEFAULT_CLOSED_SIDEBAR_BANDS;
   const openParents = context.prefs.value.sidebarOpenParents;
   const childPages = model.data.childLists.value;
   const { groups, demand: childDemand, revealBands, revealParents } = useMemo(() => sidebarTree({ owner: model.data, pins: pinned, pinIds: pinnedIds,
-    listed: list.items, archived, flat, selected: sidebarSelected, visible: sidebarVisible, closed: closedBands, open: openParents ?? [],
+    listed: listed ?? [], archived: archived ?? [], flat, selected: sidebarSelected, visible: sidebarVisible, closed: closedBands, open: openParents ?? [],
     allMore: list.nextCursor !== undefined, archiveMore: archive.nextCursor !== undefined }),
-    [model.data, pinned, pinnedIds, list, archive, flat, sidebarSelected, sidebarVisible, closedBands, openParents, childPages]);
+    [model.data, pinned, pinnedIds, listed, list.nextCursor, archived, archive.nextCursor, flat, sidebarSelected, sidebarVisible, closedBands, openParents, childPages]);
   const childHandles = useRef<{ owner: typeof model.data; handles: Map<string, ParentChildrenHandle> }>({ owner: model.data, handles: new Map() });
   useLayoutEffect(() => {
     const current = childHandles.current;
@@ -404,22 +405,23 @@ export function App({ context }: { context: DesignContext }) {
                 const roots = group.roots;
                 const renderRow = (node: SidebarOccurrence, descendants: ComponentChildren) => {
                   const { position, occurrence } = node;
-                  const row = model.data.threadRows.value.get(node.row.thread_id) ?? node.row;
-                  const status = (row.awaiting_named_count ?? 0) > 0 ? "awaiting" : statusOfActivity(row.activity);
+                  const { row } = node;
                   const id = row.thread_id;
-                  const unread = model.sidebarUnread(row);
+                  const live = model.data.threadRows.value.get(id) ?? row;
+                  const status = (live.awaiting_named_count ?? 0) > 0 ? "awaiting" : statusOfActivity(live.activity);
+                  const unread = model.sidebarUnread(live);
                   const number = (value: number) => formatNumber(value, model.lang.value);
                   const counts = node.descendants.count || node.awaiting || node.running ? { ...(node.descendants.count ? { n: `${number(node.descendants.count)}${node.descendants.partial ? "+" : ""}` } : {}), awaiting: number(node.awaiting), running: number(node.running) } : undefined;
                   return <ThreadItem key={occurrence} sidebar treePosition={position} group={descendants} unread={unread} beforeLink={threadSelection.checkbox(id, row.title, row.archived_at !== undefined)} linkId={sidebarLinkId(occurrence)}
                     href={formatRoute({ view: "conversation", threadId: id })} title={row.title}
                     status={status} statusLabel={status ? statusLabel(t, status) : ""}
-                    depth={node.depth} current={id === sidebarSelected} pending={row.awaiting_named_count ?? 0} pendingExact={row.awaiting_named_count_exact === true} age={clockAge(sidebarClock, row.updated_at)}
+                    depth={node.depth} current={id === sidebarSelected} pending={live.awaiting_named_count ?? 0} pendingExact={live.awaiting_named_count_exact === true} age={clockAge(sidebarClock, live.updated_at)}
                     childrenFold={!flat && node.row.has_children ? { count: counts?.n, awaiting: counts && node.awaiting ? counts.awaiting : undefined, running: counts && node.running ? counts.running : undefined, open: node.expanded,
                       label: node.descendants.count ? t("sidebar.children", counts!) : t("sidebar.childrenAvailable"),
                       awaitingLabel: t("sidebar.needsYou"), runningLabel: statusLabel(t, "running"),
                       onToggle: value => setFold("sidebarOpenParents", occurrence, value) } : undefined}
                     onSelect={() => setDrawer(false)}
-                    menu={{ label: t("thread.rowMenu"), entries: [{ key: "read-state", icon: unread ? "thread.markRead" : "thread.markUnread", label: t(unread ? "sidebar.markRead" : "sidebar.markUnread"), disabled: !row.last_end_message?.node_id, onSelect: () => model.markSidebarUnread(id, !unread) }, ...threadMenuEntries(model, row,
+                    menu={{ label: t("thread.rowMenu"), entries: [{ key: "read-state", icon: unread ? "thread.markRead" : "thread.markUnread", label: t(unread ? "sidebar.markRead" : "sidebar.markUnread"), disabled: !live.last_end_message?.node_id, onSelect: () => model.markSidebarUnread(live, !unread) }, ...threadMenuEntries(model, row,
                       target => setDeleteThread({ threadId: target.thread_id, rowKey: occurrence }), { ...(canTag ? { onEditTags: () => editThreadTags(id) } : {}), ...(model.data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: () => { model.threadActions.pickParent(id, row.title, row.parent_thread_id); setDrawer(false); } } : {}) })] }} />;
                 };
                 return <ThreadGroup key={group.key} label={label} count={count || (!pages.loaded && pages.loading ? <LoadingCount /> : "")} countLoading={!pages.loaded && pages.loading} fold={fold}>
@@ -434,7 +436,7 @@ export function App({ context }: { context: DesignContext }) {
               })}
             </div>
             {!list.loaded && list.loading ? <LoadingRows label={t("common.loading")} rows={2} /> : null}
-            {list.loaded && list.items.length === 0 && !list.nextCursor ? <div class="side-note">{query || activeFilters.length ? t("threads.noMatch") : t("threads.empty")}</div> : null}
+            {list.loaded && !listed?.length && !list.nextCursor ? <div class="side-note">{query || activeFilters.length ? t("threads.noMatch") : t("threads.empty")}</div> : null}
           </div>
           </div>
           <ShellFooter side="left"><ShellToggle panel={false} expanded={!context.prefs.value.navCollapsed} label={context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} title={`${context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} (Cmd/Ctrl+B)`} onClick={() => context.setPrefs({ navCollapsed: !context.prefs.value.navCollapsed })} /></ShellFooter>
@@ -457,7 +459,7 @@ export function App({ context }: { context: DesignContext }) {
             {tagEditorId ? <ThreadTagEditor model={model} threadId={tagEditorId} /> : null}
             {model.threadActions.move.value.kind !== "idle" ? <ThreadMovePicker model={model} /> : null}
           </div>
-          {threadSelection.dialog(id => model.data.threadRows.value.get(id)?.title ?? [...list.items, ...archived, ...pinned].find(row => row.thread_id === id)?.title)}
+          {threadSelection.dialog(id => model.data.threadRows.value.get(id)?.title ?? [...(listed ?? []), ...(archived ?? []), ...pinned].find(row => row.thread_id === id)?.title)}
           {deleteThread ? <ThreadDeleteDialog key={deleteThread.threadId} model={model} target={deleteThread} getReturnFocusTarget={id => resolveSidebarLink(sidebarLinkId(deleteThread.rowKey), id)} onClose={() => setDeleteThread(undefined)} /> : null}
           <section class="view" aria-label={title}>
             <AppsHost context={context} />

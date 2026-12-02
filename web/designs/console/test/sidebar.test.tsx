@@ -1191,3 +1191,81 @@ it("holds band totals through folds, and marks a nested partial subtree", async 
     expect([count("All"), count("Archived")]).toEqual(["Threads: 53", "Threads: 2"]);
   } finally { await act(async () => { render(null, host); }); host.remove(); f.model.dispose(); f.data.stop(); }
 });
+
+it("does not promote a listed grandchild whose same-scope parent is off-page", async () => {
+  const f = await fixtureModel({ route: "conversation", threadId: "grandparent", configure(db) {
+    db.threads = { grandparent: summary("grandparent"), grandchild: summary("grandchild", { parent_thread_id: "off-page" }) };
+    for (let i = 0; i < 48; i++) db.threads[`filler-${i}`] = summary(`filler-${i}`);
+    db.threads["off-page"] = summary("off-page", { parent_thread_id: "grandparent" });
+    db.details.grandparent = details("grandparent");
+  } });
+  const host = document.createElement("div"); document.body.append(host);
+  const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
+  const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false,
+    setPrefs(change) { prefs.value = { ...prefs.peek(), ...change }; } };
+  const link = (id: string) => host.querySelector(`section[aria-label="All"] a[href="#/conversation/${id}"]`);
+  const fold = async (id: string, key: string) => {
+    await act(async () => { press(treeItem(link(id))!, key); });
+    await act(async () => { await settle(f.t, f.db); });
+  };
+  const scopedReads = () => f.t.calls("thread.list").map(call => call.args as { parent?: string }).filter(args => args.parent !== undefined);
+  try {
+    await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
+    const listed = f.data.threadList.peek().acceptedRows!.map(row => row.thread_id);
+    expect(listed).toContain("grandchild");
+    expect(listed).not.toContain("off-page");
+    const parent = treeItem(link("grandparent"))!;
+    expect(link("grandchild")).toBeNull();
+    expect(scopedReads()).toEqual([]);
+    await fold("grandparent", "ArrowRight");
+    expect(treeItem(link("off-page"))?.getAttribute("aria-level")).toBe("2");
+    expect(link("grandchild")).toBeNull();
+    await fold("grandparent", "ArrowLeft");
+    expect(treeItem(link("grandparent"))).toBe(parent);
+    expect(link("off-page")).toBeNull();
+    expect(link("grandchild")).toBeNull();
+    await fold("grandparent", "ArrowRight");
+    const beforeChild = scopedReads().length;
+    expect(scopedReads().every(args => args.parent === "grandparent")).toBe(true);
+    await fold("off-page", "ArrowRight");
+    const branch = treeItem(link("off-page"))?.querySelector(':scope > [role="group"]');
+    expect(branch?.contains(treeItem(link("grandchild"))!)).toBe(true);
+    expect(treeItem(link("grandchild"))?.getAttribute("aria-level")).toBe("3");
+    expect(scopedReads().slice(beforeChild)).toEqual([{ parent: "off-page", archived: "exclude", limit: 50 }]);
+    await fold("grandparent", "ArrowLeft");
+    expect(link("grandchild")).toBeNull();
+  } finally { await act(async () => { render(null, host); }); host.remove(); f.model.dispose(); f.data.stop(); }
+});
+
+it("uses the accepted occurrence for Archive after a contradictory exact refresh", async () => {
+  const f = await fixtureModel({ route: "conversation", threadId: "target", configure(db) {
+    db.threads = { target: summary("target") };
+    db.details.target = details("target");
+  } });
+  const host = document.createElement("div"); document.body.append(host);
+  const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
+  const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false, setPrefs() {} };
+  const link = () => host.querySelector('section[aria-label="All"] a[href="#/conversation/target"]');
+  try {
+    await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
+    const acceptedLink = link();
+    expect(acceptedLink).not.toBeNull();
+    const readOffset = f.t.calls("thread.list").length;
+    f.db.threads.target = summary("target", { archived_at: "2026-12-02T00:00:00Z", parent_thread_id: "other", activity: "running" });
+    await act(async () => { f.t.push({ t: "changed", list: false, config_changed: false, thread_ids: ["target"] }); await settle(f.t, f.db); });
+    expect(f.t.calls("thread.list").slice(readOffset).map(call => call.args)).toEqual([{ thread_ids: ["target"] }]);
+    expect(f.data.threadRows.peek().get("target")).toMatchObject({ archived_at: "2026-12-02T00:00:00Z", parent_thread_id: "other" });
+    expect(f.data.threadList.peek().acceptedRows?.find(row => row.thread_id === "target")?.archived_at).toBeUndefined();
+    expect(link()).toBe(acceptedLink);
+    expect(link()?.querySelector('[data-status="running"]')).not.toBeNull();
+    const trigger = link()!.closest("[data-thread-row]")!.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')!;
+    await act(async () => { trigger.click(); });
+    const options = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+    expect(options.some(item => item.textContent === f.model.t.value("org.unarchive"))).toBe(false);
+    const archive = options.find(item => item.textContent === f.model.t.value("action.archive"))!;
+    expect(archive).toBeDefined();
+    await act(async () => { archive.click(); await settle(f.t, f.db); });
+    expect(f.t.calls("thread.archive").map(call => call.args)).toEqual([{ thread_ids: ["target"] }]);
+    expect(f.t.calls("thread.unarchive")).toEqual([]);
+  } finally { await act(async () => { render(null, host); }); host.remove(); f.model.dispose(); f.data.stop(); }
+});
