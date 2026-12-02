@@ -1,0 +1,4 @@
+.thread-tree-more{display:flex;align-items:center;justify-content:flex-start;width:100%;text-align:left}
+.thread-tree-more[data-depth="1"]{padding-inline-start:calc(var(--space-8) + var(--space-16))}
+.thread-tree-more[data-depth="2"]{padding-inline-start:calc(var(--space-8) + var(--space-16) + var(--space-16))}
+.thread-tree-more[data-depth="3"]{padding-inline-start:calc(var(--space-8) + var(--space-16) + var(--space-16) + var(--space-16))}

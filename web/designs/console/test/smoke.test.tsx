@@ -103,11 +103,11 @@ it("moves a Thread from the conversation menu on an owner event and shows a cycl
     const foldParent = (key: "ArrowLeft" | "ArrowRight") => act(() => {
       link("parent")!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
     });
-    foldParent("ArrowRight");
+    await act(async () => { foldParent("ArrowRight"); await settle(t, db); });
     expect(link("lead")).not.toBeNull();
     foldParent("ArrowLeft");
     expect(link("lead")).toBeNull();
-    foldParent("ArrowRight");
+    await act(async () => { foldParent("ArrowRight"); await settle(t, db); });
     expect(link("lead")).not.toBeNull();
     button("Close", alerts());
 

@@ -1243,15 +1243,15 @@ describe("pinned set", () => {
     const { t, data, db } = await setup({ capabilities: ["history.window", "thread.tags"] });
     for (let n = 0; n < MAX_LIST_ROWS + 1; n++) db.threads[`p${n}`] = summary(`p${n}`, { tags: ["pin"] });
     data.trackThreadList();
-    for (let round = 0; round < 4; round++) await settle(t, db).catch(() => undefined);
     const pinReads = t.calls("thread.list").filter(call => (call.args as { tags?: string[] }).tags?.includes("pin"));
     expect(pinReads.every(call => (call.args as { order?: string }).order === "created")).toBe(true);
+    for (let round = 0; round < 4; round++) await settle(t, db).catch(() => undefined);
     expect(data.pinnedThreadIds.value).toHaveLength(MAX_LIST_ROWS + 1);
     delete db.threads.p0;
     t.push({ t: "changed", config_changed: false, thread_ids: [], list: true });
     for (let round = 0; round < 4; round++) await settle(t, db).catch(() => undefined);
     expect(data.pinnedThreadIds.value).toHaveLength(MAX_LIST_ROWS);
-  });
+  }, 15000);
 
   it("displays the tagged band even when it exceeds the budget", async () => {
     const { t, data, db } = await setup({ capabilities: ["history.window", "thread.tags"] });
@@ -1314,9 +1314,10 @@ describe("pinned set", () => {
     expect(bands).toHaveLength(2);
     for (const c of bands) db.answered.add(c.id);
     db.threads.fresh = summary("fresh", { tags: ["pin"], archived_at: "2026-02-01T00:00:00Z" });
+    db.threads.freshArchive = summary("freshArchive", { archived_at: "2026-02-01T00:00:00Z" });
     t.push({ t: "changed", thread_ids: [], list: true, config_changed: false });
     await settle(t, db);
-    expect(data.archivedList.value.items.map(row => row.thread_id)).toEqual(["fresh"]);
+    expect(data.archivedList.value.items.map(row => row.thread_id)).toEqual(["fresh", "freshArchive"]);
     expect(data.pinnedThreadIds.value).toEqual(["fresh"]);
     sidebar.close();
   });

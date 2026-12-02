@@ -26,9 +26,15 @@ Dimensions are 1440x900 desktop and 390x844 phone, DPR 1. Each pair is captured 
 | Pins + Archive expanded, independent pages |  ![main bands desktop light](shots/bands-main-desktop-light.png) -> ![current bands desktop light](shots/bands-current-desktop-light.png)  |  ![main bands desktop dark](shots/bands-main-desktop-dark.png) -> ![current bands desktop dark](shots/bands-current-desktop-dark.png)  |  ![main bands phone light](shots/bands-main-phone-light.png) -> ![current bands phone light](shots/bands-current-phone-light.png)  |  ![main bands phone dark](shots/bands-main-phone-dark.png) -> ![current bands phone dark](shots/bands-current-phone-dark.png)
 | Leaf (Weekly notes, without disclosure) | ![main leaf desktop light](shots/leaf-main-desktop-light.png) -> ![current leaf desktop light](shots/leaf-current-desktop-light.png) | ![main leaf desktop dark](shots/leaf-main-desktop-dark.png) -> ![current leaf desktop dark](shots/leaf-current-desktop-dark.png) | ![main leaf phone light](shots/leaf-main-phone-light.png) -> ![current leaf phone light](shots/leaf-current-phone-light.png) | ![main leaf phone dark](shots/leaf-main-phone-dark.png) -> ![current leaf phone dark](shots/leaf-current-phone-dark.png) |
 
+## Intended differences (needs user approval)
+
+- The All header count changes from `Threads: 63` to `Threads: 50+` in the same fixture. The header count is exact only while the whole list fits the bounded pager; otherwise it is a lower bound, as elsewhere in the product. See [before](shots/count-main.png) and [after](shots/count-current.png).
+- A collapsed parent with unloaded children shows the existing `ChildrenChip` disclosure but no numeric count (Core supplies `has_children`, not a count). Today's number appears only for loaded children. See [before](shots/child-main.png) and [after](shots/child-current.png).
+- Loading and Show more are child-level rows inside the parent group. While a child page has a continuation, the chip count is a lower bound (`3+`); it becomes plain `6` once the last page is loaded.
+
 ## Unintended differences
 
-The All count chips differ (`Threads: 63` on main and `Threads: 50+` on current): this fixture reaches current's 50-row retained-count cap while old main reports the complete total. This is outside the requested visual delta, remains unintended, and is visible in every paired state. Other differences are confined to the sidebar/drawer bounds; the app header, conversation surface, group headings, row styling and spacing do not change. The user should evaluate the child-state mock with this known count discrepancy in mind.
+None observed after the production fix. App chrome, band headings, row components and spacing remain unchanged. The earlier captures with six rows came from `settle` consuming all child pages; those captures are superseded and are not evidence for the first-page/continuation states.
 
 ## Original (needs user approval)
 

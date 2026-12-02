@@ -2,11 +2,12 @@ import "@preact/signals";
 import { render } from "preact";
 import { signal } from "@preact/signals-core";
 import { fixtureModel } from "../ui-core/test/fixture";
-import { details, settle, summary } from "../data/test/harness";
+import { details, flush, settle, summary } from "../data/test/harness";
 import type { DesignContext } from "../ui-core/src";
 import { loadPrefs } from "../ui-core/src/prefs";
 import { DESIGNS } from "../designs/registry";
 import { App } from "../designs/console/screens/App";
+import { sidebarGroups } from "../designs/console/../../ui-core/src/sidebar";
 import { ThreadItem } from "../designs/console/system/components/ThreadItem";
 import "../designs/console/system/tokens/console.css";
 import "../designs/console/system/tokens/light.css";
@@ -49,13 +50,20 @@ const dbData = (db: import("../data/test/harness").FakeOwnerDb) => {
   }
 };
 const f = await fixtureModel({ route: "conversation", threadId: "all-parent", capabilities: ["history.window", "thread.tags"], settle: false, configure: dbData });
-const prior = f.t.onCall;
-f.t.onCall = call => {
-  prior?.(call);
-  if (call.command !== "thread.list" || typeof call.args !== "object" || !call.args) return;
-  const args = call.args as { parent?: string; thread_ids?: string[]; limit?: number };
-  if (args.parent !== undefined) args.limit = 3;
-};
+async function answerOneParentPage(parentId: string) {
+  let call = f.t.calls("thread.list").find(frame => !f.db.answered.has(frame.id) && (frame.args as { parent?: string }).parent === parentId);
+  for (let i = 0; !call && i < 100; i++) {
+    await new Promise(resolve => requestAnimationFrame(() => resolve(undefined)));
+    call = f.t.calls("thread.list").find(frame => !f.db.answered.has(frame.id) && (frame.args as { parent?: string }).parent === parentId);
+  }
+  if (!call) throw new Error(`No pending parent page for ${parentId}`);
+  (call.args as { limit?: number }).limit = 3;
+  f.db.answered.add(call.id);
+  const response = f.db.answer(call);
+  if (!response.ok) f.t.ownerError(call.id, response.code, response.message ?? response.code, response.details);
+  else f.t.ok(call.id, response.result);
+  await flush();
+}
 const store = { read: () => null, write: (_value: string) => {} };
 const prefs = signal(loadPrefs(store, DESIGNS));
 const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false, setPrefs(change) { prefs.value = { ...prefs.peek(), ...change }; } };
@@ -68,14 +76,14 @@ const parentButton = (band: string, id: string) => {
 };
 const expand = async (band: string, id: string, answerReads: boolean) => {
   parentButton(band, id)?.click();
-  if (answerReads) await settle(f.t, f.db);
+  if (answerReads) await answerOneParentPage(id);
 };
 if (["loading", "more", "after"].includes(state)) {
   await expand("All", "all-parent", !isMain && state !== "loading");
   if (state === "after") {
     const more = [...document.querySelectorAll<HTMLButtonElement>(".thread-tree-more")].find(button => button.closest("[role=tree]")?.getAttribute("aria-label")?.startsWith("All"));
     more?.click();
-    await settle(f.t, f.db);
+    await answerOneParentPage("all-parent");
   }
 } else if (state === "bands") {
   await expand("Pinned", "pin-parent", !isMain);
@@ -89,11 +97,12 @@ if (!isMain && state === "loading") {
   render(<ThreadItem href="#/conversation/loading" title="Loading…" status={undefined} statusLabel="" depth={1} treePosition={{ posinset: 1, setsize: -1 }} current={false} pending={0} sidebar />, slot);
   slot.querySelector<HTMLElement>("[role=treeitem]")?.setAttribute("tabindex", "-1");
 }
+(window as Window & { __previewData?: unknown }).__previewData = { calls: f.t.calls("thread.list").map(call => call.args), childPages: [...f.model.data.childLists.value.entries()], rows: [...f.model.data.threadRows.value.entries()].filter(([id]) => id.includes("all-parent-child")).map(([id,row]) => [id,row.parent_thread_id,row.has_children]), list:f.model.data.threadList.value.items.slice(0,5).map(r=>r.thread_id), openParents:prefs.value.sidebarOpenParents, projected:sidebarGroups([...f.model.data.threadList.value.items], f.model.data.pinnedThreadIds.value, undefined, false, f.model.data.threadList.value.items, f.model.data.archivedList.value.items, false, { pins:new Map(), archive:new Map(), all:new Map([["all-parent", [...f.model.data.childLists.value.values()][0]?.items.flatMap(id=>{const r=f.model.data.threadRows.value.get(id);return r?[r]:[]})??[]]]) }).find(g=>g.key==="all")?.rows.slice(0,8).map(r=>[r.summary.thread_id,r.depth]) };
 const ready = () => {
   const trees = [...document.querySelectorAll<HTMLElement>("[role=tree]")];
-  if (state === "loading") return isMain ? !!document.querySelector('[href="#/conversation/all-parent-child-0"]') : f.t.calls("thread.list").some(call => (call.args as { parent?: string }).parent === "all-parent") && !!parentButton("All", "all-parent")?.getAttribute("aria-expanded");
-  if (state === "more") return isMain ? !!document.querySelector('[href="#/conversation/all-parent-child-0"]') : trees.some(tree => tree.querySelector(".thread-tree-more"));
-  if (state === "after") return isMain ? !!document.querySelector('[href="#/conversation/all-parent-child-0"]') : trees.some(tree => tree.querySelectorAll('[role="treeitem"][aria-level="2"]').length > 3);
+  if (state === "loading") return isMain ? true : f.t.calls("thread.list").some(call => (call.args as { parent?: string }).parent === "all-parent") && parentButton("All", "all-parent")?.getAttribute("aria-expanded") === "true" && !!document.querySelector('[href="#/conversation/loading"]');
+  if (state === "more") return isMain ? true : trees.some(tree => tree.querySelector(".thread-tree-more"));
+  if (state === "after") return isMain ? true : trees.some(tree => tree.querySelectorAll('[role="treeitem"][aria-level="2"]').length > 3);
   if (state === "bands") return isMain ? true : trees.some(tree => tree.querySelector(".thread-tree-more"));
   if (state === "leaf") return !!document.querySelector('[href="#/conversation/top-filler-0"]');
   return isMain ? true : !!parentButton("All", "all-parent")?.getAttribute("aria-expanded");
@@ -101,4 +110,5 @@ const ready = () => {
 for (let i = 0; i < 1000 && !ready(); i++) await new Promise(resolve => requestAnimationFrame(() => resolve(undefined)));
 if (!ready()) throw new Error(`Preview state did not render: ${state}`);
 (document.documentElement as HTMLElement).dataset.previewReady = state;
+(document.documentElement as HTMLElement).dataset.previewVersion = isMain ? "main" : "current";
 (window as Window & { __previewData?: unknown }).__previewData = { calls: f.t.calls("thread.list").map(call => call.args) };

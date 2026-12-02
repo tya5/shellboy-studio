@@ -188,9 +188,9 @@ export class FakeOwnerDb {
         // Like the owner: archived Threads are excluded unless asked for (by-ID reads above include them).
         const archived = f.archived ?? "exclude";
         const isInScope = (row: ReturnType<typeof summary>) => archived === "include" || (archived === "only") === isArchived(row);
-        const scoped = Object.values(this.threads).filter(isInScope).map(row => ({ ...row, has_children: Object.values(this.threads).some(child => child.parent_thread_id === row.thread_id && isInScope(child)) }));
+        const scoped = Object.values(this.threads).filter(row => isInScope(row) && (c.args as { parent?: string }).parent === undefined).map(row => ({ ...row, has_children: Object.values(this.threads).some(child => child.parent_thread_id === row.thread_id && isInScope(child)) }));
         if (f.state !== undefined) return this.page(scoped.filter(row => row.state === f.state), f.limit, f.cursor);
-        if (f.tags === undefined && f.cwd === undefined) return { ok: true, result: { items: scoped } };
+        if (f.tags === undefined && f.cwd === undefined) return this.page(scoped, f.limit, f.cursor);
         // Like the owner: every tag must match (AND), the cwd is exact, a cursor continues one filter.
         const matching = scoped.filter((t) => (f.tags ?? []).every((tag) => tagsOf(t).includes(tag)) && (f.cwd === undefined || t.cwd === f.cwd));
         return this.page(matching, f.limit, f.cursor);
