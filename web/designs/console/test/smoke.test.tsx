@@ -2704,3 +2704,44 @@ it("only offers team sign-out in the application panel while auth mode confirms 
   await act(async () => { await showAuthMode(); });
   expect(action()).toBeUndefined();
 });
+
+it("shows desktop startup progress until connected and reserves troubleshooting for launcher failure", async () => {
+  const { model, data, t, db } = await fixtureModel({ route: "inbox" });
+  const launcher = { instance_id: null, ready_at_ms: null, automatic_restart_available: false, restarted_after: null, failure: null };
+  const desktop = { t: "hello", bridge_version: "0.8.0", desktop: true, core_management: true } as const;
+  try {
+    t.push({ ...desktop, owner: { state: "unreachable" } });
+    t.push({ t: "launcher_state", state: { ...launcher, phase: "starting" } });
+    const el = draw(model);
+    const progress = el.querySelector('.startup-progress [role="status"]');
+    expect(el.querySelector(".brand")).not.toBeNull();
+    expect(progress?.textContent).toContain("Studio will continue automatically");
+    expect(progress?.querySelector("[data-running-arc]")).not.toBeNull();
+    expect(el.querySelector(".startup-progress button, .startup-troubleshooting")).toBeNull();
+    for (const [stage, wording] of [
+      ["database_migration", "Migrating the database"],
+      ["database_validate", "Checking the database"],
+      ["database_quick_check", "Checking the database because the last shutdown did not finish."],
+      ["interrupted_work", "Checking for work interrupted by the last shutdown."],
+    ] as const) {
+      await act(async () => t.push({ t: "startup_stage", stage }));
+      expect(el.querySelector('.startup-progress [role="status"]')).toBe(progress);
+      expect(progress?.textContent).toBe(wording);
+      expect(el.querySelector(".startup-troubleshooting")).toBeNull();
+    }
+    await act(async () => { t.push({ ...desktop, owner: connected }); await settle(t, db); });
+    expect(el.querySelector(".startup-progress, .startup-troubleshooting")).toBeNull();
+    expect(el.querySelector(".shell")).not.toBeNull();
+    await act(async () => {
+      t.push({ ...desktop, owner: { state: "unreachable" } });
+      t.push({ t: "launcher_state", state: { ...launcher, phase: "exited" } });
+    });
+    expect(el.querySelector(".startup-troubleshooting")).toBeNull();
+    for (const [phase, kind] of [["failed", "owner_failure"], ["exited", "exited_before_ready"]] as const) {
+      await act(async () => t.push({ t: "launcher_state", state: { ...launcher, phase, failure: { kind, message: "Fixture exit" } } }));
+      expect(el.querySelector(".startup-progress")).toBeNull();
+      expect(el.querySelector(".startup-troubleshooting")?.textContent).toContain("Fixture exit");
+      expect(el.querySelector(".startup-troubleshooting button")?.textContent).toContain(model.t.value("desktop.failure.retry"));
+    }
+  } finally { model.dispose(); data.stop(); }
+});
