@@ -236,16 +236,9 @@ class ThreadEntry {
 
 /** Negative body exclusivity needs complete attribution across the bounded observed Thread scope. */
 
-/** Keeps the first seen of each Thread, in order, within the bound. */
-function mergeRows(first: readonly ThreadSummary[], then: readonly ThreadSummary[]): ThreadSummary[] {
-  const seen = new Set<string>();
-  const out: ThreadSummary[] = [];
-  for (const row of [...first, ...then]) {
-    if (seen.has(row.thread_id)) continue;
-    seen.add(row.thread_id);
-    out.push(row);
-  }
-  return out;
+/** Accumulate each page without rewalking the accepted prefix. */
+function collectRows(accepted: Map<string, ThreadSummary>, page: readonly ThreadSummary[]): void {
+  for (const row of page) if (!accepted.has(row.thread_id)) accepted.set(row.thread_id, row);
 }
 
 
@@ -488,19 +481,12 @@ export class ShellboyData {
       const next = new Map(this.threadRowsSig.peek());
       next.delete(id);
       this.threadRowsSig.value = next;
-      for (const pages of [this.listPages, this.archivePages, ...this.childPages.values()]) {
+      // Pins and children are displayed from leased query cuts, not this summary cache.
+      for (const pages of [this.listPages, this.archivePages]) {
         const current = pages.state.peek();
         if (current.items.includes(id)) {
           pages.state.value = { ...current, items: current.items.filter(item => item !== id), acceptedRows: current.acceptedRows?.filter(row => row.thread_id !== id), stale: true };
-          if (pages.parentId) this.publishChildLists();
         }
-      }
-      const pinned = this.pinnedThreadIdsSig.peek();
-      if (pinned.includes(id)) {
-        this.pinnedThreadIdsSig.value = pinned.filter(item => item !== id);
-        const accepted = new Map(this.pinnedAcceptedRowsSig.peek());
-        accepted.delete(id);
-        this.pinnedAcceptedRowsSig.value = accepted;
       }
     }, true);
     this.link = new Link(options.transport);
@@ -1421,7 +1407,8 @@ export class ShellboyData {
     const off = cancel.add(() => lease.close());
     const args = listArgs({ ...filter, archived: "include", tags: [...(filter.tags ?? []), "pin"] });
     const generation = this.listFactGeneration;
-    let rows: ThreadSummary[] = [], cursor: string | undefined;
+    const accepted = new Map<string, ThreadSummary>();
+    let cursor: string | undefined;
     const seen = new Set<string>();
     try {
       do {
@@ -1435,17 +1422,17 @@ export class ShellboyData {
           this.pinnedErrorSig.value = { kind: "owner", code: "invalid_cursor", message: "Thread continuation did not advance" };
           return;
         }
-        rows = mergeRows(rows, out.value.items);
+        collectRows(accepted, out.value.items);
       } while (cursor !== undefined);
       batch(() => {
         const prior = this.pinnedDisplay;
         this.pinnedDisplay = lease;
-        const ids = rows.map(row => row.thread_id);
+        const ids = [...accepted.keys()];
         if (!sameIds(ids, this.pinnedThreadIdsSig.peek())) this.pinnedThreadIdsSig.value = ids;
-        this.pinnedAcceptedRowsSig.value = new Map(rows.map(row => [row.thread_id, row]));
+        this.pinnedAcceptedRowsSig.value = accepted;
         this.pinnedErrorSig.value = undefined;
         this.pinRows();
-        this.admitRows(rows, generation);
+        this.admitRows([...accepted.values()], generation);
         prior?.close();
       });
     } finally { off(); if (this.pinnedDisplay !== lease) lease.close(); }
@@ -1468,7 +1455,8 @@ export class ShellboyData {
     const current = () => this.listRefs > 0 && (!target.parentId || this.childPages.get(target.key!) === target) && target.cancel === cancel && sameListFilter(filter, applied()) && epoch === this.readQualificationEpoch && !cancel.cancelled;
     target.state.value = { ...previous, loading: !append, loadingMore: !!append };
     if (target.parentId) this.publishChildLists();
-    let items: ThreadSummary[] = [], cursor = append, depth = 0;
+    const freshRows = new Map<string, ThreadSummary>();
+    let cursor = append, depth = 0;
     const seen = new Set<string>();
     try {
       for (; depth < limit; depth++) {
@@ -1498,7 +1486,7 @@ export class ShellboyData {
           if (target.parentId) this.publishChildLists();
           return;
         }
-        items = mergeRows(items, out.value.items);
+        collectRows(freshRows, out.value.items);
         if (cursor === undefined) { depth++; break; }
       }
       batch(() => {
@@ -1507,14 +1495,17 @@ export class ShellboyData {
         pages.length = 0;
         target.moreFor = undefined;
         if (!shape) target.depth = append ? target.depth + depth : depth;
-        const fresh = items.map(row => row.thread_id);
+        const fresh = [...freshRows.keys()];
         const ids = append ? [...new Set([...previous.items, ...fresh])] : shape ? [...new Set([...fresh, ...previous.items])] : fresh;
         // Pins and Archive depend on tags, not the All-only directory/search filters.
         if (main && (previous.filter?.query !== filter.query || previous.filter?.awaiting !== filter.awaiting
           || JSON.stringify(previous.filter?.tags ?? []) !== JSON.stringify(filter.tags ?? []))) this.retireBands();
-        const freshRows = new Map(items.map(row => [row.thread_id, row]));
-        const priorRows = new Map((previous.acceptedRows ?? []).map(row => [row.thread_id, row]));
-        const acceptedRows = ids.flatMap(id => { const row = freshRows.get(id) ?? priorRows.get(id); return row ? [row] : []; });
+        const items = [...freshRows.values()];
+        let acceptedRows = items;
+        if (append || shape) {
+          const priorRows = new Map((previous.acceptedRows ?? []).map(row => [row.thread_id, row]));
+          acceptedRows = ids.flatMap(id => { const row = freshRows.get(id) ?? priorRows.get(id); return row ? [row] : []; });
+        }
         target.state.value = { filter, items: ids, nextCursor: shape ? previous.nextCursor : cursor,
           loaded: true, loading: false, loadingMore: false, stale: false, error: undefined,
           acceptedRows };
