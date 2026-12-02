@@ -214,7 +214,7 @@ it('waits for launcher facts before offering a Core retry', async () => {
     expect(f.t.calls('thread.list')).toHaveLength(0);
     await step(() => f.t.push({ t: 'launcher_state', state: { ...phase, phase: 'failed', failure: { kind: 'exited_before_ready', message: 'exit status: 7' } } }));
     expect(host.textContent).toContain('exit status: 7');
-    expect(host.textContent).not.toContain('Acquiring the Core lock');
+    expect(host.querySelector('.startup-progress [role=status]')).toBeNull();
     await step(() => button(host, 'Retry').click());
     expect(f.t.sent.some(frame => frame.t === 'launcher' && frame.action === 'start')).toBe(true);
   });
