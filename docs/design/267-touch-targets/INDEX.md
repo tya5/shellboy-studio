@@ -1,0 +1,30 @@
+# Studio #267: Phone touch targets and composer focus
+
+Mock for user review, not a production change. The before and after use the real Studio frontend built from main `f1c1e31f87bf650c951910efb1ef4227aede635d`, against a disposable published Core v0.21.0 / IPC 78, with one parent and one child Thread. After differs only by [the capture overlay](mock.css); it does not ship. Chrome Light, DPR 1, 390 x 900 with touch emulation, and 1440 x 900 desktop. No physical-device or assistive-technology claim.
+
+**Pattern: larger activation area around a compact control.** [Material accessibility](https://m2.material.io/design/usability/accessibility.html#layout-and-typography) recommends 48dp; [Apple HIG Accessibility](https://developer.apple.com/design/human-interface-guidelines/accessibility) recommends 44pt on iOS and iPadOS; [WCAG 2.5.8](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html) uses 24 CSS px or an applicable exception. The mock uses Studio's own 44 CSS px `--size-touch` token, not a conversion or a WCAG conformance assertion.
+
+## Intended differences (needs user approval)
+
+- At phone width, give the Conversation header's existing overflow button a 44 x 44 CSS px slot instead of 28 x 28. It occupies 16 px more of the header, with the same trailing alignment, icon, menu items and behavior. Before, the enlarged pseudo-element did not make all four sampled corners of the centered 44 px square hittable; after, all four hit the button and an off-center touch opened the menu. Rounded corners retain a small hit expansion. If accepted, `ConversationHeader` should set the existing shared row-action size and hit-inset tokens for its action slot; no per-screen CSS or new menu component.
+
+## Verified unchanged
+
+- **Threads drawer:** `ChildrenChip` already extends the 44 x 20 button's hit region to 44 px high via a pseudo-element. All four points near the corners of the centered 44 px square hit; a touch 9 px above the visible button expanded the parent. Keep the compact chip.
+- **Branches Compare:** `Check` wraps the native box in a clickable label. Both labels measured about 89 x 44 px. A touch at the label edge, outside the checkbox glyph, checked the first row. Keep the native presentation.
+- **Composer:** Tab focused the textarea and the shared `Composer` wrapper displayed its existing 2 px accent outline with a 2 px offset. The textarea itself needs no second ring; [unfocused crop](https://github.com/tya5/shellboy-studio/blob/aee4b3e07164a673e5470eb5a0eeac668734dde5/composer-crop-unfocused.png) provides the visual control.
+- **Desktop unchanged:** both 1440 px Conversation captures (idle and composer focused) are byte-identical across each pair; the menu stayed 24 x 24 CSS px.
+
+## Matched captures
+
+| State | Before (main) | After (mock) |
+| --- | --- | --- |
+| Phone Conversation | [Original](https://github.com/tya5/shellboy-studio/blob/aee4b3e07164a673e5470eb5a0eeac668734dde5/phone-conversation-before.png) / [header crop](https://github.com/tya5/shellboy-studio/blob/aee4b3e07164a673e5470eb5a0eeac668734dde5/header-crop-before.png) | [Original](https://github.com/tya5/shellboy-studio/blob/aee4b3e07164a673e5470eb5a0eeac668734dde5/phone-conversation-after.png) / [header crop](https://github.com/tya5/shellboy-studio/blob/aee4b3e07164a673e5470eb5a0eeac668734dde5/header-crop-after.png) |
+| Phone Threads drawer | [Original](https://github.com/tya5/shellboy-studio/blob/aee4b3e07164a673e5470eb5a0eeac668734dde5/phone-threads-drawer-before.png) / [disclosure crop](https://github.com/tya5/shellboy-studio/blob/aee4b3e07164a673e5470eb5a0eeac668734dde5/disclosure-crop-before.png) | [Original](https://github.com/tya5/shellboy-studio/blob/aee4b3e07164a673e5470eb5a0eeac668734dde5/phone-threads-drawer-after.png) / [disclosure crop](https://github.com/tya5/shellboy-studio/blob/aee4b3e07164a673e5470eb5a0eeac668734dde5/disclosure-crop-after.png) |
+| Phone Branches Compare | [Original](https://github.com/tya5/shellboy-studio/blob/aee4b3e07164a673e5470eb5a0eeac668734dde5/phone-branches-compare-before.png) | [Original](https://github.com/tya5/shellboy-studio/blob/aee4b3e07164a673e5470eb5a0eeac668734dde5/phone-branches-compare-after.png) |
+| Phone Composer focused | [Original](https://github.com/tya5/shellboy-studio/blob/aee4b3e07164a673e5470eb5a0eeac668734dde5/phone-composer-focused-before.png) / [focus crop](https://github.com/tya5/shellboy-studio/blob/aee4b3e07164a673e5470eb5a0eeac668734dde5/composer-crop-before.png) | [Original](https://github.com/tya5/shellboy-studio/blob/aee4b3e07164a673e5470eb5a0eeac668734dde5/phone-composer-focused-after.png) / [focus crop](https://github.com/tya5/shellboy-studio/blob/aee4b3e07164a673e5470eb5a0eeac668734dde5/composer-crop-after.png) |
+| Desktop Conversation | [Idle](https://github.com/tya5/shellboy-studio/blob/aee4b3e07164a673e5470eb5a0eeac668734dde5/desktop-conversation-before.png) / [focused](https://github.com/tya5/shellboy-studio/blob/aee4b3e07164a673e5470eb5a0eeac668734dde5/desktop-composer-focused-before.png) | [Idle](https://github.com/tya5/shellboy-studio/blob/aee4b3e07164a673e5470eb5a0eeac668734dde5/desktop-conversation-after.png) / [focused](https://github.com/tya5/shellboy-studio/blob/aee4b3e07164a673e5470eb5a0eeac668734dde5/desktop-composer-focused-after.png) |
+
+The drawer and composer crops are byte-identical within each pair; their full views can also include the changed header. [Capture script](capture.mjs) uses `tools/chrome-pipe.mjs`. To reproduce from the repo root, build `web/dist` (`npm run build` from `web/`), then run the script with `BRIDGE` pointing to an owned loopback bridge, `PARENT` set to the parent with one child, `PROFILE` a fresh temporary Chrome profile, and `SHOTS` an existing output directory. Use a disposable Core configured with a local `audit` connection and `audit-model` (no provider call is needed). The harness checks that the connected composer has that model before capturing. No release or candidate file was changed.
+
+[Recorded hit-test geometry](geometry.jsonl); green browser execution `4c4d333c-5c12-45b9-9bad-c2e6b3b61fa1`.

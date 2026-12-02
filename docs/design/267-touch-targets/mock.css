@@ -1,0 +1,7 @@
+/* Capture-only overlay for ConversationHeader's action slot. */
+@container app (max-width:899px) {
+  .conversation-header .row-menu-trigger {
+    --row-action-button-size: var(--size-touch);
+    --row-action-hit-inset: calc(-1 * var(--space-2));
+  }
+}
