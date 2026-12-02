@@ -55,7 +55,7 @@ function groupsFor(items: readonly ThreadSummary[], pinIds: readonly string[], s
   const allIds = new Set([...allItems.map(item => item.thread_id), ...(!acceptedChildren ? [] : [...acceptedChildren.values()].flat().map(item => item.thread_id))]);
   const all = flat
     ? allItems.flatMap(item => { const index = byId.get(item.thread_id); return index === undefined ? [] : project(band, index, index + 1, 0); })
-    : project(band, 0, tree.length, 0).filter(row => allIds.has(row.summary.thread_id) || row.summary.parent_thread_id !== undefined && acceptedChildren?.has(row.summary.parent_thread_id));
+    : project(band, 0, tree.length, 0).filter(row => allIds.has(row.summary.thread_id));
   return [...(pins.length ? [{ key: "pins" as const, rows: pins, count: roots.length }] : []), { key: band, rows: all, count: all.length }];
 }
 
