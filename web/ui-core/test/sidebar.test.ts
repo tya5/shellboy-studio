@@ -42,4 +42,11 @@ describe("sidebar parent trees", () => {
     expect(groups.map(group => group.count)).toEqual([1, 3]);
     expect(shape(sidebarGroups([], []))).toEqual([["all", []]]);
   });
+  it("does not infer All membership from stale child parent links outside the accepted page", () => {
+    const rows = [summary("parent", { has_children: true }), summary("stale-child", { parent_thread_id: "parent" })];
+    const pages = { pins: new Map(), all: new Map([["parent", []]]), archive: new Map() };
+    const groups = sidebarGroups(rows, [], undefined, false, rows, [], false, pages);
+    expect(groups.find(group => group.key === "all")?.rows.map(row => row.summary.thread_id)).toEqual(["parent"]);
+  });
+
 });
