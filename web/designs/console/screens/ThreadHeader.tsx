@@ -1,3 +1,4 @@
+import type { ThreadActions } from "../../../ui-core/src/branching";
 import type { Ref } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { CAPABILITY_REPARENT, CAPABILITY_TAGS, folderName, statusLabel, type AppModel } from "../../../ui-core/src";
@@ -11,8 +12,8 @@ import { WorkSheet } from "../system/components/WorkSheet";
 import type { MenuEntry } from "../system/components/Menu";
 import { threadMenuEntries } from "../system/components/thread-menu";
 
-export function ThreadHeader({ model, settings, onSettings, onList, listButtonRef, onDelete, onEditTags }: {
-  model: AppModel; settings: boolean; onSettings: () => void; onList: () => void; listButtonRef: Ref<HTMLButtonElement>; onDelete: (id: string) => void; onEditTags: (id: string, archived: boolean) => void;
+export function ThreadHeader({ model, actions, lifetime, settings, onSettings, onList, listButtonRef, onDelete, onEditTags }: {
+  model: AppModel; actions: ThreadActions; lifetime: AbortSignal; settings: boolean; onSettings: () => void; onList: () => void; listButtonRef: Ref<HTMLButtonElement>; onDelete: (id: string) => void; onEditTags: (id: string, archived: boolean) => void;
 }) {
   const t = model.t.value;
   const selected = model.selectedRow.value;
@@ -43,7 +44,7 @@ export function ThreadHeader({ model, settings, onSettings, onList, listButtonRe
   };
   const entries: MenuEntry[] = id ? [
     { key: "rename", icon: "thread.rename", label: t("header.rename"), onSelect: (focus) => open("title", focus) },
-    ...(row ? threadMenuEntries(model, row, target => onDelete(target.thread_id), { ...(model.data.capabilities.value.includes(CAPABILITY_TAGS) ? { onEditTags: () => onEditTags(row.thread_id, row.archived_at !== undefined) } : {}), ...(model.data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: () => model.threadActions.pickParent(row.thread_id, row.title, row.parent_thread_id) } : {}) }) : []),
+    ...(row ? threadMenuEntries(model, row, target => onDelete(target.thread_id), { lifetime, ...(model.data.capabilities.value.includes(CAPABILITY_TAGS) ? { onEditTags: () => onEditTags(row.thread_id, row.archived_at !== undefined) } : {}), ...(model.data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: () => actions.pickParent(row.thread_id, row.title, row.parent_thread_id) } : {}) }) : []),
   ] : [];
   if (phone) entries.push(
     ...(cwd ? [{ key: "cwd", icon: "thread.directory" as const, label: t("header.directory"), onSelect: (focus: HTMLElement | null) => open("cwd", focus) }] : []),
@@ -56,9 +57,10 @@ export function ThreadHeader({ model, settings, onSettings, onList, listButtonRe
     try {
       if (!value.trim()) return;
       const result = await model.ops.threadSetTitle(id, value.trim());
+      if (lifetime.aborted) return;
       if (!result.ok) { setError(result.error.message); return; }
       setEditor(undefined);
-    } finally { setBusy(false); }
+    } finally { if (!lifetime.aborted) setBusy(false); }
   };
   const editorLabel = t(editor === "cwd" ? "header.directory" : "header.rename");
   return <>
