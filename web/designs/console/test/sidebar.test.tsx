@@ -203,13 +203,70 @@ it("reads an older re-parented child only after its visible parent expands", asy
     expect(link("old")).toBeNull();
     expect(f.t.calls("thread.list").some(call => (call.args as { parent?: string }).parent === "parent")).toBe(false);
     const fold = link("parent")!.closest("[data-thread-row]")!.querySelector<HTMLButtonElement>(".children-chip button")!;
-    await act(async () => { fold.click(); await flush(); });
-    await act(async () => { await flush(); await settle(f.t, f.db); await flush(); await settle(f.t, f.db); });
+    await act(async () => { fold.click(); });
+    await act(async () => { await settle(f.t, f.db); });
     expect(link("old")?.getAttribute("aria-level")).toBe("2");
     expect(link("old")?.getAttribute("role")).toBe("treeitem");
     expect(link("old")?.closest('[role="tree"]')?.querySelector('[role="treeitem"][aria-level="2"][href="#/conversation/old"]')).not.toBeNull();
     expect(f.t.calls("thread.list").some(call => (call.args as { parent?: string }).parent === "parent")).toBe(true);
   } finally { await act(async () => { render(null, host); }); host.remove(); }
+});
+
+it("shares one accepted child page across visible All and Pins copies", async () => {
+  const f = await fixtureModel({ route: "conversation", threadId: "parent", capabilities: ["thread.tags"], configure(db) {
+    db.threads = { parent: summary("parent", { tags: ["pin"], has_children: true }), child: summary("child", { parent_thread_id: "parent" }) };
+    db.details.parent = details("parent");
+    db.details.child = details("child");
+  } });
+  const host = document.createElement("div"); document.body.append(host);
+  const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
+  const copy = (band: string) => host.querySelector<HTMLAnchorElement>(`section[aria-label="${band}"] a[href="#/conversation/parent"]`);
+  try {
+    await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, setPrefs: change => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
+    expect(copy("All")).toBeTruthy();
+    expect(copy("Pinned")).toBeTruthy();
+    await act(async () => {
+      copy("All")!.closest("[data-thread-row]")!.querySelector<HTMLButtonElement>(".children-chip button")!.click();
+      copy("Pinned")!.closest("[data-thread-row]")!.querySelector<HTMLButtonElement>(".children-chip button")!.click();
+    });
+    await act(async () => { await settle(f.t, f.db); });
+    expect(copy("All")!.closest("section")!.querySelector('a[href="#/conversation/child"]')).not.toBeNull();
+    expect(copy("Pinned")!.closest("section")!.querySelector('a[href="#/conversation/child"]')).not.toBeNull();
+    expect(f.t.calls("thread.list").filter(call => (call.args as { parent?: string }).parent === "parent")).toHaveLength(1);
+  } finally { await act(async () => { render(null, host); }); host.remove(); f.model.dispose(); f.data.stop(); }
+});
+
+it("projects the final child continuation treeitem and focuses the first newly accepted child", async () => {
+  const children = Object.fromEntries(Array.from({ length: 51 }, (_, index) => {
+    const id = `child-${String(index).padStart(2, "0")}`;
+    return [id, summary(id, { parent_thread_id: "parent" })];
+  }));
+  const f = await fixtureModel({ route: "conversation", threadId: "parent", configure(db) {
+    db.threads = { parent: summary("parent"), ...children };
+    for (const id of Object.keys(db.threads)) db.details[id] = details(id);
+  } });
+  const host = document.createElement("div"); document.body.append(host);
+  const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
+  const link = (id: string) => host.querySelector<HTMLAnchorElement>(`.side-list a[href="#/conversation/${id}"]`);
+  try {
+    await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, setPrefs: change => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
+    const parent = link("parent")!;
+    expect(parent).toBeTruthy();
+    expect(f.t.calls("thread.list").some(call => (call.args as { parent?: string }).parent === "parent")).toBe(false);
+    await act(async () => { parent.closest("[data-thread-row]")!.querySelector<HTMLButtonElement>(".children-chip button")!.click(); });
+    await act(async () => { await settle(f.t, f.db); });
+    const tree = parent.closest('[role="tree"]')!;
+    const continuation = tree.querySelector<HTMLButtonElement>('.thread-tree-more[role="treeitem"]')!;
+    expect(continuation).toBeTruthy();
+    expect(tree.querySelectorAll('[role="treeitem"][aria-level="2"]')).toHaveLength(51);
+    expect(tree.lastElementChild).toBe(continuation);
+    expect(continuation.tabIndex).toBe(-1);
+    continuation.click();
+    await act(async () => { await settle(f.t, f.db); });
+    expect(link("child-50")).not.toBeNull();
+    expect(document.activeElement).toBe(link("child-50"));
+    expect(tree.querySelector('.thread-tree-more[role="treeitem"]')).toBeNull();
+  } finally { await act(async () => { render(null, host); }); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
 it("keeps status updates in place, persists child folds, and adds a pinned copy only after the owner event", async () => {

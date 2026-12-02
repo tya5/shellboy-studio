@@ -188,11 +188,6 @@ export function App({ context }: { context: DesignContext }) {
   const pinnedIds = model.data.pinnedThreadIds.value;
   const archive = model.data.archivedList.value;
   const archived = archive.items;
-  const availability = model.data.childAvailability.value;
-  const rowFor = (band: "pins" | "all" | "archive", row: ThreadSummary, parentId?: string) => ({
-    ...(model.data.threadRows.value.get(row.thread_id) ?? row),
-    has_children: availability.get(model.data.childAvailabilityKey(band, row.thread_id, parentId)) ?? row.has_children,
-  });
   const scopedPages = useMemo(() => {
     const result = { pins: new Map<string, ThreadSummary[]>(), all: new Map<string, ThreadSummary[]>(), archive: new Map<string, ThreadSummary[]>() };
     for (const band of ["pins", "all", "archive"] as const) {
@@ -200,64 +195,90 @@ export function App({ context }: { context: DesignContext }) {
         const parsed = JSON.parse(pageKey) as [string, "only" | "exclude", string];
         if (parsed[0] !== band) continue;
         const parentId = parsed[2];
-        const scopedRows = page.items.flatMap(id => {
-          const row = model.data.threadRows.value.get(id);
-          return row ? [{ ...row, has_children: model.data.childAvailability.value.get(model.data.childAvailabilityKey(band, row.thread_id, parentId)) ?? row.has_children }] : [];
-        });
+        const scopedRows = page.rows;
         result[band].set(parentId, [...(result[band].get(parentId) ?? []), ...scopedRows]);
       }
     }
     return result;
-  }, [model.data.childLists.value, model.data.threadRows.value, availability]);
-  const sidebarRows = useMemo(() => {
-    const rows = new Map<string, ThreadSummary>();
-    for (const row of list.items) rows.set(row.thread_id, rowFor("all", row));
-    for (const row of model.data.pinnedThreads.value) rows.set(row.thread_id, rowFor("pins", row));
-    for (const row of archived) rows.set(row.thread_id, rowFor("archive", row));
-    for (const row of pinned) rows.set(row.thread_id, rowFor("pins", row));
-    return [...rows.values()];
-  }, [list.items, archived, pinned, model.data.pinnedThreads.value, model.data.threadRows.value, availability]);
-  const groups = useMemo(() => sidebarGroups(sidebarRows, pinnedIds, sidebarSelected, flat, list.items.map(row => rowFor("all", row)), archived.map(row => rowFor("archive", row)), archive.nextCursor !== undefined, scopedPages),
-    [sidebarRows, pinnedIds, sidebarSelected, flat, list.items, archived, archive.nextCursor, scopedPages, model.data.threadRows.value, availability]);
+  }, [model.data.childLists.value]);
+  const sidebarRows = pinned;
+  const groups = useMemo(() => sidebarGroups(sidebarRows, pinnedIds, sidebarSelected, flat, list.items, archived, archive.nextCursor !== undefined, scopedPages),
+    [sidebarRows, pinnedIds, sidebarSelected, flat, list.items, archived, archive.nextCursor, scopedPages]);
   const lowerBound = { pins: false, all: list.nextCursor !== undefined, archive: archive.nextCursor !== undefined };
   const revealGroups = JSON.stringify(groups.filter(group => group.rows.some(row => row.summary.thread_id === sidebarSelected)).map(group => group.key));
   const revealParents = JSON.stringify(groups.flatMap(group => group.rows.filter(row => row.reveal).map(row => row.key)));
   const closedBands = context.prefs.value.sidebarClosedBands ?? DEFAULT_CLOSED_SIDEBAR_BANDS;
   const openParents = context.prefs.value.sidebarOpenParents ?? [];
-  const childDemand = useMemo(() => {
-    const demand = new Map<string, { band: "pins" | "all" | "archive"; id: string; archiveMode: "only" | "exclude" }>();
+  const sidebarProjection = useMemo(() => {
+    const branches = new Map<string, { visible: Set<number>; moreAt: Map<number, string[]> }>();
+    const demand = new Map<string, { id: string; archiveMode: "only" | "exclude"; bands: Set<"pins" | "all" | "archive"> }>();
     for (const group of groups) {
+      const visible = new Set<number>();
+      const moreAt = new Map<number, string[]>();
+      branches.set(group.key, { visible, moreAt });
       if (closedBands.includes(group.key)) continue;
+      const expandedIndexes: number[] = [];
       let hiddenBelow: number | undefined;
-      for (const row of group.rows) {
-        if (hiddenBelow !== undefined && row.depth > hiddenBelow) continue;
+      group.rows.forEach((row, index) => {
+        if (hiddenBelow !== undefined && row.depth > hiddenBelow) return;
+        visible.add(index);
         const expanded = openParents.includes(row.key);
         if (expanded && row.summary.has_children) {
-          const archiveMode = row.summary.archived_at ? "only" : "exclude";
-          demand.set(`${group.key}:${archiveMode}:${row.summary.thread_id}`, { band: group.key, id: row.summary.thread_id, archiveMode });
+          const archiveMode = row.summary.archived_at ? "only" : group.key === "archive" ? "only" : "exclude";
+          const key = JSON.stringify([archiveMode, row.summary.thread_id]);
+          const current = demand.get(key) ?? { id: row.summary.thread_id, archiveMode, bands: new Set<"pins" | "all" | "archive">() };
+          current.bands.add(group.key);
+          demand.set(key, current);
+          expandedIndexes.push(index);
         }
         hiddenBelow = row.summary.has_children && !expanded ? row.depth : undefined;
+      });
+      for (const parentIndex of expandedIndexes) {
+        const parent = group.rows[parentIndex]!;
+        const page = model.data.childLists.value.get(model.data.childPageKey(group.key, parent.summary.thread_id,
+          parent.summary.archived_at ? "only" : group.key === "archive" ? "only" : "exclude"));
+        if (page?.nextCursor === undefined && page?.loaded) continue;
+        const descendants = [...visible].filter(index => index > parentIndex && group.rows[index]!.depth > parent.depth);
+        const boundary = descendants.at(-1) ?? parentIndex;
+        const parents = moreAt.get(boundary) ?? [];
+        parents.push(parent.summary.thread_id);
+        moreAt.set(boundary, parents);
       }
     }
-    return demand;
-  }, [groups, closedBands, openParents]);
-  const childHandles = useRef(new Map<string, ReturnType<typeof model.data.trackParentChildren>>());
+    return { branches, demand };
+  }, [groups, closedBands, openParents, model, model.data.childLists.value]);
+  const childDemand = sidebarProjection.demand;
+  const childHandles = useRef<{ owner: typeof model.data; handles: Map<string, Map<"pins" | "all" | "archive", ReturnType<typeof model.data.trackParentChildren>>> }>({ owner: model.data, handles: new Map() });
   const focusAfterMore = useRef<{ band: "pins" | "all" | "archive"; parentId: string; archiveMode: "only" | "exclude"; before: Set<string> }>();
   useLayoutEffect(() => {
     const current = childHandles.current;
-    for (const [key, handle] of current) if (!childDemand.has(key)) { handle.close(); current.delete(key); }
-    for (const [key, demand] of childDemand) if (!current.has(key)) current.set(key, model.data.trackParentChildren(demand.band, demand.id, demand.archiveMode));
+    if (current.owner !== model.data) {
+      for (const handles of current.handles.values()) for (const handle of handles.values()) handle.close();
+      current.handles.clear();
+      current.owner = model.data;
+    }
+    for (const [key, handles] of current.handles) {
+      const bands = childDemand.get(key)?.bands ?? new Set();
+      for (const [band, handle] of handles) if (!bands.has(band)) { handle.close(); handles.delete(band); }
+      if (!bands.size) current.handles.delete(key);
+    }
+    for (const [key, demand] of childDemand) {
+      const handles = current.handles.get(key) ?? new Map();
+      for (const band of demand.bands) if (!handles.has(band)) handles.set(band, model.data.trackParentChildren(band, demand.id, demand.archiveMode));
+      current.handles.set(key, handles);
+    }
   }, [model, childDemand]);
-  useEffect(() => () => { for (const handle of childHandles.current.values()) handle.close(); childHandles.current.clear(); }, [model]);
+  useEffect(() => () => { for (const handles of childHandles.current.handles.values()) for (const handle of handles.values()) handle.close(); childHandles.current.handles.clear(); }, [model]);
   useLayoutEffect(() => {
     const pending = focusAfterMore.current;
     if (!pending) return;
     const page = model.data.childLists.value.get(model.data.childPageKey(pending.band, pending.parentId, pending.archiveMode));
-    const added = page?.items.find(id => !pending.before.has(id));
+    if (!page) { focusAfterMore.current = undefined; return; }
+    if (page.loading || page.loadingMore) return;
+    const added = page.items.find(id => !pending.before.has(id));
     const row = added && groups.find(group => group.key === pending.band)?.rows.find(item => item.summary.thread_id === added);
-    if (!row) return;
-    document.getElementById(sidebarLinkId(row.key))?.focus();
     focusAfterMore.current = undefined;
+    if (row) document.getElementById(sidebarLinkId(row.key))?.focus();
   }, [model.data.childLists.value, groups]);
   // Selection writes the same preferences as explicit disclosure; subsequent user folds win.
   useLayoutEffect(() => {
@@ -401,38 +422,18 @@ export function App({ context }: { context: DesignContext }) {
                 const treeName = count ? `${label}, ${count}` : label;
                 const positions = siblingPositions(group.rows, !!lowerBound[group.key]);
                 const childPages = (parentId: string, row?: SidebarRow) => model.data.childLists.value.get(model.data.childPageKey(group.key, parentId, row?.summary.archived_at ? "only" : group.key === "archive" ? "only" : "exclude"));
-                const visibleIndexes: number[] = [];
-                let visibilityCut: number | undefined;
-                group.rows.forEach((row, index) => {
-                  if (visibilityCut !== undefined && row.depth > visibilityCut) return;
-                  visibleIndexes.push(index);
-                  const expanded = openParents.includes(row.key);
-                  visibilityCut = row.summary.has_children && !expanded ? row.depth : undefined;
-                });
-                const moreAt = new Map<number, string[]>();
-                for (const parentIndex of visibleIndexes) {
-                  const parent = group.rows[parentIndex]!;
-                  if (!openParents.includes(parent.key) || !parent.summary.has_children) continue;
-                  const page = childPages(parent.summary.thread_id, parent);
-                  if (page?.nextCursor === undefined) continue;
-                  const descendants = visibleIndexes.filter(index => index > parentIndex && group.rows[index]!.depth > parent.depth);
-                  const boundary = descendants.at(-1) ?? parentIndex;
-                  const parents = moreAt.get(boundary) ?? [];
-                  parents.push(parent.summary.thread_id);
-                  moreAt.set(boundary, parents);
-                }
-                let hiddenBelow: number | undefined;
+                const branch = sidebarProjection.branches.get(group.key)!;
+                const moreAt = branch.moreAt;
                 return <ThreadGroup key={group.key} label={label} count={count || (!pages.loaded && pages.loading ? <LoadingCount /> : "")} countLoading={!pages.loaded && pages.loading} fold={fold}>
                   {open && group.rows.length ? <SidebarTree name={treeName}>
                   {group.rows.map((r, index) => {
-                    if (hiddenBelow !== undefined && r.depth > hiddenBelow) return null;
+                    if (!branch.visible.has(index)) return null;
                     const id = r.summary.thread_id;
                     const expanded = openParents.includes(r.key);
                     const unread = model.sidebarUnread(r.summary);
                     const number = (value: number) => formatNumber(value, model.lang.value);
                     const page = childPages(id, r);
                     const counts = r.descendants ? { n: `${number(r.descendants)}${page?.nextCursor !== undefined ? "+" : ""}`, awaiting: number(r.awaiting), running: number(r.running) } : undefined;
-                    hiddenBelow = r.summary.has_children && !expanded ? r.depth : undefined;
                     return <Fragment key={r.key}><ThreadItem key={r.key} sidebar treePosition={positions[index]} unread={unread} beforeLink={threadSelection.checkbox(id, r.summary.title, r.summary.archived_at !== undefined)} linkId={sidebarLinkId(r.key)}
                       href={formatRoute({ view: "conversation", threadId: id })} title={r.summary.title}
                       status={r.status} statusLabel={r.status ? statusLabel(t, r.status) : ""}
@@ -445,9 +446,10 @@ export function App({ context }: { context: DesignContext }) {
                       menu={{ label: t("thread.rowMenu"), entries: [{ key: "read-state", icon: unread ? "thread.markRead" : "thread.markUnread", label: t(unread ? "sidebar.markRead" : "sidebar.markUnread"), disabled: !r.summary.last_end_message?.node_id, onSelect: () => model.markSidebarUnread(id, !unread) }, ...threadMenuEntries(model, r.summary,
                         target => setDeleteThread({ threadId: target.thread_id, rowKey: r.key }), { ...(canTag ? { onEditTags: () => editThreadTags(id) } : {}), ...(model.data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: () => { model.threadActions.pickParent(id, r.summary.title, r.summary.parent_thread_id); setDrawer(false); } } : {}) })] }} />{(moreAt.get(index) ?? []).map(parentId => {
                       const parent = group.rows.find(row => row.summary.thread_id === parentId)!;
-                      const page = childPages(parentId)!;
-                      return <ThreadTreeMore key={`more:${parent.key}`} label={t("threads.more")} depth={parent.depth + 1} position={page.items.length + 1}
-                        disabled={page.loading || page.loadingMore} onMore={() => { const archiveMode = parent.summary.archived_at ? "only" : group.key === "archive" ? "only" : "exclude"; focusAfterMore.current = { band: group.key, parentId, archiveMode, before: new Set(page.items) }; void model.data.loadMoreParentChildren(group.key, parentId, archiveMode); }} />;
+                      const page = childPages(parentId);
+                      const archiveMode = parent.summary.archived_at ? "only" : group.key === "archive" ? "only" : "exclude";
+                      return <ThreadTreeMore key={`more:${parent.key}`} label={page?.loading || page?.loadingMore ? t("common.loading") : t("threads.more")} depth={parent.depth + 1} position={(page?.items.length ?? 0) + 1}
+                        disabled={!page || page.loading || page.loadingMore} onMore={() => { if (!page) return; focusAfterMore.current = { band: group.key, parentId, archiveMode, before: new Set(page.items) }; void model.data.loadMoreParentChildren(group.key, parentId, archiveMode); }} />;
                     })}</Fragment>;
                   })}
                   </SidebarTree> : null}
