@@ -30,7 +30,7 @@ import { branchRowMarks, collectExecutionSteps, materializeHistoryPresentation, 
 import { translator, type Lang, type Translate } from "./i18n";
 import { AppsModel } from "./apps";
 import { branchMarks } from "./branches";
-import { Branches } from "./branching"
+import { Branches, ThreadActions } from "./branching"
 import { CAPABILITY_CONFIG, ConfigEditor } from "./config";
 import { Insights } from "./insights";
 import { EmbeddingSetup } from "./embedding";
@@ -266,6 +266,7 @@ export class AppModel {
   readonly data: ShellboyData;
   readonly retainedBodies: RetainedBodies;
   readonly ops: Operations;
+  readonly threadActions = computed(() => new ThreadActions(this.ops, this.data.threadActionScope.value));
   readonly pending: PendingAdapter;
   readonly replyPages: ReplyPages;
   readonly route: Signal<Route> = signal(START_ROUTE);

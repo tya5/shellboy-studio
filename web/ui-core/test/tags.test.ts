@@ -14,7 +14,7 @@ describe("single-Thread tag editing", () => {
 
   it("applies one Thread's tag changes without an organizer read", async () => {
     const { model, t, db } = await fixtureModel({ capabilities: ["thread.tags"] });
-    const actions = new ThreadActions(model.ops, new AbortController().signal);
+    const actions = new ThreadActions(model.ops, model.data.threadActionScope.peek());
     try {
       actions.openTagsFor("lead");
       actions.addTag(" urgent ");

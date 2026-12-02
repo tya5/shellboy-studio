@@ -1,4 +1,3 @@
-import { ThreadActions } from "../../../ui-core/src/branching";
 import { useSignal } from "@preact/signals";
 import { type ComponentChildren, type ComponentType } from "preact";
 import { useWorkSheetDialog } from "../system/components/WorkSheet";
@@ -25,7 +24,7 @@ import { MoreMenu } from "../system/components/MoreMenu";
 import { NavItem } from "../system/components/NavItem";
 import { Notice } from "../system/components/Notice";
 import { StatusMark } from "../system/components/StatusMark";
-import { ThreadDeleteDialog, type ThreadDeleteTarget } from "../system/components/ThreadDeleteDialog";
+import { ThreadDeleteDialog } from "../system/components/ThreadDeleteDialog";
 import { ThreadGroup } from "../system/components/ThreadGroup";
 import { ThreadItem } from "../system/components/ThreadItem";
 import { ThreadTagEditor } from "../system/components/ThreadTagEditor";
@@ -90,18 +89,9 @@ function SidebarOccurrenceNode({ node, renderRow, labels }: SidebarNodeProps) {
 }
 
 export function App({ context }: { context: DesignContext }) {
-  const instance = context.model.data.ownerInstance.value;
-  const key = instance === undefined ? "unidentified" : JSON.stringify(instance);
-  return <OwnerConsole key={key} context={context} />;
-}
-
-// The sidebar and conversation header share the action surfaces in this layout.
-function OwnerConsole({ context }: { context: DesignContext }) {
   const model = context.model;
-  const [scope] = useState(() => new AbortController());
-  const lifetime = scope.signal;
-  const [actions] = useState(() => new ThreadActions(model.ops, lifetime));
-  useLayoutEffect(() => () => scope.abort(), [scope]);
+  const actions = model.threadActions.value;
+  const scope = actions.scope;
   const appRef = useRef<HTMLDivElement>(null);
   const panelVisible = () => (appRef.current?.clientWidth ?? 0) >= 1180;
   const sidebarPane = useClockPane();
@@ -123,9 +113,25 @@ function OwnerConsole({ context }: { context: DesignContext }) {
     collapsed: () => context.prefs.peek().panelCollapsed === true,
     write: panelCollapsed => context.setPrefs({ panelCollapsed }),
   }), [model, context]);
-  const threadSelection = useSidebarThreadSelection(model, lifetime, () => document.getElementById("sidebar-thread-list-heading"));
-  const [deleteThread, setDeleteThread] = useState<ThreadDeleteTarget & { rowKey: string }>();
-  const [tagEditorId, setTagEditorId] = useState<string>();
+  const threadSelection = useSidebarThreadSelection(model, actions, () => document.getElementById("sidebar-thread-list-heading"));
+  const deleteThread = actions.deletion.value;
+  const setDeleteThread = (target: typeof deleteThread) => scope.admit(() => { actions.deletion.value = target; });
+  const tagEditorId = actions.tagDraft.value.target;
+  const restoreRetiredFocus = useRef<(() => void)>();
+  useLayoutEffect(() => {
+    const restore = restoreRetiredFocus.current;
+    restoreRetiredFocus.current = undefined;
+    restore?.();
+    return scope.onRetire(() => {
+      const active = document.activeElement;
+      if (!active?.closest('[data-thread-action-panel], dialog[aria-describedby="thread-delete-description"]')) return;
+      const opener = actions.opener;
+      restoreRetiredFocus.current = () => {
+        if (opener?.isConnected && !opener.closest('[inert]') && !opener.matches(':disabled')) opener.focus();
+        if (!opener || document.activeElement !== opener) document.getElementById("sidebar-thread-list-heading")?.focus();
+      };
+    });
+  }, [scope, actions]);
   const sidebarListRef = useRef<HTMLDivElement>(null);
   const setSidebarPane = useCallback((node: HTMLDivElement | null) => {
     sidebarListRef.current = node;
@@ -152,7 +158,7 @@ function OwnerConsole({ context }: { context: DesignContext }) {
   };
   const t = model.t.value;
   const route = model.route.value;
-  useEffect(() => { model.actionError.value = undefined; }, [model, route]);
+  useEffect(() => { model.actionError.value = undefined; actions.notice.value = undefined; }, [model, actions, route]);
   const [drawer, setDrawer] = useState(false);
   const shellRef = useRef<HTMLDivElement>(null);
   const [narrow, setNarrow] = useState(false);
@@ -265,7 +271,7 @@ function OwnerConsole({ context }: { context: DesignContext }) {
   useLayoutEffect(() => () => { for (const handle of childHandles.current.handles.values()) handle.close(); childHandles.current.handles.clear(); }, [model.data]);
   // Apply each proven path once per selection. Disclosure after that is the user's decision.
   const revealed = useRef<{ bands: Set<string>; parents: Set<string> }>();
-  useLayoutEffect(() => { revealed.current = undefined; }, [sidebarSelected]);
+  useLayoutEffect(() => { revealed.current = undefined; }, [scope, sidebarSelected]);
   useLayoutEffect(() => {
     const applied = revealed.current ??= { bands: new Set(), parents: new Set() };
     const bands = revealBands.filter(key => !applied.bands.has(key));
@@ -281,7 +287,11 @@ function OwnerConsole({ context }: { context: DesignContext }) {
     if (nextClosed.length !== closed.length || additions.length) {
       context.setPrefs({ sidebarClosedBands: nextClosed, sidebarOpenParents: [...parents, ...additions].slice(-1000) });
     }
-  }, [context, sidebarSelected, revealBands, revealParents]);
+  }, [context, scope, sidebarSelected, revealBands, revealParents]);
+  useLayoutEffect(() => {
+    lastSidebarFocus.current = undefined;
+    sidebarPosition.current = undefined;
+  }, [scope]);
   useLayoutEffect(() => {
     const links = sidebarLinks();
     if (sidebarPosition.current) rememberSidebarPosition(sidebarPosition.current.id, links);
@@ -298,7 +308,6 @@ function OwnerConsole({ context }: { context: DesignContext }) {
   };
   const editThreadTags = (id: string) => {
     actions.openTagsFor(id);
-    setTagEditorId(id);
     setDrawer(false);
   };
   const canTag = model.data.capabilities.value.includes(CAPABILITY_TAGS);
@@ -442,7 +451,7 @@ function OwnerConsole({ context }: { context: DesignContext }) {
                       onToggle: value => setFold("sidebarOpenParents", occurrence, value) } : undefined}
                     onSelect={() => setDrawer(false)}
                     menu={{ label: t("thread.rowMenu"), entries: [{ key: "read-state", icon: unread ? "thread.markRead" : "thread.markUnread", label: t(unread ? "sidebar.markRead" : "sidebar.markUnread"), disabled: !live.last_end_message?.node_id, onSelect: () => model.markSidebarUnread(live, !unread) }, ...threadMenuEntries(model, row,
-                      target => setDeleteThread({ threadId: target.thread_id, rowKey: occurrence }), { lifetime, ...(canTag ? { onEditTags: () => editThreadTags(id) } : {}), ...(model.data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: () => { actions.pickParent(id, live.title, row.parent_thread_id); setDrawer(false); } } : {}) })] }} />;
+                      target => setDeleteThread({ threadId: target.thread_id, rowKey: occurrence }), actions, { ...(canTag ? { onEditTags: () => editThreadTags(id) } : {}), ...(model.data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: () => { actions.pickParent(id, live.title, row.parent_thread_id); setDrawer(false); } } : {}) })] }} />;
                 };
                 return <ThreadGroup key={group.key} label={label} count={count || (!pages.loaded && pages.loading ? <LoadingCount /> : "")} countLoading={!pages.loaded && pages.loading} fold={fold}>
                   {open && roots.length ? <SidebarTree name={treeName}>
@@ -462,7 +471,7 @@ function OwnerConsole({ context }: { context: DesignContext }) {
           <ShellFooter side="left"><ShellToggle panel={false} expanded={!context.prefs.value.navCollapsed} label={context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} title={`${context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} (Cmd/Ctrl+B)`} onClick={() => context.setPrefs({ navCollapsed: !context.prefs.value.navCollapsed })} /></ShellFooter>
         </Sidebar>
         <div class="main">
-          {route.view === "conversation" ? <ThreadHeader key={selected} model={model} actions={actions} lifetime={lifetime} settings={settings} onSettings={() => setSettings(!settings)} listButtonRef={drawerOpener} onList={() => setDrawer(true)} onDelete={(threadId) => setDeleteThread({ threadId, rowKey: threadId })} onEditTags={threadId => { editThreadTags(threadId); setDrawer(false); }} /> : <header class="top">
+          {route.view === "conversation" ? <ThreadHeader key={selected} model={model} actions={actions} settings={settings} onSettings={() => setSettings(!settings)} listButtonRef={drawerOpener} onList={() => setDrawer(true)} onDelete={(threadId) => setDeleteThread({ threadId, rowKey: threadId })} onEditTags={threadId => { editThreadTags(threadId); setDrawer(false); }} /> : <header class="top">
             <span class="menu"><Button variant="ghost" icon label={t("threads.open")} buttonRef={drawerOpener} onClick={() => setDrawer(true)}><Icon role="nav.openThreadList" /></Button></span>
             <div class="crumb"><b>{title ?? ""}</b></div>
             <div class="right"><Button variant="ghost" icon label={settings ? t("settings.close") : t("settings.open")} aria-expanded={settings} data-settings-toggle onClick={() => setSettings(!settings)}><Icon role="settings.applicationPanel" /></Button></div>
@@ -475,12 +484,13 @@ function OwnerConsole({ context }: { context: DesignContext }) {
             {conn === "connected" && launcher?.setup_warning ? <SetupWarning t={t} warning={launcher.setup_warning} dataDir={model.data.dataDir.value} log={launcher.studio_log} /> : null}
             {desktopDiagnostic ? <Notice tone="wait">{desktopDiagnostic}</Notice> : null}
             {model.threadOpenError.value ? <Notice tone="wait">{model.threadOpenError.value}</Notice> : null}
+            {actions.notice.value ? <Notice tone={actions.notice.value.kind === "error" ? "bad" : undefined}>{actions.notice.value.text}</Notice> : null}
             {model.actionError.value ? <Notice tone={model.actionError.value.kind === "error" ? "bad" : undefined}>{model.actionError.value.text}</Notice> : null}
-            {tagEditorId ? <ThreadTagEditor model={model} actions={actions} threadId={tagEditorId} /> : null}
-            {actions.move.value.kind !== "idle" ? <ThreadMovePicker model={model} actions={actions} /> : null}
+            {tagEditorId && actions.tagDraft.value.open ? <div data-thread-action-panel><ThreadTagEditor model={model} actions={actions} threadId={tagEditorId} /></div> : null}
+            {actions.move.value.kind !== "idle" ? <div data-thread-action-panel><ThreadMovePicker model={model} actions={actions} /></div> : null}
           </div>
           {threadSelection.dialog(id => model.data.threadRows.value.get(id)?.title ?? [...(listed ?? []), ...(archived ?? []), ...pinned].find(row => row.thread_id === id)?.title)}
-          {deleteThread ? <ThreadDeleteDialog key={deleteThread.threadId} model={model} lifetime={lifetime} target={deleteThread} getReturnFocusTarget={id => resolveSidebarLink(sidebarLinkId(deleteThread.rowKey), id)} onClose={() => setDeleteThread(undefined)} /> : null}
+          {deleteThread ? <ThreadDeleteDialog key={deleteThread.threadId} model={model} actions={actions} target={deleteThread} getReturnFocusTarget={id => resolveSidebarLink(sidebarLinkId(deleteThread.rowKey), id)} onClose={() => setDeleteThread(undefined)} /> : null}
           <section class="view" aria-label={title}>
             <AppsHost context={context} />
             {route.view === "apps" ? null : route.view === "conversation" ? <Conversation model={model} panelCollapsed={context.prefs.value.panelCollapsed} rightPanelWidth={context.prefs.value.rightPanelWidth} onPanelWidth={rightPanelWidth => context.setPrefs({ rightPanelWidth })} phonePanel={!!selected && phonePanel === selected} onTogglePhonePanel={togglePanelSheet} onClosePhonePanel={() => setPhonePanel(undefined)} onOpenPhonePanel={() => setPhonePanel(selected)} /> : route.view === "inbox" ? <Inbox model={model} /> : route.view === "analytics" ? <Analytics context={context} /> : route.view === "branches" ? <Branches model={model} /> : route.view === "setup" ? <Setup context={context} /> : <SettingsView context={context} />}
