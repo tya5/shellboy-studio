@@ -281,7 +281,8 @@ describe("sidebar exact-set delete", () => {
       expect(rig.t.calls("thread.delete_set")).toHaveLength(0);
       await click(button("Delete")!);
       await click(button("Delete selected Threads")!);
-      expect(rig.t.calls("thread.delete_set")).toHaveLength(1);
+      expect(rig.t.calls("thread.delete_set").map(call => call.args)).toEqual([{ thread_ids: ["broken", "lead"], preview_marker: marker }]);
+      expect(rig.host.querySelector("dialog[open][role=alertdialog]")).toBeNull();
       expect(rig.t.calls("thread.delete")).toHaveLength(0);
       expect(rig.db.threads).not.toHaveProperty("lead");
       expect(rig.db.threads).not.toHaveProperty("broken");
@@ -289,24 +290,6 @@ describe("sidebar exact-set delete", () => {
       expect(rig.list.textContent).toContain("Improve history search");
       await hint("lead");
       expect(rig.list.textContent).not.toContain("Improve history search");
-    } finally { await unmount(rig); }
-  });
-
-  it("preserves a same-ID reselection while settling a sent exact Delete", async () => {
-    const { rig, open, button, click, select } = await setup();
-    try {
-      await open();
-      await act(async () => { button("Delete selected Threads")!.click(); });
-      const sent = rig.t.calls("thread.delete_set").at(-1)!;
-      expect(sent.args).toEqual({ thread_ids: ["broken", "lead"], preview_marker: marker });
-      rig.db.answered.add(sent.id);
-      await click(select("Improve history search"));
-      await click(select("Improve history search"));
-      expect(select("Improve history search").checked).toBe(true);
-      await act(async () => { rig.t.ok(sent.id, { accepted: true }); await settle(rig.t, rig.db); });
-      expect(rig.host.querySelector("dialog[open][role=alertdialog]")).toBeNull();
-      expect(select("Improve history search").checked).toBe(true);
-      expect(select("Check embedding endpoint").checked).toBe(false);
     } finally { await unmount(rig); }
   });
 
@@ -367,7 +350,10 @@ describe("sidebar exact-set delete", () => {
     const { rig, open, click, button, select } = await setup();
     try {
       await open();
+      await click(button("Cancel")!);
+      expect(rig.host.querySelector("dialog[open][role=alertdialog]")).toBeNull();
       await click(select("Improve history search"));
+      await click(button("Delete")!);
       expect(rig.t.calls("thread.delete_set_preview").map(c => c.args)).toEqual([
         { thread_ids: ["broken", "lead"] }, { thread_ids: ["broken"] },
       ]);
