@@ -114,7 +114,6 @@ export function App({ context }: { context: DesignContext }) {
   }), [model, context]);
   const actions = model.threadActions.value;
   const deleteThread = actions.deletion.value;
-  const headerTitle = useRef<HTMLButtonElement>(null);
   const tagOpener = actions.tagOpener;
   const moveOpener = actions.moveOpener;
   const tagDraft = actions.tagDraft.value;
@@ -470,7 +469,7 @@ export function App({ context }: { context: DesignContext }) {
           <ShellFooter side="left"><ShellToggle panel={false} expanded={!context.prefs.value.navCollapsed} label={context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} title={`${context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} (Cmd/Ctrl+B)`} onClick={() => context.setPrefs({ navCollapsed: !context.prefs.value.navCollapsed })} /></ShellFooter>
         </Sidebar>
         <div class="main">
-          {route.view === "conversation" ? <ThreadHeader key={`${actions.scope.key}:${selected ?? ""}`} titleButton={headerTitle} fallback={fallback} model={model} actions={actions} settings={settings} onSettings={() => setSettings(!settings)} listButtonRef={drawerOpener} onList={() => setDrawer(true)} onDelete={(threadId, opener) => { actions.deletion.value = { threadId, opener }; }} onEditTags={editThreadTags} onMove={moveThread} /> : <header class="top">
+          {route.view === "conversation" ? <ThreadHeader key={selected} fallback={fallback} model={model} actions={actions} settings={settings} onSettings={() => setSettings(!settings)} listButtonRef={drawerOpener} onList={() => setDrawer(true)} onDelete={(threadId, opener) => { actions.deletion.value = { threadId, opener }; }} onEditTags={editThreadTags} onMove={moveThread} /> : <header class="top">
             <span class="menu"><Button variant="ghost" icon label={t("threads.open")} buttonRef={drawerOpener} onClick={() => setDrawer(true)}><Icon role="nav.openThreadList" /></Button></span>
             <div class="crumb"><b>{title ?? ""}</b></div>
             <div class="right"><Button variant="ghost" icon label={settings ? t("settings.close") : t("settings.open")} aria-expanded={settings} data-settings-toggle onClick={() => setSettings(!settings)}><Icon role="settings.applicationPanel" /></Button></div>
