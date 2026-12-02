@@ -11,7 +11,7 @@ import { sidebarTree, type SidebarOccurrence } from "../../../ui-core/src/sideba
 import { BrandLogo } from "../system/components/BrandLogo";
 import { threadMenuEntries } from "../system/components/thread-menu";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { CAPABILITY_TAGS, CAPABILITY_CWDS, CAPABILITY_REPARENT, formatRoute, readSidebarWidth, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN, statusLabel, viewShortcut, navShortcut, panelShortcut, type DesignContext, type ViewName } from "../../../ui-core/src";
+import { CAPABILITY_TAGS, CAPABILITY_CWDS, CAPABILITY_REPARENT, formatRoute, readSidebarWidth, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN, statusLabel, statusOfActivity, viewShortcut, navShortcut, panelShortcut, type DesignContext, type ViewName } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { Tooltip } from "../system/components/Tooltip";
 import { Field } from "../system/components/Field";
@@ -122,20 +122,21 @@ export function App({ context }: { context: DesignContext }) {
   }, [sidebarPane.ref]);
   const lastSidebarFocus = useRef<string>();
   // Where the last focused link is, so focus can land on whatever takes its place. One entry.
-  const sidebarPosition = useRef<{ id: string; index: number }>();
+  const sidebarPosition = useRef<{ id: string; index: number; next?: string; previous?: string }>();
 
   const sidebarLinks = () => [...(sidebarListRef.current?.querySelectorAll<HTMLAnchorElement>('a[id^="thread-link-sidebar-"]') ?? [])];
   const rememberSidebarPosition = (id: string, links = sidebarLinks()) => {
     const index = links.findIndex(link => link.id === id);
-    if (index >= 0) sidebarPosition.current = { id, index };
+    if (index >= 0) sidebarPosition.current = { id, index, next: links[index + 1]?.id, previous: links[index - 1]?.id };
   };
   const resolveSidebarLink = (linkId: string, threadId?: string) => {
     const links = sidebarLinks();
     const href = threadId === undefined ? undefined : formatRoute({ view: "conversation", threadId });
     const direct = links.find(link => link.id === linkId) ?? (href && links.find(link => link.getAttribute("href") === href));
     if (direct) return sidebarItem(direct) ?? direct;
-    const position = sidebarPosition.current?.id === linkId ? sidebarPosition.current.index : undefined;
-    return sidebarItem(position !== undefined ? links[position] ?? links[Math.min(position - 1, links.length - 1)] : undefined)
+    const position = sidebarPosition.current?.id === linkId ? sidebarPosition.current : undefined;
+    return sidebarItem(position ? links.find(link => link.id === position.next)
+      ?? links.find(link => link.id === position.previous) ?? links[Math.min(position.index, links.length - 1)] : undefined)
       ?? document.getElementById("sidebar-thread-list-heading");
   };
   const t = model.t.value;
@@ -232,10 +233,10 @@ export function App({ context }: { context: DesignContext }) {
   const closedBands = context.prefs.value.sidebarClosedBands ?? DEFAULT_CLOSED_SIDEBAR_BANDS;
   const openParents = context.prefs.value.sidebarOpenParents;
   const childPages = model.data.childLists.value;
-  const { groups, demand: childDemand } = useMemo(() => sidebarTree({ owner: model.data, pins: pinned, pinIds: pinnedIds,
-    listed: list.items, archived, flat, visible: sidebarVisible, closed: closedBands, open: openParents ?? [],
+  const { groups, demand: childDemand, revealBands, revealParents } = useMemo(() => sidebarTree({ owner: model.data, pins: pinned, pinIds: pinnedIds,
+    listed: list.items, archived, flat, selected: sidebarSelected, visible: sidebarVisible, closed: closedBands, open: openParents ?? [],
     allMore: list.nextCursor !== undefined, archiveMore: archive.nextCursor !== undefined }),
-    [model.data, pinned, pinnedIds, list, archive, flat, sidebarVisible, closedBands, openParents, childPages]);
+    [model.data, pinned, pinnedIds, list, archive, flat, sidebarSelected, sidebarVisible, closedBands, openParents, childPages]);
   const childHandles = useRef<{ owner: typeof model.data; handles: Map<string, ParentChildrenHandle> }>({ owner: model.data, handles: new Map() });
   useLayoutEffect(() => {
     const current = childHandles.current;
@@ -252,14 +253,27 @@ export function App({ context }: { context: DesignContext }) {
     for (const [key, handle] of current.handles) if (!childDemand.has(key)) { handle.close(); current.handles.delete(key); }
   }, [model, childDemand]);
   useLayoutEffect(() => () => { for (const handle of childHandles.current.handles.values()) handle.close(); childHandles.current.handles.clear(); }, [model.data]);
-  // Open the selected root's band; selecting an already-visible descendant needs no fold write.
-  const revealBands = groups.filter(group => group.roots.some(node => node.row.thread_id === sidebarSelected)).map(group => group.key).join(",");
+  // Apply each proven path once per selection. Disclosure after that is the user's decision.
+  const revealed = useRef<{ bands: Set<string>; parents: Set<string> }>();
+  const owner = model.data.owner.value;
+  const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
+  useLayoutEffect(() => { revealed.current = undefined; }, [model.data, instance, sidebarSelected]);
   useLayoutEffect(() => {
-    if (!revealBands) return;
-    const closed = context.prefs.peek().sidebarClosedBands ?? DEFAULT_CLOSED_SIDEBAR_BANDS;
-    const next = closed.filter(key => !revealBands.split(",").includes(key));
-    if (next.length !== closed.length) context.setPrefs({ sidebarClosedBands: next });
-  }, [context, sidebarSelected, revealBands]);
+    const applied = revealed.current ??= { bands: new Set(), parents: new Set() };
+    const bands = revealBands.filter(key => !applied.bands.has(key));
+    const ancestors = revealParents.filter(key => !applied.parents.has(key));
+    if (!bands.length && !ancestors.length) return;
+    bands.forEach(key => applied.bands.add(key));
+    ancestors.forEach(key => applied.parents.add(key));
+    const prefs = context.prefs.peek();
+    const closed = prefs.sidebarClosedBands ?? DEFAULT_CLOSED_SIDEBAR_BANDS;
+    const parents = prefs.sidebarOpenParents ?? [];
+    const nextClosed = closed.filter(key => !bands.some(band => band === key));
+    const additions = ancestors.filter(key => !parents.includes(key));
+    if (nextClosed.length !== closed.length || additions.length) {
+      context.setPrefs({ sidebarClosedBands: nextClosed, sidebarOpenParents: [...parents, ...additions].slice(-1000) });
+    }
+  }, [context, model.data, instance, sidebarSelected, revealBands, revealParents]);
   useLayoutEffect(() => {
     const links = sidebarLinks();
     if (sidebarPosition.current) rememberSidebarPosition(sidebarPosition.current.id, links);
@@ -269,6 +283,8 @@ export function App({ context }: { context: DesignContext }) {
     resolveSidebarLink(claimed)?.focus();
   }, [groups]);
   const setFold = (field: "sidebarClosedBands" | "sidebarOpenParents", id: string, add: boolean) => {
+    // A manual choice also wins over ancestry evidence that arrives later for this selection.
+    revealed.current?.[field === "sidebarClosedBands" ? "bands" : "parents"].add(id);
     const keys = (context.prefs.peek()[field] ?? (field === "sidebarClosedBands" ? DEFAULT_CLOSED_SIDEBAR_BANDS : [])).filter(key => key !== id);
     context.setPrefs({ [field]: add ? [...keys, id].slice(-1000) : keys });
   };
@@ -387,17 +403,19 @@ export function App({ context }: { context: DesignContext }) {
                 const treeName = count ? `${label}, ${count}` : label;
                 const roots = group.roots;
                 const renderRow = (node: SidebarOccurrence, descendants: ComponentChildren) => {
-                  const { row, status, position, occurrence, page } = node;
+                  const { position, occurrence } = node;
+                  const row = model.data.threadRows.value.get(node.row.thread_id) ?? node.row;
+                  const status = (row.awaiting_named_count ?? 0) > 0 ? "awaiting" : statusOfActivity(row.activity);
                   const id = row.thread_id;
                   const unread = model.sidebarUnread(row);
                   const number = (value: number) => formatNumber(value, model.lang.value);
-                  const counts = node.descendants || node.awaiting || node.running ? { ...(node.descendants ? { n: `${number(node.descendants)}${page?.nextCursor !== undefined ? "+" : ""}` } : {}), awaiting: number(node.awaiting), running: number(node.running) } : undefined;
+                  const counts = node.descendants.count || node.awaiting || node.running ? { ...(node.descendants.count ? { n: `${number(node.descendants.count)}${node.descendants.partial ? "+" : ""}` } : {}), awaiting: number(node.awaiting), running: number(node.running) } : undefined;
                   return <ThreadItem key={occurrence} sidebar treePosition={position} group={descendants} unread={unread} beforeLink={threadSelection.checkbox(id, row.title, row.archived_at !== undefined)} linkId={sidebarLinkId(occurrence)}
                     href={formatRoute({ view: "conversation", threadId: id })} title={row.title}
                     status={status} statusLabel={status ? statusLabel(t, status) : ""}
                     depth={node.depth} current={id === sidebarSelected} pending={row.awaiting_named_count ?? 0} pendingExact={row.awaiting_named_count_exact === true} age={clockAge(sidebarClock, row.updated_at)}
-                    childrenFold={!flat && row.has_children ? { count: counts?.n, awaiting: counts && node.awaiting ? counts.awaiting : undefined, running: counts && node.running ? counts.running : undefined, open: node.expanded,
-                      label: node.descendants ? t("sidebar.children", counts!) : t("sidebar.childrenAvailable"),
+                    childrenFold={!flat && node.row.has_children ? { count: counts?.n, awaiting: counts && node.awaiting ? counts.awaiting : undefined, running: counts && node.running ? counts.running : undefined, open: node.expanded,
+                      label: node.descendants.count ? t("sidebar.children", counts!) : t("sidebar.childrenAvailable"),
                       awaitingLabel: t("sidebar.needsYou"), runningLabel: statusLabel(t, "running"),
                       onToggle: value => setFold("sidebarOpenParents", occurrence, value) } : undefined}
                     onSelect={() => setDrawer(false)}
@@ -439,7 +457,7 @@ export function App({ context }: { context: DesignContext }) {
             {tagEditorId ? <ThreadTagEditor model={model} threadId={tagEditorId} /> : null}
             {model.threadActions.move.value.kind !== "idle" ? <ThreadMovePicker model={model} /> : null}
           </div>
-          {threadSelection.dialog(id => pinned.find(row => row.thread_id === id)?.title)}
+          {threadSelection.dialog(id => model.data.threadRows.value.get(id)?.title ?? [...list.items, ...archived, ...pinned].find(row => row.thread_id === id)?.title)}
           {deleteThread ? <ThreadDeleteDialog key={deleteThread.threadId} model={model} target={deleteThread} getReturnFocusTarget={id => resolveSidebarLink(sidebarLinkId(deleteThread.rowKey), id)} onClose={() => setDeleteThread(undefined)} /> : null}
           <section class="view" aria-label={title}>
             <AppsHost context={context} />
