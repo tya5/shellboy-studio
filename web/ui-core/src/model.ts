@@ -266,13 +266,13 @@ export class AppModel {
   readonly data: ShellboyData;
   readonly retainedBodies: RetainedBodies;
   readonly ops: Operations;
-  readonly threadActions = computed(() => new ThreadActions(this.ops, this.data.threadActionScope.value));
   readonly pending: PendingAdapter;
   readonly replyPages: ReplyPages;
   readonly route: Signal<Route> = signal(START_ROUTE);
   /** Analytics, Resources and Settings reads. Nothing runs until one of those views opens. */
   readonly insights: Insights;
   readonly branches: Branches;
+  readonly threadActions: ThreadActions;
   readonly branchCompare: BranchCompare;
   readonly config: ConfigEditor;
   readonly guideRegistration: GuideRegistration;
@@ -476,6 +476,7 @@ export class AppModel {
       const selected = this.selectedId.value;
       return family && selected && family.threadId === selected ? branchMarks(family, selected) : new Map();
     });
+    this.threadActions = new ThreadActions(this.ops);
     this.branchCompare = new BranchCompare(this.ops);
     this.disposers.push(effect(() => {
       const owner = this.data.owner.value;

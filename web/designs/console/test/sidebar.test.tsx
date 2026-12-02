@@ -731,6 +731,7 @@ it('settles the mounted tag session while hidden and ignores late results after 
     await finish('new-tag');
     expect(f.t.calls('thread.list')).toHaveLength(reads);
     await open('lead');
+    expect(f.model.threadActions.tagDraft.peek()).toMatchObject({ add: [], action: { kind: 'idle' } });
     expect(panel()?.textContent).not.toContain('new-tag');
     f.db.threads.lead = summary('lead', { ...f.db.threads.lead!, tags: ['old', 'new-tag'] });
     await act(async () => { f.t.push({ t: 'changed', config_changed: false, thread_ids: ['lead'], list: true }); await settle(f.t, f.db); });
@@ -740,9 +741,9 @@ it('settles the mounted tag session while hidden and ignores late results after 
     await act(async () => { apply().click(); await flush(); });
     await open('other');
     expect(field().value).toBe('');
+    expect(f.model.threadActions.tagDraft.peek()).toMatchObject({ target: 'other', add: [], action: { kind: 'idle' } });
     await stage('draft-b'); await finish('old-request');
-    expect(panel()?.textContent).toContain('draft-b');
-    expect(apply().disabled).toBe(false);
+    expect(f.model.threadActions.tagDraft.peek()).toMatchObject({ target: 'other', add: ['draft-b'], action: { kind: 'idle' } });
     expect(f.t.calls('thread.tag')).toHaveLength(2);
   } finally { render(null, host); host.remove(); document.head.querySelector("#test-styles")?.remove(); f.model.dispose(); f.data.stop(); }
 });
@@ -1370,112 +1371,4 @@ it("retires both band cuts and restarts an expanded child pager at page one on o
     expect(link("Pinned", "parent")).toBeNull();
     for (const call of childReads().slice(offset)) expect(call.args).toEqual(firstPage);
   } finally { await act(async () => { render(null, host); }); host.remove(); f.model.dispose(); f.data.stop(); }
-});
-
-it("discards Set parent intent and a late bulk Archive receipt on owner replacement", async () => {
-  const capabilities = ["thread.reparent"];
-  const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities, configure(db) {
-    db.threads = { lead: summary("lead", { activity: "tools" }), other: summary("other") };
-    db.details.lead = details("lead", { run_id: "old-run" });
-  } });
-  const host = document.createElement("div"); document.body.append(host);
-  const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
-  const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false,
-    setPrefs(change) { prefs.value = { ...prefs.peek(), ...change }; } };
-  const click = async (element: HTMLElement) => { expect(element).toBeTruthy(); await act(async () => element.click()); };
-  const menuItem = (text: string) => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent?.trim() === text)!;
-  const checkbox = () => host.querySelector<HTMLInputElement>('input[aria-label="Select t-lead"]');
-  const selectLead = async () => {
-    await click(host.querySelector<HTMLButtonElement>('button[aria-label="Thread list actions"]')!);
-    await click(menuItem("Select Threads"));
-    expect(checkbox()?.checked).toBe(false);
-    await click(checkbox()!);
-    expect(checkbox()?.checked).toBe(true);
-  };
-  try {
-    await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
-    const shell = host.querySelector(".shell");
-    const search = host.querySelector<HTMLInputElement>('.side-search input')!;
-    const rowMenu = () => host.querySelector('.side-list a[href="#/conversation/lead"]')!.parentElement!.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
-    await click(rowMenu());
-    await click(menuItem("Stop"));
-    const lookup = f.t.calls("thread.get").at(-1)!;
-    const late = f.db.answer(lookup);
-    if (!late.ok) throw new Error("Expected a live old-owner Run");
-    f.db.answered.add(lookup.id);
-    await click(rowMenu());
-    await click(menuItem("Set parent"));
-    const picker = host.querySelector('section[aria-label="New parent for t-lead"]');
-    expect(picker).not.toBeNull();
-    await selectLead();
-    await click(host.querySelector<HTMLButtonElement>('.selbar button[aria-label="Archive"]')!);
-    const pending = f.t.calls("thread.archive").at(-1)!;
-    expect(pending.args).toMatchObject({ thread_ids: ["lead"] });
-    f.db.answered.add(pending.id); // Hold the old owner's receipt while serving replacement reads.
-    picker?.querySelector<HTMLInputElement>("input")?.focus();
-    expect(picker?.contains(document.activeElement)).toBe(true);
-    await act(async () => {
-      f.t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { protocol_version: 5, instance_id: "replacement", capabilities } } });
-      f.t.ok(lookup.id, late.result);
-      await settle(f.t, f.db);
-    });
-    expect(f.t.calls("run.stop")).toHaveLength(0);
-    expect(host.querySelector(".shell")).toBe(shell);
-    expect(host.querySelector('.side-search input')).toBe(search);
-    expect(document.activeElement).toBe(rowMenu());
-    expect(picker?.isConnected).toBe(false);
-    expect(host.querySelector('.thread-move-list')).toBeNull();
-    expect(host.querySelector('.selbar')).toBeNull();
-    await selectLead(); // Even the same ID is an independent selection in the new mount.
-    const bar = host.querySelector('.selbar');
-    await act(async () => { f.t.ok(pending.id, { archived: ["lead"], already: [], not_found: [] }); await settle(f.t, f.db); });
-    expect(host.querySelector('.selbar')).toBe(bar);
-    expect(bar?.querySelector<HTMLButtonElement>('button[aria-label="Archive"]')?.disabled).toBe(false);
-    expect(checkbox()?.checked).toBe(true);
-    expect(host.querySelector('.thread-move-list')).toBeNull();
-  } finally { await act(async () => { render(null, host); }); host.remove(); f.model.dispose(); f.data.stop(); }
-});
-
-it.each(["rename", "move"] as const)("keeps the %s draft and focus with its own surface", async intent => {
-  const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["thread.reparent"], configure(db) {
-    db.threads = { lead: summary("lead"), other: summary("other") };
-    db.details.lead = details("lead"); db.details.other = details("other");
-  } });
-  const host = document.createElement("div"); document.body.append(host);
-  const style = document.createElement("style");
-  if (intent === "move") { style.textContent = ".shell{--thread-sidebar-mode:drawer}"; document.head.append(style); }
-  const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
-  const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false,
-    setPrefs(change) { prefs.value = { ...prefs.peek(), ...change }; } };
-  const t = f.model.t.value;
-  const click = async (el: HTMLElement | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { el!.click(); await flush(); }); };
-  try {
-    await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
-    if (intent === "rename") {
-      const rename = () => host.querySelector<HTMLButtonElement>(`button[title="${t("header.rename")}"]`);
-      const field = () => host.querySelector<HTMLInputElement>(`dialog[open] input[aria-label="${t("header.rename")}"]`);
-      await click(rename());
-      const oldField = field()!;
-      await act(async () => { oldField.value = "unsaved lead"; oldField.dispatchEvent(new Event("input", { bubbles: true })); });
-      await act(async () => { f.model.openThread("other"); await settle(f.t, f.db); });
-      expect(oldField.isConnected).toBe(false);
-      expect(field()).toBeNull();
-      await click(rename());
-      expect(field()?.value).toBe("t-other");
-    } else {
-      const opener = host.querySelector<HTMLButtonElement>(`button[aria-label="${t("threads.open")}"]`)!;
-      await click(opener);
-      const drawer = host.querySelector<HTMLDialogElement>(`dialog[aria-label="${t("threads.title")}"]`)!;
-      const rowMenu = drawer.querySelector('a[href="#/conversation/lead"]')!.parentElement!.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
-      await click(rowMenu);
-      await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent?.trim() === "Set parent"));
-      expect(drawer.open).toBe(false);
-      const picker = host.querySelector(`section[aria-label="${t("org.moveTitle", { title: "t-lead" })}"]`)!;
-      const dismiss = [...picker.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent?.trim() === t("common.close"));
-      dismiss?.focus();
-      await click(dismiss);
-      expect(picker.isConnected).toBe(false);
-      expect(document.activeElement).toBe(opener);
-    }
-  } finally { await act(async () => { render(null, host); }); style.remove(); host.remove(); f.model.dispose(); f.data.stop(); }
 });

@@ -1,5 +1,3 @@
-import { ThreadActionScope } from "../../../data/src/thread-action-scope";
-import { ThreadActions } from "../../../ui-core/src/branching";
 // @vitest-environment happy-dom
 import "@preact/signals";
 // @ts-expect-error Node file reads are used to verify media-scoped source CSS under Vitest.
@@ -59,7 +57,7 @@ function selectRow(title: string, checked = false) {
 describe("Thread row menu and delete", () => {
   it("offers Stop for any live Run and Retry only in recovery, from the activity and not the mark", () => {
     const model = menuModel();
-    const labels = (activity: string, awaiting = 0) => threadMenuEntries(model, { ...row, activity, awaiting_named_count: awaiting }, vi.fn(), new ThreadActions(model.ops, new ThreadActionScope())).filter((entry): entry is Exclude<MenuEntry, { separator: true }> => !("separator" in entry)).filter((entry) => !entry.disabled).map((entry) => entry.label);
+    const labels = (activity: string, awaiting = 0) => threadMenuEntries(model, { ...row, activity, awaiting_named_count: awaiting }, vi.fn()).filter((entry): entry is Exclude<MenuEntry, { separator: true }> => !("separator" in entry)).filter((entry) => !entry.disabled).map((entry) => entry.label);
     expect(labels("tools")).toContain("action.stop");
     expect(labels("tools")).not.toContain("action.retry");
     // #107: a Run inside `shellboy wait`, and a running Thread whose open question shows the awaiting mark.
@@ -73,30 +71,30 @@ describe("Thread row menu and delete", () => {
     expect(labels("idle")).not.toContain("action.stop");
     expect(labels("idle")).not.toContain("action.retry");
     expect(labels("completed", 1)).not.toContain("action.stop");
-    const entries = threadMenuEntries(model, row, vi.fn(), new ThreadActions(model.ops, new ThreadActionScope()));
+    const entries = threadMenuEntries(model, row, vi.fn());
     expect(entries.find((entry) => entry.key === "archive")).toMatchObject({ icon: "action.archive" });
     expect(entries.find((entry) => entry.key === "stop")).toMatchObject({ icon: "action.stop" });
     expect(entries.find((entry) => entry.key === "retry")).toMatchObject({ icon: "action.retry" });
     expect(entries.find((entry) => entry.key === "delete")).toMatchObject({ icon: "action.delete" });
     const archived = { ...row, archived_at: "now" } as ThreadSummary;
-    expect(threadMenuEntries(model, archived, vi.fn(), new ThreadActions(model.ops, new ThreadActionScope())).find((entry) => entry.key === "archive")).toMatchObject({ icon: "action.unarchive" });
+    expect(threadMenuEntries(model, archived, vi.fn()).find((entry) => entry.key === "archive")).toMatchObject({ icon: "action.unarchive" });
   });
   it("names the reason when Retry finds no Run or cannot read the Thread", async () => {
     const model = menuModel();
     const retry = async (threadGet: () => Promise<unknown>) => {
       (model as unknown as { ops: Record<string, unknown> }).ops.threadGet = vi.fn(threadGet);
-      const actions = new ThreadActions(model.ops, new ThreadActionScope());
-      const entry = threadMenuEntries(model, { ...row, activity: "recovery" }, vi.fn(), actions).find((item) => item.key === "retry") as Exclude<MenuEntry, { separator: true }>;
+      const entry = threadMenuEntries(model, { ...row, activity: "recovery" }, vi.fn()).find((item) => item.key === "retry") as Exclude<MenuEntry, { separator: true }>;
       entry.onSelect!(null, null);
-      await vi.waitFor(() => expect(actions.feedback.value).toBeDefined());
-      return actions.feedback.value;
+      await vi.waitFor(() => expect(model.actionError.value).toBeDefined());
+      return model.actionError.value;
     };
     expect(await retry(async () => ({ ok: true, value: { thread_id: "t1" } }))).toEqual({ kind: "error", text: "action.retryNoRun" });
+    model.actionError.value = undefined;
     expect(await retry(async () => ({ ok: false, error: { kind: "owner", message: "thread not found" } }))).toEqual({ kind: "error", text: "thread not found" });
   });
   it("assigns the shared tag icon to Edit tags when that action is available", () => {
     const model = menuModel();
-    const entries = threadMenuEntries(model, row, vi.fn(), new ThreadActions(model.ops, new ThreadActionScope()), { onEditTags: vi.fn() });
+    const entries = threadMenuEntries(model, row, vi.fn(), { onEditTags: vi.fn() });
     expect(entries.find((entry) => entry.key === "edit-tags")).toMatchObject({ icon: "action.editTags", label: "sidebar.editTags" });
   });
   it("does not delete until preview loads and confirmation is pressed", async () => {
@@ -109,7 +107,7 @@ describe("Thread row menu and delete", () => {
     const host = document.createElement("div");
     const invokingControl = document.createElement("button");
     document.body.append(host, invokingControl);
-    act(() => render(<ThreadDeleteDialog model={model} actions={new ThreadActions(model.ops, new ThreadActionScope())} target={{ threadId: row.thread_id }} getReturnFocusTarget={() => invokingControl} onClose={onClose} />, host));
+    act(() => render(<ThreadDeleteDialog model={model} target={{ threadId: row.thread_id }} getReturnFocusTarget={() => invokingControl} onClose={onClose} />, host));
     const dialog = host.querySelector<HTMLDialogElement>("dialog[role=alertdialog]")!;
     expect(dialog).not.toBeNull();
     expect(dialog.getAttribute("aria-labelledby")).toBeTruthy();

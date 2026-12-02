@@ -1,4 +1,3 @@
-import { ThreadActionScope } from "./thread-action-scope";
 import { LIST_READ_SCOPE, ReadCache, ReadLease } from "./read-cache";
 import { RetainedBudget, RetainedMap, retainedStringBytes, type RetainedReservation } from "./retained-budget";
 import type { DefinitionKind, ShellDefinition } from "./schedules";
@@ -419,9 +418,9 @@ export class ShellboyData {
   private inboxIdHold?: RetainedReservation;
   private readonly activePartialSig = signal(false);
   readonly activePartial: ReadonlySignal<boolean> = this.activePartialSig;
-  private activeOwner?: string | null;
-  private readonly threadActionScopeSig = signal(new ThreadActionScope());
-  readonly threadActionScope: ReadonlySignal<ThreadActionScope> = this.threadActionScopeSig;
+  private readonly activeOwner = signal<string | null | undefined>(undefined);
+  /** Accepted owner identity for tree focus and reveal, unchanged by transport gaps. */
+  readonly sidebarOwner: ReadonlySignal<string | null | undefined> = this.activeOwner;
   private activeIdsMemo: readonly string[] = [];
   private readonly activeThreadIdsSig = computed(() => {
     const ids = [...this.threadRowsSig.value.values()].filter(isActiveSummary).map(row => row.thread_id);
@@ -1087,11 +1086,9 @@ export class ShellboyData {
       this.coreWorkCache.clear();
       this.lastCoreWorkOwner = owner.info.instance_id;
     }
-    if (owner.state === "connected" && this.activeOwner !== owner.info.instance_id) {
-      const replacing = this.activeOwner !== undefined;
-      this.threadActionScopeSig.peek().retire();
-      this.threadActionScopeSig.value = new ThreadActionScope();
-      this.activeOwner = owner.info.instance_id;
+    if (owner.state === "connected" && this.activeOwner.peek() !== owner.info.instance_id) {
+      const replacing = this.activeOwner.peek() !== undefined;
+      this.activeOwner.value = owner.info.instance_id;
       this.activePartialSig.value = false;
       if (replacing) {
         this.discardAllPreviews("owner_restarted");
