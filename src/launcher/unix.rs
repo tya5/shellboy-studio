@@ -29,22 +29,23 @@ pub(super) fn check_directory(_: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-pub(super) async fn stop_child(child: Option<Child>, _data_dir: &Path, _instance_id: Option<&str>) {
-    let Some(mut child) = child else {
-        return;
-    };
-    if let Some(pid) = child.id() {
-        let _ = Process::new("/bin/kill")
-            .args(["-TERM", &pid.to_string()])
-            .status()
-            .await;
-    }
-    if timeout(Duration::from_secs(15), child.wait())
-        .await
-        .is_err()
-    {
-        let _ = child.kill().await;
-    }
+pub(super) async fn stop_child(
+    child: Option<Child>,
+    _data_dir: &Path,
+    _instance_id: Option<&str>,
+    budget: Option<std::time::Duration>,
+) -> bool {
+    let Some(child) = child else { return false };
+    let pid = child.id();
+    super::desktop::stop_owned_child(
+        child,
+        async move {
+            // The owned Child has not been reaped, so its PID cannot be reused here.
+            pid.is_some_and(|pid| unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) == 0 })
+        },
+        budget,
+    )
+    .await
 }
 
 pub(super) async fn process_start(pid: u32) -> Option<String> {

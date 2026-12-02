@@ -242,3 +242,17 @@ it('keeps the app usable and lets the person copy setup facts without a retry ac
     vi.unstubAllGlobals();
   }
 });
+
+it('detaches startup Quit without asking or retrying the Core', async () => {
+  const f = await fixtureModel({ route: 'conversation', lang: 'en' });
+  await mounted(f, 'app', async (host, step) => {
+    await step(() => {
+      f.t.push({ t: 'hello', bridge_version: '0.0.1', desktop: true, core_management: true, owner: { state: 'unreachable' } });
+      f.t.push({ t: 'launcher_state', state: { phase: 'starting', instance_id: null, ready_at_ms: null, automatic_restart_available: false, restarted_after: null, failure: null } });
+    });
+    await step(() => button(host, f.model.t.value('launcher.exit')).click());
+    expect(host.querySelector('[role=alertdialog]')).toBeNull();
+    expect(host.querySelector('[role=status]')?.textContent).toBe(f.model.t.value('launcher.exitDeferred'));
+    expect(f.t.sent.filter(frame => frame.t === 'launcher')).toEqual([{ t: 'launcher', action: 'exit' }]);
+  });
+});

@@ -47,16 +47,27 @@ enum ServerOwnership {
     },
 }
 
-pub(super) struct Retirement {
-    pub(super) cancel: CancellationToken,
-    #[cfg(target_os = "linux")]
-    task: tokio::task::JoinHandle<()>,
+pub struct Retirement {
+    pub cancel: CancellationToken,
+    #[cfg(unix)]
+    task: Option<tokio::task::JoinHandle<()>>,
 }
 
 impl Retirement {
-    pub(super) fn register() -> Result<Self, String> {
-        let cancel = CancellationToken::new();
-        #[cfg(target_os = "linux")]
+    pub fn register(_receive_signals: bool) -> Result<Self, String> {
+        #[cfg(unix)]
+        if _receive_signals {
+            return Self::register_for(CancellationToken::new());
+        }
+        Ok(Self {
+            cancel: CancellationToken::new(),
+            #[cfg(unix)]
+            task: None,
+        })
+    }
+
+    #[cfg(unix)]
+    pub fn register_for(cancel: CancellationToken) -> Result<Self, String> {
         let task = {
             let mut terminate =
                 tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
@@ -64,25 +75,30 @@ impl Retirement {
             let mut interrupt =
                 tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())
                     .map_err(io)?;
+            let mut hangup = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::hangup())
+                .map_err(io)?;
             let signal_cancel = cancel.clone();
-            tokio::spawn(async move {
+            Some(tokio::spawn(async move {
                 tokio::select! {
                     _ = terminate.recv() => {},
                     _ = interrupt.recv() => {},
+                    _ = hangup.recv() => {},
                 }
                 signal_cancel.cancel();
-            })
+            }))
         };
         Ok(Self {
             cancel,
-            #[cfg(target_os = "linux")]
+            #[cfg(unix)]
             task,
         })
     }
 
     pub(super) fn stop(&self) {
-        #[cfg(target_os = "linux")]
-        self.task.abort();
+        #[cfg(unix)]
+        if let Some(task) = &self.task {
+            task.abort();
+        }
     }
 }
 
@@ -281,6 +297,8 @@ impl Launch {
             env: None,
             child: None,
             ready: watch::channel(None).1,
+            stopped: watch::channel(None).1,
+            stop_budget: None,
             instance_id: None,
             output: None,
             start_log_offset: Arc::default(),
@@ -290,6 +308,7 @@ impl Launch {
             data_dir,
             auth: Some(auth),
             control: Control {
+                exit_requested: CancellationToken::new(),
                 diagnostic: receiver,
                 requests: send,
                 state: state_rx,
@@ -348,8 +367,6 @@ impl Launch {
                             && request.instance_id == self.owner.instance_id
                             && (request.instance_id.is_some() || request.action == Action::Stop)
                         {
-                            self.state.send_modify(|state| state.phase = Phase::Stopping);
-                            platform::stop_child(self.owner.child.take(), &self.owner.data, request.instance_id.as_deref()).await;
                             manual = Some(request.action);
                             break None;
                         }
@@ -379,9 +396,7 @@ impl Launch {
                 }
             };
             if let Some(action) = manual {
-                if let Some(output) = self.owner.output.take() {
-                    let _ = output.await;
-                }
+                self.drain_owner().await;
                 self.owner.instance_id = None;
                 if cancel.is_cancelled() {
                     break;
@@ -390,8 +405,10 @@ impl Launch {
                     self.state.send_replace(State::starting());
                     self.start().await;
                 } else {
+                    let stop_outcome = self.state.borrow().stop_outcome;
                     self.state.send_replace(State {
                         phase: Phase::Stopped,
+                        stop_outcome,
                         automatic_restart_available: restart_state.available(),
                         ..State::starting()
                     });
@@ -472,15 +489,46 @@ impl Launch {
                 }
             }
         }
-        platform::stop_child(
-            self.owner.child.take(),
-            &self.owner.data,
-            self.owner.instance_id.as_deref(),
-        )
-        .await;
+        self.drain_owner().await;
+    }
+
+    async fn drain_owner(&mut self) {
+        use super::{Phase, StopOutcome};
+        let Some(child) = self.owner.child.take() else {
+            return;
+        };
+        let mut child = child;
+        // Leave startup alone. The ready watch retains the report even if the child exits immediately.
+        let instance = wait_for_ready(&mut child, &mut self.owner.ready).await;
+        let exit = if let Some(instance) = instance.as_deref() {
+            self.state
+                .send_modify(|state| state.phase = Phase::Stopping);
+            platform::stop_child(
+                Some(child),
+                &self.owner.data,
+                Some(instance),
+                self.owner.stop_budget,
+            )
+            .await
+        } else {
+            false
+        };
         if let Some(output) = self.owner.output.take() {
             let _ = output.await;
         }
+        let reported = self.owner.stopped.borrow();
+        let ready = self.owner.ready.borrow();
+        let outcome = match exit {
+            true if ready.is_some() && *reported == *ready => StopOutcome::Clean,
+            _ => StopOutcome::Unconfirmed,
+        };
+        crate::diagnostics::line(&format!("Managed Core stop: {outcome:?}"));
+        self.state.send_modify(|state| {
+            state.phase = Phase::Stopped;
+            state.instance_id = None;
+            state.ready_at_ms = None;
+            state.stop_outcome = Some(outcome);
+        });
     }
 
     fn publish_crash(&mut self, message: String) {
@@ -535,6 +583,8 @@ struct ManagedOwner {
     env: Option<OwnerEnvironment>,
     child: Option<Child>,
     ready: watch::Receiver<Option<String>>,
+    stopped: watch::Receiver<Option<String>>,
+    stop_budget: Option<Duration>,
     instance_id: Option<String>,
     output: Option<tokio::task::JoinHandle<()>>,
     /// Where this start's output begins in `log`; the log's writer resets it when it rotates.
@@ -636,8 +686,24 @@ impl ManagedOwner {
                 "Core configuration could not be initialized. See owner.log.".into(),
             ),
         })?;
+        let config = self.config.clone();
+        self.stop_budget = tokio::task::spawn_blocking(move || {
+            let config = shellboy::config::Config::parse(&fs::read_to_string(config).ok()?).ok()?;
+            Some(Duration::from_millis(
+                config
+                    .io
+                    .term_grace_ms
+                    .saturating_add(config.io.drain_timeout_ms.saturating_mul(2))
+                    .saturating_add(config.io.shutdown_grace_ms)
+                    .saturating_add(if cfg!(unix) { 250 } else { 0 }),
+            ))
+        })
+        .await
+        .ok()
+        .flatten();
         let mut command = process();
         command
+            .kill_on_drop(false)
             .arg("serve")
             .arg("--data-dir")
             .arg(&self.data)
@@ -648,6 +714,8 @@ impl ManagedOwner {
         let mut child = spawn(command)?;
         let (ready_tx, ready_rx) = watch::channel(None);
         self.ready = ready_rx;
+        let (stopped_tx, stopped_rx) = watch::channel(None);
+        self.stopped = stopped_rx;
         self.instance_id = None;
         let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
         self.output = (stdout.is_some() || stderr.is_some()).then(|| {
@@ -655,6 +723,8 @@ impl ManagedOwner {
                 copy_output(&log, stdout, stderr, |line| {
                     if let Some(instance_id) = super::supervisor::ready_instance_line(line) {
                         ready_tx.send_replace(Some(instance_id));
+                    } else if let Some(instance_id) = clean_stop_instance(line) {
+                        stopped_tx.send_replace(Some(instance_id));
                     }
                 })
                 .await;
@@ -740,21 +810,63 @@ pub(super) fn io(error: impl std::fmt::Display) -> String {
     error.to_string()
 }
 
-#[cfg(any(windows, test))]
+fn clean_stop_instance(line: &[u8]) -> Option<String> {
+    let report: serde_json::Value = serde_json::from_slice(line).ok()?;
+    (report["protocol_version"].as_u64() == Some(u64::from(shellboy::protocol::PROTOCOL_VERSION))
+        && report["event"] == "stopped"
+        && report["state"] == "stopped"
+        && report["ok"] == true)
+        .then(|| {
+            report["instance_id"]
+                .as_str()
+                .filter(|id| !id.is_empty())
+                .map(str::to_owned)
+        })?
+}
+
+async fn wait_for_ready(
+    child: &mut Child,
+    ready: &mut watch::Receiver<Option<String>>,
+) -> Option<String> {
+    loop {
+        if let Some(instance) = ready.borrow_and_update().clone() {
+            return Some(instance);
+        }
+        tokio::select! {
+            changed = ready.changed() => if changed.is_err() { let _ = child.wait().await; return None; },
+            _ = child.wait() => return ready.borrow().clone(),
+        }
+    }
+}
+
 pub(super) async fn stop_owned_child(
     mut child: Child,
     shutdown: impl std::future::Future<Output = bool>,
-    grace: Duration,
+    budget: Option<Duration>,
 ) -> bool {
-    if shutdown.await
-        && timeout(grace, child.wait())
-            .await
-            .is_ok_and(|result| result.is_ok())
-    {
+    if child.try_wait().ok().flatten().is_some() {
         return false;
     }
-    let _ = child.kill().await;
-    true
+    if !shutdown.await {
+        crate::diagnostics::line(
+            "Managed Core did not acknowledge shutdown; observing its actual exit without force.",
+        );
+        let _ = child.wait().await;
+        return false;
+    }
+    if let Some(budget) = budget {
+        match timeout(budget, child.wait()).await {
+            Ok(status) => return status.is_ok_and(|status| status.success()),
+            Err(_) => crate::diagnostics::line(
+                "Managed Core exceeded its configured shutdown threshold; still waiting without force.",
+            ),
+        }
+    } else {
+        crate::diagnostics::line(
+            "Managed Core shutdown threshold unavailable; observing its actual exit without force.",
+        );
+    }
+    child.wait().await.is_ok_and(|status| status.success())
 }
 
 async fn bind_loopback(port: u16) -> std::io::Result<TcpListener> {
@@ -923,8 +1035,8 @@ async fn open_or_start_with<F: std::future::Future<Output = Result<(), String>>>
     };
     // Spawn is the last fallible setup operation; ownership then stays in this handoff result.
     let mut ownership = if can_start {
-        let retirement =
-            Retirement::register().map_err(|error| Failure::new(Cause::Server, error))?;
+        let retirement = Retirement::register(cfg!(target_os = "linux"))
+            .map_err(|error| Failure::new(Cause::Server, error))?;
         match spawn()? {
             Some(child) => ServerOwnership::Started {
                 child: Box::new(child),
@@ -1016,10 +1128,6 @@ async fn finish_handoff(handoff: ServerHandoff) -> Result<(), super::startup_rep
                         "Studio bundle server exited unsuccessfully",
                     )),
                     Ok(platform::PayloadOutcome::Retired) => Ok(()),
-                    Ok(platform::PayloadOutcome::Forced) => Err(Failure::new(
-                        Cause::Server,
-                        "Studio bundle server required force-kill; managed Core shutdown is not confirmed",
-                    )),
                     Err(failure) => Err(failure),
                 };
                 match (result, child_result) {
@@ -1285,7 +1393,7 @@ mod tests {
             .unwrap()
     }
     #[tokio::test]
-    async fn graceful_shutdown_is_requested_before_force_termination() {
+    async fn graceful_shutdown_requires_positive_admission_without_force() {
         let child = Process::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
@@ -1306,33 +1414,63 @@ mod tests {
                 drop(stdin);
                 true
             },
-            Duration::from_secs(1),
+            Some(Duration::from_secs(1)),
         )
         .await;
-        assert!(
-            !forced,
-            "a successful graceful shutdown must not force-kill"
-        );
+        assert!(forced, "a successful graceful shutdown must not force-kill");
 
-        let child = sleeper();
-        let pid = child.id().unwrap();
-        let forced = stop_owned_child(child, async { false }, Duration::from_secs(1)).await;
-        assert!(
-            forced,
-            "a failed shutdown request must force-terminate the owned child"
-        );
-        assert!(platform::process_start(pid).await.is_none());
+        let child = Process::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "launcher::desktop::tests::graceful_child_fixture",
+                "--ignored",
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        assert!(!stop_owned_child(child, async { false }, None).await);
+    }
+
+    #[tokio::test]
+    async fn deferred_exit_waits_for_the_exact_child_readiness() {
+        let mut child = sleeper();
+        let (reported, mut ready) = watch::channel(None);
+        let mut wait = Box::pin(super::wait_for_ready(&mut child, &mut ready));
+        assert!(timeout(Duration::ZERO, &mut wait).await.is_err());
+        reported.send_replace(Some("actual-owner".into()));
+        assert_eq!(wait.await.as_deref(), Some("actual-owner"));
+        assert!(child.try_wait().unwrap().is_none());
+        child.kill().await.unwrap();
+    }
+
+    #[test]
+    fn clean_close_requires_the_positive_core_report() {
+        let mut report = serde_json::json!({
+            "protocol_version": shellboy::protocol::PROTOCOL_VERSION,
+            "event": "stopped", "state": "stopped", "ok": true, "instance_id": "owner-a"
+        });
+        let read = |report: &serde_json::Value| {
+            super::clean_stop_instance(&serde_json::to_vec(report).unwrap())
+        };
+        assert_eq!(read(&report).as_deref(), Some("owner-a"));
+        report["ok"] = false.into();
+        assert_eq!(read(&report), None);
+        report["ok"] = true.into();
+        report["instance_id"] = "".into();
+        assert_eq!(read(&report), None);
     }
 
     #[tokio::test]
     async fn shutdown_only_signals_the_owned_child() {
         let mut unrelated = sleeper();
-        platform::stop_child(None, Path::new("unused"), None).await;
+        platform::stop_child(None, Path::new("unused"), None, None).await;
         assert!(unrelated.try_wait().unwrap().is_none());
-        let owned = sleeper();
+        let mut owned = sleeper();
         let pid = owned.id().unwrap();
         assert!(platform::process_start(pid).await.is_some());
-        platform::stop_child(Some(owned), Path::new("unused"), None).await;
+        owned.kill().await.unwrap();
         assert!(platform::process_start(pid).await.is_none());
         assert!(unrelated.try_wait().unwrap().is_none());
         unrelated.kill().await.unwrap();
@@ -1391,6 +1529,8 @@ mod tests {
             }),
             child: None,
             ready: watch::channel(None).1,
+            stopped: watch::channel(None).1,
+            stop_budget: None,
             instance_id: None,
             output: None,
             start_log_offset: Arc::default(),
@@ -1405,6 +1545,7 @@ mod tests {
             owner.child.take(),
             &owner.data,
             owner.instance_id.as_deref(),
+            owner.stop_budget,
         )
         .await;
         assert!(external.try_wait().unwrap().is_none());
@@ -1445,6 +1586,7 @@ mod tests {
             owner.child.take(),
             &owner.data,
             owner.instance_id.as_deref(),
+            owner.stop_budget,
         )
         .await;
         assert!(external.try_wait().unwrap().is_none());
@@ -1469,6 +1611,8 @@ mod tests {
             }),
             child: None,
             ready: watch::channel(None).1,
+            stopped: watch::channel(None).1,
+            stop_budget: None,
             instance_id: None,
             output: None,
             start_log_offset: Arc::default(),

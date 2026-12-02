@@ -247,6 +247,16 @@ async fn run_bundle_server(
     let paths = CorePaths::resolved(paths).map_err(|e| Failure::new(Cause::Settings, e))?;
     let cwd = std::env::current_dir().map_err(|e| Failure::new(Cause::Settings, e.to_string()))?;
     let mut launch = Launch::prepare(&config_dir, &cwd, paths).await?;
+    let exit_requested = launch.control.exit_requested.clone();
+    #[cfg(unix)]
+    let _retirement =
+        shellboy_studio::launcher::desktop::Retirement::register_for(exit_requested.clone())
+            .map_err(|error| Failure::new(Cause::Server, error))?;
+    #[cfg(windows)]
+    let _session =
+        shellboy_studio::launcher::windows_session::SessionEnd::register(exit_requested.clone())
+            .map_err(|error| Failure::new(Cause::Server, error.to_string()))?;
+    let cancel = CancellationToken::new();
     // The launcher opens the token URL separately; this child's diagnostics are in studio.log.
     let listener = launch.listener.take().expect("prepared listener");
     let config = ServerConfig {
@@ -258,14 +268,12 @@ async fn run_bundle_server(
         config_dir,
         debug: false,
     };
-    let cancel = CancellationToken::new();
     let state = bridge_state(
         config,
         launch.auth.take().expect("prepared authentication"),
         cancel.clone(),
         Some(launch.control.clone()),
     );
-    let signals = cancel_on_signal(cancel.clone());
     let setup_warning = launch.setup_warning.clone();
     let recipes = launch.bundled_recipes();
     let installed = install_guides(&state.config.data_dir);
@@ -280,11 +288,9 @@ async fn run_bundle_server(
             Some(publish_owner),
         ),
         async {
-            tokio::select! {
-                _ = cancel.cancelled() => return,
-                () = launch.start_initial() => {},
-            }
-            launch.supervise(cancel.clone()).await;
+            launch.start_initial().await;
+            launch.supervise(exit_requested).await;
+            cancel.cancel();
         },
         shellboy_studio::desktop_guides::register(
             &state.owner,
@@ -310,7 +316,6 @@ async fn run_bundle_server(
             }
         },
     );
-    signals.abort();
     result.map_err(|e| Failure::new(Cause::Server, e.to_string()))
 }
 

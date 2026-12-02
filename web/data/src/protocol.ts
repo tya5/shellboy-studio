@@ -39,6 +39,7 @@ export interface OwnerResponse {
 export const STARTUP_STAGES = ["configuration", "owner_lock", "database", "database_pragmas", "database_migration", "database_validate", "database_foreign_keys", "database_quick_check", "interrupted_work", "control", "endpoint", "closing"] as const;
 export type StartupStage = typeof STARTUP_STAGES[number];
 const launcherPhases = ["starting", "running", "stopping", "stopped", "exited", "failed", "external"] as const;
+const stopOutcomes = ["clean", "unconfirmed"] as const;
 const launcherFailures = ["owner_failure", "protocol_mismatch", "exited_before_ready", "configuration"] as const;
 export interface LauncherState {
   phase: typeof launcherPhases[number];
@@ -46,6 +47,7 @@ export interface LauncherState {
   ready_at_ms: number | null;
   automatic_restart_available: boolean;
   restarted_after: string | null;
+  stop_outcome?: typeof stopOutcomes[number] | null;
   startup_stage?: StartupStage | null;
   startup_diagnostic?: string | null;
   studio_log?: string | null;
@@ -166,6 +168,7 @@ export function parseServerFrame(text: string): ParsedFrame {
           && launcherFailures.some(kind => isObject(state.failure) && kind === state.failure.kind)
           && typeof state.failure.message === "string"))
         || ![state.startup_diagnostic, state.studio_log, state.core_log, state.setup_warning].every(x => x == null || typeof x === "string")
+        || (state.stop_outcome != null && !stopOutcomes.some(outcome => outcome === state.stop_outcome))
         || (state.startup_stage != null && !STARTUP_STAGES.some(stage => stage === state.startup_stage))
         || typeof state.automatic_restart_available !== "boolean") return bad("bad fields");
       return { ok: true, frame: v as unknown as ServerFrame };

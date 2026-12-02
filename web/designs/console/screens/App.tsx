@@ -259,6 +259,7 @@ export function App({ context }: { context: DesignContext }) {
   const desktopDiagnostic = model.data.desktopDiagnostic.value;
   const title = route.view === "conversation" ? (details?.title ?? row?.summary.title) : t(`view.${route.view}`);
 
+  const [deferredExit, setDeferredExit] = useState<"detached" | "not-sent">();
   const [wasConnected, setWasConnected] = useState(false);
   useEffect(() => { if (conn === "connected") setWasConnected(true); }, [conn]);
   const launcher = model.data.launcher.value;
@@ -276,11 +277,24 @@ export function App({ context }: { context: DesignContext }) {
     </div>
   </footer>;
 
+  if (deferredExit === "detached") return <div class="app" ref={appRef}>
+    <header class="brand"><BrandLogo /><span class="brand-label">{t("brand")}</span></header>
+    <main class="startup-troubleshooting"><div role="status">{t("launcher.exitDeferred")}</div></main>
+  </div>;
+
   if (desktop && model.data.coreManagement.value && conn !== "connected" && launcher
       && (launcher.phase === "starting" || launcher.phase === "failed" || launcher.failure?.kind === "exited_before_ready")) {
     return <div class="app" ref={appRef}>
       <header class="brand"><BrandLogo /><span class="brand-label">{t("brand")}</span></header>
       <StartupTroubleshooting key={launcher.phase} model={model} state={launcher} t={t} />
+      {launcher.phase === "starting" ? <div class="startup-troubleshooting">
+        <Button onClick={() => {
+          if (!model.data.link.launcherAction("exit")) { setDeferredExit("not-sent"); return; }
+          setDeferredExit("detached");
+          model.data.link.stop();
+        }}>{t("launcher.exit")}</Button>
+        {deferredExit === "not-sent" ? <Notice tone="bad">{t("launcher.exitNotSent")}</Notice> : null}
+      </div> : null}
     </div>;
   }
 
