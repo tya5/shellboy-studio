@@ -1,3 +1,4 @@
+import { useSignal } from "@preact/signals";
 import { type ComponentChildren, type ComponentType } from "preact";
 import { useWorkSheetDialog } from "../system/components/WorkSheet";
 import { clockAge, useClockPane } from "./clock-display";
@@ -5,7 +6,7 @@ import { SetupWarning, StartupTroubleshooting } from "./StartupTroubleshooting";
 import { CoreBanner, CoreStatusLink } from "./CoreSettings";
 import { SidebarTree } from "./SidebarTree";
 import threadListLimits from "../../../data/src/core-thread-list-limits.json";
-import type { ListFilter, ParentChildrenHandle } from "../../../data/src/store";
+import type { ListFilter, Handle } from "../../../data/src/store";
 import { DEFAULT_CLOSED_SIDEBAR_BANDS } from "../../../ui-core/src/prefs";
 import { sidebarTree, type SidebarOccurrence } from "../../../ui-core/src/sidebar";
 import { BrandLogo } from "../system/components/BrandLogo";
@@ -49,44 +50,42 @@ const SEARCH_DEBOUNCE_MS = 200;
 const MAX_SELECTED_TAGS = threadListLimits.maxTags - 1;
 const sidebarLinkId = (key: string) => `thread-link-sidebar-${encodeURIComponent(key)}`;
 const sidebarItem = (link: Element | null | undefined) => link?.closest<HTMLElement>('[role="treeitem"]');
-type SidebarNodeProps = { node: SidebarOccurrence; renderRow: (node: SidebarOccurrence, group: ComponentChildren) => ComponentChildren; labels: { loading: string; retry: string; more: string } };
+type SidebarNodeProps = { node: SidebarOccurrence; renderRow: (node: SidebarOccurrence, live: SidebarOccurrence["row"], group: ComponentChildren) => ComponentChildren; labels: { loading: string; retry: string; more: string } };
 function SidebarOccurrenceNode({ node, renderRow, labels }: SidebarNodeProps) {
   const { owner, parent, archiveMode } = node.query;
   const opener = useRef<HTMLButtonElement>(null);
-  const claim = useRef<object>();
-  const [waiting, setWaiting] = useState(false);
-  const [accepted, setAccepted] = useState<readonly string[]>();
-  const revoke = () => { claim.current = undefined; setWaiting(false); setAccepted(undefined); };
+  type Handoff = { kind: "idle" } | { kind: "pending"; token: object } | { kind: "accepted"; target?: string };
+  const claim = useSignal<Handoff>({ kind: "idle" });
+  const handoff = claim.value;
+  const revoke = () => { if (claim.peek().kind !== "idle") claim.value = { kind: "idle" }; };
   const ownerView = owner.owner.value;
   const instance = ownerView.state === "connected" ? ownerView.info.instance_id : undefined;
+  useLayoutEffect(() => revoke, [owner, instance, parent, archiveMode, node.expanded]);
   useLayoutEffect(() => {
-    revoke();
-    return () => { claim.current = undefined; };
-  }, [owner, instance, archiveMode, node.expanded]);
-  useLayoutEffect(() => {
-    if (!accepted) return;
-    if (claim.current && document.activeElement === opener.current) {
-      const child = node.children.find(child => child.row.thread_id === accepted[0]);
+    if (handoff.kind !== "accepted" || claim.peek() !== handoff) return;
+    if (document.activeElement === opener.current) {
+      const child = node.children.find(child => child.row.thread_id === handoff.target);
       if (child) sidebarItem(document.getElementById(sidebarLinkId(child.occurrence)))?.focus();
     }
     revoke();
-  }, [accepted, node.children]);
-  const disabled = !node.page || node.busy || waiting;
-  const group = node.expanded ? <div role="group" aria-label={node.row.title} aria-busy={node.busy || undefined}>
+  }, [handoff, node.children]);
+  const live = owner.threadRows.value.get(parent) ?? node.row;
+  const disabled = !node.page || node.busy || handoff.kind !== "idle";
+  const group = node.expanded ? <div role="group" aria-label={live.title} aria-busy={node.busy || undefined}>
     {node.children.map(child => <SidebarOccurrenceNode key={child.occurrence} node={child} renderRow={renderRow} labels={labels} />)}
-    {node.footer || waiting ? <Button key="continuation" id={`thread-tree-more-${encodeURIComponent(node.occurrence)}`} variant="ghost" role="treeitem"
+    {node.footer || handoff.kind !== "idle" ? <Button key="continuation" id={`thread-tree-more-${encodeURIComponent(node.occurrence)}`} variant="ghost" role="treeitem"
       buttonRef={opener} aria-level={node.depth + 2} aria-setsize={-1} aria-posinset={node.children.length + 1} tabIndex={-1}
       aria-disabled={disabled || undefined} onBlur={revoke} onClick={() => {
-        if (disabled || claim.current) return;
+        if (disabled || claim.peek().kind !== "idle") return;
         const token = document.activeElement === opener.current ? {} : undefined;
-        claim.current = token;
-        if (token) setWaiting(true);
+        if (token) claim.value = { kind: "pending", token };
         void owner.loadMoreParentChildren(parent, archiveMode).then(rows => {
-          if (token && claim.current === token) setAccepted(rows ?? []);
+          const current = claim.peek();
+          if (current.kind === "pending" && current.token === token) claim.value = { kind: "accepted", target: rows?.[0] };
         });
-      }}>{node.busy || waiting && !accepted ? labels.loading : node.page?.error ? labels.retry : labels.more}</Button> : null}
+      }}>{node.busy || handoff.kind === "pending" ? labels.loading : node.page?.error ? labels.retry : labels.more}</Button> : null}
   </div> : null;
-  return renderRow(node, group);
+  return renderRow(node, live, group);
 }
 
 export function App({ context }: { context: DesignContext }) {
@@ -238,7 +237,7 @@ export function App({ context }: { context: DesignContext }) {
     listed: listed ?? [], archived: archived ?? [], flat, selected: sidebarSelected, visible: sidebarVisible, closed: closedBands, open: openParents ?? [],
     allMore: list.nextCursor !== undefined, archiveMore: archive.nextCursor !== undefined }),
     [model.data, pinned, pinnedIds, listed, list.nextCursor, archived, archive.nextCursor, flat, sidebarSelected, sidebarVisible, closedBands, openParents, childPages]);
-  const childHandles = useRef<{ owner: typeof model.data; handles: Map<string, ParentChildrenHandle> }>({ owner: model.data, handles: new Map() });
+  const childHandles = useRef<{ owner: typeof model.data; handles: Map<string, Handle> }>({ owner: model.data, handles: new Map() });
   useLayoutEffect(() => {
     const current = childHandles.current;
     if (current.owner !== model.data) {
@@ -246,10 +245,8 @@ export function App({ context }: { context: DesignContext }) {
       current.handles.clear();
       current.owner = model.data;
     }
-    for (const [key, demand] of childDemand) {
-      const handle = current.handles.get(key);
-      if (handle) handle.setBands([...demand.bands]);
-      else current.handles.set(key, demand.query.owner.trackParentChildren([...demand.bands], demand.query.parent, demand.query.archiveMode));
+    for (const [key, query] of childDemand) {
+      if (!current.handles.has(key)) current.handles.set(key, query.owner.trackParentChildren(query.parent, query.archiveMode));
     }
     for (const [key, handle] of current.handles) if (!childDemand.has(key)) { handle.close(); current.handles.delete(key); }
   }, [model, childDemand]);
@@ -403,17 +400,16 @@ export function App({ context }: { context: DesignContext }) {
                 const count = pages.loaded ? t("org.bandCount", { n: `${formatNumber(group.count, model.lang.value)}${group.partial ? "+" : ""}` }) : "";
                 const treeName = count ? `${label}, ${count}` : label;
                 const roots = group.roots;
-                const renderRow = (node: SidebarOccurrence, descendants: ComponentChildren) => {
+                const renderRow = (node: SidebarOccurrence, live: SidebarOccurrence["row"], descendants: ComponentChildren) => {
                   const { position, occurrence } = node;
                   const { row } = node;
                   const id = row.thread_id;
-                  const live = model.data.threadRows.value.get(id) ?? row;
                   const status = (live.awaiting_named_count ?? 0) > 0 ? "awaiting" : statusOfActivity(live.activity);
                   const unread = model.sidebarUnread(live);
                   const number = (value: number) => formatNumber(value, model.lang.value);
                   const counts = node.descendants.count || node.awaiting || node.running ? { ...(node.descendants.count ? { n: `${number(node.descendants.count)}${node.descendants.partial ? "+" : ""}` } : {}), awaiting: number(node.awaiting), running: number(node.running) } : undefined;
-                  return <ThreadItem key={occurrence} sidebar treePosition={position} group={descendants} unread={unread} beforeLink={threadSelection.checkbox(id, row.title, row.archived_at !== undefined)} linkId={sidebarLinkId(occurrence)}
-                    href={formatRoute({ view: "conversation", threadId: id })} title={row.title}
+                  return <ThreadItem key={occurrence} sidebar treePosition={position} group={descendants} unread={unread} beforeLink={threadSelection.checkbox(id, live.title, row.archived_at !== undefined)} linkId={sidebarLinkId(occurrence)}
+                    href={formatRoute({ view: "conversation", threadId: id })} title={live.title}
                     status={status} statusLabel={status ? statusLabel(t, status) : ""}
                     depth={node.depth} current={id === sidebarSelected} pending={live.awaiting_named_count ?? 0} pendingExact={live.awaiting_named_count_exact === true} age={clockAge(sidebarClock, live.updated_at)}
                     childrenFold={!flat && node.row.has_children ? { count: counts?.n, awaiting: counts && node.awaiting ? counts.awaiting : undefined, running: counts && node.running ? counts.running : undefined, open: node.expanded,
@@ -422,7 +418,7 @@ export function App({ context }: { context: DesignContext }) {
                       onToggle: value => setFold("sidebarOpenParents", occurrence, value) } : undefined}
                     onSelect={() => setDrawer(false)}
                     menu={{ label: t("thread.rowMenu"), entries: [{ key: "read-state", icon: unread ? "thread.markRead" : "thread.markUnread", label: t(unread ? "sidebar.markRead" : "sidebar.markUnread"), disabled: !live.last_end_message?.node_id, onSelect: () => model.markSidebarUnread(live, !unread) }, ...threadMenuEntries(model, row,
-                      target => setDeleteThread({ threadId: target.thread_id, rowKey: occurrence }), { ...(canTag ? { onEditTags: () => editThreadTags(id) } : {}), ...(model.data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: () => { model.threadActions.pickParent(id, row.title, row.parent_thread_id); setDrawer(false); } } : {}) })] }} />;
+                      target => setDeleteThread({ threadId: target.thread_id, rowKey: occurrence }), { ...(canTag ? { onEditTags: () => editThreadTags(id) } : {}), ...(model.data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: () => { model.threadActions.pickParent(id, live.title, row.parent_thread_id); setDrawer(false); } } : {}) })] }} />;
                 };
                 return <ThreadGroup key={group.key} label={label} count={count || (!pages.loaded && pages.loading ? <LoadingCount /> : "")} countLoading={!pages.loaded && pages.loading} fold={fold}>
                   {open && roots.length ? <SidebarTree name={treeName}>

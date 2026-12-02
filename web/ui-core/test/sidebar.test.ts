@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { signal } from "@preact/signals-core";
 import { summary } from "../../data/test/harness";
-import type { ChildPageState, ShellboyData } from "../../data/src/store";
+import { childPageKey, type ChildPageState, type ShellboyData } from "../../data/src/store";
 import { sidebarTree } from "../src/sidebar";
 
 it("uses only the exact accepted child scope and shares demand across visible copies", () => {
@@ -9,14 +9,15 @@ it("uses only the exact accepted child scope and shares demand across visible co
   const parent = summary("parent", { has_children: true });
   const nested = summary("nested", { has_children: true, parent_thread_id: "parent" });
   const page = (...rows: ReturnType<typeof summary>[]): ChildPageState => ({ rows, items: rows.map(row => row.thread_id), loaded: true, loading: false, stale: false, loadingMore: false, error: undefined, nextCursor: undefined });
-  const childLists = signal(new Map([[key("all", "exclude", "parent"), page(nested)], [key("pins", "exclude", "parent"), page(nested)],
-    [key("all", "only", "parent"), page(summary("wrong-scope"))]]));
-  const owner = { childLists, childPageKey: (band: string, parent: string, mode: string) => key(band, mode, parent) } as unknown as ShellboyData;
+  const childLists = signal(new Map([[childPageKey("parent", "exclude"), page(nested)],
+    [childPageKey("parent", "only"), page(summary("wrong-scope"))]]));
+  const owner = { childLists } as unknown as ShellboyData;
   const options = { owner, pins: [parent], pinIds: ["parent"], listed: [parent, nested], archived: [], flat: false, visible: true, closed: [], allMore: false, archiveMore: true };
   const result = sidebarTree({ ...options, open: [key("pins", "parent"), key("all", "parent"), key("all", "parent", "nested")] });
   expect(result.groups.map(band => band.key)).toEqual(["pins", "all", "archive"]);
   expect(result.groups[1]?.roots[0]?.children.map(node => node.row.thread_id)).toEqual(["nested"]);
-  expect([...result.demand.get(key("exclude", "parent"))!.bands]).toEqual(["pins", "all"]);
+  expect(result.groups[0]?.roots[0]?.children.map(node => node.row.thread_id)).toEqual(["nested"]);
+  expect([...result.demand.keys()]).toEqual([childPageKey("parent", "exclude"), childPageKey("nested", "exclude")]);
   expect([...sidebarTree({ ...options, open: [key("all", "parent", "nested")] }).demand]).toEqual([]);
   const archived = summary("parent", { archived_at: "now" });
   const flat = sidebarTree({ ...options, pins: [archived], archived: [archived], flat: true, open: [key("all", "parent")] });
