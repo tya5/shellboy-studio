@@ -207,13 +207,13 @@ it('waits for launcher facts before offering a Core retry', async () => {
       f.t.push({ t: 'launcher_state', state: { ...phase, phase: 'starting', failure: null } });
       f.t.push({ t: 'startup_stage', stage: 'owner_lock' });
     });
-    expect(button(host, 'End that process and start again')).toBeUndefined();
+    expect(host.querySelector('main.startup-troubleshooting')).toBeNull();
     f.t.sent.length = 0;
     expect(button(host, 'Retry')).toBeUndefined();
     expect(host.querySelector('.startup-progress [role=status]')).not.toBeNull();
     expect(f.t.calls('thread.list')).toHaveLength(0);
     await step(() => f.t.push({ t: 'launcher_state', state: { ...phase, phase: 'failed', failure: { kind: 'exited_before_ready', message: 'exit status: 7' } } }));
-    expect(host.textContent).toContain('exit status: 7');
+    expect(host.querySelector('main.startup-troubleshooting')).not.toBeNull();
     expect(host.querySelector('.startup-progress [role=status]')).toBeNull();
     await step(() => button(host, 'Retry').click());
     expect(f.t.sent.some(frame => frame.t === 'launcher' && frame.action === 'start')).toBe(true);
@@ -258,5 +258,32 @@ it('detaches startup Quit without asking or retrying the Core', async () => {
     expect(f.t.isOpen).toBe(false);
     expect(f.t.handlers).toBeUndefined();
     expect(f.t.sent.filter(frame => frame.t === 'launcher')).toEqual([{ t: 'launcher', action: 'exit' }]);
+  });
+});
+
+
+it('keeps startup and Quit available when the transport refuses Exit', async () => {
+  const f = await fixtureModel({ route: 'conversation', lang: 'en' });
+  await mounted(f, 'app', async (host, step) => {
+    await step(() => {
+      f.t.push({ t: 'hello', bridge_version: '0.0.1', desktop: true, core_management: true, owner: { state: 'unreachable' } });
+      f.t.push({ t: 'launcher_state', state: { phase: 'starting', instance_id: null, ready_at_ms: null, automatic_restart_available: false, restarted_after: null, failure: null } });
+    });
+    const page = host.querySelector('main.startup-progress');
+    const quit = button(host, f.model.t.value('launcher.exit'));
+    const handlers = f.t.handlers;
+    const send = f.t.send.bind(f.t);
+    const transportSend = vi.spyOn(f.t, 'send').mockImplementation(frame => frame.t === 'launcher' ? false : send(frame));
+    await step(() => quit.click());
+    expect(transportSend.mock.calls.map(([frame]) => frame).filter(frame => frame.t === 'launcher')).toEqual([{ t: 'launcher', action: 'exit' }]);
+    expect(host.querySelector('main.startup-progress')).toBe(page);
+    expect(page?.contains(quit)).toBe(true);
+    expect(quit.disabled).toBe(false);
+    const alert = page?.querySelector<HTMLElement>('[role=alert]');
+    expect(alert?.checkVisibility({ visibilityProperty: true })).toBe(true);
+    expect(alert?.textContent?.trim()).toBeTruthy();
+    expect(host.querySelector('main.startup-troubleshooting')).toBeNull();
+    expect(f.t.isOpen).toBe(true);
+    expect(f.t.handlers).toBe(handlers);
   });
 });
