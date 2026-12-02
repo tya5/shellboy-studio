@@ -45,6 +45,22 @@ def stop(process):
             process.wait(timeout=5)
 
 
+def retire_appimage(process, ws_client=None):
+    # The launcher owns the bundle server. Never force-kill the wrapper on a watchdog expiry.
+    try:
+        if process.poll() is None:
+            if ws_client is None:
+                process.terminate()
+            else:
+                ws_client.stdin.write("quit\n")
+                ws_client.stdin.flush()
+    finally:
+        try:
+            process.wait(timeout=WAIT)
+        except subprocess.TimeoutExpired as error:
+            raise TimeoutError("AppImage wrapper did not exit after retirement request") from error
+
+
 def log_tail(stream):
     end = stream.seek(0, os.SEEK_END)
     stream.seek(max(0, end - MAX_RECORD))
@@ -117,6 +133,7 @@ with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
         fifo = os.open(handoff, os.O_RDWR | os.O_NONBLOCK)
         app = None
         ws_client = None
+        ws_authenticated = False
         reused = None
         ws_stderr = tempfile.TemporaryFile()
         try:
@@ -146,6 +163,7 @@ with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
                 cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 stderr=ws_stderr, text=True)
             state = read_record(ws_client.stdout.fileno(), "launcher state", bytearray())
+            ws_authenticated = True
             if state.get("phase") != "running" or not state.get("instance_id"):
                 raise RuntimeError(f"managed Core did not reach running state: {state}")
 
@@ -164,14 +182,6 @@ with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
             if not all(path.is_file() and os.access(path, os.X_OK) for path in (acp, core)):
                 raise RuntimeError("AppImage ACP or Core executable unavailable after browser handoff")
             check_acp(acp, core, data, env)
-            # Authenticated Quit and the owning invocation's clean exit are required witnesses.
-            ws_client.stdin.write("quit\n")
-            ws_client.stdin.flush()
-            if ws_client.wait(timeout=WAIT) != 0:
-                raise RuntimeError("authenticated Quit client failed")
-            if app.wait(timeout=WAIT) != 0:
-                raise RuntimeError(f"owning AppImage exited with status {app.returncode} after Quit")
-            print("AppImage handoff fetched the UI, authenticated with its URL token, confirmed managed Core running, exercised bundled ACP after opener return, then Quit through Studio")
         finally:
             original = sys.exc_info()[1]
             cleanup_failed = []
@@ -187,28 +197,33 @@ with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
                 except Exception as error:
                     cleanup_failed.append(f"{label}: {error}")
 
-            if original is not None and ws_client is not None and ws_client.poll() is None:
-                def quit_client():
-                    ws_client.stdin.write("quit\n")
-                    ws_client.stdin.flush()
-                    ws_client.wait(timeout=5)
-
-                attempt("best-effort authenticated Quit", quit_client)
-
-            for label, process in (
-                ("WebSocket client", ws_client),
-                ("owning AppImage invocation", app),
-                ("reused AppImage invocation", reused),
-            ):
-                if process is not None:
-                    attempt(f"retire {label}", lambda: stop(process))
+            quit_client = ws_client if ws_authenticated and ws_client.poll() is None else None
+            if app is not None:
+                attempt("retire owning AppImage", lambda: retire_appimage(app, quit_client))
+            if original is None:
+                # The success path still requires authenticated Quit and both clean exits.
+                if quit_client is None:
+                    cleanup_failed.append("authenticated Quit client was unavailable")
+                if app.returncode != 0:
+                    cleanup_failed.append(f"owning AppImage exit status: {app.returncode}")
+                if quit_client is not None:
+                    attempt("wait for authenticated Quit client", lambda: quit_client.wait(timeout=WAIT))
+                    if quit_client.returncode != 0:
+                        cleanup_failed.append(f"authenticated Quit client exit: {quit_client.returncode}; "
+                                              f"stderr={log_tail(ws_stderr)!r}")
+            if ws_client is not None:
+                attempt("retire WebSocket client", lambda: stop(ws_client))
+            if reused is not None:
+                attempt("retire reused AppImage", lambda: retire_appimage(reused))
             attempt("close handoff FIFO", lambda: os.close(fifo))
             ws_stderr.close()
             if cleanup_failed:
                 detail = "; ".join(cleanup_failed)
                 if original is not None:
-                    raise RuntimeError(f"original failure: {original}; cleanup failures: {detail}") from original
-                raise RuntimeError(f"cleanup failures: {detail}")
+                    original.add_note(f"cleanup failures: {detail}")
+                else:
+                    raise RuntimeError(f"cleanup failures: {detail}")
+        print("AppImage handoff fetched the UI, authenticated with its URL token, confirmed managed Core running, exercised bundled ACP after opener return, then Quit through Studio")
 
 
 if __name__ == "__main__":
