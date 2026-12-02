@@ -18,8 +18,8 @@ export function SidebarTree({ name, busy = false, children }: { name: string; bu
   });
   return <div ref={root} role="tree" aria-label={name} aria-busy={busy || undefined} onFocusIn={event => {
     const nodes = items();
-    const target = nodes.find(node => node === event.target || node.contains(event.target as Node));
-    if (target) setStop(nodes, target);
+    const target = (event.target as HTMLElement).closest<HTMLElement>('[role="treeitem"]');
+    if (target && nodes.includes(target)) setStop(nodes, target);
   }} onKeyDown={event => {
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
     const nodes = items();
@@ -33,32 +33,11 @@ export function SidebarTree({ name, busy = false, children }: { name: string; bu
       case "ArrowUp": target = nodes[i - 1]; break;
       case "Home": target = nodes[0]; break;
       case "End": target = nodes.at(-1); break;
-      case "ArrowRight": if (Number(nodes[i + 1]?.getAttribute("aria-level")) > level) target = nodes[i + 1]; break;
-      case "ArrowLeft": target = nodes.slice(0, i).reverse().find(candidate => Number(candidate.getAttribute("aria-level")) < level); break;
+      case "ArrowRight": if (node.getAttribute("aria-expanded") === "true" && Number(nodes[i + 1]?.getAttribute("aria-level")) > level) target = nodes[i + 1]; break;
+      case "ArrowLeft": target = node.parentElement?.closest<HTMLElement>('[role="treeitem"]') ?? undefined; break;
       default: return;
     }
     event.preventDefault();
     target?.focus();
   }}>{children}</div>;
-}
-
-/** Input is the complete band in preorder, including currently collapsed children. */
-export function siblingPositions(rows: readonly { depth: number }[], partial: boolean) {
-  const groups: number[][] = [];
-  const parents: number[] = [];
-  const siblings = new Map<number, number[]>();
-  rows.forEach(({depth}, index) => {
-    const parent = depth === 0 ? -1 : parents[depth - 1] ?? -1;
-    const cohort = siblings.get(parent) ?? [];
-    cohort.push(index);
-    siblings.set(parent, cohort);
-    parents[depth] = index;
-    groups[index] = cohort;
-  });
-  const ranks = new Map<number[], number>();
-  return groups.map(cohort => {
-    const posinset = (ranks.get(cohort) ?? 0) + 1;
-    ranks.set(cohort, posinset);
-    return { posinset, setsize: partial ? -1 : cohort.length };
-  });
 }
