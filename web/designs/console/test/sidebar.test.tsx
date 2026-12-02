@@ -1037,3 +1037,104 @@ it("hides an archived child under a pinned parent and restores it on un-archive 
     expect(band("Archived")).toBeNull();
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
+
+it("keeps an ancestor continuation after its last child folds while that child page remains leased in Pins", async () => {
+  const children = Object.fromEntries(Array.from({ length: 101 }, (_, index) => {
+    const id = `tail-${String(index).padStart(2, "0")}`;
+    return [id, summary(id, { parent_thread_id: "parent", ...(index === 49 ? { has_children: true, tags: ["pin"] } : {}) })];
+  }));
+  const grandchildren = Object.fromEntries(Array.from({ length: 2 }, (_, index) => {
+    const id = `grand-${index}`;
+    return [id, summary(id, { parent_thread_id: "tail-49" })];
+  }));
+  const f = await fixtureModel({ route: "conversation", threadId: "parent", capabilities: ["thread.tags"], configure(db) {
+    db.threads = { parent: summary("parent", { tags: ["pin"], has_children: true }), ...children, ...grandchildren };
+    for (const id of Object.keys(db.threads)) db.details[id] = details(id);
+  } });
+  const host = document.createElement("div"); document.body.append(host);
+  const prefs = signal({ ...loadPrefs({ read: () => null, write() {} }, DESIGNS), sidebarOpenParents: [JSON.stringify(["all", "parent"]), JSON.stringify(["pins", "parent"])] });
+  const link = (band: string, id: string) => host.querySelector<HTMLAnchorElement>(`section[aria-label="${band}"] a[href="#/conversation/${id}"]`);
+  const open = (band: string, id: string) => link(band, id)!.closest("[data-thread-row]")!.querySelector<HTMLButtonElement>(".children-chip button")!.click();
+  try {
+    await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, setPrefs: change => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
+    await act(async () => { for (let i = 0; i < 8; i++) { await flush(); await settle(f.t, f.db); } });
+    const parentMore = host.querySelector<HTMLButtonElement>('section[aria-label="All"] button[id^="thread-tree-more-"]')!;
+    expect(parentMore).toBeTruthy();
+    await act(async () => { parentMore.click(); await settle(f.t, f.db); });
+    await act(async () => { open("All", "tail-49"); await settle(f.t, f.db); });
+    await act(async () => { open("Pinned", "tail-49"); await settle(f.t, f.db); });
+    expect(link("All", "grand-0")).not.toBeNull();
+    await act(async () => { open("All", "tail-49"); });
+    expect(link("All", "grand-0")).toBeNull();
+    expect(link("Pinned", "grand-0")).not.toBeNull();
+    const allTree = link("All", "parent")!.closest('[role="tree"]')!;
+    const continuation = allTree.querySelector<HTMLButtonElement>('button[id^="thread-tree-more-"]')!;
+    expect(continuation).toBeTruthy();
+    expect(continuation.parentElement?.lastElementChild).toBe(continuation);
+    expect(link("All", "tail-49")!.getAttribute("aria-expanded")).toBe("false");
+  } finally { await act(async () => { render(null, host); }); host.remove(); f.model.dispose(); f.data.stop(); }
+});
+
+it("refreshes a stale child cut before consuming one Show more page", async () => {
+  const children: Record<string, ReturnType<typeof summary>> = {};
+  for (let index = 0; index < 100; index++) {
+    const id = `refresh-${String(index).padStart(3, "0")}`;
+    children[id] = summary(id, { parent_thread_id: "parent" });
+  }
+  const f = await fixtureModel({ route: "conversation", threadId: "parent", configure(db) {
+    db.threads = { parent: summary("parent", { has_children: true }), ...children };
+    for (const id of Object.keys(db.threads)) db.details[id] = details(id);
+  } });
+  const host = document.createElement("div"); document.body.append(host);
+  const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
+  const link = (id: string) => host.querySelector<HTMLAnchorElement>(`.side-list a[href="#/conversation/${id}"]`);
+  try {
+    await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, setPrefs: change => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
+    await act(async () => { link("parent")!.closest("[data-thread-row]")!.querySelector<HTMLButtonElement>(".children-chip button")!.click(); });
+    await act(async () => { for (let i = 0; i < 8; i++) { await flush(); await settle(f.t, f.db); } });
+    const childrenCalls = () => f.t.calls("thread.list").filter(call => (call.args as { parent?: string }).parent === "parent");
+    expect(link("refresh-049"), JSON.stringify({ calls: f.t.calls("thread.list").map(call => call.args), childState: [...f.data.childLists.value], text: host.textContent?.slice(0, 300) })).not.toBeNull();
+    f.db.threads = { parent: f.db.threads.parent!, freshChild: summary("freshChild", { parent_thread_id: "parent" }),
+      ...Object.fromEntries(Object.entries(f.db.threads).filter(([id]) => id !== "parent")) };
+    await act(async () => { f.t.push({ t: "changed", list: true, config_changed: false, thread_ids: ["freshParent"] }); await flush(); });
+    const nextChildCalls = childrenCalls().length;
+    const stale = host.querySelector<HTMLButtonElement>('button[id^="thread-tree-more-"]')!;
+    expect(stale).toBeTruthy();
+    for (let i = 0; i < 8 && stale.getAttribute("aria-disabled") === "true"; i++) await act(async () => { await flush(); await settle(f.t, f.db); });
+    f.db.expiredCursors.add(String((childrenCalls().at(-1)?.args as { cursor?: string }).cursor ?? "50"));
+    const beforeExpire = childrenCalls().length;
+    await act(async () => { stale.click(); await settle(f.t, f.db); });
+    expect(childrenCalls().length).toBeGreaterThanOrEqual(beforeExpire);
+    const retry = host.querySelector<HTMLButtonElement>('button[id^="thread-tree-more-"]')!;
+    expect(retry.textContent).toBe(f.model.t.value("action.retry"));
+    await act(async () => { retry.click(); await settle(f.t, f.db); });
+    await act(async () => { for (let i = 0; i < 8; i++) { await flush(); await settle(f.t, f.db); } });
+    expect(host.querySelectorAll('section[aria-label="All"] [data-thread-row]')).toHaveLength(51);
+    expect(childrenCalls().length).toBeGreaterThan(nextChildCalls);
+    expect(childrenCalls().some(call => (call.args as { cursor?: string }).cursor === undefined)).toBe(true);
+    expect(childrenCalls().some(call => (call.args as { cursor?: string }).cursor !== undefined)).toBe(true);
+    expect(f.t.calls("thread.list").filter(call => !(call.args as { parent?: string }).parent && (call.args as { order?: string }).order === "created").length).toBeGreaterThan(1);
+  } finally { await act(async () => { render(null, host); }); host.remove(); f.model.dispose(); f.data.stop(); }
+});
+
+it("moves a Thread from All into Archive when its accepted row becomes archived", async () => {
+  const f = await fixtureModel({ route: "conversation", threadId: "parent", configure(db) {
+    db.threads = { parent: summary("parent") };
+    db.details.parent = details("parent");
+  } });
+  const host = document.createElement("div"); document.body.append(host);
+  const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
+  const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false,
+    setPrefs(change) { prefs.value = { ...prefs.peek(), ...change }; } };
+  const bandLink = (band: string) => host.querySelector<HTMLAnchorElement>(`section[aria-label="${band}"] a[href="#/conversation/parent"]`);
+  try {
+    await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
+    expect(bandLink("All")).not.toBeNull();
+    expect(bandLink("Archived")).toBeNull();
+    f.db.threads.parent = summary("parent", { archived_at: "2026-12-02T00:00:00Z" });
+    await act(async () => { f.t.push({ t: "changed", list: true, config_changed: false, thread_ids: ["parent"] }); await settle(f.t, f.db); });
+    expect(bandLink("All")).toBeNull();
+    expect(bandLink("Archived")).not.toBeNull();
+    expect(f.t.calls("thread.list").some(call => (call.args as { archived?: string }).archived === "only")).toBe(true);
+  } finally { await act(async () => { render(null, host); }); host.remove(); f.model.dispose(); f.data.stop(); }
+});
