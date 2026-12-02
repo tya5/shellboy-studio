@@ -307,7 +307,7 @@ fn handle_frame<O: Owner>(
                 ));
             }
             if matches!(action, crate::launcher::Action::Exit) {
-                state.cancel.cancel();
+                control.exit_requested.cancel();
             } else {
                 use crate::launcher::{Action, Phase};
                 let lifecycle = control.state.borrow();

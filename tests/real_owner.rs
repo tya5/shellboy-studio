@@ -613,10 +613,10 @@ async fn desktop_start_registers_guide_without_an_existing_owner() {
         .expect("desktop startup watchdog");
         desktop
     };
-    let stop = |mut desktop: Desktop| async move {
+    let stop = |mut desktop: Desktop, signal| async move {
         let pid = i32::try_from(desktop.0.id().unwrap()).unwrap();
         // SAFETY: the child PID remains owned by this unreaped process handle.
-        assert_eq!(unsafe { libc::kill(pid, libc::SIGTERM) }, 0);
+        assert_eq!(unsafe { libc::kill(pid, signal) }, 0);
         let status = tokio::time::timeout(Duration::from_secs(45), desktop.0.wait())
             .await
             .expect("desktop shutdown watchdog")
@@ -665,13 +665,21 @@ async fn desktop_start_registers_guide_without_an_existing_owner() {
     )
     .await;
     assert_eq!(removed["result"]["removed"], true, "{removed}");
-    stop(desktop).await;
+    stop(desktop, libc::SIGHUP).await;
+    assert_eq!(
+        std::fs::read(root.join("data/owner.lock")).unwrap(),
+        b"shellboy-owner-clean-v1\n"
+    );
     let restarted = start().await;
     let list = cli_json(&core, &root, &["docs", "list"]).await;
     let items = list["result"]["items"].as_array().expect("docs list");
     assert!(items.iter().any(|item| item["id"] == "studio"), "{list}");
     assert!(items.iter().all(|item| item["id"] != "recipes"), "{list}");
-    stop(restarted).await;
+    stop(restarted, libc::SIGTERM).await;
+    assert_eq!(
+        std::fs::read(root.join("data/owner.lock")).unwrap(),
+        b"shellboy-owner-clean-v1\n"
+    );
     std::fs::remove_dir_all(root).unwrap();
 }
 

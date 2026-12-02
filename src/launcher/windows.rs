@@ -94,32 +94,34 @@ pub(super) async fn process_start(pid: u32) -> Option<String> {
     }
 }
 
-pub(super) async fn stop_child(child: Option<Child>, data_dir: &Path, instance_id: Option<&str>) {
-    let Some(child) = child else { return };
-    let shutdown = if let Some(instance_id) = instance_id {
-        use shellboy::protocol::{Command, OwnerShutdownArgs};
-        tokio::time::timeout(
-            super::desktop::OWNER_START_TIMEOUT,
-            shellboy::ipc::call(
-                data_dir,
-                Command::OwnerShutdown(OwnerShutdownArgs {
-                    instance_id: instance_id.to_owned(),
-                }),
-                None,
-                None,
-            ),
-        )
-        .await
-        .is_ok_and(|result| result.is_ok())
-    } else {
-        false
+pub(super) async fn stop_child(
+    child: Option<Child>,
+    data_dir: &Path,
+    instance_id: Option<&str>,
+    budget: Option<std::time::Duration>,
+) -> bool {
+    let Some(child) = child else { return false };
+    let shutdown = async {
+        if let Some(instance_id) = instance_id {
+            use shellboy::protocol::{Command, OwnerShutdownArgs};
+            tokio::time::timeout(
+                super::desktop::OWNER_START_TIMEOUT,
+                shellboy::ipc::call(
+                    data_dir,
+                    Command::OwnerShutdown(OwnerShutdownArgs {
+                        instance_id: instance_id.to_owned(),
+                    }),
+                    None,
+                    None,
+                ),
+            )
+            .await
+            .is_ok_and(|result| result.is_ok_and(|response| response.ok))
+        } else {
+            false
+        }
     };
-    super::desktop::stop_owned_child(
-        child,
-        async move { shutdown },
-        super::desktop::OWNER_START_TIMEOUT,
-    )
-    .await;
+    super::desktop::stop_owned_child(child, shutdown, budget).await
 }
 
 fn wide(text: &str) -> Vec<u16> {

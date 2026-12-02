@@ -1372,7 +1372,9 @@ async fn desktop_restart_follows_owner_transition_for_each_instance() {
         phase: Phase::External,
         ..State::starting()
     });
+    let exit_requested = tokio_util::sync::CancellationToken::new();
     std::sync::Arc::get_mut(&mut state).unwrap().launcher = Some(Control {
+        exit_requested: exit_requested.clone(),
         setup_warning,
         studio_log: None,
         core_log: None,
@@ -1452,6 +1454,14 @@ async fn desktop_restart_follows_owner_transition_for_each_instance() {
         );
     }
     put(&mut ws, json!({"t":"launcher","action":"exit"})).await;
+    tokio::time::timeout(Duration::from_secs(2), exit_requested.cancelled())
+        .await
+        .unwrap();
+    assert!(
+        !cancel.is_cancelled(),
+        "Quit must keep the handoff server alive during drain"
+    );
+    cancel.cancel();
     tokio::time::timeout(Duration::from_secs(2), server)
         .await
         .unwrap()

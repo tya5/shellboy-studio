@@ -27,6 +27,13 @@ pub enum Phase {
     External,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StopOutcome {
+    Clean,
+    Unconfirmed,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct State {
     pub phase: Phase,
@@ -35,6 +42,7 @@ pub struct State {
     pub automatic_restart_available: bool,
     pub restarted_after: Option<String>,
     pub failure: Option<Failure>,
+    pub stop_outcome: Option<StopOutcome>,
     pub startup_stage: Option<shellboy::app::StartupStage>,
     pub startup_diagnostic: Option<String>,
     pub studio_log: Option<String>,
@@ -77,6 +85,7 @@ impl State {
             automatic_restart_available: true,
             restarted_after: None,
             failure: None,
+            stop_outcome: None,
             startup_stage: None,
             startup_diagnostic: None,
             studio_log: None,
@@ -88,6 +97,7 @@ impl State {
 
 #[derive(Clone)]
 pub struct Control {
+    pub exit_requested: tokio_util::sync::CancellationToken,
     pub diagnostic: watch::Receiver<Option<String>>,
     pub requests: mpsc::Sender<Request>,
     pub state: watch::Receiver<State>,
@@ -122,6 +132,8 @@ mod macos;
 mod unix;
 #[cfg(windows)]
 pub mod windows;
+#[cfg(windows)]
+pub mod windows_session;
 
 #[cfg(any(
     test,

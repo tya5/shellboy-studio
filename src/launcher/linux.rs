@@ -3,7 +3,6 @@ use std::{
     ffi::OsString,
     path::{Path, PathBuf},
     process::Stdio,
-    time::Duration,
 };
 use tokio::process::{Child, Command as Process};
 
@@ -44,10 +43,9 @@ pub(super) async fn owner_environment(bin: &Path) -> Result<OwnerEnvironment, St
 pub(super) enum PayloadOutcome {
     Exited(std::process::ExitStatus),
     Retired,
-    Forced,
 }
 
-const RETIRE_GRACE_SECS: u64 = 15;
+#[cfg(test)]
 const RETIRE_REAP_SECS: u64 = 5;
 
 pub(super) async fn wait_for_payload(
@@ -81,39 +79,13 @@ async fn retire_bundle_server(mut child: Child) -> Result<PayloadOutcome, String
             }
         }
     }
-    let (status, forced) =
-        match tokio::time::timeout(Duration::from_secs(RETIRE_GRACE_SECS), child.wait()).await {
-            Ok(status) => (status.map_err(io)?, false),
-            Err(_) => {
-                let force_error = child.start_kill().err().map(io);
-                let status =
-                    tokio::time::timeout(Duration::from_secs(RETIRE_REAP_SECS), child.wait())
-                        .await
-                        .map_err(|_| {
-                            format!(
-                                "Timed out reaping the retired Studio bundle server{}",
-                                force_error
-                                    .as_deref()
-                                    .map_or_else(String::new, |error| format!(": {error}"))
-                            )
-                        })?
-                        .map_err(io)?;
-                if let Some(error) = force_error {
-                    return Err(format!(
-                        "Could not force-kill retired Studio bundle server: {error}"
-                    ));
-                }
-                (status, true)
-            }
-        };
+    let status = child.wait().await.map_err(io)?;
     if let Some(error) = signal_error {
         return Err(format!(
             "Could not send SIGTERM to Studio bundle server: {error}"
         ));
     }
-    Ok(if forced {
-        PayloadOutcome::Forced
-    } else if status.success() {
+    Ok(if status.success() {
         PayloadOutcome::Retired
     } else {
         PayloadOutcome::Exited(status)
@@ -165,7 +137,7 @@ mod tests {
             .spawn()
             .unwrap();
         assert!(matches!(
-            wait_for_payload(success, super::super::desktop::Retirement::register().unwrap(), false).await.unwrap(),
+            wait_for_payload(success, super::super::desktop::Retirement::register(true).unwrap(), false).await.unwrap(),
             PayloadOutcome::Exited(status) if status.success()
         ));
 
@@ -174,7 +146,7 @@ mod tests {
             .spawn()
             .unwrap();
         assert!(matches!(
-            wait_for_payload(failure, super::super::desktop::Retirement::register().unwrap(), false).await.unwrap(),
+            wait_for_payload(failure, super::super::desktop::Retirement::register(true).unwrap(), false).await.unwrap(),
             PayloadOutcome::Exited(status) if status.code() == Some(7)
         ));
     }
@@ -185,15 +157,18 @@ mod tests {
             .args(["-c", "exit 0"])
             .spawn()
             .unwrap();
-        let status = tokio::time::timeout(Duration::from_secs(RETIRE_REAP_SECS), child.wait())
-            .await
-            .expect("witness child did not exit before watchdog")
-            .unwrap();
+        let status = tokio::time::timeout(
+            std::time::Duration::from_secs(RETIRE_REAP_SECS),
+            child.wait(),
+        )
+        .await
+        .expect("witness child did not exit before watchdog")
+        .unwrap();
         assert!(status.success());
         assert!(matches!(
             wait_for_payload(
                 child,
-                super::super::desktop::Retirement::register().unwrap(),
+                super::super::desktop::Retirement::register(true).unwrap(),
                 true
             )
             .await
