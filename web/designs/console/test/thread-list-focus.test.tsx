@@ -224,11 +224,12 @@ describe("screen-owned thread-list focus", () => {
 
 describe("sidebar exact-set delete", () => {
   const marker = { thread_count: 2, ids_hash: "a".repeat(64) };
-  async function setup() {
+  async function setup(activeLead = false) {
     let blocker = false;
     let refusal: "preview_stale" | "invalid_state" | undefined;
     let wrongSet = false;
     const rig = await mount("sidebar", undefined, db => {
+      if (activeLead) db.threads.lead = { ...db.threads.lead!, activity: "tools" };
       const answer = db.answer.bind(db);
       db.answer = call => {
         if (call.command === "thread.delete_set_preview") {
@@ -288,6 +289,29 @@ describe("sidebar exact-set delete", () => {
       expect(rig.list.textContent).toContain("Improve history search");
       await hint("lead");
       expect(rig.list.textContent).not.toContain("Improve history search");
+    } finally { await unmount(rig); }
+  });
+
+  it("keeps newer bulk Delete feedback when an earlier Stop receipt arrives", async () => {
+    const { rig, open, button, click } = await setup(true);
+    try {
+      rig.model.ops.threadGet = vi.fn(async () => ({ ok: true, value: { run_id: "held-run" } })) as never;
+      let finishStop!: () => void;
+      const stop = vi.fn(() => new Promise(resolve => { finishStop = () => resolve({ ok: false, error: { message: "stale Stop result" } }); }));
+      rig.model.ops.runStop = stop as never;
+      const lead = rowLinks(rig).find(link => threadIdOf(link) === "lead")!;
+      await click(lead.closest('[data-thread-row]')!.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!);
+      const stopItem = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item => item.textContent?.trim() === "Stop")!;
+      expect(stopItem.disabled).toBe(false);
+      await click(stopItem);
+      expect(stop).toHaveBeenCalledWith("held-run");
+      await open();
+      await click(button("Delete selected Threads")!);
+      const deleted = rig.model.t.value("thread.deleteDone");
+      expect(rig.host.querySelector(".alerts")?.textContent).toContain(deleted);
+      await act(async () => finishStop());
+      expect(rig.host.querySelector(".alerts")?.textContent).toContain(deleted);
+      expect(rig.host.querySelector(".alerts")?.textContent).not.toContain("stale Stop result");
     } finally { await unmount(rig); }
   });
 

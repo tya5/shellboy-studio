@@ -731,7 +731,8 @@ it('settles the mounted tag session while hidden and ignores late results after 
     await finish('new-tag');
     expect(f.t.calls('thread.list')).toHaveLength(reads);
     await open('lead');
-    expect(f.model.threadActions.value.tagDraft.peek()).toMatchObject({ add: [], action: { kind: 'idle' } });
+    expect(apply().disabled).toBe(true);
+    expect(field().disabled).toBe(false);
     expect(panel()?.textContent).not.toContain('new-tag');
     f.db.threads.lead = summary('lead', { ...f.db.threads.lead!, tags: ['old', 'new-tag'] });
     await act(async () => { f.t.push({ t: 'changed', config_changed: false, thread_ids: ['lead'], list: true }); await settle(f.t, f.db); });
@@ -741,9 +742,12 @@ it('settles the mounted tag session while hidden and ignores late results after 
     await act(async () => { apply().click(); await flush(); });
     await open('other');
     expect(field().value).toBe('');
-    expect(f.model.threadActions.value.tagDraft.peek()).toMatchObject({ target: 'other', add: [], action: { kind: 'idle' } });
+    expect(panel()?.textContent).not.toContain('old-request');
+    expect(apply().disabled).toBe(true);
     await stage('draft-b'); await finish('old-request');
-    expect(f.model.threadActions.value.tagDraft.peek()).toMatchObject({ target: 'other', add: ['draft-b'], action: { kind: 'idle' } });
+    expect(panel()?.textContent).toContain('draft-b');
+    expect(panel()?.textContent).not.toContain('old-request');
+    expect(apply().disabled).toBe(false);
     expect(f.t.calls('thread.tag')).toHaveLength(2);
   } finally { render(null, host); host.remove(); document.head.querySelector("#test-styles")?.remove(); f.model.dispose(); f.data.stop(); }
 });
@@ -1413,8 +1417,12 @@ it.each(["Stop", "Retry"] as const)("retires Set parent and blocks held %s and A
     const pending = f.t.calls("thread.archive").at(-1)!;
     expect(pending.args).toMatchObject({ thread_ids: ["lead"] });
     f.db.answered.add(pending.id); // Hold the old owner's receipt while serving replacement reads.
-    picker?.querySelector<HTMLInputElement>("input")?.focus();
-    expect(picker?.contains(document.activeElement)).toBe(true);
+    await click([...picker!.querySelectorAll('button')].find(button => button.textContent === "t-other")!);
+    const staleConfirm = [...host.querySelectorAll('button')].find(button => button.textContent === "Move")!;
+    expect(staleConfirm.disabled).toBe(false);
+    staleConfirm.focus();
+    expect(document.activeElement).toBe(staleConfirm);
+    const confirm = vi.spyOn(f.model.threadActions.peek(), "confirmMove");
     await act(async () => {
       f.t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { protocol_version: 5, instance_id: "replacement", capabilities } } });
       f.t.ok(lookup.id, late.result);
@@ -1424,6 +1432,9 @@ it.each(["Stop", "Retry"] as const)("retires Set parent and blocks held %s and A
     expect(host.querySelector(".shell")).toBe(shell);
     expect(host.querySelector('.side-search input')).toBe(search);
     expect(document.activeElement).toBe(host.querySelector("#sidebar-thread-list-heading"));
+    expect(staleConfirm.isConnected).toBe(false);
+    await click(staleConfirm);
+    expect(confirm).toHaveBeenCalledOnce(); // The detached control still invoked its armed callback.
     expect(f.t.calls("thread.set")).toHaveLength(0);
     expect(picker?.isConnected).toBe(false);
     expect(host.querySelector('.thread-move-list')).toBeNull();

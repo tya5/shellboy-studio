@@ -9,9 +9,13 @@ A native modal sheet, opened for the conversation right panel by the right-panel
 under 1180px. `open` alone drives
 `showModal()` and `close()` through `useWorkSheetDialog`. The narrow Thread drawer
 uses the same hook with its own layout; it consumes the app container query
-result to choose between the modal drawer and the desktop sidebar. On dismissal,
-the hook calls the supplied focus-target
-getter then; it does not capture a DOM element during render or infer a fallback.
+result to choose between the modal drawer and the desktop sidebar. The sheet is the single owner of dialog focus return. The caller supplies the
+focus-target getter and does not focus a target from `onClose` or effect cleanup.
+Use `committedReturn` when dismissal can remove or replace the invoking control
+in the same commit (for example, Thread deletion or owner replacement). The
+sheet resolves the getter once against the committed UI, only if the dismissed
+sheet had focus and focus has not already moved elsewhere. The caller supplies
+the visible fallback; the sheet does not infer one.
 `showModal()` contains modal focus. The single `html:has(dialog:modal)` rule locks
 document scrolling while the top-layer modal backdrop prevents input from reaching
 the app panes; `.work-sheet-body` remains scrollable and [contains overscroll](https://developer.mozilla.org/en-US/docs/Web/CSS/overscroll-behavior) so scroll gestures stop at the sheet boundary.

@@ -1,5 +1,9 @@
+let nextScopeKey = 0;
+
 /** One accepted owner's Thread intents. Retirement dismisses receipts, not sent writes. */
 export class ThreadActionScope {
+  readonly key = ++nextScopeKey;
+
   constructor(private active = true) {}
 
   retire(): void { this.active = false; }
