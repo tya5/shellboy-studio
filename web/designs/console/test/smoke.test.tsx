@@ -96,6 +96,7 @@ it("moves a Thread from the conversation menu on an owner event and shows a cycl
 
     db.threads.lead = summary("lead", { ...db.threads.lead!, parent_thread_id: "parent" });
     db.details.lead = { ...db.details.lead!, parent_thread_id: "parent" };
+    db.threads.parent = summary("parent", { ...db.threads.parent!, has_children: true });
     await act(async () => {
       t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: true });
       await settle(t, db);
@@ -103,11 +104,13 @@ it("moves a Thread from the conversation menu on an owner event and shows a cycl
     const foldParent = (key: "ArrowLeft" | "ArrowRight") => act(() => {
       link("parent")!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
     });
-    await act(async () => { foldParent("ArrowRight"); await settle(t, db); });
+    foldParent("ArrowRight");
+    await act(async () => { await settle(t, db); });
     expect(link("lead")).not.toBeNull();
     foldParent("ArrowLeft");
     expect(link("lead")).toBeNull();
-    await act(async () => { foldParent("ArrowRight"); await settle(t, db); });
+    foldParent("ArrowRight");
+    await act(async () => { await settle(t, db); });
     expect(link("lead")).not.toBeNull();
     button("Close", alerts());
 

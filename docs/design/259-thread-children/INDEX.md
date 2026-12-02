@@ -1,8 +1,8 @@
 # Studio #259: Thread children sidebar preview
 
-This is the actual Console `App` mounted with the shared synthetic owner fixture, not a hand-drawn sidebar. `mock.html` is only a host for `web/app/259-thread-children-preview.tsx`; that entry imports the Console App, its production theme/component/layout bundles, and the existing `fixtureModel`. The `main` captures use Studio main at `476be3abe`; `current` captures use this task's working source at capture time (the production changes are intentionally not pushed before the user accepts the mock). The same fixture provides both versions with the same ordered top-level records and parent/child relationships. Parent-specific children are beyond the first top-level page.
+This is the actual Console `App` mounted with the shared synthetic owner fixture, not a hand-drawn sidebar. `mock.html` hosts `web/app/259-thread-children-preview.html`, which loads the app-root preview entry; that entry imports the shared test fixture at `web/designs/console/test/fixtures/259-thread-children-preview.tsx`, which mounts the Console App, production theme/component/layout bundles, and existing `fixtureModel`. Vite is rooted at `web/app`, so `web/vite.config.ts` allows the web package root for dev-only fixture imports; production build output is unchanged. The `main` captures use Studio main at `476be3abe`; `current` captures use this task's working source at capture time (the production changes are intentionally not pushed before the user accepts the mock). The same fixture provides both versions with the same ordered top-level records and parent/child relationships. Parent-specific children are beyond the first top-level page.
 
-To view the mounted fixture, run `npm run dev` from `web/` with the captured working source available, then open `/259-thread-children-preview.html?state=collapsed&version=current&theme=light`. For paired recapture, run the current Vite server on port 5173 and a detached `origin/main` worktree (with the same two preview host files copied into `web/app/`) on port 5174; then run `node docs/design/259-thread-children/capture.mjs`. Select `state` from `collapsed`, `loading`, `more`, `after`, `bands`, `leaf`; `version` from `main` or `current`; `theme` from `light` or `dark`. `build-mock.mjs` regenerates the host wrapper. `capture.mjs` uses `tools/chrome-pipe.mjs` and waits for the fixture's rendered DOM-ready marker; it does not use a fixed capture sleep.
+To view the mounted fixture, run `npm run dev` from `web/` with the captured working source available, then open `/259-thread-children-preview.html?state=collapsed&version=current&theme=light`. For paired recapture, run the current Vite server on port 5183 and detached `origin/main` on port 5184. Set `STUDIO259_MAIN_ROOT` to the detached main worktree's `web/` directory, then run `node docs/design/259-thread-children/capture.mjs`; the capture harness creates temporary app-root wrappers for each server and removes them on exit. Select `state` from `collapsed`, `loading`, `more`, `after`, `bands`, `leaf`; `version` from `main` or `current`; `theme` from `light` or `dark`. `build-mock.mjs` regenerates the host wrapper. `capture.mjs` uses `tools/chrome-pipe.mjs` and waits for the fixture's rendered DOM-ready marker; it does not use a fixed capture sleep.
 
 ## Sources and pattern
 
@@ -11,7 +11,7 @@ To view the mounted fixture, run `npm run dev` from `web/` with the captured wor
 - [VS Code Tree View](https://code.visualstudio.com/api/extension-guides/tree-view): lazy child loading and a continuation row in the tree.
 - Existing visuals come directly from Console `ThreadGroup`, `ThreadItem` rendered on `ListRow`, `ChildrenChip`, and `ThreadTreeMore` plus the Console layout and theme bundles. No screenshot-specific rail, row, glyph or CSS is drawn here.
 
-Today's `ChildrenChip` is the only Thread child disclosure: it is the existing right-side chip/button rendered by `ThreadItem`. There is no left-triangle disclosure. The loading fixture uses the real `ThreadItem` for its child row and marks that tree `aria-busy`; it adds no visual styling. The child placeholder is a mock state, not a claim that the in-progress production source already renders this row.
+Today's `ChildrenChip` is the only Thread child disclosure: it is the existing right-side chip/button rendered by `ThreadItem`. There is no left-triangle disclosure. The loading fixture uses the real `ThreadItem` for its child row and marks that tree `aria-busy`; it adds no visual styling. The current production App now renders the same visible Loading treeitem while the scoped child read is pending.
 
 ## Before / after captures
 
@@ -26,7 +26,7 @@ Dimensions are 1440x900 desktop and 390x844 phone, DPR 1. Each pair is captured 
 | Pins + Archive expanded, independent pages |  ![main bands desktop light](shots/bands-main-desktop-light.png) -> ![current bands desktop light](shots/bands-current-desktop-light.png)  |  ![main bands desktop dark](shots/bands-main-desktop-dark.png) -> ![current bands desktop dark](shots/bands-current-desktop-dark.png)  |  ![main bands phone light](shots/bands-main-phone-light.png) -> ![current bands phone light](shots/bands-current-phone-light.png)  |  ![main bands phone dark](shots/bands-main-phone-dark.png) -> ![current bands phone dark](shots/bands-current-phone-dark.png)
 | Leaf (Weekly notes, without disclosure) | ![main leaf desktop light](shots/leaf-main-desktop-light.png) -> ![current leaf desktop light](shots/leaf-current-desktop-light.png) | ![main leaf desktop dark](shots/leaf-main-desktop-dark.png) -> ![current leaf desktop dark](shots/leaf-current-desktop-dark.png) | ![main leaf phone light](shots/leaf-main-phone-light.png) -> ![current leaf phone light](shots/leaf-current-phone-light.png) | ![main leaf phone dark](shots/leaf-main-phone-dark.png) -> ![current leaf phone dark](shots/leaf-current-phone-dark.png) |
 
-## Intended differences (needs user approval)
+## Intended differences
 
 - The All header count changes from `Threads: 63` to `Threads: 50+` in the same fixture. The header count is exact only while the whole list fits the bounded pager; otherwise it is a lower bound, as elsewhere in the product. See [before](shots/count-main.png) and [after](shots/count-current.png).
 - A collapsed parent with unloaded children shows the existing `ChildrenChip` disclosure but no numeric count (Core supplies `has_children`, not a count). Today's number appears only for loaded children. See [before](shots/child-main.png) and [after](shots/child-current.png).
@@ -34,7 +34,7 @@ Dimensions are 1440x900 desktop and 390x844 phone, DPR 1. Each pair is captured 
 
 ## Unintended differences
 
-None observed after the production fix. App chrome, band headings, row components and spacing remain unchanged. The earlier captures with six rows came from `settle` consuming all child pages; those captures are superseded and are not evidence for the first-page/continuation states.
+None. App chrome, band headings, row components and spacing remain unchanged. The earlier captures with six rows came from `settle` consuming all child pages; those captures are superseded and are not evidence for the first-page/continuation states.
 
 ## Original (needs user approval)
 
