@@ -104,11 +104,18 @@ const ready = () => {
   const trees = [...document.querySelectorAll<HTMLElement>("[role=tree]")];
   if (state === "loading") return isMain ? true : ["All", "Pinned"].every(band => {
     const group = [...document.querySelectorAll<HTMLElement>(".tgroup")].find(node => node.getAttribute("aria-label") === band);
-    return !!group?.querySelector("[role=tree] .thread-tree-more") && group.querySelector("[role=tree]")?.getAttribute("aria-busy") === "true";
+    const parent = group?.querySelector<HTMLAnchorElement>(`a[href="#/conversation/${band === "All" ? "all-parent" : "pin-parent"}"]`);
+    const branch = parent?.closest('[role="group"]');
+    return !!group?.querySelector("[role=tree] .thread-tree-more") && branch?.getAttribute("aria-busy") === "true";
   });
   if (state === "more") return isMain ? true : trees.some(tree => tree.querySelector(".thread-tree-more"));
   if (state === "after") return isMain ? true : trees.some(tree => tree.querySelectorAll('[role="treeitem"][aria-level="2"]').length > 3);
-  if (state === "bands") return isMain ? true : [["Pinned", "pin-parent"], ["Archived", "archive-parent"]].every(([band, id]) => parentButton(band!, id!)?.getAttribute("aria-expanded") === "true");
+  if (state === "bands") return isMain ? true : [["Pinned", "pin-parent"], ["Archived", "archive-parent"]].every(([band, id]) => {
+    const group = [...document.querySelectorAll<HTMLElement>(".tgroup")].find(node => node.getAttribute("aria-label") === band);
+    return parentButton(band!, id!)?.getAttribute("aria-expanded") === "true"
+      && !!group?.querySelector(`a[href="#/conversation/${id}-child-0"]`)
+      && !!group?.querySelector(".thread-tree-more");
+  });
   if (state === "leaf") return !!document.querySelector('[href="#/conversation/top-filler-0"]');
   if (state === "collapsed") return isMain ? !!document.querySelector('[href="#/conversation/all-parent"]') : !!parentButton("All", "all-parent");
   return isMain ? true : !!parentButton("All", "all-parent")?.getAttribute("aria-expanded");
