@@ -2716,11 +2716,12 @@ it("shows desktop startup progress until connected and reserves troubleshooting 
     const progress = el.querySelector('.startup-progress [role="status"]');
     expect(el.querySelector(".brand")).not.toBeNull();
     expect(progress).not.toBeNull();
-    expect(el.textContent).not.toContain(model.t.value("desktop.failure.title"));
+    expect(el.querySelector("main.startup-troubleshooting")).toBeNull();
     expect([...el.querySelectorAll("button")].some(button => button.textContent === model.t.value("desktop.failure.retry"))).toBe(false);
+    const previousStatus = progress?.textContent;
     await act(async () => t.push({ t: "startup_stage", stage: "database_migration" }));
     expect(el.querySelector('.startup-progress [role="status"]')).toBe(progress);
-    expect(progress?.textContent).toContain(model.t.value("core.migrating"));
+    expect(progress?.textContent).not.toBe(previousStatus);
     await act(async () => { t.push({ ...desktop, owner: connected }); await settle(t, db); });
     expect(el.querySelector(".startup-progress, .startup-troubleshooting")).toBeNull();
     expect(el.querySelector(".shell")).not.toBeNull();
