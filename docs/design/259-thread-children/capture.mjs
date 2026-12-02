@@ -97,12 +97,16 @@ try {
               await cmd('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: vk });
             };
             const until = async (expression, label) => {
-              for (let i = 0; i < 150; i++) {
-                await evaluate("previewOwner.flushOtherReads()");
-                if (await evaluate(expression)) return;
-                await new Promise(resolve => setTimeout(resolve, 20));
-              }
-              throw new Error(`Keyboard witness: ${label}: ${await evaluate(`JSON.stringify({calls:previewOwner.calls(), active:document.activeElement?.id, opener:window.previewOpener?.outerHTML?.slice(0,320), error:window.__previewError})`)}`);
+              const ready = await evaluate(`(async () => {
+                const deadline = performance.now() + 5000;
+                do {
+                  await previewOwner.flushOtherReads();
+                  if (${expression}) return true;
+                  await new Promise(requestAnimationFrame);
+                } while (performance.now() < deadline);
+                return false;
+              })()`);
+              if (!ready) throw new Error(`Keyboard witness: ${label}: ${await evaluate(`JSON.stringify({calls:previewOwner.calls(), active:document.activeElement?.id, opener:window.previewOpener?.outerHTML?.slice(0,320)})`)}`);
             };
             const before = await evaluate('previewOwner.calls().length');
             await evaluate(`${footer}.focus(); window.previewOpener = document.activeElement`);
