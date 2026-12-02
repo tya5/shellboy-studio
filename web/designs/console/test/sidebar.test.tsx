@@ -1375,8 +1375,8 @@ it("retires both band cuts and restarts an expanded child pager at page one on o
 it("discards Set parent intent and a late bulk Archive receipt on owner replacement", async () => {
   const capabilities = ["thread.reparent"];
   const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities, configure(db) {
-    db.threads = { lead: summary("lead"), other: summary("other") };
-    db.details.lead = details("lead");
+    db.threads = { lead: summary("lead", { activity: "tools" }), other: summary("other") };
+    db.details.lead = details("lead", { run_id: "old-run" });
   } });
   const host = document.createElement("div"); document.body.append(host);
   const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
@@ -1394,7 +1394,16 @@ it("discards Set parent intent and a late bulk Archive receipt on owner replacem
   };
   try {
     await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
-    await click(host.querySelector<HTMLButtonElement>('.side-list a[href="#/conversation/lead"]')!.parentElement!.querySelector('button[aria-haspopup="menu"]')!);
+    const shell = host.querySelector(".shell");
+    const search = host.querySelector<HTMLInputElement>('.side-search input')!;
+    const rowMenu = () => host.querySelector('.side-list a[href="#/conversation/lead"]')!.parentElement!.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
+    await click(rowMenu());
+    await click(menuItem("Stop"));
+    const lookup = f.t.calls("thread.get").at(-1)!;
+    const late = f.db.answer(lookup);
+    if (!late.ok) throw new Error("Expected a live old-owner Run");
+    f.db.answered.add(lookup.id);
+    await click(rowMenu());
     await click(menuItem("Set parent"));
     const picker = host.querySelector('section[aria-label="New parent for t-lead"]');
     expect(picker).not.toBeNull();
@@ -1403,10 +1412,17 @@ it("discards Set parent intent and a late bulk Archive receipt on owner replacem
     const pending = f.t.calls("thread.archive").at(-1)!;
     expect(pending.args).toMatchObject({ thread_ids: ["lead"] });
     f.db.answered.add(pending.id); // Hold the old owner's receipt while serving replacement reads.
+    picker?.querySelector<HTMLInputElement>("input")?.focus();
+    expect(picker?.contains(document.activeElement)).toBe(true);
     await act(async () => {
       f.t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { protocol_version: 5, instance_id: "replacement", capabilities } } });
+      f.t.ok(lookup.id, late.result);
       await settle(f.t, f.db);
     });
+    expect(f.t.calls("run.stop")).toHaveLength(0);
+    expect(host.querySelector(".shell")).toBe(shell);
+    expect(host.querySelector('.side-search input')).toBe(search);
+    expect(document.activeElement).toBe(rowMenu());
     expect(picker?.isConnected).toBe(false);
     expect(host.querySelector('.thread-move-list')).toBeNull();
     expect(host.querySelector('.selbar')).toBeNull();
@@ -1414,7 +1430,7 @@ it("discards Set parent intent and a late bulk Archive receipt on owner replacem
     const bar = host.querySelector('.selbar');
     await act(async () => { f.t.ok(pending.id, { archived: ["lead"], already: [], not_found: [] }); await settle(f.t, f.db); });
     expect(host.querySelector('.selbar')).toBe(bar);
-    expect(bar?.textContent).toContain("Selected: 1");
+    expect(bar?.querySelector<HTMLButtonElement>('button[aria-label="Archive"]')?.disabled).toBe(false);
     expect(checkbox()?.checked).toBe(true);
     expect(host.querySelector('.thread-move-list')).toBeNull();
   } finally { await act(async () => { render(null, host); }); host.remove(); f.model.dispose(); f.data.stop(); }

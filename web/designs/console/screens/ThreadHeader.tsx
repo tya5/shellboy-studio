@@ -12,8 +12,8 @@ import { WorkSheet } from "../system/components/WorkSheet";
 import type { MenuEntry } from "../system/components/Menu";
 import { threadMenuEntries } from "../system/components/thread-menu";
 
-export function ThreadHeader({ model, actions, lifetime, settings, onSettings, onList, listButtonRef, onDelete, onEditTags }: {
-  model: AppModel; actions: ThreadActions; lifetime: AbortSignal; settings: boolean; onSettings: () => void; onList: () => void; listButtonRef: Ref<HTMLButtonElement>; onDelete: (id: string) => void; onEditTags: (id: string, archived: boolean) => void;
+export function ThreadHeader({ model, actions, settings, onSettings, onList, listButtonRef, onDelete, onEditTags }: {
+  model: AppModel; actions: ThreadActions; settings: boolean; onSettings: () => void; onList: () => void; listButtonRef: Ref<HTMLButtonElement>; onDelete: (id: string) => void; onEditTags: (id: string, archived: boolean) => void;
 }) {
   const t = model.t.value;
   const selected = model.selectedRow.value;
@@ -23,10 +23,19 @@ export function ThreadHeader({ model, actions, lifetime, settings, onSettings, o
   const title = details?.title ?? row?.title ?? "";
   const cwd = details?.cwd ?? row?.cwd;
   const status = selected?.status;
-  const [editor, setEditor] = useState<"title" | "cwd">();
-  const [value, setValue] = useState("");
-  const [error, setError] = useState<string>();
-  const [busy, setBusy] = useState(false);
+  const edit = actions.headerEditor.value;
+  const editor = edit?.kind;
+  const value = edit?.value ?? "";
+  const error = edit?.error;
+  const busy = edit?.busy;
+  const update = (change: Partial<NonNullable<typeof edit>>) => actions.scope.admit(() => {
+    if (edit) actions.headerEditor.value = { ...edit, ...change };
+  });
+  const close = () => actions.scope.admit(() => { actions.headerEditor.value = undefined; });
+  useEffect(() => () => {
+    // A route change within the same owner also dismisses the previous Thread's editor.
+    close();
+  }, [actions, id]);
   const [phone, setPhone] = useState(() => matchMedia("(max-width: 899px)").matches);
   const titleButton = useRef<HTMLButtonElement>(null);
   const opener = useRef<HTMLElement | null>(null);
@@ -38,13 +47,14 @@ export function ThreadHeader({ model, actions, lifetime, settings, onSettings, o
   }, []);
   const open = (kind: NonNullable<typeof editor>, from?: HTMLElement | null) => {
     opener.current = from ?? titleButton.current;
-    setError(undefined);
-    setValue(kind === "title" ? title : "");
-    setEditor(kind);
+    actions.scope.admit(() => {
+      actions.opener = opener.current ?? undefined;
+      actions.headerEditor.value = { kind, value: kind === "title" ? title : "" };
+    });
   };
   const entries: MenuEntry[] = id ? [
     { key: "rename", icon: "thread.rename", label: t("header.rename"), onSelect: (focus) => open("title", focus) },
-    ...(row ? threadMenuEntries(model, row, target => onDelete(target.thread_id), { lifetime, ...(model.data.capabilities.value.includes(CAPABILITY_TAGS) ? { onEditTags: () => onEditTags(row.thread_id, row.archived_at !== undefined) } : {}), ...(model.data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: () => actions.pickParent(row.thread_id, row.title, row.parent_thread_id) } : {}) }) : []),
+    ...(row ? threadMenuEntries(model, row, target => onDelete(target.thread_id), actions, { ...(model.data.capabilities.value.includes(CAPABILITY_TAGS) ? { onEditTags: () => onEditTags(row.thread_id, row.archived_at !== undefined) } : {}), ...(model.data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: () => actions.pickParent(row.thread_id, row.title, row.parent_thread_id) } : {}) }) : []),
   ] : [];
   if (phone) entries.push(
     ...(cwd ? [{ key: "cwd", icon: "thread.directory" as const, label: t("header.directory"), onSelect: (focus: HTMLElement | null) => open("cwd", focus) }] : []),
@@ -52,15 +62,13 @@ export function ThreadHeader({ model, actions, lifetime, settings, onSettings, o
   );
   const submit = async () => {
     if (!id || busy || !editor || editor === "cwd") return;
-    setError(undefined);
-    setBusy(true);
-    try {
-      if (!value.trim()) return;
-      const result = await model.ops.threadSetTitle(id, value.trim());
-      if (lifetime.aborted) return;
-      if (!result.ok) { setError(result.error.message); return; }
-      setEditor(undefined);
-    } finally { if (!lifetime.aborted) setBusy(false); }
+    if (!value.trim()) return;
+    const attempt = { kind: editor, value, busy: true };
+    await actions.run(ops => { actions.headerEditor.value = attempt; return ops.threadSetTitle(id, value.trim()); }, result => {
+      if (actions.headerEditor.peek() !== attempt) return;
+      if (!result.ok) { actions.headerEditor.value = { ...attempt, busy: false, error: result.error.message }; return; }
+      close();
+    });
   };
   const editorLabel = t(editor === "cwd" ? "header.directory" : "header.rename");
   return <>
@@ -70,12 +78,12 @@ export function ThreadHeader({ model, actions, lifetime, settings, onSettings, o
       actions={<Button variant="ghost" icon label={t(settings ? "settings.close" : "settings.open")} aria-expanded={settings} data-settings-toggle onClick={onSettings}><Icon role="settings.applicationPanel" /></Button>}>
       <span class="menu"><Button variant="ghost" icon label={t("threads.open")} buttonRef={listButtonRef} onClick={onList}><Icon role="nav.openThreadList" /></Button></span>
     </ConversationHeader>
-    {editor ? <WorkSheet open title={editorLabel} closeLabel={t("common.close")} onClose={() => { if (!busy) setEditor(undefined); }} getReturnFocusTarget={() => opener.current?.isConnected ? opener.current : titleButton.current}>
+    {editor ? <div data-thread-action-panel><WorkSheet open title={editorLabel} closeLabel={t("common.close")} onClose={() => { if (!busy) close(); }} getReturnFocusTarget={() => opener.current?.isConnected ? opener.current : titleButton.current}>
       {editor === "cwd" ? <code>{cwd}</code> : <form class="stack" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
         <Field ariaLabel={editorLabel} value={value} disabled={busy} onInput={(event) => setValue(event.currentTarget.value)} />
         {error ? <Notice tone="bad">{error}</Notice> : null}
         <Button type="submit" variant="primary" disabled={busy || (editor === "title" && !value.trim())}>{t("model.save")}</Button>
       </form>}
-    </WorkSheet> : null}
+    </WorkSheet></div> : null}
   </>;
 }
