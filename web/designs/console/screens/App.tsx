@@ -1,6 +1,6 @@
 import { useWorkSheetDialog } from "../system/components/WorkSheet";
 import { clockAge, useClockPane } from "./clock-display";
-import { SetupWarning, StartupTroubleshooting } from "./StartupTroubleshooting";
+import { SetupWarning, StartupProgress, StartupTroubleshooting } from "./StartupTroubleshooting";
 import { CoreBanner, CoreStatusLink } from "./CoreSettings";
 import { SidebarTree, siblingPositions } from "./SidebarTree";
 import threadListLimits from "../../../data/src/core-thread-list-limits.json";
@@ -286,7 +286,9 @@ export function App({ context }: { context: DesignContext }) {
       && (launcher.phase === "starting" || launcher.phase === "failed" || launcher.failure?.kind === "exited_before_ready")) {
     return <div class="app" ref={appRef}>
       <header class="brand"><BrandLogo /><span class="brand-label">{t("brand")}</span></header>
-      <StartupTroubleshooting key={launcher.phase} model={model} state={launcher} t={t} />
+      {launcher.phase === "failed" || launcher.failure?.kind === "exited_before_ready"
+        ? <StartupTroubleshooting key={launcher.phase} model={model} state={launcher} t={t} />
+        : <StartupProgress stage={model.data.startupStage.value ?? launcher.startup_stage} t={t} />}
       {launcher.phase === "starting" ? <div class="startup-troubleshooting">
         <Button onClick={() => {
           if (!model.data.link.launcherAction("exit")) { setDeferredExit("not-sent"); return; }
