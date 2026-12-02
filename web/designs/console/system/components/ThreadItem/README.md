@@ -39,3 +39,6 @@ The checkbox toggles inclusion without navigating; pinned and ordinary copies
 reflect the same Thread ID. Do not show it outside selection mode.
 
 The Thread title beside its status mark follows [Icon alignment](../Icon/README.md).
+
+
+The child fold may be uncounted when the accepted scoped list row says `has_children` but has not supplied count evidence. Never render zero in that state. The branch continuation is a separate `role=treeitem` placed after the visible subtree; it participates in SidebarTree arrow navigation and is not a tabbable control outside the tree.
