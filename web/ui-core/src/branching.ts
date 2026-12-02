@@ -1,3 +1,4 @@
+import type { ThreadActionScope } from "../../data/src/thread-action-scope";
 import { RetainedMap, retainedStringBytes, type RetainedBudget } from "../../data/src/retained-budget";
 import { batch, computed, signal, type Signal } from "@preact/signals-core";
 import { Cancel, type Operations, type OpError, type Outcome, type HistoryWindowArgs, type HistoryWindowResult } from "../../data/src";
@@ -826,37 +827,64 @@ export class ThreadActions {
   readonly move: Signal<MoveState> = signal({ kind: "idle" });
   readonly tagDraft: Signal<TagDraft> = signal({ id: 0, action: { kind: "idle" }, open: false, target: undefined, add: [], remove: new Set() });
 
-  constructor(private readonly ops: Operations) {}
+  readonly selection = signal({ session: undefined as object | undefined, choosing: false, reviewing: false, descendants: true, selected: new Map<string, { title: string; archived: boolean }>(), archive: undefined as undefined | { kind: "pending" } | { kind: "error"; message: string } | { kind: "result"; verb: "archive" | "unarchive"; result: { archived?: string[]; unarchived?: string[]; already?: string[]; not_found?: string[] } } });
+  readonly deletion = signal<{ threadId: string; rowKey?: string; opener: HTMLElement | null } | undefined>();
+  feedbackAttempt?: object;
+  readonly feedback = signal<{ kind: "success" | "error"; text: string } | undefined>();
+  constructor(private readonly ops: Operations, readonly scope: ThreadActionScope) {}
+
+  run<T>(work: (ops: Operations) => Promise<T>, receive: (value: T) => void): Promise<void> {
+    return this.scope.submit(() => work(this.ops), receive);
+  }
+
+  archive(verb: "archive" | "unarchive", ids: string[], session: object | undefined): Promise<void> {
+    const start = this.selection.peek();
+    if (!session || start.session !== session || !ids.length || ids.some(id => !start.selected.has(id)) || start.archive?.kind === "pending") return Promise.resolve();
+    const attempt = { kind: "pending" } as const;
+    return this.run(ops => {
+      this.selection.value = { ...start, archive: attempt };
+      return verb === "archive" ? ops.threadArchive(ids, { descendants: start.descendants }) : ops.threadUnarchive(ids, { descendants: start.descendants });
+    }, out => {
+      const state = this.selection.peek();
+      if (state.archive !== attempt) return;
+      if (!out.ok) { this.selection.value = { ...state, archive: { kind: "error", message: out.error.message } }; return; }
+      const selected = new Map(state.selected);
+      for (const id of (verb === "archive" ? out.value.archived : out.value.unarchived) ?? []) {
+        if (ids.includes(id) && selected.get(id) === start.selected.get(id)) selected.delete(id);
+      }
+      this.selection.value = { ...state, selected, archive: { kind: "result", verb, result: out.value } };
+    });
+  }
 
   pickParent(threadId: string, title?: string, parentId?: string): void {
     this.move.value = { kind: "picking", threadId, title, parentId };
   }
 
-  previewMove(threadId: string, parent: string): void {
-    this.move.value = { kind: "preview", threadId, parent };
+  previewMove(expected: Extract<MoveState, {kind: "picking"}>, parent: string): void {
+    this.scope.admit(() => { if (this.move.peek() === expected) this.move.value = { kind: "preview", threadId: expected.threadId, parent }; });
   }
 
-  cancelMove(): void {
-    this.move.value = { kind: "idle" };
+  cancelMove(expected: MoveState): void {
+    this.scope.admit(() => { if (this.move.peek() === expected) this.move.value = { kind: "idle" }; });
   }
 
-  async confirmMove(): Promise<void> {
+  async confirmMove(expected: MoveState): Promise<void> {
     const m = this.move.peek();
-    if (m.kind !== "preview") return;
+    if (m !== expected || m.kind !== "preview") return;
     const attempt: MoveState = { kind: "moving", threadId: m.threadId, parent: m.parent };
-    this.move.value = attempt;
-    const out = await this.ops.threadSetParent(m.threadId, m.parent);
-    // Closing dismisses this result without undoing the owner operation.
-    if (this.move.peek() !== attempt) return;
-    if (!out.ok) {
-      this.move.value = { kind: "refused", threadId: m.threadId, parent: m.parent, message: out.error.message };
-      return;
-    }
-    this.move.value = { kind: "moved", threadId: m.threadId, parent: m.parent };
+    await this.run(ops => { this.move.value = attempt; return ops.threadSetParent(m.threadId, m.parent); }, out => {
+      // Closing dismisses this result without undoing the owner operation.
+      if (this.move.peek() !== attempt) return;
+      if (!out.ok) {
+        this.move.value = { kind: "refused", threadId: m.threadId, parent: m.parent, message: out.error.message };
+        return;
+      }
+      this.move.value = { kind: "moved", threadId: m.threadId, parent: m.parent };
+    });
   }
 
-  openTags(on: boolean): void {
-    this.tagDraft.value = { ...this.tagDraft.peek(), open: on };
+  openTags(on: boolean, draftId: number): void {
+    this.scope.admit(() => { const draft = this.tagDraft.peek(); if (draft.id === draftId) this.tagDraft.value = { ...draft, open: on }; });
   }
 
   openTagsFor(threadId: string): void {
@@ -868,11 +896,11 @@ export class ThreadActions {
     this.tagDraft.value = { id: draft.id + 1, action: { kind: "idle" }, open: true, target: threadId, add: [], remove: new Set() };
   }
 
-  addTag(raw: string): TagInvalid | undefined {
+  addTag(raw: string, draftId: number): TagInvalid | undefined {
     const checked = checkTag(raw);
     if (!checked.ok) return checked.invalid;
     const draft = this.tagDraft.peek();
-    if (!draft.open || draft.action.kind === "running") return;
+    if (draft.id !== draftId || !draft.open || draft.action.kind === "running") return;
     if (draft.remove.has(checked.tag)) return "both";
     if (draft.add.includes(checked.tag)) return undefined;
     if (draft.add.length >= TAGS_PER_CALL) return "many";
@@ -880,35 +908,38 @@ export class ThreadActions {
     return undefined;
   }
 
-  unaddTag(tag: string): void {
+  unaddTag(tag: string, draftId: number): void {
     const draft = this.tagDraft.peek();
-    if (!draft.open || draft.action.kind === "running") return;
+    if (draft.id !== draftId || !draft.open || draft.action.kind === "running") return;
     this.tagDraft.value = { ...draft, add: draft.add.filter((t) => t !== tag) };
   }
 
-  toggleRemoveTag(tag: string): void {
+  toggleRemoveTag(tag: string, draftId: number): void {
     const draft = this.tagDraft.peek();
-    if (!draft.open || draft.action.kind === "running") return;
+    if (draft.id !== draftId || !draft.open || draft.action.kind === "running") return;
     const remove = new Set(draft.remove);
     if (!remove.delete(tag)) remove.add(tag);
     this.tagDraft.value = { ...draft, add: draft.add.filter((t) => t !== tag), remove };
   }
 
-  async applyTags(): Promise<void> {
+  async applyTags(draftId: number): Promise<void> {
     const draft = this.tagDraft.peek();
     const id = draft.target;
-    if (!draft.open || draft.action.kind === "running" || !id || (draft.add.length === 0 && draft.remove.size === 0)) return;
-    this.tagDraft.value = { ...draft, action: { kind: "running" } };
+    if (draft.id !== draftId || !draft.open || draft.action.kind === "running" || !id || (draft.add.length === 0 && draft.remove.size === 0)) return;
     const remove = [...draft.remove];
-    const out = await this.ops.threadTag({ thread_ids: [id], ...(draft.add.length > 0 && { add: draft.add }), ...(remove.length > 0 && { remove }) });
-    const current = this.tagDraft.peek();
-    if (current.id !== draft.id) return;
-    if (!out.ok) {
-      this.tagDraft.value = { ...current, action: { kind: "failed", limit: out.error.kind === "owner" && out.error.code === "input_limit", message: out.error.message } };
-    } else {
-      const missing = out.value.not_found;
-      this.tagDraft.value = { ...current, add: [], remove: new Set(),
-        action: missing.length ? { kind: "missing", targets: missing } : { kind: "idle" } };
-    }
+    await this.run(ops => {
+      this.tagDraft.value = { ...draft, action: { kind: "running" } };
+      return ops.threadTag({ thread_ids: [id], ...(draft.add.length > 0 && { add: draft.add }), ...(remove.length > 0 && { remove }) });
+    }, out => {
+      const current = this.tagDraft.peek();
+      if (current.id !== draft.id) return;
+      if (!out.ok) {
+        this.tagDraft.value = { ...current, action: { kind: "failed", limit: out.error.kind === "owner" && out.error.code === "input_limit", message: out.error.message } };
+      } else {
+        const missing = out.value.not_found;
+        this.tagDraft.value = { ...current, add: [], remove: new Set(),
+          action: missing.length ? { kind: "missing", targets: missing } : { kind: "idle" } };
+      }
+    });
   }
 }
