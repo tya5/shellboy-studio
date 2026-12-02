@@ -252,6 +252,9 @@ it('detaches startup Quit without asking or retrying the Core', async () => {
     });
     await step(() => button(host, f.model.t.value('launcher.exit')).click());
     expect(host.querySelector('[role=alertdialog]')).toBeNull();
+    const notice = host.querySelector<HTMLElement>('main [role=status]');
+    expect(notice?.checkVisibility({ visibilityProperty: true })).toBe(true);
+    expect(notice?.textContent?.trim()).toBeTruthy();
     expect(f.t.isOpen).toBe(false);
     expect(f.t.handlers).toBeUndefined();
     expect(f.t.sent.filter(frame => frame.t === 'launcher')).toEqual([{ t: 'launcher', action: 'exit' }]);

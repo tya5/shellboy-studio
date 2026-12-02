@@ -1710,6 +1710,105 @@ mod tests {
         assert_eq!(opens.into_inner(), vec![expected.clone(), expected]);
     }
 
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn deferred_exit_allows_verified_reattachment_and_publishes_clean() {
+        use crate::launcher::{Phase, State, StopOutcome};
+        use tokio::io::AsyncWriteExt;
+
+        let dir = Temp::new();
+        let path = &dir.0;
+        let data = path.join("data");
+        let config = path.join("config.toml");
+        fs::write(&config, "").unwrap();
+        let listener = bind_loopback(0).await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let started = platform::process_start(std::process::id()).await.unwrap();
+        let server = fixture_studio(path, listener, started, &data);
+        let mut owner = ManagedOwner {
+            bundled: path.join("fixture-core"),
+            config,
+            cwd: path.clone(),
+            log: path.join("owner.log"),
+            data: data.clone(),
+            env: Some(OwnerEnvironment {
+                vars: vec![],
+                warning: None,
+            }),
+            child: None,
+            ready: watch::channel(None).1,
+            stopped: watch::channel(None).1,
+            stop_budget: None,
+            instance_id: None,
+            output: None,
+            start_log_offset: Arc::default(),
+        };
+        owner
+            .start_with(&IpcOwner::new(data.clone()), |_| {
+                Process::new("/bin/sh").arg("-c").arg(r#"
+stop() { printf '%s\n' "$1"; exit 0; }
+trap 'stop "$1"' TERM
+read -r release || exit 91
+printf '%s\n' '{"event":"ready","state":"ready","instance_id":"fixture-owner"}'
+read -r abort
+exit 92
+"#).arg("fixture-core").arg(serde_json::json!({
+                "protocol_version": shellboy::protocol::PROTOCOL_VERSION,
+                "event": "stopped", "state": "stopped", "ok": true, "instance_id": "fixture-owner"
+            }).to_string()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
+                .kill_on_drop(true).spawn().map_err(io)
+            })
+            .await
+            .unwrap();
+        let mut input = owner.child.as_mut().unwrap().stdin.take().unwrap();
+        let (state, observed) = watch::channel(State::starting());
+        let (send, requests) = mpsc::channel(1);
+        let (diagnostic, receiver) = watch::channel(None);
+        let (setup_warning, warning_rx) = watch::channel(None);
+        let auth = Auth::load_or_create(path).unwrap();
+        let exit = CancellationToken::new();
+        let mut launch = Launch {
+            listener: None,
+            data_dir: data.clone(),
+            auth: None,
+            control: Control {
+                exit_requested: exit.clone(),
+                diagnostic: receiver,
+                requests: send,
+                state: observed.clone(),
+                marker: String::new(),
+                setup_warning: warning_rx,
+                studio_log: None,
+                core_log: None,
+            },
+            setup_warning,
+            marker: path.join("running.json"),
+            owner,
+            requests,
+            state,
+            diagnostic,
+            crashes: Default::default(),
+        };
+        exit.cancel();
+        let result = timeout(Duration::from_secs(5), async {
+            tokio::join!(biased; launch.supervise(exit), async {
+                let handoff = open_or_start_with(path, &data, || panic!("must reuse the draining server"), |url| {
+                    assert_eq!(url, format!("http://{address}/#token={}", auth.token()));
+                    std::future::ready(Ok(()))
+                }).await.unwrap();
+                finish_handoff(handoff).await.unwrap();
+                assert_eq!(observed.borrow().phase, Phase::Starting);
+                input.write_all(b"release\n").await.unwrap();
+                // Do not close stdin before the exact child receives its stop request.
+                observed.clone().wait_for(|state| state.phase == Phase::Stopped).await.unwrap();
+            });
+        }).await;
+        server.abort();
+        let _ = server.await;
+        result.expect("deferred shutdown watchdog");
+        assert_eq!(observed.borrow().stop_outcome, Some(StopOutcome::Clean));
+    }
+
     /// A verified running Studio: holds running.lock, writes its marker, answers /healthz.
     fn fixture_studio(
         path: &Path,

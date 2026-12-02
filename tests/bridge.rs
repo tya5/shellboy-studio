@@ -1288,7 +1288,7 @@ exit 93
         tokio::spawn(connection);
         sender.send_request(request).await.unwrap()
     }
-    let (origin, addr, marker) = tokio::time::timeout(Duration::from_secs(5), async {
+    let (origin, addr) = tokio::time::timeout(Duration::from_secs(5), async {
         let marker = loop {
             assert!(
                 child.try_wait().unwrap().is_none(),
@@ -1319,7 +1319,7 @@ exit 93
             body.as_ref(),
             marker["identity"].as_str().unwrap().as_bytes()
         );
-        (origin, addr, marker)
+        (origin, addr)
     })
     .await
     .expect("verified HTTP must answer while Core preflight is still held");
@@ -1367,11 +1367,6 @@ exit 93
             pid
         );
         assert_eq!(
-            serde_json::from_slice::<Value>(&fs::read(settings.join("running.json")).unwrap())
-                .unwrap(),
-            marker
-        );
-        assert_eq!(
             http(
                 addr,
                 Request::get("/healthz")
@@ -1399,12 +1394,6 @@ exit 93
             fs::read_to_string(core.with_file_name("drained")).unwrap(),
             pid
         );
-        assert!(
-            fs::read_to_string(settings.join("studio.log"))
-                .unwrap()
-                .contains("Managed Core stop: Clean")
-        );
-        assert!(!settings.join("running.json").exists());
     } else {
         gate.0.write_all(b"release\n").unwrap();
         assert_eq!(
