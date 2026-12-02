@@ -87,7 +87,7 @@ if (!isMain && ["loading", "more", "after"].includes(state)) {
   await expand("All", "all-parent", !isMain && state !== "loading");
   if (state === "loading") { parentButton("Pinned", "pin-parent")?.click(); for (let i = 0; i < 100 && !f.t.calls("thread.list").some(call => (call.args as { parent?: string }).parent === "pin-parent"); i++) await new Promise(resolve => requestAnimationFrame(() => resolve(undefined))); }
   if (state === "after") {
-    const more = [...document.querySelectorAll<HTMLButtonElement>(".thread-tree-more")].find(button => button.closest("[role=tree]")?.getAttribute("aria-label")?.startsWith("All"));
+    const more = [...document.querySelectorAll<HTMLButtonElement>('button[id^="thread-tree-more-"]')].find(button => button.closest("[role=tree]")?.getAttribute("aria-label")?.startsWith("All"));
     more?.click();
     await answerOneParentPage("all-parent");
   }
@@ -106,15 +106,15 @@ const ready = () => {
     const group = [...document.querySelectorAll<HTMLElement>(".tgroup")].find(node => node.getAttribute("aria-label") === band);
     const parent = group?.querySelector<HTMLAnchorElement>(`a[href="#/conversation/${band === "All" ? "all-parent" : "pin-parent"}"]`);
     const branch = parent?.closest('[role="group"]');
-    return !!group?.querySelector("[role=tree] .thread-tree-more") && branch?.getAttribute("aria-busy") === "true";
+    return !!group?.querySelector('[role=tree] button[id^="thread-tree-more-"]') && branch?.getAttribute("aria-busy") === "true";
   });
-  if (state === "more") return isMain ? true : trees.some(tree => tree.querySelector(".thread-tree-more"));
+  if (state === "more") return isMain ? true : trees.some(tree => tree.querySelector('button[id^="thread-tree-more-"]'));
   if (state === "after") return isMain ? true : trees.some(tree => tree.querySelectorAll('[role="treeitem"][aria-level="2"]').length > 3);
   if (state === "bands") return isMain ? true : [["Pinned", "pin-parent"], ["Archived", "archive-parent"]].every(([band, id]) => {
     const group = [...document.querySelectorAll<HTMLElement>(".tgroup")].find(node => node.getAttribute("aria-label") === band);
     return parentButton(band!, id!)?.getAttribute("aria-expanded") === "true"
       && !!group?.querySelector(`a[href="#/conversation/${id}-child-0"]`)
-      && !!group?.querySelector(".thread-tree-more");
+      && !!group?.querySelector('button[id^="thread-tree-more-"]');
   });
   if (state === "leaf") return !!document.querySelector('[href="#/conversation/top-filler-0"]');
   if (state === "collapsed") return isMain ? !!document.querySelector('[href="#/conversation/all-parent"]') : !!parentButton("All", "all-parent");
