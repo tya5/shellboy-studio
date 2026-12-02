@@ -2,7 +2,7 @@
 Release cut checklist: #269 (starting view), #259 (expanded child Threads),
 and #272 (startup progress) are pending landing. Omit optional items that miss
 the cut. Do not release without Studio #272 and a released Core that includes
-Core #548. Confirm the Core tag and revision, the bundled Services version,
+Core #548. Verify the Core v0.22.0 pin from #272, confirm the bundled Services version,
 and release verification before publication.
 -->
 
@@ -12,7 +12,7 @@ and release verification before publication.
 
 ## English
 
-Studio, Core, and Shellboy Services are planned to release together after Core's safety changes land. The planned pairing is Core v0.22.0 (tag and revision not yet confirmed). The Services version bundled in desktop packages is still to be set at the release cut.
+Studio, Core, and Shellboy Services are planned to release together after Core's safety changes land. Studio v0.9.0 pairs with Core v0.22.0 (tag `v0.22.0`, commit `5e8fdd1d4addd8d731bd5a8dbc7a751c6a58f63c`). The Services version bundled in desktop packages is still to be set at the release cut.
 
 The entries marked **Pending landing** are not in Studio main at this preparation cut. Release requires Studio #272 and a released Core with #548; the Core pin and bundled Services version are unchanged in this preparation.
 
@@ -25,7 +25,7 @@ The entries marked **Pending landing** are not in Studio main at this preparatio
 
 ### Upgrade
 
-Quit Studio and let Core finish shutting down before upgrading. If you manage Core separately, shut it down yourself. Back up the entire Core data directory and any configuration files stored outside it before starting the new Core. If you run Core separately, use the version listed above once the pairing is confirmed. Core may migrate data at startup; there is no automatic downgrade.
+Quit Studio and let Core finish shutting down before upgrading. If you manage Core separately, shut it down yourself. Back up the entire Core data directory and any configuration files stored outside it before starting the new Core. If you run Core separately with Studio v0.9.0, use Core v0.22.0. Core may migrate data at startup; there is no automatic downgrade.
 
 ### Verification
 
@@ -33,7 +33,7 @@ Quit Studio and let Core finish shutting down before upgrading. If you manage Co
 
 ## 日本語
 
-Core の安全性に関する変更が取り込まれた後、Studio、Core、Shellboy Services を同時に公開する予定です。組み合わせる Core は v0.22.0 を予定していますが、タグとリビジョンは未確定です。デスクトップ版に同梱する Services のバージョンは、リリース対象の確定時に決まります。
+Core の安全性に関する変更が取り込まれた後、Studio、Core、Shellboy Services を同時に公開する予定です。Studio v0.9.0 と組み合わせるのは Core v0.22.0（タグ `v0.22.0`、コミット `5e8fdd1d4addd8d731bd5a8dbc7a751c6a58f63c`）です。デスクトップ版に同梱する Services のバージョンは、リリース対象の確定時に決まります。
 
 **取り込み待ち**の項目は、準備時点の Studio main に含まれていません。リリースには Studio #272 と #548 を含む公開済みの Core が必要です。この準備では Core の固定バージョンと同梱 Services のバージョンを変更していません。
 
@@ -46,7 +46,7 @@ Core の安全性に関する変更が取り込まれた後、Studio、Core、Sh
 
 ### 更新時
 
-更新前に Studio を終了し、Core の終了処理が完了するまで待ってください。Core を別途管理している場合は、ご自身で終了してください。新しい Core を起動する前に、Core のデータディレクトリ全体と、その外にある設定ファイルをバックアップしてください。Core を別に起動する場合は、上記の組み合わせが確定してから、そのバージョンを使用してください。Core は起動時にデータを移行する場合があり、自動では元に戻せません。
+更新前に Studio を終了し、Core の終了処理が完了するまで待ってください。Core を別途管理している場合は、ご自身で終了してください。新しい Core を起動する前に、Core のデータディレクトリ全体と、その外にある設定ファイルをバックアップしてください。Studio v0.9.0 で Core を別に起動する場合は、Core v0.22.0 を使用してください。Core は起動時にデータを移行する場合があり、自動では元に戻せません。
 
 ### 検証
 
