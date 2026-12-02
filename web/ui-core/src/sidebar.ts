@@ -1,11 +1,10 @@
-import type { ChildPageState, ShellboyData } from "../../data/src/store";
+import { childPageKey, type ChildPageState, type ShellboyData } from "../../data/src/store";
 import type { ThreadSummary } from "../../data/src";
 import { statusOfActivity } from "./status";
 
 export const SIDEBAR_PIN_TAG = "pin";
 export type SidebarBand = "pins" | "all" | "archive";
 export type ChildQuery = { owner: ShellboyData; parent: string; archiveMode: "only" | "exclude" };
-export const childQueryIdentity = ({ parent, archiveMode }: ChildQuery): string => JSON.stringify([archiveMode, parent]);
 export interface SidebarOccurrence {
   occurrence: string;
   row: ThreadSummary;
@@ -56,9 +55,7 @@ export function sidebarTree({ owner, pins, pinIds, listed, archived, flat, visib
     for (let i = 1; i < path.length; i++) revealParents.add(JSON.stringify([band, ...path.slice(0, i)]));
   };
   const liveRows = listed.filter(row => !row.archived_at);
-  const liveIds = new Set(liveRows.map(row => row.thread_id));
-  const archiveIds = new Set(archived.map(row => row.thread_id));
-  const demand = new Map<string, { bands: Set<SidebarBand>; query: ChildQuery }>();
+  const demand = new Map<string, ChildQuery>();
   function band(key: SidebarBand, rows: readonly ThreadSummary[], partial: boolean, urgencyRows = rows) {
     const enabled = visible && !closed.includes(key);
     const known = new Set(rows.map(row => row.thread_id));
@@ -70,13 +67,9 @@ export function sidebarTree({ owner, pins, pinIds, listed, archived, flat, visib
       if (parent === selected) reveal(key, path);
       const query: ChildQuery = { owner, parent, archiveMode: key === "archive" ? "only" : "exclude" };
       const expanded = !flat && enabled && openKeys.has(occurrence) && row.has_children === true;
-      const page = !flat && row.has_children ? pages.get(owner.childPageKey(key, query.parent, query.archiveMode)) : undefined;
-      if (expanded) {
-        const id = childQueryIdentity(query);
-        const read = demand.get(id) ?? { bands: new Set<SidebarBand>(), query };
-        read.bands.add(key);
-        demand.set(id, read);
-      }
+      const pageKey = childPageKey(query.parent, query.archiveMode);
+      const page = expanded ? pages.get(pageKey) : undefined;
+      if (expanded) demand.set(pageKey, query);
       const direct = page?.rows.filter(child => !path.includes(child.thread_id)) ?? [];
       const setsize = page?.nextCursor === undefined ? direct.length : -1;
       const children = expanded ? direct.map((child, index) => visit(child, path, { posinset: index + 1, setsize })) : [];
@@ -95,11 +88,9 @@ export function sidebarTree({ owner, pins, pinIds, listed, archived, flat, visib
             || (expanded ? children.some(child => child.descendants.partial) : direct.some(child => child.has_children))),
         }, awaiting, running };
     };
-    // Only an accepted opposite-band row proves a parent is outside this scope.
-    // A missing list prefix or an unexpanded branch is not that proof.
-    const outside = key === "archive" ? liveIds : archiveIds;
+    // Band roots stay independent of folded or expansion-loaded occurrences.
     const base = flat || key === "pins" ? rows : rows.filter(({ parent_thread_id: parent }) =>
-      parent === undefined || (!known.has(parent) && outside.has(parent)));
+      parent === undefined || !known.has(parent));
     const roots = base.map((row, i) => visit(row, [], { posinset: i + 1, setsize: partial ? -1 : base.length }));
     // Listed ancestry is a reveal hint only. Neither it nor selection supplies child membership.
     if (!flat && selected) {
