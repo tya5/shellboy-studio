@@ -117,21 +117,6 @@ export function App({ context }: { context: DesignContext }) {
   const deleteThread = actions.deletion.value;
   const setDeleteThread = (target: typeof deleteThread) => scope.admit(() => { actions.deletion.value = target; });
   const tagEditorId = actions.tagDraft.value.target;
-  const restoreRetiredFocus = useRef<(() => void)>();
-  useLayoutEffect(() => {
-    const restore = restoreRetiredFocus.current;
-    restoreRetiredFocus.current = undefined;
-    restore?.();
-    return scope.onRetire(() => {
-      const active = document.activeElement;
-      if (!active?.closest('[data-thread-action-panel], dialog[aria-describedby="thread-delete-description"]')) return;
-      const opener = actions.opener;
-      restoreRetiredFocus.current = () => {
-        if (opener?.isConnected && !opener.closest('[inert]') && !opener.matches(':disabled')) opener.focus();
-        if (!opener || document.activeElement !== opener) document.getElementById("sidebar-thread-list-heading")?.focus();
-      };
-    });
-  }, [scope, actions]);
   const sidebarListRef = useRef<HTMLDivElement>(null);
   const setSidebarPane = useCallback((node: HTMLDivElement | null) => {
     sidebarListRef.current = node;
@@ -184,6 +169,22 @@ export function App({ context }: { context: DesignContext }) {
   const dialog = useWorkSheetDialog({ open: narrow === true && drawer, onClose: closeDrawer,
     getReturnFocusTarget: () => drawerOpener.current,
     focusOnOpen: () => drawerClose.current?.focus() });
+  const restoreRetiredFocus = useRef<(() => void)>();
+  useLayoutEffect(() => {
+    const restore = restoreRetiredFocus.current;
+    restoreRetiredFocus.current = undefined;
+    restore?.();
+    return scope.onRetire(() => {
+      const active = document.activeElement;
+      const panel = active?.closest<HTMLElement>('[data-thread-action-panel]')?.dataset.threadActionPanel;
+      if (panel !== "move" && panel !== "tags") return;
+      const opener = actions.inlineOpeners[panel];
+      restoreRetiredFocus.current = () => {
+        if (opener?.isConnected && !opener.closest('[inert], dialog:not([open])') && !opener.matches(':disabled')) opener.focus();
+        if (!opener || document.activeElement !== opener) (narrow && !drawer ? drawerOpener.current : document.getElementById("sidebar-thread-list-heading"))?.focus();
+      };
+    });
+  }, [scope, actions, narrow, drawer]);
   const Sidebar = narrow ? "dialog" : "aside";
   const sidebarClock = sidebarPane.visible ? model.coarseNow : undefined;
   const [settings, setSettings] = useState(false);
@@ -486,8 +487,8 @@ export function App({ context }: { context: DesignContext }) {
             {model.threadOpenError.value ? <Notice tone="wait">{model.threadOpenError.value}</Notice> : null}
             {actions.feedback.value ? <Notice tone={actions.feedback.value.kind === "error" ? "bad" : undefined}>{actions.feedback.value.text}</Notice> : null}
             {model.actionError.value ? <Notice tone={model.actionError.value.kind === "error" ? "bad" : undefined}>{model.actionError.value.text}</Notice> : null}
-            {tagEditorId && actions.tagDraft.value.open ? <div data-thread-action-panel><ThreadTagEditor model={model} actions={actions} threadId={tagEditorId} /></div> : null}
-            {actions.move.value.kind !== "idle" ? <div data-thread-action-panel><ThreadMovePicker model={model} actions={actions} /></div> : null}
+            {tagEditorId && actions.tagDraft.value.open ? <div data-thread-action-panel="tags"><ThreadTagEditor model={model} actions={actions} threadId={tagEditorId} /></div> : null}
+            {actions.move.value.kind !== "idle" ? <div data-thread-action-panel="move"><ThreadMovePicker model={model} actions={actions} /></div> : null}
           </div>
           {threadSelection.dialog(id => model.data.threadRows.value.get(id)?.title ?? [...(listed ?? []), ...(archived ?? []), ...pinned].find(row => row.thread_id === id)?.title)}
           {deleteThread ? <ThreadDeleteDialog key={deleteThread.threadId} model={model} actions={actions} target={deleteThread} getReturnFocusTarget={id => resolveSidebarLink(sidebarLinkId(deleteThread.rowKey), id)} onClose={() => setDeleteThread(undefined)} /> : null}
