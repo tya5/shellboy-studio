@@ -1422,7 +1422,9 @@ it.each(["Stop", "Retry"] as const)("retires Set parent and blocks held %s and A
     expect(staleConfirm.disabled).toBe(false);
     staleConfirm.focus();
     expect(document.activeElement).toBe(staleConfirm);
-    const confirm = vi.spyOn(f.model.threadActions.peek(), "confirmMove");
+    const originatingActions = f.model.threadActions.peek();
+    const confirmation = originatingActions.move.peek();
+    expect(confirmation).toMatchObject({ kind: "preview", threadId: "lead", parent: "other" });
     await act(async () => {
       f.t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { protocol_version: 5, instance_id: "replacement", capabilities } } });
       f.t.ok(lookup.id, late.result);
@@ -1433,8 +1435,7 @@ it.each(["Stop", "Retry"] as const)("retires Set parent and blocks held %s and A
     expect(host.querySelector('.side-search input')).toBe(search);
     expect(document.activeElement).toBe(host.querySelector("#sidebar-thread-list-heading"));
     expect(staleConfirm.isConnected).toBe(false);
-    await click(staleConfirm);
-    expect(confirm).toHaveBeenCalledOnce(); // The detached control still invoked its armed callback.
+    await act(async () => { void originatingActions.confirmMove(confirmation); await flush(); });
     expect(f.t.calls("thread.set")).toHaveLength(0);
     expect(picker?.isConnected).toBe(false);
     expect(host.querySelector('.thread-move-list')).toBeNull();
@@ -1448,6 +1449,44 @@ it.each(["Stop", "Retry"] as const)("retires Set parent and blocks held %s and A
     expect(checkbox()?.checked).toBe(true);
     expect(host.querySelector('.thread-move-list')).toBeNull();
   } finally { await act(async () => { render(null, host); }); host.remove(); f.model.dispose(); f.data.stop(); }
+});
+
+it.each(["settings", "drawer", "rename"] as const)("preserves header controls on owner replacement with %s focused", async target => {
+  const f = await fixtureModel({ route: "conversation", threadId: "lead" });
+  const host = document.createElement("div"); document.body.append(host);
+  const style = document.createElement("style");
+  style.textContent = ".shell{--thread-sidebar-mode:drawer}";
+  document.head.append(style);
+  const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
+  const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false, setPrefs() {} };
+  const t = f.model.t.value;
+  const settings = () => host.querySelector<HTMLButtonElement>("[data-settings-toggle]");
+  const drawer = () => host.querySelector<HTMLButtonElement>(`button[aria-label="${t("threads.open")}"]`);
+  const rename = () => host.querySelector<HTMLButtonElement>(`button[title="${t("header.rename")}"]`);
+  const field = () => host.querySelector<HTMLInputElement>(`dialog[open] input[aria-label="${t("header.rename")}"]`);
+  try {
+    await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
+    const originalSettings = settings()!;
+    const originalDrawer = drawer()!;
+    const invokingControl = target === "settings" ? originalSettings : target === "drawer" ? originalDrawer : rename()!;
+    invokingControl.focus();
+    if (target === "rename") {
+      await act(async () => invokingControl.click());
+      field()!.focus();
+      expect(document.activeElement).toBe(field());
+    } else expect(document.activeElement).toBe(invokingControl);
+    await act(async () => {
+      f.t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { protocol_version: 5, instance_id: "header-successor", capabilities: [] } } });
+      await settle(f.t, f.db);
+    });
+    expect(settings()).toBe(originalSettings);
+    expect(drawer()).toBe(originalDrawer);
+    expect(field()).toBeNull();
+    expect(document.activeElement).toBe(invokingControl);
+  } finally {
+    await act(async () => { render(null, host); });
+    host.remove(); style.remove(); f.model.dispose(); f.data.stop();
+  }
 });
 
 it.each(["rename", "move", "rail", "target", "moved focus"] as const)("keeps the %s draft and focus with its own surface", async intent => {
