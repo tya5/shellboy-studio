@@ -23,10 +23,14 @@ function startupMessage(stage: StartupStage | null | undefined, t: Translate): s
   }
 }
 
-export function StartupProgress({ stage, t }: { stage: StartupStage | null | undefined; t: Translate }) {
+export function StartupProgress({ stage, t, onQuit, quitNotSent }: { stage: StartupStage | null | undefined; t: Translate; onQuit: () => void; quitNotSent: boolean }) {
   return <main class="startup-progress">
     <PageHeader title={t("core.starting")} />
     <div role="status"><StatusMark status="running" label={startupMessage(stage, t)} /></div>
+    <div>
+      <Button onClick={onQuit}>{t("launcher.exit")}</Button>
+      {quitNotSent ? <Notice tone="bad">{t("launcher.exitNotSent")}</Notice> : null}
+    </div>
   </main>;
 }
 
