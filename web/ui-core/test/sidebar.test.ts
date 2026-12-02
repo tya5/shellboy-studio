@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { summary } from "../../data/test/harness";
-import { sidebarGroups } from "../src/sidebar";
+import { childQueryIdentity, sidebarGroups } from "../src/sidebar";
 
 const shape = (groups: ReturnType<typeof sidebarGroups>) => groups.map(group =>
   [group.key, group.rows.map(row => [row.summary.thread_id, row.depth])]);
@@ -42,9 +42,18 @@ describe("sidebar parent trees", () => {
     expect(groups.map(group => group.count)).toEqual([1, 3]);
     expect(shape(sidebarGroups([], []))).toEqual([["all", []]]);
   });
+  it("keeps archived pinned child membership on the archive-scoped query identity", () => {
+    const parent = summary("parent", { tags: ["pin"], archived_at: "2026-01-01T00:00:00Z", has_children: true });
+    const child = summary("child", { parent_thread_id: "parent", archived_at: "2026-01-01T00:00:00Z" });
+    const pages = { pins: new Map([[childQueryIdentity("parent", "only"), [child]]]), all: new Map(), archive: new Map([[childQueryIdentity("parent", "only"), [child]]]) };
+    const groups = sidebarGroups([parent], ["parent"], undefined, false, [], [parent], false, pages);
+    expect(groups.find(group => group.key === "pins")?.rows.map(row => row.summary.thread_id)).toContain("child");
+    expect(groups.find(group => group.key === "archive")?.rows.map(row => row.summary.thread_id)).toContain("child");
+  });
+
   it("does not infer All membership from stale child parent links outside the accepted page", () => {
     const rows = [summary("parent", { has_children: true }), summary("stale-child", { parent_thread_id: "parent" })];
-    const pages = { pins: new Map(), all: new Map([["parent", []]]), archive: new Map() };
+    const pages = { pins: new Map(), all: new Map([[childQueryIdentity("parent", "exclude"), []]]), archive: new Map() };
     const groups = sidebarGroups(rows, [], undefined, false, rows, [], false, pages);
     expect(groups.find(group => group.key === "all")?.rows.map(row => row.summary.thread_id)).toEqual(["parent"]);
   });
