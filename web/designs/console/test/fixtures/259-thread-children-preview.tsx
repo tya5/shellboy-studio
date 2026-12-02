@@ -1,25 +1,25 @@
 import "@preact/signals";
 import { render } from "preact";
 import { signal } from "@preact/signals-core";
-import { fixtureModel } from "../ui-core/test/fixture";
-import { details, flush, settle, summary } from "../data/test/harness";
-import type { DesignContext } from "../ui-core/src";
-import { loadPrefs } from "../ui-core/src/prefs";
-import { DESIGNS } from "../designs/registry";
-import { App } from "../designs/console/screens/App";
-import { sidebarGroups } from "../designs/console/../../ui-core/src/sidebar";
-import { ThreadItem } from "../designs/console/system/components/ThreadItem";
-import "../designs/console/system/tokens/console.css";
-import "../designs/console/system/tokens/light.css";
-import "../designs/console/system/tokens/terminal.css";
-import "../designs/console/system/components.css";
-import "../designs/console/system/layout.css";
+import { fixtureModel } from "../../../../ui-core/test/fixture";
+import { details, flush, settle, summary } from "../../../../data/test/harness";
+import type { DesignContext } from "../../../../ui-core/src";
+import { loadPrefs } from "../../../../ui-core/src/prefs";
+import { DESIGNS } from "../../../../designs/registry";
+import { App } from "../../../../designs/console/screens/App";
+import { sidebarGroups } from "../../../../ui-core/src/sidebar";
+import { ThreadItem } from "../../../../designs/console/system/components/ThreadItem";
+import "../../../../designs/console/system/tokens/console.css";
+import "../../../../designs/console/system/tokens/light.css";
+import "../../../../designs/console/system/tokens/terminal.css";
+import "../../../../designs/console/system/components.css";
+import "../../../../designs/console/system/layout.css";
 
 const params = new URLSearchParams(location.search);
 const state = params.get("state") ?? "collapsed";
 const isMain = params.get("version") === "main";
 document.documentElement.dataset.ds = params.get("theme") === "dark" ? "terminal" : "light";
-const dbData = (db: import("../data/test/harness").FakeOwnerDb) => {
+const dbData = (db: import("../../../../data/test/harness").FakeOwnerDb) => {
   db.threads = {};
   db.details = {};
   const roots = [
