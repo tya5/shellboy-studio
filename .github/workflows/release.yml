@@ -131,18 +131,6 @@ jobs:
             cargo +1.99.1 build --locked --release --bin shellboy-studio --target "$RELEASE_TARGET"
           fi
           "target/$RELEASE_TARGET/release/$RELEASE_EXECUTABLE" --version
-      - name: Download pinned AppImage tooling
-        if: matrix.archive == 'AppImage'
-        run: |
-          curl --fail --location --retry 3 --output "$RUNNER_TEMP/appimagetool" \
-            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
-          echo "e8c1169c4af66c3184d7ee110713d4be04befe671fa358e2c1591ee840553b03  $RUNNER_TEMP/appimagetool" | sha256sum --check
-          chmod +x "$RUNNER_TEMP/appimagetool"
-      - name: Verify and stage pinned desktop services
-        if: matrix.archive == 'AppImage'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python tools/desktop_services.py "$RELEASE_TARGET" "$RUNNER_TEMP/studio-services"
       - name: Build bundled Core for the Linux desktop AppImage
         if: matrix.archive == 'AppImage'
         env:
@@ -158,19 +146,13 @@ jobs:
           cargo +1.99.1 install --target-dir "$GITHUB_WORKSPACE/target" --locked --path "$owner" --root "$RUNNER_TEMP/linux-owner" --target "$RELEASE_TARGET"
           "$RUNNER_TEMP/linux-owner/bin/shellboy" --version > "$RUNNER_TEMP/linux-owner-version.txt"
           python tools/verify-desktop-core.py --owner "$owner" --release --binary-version "$RUNNER_TEMP/linux-owner-version.txt"
-      - name: Install AppImage FUSE runtime for the artifact witness
-        if: matrix.archive == 'AppImage'
-        run: sudo apt-get update && sudo apt-get install -y libfuse2
-      - name: Build desktop AppImage
+      - name: Build and smoke desktop AppImage
         if: matrix.archive == 'AppImage'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          python tools/package-linux.py \
-            --studio-bin "target/$RELEASE_TARGET/release/$RELEASE_EXECUTABLE" \
-            --core-bin "$RUNNER_TEMP/linux-owner/bin/shellboy" --services "$RUNNER_TEMP/studio-services" \
-            --appimagetool "$RUNNER_TEMP/appimagetool" --out dist --release-tag "$RELEASE_TAG"
-          python tools/test-linux-desktop.py "dist/shellboy-studio-desktop-$RELEASE_TAG-x86_64.AppImage"
+          bash tools/build-linux-appimage.sh "target/$RELEASE_TARGET/release/$RELEASE_EXECUTABLE" \
+            "$RUNNER_TEMP/linux-owner/bin/shellboy" "$RELEASE_TAG"
       - name: Package CLI archive
         if: matrix.archive != 'AppImage'
         run: python tools/package-cli-archive.py

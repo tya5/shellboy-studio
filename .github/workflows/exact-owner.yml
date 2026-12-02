@@ -10,6 +10,9 @@ on:
         required: false
         default: ubuntu-22.04
         type: string
+      linux_appimage:
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -102,6 +105,15 @@ jobs:
           npm --prefix web run build
           cargo +"$OWNER_RUST" build --locked --bin shellboy-studio
           python3 tools/tail-e2e.py --core "$SHELLBOY_BIN" --studio target/debug/shellboy-studio --chrome "$CHROME_BIN"
+      - name: Build and smoke desktop AppImage
+        if: runner.os == 'Linux' && inputs.linux_appimage
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cargo +"$OWNER_RUST" build --locked --features linux-desktop --bin shellboy-studio-desktop
+          studio_version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
+          bash tools/build-linux-appimage.sh target/debug/shellboy-studio-desktop \
+            "$RUNNER_TEMP/exact-owner-bin/shellboy" "v$studio_version"
       - name: Run explicit exact-pair integration suite (temporary data and local mock)
         if: ${{ !cancelled() && steps.verify-owner.outcome == 'success' }}
         env:
