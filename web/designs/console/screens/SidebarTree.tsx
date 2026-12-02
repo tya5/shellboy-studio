@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 
-export function SidebarTree({ name, children }: { name: string; children: ComponentChildren }) {
+export function SidebarTree({ name, busy = false, children }: { name: string; busy?: boolean; children: ComponentChildren }) {
   const root = useRef<HTMLDivElement>(null);
   const current = useRef<string>();
   const items = () => [...(root.current?.querySelectorAll<HTMLElement>('[role="treeitem"]') ?? [])];
@@ -16,7 +16,7 @@ export function SidebarTree({ name, children }: { name: string; children: Compon
     const focused = document.activeElement;
     setStop(nodes, remembered ?? (focused instanceof HTMLElement && nodes.includes(focused) ? focused : undefined) ?? currentRow ?? nodes[0]);
   });
-  return <div ref={root} role="tree" aria-label={name} onFocusIn={event => {
+  return <div ref={root} role="tree" aria-label={name} aria-busy={busy || undefined} onFocusIn={event => {
     const nodes = items();
     const target = nodes.find(node => node === event.target || node.contains(event.target as Node));
     if (target) setStop(nodes, target);

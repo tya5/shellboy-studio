@@ -7,14 +7,14 @@ import type { DesignContext } from "../../../../ui-core/src";
 import { loadPrefs } from "../../../../ui-core/src/prefs";
 import { DESIGNS } from "../../../../designs/registry";
 import { App } from "../../../../designs/console/screens/App";
-import { sidebarGroups } from "../../../../ui-core/src/sidebar";
-import { ThreadItem } from "../../../../designs/console/system/components/ThreadItem";
 import "../../../../designs/console/system/tokens/console.css";
 import "../../../../designs/console/system/tokens/light.css";
 import "../../../../designs/console/system/tokens/terminal.css";
 import "../../../../designs/console/system/components.css";
 import "../../../../designs/console/system/layout.css";
 
+window.addEventListener("error", event => { (window as Window & { __previewError?: string }).__previewError = event.message; });
+window.addEventListener("unhandledrejection", event => { (window as Window & { __previewError?: string }).__previewError = String(event.reason); });
 const params = new URLSearchParams(location.search);
 const state = params.get("state") ?? "collapsed";
 const isMain = params.get("version") === "main";
@@ -23,9 +23,9 @@ const dbData = (db: import("../../../../data/test/harness").FakeOwnerDb) => {
   db.threads = {};
   db.details = {};
   const roots = [
-    ["all-parent", "Project planning", {}],
-    ["pin-parent", "Pinned project", { tags: ["pin"] }],
-    ["archive-parent", "Archived project", { archived_at: "2026-01-01T00:00:00Z" }],
+    ["all-parent", "Project planning", { has_children: true }],
+    ["pin-parent", "Pinned project", { tags: ["pin"], has_children: true }],
+    ["archive-parent", "Archived project", { archived_at: "2026-01-01T00:00:00Z", has_children: true }],
   ] as const;
   for (const [id, title, extra] of roots) {
     db.threads[id] = summary(id, { title, ...extra });
@@ -69,6 +69,11 @@ const prefs = signal(loadPrefs(store, DESIGNS));
 const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false, setPrefs(change) { prefs.value = { ...prefs.peek(), ...change }; } };
 render(<App context={context} />, document.getElementById("root")!);
 await settle(f.t, f.db);
+if (window.innerWidth <= 899) {
+  document.querySelector<HTMLButtonElement>(".menu button")?.click();
+  for (let i = 0; i < 1000 && !document.querySelector("#thread-sidebar[open]"); i++) await new Promise(resolve => requestAnimationFrame(() => resolve(undefined)));
+  if (!document.querySelector("#thread-sidebar[open]")) throw new Error("Phone drawer did not open for fixture interaction");
+}
 const parentButton = (band: string, id: string) => {
   const group = [...document.querySelectorAll<HTMLElement>(".tgroup")].find(node => node.getAttribute("aria-label") === band);
   const link = group?.querySelector<HTMLAnchorElement>(`a[href="#/conversation/${id}"]`);
@@ -78,37 +83,39 @@ const expand = async (band: string, id: string, answerReads: boolean) => {
   parentButton(band, id)?.click();
   if (answerReads) await answerOneParentPage(id);
 };
-if (["loading", "more", "after"].includes(state)) {
+if (!isMain && ["loading", "more", "after"].includes(state)) {
   await expand("All", "all-parent", !isMain && state !== "loading");
+  if (state === "loading") { parentButton("Pinned", "pin-parent")?.click(); for (let i = 0; i < 100 && !f.t.calls("thread.list").some(call => (call.args as { parent?: string }).parent === "pin-parent"); i++) await new Promise(resolve => requestAnimationFrame(() => resolve(undefined))); }
   if (state === "after") {
     const more = [...document.querySelectorAll<HTMLButtonElement>(".thread-tree-more")].find(button => button.closest("[role=tree]")?.getAttribute("aria-label")?.startsWith("All"));
     more?.click();
     await answerOneParentPage("all-parent");
   }
-} else if (state === "bands") {
+} else if (!isMain && state === "bands") {
+  const archivedGroup = [...document.querySelectorAll<HTMLElement>(".tgroup")].find(node => node.getAttribute("aria-label") === "Archived");
+  const archiveToggle = archivedGroup?.querySelector<HTMLButtonElement>(".tgroup-toggle");
+  if (archiveToggle?.getAttribute("aria-expanded") === "false") { archiveToggle.click(); await flush(); }
   await expand("Pinned", "pin-parent", !isMain);
   await expand("Archived", "archive-parent", !isMain);
 }
-if (!isMain && state === "loading") {
-  const tree = [...document.querySelectorAll<HTMLElement>("[role=tree]")].find(node => node.getAttribute("aria-label")?.startsWith("All"));
-  tree?.setAttribute("aria-busy", "true");
-  const slot = document.createElement("div");
-  tree?.append(slot);
-  render(<ThreadItem href="#/conversation/loading" title="Loading…" status={undefined} statusLabel="" depth={1} treePosition={{ posinset: 1, setsize: -1 }} current={false} pending={0} sidebar />, slot);
-  slot.querySelector<HTMLElement>("[role=treeitem]")?.setAttribute("tabindex", "-1");
-}
-(window as Window & { __previewData?: unknown }).__previewData = { calls: f.t.calls("thread.list").map(call => call.args), childPages: [...f.model.data.childLists.value.entries()], rows: [...f.model.data.threadRows.value.entries()].filter(([id]) => id.includes("all-parent-child")).map(([id,row]) => [id,row.parent_thread_id,row.has_children]), list:f.model.data.threadList.value.items.slice(0,5).map(r=>r.thread_id), openParents:prefs.value.sidebarOpenParents, projected:sidebarGroups([...f.model.data.threadList.value.items], f.model.data.pinnedThreadIds.value, undefined, false, f.model.data.threadList.value.items, f.model.data.archivedList.value.items, false, { pins:new Map(), archive:new Map(), all:new Map([["all-parent", [...f.model.data.childLists.value.values()][0]?.items.flatMap(id=>{const r=f.model.data.threadRows.value.get(id);return r?[r]:[]})??[]]]) }).find(g=>g.key==="all")?.rows.slice(0,8).map(r=>[r.summary.thread_id,r.depth]) };
+
+
 const ready = () => {
   const trees = [...document.querySelectorAll<HTMLElement>("[role=tree]")];
-  if (state === "loading") return isMain ? true : f.t.calls("thread.list").some(call => (call.args as { parent?: string }).parent === "all-parent") && parentButton("All", "all-parent")?.getAttribute("aria-expanded") === "true" && !!document.querySelector('[href="#/conversation/loading"]');
+  if (state === "loading") return isMain ? true : ["All", "Pinned"].every(band => {
+    const group = [...document.querySelectorAll<HTMLElement>(".tgroup")].find(node => node.getAttribute("aria-label") === band);
+    return !!group?.querySelector("[role=tree] .thread-tree-more") && group.querySelector("[role=tree]")?.getAttribute("aria-busy") === "true";
+  });
   if (state === "more") return isMain ? true : trees.some(tree => tree.querySelector(".thread-tree-more"));
   if (state === "after") return isMain ? true : trees.some(tree => tree.querySelectorAll('[role="treeitem"][aria-level="2"]').length > 3);
-  if (state === "bands") return isMain ? true : trees.some(tree => tree.querySelector(".thread-tree-more"));
+  if (state === "bands") return isMain ? true : [["Pinned", "pin-parent"], ["Archived", "archive-parent"]].every(([band, id]) => parentButton(band!, id!)?.getAttribute("aria-expanded") === "true");
   if (state === "leaf") return !!document.querySelector('[href="#/conversation/top-filler-0"]');
+  if (state === "collapsed") return isMain ? !!document.querySelector('[href="#/conversation/all-parent"]') : !!parentButton("All", "all-parent");
   return isMain ? true : !!parentButton("All", "all-parent")?.getAttribute("aria-expanded");
 };
 for (let i = 0; i < 1000 && !ready(); i++) await new Promise(resolve => requestAnimationFrame(() => resolve(undefined)));
 if (!ready()) throw new Error(`Preview state did not render: ${state}`);
 (document.documentElement as HTMLElement).dataset.previewReady = state;
 (document.documentElement as HTMLElement).dataset.previewVersion = isMain ? "main" : "current";
+(document.documentElement as HTMLElement).dataset.previewTheme = params.get("theme") ?? "light";
 (window as Window & { __previewData?: unknown }).__previewData = { calls: f.t.calls("thread.list").map(call => call.args) };
