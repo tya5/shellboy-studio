@@ -12,10 +12,10 @@ export function threadMenuEntries(model: AppModel, row: ThreadSummary, onDelete:
   const liveRun = activity === "running" || activity === "waiting" || isThreadRecovery(row.activity);
   type Result = { ok: boolean; error?: { message: string } };
   const publish = (action: string, result: Result, announceSuccess = true) => {
-    actions.notice.value = result.ok ? (announceSuccess ? { kind: "success", text: model.t.value("action.succeeded", { action }) } : undefined) : { kind: "error", text: result.error?.message ?? model.t.value("action.failed", { action }) };
+    actions.feedback.value = result.ok ? (announceSuccess ? { kind: "success", text: model.t.value("action.succeeded", { action }) } : undefined) : { kind: "error", text: result.error?.message ?? model.t.value("action.failed", { action }) };
   };
   const report = (action: string, work: (ops: Operations) => Promise<Result>, announceSuccess = true) => actions.run(ops => {
-    actions.notice.value = undefined;
+    actions.feedback.value = undefined;
     return work(ops);
   }, result => publish(action, result, announceSuccess));
   const runAction = (verb: "stop" | "retry") => {
@@ -48,6 +48,6 @@ export function threadMenuEntries(model: AppModel, row: ThreadSummary, onDelete:
     { key: "stop", icon: "action.stop", label: model.t.value("action.stop"), disabled: !liveRun, onSelect: () => runAction("stop") },
     { key: "retry", icon: "action.retry", label: model.t.value("action.retry"), disabled: !isThreadRecovery(row.activity), onSelect: () => runAction("retry") },
     { key: "actions-separator", separator: true },
-    { key: "delete", icon: "action.delete", label: model.t.value("thread.deletePreview"), destructive: true, onSelect: intent(() => { actions.notice.value = undefined; onDelete(row); }) },
+    { key: "delete", icon: "action.delete", label: model.t.value("thread.deletePreview"), destructive: true, onSelect: intent(() => { actions.feedback.value = undefined; onDelete(row); }) },
   ];
 }

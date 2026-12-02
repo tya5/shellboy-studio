@@ -829,7 +829,7 @@ export class ThreadActions {
 
   readonly selection = signal({ choosing: false, reviewing: false, descendants: true, selected: new Map<string, { title: string; archived: boolean }>(), archive: undefined as undefined | { kind: "pending" } | { kind: "error"; message: string } | { kind: "result"; verb: "archive" | "unarchive"; result: { archived?: string[]; unarchived?: string[]; already?: string[]; not_found?: string[] } } });
   readonly deletion = signal<{ threadId: string; rowKey: string } | undefined>();
-  readonly notice = signal<{ kind: "success" | "error"; text: string } | undefined>();
+  readonly feedback = signal<{ kind: "success" | "error"; text: string } | undefined>();
   readonly headerEditor = signal<{ kind: "title" | "cwd"; value: string; busy?: boolean; error?: string } | undefined>();
   opener?: HTMLElement;
   constructor(private readonly ops: Operations, readonly scope: ThreadActionScope) {}
