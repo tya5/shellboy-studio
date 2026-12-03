@@ -24,7 +24,12 @@ pub enum ClientFrame {
         list: bool,
     },
     RescueOpen,
-    RescueStop,
+    RescueOpenSurvivor {
+        instance_id: String,
+    },
+    RescueStop {
+        instance_id: String,
+    },
     RescueClose {
         generation: u64,
     },

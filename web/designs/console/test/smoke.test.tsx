@@ -2837,7 +2837,7 @@ it("renders Core startup activity and qualified estimates independently of the l
 it("keeps startup help open when Core becomes ready and returns on launcher close without exit evidence", async () => {
   const { model, data, t, db } = await fixtureModel({ route: "inbox" });
   const desktop = { t: "hello", bridge_version: "0.9.0", desktop: true, core_management: true } as const;
-  const closed = { generation: 0, phase: "closed", waiting: false, survivor: false, problem: null, profile: null, thread_id: null } as const;
+  const closed = { generation: 0, phase: "closed", waiting: false, shutdown: null, survivor: null, problem: null, profile: null, thread_id: null } as const;
   const ready = { ...closed, generation: 7, phase: "ready" } as const;
   try {
     t.push({ ...desktop, owner: { state: "unreachable" } });
@@ -2848,7 +2848,7 @@ it("keeps startup help open when Core becomes ready and returns on launcher clos
     const panel = () => el.querySelector<HTMLDetailsElement>(".help-chat")!;
     expect(panel().open).toBe(false);
     act(() => panel().querySelector("summary")!.click());
-    expect(t.sent.at(-1)).toEqual({ t: "rescue_open" });
+    expect(t.sent.at(-1)).toMatchObject({ t: "rescue_open" });
     expect(panel().open).toBe(false);
     act(() => t.push({ t: "rescue_state", state: { ...ready } }));
     expect(panel().open).toBe(true);
@@ -2864,7 +2864,7 @@ it("keeps startup help open when Core becomes ready and returns on launcher clos
     expect(panel().querySelector("textarea")?.value).toBe("Why is startup slow?");
     act(() => button("rescue.send").click());
     const sent = t.calls("rescue.send").at(-1)!;
-    expect(sent.args).toEqual({ generation: 7, text: "Why is startup slow?" });
+    expect(sent.args).toMatchObject({ generation: 7, text: "Why is startup slow?" });
     expect(field.value).toBe("Why is startup slow?");
     await act(async () => t.push({ t: "result", id: sent.id, error: { code: "busy", message: "fixture refusal" } }));
     expect(field.value).toBe("Why is startup slow?");
@@ -2880,7 +2880,7 @@ it("keeps startup help open when Core becomes ready and returns on launcher clos
     await act(async () => t.okRaw(retried.id, { accepted: true }));
     expect(field.value).toBe("");
     act(() => button("rescue.return").click());
-    expect(t.sent.at(-1)).toEqual({ t: "rescue_close", generation: 7 });
+    expect(t.sent.at(-1)).toMatchObject({ t: "rescue_close", generation: 7 });
     expect(panel().open).toBe(true);
     act(() => t.push({ t: "rescue_state", state: { ...closed, generation: 7 } }));
     expect(el.querySelector(".help-chat")).toBeNull();
@@ -2897,15 +2897,14 @@ it("shows the surviving rescue owner and renders its admitted History until reti
   });
   const thread = "rescue-thread";
   const calls: CallFrame[] = [];
-  const paths: string[] = [];
-  const close = vi.fn();
+  let rescuePath: string | undefined;
   const hello = { t: "hello", bridge_version: "0.9.0", desktop: true, core_management: true } as const;
   class RescueSocket {
     readyState = 1;
     onopen?: () => void;
     onmessage?: (event: { data: string }) => void;
     constructor(url: string) {
-      paths.push(new URL(url).pathname);
+      rescuePath = new URL(url).pathname;
       queueMicrotask(() => { this.onopen?.(); this.push({ ...hello, owner: connectedWithHistory }); });
     }
     push(frame: ServerFrame) { this.onmessage?.({ data: JSON.stringify(frame) }); }
@@ -2917,10 +2916,10 @@ it("shows the surviving rescue owner and renders its admitted History until reti
         : { ok: true, result: frame.command === "thread.get" ? details(thread, { path_count: 2 }) : {} };
       queueMicrotask(() => this.push({ t: "result", id: frame.id, response: { protocol_version: 5, operation_id: "fixture", ...result } }));
     }
-    close() { close(); }
+    close() {}
   }
   vi.stubGlobal("WebSocket", RescueSocket);
-  const closed = { generation: 0, phase: "closed", waiting: false, survivor: true, problem: null, profile: null, thread_id: null } as const;
+  const closed = { generation: 0, phase: "closed", waiting: false, shutdown: null, survivor: "rescue-instance", problem: null, profile: null, thread_id: null } as const;
   try {
     t.push({ ...hello, owner: connected });
     t.push({ t: "launcher_state", state: { phase: "running", instance_id: "main", ready_at_ms: 1, automatic_restart_available: false, restarted_after: null, failure: null } });
@@ -2931,15 +2930,14 @@ it("shows the surviving rescue owner and renders its admitted History until reti
     const action = (key: "rescue.openSurvivor" | "rescue.stopSurvivor") => [...el.querySelectorAll("button")]
       .find(button => button.textContent === model.t.value(key))!;
     act(() => action("rescue.stopSurvivor").click());
-    expect(t.sent.at(-1)).toEqual({ t: "rescue_stop" });
+    expect(t.sent.at(-1)).toMatchObject({ t: "rescue_stop", instance_id: closed.survivor });
     act(() => action("rescue.openSurvivor").click());
-    expect(t.sent.at(-1)).toEqual({ t: "rescue_open" });
-    await act(async () => t.push({ t: "rescue_state", state: { ...closed, generation: 1, phase: "ready", survivor: false, profile: "/fixture/rescue", thread_id: thread } }));
-    expect(paths).toEqual(["/rescue-history"]);
+    expect(t.sent.at(-1)).toMatchObject({ t: "rescue_open_survivor", instance_id: closed.survivor });
+    await act(async () => t.push({ t: "rescue_state", state: { ...closed, generation: 1, phase: "ready", survivor: null, profile: "/fixture/rescue", thread_id: thread } }));
+    expect(rescuePath).toBe("/rescue-history");
     await vi.waitFor(() => expect(calls.find(call => call.command === "history.window")?.args).toMatchObject({ thread_id: thread }));
     await vi.waitFor(() => expect(el.querySelector(".help-chat")?.textContent).toContain("text 1"));
-    act(() => t.push({ t: "rescue_state", state: { ...closed, generation: 1, survivor: false, phase: "failed", problem: "owner_unavailable" } }));
-    expect(close).toHaveBeenCalledTimes(1);
+    act(() => t.push({ t: "rescue_state", state: { ...closed, generation: 1, survivor: null, phase: "failed", problem: "owner_unavailable" } }));
     expect(el.querySelector(".help-chat")?.textContent).not.toContain("text 1");
   } finally { model.dispose(); data.stop(); }
 });

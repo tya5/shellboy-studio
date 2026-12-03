@@ -465,6 +465,15 @@ async fn rescue_history_upgrade<O: Owner>(
     headers: HeaderMap,
     upgrade: WebSocketUpgrade,
 ) -> Response {
+    scoped_history_upgrade(main, headers, upgrade, crate::owner::IpcOwner::new).await
+}
+
+async fn scoped_history_upgrade<O: Owner, R: Owner>(
+    main: AppState<O>,
+    headers: HeaderMap,
+    upgrade: WebSocketUpgrade,
+    owner: impl FnOnce(PathBuf) -> R,
+) -> Response {
     if main.auth.is_disabled() || !origin_ok(&headers) || !authorized(&main, &headers) {
         return StatusCode::FORBIDDEN.into_response();
     }
@@ -488,7 +497,7 @@ async fn rescue_history_upgrade<O: Owner>(
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
     let mut state = Shared::with_cancel(
-        Arc::new(crate::owner::IpcOwner::new(rescue.data_dir.clone())),
+        Arc::new(owner(rescue.data_dir.clone())),
         scope.hub.clone(),
         Auth::disabled(),
         ServerConfig {
@@ -631,3 +640,7 @@ async fn run_rescue_history(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "server/rescue_tests.rs"]
+mod rescue_tests;

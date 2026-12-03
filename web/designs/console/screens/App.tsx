@@ -366,6 +366,7 @@ export function App({ context }: { context: DesignContext }) {
 
   const rescue = model.data.rescue.value;
   const mainReady = conn === "connected";
+  const survivor = rescue?.shutdown !== "admitted" ? rescue?.survivor : null;
   const startupFailed = launcher?.phase === "failed" || launcher?.failure?.kind === "exited_before_ready";
   const rescueActive = rescue !== null && rescue.phase !== "closed";
   if (desktop && model.data.coreManagement.value && launcher
@@ -494,10 +495,12 @@ export function App({ context }: { context: DesignContext }) {
           <div class="alerts">
             {conn === "authNeeded" ? <AuthPrompt context={context} /> : null}
             <CoreBanner model={model} />
-            {desktop && mainReady && rescue?.survivor && <Notice>
+            {desktop && mainReady && survivor && <Notice>
               {t("rescue.survivor")}{" "}
-              <Button variant="ghost" panelLink onClick={() => model.data.link.rescueAction({ t: "rescue_open" })}>{t("rescue.openSurvivor")}</Button>
-              <Button variant="ghost" panelLink onClick={() => model.data.link.rescueAction({ t: "rescue_stop" })}>{t("rescue.stopSurvivor")}</Button>
+              {rescue?.shutdown === "refused" && <>{t("rescue.stopRefused")}{" "}</>}
+              {rescue?.shutdown === "unknown" && <>{t("rescue.stopUnknown")}{" "}</>}
+              <Button variant="ghost" panelLink onClick={() => model.data.link.rescueAction({ t: "rescue_open_survivor", instance_id: survivor })}>{t("rescue.openSurvivor")}</Button>
+              <Button variant="ghost" panelLink onClick={() => model.data.link.rescueAction({ t: "rescue_stop", instance_id: survivor })}>{t("rescue.stopSurvivor")}</Button>
             </Notice>}
             {conn === "ownerDown" && !model.data.coreManagement.value ? <Notice tone="wait">{t("banner.ownerDown")}</Notice> : null}
             {conn === "connected" && launcher?.setup_warning ? <SetupWarning t={t} warning={launcher.setup_warning} dataDir={model.data.dataDir.value} log={launcher.studio_log} /> : null}

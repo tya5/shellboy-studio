@@ -208,9 +208,14 @@ pub async fn session<O: Owner>(
             }
             Some(frame) = results_rx.recv() => {
                 if let ServerFrame::Result { id, .. } = &frame { handles.remove(id); }
-                if !send(&mut socket, &frame).await { break }
+                tokio::select! {
+                    biased;
+                    _ = state.cancel.cancelled() => break,
+                    sent = send(&mut socket, &frame) => if !sent { break },
+                }
             }
             _ = guard.wake.notified() => {
+                if state.cancel.is_cancelled() { break }
                 let (pending, owner, live) = state.hub.take_delivery(&guard);
                 if let Some(event) = pending.owner {
                     let frame = ServerFrame::Owner { event, owner };
@@ -346,8 +351,9 @@ fn handle_frame<O: Owner>(
     };
     match frame {
         frame @ (ClientFrame::RescueOpen
+        | ClientFrame::RescueOpenSurvivor { .. }
         | ClientFrame::RescueClose { .. }
-        | ClientFrame::RescueStop) => {
+        | ClientFrame::RescueStop { .. }) => {
             use crate::launcher::{Phase, rescue::Request};
             let Some(control) = state
                 .launcher
@@ -362,37 +368,59 @@ fn handle_frame<O: Owner>(
             let Some(rescue) = &control.rescue else {
                 return Some(error_frame("not_allowed", "Rescue is not available"));
             };
+            let facts = || {
+                let lifecycle = control.state.borrow();
+                let stages = state.hub.startup_stages();
+                let (stage, progress) = stages.borrow().clone();
+                crate::launcher::rescue::startup_context(
+                    &lifecycle,
+                    stage,
+                    progress.as_ref(),
+                    &state.config.data_dir,
+                    control.studio_log.as_deref(),
+                    control.core_log.as_deref(),
+                )
+            };
             let request = match frame {
                 ClientFrame::RescueOpen => {
                     let lifecycle = control.state.borrow();
-                    if !rescue.state.borrow().survivor
-                        && (!matches!(state.hub.owner_state(), OwnerState::Unreachable)
-                            || !(matches!(lifecycle.phase, Phase::Starting | Phase::Failed)
-                                || matches!(
-                                    lifecycle.failure,
-                                    Some(crate::launcher::Failure::ExitedBeforeReady(_))
-                                )))
+                    if !matches!(state.hub.owner_state(), OwnerState::Unreachable)
+                        || !(matches!(lifecycle.phase, Phase::Starting | Phase::Failed)
+                            || matches!(
+                                lifecycle.failure,
+                                Some(crate::launcher::Failure::ExitedBeforeReady(_))
+                            ))
                     {
                         return Some(error_frame(
                             "not_allowed",
                             "Rescue is available during startup or troubleshooting",
                         ));
                     }
-                    let stages = state.hub.startup_stages();
-                    let (stage, progress) = stages.borrow().clone();
-                    let facts = crate::launcher::rescue::startup_context(
-                        &lifecycle,
-                        stage,
-                        progress.as_ref(),
-                        &state.config.data_dir,
-                        control.studio_log.as_deref(),
-                        control.core_log.as_deref(),
-                    );
-                    Request::Open { facts }
+                    drop(lifecycle);
+                    Request::Open { facts: facts() }
                 }
-                ClientFrame::RescueStop => Request::StopSurvivor,
+                ClientFrame::RescueOpenSurvivor { instance_id }
+                    if rescue.state.borrow().selects_survivor(&instance_id) =>
+                {
+                    Request::OpenSurvivor {
+                        instance: instance_id,
+                        facts: facts(),
+                    }
+                }
+                ClientFrame::RescueStop { instance_id }
+                    if rescue.state.borrow().selects_survivor(&instance_id) =>
+                {
+                    Request::StopSurvivor {
+                        instance: instance_id,
+                    }
+                }
                 ClientFrame::RescueClose { generation } => Request::Close { generation },
-                _ => unreachable!(),
+                _ => {
+                    return Some(error_frame(
+                        "not_allowed",
+                        "The selected rescue owner is no longer available",
+                    ));
+                }
             };
             rescue
                 .requests

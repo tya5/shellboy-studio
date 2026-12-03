@@ -31,7 +31,13 @@ pub(crate) enum Request {
         text: String,
         outcome: tokio::sync::oneshot::Sender<SendOutcome>,
     },
-    StopSurvivor,
+    OpenSurvivor {
+        instance: String,
+        facts: String,
+    },
+    StopSurvivor {
+        instance: String,
+    },
     Close {
         generation: u64,
     },
@@ -89,8 +95,50 @@ pub struct State {
     pub(crate) thread_id: Option<String>,
     #[serde(skip)]
     pub(crate) scope: Option<std::sync::Arc<Scope>>,
-    pub(crate) survivor: bool,
+    pub(crate) survivor: Option<String>,
+    pub(crate) shutdown: Option<Shutdown>,
     pub(crate) profile: Option<String>,
+}
+
+/// Admission to shutdown, never a process-exit observation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(
+    not(any(
+        target_os = "macos",
+        windows,
+        all(target_os = "linux", feature = "linux-desktop")
+    )),
+    expect(
+        dead_code,
+        reason = "only the desktop launcher observes shutdown admission"
+    )
+)]
+pub(crate) enum Shutdown {
+    Admitted,
+    Refused,
+    Unknown,
+}
+
+impl State {
+    pub(crate) fn selects_survivor(&self, instance: &str) -> bool {
+        self.phase == Phase::Closed
+            && self.survivor.as_deref() == Some(instance)
+            && self.shutdown != Some(Shutdown::Admitted)
+    }
+
+    #[cfg(any(
+        test,
+        target_os = "macos",
+        windows,
+        all(target_os = "linux", feature = "linux-desktop")
+    ))]
+    pub(crate) fn set_scope(&mut self, next: Option<std::sync::Arc<Scope>>) {
+        if let Some(previous) = std::mem::replace(&mut self.scope, next) {
+            previous.cancel.cancel();
+        }
+        self.thread_id = self.scope.as_ref().map(|scope| scope.thread.clone());
+    }
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
