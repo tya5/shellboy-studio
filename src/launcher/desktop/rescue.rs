@@ -110,7 +110,10 @@ impl Worker {
                     }
                 }
                 Request::List => self.inventory(active.as_ref(), None).await,
-                Request::Delete { kind } => self.inventory(active.as_ref(), Some(kind)).await,
+                Request::Delete { kind, request_id } => {
+                    self.inventory(active.as_ref(), Some((kind, request_id)))
+                        .await
+                }
             }
         }
         if let Some(session) = active {
@@ -225,23 +228,29 @@ impl Worker {
         .map_err(|e| e.message)
     }
 
-    async fn inventory(&self, active: Option<&Session>, delete: Option<Kind>) {
+    async fn inventory(&self, active: Option<&Session>, delete: Option<(Kind, String)>) {
         let active = active.map(|s| s.name.clone());
         let root = self.root.clone();
         let protected = [self.main_data.clone(), self.config.clone()];
+        let (kind, request_id) = delete.unzip();
         let result = tokio::task::spawn_blocking(move || {
             let problem =
-                delete.and_then(|kind| delete_group(&root, kind, active.as_deref(), &protected));
+                kind.and_then(|kind| delete_group(&root, kind, active.as_deref(), &protected));
             let (totals, list_problem) = totals(&root, active.as_deref());
             (totals, problem.or(list_problem))
         })
         .await;
-        self.state.send_modify(|s| match result {
-            Ok((totals, problem)) => {
-                s.totals = Some(totals);
-                s.storage_problem = problem;
+        self.state.send_modify(|s| {
+            match result {
+                Ok((totals, problem)) => {
+                    s.totals = Some(totals);
+                    s.storage_problem = problem;
+                }
+                Err(error) => s.storage_problem = Some(io(error)),
             }
-            Err(error) => s.storage_problem = Some(io(error)),
+            if request_id.is_some() {
+                s.completed_delete = request_id;
+            }
         });
     }
 }

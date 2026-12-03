@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { RescueKind, RescueRequest } from "../../../data/src";
+import type { RescueKind } from "../../../data/src";
 import { formatBytes, type AppModel } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { KeyValue } from "../system/components/KeyValue";
@@ -13,27 +13,31 @@ export function RescueStorage({ model }: { model: AppModel }) {
   const connection = model.data.connection.value;
   const [selected, setSelected] = useState<RescueKind>();
   const [feedback, setFeedback] = useState("");
-  const [admitted, setAdmitted] = useState(false);
-  const [pending, setPending] = useState(false);
+  const [deletion, setDeletion] = useState<string>();
+  const pending = !!deletion && deletion !== state?.completed_delete;
+  useEffect(() => { if (deletion && deletion === state?.completed_delete) setDeletion(undefined); }, [deletion, state?.completed_delete]);
   const opener = useRef<HTMLButtonElement>(null);
-  const action = async (request: RescueRequest) => {
-    setPending(true);
+  const remove = async (kind: RescueKind) => {
+    const request_id = crypto.randomUUID();
+    setDeletion(request_id);
     setFeedback("");
-    setAdmitted(false);
-    const result = await model.data.link.rescueAction(request);
-    setPending(false);
-    if (!result.ok) setFeedback(result.error.message);
-    else if (request.action === "delete") setAdmitted(true);
+    const result = await model.data.link.rescueAction({ action: "delete", kind, request_id });
+    if (!result.ok) {
+      setDeletion(undefined);
+      setFeedback(result.error.message);
+    }
   };
   useEffect(() => {
-    if (connection === "open") void action({ action: "list" });
+    if (connection === "open") void model.data.link.rescueAction({ action: "list" }).then(result => {
+      if (!result.ok) setFeedback(result.error.message);
+    });
   }, [connection, model]);
   const totals = state?.totals;
   const label = (kind: RescueKind) => t(kind === "export" ? "rescue.deleteHistory" : "rescue.deleteFolders");
   return <Section title={t("rescue.storage")}>
     {state?.storage_problem && <Notice tone="bad">{state.storage_problem}</Notice>}
     {feedback && <Notice tone="bad">{feedback}</Notice>}
-    {admitted && !state?.storage_problem && <div role="status">{t("rescue.deleteAdmitted")}</div>}
+    {pending && <div role="status">{t("rescue.deleting")}</div>}
     {totals && (["export", "folder"] as const).map(kind => {
       const { count, bytes } = kind === "export" ? totals.exports : totals.folders;
       return <div key={kind}>
@@ -42,7 +46,7 @@ export function RescueStorage({ model }: { model: AppModel }) {
       </div>;
     })}
     {selected && <WorkSheet open role="alertdialog" dismissOnOutside={false} title={label(selected)} close={{ label: t("core.cancel"), placement: "footer", focus: "initial" }} onClose={() => setSelected(undefined)} getReturnFocusTarget={() => opener.current} footerActions={<Button variant="warn" onClick={() => {
-      void action({ action: "delete", kind: selected });
+      void remove(selected);
       setSelected(undefined);
     }}>{label(selected)}</Button>}>
       <p>{t(selected === "export" ? "rescue.confirmHistory" : "rescue.confirmFolders")}</p>

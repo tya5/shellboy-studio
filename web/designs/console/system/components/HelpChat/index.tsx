@@ -13,7 +13,3 @@ export function HelpChat({ title, open, onToggle, children }: {
     <div class="help-chat-body">{children}</div>
   </Disclosure>;
 }
-
-export function HelpChatMessage({ speaker, children }: { speaker: string; children: ComponentChildren }) {
-  return <article class="help-chat-message"><strong>{speaker}</strong><p>{children}</p></article>;
-}

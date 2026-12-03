@@ -16,7 +16,7 @@ pub enum Request {
     Open,
     Close { session: String },
     List,
-    Delete { kind: Kind },
+    Delete { kind: Kind, request_id: String },
 }
 
 pub struct Admission {
@@ -52,6 +52,7 @@ pub struct State {
     pub problem: Option<String>,
     pub totals: Option<Totals>,
     pub storage_problem: Option<String>,
+    pub completed_delete: Option<String>,
     #[serde(skip)]
     pub scope: Option<Arc<Scope>>,
 }

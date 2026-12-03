@@ -4,5 +4,3 @@
 .help-chat > summary{cursor:pointer;padding:var(--space-8) var(--space-16);font:var(--type-label)}
 .help-chat-body{display:grid;min-inline-size:0;gap:var(--space-12);padding:var(--space-12) var(--space-16) var(--space-16);}
 .help-chat-body p{margin:0;overflow-wrap:anywhere}
-.help-chat-message{padding:var(--space-12);background:var(--inset);border-radius:var(--radius-s)}
-.help-chat-message p{margin-block-start:var(--space-4);white-space:pre-wrap}

@@ -12,5 +12,5 @@ Styles are colocated in `style.css`.
 Styles: style.css in this directory.
 
 #273 uses the same Conversation composer and receipt controls in the startup
-rescue panel. The optional first-message context becomes part of the reserved
-text; explicit retry and receipt checks use that same ordinary operation.
+rescue panel without the Console dock spacing. The startup facts are sent as
+the Thread's initial message, never prefixed to the person's draft.

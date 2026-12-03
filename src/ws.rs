@@ -494,6 +494,14 @@ fn handle_frame<O: Owner>(
                 else {
                     return error("invalid_call", "invalid rescue action");
                 };
+                if let Request::Delete { request_id, .. } = &request
+                    && (request_id.len() != 36
+                        || !request_id
+                            .bytes()
+                            .all(|b| b.is_ascii_hexdigit() || b == b'-'))
+                {
+                    return error("invalid_call", "invalid rescue deletion request ID");
+                }
                 if matches!(request, Request::Open)
                     && (!matches!(
                         control.state.borrow().phase,
