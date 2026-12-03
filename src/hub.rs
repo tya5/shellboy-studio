@@ -646,6 +646,7 @@ mod tests {
             thread_id: "t1".into(),
             attempt_id: id.into(),
             input_through_node_id: None,
+            input_operation_id: None,
             gap: false,
             deltas: vec![Delta {
                 offset: 0,
@@ -726,6 +727,7 @@ mod tests {
             thread_id: "t1".into(),
             attempt_id: "a".into(),
             input_through_node_id: None,
+            input_operation_id: None,
             gap: false,
             deltas: vec![Delta {
                 offset,

@@ -1,5 +1,8 @@
 import type {AttemptId, MessageProvenance, NotificationDescriptor, SavedOutputLimit} from './protocol';
 const bytes=new TextEncoder();
+export function admitInputOperationId(value:unknown):value is string {
+ return typeof value==='string'&&value.length>0&&bytes.encode(value).length<=1024;
+}
 const object=(v:unknown):v is Record<string,unknown>=>typeof v==='object'&&v!==null&&!Array.isArray(v);
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export function admitAttemptId(value:unknown):value is AttemptId{return typeof value==='string'&&UUID.test(value);}
@@ -33,10 +36,15 @@ export function admitMessageProvenance(value:unknown,nodeId:unknown):MessageProv
 export function admitNotificationDescriptor(value:unknown):NotificationDescriptor|undefined{
  if(!object(value))return;
  const encoded=JSON.stringify(value);
- if(encoded===undefined||bytes.encode(encoded).length>2048)return;
+ const identifiedStart=value.kind==='turn_started'&&Object.hasOwn(value,'input_operation_id');
+ if(encoded===undefined||!identifiedStart&&bytes.encode(encoded).length>2048)return;
  let allowed:readonly string[];
  switch(value.kind){
-  case 'turn_started': case 'recovery_resumed': allowed=['kind'];break;
+  case 'turn_started':
+   allowed=['kind','input_operation_id'];
+   if(identifiedStart&&!admitInputOperationId(value.input_operation_id))return;
+   break;
+  case 'recovery_resumed': allowed=['kind'];break;
   case 'instructions_observed':
    allowed=['kind','observation'];
    if(!['first_seen','updated','removed'].includes(value.observation as string))return;

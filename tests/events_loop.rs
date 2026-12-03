@@ -319,21 +319,16 @@ mod live_text {
         hub.watch(&tab, vec!["t1".into()], false).unwrap();
         let cancel = start_loop(owner.clone(), hub.clone());
         // A baseline mid-attempt carries the retained tail.
-        tx.send(text(
-            "baseline",
-            1,
-            json!([entry("t1", "a1", false, json!([delta(5, "tail")]))]),
-            false,
-        ))
-        .unwrap();
+        let identified = |offset, body| {
+            let mut value = entry("t1", "a1", false, json!([delta(offset, body)]));
+            value["input_operation_id"] = json!("owner-epoch:trigger-send");
+            value
+        };
+        tx.send(text("baseline", 1, json!([identified(5, "tail")]), false))
+            .unwrap();
         let _ = drain_initial_resync(&owner, &hub, &tab).await;
-        tx.send(text(
-            "text",
-            2,
-            json!([entry("t1", "a1", false, json!([delta(9, " more")]))]),
-            false,
-        ))
-        .unwrap();
+        tx.send(text("text", 2, json!([identified(9, " more")]), false))
+            .unwrap();
         until("3 polls", || owner.event_args.lock().unwrap().len() == 3).await;
         let args = owner.event_args.lock().unwrap().clone();
         assert!(
@@ -341,7 +336,20 @@ mod live_text {
             "every poll asks for text"
         );
         assert_eq!(args[0].change_cursor, None, "text starts with a baseline");
-        let frames = texts(hub.take_live(&tab));
+        let out = hub.take_live(&tab);
+        let [
+            Out::Text {
+                input_operation_id, ..
+            },
+        ] = out.as_slice()
+        else {
+            panic!("expected one live text frame: {out:?}");
+        };
+        assert_eq!(
+            input_operation_id.as_deref(),
+            Some("owner-epoch:trigger-send")
+        );
+        let frames = texts(out);
         assert_eq!(frames, vec![("a1".into(), false, "tail more".into())]);
         // A gap: the tab must discard first.
         tx.send(text(

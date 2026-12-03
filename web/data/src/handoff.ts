@@ -11,6 +11,7 @@ export interface HandoffRecord {
   readonly attemptId: string;
   readonly clientOrdinal: number;
   readonly inputThroughNodeId?: string | null;
+  readonly inputOperationId?: string;
   readonly text: string;
   readonly incomplete: boolean;
   readonly status: HandoffStatus;
@@ -61,13 +62,13 @@ export class Handoff {
     if (!h) {
       const key = `handoff:${frame.attempt_id}`;
       const baseBytes = 512 + retainedStringBytes(key) + retainedStringBytes(frame.attempt_id)
-        + retainedStringBytes(frame.input_through_node_id ?? '');
+        + retainedStringBytes(frame.input_through_node_id ?? '') + retainedStringBytes(frame.input_operation_id ?? '');
       const token = Symbol();
       if (!this.payloads.set(token, true, baseBytes)) { this.overflowSig.value = true; return; }
       const unpin = this.payloads.pin(token);
       if (this.active) this.finish();
       const source = new LiveText(this.schedule);
-      const record: HandoffRecord = Object.freeze({ key, attemptId: frame.attempt_id, clientOrdinal: this.nextOrdinal(), ...(frame.input_through_node_id !== undefined ? { inputThroughNodeId: frame.input_through_node_id } : {}), text: '', incomplete: frame.gap, status: 'streaming' });
+      const record: HandoffRecord = Object.freeze({ key, attemptId: frame.attempt_id, clientOrdinal: this.nextOrdinal(), ...(frame.input_through_node_id !== undefined ? { inputThroughNodeId: frame.input_through_node_id } : {}), ...(frame.input_operation_id !== undefined ? { inputOperationId: frame.input_operation_id } : {}), text: '', incomplete: frame.gap, status: 'streaming' });
       h = { baseBytes, token, unpin, attemptId: frame.attempt_id, source, stop: () => {}, record };
       const held = h;
       this.held.push(h);
