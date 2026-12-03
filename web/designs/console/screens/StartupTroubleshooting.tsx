@@ -8,9 +8,8 @@ import { KeyValue } from "../system/components/KeyValue";
 import { Notice } from "../system/components/Notice";
 import { PageHeader } from "../system/components/PageHeader";
 import { Section } from "../system/components/Section";
-import { StatusMark } from "../system/components/StatusMark";
 
-function startupMessage(stage: StartupStage | null | undefined, t: Translate): string {
+export function startupMessage(stage: StartupStage | null | undefined, t: Translate): string {
   switch (stage) {
     case "database_migration": return t("core.migrating");
     case "database_quick_check": return t("core.startup.quickCheck");
@@ -21,17 +20,6 @@ function startupMessage(stage: StartupStage | null | undefined, t: Translate): s
       return `${t("core.stage")}: ${t(`core.startup.${stage}`)}`;
     default: return t("desktop.failure.wait");
   }
-}
-
-export function StartupProgress({ stage, t, onQuit, quitNotSent }: { stage: StartupStage | null | undefined; t: Translate; onQuit: () => void; quitNotSent: boolean }) {
-  return <main class="startup-progress">
-    <PageHeader title={t("core.starting")} />
-    <div role="status"><StatusMark status="running" label={startupMessage(stage, t)} /></div>
-    <div>
-      <Button onClick={onQuit}>{t("launcher.exit")}</Button>
-      {quitNotSent ? <Notice tone="bad">{t("launcher.exitNotSent")}</Notice> : null}
-    </div>
-  </main>;
 }
 
 export function StartupTroubleshooting({ model, state, t }: { model: AppModel; state: LauncherState; t: Translate }) {
@@ -46,7 +34,7 @@ export function StartupTroubleshooting({ model, state, t }: { model: AppModel; s
     ...(state.startup_diagnostic ? [{ key: t("desktop.failure.diagnostic"), value: state.startup_diagnostic }] : []),
     ...(state.studio_log ? [{ key: t("desktop.failure.studioLog"), value: state.studio_log }] : []),
     ...(state.core_log ? [{ key: t("desktop.failure.coreLog"), value: state.core_log }] : []),
-    { key: t("core.stage"), value: state.startup_stage ?? t("desktop.failure.unknown") },
+    { key: t("core.stage"), value: state.startup_stage ? startupMessage(state.startup_stage, t) : t("desktop.failure.unknown") },
     { key: t("desktop.failure.directory"), value: model.data.dataDir.value ?? t("desktop.failure.unknown") },
   ];
   return <main class="startup-troubleshooting">
@@ -58,13 +46,13 @@ export function StartupTroubleshooting({ model, state, t }: { model: AppModel; s
     </EmptyState>
     <Section title={t("desktop.failure.details")}>
       <KeyValue rows={rows} />
-      <CopyDetails t={t} text={[title, ...rows.map(row => `${row.key}: ${row.value}`)].join("\n")} />
+      <CopyDetails t={t} text={[title, ...rows.map(row => `${row.key}: ${row.value}`), ...(state.startup_stage ? [`stage: ${state.startup_stage}`] : [])].join("\n")} />
       <p role="status">{feedback}</p>
     </Section>
   </main>;
 }
 
-function CopyDetails({ t, text }: { t: Translate; text: string }) {
+export function CopyDetails({ t, text }: { t: Translate; text: string }) {
   const [message, setMessage] = useState("");
   return <>
     <Button variant="ghost" onClick={async () => {

@@ -213,17 +213,6 @@ impl Drop for Launch {
 }
 
 impl Launch {
-    pub fn bundled_recipes(&self) -> PathBuf {
-        let bin = self
-            .owner
-            .bundled
-            .parent()
-            .expect("bundled Core has a parent");
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
-        let bin = bin.parent().expect("Core bin is in Resources");
-        bin.join("recipes")
-    }
-
     /// Only in the process that holds running.lock (`hold_running`).
     pub async fn prepare(
         dir: &Path,
@@ -290,18 +279,21 @@ impl Launch {
         let (setup_warning, warning_rx) = watch::channel(None);
         let owner = ManagedOwner {
             bundled,
+            studio_config: dir.into(),
             config,
             cwd: cwd.into(),
             log: dir.join("owner.log"),
             data: data_dir.clone(),
             env: None,
             child: None,
+            starting: None,
             ready: watch::channel(None).1,
             stopped: watch::channel(None).1,
             stop_budget: None,
             instance_id: None,
             output: None,
             start_log_offset: Arc::default(),
+            startup_attempt: None,
         };
         Ok(Self {
             listener: Some(listener),
@@ -311,6 +303,7 @@ impl Launch {
                 exit_requested: CancellationToken::new(),
                 diagnostic: receiver,
                 requests: send,
+                startup_attempt: None,
                 state: state_rx,
                 marker: identity,
                 setup_warning: warning_rx,
@@ -325,6 +318,14 @@ impl Launch {
             diagnostic,
             crashes: std::collections::VecDeque::new(),
         })
+    }
+
+    #[doc(hidden)]
+    pub fn startup_admission(&mut self) -> crate::startup_attempt::Admission {
+        let (input, admission) = crate::startup_attempt::Admission::channel();
+        self.owner.startup_attempt = Some(input.clone());
+        self.control.startup_attempt = Some(input);
+        admission
     }
 
     pub async fn start_initial(&mut self) {
@@ -357,6 +358,8 @@ impl Launch {
             let exit = loop {
                 let child = &mut self.owner.child;
                 let ready_signal = &mut self.owner.ready;
+                let starting_signal = &mut self.owner.starting;
+                let has_starting_signal = starting_signal.is_some();
                 tokio::select! {
                     biased;
                     _ = cancel.cancelled() => break None,
@@ -372,12 +375,15 @@ impl Launch {
                         }
                     },
                     result = async { match child { Some(p) => p.wait().await, None => std::future::pending().await } } => {
+                        self.owner.startup_event(crate::startup_attempt::Event::Exited).await;
                         self.owner.child = None;
                         break Some(result);
                     },
                     changed = ready_signal.changed(), if !ready && !ready_closed => {
                         if changed.is_ok() {
-                            if let Some(instance_id) = ready_signal.borrow_and_update().clone() {
+                            let instance = ready_signal.borrow_and_update().clone();
+                            if let Some(instance_id) = instance {
+                                self.owner.startup_event(crate::startup_attempt::Event::Ready).await;
                                 ready = true;
                                 self.state.send_modify(|state| {
                                     state.phase = Phase::Running;
@@ -391,6 +397,12 @@ impl Launch {
                             }
                         } else {
                             ready_closed = true;
+                        }
+                    },
+                    result = async { starting_signal.as_mut().expect("guarded").await }, if !ready && has_starting_signal => {
+                        self.owner.starting = None;
+                        if let Ok(instance_id) = result {
+                            self.owner.startup_event(crate::startup_attempt::Event::Starting(instance_id)).await;
                         }
                     },
                 }
@@ -501,6 +513,9 @@ impl Launch {
         // Leave startup alone. The ready watch retains the report even if the child exits immediately.
         let reaped_successfully = match wait_for_ready(&mut child, &mut self.owner.ready).await {
             Ok(instance) => {
+                self.owner
+                    .startup_event(crate::startup_attempt::Event::Ready)
+                    .await;
                 self.state
                     .send_modify(|state| state.phase = Phase::Stopping);
                 platform::stop_child(
@@ -513,6 +528,9 @@ impl Launch {
             }
             Err(status) => status.is_ok_and(|status| status.success()),
         };
+        self.owner
+            .startup_event(crate::startup_attempt::Event::Exited)
+            .await;
         if let Some(output) = self.owner.output.take() {
             let _ = output.await;
         }
@@ -576,12 +594,14 @@ pub(super) struct OwnerEnvironment {
 
 struct ManagedOwner {
     bundled: PathBuf,
+    studio_config: PathBuf,
     config: PathBuf,
     cwd: PathBuf,
     log: PathBuf,
     data: PathBuf,
     env: Option<OwnerEnvironment>,
     child: Option<Child>,
+    starting: Option<tokio::sync::oneshot::Receiver<uuid::Uuid>>,
     ready: watch::Receiver<Option<String>>,
     stopped: watch::Receiver<Option<String>>,
     stop_budget: Option<Duration>,
@@ -589,9 +609,51 @@ struct ManagedOwner {
     output: Option<tokio::task::JoinHandle<()>>,
     /// Where this start's output begins in `log`; the log's writer resets it when it rotates.
     start_log_offset: Arc<AtomicU64>,
+    startup_attempt: Option<crate::startup_attempt::Input>,
 }
 
 impl ManagedOwner {
+    fn resources(&self) -> &Path {
+        let resources = self.bundled.parent().expect("bundled Core has a parent");
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        let resources = resources.parent().expect("Core bin is in Resources");
+        resources
+    }
+
+    // Former registrations used <data>/studio/agent-pointer.md and Docs names
+    // studio (<data>/studio/docs) and recipes (<bundle resources>/recipes).
+    // The owner does not expose who added those rows: preserve them, even on an exact match.
+    fn guide_args(&self) -> std::io::Result<Vec<OsString>> {
+        if !crate::guide_preference::enabled(&self.studio_config)? {
+            return Ok(Vec::new());
+        }
+        let resources = self.resources();
+        let studio = self.data.join("studio");
+        let pointer = studio.join("agent-pointer.md");
+        let mut args = Vec::new();
+        if pointer.is_file() {
+            args.extend(["--instructions".into(), pointer.into_os_string()]);
+        }
+        for (name, path) in [
+            ("studio-guide", studio.join("docs")),
+            ("studio-recipes", resources.join("recipes")),
+        ] {
+            if path.is_dir() {
+                let mut source = OsString::from(name);
+                source.push("=");
+                source.push(path);
+                args.extend(["--docs-source".into(), source]);
+            }
+        }
+        Ok(args)
+    }
+
+    async fn startup_event(&mut self, event: crate::startup_attempt::Event) {
+        if let Some(attempt) = &self.startup_attempt {
+            attempt.send(event).await;
+        }
+    }
+
     fn startup_failure(&self) -> Option<super::supervisor::StartupDiagnostic> {
         use std::io::{Read, Seek, SeekFrom};
         let mut file = File::open(&self.log).ok()?;
@@ -629,6 +691,8 @@ impl ManagedOwner {
             if child.try_wait().map_err(io)?.is_none() {
                 return Err("The existing bundled process has not exited".into());
             }
+            self.startup_event(crate::startup_attempt::Event::Exited)
+                .await;
             self.child = None;
         }
         if self.env.is_none() {
@@ -688,9 +752,19 @@ impl ManagedOwner {
             .arg(&self.data)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        match self.guide_args() {
+            Ok(args) => {
+                command.args(args);
+            }
+            Err(error) => crate::diagnostics::line(&format!(
+                "shellboy-studio: Cannot read guide preference: {error}"
+            )),
+        }
         let written = log.lock().unwrap_or_else(|p| p.into_inner()).len();
         self.start_log_offset.store(written, Ordering::SeqCst);
         let mut child = spawn(command)?;
+        let (starting_tx, starting_rx) = tokio::sync::oneshot::channel();
+        self.starting = Some(starting_rx);
         let (ready_tx, ready_rx) = watch::channel(None);
         self.ready = ready_rx;
         let (stopped_tx, stopped_rx) = watch::channel(None);
@@ -699,12 +773,21 @@ impl ManagedOwner {
         let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
         self.output = (stdout.is_some() || stderr.is_some()).then(|| {
             tokio::spawn(async move {
-                copy_output(&log, stdout, stderr, |line| {
-                    if let Some(instance_id) = super::supervisor::ready_instance_line(line) {
+                use super::supervisor::{ServeEvent, serve_event_line};
+                let mut starting_tx = Some(starting_tx);
+                copy_output(&log, stdout, stderr, |line| match serve_event_line(line) {
+                    ServeEvent::Starting(instance_id) => {
+                        if let Some(tx) = starting_tx.take() {
+                            let _ = tx.send(instance_id);
+                        }
+                    }
+                    ServeEvent::Ready(instance_id) => {
                         ready_tx.send_replace(Some(instance_id));
-                    } else if let Some(instance_id) = clean_stop_instance(line) {
+                    }
+                    ServeEvent::CleanStopped(instance_id) => {
                         stopped_tx.send_replace(Some(instance_id));
                     }
+                    ServeEvent::Other => {}
                 })
                 .await;
             })
@@ -811,20 +894,6 @@ fn ensure_config_file(path: &Path) -> std::io::Result<()> {
 
 pub(super) fn io(error: impl std::fmt::Display) -> String {
     error.to_string()
-}
-
-fn clean_stop_instance(line: &[u8]) -> Option<String> {
-    let report: serde_json::Value = serde_json::from_slice(line).ok()?;
-    (report["protocol_version"].as_u64() == Some(u64::from(shellboy::protocol::PROTOCOL_VERSION))
-        && report["event"] == "stopped"
-        && report["state"] == "stopped"
-        && report["ok"] == true)
-        .then(|| {
-            report["instance_id"]
-                .as_str()
-                .filter(|id| !id.is_empty())
-                .map(str::to_owned)
-        })?
 }
 
 async fn wait_for_ready(
@@ -1463,15 +1532,15 @@ mod tests {
             "protocol_version": shellboy::protocol::PROTOCOL_VERSION,
             "event": "stopped", "state": "stopped", "ok": true, "instance_id": "owner-a"
         });
-        let read = |report: &serde_json::Value| {
-            super::clean_stop_instance(&serde_json::to_vec(report).unwrap())
-        };
-        assert_eq!(read(&report).as_deref(), Some("owner-a"));
+        use crate::launcher::supervisor::{ServeEvent, serve_event_line};
+        let read =
+            |report: &serde_json::Value| serve_event_line(&serde_json::to_vec(report).unwrap());
+        assert_eq!(read(&report), ServeEvent::CleanStopped("owner-a".into()));
         report["ok"] = false.into();
-        assert_eq!(read(&report), None);
+        assert_eq!(read(&report), ServeEvent::Other);
         report["ok"] = true.into();
         report["instance_id"] = "".into();
-        assert_eq!(read(&report), None);
+        assert_eq!(read(&report), ServeEvent::Other);
     }
 
     #[tokio::test]
@@ -1530,7 +1599,8 @@ mod tests {
         fs::write(&config, "").unwrap();
         let data = custom.join("data");
         let mut owner = ManagedOwner {
-            bundled: dir.0.join("fixture-core"),
+            studio_config: dir.0.clone(),
+            bundled: dir.0.join("bundle/bin/fixture-core"),
             config: config.clone(),
             cwd: dir.0.clone(),
             log: dir.0.join("owner.log"),
@@ -1540,13 +1610,28 @@ mod tests {
                 warning: None,
             }),
             child: None,
+            starting: None,
             ready: watch::channel(None).1,
             stopped: watch::channel(None).1,
             stop_budget: None,
             instance_id: None,
             output: None,
             start_log_offset: Arc::default(),
+            startup_attempt: None,
         };
+        let pointer = data.join("studio").join("agent-pointer.md");
+        let guide = data.join("studio").join("docs");
+        let recipes = owner.resources().join("recipes");
+        fs::create_dir_all(&guide).unwrap();
+        fs::create_dir_all(&recipes).unwrap();
+        fs::write(&pointer, "fixture pointer").unwrap();
+        let source_arg = |name: &str, path: &Path| {
+            let mut arg = OsString::from(name);
+            arg.push(path);
+            arg
+        };
+        let guide_arg = source_arg("studio-guide=", &guide);
+        let recipes_arg = source_arg("studio-recipes=", &recipes);
         // Keep the unrelated process alive until the witness explicitly releases it.
         let mut external = child_held_by_stdin();
         owner
@@ -1562,23 +1647,47 @@ mod tests {
         )
         .await;
         assert!(external.try_wait().unwrap().is_none());
-        owner
-            .start_with(&Probe(false), |command| {
-                let args: Vec<_> = command.as_std().get_args().collect();
-                assert_eq!(
-                    args,
-                    [
-                        "--config".as_ref(),
-                        config.as_os_str(),
-                        "serve".as_ref(),
-                        "--data-dir".as_ref(),
-                        data.as_os_str()
-                    ]
-                );
-                Ok(sleeper())
-            })
-            .await
-            .unwrap();
+        for enabled in [false, true] {
+            crate::guide_preference::set_enabled(&owner.studio_config, enabled).unwrap();
+            owner
+                .start_with(&Probe(false), |command| {
+                    let args: Vec<_> = command.as_std().get_args().collect();
+                    let values = |flag: &str| {
+                        args.iter()
+                            .enumerate()
+                            .filter(|(_, arg)| **arg == std::ffi::OsStr::new(flag))
+                            .map(|(index, _)| *args.get(index + 1).expect("guide option value"))
+                            .collect::<Vec<_>>()
+                    };
+                    let instructions = values("--instructions");
+                    let sources = values("--docs-source");
+                    assert_eq!(
+                        instructions
+                            .iter()
+                            .filter(|arg| **arg == pointer.as_os_str())
+                            .count(),
+                        usize::from(enabled),
+                    );
+                    if enabled {
+                        assert!(sources.contains(&guide_arg.as_os_str()));
+                        assert!(sources.contains(&recipes_arg.as_os_str()));
+                    } else {
+                        for source in sources {
+                            let name = source.as_encoded_bytes().split(|&byte| byte == b'=').next();
+                            assert!(
+                                name != Some(b"studio-guide") && name != Some(b"studio-recipes"),
+                                "opted-out spawn passed Studio Docs source {source:?}"
+                            );
+                        }
+                    }
+                    Ok(sleeper())
+                })
+                .await
+                .unwrap();
+            if !enabled {
+                owner.child.take().unwrap().kill().await.unwrap();
+            }
+        }
         let pid = owner.child.as_ref().unwrap().id().unwrap();
         assert!(
             owner
@@ -1608,6 +1717,7 @@ mod tests {
         let config = dir.0.join("config.toml");
         fs::write(&config, "").unwrap();
         let make_owner = || ManagedOwner {
+            studio_config: dir.0.clone(),
             bundled: dir.0.join("bin/shellboy"),
             config: config.clone(),
             cwd: dir.0.clone(),
@@ -1618,12 +1728,14 @@ mod tests {
                 warning: None,
             }),
             child: None,
+            starting: None,
             ready: watch::channel(None).1,
             stopped: watch::channel(None).1,
             stop_budget: None,
             instance_id: None,
             output: None,
             start_log_offset: Arc::default(),
+            startup_attempt: None,
         };
 
         let mut crashing = make_owner();
@@ -1769,6 +1881,7 @@ mod tests {
         let started = platform::process_start(std::process::id()).await.unwrap();
         let server = fixture_studio(path, listener, started, &data);
         let mut owner = ManagedOwner {
+            studio_config: path.clone(),
             bundled: path.join("fixture-core"),
             config,
             cwd: path.clone(),
@@ -1779,12 +1892,14 @@ mod tests {
                 warning: None,
             }),
             child: None,
+            starting: None,
             ready: watch::channel(None).1,
             stopped: watch::channel(None).1,
             stop_budget: None,
             instance_id: None,
             output: None,
             start_log_offset: Arc::default(),
+            startup_attempt: None,
         };
         owner
             .start_with(&IpcOwner::new(data.clone()), |_| {
@@ -1818,6 +1933,7 @@ exit 92
                 exit_requested: exit.clone(),
                 diagnostic: receiver,
                 requests: send,
+                startup_attempt: None,
                 state: observed.clone(),
                 marker: String::new(),
                 setup_warning: warning_rx,

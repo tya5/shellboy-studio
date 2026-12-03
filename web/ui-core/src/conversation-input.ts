@@ -99,7 +99,7 @@ function projectHandoff(scope: string, record: HandoffRecord): readonly OwnSendT
   const cached = projectedHandoffs.get(record);
   if (cached?.scope === scope) return cached.rows;
   const live = scopeIssuedWorkFacts(projectOwnedHandoffFacts(scope, [record]), [scope])!;
-  const rows = projectSavedItems(live).items.map(item => ({ kind: "live" as const, inputThroughNodeId: record.inputThroughNodeId, item, ...(record.outputLimit ? { outputLimit: record.outputLimit } : {}) }));
+  const rows = projectSavedItems(live).items.map(item => ({ kind: "live" as const, inputThroughNodeId: record.inputThroughNodeId, inputOperationId: record.inputOperationId, item, ...(record.outputLimit ? { outputLimit: record.outputLimit } : {}) }));
   projectedHandoffs.set(record, { scope, rows });
   return rows;
 }

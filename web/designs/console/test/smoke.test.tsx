@@ -1,3 +1,4 @@
+import { parseServerFrame } from "../../../data/src/protocol";
 import { ANALYTICS_NOW, analyticsPeriodFixture } from "../../../ui-core/test/analytics-period-fixture";
 import { namedInput, selectProvider } from "./setup-controls";
 import { pendingReply } from "../../../data/test/harness";
@@ -1694,55 +1695,18 @@ describe("Settings controls previously colocated with Threads", () => {
     expect(text(el)).toContain("Applies after the owner restarts");
   });
 
-  it("mounts guide paths in one list with row actions and one labelled add row", async () => {
-    const pointer = "/fixture/studio/agent-pointer.md";
-    const guide = "/fixture/team-guide.md";
-    const file = { valid: true, content_hash: "guides", values: { extra_instructions: [guide, pointer] } };
-    const { model, t, db } = await fixtureModel({ route: "settings", section: "agent", configure(db) {
-      const answer = db.answer;
-      db.answer = call => call.command === "config.get" ? { ok: true, result: { file } } : answer(call);
-    } });
-    const el = draw(model);
-    await act(async () => { model.guideRegistration.update("/fixture", true); await settle(t, db); });
-    const section = el.querySelector('[data-setting-id="guide.files"]')!;
-    const list = section.querySelector("ul.guide-file-list")!;
-    expect([...list.children].map(row => row.querySelector("code")?.textContent)).toEqual([guide, pointer]);
-    const removes = [...list.querySelectorAll<HTMLButtonElement>("li > button.btn-ghost")];
-    expect(removes.map(button => [text(button), button.disabled])).toEqual([["Remove file", false], ["Remove file", true]]);
-    const addRow = section.querySelector(".guide-file-add")!;
-    const input = addRow.querySelector("input")!;
-    const add = addRow.querySelector<HTMLButtonElement>(":scope > button.btn-ghost")!;
-    expect(addRow.querySelector("label[for]")?.getAttribute("for")).toBe(input.id);
-    expect(add.disabled).toBe(true);
-    act(() => { input.value = "/fixture/new.md"; input.dispatchEvent(new Event("input", { bubbles: true })); });
-    expect(add.disabled).toBe(false);
-    expect(section.querySelector(".work-row")).toBeNull();
+  it("offers manual guide setup without reading or writing owner settings", async () => {
+    const { model, t } = await fixtureModel({ route: "settings", section: "agent" });
+    const legacyBrowserPrefs = { lang: "en" as const, guideOptOut: true };
+    const el = draw(model, legacyBrowserPrefs);
+    expect(el.querySelector('[data-setting-id="guide.manual"]')).not.toBeNull();
+    expect(el.querySelector('[data-setting-id="guide.registration"]')).toBeNull();
+    const toggle = () => el.querySelector('[data-setting-id="guide.registration"] button[aria-pressed]');
+    act(() => { model.guidePreference.value = { enabled: true, busy: false }; });
+    expect(toggle()?.getAttribute("aria-pressed")).toBe("true");
+    act(() => { model.guidePreference.value = { enabled: false, busy: false }; });
+    expect(toggle()?.getAttribute("aria-pressed")).toBe("false");
     expect(t.calls("config.set")).toHaveLength(0);
-  });
-
-  it("retains the guide path on refusal and clears it only after success", async () => {
-    const pointer = "/fixture/studio/agent-pointer.md";
-    const file = { valid: true, content_hash: "guides", values: { extra_instructions: [pointer] } };
-    let refuse = true;
-    const { model, t, db } = await fixtureModel({ route: "settings", section: "agent", configure(db) {
-      const answer = db.answer;
-      db.answer = call => call.command === "config.get" ? { ok: true, result: { file } }
-        : call.command === "config.set" ? refuse ? { ok: false, code: "operation_conflict", message: "Guide file changed" }
-          : { ok: true, result: { written: true, changes: [] } } : answer(call);
-    } });
-    const el = draw(model);
-    await act(async () => { model.guideRegistration.update("/fixture", true); await settle(t, db); });
-    const section = el.querySelector('[data-setting-id="guide.files"]')!;
-    const input = section.querySelector("input")!;
-    const add = section.querySelector<HTMLButtonElement>(".guide-file-add > button")!;
-    act(() => { input.value = "/fixture/new.md"; input.dispatchEvent(new Event("input", { bubbles: true })); });
-    await act(async () => { add.click(); await settle(t, db); });
-    expect(input.value).toBe("/fixture/new.md");
-    expect(text(section)).toContain("Guide file changed");
-    refuse = false;
-    await act(async () => { add.click(); await settle(t, db); });
-    expect(input.value).toBe("");
-    expect(text(section.querySelector("ul")!)).toContain("/fixture/new.md");
   });
 
   it("focuses Settings model search and restores the trigger on Escape", async () => {
@@ -2741,7 +2705,6 @@ it("shows desktop startup progress until connected and reserves troubleshooting 
     expect(el.querySelector(".brand")).not.toBeNull();
     expect(progress).not.toBeNull();
     expect(el.querySelector("main.startup-troubleshooting")).toBeNull();
-    expect([...el.querySelectorAll("button")].some(button => button.textContent === model.t.value("desktop.failure.retry"))).toBe(false);
     const previousStatus = progress?.textContent;
     await act(async () => t.push({ t: "startup_stage", stage: "database_migration" }));
     expect(el.querySelector('.startup-progress [role="status"]')).toBe(progress);
@@ -2761,4 +2724,75 @@ it("shows desktop startup progress until connected and reserves troubleshooting 
       expect(el.querySelector(".startup-troubleshooting button")?.textContent).toContain(model.t.value("desktop.failure.retry"));
     }
   } finally { model.dispose(); data.stop(); }
+});
+
+
+it("renders Core startup activity and qualified estimates independently of the legacy stage", async () => {
+  const { model, data, t } = await fixtureModel({ route: "inbox", lang: "en" });
+  const now = 1_800_000_000_000;
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+  try {
+    t.push({ t: "hello", bridge_version: "0.8.0", desktop: true, core_management: true, owner: { state: "unreachable" } });
+    t.push({ t: "launcher_state", state: { phase: "starting", instance_id: null, ready_at_ms: null, automatic_restart_available: false, restarted_after: null, failure: null } });
+    const el = draw(model);
+    const record = { version: 1 as const, instance_id: "d6bc1f07-553b-4123-a67a-d61b43bf2ffc", stage_started_at_ms: now - 24000, last_progress_at_ms: now - 2000 };
+    const push = async (stage: string, progress: unknown) => {
+      const decoded = parseServerFrame(JSON.stringify({ t: "startup_stage", stage, progress }));
+      if (!decoded.ok) throw new Error("startup frame rejected");
+      await act(async () => t.push(decoded.frame));
+    };
+    const show = async (stage: string, fields: Partial<NonNullable<Extract<ServerFrame, { t: "startup_stage" }>["progress"]>>) => {
+      await push("future_legacy_stage", { ...record, ...fields, stage });
+      return el.querySelector('[aria-current="step"], .startup-other-step')!;
+    };
+    const row = (label: string) => [...el.querySelectorAll(".startup-plan li")]
+      .find(item => item.querySelector(".startup-step-label")?.textContent === label);
+    const meter = () => el.querySelector<HTMLProgressElement>(".startup-plan progress");
+    const quit = el.querySelector<HTMLButtonElement>(".startup-progress button")!;
+    quit.focus();
+    const unplaced = (detail: Element, label: string) => {
+      expect(el.querySelector('li[aria-current="step"]')).toBeNull();
+      expect(detail.querySelector('[role="status"]')?.textContent).toBe(label);
+    };
+    const check = { interruption: "restart_read_only_check", work: { unit: "cache_misses", done: 1840 } };
+    expect(await show("configuration", { interruption: "retry" })).toBe(row(model.t.value("startup.plan.preparing")));
+    expect(await show("database", { interruption: "retry" })).toBe(row(model.t.value("startup.plan.opening")));
+    expect(quit.ownerDocument.activeElement).toBe(quit);
+    const first = await show("database_quick_check", check);
+    unplaced(first, model.t.value("startup.plan.checking"));
+    expect(first.querySelector("data")?.value).toBe("1840");
+    expect(first.querySelector("time")?.dateTime).toBe("PT2S");
+    expect(meter()).toBeNull();
+    const advancing = await show("database_quick_check", { ...check, last_progress_at_ms: now - 1000, work: { ...check.work, done: 1860 }, estimate_source: "last_check", estimated_remaining_ms: 24000 });
+    expect(advancing.querySelector("data")?.value).toBe("1860");
+    expect(advancing.querySelector("time")?.dateTime).toBe("PT1S");
+    expect(advancing.querySelector('time[datetime="PT24S"]')).not.toBeNull();
+    expect(meter()).toBeNull();
+    await show("database_quick_check", { ...check, estimated_fraction_done: .46, estimate_source: "last_check" });
+    expect(meter()?.value).toBe(.46);
+    unplaced(await show("database_pragmas", { interruption: "reapply_pragmas" }), model.t.value("startup.plan.pragmas"));
+    const migration = await show("database_migration", { interruption: "resume_committed_migrations", migration: { version: 85, current: 2, total: 4 }, estimated_fraction_done: .25, previous_migration_ms: 19000 });
+    expect(migration).toBe(row(model.t.value("startup.plan.updating")));
+    expect(migration.querySelector(".startup-step-state")?.textContent).toBe(model.t.value("startup.plan.current"));
+    expect(migration.querySelector("data")?.value).toBe("1");
+    expect(meter()?.value).toBe(.25);
+    expect(meter()?.getAttribute("aria-label")).toBe(model.t.value("startup.plan.migrationMeter"));
+    unplaced(await show("database_validate", { interruption: "retry" }), model.t.value("startup.plan.validating"));
+    unplaced(await show("database_quick_check", check), model.t.value("startup.plan.checking"));
+    expect(await show("database_foreign_keys", check)).toBe(row(model.t.value("startup.plan.after")));
+    const settlement = await show("interrupted_work", { interruption: "roll_back_settlement", settlement: { unit: "staged_capture_threads", done: 6, total: 10 }, estimated_fraction_done: .6, estimated_remaining_ms: 12000 });
+    expect(settlement).toBe(row(model.t.value("startup.plan.settling")));
+    expect(settlement.querySelector("data")?.value).toBe("6");
+    expect(settlement.querySelector('time[datetime="PT12S"]')?.textContent).toBe(model.t.value("startup.plan.captureEta", { seconds: 12 }));
+    expect(meter()?.value).toBe(.6);
+    expect(meter()?.getAttribute("aria-label")).toBe(model.t.value("startup.plan.captureMeter"));
+    expect(await show("endpoint", { interruption: "retry" })).toBe(row(model.t.value("startup.plan.services")));
+    const other = await show("future_internal_stage", { interruption: "future_interruption" });
+    expect(other.querySelector('[role="status"]')?.textContent).toBe(model.t.value("startup.plan.other"));
+    expect(el.textContent).not.toContain("future_internal_stage");
+    expect(meter()).toBeNull();
+    await push("future_legacy_stage", null);
+    expect(el.querySelector(".startup-plan")).toBeNull();
+    expect(quit.ownerDocument.activeElement).toBe(quit);
+  } finally { clock.mockRestore(); model.dispose(); data.stop(); }
 });

@@ -63,7 +63,7 @@ struct Inner {
     owner: OwnerState,
     #[cfg(unix)]
     owner_observed: bool,
-    desktop_readiness: Option<DesktopReadiness>,
+    desktop_readiness: Option<oneshot::Sender<()>>,
     sessions: HashMap<u64, Session>,
     live: live::Store,
 }
@@ -76,30 +76,22 @@ pub(crate) enum TeamReadiness {
     Unreachable,
 }
 
-struct DesktopReadiness {
-    ready: oneshot::Sender<()>,
-    completed_instance: Option<String>,
-}
-
 impl Inner {
     fn publish_desktop_ready(&mut self) {
-        let Some(readiness) = &self.desktop_readiness else {
-            return;
-        };
-        let OwnerState::Connected { info } = &self.owner else {
-            return;
-        };
-        if readiness.completed_instance.is_some()
-            && readiness.completed_instance == info.instance_id
+        if matches!(self.owner, OwnerState::Connected { .. })
+            && let Some(ready) = self.desktop_readiness.take()
         {
-            let _ = self.desktop_readiness.take().unwrap().ready.send(());
+            let _ = ready.send(());
         }
     }
 }
 
 pub struct Hub {
     inner: Mutex<Inner>,
-    startup_stage: tokio::sync::watch::Sender<Option<shellboy::shared::startup::StartupStage>>,
+    startup_stage: tokio::sync::watch::Sender<(
+        Option<shellboy::shared::startup::StartupStage>,
+        Option<serde_json::Value>,
+    )>,
 }
 
 /// Removes the session when dropped.
@@ -118,7 +110,7 @@ impl Drop for SessionGuard {
 impl Hub {
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
-            startup_stage: tokio::sync::watch::channel(None).0,
+            startup_stage: tokio::sync::watch::channel((None, None)).0,
             inner: Mutex::new(Inner {
                 next: 0,
                 owner: OwnerState::Unreachable,
@@ -179,27 +171,8 @@ impl Hub {
     #[doc(hidden)]
     pub fn desktop_ready(&self) -> oneshot::Receiver<()> {
         let (ready, receiver) = oneshot::channel();
-        self.lock().desktop_readiness = Some(DesktopReadiness {
-            ready,
-            completed_instance: None,
-        });
+        self.lock().desktop_readiness = Some(ready);
         receiver
-    }
-
-    pub(crate) fn desktop_registration_finished(
-        &self,
-        instance: String,
-        publish_warning: impl FnOnce(),
-    ) {
-        let mut inner = self.lock();
-        if matches!(&inner.owner, OwnerState::Connected { info } if info.instance_id.as_deref() == Some(instance.as_str()))
-        {
-            publish_warning();
-        }
-        if let Some(readiness) = &mut inner.desktop_readiness {
-            readiness.completed_instance = Some(instance);
-            inner.publish_desktop_ready();
-        }
     }
 
     /// Replace a session's subscription. Invalid input is refused whole.
@@ -295,7 +268,10 @@ impl Hub {
 
     pub(crate) fn startup_stages(
         &self,
-    ) -> tokio::sync::watch::Receiver<Option<shellboy::shared::startup::StartupStage>> {
+    ) -> tokio::sync::watch::Receiver<(
+        Option<shellboy::shared::startup::StartupStage>,
+        Option<serde_json::Value>,
+    )> {
         self.startup_stage.subscribe()
     }
 
@@ -305,12 +281,22 @@ impl Hub {
         match inner.owner {
             OwnerState::Connected { .. } => TeamReadiness::Connected,
             OwnerState::Unreachable
-                if !inner.owner_observed || self.startup_stage.borrow().is_some() =>
+                if !inner.owner_observed || self.startup_stage.borrow().0.is_some() =>
             {
                 TeamReadiness::NotReady
             }
             OwnerState::Unreachable => TeamReadiness::Unreachable,
         }
+    }
+
+    pub(crate) fn startup_progress(&self, value: Option<serde_json::Value>) {
+        self.startup_stage.send_if_modified(|observation| {
+            if observation.1 == value {
+                return false;
+            }
+            observation.1 = value;
+            true
+        });
     }
 
     pub(crate) fn owner_unreachable(
@@ -325,10 +311,10 @@ impl Hub {
             inner.owner_observed = true;
         }
         self.startup_stage.send_if_modified(|previous| {
-            if *previous == stage {
+            if previous.0 == stage {
                 return false;
             }
-            *previous = stage;
+            previous.0 = stage;
             true
         });
         if announce {
@@ -367,7 +353,7 @@ impl Hub {
                 inner.owner_observed = true;
             }
             self.startup_stage
-                .send_if_modified(|stage| stage.take().is_some());
+                .send_if_modified(|observation| observation.0.take().is_some());
             inner.publish_desktop_ready();
         }
         for session in inner.sessions.values_mut() {
@@ -646,6 +632,7 @@ mod tests {
             thread_id: "t1".into(),
             attempt_id: id.into(),
             input_through_node_id: None,
+            input_operation_id: None,
             gap: false,
             deltas: vec![Delta {
                 offset: 0,
@@ -726,6 +713,7 @@ mod tests {
             thread_id: "t1".into(),
             attempt_id: "a".into(),
             input_through_node_id: None,
+            input_operation_id: None,
             gap: false,
             deltas: vec![Delta {
                 offset,
@@ -769,42 +757,13 @@ mod desktop_readiness_tests {
     use tokio::sync::oneshot::error::TryRecvError;
 
     #[test]
-    fn readiness_follows_published_owner_not_registration_dispatch() {
+    fn readiness_follows_published_owner() {
         let hub = Hub::new();
         let mut ready = hub.desktop_ready();
-        hub.apply_events(
-            Some((connected(Some("first".into())), OwnerEvent::Connected)),
-            [],
-            None,
-            vec![],
-            EventUpdate::default(),
-        );
-        // The registration worker can finish before it sees this replacement.
-        hub.apply_events(
-            Some((connected(Some("replacement".into())), OwnerEvent::Restarted)),
-            [],
-            None,
-            vec![],
-            EventUpdate::default(),
-        );
-        hub.desktop_registration_finished("first".into(), || {});
-        assert_eq!(ready.try_recv(), Err(TryRecvError::Empty));
-
         hub.owner_unreachable(None, true);
-        hub.desktop_registration_finished("replacement".into(), || {});
         assert_eq!(ready.try_recv(), Err(TryRecvError::Empty));
-
         hub.apply_events(
-            Some((connected(Some("other".into())), OwnerEvent::Connected)),
-            [],
-            None,
-            vec![],
-            EventUpdate::default(),
-        );
-        assert_eq!(ready.try_recv(), Err(TryRecvError::Empty));
-        // A completed instance reconnecting needs no second registration attempt.
-        hub.apply_events(
-            Some((connected(Some("replacement".into())), OwnerEvent::Restarted)),
+            Some((connected(Some("instance".into())), OwnerEvent::Connected)),
             [],
             None,
             vec![],

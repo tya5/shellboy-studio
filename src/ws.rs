@@ -122,13 +122,14 @@ pub async fn session<O: Owner>(
         }
     }
     let mut stage = state.hub.startup_stages();
-    let initial_stage = *stage.borrow_and_update();
+    let (initial_stage, progress) = stage.borrow_and_update().clone();
     if management
-        && initial_stage.is_some()
+        && (initial_stage.is_some() || progress.is_some())
         && !send(
             &mut socket,
             &ServerFrame::StartupStage {
                 stage: initial_stage,
+                progress,
             },
         )
         .await
@@ -163,8 +164,8 @@ pub async fn session<O: Owner>(
             }
             changed = stage.changed(), if management => {
                 if changed.is_err() { break; }
-                let stage = *stage.borrow_and_update();
-                if !send(&mut socket, &ServerFrame::StartupStage { stage }).await { break; }
+                let (stage, progress) = stage.borrow_and_update().clone();
+                if !send(&mut socket, &ServerFrame::StartupStage { stage, progress }).await { break; }
             }
             incoming = socket.recv() => {
                 let Some(Ok(message)) = incoming else { break };
@@ -235,12 +236,14 @@ impl From<crate::live::Out> for ServerFrame {
                 thread_id,
                 attempt_id,
                 input_through_node_id,
+                input_operation_id,
                 gap,
                 deltas,
             } => ServerFrame::Live {
                 thread_id,
                 attempt_id,
                 input_through_node_id,
+                input_operation_id,
                 gap,
                 deltas,
             },

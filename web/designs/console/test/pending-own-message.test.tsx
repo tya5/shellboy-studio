@@ -808,7 +808,7 @@ async function witnessOwnSendPublication(scenario: 'streaming' | 'two sends' | '
  const host = document.createElement('div'); document.body.append(host);
  const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: 'console', themes: [{ name: 'light' }] }])), setPrefs() {}, designs: [], submitToken: async () => false };
  const r0 = canonicalAttemptId(71), r1 = canonicalAttemptId(72);
- const live = (attempt_id: string, text: string) => f.t.push({t:'live', thread_id:'lead', attempt_id, input_through_node_id: attempt_id === r0 ? 'H' : 'P', gap:false, deltas:[{offset:0, reasoning:false, text}]});
+ const live = (attempt_id: string, text: string) => f.t.push({t:'live', thread_id:'lead', attempt_id, input_through_node_id: attempt_id === r0 ? 'H' : 'P', input_operation_id: attempt_id === r1 ? operationIds.get('P') : undefined, gap:false, deltas:[{offset:0, reasoning:false, text}]});
  const rows = () => [...host.querySelectorAll('.conversation-items > .conversation-row')];
  const order = () => rows().map(row => row.querySelector('.message-markdown')?.textContent?.trim());
  const pendingRow = (id: string) => rows().find(row => row.querySelector('[data-pending-own-message]') && row.querySelector('.message-markdown')?.textContent?.trim() === id);
@@ -1099,9 +1099,9 @@ it.each(['accepted', 'unconfirmed'] as const)('keeps Conversation order through 
    await flush();
   });
  };
- const stream = async (text: string, offset: number) => {
+ const stream = async (text: string, offset: number, input_operation_id: string) => {
   await act(async () => {
-   f.t.push({ t: 'live', thread_id: 'lead', attempt_id: attempt, input_through_node_id: 'input', gap: false, deltas: [{ offset, reasoning: false, text }] });
+   f.t.push({ t: 'live', thread_id: 'lead', attempt_id: attempt, input_through_node_id: 'input', input_operation_id, gap: false, deltas: [{ offset, reasoning: false, text }] });
    await flush();
    scheduled.splice(0).forEach(publish => publish());
   });
@@ -1119,8 +1119,9 @@ it.each(['accepted', 'unconfirmed'] as const)('keeps Conversation order through 
   await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
   const firstCall = await send(first);
   expect(order()).toEqual(['Earlier instruction', first]);
-  await stream(reply, 0);
-  expect(order()).toEqual(['Earlier instruction', first]);
+  const inputOperationId = receiptId(f.t, firstCall)!;
+  await stream(reply, 0, inputOperationId);
+  expect(order()).toEqual(['Earlier instruction', first, reply]);
   const savedInput = node('input', first, 1, { client_operation_id: receiptId(f.t, firstCall)! });
   if (outcome === 'unconfirmed') {
    await act(async () => {
@@ -1129,7 +1130,7 @@ it.each(['accepted', 'unconfirmed'] as const)('keeps Conversation order through 
     await flush();
    });
    expect(rowFor(first)?.textContent).toContain(f.model.t.value('composer.pending.unconfirmed'));
-   expect(order()).toEqual(['Earlier instruction', first]);
+   expect(order()).toEqual(['Earlier instruction', first, reply]);
    await save(savedInput);
    expect(rowFor(first)?.textContent).not.toContain(f.model.t.value('composer.pending.unconfirmed'));
   } else {
@@ -1140,7 +1141,7 @@ it.each(['accepted', 'unconfirmed'] as const)('keeps Conversation order through 
   if (outcome === 'unconfirmed') return;
 
   const heldCall = await send(held);
-  await stream(' continues', reply.length);
+  await stream(' continues', reply.length, inputOperationId);
   const finalReply = `${reply} continues`;
   const expected = ['Earlier instruction', first, finalReply, held];
   expect(order()).toEqual(expected);
@@ -1157,6 +1158,71 @@ it.each(['accepted', 'unconfirmed'] as const)('keeps Conversation order through 
   expect(order()).toEqual(expected);
   expect(rowFor(finalReply)?.textContent).not.toContain(f.model.t.value('convo.live'));
   expect(rowFor(held)?.textContent).not.toContain(f.model.t.value('diagnostic.heldAtAcceptance'));
+ } finally {
+  render(null, host); host.remove(); f.model.dispose(); f.data.stop();
+ }
+});
+
+it.each(['matching', 'other', 'missing'] as const)('keeps the pending send in order from the first notification through save (%s Turn input)', async identity => {
+ const input = 'Idle send', answer = 'Streaming answer';
+ const textNode = (id: string, text: string, ordinal: number, provenance?: HistoryItem['provenance']): HistoryItem => ({
+  node_id: id, kind: 'user', selection: { ordinal }, provenance,
+  items: [{ kind: 'text', item_identity: id, text, text_complete: true }],
+ });
+ const base = textNode('base', 'Earlier message', 0);
+ const notification = (input_operation_id?: string): HistoryItem => ({ node_id: 'notice', kind: 'event', selection: { ordinal: 2 }, provenance: { notification: { kind: 'turn_started', ...(input_operation_id === undefined ? {} : { input_operation_id }) } }, items: [{ kind: 'text', item_identity: 'notice-item', text: 'Turn started', text_complete: true }] });
+ const scheduled: (() => void)[] = [];
+ const f = await fixtureConversation({ nodes: [base], schedule: fn => scheduled.push(fn) });
+ const host = document.body.appendChild(document.createElement('div'));
+ const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write() {} }, [{ name: 'console', themes: [{ name: 'light' }] }])), setPrefs() {}, designs: [], submitToken: async () => false };
+ const order = () => [...host.querySelectorAll('.message-markdown, [data-work-group]')].map(node => node.hasAttribute('data-work-group') ? 'notification' : node.textContent?.trim());
+ const save = async (...rows: HistoryItem[]) => {
+  f.db.history.lead = [base, ...rows];
+  f.db.historyRevisions.lead!++;
+  await act(async () => {
+   f.t.push({ t: 'changed', config_changed: false, thread_ids: ['lead'], list: false });
+   await settle(f.t, f.db);
+  });
+ };
+ try {
+  await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
+  const composer = host.querySelector('textarea')!;
+  await act(async () => {
+   composer.value = input;
+   composer.dispatchEvent(new Event('input', { bubbles: true }));
+   composer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+   await flush();
+  });
+  const call = f.t.calls('message.send').at(-1)!;
+  f.db.answered.add(call.id); // Hold the send ACK while the fixture serves History.
+  const pending = order();
+  const inputOperationId = receiptId(f.t, call)!;
+  const matching = identity === 'matching';
+  const turnInputId = matching ? inputOperationId : identity === 'other' ? 'another-send-operation' : undefined;
+  const notice = notification(turnInputId);
+  await save(notice);
+  const notified = order();
+  await act(async () => {
+   f.t.push({ t: 'live', thread_id: 'lead', attempt_id: canonicalAttemptId(101), input_through_node_id: matching ? 'notice' : 'input', input_operation_id: turnInputId, gap: false, deltas: [{ offset: 0, reasoning: false, text: answer }] });
+   await flush();
+   scheduled.splice(0).forEach(publish => publish());
+  });
+  const streaming = order();
+  await act(async () => {
+   f.t.ok(call.id, { thread_id: 'lead', message_id: 'input', delivery_status: matching ? 'accepted' : 'held' });
+   await flush();
+  });
+  const acknowledged = order();
+  if (matching) await save(textNode('input', input, 1, { client_operation_id: inputOperationId }), notice);
+  const afterNotification = matching ? [input, 'notification'] : ['notification', input];
+  const afterText = matching ? [input, 'notification', answer] : ['notification', answer, input];
+  expect({ pending, notified, streaming, acknowledged, saved: order() }).toEqual({
+   pending: ['Earlier message', input],
+   notified: ['Earlier message', ...afterNotification],
+   streaming: ['Earlier message', ...afterText],
+   acknowledged: ['Earlier message', ...afterText],
+   saved: ['Earlier message', ...afterText],
+  });
  } finally {
   render(null, host); host.remove(); f.model.dispose(); f.data.stop();
  }
