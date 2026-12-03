@@ -1595,9 +1595,6 @@ mod tests {
         };
         let guide_arg = source_arg("studio-guide=", &guide);
         let recipes_arg = source_arg("studio-recipes=", &recipes);
-        crate::guide_preference::set_enabled(&owner.studio_config, false).unwrap();
-        assert!(owner.guide_args().unwrap().is_empty());
-        crate::guide_preference::set_enabled(&owner.studio_config, true).unwrap();
         // Keep the unrelated process alive until the witness explicitly releases it.
         let mut external = child_held_by_stdin();
         owner
@@ -1613,29 +1610,37 @@ mod tests {
         )
         .await;
         assert!(external.try_wait().unwrap().is_none());
-        owner
-            .start_with(&Probe(false), |command| {
-                let args: Vec<_> = command.as_std().get_args().collect();
-                assert_eq!(
-                    args,
-                    [
-                        "--config".as_ref(),
-                        config.as_os_str(),
-                        "serve".as_ref(),
-                        "--data-dir".as_ref(),
-                        data.as_os_str(),
-                        "--instructions".as_ref(),
-                        pointer.as_os_str(),
-                        "--docs-source".as_ref(),
-                        guide_arg.as_os_str(),
-                        "--docs-source".as_ref(),
-                        recipes_arg.as_os_str(),
-                    ]
-                );
-                Ok(sleeper())
-            })
-            .await
-            .unwrap();
+        for enabled in [false, true] {
+            crate::guide_preference::set_enabled(&owner.studio_config, enabled).unwrap();
+            owner
+                .start_with(&Probe(false), |command| {
+                    let args: Vec<_> = command.as_std().get_args().collect();
+                    let values = |flag: &str| {
+                        args.iter()
+                            .enumerate()
+                            .filter(|(_, arg)| **arg == std::ffi::OsStr::new(flag))
+                            .map(|(index, _)| *args.get(index + 1).expect("guide option value"))
+                            .collect::<Vec<_>>()
+                    };
+                    let instructions = values("--instructions");
+                    let sources = values("--docs-source");
+                    if enabled {
+                        assert_eq!(instructions, [pointer.as_os_str()]);
+                        assert_eq!(sources.len(), 2);
+                        assert!(sources.contains(&guide_arg.as_os_str()));
+                        assert!(sources.contains(&recipes_arg.as_os_str()));
+                    } else {
+                        assert!(instructions.is_empty());
+                        assert!(sources.is_empty());
+                    }
+                    Ok(sleeper())
+                })
+                .await
+                .unwrap();
+            if !enabled {
+                owner.child.take().unwrap().kill().await.unwrap();
+            }
+        }
         let pid = owner.child.as_ref().unwrap().id().unwrap();
         assert!(
             owner

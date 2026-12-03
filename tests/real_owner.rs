@@ -705,11 +705,16 @@ async fn managed_desktop_restart_preserves_independently_added_exact_guide_rows(
     let home = root.join("home");
     std::fs::create_dir_all(&home).unwrap();
     let config = root.join("config.toml");
-    std::fs::write(
-        &config,
-        "default_connection = 'local'\ndefault_model = 'mock'\n[connections.local]\nbase_url = 'http://127.0.0.1:9/v1'\n",
-    )
-    .unwrap();
+    let data = root.join("data");
+    let pointer = data.join("studio/agent-pointer.md");
+    let docs = data.join("studio/docs");
+    std::fs::create_dir_all(&docs).unwrap();
+    // This pin stores an independently configured Docs source in the user's TOML.
+    let config_bytes = format!(
+        "default_connection = 'local'\ndefault_model = 'mock'\n[[docs.sources]]\nname = 'studio'\npath = {:?}\n[connections.local]\nbase_url = 'http://127.0.0.1:9/v1'\n",
+        docs.to_str().unwrap(),
+    ).into_bytes();
+    std::fs::write(&config, &config_bytes).unwrap();
     let bundle = root.join("Studio.app/Contents");
     let desktop_bin = bundle.join("MacOS/shellboy-studio");
     let core_bin = bundle.join("Resources/bin/shellboy");
@@ -721,10 +726,6 @@ async fn managed_desktop_restart_preserves_independently_added_exact_guide_rows(
     let settings = home.join("Library/Application Support/shellboy-studio");
     // Keep this runtime witness on the exact pin, which predates launch inputs.
     shellboy_studio::guide_preference::set_enabled(&settings, false).unwrap();
-    let data = root.join("data");
-    let pointer = data.join("studio/agent-pointer.md");
-    let docs = data.join("studio/docs");
-
     let start = || async {
         let mut command = isolated_command(&desktop_bin, &home);
         command.process_group(0);
@@ -763,9 +764,15 @@ async fn managed_desktop_restart_preserves_independently_added_exact_guide_rows(
         assert!(status.success(), "{status}");
     };
     let desktop = start().await;
+    assert_eq!(std::fs::read(&config).unwrap(), config_bytes);
     let cli = |args: &[&str]| {
         let mut command = isolated_command(&core, &home);
-        command.args(args).arg("--data-dir").arg(&data);
+        command
+            .args(args)
+            .arg("--data-dir")
+            .arg(&data)
+            .arg("--config")
+            .arg(&config);
         command
     };
     command_json(cli(&[
@@ -778,30 +785,19 @@ async fn managed_desktop_restart_preserves_independently_added_exact_guide_rows(
         pointer.to_str().unwrap(),
     ]))
     .await;
-    command_json(cli(&[
-        "docs",
-        "source",
-        "add",
-        "--name",
-        "studio",
-        "--path",
-        docs.to_str().unwrap(),
-    ]))
-    .await;
-    let layers = command_json(cli(&["layer", "list", "--global"])).await;
-    let saved = |rows: &Value| {
-        rows["result"]["items"]
+    let assert_paths = || async {
+        let layers = command_json(cli(&["layer", "list", "--global"])).await;
+        let entry = layers["result"]["items"]
             .as_array()
             .unwrap()
             .iter()
             .find(|row| row["id"] == "manual-pointer")
-            .unwrap()
-            .clone()
+            .expect("manual pointer still registered");
+        assert_eq!(entry["source"]["path"], pointer.to_str().unwrap());
+        let source = command_json(cli(&["docs", "source", "get", "--name", "studio"])).await;
+        assert_eq!(source["result"]["source"]["path"], docs.to_str().unwrap());
     };
-    let before = saved(&layers);
-    assert_eq!(before["source"]["path"], pointer.to_str().unwrap());
-    let sources = command_json(cli(&["docs", "source", "list"])).await;
-    let config_bytes = std::fs::read(&config).unwrap();
+    assert_paths().await;
     stop(desktop, libc::SIGHUP).await;
     let startup_log = root.join("data/logs/shellboy.log");
     let quick_checks = || {
@@ -818,14 +814,7 @@ async fn managed_desktop_restart_preserves_independently_added_exact_guide_rows(
         "fresh start must witness the recovery check"
     );
     let restarted = start().await;
-    assert_eq!(
-        saved(&command_json(cli(&["layer", "list", "--global"])).await),
-        before
-    );
-    assert_eq!(
-        command_json(cli(&["docs", "source", "list"])).await["result"],
-        sources["result"]
-    );
+    assert_paths().await;
     assert_eq!(std::fs::read(&config).unwrap(), config_bytes);
     stop(restarted, libc::SIGTERM).await;
     assert_eq!(

@@ -1696,11 +1696,15 @@ describe("Settings controls previously colocated with Threads", () => {
 
   it("offers manual guide setup without reading or writing owner settings", async () => {
     const { model, t } = await fixtureModel({ route: "settings", section: "agent" });
-    const el = draw(model);
+    const legacyBrowserPrefs = { lang: "en" as const, guideOptOut: true };
+    const el = draw(model, legacyBrowserPrefs);
     expect(el.querySelector('[data-setting-id="guide.manual"]')).not.toBeNull();
     expect(el.querySelector('[data-setting-id="guide.registration"]')).toBeNull();
+    const toggle = () => el.querySelector('[data-setting-id="guide.registration"] button[aria-pressed]');
     act(() => { model.guidePreference.value = { enabled: true, busy: false }; });
-    expect(text(el.querySelector('[data-setting-id="guide.registration"]')!)).toContain("Applies the next time Studio starts Core");
+    expect(toggle()?.getAttribute("aria-pressed")).toBe("true");
+    act(() => { model.guidePreference.value = { enabled: false, busy: false }; });
+    expect(toggle()?.getAttribute("aria-pressed")).toBe("false");
     expect(t.calls("config.set")).toHaveLength(0);
   });
 

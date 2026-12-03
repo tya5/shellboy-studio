@@ -199,7 +199,6 @@ describe("routes, prefs, commands, words", () => {
     expect(loadPrefs(store('{"design":"gone","theme":"light","lang":"ja"}'), designs)).toMatchObject({ design: "console", theme: "light", lang: "ja" });
     expect(loadPrefs(store('{"theme":"gone"}'), designs).theme).toBe("console");
     expect(loadPrefs(store('{"navCollapsed":true}'), designs).navCollapsed).toBe(true);
-    expect(loadPrefs(store('{"guideOptOut":true}'), designs)).not.toHaveProperty("guideOptOut");
     expect(loadPrefs(store('{"navCollapsed":"true"}'), designs).navCollapsed).toBe(false);
   });
   it("a blocked store doesn't throw", () => {

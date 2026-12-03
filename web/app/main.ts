@@ -108,9 +108,9 @@ async function main(): Promise<void> {
       model.guidePreference.value = pending;
       void fetch("/guide-preference", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled }) }).then((response) => {
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        if (model.guidePreference.peek() === pending) model.guidePreference.value = { enabled, busy: false };
+        model.guidePreference.value = { enabled, busy: false };
       }).catch((error: unknown) => {
-        if (model.guidePreference.peek() === pending) model.guidePreference.value = { enabled: confirmed.enabled, busy: false, error: error instanceof Error ? error.message : String(error) };
+        model.guidePreference.value = { enabled: confirmed.enabled, busy: false, error: error instanceof Error ? error.message : String(error) };
       });
     },
     setPrefs(change) {
