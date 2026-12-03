@@ -1818,3 +1818,68 @@ async fn login_startup_is_unavailable_to_an_authenticated_remote_browser() {
         assert_eq!(write.status(), StatusCode::FORBIDDEN);
     }
 }
+
+#[tokio::test]
+async fn desktop_release_preference_is_published_to_both_views_during_lookup() {
+    use shellboy_studio::{release_notice, server::router};
+    use std::sync::Arc;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (owner, _tx) = mock(list_handler);
+    let mut state = app_state(owner, false, addr);
+    let preference = tokio::sync::watch::Sender::new(release_notice::State {
+        enabled: release_notice::enabled(&state.config.config_dir).unwrap(),
+        version: None,
+    });
+    Arc::get_mut(&mut state).unwrap().release_notice = Some(preference.clone());
+    let app = router(state.clone());
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (finish_lookup, blocked_lookup) = tokio::sync::oneshot::channel();
+    let lookup = tokio::spawn(async move {
+        let version = blocked_lookup.await.unwrap();
+        preference.send_modify(|snapshot| snapshot.version = Some(version));
+    });
+    let origin = format!("http://{addr}");
+    let cookie = login(addr, &state).await;
+    let mut first = connect(addr, Some(&cookie), Some(&origin)).await.unwrap();
+    let mut second = connect(addr, Some(&cookie), Some(&origin)).await.unwrap();
+    for view in [&mut first, &mut second] {
+        assert_eq!(
+            next_t(view, "release_notice").await["state"],
+            json!({"enabled":true,"version":null})
+        );
+    }
+    let request = Request::post("/release-notice")
+        .header(header::HOST, addr.to_string())
+        .header(header::ORIGIN, origin)
+        .header(header::COOKIE, cookie)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(r#"{"enabled":false}"#))
+        .unwrap();
+    assert_eq!(
+        router(state.clone())
+            .oneshot(request)
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert!(!release_notice::enabled(&state.config.config_dir).unwrap());
+    for view in [&mut first, &mut second] {
+        assert_eq!(
+            next_t(view, "release_notice").await["state"],
+            json!({"enabled":false,"version":null})
+        );
+    }
+    finish_lookup.send("v9.0.0".to_owned()).unwrap();
+    for view in [&mut first, &mut second] {
+        assert_eq!(
+            next_t(view, "release_notice").await["state"],
+            json!({"enabled":false,"version":"v9.0.0"})
+        );
+    }
+    lookup.await.unwrap();
+    server.abort();
+    let _ = server.await;
+    std::fs::remove_dir_all(state.config.config_dir.parent().unwrap()).unwrap();
+}

@@ -11,4 +11,8 @@ A message that belongs to the screen, not to one row: connection trouble, a fail
 
 `banner` renders the application banner: a full-bleed row with no corners, `wait-bg` ground (the `wait` tone unless another is given), a `line` below, `space-4` × `space-12` padding, `type-caption` in `font-sans` and `fg`, the icon in `wait`. Place it as the first child of `.app`, above `.shell`, so the layout reserves its height; never overlay it. It holds one sentence in the UI language and at most one text link to the setting or guide that explains it, and no bordered button. It is `role="status"` (a static condition). The bridge supplies the fact; the design draws it.
 
+## Advisory
+
+Use `advisory` for a quiet, nonblocking status such as an available update. Place it below the main column header, before page content. It uses the Notice inset, a subtle tint and no border; use text links and ghost actions. Do not use it for warnings, errors or required decisions.
+
 Styles: style.css in this directory

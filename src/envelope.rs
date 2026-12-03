@@ -89,6 +89,9 @@ pub enum ServerFrame {
     LauncherState {
         state: crate::launcher::State,
     },
+    ReleaseNotice {
+        state: crate::release_notice::State,
+    },
     StartupStage {
         stage: Option<shellboy::shared::startup::StartupStage>,
         #[serde(skip_serializing_if = "Option::is_none")]

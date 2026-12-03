@@ -43,7 +43,7 @@ pub struct Shared<O> {
     pub apps: Arc<Apps<O>>,
     pub cancel: CancellationToken,
     pub launcher: Option<crate::launcher::Control>,
-    pub release_notice: Option<tokio::sync::watch::Receiver<Option<Option<String>>>>,
+    pub release_notice: Option<tokio::sync::watch::Sender<crate::release_notice::State>>,
     login_startup_requests: Arc<Mutex<()>>,
 }
 
@@ -112,10 +112,7 @@ pub fn router<O: Owner>(state: AppState<O>) -> Router {
             "/login-startup",
             get(login_startup_get::<O>).post(login_startup_set::<O>),
         )
-        .route(
-            "/release-notice",
-            get(release_notice_get::<O>).post(release_notice_set::<O>),
-        )
+        .route("/release-notice", post(release_notice_set::<O>))
         .route("/ws", get(ws_upgrade::<O>));
     if state.config.debug {
         router = router.route("/debug", get(debug_page));
@@ -386,31 +383,6 @@ async fn guide_preference_set<O: Owner>(
     }
 }
 
-async fn release_notice_get<O: Owner>(
-    State(state): State<AppState<O>>,
-    headers: HeaderMap,
-) -> Response {
-    if !authorized(&state, &headers) {
-        return StatusCode::UNAUTHORIZED.into_response();
-    }
-    let Some(mut release) = state.release_notice.clone() else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
-    let version = release
-        .wait_for(Option::is_some)
-        .await
-        .ok()
-        .and_then(|value| value.clone().flatten());
-    match crate::release_notice::enabled(&state.config.config_dir) {
-        Ok(enabled) => (
-            [(header::CACHE_CONTROL, "no-store")],
-            axum::Json(serde_json::json!({ "enabled": enabled, "version": version })),
-        )
-            .into_response(),
-        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-    }
-}
-
 async fn release_notice_set<O: Owner>(
     State(state): State<AppState<O>>,
     headers: HeaderMap,
@@ -419,16 +391,22 @@ async fn release_notice_set<O: Owner>(
     if !authorized(&state, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    if state.release_notice.is_none() {
+    let Some(release) = &state.release_notice else {
         return StatusCode::NOT_FOUND.into_response();
-    }
+    };
     if header_str(&headers, header::ORIGIN).is_none() || !origin_ok(&headers) {
         return StatusCode::FORBIDDEN.into_response();
     }
-    match crate::release_notice::set_enabled(&state.config.config_dir, body.enabled) {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-    }
+    let mut status = StatusCode::INTERNAL_SERVER_ERROR;
+    release.send_if_modified(|snapshot| {
+        if crate::release_notice::set_enabled(&state.config.config_dir, body.enabled).is_err() {
+            return false;
+        }
+        status = StatusCode::NO_CONTENT;
+        snapshot.enabled = body.enabled;
+        true
+    });
+    status.into_response()
 }
 
 async fn login_startup_get<O: Owner>(

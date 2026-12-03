@@ -1,24 +1,24 @@
 import type { DesignContext } from "../../../ui-core/src/design";
 import type { Translate } from "../../../ui-core/src/i18n";
 import { IconButton } from "../system/components/Button";
+import { Notice } from "../system/components/Notice";
 import { Section } from "../system/components/Section";
 import { SettingRow } from "../system/components/SettingRow";
 import { Switch } from "../system/components/Switch";
 
 export function ReleaseNotice({ context, t }: { context: DesignContext; t: Translate }) {
-  const state = context.updates?.state.value;
+  const state = context.model.data.releaseNotice.value;
   const version = state?.version;
   if (!state?.enabled || !version || context.prefs.value.dismissedRelease === version) return null;
-  return <div class="release-notice">
-    <span role="status">{t("studio.updates.available", { version })}</span>
+  return <Notice advisory actions={<>
     <a class="nav-link" href={`https://github.com/tya5/shellboy-studio/releases/tag/${version}`} target="_blank" rel="noopener noreferrer">{t("studio.updates.open")}</a>
-    <IconButton class="release-dismiss" glyph="settings.close" label={t("studio.updates.dismiss")} onClick={() => context.setPrefs({ dismissedRelease: version })} />
-  </div>;
+    <IconButton glyph="settings.close" label={t("studio.updates.dismiss")} onClick={() => context.setPrefs({ dismissedRelease: version })} />
+  </>}>{t("studio.updates.available", { version })}</Notice>;
 }
 
 export function StudioUpdates({ context, t }: { context: DesignContext; t: Translate }) {
   const updates = context.updates;
-  const state = updates?.state.value;
+  const state = context.model.data.releaseNotice.value;
   if (!updates || !state) return null;
   const label = t("studio.updates.check");
   return <Section title={t("studio.updates.title")}>

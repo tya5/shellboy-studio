@@ -60,11 +60,12 @@ base64 = "=0.23.1"
 # Decode local file URLs using the dependency already in the lock.
 url = "=2.5.8"
 
+semver = "=1.0.28"
+reqwest = { version = "=0.13.5", default-features = false, features = ["rustls"] }
+
 [target.'cfg(unix)'.dependencies]
 # #221: verified discovery and asymmetric ID-token validation; reuse Core's HTTP/TLS version.
 openidconnect = { version = "=4.1.0", default-features = false }
-semver = "=1.0.28"
-reqwest = { version = "=0.13.5", default-features = false, features = ["rustls"] }
 # Existing lockfile versions for HTTP/1 streaming and WebSocket upgrades over Unix sockets.
 hyper = { version = "=1.12.0", features = ["client", "http1"] }
 hyper-util = { version = "=0.1.21", features = ["tokio"] }

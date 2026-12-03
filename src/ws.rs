@@ -121,6 +121,17 @@ pub async fn session<O: Owner>(
             return;
         }
     }
+    let mut release = state
+        .release_notice
+        .as_ref()
+        .filter(|_| management)
+        .map(|tx| tx.subscribe());
+    if let Some(rx) = &mut release {
+        let state = rx.borrow_and_update().clone();
+        if !send(&mut socket, &ServerFrame::ReleaseNotice { state }).await {
+            return;
+        }
+    }
     let mut stage = state.hub.startup_stages();
     let (initial_stage, progress) = stage.borrow_and_update().clone();
     if management
@@ -161,6 +172,14 @@ pub async fn session<O: Owner>(
             } => {
                 let Some(frame) = update else { break };
                 if !send(&mut socket, &frame).await { break; }
+            }
+            snapshot = async {
+                let Some(rx) = &mut release else { return std::future::pending().await };
+                rx.changed().await.ok()?;
+                Some(rx.borrow_and_update().clone())
+            } => {
+                let Some(state) = snapshot else { break };
+                if !send(&mut socket, &ServerFrame::ReleaseNotice { state }).await { break; }
             }
             changed = stage.changed(), if management => {
                 if changed.is_err() { break; }
