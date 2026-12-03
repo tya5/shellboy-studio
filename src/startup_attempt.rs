@@ -1,21 +1,10 @@
-//! Single admission owner. The launcher supplies a settled pre-spawn baseline.
+//! Single admission owner. The managed child supplies its instance ID on stdout.
 //! The observer dispatches candidates on its existing retry cadence without
 //! blocking the admission inbox. Bridge cancellation ends the owner.
 use crate::hub::Hub;
 use shellboy::app::startup_stage::Record;
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
-#[cfg(any(
-    test,
-    target_os = "macos",
-    windows,
-    all(target_os = "linux", feature = "linux-desktop")
-))]
-use {
-    shellboy::app::startup_stage::read_progress,
-    std::{io::ErrorKind, path::Path},
-};
-
 #[cfg_attr(
     not(any(
         test,
@@ -26,34 +15,9 @@ use {
     expect(dead_code, reason = "no managed launcher in this build")
 )]
 pub(crate) enum Event {
-    Spawned(Baseline),
+    Starting(uuid::Uuid),
     Ready,
     Exited,
-}
-
-#[derive(Clone, Copy)]
-pub(crate) enum Baseline {
-    Absent,
-    Known(uuid::Uuid),
-    Unproven,
-}
-
-#[cfg(any(
-    test,
-    target_os = "macos",
-    windows,
-    all(target_os = "linux", feature = "linux-desktop")
-))]
-pub(crate) async fn read_baseline(data_dir: &Path) -> Baseline {
-    match tokio::fs::symlink_metadata(data_dir.join("startup-progress.json")).await {
-        Err(error) if error.kind() == ErrorKind::NotFound => Baseline::Absent,
-        Err(_) => Baseline::Unproven,
-        Ok(_) => read_progress(data_dir)
-            .await
-            .map_or(Baseline::Unproven, |record| {
-                Baseline::Known(record.instance_id)
-            }),
-    }
 }
 
 enum Request {
@@ -137,14 +101,9 @@ impl Admission {
             match request {
                 Request::Lifecycle(event, done) => {
                     match event {
-                        Event::Spawned(baseline) => {
+                        Event::Starting(instance_id) => {
                             last_generation += 1;
-                            active = match baseline {
-                                Baseline::Absent | Baseline::Known(_) => {
-                                    Some((last_generation, baseline))
-                                }
-                                Baseline::Unproven => None,
-                            };
+                            active = Some((last_generation, instance_id));
                         }
                         Event::Ready | Event::Exited => {
                             active = None;
@@ -157,12 +116,14 @@ impl Admission {
                     let _ = start.send(active.map(|(generation, _)| generation));
                 }
                 Request::Sampled { generation, record } => {
-                    if let Some((current, baseline)) = active
+                    if let Some((current, instance_id)) = active
                         && generation == current
                     {
-                        hub.startup_progress(record
-                            .filter(|record| !matches!(baseline, Baseline::Known(id) if id == record.instance_id))
-                            .map(|record| project(&record)));
+                        hub.startup_progress(
+                            record
+                                .filter(|record| record.instance_id == instance_id)
+                                .map(|record| project(&record)),
+                        );
                     }
                 }
             }
@@ -200,7 +161,7 @@ impl ProgressTestDir {
         Self(path)
     }
 
-    pub(crate) fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &std::path::Path {
         &self.0
     }
 }
@@ -226,22 +187,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn uncertain_baseline_keeps_a_later_valid_record_out() {
-        let dir = ProgressTestDir::new();
-        let path = dir.path().join("startup-progress.json");
-        std::fs::write(&path, "malformed").unwrap();
+    async fn no_starting_announcement_keeps_rich_sampling_disabled() {
         let hub = Hub::new();
         let cancel = CancellationToken::new();
         let (input, admission) = Admission::channel();
         let stages = hub.startup_stages();
         let exercise = async {
-            let baseline = read_baseline(dir.path()).await;
-            assert!(matches!(baseline, Baseline::Unproven));
-            input.send(Event::Spawned(baseline)).await;
-            std::fs::write(&path, serde_json::to_vec(&record()).unwrap()).unwrap();
-            assert!(read_progress(dir.path()).await.is_some());
-            input.sample(read_progress(dir.path())).await;
-            input.send(Event::Exited).await;
+            input
+                .sample(async { panic!("must not read without an announced identity") })
+                .await;
+            input.send(Event::Ready).await;
             assert!(!stages.has_changed().unwrap());
             cancel.cancel();
         };
@@ -259,14 +214,12 @@ mod tests {
         let (input, admission) = Admission::channel();
         let mut published = hub.startup_stages();
         let exercise = async {
-            input
-                .send(Event::Spawned(Baseline::Known(record().instance_id)))
-                .await;
+            input.send(Event::Starting(uuid::Uuid::nil())).await;
             input.sample(async { Some(record()) }).await;
             input.send(Event::Exited).await;
             assert!(!published.has_changed().unwrap());
             for terminal in [Event::Ready, Event::Exited] {
-                input.send(Event::Spawned(Baseline::Absent)).await;
+                input.send(Event::Starting(record().instance_id)).await;
                 input.sample(async { Some(record()) }).await;
                 published.changed().await.unwrap();
                 assert!(published.borrow_and_update().1.is_some());
@@ -281,7 +234,7 @@ mod tests {
                     reading.await.unwrap();
                     input.send(terminal).await;
                     assert!(published.borrow_and_update().1.is_none());
-                    input.send(Event::Spawned(Baseline::Absent)).await;
+                    input.send(Event::Starting(record().instance_id)).await;
                     finish.send(()).unwrap();
                 };
                 tokio::join!(read, retire);

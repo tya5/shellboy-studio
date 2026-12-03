@@ -70,10 +70,20 @@ impl RestartState {
     }
 }
 
-pub(super) fn ready_instance_line(line: &[u8]) -> Option<String> {
+#[derive(Debug, PartialEq)]
+pub(super) enum ServeIdentity {
+    Starting(uuid::Uuid),
+    Ready(String),
+}
+
+pub(super) fn serve_identity_line(line: &[u8]) -> Option<ServeIdentity> {
     let value = serde_json::from_slice::<serde_json::Value>(line).ok()?;
-    (value.get("event")?.as_str()? == "ready")
-        .then(|| value.get("instance_id")?.as_str().map(str::to_owned))?
+    let id = value.get("instance_id")?.as_str()?;
+    match value.get("event")?.as_str()? {
+        "starting" => Some(ServeIdentity::Starting(id.parse().ok()?)),
+        "ready" => Some(ServeIdentity::Ready(id.to_owned())),
+        _ => None,
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -131,15 +141,26 @@ mod tests {
     #[test]
     fn recognizes_only_core_ready_records_and_preserves_typed_startup_reason() {
         assert_eq!(
-            ready_instance_line(br#"{"event":"ready","state":"ready","instance_id":"owned"}"#)
-                .as_deref(),
-            Some("owned")
+            serve_identity_line(br#"{"event":"ready","state":"ready","instance_id":"owned"}"#),
+            Some(ServeIdentity::Ready("owned".into()))
         );
         assert_eq!(
-            ready_instance_line(br#"{"event":"stopped","state":"stopped","instance_id":"owned"}"#),
+            serve_identity_line(br#"{"event":"stopped","state":"stopped","instance_id":"owned"}"#),
             None
         );
-        assert_eq!(ready_instance_line(b"not json"), None);
+        assert_eq!(
+            serve_identity_line(br#"{"event":"starting","instance_id":"invalid"}"#),
+            None
+        );
+        assert_eq!(
+            serve_identity_line(
+                br#"{"event":"starting","instance_id":"496caedd-7126-4ed9-b5e7-75d20a9ecd76"}"#
+            ),
+            Some(ServeIdentity::Starting(
+                "496caedd-7126-4ed9-b5e7-75d20a9ecd76".parse().unwrap()
+            ))
+        );
+        assert_eq!(serve_identity_line(b"not json"), None);
         assert_eq!(
             startup_error_line(
                 br#"{"ok":false,"error":{"message":"bad config","hint":"check config"}}"#

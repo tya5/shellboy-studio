@@ -1193,9 +1193,10 @@ async fn bundled_server_creates_empty_config_at_the_selected_path_before_serve()
 #[cfg(target_os = "macos")]
 #[tokio::test]
 async fn bundled_server_defers_exit_until_the_same_core_is_ready() {
-    bundled_startup_fixture(Some(
-        b"# existing user config\r\n[ui]\r\nlanguage = \"ja\"\r\n",
-    ), false)
+    bundled_startup_fixture(
+        Some(b"# existing user config\r\n[ui]\r\nlanguage = \"ja\"\r\n"),
+        false,
+    )
     .await;
 }
 
@@ -1241,7 +1242,15 @@ async fn bundled_startup_fixture(existing: Option<&[u8]>, progress: bool) {
     let held_core = r#"#!/bin/sh
 [ "$1" = '--config' ] && [ "$3" = 'serve' ] && [ -f "$2" ] || exit 91
 dir=${0%/*}
-# Publish the first progress record as soon as the managed child starts.
+instance=fixture-owner
+if [ -f "$dir/announce-starting" ]; then
+    if [ -f "$dir/initial-progress" ]; then
+        instance=496caedd-7126-4ed9-b5e7-75d20a9ecd76
+    else
+        instance=ca0a36ba-3673-4ee2-8e18-2f5234e82e76
+    fi
+    printf '{"protocol_version":__PROTOCOL__,"event":"starting","instance_id":"%s","data_dir":"%s"}\n' "$instance" "$5"
+fi
 if [ -f "$dir/initial-progress" ]; then
     printf '%s' '"owner_lock"' > "$5/startup-stage.json"
     mv "$dir/initial-progress" "$5/startup-progress.json" || exit 95
@@ -1259,7 +1268,7 @@ printf '%s\n' "$$" > "$dir/entered"
 read -r release <&3 || exit 92
 [ "$release" != exit ] || exit 0
 printf '%s\n' "$$" > "$dir/ready"
-printf '%s\n' '{"event":"ready","state":"ready","instance_id":"fixture-owner"}'
+printf '{"event":"ready","state":"ready","instance_id":"%s"}\n' "$instance"
 read -r abort <&3
 [ "$abort" != abort ] || exit 0
 exit 93
@@ -1273,16 +1282,17 @@ exit 93
 
     let data = root.path().join("data");
     let progress_path = data.join("startup-progress.json");
-    let baseline = json!({
+    let stale = json!({
         "version": 1, "instance_id": "d6bc1f07-553b-4123-a67a-d61b43bf2ffc",
         "stage": "database_quick_check", "stage_started_at_ms": 1000, "last_progress_at_ms": 2000,
         "interruption": "restart_read_only_check", "work": {"unit": "cache_misses", "done": 1840}
     });
-    let mut record = baseline.clone();
+    let mut record = stale.clone();
     record["instance_id"] = json!("496caedd-7126-4ed9-b5e7-75d20a9ecd76");
     if progress {
         fs::create_dir_all(&data).unwrap();
-        fs::write(&progress_path, baseline.to_string()).unwrap();
+        fs::write(&progress_path, stale.to_string()).unwrap();
+        fs::write(core.with_file_name("announce-starting"), "").unwrap();
         fs::write(core.with_file_name("initial-progress"), record.to_string()).unwrap();
     }
     fs::set_permissions(&core, fs::Permissions::from_mode(0o700)).unwrap();
@@ -1424,7 +1434,7 @@ exit 93
             fs::rename(&tmp, &progress_path).unwrap();
         };
         let first = until_frame(&mut ws, "admitted quick check", |frame| {
-            assert_ne!(frame["progress"]["instance_id"], baseline["instance_id"]);
+            assert_ne!(frame["progress"]["instance_id"], stale["instance_id"]);
             frame["t"] == "startup_stage" && frame.get("progress").is_some()
         })
         .await;
@@ -1432,6 +1442,14 @@ exit 93
         assert_eq!(first["progress"]["stage"], "database_quick_check");
         assert_eq!(first["progress"]["instance_id"], record["instance_id"]);
         assert_eq!(first["progress"]["work"]["done"], 1840);
+        publish(&stale);
+        until_frame(
+            &mut ws,
+            "clear after a valid record with a different identity",
+            |frame| frame["t"] == "startup_stage" && frame.get("progress").is_none(),
+        )
+        .await;
+
         record["work"]["done"] = json!(2000);
         record["last_progress_at_ms"] = json!(3000);
         record["check_inputs"] = json!({"prior_activity": 4000, "prior_ms": 48000, "prior_pages": 1, "current_pages": 1, "elapsed_ms": 24000});

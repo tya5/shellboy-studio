@@ -296,6 +296,7 @@ impl Launch {
             data: data_dir.clone(),
             env: None,
             child: None,
+            starting: None,
             ready: watch::channel(None).1,
             stopped: watch::channel(None).1,
             stop_budget: None,
@@ -367,6 +368,8 @@ impl Launch {
             let exit = loop {
                 let child = &mut self.owner.child;
                 let ready_signal = &mut self.owner.ready;
+                let starting_signal = &mut self.owner.starting;
+                let has_starting_signal = starting_signal.is_some();
                 tokio::select! {
                     biased;
                     _ = cancel.cancelled() => break None,
@@ -404,6 +407,12 @@ impl Launch {
                             }
                         } else {
                             ready_closed = true;
+                        }
+                    },
+                    result = async { starting_signal.as_mut().expect("guarded").await }, if !ready && has_starting_signal => {
+                        self.owner.starting = None;
+                        if let Ok(instance_id) = result {
+                            self.owner.startup_event(crate::startup_attempt::Event::Starting(instance_id)).await;
                         }
                     },
                 }
@@ -601,6 +610,7 @@ struct ManagedOwner {
     data: PathBuf,
     env: Option<OwnerEnvironment>,
     child: Option<Child>,
+    starting: Option<tokio::sync::oneshot::Receiver<uuid::Uuid>>,
     ready: watch::Receiver<Option<String>>,
     stopped: watch::Receiver<Option<String>>,
     stop_budget: Option<Duration>,
@@ -718,17 +728,9 @@ impl ManagedOwner {
             .stderr(Stdio::piped());
         let written = log.lock().unwrap_or_else(|p| p.into_inner()).len();
         self.start_log_offset.store(written, Ordering::SeqCst);
-        let baseline = if self.startup_attempt.is_some() {
-            crate::startup_attempt::read_baseline(&self.data).await
-        } else {
-            crate::startup_attempt::Baseline::Unproven
-        };
         let mut child = spawn(command)?;
-        if let Some(attempt) = &self.startup_attempt {
-            attempt
-                .send(crate::startup_attempt::Event::Spawned(baseline))
-                .await;
-        }
+        let (starting_tx, starting_rx) = tokio::sync::oneshot::channel();
+        self.starting = Some(starting_rx);
         let (ready_tx, ready_rx) = watch::channel(None);
         self.ready = ready_rx;
         let (stopped_tx, stopped_rx) = watch::channel(None);
@@ -737,11 +739,23 @@ impl ManagedOwner {
         let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
         self.output = (stdout.is_some() || stderr.is_some()).then(|| {
             tokio::spawn(async move {
+                use super::supervisor::{ServeIdentity, serve_identity_line};
+                let mut starting_tx = Some(starting_tx);
                 copy_output(&log, stdout, stderr, |line| {
-                    if let Some(instance_id) = super::supervisor::ready_instance_line(line) {
-                        ready_tx.send_replace(Some(instance_id));
-                    } else if let Some(instance_id) = clean_stop_instance(line) {
-                        stopped_tx.send_replace(Some(instance_id));
+                    match serve_identity_line(line) {
+                        Some(ServeIdentity::Starting(instance_id)) => {
+                            if let Some(tx) = starting_tx.take() {
+                                let _ = tx.send(instance_id);
+                            }
+                        }
+                        Some(ServeIdentity::Ready(instance_id)) => {
+                            ready_tx.send_replace(Some(instance_id));
+                        }
+                        None => {
+                            if let Some(instance_id) = clean_stop_instance(line) {
+                                stopped_tx.send_replace(Some(instance_id));
+                            }
+                        }
                     }
                 })
                 .await;
@@ -1578,6 +1592,7 @@ mod tests {
                 warning: None,
             }),
             child: None,
+            starting: None,
             ready: watch::channel(None).1,
             stopped: watch::channel(None).1,
             stop_budget: None,
@@ -1657,6 +1672,7 @@ mod tests {
                 warning: None,
             }),
             child: None,
+            starting: None,
             ready: watch::channel(None).1,
             stopped: watch::channel(None).1,
             stop_budget: None,
@@ -1819,6 +1835,7 @@ mod tests {
                 warning: None,
             }),
             child: None,
+            starting: None,
             ready: watch::channel(None).1,
             stopped: watch::channel(None).1,
             stop_budget: None,

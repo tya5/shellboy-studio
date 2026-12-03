@@ -268,7 +268,7 @@ mod tests {
     use super::*;
     use crate::{
         envelope::OwnerState,
-        startup_attempt::{Admission, Baseline, Event},
+        startup_attempt::{Admission, Event},
     };
     use serde_json::{Value, json};
     use shellboy::{
@@ -333,7 +333,7 @@ mod tests {
             ))
         };
         let exercise = async {
-            input.send(Event::Spawned(Baseline::Absent)).await;
+            input.send(Event::Starting(uuid::Uuid::nil())).await;
             replies.send(ready()).unwrap();
             identity.wait_for(Option::is_some).await.unwrap();
             assert_eq!(hub.take(&tab).0.owner, Some(OwnerEvent::Connected));
