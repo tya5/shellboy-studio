@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact";
 import type { RegisterSetting } from "./setting-search";
-import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { isImeKeydown, CAPABILITY_CONFIG, CONNECTION_FIELDS, CONNECTION_SECRETS, fieldOf, isHidden, isHiddenName, showConfigValue, valueAt, type AppModel, type ConfigFacts, type ConfigFieldSpec, type MessageKey } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { ButtonGroup } from "../system/components/ButtonGroup";
@@ -10,6 +10,7 @@ import { Field } from "../system/components/Field";
 import { Notice } from "../system/components/Notice";
 import { Section } from "../system/components/Section";
 import { ConnectionModelList, ModelChooser, modelLabel, useConnectionModels } from "../system/components/ModelPicker/ConnectionModelList";
+import { WorkSheet } from "../system/components/WorkSheet";
 import { Rich } from "./Rich";
 
 type T = AppModel["t"]["value"];
@@ -181,7 +182,7 @@ export function connectionCards(model: AppModel, search: RegisterSetting) {
           }
         return (
           <Section key={name} title={t("config.connection", { name })}>
-            <ConnectionActions model={model} name={name} />
+            <ConnectionActions model={model} name={name} editable={editable} />
             <FactList missing={t("common.notReadable")} facts={rows} />
           </Section>
         );
@@ -190,9 +191,21 @@ export function connectionCards(model: AppModel, search: RegisterSetting) {
   );
 }
 
-function ConnectionActions({ model, name }: { model: AppModel; name: string }) {
+function ConnectionActions({ model, name, editable }: { model: AppModel; name: string; editable: boolean }) {
   const t = model.t.value;
   const [confirm, setConfirm] = useState(false);
+  const [removal, setRemoval] = useState<"confirm" | "pending" | "required" | "unconfirmed">();
+  const removeOpener = useRef<HTMLButtonElement>(null);
+  const remove = async () => {
+    setRemoval("pending");
+    const result = await model.config.removeConnection(name);
+    if (result.kind === "admitted") { setRemoval(undefined); return; }
+    const error = result.kind === "refused" ? result.error : undefined;
+    // Core does not distinguish these two bindings in its refusal details.
+    setRemoval(error?.kind === "owner" && error.code === "config_invalid"
+      && error.message === "Cannot remove the default or embedding connection" ? "required" : "unconfirmed");
+  };
+  const refused = removal === "required" || removal === "unconfirmed";
   const action = model.config.connectionAction.value;
   const busy = action?.state === "testing" || action?.state === "clearing";
   const source = model.config.read.value.value?.loaded.credentialSource?.[name];
@@ -205,7 +218,16 @@ function ConnectionActions({ model, name }: { model: AppModel; name: string }) {
         <Button variant="ghost" disabled={busy} onClick={() => { setConfirm(false); void model.config.clearCredential(name); }}>{t("config.confirmClear")}</Button>
         <Button variant="ghost" disabled={busy} onClick={() => setConfirm(false)}>{t("common.close")}</Button>
       </> : <Button variant="ghost" disabled={busy} onClick={() => setConfirm(true)}>{t("config.clearKey")}</Button>}
+      {editable ? <Button variant="ghost" buttonRef={removeOpener} disabled={busy || model.config.fieldSaving.value} onClick={() => setRemoval("confirm")}>{t("config.removeConnection")}</Button> : null}
     </div>
+    {removal ? <WorkSheet key={refused ? "refusal" : "confirmation"} open role="alertdialog" dismissOnOutside={false} focusCloseOnOpen footerClose
+      title={t(refused ? "config.connectionNotRemoved" : "config.confirmRemoveConnection", { name })}
+      closeLabel={t(refused ? "common.close" : "core.cancel")}
+      onClose={() => { if (removal !== "pending") setRemoval(undefined); }} getReturnFocusTarget={() => removeOpener.current}
+      footerActions={!refused ? <Button variant="stop-confirm" disabled={removal === "pending" || model.config.fieldSaving.value} onClick={() => void remove()}>{t("config.removeConnection")}</Button> : null}>
+      {refused ? <Notice tone="bad">{t(removal === "required" ? "config.connectionRequired" : "config.removeConnectionUnconfirmed", { name })}</Notice>
+        : <div>{t("config.removeConnectionBody", { name })}</div>}
+    </WorkSheet> : null}
     {confirm ? <Notice tone="wait">{t("config.clearKeyWarning")}</Notice> : null}
     {action?.name === name ? <Notice tone={action.state === "failed" || action.state === "testUnavailable" ? "bad" : undefined}>
       {action.failure ? <Rich text={t(`setup.test.fail.${action.failure}`, { status: action.status === undefined ? t("setup.status.none") : t("setup.status", { n: action.status }) })} /> : t(`config.action.${action.state}`)}

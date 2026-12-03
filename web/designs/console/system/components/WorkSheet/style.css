@@ -5,3 +5,5 @@
 .work-sheet-body > [data-phone-panel]{overflow:visible;min-height:0;padding-inline:0;border-inline-start:0}
 
 .work-sheet-actions{display:flex;justify-content:flex-end;gap:var(--space-8)}
+
+.work-sheet-footer-close{box-sizing:border-box;gap:var(--space-12);max-inline-size:calc(100% - 2 * var(--space-12))}
