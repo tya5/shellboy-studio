@@ -10,7 +10,7 @@ import { fixtureModel, settle } from "../../../ui-core/test/fixture";
 import { DESIGNS } from "../../registry";
 import { App } from "../screens/App";
 
-it.each(["refused", "error", "removed", "close while pending", "escape while pending"] as const)("unsets only the confirmed connection and honors the owner result: %s", async (outcome) => {
+it.each(["refused", "error", "lost receipt", "removed", "close while pending", "escape while pending"] as const)("unsets only the confirmed connection and honors the owner result: %s", async (outcome) => {
   const name = "my.proxy";
   let removed = false;
   const hint = () => ({ t: "changed" as const, thread_ids: [], list: false, config_changed: true });
@@ -66,24 +66,31 @@ it.each(["refused", "error", "removed", "close while pending", "escape while pen
       });
       expect(dialog()).toBeNull();
       expect(document.activeElement).toBe(survivingControl);
-      await act(async () => { t.ownerError(write.id, "internal_error"); await flush(); });
+      await act(async () => { t.ok(write.id, { written: true }); await flush(); });
       expect(dialog()).toBeNull();
       expect(document.activeElement).toBe(survivingControl);
     } else {
-      await act(async () => { await settle(t, db); });
+      await act(async () => {
+        if (outcome === "lost receipt") { t.drop(); await flush(); }
+        else await settle(t, db);
+      });
       if (outcome === "removed") {
         expect(dialog()).toBeNull();
         expect(document.activeElement).toBe(survivingControl);
       } else {
         expect(dialog()).toBe(opened);
         expect(outsideFocus).not.toHaveBeenCalled();
-        expect(opened?.querySelector('[role="alert"]')).not.toBeNull();
+        expect(opened?.querySelector('[role="alert"]')?.textContent).toBe(tr(
+          outcome === "lost receipt" ? "config.removeConnectionUnconfirmed"
+            : outcome === "refused" ? "config.connectionRequired" : "config.removeConnectionFailed",
+          { name },
+        ));
         expect(button(opened!, "config.removeConnection")).toBeUndefined();
         const close = button(opened!, "common.close")!;
         expect(document.activeElement).toBe(close);
         await act(async () => { close.click(); });
         expect(dialog()).toBeNull();
-        expect(document.activeElement).toBe(trigger);
+        expect(document.activeElement).toBe(outcome === "lost receipt" ? survivingControl : trigger);
       }
     }
     expect(root.contains(trigger)).toBe(true);

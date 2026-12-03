@@ -219,10 +219,12 @@ function ConnectionActions({ model, name, editable, onRemove }: { model: AppMode
 /** The modal has its own lifetime, independent of the owner-driven row. */
 export function ConnectionRemovalDialog({ model, name, opener, onClose, getSurvivingFocusTarget }: { model: AppModel; name: string; opener: HTMLElement; onClose: () => void; getSurvivingFocusTarget: () => HTMLElement | null }) {
   const t = model.t.value;
-  const [phase, setPhase] = useState<"confirm" | "pending" | "required" | "failed">("confirm");
+  const [phase, setPhase] = useState<"confirm" | "pending" | "required" | "failed" | "unconfirmed">("confirm");
   const removed = useRef(false);
   const pending = phase === "pending";
-  const refused = phase === "required" || phase === "failed";
+  const problem = phase === "required" ? "config.connectionRequired"
+    : phase === "failed" ? "config.removeConnectionFailed"
+    : phase === "unconfirmed" ? "config.removeConnectionUnconfirmed" : undefined;
   const remove = async () => {
     setPhase("pending");
     const result = await model.config.removeConnection(name);
@@ -233,10 +235,10 @@ export function ConnectionRemovalDialog({ model, name, opener, onClose, getSurvi
   };
   return <WorkSheet open role="alertdialog" dismissOnOutside={false} committedReturn
     close={{ label: t(phase === "confirm" ? "core.cancel" : "common.close"), placement: "compact-footer", focus: "follow" }}
-    title={t(refused ? "config.connectionNotRemoved" : "config.confirmRemoveConnection", { name })}
+    title={t(phase === "unconfirmed" ? "config.connectionRemovalUnconfirmed" : problem ? "config.connectionNotRemoved" : "config.confirmRemoveConnection", { name })}
     onClose={onClose} getReturnFocusTarget={() => (removed.current ? null : visibleFocusTarget(opener)) ?? getSurvivingFocusTarget()}
-    footerActions={!refused ? <Button variant="stop-confirm" disabled={pending} onClick={() => void remove()}>{t("config.removeConnection")}</Button> : null}>
-    {refused ? <Notice tone="bad">{t(phase === "required" ? "config.connectionRequired" : "config.removeConnectionFailed", { name })}</Notice>
+    footerActions={!problem ? <Button variant="stop-confirm" disabled={pending} onClick={() => void remove()}>{t("config.removeConnection")}</Button> : null}>
+    {problem ? <Notice tone="bad">{t(problem, { name })}</Notice>
       : <div>{t("config.removeConnectionBody", { name })}</div>}
   </WorkSheet>;
 }
