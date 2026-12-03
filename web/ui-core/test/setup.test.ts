@@ -68,13 +68,18 @@ const wire = (t: { calls(c?: string): { args?: unknown }[] }, command: string) =
 afterEach(() => vi.restoreAllMocks());
 
 describe("showing the screen", () => {
-  it("opens by itself once when the file has no connection, and only then", async () => {
+  it("opens setup once on a fresh desktop with an empty config", async () => {
     const m = await open({ values: {} }, "conversation");
-    await settle(m.t, m.db);
-    expect(m.model.route.value.view).toBe("setup");
-    m.model.navigate({ view: "conversation" });
-    await settle(m.t, m.db);
-    expect(m.model.route.value.view).toBe("conversation");
+    try {
+      m.t.push({ t: "launcher_state", state: { phase: "running", instance_id: "i1", ready_at_ms: null, automatic_restart_available: true, restart_after: null } });
+      await settle(m.t, m.db);
+      expect(m.model.route.value.view).toBe("setup");
+      m.model.navigate({ view: "conversation" });
+      await run(m, m.model.setup.readFile());
+      await settle(m.t, m.db);
+      expect(m.model.route.value.view).toBe("conversation");
+      expect(m.t.calls("config.set")).toHaveLength(0);
+    } finally { m.model.dispose(); m.data.stop(); }
   });
 
   it("stays away when a connection exists, and when the owner lacks the capability", async () => {
