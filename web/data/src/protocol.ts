@@ -65,7 +65,7 @@ export interface RescueState {
   phase: typeof rescuePhases[number];
   waiting: boolean;
   survivor: string | null;
-  shutdown: "admitted" | "refused" | "unknown" | null;
+  action: "idle" | "pending" | "admitted" | "refused" | "unknown";
   problem: typeof rescueProblems[number] | null;
   profile: string | null;
   thread_id: string | null;
@@ -181,7 +181,7 @@ export function parseServerFrame(text: string): ParsedFrame {
     case "rescue_state": {
       const state = v.state;
       if (!isObject(state) || !rescuePhases.some(phase => phase === state.phase)
-        || !Number.isSafeInteger(state.generation) || typeof state.waiting !== "boolean" || ![null, "admitted", "refused", "unknown"].some(outcome => state.shutdown === outcome)
+        || !Number.isSafeInteger(state.generation) || typeof state.waiting !== "boolean" || !["idle", "pending", "admitted", "refused", "unknown"].some(action => state.action === action)
         || !(state.problem === null || rescueProblems.some(problem => problem === state.problem))
         || ![state.profile, state.thread_id, state.survivor].every(x => x === null || typeof x === "string")) return bad("bad fields");
       return { ok: true, frame: v as unknown as ServerFrame };

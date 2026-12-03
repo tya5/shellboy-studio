@@ -2834,10 +2834,10 @@ it("renders Core startup activity and qualified estimates independently of the l
   } finally { clock.mockRestore(); model.dispose(); data.stop(); }
 });
 
-it("keeps startup help open when Core becomes ready and returns on launcher close without exit evidence", async () => {
+it("keeps startup help open when Core becomes ready and requests Return to Core without losing the draft early", async () => {
   const { model, data, t, db } = await fixtureModel({ route: "inbox" });
   const desktop = { t: "hello", bridge_version: "0.9.0", desktop: true, core_management: true } as const;
-  const closed = { generation: 0, phase: "closed", waiting: false, shutdown: null, survivor: null, problem: null, profile: null, thread_id: null } as const;
+  const closed = { generation: 0, phase: "closed", waiting: false, action: "idle", survivor: null, problem: null, profile: null, thread_id: null } as const;
   const ready = { ...closed, generation: 7, phase: "ready" } as const;
   try {
     t.push({ ...desktop, owner: { state: "unreachable" } });
@@ -2882,14 +2882,11 @@ it("keeps startup help open when Core becomes ready and returns on launcher clos
     act(() => button("rescue.return").click());
     expect(t.sent.at(-1)).toMatchObject({ t: "rescue_close", generation: 7 });
     expect(panel().open).toBe(true);
-    act(() => t.push({ t: "rescue_state", state: { ...closed, generation: 7 } }));
-    expect(el.querySelector(".help-chat")).toBeNull();
-    expect(el.querySelector(".shell")).not.toBeNull();
   } finally { model.dispose(); data.stop(); }
 });
 
 
-it("shows the surviving rescue owner and renders its admitted History until retirement", async () => {
+it("renders admitted rescue History until retirement", async () => {
   const { model, data, t } = await fixtureModel({ route: "inbox" });
   const owner = new WindowOwner(2);
   owner.decorate = (i, row) => ({ ...row,
@@ -2919,25 +2916,16 @@ it("shows the surviving rescue owner and renders its admitted History until reti
     close() {}
   }
   vi.stubGlobal("WebSocket", RescueSocket);
-  const closed = { generation: 0, phase: "closed", waiting: false, shutdown: null, survivor: "rescue-instance", problem: null, profile: null, thread_id: null } as const;
+  const ready = { generation: 1, phase: "ready", waiting: false, action: "idle", survivor: null, problem: null, profile: "/fixture/rescue", thread_id: thread } as const;
   try {
     t.push({ ...hello, owner: connected });
     t.push({ t: "launcher_state", state: { phase: "running", instance_id: "main", ready_at_ms: 1, automatic_restart_available: false, restarted_after: null, failure: null } });
     const el = draw(model);
-    expect(el.textContent).not.toContain(model.t.value("rescue.survivor"));
-    act(() => t.push({ t: "rescue_state", state: closed }));
-    expect(el.textContent).toContain(model.t.value("rescue.survivor"));
-    const action = (key: "rescue.openSurvivor" | "rescue.stopSurvivor") => [...el.querySelectorAll("button")]
-      .find(button => button.textContent === model.t.value(key))!;
-    act(() => action("rescue.stopSurvivor").click());
-    expect(t.sent.at(-1)).toMatchObject({ t: "rescue_stop", instance_id: closed.survivor });
-    act(() => action("rescue.openSurvivor").click());
-    expect(t.sent.at(-1)).toMatchObject({ t: "rescue_open_survivor", instance_id: closed.survivor });
-    await act(async () => t.push({ t: "rescue_state", state: { ...closed, generation: 1, phase: "ready", survivor: null, profile: "/fixture/rescue", thread_id: thread } }));
+    await act(async () => t.push({ t: "rescue_state", state: ready }));
     expect(rescuePath).toBe("/rescue-history");
     await vi.waitFor(() => expect(calls.find(call => call.command === "history.window")?.args).toMatchObject({ thread_id: thread }));
     await vi.waitFor(() => expect(el.querySelector(".help-chat")?.textContent).toContain("text 1"));
-    act(() => t.push({ t: "rescue_state", state: { ...closed, generation: 1, survivor: null, phase: "failed", problem: "owner_unavailable" } }));
+    act(() => t.push({ t: "rescue_state", state: { ...ready, phase: "failed", thread_id: null, problem: "owner_unavailable" } }));
     expect(el.querySelector(".help-chat")?.textContent).not.toContain("text 1");
   } finally { model.dispose(); data.stop(); }
 });

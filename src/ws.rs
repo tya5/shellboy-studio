@@ -399,28 +399,15 @@ fn handle_frame<O: Owner>(
                     drop(lifecycle);
                     Request::Open { facts: facts() }
                 }
-                ClientFrame::RescueOpenSurvivor { instance_id }
-                    if rescue.state.borrow().selects_survivor(&instance_id) =>
-                {
-                    Request::OpenSurvivor {
-                        instance: instance_id,
-                        facts: facts(),
-                    }
-                }
-                ClientFrame::RescueStop { instance_id }
-                    if rescue.state.borrow().selects_survivor(&instance_id) =>
-                {
-                    Request::StopSurvivor {
-                        instance: instance_id,
-                    }
-                }
+                ClientFrame::RescueOpenSurvivor { instance_id } => Request::OpenSurvivor {
+                    instance: instance_id,
+                    facts: facts(),
+                },
+                ClientFrame::RescueStop { instance_id } => Request::StopSurvivor {
+                    instance: instance_id,
+                },
                 ClientFrame::RescueClose { generation } => Request::Close { generation },
-                _ => {
-                    return Some(error_frame(
-                        "not_allowed",
-                        "The selected rescue owner is no longer available",
-                    ));
-                }
+                _ => unreachable!(),
             };
             rescue
                 .requests

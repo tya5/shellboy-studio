@@ -96,12 +96,12 @@ pub struct State {
     #[serde(skip)]
     pub(crate) scope: Option<std::sync::Arc<Scope>>,
     pub(crate) survivor: Option<String>,
-    pub(crate) shutdown: Option<Shutdown>,
+    pub(crate) action: SurvivorAction,
     pub(crate) profile: Option<String>,
 }
 
-/// Admission to shutdown, never a process-exit observation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+/// Launcher action progress and last admission outcome, never a process-exit observation.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(
     not(any(
@@ -114,19 +114,16 @@ pub struct State {
         reason = "only the desktop launcher observes shutdown admission"
     )
 )]
-pub(crate) enum Shutdown {
+pub(crate) enum SurvivorAction {
+    #[default]
+    Idle,
+    Pending,
     Admitted,
     Refused,
     Unknown,
 }
 
 impl State {
-    pub(crate) fn selects_survivor(&self, instance: &str) -> bool {
-        self.phase == Phase::Closed
-            && self.survivor.as_deref() == Some(instance)
-            && self.shutdown != Some(Shutdown::Admitted)
-    }
-
     #[cfg(any(
         test,
         target_os = "macos",

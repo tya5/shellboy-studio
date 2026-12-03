@@ -16,4 +16,5 @@ Styles: style.css in this directory
 The desktop Console may use a neutral Notice for a running rescue owner reported
 by the launcher. Use borderless text actions for Open and Stop; do not use this
 line as an exit confirmation. Show a short reason if shutdown was refused or
-admission could not be confirmed.
+admission could not be confirmed. Keep Open and Stop disabled while the launcher
+reports an action pending.

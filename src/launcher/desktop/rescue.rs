@@ -1,7 +1,8 @@
 use super::{ManagedOwner, OWNER_START_TIMEOUT, platform};
 use crate::launcher::rescue::{
-    Control, Phase, Problem, Request, Scope, SendOutcome, Shutdown, State,
+    Control, Phase, Problem, Request, Scope, SendOutcome, State, SurvivorAction,
 };
+use crate::owner::{IpcOwner, Owner};
 use serde_json::{Value, json};
 use shellboy::{
     ipc,
@@ -66,15 +67,25 @@ impl Rescue {
     }
 
     pub(super) async fn run(
+        self,
+        cancel: CancellationToken,
+        main: watch::Receiver<super::super::State>,
+    ) {
+        let ipc = Arc::new(IpcOwner::new(self.owner.data.clone()));
+        self.run_with(cancel, main, ipc).await;
+    }
+
+    async fn run_with<O: Owner>(
         mut self,
         cancel: CancellationToken,
         mut main: watch::Receiver<super::super::State>,
+        ipc: Arc<O>,
     ) {
         let mut generation = 0;
         let mut facts = String::new();
         let mut session = ChatSession::default();
         let mut pending = JoinSet::new();
-        let mut shutdown = JoinSet::new();
+        let mut action = JoinSet::new();
         let ready_main = |phase| {
             matches!(
                 phase,
@@ -82,7 +93,8 @@ impl Rescue {
             )
         };
         let mut main_ready = ready_main(main.borrow_and_update().phase);
-        self.probe_survivor().await;
+        let status = self.profile_status(ipc.as_ref()).await;
+        self.publish_survivor(status);
         loop {
             let phase = self.state.borrow().phase;
             let scope = self.state.borrow().scope.clone();
@@ -92,11 +104,11 @@ impl Rescue {
                 Ok(()) = main.changed() => {
                     let ready = ready_main(main.borrow_and_update().phase);
                     if ready && !main_ready {
-                        let status = self.profile_status().await;
-                        if phase == Phase::Closed && shutdown.is_empty() {
-                            self.publish_survivor(status.ok().flatten());
-                        } else if phase == Phase::Ready && let Ok(welcome) = status
-                            && welcome.as_ref().map(|w| &w.instance_id) != self.welcome.as_ref().map(|w| &w.instance_id) {
+                        let status = self.profile_status(ipc.as_ref()).await;
+                        if phase == Phase::Closed && action.is_empty() {
+                            self.publish_survivor(status);
+                        } else if phase == Phase::Ready && let Ok(Some(welcome)) = status
+                            && Some(&welcome.instance_id) != self.welcome.as_ref().map(|w| &w.instance_id) {
                             pending.shutdown().await;
                             self.failed(Problem::OwnerUnavailable);
                         }
@@ -109,13 +121,19 @@ impl Rescue {
                 },
                 ready = self.owner.ready.changed(), if phase == Phase::Starting && self.owner.child.is_some() => {
                     let expected = ready.ok().and_then(|()| self.owner.ready.borrow_and_update().clone());
-                    match discover(&self.owner.data).await {
+                    match discover(ipc.as_ref()).await {
                         Ok(Some(welcome)) if Some(&welcome.instance_id) == expected.as_ref() => self.ready(welcome),
-                        _ => { self.close(&mut shutdown).await; self.failed(Problem::OwnerUnavailable); }
+                        _ => {
+                            if let Some(instance) = expected {
+                                self.detach_child();
+                                post_shutdown(&mut action, ipc.clone(), instance);
+                            } else { self.end_pre_ready_child().await; }
+                            self.failed(Problem::OwnerUnavailable);
+                        }
                     }
                 },
                 request = self.requests.recv() => match request {
-                    Some(Request::Open { facts: context }) if phase == Phase::Closed && shutdown.is_empty() => {
+                    Some(Request::Open { facts: context }) if phase == Phase::Closed && action.is_empty() => {
                         generation += 1;
                         facts = context;
                         session = ChatSession::default();
@@ -123,7 +141,7 @@ impl Rescue {
                         self.state.send_replace(State { generation, phase: Phase::Starting, profile: Some(self.owner.data.display().to_string()), ..State::default() });
                         let start = async {
                             check_profile(&self.owner.data, &self.main_data, &self.owner.config, true).await?;
-                            match discover(&self.owner.data).await? {
+                            match discover(ipc.as_ref()).await? {
                                 Some(welcome) => self.ready(welcome),
                                 None => { self.owner.start().await.map_err(|e| e.reason)?; }
                             }
@@ -135,27 +153,31 @@ impl Rescue {
                             self.failed(Problem::OwnerUnavailable);
                         }
                     },
-                    Some(Request::OpenSurvivor { instance, facts: context })
-                        if shutdown.is_empty() && self.state.borrow().selects_survivor(&instance) => {
-                        if selected_status(&self.owner.data, &instance).await {
-                            generation += 1;
-                            facts = context;
-                            session = ChatSession::default();
-                            self.state.send_replace(State { generation, phase: Phase::Ready,
-                                profile: Some(self.owner.data.display().to_string()), ..State::default() });
-                        } else {
-                            self.publish_survivor(None);
-                        }
+                    Some(Request::OpenSurvivor { instance, facts: context }) if self.admits_action(&instance) => {
+                        self.state.send_modify(|s| s.action = SurvivorAction::Pending);
+                        let ipc = ipc.clone();
+                        action.spawn(async move {
+                            let result = if selected_status(ipc.as_ref(), &instance).await { Completion::Opened(context) }
+                                else { Completion::Settled(SurvivorAction::Unknown) };
+                            (instance, result)
+                        });
                     },
                     Some(Request::Close { generation: requested }) if requested == generation && phase != Phase::Closed => {
                         pending.shutdown().await;
-                        let survivor = self.close(&mut shutdown).await;
-                        if self.owner.child.is_none() { self.state.send_replace(State { generation, survivor, ..State::default() }); }
-                        else { self.failed(Problem::OwnerUnavailable); }
+                        self.retire_scope();
+                        if let Some(instance) = self.welcome.as_ref().map(|w| w.instance_id.clone()).or_else(|| self.owner.ready.borrow().clone()) {
+                            self.detach_child();
+                            self.state.send_replace(State { generation, survivor: Some(instance.clone()), action: SurvivorAction::Pending, ..State::default() });
+                            post_shutdown(&mut action, ipc.clone(), instance);
+                        } else {
+                            self.end_pre_ready_child().await;
+                            if self.owner.child.is_none() { self.state.send_replace(State { generation, ..State::default() }); }
+                            else { self.failed(Problem::OwnerUnavailable); }
+                        }
                     },
-                    Some(Request::StopSurvivor { instance })
-                        if shutdown.is_empty() && self.state.borrow().selects_survivor(&instance) => {
-                        self.post_shutdown(&mut shutdown, instance);
+                    Some(Request::StopSurvivor { instance }) if self.admits_action(&instance) => {
+                        self.state.send_modify(|s| s.action = SurvivorAction::Pending);
+                        post_shutdown(&mut action, ipc.clone(), instance);
                     },
                     Some(Request::Send { generation: requested, text, outcome }) if requested == generation && phase == Phase::Ready && pending.is_empty() => {
                         let target = self.welcome.clone().expect("ready rescue instance");
@@ -170,11 +192,28 @@ impl Rescue {
                     Some(_) => {},
                     None => break,
                 },
-                result = shutdown.join_next(), if !shutdown.is_empty() => {
-                    if let Some(Ok((instance, outcome, gone))) = result
-                        && self.state.borrow().selects_survivor(&instance) {
-                        if gone { self.publish_survivor(None); }
-                        self.state.send_modify(|s| s.shutdown = Some(outcome));
+                result = action.join_next(), if !action.is_empty() => {
+                    match result {
+                        Some(Ok((instance, completion)))
+                            if self.state.borrow().survivor.as_deref() == Some(instance.as_str()) => match completion {
+                            Completion::Opened(context) => {
+                                generation += 1;
+                                facts = context;
+                                session = ChatSession::default();
+                                self.state.send_modify(|s| {
+                                    s.generation = generation;
+                                    s.phase = Phase::Ready;
+                                    s.profile = Some(self.owner.data.display().to_string());
+                                    s.action = SurvivorAction::Idle;
+                                });
+                            }
+                            Completion::Settled(outcome) => self.state.send_modify(|s| {
+                                s.action = outcome;
+                                if outcome == SurvivorAction::Admitted { s.survivor = None; }
+                            }),
+                        },
+                        Some(Err(_)) => self.state.send_modify(|s| s.action = SurvivorAction::Unknown),
+                        _ => {},
                     }
                 },
                 result = pending.join_next(), if !pending.is_empty() => {
@@ -205,29 +244,46 @@ impl Rescue {
         }
         pending.shutdown().await;
         self.retire_scope();
-        if self.welcome.is_none() {
-            self.close(&mut shutdown).await;
+        if self.welcome.is_none() && self.owner.ready.borrow().is_none() {
+            self.end_pre_ready_child().await;
         }
     }
 
-    async fn probe_survivor(&mut self) {
-        let status = self.profile_status().await;
-        self.publish_survivor(status.ok().flatten());
+    fn admits_action(&self, instance: &str) -> bool {
+        let state = self.state.borrow();
+        state.phase == Phase::Closed
+            && state.action != SurvivorAction::Pending
+            && state.survivor.as_deref() == Some(instance)
     }
 
-    async fn profile_status(&self) -> Result<Option<ipc::Welcome>, String> {
+    async fn profile_status(&self, ipc: &impl Owner) -> Result<Option<ipc::Welcome>, String> {
         check_profile(&self.owner.data, &self.main_data, &self.owner.config, false).await?;
-        discover(&self.owner.data).await
+        discover(ipc).await
     }
 
-    fn publish_survivor(&mut self, welcome: Option<ipc::Welcome>) {
-        let instance = welcome.as_ref().map(|w| w.instance_id.clone());
-        self.welcome = welcome.map(Arc::new);
+    fn publish_survivor(&mut self, status: Result<Option<ipc::Welcome>, String>) {
+        let Ok(Some(welcome)) = status else {
+            self.state.send_if_modified(|s| {
+                if s.survivor.is_none() || s.action == SurvivorAction::Unknown {
+                    return false;
+                }
+                s.action = SurvivorAction::Unknown;
+                true
+            });
+            return;
+        };
+        if self
+            .welcome
+            .as_ref()
+            .is_some_and(|old| old.instance_id == welcome.instance_id)
+        {
+            return;
+        }
+        let instance = welcome.instance_id.clone();
+        self.welcome = Some(Arc::new(welcome));
         self.state.send_modify(|s| {
-            if s.survivor != instance {
-                s.shutdown = None;
-            }
-            s.survivor = instance;
+            s.survivor = Some(instance);
+            s.action = SurvivorAction::Idle;
         });
     }
 
@@ -255,39 +311,38 @@ impl Rescue {
         }
     }
 
-    fn post_shutdown(&self, jobs: &mut ShutdownJobs, instance: String) {
-        let data = self.owner.data.clone();
-        jobs.spawn(async move {
-            let (outcome, gone) = shutdown_selected(&data, &instance).await;
-            (instance, outcome, gone)
-        });
+    fn detach_child(&mut self) {
+        self.owner.child.take();
+        self.owner.output.take();
+        self.owner.ready = watch::channel(None).1;
     }
 
-    async fn close(&mut self, jobs: &mut ShutdownJobs) -> Option<String> {
-        self.retire_scope();
-        let instance = self
-            .welcome
-            .as_ref()
-            .map(|w| w.instance_id.clone())
-            .or_else(|| self.owner.ready.borrow().clone());
-        if let Some(instance) = &instance {
-            self.post_shutdown(jobs, instance.clone());
-            self.owner.child.take();
-            self.owner.output.take();
-            self.owner.ready = watch::channel(None).1;
-        } else if let Some(mut child) = self.owner.child.take() {
-            // Before Ready, only the retained child can be ended.
+    async fn end_pre_ready_child(&mut self) {
+        if let Some(mut child) = self.owner.child.take() {
             if child.kill().await.is_ok() {
                 self.join_output().await;
             } else {
                 self.owner.child = Some(child);
             }
         }
-        instance
     }
 }
 
-type ShutdownJobs = JoinSet<(String, Shutdown, bool)>;
+enum Completion {
+    Opened(String),
+    Settled(SurvivorAction),
+}
+
+fn post_shutdown<O: Owner>(
+    jobs: &mut JoinSet<(String, Completion)>,
+    ipc: Arc<O>,
+    instance: String,
+) {
+    jobs.spawn(async move {
+        let outcome = shutdown_selected(ipc.as_ref(), &instance).await;
+        (instance, Completion::Settled(outcome))
+    });
+}
 
 fn status_command() -> Command {
     Command::Status(StatusArgs {
@@ -296,17 +351,22 @@ fn status_command() -> Command {
     })
 }
 
-async fn selected_status(data: &Path, instance: &str) -> bool {
+async fn selected_status(ipc: &impl Owner, instance: &str) -> bool {
     timeout(
         OWNER_START_TIMEOUT,
-        ipc::call_selected(data, instance, status_command(), None, None),
+        ipc.call_selected(instance, status_command(), None),
     )
     .await
     .is_ok_and(|reply| reply.is_ok_and(|r| r.ok))
 }
 
-async fn discover(data: &Path) -> Result<Option<ipc::Welcome>, String> {
-    let response = ipc::call_with_welcome(data, status_command(), None, None).await;
+async fn discover(ipc: &impl Owner) -> Result<Option<ipc::Welcome>, String> {
+    let response = timeout(
+        OWNER_START_TIMEOUT,
+        ipc.call_with_welcome(status_command(), None, None),
+    )
+    .await
+    .map_err(|e| e.to_string())?;
     match response {
         Ok((welcome, reply)) if reply.ok => Ok(Some(welcome)),
         Ok(_) => Err("The rescue owner's status was refused".into()),
@@ -315,42 +375,26 @@ async fn discover(data: &Path) -> Result<Option<ipc::Welcome>, String> {
     }
 }
 
-async fn shutdown_selected(data: &Path, instance: &str) -> (Shutdown, bool) {
+async fn shutdown_selected(ipc: &impl Owner, instance: &str) -> SurvivorAction {
     let command = Command::OwnerShutdown(OwnerShutdownArgs {
         instance_id: instance.to_owned(),
     });
-    let mut send_started = false;
-    let reply = timeout(
+    match timeout(
         OWNER_START_TIMEOUT,
-        ipc::call_selected(
-            data,
-            instance,
-            command,
-            None,
-            Some(&mut |_: &str| send_started = true),
-        ),
+        ipc.call_selected(instance, command, None),
     )
-    .await;
-    match reply {
-        Ok(Ok(reply)) if !reply.ok => (Shutdown::Refused, false),
+    .await
+    {
+        Ok(Ok(reply)) if !reply.ok => SurvivorAction::Refused,
         Ok(Ok(reply))
             if reply
                 .result
                 .as_ref()
                 .is_some_and(|r| r["state"] == "accepted" && r["instance_id"] == instance) =>
         {
-            (Shutdown::Admitted, false)
+            SurvivorAction::Admitted
         }
-        Ok(Err(error))
-            if !send_started
-                && matches!(
-                    error.code,
-                    ErrorCode::AppNotRunning | ErrorCode::ProtocolMismatch
-                ) =>
-        {
-            (Shutdown::Unknown, true)
-        }
-        _ => (Shutdown::Unknown, false),
+        _ => SurvivorAction::Unknown,
     }
 }
 
@@ -628,6 +672,121 @@ fn attributed_node<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct HeldOwner {
+        requests: mpsc::Sender<tokio::sync::oneshot::Sender<OwnerReply>>,
+        refuse_status: std::sync::atomic::AtomicBool,
+    }
+
+    type OwnerReply = Result<shellboy::protocol::Response<Value>, shellboy::protocol::ApiError>;
+
+    impl Owner for HeldOwner {
+        async fn call(
+            &self,
+            _: Command,
+            _: Option<String>,
+            _: Option<shellboy::protocol::Origin>,
+        ) -> OwnerReply {
+            panic!("Rescue actions must target the selected instance")
+        }
+
+        async fn call_with_welcome(
+            &self,
+            command: Command,
+            _: Option<String>,
+            _: Option<shellboy::protocol::Origin>,
+        ) -> Result<(ipc::Welcome, shellboy::protocol::Response<Value>), shellboy::protocol::ApiError>
+        {
+            assert!(matches!(command, Command::Status(_)));
+            let welcome = serde_json::from_value(json!({"instance_id":"rescue", "operation_epoch":"fixture", "protocol_version":shellboy::protocol::PROTOCOL_VERSION})).unwrap();
+            Ok((welcome, fixture_reply(json!({}))))
+        }
+
+        async fn call_selected(
+            &self,
+            instance: &str,
+            command: Command,
+            _: Option<&mut (dyn FnMut(&str) + Send)>,
+        ) -> OwnerReply {
+            assert_eq!(instance, "rescue");
+            match command {
+                Command::Status(_)
+                    if self.refuse_status.load(std::sync::atomic::Ordering::SeqCst) =>
+                {
+                    let (reply, held) = tokio::sync::oneshot::channel();
+                    self.requests.send(reply).await.unwrap();
+                    held.await.unwrap()
+                }
+                Command::Status(_) => Ok(fixture_reply(json!({}))),
+                Command::OwnerShutdown(args) => {
+                    assert_eq!(args.instance_id, instance);
+                    let (reply, held) = tokio::sync::oneshot::channel();
+                    self.requests.send(reply).await.unwrap();
+                    held.await.unwrap()
+                }
+                _ => panic!("Unexpected rescue lifecycle request"),
+            }
+        }
+    }
+
+    fn fixture_reply(result: Value) -> shellboy::protocol::Response<Value> {
+        serde_json::from_value(json!({"ok":true,"protocol_version":shellboy::protocol::PROTOCOL_VERSION,"operation_id":"fixture","result":result})).unwrap()
+    }
+
+    #[tokio::test]
+    async fn rescue_return_publishes_console_before_shutdown_and_only_admission_clears_selection() {
+        timeout(std::time::Duration::from_secs(5), async {
+            let fixture = super::super::tests::Temp::new();
+            let main_owner = ManagedOwner {
+                bundled: fixture.0.join("unused-core"), config: fixture.0.join("config.toml"),
+                cwd: fixture.0.clone(), log: fixture.0.join("main.log"), data: fixture.0.join("main"),
+                env: None, child: None, ready: watch::channel(None).1, stopped: watch::channel(None).1,
+                stop_budget: None, instance_id: None, output: None, start_log_offset: Arc::default(),
+                rescue: false, starting: None, startup_attempt: None,
+            };
+            let (launcher, mut control) = Rescue::new(&main_owner, &fixture.0);
+            std::fs::create_dir(&control.data_dir).unwrap();
+            let (requests, mut replies) = mpsc::channel(1);
+            let ipc = Arc::new(HeldOwner { requests, refuse_status: false.into() });
+            let main = super::super::super::State { phase: super::super::super::Phase::Running,
+                ..super::super::super::State::starting() };
+            let (_main, main) = watch::channel(main);
+            let cancel = CancellationToken::new();
+            let run = tokio::spawn(launcher.run_with(cancel.clone(), main, ipc.clone()));
+            let instance = control.state.wait_for(|s| s.survivor.is_some()).await.unwrap().survivor.clone().unwrap();
+            let open = || Request::OpenSurvivor { instance: instance.clone(), facts: String::new() };
+            let stop = || Request::StopSurvivor { instance: instance.clone() };
+            control.requests.send(open()).await.unwrap();
+            let generation = control.state.wait_for(|s| s.phase == Phase::Ready).await.unwrap().generation;
+            control.requests.send(Request::Close { generation }).await.unwrap();
+            let held = replies.recv().await.unwrap();
+            {
+                let console = control.state.wait_for(|s| s.phase == Phase::Closed).await.unwrap();
+                assert_eq!(console.action, SurvivorAction::Pending);
+                assert_eq!(console.survivor.as_deref(), Some(instance.as_str()));
+            }
+            let refusal = serde_json::from_value(json!({"ok":false,"protocol_version":shellboy::protocol::PROTOCOL_VERSION,
+                "operation_id":"fixture","error":{"code":"invalid_state","message":"fixture refusal"}})).unwrap();
+            held.send(Ok(refusal)).unwrap();
+            assert_eq!(control.state.wait_for(|s| s.action == SurvivorAction::Refused).await.unwrap().survivor.as_deref(), Some(instance.as_str()));
+            control.requests.send(stop()).await.unwrap();
+            let held = replies.recv().await.unwrap();
+            held.send(Err(shellboy::protocol::ApiError::new(ErrorCode::AppNotRunning, "fixture transport failure"))).unwrap();
+            assert_eq!(control.state.wait_for(|s| s.action == SurvivorAction::Unknown).await.unwrap().survivor.as_deref(), Some(instance.as_str()));
+            ipc.refuse_status.store(true, std::sync::atomic::Ordering::SeqCst);
+            control.requests.send(open()).await.unwrap();
+            let held = replies.recv().await.unwrap();
+            control.state.wait_for(|s| s.action == SurvivorAction::Pending).await.unwrap();
+            held.send(Err(shellboy::protocol::ApiError::new(ErrorCode::AppNotRunning, "fixture status failure"))).unwrap();
+            assert_eq!(control.state.wait_for(|s| s.action == SurvivorAction::Unknown).await.unwrap().survivor.as_deref(), Some(instance.as_str()));
+            control.requests.send(stop()).await.unwrap();
+            let held = replies.recv().await.unwrap();
+            held.send(Ok(fixture_reply(json!({"state":"accepted","instance_id":instance})))).unwrap();
+            assert!(control.state.wait_for(|s| s.action == SurvivorAction::Admitted).await.unwrap().survivor.is_none());
+            cancel.cancel();
+            run.await.unwrap();
+        }).await.expect("launcher transition did not settle");
+    }
 
     #[test]
     fn an_unknown_first_send_does_not_repeat_startup_context() {

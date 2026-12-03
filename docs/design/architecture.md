@@ -991,8 +991,9 @@ without waiting for exit. Before Ready the launcher ends only its retained child
 launch and when main reaches Ready, one status probe checks the fixed rescue profile;
 a surviving owner is surfaced with exact-instance Open and Stop. Open never starts
 an owner. The Console need not wait for shutdown admission; the survivor line is
-hidden on admission, or if the selected endpoint no longer answers, and otherwise
-retains refusal or uncertainty. Reaching Ready on main does not
+hidden only on shutdown admission. Refusal or uncertainty retains the selection
+and shows a short reason; no transport failure is treated as owner departure.
+Open and Stop are unavailable while the launcher action is pending. Reaching Ready on main does not
 close the active rescue panel or delete its profile.
 
 The rescue command queue holds one pending request and the launcher owns one
