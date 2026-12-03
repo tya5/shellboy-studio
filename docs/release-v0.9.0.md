@@ -1,7 +1,7 @@
 <!--
-Release cut checklist: #278 (first-launch setup) and #277 (settings import)
-are pending landing. Omit optional items that miss the cut. Verify the exact
-Core v0.22.0 and bundled Services v0.5.0 pairing before publication.
+Release cut checklist: #281 is pending landing; rebase onto main after it
+lands. Verify the final cut with Core v0.22.0 and bundled Services v0.5.0
+before publication.
 -->
 
 # Studio v0.9.0
@@ -12,14 +12,15 @@ Core v0.22.0 and bundled Services v0.5.0 pairing before publication.
 
 Studio v0.9.0 pairs with Core v0.22.0 (tag `v0.22.0`, commit `5e8fdd1d4addd8d731bd5a8dbc7a751c6a58f63c`). Desktop packages bundle [Shellboy Services v0.5.0](https://github.com/tya5/shellboy-services/releases/tag/v0.5.0) (tag commit `9b9f009356146cb087a120c0a8558331ac866a02`).
 
-The entries marked **Pending landing** are not in Studio main at this preparation cut. The detailed startup progress view follows in Studio v0.9.1.
+The detailed startup progress view (#272) follows in the next release, Studio v0.9.1.
 
 ### Changes since v0.8.0
 
 - **Desktop startup shows progress, not a troubleshooting screen (#269).** While Core is starting normally, Studio shows what it is doing. Troubleshooting and Retry appear only when startup actually fails or Core exits before it is ready.
 - **Find every child Thread under its expanded parent (#259).** Expanding a parent loads its own child pages, including older or re-parented Threads outside the loaded top-level pages. Use Show more in that group for further children. Collapsed parents do not fetch children. The Show more styling follow-up (#275) is not included.
-- **Pending landing:** **A fresh desktop launch opens connection setup once (#278).** An existing installation keeps its `proxy` placeholder connection. Remove that connection or import your own `config.toml`.
-- **Pending landing:** **Import your `config.toml` directly from Settings (#277).** No need to edit the file first. Review the proposed changes and confirm; Studio submits them in a single batch.
+- **A fresh desktop installation opens connection setup on first launch (#278).** Studio starts with an empty configuration instead of creating an example connection. Existing configurations are left untouched: a `proxy` placeholder created by an earlier version stays until you remove it or import your `config.toml` over it.
+- **Import your `config.toml` directly from Settings (#277).** No need to edit the file first. Studio lists unsupported entries it leaves out and does not import credentials or custom headers. Review the proposed changes and confirm to apply them in one batch.
+- **Pending landing — Concurrent desktop opens reuse the running Studio instance (#281).** Studio releases its running-lock probe before starting the instance, fixing a `WouldBlock` error that could occur when opening Studio concurrently.
 - **Desktop Quit lets the managed Core finish safely (#270).** If Core is still starting, quitting Studio leaves startup work running in the background and defers shutdown until Core is ready. Desktop Quit, TERM or HUP on macOS and Linux, and shutdown or sign-out on Windows use the same graceful shutdown path for the Core that Studio started. Studio does not stop a separately managed Core or force-stop a draining Core. Studio confirms a clean stop only after the child exits successfully and Core reports a successful stop for the same instance; otherwise it records the outcome as unconfirmed.
 
 ### Upgrade
@@ -28,20 +29,23 @@ Quit Studio and let Core finish shutting down before upgrading. If you manage Co
 
 ### Verification
 
-[Hosted CI](https://github.com/tya5/shellboy-studio/actions/runs/46958296593) passed on main `45f8a43d6`, including owner acceptance on Linux, macOS, and Windows with the then-pinned Core. The final cut, exact release pairing, and tagged package smoke tests are not yet qualified. Startup on the work PC and real Windows sign-out or shutdown have not been verified.
+**Hosted CI:** [Run 47012158433](https://github.com/tya5/shellboy-studio/actions/runs/47012158433) passed exact-pair owner acceptance on Linux, macOS, and Windows for the earlier candidate `1ebb63d` (Core v0.22.0 and Services v0.5.0). That run does not verify the final cut or the tagged release packages.
+
+**Real-machine checks still pending:** Startup on the work PC, Windows sign-out and shutdown, and importing settings on Windows.
 
 ## 日本語
 
 Studio v0.9.0 と組み合わせるのは Core v0.22.0（タグ `v0.22.0`、コミット `5e8fdd1d4addd8d731bd5a8dbc7a751c6a58f63c`）です。デスクトップ版には [Shellboy Services v0.5.0](https://github.com/tya5/shellboy-services/releases/tag/v0.5.0)（タグのコミット `9b9f009356146cb087a120c0a8558331ac866a02`）を同梱します。
 
-**取り込み待ち**の項目は、準備時点の Studio main に含まれていません。詳しい起動進捗の表示は Studio v0.9.1 で追加予定です。
+詳しい起動進捗の表示（#272）は、次のリリースの Studio v0.9.1 で追加予定です。
 
 ### v0.8.0 からの変更
 
 - **デスクトップの通常起動中は、トラブルシューティングではなく進捗を表示します（#269）。** Core の起動中は、何を処理しているかを表示します。起動に失敗した場合、または準備が整う前に Core が終了した場合にのみ、トラブルシューティングと再試行を表示します。
 - **親 Thread を展開して、すべての子 Thread をたどれます（#259）。** 親ごとに子 Thread をページ単位で読み込むため、親を付け替えた古い Thread など、読み込み済みの最上位ページにない子も表示できます。続きはそのグループ内の「さらに表示」から読み込みます。折りたたんだ親の子は取得しません。「さらに表示」の見た目の改善（#275）は今回の対象外です。
-- **取り込み待ち:** **デスクトップ版の初回起動時に、接続設定が一度だけ開きます（#278）。** 既存の環境ではサンプル接続 `proxy` が残ります。その接続を削除するか、ご自身の `config.toml` をインポートしてください。
-- **取り込み待ち:** **設定画面から `config.toml` をそのままインポートできます（#277）。** ファイルを事前に編集する必要はありません。変更内容を確認して適用すると、Studio が変更を一括で送信します。
+- **新規インストールしたデスクトップ版を初めて起動すると、接続設定が開きます（#278）。** Studio はサンプル接続を作らず、空の設定で起動します。既存の設定は変更しません。以前のバージョンで作成されたサンプル接続 `proxy` は、その接続を削除するか、ご自身の `config.toml` をインポートして上書きするまで残ります。
+- **設定画面から `config.toml` をそのままインポートできます（#277）。** ファイルを事前に編集する必要はありません。未対応の項目は一覧に表示され、認証情報やカスタムヘッダーは取り込みません。変更内容を確認して適用すると、Studio が変更を一括で送信します。
+- **取り込み待ち — デスクトップ版を同時に開いても、同じ Studio インスタンスを使います（#281）。** Studio の起動前に確認用のロックを解放し、同時に開いたときに発生することがあった `WouldBlock` エラーを修正します。
 - **デスクトップ版を終了すると、Studio が起動した Core は安全に終了するための処理を行います（#270）。** Core の起動中に Studio を終了しても、起動処理はバックグラウンドで続き、Core の準備が整ってから終了処理を始めます。デスクトップ版の終了、macOS と Linux の TERM・HUP、Windows のシャットダウン・サインアウトでは、Studio が起動した Core に同じ終了処理を要求します。別途管理されている Core は停止せず、終了処理中の Core を強制終了しません。子プロセスが正常に終了し、同じ Core インスタンスから正常停止の報告を得られた場合だけ正常停止と確認します。それ以外は未確認として記録します。
 
 ### 更新時
@@ -50,4 +54,6 @@ Studio v0.9.0 と組み合わせるのは Core v0.22.0（タグ `v0.22.0`、コ�
 
 ### 検証
 
-main の `45f8a43d6` は [ホスト CI](https://github.com/tya5/shellboy-studio/actions/runs/46958296593) を通過しました。Linux、macOS、Windows で当時の固定バージョンの Core を使った受け入れテストも含みます。最終リリース対象、実際に組み合わせるバージョン、タグ付きパッケージのスモークテストは未検証です。業務用 PC での起動と、実機での Windows のサインアウトやシャットダウンも確認していません。
+**ホスト CI:** 先行候補 `1ebb63d` の [実行 47012158433](https://github.com/tya5/shellboy-studio/actions/runs/47012158433) では、Core v0.22.0 と Services v0.5.0 を組み合わせた受け入れテストが Linux、macOS、Windows で通過しました。この結果は、最終リリース対象やタグ付きの配布パッケージの検証結果ではありません。
+
+**未確認の実機チェック:** 業務用 PC での起動、Windows のサインアウトとシャットダウン、Windows での設定インポート。
