@@ -190,7 +190,7 @@ export class ConfigEditor {
   private shown = false;
   private session = 0;
   readonly changedElsewhere = signal<string | undefined>(undefined);
-  private confirmation?: { field: string; expected: string; observed?: string; saved?: SavedSetting };
+  private confirmation?: { field: string; expected: string; observed?: string | false; saved?: SavedSetting; onReadback?: (confirmed: boolean) => void };
 
   /** A config mark or resync invalidates the shared configuration snapshot. */
   configChanged(): void {
@@ -201,11 +201,12 @@ export class ConfigEditor {
     const pending = this.confirmation;
     if (!pending?.saved || pending.observed === undefined) return;
     this.confirmation = undefined;
-    if (pending.observed === pending.saved.hash && this.read.peek().value?.file.contentHash === pending.saved.hash) {
-      this.lastSaved.value = pending.saved;
-    } else this.changedElsewhere.value = pending.field;
+    const confirmed = pending.observed === pending.saved.hash && this.read.peek().value?.file.contentHash === pending.saved.hash;
+    if (confirmed) this.lastSaved.value = pending.saved;
+    else if (pending.observed !== false) this.changedElsewhere.value = pending.field;
     this.pendingField.value = undefined;
     this.fieldSaving.value = false;
+    pending.onReadback?.(confirmed);
   }
 
   private pendingInstance: string | undefined;
@@ -261,6 +262,7 @@ export class ConfigEditor {
     if (!this.shown) return;
     this.shown = false;
     this.session++;
+    this.confirmation?.onReadback?.(false);
     if (this.confirmation) this.fieldSaving.value = false;
     this.confirmation = undefined;
     this.pendingField.value = undefined;
@@ -282,6 +284,7 @@ export class ConfigEditor {
     do {
       this.readAgain = false;
       this.read.value = { ...this.read.peek(), loading: true };
+      const awaitingReadback = this.confirmation?.saved ? this.confirmation : undefined;
       const out = await this.ops.configGet({ cancel });
       if (cancel.cancelled) return;
       if (out.ok) {
@@ -291,12 +294,17 @@ export class ConfigEditor {
         const saved = this.lastSaved.peek();
         if (saved && hash !== saved.hash) this.lastSaved.value = undefined;
         const pending = this.confirmation;
-        if (pending && hash !== pending.expected) {
-          pending.observed = hash;
+        if (pending && (hash !== pending.expected || (pending === awaitingReadback && pending.onReadback))) {
+          pending.observed = pending.onReadback && !value.file.valid ? false : hash;
           this.confirmWrite();
         }
       } else {
         this.read.value = { ...this.read.peek(), loading: false, error: out.error };
+        const pending = this.confirmation;
+        if (pending?.onReadback) {
+          pending.observed = false;
+          this.confirmWrite();
+        }
       }
     } while (!cancel.cancelled && this.readAgain);
     if (this.inFlight === cancel) this.inFlight = undefined;
@@ -337,10 +345,14 @@ export class ConfigEditor {
     await this.writeSetting(path, [{ field: fieldOf(path) }], false);
   }
 
-  async removeConnection(name: string): Promise<"admitted" | "required" | "unconfirmed"> {
+  async removeConnection(name: string): Promise<"removed" | "required" | "unconfirmed"> {
     const path = ["connections", name];
-    const outcome = await this.writeSetting(path, [{ field: fieldOf(path) }], false, undefined, true);
-    if (outcome.kind === "admitted") return "admitted";
+    let finish!: (confirmed: boolean) => void;
+    const readback = new Promise<boolean>(resolve => { finish = resolve; });
+    const outcome = await this.writeSetting(path, [{ field: fieldOf(path) }], false, undefined, true, confirmed => {
+      finish(confirmed && valueAt(this.read.peek().value?.file.values, path) === undefined);
+    });
+    if (outcome.kind === "admitted") return await readback ? "removed" : "unconfirmed";
     const error = outcome.kind === "refused" ? outcome.error : undefined;
     // Pinned Core has no dedicated discriminator for the running-use refusal.
     if (error?.kind === "owner" && error.code === "config_invalid"
@@ -359,7 +371,7 @@ export class ConfigEditor {
     if (saved?.undo.length) await this.writeSetting(saved.path, saved.undo, false);
   }
 
-  private async writeSetting(path: readonly string[], changes: ConfigWrite[], undoable: boolean, paths = [path], reportOutcome = false): Promise<ConfigWriteOutcome> {
+  private async writeSetting(path: readonly string[], changes: ConfigWrite[], undoable: boolean, paths = [path], reportOutcome = false, onReadback?: (confirmed: boolean) => void): Promise<ConfigWriteOutcome> {
     const read = this.read.peek();
     if (this.fieldSaving.peek() || read.error || !read.value?.file.valid) return { kind: "not-submitted" };
     const field = fieldOf(path);
@@ -367,7 +379,7 @@ export class ConfigEditor {
     const previous = paths.map((key) => configWrite(fieldOf(key), valueAt(file.values, key)));
     const undo = undoable && previous.every((change) => !isHidden(change.value)) ? previous : [];
     const session = this.session;
-    const pending: NonNullable<ConfigEditor["confirmation"]> = { field, expected: file.contentHash };
+    const pending: NonNullable<ConfigEditor["confirmation"]> = { field, expected: file.contentHash, ...(onReadback ? { onReadback } : {}) };
     this.confirmation = pending;
     this.fieldSaving.value = true;
     this.pendingField.value = field;
