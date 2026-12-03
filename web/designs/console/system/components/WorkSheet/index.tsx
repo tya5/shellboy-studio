@@ -31,13 +31,14 @@ export function useWorkSheetDialog({ open, onClose, getReturnFocusTarget, focusO
   }, onCancel: (event: Event) => { event.preventDefault(); onClose(); } };
 }
 
-export function WorkSheet({ open, title, closeLabel, onClose, children, role = "dialog", dismissOnOutside = true, describedBy, focusCloseOnOpen = false, footerActions, getReturnFocusTarget, committedReturn }: { committedReturn?: boolean; open: boolean; title: string; closeLabel: string; onClose: () => void; children: ComponentChildren; role?: "dialog" | "alertdialog"; dismissOnOutside?: boolean; describedBy?: string; focusCloseOnOpen?: boolean; footerActions?: ComponentChildren; getReturnFocusTarget: () => HTMLElement | null }) {
+export function WorkSheet({ open, title, closeLabel, onClose, children, role = "dialog", dismissOnOutside = true, describedBy, focusCloseOnOpen = false, footerActions, getReturnFocusTarget, committedReturn, footerClose = false }: { footerClose?: boolean; committedReturn?: boolean; open: boolean; title: string; closeLabel: string; onClose: () => void; children: ComponentChildren; role?: "dialog" | "alertdialog"; dismissOnOutside?: boolean; describedBy?: string; focusCloseOnOpen?: boolean; footerActions?: ComponentChildren; getReturnFocusTarget: () => HTMLElement | null }) {
   const closeButton = useRef<HTMLButtonElement>(null);
   const titleId = `work-sheet-title-${useId()}`;
   const bodyId = `work-sheet-body-${useId()}`;
   const dialog = useWorkSheetDialog({ open, onClose, getReturnFocusTarget, dismissOnOutside, committedReturn, focusOnOpen: () => { if (focusCloseOnOpen) closeButton.current?.focus(); } });
-  return <dialog {...dialog} class="work-sheet" role={role} aria-modal="true" aria-labelledby={titleId} aria-describedby={describedBy ?? bodyId}>
-    <div class="work-sheet-head"><h2 id={titleId}>{title}</h2>{footerActions ? null : role === "alertdialog" ? <Button buttonRef={closeButton} onClick={onClose}>{closeLabel}</Button> : <IconButton glyph="settings.close" buttonRef={closeButton} label={closeLabel} onClick={onClose} />}</div>
-    <div id={bodyId} class="work-sheet-body">{children}{footerActions ? <div class="work-sheet-actions"><Button buttonRef={closeButton} onClick={onClose}>{closeLabel}</Button>{footerActions}</div> : null}</div>
+  const hasFooter = footerClose || !!footerActions;
+  return <dialog {...dialog} class={footerClose ? "work-sheet work-sheet-footer-close" : "work-sheet"} role={role} aria-modal="true" aria-labelledby={titleId} aria-describedby={describedBy ?? bodyId}>
+    <div class="work-sheet-head"><h2 id={titleId}>{title}</h2>{hasFooter ? null : role === "alertdialog" ? <Button buttonRef={closeButton} onClick={onClose}>{closeLabel}</Button> : <IconButton glyph="settings.close" buttonRef={closeButton} label={closeLabel} onClick={onClose} />}</div>
+    <div id={bodyId} class="work-sheet-body">{children}{hasFooter ? <div class="work-sheet-actions"><Button buttonRef={closeButton} onClick={onClose}>{closeLabel}</Button>{footerActions}</div> : null}</div>
   </dialog>;
 }

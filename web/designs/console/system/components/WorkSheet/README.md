@@ -39,3 +39,7 @@ Conversation panel placement: when the sheet body directly contains the Conversa
 Use `footerActions` to put the provided action beside the sheet's Cancel
 button in a confirmation. Cancel replaces the heading control and remains
 the focus target when `focusCloseOnOpen` is set.
+
+Use `footerClose` for a compact confirmation and its refusal when both need the
+same title, body, and footer spacing. Provide the destructive action through
+`footerActions` only while it can be confirmed; a refusal has just Close.

@@ -337,6 +337,11 @@ export class ConfigEditor {
     await this.writeSetting(path, [{ field: fieldOf(path) }], false);
   }
 
+  async removeConnection(name: string): Promise<ConfigWriteOutcome> {
+    const path = ["connections", name];
+    return this.writeSetting(path, [{ field: fieldOf(path) }], false, undefined, true);
+  }
+
   async applyChanges(hash: string, changes: readonly ConfigWrite[]): Promise<ConfigWriteOutcome> {
     if (this.read.peek().value?.file.contentHash !== hash || !changes.length) return { kind: "not-submitted" };
     return this.writeSetting(["connections.share"], [...changes], false, undefined, true);
