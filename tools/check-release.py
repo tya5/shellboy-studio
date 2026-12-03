@@ -49,7 +49,9 @@ def main():
     for workflow in (candidate, (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")):
         assert "needs: guard" in workflow and ".github/scripts/packaging-proof.py" in workflow
         assert "uses: ./.github/workflows/exact-owner.yml" not in workflow
-    assert "--features real-owner-tests --test real_owner" in owner
+    assert "features=real-owner-tests" in owner
+    assert "features+=,windows-desktop" in owner
+    assert '--features "$features" --test real_owner' in owner
     assert "SHELLBOY_BIN:" in owner and "CORE_REV=$(python3" in owner and "checkout --detach \"$CORE_REV\"" in owner
     assert "tools/exact-owner.py" in owner and "--binary-version" in owner
     assert "actions/cache/restore@v4" in owner and "restore-keys:" not in owner
