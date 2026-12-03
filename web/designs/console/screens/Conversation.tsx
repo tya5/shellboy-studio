@@ -1,4 +1,4 @@
-import { ConversationComposer } from "./ConversationComposer";
+import { ConversationComposer, UnconfirmedSendNotice } from "./ConversationComposer";
 import { readWorkSummaryEdges, workSummaryCounts, workSummaryEdges, type WorkSummaryCounts } from "../../../ui-core/src/work-summary-counts";
 import { HistoryBodies } from "../../../ui-core/src/history-bodies";
 import { ClockElapsed, ClockTime, useClockText } from "./clock-display";
@@ -1264,13 +1264,13 @@ export function Conversation({ model, panelCollapsed = false, rightPanelWidth, o
             <Button variant="primary" onClick={() => void model.createThread()}>{t("action.new")}</Button>
           </EmptyState>}
         <ConversationStatus key="permanent-conversation-status" model={model} />
-        {handle ? <ConversationComposer model={model}
+        {handle ? <><UnconfirmedSendNotice model={model} /><div class="dock"><ConversationComposer model={model}
           configurationRecovery={<ConnectionRecovery model={model} />}
           recovery={<RecoveryNotice key={handle.threadId} model={model} />}
           start={details ? <ModelPicker model={model} details={details} onThreadSettings={() => openThreadPanel("settings")} /> : undefined}
           context={context ? <ContextRing fill={context.fill} state={context.state} label={t("context.title")} stateLabel={t(`context.state.${context.state}`)} onOpen={() => openThreadPanel("info")} /> : undefined}
           stop={model.canStop.value && details?.turn_id ? { label: t("composer.stop"), run: () => void model.stopModel(details.turn_id!) } : undefined}
-        /> : null}
+        /></div></> : null}
         {handle ? <div class="phone-panel-footer"><ShellFooter side="right"><ShellToggle panel expanded={!!phonePanel} label={t(phonePanel ? "panel.collapse" : "panel.expand")} onClick={() => onTogglePhonePanel?.()} /></ShellFooter></div> : null}
       </div>
       {handle && !phonePanel && onPanelWidth ? <LayoutSeparator side="right" label={t("panel.resize")} controls="conversation-right-panel"

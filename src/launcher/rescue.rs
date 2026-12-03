@@ -12,8 +12,15 @@ pub struct Control {
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
-pub enum Request {
+pub enum Action {
     Open,
+    Close { session: String },
+    List,
+    Delete { kind: Kind },
+}
+
+pub enum Request {
+    Open { startup_facts: String },
     Close { session: String },
     List,
     Delete { kind: Kind },
@@ -21,7 +28,6 @@ pub enum Request {
 
 pub struct Admission {
     pub request: Request,
-    pub startup_facts: Option<String>,
     pub reply: oneshot::Sender<Result<(), String>>,
 }
 
@@ -51,10 +57,17 @@ pub struct State {
     pub session: Option<String>,
     pub thread: Option<String>,
     pub problem: Option<String>,
-    pub seed_problem: Option<String>,
+    pub seed_problem: Option<SeedProblem>,
     pub totals: Option<Totals>,
     #[serde(skip)]
     pub scope: Option<Arc<Scope>>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "kind", content = "reason", rename_all = "snake_case")]
+pub enum SeedProblem {
+    Refused(String),
+    Unconfirmed(String),
 }
 
 pub struct Scope {
@@ -84,8 +97,23 @@ pub(crate) fn startup_facts(
     let record = progress
         .cloned()
         .unwrap_or_else(|| serde_json::json!(stage.or(state.startup_stage)));
+    let failure = if progress.is_none() {
+        match state.failure.as_ref() {
+            Some(super::Failure::OwnerFailure(_)) => "\nLauncher failure kind: owner_failure",
+            Some(super::Failure::ProtocolMismatch(_)) => {
+                "\nLauncher failure kind: protocol_mismatch"
+            }
+            Some(super::Failure::ExitedBeforeReady(_)) => {
+                "\nLauncher failure kind: exited_before_ready"
+            }
+            Some(super::Failure::Configuration(_)) => "\nLauncher failure kind: configuration",
+            None => "",
+        }
+    } else {
+        ""
+    };
     format!(
-        "Please help me understand this startup record and ask before making changes.\n\nStartup record: {record}\nCore data directory: {}\nStudio log: {}\nCore log: {}",
+        "Please help me understand this startup record and ask before making changes.\n\nStartup record: {record}{failure}\nCore data directory: {}\nStudio log: {}\nCore log: {}",
         data.display(),
         studio_log.unwrap_or("unknown"),
         core_log.unwrap_or("unknown")

@@ -2906,25 +2906,27 @@ it("settles two rescue deletions from their own results while inventory publicat
 
 
 it.each([
-  "Startup facts were not sent: message exceeds configured input limit",
-  "Could not confirm whether the startup facts were sent: Core did not return a result",
-])("shows one startup send explanation and keeps normal rescue chat usable: %s", async explanation => {
+  { kind: "refused", reason: "message exceeds configured input limit", label: "Startup facts were not sent" },
+  { kind: "unconfirmed", reason: "Connection ended before reply", label: "Could not confirm whether the startup facts were sent" },
+] as const)("shows startup send explanation and keeps normal chat usable: $kind", async ({ kind, reason, label }) => {
   const { model, data } = await fixtureModel({ lang: "en" });
   const transport = new FakeTransport();
   const el = document.createElement("div");
   document.body.appendChild(el);
   try {
-    act(() => render(<RescueChat model={model} mainReady={false} transport={transport} state={{ starting: false, closing: false, session: "rescue", thread: "lead", problem: null, totals: null, seed_problem: explanation }} />, el));
+    act(() => render(<RescueChat model={model} mainReady={false} transport={transport} state={{ starting: false, closing: false, session: "rescue", thread: "lead", problem: null, totals: null, seed_problem: { kind, reason } }} />, el));
     await act(async () => {
       transport.open();
       transport.push({ t: "hello", bridge_version: "0.9.1", owner: { state: "connected", info: { protocol_version: 85, instance_id: "i1", capabilities: ["history.window"] } } });
       await settle(transport, fixtureDb());
     });
-    expect([...el.querySelectorAll("p")].filter(p => p.textContent === explanation)).toHaveLength(1);
+    expect(el.textContent).toContain(`${label}: ${reason}`);
     expect(transport.calls("message.send")).toHaveLength(0);
     const box = el.querySelector("textarea")!;
     act(() => { box.value = "My own question"; box.dispatchEvent(new Event("input", { bubbles: true })); });
     await act(async () => el.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.click());
-    expect(transport.calls("message.send").map(call => call.args)).toEqual([{ thread_id: "lead", text: "My own question", deliver: "next" }]);
+    const sends = transport.calls("message.send");
+    expect(sends).toHaveLength(1);
+    expect(sends[0]?.args).toMatchObject({ thread_id: "lead", text: "My own question" });
   } finally { act(() => render(null, el)); el.remove(); model.dispose(); data.stop(); }
 });

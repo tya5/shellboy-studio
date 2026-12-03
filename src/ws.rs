@@ -488,13 +488,13 @@ fn handle_frame<O: Owner>(
                 };
                 use crate::launcher::{
                     Phase,
-                    rescue::{Admission, Request},
+                    rescue::{Action, Admission, Request},
                 };
-                let Ok(request) = serde_json::from_value::<Request>(args.unwrap_or(Value::Null))
+                let Ok(action) = serde_json::from_value::<Action>(args.unwrap_or(Value::Null))
                 else {
                     return error("invalid_call", "invalid rescue action");
                 };
-                if matches!(request, Request::Open)
+                if matches!(action, Action::Open)
                     && (!matches!(
                         control.state.borrow().phase,
                         Phase::Starting | Phase::Failed | Phase::Exited
@@ -508,27 +508,30 @@ fn handle_frame<O: Owner>(
                 if outstanding.load(Ordering::SeqCst) >= SESSION_IN_FLIGHT + SESSION_QUEUE {
                     return error("busy", "too many calls in flight; retry on user action");
                 }
-                let startup_facts = matches!(request, Request::Open).then(|| {
-                    let snapshot = state.hub.startup_stages();
-                    let (stage, progress) = &*snapshot.borrow();
-                    crate::launcher::rescue::startup_facts(
-                        &control.state.borrow(),
-                        *stage,
-                        progress.as_ref(),
-                        &state.config.data_dir,
-                        control.studio_log.as_deref(),
-                        control.core_log.as_deref(),
-                    )
-                });
+                let request = match action {
+                    Action::Open => {
+                        let snapshot = state.hub.startup_stages();
+                        let (stage, progress) = &*snapshot.borrow();
+                        Request::Open {
+                            startup_facts: crate::launcher::rescue::startup_facts(
+                                &control.state.borrow(),
+                                *stage,
+                                progress.as_ref(),
+                                &state.config.data_dir,
+                                control.studio_log.as_deref(),
+                                control.core_log.as_deref(),
+                            ),
+                        }
+                    }
+                    Action::Close { session } => Request::Close { session },
+                    Action::List => Request::List,
+                    Action::Delete { kind } => Request::Delete { kind },
+                };
                 let inventory = matches!(request, Request::List | Request::Delete { .. });
                 let (reply, receipt) = tokio::sync::oneshot::channel();
                 if rescue
                     .requests
-                    .try_send(Admission {
-                        request,
-                        reply,
-                        startup_facts,
-                    })
+                    .try_send(Admission { request, reply })
                     .is_err()
                 {
                     return error("busy", "Rescue is busy or unavailable. Try again.");
