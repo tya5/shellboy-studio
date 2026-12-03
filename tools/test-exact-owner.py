@@ -9,6 +9,9 @@ import unittest
 
 sys.dont_write_bytecode = True
 
+FIXTURE_VERSION = "91.2.3"
+WRONG_VERSION = "91.2.4"
+
 spec = importlib.util.spec_from_file_location("exact_owner", Path(__file__).with_name("exact-owner.py"))
 gate = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gate)
@@ -31,7 +34,7 @@ class ExactOwner(unittest.TestCase):
         self.run_git("config", "user.email", "fixture@example.invalid")
         self.run_git("remote", "add", "origin", gate.OFFICIAL)
         self.manifest = self.owner / "Cargo.toml"
-        self.manifest.write_text('[package]\nname="shellboy"\nversion="0.22.0"\n', encoding="utf-8")
+        self.manifest.write_text(f'[package]\nname="shellboy"\nversion="{FIXTURE_VERSION}"\n', encoding="utf-8")
         self.run_git("add", "Cargo.toml")
         self.run_git("commit", "-m", "Synthetic source")
         self.commit = self.run_git("rev-parse", "HEAD")
@@ -42,17 +45,17 @@ class ExactOwner(unittest.TestCase):
         self.lock = self.studio / "Cargo.lock"
         self.write_lock()
         self.version = self.root / "binary-version.txt"
-        self.version.write_text("shellboy 0.22.0\n", encoding="utf-8")
+        self.version.write_text(f"shellboy {FIXTURE_VERSION}\n", encoding="utf-8")
 
     def run_git(self, *args):
         return subprocess.check_output(["git", "-C", str(self.owner), *args], env=self.env,
                                        stderr=subprocess.DEVNULL, text=True, encoding="utf-8").strip()
 
-    def write_lock(self, commit=None, version="0.22.0", repository=None, rev=None):
+    def write_lock(self, commit=None, version=FIXTURE_VERSION, repository=None, rev=None):
         self.lock.write_text('version=4\n[[package]]\nname="shellboy"\nversion="'+version+'"\nsource="git+'+(repository or gate.OFFICIAL)+'?rev='+(rev or self.manifest_rev)+'#'+(self.commit if commit is None else commit)+'"\n', encoding="utf-8")
 
     def check(self):
-        return gate.verify(self.studio, self.owner, self.version)
+        return gate.verify(self.studio, self.owner, self.version, version=FIXTURE_VERSION)
 
 
 
@@ -91,7 +94,7 @@ class ExactOwner(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "manifest revision differs"): self.check()
 
     def test_wrong_lock_version(self):
-        self.write_lock(version="0.21.0")
+        self.write_lock(version=WRONG_VERSION)
         with self.assertRaisesRegex(ValueError, "locked owner package version"): self.check()
 
     def test_wrong_lock_repository(self):
@@ -125,11 +128,11 @@ class ExactOwner(unittest.TestCase):
         with self.assertRaises(OSError): self.check()
 
     def test_wrong_binary_version(self):
-        self.version.write_text("shellboy 0.10.0\n", encoding="utf-8")
+        self.version.write_text(f"shellboy {WRONG_VERSION}\n", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "wrong binary version"): self.check()
 
     def test_correct_version_with_extra_output_is_rejected(self):
-        self.version.write_text("shellboy 0.22.0 extra\n", encoding="utf-8")
+        self.version.write_text(f"shellboy {FIXTURE_VERSION} extra\n", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "wrong binary version"): self.check()
 
     def test_missing_owner_package(self):
