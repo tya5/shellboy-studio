@@ -1,4 +1,4 @@
-import { Conversation as RescueConversation } from "../screens/RescueChat";
+import { Conversation as RescueConversation, RescueChat } from "../screens/RescueChat";
 import { RescueStorage } from "../screens/RescueStorage";
 import { parseServerFrame } from "../../../data/src/protocol";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
@@ -2847,13 +2847,14 @@ it("starts rescue from startup, keeps one panel at Ready, and returns on Close e
 
 it("shows the same saved first rescue row in two views without either sending it", async () => {
   const { model, data } = await fixtureModel({ lang: "en" });
+  const startupRecord = JSON.stringify({ version: 1, stage: "database", interruption: "reopen_database" });
   const views = [new FakeTransport(), new FakeTransport()].map(transport => ({ transport, el: document.createElement("div") }));
   try {
     for (const { transport, el } of views) {
       document.body.appendChild(el);
       act(() => render(<RescueConversation main={model} session="rescue" thread="lead" transport={transport} />, el));
       const db = fixtureDb();
-      db.history.lead = [{ node_id: "seed", kind: "user", excerpt: "Vetted startup facts", provenance: { sender: { kind: "human" } } }];
+      db.history.lead = [{ node_id: "seed", kind: "user", excerpt: startupRecord, provenance: { sender: { kind: "human" } } }];
       await act(async () => {
         transport.open();
         transport.push({ t: "hello", bridge_version: "0.9.1", owner: { state: "connected", info: { protocol_version: 85, instance_id: "i1", capabilities: ["history.window"] } } });
@@ -2862,7 +2863,7 @@ it("shows the same saved first rescue row in two views without either sending it
     }
     await vi.waitFor(() => {
       for (const { el, transport } of views) {
-        expect(el.textContent).toContain("Vetted startup facts");
+        expect(el.textContent).toContain(startupRecord);
         expect(transport.calls("message.send")).toHaveLength(0);
       }
     });
@@ -2901,5 +2902,30 @@ it("settles two rescue deletions from their own results while inventory publicat
     await act(async () => t.push({ t: "rescue_state", state: { ...state, totals: { ...state.totals, exports: { count: 0, bytes: 0 } } } }));
     expect(button(el, history).disabled).toBe(true);
     expect(button(el, folders).disabled).toBe(false);
+  } finally { act(() => render(null, el)); el.remove(); model.dispose(); data.stop(); }
+});
+
+
+it.each([
+  "Startup facts were not sent: message exceeds configured input limit",
+  "Could not confirm whether the startup facts were sent: Core did not return a result",
+])("shows one startup send explanation and keeps normal rescue chat usable: %s", async explanation => {
+  const { model, data } = await fixtureModel({ lang: "en" });
+  const transport = new FakeTransport();
+  const el = document.createElement("div");
+  document.body.appendChild(el);
+  try {
+    act(() => render(<RescueChat model={model} mainReady={false} transport={transport} state={{ starting: false, closing: false, session: "rescue", thread: "lead", problem: null, totals: null, seed_problem: explanation }} />, el));
+    await act(async () => {
+      transport.open();
+      transport.push({ t: "hello", bridge_version: "0.9.1", owner: { state: "connected", info: { protocol_version: 85, instance_id: "i1", capabilities: ["history.window"] } } });
+      await settle(transport, fixtureDb());
+    });
+    expect([...el.querySelectorAll("p")].filter(p => p.textContent === explanation)).toHaveLength(1);
+    expect(transport.calls("message.send")).toHaveLength(0);
+    const box = el.querySelector("textarea")!;
+    act(() => { box.value = "My own question"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => el.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.click());
+    expect(transport.calls("message.send").map(call => call.args)).toEqual([{ thread_id: "lead", text: "My own question", deliver: "next" }]);
   } finally { act(() => render(null, el)); el.remove(); model.dispose(); data.stop(); }
 });

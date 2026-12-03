@@ -7,7 +7,7 @@ import { Notice } from "../system/components/Notice";
 import { OrderedHistory } from "./Conversation";
 import { ConversationComposer } from "./ConversationComposer";
 
-export function RescueChat({ model, state, mainReady }: { model: AppModel; state: RescueState; mainReady: boolean }) {
+export function RescueChat({ model, state, mainReady, transport }: { model: AppModel; state: RescueState; mainReady: boolean; transport?: Transport }) {
   const t = model.t.value;
   const [feedback, setFeedback] = useState("");
   const [pending, setPending] = useState(false);
@@ -28,7 +28,7 @@ export function RescueChat({ model, state, mainReady }: { model: AppModel; state
       {mainReady && <p role="status">{t("rescue.mainReady")}</p>}
       {state.starting && <p role="status">{t("rescue.starting")}</p>}
       {state.seed_problem && <p role="status">{state.seed_problem}</p>}
-      {state.session && state.thread && <Conversation key={state.session} main={model} session={state.session} thread={state.thread} />}
+      {state.session && state.thread && <Conversation key={state.session} main={model} session={state.session} thread={state.thread} transport={transport} />}
       {state.session && <div><Button disabled={pending} onClick={() => void action(false)}>{t("rescue.close")}</Button></div>}
     </HelpChat>}
     {state.closing && <p role="status">{t("rescue.exporting")}</p>}
