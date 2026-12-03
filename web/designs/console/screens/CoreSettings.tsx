@@ -126,13 +126,13 @@ export function CoreSettings({ model }: { model: AppModel }) {
       {rows.length ? work(rows, true) : current?.complete ? <div>{t("core.empty")}</div> : !current && !error ? <div>{t("core.reading")}</div> : null}
       {current && !current.complete && !error ? <div>{t("core.partial")}</div> : null}
     </Section> : null}
-    {desktop && confirmExit ? <WorkSheet open role="alertdialog" dismissOnOutside={false} focusCloseOnOpen title={t("launcher.exit")} closeLabel={t("core.cancel")} onClose={() => setConfirmExit(false)} getReturnFocusTarget={() => exitOpener.current} footerActions={<Button variant="warn" onClick={() => {
+    {desktop && confirmExit ? <WorkSheet open role="alertdialog" dismissOnOutside={false} title={t("launcher.exit")} close={{ label: t("core.cancel"), placement: "footer", focus: "initial" }} onClose={() => setConfirmExit(false)} getReturnFocusTarget={() => exitOpener.current} footerActions={<Button variant="warn" onClick={() => {
       setConfirmExit(false);
       setFeedback(model.data.link.launcherAction("exit") ? undefined : t("launcher.exitNotSent"));
     }}>{t("launcher.exit")}</Button>}>
       <p>{t("launcher.exitScope")}</p>
     </WorkSheet> : null}
-    {restartStamp ? <WorkSheet open role="alertdialog" dismissOnOutside={false} focusCloseOnOpen title={t("launcher.restart")} closeLabel={t("core.cancel")} onClose={() => setRestartStamp(undefined)} getReturnFocusTarget={() => opener.current}>
+    {restartStamp ? <WorkSheet open role="alertdialog" dismissOnOutside={false} title={t("launcher.restart")} close={{ label: t("core.cancel"), focus: "initial" }} onClose={() => setRestartStamp(undefined)} getReturnFocusTarget={() => opener.current}>
       <div>{t("core.interrupted")}</div><div>{t("core.rule")}</div>{work(current?.rows ?? [], false)}
       {current && !current.complete ? <div>{t("core.partial")}</div> : null}
       {confirmationChanged ? <div>{t("core.changed")}</div> : null}

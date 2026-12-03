@@ -38,11 +38,10 @@ Conversation panel placement: when the sheet body directly contains the Conversa
 
 Use `footerActions` to put the provided action beside the sheet's Cancel
 button in a confirmation. Cancel replaces the heading control and remains
-the focus target when `focusCloseOnOpen` is set.
+the focus target when `close.focus` requests it.
 
-Use `footerClose` for a compact confirmation and its refusal when both need the
-same title, body, and footer spacing. Provide the destructive action through
-`footerActions` only while it can be confirmed; a refusal has just Close.
-When the same interaction changes phase, `closeFocusPhase` can refocus the
-close action without reopening the modal. `closeBlocked` prevents dismissal
-while leaving that action focusable during a pending operation.
+The `close` control describes its label, placement, availability, and focus.
+Use `compact-footer` when confirmation and refusal share the compact title,
+body and footer spacing. Pass the destructive action as `footerActions` only
+while it can be confirmed. Use `focus: "follow"` when a change to the close
+label or dismissibility should focus that control without reopening the modal.

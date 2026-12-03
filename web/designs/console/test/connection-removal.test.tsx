@@ -4,14 +4,17 @@ import { signal } from "@preact/signals-core";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
+import { flush } from "../../../data/test/harness";
 import type { Prefs } from "../../../ui-core/src";
 import { fixtureModel, settle } from "../../../ui-core/test/fixture";
 import { DESIGNS } from "../../registry";
 import { App } from "../screens/App";
 
-it.each(["refused", "removed", "readback failed"] as const)("unsets only the confirmed connection and honors the owner result: %s", async (outcome) => {
+it.each(["refused", "removed", "readback failed", "old read fails before ACK", "old read fails after ACK"] as const)("unsets only the confirmed connection and honors the owner result: %s", async (outcome) => {
   const name = "my.proxy";
   let removed = false;
+  const race = outcome.startsWith("old read");
+  const hint = () => ({ t: "changed" as const, thread_ids: [], list: false, config_changed: true });
   const { model, t, db } = await fixtureModel({ route: "settings", section: "connections", capabilities: ["config.edit"], configure(db) {
     const original = db.answer.bind(db);
     db.answer = (call) => {
@@ -47,6 +50,36 @@ it.each(["refused", "removed", "readback failed"] as const)("unsets only the con
     const opened = dialog();
     const outsideFocus = vi.fn();
     trigger.addEventListener("focus", outsideFocus);
+    if (race) {
+      const survivingControl = root.querySelector('[data-setting-id="connections.add"] a');
+      const priorReads = new Set(t.calls("config.get").map(call => call.id));
+      await act(async () => { t.push(hint()); });
+      const oldRead = t.calls("config.get").find(call => !priorReads.has(call.id))!;
+      await act(async () => { button(opened!, "config.removeConnection")!.click(); });
+      const write = t.calls("config.set").find(call => !db.answered.has(call.id))!;
+      expect(write.args).toEqual({ expected_hash: "before", changes: [{ field: 'connections."my.proxy"' }] });
+      const ack = () => t.ok(write.id, { written: true, content_hash: "after" });
+      if (outcome === "old read fails after ACK") await act(async () => { ack(); await flush(); });
+      await act(async () => { t.push(hint()); });
+      expect(t.calls("config.get").at(-1)).toBe(oldRead);
+      await act(async () => { t.ownerError(oldRead.id, "internal_error"); });
+      expect(dialog()).toBe(opened);
+      expect(opened?.querySelector('[role="alert"]')).toBeNull();
+      const eligible = t.calls("config.get").at(-1)!;
+      expect(eligible.id).not.toBe(oldRead.id);
+      const after = { present: true, valid: true, content_hash: "after", values: { connections: {} } };
+      await act(async () => { t.ok(eligible.id, { loaded: after, file: after }); await flush(); });
+      if (outcome === "old read fails before ACK") {
+        expect(dialog()).toBe(opened);
+        await act(async () => { ack(); await flush(); });
+      }
+      expect(dialog()).toBeNull();
+      expect(root.contains(trigger)).toBe(false);
+      expect(document.activeElement).toBe(survivingControl);
+      expect(t.calls("config.get").at(-1)?.id).toBe(eligible.id);
+      expect(t.calls("config.set").map(call => call.id)).toEqual([write.id]);
+      return;
+    }
     await act(async () => { button(opened!, "config.removeConnection")!.click(); await settle(t, db); });
     expect(dialog()).toBe(opened);
     expect(outsideFocus).not.toHaveBeenCalled();

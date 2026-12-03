@@ -228,10 +228,9 @@ export function ConnectionRemovalDialog({ model, name, opener, onClose, getSurvi
     if (result === "removed") onClose();
     else setPhase(result);
   };
-  return <WorkSheet open role="alertdialog" dismissOnOutside={false} focusCloseOnOpen footerClose committedReturn
-    closeBlocked={pending} closeFocusPhase={phase}
+  return <WorkSheet open role="alertdialog" dismissOnOutside={false} committedReturn
+    close={{ label: t(refused ? "common.close" : "core.cancel"), placement: "compact-footer", dismissible: !pending, focus: "follow" }}
     title={t(refused ? "config.connectionNotRemoved" : "config.confirmRemoveConnection", { name })}
-    closeLabel={t(refused ? "common.close" : "core.cancel")}
     onClose={onClose} getReturnFocusTarget={() => visibleFocusTarget(opener) ?? getSurvivingFocusTarget()}
     footerActions={!refused ? <Button variant="stop-confirm" disabled={pending} onClick={() => void remove()}>{t("config.removeConnection")}</Button> : null}>
     {refused ? <Notice tone="bad">{t(phase === "required" ? "config.connectionRequired" : "config.removeConnectionUnconfirmed", { name })}</Notice>
