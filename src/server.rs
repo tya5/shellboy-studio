@@ -112,7 +112,6 @@ pub fn router<O: Owner>(state: AppState<O>) -> Router {
             "/login-startup",
             get(login_startup_get::<O>).post(login_startup_set::<O>),
         )
-        .route("/release-notice", post(release_notice_set::<O>))
         .route("/ws", get(ws_upgrade::<O>));
     if state.config.debug {
         router = router.route("/debug", get(debug_page));
@@ -383,32 +382,6 @@ async fn guide_preference_set<O: Owner>(
     }
 }
 
-async fn release_notice_set<O: Owner>(
-    State(state): State<AppState<O>>,
-    headers: HeaderMap,
-    axum::Json(body): axum::Json<GuidePreferenceBody>,
-) -> Response {
-    if !authorized(&state, &headers) {
-        return StatusCode::UNAUTHORIZED.into_response();
-    }
-    let Some(release) = &state.release_notice else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
-    if header_str(&headers, header::ORIGIN).is_none() || !origin_ok(&headers) {
-        return StatusCode::FORBIDDEN.into_response();
-    }
-    let mut status = StatusCode::INTERNAL_SERVER_ERROR;
-    release.send_if_modified(|snapshot| {
-        if crate::release_notice::set_enabled(&state.config.config_dir, body.enabled).is_err() {
-            return false;
-        }
-        status = StatusCode::NO_CONTENT;
-        snapshot.enabled = body.enabled;
-        true
-    });
-    status.into_response()
-}
-
 async fn login_startup_get<O: Owner>(
     State(state): State<AppState<O>>,
     headers: HeaderMap,
@@ -495,10 +468,13 @@ async fn ws_upgrade<O: Owner>(
     let Some((guard, owner_state)) = state.hub.register() else {
         return (StatusCode::SERVICE_UNAVAILABLE, "too many sessions").into_response();
     };
+    let has_origin = header_str(&headers, header::ORIGIN).is_some();
     upgrade
         .max_message_size(ws::MAX_CLIENT_FRAME)
         .max_frame_size(ws::MAX_CLIENT_FRAME)
-        .on_upgrade(move |socket: WebSocket| ws::session(socket, state, guard, owner_state))
+        .on_upgrade(move |socket: WebSocket| {
+            ws::session(socket, state, guard, owner_state, has_origin)
+        })
 }
 
 /// Run the bridge until `cancel` fires: the HTTP server and the one `events.wait` loop.

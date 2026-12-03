@@ -1820,7 +1820,7 @@ async fn login_startup_is_unavailable_to_an_authenticated_remote_browser() {
 }
 
 #[tokio::test]
-async fn desktop_release_preference_is_published_to_both_views_during_lookup() {
+async fn desktop_release_preference_results_remain_correlated_when_watch_coalesces() {
     use shellboy_studio::{release_notice, server::router};
     use std::sync::Arc;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1834,6 +1834,7 @@ async fn desktop_release_preference_is_published_to_both_views_during_lookup() {
     Arc::get_mut(&mut state).unwrap().release_notice = Some(preference.clone());
     let app = router(state.clone());
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let mut held_subscriber = preference.subscribe();
     let (finish_lookup, blocked_lookup) = tokio::sync::oneshot::channel();
     let lookup = tokio::spawn(async move {
         let version = blocked_lookup.await.unwrap();
@@ -1849,34 +1850,50 @@ async fn desktop_release_preference_is_published_to_both_views_during_lookup() {
         assert_eq!(snapshot["enabled"], true);
         assert!(snapshot["version"].is_null());
     }
-    let request = Request::post("/release-notice")
-        .header(header::HOST, addr.to_string())
-        .header(header::ORIGIN, origin)
-        .header(header::COOKIE, cookie)
-        .header(header::CONTENT_TYPE, "application/json")
-        .body(Body::from(r#"{"enabled":false}"#))
-        .unwrap();
-    assert_eq!(
-        router(state.clone())
-            .oneshot(request)
-            .await
-            .unwrap()
-            .status(),
-        StatusCode::NO_CONTENT
-    );
+    let command = "bridge.release_preference.set";
+    // Do not poll the first socket's result or the held watch receiver until the opposing write settles.
+    put(
+        &mut first,
+        json!({"t":"call","id":41,"command":command,"args":{"enabled":false}}),
+    )
+    .await;
+    let frame = next_t(&mut second, "release_notice").await;
+    assert_eq!(frame["state"]["enabled"], false);
+    assert!(frame["state"]["version"].is_null());
     assert!(!release_notice::enabled(&state.config.config_dir).unwrap());
-    for view in [&mut first, &mut second] {
-        let frame = next_t(view, "release_notice").await;
-        let snapshot = &frame["state"];
-        assert_eq!(snapshot["enabled"], false);
-        assert!(snapshot["version"].is_null());
-    }
+    put(
+        &mut second,
+        json!({"t":"call","id":42,"command":command,"args":{"enabled":true}}),
+    )
+    .await;
+    let frame = next_t(&mut second, "release_notice").await;
+    assert_eq!(frame["state"]["enabled"], true);
+    assert!(frame["state"]["version"].is_null());
+    let result = next_t(&mut second, "result").await;
+    assert_eq!(result["id"], 42);
+    assert_eq!(result["response"]["result"]["enabled"], true);
+    assert!(release_notice::enabled(&state.config.config_dir).unwrap());
+    assert!(held_subscriber.has_changed().unwrap());
+    assert!(held_subscriber.borrow_and_update().enabled);
+    assert!(!held_subscriber.has_changed().unwrap());
+    let frame = next_t(&mut first, "release_notice").await;
+    assert_eq!(frame["state"]["enabled"], false);
+    assert!(frame["state"]["version"].is_null());
+    let result = next_t(&mut first, "result").await;
+    assert_eq!(result["id"], 41);
+    assert_eq!(result["response"]["result"]["enabled"], false);
     finish_lookup.send("v9.0.0".to_owned()).unwrap();
     for view in [&mut first, &mut second] {
-        let frame = next_t(view, "release_notice").await;
-        let snapshot = &frame["state"];
-        assert_eq!(snapshot["enabled"], false);
-        assert_eq!(snapshot["version"], "v9.0.0");
+        loop {
+            let frame = next_t(view, "release_notice").await;
+            let snapshot = &frame["state"];
+            if snapshot["version"].is_null() {
+                continue;
+            }
+            assert_eq!(snapshot["enabled"], true);
+            assert_eq!(snapshot["version"], "v9.0.0");
+            break;
+        }
     }
     lookup.await.unwrap();
     server.abort();

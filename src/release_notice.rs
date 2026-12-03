@@ -28,6 +28,25 @@ pub struct State {
     pub version: Option<String>,
 }
 
+pub(crate) fn persist_preference(
+    release: &tokio::sync::watch::Sender<State>,
+    dir: &Path,
+    enabled: bool,
+) -> io::Result<bool> {
+    let mut result = Ok(enabled);
+    release.send_if_modified(|snapshot| match set_enabled(dir, enabled) {
+        Ok(()) => {
+            snapshot.enabled = enabled;
+            true
+        }
+        Err(error) => {
+            result = Err(error);
+            false
+        }
+    });
+    result
+}
+
 #[derive(serde::Deserialize)]
 struct Release {
     tag_name: String,
