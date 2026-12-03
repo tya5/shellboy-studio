@@ -97,6 +97,7 @@ impl State {
 
 #[derive(Clone)]
 pub struct Control {
+    pub rescue: Option<rescue::Control>,
     pub exit_requested: tokio_util::sync::CancellationToken,
     pub diagnostic: watch::Receiver<Option<String>>,
     pub requests: mpsc::Sender<Request>,
@@ -127,6 +128,7 @@ pub mod desktop;
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+pub mod rescue;
 #[cfg(any(
     target_os = "macos",
     all(target_os = "linux", feature = "linux-desktop")

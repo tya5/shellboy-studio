@@ -20,6 +20,7 @@ import type {
   HistoryWindowResult,
   OwnerState,
   LauncherState,
+  RescueState,
   ReleaseNoticeState,
   StartupStage,
   ThreadDetails,
@@ -264,6 +265,7 @@ export class ShellboyData {
 
   private readonly desktopSig = signal(false);
   readonly desktop: ReadonlySignal<boolean> = this.desktopSig;
+  readonly rescue = signal<RescueState | null>(null);
   readonly releaseNotice = signal<ReleaseNoticeState | null>(null);
   readonly launcher = signal<LauncherState | null>(null);
   readonly managedInstance = computed(() => this.launcher.value?.instance_id ?? null);
@@ -936,6 +938,7 @@ export class ShellboyData {
           this.desktopSig.value = false;
           this.desktopDiagnosticSig.value = null;
           this.launcher.value = null;
+          this.rescue.value = null;
           this.releaseNotice.value = null;
           this.startupStage.value = null;
           this.startupProgress.value = null;
@@ -977,6 +980,9 @@ export class ShellboyData {
           this.startupStage.value = f.stage;
           this.startupProgress.value = f.progress ?? null;
         });
+        return;
+      case "rescue_state":
+        this.rescue.value = f.state;
         return;
       case "release_notice":
         this.releaseNotice.value = f.state;

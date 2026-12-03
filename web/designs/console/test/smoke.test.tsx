@@ -2796,3 +2796,36 @@ it("renders Core startup activity and qualified estimates independently of the l
     expect(quit.ownerDocument.activeElement).toBe(quit);
   } finally { clock.mockRestore(); model.dispose(); data.stop(); }
 });
+
+it("starts rescue from startup, keeps one panel at Ready, and returns on Close even when export fails", async () => {
+  const { model, data, t } = await fixtureModel({ route: "inbox", lang: "en" });
+  const launcher = { instance_id: null, ready_at_ms: null, automatic_restart_available: false, restarted_after: null, failure: null };
+  const desktop = { t: "hello", bridge_version: "0.9.0", desktop: true, core_management: true } as const;
+  const closed = { starting: false, closing: false, session: null, thread: null, problem: null, entries: null, storage_problem: null };
+  const button = (el: ParentNode, label: string) => [...el.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  try {
+    t.push({ ...desktop, owner: { state: "unreachable" } });
+    t.push({ t: "launcher_state", state: { ...launcher, phase: "starting" } });
+    t.push({ t: "rescue_state", state: closed });
+    const el = draw(model);
+    act(() => el.querySelector<HTMLElement>(".help-chat summary")!.click());
+    expect(t.sent).toContainEqual({ t: "rescue", request: { action: "open" } });
+    await act(async () => t.push({ t: "rescue_state", state: { ...closed, starting: true } }));
+    const panel = el.querySelector(".help-chat");
+    await act(async () => t.push({ ...desktop, owner: connected }));
+    expect(el.querySelector(".help-chat")).toBe(panel);
+    expect(panel?.textContent).toContain("Core is ready.");
+    const session = "1700000000.000000000";
+    await act(async () => t.push({ t: "rescue_state", state: { ...closed, session } }));
+    act(() => button(el, "Close")!.click());
+    expect(t.sent).toContainEqual({ t: "rescue", request: { action: "close", session } });
+    await act(async () => t.push({ t: "rescue_state", state: { ...closed, session, closing: true } }));
+    expect(el.querySelector(".help-chat")).toBeNull();
+    expect(el.querySelector(".shell")).not.toBeNull();
+    await act(async () => t.push({ t: "rescue_state", state: { ...closed, problem: "Cannot write Thread export" } }));
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain("Cannot write Thread export");
+    act(() => button(el, "Dismiss")!.click());
+    expect(el.querySelector('[role="alert"]')?.textContent ?? "").not.toContain("Cannot write Thread export");
+    expect(t.sent.filter(frame => frame.t === "rescue" && frame.request.action === "close")).toHaveLength(1);
+  } finally { model.dispose(); data.stop(); }
+});

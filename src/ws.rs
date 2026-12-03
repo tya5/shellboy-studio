@@ -105,6 +105,13 @@ pub async fn session<O: Owner>(
     }
     let management = !state.auth.is_disabled();
     let control = state.launcher.as_ref().filter(|_| management);
+    let mut rescue = control.and_then(|c| c.rescue.as_ref().map(|r| r.state.clone()));
+    if let Some(rx) = &mut rescue {
+        let state = rx.borrow_and_update().clone();
+        if !send(&mut socket, &ServerFrame::RescueState { state }).await {
+            return;
+        }
+    }
     let mut lifecycle = control.map(|control| control.state.clone());
     let mut setup = control.map(|control| control.setup_warning.clone());
     let snapshot = |mut state: crate::launcher::State, setup| {
@@ -156,6 +163,13 @@ pub async fn session<O: Owner>(
     loop {
         tokio::select! {
             _ = state.cancel.cancelled() => break,
+            change = async { match &mut rescue {
+                Some(rx) => { rx.changed().await.ok()?; Some(rx.borrow_and_update().clone()) },
+                None => std::future::pending().await,
+            } } => {
+                let Some(state) = change else { break };
+                if !send(&mut socket, &ServerFrame::RescueState { state }).await { break; }
+            }
             status = async { match &mut launcher {
                 Some(rx) => { rx.changed().await.ok()?; Some(rx.borrow_and_update().clone()) },
                 None => std::future::pending().await,
@@ -378,6 +392,39 @@ fn handle_frame<O: Owner>(
     handles: &mut HashMap<u64, AbortHandle>,
 ) -> Option<ServerFrame> {
     match frame {
+        ClientFrame::Rescue { request } => {
+            let Some(rescue) = state
+                .launcher
+                .as_ref()
+                .and_then(|c| c.rescue.as_ref())
+                .filter(|_| !state.auth.is_disabled())
+            else {
+                return Some(error_frame(
+                    "not_allowed",
+                    "rescue requires desktop authentication",
+                ));
+            };
+            if matches!(&request, crate::launcher::rescue::Request::Open)
+                && (!matches!(
+                    state.launcher.as_ref().map(|c| c.state.borrow().phase),
+                    Some(
+                        crate::launcher::Phase::Starting
+                            | crate::launcher::Phase::Failed
+                            | crate::launcher::Phase::Exited
+                    )
+                ) || matches!(state.hub.owner_state(), OwnerState::Connected { .. }))
+            {
+                return Some(error_frame(
+                    "invalid_state",
+                    "Ask for help is available during startup or troubleshooting",
+                ));
+            }
+            rescue
+                .requests
+                .try_send(request)
+                .err()
+                .map(|_| error_frame("busy", "rescue action already queued"))
+        }
         ClientFrame::Launcher {
             action,
             instance_id,
@@ -473,13 +520,27 @@ fn handle_frame<O: Owner>(
                 handles.insert(id, handle);
                 return None;
             }
-            if let Some(name) = command.strip_prefix("apps.") {
+            if state.rescue_thread.is_none()
+                && let Some(name) = command.strip_prefix("apps.")
+            {
                 return apps_call(name, id, args, state, results_tx, tasks, handles);
             }
             let command = match build_command(&command, args) {
                 Ok(command) => command,
                 Err(e) => return Some(result_error(id, e)),
             };
+            if let Some(thread) = &state.rescue_thread
+                && access(&command) == Access::Mutation
+                && !matches!(&command, Command::MessageSend(args) if args.thread_id.as_ref() == Some(thread))
+            {
+                return Some(result_error(
+                    id,
+                    BridgeError::new(
+                        "not_allowed",
+                        "the rescue panel only sends to its rescue Thread",
+                    ),
+                ));
+            }
             if let Command::OwnerShutdown(args) = &command {
                 let owner = state.hub.owner_state();
                 let matches = matches!(owner, OwnerState::Connected { info } if info.instance_id.as_deref() == Some(&*args.instance_id));
@@ -491,7 +552,8 @@ fn handle_frame<O: Owner>(
                             | crate::launcher::Phase::Stopping
                     )
                 });
-                if state.auth.is_disabled()
+                if state.rescue_thread.is_some()
+                    || state.auth.is_disabled()
                     || !matches
                     || managed_or_starting
                     || operation_id.is_none()

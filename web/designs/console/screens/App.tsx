@@ -1,3 +1,4 @@
+import { RescueChat } from "./RescueChat";
 import { useSignal } from "@preact/signals";
 import { type ComponentChildren, type ComponentType } from "preact";
 import { visibleFocusTarget } from "../system/focus";
@@ -359,16 +360,21 @@ export function App({ context }: { context: DesignContext }) {
     </div>
   </footer>;
 
+  const rescue = model.data.rescue.value;
+  const rescueChat = rescue ? <RescueChat key="rescue" model={model} state={rescue} mainReady={conn === "connected"} /> : null;
   if (deferredExit === "detached") return <div class="app" ref={appRef}>
     <header class="brand"><BrandLogo /><span class="brand-label">{t("brand")}</span></header>
     <main class="startup-troubleshooting"><div role="status">{t("launcher.exitDeferred")}</div></main>
   </div>;
 
-  if (desktop && model.data.coreManagement.value && conn !== "connected" && launcher
-      && (launcher.phase === "starting" || launcher.phase === "failed" || launcher.failure?.kind === "exited_before_ready")) {
+  const startupTrouble = launcher?.phase === "failed" || launcher?.failure?.kind === "exited_before_ready";
+  const startupVisible = desktop && model.data.coreManagement.value && conn !== "connected" && launcher
+    && (launcher.phase === "starting" || startupTrouble);
+  const rescueOpen = !!rescue && !rescue.closing && (rescue.starting || !!rescue.session);
+  if (startupVisible || rescueOpen) {
     return <div class="app" ref={appRef}>
       <header class="brand"><BrandLogo /><span class="brand-label">{t("brand")}</span></header>
-      {launcher.phase === "failed" || launcher.failure?.kind === "exited_before_ready"
+      {startupVisible && (startupTrouble
         ? <StartupTroubleshooting key={launcher.phase} model={model} state={launcher} t={t} />
         : (() => {
           const onQuit = () => {
@@ -378,12 +384,14 @@ export function App({ context }: { context: DesignContext }) {
           };
           const quitNotSent = deferredExit === "not-sent";
           return <StartupProgress stage={model.data.startupStage.value} record={model.data.startupProgress.value} t={t} quitNotSent={quitNotSent} onQuit={onQuit} />;
-        })()}
+        })())}
+      {rescueChat}
     </div>;
   }
 
   return (
     <div class="app" ref={appRef}>
+      {rescue && (rescue.closing || rescue.problem) ? rescueChat : null}
       <div class={context.prefs.value.navCollapsed ? "shell nav-collapsed" : "shell"} style={layoutWidthStyle(context.prefs.value)} ref={shellRef}>
         <LayoutSeparator side="left" label={t("threads.resizeSidebar")} controls="thread-sidebar"
           width={readSidebarWidth(context.prefs.value.sidebarWidth)} min={SIDEBAR_WIDTH_MIN} max={SIDEBAR_WIDTH_MAX}

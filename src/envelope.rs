@@ -25,6 +25,9 @@ pub enum ClientFrame {
     },
     /// Drop a pending call.
     Cancel { id: u64 },
+    Rescue {
+        request: crate::launcher::rescue::Request,
+    },
     Launcher {
         action: crate::launcher::Action,
         instance_id: Option<String>,
@@ -77,6 +80,9 @@ impl BridgeError {
 #[derive(Debug, Serialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum ServerFrame {
+    RescueState {
+        state: crate::launcher::rescue::State,
+    },
     Hello {
         bridge_version: &'static str,
         listen: String,

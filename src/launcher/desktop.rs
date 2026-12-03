@@ -1,3 +1,5 @@
+mod rescue;
+
 #[cfg(target_os = "linux")]
 use super::linux as platform;
 #[cfg(target_os = "macos")]
@@ -199,6 +201,7 @@ pub struct Launch {
     pub control: Control,
     pub setup_warning: watch::Sender<Option<String>>,
     marker: PathBuf,
+    rescue: Option<rescue::Worker>,
     owner: ManagedOwner,
     requests: mpsc::Receiver<super::Request>,
     state: watch::Sender<super::State>,
@@ -295,11 +298,14 @@ impl Launch {
             start_log_offset: Arc::default(),
             startup_attempt: None,
         };
+        let (rescue, rescue_control) = rescue::Worker::new(dir, &owner);
         Ok(Self {
+            rescue: Some(rescue),
             listener: Some(listener),
             data_dir,
             auth: Some(auth),
             control: Control {
+                rescue: Some(rescue_control),
                 exit_requested: CancellationToken::new(),
                 diagnostic: receiver,
                 requests: send,
@@ -333,6 +339,19 @@ impl Launch {
     }
 
     pub async fn supervise(&mut self, cancel: CancellationToken) {
+        let rescue_cancel = cancel.child_token();
+        let rescue = self
+            .rescue
+            .take()
+            .map(|worker| tokio::spawn(worker.run(rescue_cancel.clone())));
+        self.supervise_main(cancel).await;
+        rescue_cancel.cancel();
+        if let Some(rescue) = rescue {
+            let _ = rescue.await;
+        }
+    }
+
+    async fn supervise_main(&mut self, cancel: CancellationToken) {
         use super::{Action, Phase, State};
         use crate::launcher::supervisor::{Decision, RestartState};
         let mut restart_state = RestartState::new();
@@ -695,6 +714,14 @@ impl ManagedOwner {
                 .await;
             self.child = None;
         }
+        self.spawn_owned(spawn, false).await
+    }
+
+    async fn spawn_owned(
+        &mut self,
+        spawn: impl FnOnce(Process) -> Result<Child, String>,
+        rescue: bool,
+    ) -> Result<Option<String>, Refusal> {
         if self.env.is_none() {
             self.env = Some(
                 platform::owner_environment(self.bundled.parent().expect("bundled Core directory"))
@@ -752,7 +779,11 @@ impl ManagedOwner {
             .arg(&self.data)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        match self.guide_args() {
+        match if rescue {
+            Ok(Vec::new())
+        } else {
+            self.guide_args()
+        } {
             Ok(args) => {
                 command.args(args);
             }
@@ -1557,9 +1588,9 @@ mod tests {
         unrelated.kill().await.unwrap();
     }
 
-    struct Temp(PathBuf);
+    pub(super) struct Temp(pub(super) PathBuf);
     impl Temp {
-        fn new() -> Self {
+        pub(super) fn new() -> Self {
             let path =
                 std::env::temp_dir().join(format!("studio-desktop-{}", random_hex().unwrap()));
             fs::create_dir(&path).unwrap();
@@ -1926,10 +1957,12 @@ exit 92
         let auth = Auth::load_or_create(path).unwrap();
         let exit = CancellationToken::new();
         let mut launch = Launch {
+            rescue: None,
             listener: None,
             data_dir: data.clone(),
             auth: None,
             control: Control {
+                rescue: None,
                 exit_requested: exit.clone(),
                 diagnostic: receiver,
                 requests: send,

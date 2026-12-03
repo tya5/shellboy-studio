@@ -37,12 +37,13 @@ pub struct ServerConfig {
 pub struct Shared<O> {
     pub owner: Arc<O>,
     pub hub: Arc<Hub>,
-    pub auth: Auth,
+    pub auth: Arc<Auth>,
     pub config: ServerConfig,
     pub global: Arc<Semaphore>,
     pub apps: Arc<Apps<O>>,
     pub cancel: CancellationToken,
     pub launcher: Option<crate::launcher::Control>,
+    pub(crate) rescue_thread: Option<String>,
     pub release_notice: Option<tokio::sync::watch::Sender<crate::release_notice::State>>,
     login_startup_requests: Arc<Mutex<()>>,
 }
@@ -58,7 +59,7 @@ impl<O: Owner> Shared<O> {
     pub fn with_cancel(
         owner: Arc<O>,
         hub: Arc<Hub>,
-        auth: Auth,
+        auth: impl Into<Arc<Auth>>,
         config: ServerConfig,
         cancel: CancellationToken,
     ) -> Arc<Self> {
@@ -67,12 +68,13 @@ impl<O: Owner> Shared<O> {
         Arc::new(Self {
             owner,
             hub,
-            auth,
+            auth: auth.into(),
             config,
             global,
             apps,
             cancel,
             launcher: None,
+            rescue_thread: None,
             release_notice: None,
             login_startup_requests: Arc::new(Mutex::new(())),
         })
@@ -112,7 +114,8 @@ pub fn router<O: Owner>(state: AppState<O>) -> Router {
             "/login-startup",
             get(login_startup_get::<O>).post(login_startup_set::<O>),
         )
-        .route("/ws", get(ws_upgrade::<O>));
+        .route("/ws", get(ws_upgrade::<O>))
+        .route("/rescue-ws/{session}", get(rescue_ws::<O>));
     if state.config.debug {
         router = router.route("/debug", get(debug_page));
     }
@@ -475,6 +478,55 @@ async fn ws_upgrade<O: Owner>(
         .on_upgrade(move |socket: WebSocket| {
             ws::session(socket, state, guard, owner_state, has_origin)
         })
+}
+
+/// Reuse the normal bridge for the isolated profile. The URL selects only the
+/// current launcher session, never an arbitrary path or the main owner.
+async fn rescue_ws<O: Owner>(
+    State(main): State<AppState<O>>,
+    Path(session): Path<String>,
+    headers: HeaderMap,
+    upgrade: WebSocketUpgrade,
+) -> Response {
+    if main.auth.is_disabled() || !authorized(&main, &headers) {
+        return (StatusCode::UNAUTHORIZED, "no desktop session").into_response();
+    }
+    let scope = main
+        .launcher
+        .as_ref()
+        .and_then(|c| c.rescue.as_ref())
+        .and_then(|rescue| {
+            let state = rescue.state.borrow();
+            (state.session.as_ref() == Some(&session))
+                .then(|| state.scope.clone().zip(state.thread.clone()))
+                .flatten()
+        });
+    let Some((scope, thread)) = scope else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let mut state = Shared::with_cancel(
+        Arc::new(crate::owner::RescueOwner(scope.clone())),
+        scope.hub.clone(),
+        main.auth.clone(),
+        ServerConfig {
+            listen: main.config.listen,
+            debug: false,
+            extra_hosts: Vec::new(),
+            data_dir: scope.data.clone(),
+            config_dir: main.config.config_dir.clone(),
+        },
+        scope.cancel.clone(),
+    );
+    let bridge = Arc::get_mut(&mut state).expect("new rescue bridge");
+    bridge.rescue_thread = Some(thread);
+    bridge.global = main.global.clone();
+    let Some((guard, owner_state)) = state.hub.register() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    upgrade
+        .max_message_size(ws::MAX_CLIENT_FRAME)
+        .max_frame_size(ws::MAX_CLIENT_FRAME)
+        .on_upgrade(move |socket| ws::session(socket, state, guard, owner_state, false))
 }
 
 /// Run the bridge until `cancel` fires: the HTTP server and the one `events.wait` loop.
