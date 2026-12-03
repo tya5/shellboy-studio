@@ -5,14 +5,14 @@
 - **Why:** A notice gives screen-wide conditions one clear location without misattributing them to a row. The banner is part of the layout grid, so drawers and panels start below it instead of being covered.
 - **Source:** [VS Code Workspace Trust (Restricted Mode banner)](https://code.visualstudio.com/docs/editor/workspace-trust), [WAI-ARIA APG Alert](https://www.w3.org/WAI/ARIA/apg/patterns/alert/), [shadcn/ui Alert](https://ui.shadcn.com/docs/components/alert)
 
-A message that belongs to the screen, not to one row: connection trouble, a failed action. For a Thread in recovery wait, place the Notice above the composer with the saved reason and recovery actions (#252). Keep the status line informational. `bad` for failures, `wait` for things in progress, plain otherwise. Say what happened and what to do; put the action in it. An optional semantic `icon` leads the text at `size-icon-small`.
+A borderless, tinted line for a message that belongs to the screen, not to one row: connection trouble, a failed action. For a Thread in recovery wait, place the Notice above the composer with the saved reason and recovery actions (#252). Keep the status line informational. `bad` for failures, `wait` for things in progress, plain otherwise. Say what happened and what to do; put the action in it. Use ghost buttons or text links for ordinary follow-ups; keep the established treatment for explicit confirmation and forms. An optional semantic `icon` leads the text at `size-icon-small`.
 
 ## Banner
 
-`banner` renders the application banner: a full-bleed row with no corners, `wait-bg` ground (the `wait` tone unless another is given), a `line` below, `space-4` × `space-12` padding, `type-caption` in `font-sans` and `fg`, the icon in `wait`. Place it as the first child of `.app`, above `.shell`, so the layout reserves its height; never overlay it. It holds one sentence in the UI language and at most one text link to the setting or guide that explains it, and no bordered button. It is `role="status"` (a static condition). The bridge supplies the fact; the design draws it.
+`banner` renders the application banner: a full-bleed row with no corners, `wait-bg` ground (the `wait` tone unless another is given), `space-4` × `space-12` padding, `type-caption` in `font-sans` and `fg`, the icon in `wait`. Place it as the first child of `.app`, above `.shell`, so the layout reserves its height; never overlay it. It holds one sentence in the UI language and at most one text link to the setting or guide that explains it, and no bordered button. It is `role="status"` (a static condition). The bridge supplies the fact; the design draws it.
 
-## Advisory
+## Placement
 
-Use `advisory` for a quiet, nonblocking status such as an available update. Place it below the main column header, before page content. It uses the Notice inset, a subtle tint and no border; use text links and ghost actions. Do not use it for warnings, errors or required decisions.
+Place a nonblocking update status below the main column header, before page content. Use the same Notice inset and tint as other neutral statuses, with a text link and a ghost dismiss action.
 
 Styles: style.css in this directory

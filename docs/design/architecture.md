@@ -486,8 +486,8 @@ Each adds its operations to the allowlist and its own tests.
   redirects, or request another page. Bridge shutdown cancels the check. Studio
   settings persist the startup opt-out. The authenticated bridge publishes the
   preference independently of the lookup result. The browser keeps a write
-  pending until the bridge confirms the requested preference, the write fails,
-  or the connection closes; HTTP success alone does not settle it. The browser
+  pending until its own socket call gets a persistence result or the connection
+  closes. Only the coalescing watch updates the displayed preference. The browser
   remembers a dismissed version in its existing viewer preferences. The check
   never downloads release assets.
 - Until the first binary release: `cargo install --locked --git

@@ -97,10 +97,7 @@ async function main(): Promise<void> {
   addEventListener("hashchange", () => model.applyRoute(parseRoute(location.hash)));
   setInterval(() => model.tick(), TICK_MS);
 
-  const updates = createUpdatePreference(data.releaseNotice, async enabled => {
-    const response = await fetch("/release-notice", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled }) });
-    return response.ok;
-  });
+  const updates = createUpdatePreference(data);
   const context: DesignContext = {
     updates,
     model,

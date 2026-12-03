@@ -78,6 +78,7 @@ pub async fn session<O: Owner>(
     state: AppState<O>,
     guard: SessionGuard,
     owner_state: OwnerState,
+    has_origin: bool,
 ) {
     let hello = ServerFrame::Hello {
         bridge_version: env!("CARGO_PKG_VERSION"),
@@ -198,8 +199,35 @@ pub async fn session<O: Owner>(
                         continue;
                     }
                 };
+                let frame = match decode_frame(&text) {
+                    Ok(frame) => frame,
+                    Err(message) => {
+                        if !send(&mut socket, &error_frame("invalid_frame", &message)).await { break; }
+                        continue;
+                    }
+                };
+                if let ClientFrame::Call { id, command, args, .. } = &frame
+                    && command == "bridge.release_preference.set"
+                {
+                    let reply = if !has_origin {
+                        result_error(*id, BridgeError::new("not_allowed", "release preference requires a trusted origin"))
+                    } else if handles.contains_key(id) {
+                        result_error(*id, BridgeError::new("invalid_call", "call id already in flight"))
+                    } else {
+                        release_preference_result(*id, args.as_ref(), &state)
+                    };
+                    // Publish the latest watch value before settling this socket's own write.
+                    if let Some(rx) = &mut release
+                        && rx.has_changed().unwrap_or(false)
+                    {
+                        let state = rx.borrow_and_update().clone();
+                        if !send(&mut socket, &ServerFrame::ReleaseNotice { state }).await { break; }
+                    }
+                    if !send(&mut socket, &reply).await { break; }
+                    continue;
+                }
                 let reply = handle_frame(
-                    &text, &state, &guard, &in_flight, &outstanding,
+                    frame, &state, &guard, &in_flight, &outstanding,
                     &results_tx, &mut tasks, &mut handles,
                 );
                 if let Some(frame) = reply
@@ -285,9 +313,62 @@ fn result_error(id: u64, error: BridgeError) -> ServerFrame {
     }
 }
 
+fn decode_frame(text: &str) -> Result<ClientFrame, String> {
+    serde_json::from_str(text).map_err(|error| {
+        if error.line() == 0 {
+            "cannot decode frame".to_owned()
+        } else {
+            format!(
+                "cannot decode frame at line {}, column {}",
+                error.line(),
+                error.column()
+            )
+        }
+    })
+}
+
+fn release_preference_result<O: Owner>(
+    id: u64,
+    args: Option<&Value>,
+    state: &AppState<O>,
+) -> ServerFrame {
+    let Some(release) = state
+        .release_notice
+        .as_ref()
+        .filter(|_| !state.auth.is_disabled())
+    else {
+        return result_error(
+            id,
+            BridgeError::new("not_allowed", "release preference is not available"),
+        );
+    };
+    let Some(enabled) = args
+        .and_then(|args| args.get("enabled"))
+        .and_then(Value::as_bool)
+    else {
+        return result_error(
+            id,
+            BridgeError::new("invalid_call", "expected enabled boolean"),
+        );
+    };
+    match crate::release_notice::persist_preference(release, &state.config.config_dir, enabled) {
+        Ok(enabled) => ServerFrame::Result {
+            id,
+            response: Some(
+                json!({"protocol_version": 0, "operation_id": "gateway", "ok": true, "result": {"enabled": enabled}}),
+            ),
+            error: None,
+        },
+        Err(_) => result_error(
+            id,
+            BridgeError::new("io_failed", "cannot save the release preference"),
+        ),
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn handle_frame<O: Owner>(
-    text: &str,
+    frame: ClientFrame,
     state: &AppState<O>,
     guard: &SessionGuard,
     in_flight: &Arc<Semaphore>,
@@ -296,21 +377,6 @@ fn handle_frame<O: Owner>(
     tasks: &mut JoinSet<()>,
     handles: &mut HashMap<u64, AbortHandle>,
 ) -> Option<ServerFrame> {
-    let frame: ClientFrame = match serde_json::from_str(text) {
-        Ok(frame) => frame,
-        Err(e) => {
-            let message = if e.line() == 0 {
-                "cannot decode frame".to_owned()
-            } else {
-                format!(
-                    "cannot decode frame at line {}, column {}",
-                    e.line(),
-                    e.column()
-                )
-            };
-            return Some(error_frame("invalid_frame", &message));
-        }
-    };
     match frame {
         ClientFrame::Launcher {
             action,

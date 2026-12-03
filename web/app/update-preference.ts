@@ -1,19 +1,13 @@
-import { computed, effect, signal, type ReadonlySignal } from "@preact/signals-core";
-import type { ReleaseNoticeState } from "../data/src/protocol";
+import { computed, effect, signal } from "@preact/signals-core";
+import type { ShellboyData } from "../data/src";
 
-export function createUpdatePreference(
-  confirmed: ReadonlySignal<ReleaseNoticeState | null>,
-  persist: (enabled: boolean) => Promise<boolean>,
-) {
-  const pending = signal<{ enabled: boolean } | null>(null);
+export function createUpdatePreference({ releaseNotice, link }: Pick<ShellboyData, "releaseNotice" | "link">) {
+  const pending = signal<object | null>(null);
   const failed = signal(false);
   const dispose = effect(() => {
-    const snapshot = confirmed.value;
-    if (snapshot === null) {
+    if (link.connection.value !== "open") {
       pending.value = null;
       failed.value = false;
-    } else if (pending.peek()?.enabled === snapshot.enabled) {
-      pending.value = null;
     }
   });
   return {
@@ -21,19 +15,15 @@ export function createUpdatePreference(
     failed,
     dispose,
     async setEnabled(enabled: boolean) {
-      const snapshot = confirmed.peek();
-      if (pending.peek() || !snapshot || snapshot.enabled === enabled) return;
-      const request = { enabled };
+      if (pending.peek() || !releaseNotice.peek() || link.connection.peek() !== "open") return;
+      const request = {};
       pending.value = request;
       failed.value = false;
-      try {
-        // A positive HTTP response acknowledges the write; only the bridge event confirms the view.
-        if (await persist(enabled)) return;
-      } catch { /* The request failed without confirming a preference. */ }
-      if (pending.peek() === request) {
-        failed.value = true;
-        pending.value = null;
-      }
+      const reply = await link.call("bridge.release_preference.set", { enabled }, { mutation: true }).promise;
+      if (pending.peek() !== request) return;
+      const result = reply.ok && reply.response.ok ? reply.response.result : null;
+      failed.value = !result || typeof result !== "object" || !("enabled" in result) || typeof result.enabled !== "boolean";
+      pending.value = null;
     },
   };
 }

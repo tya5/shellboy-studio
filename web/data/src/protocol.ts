@@ -43,6 +43,10 @@ export type StartupStage = typeof STARTUP_STAGES[number];
 const launcherPhases = ["starting", "running", "stopping", "stopped", "exited", "failed", "external"] as const;
 const stopOutcomes = ["clean", "unconfirmed"] as const;
 const launcherFailures = ["owner_failure", "protocol_mismatch", "exited_before_ready", "configuration"] as const;
+export function decodeReleaseTag(value: unknown): string | undefined {
+  return typeof value === "string" && /^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(value) ? value : undefined;
+}
+
 export interface ReleaseNoticeState { enabled: boolean; version: string | null }
 
 export interface LauncherState {
@@ -167,9 +171,10 @@ export function parseServerFrame(text: string): ParsedFrame {
       return { ok: true, frame: { t: "resync" } };
     case "release_notice": {
       const state = v.state;
-      if (!isObject(state) || typeof state.enabled !== "boolean"
-        || (state.version !== null && (typeof state.version !== "string" || !/^v\d+\.\d+\.\d+$/.test(state.version)))) return bad("bad fields");
-      return { ok: true, frame: { t: "release_notice", state: { enabled: state.enabled, version: state.version } } };
+      if (!isObject(state) || typeof state.enabled !== "boolean") return bad("bad fields");
+      const version = state.version === null ? null : decodeReleaseTag(state.version);
+      if (version === undefined) return bad("bad fields");
+      return { ok: true, frame: { t: "release_notice", state: { enabled: state.enabled, version } } };
     }
     case "launcher_state": {
       const state = v.state;
