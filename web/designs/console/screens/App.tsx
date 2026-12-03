@@ -494,6 +494,11 @@ export function App({ context }: { context: DesignContext }) {
           <div class="alerts">
             {conn === "authNeeded" ? <AuthPrompt context={context} /> : null}
             <CoreBanner model={model} />
+            {desktop && mainReady && rescue?.survivor && <Notice>
+              {t("rescue.survivor")}{" "}
+              <Button variant="ghost" panelLink onClick={() => model.data.link.rescueAction({ t: "rescue_open" })}>{t("rescue.openSurvivor")}</Button>
+              <Button variant="ghost" panelLink onClick={() => model.data.link.rescueAction({ t: "rescue_stop" })}>{t("rescue.stopSurvivor")}</Button>
+            </Notice>}
             {conn === "ownerDown" && !model.data.coreManagement.value ? <Notice tone="wait">{t("banner.ownerDown")}</Notice> : null}
             {conn === "connected" && launcher?.setup_warning ? <SetupWarning t={t} warning={launcher.setup_warning} dataDir={model.data.dataDir.value} log={launcher.studio_log} /> : null}
             {desktopDiagnostic ? <Notice tone="wait">{desktopDiagnostic}</Notice> : null}

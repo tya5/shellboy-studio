@@ -308,9 +308,8 @@ fn handle_frame<O: Owner>(
         }
     };
     let selected_rescue = if let Some(scope) = &state.rescue_history {
-        let scope = scope.borrow();
-        let thread = scope.thread_id.as_deref();
-        let permitted = scope.phase == crate::launcher::rescue::Phase::Ready
+        let thread = scope.thread.as_str();
+        let permitted = !scope.cancel.is_cancelled()
             && match &frame {
                 ClientFrame::Call {
                     command,
@@ -319,19 +318,20 @@ fn handle_frame<O: Owner>(
                     ..
                 } => match command.as_str() {
                     "history.window" | "thread.get" => {
-                        thread.is_some()
-                            && args.as_ref().and_then(|a| a["thread_id"].as_str()) == thread
+                        args.as_ref().and_then(|a| a["thread_id"].as_str()) == Some(thread)
                     }
-                    "history.read" => thread.is_some(),
+                    "history.read" => args.as_ref().is_some_and(|a| {
+                        a["display"]["selection"]["thread_id"].as_str() == Some(thread)
+                            && a["node_id"].is_string()
+                            && a["node_ids"].is_null()
+                    }),
                     _ => false,
                 },
-                ClientFrame::Watch { thread_ids, .. } => {
-                    thread_ids.iter().all(|id| Some(id.as_str()) == thread)
-                }
+                ClientFrame::Watch { thread_ids, .. } => thread_ids.iter().all(|id| id == thread),
                 ClientFrame::Cancel { .. } => true,
                 _ => false,
             };
-        if !permitted || scope.instance_id.is_none() {
+        if !permitted {
             return match frame {
                 ClientFrame::Call { id, .. } => Some(result_error(
                     id,
@@ -340,12 +340,14 @@ fn handle_frame<O: Owner>(
                 _ => None,
             };
         }
-        scope.instance_id.clone()
+        Some(scope.welcome.instance_id.clone())
     } else {
         None
     };
     match frame {
-        frame @ (ClientFrame::RescueOpen | ClientFrame::RescueClose { .. }) => {
+        frame @ (ClientFrame::RescueOpen
+        | ClientFrame::RescueClose { .. }
+        | ClientFrame::RescueStop) => {
             use crate::launcher::{Phase, rescue::Request};
             let Some(control) = state
                 .launcher
@@ -363,12 +365,13 @@ fn handle_frame<O: Owner>(
             let request = match frame {
                 ClientFrame::RescueOpen => {
                     let lifecycle = control.state.borrow();
-                    if !matches!(state.hub.owner_state(), OwnerState::Unreachable)
-                        || !(matches!(lifecycle.phase, Phase::Starting | Phase::Failed)
-                            || matches!(
-                                lifecycle.failure,
-                                Some(crate::launcher::Failure::ExitedBeforeReady(_))
-                            ))
+                    if !rescue.state.borrow().survivor
+                        && (!matches!(state.hub.owner_state(), OwnerState::Unreachable)
+                            || !(matches!(lifecycle.phase, Phase::Starting | Phase::Failed)
+                                || matches!(
+                                    lifecycle.failure,
+                                    Some(crate::launcher::Failure::ExitedBeforeReady(_))
+                                )))
                     {
                         return Some(error_frame(
                             "not_allowed",
@@ -387,6 +390,7 @@ fn handle_frame<O: Owner>(
                     );
                     Request::Open { facts }
                 }
+                ClientFrame::RescueStop => Request::StopSurvivor,
                 ClientFrame::RescueClose { generation } => Request::Close { generation },
                 _ => unreachable!(),
             };

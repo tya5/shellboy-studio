@@ -45,6 +45,7 @@ impl Default for PollConfig {
 
 pub enum ObserverMode {
     NoGuide,
+    Rescue(Arc<crate::launcher::rescue::Scope>),
     Personal {
         config_dir: PathBuf,
         data_dir: PathBuf,
@@ -59,7 +60,7 @@ pub enum ObserverMode {
 impl ObserverMode {
     fn data_dir(&self) -> Option<&Path> {
         match self {
-            Self::NoGuide => None,
+            Self::NoGuide | Self::Rescue(_) => None,
             Self::Personal { data_dir, .. } | Self::Desktop { data_dir, .. } => Some(data_dir),
         }
     }
@@ -72,6 +73,21 @@ pub async fn run<O: Owner>(
     cancel: CancellationToken,
 ) {
     run_with_guide(owner, hub, config, cancel, ObserverMode::NoGuide).await;
+}
+
+pub(crate) async fn run_rescue<O: Owner>(
+    owner: Arc<O>,
+    scope: Arc<crate::launcher::rescue::Scope>,
+    config: PollConfig,
+) {
+    run_with_guide(
+        owner,
+        scope.hub.clone(),
+        config,
+        scope.cancel.clone(),
+        ObserverMode::Rescue(scope),
+    )
+    .await;
 }
 
 pub async fn run_with_guide<O: Owner>(
@@ -109,11 +125,28 @@ async fn observe<O, F, Read>(
     let mut last_instance: Option<String> = None;
     let mut backoff = config.backoff_min;
     loop {
-        let args = seam::events_args(cursor.clone(), if more { 0 } else { config.long_poll_ms });
+        let mut args =
+            seam::events_args(cursor.clone(), if more { 0 } else { config.long_poll_ms });
+        if let ObserverMode::Rescue(scope) = &mode {
+            args.thread_ids.push(scope.thread.clone());
+        }
+        let request = async {
+            if let ObserverMode::Rescue(scope) = &mode {
+                owner
+                    .call_selected(&scope.welcome.instance_id, Command::EventsWait(args), None)
+                    .await
+                    .map(|response| (scope.welcome.clone(), response))
+            } else {
+                owner
+                    .call_with_welcome(Command::EventsWait(args), None, None)
+                    .await
+                    .map(|(welcome, reply)| (Arc::new(welcome), reply))
+            }
+        };
         let outcome = tokio::select! {
             biased;
             _ = cancel.cancelled() => return,
-            outcome = owner.call_with_welcome(Command::EventsWait(args), None, None) => outcome,
+            outcome = request => outcome,
         };
         // "Local IPC work capacity is busy": nothing was applied. Routine for a looping client:
         // keep the cursor and the connection state, wait, and poll again (events-and-external-protocol 2.5).
@@ -146,6 +179,10 @@ async fn observe<O, F, Read>(
         let (welcome, result, text) = match decoded {
             Ok(ok) => ok,
             Err(reason) => {
+                if let ObserverMode::Rescue(scope) = &mode {
+                    scope.cancel.cancel();
+                    return;
+                }
                 if !announced_unreachable {
                     crate::diagnostics::line(&format!(
                         "shellboy-studio: owner unreachable: {reason}"
@@ -238,7 +275,7 @@ async fn observe<O, F, Read>(
         );
         if let ObserverMode::Desktop { publish, .. } = &mode {
             let identity = crate::desktop_guides::OwnerIdentity {
-                instance_id: welcome.instance_id,
+                instance_id: welcome.instance_id.clone(),
             };
             publish.send_if_modified(|current| {
                 if current.as_ref() == Some(&identity) {

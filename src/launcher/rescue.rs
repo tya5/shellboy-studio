@@ -9,7 +9,6 @@ pub struct Control {
     pub(crate) requests: mpsc::Sender<Request>,
     pub(crate) state: watch::Receiver<State>,
     pub(crate) data_dir: std::path::PathBuf,
-    pub(crate) history_hub: std::sync::Arc<crate::hub::Hub>,
 }
 
 #[cfg_attr(
@@ -32,6 +31,7 @@ pub(crate) enum Request {
         text: String,
         outcome: tokio::sync::oneshot::Sender<SendOutcome>,
     },
+    StopSurvivor,
     Close {
         generation: u64,
     },
@@ -61,8 +61,23 @@ pub enum Phase {
     Closed,
     Starting,
     Ready,
-    Stopping,
     Failed,
+}
+
+pub struct Scope {
+    pub(crate) welcome: std::sync::Arc<shellboy::ipc::Welcome>,
+    pub(crate) thread: String,
+    pub(crate) hub: std::sync::Arc<crate::hub::Hub>,
+    pub(crate) cancel: tokio_util::sync::CancellationToken,
+}
+
+impl std::fmt::Debug for Scope {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RescueScope")
+            .field("instance", &self.welcome.instance_id)
+            .field("thread", &self.thread)
+            .finish()
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -73,7 +88,8 @@ pub struct State {
     pub(crate) problem: Option<Problem>,
     pub(crate) thread_id: Option<String>,
     #[serde(skip)]
-    pub(crate) instance_id: Option<String>,
+    pub(crate) scope: Option<std::sync::Arc<Scope>>,
+    pub(crate) survivor: bool,
     pub(crate) profile: Option<String>,
 }
 
@@ -94,7 +110,6 @@ pub(crate) enum Problem {
     OwnerUnavailable,
     ReplyUnconfirmed,
     MessageNotApplied,
-    ShutdownUnconfirmed,
 }
 
 /// Stable, structured counterparts of the Starting plan and Copy details.

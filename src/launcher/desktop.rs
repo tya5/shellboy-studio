@@ -352,6 +352,7 @@ impl Launch {
     pub async fn supervise(&mut self, cancel: CancellationToken) {
         let rescue = self.rescue.take();
         let rescue_cancel = cancel.clone();
+        let main = self.state.subscribe();
         tokio::join!(
             async {
                 self.supervise_main(cancel.clone()).await;
@@ -359,7 +360,7 @@ impl Launch {
             },
             async {
                 if let Some(rescue) = rescue {
-                    rescue.run(rescue_cancel).await;
+                    rescue.run(rescue_cancel, main).await;
                 }
             }
         );

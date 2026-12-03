@@ -986,18 +986,22 @@ reads; the legacy bare-array response is not accepted.
 The authenticated desktop launcher owns at most one rescue child in its persistent
 `rescue` data directory under Studio's configuration directory. It uses the existing
 Core configuration and ordinary Thread tools; this is not a sandbox. Main-owner
-selection is unchanged. The launcher reaps its own child, using exact-instance
-shutdown once Ready, or ending the retained process before Ready. Reaching Ready
-on main does not close rescue. Returning to main leaves the rescue profile intact.
+selection is unchanged. Return sends exact-instance shutdown and shows the Console
+without waiting for exit. Before Ready the launcher ends only its retained child. On
+launch and when main reaches Ready, one status probe checks the fixed rescue profile;
+a surviving owner is surfaced with Open and Stop. Reaching Ready on main does not
+close the active rescue panel or delete its profile.
 
 The rescue command queue holds one pending request and the launcher owns one
 cancellable delivery and settlement observation. The launcher stores no transcript.
 The desktop-authenticated History socket uses the existing History reads and owner
-live facts with a separate hub pointing only at the rescue profile. The panel borrows
+live facts in one launcher-owned scope (instance, Thread, hub and cancellation).
+Scope retirement closes its sessions and observer together. Body reads carry the
+Core-validated Thread selection, not just an arbitrary node ID. The panel borrows
 the standard History reader and the browser's shared retained-data budget; Core owns
 the complete saved History. The original call ID correlates a send with launcher
 refusal, a Core receipt, or an unconfirmed outcome; only the receipt clears a draft.
 Unknown first-message delivery does not repeat startup context. Reopening probes the
 fixed profile for an exact compatible owner before starting a new child. Only a child
 spawned and retained in this Studio instance can be ended through its process handle.
-A lost shutdown witness is not a clean exit. The rescue child uses a separate capped log.
+The rescue child uses a separate capped log.

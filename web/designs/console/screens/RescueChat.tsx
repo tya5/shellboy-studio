@@ -32,7 +32,7 @@ export function RescueChat({ model, state, mainReady, t }: { model: AppModel; st
   };
   const close = () => action({ t: "rescue_close", generation: state.generation });
   return <>
-    <HelpChat title={t("rescue.title")} open={active} onToggle={mainReady || state.phase === "stopping" ? undefined : open => {
+    <HelpChat title={t("rescue.title")} open={active} onToggle={mainReady ? undefined : open => {
       if (open && !active) action({ t: "rescue_open" });
       if (!open && active) close();
     }}>
@@ -40,10 +40,10 @@ export function RescueChat({ model, state, mainReady, t }: { model: AppModel; st
       {mainReady && <p role="status">{t("rescue.ready")}</p>}
       {state.thread_id && <p>{t("rescue.savedAt")} <code>{state.profile}</code> · <code>{state.thread_id}</code></p>}
       {state.thread_id && state.phase === "ready" && <RescueHistory key={state.thread_id} main={model} thread={state.thread_id} t={t} />}
-      <div role="status">{state.phase === "starting" ? t("rescue.starting") : state.phase === "stopping" ? t("rescue.stopping") : state.waiting ? t("rescue.waiting") : null}</div>
+      <div role="status">{state.phase === "starting" ? t("rescue.starting") : state.waiting ? t("rescue.waiting") : null}</div>
       {state.problem && <Notice tone="bad">{t(`rescue.${state.problem}`)}</Notice>}
       {state.phase === "ready" && <HelpChatInput label={t("rescue.message")} send={t("rescue.send")} text={draft} disabled={state.waiting || submitting} onChange={setDraft} onSend={() => void submit()} />}
-      {mainReady && <div><Button onClick={close} disabled={state.phase === "stopping"}>{t("rescue.return")}</Button></div>}
+      {mainReady && <div><Button onClick={close}>{t("rescue.return")}</Button></div>}
     </HelpChat>
     {feedback && <Notice tone="bad">{feedback}</Notice>}
   </>;

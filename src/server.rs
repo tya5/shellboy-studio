@@ -44,7 +44,7 @@ pub struct Shared<O> {
     pub cancel: CancellationToken,
     pub launcher: Option<crate::launcher::Control>,
     login_startup_requests: Arc<Mutex<()>>,
-    pub(crate) rescue_history: Option<tokio::sync::watch::Receiver<crate::launcher::rescue::State>>,
+    pub(crate) rescue_history: Option<Arc<crate::launcher::rescue::Scope>>,
 }
 
 pub type AppState<O> = Arc<Shared<O>>;
@@ -475,12 +475,21 @@ async fn rescue_history_upgrade<O: Owner>(
     else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let Some((guard, owner_state)) = rescue.history_hub.register() else {
+    let Some(scope) = rescue
+        .state
+        .borrow()
+        .scope
+        .clone()
+        .filter(|s| !s.cancel.is_cancelled())
+    else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Some((guard, owner_state)) = scope.hub.register() else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
     let mut state = Shared::with_cancel(
         Arc::new(crate::owner::IpcOwner::new(rescue.data_dir.clone())),
-        rescue.history_hub.clone(),
+        scope.hub.clone(),
         Auth::disabled(),
         ServerConfig {
             listen: main.config.listen,
@@ -489,11 +498,11 @@ async fn rescue_history_upgrade<O: Owner>(
             data_dir: rescue.data_dir.clone(),
             config_dir: main.config.config_dir.clone(),
         },
-        main.cancel.child_token(),
+        scope.cancel.clone(),
     );
     let shared = Arc::get_mut(&mut state).expect("new rescue history state");
     shared.global.clone_from(&main.global);
-    shared.rescue_history = Some(rescue.state.clone());
+    shared.rescue_history = Some(scope);
     upgrade
         .max_message_size(ws::MAX_CLIENT_FRAME)
         .max_frame_size(ws::MAX_CLIENT_FRAME)
@@ -607,36 +616,18 @@ async fn run_rescue_history(
     poll: crate::events::PollConfig,
     cancel: CancellationToken,
 ) {
-    use crate::launcher::rescue::Phase;
     let owner = Arc::new(crate::owner::IpcOwner::new(rescue.data_dir));
     loop {
-        let ready = rescue.state.borrow_and_update().phase == Phase::Ready;
-        if !ready {
+        let scope = rescue.state.borrow_and_update().scope.clone();
+        if let Some(scope) = scope.filter(|s| !s.cancel.is_cancelled()) {
             tokio::select! {
                 _ = cancel.cancelled() => return,
-                result = rescue.state.changed() => if result.is_err() { return },
+                _ = crate::events::run_rescue(owner.clone(), scope, poll) => {},
             }
-            continue;
         }
-        let scoped = cancel.child_token();
-        let observer = crate::events::run(
-            owner.clone(),
-            rescue.history_hub.clone(),
-            poll,
-            scoped.clone(),
-        );
-        tokio::pin!(observer);
-        loop {
-            tokio::select! {
-                _ = &mut observer => return,
-                result = rescue.state.changed() => {
-                    if result.is_err() || rescue.state.borrow_and_update().phase != Phase::Ready {
-                        scoped.cancel();
-                        observer.await;
-                        break;
-                    }
-                }
-            }
+        tokio::select! {
+            _ = cancel.cancelled() => return,
+            result = rescue.state.changed() => if result.is_err() { return },
         }
     }
 }

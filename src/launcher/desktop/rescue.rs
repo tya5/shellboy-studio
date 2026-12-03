@@ -1,5 +1,5 @@
-use super::{ManagedOwner, OWNER_START_TIMEOUT, platform, stop_owned_child};
-use crate::launcher::rescue::{Control, Phase, Problem, Request, SendOutcome, State};
+use super::{ManagedOwner, OWNER_START_TIMEOUT, platform};
+use crate::launcher::rescue::{Control, Phase, Problem, Request, Scope, SendOutcome, State};
 use serde_json::{Value, json};
 use shellboy::{
     ipc,
@@ -21,28 +21,7 @@ pub(super) struct Rescue {
     main_data: PathBuf,
     requests: mpsc::Receiver<Request>,
     state: watch::Sender<State>,
-    exit: ExitEvidence,
-}
-
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-enum ExitEvidence {
-    #[default]
-    NoChild,
-    Retained,
-    Adopted,
-    AdoptedStopAdmitted,
-    Confirmed,
-    EndpointDeparted,
-    Unconfirmed,
-}
-
-impl ExitEvidence {
-    fn allows_close(self) -> bool {
-        matches!(
-            self,
-            Self::NoChild | Self::Confirmed | Self::EndpointDeparted
-        )
-    }
+    welcome: Option<Arc<ipc::Welcome>>,
 }
 
 impl Rescue {
@@ -74,37 +53,62 @@ impl Rescue {
                 main_data: main.data.clone(),
                 requests,
                 state,
-                exit: ExitEvidence::NoChild,
+                welcome: None,
             },
             Control {
                 requests: send,
                 state: receive,
                 data_dir: data,
-                history_hub: crate::hub::Hub::new(),
             },
         )
     }
 
-    pub(super) async fn run(mut self, cancel: CancellationToken) {
+    pub(super) async fn run(
+        mut self,
+        cancel: CancellationToken,
+        mut main: watch::Receiver<super::super::State>,
+    ) {
         let mut generation = 0;
         let mut facts = String::new();
         let mut session = ChatSession::default();
         let mut pending = JoinSet::new();
+        let ready_main = |phase| {
+            matches!(
+                phase,
+                super::super::Phase::Running | super::super::Phase::External
+            )
+        };
+        let mut main_ready = ready_main(main.borrow_and_update().phase);
+        self.probe_survivor().await;
         loop {
             let phase = self.state.borrow().phase;
+            let scope = self.state.borrow().scope.clone();
             tokio::select! {
                 biased;
                 _ = cancel.cancelled() => break,
-                ready = self.owner.ready.changed(), if phase == Phase::Starting && self.owner.child.is_some() => {
-                    if let Ok(()) = ready {
-                        self.owner.instance_id = self.owner.ready.borrow_and_update().clone();
-                        if self.owner.instance_id.is_some() {
-                            self.state.send_modify(|s| { s.phase = Phase::Ready; s.instance_id.clone_from(&self.owner.instance_id); });
+                Ok(()) = main.changed() => {
+                    let ready = ready_main(main.borrow_and_update().phase);
+                    if ready && !main_ready {
+                        let status = self.profile_status().await;
+                        if phase == Phase::Closed {
+                            self.publish_survivor(status.ok().flatten());
+                        } else if phase == Phase::Ready && let Ok(welcome) = status
+                            && welcome.as_ref().map(|w| &w.instance_id) != self.welcome.as_ref().map(|w| &w.instance_id) {
+                            pending.shutdown().await;
+                            self.failed(Problem::OwnerUnavailable);
                         }
-                    } else {
-                        // Losing the report does not make an endpoint safe to adopt.
-                        self.stop().await;
-                        self.failed(Problem::OwnerUnavailable);
+                    }
+                    main_ready = ready;
+                },
+                _ = async { scope.as_ref().unwrap().cancel.cancelled().await }, if scope.is_some() => {
+                    pending.shutdown().await;
+                    self.failed(Problem::OwnerUnavailable);
+                },
+                ready = self.owner.ready.changed(), if phase == Phase::Starting && self.owner.child.is_some() => {
+                    let expected = ready.ok().and_then(|()| self.owner.ready.borrow_and_update().clone());
+                    match discover(&self.owner.data).await {
+                        Ok(Some(welcome)) if Some(&welcome.instance_id) == expected.as_ref() => self.ready(welcome),
+                        _ => { self.close().await; self.failed(Problem::OwnerUnavailable); }
                     }
                 },
                 request = self.requests.recv() => match request {
@@ -112,21 +116,17 @@ impl Rescue {
                         generation += 1;
                         facts = context;
                         session = ChatSession::default();
+                        self.welcome = None;
                         self.state.send_replace(State { generation, phase: Phase::Starting, profile: Some(self.owner.data.display().to_string()), ..State::default() });
                         let start = async {
-                            profile_directory(&self.owner.data, &self.main_data, &self.owner.config).await?;
+                            check_profile(&self.owner.data, &self.main_data, &self.owner.config, true).await?;
                             match discover(&self.owner.data).await? {
-                                Some(instance) => {
-                                    self.owner.instance_id = Some(instance);
-                                    self.exit = ExitEvidence::Adopted;
-                                    self.state.send_modify(|s| { s.phase = Phase::Ready; s.instance_id.clone_from(&self.owner.instance_id); });
-                                }
+                                Some(welcome) => self.ready(welcome),
                                 None => { self.owner.start().await.map_err(|e| e.reason)?; }
                             }
                             Ok::<_, String>(())
                         };
                         let result = start.await;
-                        if self.owner.child.is_some() { self.exit = ExitEvidence::Retained; }
                         if let Err(error) = result {
                             crate::diagnostics::line(&format!("Rescue owner start refused: {error}"));
                             self.failed(Problem::OwnerUnavailable);
@@ -134,14 +134,16 @@ impl Rescue {
                     },
                     Some(Request::Close { generation: requested }) if requested == generation && phase != Phase::Closed => {
                         pending.shutdown().await;
-                        if self.stop().await {
-                            self.state.send_replace(State { generation, ..State::default() });
-                        } else {
-                            self.failed(Problem::ShutdownUnconfirmed);
-                        }
+                        self.close().await;
+                        if self.owner.child.is_none() { self.state.send_replace(State { generation, ..State::default() }); }
+                        else { self.failed(Problem::OwnerUnavailable); }
+                    },
+                    Some(Request::StopSurvivor) if phase == Phase::Closed && self.state.borrow().survivor => {
+                        self.close().await;
+                        self.state.send_modify(|s| s.survivor = false);
                     },
                     Some(Request::Send { generation: requested, text, outcome }) if requested == generation && phase == Phase::Ready && pending.is_empty() => {
-                        let target = self.owner.instance_id.clone().expect("ready rescue instance");
+                        let target = self.welcome.clone().expect("ready rescue instance");
                         let data = self.owner.data.clone();
                         let state = self.state.clone();
                         let existing = session.clone();
@@ -171,7 +173,8 @@ impl Rescue {
                     pending.shutdown().await;
                     if status.is_ok() {
                         self.owner.child = None;
-                        self.exit = ExitEvidence::Confirmed;
+                        self.welcome = None;
+                        self.owner.ready = watch::channel(None).1;
                         self.join_output().await;
                     }
                     self.failed(Problem::OwnerUnavailable);
@@ -179,12 +182,44 @@ impl Rescue {
             }
         }
         pending.shutdown().await;
-        if !self.stop().await {
-            crate::diagnostics::line("Rescue owner shutdown could not be confirmed.");
+        self.retire_scope();
+        if self.welcome.is_none() {
+            self.close().await;
         }
     }
 
+    async fn probe_survivor(&mut self) {
+        let status = self.profile_status().await;
+        self.publish_survivor(status.ok().flatten());
+    }
+
+    async fn profile_status(&self) -> Result<Option<ipc::Welcome>, String> {
+        check_profile(&self.owner.data, &self.main_data, &self.owner.config, false).await?;
+        discover(&self.owner.data).await
+    }
+
+    fn publish_survivor(&mut self, welcome: Option<ipc::Welcome>) {
+        self.welcome = welcome.map(Arc::new);
+        self.state
+            .send_modify(|s| s.survivor = self.welcome.is_some());
+    }
+
+    fn ready(&mut self, welcome: ipc::Welcome) {
+        self.welcome = Some(Arc::new(welcome));
+        self.state.send_modify(|s| s.phase = Phase::Ready);
+    }
+
+    fn retire_scope(&self) {
+        self.state.send_modify(|s| {
+            if let Some(scope) = s.scope.take() {
+                scope.cancel.cancel();
+            }
+            s.thread_id = None;
+        });
+    }
+
     fn failed(&self, problem: Problem) {
+        self.retire_scope();
         self.state.send_modify(|s| {
             s.phase = Phase::Failed;
             s.waiting = false;
@@ -198,67 +233,33 @@ impl Rescue {
         }
     }
 
-    async fn stop(&mut self) -> bool {
-        let Some(mut child) = self.owner.child.take() else {
-            if matches!(
-                self.exit,
-                ExitEvidence::Adopted | ExitEvidence::AdoptedStopAdmitted
-            ) {
-                let Some(instance) = self.owner.instance_id.as_deref() else {
-                    return false;
-                };
-                self.state.send_modify(|s| {
-                    s.phase = Phase::Stopping;
-                    s.waiting = false;
-                });
-                if self.exit == ExitEvidence::Adopted {
-                    if !shutdown_selected(&self.owner.data, instance).await {
-                        self.exit = ExitEvidence::Unconfirmed;
-                        return false;
-                    }
-                    self.exit = ExitEvidence::AdoptedStopAdmitted;
-                }
-                // There is no reap witness for an adopted process. Record only
-                // the exact endpoint's departure, not a clean process exit.
-                if matches!(discover(&self.owner.data).await, Ok(None)) {
-                    self.owner.instance_id = None;
-                    self.exit = ExitEvidence::EndpointDeparted;
-                    return true;
-                }
-                return false;
-            }
-            return self.exit.allows_close();
-        };
-        self.state.send_modify(|s| {
-            s.phase = Phase::Stopping;
-            s.waiting = false;
-        });
-        let ready = self.owner.ready.borrow().clone();
-        let clean = if let Some(instance) = ready {
-            let shutdown = shutdown_selected(&self.owner.data, &instance);
-            let reaped = stop_owned_child(child, shutdown, self.owner.stop_budget).await;
-            self.join_output().await;
-            reaped && self.owner.stopped.borrow().as_deref() == Some(instance.as_str())
-        } else {
-            // Before Ready there is no shutdown IPC. Kill and reap only the Child we hold.
-            if child.kill().await.is_err() {
+    async fn close(&mut self) {
+        self.retire_scope();
+        let instance = self
+            .welcome
+            .take()
+            .map(|w| w.instance_id.clone())
+            .or_else(|| self.owner.ready.borrow().clone());
+        if let Some(instance) = instance {
+            let data = self.owner.data.clone();
+            tokio::spawn(async move {
+                shutdown_selected(&data, &instance).await;
+            });
+            self.owner.child.take();
+            self.owner.output.take();
+            self.owner.ready = watch::channel(None).1;
+        } else if let Some(mut child) = self.owner.child.take() {
+            // Before Ready, only the retained child can be ended.
+            if child.kill().await.is_ok() {
+                self.join_output().await;
+            } else {
                 self.owner.child = Some(child);
-                return false;
             }
-            self.join_output().await;
-            true
-        };
-        self.owner.instance_id = None;
-        self.exit = if clean {
-            ExitEvidence::Confirmed
-        } else {
-            ExitEvidence::Unconfirmed
-        };
-        clean
+        }
     }
 }
 
-async fn discover(data: &Path) -> Result<Option<String>, String> {
+async fn discover(data: &Path) -> Result<Option<ipc::Welcome>, String> {
     let response = ipc::call_with_welcome(
         data,
         Command::Status(StatusArgs {
@@ -270,26 +271,30 @@ async fn discover(data: &Path) -> Result<Option<String>, String> {
     )
     .await;
     match response {
-        Ok((welcome, reply)) if reply.ok => Ok(Some(welcome.instance_id)),
+        Ok((welcome, reply)) if reply.ok => Ok(Some(welcome)),
         Ok(_) => Err("The rescue owner's status was refused".into()),
         Err(error) if error.code == ErrorCode::AppNotRunning => Ok(None),
         Err(error) => Err(error.to_string()),
     }
 }
 
-async fn shutdown_selected(data: &Path, instance: &str) -> bool {
+async fn shutdown_selected(data: &Path, instance: &str) {
     let shutdown = Command::OwnerShutdown(OwnerShutdownArgs {
         instance_id: instance.to_owned(),
     });
-    timeout(
+    let _ = timeout(
         OWNER_START_TIMEOUT,
         ipc::call_selected(data, instance, shutdown, None, None),
     )
-    .await
-    .is_ok_and(|result| result.is_ok_and(|reply| reply.ok))
+    .await;
 }
 
-async fn profile_directory(path: &Path, main: &Path, config: &Path) -> Result<(), String> {
+async fn check_profile(
+    path: &Path,
+    main: &Path,
+    config: &Path,
+    create: bool,
+) -> Result<(), String> {
     let (path, main, config) = (path.to_owned(), main.to_owned(), config.to_owned());
     tokio::task::spawn_blocking(move || {
         // Main can be missing when startup failed. Resolve existing ancestors in
@@ -321,10 +326,12 @@ async fn profile_directory(path: &Path, main: &Path, config: &Path) -> Result<()
             Ok(())
         };
         check()?;
-        match std::fs::create_dir(&path) {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(error),
+        if create {
+            match std::fs::create_dir(&path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error),
+            }
         }
         platform::check_directory(&path)?;
         let metadata = std::fs::symlink_metadata(&path)?;
@@ -409,13 +416,14 @@ impl ContextDelivery {
 
 async fn chat(
     data: &Path,
-    instance: &str,
+    welcome: &Arc<ipc::Welcome>,
     mut session: ChatSession,
     facts: String,
     text: String,
     state: watch::Sender<State>,
     outcome: tokio::sync::oneshot::Sender<SendOutcome>,
 ) -> (ChatSession, Result<(), Problem>) {
+    let instance = welcome.instance_id.as_str();
     if session.thread.is_none() {
         session.thread = call(data, instance, "thread.create", json!({"cwd": data}))
             .await
@@ -425,7 +433,16 @@ async fn chat(
             let _ = outcome.send(SendOutcome::Refused);
             return (session, Err(Problem::ReplyUnconfirmed));
         }
-        state.send_modify(|s| s.thread_id.clone_from(&session.thread));
+        let thread = session.thread.clone().expect("created rescue Thread");
+        state.send_modify(|s| {
+            s.thread_id = Some(thread.clone());
+            s.scope = Some(Arc::new(Scope {
+                welcome: welcome.clone(),
+                thread,
+                hub: crate::hub::Hub::new(),
+                cancel: CancellationToken::new(),
+            }));
+        });
     }
     let thread = session.thread.clone().expect("created thread");
     let body = session.startup_context.body(&facts, &text);
@@ -575,14 +592,6 @@ mod tests {
     }
 
     #[test]
-    fn absent_handle_does_not_confirm_an_unconfirmed_exit() {
-        assert!(ExitEvidence::NoChild.allows_close());
-        assert!(ExitEvidence::Confirmed.allows_close());
-        assert!(!ExitEvidence::Retained.allows_close());
-        assert!(!ExitEvidence::Unconfirmed.allows_close());
-    }
-
-    #[test]
     fn completed_turn_answers_only_its_applied_message() {
         let completed = json!({"state":"completed","turn_id":"turn","thread_id":"thread","end_message_node_id":"answer"});
         let mut message = json!({"message_id":"sent","thread_id":"thread","turn_id":"turn","delivery_status":"applied"});
@@ -604,15 +613,15 @@ mod tests {
         let main = fixture.0.join("main");
         let config = fixture.0.join("config.toml");
         assert!(
-            profile_directory(&rescue, &rescue.join("nested"), &config)
+            check_profile(&rescue, &rescue.join("nested"), &config, true)
                 .await
                 .is_err()
         );
         assert!(!rescue.exists());
-        profile_directory(&rescue, &main, &config).await.unwrap();
+        check_profile(&rescue, &main, &config, true).await.unwrap();
         let saved = rescue.join("fixture-content");
         std::fs::write(&saved, b"retained").unwrap();
-        profile_directory(&rescue, &main, &config).await.unwrap();
+        check_profile(&rescue, &main, &config, true).await.unwrap();
         assert_eq!(std::fs::read(saved).unwrap(), b"retained");
         assert!(!main.exists());
         assert!(!config.exists());

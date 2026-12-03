@@ -1,3 +1,5 @@
+import { computed } from "@preact/signals-core";
+import { materializeHistoryPresentation } from "./conversation";
 import { defaultBridgeUrl, ShellboyData, WebSocketTransport } from "../../data/src";
 import { AppModel } from "./model";
 
@@ -11,5 +13,10 @@ export function openRescueHistory(main: AppModel, thread: string) {
   const model = new AppModel({ data });
   model.applyRoute({ view: "conversation", threadId: thread });
   model.startConversationReader();
-  return { rows: model.conversation, start: () => data.start(), close: () => { model.dispose(); data.stop(); } };
+  const rows = computed(() => {
+    const reader = model.longReader.value;
+    const snapshot = reader?.acceptedView.current;
+    return snapshot ? materializeHistoryPresentation(snapshot.rows, undefined, snapshot.revision ?? 0).rows : [];
+  });
+  return { rows, start: () => data.start(), close: () => { model.dispose(); data.stop(); } };
 }

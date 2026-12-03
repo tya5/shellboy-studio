@@ -24,6 +24,7 @@ pub enum ClientFrame {
         list: bool,
     },
     RescueOpen,
+    RescueStop,
     RescueClose {
         generation: u64,
     },

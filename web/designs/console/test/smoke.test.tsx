@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { WindowOwner } from "../../../ui-core/test/window-owner";
 import { fixtureCompaction, fixtureDb, fixtureModel, fixturePendingAdapter, usageItem, usagePage } from "../../../ui-core/test/fixture";
 import { ShellboyData, type ServerFrame } from "../../../data/src";
-import { connected, details, FakeTransport, settle, summary } from "../../../data/test/harness";
+import { connected, connectedWithHistory, details, FakeTransport, settle, summary, type CallFrame } from "../../../data/test/harness";
 import { AppModel, noPending, parseRoute, translator, type AnalyticsSection, type DesignContext, type Prefs } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
 import { App } from "../screens/App";
@@ -2834,10 +2834,10 @@ it("renders Core startup activity and qualified estimates independently of the l
   } finally { clock.mockRestore(); model.dispose(); data.stop(); }
 });
 
-it("keeps startup help open when Core becomes ready and returns only on launcher confirmation", async () => {
+it("keeps startup help open when Core becomes ready and returns on launcher close without exit evidence", async () => {
   const { model, data, t, db } = await fixtureModel({ route: "inbox" });
   const desktop = { t: "hello", bridge_version: "0.9.0", desktop: true, core_management: true } as const;
-  const closed = { generation: 0, phase: "closed", waiting: false, problem: null, profile: null, thread_id: null } as const;
+  const closed = { generation: 0, phase: "closed", waiting: false, survivor: false, problem: null, profile: null, thread_id: null } as const;
   const ready = { ...closed, generation: 7, phase: "ready" } as const;
   try {
     t.push({ ...desktop, owner: { state: "unreachable" } });
@@ -2885,5 +2885,61 @@ it("keeps startup help open when Core becomes ready and returns only on launcher
     act(() => t.push({ t: "rescue_state", state: { ...closed, generation: 7 } }));
     expect(el.querySelector(".help-chat")).toBeNull();
     expect(el.querySelector(".shell")).not.toBeNull();
+  } finally { model.dispose(); data.stop(); }
+});
+
+
+it("shows the surviving rescue owner and renders its admitted History until retirement", async () => {
+  const { model, data, t } = await fixtureModel({ route: "inbox" });
+  const owner = new WindowOwner(2);
+  owner.decorate = (i, row) => ({ ...row,
+    items: [{ kind: "text", item_identity: `body-${i}`, text: `text ${i}`, text_complete: true }],
+  });
+  const thread = "rescue-thread";
+  const calls: CallFrame[] = [];
+  const paths: string[] = [];
+  const close = vi.fn();
+  const hello = { t: "hello", bridge_version: "0.9.0", desktop: true, core_management: true } as const;
+  class RescueSocket {
+    readyState = 1;
+    onopen?: () => void;
+    onmessage?: (event: { data: string }) => void;
+    constructor(url: string) {
+      paths.push(new URL(url).pathname);
+      queueMicrotask(() => { this.onopen?.(); this.push({ ...hello, owner: connectedWithHistory }); });
+    }
+    push(frame: ServerFrame) { this.onmessage?.({ data: JSON.stringify(frame) }); }
+    send(raw: string) {
+      const frame = JSON.parse(raw) as CallFrame;
+      if (frame.t !== "call") return;
+      calls.push(frame);
+      const result = frame.command === "history.window" ? { ok: true, result: { ...(owner.answer(frame) as { result: object }).result, observation: { ended_turn_ids: [] } } }
+        : { ok: true, result: frame.command === "thread.get" ? details(thread, { path_count: 2 }) : {} };
+      queueMicrotask(() => this.push({ t: "result", id: frame.id, response: { protocol_version: 5, operation_id: "fixture", ...result } }));
+    }
+    close() { close(); }
+  }
+  vi.stubGlobal("WebSocket", RescueSocket);
+  const closed = { generation: 0, phase: "closed", waiting: false, survivor: true, problem: null, profile: null, thread_id: null } as const;
+  try {
+    t.push({ ...hello, owner: connected });
+    t.push({ t: "launcher_state", state: { phase: "running", instance_id: "main", ready_at_ms: 1, automatic_restart_available: false, restarted_after: null, failure: null } });
+    const el = draw(model);
+    expect(el.textContent).not.toContain(model.t.value("rescue.survivor"));
+    act(() => t.push({ t: "rescue_state", state: closed }));
+    expect(el.textContent).toContain(model.t.value("rescue.survivor"));
+    const action = (key: "rescue.openSurvivor" | "rescue.stopSurvivor") => [...el.querySelectorAll("button")]
+      .find(button => button.textContent === model.t.value(key))!;
+    act(() => action("rescue.stopSurvivor").click());
+    expect(t.sent.at(-1)).toEqual({ t: "rescue_stop" });
+    act(() => action("rescue.openSurvivor").click());
+    expect(t.sent.at(-1)).toEqual({ t: "rescue_open" });
+    await act(async () => t.push({ t: "rescue_state", state: { ...closed, generation: 1, phase: "ready", survivor: false, profile: "/fixture/rescue", thread_id: thread } }));
+    expect(paths).toEqual(["/rescue-history"]);
+    await vi.waitFor(() => expect(calls.find(call => call.command === "history.window")?.args).toMatchObject({ thread_id: thread }));
+    await vi.waitFor(() => expect(el.querySelector(".help-chat")?.textContent).toContain("text 1"));
+    act(() => t.push({ t: "rescue_state", state: { ...closed, generation: 1, survivor: false, phase: "failed", problem: "owner_unavailable" } }));
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(el.querySelector(".help-chat")?.textContent).not.toContain("text 1");
   } finally { model.dispose(); data.stop(); }
 });
