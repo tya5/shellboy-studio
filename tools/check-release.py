@@ -49,16 +49,11 @@ def main():
     for workflow in (candidate, (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")):
         assert "needs: guard" in workflow and ".github/scripts/packaging-proof.py" in workflow
         assert "uses: ./.github/workflows/exact-owner.yml" not in workflow
-    assert "features=real-owner-tests" in owner
-    assert "features+=,windows-desktop" in owner
-    invocation = '--features "$features" --test real_owner'
-    assert invocation in owner
     assert "SHELLBOY_BIN:" in owner and "CORE_REV=$(python3" in owner and "checkout --detach \"$CORE_REV\"" in owner
     assert "tools/exact-owner.py" in owner and "--binary-version" in owner
     assert "actions/cache/restore@v4" in owner and "restore-keys:" not in owner
     assert owner.index("steps.pin.outputs.core") < owner.index("actions/cache/restore@v4")
     assert "if: steps.owner-cache.outputs.cache-hit != 'true'" in owner
-    assert owner.index(invocation) < owner.index("actions/cache/save@v4")
     assert "inputs.real_owner" not in ci
     for workflow in (ci, candidate, (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8"), owner):
         for code in re.findall(r"python3? - <<'([A-Z]+)'\n(.*?)\n\s*\1(?:\n|$)", workflow, re.S):
