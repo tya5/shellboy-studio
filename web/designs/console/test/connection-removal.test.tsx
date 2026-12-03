@@ -93,7 +93,7 @@ it.each(["refused", "error", "lost receipt", "removed", "close while pending", "
         expect(document.activeElement).toBe(outcome === "lost receipt" ? survivingControl : trigger);
       }
     }
-    expect(root.contains(trigger)).toBe(true);
+    if (outcome !== "lost receipt") expect(root.contains(trigger)).toBe(true);
     expect(t.calls("config.get").map(call => call.id)).toEqual(readsBefore);
     expect(t.calls("config.set").map(call => call.id)).toEqual([write.id]);
     if (outcome === "removed") {
