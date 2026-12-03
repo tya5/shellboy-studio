@@ -129,7 +129,13 @@ pub fn access(command: &Command) -> Access {
         | Command::DocsSourceList(..)
         | Command::DocsSourceAdd(..)
         | Command::DocsSourceRemove(..)
-        | Command::StorageCollect(..) => Access::Denied,
+        | Command::StorageCollect(..)
+        | Command::ConfigAdopt(..)
+        | Command::LayerAdd(..)
+        | Command::LayerGet(..)
+        | Command::LayerList(..)
+        | Command::LayerRemove(..)
+        | Command::LayerUpdate(..) => Access::Denied,
         #[cfg(feature = "next-shellboy")]
         Command::DraftImage(..)
         | Command::DraftSave(..)
