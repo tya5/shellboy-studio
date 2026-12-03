@@ -39,12 +39,12 @@ def web_sections(inventory, web, reviewed, accepted):
     return [(f'npm: {license}', tuple(sorted(names)), text) for (license, text), names in grouped.items()]
 
 
-def render(rust_report, web_inventory, output):
-    sources = json.loads((SOURCES / 'sources.json').read_bytes())
-    reviewed_web = json.loads((SOURCES / 'web.json').read_bytes())
+def render(rust_report, locked_rust, web_inventory, output, sources_dir=SOURCES, web_root=ROOT / 'web'):
+    sources = json.loads((sources_dir / 'sources.json').read_bytes())
+    reviewed_web = json.loads((sources_dir / 'web.json').read_bytes())
     accepted = tomllib.loads((ROOT / 'about.toml').read_text())['accepted']
-    sections = collect(json.loads(rust_report.read_bytes()), sources)
-    sections.extend(web_sections(json.loads(web_inventory.read_bytes()), ROOT / 'web', reviewed_web, accepted))
+    sections = collect(json.loads(rust_report.read_bytes()), sources, json.loads(locked_rust.read_bytes()))
+    sections.extend(web_sections(json.loads(web_inventory.read_bytes()), web_root, reviewed_web, accepted))
     html = ['<!doctype html>', '<html lang="en">', '<meta charset="utf-8">',
             '<title>Shellboy Studio third-party notices</title>', '<h1>Shellboy Studio third-party notices</h1>',
             f'<p>Bundled binaries: <a href="{notice_payload.CORE}">Core notices</a> and '

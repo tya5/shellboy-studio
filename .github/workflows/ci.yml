@@ -108,7 +108,9 @@ jobs:
           cache-on-failure: true
       - name: Verify locked third-party coverage for the release variants
         if: ${{ !cancelled() && runner.os == 'Linux' }}
-        run: sh tools/generate-third-party-notices.sh "$RUNNER_TEMP/THIRD-PARTY-NOTICES.html"
+        run: |
+          node --test web/test-notice-inventory.mjs
+          sh tools/generate-third-party-notices.sh "$RUNNER_TEMP/THIRD-PARTY-NOTICES.html"
       - name: Rust format
         if: ${{ !cancelled() }}
         run: cargo +1.99.1 fmt --check

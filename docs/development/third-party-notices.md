@@ -6,6 +6,9 @@ source checksum, and per-package provenance patch. Release recipes in
 `.github/studio-release-targets.json` supply the target and feature union;
 `about.toml` selects admissible SPDX requirements from the locked graph,
 including build and transitive dependencies but excluding dev-only crates.
+Independently, locked Cargo tree resolution for each release recipe must be
+covered by the scan, and every selected full SPDX requirement must have a
+corresponding text association before the notice can be written.
 CC0 approval is scoped to `dunce 1.0.5` and `notify 8.2.0` and their
 checksum-verified shipped texts. For a missing scanner source, reviewed
 package/version and source evidence with pinned digests is required. Only
@@ -13,7 +16,7 @@ explicitly approved crates that declare MIT and ship no license text can
 use the standard MIT template with a missing-copyright disclosure; the
 template supplies no holder.
 
-The production web build records npm modules actually emitted in the chunks.
+The production web build records npm sources contributing rendered code, CSS, fonts, and other emitted assets.
 The notice generator resolves each root against `web/package-lock.json`,
 checks the installed identity and license, and verifies the package or pinned
 upstream license text against the reviewed digest. The same built web assets
@@ -22,7 +25,9 @@ build is not treated as a shipped web package. Normal Linux Checks run the
 same strict Studio generator.
 
 The release workflow also obtains the original, unmodified Core and Services
-notice bytes from checksum-verified assets of their exact published pins.
+notice bytes from checksum-verified assets of their exact published pins. It checks each target archive matching
+a desktop recipe and requires byte equality across all of each producer's
+notices before using them as a shared release-wide input.
 The Studio notice links to these files. All CLI archives and desktop bundles
 carry the same three files. The macOS bundle places them in `Contents/Resources`;
 Windows and Linux place them at the extracted package root. Each package job
