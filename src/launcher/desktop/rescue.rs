@@ -657,7 +657,29 @@ mod tests {
         let cancel = CancellationToken::new();
         let mut previous = None;
         for fail in [false, true] {
-            let first = format!("launcher startup facts {fail}");
+            let record = serde_json::json!({"version": 1, "stage": "database", "interruption": "reopen_database", "estimated_remaining_ms": 42});
+            let launcher = crate::launcher::State {
+                phase: crate::launcher::Phase::Starting,
+                instance_id: None,
+                ready_at_ms: None,
+                automatic_restart_available: false,
+                restarted_after: None,
+                failure: None,
+                stop_outcome: None,
+                startup_stage: None,
+                startup_diagnostic: None,
+                studio_log: None,
+                core_log: None,
+                setup_warning: None,
+            };
+            let first = crate::launcher::rescue::startup_facts(
+                &launcher,
+                None,
+                Some(&record),
+                root,
+                Some("studio.log"),
+                Some("core.log"),
+            );
             let (mut session, seed_problem) = worker.open(&cancel, Some(&first)).await.unwrap();
             assert!(seed_problem.is_none());
             let name = session.name.clone();
@@ -709,19 +731,29 @@ mod tests {
                             && row["role"] == "current"
                             && row["node"]["provenance"]["kind"] == "user"
                     })
-                    .map(|row| row["node"]["payload_json"].as_str().unwrap().to_owned())
+                    .map(|row| {
+                        serde_json::from_str::<serde_json::Value>(
+                            row["node"]["payload_json"].as_str().unwrap(),
+                        )
+                        .unwrap()
+                    })
                     .collect();
+                let contains = |row: &serde_json::Value, text: &str| {
+                    row["content"].as_array().is_some_and(|items| {
+                        items.iter().any(|item| item["text"].as_str() == Some(text))
+                    })
+                };
                 assert_eq!(
-                    user_rows.iter().filter(|row| row.contains(&first)).count(),
+                    user_rows.iter().filter(|row| contains(row, &first)).count(),
                     1,
                     "{user_rows:?}"
                 );
                 assert!(
-                    user_rows.first().is_some_and(|row| row.contains(&first)),
+                    user_rows.first().is_some_and(|row| contains(row, &first)),
                     "{user_rows:?}"
                 );
                 assert!(
-                    user_rows.iter().skip(1).any(|row| row.contains(&seeded)),
+                    user_rows.iter().skip(1).any(|row| contains(row, &seeded)),
                     "{user_rows:?}"
                 );
             }
