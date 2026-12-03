@@ -1,5 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { isImeKeydown } from "../../../../../ui-core/src";
 import { Button } from "../Button";
 
 export function MonitorPopover({ label, children, className = "", preview = false, ghost = false, disabled, content, controlled }: { label: string; children: ComponentChildren; className?: string; preview?: boolean; /** Draw the trigger as a ghost button (design system v2). */ ghost?: boolean; disabled?: boolean; /** Trigger content when it is richer than `label`. */ content?: ComponentChildren; controlled?: { open: boolean; toggle: () => void; close: () => void; panelClass: string; panelLabel: string; focusSearch?: boolean } }) {
@@ -15,12 +16,12 @@ export function MonitorPopover({ label, children, className = "", preview = fals
   useLayoutEffect(() => {
     if (!open && !hover) return;
     const press = (e: Event) => { if (!root.current?.contains(e.target as Node)) { if (close) close(); else setOpen(false); } };
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { setHover(false); if (open) { if (close) close(); else setOpen(false); root.current?.querySelector("button")?.focus(); } } };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape" && !isImeKeydown(e)) { setHover(false); if (open) { if (close) close(); else setOpen(false); root.current?.querySelector("button")?.focus(); } } };
     document.addEventListener("pointerdown", press); document.addEventListener("keydown", key);
     return () => { document.removeEventListener("pointerdown", press); document.removeEventListener("keydown", key); };
   }, [open, hover, close]);
   return <div class={`monitor-popover ${className}`} ref={root} onKeyDown={event => {
-    if (!controlled?.open || event.key !== "Escape" || event.defaultPrevented) return;
+    if (!controlled?.open || event.key !== "Escape" || event.defaultPrevented || isImeKeydown(event)) return;
     // Consume Escape before a parent view's document listener can close the view.
     event.preventDefault();
     event.stopPropagation();

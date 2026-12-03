@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import { isImeKeydown } from "../../../../../ui-core/src";
 import { Icon } from "../Icon";
 import type { ComponentChildren } from "preact";
 import { SectionNav, type SectionNavItem } from "../SectionNav";
@@ -23,7 +24,7 @@ export function SubView({ title, items, children, groupedNav, searchLabel, close
   }, [result, section]);
   useEffect(() => {
     if (!close) return;
-    const key = (event: KeyboardEvent) => { if (event.key === "Escape" && !event.defaultPrevented) window.location.hash = close.href.slice(1); };
+    const key = (event: KeyboardEvent) => { if (event.key === "Escape" && !event.defaultPrevented && !isImeKeydown(event)) window.location.hash = close.href.slice(1); };
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
   }, [close?.href]);
