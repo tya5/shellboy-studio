@@ -60,26 +60,49 @@ jobs:
         with:
           shared-key: packaging-desktop-macos-15-aarch64-apple-darwin-rust1.99.1-macos14-${{ steps.core.outputs.pin }}-${{ hashFiles('Cargo.lock') }}
           cache-workspace-crates: false
+      - uses: actions/download-artifact@v4
+        if: inputs.release_app
+        with:
+          name: studio-release-web
+          path: web/dist
       - name: Install desktop frontend dependencies
+        if: ${{ !inputs.release_app }}
         working-directory: web
         run: npm ci
       - name: Build desktop frontend for embedding
+        if: ${{ !inputs.release_app }}
         working-directory: web
         run: npm run build
       - name: Build locked Studio desktop binary
-        run: cargo +1.99.1 build --locked --release --bin shellboy-studio --target aarch64-apple-darwin
+        shell: bash
+        run: |
+          row=$(jq -ce --arg target "aarch64-apple-darwin" '[.include[] | select(.target == $target and .archive == "desktop-zip")] | if length == 1 then .[0] else error("invalid desktop recipe") end' .github/studio-release-targets.json)
+          bin=$(jq -er '.executable' <<< "$row")
+          features=$(jq -r '.features' <<< "$row")
+          options=()
+          if [[ -n "$features" ]]; then options=(--features "$features"); fi
+          cargo +1.99.1 build --locked --release --target "aarch64-apple-darwin" --bin "$bin" "${options[@]}"
       - name: Build locked Core binary
         run: cargo +1.99.1 install --target-dir "$GITHUB_WORKSPACE/target" --locked --path "$RUNNER_TEMP/macos-owner-source" --root "$RUNNER_TEMP/macos-owner" --target aarch64-apple-darwin
       - name: Verify built Core binary version and pin
         run: |
           "$RUNNER_TEMP/macos-owner/bin/shellboy" --version > "$RUNNER_TEMP/macos-owner-version.txt"
           python tools/verify-desktop-core.py --owner "$RUNNER_TEMP/macos-owner-source" --binary-version "$RUNNER_TEMP/macos-owner-version.txt"
+      - uses: actions/download-artifact@v4
+        if: inputs.release_app
+        with:
+          name: third-party-notices
+          path: ${{ runner.temp }}/release-notices
+      - name: Stage synthetic notice inputs for this candidate
+        if: ${{ !inputs.release_app }}
+        shell: bash
+        run: python tools/test-notice-payload.py "$RUNNER_TEMP/release-notices"
       - name: Zip and inspect the unpacked app
         env:
           RELEASE_APP: ${{ inputs.release_app }}
         run: |
           if [ "$RELEASE_APP" = true ]; then set -- --release; else set --; fi
-          python tools/package-macos.py --studio-bin target/aarch64-apple-darwin/release/shellboy-studio --core-bin "$RUNNER_TEMP/macos-owner/bin/shellboy" --services "$RUNNER_TEMP/studio-services" --out app-artifact "$@"
+          python tools/package-macos.py --notices "$RUNNER_TEMP/release-notices" --studio-bin target/aarch64-apple-darwin/release/shellboy-studio --core-bin "$RUNNER_TEMP/macos-owner/bin/shellboy" --services "$RUNNER_TEMP/studio-services" --out app-artifact "$@"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.release_app && 'release-app-macos-arm64' || 'candidate-app-macos-arm64' }}

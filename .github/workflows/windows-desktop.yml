@@ -71,19 +71,30 @@ jobs:
         with:
           shared-key: packaging-desktop-windows-latest-x86_64-pc-windows-msvc-rust1.99.1-windows-desktop-${{ steps.core.outputs.pin }}-${{ hashFiles('Cargo.lock') }}
           cache-workspace-crates: false
+      - uses: actions/download-artifact@v4
+        if: inputs.release_app
+        with:
+          name: studio-release-web
+          path: web/dist
       - name: Install desktop frontend dependencies
+        if: ${{ !inputs.release_app }}
         shell: bash
         working-directory: web
         run: npm ci
       - name: Build desktop frontend for embedding
+        if: ${{ !inputs.release_app }}
         shell: bash
         working-directory: web
         run: npm run build
       - name: Build locked Studio desktop binary
         shell: bash
         run: |
-          set -euo pipefail
-          cargo +1.99.1 build --locked --release --target "$TARGET" --features windows-desktop --bin shellboy-studio-desktop
+          row=$(jq -ce --arg target "x86_64-pc-windows-msvc" '[.include[] | select(.target == $target and .archive == "desktop-zip")] | if length == 1 then .[0] else error("invalid desktop recipe") end' .github/studio-release-targets.json)
+          bin=$(jq -er '.executable' <<< "$row")
+          features=$(jq -r '.features' <<< "$row")
+          options=()
+          if [[ -n "$features" ]]; then options=(--features "$features"); fi
+          cargo +1.99.1 build --locked --release --target "x86_64-pc-windows-msvc" --bin "$bin" "${options[@]}"
       - name: Build locked Core binary
         shell: bash
         run: |
@@ -97,6 +108,15 @@ jobs:
           owner="$RUNNER_TEMP/windows-owner-source"
           "$RUNNER_TEMP/windows-owner/bin/shellboy.exe" --version > "$RUNNER_TEMP/windows-owner-version.txt"
           python tools/verify-desktop-core.py --owner "$owner" --binary-version "$RUNNER_TEMP/windows-owner-version.txt"
+      - uses: actions/download-artifact@v4
+        if: inputs.release_app
+        with:
+          name: third-party-notices
+          path: ${{ runner.temp }}/release-notices
+      - name: Stage synthetic notice inputs for this candidate
+        if: ${{ !inputs.release_app }}
+        shell: bash
+        run: python tools/test-notice-payload.py "$RUNNER_TEMP/release-notices"
       - name: Zip and inspect the desktop pair
         shell: bash
         env:
@@ -105,7 +125,7 @@ jobs:
           set -euo pipefail
           package_mode=()
           if [[ "$RELEASE_APP" == true ]]; then package_mode=(--release-tag "${STUDIO_REF#refs/tags/}"); fi
-          python tools/package-windows.py --studio "$EXPECTED_SHA" --core "$CORE_PIN" "${package_mode[@]}" \
+          python tools/package-windows.py --notices "$RUNNER_TEMP/release-notices" --studio "$EXPECTED_SHA" --core "$CORE_PIN" "${package_mode[@]}" \
             --studio-bin "target/$TARGET/release/shellboy-studio-desktop.exe" \
             --core-bin "$RUNNER_TEMP/windows-owner/bin/shellboy.exe" --services "$RUNNER_TEMP/studio-services" --out desktop-artifact
       - uses: actions/upload-artifact@v4

@@ -13,6 +13,8 @@ import tomllib
 from urllib.parse import unquote, urlsplit
 import zipfile
 
+import notice_payload
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -67,6 +69,8 @@ def main():
 
     subprocess.run([sys.executable, str(ROOT / "tools/test-desktop-services.py")], check=True)
 
+    subprocess.run([sys.executable, str(ROOT / "tools/test-studio-notices.py")], check=True)
+
     print(f"Source local links checked: {local_links(ROOT)}")
     # Exercise the exact packaging program invoked by the workflow, not its display name.
     for target, executable, archive in [
@@ -82,7 +86,9 @@ def main():
             binary = root / "target" / target / "release" / executable
             binary.parent.mkdir(parents=True)
             binary.write_bytes(b"synthetic non-executable fixture\n")
-            env = dict(os.environ, RELEASE_TAG="v" + manifest["package"]["version"],
+            notices = root / 'notices'
+            subprocess.run([sys.executable, str(ROOT / 'tools/test-notice-payload.py'), str(notices)], check=True)
+            env = dict(os.environ, NOTICE_DIR=str(notices), RELEASE_TAG="v" + manifest["package"]["version"],
                        RELEASE_TARGET=target, RELEASE_EXECUTABLE=executable, RELEASE_ARCHIVE=archive)
             subprocess.run([sys.executable, str(ROOT / "tools/package-cli-archive.py")],
                            cwd=root, env=env, check=True)
@@ -97,6 +103,7 @@ def main():
             stage, = unpack.iterdir()
             assert (stage / executable).read_bytes() == binary.read_bytes()
             assert (stage / "LICENSE").is_file()
+            notice_payload.verify(notices, lambda name: (stage / name).read_bytes())
             print(f"Synthetic archive {target}: {local_links(stage)} local links checked")
     print("PASS: preparation only; no real owner, OS binary, hosted CI or release verified")
 

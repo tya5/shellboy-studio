@@ -12,6 +12,7 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = ('aarch64-apple-darwin', 'x86_64-pc-windows-msvc', 'x86_64-unknown-linux-gnu')
 RECIPES = 'shellboy-services-recipes.tar.gz'
+NOTICE = 'THIRD-PARTY-NOTICES.html'
 
 
 def is_tool(name, target):
@@ -51,7 +52,7 @@ def extract(archive, destination, target=None):
             name = path.as_posix()
             tool = target is not None and is_tool(name, target)
             if target is not None:
-                if not tool and name != 'LICENSE':
+                if not tool and name not in ('LICENSE', NOTICE):
                     raise ValueError(f'unexpected services binary archive entry: {name}')
             elif name != 'LICENSE' and path.parts[:1] not in (('recipes',), ('docs',)):
                 continue
@@ -65,7 +66,7 @@ def extract(archive, destination, target=None):
             files.add(name)
     if 'LICENSE' not in files:
         raise ValueError('missing services license')
-    if target is not None and not (files - {'LICENSE'}):
+    if target is not None and not any(is_tool(name, target) for name in files):
         raise ValueError('missing services binaries')
     if target is None and not any(n.startswith('recipes/') and n.endswith('/SKILL.md') for n in files):
         raise ValueError('missing services recipes')

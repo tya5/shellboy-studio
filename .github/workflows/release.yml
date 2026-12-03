@@ -25,6 +25,7 @@ jobs:
     outputs:
       source_sha: ${{ steps.proof.outputs.source_sha }}
       core_pin: ${{ steps.proof.outputs.core_pin }}
+      matrix: ${{ steps.matrix.outputs.build }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -42,29 +43,54 @@ jobs:
       - name: Require successful exact-SHA Checks and owner proof
         id: proof
         run: python3 .github/scripts/packaging-proof.py --source release-source
-  build:
+      - name: Read build recipes from the verified release checkout
+        id: matrix
+        run: |
+          echo "build=$(jq -ce '{include: [.include[] | select(.archive != "desktop-zip")]}' release-source/.github/studio-release-targets.json)" >> "$GITHUB_OUTPUT"
+  notices:
     needs: guard
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_SHA: ${{ needs.guard.outputs.source_sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.guard.outputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Generate and verify notices for the exact release inputs
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          rustup toolchain install 1.99.1 --profile minimal
+          npm --prefix web ci
+          mkdir release-notices
+          sh tools/generate-third-party-notices.sh release-notices/THIRD-PARTY-NOTICES.html
+          python3 tools/published-notices.py release-notices
+      - uses: actions/upload-artifact@v4
+        with:
+          name: third-party-notices
+          path: release-notices/*.html
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: studio-release-web
+          path: web/dist/
+          if-no-files-found: error
+  build:
+    needs: [guard, notices]
     name: Build ${{ matrix.target }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            executable: shellboy-studio.exe
-            archive: zip
-          - os: macos-15
-            target: aarch64-apple-darwin
-            executable: shellboy-studio
-            archive: tar.gz
-          - os: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-            executable: shellboy-studio
-            archive: tar.gz
-          - os: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-            executable: shellboy-studio-desktop
-            archive: AppImage
+      matrix: ${{ fromJSON(needs.guard.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
@@ -76,6 +102,8 @@ jobs:
       RELEASE_TARGET: ${{ matrix.target }}
       RELEASE_EXECUTABLE: ${{ matrix.executable }}
       RELEASE_ARCHIVE: ${{ matrix.archive }}
+      RELEASE_FEATURES: ${{ matrix.features }}
+      NOTICE_DIR: release-notices
     steps:
       - name: Refuse release work before the approved publication window
         shell: bash
@@ -90,6 +118,14 @@ jobs:
           persist-credentials: false
       - name: Verify immutable checkout
         run: test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+      - uses: actions/download-artifact@v4
+        with:
+          name: third-party-notices
+          path: release-notices
+      - uses: actions/download-artifact@v4
+        with:
+          name: studio-release-web
+          path: web/dist
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -118,18 +154,16 @@ jobs:
           PY
       - name: Build the frontend (embedded by build.rs) and run the checks
         run: |
-          (cd web && npm ci && npm run check && npm run build)
+          (cd web && npm ci && npm run check)
           test -s web/dist/index.html
           python tools/check-release.py
           cargo +1.99.1 test --locked
       - name: Build the locked release binary
         run: |
           if [[ "$RELEASE_TARGET" == "aarch64-apple-darwin" ]]; then export MACOSX_DEPLOYMENT_TARGET=14.0; fi
-          if [[ "$RELEASE_ARCHIVE" == "AppImage" ]]; then
-            cargo +1.99.1 build --locked --release --features linux-desktop --bin shellboy-studio-desktop --target "$RELEASE_TARGET"
-          else
-            cargo +1.99.1 build --locked --release --bin shellboy-studio --target "$RELEASE_TARGET"
-          fi
+          options=()
+          if [[ -n "$RELEASE_FEATURES" ]]; then options=(--features "$RELEASE_FEATURES"); fi
+          cargo +1.99.1 build --locked --release "${options[@]}" --bin "${RELEASE_EXECUTABLE%.exe}" --target "$RELEASE_TARGET"
           "target/$RELEASE_TARGET/release/$RELEASE_EXECUTABLE" --version
       - name: Build bundled Core for the Linux desktop AppImage
         if: matrix.archive == 'AppImage'
@@ -152,7 +186,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           bash tools/build-linux-appimage.sh "target/$RELEASE_TARGET/release/$RELEASE_EXECUTABLE" \
-            "$RUNNER_TEMP/linux-owner/bin/shellboy" "$RELEASE_TAG"
+            "$RUNNER_TEMP/linux-owner/bin/shellboy" "$RELEASE_TAG" "$NOTICE_DIR"
       - name: Package CLI archive
         if: matrix.archive != 'AppImage'
         run: python tools/package-cli-archive.py
@@ -160,7 +194,9 @@ jobs:
         if: matrix.archive != 'AppImage'
         run: |
           python - <<'PY'
-          import os, subprocess, tarfile, tempfile, zipfile
+          import os, subprocess, sys, tarfile, tempfile, zipfile
+          sys.path.insert(0, "tools")
+          import notice_payload
           from pathlib import Path
           archive, = Path('dist').iterdir()
           root = Path(tempfile.mkdtemp(prefix='studio-packaged-'))
@@ -169,6 +205,7 @@ jobs:
           else:
               tarfile.open(archive).extractall(root, filter='data')
           stage, = root.iterdir()
+          notice_payload.verify(os.environ["NOTICE_DIR"], lambda name: (stage / name).read_bytes())
           out = subprocess.check_output([str(stage / os.environ['RELEASE_EXECUTABLE']), '--version'], text=True).strip()
           assert out == 'shellboy-studio ' + os.environ['RELEASE_TAG'][1:], out
           assert (stage / 'LICENSE').is_file() and (stage / 'README.md').is_file()
@@ -185,7 +222,7 @@ jobs:
           retention-days: 14
 
   macos-release-app:
-    needs: guard
+    needs: [guard, notices]
     uses: ./.github/workflows/macos-app.yml
     with:
       studio_ref: refs/tags/${{ inputs.release_tag || github.ref_name }}
@@ -193,7 +230,7 @@ jobs:
       release_app: true
 
   windows-release-desktop:
-    needs: guard
+    needs: [guard, notices]
     uses: ./.github/workflows/windows-desktop.yml
     with:
       studio_ref: refs/tags/${{ inputs.release_tag || github.ref_name }}
@@ -227,15 +264,12 @@ jobs:
           merge-multiple: true
       - name: Checksums
         run: |
+          targets=$(jq -er --arg tag "$RELEASE_TAG" '.include[] |
+            if .archive == "AppImage" then "shellboy-studio-desktop-\($tag)-\(.target | split("-")[0]).AppImage"
+            elif .archive == "desktop-zip" then "shellboy-studio-desktop-\($tag)-\(.target).zip"
+            else "shellboy-studio-\($tag)-\(.target).\(.archive)" end' release-tag/.github/studio-release-targets.json)
+          mapfile -t assets <<< "$targets"
           cd dist
-          assets=(
-            "shellboy-studio-$RELEASE_TAG-aarch64-apple-darwin.tar.gz"
-            "shellboy-studio-$RELEASE_TAG-x86_64-pc-windows-msvc.zip"
-            "shellboy-studio-$RELEASE_TAG-x86_64-unknown-linux-gnu.tar.gz"
-            "shellboy-studio-desktop-$RELEASE_TAG-x86_64.AppImage"
-            "shellboy-studio-desktop-$RELEASE_TAG-aarch64-apple-darwin.zip"
-            "shellboy-studio-desktop-$RELEASE_TAG-x86_64-pc-windows-msvc.zip"
-          )
           files=(*)
           test "${#files[@]}" -eq "${#assets[@]}"
           for asset in "${assets[@]}"; do test -f "$asset" && test -s "$asset" || exit 1; done
