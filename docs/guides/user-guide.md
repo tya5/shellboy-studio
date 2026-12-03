@@ -4,7 +4,7 @@
 
 ## Install and open Studio
 
-Download Studio for your platform from the [published releases](https://github.com/tya5/shellboy-studio/releases) and verify the archive against that release’s `SHA256SUMS`. Use the Core version listed in the notes for your Studio release, especially if you start Core separately or attach to one already running. Studio v0.6.0 and v0.6.1 pair with Core v0.19.0 (IPC 61); see the [v0.6.0 pairing notes](../release-v0.6.0.md). Before upgrading an existing installation, quit Studio and shut down Core, then back up the entire Core data directory and any config outside it. Core applies migrations on startup; there is no automatic downgrade.
+Download Studio for your platform from the [published releases](https://github.com/tya5/shellboy-studio/releases) and verify the archive against that release’s `SHA256SUMS`. Use the Core version listed in the notes for your Studio release, especially if you start Core separately or attach to one already running. [Studio v0.9.1](../release-v0.9.1.md) pairs with Core v0.23.0 (IPC 85); its desktop packages include Shellboy Services v0.5.1. Before upgrading an existing installation, quit Studio and shut down Core, then back up the entire Core data directory and any config outside it. Core applies migrations on startup; there is no automatic downgrade.
 
 - **macOS 14 or later, Apple silicon:** Extract the desktop ZIP and open **Shellboy Studio.app**. It is unsigned and not notarized. If Gatekeeper blocks it, review the warning and use **Open Anyway** in System Settings > Privacy & Security only if you trust the download.
 - **Windows x64:** Extract the entire desktop ZIP, keep all extracted files and folders together, and open `Shellboy Studio.exe`. See the [Windows desktop guide](windows-desktop.txt) for security warnings and shortcut arguments. The executable is unsigned; follow your organization's policy.
@@ -12,13 +12,17 @@ Download Studio for your platform from the [published releases](https://github.c
 
 The desktop app opens your default browser and signs in locally. It attaches to an owner already running on the selected data directory or starts its bundled Core if needed. To use custom Core settings, launch with `--config PATH` and `--data-dir PATH`; relative paths are resolved from the launch folder. Don't start a second owner for the same data. Opening the app again reopens the running Studio, but a different requested data directory requires quitting the existing Studio first.
 
-Starting with Studio v0.6.1, the macOS and Windows desktop bundles include the pinned Shellboy Services tools and recipes. On macOS, look inside `Shellboy Studio.app/Contents/Resources`: the tools are in `bin/` and the recipes in `recipes/`. On Windows, the tools sit next to `shellboy.exe`, and the recipes are in `recipes/` in the extracted folder. The tools are on the PATH of Core that Studio starts, not on the system PATH or the PATH of an already running Core. Studio does not configure or start these services.
+The macOS and Windows ZIPs and the Linux desktop AppImage include the pinned Shellboy Services tools and recipes. On macOS, look inside `Shellboy Studio.app/Contents/Resources`: the tools are in `bin/` and the recipes in `recipes/`. On Windows, the tools sit next to `shellboy.exe`, and the recipes are in `recipes/` in the extracted folder. The tools are on the PATH of Core that Studio starts, not on the system PATH or the PATH of an already running Core. Studio does not configure or start these services.
 
 ### Run the Linux desktop AppImage
 
-On x86_64 Linux, verify the `.AppImage` against the release’s `SHA256SUMS`, make it executable (for example, `chmod +x shellboy-studio-desktop-v0.8.0-x86_64.AppImage`), and run it from a graphical desktop session. You need FUSE 2, `xdg-open` (from `xdg-utils`), and a default browser. Studio opens that browser and starts the bundled Core when no owner is running. FUSE-free extract-and-run is not supported; use the CLI instead if the desktop requirements cannot be met. The release smoke check covers the bundled tools and headless launch; use on a real Linux desktop has not been verified.
+On x86_64 Linux, verify the `.AppImage` against the release’s `SHA256SUMS`, make it executable (for example, `chmod +x shellboy-studio-desktop-vX.Y.Z-x86_64.AppImage`), and run it from a graphical desktop session. You need FUSE 2, `xdg-open` (from `xdg-utils`), and a default browser. Studio opens that browser and starts the bundled Core when no owner is running. FUSE-free extract-and-run is not supported; use the CLI instead if the desktop requirements cannot be met. The release smoke check covers the bundled tools and headless launch; use on a real Linux desktop has not been verified.
 
 The AppImage includes `shellboy-acp`, `shellboy-editor`, `shellboy-mcp`, and Services recipes. As on macOS and Windows, Studio makes the tools available on the PATH of the Core it starts; it does not install them onto your system PATH or configure Zed for you.
+
+### Third-party notices
+
+Open `THIRD-PARTY-NOTICES.html` for Studio’s dependency notices and links to the separate Core and Services notices. In Studio v0.9.1 packages, these files are at the CLI archive root, in `Shellboy Studio.app/Contents/Resources` on macOS, at the extracted ZIP root on Windows, and at the AppImage’s internal root on Linux.
 
 ### Use bundled Shellboy in Zed
 
@@ -91,7 +95,7 @@ The v2 interface uses consistent headings, links, action buttons, and loading an
 - Use the sidebar’s **Awaiting you** filter with search, tags, or a directory. The same filters apply to **Pinned**, **All**, and **Archived**.
 - Open **Requests by recipient** to see pending requests grouped by name: **You** appears first when present, then other recipients by name. Choose **Show more questions** within a group or **Show more recipients** below the groups. A count with `+` is a lower bound. Open a request to see **From → To**: a Thread title links to its conversation when available; a named recipient is plain text. Answer requests for **You** here; other groups are read-only.
 - In **Conversation**, the composer sends text to the model using the default next-safe-boundary delivery. Studio does not send input to a running shell; the model writes to the shells it starts. Studio always sends messages at the next safe boundary and has no **Now** choice. Use **Move to background** and **Stop this shell** in the right panel to manage shell execution. **Stop model** interrupts the current Turn without stopping shells. To stop the Run and its shells, open the **Running** section’s ⋮ menu in **Activity**, choose **Stop everything…**, then confirm. In recovery wait, the notice above the composer shows Core’s saved reason and the available actions. Use **Stop** and confirm to stop the Run and its shells, choose **Change model**, or send a new instruction to explicitly continue recovery. **Retry** may incur additional usage; if it is unavailable, the notice explains why. Recovery wait does not clear a reply duty. Drafts stay with their Thread when you switch. A queued message may show **Waiting for the shell to finish** while a foreground shell is holding it; the caption is informational. Find that shell in **Activity** and use its row menu or details to move it to the background.
-- When a send starts a Turn, your message stays above that Turn’s notifications and streaming reply, including while the message is being saved. A send held for later delivery stays below the current reply.
+- When Core identifies your send as the one that started the Turn, Studio places it ahead of the Turn-start notification and streaming reply. The order stays the same when saved History replaces the pending message. A send held for later delivery stays below the current reply until Core identifies it as a Turn trigger.
 
 Received asks show their reply state on the message when it is available.
 Choose **View reply** to read the saved reply. With Core v0.20.0, an ask that
@@ -100,7 +104,7 @@ first open the conversation.
 
 ### Find child Threads
 
-Expand the parent’s disclosure in the Thread sidebar to see children in the currently loaded list. If a child is not there, check your filters and archive state, or find it by name. Use **Set parent** in the row menu to change where a Thread appears in the sidebar. This organization is separate from **Branches**, which shows where lines of conversation history diverged.
+Expand a parent in the Thread sidebar to load its direct children, including children outside the loaded top-level pages. Choose **Show more threads** within that parent’s group to load its next child page, not the next top-level page. Use **Set parent** in the row menu or Conversation menu to change where a Thread appears in the sidebar. This organization is separate from **Branches**, which shows where lines of conversation history diverged.
 
 ### Copy a message, code, or output
 
@@ -116,9 +120,9 @@ With a keyboard, use Tab or Shift+Tab to leave a row menu and continue outside t
 
 - The number row key with `Alt` (Option on Mac) opens views: `1` **Conversation**, `3` **Requests by recipient**, `4` **Analytics**, `5` **Settings**, `6` **Branches**, and `8` **Apps**. These work outside dialogs and editable fields; other digits have no view mapping.
 - `Cmd+B` on macOS or `Ctrl+B` elsewhere toggles desktop navigation (at desktop widths). In **Conversation** with a Thread open, the number row `9` key with `Alt` (Option on Mac) toggles the right panel, including its phone sheet.
-- In the composer, `Enter` sends; `Shift+Enter` and `Alt+Enter` insert a newline. Enter during IME composition never sends. The global shortcuts do not run while editing or composing text.
+- In the composer, `Enter` sends; `Shift+Enter` and `Alt+Enter` insert a newline. Studio does not send on an IME confirmation keydown, including when Safari reports it just after composition ends. A later ordinary Enter can still send. The global shortcuts do not run while editing or composing text.
 - `Tab` and `Shift+Tab` use normal page focus order. In a row menu they leave the menu and continue outside that row. Menu buttons/filters open with `Enter`, `Space`, or (for filters) `ArrowDown`; menus use `ArrowUp`/`ArrowDown`, `Home`/`PageUp`, `End`/`PageDown`, `Enter`/`Space`, and typing to navigate or choose items. `Escape` closes the quick-settings popover and returns focus to its opener; it also closes conversation details and subviews where applicable.
-- Other focused controls have local keys: in a thread tree, `ArrowRight` focuses an already visible child and `ArrowLeft` focuses its parent; tabs use arrow keys (horizontal) or up/down (rail), plus `Home`/`End`; resizable separators use arrows, `Home`/`End` (hold `Shift` for a larger resize); toolbars use left/right and `Home`/`End`; charts use left/right and `Escape`. `Enter` in settings fields commits or saves, `Enter` in thread-setting edits saves and `Escape` cancels, and `Enter` in section search opens its first result. Model search can commit an entered ID; tag entry adds the typed tag.
+- Other focused controls have local keys: in a thread tree, `ArrowRight` focuses an already visible child and `ArrowLeft` focuses its parent; tabs use arrow keys (horizontal) or up/down (rail), plus `Home`/`End`; resizable separators use arrows, `Home`/`End` (hold `Shift` for a larger resize); toolbars use left/right and `Home`/`End`; charts use left/right and `Escape`. Except for IME keydowns, `Enter` in settings fields commits or saves, `Enter` in thread-setting edits saves and `Escape` cancels, and `Enter` in section search opens its first result. An IME `Escape` does not close global Settings. Model search can commit an entered ID; tag entry adds the typed tag.
 
 The sidebar also gains screen-reader tree navigation, focused conversation rows stay mounted during scrolling, and Studio announces **Reply is arriving.** and **Reply saved.** without announcing each chunk. The page cannot guarantee where a screen reader’s independent browse cursor stays.
 
@@ -183,15 +187,19 @@ Open global **Settings** and search by setting name. **General** and **Connectio
 
 Use **Settings > Agent** to enable or disable bundled guides. This applies the next time Studio starts its own Core; disabling it passes neither the pointer nor the Docs sources.
 
-If you start Core yourself, use `shellboy serve --instructions /absolute/data/studio/agent-pointer.md --docs-source 'studio-guide=/absolute/data/studio/docs' --docs-source 'studio-recipes=/absolute/bundle/recipes'`, substituting your paths. Omit the recipes option if the bundle does not have that folder. On an owner you already run, add the pointer with `shellboy layer add --global --id studio-guide --file /absolute/data/studio/agent-pointer.md` and the folders with `shellboy docs source add --name NAME --path PATH`. For one project, you can instead copy the line under **Guide your agent** into `AGENTS.md`. Studio does not change an owner it did not start.
+If you start Core yourself, use `shellboy serve --instructions /absolute/data/studio/agent-pointer.md --docs-source 'studio-guide=/absolute/data/studio/docs' --docs-source 'studio-recipes=/absolute/bundle/recipes'`, substituting absolute UTF-8 paths of at most 4,096 bytes each. Quote each complete `NAME=PATH` value as one shell argument if it contains spaces. These flags apply only to that owner process; restart it with different flags to change them. Omit the recipes option if the bundle does not have that folder. On an owner you already run, add the pointer with `shellboy layer add --global --id studio-guide --file /absolute/data/studio/agent-pointer.md` and the folders with `shellboy docs source add --name NAME --path PATH`. For one project, you can instead copy the line under **Guide your agent** into `AGENTS.md`. Studio does not register guides on an owner it did not start.
 
 When the selected owner has the source named `studio-recipes` (as on a managed launch with bundled guides enabled and recipes available), ask a Thread to search it or run `shellboy docs search --source studio-recipes --query team`. If you set it up manually, use the name you registered.
 
-After Core reports that the legacy settings moved, you can remove `extra_instructions` and `docs.sources` from `config.toml` yourself. Studio never edits that file for its guides. Removing the keys or opting out of launch inputs does not disable registrations already stored in Core. Inspect them with `shellboy layer list --global` and `shellboy docs source list`; remove only your own obsolete entries with `shellboy layer remove --global --id ID` and `shellboy docs source remove --name NAME`.
+Check `extra_instructions_move` and `docs_source_move` separately in `shellboy config get` or `shellboy status`. Remove the corresponding old `config.toml` key by hand only when Core reports `moved_remove_from_config`. `changed_after_move` means the move already happened and later TOML edits are ignored; use owner commands instead. For `not_applied_*`, keep that key, correct the reported problem, and restart Core if you intend to retry the move. Studio never edits that file for its guides. Removing the keys or opting out of launch inputs does not disable registrations already stored in Core. Inspect them with `shellboy layer list --global` and `shellboy docs source list`; remove only your own obsolete entries with `shellboy layer remove --global --id ID` and `shellboy docs source remove --name NAME`.
 
 ## Studio retained data
 
 In **Settings > Studio > Application information**, **Retained data budget (MiB)** sets the per-tab budget for reusable data. The default is 64 MiB and is saved in this browser, independently of Core settings. In-use data stays pinned, so the retained amount can exceed the budget. Under pressure, Studio evicts the least recently used unpinned data first. The displayed totals estimate data Studio accounts for, not browser memory use.
+
+## Remove a connection
+
+In **Settings > Connections**, find the editable connection, choose **Remove connection**, review its name, and confirm with **Remove connection**. This removes the connection from settings; **Remove stored key** is a separate action. If the running Core still uses it as the default, select a different default first. If it still uses it for embedding, change the embedding connection and restart Core before trying again. If Studio reports **Connection removal not confirmed**, check the Connections list before retrying; the write may have taken effect.
 
 ## Share settings with a colleague
 
@@ -207,11 +215,11 @@ On macOS, manage or approve the app in **System Settings > General > Login Items
 
 ## Stop or restart the desktop app
 
-Closing the browser tab does not stop Studio. In **Settings → Core**, choose **Quit Studio** and confirm to stop the bridge and request a normal shutdown of the Core child it started. Studio force-terminates that child only if shutdown fails or it does not exit within the grace period. An independently started Core keeps running.
+Closing the browser tab does not stop Studio. In **Settings > Core**, choose **Quit Studio** and confirm. If the Core that Studio started is still starting, startup can continue in the background and Studio requests normal shutdown once Core is ready. Studio waits for its Core to exit without forcing it, even if the stop request fails or shutdown takes longer than expected. Wait for Core to finish before replacing binaries or backing up data. Quit does not stop an independently started owner.
 
-Open **Settings › Core** from the desktop status bar or the banner shown when Core is starting, stopped, or unable to start. Startup shows the last stage reported by Core, not a percentage or finish time. **Running now** links to the work’s Thread; a shell opens Activity. **Restart owner** asks for confirmation when Runs or shells are running. **Stop Core** sends the stop request immediately, without a confirmation dialog. Interrupted Runs do not resume. **Start Core** starts the bundled owner again. An explicit Stop or Restart never triggers automatic restart. After an unexpected exit following readiness, Studio tries once; a manual Start or Restart resets that allowance.
+Open **Settings › Core** from the desktop status bar or the banner shown when Core is starting, stopped, or unable to start. When Studio receives a matching progress record for the Core it started, it shows the operation and marks the current step if it can identify one. Activity, report age, work completed and an estimate may appear when available; any fraction or estimate applies to that operation, not to all of startup. With no matching details, Studio shows ordinary startup status. A missing estimate does not mean startup is stalled. **Running now** links to the work’s Thread; a shell opens Activity. **Restart owner** asks for confirmation when Runs or shells are running. **Stop Core** sends the stop request immediately, without a confirmation dialog. Interrupted Runs do not resume. **Start Core** starts the bundled owner again. An explicit Stop or Restart never triggers automatic restart. After an unexpected exit following readiness, Studio tries once; a manual Start or Restart resets that allowance.
 
-For an independently started Core, the page offers **Stop Core** and a terminal start command but does not restart it. If a TUI-hosted Core refuses shutdown, quit the TUI in its terminal. **Restart pending** lists only settings saved in this tab that Core marked as requiring a restart. For diagnostics, see `studio.log` and `owner.log` under `~/Library/Application Support/shellboy-studio` on macOS or `%APPDATA%\shellboy-studio` on Windows. Each keeps at most 8 MiB, with the previous part in `studio.log.1` and `owner.log.1`. Don't share tokens or private log contents.
+For an independently started Core, the page offers **Stop Core** and a terminal start command but does not restart it. If a TUI-hosted Core refuses shutdown, quit the TUI in its terminal. **Restart pending** lists only settings saved in this tab that Core marked as requiring a restart. For diagnostics, see `studio.log` and `owner.log` under `~/Library/Application Support/shellboy-studio` on macOS, `%APPDATA%\shellboy-studio` on Windows, or `${XDG_CONFIG_HOME:-$HOME/.config}/shellboy-studio` on Linux. Each keeps at most 8 MiB, with the previous part in `studio.log.1` and `owner.log.1`. Don't share tokens or private log contents.
 
 ## Open on another device
 
@@ -236,7 +244,7 @@ Keep default authentication for normal use. Explicit `--no-auth` is for disposab
 
 ## Apps, guides, and troubleshooting
 
-**Apps** lists `shellboy-app:` artifacts. Use **All apps** for apps across the current Core owner, including archived Threads, or select a Thread to see just its apps. The owner-wide list shows each app’s Thread title when available. You can still open apps and continue through the list without a title. Use **Show more apps** to continue through Core’s pages in newest creation order. A Thread registers a web app built in a folder with `shellboy artifact add --uri shellboy-app:./FOLDER`. The same app opens from the Thread's Possessions, and an HTML file registered as an artifact opens there as one static page without the app API. Review an app before using it: its Thread may also have started a background service for it, which runs as a program on the owner's machine. `shellboy-studio guide user` and `shellboy-studio guide agent` print the bundled guides without starting the bridge. Startup rewrites `$SHELLBOY_DATA_DIR/studio/agent-guide.md`; the app API guide is in the `studio-guide` Docs source and is also served at `/_shellboy/guide.md`. If values go missing after an update, the app may use the earlier layout; ask its Thread to follow “Moving an app made for an earlier layout.”
+**Apps** lists `shellboy-app:` artifacts. Use **All apps** for apps across the current Core owner, including archived Threads, or select a Thread to see just its apps. The owner-wide list shows each app’s Thread title when available. You can still open apps and continue through the list without a title. Use **Show more apps** to continue through Core’s pages in newest creation order. A Thread registers a web app built in a folder with `shellboy artifact add --uri shellboy-app:./FOLDER`. The same app opens from the Thread's Possessions, and an HTML file registered as an artifact opens there as one static page without the app API. Review an app before using it: its Thread may also have started a background service for it, which runs as a program on the owner's machine. `shellboy-studio guide user` and `shellboy-studio guide agent` print the bundled guides without starting the bridge. Startup rewrites `$SHELLBOY_DATA_DIR/studio/agent-guide.md`; the app API guide is available from `studio-guide` when the selected Core owner has that source, and is also served at `/_shellboy/guide.md`. If values go missing after an update, the app may use the earlier layout; ask its Thread to follow “Moving an app made for an earlier layout.”
 
 Use **New app** or choose a template to start a request. Review the prompt and working folder before sending. The app appears after the Thread builds and registers it.
 
@@ -266,7 +274,7 @@ If Studio cannot reach Core, check that Core is running under the same OS accoun
 
 ### インストールと起動
 
-[リリース一覧](https://github.com/tya5/shellboy-studio/releases)からお使いの環境向けの Studio をダウンロードし、そのリリースの `SHA256SUMS` でアーカイブを照合してください。Core を別に起動する場合や稼働中の Core に接続する場合は、使う Studio のリリースノートにある Core のバージョンを確認してください。Studio v0.6.0 と v0.6.1 の組み合わせは Core v0.19.0（IPC 61）です。[v0.6.0 の組み合わせの説明](../release-v0.6.0.md)も参照できます。更新前に Studio と Core を終了し、Core のデータディレクトリ全体と、その外にある設定ファイルをバックアップしてください。Core は起動時にデータを移行し、自動では元に戻せません。
+[リリース一覧](https://github.com/tya5/shellboy-studio/releases)からお使いの環境向けの Studio をダウンロードし、そのリリースの `SHA256SUMS` でアーカイブを照合してください。Core を別に起動する場合や稼働中の Core に接続する場合は、使う Studio のリリースノートにある Core のバージョンを確認してください。[Studio v0.9.1](../release-v0.9.1.md) は Core v0.23.0（IPC 85）と組み合わせます。デスクトップ版には Shellboy Services v0.5.1 が同梱されています。更新前に Studio と Core を終了し、Core のデータディレクトリ全体と、その外にある設定ファイルをバックアップしてください。Core は起動時にデータを移行し、自動では元に戻せません。
 
 - **Apple シリコン搭載 Mac（macOS 14 以降）：** デスクトップ ZIP を展開し、**Shellboy Studio.app** を開きます。署名・公証はありません。Gatekeeper に止められた場合は警告を確認し、入手元を信頼できる場合だけ「システム設定」>「プライバシーとセキュリティ」から開いてください。
 - **Windows x64：** デスクトップ ZIP をすべて展開し、展開したファイルとフォルダをまとめて保管し、 `Shellboy Studio.exe` を開きます。署名はありません。警告やショートカットの設定は [Windows デスクトップガイド](windows-desktop.txt)を参照し、所属組織の方針に従ってください。
@@ -274,13 +282,17 @@ If Studio cannot reach Core, check that Core is running under the same OS accoun
 
 デスクトップ版は既定のブラウザを開き、ローカルで認証します。指定のデータディレクトリに稼働中のオーナーがいれば接続し、いなければ同梱の Core を起動します。Core の設定とデータの場所は `--config PATH` と `--data-dir PATH` で指定でき、相対パスの基準は起動フォルダです。同じデータに対して別のオーナーを起動しないでください。アプリをもう一度開くと既存の Studio が開きます。別のデータディレクトリを使う場合は、先に既存の Studio を終了してください。
 
-Studio v0.6.1 から、macOS と Windows のデスクトップ版には、バージョンを固定した Shellboy Services のツールとレシピが同梱されています。macOS では `Shellboy Studio.app/Contents/Resources` 内の `bin/` にツール、`recipes/` にレシピがあります。Windows では展開したフォルダの `shellboy.exe` と同じ場所にツールがあり、`recipes/` にレシピがあります。ツールは Studio が起動した Core の PATH で使えます。システムや、すでに稼働中の Core の PATH は変わりません。Studio はこれらのサービスの設定や起動を行いません。
+macOS・Windows のデスクトップ ZIP と Linux の AppImage には、バージョンを固定した Shellboy Services のツールとレシピが同梱されています。macOS では `Shellboy Studio.app/Contents/Resources` 内の `bin/` にツール、`recipes/` にレシピがあります。Windows では展開したフォルダの `shellboy.exe` と同じ場所にツールがあり、`recipes/` にレシピがあります。ツールは Studio が起動した Core の PATH で使えます。システムや、すでに稼働中の Core の PATH は変わりません。Studio はこれらのサービスの設定や起動を行いません。
 
 ### Linux でデスクトップ版 AppImage を起動する
 
-x86_64 Linux では、リリースの `SHA256SUMS` で `.AppImage` を検証し、`chmod +x shellboy-studio-desktop-v0.8.0-x86_64.AppImage` など で実行権限を付け、グラフィカルなデスクトップから起動します。FUSE 2、`xdg-utils` の `xdg-open`、既定のブラウザが必要です。Studio は既定のブラウザを開き、稼働中のオーナーがなければ同梱の Core を起動します。FUSE を使わずに展開して起動する方法はサポートしません。要件を満たせない場合は CLI 版を使ってください。リリースのスモークテストは同梱ツールと画面を使わない起動が対象です。実際の Linux デスクトップ環境での利用は未確認です。
+x86_64 Linux では、リリースの `SHA256SUMS` で `.AppImage` を検証し、`chmod +x shellboy-studio-desktop-vX.Y.Z-x86_64.AppImage` など で実行権限を付け、グラフィカルなデスクトップから起動します。FUSE 2、`xdg-utils` の `xdg-open`、既定のブラウザが必要です。Studio は既定のブラウザを開き、稼働中のオーナーがなければ同梱の Core を起動します。FUSE を使わずに展開して起動する方法はサポートしません。要件を満たせない場合は CLI 版を使ってください。リリースのスモークテストは同梱ツールと画面を使わない起動が対象です。実際の Linux デスクトップ環境での利用は未確認です。
 
 AppImage には `shellboy-acp`、`shellboy-editor`、`shellboy-mcp` と Services のレシピが含まれます。macOS・Windows と同様に、ツールは Studio が起動した Core の PATH から使えます。システムの PATH や Zed の設定は変更しません。
+
+#### サードパーティのライセンス通知
+
+`THIRD-PARTY-NOTICES.html` には Studio の依存関係の通知と、Core・Services それぞれの通知へのリンクがあります。Studio v0.9.1 では、CLI アーカイブの直下、macOS の `Shellboy Studio.app/Contents/Resources`、Windows の ZIP の展開先直下、Linux の AppImage 内のルートに収録されています。
 
 ### 同梱の Shellboy を Zed で使う
 
@@ -302,7 +314,7 @@ Zed でローカルプロジェクトを開き、外部エージェントとし�
 
 **ログイン時の起動。** `shell:startup` にショートカットがあっても、自動起動するとは限りません。**設定 > アプリ > スタートアップ** と実際のサインインで確認し、組織のポリシーで登録・起動できない場合は手動で開いてください。
 
-**更新。** タブを閉じるだけでなく **終了** を選び、交換するプロセスが止まったことを確認します。新しい ZIP を展開し、展開したファイルとフォルダをまとめて使ってください。フォルダを変えた場合はショートカットも更新します。
+**更新。** タブを閉じるだけでなく **Studio を終了** を選び、交換するプロセスが止まったことを確認します。新しい ZIP を展開し、展開したファイルとフォルダをまとめて使ってください。フォルダを変えた場合はショートカットも更新します。
 
 **削除。** Studio を終了し、展開したフォルダと、あれば Studio の自動起動ショートカットを削除します。Studio の設定・トークン・ログと、Core の設定・資格情報・会話データは残ります。他のクライアントでも使う Core のファイルは残してください。
 
@@ -325,11 +337,11 @@ Zed でローカルプロジェクトを開き、外部エージェントとし�
 - サイドバーの **あなた待ち** は検索語、タグ、ディレクトリと組み合わせられます。同じ条件が **ピン留め**、**すべて**、**アーカイブ済み** に適用されます。
 - **宛先ごとの依頼** を開くと、返答待ちの依頼が宛先の名前ごとに並びます。**あなた** 宛ての依頼があれば先頭に、そのほかは名前順に表示されます。グループ内の続きを見るには **質問をさらに表示**、グループを追加で見るには一覧の下の **宛先をさらに表示** を選びます。`+` 付きの件数は下限です。依頼を開くと **送信元 → 宛先** が表示されます。スレッド名が表示されていれば、そのリンクから会話を開けます。名前で指定された宛先にはリンクがありません。Studio で回答できるのは **あなた** 宛ての依頼だけです。
 - **会話** の入力欄は、既定の次の安全な区切りでモデルにメッセージを送ります。Studio から実行中のシェルへ入力を送ることはできません。モデルは自分が開始したシェルに書き込みます。Studio は常に次の安全な区切りでメッセージを送り、**今すぐ** の選択肢はありません。右パネルの **バックグラウンドに移動** と **このシェルを停止** でシェルを操作します。**モデルを止める** は現在の Turn のみを中断し、シェルは停止しません。Run とそのシェルを止めるには、**動作** タブの **実行中** セクションで ⋮ メニューを開き、**すべて止める…** を選んで確認します。復旧待ちでは、入力欄の上に Core が保存した理由と利用できる操作が表示されます。**停止** を選んで確認すると Run とそのシェルが止まります。**モデルを変更** するか、新しい指示を送信して処理を再開することもできます。**再試行** では追加の利用量が発生する場合があります。使えないときは通知に理由が表示されます。復旧待ちになっても返信義務は消えません。書きかけはスレッドを切り替えても元のスレッドに残ります。フォアグラウンドのシェルが送信を待たせているとき、送信待ちのメッセージに **シェルの終わりを待っています** と表示される場合があります。この表示は状態を知らせるものです。**動作** タブの実行中シェルの行メニューまたは詳細から、バックグラウンドに移動できます。
-- 送信したメッセージで Turn が始まると、そのメッセージは保存中も、その Turn の通知と受信中の応答より上に表示されます。後で届くように保留されたメッセージは、現在の応答より下に表示されます。
+- Core が Turn のきっかけとなったメッセージを特定すると、そのメッセージは Turn の開始通知と受信中の応答より先に表示されます。保留表示が保存済みの履歴に置き換わっても、順序は変わりません。先送りされたメッセージは、Core が Turn の起点として特定するまで現在の応答より下に表示されます。
 
 #### 子スレッドを探す
 
-サイドバーで親スレッドの開閉ボタンを開くと、現在読み込み済みの一覧にある子が表示されます。見つからない場合は絞り込みやアーカイブの状態を確認するか、名前で検索してください。行メニューの **親を設定** でサイドバー上の所属先を変更できます。会話履歴が分かれた位置を示す **分岐** とは別の機能です。
+サイドバーで親スレッドを展開すると、最上位の一覧にまだ読み込まれていないものも含め、その親の直接の子が表示されます。親のグループ内の **さらに表示** は、その親の子の次ページを読み込みます。最上位の一覧の次ページは読み込みません。行メニューまたは会話メニューの **親を設定** でサイドバー上の所属先を変更できます。会話履歴が分かれた位置を示す **分岐** とは別の機能です。
 
 #### メッセージ、コード、出力をコピーする
 
@@ -345,9 +357,9 @@ Tab または Shift+Tab で行メニューから出ると、その行の外の�
 
 - 数字列の各キーと `Alt`（Mac では Option）で画面を開きます。`1` は **会話**、`3` は **宛先ごとの依頼**、`4` は **分析**、`5` は **設定**、`6` は **分岐**、`8` は **アプリ** です。ダイアログ内や入力欄の編集中は動作せず、ほかの数字に画面の割り当てはありません。
 - macOS では `Cmd+B`、それ以外では `Ctrl+B` でデスクトップのナビゲーションを開閉します（デスクトップ幅のみ）。**会話** でスレッドを開いているとき、数字列の `9` キーと `Alt`（Mac では Option）で右パネルを開閉します。スマートフォンではシートを切り替えます。
-- 入力欄では `Enter` で送信し、`Shift+Enter` または `Alt+Enter` で改行します。IME 変換中の Enter は送信しません。入力欄の編集中や変換中は全体のショートカットは動作しません。
+- 入力欄では `Enter` で送信し、`Shift+Enter` または `Alt+Enter` で改行します。IME の確定キーでは送信しません。Safari で変換終了直後に届く変換用のキー入力も同じです。その後に通常の Enter を押せば送信できます。入力欄の編集中や変換中は全体のショートカットは動作しません。
 - `Tab` と `Shift+Tab` は通常のページ順にフォーカスを移します。行メニュー内ではその行の外へ移動します。メニューのボタンやフィルターは `Enter`、`Space`（フィルターでは `ArrowDown` も可）で開きます。メニュー内は `ArrowUp`/`ArrowDown`、`Home`/`PageUp`、`End`/`PageDown`、`Enter`/`Space`、文字入力で移動・選択できます。`Escape` でクイック設定のポップオーバーを閉じ、開いたボタンにフォーカスを戻します。会話の詳細やサブビューも、該当範囲で閉じます。
-- そのほか、スレッドツリーでは `ArrowRight` で表示中の子へ、`ArrowLeft` で親へフォーカスを移します。タブは左右（縦レールでは上下）と `Home`/`End` で移動します。サイズ変更バーは矢印と `Home`/`End` を使い、`Shift` を押しながらなら大きく変更できます。ツールバーは左右と `Home`/`End`、グラフは左右で移動し、`Escape` で選択を解除します。設定欄の `Enter` は保存・確定、スレッド設定の編集では `Enter` で保存、`Escape` でキャンセルします。セクション検索では `Enter` で先頭の結果を開き、モデル検索では入力した ID を確定できます。タグ入力の `Enter` はタグを追加します。
+- そのほか、スレッドツリーでは `ArrowRight` で表示中の子へ、`ArrowLeft` で親へフォーカスを移します。タブは左右（縦レールでは上下）と `Home`/`End` で移動します。サイズ変更バーは矢印と `Home`/`End` を使い、`Shift` を押しながらなら大きく変更できます。ツールバーは左右と `Home`/`End`、グラフは左右で移動し、`Escape` で選択を解除します。IME のキー入力を除き、設定欄の `Enter` は保存・確定、スレッド設定の編集では `Enter` で保存、`Escape` でキャンセルします。IME の `Escape` では全体の設定を閉じません。セクション検索では `Enter` で先頭の結果を開き、モデル検索では入力した ID を確定できます。タグ入力の `Enter` はタグを追加します。
 
 サイドバーは読み上げでツリーとして操作でき、スクロール中もフォーカス中の会話行は維持されます。読み上げ通知は **返信を受信中です。** と **返信を保存しました。** のみで、受信のたびに通知しません。読み上げソフト独自の閲覧カーソルの位置はページ側では保証できません。
 
@@ -414,15 +426,19 @@ Tab または Shift+Tab で行メニューから出ると、その行の外の�
 
 **設定 > エージェント**で同梱ガイドを有効または無効にできます。次回 Studio が Core を起動するときに適用され、無効の場合は案内ファイルも Docs ソースも渡しません。
 
-自分で Core を起動する場合は、`shellboy serve --instructions /absolute/data/studio/agent-pointer.md --docs-source 'studio-guide=/absolute/data/studio/docs' --docs-source 'studio-recipes=/absolute/bundle/recipes'` のパスを実際のものに置き換えます。レシピのフォルダがなければ、そのオプションは省けます。稼働中のオーナーには `shellboy layer add --global --id studio-guide --file /absolute/data/studio/agent-pointer.md` で案内を、`shellboy docs source add --name NAME --path PATH` でフォルダを追加できます。単一のプロジェクトでは、**エージェントへの案内**の一行を `AGENTS.md` に貼り付ける方法もあります。Studio は自分で起動していないオーナーを変更しません。
+自分で Core を起動する場合は、`shellboy serve --instructions /absolute/data/studio/agent-pointer.md --docs-source 'studio-guide=/absolute/data/studio/docs' --docs-source 'studio-recipes=/absolute/bundle/recipes'` のパスを実際の UTF-8 の絶対パス（各 4,096 バイト以内）に置き換えます。空白がある場合は `NAME=PATH` 全体を引用符で囲み、シェルに 1 つの引数として渡します。フラグはそのオーナープロセスにだけ適用されます。変更するには別のフラグで起動し直してください。レシピのフォルダがなければ、そのオプションは省けます。稼働中のオーナーには `shellboy layer add --global --id studio-guide --file /absolute/data/studio/agent-pointer.md` で案内を、`shellboy docs source add --name NAME --path PATH` でフォルダを追加できます。単一のプロジェクトでは、**エージェントへの案内**の一行を `AGENTS.md` に貼り付ける方法もあります。Studio は自分で起動していないオーナーにガイドを登録しません。
 
 選択中のオーナーに `studio-recipes` ソースがある場合（レシピが同梱され、ガイドを有効にして Studio が Core を起動した場合など）、スレッドにそのソースを検索するよう頼むか、`shellboy docs search --source studio-recipes --query team` を実行します。手動で設定した場合は、登録したソース名を使います。
 
-Core が旧設定の移行完了を報告したら、`config.toml` の `extra_instructions` と `docs.sources` は手動で削除できます。Studio はガイドのためにこのファイルを編集しません。旧キーを削除したり、起動時の同梱ガイドを無効にしたりしても、Core に保存済みの登録は有効なままです。`shellboy layer list --global` と `shellboy docs source list` で確認し、自分の不要な登録だけを `shellboy layer remove --global --id ID` と `shellboy docs source remove --name NAME` で削除できます。
+`shellboy config get` または `shellboy status` で `extra_instructions_move` と `docs_source_move` を個別に確認します。`moved_remove_from_config` と報告された項目に限り、対応する旧キーを `config.toml` から手動で削除できます。`changed_after_move` は移行済みで、その後の TOML の変更が無視されたという意味です。変更にはオーナーのコマンドを使います。`not_applied_*` の場合はそのキーを残し、報告された問題を直してから、移行をやり直す場合に Core を再起動します。Studio はガイドのためにこのファイルを編集しません。旧キーを削除したり、起動時の同梱ガイドを無効にしたりしても、Core に保存済みの登録は有効なままです。`shellboy layer list --global` と `shellboy docs source list` で確認し、自分の不要な登録だけを `shellboy layer remove --global --id ID` と `shellboy docs source remove --name NAME` で削除できます。
 
 ### Studio の保持データ
 
 **設定 > Studio > アプリの情報** の **保持データの上限 (MiB)** で、タブごとに再利用するデータの上限を設定します。初期値は 64 MiB で、Core の設定とは別にこのブラウザーへ保存されます。使用中のデータは固定されるため、保持量が上限を超えることがあります。上限を超える場合、固定されていないデータを最後に使われた時刻が古い順に削除します。表示値は Studio が計上したデータ量の概算で、ブラウザーのメモリー使用量ではありません。
+
+### 接続を削除する
+
+**設定 > 接続** で編集可能な接続を探し、**接続を削除** を選びます。名前を確認し、もう一度 **接続を削除** を選びます。削除するのは接続設定です。**保存したキーを削除** は別の操作です。稼働中の Core がその接続を既定に使っている場合は、先に別の接続を既定にします。埋め込みに使っている場合は、埋め込み接続を変更して Core を再起動してから削除します。**接続の削除を確認できませんでした** と表示された場合も、書き込みが反映されていることがあります。再試行する前に接続の一覧を確認してください。
 
 ### 設定を共有する
 
@@ -438,11 +454,11 @@ macOS では **システム設定 > 一般 > ログイン項目と機能拡張 >
 
 ### デスクトップ版の終了と再起動
 
-ブラウザのタブを閉じても Studio は停止しません。デスクトップ版の **設定 > Core** で **Studio を終了** を選び、確認すると Studio を止め、Studio が起動した Core に通常終了を要求します。要求に失敗した場合や猶予時間内に終了しない場合だけ強制終了します。別途起動したオーナーはそのまま動きます。
+ブラウザのタブを閉じても Studio は停止しません。**設定 > Core** で **Studio を終了** を選び、確認します。Studio が起動した Core がまだ起動中なら、バックグラウンドで起動処理が続くことがあります。準備ができた時点で Studio が通常終了を要求します。停止要求が失敗したり終了に時間がかかったりしても強制終了せず、Core の終了を待ちます。バイナリの交換やデータのバックアップは Core の終了後に行ってください。別途起動したオーナーはこの操作では停止しません。
 
-デスクトップのステータスバー、または起動中・停止中・起動失敗時に表示されるバナーから **設定 › Core** を開きます。起動中は Core が最後に報告した段階を表示し、進捗率や残り時間は表示しません。**実行中の作業** の行を選ぶと、そのスレッドを開きます。シェルの場合は右パネルの「動作」も開きます。実行中の Run やシェルがある場合、**オーナーを再起動** の前に確認します。**Core を停止** は確認ダイアログを表示せず、すぐに停止を要求します。中断された Run は再開されません。**Core を起動** で同梱 Core を起動できます。明示的な停止や再起動では自動再起動しません。準備完了後の予期しない終了に対して自動再起動は一度だけで、手動で起動または再起動すると回数が戻ります。
+デスクトップのステータスバー、または起動中・停止中・起動失敗時に表示されるバナーから **設定 › Core** を開きます。Studio が起動した Core に対応する進捗記録が届くと、処理内容を表示し、特定できる場合は現在の工程に印を付けます。情報があれば、処理の動き、最後の報告からの経過時間、処理量、見積もりが表示されます。進捗率や見積もりはその処理についてのもので、起動全体についてではありません。該当する詳細がなければ通常の起動状態を表示します。見積もりがないだけでは、起動が止まったとはいえません。**実行中の作業** の行を選ぶと、そのスレッドを開きます。シェルの場合は右パネルの「動作」も開きます。実行中の Run やシェルがある場合、**オーナーを再起動** の前に確認します。**Core を停止** は確認ダイアログを表示せず、すぐに停止を要求します。中断された Run は再開されません。**Core を起動** で同梱 Core を起動できます。明示的な停止や再起動では自動再起動しません。準備完了後の予期しない終了に対して自動再起動は一度だけで、手動で起動または再起動すると回数が戻ります。
 
-別途起動した Core には **Core を停止** と端末で起動するコマンドを表示しますが、Studio は再起動しません。TUI が停止を拒否した場合は、その端末で TUI を終了してください。**再起動待ち** には、このタブで保存した設定のうち、Core が再起動を必要と判定したものだけを表示します。診断ログ `studio.log` と `owner.log` は macOS では `~/Library/Application Support/shellboy-studio`、Windows では `%APPDATA%\shellboy-studio` にあります。各ログは最大 8 MiB で、それより前の部分は `studio.log.1` と `owner.log.1` に残ります。トークンや非公開ログを共有しないでください。
+別途起動した Core には **Core を停止** と端末で起動するコマンドを表示しますが、Studio は再起動しません。TUI が停止を拒否した場合は、その端末で TUI を終了してください。**再起動待ち** には、このタブで保存した設定のうち、Core が再起動を必要と判定したものだけを表示します。診断ログ `studio.log` と `owner.log` は macOS では `~/Library/Application Support/shellboy-studio`、Windows では `%APPDATA%\shellboy-studio`、Linux では `${XDG_CONFIG_HOME:-$HOME/.config}/shellboy-studio` にあります。各ログは最大 8 MiB で、それより前の部分は `studio.log.1` と `owner.log.1` に残ります。トークンや非公開ログを共有しないでください。
 
 ### スマホなど別の端末で開く
 

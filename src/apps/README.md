@@ -1,6 +1,10 @@
 # Making an app
 
-Read this guide with `shellboy docs get --id studio/app-guide.md`. Studio refreshes it at startup and serves the same text at `/_shellboy/guide.md`, beside `/_shellboy/api.js`.
+If the current Core owner has the `studio-guide` Docs source, run
+`shellboy docs search --source studio-guide --query shellboy.call` and use the
+returned `shellboy docs get` command for this app guide. If the source was set
+up manually, use its registered name. Without the source, read the installed
+`$SHELLBOY_DATA_DIR/studio/docs/app-guide.md` if available. Studio refreshes it at startup and serves the same text at `/_shellboy/guide.md`, beside `/_shellboy/api.js`.
 
 An app is a Thread artifact whose URI uses the `shellboy-app:` scheme. You write the app in a folder anywhere you like and register the folder; there is no apps directory and no manifest. Studio finds apps with `artifact.list`, and the person opens them from the Thread's Possessions or under Apps in the Web UI.
 

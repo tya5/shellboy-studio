@@ -2,9 +2,13 @@ Shellboy Studio for Windows x64 (unsigned)
 See the release notes or candidate handoff for real-device check status.
 
 Extract the entire ZIP first. Keep the extracted files and folders together.
+In v0.9.1, open THIRD-PARTY-NOTICES.html at the extracted root for Studio
+and links to the bundled Core and Services notices.
 The bundled service tools are on the PATH of Core when Studio starts it.
-Recipes are available in the recipes docs source; services do not start
-automatically. Double-click Shellboy Studio.exe; the desktop launcher
+Recipes are available through the studio-recipes Docs source when Studio
+starts Core with bundled guides enabled and the recipes folder is present.
+An already running owner must have its own source configured. The desktop
+launcher does not configure or start these Services tools as services. Double-click Shellboy Studio.exe; the desktop launcher
 opens your default browser and does not open a console. Follow the browser's
 connection setup if prompted, then open a conversation.
 
@@ -14,10 +18,11 @@ then Run anyway if Windows offers it. Do not turn off SmartScreen or bypass
 your organization's policy.
 
 Double-click again to reopen the running Studio. Closing the browser tab
-doesn't stop Studio: use Exit in Studio to stop its server and request normal
-shutdown of any Core it started. Studio force-terminates that child only if the
-request fails or it does not exit within the grace period. A separately running
-Core won't be stopped. Studio uses the same
+doesn't stop Studio. In Settings > Core, choose Quit Studio and confirm. If
+Studio's Core is starting, startup can continue in the background; Studio
+requests normal shutdown once Core is ready. Studio waits for its child to
+exit without forcing it, even if a stop request fails or the shutdown
+threshold passes. Quit does not stop a separately started Core. Studio uses the same
 settings and data as Core; don't start another owner for the same data while
 Studio is running its bundled Core. Studio allows one immediate automatic
 restart per Studio launch or manual Start after an unexpected Core crash. Readiness does not reset that allowance. If the
@@ -35,7 +40,7 @@ The options mean the same as in Core. Relative paths start from the
 shortcut's "Start in" folder. If the TUI is running on that data folder,
 Studio uses it; otherwise Studio starts its bundled Core with both paths.
 Only one Studio runs at a time: if it is already running with a different
-data folder, a dialog shows both folders and nothing changes. Use Exit in
+data folder, a dialog shows both folders and nothing changes. Use Quit Studio in
 the running Studio first.
 
 If Studio cannot open, check the dialog and %APPDATA%\shellboy-studio\studio.log
@@ -49,7 +54,7 @@ Company PC
 Downloaded ZIP. Verify the download and extract it in full. Mark of the Web
 may carry through to the unsigned executables. Only unblock a verified ZIP
 if your organization explicitly permits it or IT directs you to; ask IT
-about a block on either executable. Do not disable Defender or bypass your
+about a block on any bundled executable. Do not disable Defender or bypass your
 organization's SmartScreen or application-control policy.
 
 Data. Keep Core's live data on a local, non-synced disk (normally
@@ -73,8 +78,8 @@ it. Check Settings > Apps > Startup and verify at sign-in; if company policy
 blocks registration or launch, open Studio manually.
 
 Updates. Use Quit Studio, not just close the tab, and make sure the
-processes you are replacing have stopped. Extract the new ZIP and keep its
-two EXEs together; do not swap one executable while the other is running.
+processes you are replacing have stopped. Extract the new ZIP and keep all its files and folders together; do not swap a single executable in
+a running installation.
 Update shortcuts if the folder moves.
 
 Removal. Quit Studio, then remove the extracted folder and the Studio

@@ -5,11 +5,12 @@ feature hosts small web applications that can exchange data and messages with a
 Thread. It does not require a separate app server.
 
 To make an app, search the Docs source `studio-guide` if the current Core owner
-has it: `shellboy docs search --source studio-guide --query shellboy.call`.
-If the source was configured manually, use its registered name. Read the
-result with the returned `shellboy docs get` command. If no Docs source is
-configured, read `docs/app-guide.md` next to this installed agent guide for
-the layout, sandbox, APIs and limits. An app is a frontend folder (the artifact) plus, when it needs a
+has it: `shellboy docs search --source studio-guide --query shellboy.call`. Studio supplies
+this launch source only when it starts Core with bundled guides enabled and the
+guide folder exists. If the source was configured manually, use its registered
+name. Read the result with the returned `shellboy docs get` command. If the
+current owner has no source for the Studio guides, read `docs/app-guide.md` next
+to this installed agent guide for the layout, sandbox, APIs and limits. An app is a frontend folder (the artifact) plus, when it needs a
 backend, a named Core service owned by the same Thread; the guide shows how pages call it. Services may be shared by several pages, or combined by one page. An app is a folder you write anywhere you like and register with
 `shellboy artifact add --uri shellboy-app:./FOLDER`; there is no apps directory.
 
@@ -27,9 +28,10 @@ not the owner database or data-directory internals.
 
 ## Protocol compatibility
 
-Studio v0.4.3 and v0.4.2 both pair with Core v0.16.0 at
-`46212b5391e2d486efec770291359a2ba671fa01`, protocol 26. See the [v0.4.3 pairing notes](../release-v0.4.3.md). There is no protocol downgrade or
-ownership alias. Never restart a working owner or change its data to resolve a
+Studio v0.9.1 pairs with Core v0.23.0 (IPC 85); its desktop packages
+include Services v0.5.1. For other versions, check the exact pairing in the
+[release notes](https://github.com/tya5/shellboy-studio/releases). There is no
+protocol downgrade or ownership alias. Never restart a working owner or change its data to resolve a
 version mismatch without explicit approval.
 
 Runs are independent: no Run owns another Run and organizational Thread parents
