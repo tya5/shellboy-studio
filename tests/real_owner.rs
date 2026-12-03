@@ -546,6 +546,121 @@ async fn studio_start_installs_docs_and_restart_respects_user_removal() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+#[cfg(windows)]
+#[tokio::test]
+async fn windows_desktop_starts_the_bundled_owner_with_empty_or_existing_config() {
+    // If an assertion or watchdog fires, stop the owned process tree, not just Studio.
+    struct Desktop(Child);
+    impl Drop for Desktop {
+        fn drop(&mut self) {
+            if matches!(self.0.try_wait(), Ok(None)) {
+                if let Some(system_root) = std::env::var_os("SystemRoot") {
+                    let _ = Command::new(PathBuf::from(system_root).join("System32/taskkill.exe"))
+                        .args(["/F", "/T", "/PID", &self.0.id().to_string()])
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .status();
+                }
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+    }
+
+    let core = PathBuf::from(std::env::var_os("SHELLBOY_BIN").expect("explicit owner binary"));
+    let existing = b"# Settings to keep\r\n[connections.local]\r\napi = 'responses'\r\nbase_url = 'http://127.0.0.1:9/v1'\r\n";
+    for initial in [None, Some(existing.as_slice())] {
+        let root = temp_root();
+        let home = root.join("home");
+        let config = root.join("selected/settings.toml");
+        std::fs::create_dir_all(&home).unwrap();
+        if let Some(bytes) = initial {
+            std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+            std::fs::write(&config, bytes).unwrap();
+        } else {
+            assert!(!config.exists());
+        }
+        let desktop_bin = root.join("shellboy-studio.exe");
+        std::fs::copy(env!("CARGO_BIN_EXE_shellboy-studio"), &desktop_bin).unwrap();
+        std::fs::copy(&core, root.join("shellboy.exe")).unwrap();
+        let mut desktop = Desktop(
+            isolated_command(&desktop_bin, &home)
+                .args(["bundle-server", "--data-dir"])
+                .arg(root.join("data"))
+                .arg("--config")
+                .arg(&config)
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+        let (send, receive) = tokio::sync::oneshot::channel();
+        let stdout = desktop.0.stdout.take().unwrap();
+        let reader = std::thread::spawn(move || {
+            let mut send = Some(send);
+            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                if let Some(addr) = line
+                    .strip_prefix("open http://")
+                    .and_then(|url| url.strip_suffix('/'))
+                    && let Some(send) = send.take()
+                {
+                    let _ = send.send(addr.parse::<std::net::SocketAddr>().unwrap());
+                }
+            }
+        });
+        tokio::time::timeout(Duration::from_secs(45), async {
+            let addr = receive
+                .await
+                .expect("desktop exited before owner readiness");
+            let token =
+                std::fs::read_to_string(home.join("appdata/shellboy-studio/token")).unwrap();
+            let cookie = login_with_token(addr, token.trim()).await;
+            let mut request = format!("ws://{addr}/ws").into_client_request().unwrap();
+            request
+                .headers_mut()
+                .insert("origin", format!("http://{addr}").parse().unwrap());
+            request
+                .headers_mut()
+                .insert("cookie", cookie.parse().unwrap());
+            let (ws, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+            let mut client = Client { ws, next: 0 };
+            let state = client.ok("config.get", json!({})).await;
+            assert_eq!(state["file"]["present"], true);
+            assert_eq!(state["file"]["valid"], true);
+            let reported = Path::new(state["config_path"].as_str().expect("owner config path"));
+            assert_eq!(
+                reported.canonicalize().unwrap(),
+                config.canonicalize().unwrap()
+            );
+            let connections = &state["loaded"]["values"]["connections"];
+            if initial.is_some() {
+                assert_eq!(connections["local"]["base_url"], "http://127.0.0.1:9/v1");
+            } else {
+                assert!(
+                    connections.is_null()
+                        || connections.as_object().is_some_and(|map| map.is_empty())
+                );
+            }
+            assert_eq!(std::fs::read(&config).unwrap(), initial.unwrap_or(b""));
+            client
+                .ws
+                .send(Message::Text(
+                    json!({"t":"launcher","action":"exit"}).to_string().into(),
+                ))
+                .await
+                .unwrap();
+            until("desktop exits after stopping its bundled owner", || {
+                desktop.0.try_wait().unwrap().is_some()
+            })
+            .await;
+            assert!(desktop.0.wait().unwrap().success());
+        })
+        .await
+        .expect("desktop startup and shutdown watchdog");
+        reader.join().unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
 #[cfg(target_os = "macos")]
 #[tokio::test]
 async fn desktop_start_registers_guide_without_an_existing_owner() {

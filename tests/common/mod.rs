@@ -322,9 +322,13 @@ pub fn router_only<O: Owner>(owner: Arc<O>, debug: bool) -> axum::Router {
 
 /// Session cookie value for a state, obtained the way a browser would (POST /auth).
 pub async fn login<O: Owner>(addr: std::net::SocketAddr, state: &AppState<O>) -> String {
+    login_with_token(addr, state.auth.token()).await
+}
+
+pub async fn login_with_token(addr: std::net::SocketAddr, token: &str) -> String {
     // Raw HTTP/1.1 keeps the test free of an HTTP client dependency.
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let body = json!({"token": state.auth.token()}).to_string();
+    let body = json!({"token": token}).to_string();
     let request = format!(
         "POST /auth HTTP/1.1\r\nHost: {addr}\r\nOrigin: http://{addr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
