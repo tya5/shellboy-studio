@@ -176,22 +176,23 @@ function importLimit(operations: ImportOperation[]): SettingsImportLimit | undef
   return undefined;
 }
 
-function filterSource(source: Table, removed: ReadonlySet<string>, path: string[] = []): Table {
+function filterSource(source: Table, removed: readonly (readonly string[])[]): Table {
+  if (!removed.length) return source;
   return Object.fromEntries(Object.entries(source).flatMap(([key, value]) => {
-    const child = [...path, key];
-    if (removed.has(fieldOf(child))) return [];
+    const scopes = removed.filter(path => path[0] === key);
+    if (scopes.some(path => path.length === 1)) return [];
     const nested = table(value);
     if (!nested || !Object.keys(nested).length) return [[key, value]];
-    const remaining = filterSource(nested, removed, child);
+    const remaining = filterSource(nested, scopes.map(path => path.slice(1)));
     return Object.keys(remaining).length ? [[key, remaining]] : [];
   }));
 }
 
-export function settingsPreview(imported: ImportedSettings, facts: ConfigFacts, removed: ReadonlySet<string> = new Set()) {
+export function settingsPreview(imported: ImportedSettings, facts: ConfigFacts, removed: readonly (readonly string[])[] = []) {
   const current = facts.file.values;
-  const operations: ImportOperation[] = [];
+  const planned: { value: unknown; scope: ImportScope }[] = [];
   const write = (value: unknown, path: string[], wholeConnection = false) => {
-    operations.push({ change: { field: fieldOf(path), value }, scope: { sourcePath: path, label: displayField(path), wholeConnection } });
+    planned.push({ value, scope: { sourcePath: path, label: displayField(path), wholeConnection } });
   };
   const rows: { field: string; before: unknown; value: unknown }[] = [];
   const candidateRoutes = [];
@@ -216,24 +217,24 @@ export function settingsPreview(imported: ImportedSettings, facts: ConfigFacts, 
       const prior = table(readPath(current, path));
       const active = table(readPath(facts.loaded.values, path));
       const whole = !prior;
-      const start = operations.length;
+      const start = planned.length;
       if (whole) {
         write(connection, path, true);
         leaves(connection, path, preview);
       } else {
         leaves(connection, path, addLeaf);
       }
-      if (start === operations.length) continue;
+      if (start === planned.length) continue;
       (prior ? replaced : added).push(displayName(name));
       const sources = [own(facts.file.credentialSource, name), own(facts.loaded.credentialSource, name)];
       const source = sources.includes("stored") ? "stored" : sources.includes("env") ? "env"
         : [prior, active].some(side => isHidden(side?.headers) || isHidden(side?.extra_headers)) ? "custom" : undefined;
       if (!source) continue;
-      const edits = operations.slice(start);
+      const edits = planned.slice(start);
       const candidate = (key: string) => {
         if (whole) return { value: own(connection, key) };
         const edit = edits.find(({ scope: { sourcePath } }) => sourcePath.length === 3 && sourcePath[2] === key);
-        return edit ? { value: edit.change.value } : undefined;
+        return edit ? { value: edit.value } : undefined;
       };
       const route = ["base_url", "api", "api_key_header", "api_key_env"].flatMap(key => {
         const next = candidate(key);
@@ -251,7 +252,8 @@ export function settingsPreview(imported: ImportedSettings, facts: ConfigFacts, 
       }
     }
   }
-  return { operations, rows, canApply: operations.length > 0 || removed.size === 0, added, replaced, connectionNames, warnings,
+  const operations = planned.map(({ value, scope }) => ({ change: { field: fieldOf(scope.sourcePath), value }, scope }));
+  return { operations, rows, canApply: operations.length > 0 || removed.length === 0, added, replaced, connectionNames, warnings,
     routingIdentity: candidateRoutes.length ? JSON.stringify([facts.file.contentHash, candidateRoutes]) : undefined,
     limit: importLimit(operations), hash: facts.file.contentHash };
 }
