@@ -275,39 +275,21 @@ async fn run_bundle_server(
         Some(launch.control.clone()),
     );
     let setup_warning = launch.setup_warning.clone();
-    let recipes = launch.bundled_recipes();
-    let installed = install_guides(&state.config.data_dir);
-    let (publish_owner, owners) = tokio::sync::watch::channel(None);
+    let install_failures = install_guides(&state.config.data_dir);
+    setup_warning.send_replace((!install_failures.is_empty()).then(|| install_failures.join("\n")));
     let ready = state.hub.desktop_ready();
-    let (result, (), (), ()) = tokio::join!(
-        shellboy_studio::server::serve_with_desktop_owner(
+    let (result, (), ()) = tokio::join!(
+        shellboy_studio::server::serve(
             listener,
             state.clone(),
             PollConfig::default(),
             cancel.clone(),
-            Some(publish_owner),
         ),
         async {
             launch.start_initial().await;
             launch.supervise(exit_requested).await;
             cancel.cancel();
         },
-        shellboy_studio::desktop_guides::register(
-            &state.owner,
-            shellboy_studio::desktop_guides::Guides {
-                config: &state.config.config_dir,
-                data: &state.config.data_dir,
-                studio: installed.folder.as_deref(),
-                recipes: recipes.is_dir().then_some(recipes.as_path()),
-            },
-            owners,
-            &cancel,
-            &state.hub,
-            |failures| {
-                let details = [installed.failures.as_slice(), failures].concat();
-                setup_warning.send_replace((!details.is_empty()).then(|| details.join("\n")));
-            },
-        ),
         async {
             tokio::select! {
                 biased;
@@ -332,12 +314,7 @@ fn bridge_state(
     state
 }
 
-struct InstalledGuides {
-    folder: Option<PathBuf>,
-    failures: Vec<String>,
-}
-
-fn install_guides(data_dir: &std::path::Path) -> InstalledGuides {
+fn install_guides(data_dir: &std::path::Path) -> Vec<String> {
     let mut failures = Vec::new();
     let agent = install_agent_guide(data_dir);
     if let Err(error) = &agent {
@@ -353,33 +330,7 @@ fn install_guides(data_dir: &std::path::Path) -> InstalledGuides {
             format!("Cannot install the Studio user guide: {error}"),
         );
     }
-    InstalledGuides {
-        failures,
-        folder: user.ok(),
-    }
-}
-
-async fn register_guides(
-    state: &shellboy_studio::server::AppState<IpcOwner>,
-    mut installed: InstalledGuides,
-) -> Vec<String> {
-    if let Some(folder) = installed.folder
-        && let Err(error) = shellboy_studio::docs_source::register(
-            state.owner.as_ref(),
-            &state.config.config_dir,
-            &folder,
-        )
-        .await
-    {
-        setup_error(
-            &mut installed.failures,
-            format!(
-                "Cannot register the Studio docs source ({}): {error}",
-                folder.display()
-            ),
-        );
-    }
-    installed.failures
+    failures
 }
 
 fn setup_error(failures: &mut Vec<String>, detail: String) {
@@ -463,8 +414,7 @@ async fn run(args: Args) -> Result<(), String> {
             debug: false,
         };
         let state = bridge_state(config, Auth::disabled(), cancel.clone(), None);
-        let installed = install_guides(&state.config.data_dir);
-        let _ = register_guides(&state, installed).await;
+        install_guides(&state.config.data_dir);
         let signals = cancel_on_signal(cancel.clone());
         let result = shellboy_studio::server::serve_team_backend(
             &path,
@@ -503,11 +453,10 @@ async fn run(args: Args) -> Result<(), String> {
         debug: args.debug,
     };
     let state = bridge_state(config, auth, cancel.clone(), None);
-    let installed = install_guides(&state.config.data_dir);
+    install_guides(&state.config.data_dir);
     if let Err(error) = startup_probe(state.owner.as_ref()).await {
         eprintln!("{}", owner_problem(&state.config.data_dir, &error));
     }
-    let _ = register_guides(&state, installed).await;
     let terminal = std::io::stdout().is_terminal();
     println!("{}", startup_line(addr, false, &state.auth, terminal));
     if args.debug {

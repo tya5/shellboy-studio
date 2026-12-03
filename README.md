@@ -47,7 +47,7 @@ Download the matching archive from [Releases](https://github.com/tya5/shellboy-s
 2. Open `Shellboy Studio.exe`. On a company PC, ask IT if either executable is blocked; do not bypass SmartScreen, Defender, or application-control policy.
 3. Continue in your default browser. If it does not open, see the [Windows desktop guide](docs/guides/windows-desktop.txt) for startup logs and company-PC checks.
 
-Both desktop packages include the pinned [Shellboy Services](https://github.com/tya5/shellboy-services) tools and recipes. Studio puts the tools on the PATH of Core it starts; it does not change the PATH of an already running Core. Ask a Thread to search the `recipes` docs source, or use `shellboy docs search --source recipes --query team`. Studio does not start or configure any of these services for you.
+Both desktop packages include the pinned [Shellboy Services](https://github.com/tya5/shellboy-services) tools and recipes. Studio puts the tools on the PATH of Core it starts; it does not change the PATH of an already running Core. Ask a Thread to search the `studio-recipes` Docs source, or use `shellboy docs search --source studio-recipes --query team`. Studio does not start or configure any of these services for you.
 
 On first run, choose **Connect a model service**, or **Import settings** if you have a portable TOML file. An API key, when required, is separate from a Claude or ChatGPT subscription. See [Connect a model](docs/guides/user-guide.md#connect-a-model).
 

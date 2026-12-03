@@ -40,6 +40,8 @@ next-connection-setup = ["next-shellboy"]
 next-tags = ["next-shellboy"]
 # `thread.cwds` (the list of directories).
 next-cwds = ["next-tags"]
+# Activate with the Core pin that supplies conditional Docs removal.
+docs-remove-expected-path = []
 
 [dependencies]
 # Core v0.22.0 (IPC 80), pinned to the published tag's commit.

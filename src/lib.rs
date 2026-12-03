@@ -12,7 +12,12 @@ pub mod apps;
 mod artifact_content;
 pub mod assets;
 pub mod auth;
-pub mod desktop_guides;
+#[cfg(any(
+    target_os = "macos",
+    windows,
+    all(target_os = "linux", feature = "linux-desktop")
+))]
+mod desktop_guides;
 pub mod diagnostics;
 pub mod docs_source;
 pub mod envelope;
