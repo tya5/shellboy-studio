@@ -292,6 +292,7 @@ mod tests {
                 .send(Err(ApiError::new(ErrorCode::AppNotRunning, "starting")))
                 .unwrap();
             started.await.unwrap();
+            tab.wake.notified().await;
             assert!(matches!(hub.owner_state(), OwnerState::Unreachable));
             assert_eq!(hub.take(&tab).0.owner, Some(OwnerEvent::Unreachable));
             assert_eq!(
