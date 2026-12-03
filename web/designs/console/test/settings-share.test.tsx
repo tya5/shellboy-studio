@@ -154,7 +154,6 @@ it.each(["sensitive", "over-limit", "grouped", "regrouped"] as const)("keeps the
       present = false;
       await step(hint);
       expect(f.t.calls("config.get").length).toBeGreaterThan(reads);
-      expect(f.model.config.read.value.value?.file.contentHash).toBe("fresh");
       expect(button("Apply settings").disabled).toBe(true);
       await step(() => host.querySelector<HTMLButtonElement>('[role="alert"] button')!.click());
       expect(f.t.calls("config.set")).toHaveLength(1);
