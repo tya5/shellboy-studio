@@ -1,6 +1,6 @@
 /* Lane geometry is drawn with positioned spans and one SVG curve per split, so a row can grow with the selected
    row's actions while the lanes stay continuous. Each row kind has a fixed height: re-reads never move rows. */
-.branch-lanes{--lanes:1;--lane-w:var(--size-lane-column);--lane-point:calc(var(--size-control) + var(--space-8));--lane-line:var(--size-lane-line);--lane-run:var(--size-control);--node-y:calc(var(--lane-point) / 2);margin:0;padding:0;list-style:none;min-width:0}
+.branch-lanes{--lanes:1;--lane-w:var(--size-lane-column);--lane-point:calc(var(--size-control) + var(--space-8));--lane-line:var(--size-lane-line);--lane-run:var(--size-touch);--node-y:calc(var(--lane-point) / 2);margin:0;padding:0;list-style:none;min-width:0}
 .lanes-line,.lanes-node,.lanes-curve,.lanes-name,.lanes-tinted{--lane:var(--chart-1);--c:0;}
 .lanes-curve{--from:0;--span:0;}
 .lanes-row{display:grid;grid-template-columns:calc(var(--lanes) * var(--lane-w)) minmax(0,1fr);column-gap:var(--space-4)}
@@ -32,8 +32,8 @@
 .lanes-text,.lanes-meta{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}
 .lanes-meta{color:var(--muted)}
 .lanes-who{font-weight:600}
-.lanes-run{inline-size:100%;min-width:0}
-span.lanes-run{display:flex;align-items:center;gap:var(--space-8);block-size:var(--lane-run);padding:0 var(--space-8);color:var(--muted);font:var(--type-caption)}
+.lanes-run{box-sizing:border-box;inline-size:100%;block-size:var(--lane-run);min-width:0}
+span.lanes-run{display:flex;align-items:center;gap:var(--space-8);padding:0 var(--space-8);color:var(--muted);font:var(--type-caption)}
 .lanes-run-text{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}
 .lanes-run-action{flex:none;color:var(--accent)}
 .lanes-row[data-leaving] .lanes-body{background:var(--wait-bg);box-shadow:inset var(--size-lane-line) 0 0 var(--wait)}
@@ -52,7 +52,7 @@ span.lanes-run{display:flex;align-items:center;gap:var(--space-8);block-size:var
 .lanes-swatch{flex:none;inline-size:var(--size-lane-node);block-size:var(--size-lane-node);border-radius:var(--radius-s);background:var(--lane)}
 
 @container app (max-width:899px){
-  .branch-lanes{--lane-w:var(--size-lane-column);--lane-point:var(--size-touch);--lane-run:var(--size-touch)}
+  .branch-lanes{--lane-w:var(--size-lane-column);--lane-point:var(--size-touch)}
   .lanes-actions{margin-inline-start:0}
   .lanes-actions .btn{min-block-size:var(--size-touch)}
 }
