@@ -1876,6 +1876,8 @@ describe("Settings controls previously colocated with Threads", () => {
 });
 
 describe("Apps", () => {
+  const continuationLabel = (button: HTMLButtonElement) => Array.from(button.childNodes)
+    .filter(node => node.nodeType === Node.TEXT_NODE).map(node => node.textContent).join("");
   const open = async (appName?: string) => {
     const made = await fixtureModel({ route: "apps" });
     const el = draw(made.model);
@@ -1914,7 +1916,7 @@ describe("Apps", () => {
       model.applyRoute({ view: "apps" });
       await settle(t, db);
     });
-    const more = () => [...el.querySelectorAll("button")].find((b) => b.textContent === model.t.value("apps.more"));
+    const more = () => [...el.querySelectorAll("button")].find((b) => continuationLabel(b) === model.t.value("apps.more"));
     expect([...el.querySelectorAll(".card h2")].map(text)).toEqual(["First"]);
     await act(async () => {
       more()!.click();
@@ -1941,7 +1943,7 @@ describe("Apps", () => {
     expect(text(el)).toContain("Live owner");
     expect(text(el)).toContain("Second board");
     expect(text(el)).not.toContain("missing-");
-    expect([...el.querySelectorAll("button")].find(button => button.textContent === model.t.value("apps.more"))?.disabled).toBe(false);
+    expect([...el.querySelectorAll("button")].find(button => continuationLabel(button) === model.t.value("apps.more"))?.disabled).toBe(false);
   });
   it("reconciles archived displayed apps by page count and keeps the next page unloaded", async () => {
     const { model, t, db } = await fixtureModel({ route: "inbox" });
@@ -1964,7 +1966,7 @@ describe("Apps", () => {
     const el = draw(model);
     await act(async () => { model.applyRoute({ view: "apps" }); await settle(t, db); });
     const links = () => [...el.querySelectorAll<HTMLAnchorElement>('a[href^="#/apps/"]')].map(a => a.getAttribute("href"));
-    const showsMore = () => [...el.querySelectorAll("button")].find(button => button.textContent === model.t.value("apps.more"));
+    const showsMore = () => [...el.querySelectorAll("button")].find(button => continuationLabel(button) === model.t.value("apps.more"));
     expect(links()).toEqual(["#/apps/b"]);
     expect(text(el)).toContain("Owner B");
     await act(async () => { showsMore()!.click(); await settle(t, db); });
@@ -2000,7 +2002,7 @@ describe("Apps", () => {
       await settle(t, db);
     });
     expect(text(el)).not.toContain("No apps yet");
-    const more = () => [...el.querySelectorAll("button")].find((b) => b.textContent === model.t.value("apps.more"));
+    const more = () => [...el.querySelectorAll("button")].find((b) => continuationLabel(b) === model.t.value("apps.more"));
     await act(async () => {
       more()!.click();
       await settle(t, db);
@@ -2089,7 +2091,7 @@ describe("Apps", () => {
     const el = draw(model);
     await act(async () => { model.applyRoute({ view: "apps" }); await settle(t, db); });
     await act(async () => {
-      [...el.querySelectorAll("button")].find(b => b.textContent === model.t.value("apps.more"))!.click();
+      [...el.querySelectorAll("button")].find(b => continuationLabel(b) === model.t.value("apps.more"))!.click();
       await settle(t, db);
     });
     const link = () => el.querySelector('.card .app-names a[href="#/apps/later/alpha"]');
@@ -2124,7 +2126,7 @@ describe("Apps", () => {
     const titles = () => [...el.querySelectorAll(".card h2")].map(text);
     await act(async () => { model.applyRoute({ view: "apps", threadId: "lead" }); await settle(t, db); });
     await act(async () => {
-      [...el.querySelectorAll("button")].find(b => b.textContent === model.t.value("apps.more"))!.click();
+      [...el.querySelectorAll("button")].find(b => continuationLabel(b) === model.t.value("apps.more"))!.click();
       await settle(t, db);
     });
     expect(titles()).toEqual(["Board"]);
@@ -2147,7 +2149,7 @@ describe("Apps", () => {
     const el = draw(model);
     const link = () => el.querySelector('.card .app-names a[href="#/apps/board/alpha"]');
     const titles = () => [...el.querySelectorAll(".card h2")].map(text);
-    const more = () => [...el.querySelectorAll("button")].find(b => b.textContent === model.t.value("apps.more"));
+    const more = () => [...el.querySelectorAll("button")].find(b => continuationLabel(b) === model.t.value("apps.more"));
     await act(async () => { model.applyRoute({ view: "apps", threadId: "lead" }); await settle(t, db); });
     expect(titles()).toEqual(["Notes"]);
     const created = model.apps.createInstance("board", "alpha");

@@ -11,6 +11,7 @@ Runs one action. The label says what happens, also while the action is busy: kee
 |---|---|---|
 | `primary` | `accent` fill, `on-accent` text | The one main action of a region (Send, Save). |
 | `ghost` | No border or fill; `hover` surface on hover, keyboard focus and while its menu or popover is open (`aria-haspopup` + `aria-expanded`). Icon-only ghost buttons draw their icon in `muted` | Most actions, and every icon-only button. |
+| `list-action` | Accent text at regular weight, leading neutral ellipsis, no border or fill, padded target of at least 44 CSS px at all widths. | Continue a paged list from within that list, including its end or an expanded child group. Not for navigation, item rows, or primary or toolbar actions. |
 | `outline` (default) | `line-strong` border, `raised` on hover | Only a secondary action beside a primary one (Cancel next to Delete). Not on its own. |
 | `warn`, `stop` | `wait` / `bad` border and text | Answering or retrying; stopping model work, a Run, or a shell. |
 

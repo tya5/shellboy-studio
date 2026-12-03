@@ -247,6 +247,9 @@ it("shares one accepted child page across visible All and Pins copies", async ()
   } finally { await act(async () => { render(null, host); }); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
+const continuationLabel = (button: HTMLButtonElement) => Array.from(button.childNodes)
+  .filter(node => node.nodeType === Node.TEXT_NODE).map(node => node.textContent).join("");
+
 it("closes nested and later sibling continuations at their own branch boundaries", async () => {
   const children: Record<string, ReturnType<typeof summary>> = {};
   const addBranch = (parent: string, count: number, first?: string) => {
@@ -277,7 +280,7 @@ it("closes nested and later sibling continuations at their own branch boundaries
     await act(async () => { await settle(f.t, f.db); });
     const ownedGroup = (node: HTMLElement) => node.querySelector<HTMLElement>(':scope > [role="group"]')!;
     const footers = [inner, outer, treeItem(link("sibling"))!].map(node => ownedGroup(node).lastElementChild as HTMLButtonElement);
-    expect(footers.map(footer => [footer.tagName, footer.textContent, footer.getAttribute("aria-level")])).toEqual([
+    expect(footers.map(footer => [footer.tagName, continuationLabel(footer), footer.getAttribute("aria-level")])).toEqual([
       ["BUTTON", f.model.t.value("threads.more"), "3"], ["BUTTON", f.model.t.value("threads.more"), "2"], ["BUTTON", f.model.t.value("threads.more"), "2"],
     ]);
     expect(ownedGroup(outer).contains(inner)).toBe(true);
@@ -517,7 +520,7 @@ it("combines visible sidebar filters and continues the owner's filtered All page
     expect(links("Pinned")).toEqual(["lead"]);
     expect(links("Archived")).toEqual(["archived"]);
     await act(async () => {
-      [...band("All").querySelectorAll("button")].find(button => button.textContent === "Show more threads")!.click();
+      [...band("All").querySelectorAll("button")].find(button => continuationLabel(button) === "Show more threads")!.click();
       await settle(f.t, f.db);
     });
     expect(links("All")).toEqual(["lead", "later"]);
