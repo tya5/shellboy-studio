@@ -29,6 +29,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+function imeEscape(target: EventTarget) {
+  const event = new KeyboardEvent("keydown", { key: "Escape", isComposing: false, bubbles: true, cancelable: true });
+  Object.defineProperty(event, "keyCode", { value: 229 });
+  act(() => { target.dispatchEvent(event); });
+  expect(event.defaultPrevented).toBe(false);
+}
+
 function draw(model: AppModel, prefs: Partial<Prefs> = {}, teamSession?: DesignContext["teamSession"]) {
   const value = signal<Prefs>({ design: "console", theme: "console", lang: "en", weights: { cached: 0.1, output: 5 }, ...prefs });
   const context: DesignContext = {
@@ -851,8 +858,14 @@ describe("Frame", () => {
     act(() => toggle().click());
     act(() => { el.querySelector(".panel")!.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
     expect(el.querySelector(".panel")).not.toBeNull();
+    const link = el.querySelector<HTMLAnchorElement>(".panel a")!;
+    link.focus();
+    imeEscape(link);
+    expect(el.querySelector(".panel")).not.toBeNull();
+    expect(document.activeElement).toBe(link);
     act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
     expect(el.querySelector(".panel")).toBeNull();
+    expect(document.activeElement).toBe(toggle());
     act(() => toggle().click());
     act(() => { el.querySelector(".top h1, .top .crumb, main, .main")!.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
     expect(el.querySelector(".panel")).toBeNull();
@@ -1744,11 +1757,21 @@ describe("Settings controls previously colocated with Threads", () => {
     const settingsHash = "#/settings/general";
     window.history.replaceState(null, "", settingsHash);
     try {
+      const sectionSearch = el.querySelector<HTMLInputElement>(".secnav-search input")!;
+      sectionSearch.focus();
+      imeEscape(sectionSearch);
+      expect(window.location.hash).toBe(settingsHash);
+      expect(document.activeElement).toBe(sectionSearch);
       for (const target of ["search", "trigger"]) {
         trigger.focus();
         act(() => trigger.click());
         const search = el.querySelector<HTMLInputElement>(".model-picker input")!;
         expect(search).not.toBeNull();
+        expect(document.activeElement).toBe(search);
+        imeEscape(search);
+        imeEscape(document); // Exercise the document path independently of the picker root.
+        expect(window.location.hash).toBe(settingsHash);
+        expect(el.querySelector(".model-picker")).not.toBeNull();
         expect(document.activeElement).toBe(search);
         const recipient = target === "search" ? search : trigger;
         recipient.focus();

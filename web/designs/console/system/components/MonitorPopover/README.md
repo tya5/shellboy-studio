@@ -8,3 +8,5 @@ Shared accessible popover behavior retained for existing toolbar and model-picke
 
 Styles: shared popover rules in `../shared/popover.css`.
 Styles: style.css in this directory.
+
+Escape during IME composition does not dismiss the popover or move focus.

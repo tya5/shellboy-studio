@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "preact/hooks";
-import { formatRoute, type DesignContext } from "../../../ui-core/src";
+import { formatRoute, isImeKeydown, type DesignContext } from "../../../ui-core/src";
 import { SignOut } from "../system/components/SignOut";
 import { AppearanceChoices } from "./Appearance";
 
@@ -13,7 +13,7 @@ export function Settings({ context, onClose }: { context: DesignContext; onClose
       onClose();
     };
     const key = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || isImeKeydown(e)) return;
       onClose();
       document.querySelector<HTMLElement>("[data-settings-toggle]")?.focus();
     };
