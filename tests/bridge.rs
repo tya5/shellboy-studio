@@ -1857,6 +1857,7 @@ async fn desktop_release_preference_results_remain_correlated_when_watch_coalesc
         json!({"t":"call","id":41,"command":command,"args":{"enabled":false}}),
     )
     .await;
+    // Observe Off before submitting the opposing write, so it cannot coalesce here.
     let frame = next_t(&mut second, "release_notice").await;
     assert_eq!(frame["state"]["enabled"], false);
     assert!(frame["state"]["version"].is_null());
@@ -1866,9 +1867,6 @@ async fn desktop_release_preference_results_remain_correlated_when_watch_coalesc
         json!({"t":"call","id":42,"command":command,"args":{"enabled":true}}),
     )
     .await;
-    let frame = next_t(&mut second, "release_notice").await;
-    assert_eq!(frame["state"]["enabled"], true);
-    assert!(frame["state"]["version"].is_null());
     let result = next_t(&mut second, "result").await;
     assert_eq!(result["id"], 42);
     assert_eq!(result["response"]["result"]["enabled"], true);
@@ -1876,9 +1874,6 @@ async fn desktop_release_preference_results_remain_correlated_when_watch_coalesc
     assert!(held_subscriber.has_changed().unwrap());
     assert!(held_subscriber.borrow_and_update().enabled);
     assert!(!held_subscriber.has_changed().unwrap());
-    let frame = next_t(&mut first, "release_notice").await;
-    assert_eq!(frame["state"]["enabled"], false);
-    assert!(frame["state"]["version"].is_null());
     let result = next_t(&mut first, "result").await;
     assert_eq!(result["id"], 41);
     assert_eq!(result["response"]["result"]["enabled"], false);

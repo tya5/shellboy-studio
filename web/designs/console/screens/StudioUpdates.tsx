@@ -10,7 +10,7 @@ export function ReleaseNotice({ context, t }: { context: DesignContext; t: Trans
   const state = context.model.data.releaseNotice.value;
   const version = state?.version;
   if (!state?.enabled || !version || context.prefs.value.dismissedRelease === version) return null;
-  return <Notice actions={<>
+  return <Notice tone="advisory" actions={<>
     <a class="nav-link" href={`https://github.com/tya5/shellboy-studio/releases/tag/${version}`} target="_blank" rel="noopener noreferrer">{t("studio.updates.open")}</a>
     <IconButton glyph="settings.close" label={t("studio.updates.dismiss")} onClick={() => context.setPrefs({ dismissedRelease: version })} />
   </>}>{t("studio.updates.available", { version })}</Notice>;

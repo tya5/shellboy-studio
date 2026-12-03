@@ -13,6 +13,6 @@ A borderless, tinted line for a message that belongs to the screen, not to one r
 
 ## Placement
 
-Place a nonblocking update status below the main column header, before page content. Use the same Notice inset and tint as other neutral statuses, with a text link and a ghost dismiss action.
+Place a nonblocking update status below the main column header, before page content. Use the `advisory` tone for a quiet accent tint, with a text link and a ghost dismiss action. Other notices retain their existing tone and wrapping.
 
 Styles: style.css in this directory
