@@ -3095,7 +3095,7 @@ async fn streaming_provider(gate: Arc<tokio::sync::Notify>) -> String {
 
 /// Live text end to end: the owner's unsaved text reaches a watching tab as `live` frames while
 /// the model is still writing, the tab is told when no text is held, and the saved message is the
-/// one history returns. Only with `next-shellboy`, against an owner built from Shellboy main.
+/// one history returns. Only with `next-shellboy`, against the exact pinned owner.
 #[cfg(feature = "next-shellboy")]
 #[tokio::test]
 async fn live_text_reaches_a_watching_tab_and_the_saved_message_follows() {
@@ -3141,9 +3141,18 @@ async fn live_text_reaches_a_watching_tab_and_the_saved_message_follows() {
     .await
     .unwrap();
     c.ok("thread.list", json!({})).await; // the watch is in place once this answers
-    c.ok("message.send", json!({"thread_id":thread,"text":"hi"}))
+    let (send, operation) = c
+        .call_with_announcement("message.send", json!({"thread_id":thread,"text":"hi"}))
         .await;
+    assert_eq!(send["response"]["ok"], true, "{send}");
+    let operation = operation.expect("gateway announced the triggering operation");
 
+    let notification = |page: &Value| {
+        page["items"].as_array().unwrap().iter().any(|row| {
+            row["provenance"]["notification"]["kind"] == "turn_started"
+                && row["provenance"]["notification"]["input_operation_id"] == operation
+        })
+    };
     // Frames in order, with everything else skipped, until the first text is seen.
     let mut text = String::new();
     let mut attempt: Option<String> = None;
@@ -3151,6 +3160,7 @@ async fn live_text_reaches_a_watching_tab_and_the_saved_message_follows() {
         let frame = next_t(&mut c.ws, "live").await;
         assert_eq!(frame["thread_id"], thread.as_str());
         assert_eq!(frame["gap"], false, "{frame}");
+        assert_eq!(frame["input_operation_id"], operation);
         let frame_attempt = frame["attempt_id"]
             .as_str()
             .filter(|id| !id.is_empty())
@@ -3177,6 +3187,10 @@ async fn live_text_reaches_a_watching_tab_and_the_saved_message_follows() {
     assert!(
         !before["items"].to_string().contains("Hello world"),
         "the text is live, not saved: {before}"
+    );
+    assert!(
+        notification(&before),
+        "typed start must already be in History: {before}"
     );
     gate.notify_one();
     let mut ended = false;
@@ -3223,6 +3237,10 @@ async fn live_text_reaches_a_watching_tab_and_the_saved_message_follows() {
     assert!(
         after["items"].to_string().contains("Hello world"),
         "{after}"
+    );
+    assert!(
+        notification(&after),
+        "typed start must survive saving the answer: {after}"
     );
     let saved_matches: Vec<&Value> = after["items"]
         .as_array()
