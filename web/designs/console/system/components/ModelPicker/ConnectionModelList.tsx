@@ -1,3 +1,4 @@
+import { isImeKeydown } from "../../../../../ui-core/src";
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { Button } from "../Button";
@@ -24,7 +25,7 @@ export function ConnectionModelList({ choices, selected, searchLabel, emptyLabel
   const shown = choices.filter((choice) => modelLabel(choice).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
   return <>
     <Field disabled={disabled} ariaLabel={searchLabel} placeholder={searchLabel} value={query} onInput={(event) => (onQuery ?? setQuery)(event.currentTarget.value)} onKeyDown={(event) => {
-      if (event.key !== "Enter" || event.isComposing || event.repeat || disabled || !onCommitId) return;
+      if (event.key !== "Enter" || isImeKeydown(event) || event.repeat || disabled || !onCommitId) return;
       const id = event.currentTarget.value.trim();
       if (!id) return;
       event.preventDefault();

@@ -1,3 +1,4 @@
+import { isImeKeydown } from "../../../ui-core/src";
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 
@@ -21,7 +22,7 @@ export function SidebarTree({ name, busy = false, children }: { name: string; bu
     const target = (event.target as HTMLElement).closest<HTMLElement>('[role="treeitem"]');
     if (target && nodes.includes(target)) setStop(nodes, target);
   }} onKeyDown={event => {
-    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || isImeKeydown(event)) return;
     const nodes = items();
     const i = nodes.findIndex(node => node === event.target);
     if (i < 0) return;

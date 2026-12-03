@@ -10,12 +10,18 @@ export interface KeyFacts {
   metaKey?: boolean;
   /** An IME is composing: Enter confirms the conversion and must never send. */
   isComposing?: boolean;
+  keyCode?: number;
+}
+
+/** Safari can end composition before the confirming keydown, but still reports 229. */
+export function isImeKeydown(e: Pick<KeyFacts, "isComposing" | "keyCode">): boolean {
+  return !!e.isComposing || e.keyCode === 229;
 }
 
 export type ComposerAction = "send" | "none";
 
 export function composerAction(e: KeyFacts): ComposerAction {
-  if (e.key !== "Enter" || e.isComposing || e.shiftKey || e.altKey) return "none";
+  if (e.key !== "Enter" || isImeKeydown(e) || e.shiftKey || e.altKey) return "none";
   return "send";
 }
 
@@ -33,10 +39,10 @@ export function viewShortcut(e: KeyFacts): ViewName | undefined {
 
 /** Cmd/Ctrl+B toggles the desktop navigation. */
 export function navShortcut(e: KeyFacts): boolean {
-  return (e.key === "b" || e.key === "B") && !e.altKey && !e.shiftKey && (e.ctrlKey !== e.metaKey) && !e.isComposing;
+  return (e.key === "b" || e.key === "B") && !e.altKey && !e.shiftKey && (e.ctrlKey !== e.metaKey) && !isImeKeydown(e);
 }
 
 /** Alt+9 toggles the right panel, including its sheet at narrower widths. */
 export function panelShortcut(e: KeyFacts): boolean {
-  return numberRowDigit(e) === "9" && !!e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.isComposing;
+  return numberRowDigit(e) === "9" && !!e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey && !isImeKeydown(e);
 }

@@ -10,3 +10,5 @@ commit it tries the visible invoking control, then the closed drawer's opener
 or the collapsed rail's expand button, otherwise the visible list heading.
 Callers supply the resolver and do not add a second return handler; already
 moved focus is left alone.
+
+Enter in the tag field does not add a tag while confirming an IME conversion.

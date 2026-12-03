@@ -1,3 +1,4 @@
+import { isImeKeydown } from "../../../../../ui-core/src";
 import type { StatusKey } from "../../../../../ui-core/src";
 import { StatusMark } from "../StatusMark";
 import { ChildrenChip, type ChildrenChipProps } from "../ChildrenChip";
@@ -25,7 +26,7 @@ export function ThreadItem(props: { href: string; linkId?: string; title: string
   return <div class="thread-tree-item" id={`${props.linkId}-item`} role="treeitem" tabIndex={-1} aria-labelledby={props.linkId}
     aria-level={props.depth + 1} aria-expanded={props.childrenFold?.open} aria-current={props.current ? "true" : undefined}
     aria-setsize={props.treePosition.setsize} aria-posinset={props.treePosition.posinset} onKeyDown={event => {
-      if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+      if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey || isImeKeydown(event)) return;
       if (event.key === "Enter") {
         event.preventDefault(); event.currentTarget.querySelector<HTMLAnchorElement>(".tree-link")?.click(); return;
       }

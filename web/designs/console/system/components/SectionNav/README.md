@@ -26,3 +26,5 @@ Group labels use the shared `.group-label`: `type-caption` at weight 500 in `mut
 Grouped Settings navigation follows [VS Code Settings](https://code.visualstudio.com/docs/getstarted/settings), [macOS System Settings](https://support.apple.com/guide/mac-help/change-system-settings-mh15217/mac), and [shadcn/ui Sidebar group labels](https://ui.shadcn.com/docs/components/sidebar): group labels are static and iconless, with the same start edge as the item icons. Phones show the same destinations in a native select, without headings as selectable options.
 
 Horizontal section entries follow [Icon alignment](../Icon/README.md).
+
+Enter in the search field does not open a result while confirming an IME conversion.

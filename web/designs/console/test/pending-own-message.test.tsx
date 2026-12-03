@@ -458,6 +458,34 @@ it('real edits, even restored text, remain a different generation; composing Ent
  }finally{render(null,host);host.remove();}
 });
 
+it('does not send when Safari confirms an IME conversion, but sends on the next plain Enter', async () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const sent: string[] = [];
+  const converted = '\u65e5\u672c\u8a9e';
+  try {
+    await act(async () => render(<Composer label="Message" placeholder="" sendLabel="Send" canSend busy={false}
+      onSend={async text => { sent.push(text); return true; }} />, host));
+    const input = host.querySelector('textarea')!;
+    await act(async () => {
+      input.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+      input.value = converted;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: converted }));
+      const confirming = new KeyboardEvent('keydown', { key: 'Enter', isComposing: false, bubbles: true, cancelable: true });
+      Object.defineProperty(confirming, 'keyCode', { value: 229 });
+      input.dispatchEvent(confirming);
+      expect(confirming.defaultPrevented).toBe(false);
+    });
+    expect(sent).toEqual([]);
+    expect(input.value).toBe(converted);
+    await act(async () => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    expect(sent).toEqual([converted]);
+  } finally { render(null, host); host.remove(); }
+});
+
 for (const renderMode of ['app','ordered'] as const) it(`actual own cohort differential: ${renderMode}`,async()=>{
  const f=await fixtureModel({capabilities:['history.window'],configure(db){db.threads={t:summary('t')};db.details.t=details('t');db.history.t=[];const base=db.answer.bind(db);db.answer=call=>call.command==='history.window'?{ok:true,result:{thread_id:'t',revision:2,total:db.history.t?.length??0,items:db.history.t??[]}}:base(call);}});
  const host=document.createElement('div');document.body.append(host);const context:DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),setPrefs:()=>{},designs:[],submitToken:async()=>false};

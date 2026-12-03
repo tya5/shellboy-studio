@@ -35,3 +35,5 @@ button inset and full accessible name remain intact when space is tight.
 The model name in the composer trigger uses monospace (`type-code`).
 
 The model and effort labels beside the menu icon follow [Icon alignment](../Icon/README.md).
+
+Enter in the model ID and custom effort fields does not commit during IME composition.
