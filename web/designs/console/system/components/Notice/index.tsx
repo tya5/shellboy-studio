@@ -8,7 +8,7 @@ import { Icon, type IconRole } from "../Icon";
 export function Notice({ tone, title, children, actions, banner, icon }: { tone?: "bad" | "wait" | "advisory" | undefined; title?: string | undefined; children?: ComponentChildren; actions?: ComponentChildren; banner?: boolean; icon?: IconRole }) {
   const shown = banner ? tone ?? "wait" : tone;
   return (
-    <div class={["notice", shown ?? "", banner ? "notice-banner" : ""].filter(Boolean).join(" ")} role={shown === "bad" && !banner ? "alert" : "status"}>
+    <div class={["notice", shown === "advisory" ? "notice-advisory" : shown ?? "", banner ? "notice-banner" : ""].filter(Boolean).join(" ")} role={shown === "bad" && !banner ? "alert" : "status"}>
       {icon ? <Icon role={icon} size="small" /> : null}
       <div class="notice-text">
         {title ? <strong>{title}</strong> : null}
