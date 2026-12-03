@@ -9,3 +9,7 @@ phone control size, and the Composer keyboard convention (Enter sends,
 Shift+Enter inserts a line, IME confirmation stays with the IME).
 
 Styles: style.css in this directory
+
+Keep the disclosure mounted while its launcher session is active, even when
+surrounding startup details change. A submitted draft clears only on the
+matching receipt; keep it on refusal or unknown delivery.

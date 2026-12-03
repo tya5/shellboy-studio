@@ -370,20 +370,25 @@ export function App({ context }: { context: DesignContext }) {
   const rescueActive = rescue !== null && rescue.phase !== "closed";
   if (desktop && model.data.coreManagement.value && launcher
       && (rescueActive || (!mainReady && (launcher.phase === "starting" || startupFailed)))) {
-    const help = rescue && <RescueChat model={model} state={rescue} mainReady={mainReady} t={t} />;
+    const troubleshooting = !mainReady && startupFailed;
+    const record = model.data.startupProgress.value;
+    const onQuit = () => {
+      if (!model.data.link.launcherAction("exit")) { setDeferredExit("not-sent"); return; }
+      setDeferredExit("detached");
+      model.data.link.stop();
+    };
     return <div class="app" ref={appRef}>
       <header class="brand"><BrandLogo /><span class="brand-label">{t("brand")}</span></header>
-      {!mainReady && startupFailed
-        ? <StartupTroubleshooting key={launcher.phase} model={model} state={launcher} t={t} help={help} />
-        : (() => {
-          const onQuit = () => {
-            if (!model.data.link.launcherAction("exit")) { setDeferredExit("not-sent"); return; }
-            setDeferredExit("detached");
-            model.data.link.stop();
-          };
-          const quitNotSent = deferredExit === "not-sent";
-          return <StartupProgress stage={model.data.startupStage.value} record={model.data.startupProgress.value} t={t} quitNotSent={quitNotSent} onQuit={onQuit} mainReady={mainReady} help={help} />;
-        })()}
+      <main class={troubleshooting ? "startup-troubleshooting" : record && !mainReady ? "startup-progress startup-plan" : "startup-progress"}>
+        {troubleshooting
+          ? <StartupTroubleshooting key="troubleshooting" model={model} state={launcher} t={t} />
+          : <StartupProgress key="progress" stage={model.data.startupStage.value} record={record} t={t} mainReady={mainReady} />}
+        {rescue && <RescueChat key={`rescue:${rescue.generation}`} model={model} state={rescue} mainReady={mainReady} t={t} />}
+        {!troubleshooting && !mainReady && <div key="quit">
+          <Button onClick={onQuit}>{t("launcher.exit")}</Button>
+          {deferredExit === "not-sent" && <Notice tone="bad">{t("launcher.exitNotSent")}</Notice>}
+        </div>}
+      </main>
     </div>;
   }
 

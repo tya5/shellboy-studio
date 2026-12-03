@@ -264,6 +264,21 @@ export class ShellboyData {
 
   private readonly desktopSig = signal(false);
   readonly desktop: ReadonlySignal<boolean> = this.desktopSig;
+  private rescueTranscriptBudget: RetainedReservation | undefined;
+  private publishRescue(state: RescueState | null): void {
+    batch(() => {
+      // The current display is pinned like the accepted Conversation window.
+      if (state?.messages.length) {
+        const bytes = retainedStringBytes(JSON.stringify(state.messages));
+        if (this.rescueTranscriptBudget) this.rescueTranscriptBudget.resize(bytes);
+        else this.rescueTranscriptBudget = this.retainedBudget.reserve(bytes, () => {}, true);
+      } else {
+        this.rescueTranscriptBudget?.release();
+        this.rescueTranscriptBudget = undefined;
+      }
+      this.rescue.value = state;
+    });
+  }
   readonly rescue = signal<RescueState | null>(null);
   readonly launcher = signal<LauncherState | null>(null);
   readonly managedInstance = computed(() => this.launcher.value?.instance_id ?? null);
@@ -547,6 +562,7 @@ export class ShellboyData {
     ++this.readQualificationEpoch;
     this.reads.clear();
     this.retireActiveWalk();
+    this.publishRescue(null);
     this.link.stop();
   }
 
@@ -936,7 +952,7 @@ export class ShellboyData {
           this.desktopSig.value = false;
           this.desktopDiagnosticSig.value = null;
           this.launcher.value = null;
-          this.rescue.value = null;
+          this.publishRescue(null);
           this.startupStage.value = null;
           this.startupProgress.value = null;
           this.coreManagement.value = false;
@@ -979,7 +995,7 @@ export class ShellboyData {
         });
         return;
       case "rescue_state":
-        this.rescue.value = f.state;
+        this.publishRescue(f.state);
         break;
       case "launcher_state":
         this.launcher.value = f.state;

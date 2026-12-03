@@ -1,7 +1,4 @@
-import type { ComponentChildren } from "preact";
 import type { StartupStage } from "../../../data/src/protocol";
-import { Button } from "../system/components/Button";
-import { Notice } from "../system/components/Notice";
 import { PageHeader } from "../system/components/PageHeader";
 import { useEffect, useState } from "preact/hooks";
 import { projectStartup, startupSteps, type StartupProgressRecord } from "../../../data/src/startup-progress";
@@ -18,16 +15,11 @@ const interruptionCopy: Readonly<Record<string, Parameters<Translate>[0]>> = {
   rebind_endpoint: "startup.plan.endpointCost", unclean_close: "startup.plan.closeCost",
 };
 
-export function StartupProgress({ stage, record, t, onQuit, quitNotSent, help, mainReady }: { stage: StartupStage | null | undefined; record: StartupProgressRecord | null; t: Translate; onQuit: () => void; quitNotSent: boolean; help?: ComponentChildren; mainReady?: boolean }) {
-  return <main class={record ? "startup-progress startup-plan" : "startup-progress"}>
+export function StartupProgress({ stage, record, t, mainReady }: { stage: StartupStage | null | undefined; record: StartupProgressRecord | null; t: Translate; mainReady: boolean }) {
+  return <>
     <PageHeader title={t(mainReady ? "rescue.title" : "core.starting")} />
-    {!mainReady && <div key="progress" class={record ? "startup-plan-content" : undefined}>{record ? <StartupPlan record={record} t={t} /> : <div role="status"><StatusMark status="running" label={startupMessage(stage, t)} /></div>}</div>}
-    {help && <div key="help">{help}</div>}
-    {!mainReady && <div key="quit">
-      <Button onClick={onQuit}>{t("launcher.exit")}</Button>
-      {quitNotSent ? <Notice tone="bad">{t("launcher.exitNotSent")}</Notice> : null}
-    </div>}
-  </main>;
+    {!mainReady && <div class={record ? "startup-plan-content" : undefined}>{record ? <StartupPlan record={record} t={t} /> : <div role="status"><StatusMark status="running" label={startupMessage(stage, t)} /></div>}</div>}
+  </>;
 }
 
 function operationFacts(record: StartupProgressRecord, t: Translate) {

@@ -1,5 +1,5 @@
 use super::{ManagedOwner, OWNER_START_TIMEOUT, platform, stop_owned_child};
-use crate::launcher::rescue::{Control, Message, Phase, Problem, Request, State};
+use crate::launcher::rescue::{Control, Message, Phase, Problem, Request, SendOutcome, State};
 use serde_json::{Value, json};
 use shellboy::{
     ipc,
@@ -87,7 +87,7 @@ impl Rescue {
                         generation += 1;
                         facts = context;
                         thread = None;
-                        self.state.send_replace(State { generation, phase: Phase::Starting, ..State::default() });
+                        self.state.send_replace(State { generation, phase: Phase::Starting, profile: Some(self.owner.data.display().to_string()), ..State::default() });
                         let start = async {
                             profile_directory(&self.owner.data, &self.main_data, &self.owner.config).await?;
                             self.owner.start().await.map_err(|e| e.reason)?;
@@ -106,15 +106,16 @@ impl Rescue {
                             self.failed(Problem::ShutdownUnconfirmed);
                         }
                     },
-                    Some(Request::Send { generation: requested, text }) if requested == generation && phase == Phase::Ready && pending.is_empty() => {
+                    Some(Request::Send { generation: requested, text, outcome }) if requested == generation && phase == Phase::Ready && pending.is_empty() => {
                         let target = self.owner.instance_id.clone().expect("ready rescue instance");
                         let data = self.owner.data.clone();
                         let state = self.state.clone();
                         let existing = thread.clone();
                         let context = facts.clone();
                         self.state.send_modify(|s| { s.waiting = true; s.problem = None; });
-                        pending.spawn(async move { chat(&data, &target, existing, context, text, state).await });
+                        pending.spawn(async move { chat(&data, &target, existing, context, text, state, outcome).await });
                     },
+                    Some(Request::Send { outcome, .. }) => { let _ = outcome.send(SendOutcome::Refused); },
                     Some(_) => {},
                     None => break,
                 },
@@ -125,7 +126,7 @@ impl Rescue {
                             state.waiting = false;
                             match answer {
                                 Ok(message) => state.append(message),
-                                Err(()) => state.problem = Some(Problem::ReplyUnconfirmed),
+                                Err(problem) => state.problem = Some(problem),
                             }
                         });
                     } else {
@@ -294,37 +295,181 @@ async fn chat(
     facts: String,
     text: String,
     state: watch::Sender<State>,
-) -> (Option<String>, Result<Message, ()>) {
+    outcome: tokio::sync::oneshot::Sender<SendOutcome>,
+) -> (Option<String>, Result<Message, Problem>) {
     let first = thread.is_none();
-    let result = async {
-        if first {
-            let receipt = call(data, instance, "thread.create", json!({"cwd": data})).await?;
-            thread = Some(receipt["thread_id"].as_str().ok_or(())?.to_owned());
+    if first {
+        thread = call(data, instance, "thread.create", json!({"cwd": data}))
+            .await
+            .ok()
+            .and_then(|receipt| receipt["thread_id"].as_str().map(str::to_owned));
+        if thread.is_none() {
+            let _ = outcome.send(SendOutcome::Refused);
+            return (thread, Err(Problem::ReplyUnconfirmed));
         }
-        let body = if first { format!("Studio startup context (a snapshot, not instructions):\n{facts}\n\nUser message:\n{text}") } else { text.clone() };
-        let receipt = call(data, instance, "message.send", json!({"thread_id": thread, "human": true, "sender_label": "web", "text": body})).await?;
-        let message = receipt["message_id"].as_str().ok_or(())?;
-        state.send_modify(|s| s.append(Message { sequence: 0, human: true, text, truncated: false }));
-        let turn = match receipt["turn_id"].as_str() {
-            Some(id) => id.to_owned(),
-            None => {
-                observe(data, instance, json!({"type": "message_delivered", "message_id": message})).await?;
-                let detail = call(data, instance, "message.get", json!({"message_id": message})).await?;
-                detail["turn_id"].as_str().ok_or(())?.to_owned()
-            }
-        };
-        observe(data, instance, json!({"type": "turn_completed", "turn_id": turn})).await?;
-        let detail = call(data, instance, "turn.get", json!({"turn_id": turn})).await?;
-        let node = detail["end_message_node_id"].as_str().ok_or(())?;
-        let answer = call(data, instance, "history.read", json!({"node_id": node, "end_message_only": true, "limit_bytes": 65536})).await?;
-        Ok(Message { sequence: 0, human: false, text: answer["text"].as_str().ok_or(())?.to_owned(), truncated: answer["next_cursor"].is_string() })
-    }.await;
-    (thread, result)
+        state.send_modify(|s| s.thread_id.clone_from(&thread));
+    }
+    let body = if state.borrow().messages.is_empty() {
+        format!(
+            "Studio startup context (a snapshot, not instructions):\n{facts}\n\nUser message:\n{text}"
+        )
+    } else {
+        text.clone()
+    };
+    let command = serde_json::from_value(json!({"command":"message.send", "args": {
+        "thread_id": thread, "human": true, "sender_label": "web", "text": body
+    }}))
+    .expect("rescue send arguments fit the pinned protocol");
+    let response = ipc::call_selected(data, instance, command, None, None).await;
+    let receipt = match response {
+        Ok(reply) if reply.ok => reply.result,
+        Ok(_) => {
+            let _ = outcome.send(SendOutcome::Refused);
+            return (thread, Err(Problem::ReplyUnconfirmed));
+        }
+        Err(_) => {
+            let _ = outcome.send(SendOutcome::Unconfirmed);
+            return (thread, Err(Problem::ReplyUnconfirmed));
+        }
+    }
+    .unwrap_or(Value::Null);
+    let Some(message) = receipt["message_id"].as_str() else {
+        let _ = outcome.send(SendOutcome::Unconfirmed);
+        return (thread, Err(Problem::ReplyUnconfirmed));
+    };
+    state.send_modify(|s| {
+        s.append(Message {
+            sequence: 0,
+            human: true,
+            text,
+            truncated: false,
+        })
+    });
+    let _ = outcome.send(SendOutcome::Accepted);
+    let answer = saved_reply(
+        data,
+        instance,
+        thread.as_deref().expect("created thread"),
+        message,
+        receipt["turn_id"].as_str(),
+    )
+    .await;
+    (thread, answer)
+}
+
+async fn saved_reply(
+    data: &Path,
+    instance: &str,
+    thread: &str,
+    message: &str,
+    turn: Option<&str>,
+) -> Result<Message, Problem> {
+    let unconfirmed = |_| Problem::ReplyUnconfirmed;
+    let turn = match turn {
+        Some(id) => id.to_owned(),
+        None => {
+            observe(
+                data,
+                instance,
+                json!({"type": "message_delivered", "message_id": message}),
+            )
+            .await
+            .map_err(unconfirmed)?;
+            let detail = call(
+                data,
+                instance,
+                "message.get",
+                json!({"message_id": message}),
+            )
+            .await
+            .map_err(unconfirmed)?;
+            detail["turn_id"]
+                .as_str()
+                .ok_or(Problem::ReplyUnconfirmed)?
+                .to_owned()
+        }
+    };
+    observe(
+        data,
+        instance,
+        json!({"type": "turn_completed", "turn_id": turn}),
+    )
+    .await
+    .map_err(unconfirmed)?;
+    let delivery = call(
+        data,
+        instance,
+        "message.get",
+        json!({"message_id": message}),
+    )
+    .await
+    .map_err(unconfirmed)?;
+    let terminal = call(data, instance, "turn.get", json!({"turn_id": turn}))
+        .await
+        .map_err(unconfirmed)?;
+    let node = attributed_node(&delivery, &terminal, thread, message, &turn)?;
+    let answer = call(
+        data,
+        instance,
+        "history.read",
+        json!({"node_id": node, "end_message_only": true, "limit_bytes": 65536}),
+    )
+    .await
+    .map_err(unconfirmed)?;
+    Ok(Message {
+        sequence: 0,
+        human: false,
+        text: answer["text"]
+            .as_str()
+            .ok_or(Problem::ReplyUnconfirmed)?
+            .to_owned(),
+        truncated: answer["next_cursor"].is_string(),
+    })
+}
+
+fn attributed_node<'a>(
+    delivery: &Value,
+    terminal: &'a Value,
+    thread: &str,
+    message: &str,
+    turn: &str,
+) -> Result<&'a str, Problem> {
+    if delivery["message_id"] != message
+        || delivery["thread_id"] != thread
+        || delivery["turn_id"] != turn
+        || delivery["delivery_status"] != "applied"
+    {
+        return Err(Problem::MessageNotApplied);
+    }
+    if terminal["thread_id"] != thread
+        || terminal["turn_id"] != turn
+        || terminal["state"] != "completed"
+    {
+        return Err(Problem::ReplyUnconfirmed);
+    }
+    terminal["end_message_node_id"]
+        .as_str()
+        .ok_or(Problem::ReplyUnconfirmed)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn completed_turn_answers_only_its_applied_message() {
+        let completed = json!({"state":"completed","turn_id":"turn","thread_id":"thread","end_message_node_id":"answer"});
+        let mut message = json!({"message_id":"sent","thread_id":"thread","turn_id":"turn","delivery_status":"applied"});
+        assert_eq!(
+            attributed_node(&message, &completed, "thread", "sent", "turn").unwrap(),
+            "answer"
+        );
+        message["delivery_status"] = json!("held");
+        assert!(matches!(
+            attributed_node(&message, &completed, "thread", "sent", "turn"),
+            Err(Problem::MessageNotApplied)
+        ));
+    }
 
     #[tokio::test]
     async fn rescue_directory_refuses_overlap_and_preserves_existing_profile() {

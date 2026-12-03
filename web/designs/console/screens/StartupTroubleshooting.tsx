@@ -1,4 +1,3 @@
-import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import type { LauncherState, StartupStage } from "../../../data/src/protocol";
 import type { AppModel } from "../../../ui-core/src";
@@ -23,7 +22,7 @@ export function startupMessage(stage: StartupStage | null | undefined, t: Transl
   }
 }
 
-export function StartupTroubleshooting({ model, state, t, help }: { model: AppModel; state: LauncherState; t: Translate; help?: ComponentChildren }) {
+export function StartupTroubleshooting({ model, state, t }: { model: AppModel; state: LauncherState; t: Translate }) {
   const [feedback, setFeedback] = useState("");
   const cause = state.failure?.kind ?? "owner_failure";
   const title = t(`desktop.failure.${cause}`);
@@ -38,7 +37,7 @@ export function StartupTroubleshooting({ model, state, t, help }: { model: AppMo
     { key: t("core.stage"), value: state.startup_stage ? startupMessage(state.startup_stage, t) : t("desktop.failure.unknown") },
     { key: t("desktop.failure.directory"), value: model.data.dataDir.value ?? t("desktop.failure.unknown") },
   ];
-  return <main class="startup-troubleshooting">
+  return <>
     <PageHeader title={t("desktop.failure.title")} />
     <EmptyState role="status.error" title={title} body={t(`desktop.failure.${guidance}`)}>
       <Button variant="primary" onClick={() => {
@@ -50,8 +49,7 @@ export function StartupTroubleshooting({ model, state, t, help }: { model: AppMo
       <CopyDetails t={t} text={[title, ...rows.map(row => `${row.key}: ${row.value}`), ...(state.startup_stage ? [`stage: ${state.startup_stage}`] : [])].join("\n")} />
       <p role="status">{feedback}</p>
     </Section>
-    {help}
-  </main>;
+  </>;
 }
 
 export function CopyDetails({ t, text }: { t: Translate; text: string }) {

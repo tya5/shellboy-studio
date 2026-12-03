@@ -308,13 +308,8 @@ fn handle_frame<O: Owner>(
         }
     };
     match frame {
-        frame @ (ClientFrame::RescueOpen
-        | ClientFrame::RescueSend { .. }
-        | ClientFrame::RescueClose { .. }) => {
-            use crate::launcher::{
-                Phase,
-                rescue::{MAX_MESSAGE, Request},
-            };
+        frame @ (ClientFrame::RescueOpen | ClientFrame::RescueClose { .. }) => {
+            use crate::launcher::{Phase, rescue::Request};
             let Some(control) = state
                 .launcher
                 .as_ref()
@@ -345,25 +340,15 @@ fn handle_frame<O: Owner>(
                     }
                     let stages = state.hub.startup_stages();
                     let (stage, progress) = stages.borrow().clone();
-                    // Only structured startup facts and paths; no raw logs or exception text.
-                    let facts = json!({
-                        "phase": lifecycle.phase,
-                        "stage": stage.or(lifecycle.startup_stage),
-                        "progress": progress,
-                        "data_directory": state.config.data_dir,
-                        "studio_log": control.studio_log,
-                        "core_log": control.core_log,
-                    })
-                    .to_string();
+                    let facts = crate::launcher::rescue::startup_context(
+                        &lifecycle,
+                        stage,
+                        progress.as_ref(),
+                        &state.config.data_dir,
+                        control.studio_log.as_deref(),
+                        control.core_log.as_deref(),
+                    );
                     Request::Open { facts }
-                }
-                ClientFrame::RescueSend { generation, text }
-                    if !text.trim().is_empty() && text.len() <= MAX_MESSAGE =>
-                {
-                    Request::Send { generation, text }
-                }
-                ClientFrame::RescueSend { .. } => {
-                    return Some(error_frame("invalid_call", "Invalid rescue message"));
                 }
                 ClientFrame::RescueClose { generation } => Request::Close { generation },
                 _ => unreachable!(),
@@ -457,6 +442,55 @@ fn handle_frame<O: Owner>(
                     id,
                     BridgeError::new("invalid_call", "call id already in flight"),
                 ));
+            }
+            if command == "rescue.send" {
+                use crate::launcher::rescue::{MAX_MESSAGE, Request, SendOutcome};
+                let fail = move |code, message| result_error(id, BridgeError::new(code, message));
+                let rescue = state
+                    .launcher
+                    .as_ref()
+                    .filter(|_| !state.auth.is_disabled())
+                    .and_then(|control| control.rescue.as_ref());
+                let Some(rescue) = rescue else {
+                    return Some(fail("not_allowed", "Rescue is not available"));
+                };
+                let args = args.unwrap_or_default();
+                let (Some(generation), Some(text)) =
+                    (args["generation"].as_u64(), args["text"].as_str())
+                else {
+                    return Some(fail("invalid_call", "Invalid rescue message"));
+                };
+                if operation_id.is_some() || text.trim().is_empty() || text.len() > MAX_MESSAGE {
+                    return Some(fail("invalid_call", "Invalid rescue message"));
+                }
+                if handles.len() >= SESSION_IN_FLIGHT + SESSION_QUEUE {
+                    return Some(fail("busy", "Rescue request not accepted"));
+                }
+                let (outcome, wait) = tokio::sync::oneshot::channel();
+                if rescue
+                    .requests
+                    .try_send(Request::Send {
+                        generation,
+                        text: text.to_owned(),
+                        outcome,
+                    })
+                    .is_err()
+                {
+                    return Some(fail("busy", "Rescue request not accepted"));
+                }
+                let tx = results_tx.clone();
+                let handle = tasks.spawn(async move {
+                    let frame = match wait.await {
+                        Ok(SendOutcome::Accepted) => ServerFrame::Result { id, error: None, response: Some(json!({
+                            "protocol_version": 0, "operation_id": "rescue", "ok": true, "result": {"accepted": true}
+                        })) },
+                        Ok(SendOutcome::Refused) => fail("invalid_state", "Rescue did not accept this message"),
+                        Ok(SendOutcome::Unconfirmed) | Err(_) => fail("rescue_unconfirmed", "Rescue could not confirm delivery"),
+                    };
+                    let _ = tx.send(frame).await;
+                });
+                handles.insert(id, handle);
+                return None;
             }
             // The gateway's own calls: they never reach the owner.
             if command == "bridge.memory" {

@@ -24,10 +24,6 @@ pub enum ClientFrame {
         list: bool,
     },
     RescueOpen,
-    RescueSend {
-        generation: u64,
-        text: String,
-    },
     RescueClose {
         generation: u64,
     },

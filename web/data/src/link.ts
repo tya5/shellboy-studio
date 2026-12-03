@@ -123,7 +123,7 @@ export class Link {
     return this.transport.send({ t: "watch", thread_ids: threadIds, list });
   }
 
-  rescueAction(frame: Extract<ClientFrame, { t: "rescue_open" | "rescue_send" | "rescue_close" }>): boolean {
+  rescueAction(frame: Extract<ClientFrame, { t: "rescue_open" | "rescue_close" }>): boolean {
     return this.conn.peek() === "open" && this.transport.send(frame);
   }
 

@@ -59,12 +59,15 @@ export interface LauncherState {
 export type LauncherAction = "start" | "stop" | "restart" | "exit";
 
 const rescuePhases = ["closed", "starting", "ready", "stopping", "failed"] as const;
-const rescueProblems = ["owner_unavailable", "reply_unconfirmed", "shutdown_unconfirmed"] as const;
+const rescueProblems = ["owner_unavailable", "reply_unconfirmed", "message_not_applied", "shutdown_unconfirmed"] as const;
 export interface RescueState {
   generation: number;
   phase: typeof rescuePhases[number];
   waiting: boolean;
   problem: typeof rescueProblems[number] | null;
+  profile: string | null;
+  thread_id: string | null;
+  earlier_messages: boolean;
   messages: { sequence: number; human: boolean; text: string; truncated: boolean }[];
 }
 
@@ -74,7 +77,6 @@ export type ClientFrame =
   | { t: "cancel"; id: number }
   | { t: "rescue_open" }
   | { t: "rescue_close"; generation: number }
-  | { t: "rescue_send"; generation: number; text: string }
   | { t: "launcher"; action: LauncherAction; instance_id?: string };
 
 export type ServerFrame =
@@ -179,6 +181,8 @@ export function parseServerFrame(text: string): ParsedFrame {
       if (!isObject(state) || !rescuePhases.some(phase => phase === state.phase)
         || !Number.isSafeInteger(state.generation) || typeof state.waiting !== "boolean"
         || !(state.problem === null || rescueProblems.some(problem => problem === state.problem))
+        || typeof state.earlier_messages !== "boolean"
+        || ![state.profile, state.thread_id].every(x => x === null || typeof x === "string")
         || !Array.isArray(state.messages) || !state.messages.every(message => isObject(message)
           && Number.isSafeInteger(message.sequence) && typeof message.human === "boolean" && typeof message.text === "string" && typeof message.truncated === "boolean")) return bad("bad fields");
       return { ok: true, frame: v as unknown as ServerFrame };
