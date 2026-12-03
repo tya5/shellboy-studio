@@ -56,9 +56,15 @@ pub(crate) async fn run_with_data_dir<O: Owner>(
     data_dir: Option<PathBuf>,
     startup_attempt: Option<crate::startup_attempt::Input>,
 ) {
-    observe(owner, hub, config, cancel, data_dir, startup_attempt, |data_dir| async move {
-        shellboy::app::startup_stage::read_progress(&data_dir).await
-    })
+    observe(
+        owner,
+        hub,
+        config,
+        cancel,
+        data_dir,
+        startup_attempt,
+        |data_dir| async move { shellboy::app::startup_stage::read_progress(&data_dir).await },
+    )
     .await;
 }
 
