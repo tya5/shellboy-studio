@@ -10,6 +10,17 @@ pub struct Control {
     pub(crate) state: watch::Receiver<State>,
 }
 
+#[cfg_attr(
+    not(any(
+        target_os = "macos",
+        windows,
+        all(target_os = "linux", feature = "linux-desktop")
+    )),
+    expect(
+        dead_code,
+        reason = "only the desktop launcher consumes rescue commands and publishes outcomes"
+    )
+)]
 pub(crate) enum Request {
     Open {
         facts: String,
@@ -24,6 +35,17 @@ pub(crate) enum Request {
     },
 }
 
+#[cfg_attr(
+    not(any(
+        target_os = "macos",
+        windows,
+        all(target_os = "linux", feature = "linux-desktop")
+    )),
+    expect(
+        dead_code,
+        reason = "only the desktop launcher consumes rescue commands and publishes outcomes"
+    )
+)]
 pub(crate) enum SendOutcome {
     Accepted,
     Refused,
@@ -55,6 +77,17 @@ pub struct State {
 
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(
+    not(any(
+        target_os = "macos",
+        windows,
+        all(target_os = "linux", feature = "linux-desktop")
+    )),
+    expect(
+        dead_code,
+        reason = "only the desktop launcher consumes rescue commands and publishes outcomes"
+    )
+)]
 pub(crate) enum Problem {
     OwnerUnavailable,
     ReplyUnconfirmed,
@@ -70,6 +103,11 @@ pub(crate) struct Message {
     pub(crate) truncated: bool,
 }
 
+#[cfg(any(
+    target_os = "macos",
+    windows,
+    all(target_os = "linux", feature = "linux-desktop")
+))]
 impl State {
     // Bounded view only. The rescue owner retains the complete Thread in its profile.
     pub(crate) fn append(&mut self, mut message: Message) {
