@@ -8,7 +8,7 @@ use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use shellboy::protocol::{
     Command as CoreCommand, DocsSourceEntry, DocsSourceListResult, DocsSourceRemoveResult,
-    ThreadListArgs, ThreadListOrder, ThreadListState, TurnTarget,
+    ExecutionTarget, ThreadListArgs, ThreadListOrder, ThreadListState, TurnTarget,
 };
 use shellboy_studio::owner::{IpcOwner, Owner};
 use std::{
@@ -1984,11 +1984,28 @@ impl Client {
         }
     }
 
+    async fn shell_failure_details(owner: &IpcOwner, execution: &str) -> String {
+        match owner
+            .call(
+                CoreCommand::ShellGet(ExecutionTarget {
+                    execution_id: execution.into(),
+                }),
+                None,
+                None,
+            )
+            .await
+        {
+            Ok(reply) => serde_json::to_value(reply).unwrap().to_string(),
+            Err(error) => format!("shell.get unavailable: {error:?}"),
+        }
+    }
+
     async fn wait_shell_fact<F>(
         &mut self,
         owner: &IpcOwner,
         thread: &str,
         execution: &str,
+        phase: &str,
         mut ready: F,
     ) -> Value
     where
@@ -2008,13 +2025,15 @@ impl Client {
                 if ready(item) {
                     return item.clone();
                 }
-                assert!(
-                    !matches!(
-                        item["state"].as_str(),
-                        Some("exited" | "failed" | "stopped")
-                    ),
-                    "shell {execution} reached a terminal state without the expected fact: {item}"
-                );
+                if matches!(
+                    item["state"].as_str(),
+                    Some("exited" | "failed" | "stopped")
+                ) {
+                    let details = Self::shell_failure_details(owner, execution).await;
+                    panic!(
+                        "{phase}: shell {execution} reached a terminal state without the expected fact: {item}; shell.get: {details}"
+                    );
+                }
             }
             Self::wait_owner_change(owner, thread, &mut cursor).await;
         }
@@ -3716,22 +3735,38 @@ async fn intervention_commands_reach_the_pinned_owner() {
         .await;
     assert_eq!(stopped_turn["thread_id"], thread);
     let still_running = client
-        .wait_shell_fact(owner.as_ref(), &thread, &execution, |item| {
-            item["state"] == "running"
-        })
+        .wait_shell_fact(
+            owner.as_ref(),
+            &thread,
+            &execution,
+            "after Turn interruption (Stop not sent)",
+            |item| item["state"] == "running",
+        )
         .await;
     assert_eq!(
         still_running["execution_id"], execution,
         "background execution should survive Turn interruption"
     );
     let stopped = client
-        .ok("shell.stop", json!({"execution_id":execution}))
+        .call("shell.stop", json!({"execution_id":execution}))
         .await;
-    assert_eq!(stopped["accepted"], true, "{stopped}");
+    if stopped["response"]["ok"] != true || stopped["response"]["result"]["accepted"] != true {
+        let details = Client::shell_failure_details(owner.as_ref(), &execution).await;
+        panic!(
+            "Stop sent for {execution}, admission not confirmed: {stopped}; shell.get: {details}"
+        );
+    }
     let stopped_shell = client
-        .wait_shell_fact(owner.as_ref(), &thread, &execution, |item| {
-            matches!(item["state"].as_str(), Some("stopped" | "exited"))
-        })
+        .wait_shell_fact(
+            owner.as_ref(),
+            &thread,
+            &execution,
+            "after explicit Stop (sent and accepted)",
+            |item| {
+                matches!(item["state"].as_str(), Some("stopped" | "exited"))
+                    && (!cfg!(windows) || item["exit_code"].as_i64().is_some())
+            },
+        )
         .await;
     assert_eq!(stopped_shell["execution_id"], execution);
     assert_ne!(stopped_shell["state"], "running", "{stopped_shell}");
