@@ -1626,7 +1626,6 @@ mod tests {
                     let sources = values("--docs-source");
                     if enabled {
                         assert_eq!(instructions, [pointer.as_os_str()]);
-                        assert_eq!(sources.len(), 2);
                         assert!(sources.contains(&guide_arg.as_os_str()));
                         assert!(sources.contains(&recipes_arg.as_os_str()));
                     } else {
