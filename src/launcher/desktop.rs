@@ -1552,9 +1552,9 @@ mod tests {
         unrelated.kill().await.unwrap();
     }
 
-    struct Temp(PathBuf);
+    pub(super) struct Temp(pub(super) PathBuf);
     impl Temp {
-        fn new() -> Self {
+        pub(super) fn new() -> Self {
             let path =
                 std::env::temp_dir().join(format!("studio-desktop-{}", random_hex().unwrap()));
             fs::create_dir(&path).unwrap();

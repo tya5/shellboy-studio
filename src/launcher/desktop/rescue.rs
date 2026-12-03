@@ -328,10 +328,10 @@ mod tests {
 
     #[tokio::test]
     async fn rescue_directory_refuses_overlap_and_preserves_existing_profile() {
-        let fixture = tempfile::tempdir().unwrap();
-        let rescue = fixture.path().join("rescue");
-        let main = fixture.path().join("main");
-        let config = fixture.path().join("config.toml");
+        let fixture = super::super::tests::Temp::new();
+        let rescue = fixture.0.join("rescue");
+        let main = fixture.0.join("main");
+        let config = fixture.0.join("config.toml");
         assert!(
             profile_directory(&rescue, &rescue.join("nested"), &config)
                 .await
