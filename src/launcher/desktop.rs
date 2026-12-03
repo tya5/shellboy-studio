@@ -1024,6 +1024,11 @@ async fn open_or_start_with<F: std::future::Future<Output = Result<(), String>>>
                 .map_err(|e| storage_error(&marker, &e))?;
             let path = dir.join("studio.log");
             open_log(&path).map_err(|e| storage_error(&path, &e))?;
+            // A fork in another thread can briefly hold a copy of this descriptor.
+            // Release the probe lock itself before handing off to the server.
+            running
+                .unlock()
+                .map_err(|e| storage_error(&dir.join("running.lock"), &e))?;
             drop(running);
             true
         }
