@@ -28,10 +28,9 @@ it.each([false, true])("imports an exported profile and opens a conversation (ex
           const changes = (call.args as { changes: { field: string }[] }).changes;
           const change_index = changes.findIndex(({ field }) => field === "data_dir");
           if (change_index >= 0) return { ok: false, code: "invalid_argument", message: "Core refused data_dir", details: { change_index, written: false } };
-          hash = "imported";
           values = profile;
           sources = { proxy: existing ? "stored" : "none" };
-          return { ok: true, result: { written: true, content_hash: hash, changes: [], restart_required: true } };
+          return { ok: true, result: { written: true, content_hash: "imported", changes: [], restart_required: true } };
         }
         case "credentials.set": sources = { proxy: "stored" }; return { ok: true, result: { connection: "proxy", stored: true, replaced: false, key_source: "stored", credentials_path: "/fixture/target/credentials.toml", permissions_tightened: false, changed_by: null } };
         case "thread.create": return { ok: true, result: details("lead") };
@@ -68,10 +67,18 @@ it.each([false, true])("imports an exported profile and opens a conversation (ex
       await step(() => host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
       await step(() => select("Apply settings").click());
       expect(f.t.calls("config.set")).toHaveLength(2);
-      expect(f.t.calls("config.set")[1]?.args).not.toMatchObject({ changes: expect.arrayContaining([expect.objectContaining({ field: "data_dir" })]) });
+      const first = f.t.calls("config.set")[0]?.args as { changes: { field: string }[] };
+      expect(f.t.calls("config.set")[1]?.args).toMatchObject({ changes: first.changes.filter(({ field }) => field !== "data_dir") });
     }
     expect(f.t.calls("config.set").at(-1)?.args).toMatchObject({ expected_hash: "fresh", changes: expect.arrayContaining([existing ? { field: "connections.proxy.api_key_env", value: "TEAM_KEY" } : { field: "connections.proxy", value: profile.connections.proxy }]) });
     expect(host.querySelector('input[type="password"]')).toBeNull();
+    expect(host.querySelector('a[href="#/conversation"]')).toBeNull();
+    if (existing) {
+      hash = "other";
+      await step(() => f.t.push({ t: "changed", config_changed: true, thread_ids: [], list: false }));
+      expect(host.querySelector('a[href="#/conversation"]')).toBeNull();
+    }
+    hash = "imported";
     await step(() => f.t.push({ t: "changed", config_changed: true, thread_ids: [], list: false }));
     if (!existing) {
       await step(() => select("This connection does not need a key").click());
@@ -99,5 +106,45 @@ it.each([false, true])("imports an exported profile and opens a conversation (ex
     await act(async () => { f.model.applyRoute(parseRoute(start!.getAttribute("href")!)); void f.model.createThread(); await settle(f.t, f.db); });
     expect(f.t.calls("thread.create")).toHaveLength(1);
     expect(f.model.route.value.view).toBe("conversation");
+  } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
+});
+
+
+it.each(["sensitive", "over-limit"] as const)("does not expose a credential-looking path or send a guaranteed rejection (%s)", async mode => {
+  const credentialLikeName = "sk-fixture0000000000000000000000";
+  const coreLabel = "The field path";
+  const f = await fixtureModel({ capabilities: ["config.edit"], configure(db) {
+    const other = db.answer.bind(db);
+    db.answer = call => {
+      if (call.command === "config.get") return { ok: true, result: { file: { present: true, valid: true, content_hash: "fresh", values: {} } } };
+      if (call.command === "config.set") return { ok: false, code: "invalid_argument", details: { written: false, change_index: 0, field: coreLabel } };
+      return other(call);
+    };
+  } });
+  const host = document.createElement("div"); document.body.append(host);
+  const step = (work: () => void) => act(async () => { work(); await settle(f.t, f.db); });
+  const button = (label: string) => [...host.querySelectorAll("button")].find(el => el.textContent === label)!;
+  try {
+    await step(() => { f.model.applyRoute({ view: "setup", step: "share" }); render(<SettingsShare model={f.model} firstRun />, host); });
+    const picker = host.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const input = mode === "sensitive" ? `"${credentialLikeName}" = "${credentialLikeName}"\ndefault_model = "chat"`
+      : Array.from({ length: 65 }, (_, index) => `setting_${index} = true`).join("\n");
+    Object.defineProperty(picker, "files", { value: [new File([input], "config.toml")] });
+    await step(() => picker.dispatchEvent(new Event("change", { bubbles: true })));
+    const apply = button("Apply settings");
+    if (mode === "over-limit") {
+      expect(apply.disabled).toBe(true);
+      await step(() => apply.click());
+      expect(f.t.calls("config.set")).toHaveLength(0);
+    } else {
+      expect(host.textContent).not.toContain(credentialLikeName);
+      await step(() => apply.click());
+      expect(f.t.calls("config.set")[0]?.args).toMatchObject({ changes: expect.arrayContaining([{ field: credentialLikeName, value: credentialLikeName }]) });
+      expect(host.textContent).toContain(coreLabel);
+      expect(host.textContent).not.toContain(credentialLikeName);
+      await step(() => button("Remove from this import").click());
+      expect(host.textContent).not.toContain(credentialLikeName);
+      expect(f.t.calls("config.set")).toHaveLength(1);
+    }
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });

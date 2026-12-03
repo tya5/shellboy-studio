@@ -1,9 +1,9 @@
 import { parse, stringify, TomlError, type TomlTable } from "smol-toml";
-import { CONFIG_FIELDS, CONNECTION_FIELDS, CONNECTION_SECRETS, fieldOf, isHidden, type ConfigFacts } from "./config";
+import { CONFIG_FIELDS, CONNECTION_FIELDS, CONNECTION_SECRETS, fieldOf, isHidden, looksLikeCredential, type ConfigFacts } from "./config";
 
 export const SETTINGS_FILE_LIMIT = 1024 * 1024;
 type Table = Record<string, unknown>;
-export type SettingsChange = { field: string; value?: unknown };
+type SettingsChange = { field: string; value: unknown };
 export type ImportedSettings = Table;
 const globals = new Map(Object.entries(CONFIG_FIELDS).filter(([key]) => key !== "shell.executable"));
 const connections = new Map<string, { kind: string; options?: readonly string[] }>([
@@ -96,7 +96,7 @@ function unrepresentable(value: unknown, path: string[] = []): string | undefine
       if (invalid !== undefined) return invalid;
     }
   } else if (!["string", "boolean"].includes(typeof value) && !(typeof value === "number" && Number.isFinite(value))) {
-    return fieldOf(path);
+    return displayField(path);
   }
   return undefined;
 }
@@ -135,38 +135,70 @@ function leaves(value: unknown, path: string[], visit: (value: unknown, path: st
   else for (const [key, item] of entries) leaves(item, [...path, key], visit);
 }
 
+const MASK = "[redacted]";
+const sensitive = (text: string) => looksLikeCredential(text.trim()) || isHidden(text);
+const displayName = (name: string) => sensitive(name) ? MASK : name;
+const displayField = (path: string[]) => fieldOf(path.map(displayName));
+const secretKey = (key: string) => /(?:^|[_-])(?:password|secret|token|authorization|credentials|api[_-]key)(?:$|[_-])|^cookie$/i.test(key);
+
 function previewValue(value: unknown, path: string[]): unknown {
-  if (path[0] === "connections" && path.length >= 3) {
-    if (CONNECTION_SECRETS.some(({ key }) => key === path[2]) && value !== undefined) return "[redacted]";
-    if (path[2] === "base_url" && typeof value === "string") {
-      try {
-        const url = new URL(value);
-        if (url.username || url.password || url.search || url.hash) return url.origin + url.pathname;
-      } catch { return "[redacted]"; }
-    }
+  if (value === undefined) return undefined;
+  const insideConnection = path[0] === "connections" && path.length >= 3;
+  if (path.some(sensitive) || (insideConnection && CONNECTION_SECRETS.some(({ key }) => key === path[2]))
+    || (secretKey(path.at(-1) ?? "") && !(insideConnection && ["api_key_env", "api_key_header"].includes(path[2]!)))) return MASK;
+  if (Array.isArray(value)) return value.map(item => previewValue(item, path));
+  const obj = table(value);
+  if (obj) return Object.fromEntries(Object.entries(obj).map(([key, item]) => [displayName(key), previewValue(item, [...path, key])]));
+  if (typeof value !== "string") return value;
+  if (sensitive(value)) return MASK;
+  if (insideConnection && path[2] === "base_url") {
+    try {
+      const url = new URL(value);
+      if (url.username || url.password || url.search || url.hash || url.pathname.split("/").some(part => sensitive(decodeURIComponent(part)))) return url.origin;
+    } catch { return MASK; }
   }
   return value;
+}
+
+// Published config.set wire bounds, not a second setting schema.
+const MAX_CHANGES = 64;
+const MAX_PATH_BYTES = 512;
+const MAX_VALUE_BYTES = 128 * 1024;
+export type SettingsImportLimit = { kind: "batch"; count: number } | { kind: "path" | "value"; field: string };
+
+function importLimit(changes: SettingsChange[], labels: string[]): SettingsImportLimit | undefined {
+  if (changes.length > MAX_CHANGES) return { kind: "batch", count: changes.length };
+  const utf8 = new TextEncoder();
+  for (const [i, { field, value }] of changes.entries()) {
+    const label = labels[i]!;
+    if (utf8.encode(field).length > MAX_PATH_BYTES) return { kind: "path", field: label };
+    if (utf8.encode(JSON.stringify(value)).length > MAX_VALUE_BYTES) return { kind: "value", field: label };
+  }
+  return undefined;
 }
 
 export function settingsPreview(imported: ImportedSettings, facts: ConfigFacts, removed: ReadonlySet<string> = new Set()) {
   const current = facts.file.values;
   const changes: SettingsChange[] = [];
+  const labels: string[] = [];
+  const write = (value: unknown, path: string[]) => { changes.push({ field: fieldOf(path), value }); labels.push(displayField(path)); };
   const rows: { field: string; before: unknown; value: unknown }[] = [];
   const warnings: { name: string; url: string; source: "stored" | "env" | "custom"; routing: typeof rows }[] = [];
   const added: string[] = [], replaced: string[] = [], connectionNames: string[] = [];
   const preview = (value: unknown, path: string[]) => {
     const before = readPath(current, path);
-    rows.push({ field: fieldOf(path), before: previewValue(before, path), value: previewValue(value, path) });
+    rows.push({ field: displayField(path), before: previewValue(before, path), value: previewValue(value, path) });
   };
   const addLeaf = (value: unknown, path: string[]) => {
     const field = fieldOf(path);
     if (removed.has(field) || same(readPath(current, path), value)) return;
-    changes.push({ field, value });
+    write(value, path);
     preview(value, path);
   };
   for (const [key, value] of Object.entries(imported)) {
     const definitions = key === "connections" ? table(value) : undefined;
-    if (!definitions || !Object.keys(definitions).length) { leaves(value, [key], addLeaf); continue; }
+    if (!definitions) { leaves(value, [key], addLeaf); continue; }
+    // An empty table contributes no definitions; it does not replace the saved map.
     for (const [name, connection] of Object.entries(definitions)) {
       const path = ["connections", name];
       const field = fieldOf(path);
@@ -174,16 +206,16 @@ export function settingsPreview(imported: ImportedSettings, facts: ConfigFacts, 
       if (table(connection)) connectionNames.push(name);
       const prior = table(readPath(current, path));
       const active = table(readPath(facts.loaded.values, path));
-      const whole = !prior || !active;
+      const whole = !prior;
       const start = changes.length;
       if (whole) {
-        changes.push({ field, value: connection });
+        write(connection, path);
         leaves(connection, path, preview);
       } else {
         leaves(connection, path, addLeaf);
       }
       if (start === changes.length) continue;
-      (prior || active ? replaced : added).push(name);
+      (prior ? replaced : added).push(displayName(name));
       const source = own(facts.loaded.credentialSource, name) ?? own(facts.file.credentialSource, name);
       const previous = active ?? prior;
       const submitted = new Set(changes.slice(start).map(change => change.field));
@@ -196,9 +228,9 @@ export function settingsPreview(imported: ImportedSettings, facts: ConfigFacts, 
       });
       if (previous && routing.length && (source === "stored" || source === "env" || isHidden(previous.headers) || isHidden(previous.extra_headers))) {
         const url = previewValue(whole || submitted.has(fieldOf([...path, "base_url"])) ? own(connection, "base_url") : previous.base_url, [...path, "base_url"]);
-        warnings.push({ name, url: typeof url === "string" ? url : "", source: source === "stored" || source === "env" ? source : "custom", routing });
+        warnings.push({ name: displayName(name), url: typeof url === "string" ? url : "", source: source === "stored" || source === "env" ? source : "custom", routing });
       }
     }
   }
-  return { changes, rows, added, replaced, connectionNames, warnings, hash: facts.file.contentHash };
+  return { changes, labels, rows, added, replaced, connectionNames, warnings, limit: importLimit(changes, labels), hash: facts.file.contentHash };
 }

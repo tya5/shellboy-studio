@@ -5,7 +5,7 @@
 // and the input is cleared the moment it is sent.
 import { batch, computed, signal, type ReadonlySignal, type Signal } from "@preact/signals-core";
 import { Cancel, type Dialect, type OpError, type Operations, type TestFacts, type TestFailureClass } from "../../data/src";
-import { fieldOf, readConfigFacts, type ConfigFacts } from "./config";
+import { fieldOf, looksLikeCredential, readConfigFacts, type ConfigFacts } from "./config";
 import { presetOf, type ServiceId, type ServicePreset } from "./presets";
 
 export const CAPABILITY_CONNECTION_SETUP = "connection.setup";
@@ -34,14 +34,6 @@ export interface EmbeddingFacts {
 /** Why a typed connection name can't be used. The owner takes any non-empty TOML key; Studio takes the plain ones so a name is never quoted. */
 export type NameProblem = "empty" | "chars" | "long" | "credential";
 export const NAME_MAX = 64;
-
-/** Mirrors the owner's heuristic for credential-looking names (`looks_like_credential`): such a name is refused by `config.set`. */
-const CREDENTIAL_PREFIXES = ["sk-", "sk_", "pk_", "rk_", "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-", "xoxb-", "xoxp-", "xoxa-", "xapp-", "hf_", "ya29.", "eyJ"];
-const looksLikeCredential = (v: string): boolean => {
-  const hasDigit = /[0-9]/.test(v);
-  const lower = v.toLowerCase();
-  return (v.length >= 16 && hasDigit && CREDENTIAL_PREFIXES.some((p) => v.startsWith(p))) || (v.length >= 32 && hasDigit && /^[A-Za-z0-9]+$/.test(v)) || lower.startsWith("bearer ") || lower.startsWith("basic ");
-};
 
 export function nameProblem(name: string): NameProblem | undefined {
   if (name === "") return "empty";

@@ -81,6 +81,21 @@ future_field = "test"
     expect(preview.changes.map(({ field }) => field)).not.toContain("connections.proxy.api_key_env");
   });
 
+  it("merges supplied leaves into a saved-only connection and never replaces the connections map", async () => {
+    const plan = settingsPreview(await imported('[connections.proxy]\nssl_verify = false'), source);
+    expect(plan.changes).toContainEqual({ field: "connections.proxy.ssl_verify", value: false });
+    expect(plan.changes.some(({ field }) => field === "connections.proxy")).toBe(false);
+    const emptyMap = settingsPreview(await imported('[connections]'), source);
+    expect(emptyMap.changes).toHaveLength(0);
+  });
+
+  it("checks the owner wire limits using UTF-8 paths and JSON values", async () => {
+    const path = settingsPreview(await imported(`"${"界".repeat(171)}" = true`), empty);
+    expect(path.limit?.kind).toBe("path");
+    const value = settingsPreview(await imported(`default_model = "${"界".repeat(44_000)}"`), empty);
+    expect(value.limit).toEqual({ kind: "value", field: "default_model" });
+  });
+
   it("omits an unexportable connection and its default pair but preserves other connections", async () => {
     const values = { ...source.file.values, default_connection: "masked", connections: {
       proxy: { api: "responses", base_url: "https://example.test/v1" },

@@ -189,7 +189,7 @@ In **Settings > Studio > Application information**, **Retained data budget (MiB)
 ## Share settings with a colleague
 
 1. In global **Settings > Connections > Share settings**, choose **Export file**. The `shellboy-settings.toml` download contains portable settings, model filters and defaults, not API key values, custom headers or request bodies, or local paths. Studio names connections omitted from the export.
-2. Open **Import settings** on the first-run screen, or find **Import settings** under **Share settings** and choose **Change**. Choose or drop the TOML file. Review the connections, same-name overwrites, new defaults and any credential routing warnings, including the old and new endpoint, format, and key header. Confirm the routing changes only if you trust them, then choose **Apply settings**.
+2. Open **Import settings** on the first-run screen, or find **Import settings** under **Share settings** and choose **Change**. Choose or drop a trusted TOML file. A full configuration can apply local paths and custom headers; stored API keys are not imported. Review the connections, same-name overwrites, new defaults and any credential routing warnings, including the old and new endpoint, format, and key header. Confirm the routing changes only if you trust them, then choose **Apply settings**. Core accepts or refuses the reviewed batch as a whole. If Core refuses it, nothing is applied. When Core identifies a field, you can remove it from this import, review the remaining changes and confirm again. Otherwise, correct the file and select it again.
 3. Enter your own key where needed and choose **Save key**, or choose **This connection does not need a key** only when that's true. On first run, continue with **Start a conversation**. If a restart is required, use **Restart owner** for the desktop-managed Core or restart the independently started owner yourself when safe to do so.
 
 ## Open Studio at login
@@ -413,7 +413,7 @@ Tab または Shift+Tab で行メニューから出ると、その行の外の�
 ### 設定を共有する
 
 1. 全体の **設定 > 接続 > 設定を共有** で **ファイルに書き出す** を選びます。`shellboy-settings.toml` には移せる接続設定、モデルの絞り込み、既定値が入ります。API キーの値、カスタムヘッダーやリクエスト本文、端末固有のパスは入りません。対象外の接続は Studio が表示します。
-2. 初期設定の **設定を取り込む** を選ぶか、**設定を共有** 内の **設定を取り込む** の行で **変更** を選びます。TOML を選択またはドロップし、接続、同名項目の上書き、既定値、キーの送信先変更の警告を確認します。変更前後の接続先、形式、キーヘッダーを信頼できる場合のみ確認して **設定を適用** を押します。
+2. 初期設定の **設定を取り込む** を選ぶか、**設定を共有** 内の **設定を取り込む** の行で **変更** を選びます。信頼できる TOML を選択またはドロップします。設定ファイル全体を取り込むと、端末固有のパスやカスタムヘッダーも適用されることがあります。保存済みの API キーは取り込まれません。接続、同名項目の上書き、既定値、キーの送信先変更の警告を確認します。変更前後の接続先、形式、キーヘッダーを信頼できる場合のみ確認して **設定を適用** を押します。Core は確認した変更をまとめて受け付けるか拒否します。拒否された場合は何も適用されません。Core が項目を特定した場合は、その項目を除外して残りの変更を確認し、再度適用できます。それ以外の場合はファイルを修正して選び直してください。
 3. 必要な接続ごとに自分のキーを入力して **キーを保存** を押します。不要な接続に限り **この接続にはキーが不要** を選びます。初期設定では **会話を始める** で進みます。再起動が必要な場合、デスクトップ版が起動した Core には **オーナーを再起動** を使い、別途起動した Core は作業を止めてよいときに自分で起動し直してください。
 
 ### ログイン時に Studio を開く
