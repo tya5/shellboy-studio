@@ -1,3 +1,4 @@
+import { RescueChat } from "./RescueChat";
 import { useSignal } from "@preact/signals";
 import { type ComponentChildren, type ComponentType } from "preact";
 import { visibleFocusTarget } from "../system/focus";
@@ -363,12 +364,17 @@ export function App({ context }: { context: DesignContext }) {
     <main class="startup-troubleshooting"><div role="status">{t("launcher.exitDeferred")}</div></main>
   </div>;
 
-  if (desktop && model.data.coreManagement.value && conn !== "connected" && launcher
-      && (launcher.phase === "starting" || launcher.phase === "failed" || launcher.failure?.kind === "exited_before_ready")) {
+  const rescue = model.data.rescue.value;
+  const mainReady = conn === "connected";
+  const startupFailed = launcher?.phase === "failed" || launcher?.failure?.kind === "exited_before_ready";
+  const rescueActive = rescue !== null && rescue.phase !== "closed";
+  if (desktop && model.data.coreManagement.value && launcher
+      && (rescueActive || (!mainReady && (launcher.phase === "starting" || startupFailed)))) {
+    const help = rescue && <RescueChat model={model} state={rescue} mainReady={mainReady} t={t} />;
     return <div class="app" ref={appRef}>
       <header class="brand"><BrandLogo /><span class="brand-label">{t("brand")}</span></header>
-      {launcher.phase === "failed" || launcher.failure?.kind === "exited_before_ready"
-        ? <StartupTroubleshooting key={launcher.phase} model={model} state={launcher} t={t} />
+      {!mainReady && startupFailed
+        ? <StartupTroubleshooting key={launcher.phase} model={model} state={launcher} t={t} help={help} />
         : (() => {
           const onQuit = () => {
             if (!model.data.link.launcherAction("exit")) { setDeferredExit("not-sent"); return; }
@@ -376,7 +382,7 @@ export function App({ context }: { context: DesignContext }) {
             model.data.link.stop();
           };
           const quitNotSent = deferredExit === "not-sent";
-          return <StartupProgress stage={model.data.startupStage.value} record={model.data.startupProgress.value} t={t} quitNotSent={quitNotSent} onQuit={onQuit} />;
+          return <StartupProgress stage={model.data.startupStage.value} record={model.data.startupProgress.value} t={t} quitNotSent={quitNotSent} onQuit={onQuit} mainReady={mainReady} help={help} />;
         })()}
     </div>;
   }

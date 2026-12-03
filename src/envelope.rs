@@ -23,8 +23,18 @@ pub enum ClientFrame {
         #[serde(default)]
         list: bool,
     },
+    RescueOpen,
+    RescueSend {
+        generation: u64,
+        text: String,
+    },
+    RescueClose {
+        generation: u64,
+    },
     /// Drop a pending call.
-    Cancel { id: u64 },
+    Cancel {
+        id: u64,
+    },
     Launcher {
         action: crate::launcher::Action,
         instance_id: Option<String>,
@@ -85,6 +95,9 @@ pub enum ServerFrame {
         #[serde(skip_serializing_if = "Option::is_none")]
         desktop: Option<bool>,
         core_management: bool,
+    },
+    RescueState {
+        state: crate::launcher::rescue::State,
     },
     LauncherState {
         state: crate::launcher::State,

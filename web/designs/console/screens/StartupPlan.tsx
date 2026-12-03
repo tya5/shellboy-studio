@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import type { StartupStage } from "../../../data/src/protocol";
 import { Button } from "../system/components/Button";
 import { Notice } from "../system/components/Notice";
@@ -17,14 +18,15 @@ const interruptionCopy: Readonly<Record<string, Parameters<Translate>[0]>> = {
   rebind_endpoint: "startup.plan.endpointCost", unclean_close: "startup.plan.closeCost",
 };
 
-export function StartupProgress({ stage, record, t, onQuit, quitNotSent }: { stage: StartupStage | null | undefined; record: StartupProgressRecord | null; t: Translate; onQuit: () => void; quitNotSent: boolean }) {
+export function StartupProgress({ stage, record, t, onQuit, quitNotSent, help, mainReady }: { stage: StartupStage | null | undefined; record: StartupProgressRecord | null; t: Translate; onQuit: () => void; quitNotSent: boolean; help?: ComponentChildren; mainReady?: boolean }) {
   return <main class={record ? "startup-progress startup-plan" : "startup-progress"}>
-    <PageHeader title={t("core.starting")} />
-    <div key="progress" class={record ? "startup-plan-content" : undefined}>{record ? <StartupPlan record={record} t={t} /> : <div role="status"><StatusMark status="running" label={startupMessage(stage, t)} /></div>}</div>
-    <div key="quit">
+    <PageHeader title={t(mainReady ? "rescue.title" : "core.starting")} />
+    {!mainReady && <div key="progress" class={record ? "startup-plan-content" : undefined}>{record ? <StartupPlan record={record} t={t} /> : <div role="status"><StatusMark status="running" label={startupMessage(stage, t)} /></div>}</div>}
+    {help && <div key="help">{help}</div>}
+    {!mainReady && <div key="quit">
       <Button onClick={onQuit}>{t("launcher.exit")}</Button>
       {quitNotSent ? <Notice tone="bad">{t("launcher.exitNotSent")}</Notice> : null}
-    </div>
+    </div>}
   </main>;
 }
 

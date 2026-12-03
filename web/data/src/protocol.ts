@@ -58,10 +58,23 @@ export interface LauncherState {
 }
 export type LauncherAction = "start" | "stop" | "restart" | "exit";
 
+const rescuePhases = ["closed", "starting", "ready", "stopping", "failed"] as const;
+const rescueProblems = ["owner_unavailable", "reply_unconfirmed", "shutdown_unconfirmed"] as const;
+export interface RescueState {
+  generation: number;
+  phase: typeof rescuePhases[number];
+  waiting: boolean;
+  problem: typeof rescueProblems[number] | null;
+  messages: { sequence: number; human: boolean; text: string; truncated: boolean }[];
+}
+
 export type ClientFrame =
   | { t: "call"; id: number; command: string; args?: unknown; operation_id?: string }
   | { t: "watch"; thread_ids: string[]; list: boolean }
   | { t: "cancel"; id: number }
+  | { t: "rescue_open" }
+  | { t: "rescue_close"; generation: number }
+  | { t: "rescue_send"; generation: number; text: string }
   | { t: "launcher"; action: LauncherAction; instance_id?: string };
 
 export type ServerFrame =
@@ -76,6 +89,7 @@ export type ServerFrame =
   | { t: "resync" }
   | { t: "owner"; event: OwnerEvent; owner: OwnerState }
   | { t: "error"; error: BridgeError }
+  | { t: "rescue_state"; state: RescueState }
   | { t: "launcher_state"; state: LauncherState }
   | { t: "startup_stage"; stage: StartupStage | null; progress?: StartupProgressRecord | null }
   | { t: "launcher_diagnostic"; message: string | null };
@@ -160,6 +174,15 @@ export function parseServerFrame(text: string): ParsedFrame {
       return { ok: true, frame: v as unknown as ServerFrame };
     case "resync":
       return { ok: true, frame: { t: "resync" } };
+    case "rescue_state": {
+      const state = v.state;
+      if (!isObject(state) || !rescuePhases.some(phase => phase === state.phase)
+        || !Number.isSafeInteger(state.generation) || typeof state.waiting !== "boolean"
+        || !(state.problem === null || rescueProblems.some(problem => problem === state.problem))
+        || !Array.isArray(state.messages) || !state.messages.every(message => isObject(message)
+          && Number.isSafeInteger(message.sequence) && typeof message.human === "boolean" && typeof message.text === "string" && typeof message.truncated === "boolean")) return bad("bad fields");
+      return { ok: true, frame: v as unknown as ServerFrame };
+    }
     case "launcher_state": {
       const state = v.state;
       if (!isObject(state) || !launcherPhases.some(phase => phase === state.phase)

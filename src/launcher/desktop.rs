@@ -1,3 +1,5 @@
+mod rescue;
+
 #[cfg(target_os = "linux")]
 use super::linux as platform;
 #[cfg(target_os = "macos")]
@@ -200,6 +202,7 @@ pub struct Launch {
     pub setup_warning: watch::Sender<Option<String>>,
     marker: PathBuf,
     owner: ManagedOwner,
+    rescue: Option<rescue::Rescue>,
     requests: mpsc::Receiver<super::Request>,
     state: watch::Sender<super::State>,
     diagnostic: watch::Sender<Option<String>>,
@@ -289,6 +292,7 @@ impl Launch {
         let (diagnostic, receiver) = watch::channel(None);
         let (setup_warning, warning_rx) = watch::channel(None);
         let owner = ManagedOwner {
+            rescue: false,
             bundled,
             config,
             cwd: cwd.into(),
@@ -305,11 +309,14 @@ impl Launch {
             start_log_offset: Arc::default(),
             startup_attempt: None,
         };
+        let (rescue, rescue_control) = rescue::Rescue::new(&owner, dir);
         Ok(Self {
+            rescue: Some(rescue),
             listener: Some(listener),
             data_dir,
             auth: Some(auth),
             control: Control {
+                rescue: Some(rescue_control),
                 exit_requested: CancellationToken::new(),
                 diagnostic: receiver,
                 requests: send,
@@ -343,6 +350,22 @@ impl Launch {
     }
 
     pub async fn supervise(&mut self, cancel: CancellationToken) {
+        let rescue = self.rescue.take();
+        let rescue_cancel = cancel.clone();
+        tokio::join!(
+            async {
+                self.supervise_main(cancel.clone()).await;
+                cancel.cancel();
+            },
+            async {
+                if let Some(rescue) = rescue {
+                    rescue.run(rescue_cancel).await;
+                }
+            }
+        );
+    }
+
+    async fn supervise_main(&mut self, cancel: CancellationToken) {
         use super::{Action, Phase, State};
         use crate::launcher::supervisor::{Decision, RestartState};
         let mut restart_state = RestartState::new();
@@ -603,6 +626,7 @@ pub(super) struct OwnerEnvironment {
 }
 
 struct ManagedOwner {
+    rescue: bool,
     bundled: PathBuf,
     config: PathBuf,
     cwd: PathBuf,
@@ -659,6 +683,9 @@ impl ManagedOwner {
         spawn: impl FnOnce(Process) -> Result<Child, String>,
     ) -> Result<Option<String>, Refusal> {
         if startup::probe(owner).await? {
+            if self.rescue {
+                return Err("Rescue profile already has an owner Studio did not start".into());
+            }
             return Ok(None);
         }
         if let Some(child) = &mut self.child {
@@ -692,17 +719,19 @@ impl ManagedOwner {
             LogWriter::open(self.log.clone(), self.start_log_offset.clone(), open_log)
                 .map_err(io)?,
         ));
-        let config = self.config.clone();
-        tokio::task::spawn_blocking(move || ensure_config_file(&config))
-            .await
-            .map_err(io)
-            .and_then(|result| result.map_err(io))
-            .map_err(|reason| Refusal {
-                reason,
-                failure: super::Failure::Configuration(
-                    "Core configuration file could not be created.".into(),
-                ),
-            })?;
+        if !self.rescue {
+            let config = self.config.clone();
+            tokio::task::spawn_blocking(move || ensure_config_file(&config))
+                .await
+                .map_err(io)
+                .and_then(|result| result.map_err(io))
+                .map_err(|reason| Refusal {
+                    reason,
+                    failure: super::Failure::Configuration(
+                        "Core configuration file could not be created.".into(),
+                    ),
+                })?;
+        }
         let config = self.config.clone();
         self.stop_budget = tokio::task::spawn_blocking(move || {
             let config = shellboy::config::Config::parse(&fs::read_to_string(config).ok()?).ok()?;
@@ -1565,6 +1594,7 @@ mod tests {
         fs::write(&config, "").unwrap();
         let data = custom.join("data");
         let mut owner = ManagedOwner {
+            rescue: false,
             bundled: dir.0.join("fixture-core"),
             config: config.clone(),
             cwd: dir.0.clone(),
@@ -1645,6 +1675,7 @@ mod tests {
         let config = dir.0.join("config.toml");
         fs::write(&config, "").unwrap();
         let make_owner = || ManagedOwner {
+            rescue: false,
             bundled: dir.0.join("bin/shellboy"),
             config: config.clone(),
             cwd: dir.0.clone(),
@@ -1808,6 +1839,7 @@ mod tests {
         let started = platform::process_start(std::process::id()).await.unwrap();
         let server = fixture_studio(path, listener, started, &data);
         let mut owner = ManagedOwner {
+            rescue: false,
             bundled: path.join("fixture-core"),
             config,
             cwd: path.clone(),
@@ -1852,10 +1884,12 @@ exit 92
         let auth = Auth::load_or_create(path).unwrap();
         let exit = CancellationToken::new();
         let mut launch = Launch {
+            rescue: None,
             listener: None,
             data_dir: data.clone(),
             auth: None,
             control: Control {
+                rescue: None,
                 exit_requested: exit.clone(),
                 diagnostic: receiver,
                 requests: send,

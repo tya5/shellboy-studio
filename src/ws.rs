@@ -104,6 +104,15 @@ pub async fn session<O: Owner>(
     }
     let management = !state.auth.is_disabled();
     let control = state.launcher.as_ref().filter(|_| management);
+    let mut rescue = control
+        .and_then(|c| c.rescue.as_ref())
+        .map(|c| c.state.clone());
+    if let Some(rx) = &mut rescue {
+        let state = rx.borrow_and_update().clone();
+        if !send(&mut socket, &ServerFrame::RescueState { state }).await {
+            return;
+        }
+    }
     let mut lifecycle = control.map(|control| control.state.clone());
     let mut setup = control.map(|control| control.setup_warning.clone());
     let snapshot = |mut state: crate::launcher::State, setup| {
@@ -161,6 +170,14 @@ pub async fn session<O: Owner>(
             } => {
                 let Some(frame) = update else { break };
                 if !send(&mut socket, &frame).await { break; }
+            }
+            update = async {
+                let Some(rx) = &mut rescue else { return std::future::pending().await };
+                rx.changed().await.ok()?;
+                Some(rx.borrow_and_update().clone())
+            } => {
+                let Some(state) = update else { break };
+                if !send(&mut socket, &ServerFrame::RescueState { state }).await { break; }
             }
             changed = stage.changed(), if management => {
                 if changed.is_err() { break; }
@@ -291,6 +308,72 @@ fn handle_frame<O: Owner>(
         }
     };
     match frame {
+        frame @ (ClientFrame::RescueOpen
+        | ClientFrame::RescueSend { .. }
+        | ClientFrame::RescueClose { .. }) => {
+            use crate::launcher::{
+                Phase,
+                rescue::{MAX_MESSAGE, Request},
+            };
+            let Some(control) = state
+                .launcher
+                .as_ref()
+                .filter(|_| !state.auth.is_disabled())
+            else {
+                return Some(error_frame(
+                    "not_allowed",
+                    "Rescue requires authenticated desktop Studio",
+                ));
+            };
+            let Some(rescue) = &control.rescue else {
+                return Some(error_frame("not_allowed", "Rescue is not available"));
+            };
+            let request = match frame {
+                ClientFrame::RescueOpen => {
+                    let lifecycle = control.state.borrow();
+                    if !matches!(state.hub.owner_state(), OwnerState::Unreachable)
+                        || !(matches!(lifecycle.phase, Phase::Starting | Phase::Failed)
+                            || matches!(
+                                lifecycle.failure,
+                                Some(crate::launcher::Failure::ExitedBeforeReady(_))
+                            ))
+                    {
+                        return Some(error_frame(
+                            "not_allowed",
+                            "Rescue is available during startup or troubleshooting",
+                        ));
+                    }
+                    let stages = state.hub.startup_stages();
+                    let (stage, progress) = stages.borrow().clone();
+                    // Only structured startup facts and paths; no raw logs or exception text.
+                    let facts = json!({
+                        "phase": lifecycle.phase,
+                        "stage": stage.or(lifecycle.startup_stage),
+                        "progress": progress,
+                        "data_directory": state.config.data_dir,
+                        "studio_log": control.studio_log,
+                        "core_log": control.core_log,
+                    })
+                    .to_string();
+                    Request::Open { facts }
+                }
+                ClientFrame::RescueSend { generation, text }
+                    if !text.trim().is_empty() && text.len() <= MAX_MESSAGE =>
+                {
+                    Request::Send { generation, text }
+                }
+                ClientFrame::RescueSend { .. } => {
+                    return Some(error_frame("invalid_call", "Invalid rescue message"));
+                }
+                ClientFrame::RescueClose { generation } => Request::Close { generation },
+                _ => unreachable!(),
+            };
+            rescue
+                .requests
+                .try_send(request)
+                .err()
+                .map(|_| error_frame("busy", "Rescue request not accepted"))
+        }
         ClientFrame::Launcher {
             action,
             instance_id,

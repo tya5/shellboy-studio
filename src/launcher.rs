@@ -1,6 +1,8 @@
 //! The bundled launcher's lifecycle; ordinary CLI bridges have no launcher channel.
 use tokio::sync::{mpsc, watch};
 
+pub mod rescue;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Action {
@@ -97,6 +99,7 @@ impl State {
 
 #[derive(Clone)]
 pub struct Control {
+    pub rescue: Option<rescue::Control>,
     pub exit_requested: tokio_util::sync::CancellationToken,
     pub diagnostic: watch::Receiver<Option<String>>,
     pub requests: mpsc::Sender<Request>,

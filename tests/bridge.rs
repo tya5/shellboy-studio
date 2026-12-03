@@ -1655,6 +1655,7 @@ async fn desktop_restart_follows_owner_transition_for_each_instance() {
     });
     let exit_requested = tokio_util::sync::CancellationToken::new();
     std::sync::Arc::get_mut(&mut state).unwrap().launcher = Some(Control {
+        rescue: None,
         exit_requested: exit_requested.clone(),
         setup_warning,
         studio_log: None,

@@ -15,3 +15,7 @@ Disclosure owns one native `toggle` listener per mounted details element. The li
 In Conversation, place **View reply** directly below the received ask's state caption, only when the saved reply has a node ID. Opt into `touchTarget` only when the design requires a phone-sized summary target, such as View reply and Analytics Overview “Adjust weights”; do not apply it globally to passive disclosures.
 
 Styles: style.css in this directory
+
+The #273 HelpChat may request a launcher action from its summary without
+opening until the launcher confirms it. It does not use a native `toggle`
+notification as confirmation of a process transition.

@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import type { LauncherState, StartupStage } from "../../../data/src/protocol";
 import type { AppModel } from "../../../ui-core/src";
@@ -22,7 +23,7 @@ export function startupMessage(stage: StartupStage | null | undefined, t: Transl
   }
 }
 
-export function StartupTroubleshooting({ model, state, t }: { model: AppModel; state: LauncherState; t: Translate }) {
+export function StartupTroubleshooting({ model, state, t, help }: { model: AppModel; state: LauncherState; t: Translate; help?: ComponentChildren }) {
   const [feedback, setFeedback] = useState("");
   const cause = state.failure?.kind ?? "owner_failure";
   const title = t(`desktop.failure.${cause}`);
@@ -49,6 +50,7 @@ export function StartupTroubleshooting({ model, state, t }: { model: AppModel; s
       <CopyDetails t={t} text={[title, ...rows.map(row => `${row.key}: ${row.value}`), ...(state.startup_stage ? [`stage: ${state.startup_stage}`] : [])].join("\n")} />
       <p role="status">{feedback}</p>
     </Section>
+    {help}
   </main>;
 }
 

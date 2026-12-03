@@ -980,3 +980,19 @@ reads; the legacy bare-array response is not accepted.
 |---|---|---|
 | The sidebar's Include archived filter is removed; archived Threads are reached through the Archive band, which applies the same query, tag and directory filters | The user asked that All never show archived Threads; keeping the filter would put them back into All | Someone needs archived and listed results merged in one band |
 | An archived Thread, pinned or not, shows only in Archive; the sidebar model's one row rule drops it from Pinned and All (#174) | The user's rule: archived means Archive only; one rule from Core's `archived_at` for every band (`patterns/thread-list.md`) | Someone needs archived pins visible in Pinned |
+
+### Startup rescue chat (#273)
+
+The authenticated desktop launcher owns at most one rescue child in its persistent
+`rescue` data directory under Studio's configuration directory. It uses the existing
+Core configuration and ordinary Thread tools; this is not a sandbox. Main-owner
+selection is unchanged. The launcher reaps its own child, using exact-instance
+shutdown once Ready, or ending the retained process before Ready. Reaching Ready
+on main does not close rescue. Returning to main leaves the rescue profile intact.
+
+The rescue command queue holds one pending request and the launcher owns one
+cancellable conversation observation task. The view retains the most recent 16
+messages (8 KiB inputs and up to 64 KiB of saved reply text each). Core owns the
+actual history in the rescue profile. `rescue_state` is a coalesced WebSocket
+snapshot, not a second history store. Closing drops observation before stopping;
+a lost receipt is not replayed. The rescue child uses a separate capped owner log.
