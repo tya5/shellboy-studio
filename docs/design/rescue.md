@@ -21,9 +21,12 @@ No shutdown acknowledgement is presented as proof of process exit.
 
 Settings shows only two aggregate counts and sizes. Each group has one confirmed
 delete action. The bridge acknowledges or refuses launcher actions on the request
-that originated them. An admitted deletion remains pending until the launcher
-publishes its matching inventory completion with totals or a retryable error.
-The rescue uses Console's ordered Conversation rows and composer. Studio sends
-the vetted startup facts as the new Thread's first ordinary message, before the
-composer appears. Personal drafts are unmodified; Retry and Discard use the
-existing Conversation behavior.
+that originated them. For deletion that result is completion, including any
+retryable error; launcher watch state supplies totals only.
+
+The launcher sends the vetted startup snapshot once as the first ordinary
+message after it creates the rescue Thread and before it exposes the session.
+Views render Core's ordered Conversation rows and never send startup facts.
+If Core refuses the initial send, the panel states why without blocking normal
+chat. An unknown outcome is not called a refusal; neither outcome triggers a
+resend or creates a Studio transcript.

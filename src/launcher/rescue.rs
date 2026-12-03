@@ -16,12 +16,13 @@ pub enum Request {
     Open,
     Close { session: String },
     List,
-    Delete { kind: Kind, request_id: String },
+    Delete { kind: Kind },
 }
 
 pub struct Admission {
     pub request: Request,
-    pub reply: oneshot::Sender<Result<(), &'static str>>,
+    pub startup_facts: Option<String>,
+    pub reply: oneshot::Sender<Result<(), String>>,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize)]
@@ -50,9 +51,8 @@ pub struct State {
     pub session: Option<String>,
     pub thread: Option<String>,
     pub problem: Option<String>,
+    pub seed_problem: Option<String>,
     pub totals: Option<Totals>,
-    pub storage_problem: Option<String>,
-    pub completed_delete: Option<String>,
     #[serde(skip)]
     pub scope: Option<Arc<Scope>>,
 }
@@ -70,4 +70,73 @@ impl std::fmt::Debug for Scope {
             .field("instance", &self.welcome.instance_id)
             .finish_non_exhaustive()
     }
+}
+
+/// Only startup facts already exposed on the desktop startup surfaces.
+pub(crate) fn startup_facts(
+    state: &super::State,
+    stage: Option<shellboy::shared::startup::StartupStage>,
+    progress: Option<&serde_json::Value>,
+    data: &std::path::Path,
+    studio_log: Option<&str>,
+    core_log: Option<&str>,
+) -> String {
+    use std::fmt::Write;
+    let mut text = String::from(
+        "Help the person understand the startup problem and propose next steps. Ask before changing anything.\n\nStudio startup facts (a snapshot):\n",
+    );
+    let status = match state.failure.as_ref() {
+        Some(super::Failure::OwnerFailure(_)) => "Core startup failed",
+        Some(super::Failure::ProtocolMismatch(_)) => "Protocol mismatch",
+        Some(super::Failure::ExitedBeforeReady(_)) => "Core exited before Ready",
+        Some(super::Failure::Configuration(_)) => "Configuration problem",
+        None => "Starting Core",
+    };
+    let _ = writeln!(text, "{status}\nCore data directory: {}", data.display());
+    for (label, path) in [("Studio log", studio_log), ("Core log", core_log)] {
+        if let Some(path) = path {
+            let _ = writeln!(text, "{label}: {path}");
+        }
+    }
+    if let Some(stage) = stage.or(state.startup_stage)
+        && let Ok(value) = serde_json::to_value(stage)
+        && let Some(stage) = value.as_str()
+    {
+        let _ = writeln!(text, "Startup stage: {stage}");
+    }
+    if let Some(progress) = progress {
+        let _ = writeln!(
+            text,
+            "Startup steps: Prepare, Open database, Check before update, Update database, Check after update, Settle interrupted work, Start services"
+        );
+        if let Some(class) = progress["interruption"].as_str() {
+            let _ = writeln!(text, "Interruption class: {class}");
+        }
+        for group in ["migration", "work", "settlement"] {
+            let row = &progress[group];
+            if let Some(unit) = row["unit"].as_str() {
+                let _ = writeln!(text, "{group} unit: {unit}");
+            }
+            for field in ["version", "current", "done", "total"] {
+                if let Some(value) = row[field].as_u64() {
+                    let _ = writeln!(text, "{group} {field}: {value}");
+                }
+            }
+        }
+        if let Some(fraction) = progress["estimated_fraction_done"].as_f64() {
+            let _ = writeln!(
+                text,
+                "Estimated progress: {:.0}%",
+                (fraction * 100.0).floor()
+            );
+        }
+        if let Some(ms) = progress["estimated_remaining_ms"].as_u64() {
+            let _ = writeln!(
+                text,
+                "Estimated time remaining: {} seconds",
+                ms.div_ceil(1000)
+            );
+        }
+    }
+    text
 }

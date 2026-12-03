@@ -494,14 +494,6 @@ fn handle_frame<O: Owner>(
                 else {
                     return error("invalid_call", "invalid rescue action");
                 };
-                if let Request::Delete { request_id, .. } = &request
-                    && (request_id.len() != 36
-                        || !request_id
-                            .bytes()
-                            .all(|b| b.is_ascii_hexdigit() || b == b'-'))
-                {
-                    return error("invalid_call", "invalid rescue deletion request ID");
-                }
                 if matches!(request, Request::Open)
                     && (!matches!(
                         control.state.borrow().phase,
@@ -516,10 +508,27 @@ fn handle_frame<O: Owner>(
                 if outstanding.load(Ordering::SeqCst) >= SESSION_IN_FLIGHT + SESSION_QUEUE {
                     return error("busy", "too many calls in flight; retry on user action");
                 }
+                let startup_facts = matches!(request, Request::Open).then(|| {
+                    let snapshot = state.hub.startup_stages();
+                    let (stage, progress) = &*snapshot.borrow();
+                    crate::launcher::rescue::startup_facts(
+                        &control.state.borrow(),
+                        *stage,
+                        progress.as_ref(),
+                        &state.config.data_dir,
+                        control.studio_log.as_deref(),
+                        control.core_log.as_deref(),
+                    )
+                });
+                let inventory = matches!(request, Request::List | Request::Delete { .. });
                 let (reply, receipt) = tokio::sync::oneshot::channel();
                 if rescue
                     .requests
-                    .try_send(Admission { request, reply })
+                    .try_send(Admission {
+                        request,
+                        reply,
+                        startup_facts,
+                    })
                     .is_err()
                 {
                     return error("busy", "Rescue is busy or unavailable. Try again.");
@@ -530,9 +539,9 @@ fn handle_frame<O: Owner>(
                 let handle = tasks.spawn(async move {
                     let _slot = slot;
                     let frame = match receipt.await {
-                        Ok(Ok(())) => ServerFrame::Result { id, response: Some(json!({"ok": true, "operation_id": "gateway", "protocol_version": 0, "result": {"accepted": true}})), error: None },
-                        Ok(Err(reason)) => result_error(id, BridgeError::new("invalid_state", reason)),
-                        Err(_) => result_error(id, BridgeError::new("unconfirmed", "The launcher did not confirm rescue action admission")),
+                        Ok(Ok(())) => ServerFrame::Result { id, response: Some(json!({"ok": true, "operation_id": "gateway", "protocol_version": 0, "result": {"accepted": true, "completed": inventory}})), error: None },
+                        Ok(Err(reason)) => result_error(id, BridgeError::new(if inventory { "inventory_failed" } else { "invalid_state" }, reason)),
+                        Err(_) => result_error(id, BridgeError::new("unconfirmed", "The launcher did not confirm the rescue action result")),
                     };
                     let _ = tx.send(frame).await;
                 });

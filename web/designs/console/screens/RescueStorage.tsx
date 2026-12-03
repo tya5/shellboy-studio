@@ -13,19 +13,14 @@ export function RescueStorage({ model }: { model: AppModel }) {
   const connection = model.data.connection.value;
   const [selected, setSelected] = useState<RescueKind>();
   const [feedback, setFeedback] = useState("");
-  const [deletion, setDeletion] = useState<string>();
-  const pending = !!deletion && deletion !== state?.completed_delete;
-  useEffect(() => { if (deletion && deletion === state?.completed_delete) setDeletion(undefined); }, [deletion, state?.completed_delete]);
+  const [pending, setPending] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const remove = async (kind: RescueKind) => {
-    const request_id = crypto.randomUUID();
-    setDeletion(request_id);
+    setPending(true);
     setFeedback("");
-    const result = await model.data.link.rescueAction({ action: "delete", kind, request_id });
-    if (!result.ok) {
-      setDeletion(undefined);
-      setFeedback(result.error.message);
-    }
+    const result = await model.data.link.rescueAction({ action: "delete", kind });
+    setPending(false);
+    if (!result.ok) setFeedback(result.error.message);
   };
   useEffect(() => {
     if (connection === "open") void model.data.link.rescueAction({ action: "list" }).then(result => {
@@ -35,7 +30,6 @@ export function RescueStorage({ model }: { model: AppModel }) {
   const totals = state?.totals;
   const label = (kind: RescueKind) => t(kind === "export" ? "rescue.deleteHistory" : "rescue.deleteFolders");
   return <Section title={t("rescue.storage")}>
-    {state?.storage_problem && <Notice tone="bad">{state.storage_problem}</Notice>}
     {feedback && <Notice tone="bad">{feedback}</Notice>}
     {pending && <div role="status">{t("rescue.deleting")}</div>}
     {totals && (["export", "folder"] as const).map(kind => {

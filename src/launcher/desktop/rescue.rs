@@ -48,7 +48,11 @@ impl Worker {
     pub(super) async fn run(mut self, cancel: CancellationToken) {
         let mut active: Option<Session> = None;
         loop {
-            let Admission { request, reply } = tokio::select! {
+            let Admission {
+                request,
+                reply,
+                startup_facts,
+            } = tokio::select! {
                 biased;
                 _ = cancel.cancelled() => break,
                 request = self.requests.recv() => match request { Some(r) => r, None => break },
@@ -63,23 +67,30 @@ impl Worker {
                 _ => None,
             };
             if let Some(reason) = refusal {
-                let _ = reply.send(Err(reason));
+                let _ = reply.send(Err(reason.into()));
                 continue;
             }
-            let _ = reply.send(Ok(()));
+            let reply = if matches!(request, Request::Open | Request::Close { .. }) {
+                let _ = reply.send(Ok(()));
+                None
+            } else {
+                Some(reply)
+            };
             match request {
                 Request::Open => {
                     self.state.send_modify(|s| {
                         s.starting = true;
                         s.problem = None;
+                        s.seed_problem = None;
                     });
-                    match self.open(&cancel).await {
-                        Ok(session) => {
+                    match self.open(&cancel, startup_facts.as_deref()).await {
+                        Ok((session, seed_problem)) => {
                             self.state.send_modify(|s| {
                                 s.starting = false;
                                 s.session = Some(session.name.clone());
                                 s.thread = Some(session.thread.clone());
                                 s.scope = Some(session.scope.clone());
+                                s.seed_problem = seed_problem;
                             });
                             active = Some(session);
                         }
@@ -89,7 +100,7 @@ impl Worker {
                         }),
                     }
                     if self.state.borrow().totals.is_some() {
-                        self.inventory(active.as_ref(), None).await;
+                        let _ = self.inventory(active.as_ref(), None).await;
                     }
                 }
                 Request::Close { .. } => {
@@ -100,19 +111,23 @@ impl Worker {
                     });
                     let result = self.close(session).await;
                     self.state.send_modify(|s| {
+                        s.seed_problem = None;
                         s.session = None;
                         s.thread = None;
                         s.closing = false;
                         s.problem = result.err();
                     });
                     if self.state.borrow().totals.is_some() {
-                        self.inventory(None, None).await;
+                        let _ = self.inventory(None, None).await;
                     }
                 }
-                Request::List => self.inventory(active.as_ref(), None).await,
-                Request::Delete { kind, request_id } => {
-                    self.inventory(active.as_ref(), Some((kind, request_id)))
-                        .await
+                Request::List | Request::Delete { .. } => {
+                    let kind = match request {
+                        Request::Delete { kind } => Some(kind),
+                        _ => None,
+                    };
+                    let result = self.inventory(active.as_ref(), kind).await;
+                    let _ = reply.expect("inventory reply").send(result);
                 }
             }
         }
@@ -122,7 +137,11 @@ impl Worker {
         }
     }
 
-    async fn open(&self, cancel: &CancellationToken) -> Result<Session, String> {
+    async fn open(
+        &self,
+        cancel: &CancellationToken,
+        facts: Option<&str>,
+    ) -> Result<(Session, Option<String>), String> {
         let root = checked_root(&self.root, Kind::Folder, true).map_err(io)?;
         let (name, data) = loop {
             let now = std::time::SystemTime::now()
@@ -186,6 +205,11 @@ impl Worker {
                 });
             }
         };
+        let seed_problem = if let Some(facts) = facts {
+            seed_thread(&data, &instance, &thread, facts).await
+        } else {
+            None
+        };
         let scope = Arc::new(Scope {
             data,
             welcome,
@@ -198,12 +222,15 @@ impl Worker {
             Default::default(),
             scope.cancel.clone(),
         ));
-        Ok(Session {
-            owner,
-            scope,
-            name,
-            thread,
-        })
+        Ok((
+            Session {
+                owner,
+                scope,
+                name,
+                thread,
+            },
+            seed_problem,
+        ))
     }
 
     async fn close(&self, session: Session) -> Result<(), String> {
@@ -228,30 +255,53 @@ impl Worker {
         .map_err(|e| e.message)
     }
 
-    async fn inventory(&self, active: Option<&Session>, delete: Option<(Kind, String)>) {
+    async fn inventory(
+        &self,
+        active: Option<&Session>,
+        delete: Option<Kind>,
+    ) -> Result<(), String> {
         let active = active.map(|s| s.name.clone());
         let root = self.root.clone();
         let protected = [self.main_data.clone(), self.config.clone()];
-        let (kind, request_id) = delete.unzip();
-        let result = tokio::task::spawn_blocking(move || {
+        let (totals, problem) = tokio::task::spawn_blocking(move || {
             let problem =
-                kind.and_then(|kind| delete_group(&root, kind, active.as_deref(), &protected));
+                delete.and_then(|kind| delete_group(&root, kind, active.as_deref(), &protected));
             let (totals, list_problem) = totals(&root, active.as_deref());
             (totals, problem.or(list_problem))
         })
-        .await;
-        self.state.send_modify(|s| {
-            match result {
-                Ok((totals, problem)) => {
-                    s.totals = Some(totals);
-                    s.storage_problem = problem;
-                }
-                Err(error) => s.storage_problem = Some(io(error)),
-            }
-            if request_id.is_some() {
-                s.completed_delete = request_id;
-            }
-        });
+        .await
+        .map_err(io)?;
+        self.state.send_modify(|s| s.totals = Some(totals));
+        problem.map_or(Ok(()), Err)
+    }
+}
+
+async fn seed_thread(data: &Path, instance: &str, thread: &str, facts: &str) -> Option<String> {
+    let command = serde_json::from_value(serde_json::json!({"command":"message.send","args":{
+        "thread_id": thread, "text": facts, "deliver": "next", "sender_label": "Studio"
+    }}))
+    .expect("valid startup facts send");
+    match timeout(
+        OWNER_START_TIMEOUT,
+        ipc::call_selected(data, instance, command, None, None),
+    )
+    .await
+    {
+        Ok(Ok(reply)) if reply.ok => None,
+        Ok(Ok(reply)) => Some(format!(
+            "Startup facts were not sent: {}",
+            reply
+                .error
+                .map_or_else(|| "Core refused the message".into(), |e| e.message)
+        )),
+        Ok(Err(e)) => Some(format!(
+            "Could not confirm whether the startup facts were sent: {}",
+            e.message
+        )),
+        Err(_) => Some(
+            "Could not confirm whether the startup facts were sent: Core did not return a result"
+                .into(),
+        ),
     }
 }
 
@@ -526,6 +576,53 @@ mod tests {
         assert!(!folders.join(b).exists() && !history.join(format!("{a}.jsonl")).exists());
     }
 
+    #[tokio::test]
+    async fn both_deletions_reply_without_consuming_inventory_watch() {
+        let dir = Temp::new();
+        let root = &dir.0;
+        let name = "123.000000001";
+        let history = checked_root(root, Kind::Export, true).unwrap();
+        fs::write(history.join(format!("{name}.jsonl")), b"export").unwrap();
+        let folders = checked_root(root, Kind::Folder, true).unwrap();
+        fs::create_dir(folders.join(name)).unwrap();
+        let (send, requests) = mpsc::channel(1);
+        let (state, mut held) = watch::channel(State::default());
+        let worker = Worker {
+            root: root.into(),
+            bundled: root.join("unused"),
+            config: root.join("config.toml"),
+            main_data: folders.join(name).join("main"),
+            cwd: root.into(),
+            requests,
+            state,
+        };
+        let cancel = CancellationToken::new();
+        let task = tokio::spawn(worker.run(cancel.clone()));
+        for (kind, success) in [(Kind::Export, true), (Kind::Folder, false)] {
+            let (reply, result) = tokio::sync::oneshot::channel();
+            send.send(Admission {
+                request: Request::Delete { kind },
+                reply,
+                startup_facts: None,
+            })
+            .await
+            .unwrap();
+            assert_eq!(
+                timeout(std::time::Duration::from_secs(5), result)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .is_ok(),
+                success
+            );
+        }
+        assert!(held.has_changed().unwrap());
+        let totals = held.borrow_and_update().totals.clone().unwrap();
+        assert_eq!((totals.exports.count, totals.folders.count), (0, 1));
+        cancel.cancel();
+        task.await.unwrap();
+    }
+
     #[cfg(unix)]
     #[test]
     fn inventory_and_delete_do_not_follow_redirected_entries() {
@@ -560,7 +657,9 @@ mod tests {
         let cancel = CancellationToken::new();
         let mut previous = None;
         for fail in [false, true] {
-            let mut session = worker.open(&cancel).await.unwrap();
+            let first = format!("launcher startup facts {fail}");
+            let (mut session, seed_problem) = worker.open(&cancel, Some(&first)).await.unwrap();
+            assert!(seed_problem.is_none());
             let name = session.name.clone();
             assert_ne!(Some(&name), previous.as_ref());
             let instance = session.scope.welcome.instance_id.clone();
@@ -602,7 +701,29 @@ mod tests {
             if !fail {
                 let jsonl = fs::read_to_string(history.join(format!("{name}.jsonl"))).unwrap();
                 assert!(jsonl.contains("shellboy-thread-export"));
-                assert!(jsonl.contains(&seeded), "missing saved message in export");
+                let user_rows: Vec<_> = jsonl
+                    .lines()
+                    .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+                    .filter(|row| {
+                        row["type"] == "node"
+                            && row["role"] == "current"
+                            && row["node"]["provenance"]["kind"] == "user"
+                    })
+                    .map(|row| row["node"]["payload_json"].as_str().unwrap().to_owned())
+                    .collect();
+                assert_eq!(
+                    user_rows.iter().filter(|row| row.contains(&first)).count(),
+                    1,
+                    "{user_rows:?}"
+                );
+                assert!(
+                    user_rows.first().is_some_and(|row| row.contains(&first)),
+                    "{user_rows:?}"
+                );
+                assert!(
+                    user_rows.iter().skip(1).any(|row| row.contains(&seeded)),
+                    "{user_rows:?}"
+                );
             }
             let exact = timeout(
                 OWNER_START_TIMEOUT,
