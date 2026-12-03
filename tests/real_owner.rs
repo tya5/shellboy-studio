@@ -546,7 +546,7 @@ async fn studio_start_installs_docs_and_restart_respects_user_removal() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-#[cfg(windows)]
+#[cfg(all(windows, feature = "windows-desktop"))]
 #[tokio::test]
 async fn windows_desktop_starts_the_bundled_owner_with_empty_or_existing_config() {
     // If an assertion or watchdog fires, stop the owned process tree, not just Studio.
@@ -580,8 +580,8 @@ async fn windows_desktop_starts_the_bundled_owner_with_empty_or_existing_config(
         } else {
             assert!(!config.exists());
         }
-        let desktop_bin = root.join("shellboy-studio.exe");
-        std::fs::copy(env!("CARGO_BIN_EXE_shellboy-studio"), &desktop_bin).unwrap();
+        let desktop_bin = root.join("Shellboy Studio.exe");
+        std::fs::copy(env!("CARGO_BIN_EXE_shellboy-studio-desktop"), &desktop_bin).unwrap();
         std::fs::copy(&core, root.join("shellboy.exe")).unwrap();
         let mut desktop = Desktop(
             isolated_command(&desktop_bin, &home)
@@ -589,30 +589,28 @@ async fn windows_desktop_starts_the_bundled_owner_with_empty_or_existing_config(
                 .arg(root.join("data"))
                 .arg("--config")
                 .arg(&config)
-                .stdout(Stdio::piped())
                 .spawn()
                 .unwrap(),
         );
-        let (send, receive) = tokio::sync::oneshot::channel();
-        let stdout = desktop.0.stdout.take().unwrap();
-        let reader = std::thread::spawn(move || {
-            let mut send = Some(send);
-            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                if let Some(addr) = line
-                    .strip_prefix("open http://")
-                    .and_then(|url| url.strip_suffix('/'))
-                    && let Some(send) = send.take()
-                {
-                    let _ = send.send(addr.parse::<std::net::SocketAddr>().unwrap());
-                }
-            }
-        });
+        let settings = home.join("appdata/shellboy-studio");
         tokio::time::timeout(Duration::from_secs(45), async {
-            let addr = receive
-                .await
-                .expect("desktop exited before owner readiness");
-            let token =
-                std::fs::read_to_string(home.join("appdata/shellboy-studio/token")).unwrap();
+            // The GUI executable need not have a console. Use the desktop handoff's address.
+            let marker = loop {
+                assert!(
+                    desktop.0.try_wait().unwrap().is_none(),
+                    "desktop exited before startup"
+                );
+                match std::fs::read(settings.join("running.json")) {
+                    Ok(bytes) => break serde_json::from_slice::<Value>(&bytes).unwrap(),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                        tokio::time::sleep(Duration::from_millis(5)).await;
+                    }
+                    Err(error) => panic!("read desktop startup marker: {error}"),
+                }
+            };
+            let addr: std::net::SocketAddr = marker["address"].as_str().unwrap().parse().unwrap();
+            assert!(addr.ip().is_loopback());
+            let token = std::fs::read_to_string(settings.join("token")).unwrap();
             let cookie = login_with_token(addr, token.trim()).await;
             let mut request = format!("ws://{addr}/ws").into_client_request().unwrap();
             request
@@ -623,6 +621,14 @@ async fn windows_desktop_starts_the_bundled_owner_with_empty_or_existing_config(
                 .insert("cookie", cookie.parse().unwrap());
             let (ws, _) = tokio_tungstenite::connect_async(request).await.unwrap();
             let mut client = Client { ws, next: 0 };
+            loop {
+                let frame = next_t(&mut client.ws, "launcher_state").await;
+                match frame["state"]["phase"].as_str() {
+                    Some("running") => break,
+                    Some("starting") => continue,
+                    _ => panic!("bundled owner did not reach Ready: {frame}"),
+                }
+            }
             let state = client.ok("config.get", json!({})).await;
             assert_eq!(state["file"]["present"], true);
             assert_eq!(state["file"]["valid"], true);
@@ -656,7 +662,6 @@ async fn windows_desktop_starts_the_bundled_owner_with_empty_or_existing_config(
         })
         .await
         .expect("desktop startup and shutdown watchdog");
-        reader.join().unwrap();
         std::fs::remove_dir_all(root).unwrap();
     }
 }
