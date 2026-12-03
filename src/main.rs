@@ -269,7 +269,13 @@ async fn run_bundle_server(
         debug: false,
     };
     let admission = launch.startup_admission();
-    let (release_tx, release_rx) = tokio::sync::watch::channel(None);
+    let release_enabled = shellboy_studio::release_notice::enabled(&config.config_dir).ok();
+    let release = release_enabled.map(|enabled| {
+        tokio::sync::watch::Sender::new(shellboy_studio::release_notice::State {
+            enabled,
+            version: None,
+        })
+    });
     let mut state = bridge_state(
         config,
         launch.auth.take().expect("prepared authentication"),
@@ -278,7 +284,7 @@ async fn run_bundle_server(
     );
     Arc::get_mut(&mut state)
         .expect("new server state")
-        .release_notice = Some(release_rx);
+        .release_notice = release.clone();
     let setup_warning = launch.setup_warning.clone();
     let install_failures = install_guides(&state.config.data_dir);
     setup_warning.send_replace((!install_failures.is_empty()).then(|| install_failures.join("\n")));
@@ -288,9 +294,11 @@ async fn run_bundle_server(
             let version = tokio::select! {
                 biased;
                 _ = cancel.cancelled() => None,
-                version = shellboy_studio::release_notice::check(&state.config.config_dir) => version,
+                version = shellboy_studio::release_notice::check(release_enabled == Some(true)) => version,
             };
-            release_tx.send_replace(Some(version));
+            if let (Some(release), Some(version)) = (&release, version) {
+                release.send_modify(|snapshot| snapshot.version = Some(version));
+            }
         },
         admission.run(&state.hub, &cancel),
         shellboy_studio::server::serve(

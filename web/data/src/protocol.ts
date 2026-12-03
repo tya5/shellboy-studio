@@ -43,6 +43,8 @@ export type StartupStage = typeof STARTUP_STAGES[number];
 const launcherPhases = ["starting", "running", "stopping", "stopped", "exited", "failed", "external"] as const;
 const stopOutcomes = ["clean", "unconfirmed"] as const;
 const launcherFailures = ["owner_failure", "protocol_mismatch", "exited_before_ready", "configuration"] as const;
+export interface ReleaseNoticeState { enabled: boolean; version: string | null }
+
 export interface LauncherState {
   phase: typeof launcherPhases[number];
   instance_id: string | null;
@@ -77,6 +79,7 @@ export type ServerFrame =
   | { t: "resync" }
   | { t: "owner"; event: OwnerEvent; owner: OwnerState }
   | { t: "error"; error: BridgeError }
+  | { t: "release_notice"; state: ReleaseNoticeState }
   | { t: "launcher_state"; state: LauncherState }
   | { t: "startup_stage"; stage: StartupStage | null; progress?: StartupProgressRecord | null }
   | { t: "launcher_diagnostic"; message: string | null };
@@ -162,6 +165,12 @@ export function parseServerFrame(text: string): ParsedFrame {
       return { ok: true, frame: v as unknown as ServerFrame };
     case "resync":
       return { ok: true, frame: { t: "resync" } };
+    case "release_notice": {
+      const state = v.state;
+      if (!isObject(state) || typeof state.enabled !== "boolean"
+        || (state.version !== null && (typeof state.version !== "string" || !/^v\d+\.\d+\.\d+$/.test(state.version)))) return bad("bad fields");
+      return { ok: true, frame: { t: "release_notice", state: { enabled: state.enabled, version: state.version } } };
+    }
     case "launcher_state": {
       const state = v.state;
       if (!isObject(state) || !launcherPhases.some(phase => phase === state.phase)
