@@ -281,5 +281,5 @@ html:has(dialog:modal){overflow:hidden}
 .startup-step-state,.startup-step-detail [role=status] p{font:var(--type-caption);color:var(--muted)}
 .startup-step-detail{grid-column:2/-1;margin-block:var(--space-8) var(--space-4);display:grid;gap:var(--space-8)}
 .startup-step-detail p,.startup-plan-footer p{margin:0}
-.startup-step-detail progress{width:min(100%,var(--size-chart-column));height:var(--size-bar-thickness);accent-color:var(--accent)}
+.startup-step-detail progress{width:100%;height:var(--size-bar-thickness);accent-color:var(--accent)}
 .startup-plan-footer{display:grid;gap:var(--space-8);justify-items:start}
