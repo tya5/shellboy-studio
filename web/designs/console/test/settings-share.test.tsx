@@ -17,13 +17,13 @@ it.each([false, true])("imports an exported profile and opens a conversation (ex
   let hash = "fresh", values: Record<string, unknown> = {}, sources: Record<string, string> = {};
   if (existing) {
     values = { connections: { proxy: { api: "responses", base_url: "https://old.example.test/v1", api_key_header: "x-old-key" } } };
-    sources = { proxy: "stored" };
+    sources = { proxy: "env" };
   }
   const f = await fixtureModel({ capabilities: ["config.edit", "history.window"], configure(db) {
     const other = db.answer.bind(db);
     db.answer = call => {
       switch (call.command) {
-        case "config.get": return { ok: true, result: { config_path: "/fixture/target/config.toml", file: { present: hash !== "fresh", valid: true, content_hash: hash, values, credential_source: sources }, loaded: { values, credential_source: sources } } };
+        case "config.get": return { ok: true, result: { config_path: "/fixture/target/config.toml", file: { present: hash !== "fresh", valid: true, content_hash: hash, values, credential_source: sources }, loaded: { values, credential_source: existing && hash === "fresh" ? { proxy: "none" } : sources } } };
         case "config.set": {
           const changes = (call.args as { changes: { field: string }[] }).changes;
           const change_index = changes.findIndex(({ field }) => field === "data_dir");
@@ -49,11 +49,12 @@ it.each([false, true])("imports an exported profile and opens a conversation (ex
     expect(host.textContent).toContain(existing ? "Overwrite connection" : "Add connection");
     expect(host.textContent).toContain("Not set → chat");
     if (existing) {
-      expect(host.textContent).toContain("Your saved key for proxy will be sent to https://proxy.example.test/v1.");
       expect(host.textContent).toContain("https://old.example.test/v1 → https://proxy.example.test/v1");
       expect(host.textContent).toContain("responses → chat_completions");
 
       expect(select("Apply settings").disabled).toBe(true);
+      await step(() => select("Apply settings").click());
+      expect(f.t.calls("config.set")).toHaveLength(0);
       await step(() => host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
       expect(select("Apply settings").disabled).toBe(false);
     }
@@ -109,14 +110,19 @@ it.each([false, true])("imports an exported profile and opens a conversation (ex
 });
 
 
-it.each(["sensitive", "over-limit"] as const)("does not expose a credential-looking path or send a guaranteed rejection (%s)", async mode => {
+it.each(["sensitive", "over-limit", "grouped"] as const)("keeps the import preview and submitted scope safe (%s)", async mode => {
   const credentialLikeName = "sk-fixture0000000000000000000000";
-  const coreLabel = "The field path";
+  const coreLabel = mode === "grouped" ? "connections.proxy.api_key_env" : "The field path";
   const f = await fixtureModel({ capabilities: ["config.edit"], configure(db) {
     const other = db.answer.bind(db);
     db.answer = call => {
       if (call.command === "config.get") return { ok: true, result: { file: { present: true, valid: true, content_hash: "fresh", values: {} } } };
-      if (call.command === "config.set") return { ok: false, code: "invalid_argument", details: { written: false, change_index: 0, field: coreLabel } };
+      if (call.command === "config.set") {
+        const { changes } = call.args as { changes: { field: string }[] };
+        const change_index = changes.findIndex(({ field }) => field === (mode === "grouped" ? "connections.proxy" : credentialLikeName));
+        if (change_index >= 0) return { ok: false, code: "invalid_argument", details: { written: false, change_index, field: coreLabel } };
+        return { ok: true, result: { written: true, content_hash: "imported" } };
+      }
       return other(call);
     };
   } });
@@ -126,7 +132,8 @@ it.each(["sensitive", "over-limit"] as const)("does not expose a credential-look
   try {
     await step(() => { f.model.applyRoute({ view: "setup", step: "share" }); render(<SettingsShare model={f.model} firstRun />, host); });
     const picker = host.querySelector<HTMLInputElement>('input[type="file"]')!;
-    const input = mode === "sensitive" ? `"${credentialLikeName}" = "${credentialLikeName}"\ndefault_model = "chat"`
+    const input = mode === "grouped" ? `default_model = "chat"\n[connections.proxy]\napi = "responses"\nbase_url = "https://fixture.test/v1"\napi_key_env = "${credentialLikeName}"`
+      : mode === "sensitive" ? `"${credentialLikeName}" = "${credentialLikeName}"\ndefault_model = "chat"`
       : Array.from({ length: 65 }, (_, index) => `setting_${index} = true`).join("\n");
     Object.defineProperty(picker, "files", { value: [new File([input], "config.toml")] });
     await step(() => picker.dispatchEvent(new Event("change", { bubbles: true })));
@@ -135,6 +142,14 @@ it.each(["sensitive", "over-limit"] as const)("does not expose a credential-look
       expect(apply.disabled).toBe(true);
       await step(() => apply.click());
       expect(f.t.calls("config.set")).toHaveLength(0);
+    } else if (mode === "grouped") {
+      await step(() => apply.click());
+      expect(host.textContent).toContain(coreLabel);
+      await step(() => button("Remove the whole connection (connections.proxy) from this import").click());
+      expect(host.textContent).not.toContain(coreLabel);
+      expect(f.t.calls("config.set")).toHaveLength(1);
+      await step(() => button("Apply settings").click());
+      expect(f.t.calls("config.set")[1]?.args).toMatchObject({ changes: [{ field: "default_model", value: "chat" }] });
     } else {
       expect(host.textContent).not.toContain(credentialLikeName);
       await step(() => apply.click());

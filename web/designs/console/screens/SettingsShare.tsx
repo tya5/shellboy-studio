@@ -14,6 +14,7 @@ function importFailureMessage(error: SettingsImportFailure): [MessageKey, Record
   switch (error.kind) {
     case "too_large": return ["share.tooLarge"];
     case "read_failed": return ["share.readFailed"];
+    case "invalid_utf8": return ["share.invalidUtf8"];
     case "nothing_importable": return ["share.nothingImportable"];
     case "syntax": return ["share.syntax", { line: error.line, column: error.column }];
     case "not_serializable": return ["share.notSerializable", { field: error.field }];
@@ -41,7 +42,7 @@ function ShareForm({ model, firstRun = false, settingId }: ShareProps) {
   const facts = read.value;
   const [file, setFile] = useState<{ name: string; imported: ImportedSettings }>();
   const [error, setError] = useState<[MessageKey, Record<string, string | number>?]>();
-  const [refusal, setRefusal] = useState<{ field?: string; label?: string; reason: string }>();
+  const [refusal, setRefusal] = useState<{ removal?: { field: string; label: string; wholeConnection: boolean }; diagnostic?: string; reason: string }>();
   const [removed, setRemoved] = useState<ReadonlyMap<string, string>>(new Map());
   const [omitted, setOmitted] = useState<string[]>([]);
   const [ack, setAck] = useState<string>();
@@ -109,7 +110,7 @@ function ShareForm({ model, firstRun = false, settingId }: ShareProps) {
     } catch { setError(["share.failed"]); }
   };
   const apply = () => {
-    if (!ready || !plan || plan.limit || needsConfirmation || locked || hash || refusal?.field || (removed.size && !plan.changes.length)) return;
+    if (!ready || !plan || plan.limit || needsConfirmation || locked || hash || refusal?.removal || (removed.size && !plan.changes.length)) return;
     void run(async () => {
       setRefusal(undefined);
       let failed = false;
@@ -119,9 +120,11 @@ function ShareForm({ model, firstRun = false, settingId }: ShareProps) {
         const details = failure.kind === "owner" && failure.details && typeof failure.details === "object" ? failure.details as Record<string, unknown> : undefined;
         const index = details?.change_index;
         const at = details?.written === false && typeof index === "number" && Number.isSafeInteger(index) && index >= 0 ? index : undefined;
-        const field = at === undefined ? undefined : plan.changes[at]?.field;
-        const label = at === undefined ? undefined : typeof details?.field === "string" ? details.field : plan.labels[at];
-        setRefusal({ field, label, reason: failure.message });
+        const operation = at === undefined ? undefined : plan.changes[at];
+        const scope = at === undefined ? undefined : plan.removals[at];
+        const removal = operation && scope ? { field: operation.field, ...scope } : undefined;
+        const diagnostic = typeof details?.field === "string" ? details.field : removal?.label;
+        setRefusal({ removal, diagnostic, reason: failure.message });
       }) : plan.hash;
       if (failed) return;
       if (!saved) throw new Error();
@@ -159,11 +162,11 @@ function ShareForm({ model, firstRun = false, settingId }: ShareProps) {
     {!supported ? <Notice tone="wait">{t("config.readonlyError")}</Notice> : null}
     {error ? <Notice tone="bad">{t(...error)}</Notice> : null}
     {omitted.length ? <Notice tone="wait">{t("share.omitted", { names: omitted.join(", ") })}</Notice> : null}
-    {open && refusal ? <Notice tone="bad" actions={refusal.field ? <Button disabled={locked} onClick={() => {
-      const field = refusal.field;
-      if (!field) return;
-      setRemoved(new Map([...removed, [field, refusal.label ?? "[redacted]"]])); setAck(undefined); setRefusal(undefined);
-    }}>{t("share.removeRefused")}</Button> : undefined}>{refusal.label ? t("share.refusedField", { field: refusal.label, reason: refusal.reason }) : refusal.reason}</Notice> : null}
+    {open && refusal ? <Notice tone="bad" actions={refusal.removal ? <Button disabled={locked} onClick={() => {
+      const removal = refusal.removal;
+      if (!removal) return;
+      setRemoved(new Map([...removed, [removal.field, removal.label]])); setAck(undefined); setRefusal(undefined);
+    }}>{t(refusal.removal.wholeConnection ? "share.removeRefusedConnection" : "share.removeRefused", { field: refusal.removal.label })}</Button> : undefined}>{refusal.diagnostic ? t("share.refusedField", { field: refusal.diagnostic, reason: refusal.reason }) : refusal.reason}</Notice> : null}
     {open && removed.size ? <Notice tone="wait">{t("share.importOmitted", { names: [...removed.values()].join(", ") })}</Notice> : null}
     {open && !hash && plan?.limit ? <Notice tone="bad">{t(...importLimitMessage(plan.limit))}</Notice> : null}
     {open && !file ? pick : null}
@@ -180,7 +183,7 @@ function ShareForm({ model, firstRun = false, settingId }: ShareProps) {
           <FactList missing={t("share.unset")} facts={transitions(warning.routing.map(row => ({ ...row, field: `${warning.name}.${row.field}` })))} />
         </div>)}
         {warningIdentity ? <Check checked={!needsConfirmation} onChange={checked => setAck(checked ? warningIdentity : undefined)}>{t("share.confirmRouting")}</Check> : null}
-        <div class="setup-actions"><Button variant="primary" disabled={!ready || locked || !!plan.limit || needsConfirmation || !!refusal?.field || (!!removed.size && !plan.changes.length)} onClick={apply}>{t("share.apply")}</Button><Button variant="ghost" disabled={locked} onClick={reset}>{t("share.cancel")}</Button></div>
+        <div class="setup-actions"><Button variant="primary" disabled={!ready || locked || !!plan.limit || needsConfirmation || !!refusal?.removal || (!!removed.size && !plan.changes.length)} onClick={apply}>{t("share.apply")}</Button><Button variant="ghost" disabled={locked} onClick={reset}>{t("share.cancel")}</Button></div>
       </> : null}
       {hash && !confirmed ? invalidated ? <Notice tone="wait">{t("share.changed")}</Notice> : <Notice>{t("share.applying")}</Notice> : null}
       {restart && confirmed && !next ? <RestartAfterSetup model={model} /> : null}
