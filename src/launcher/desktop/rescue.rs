@@ -1,5 +1,5 @@
 use super::*;
-use crate::launcher::rescue::{Control, Entry, Kind, Request, Scope, State};
+use crate::launcher::rescue::{Admission, Control, Kind, Request, Scope, State, Totals};
 use shellboy::{
     ipc,
     protocol::{Command, OwnerShutdownArgs},
@@ -13,7 +13,7 @@ pub(super) struct Worker {
     config: PathBuf,
     main_data: PathBuf,
     cwd: PathBuf,
-    requests: mpsc::Receiver<Request>,
+    requests: mpsc::Receiver<Admission>,
     state: watch::Sender<State>,
 }
 
@@ -48,13 +48,27 @@ impl Worker {
     pub(super) async fn run(mut self, cancel: CancellationToken) {
         let mut active: Option<Session> = None;
         loop {
-            let request = tokio::select! {
+            let Admission { request, reply } = tokio::select! {
                 biased;
                 _ = cancel.cancelled() => break,
                 request = self.requests.recv() => match request { Some(r) => r, None => break },
             };
+            let refusal = match &request {
+                Request::Open if active.is_some() => Some("A rescue is already open"),
+                Request::Close { session }
+                    if active.as_ref().is_none_or(|a| a.name != *session) =>
+                {
+                    Some("That rescue is no longer open")
+                }
+                _ => None,
+            };
+            if let Some(reason) = refusal {
+                let _ = reply.send(Err(reason));
+                continue;
+            }
+            let _ = reply.send(Ok(()));
             match request {
-                Request::Open if active.is_none() => {
+                Request::Open => {
                     self.state.send_modify(|s| {
                         s.starting = true;
                         s.problem = None;
@@ -74,36 +88,29 @@ impl Worker {
                             s.problem = Some(reason);
                         }),
                     }
-                    if self.state.borrow().entries.is_some() {
+                    if self.state.borrow().totals.is_some() {
                         self.inventory(active.as_ref(), None).await;
                     }
                 }
-                Request::Close { session }
-                    if active.as_ref().is_some_and(|a| a.name == session) =>
-                {
+                Request::Close { .. } => {
                     let session = active.take().expect("checked session");
                     self.state.send_modify(|s| {
                         s.closing = true;
                         s.scope = None;
                     });
-                    session.scope.cancel.cancel();
-                    let result = self.export(&session).await;
-                    stop(session).await;
+                    let result = self.close(session).await;
                     self.state.send_modify(|s| {
                         s.session = None;
                         s.thread = None;
                         s.closing = false;
                         s.problem = result.err();
                     });
-                    if self.state.borrow().entries.is_some() {
+                    if self.state.borrow().totals.is_some() {
                         self.inventory(None, None).await;
                     }
                 }
                 Request::List => self.inventory(active.as_ref(), None).await,
-                Request::Delete { kind, name } => {
-                    self.inventory(active.as_ref(), Some((kind, name))).await
-                }
-                _ => {}
+                Request::Delete { kind } => self.inventory(active.as_ref(), Some(kind)).await,
             }
         }
         if let Some(session) = active {
@@ -196,6 +203,13 @@ impl Worker {
         })
     }
 
+    async fn close(&self, session: Session) -> Result<(), String> {
+        session.scope.cancel.cancel();
+        let export = self.export(&session).await;
+        stop(session).await;
+        export
+    }
+
     async fn export(&self, session: &Session) -> Result<(), String> {
         let dir = checked_root(&self.root, Kind::Export, true).map_err(io)?;
         thread_export::execute(
@@ -211,23 +225,20 @@ impl Worker {
         .map_err(|e| e.message)
     }
 
-    async fn inventory(&self, active: Option<&Session>, delete: Option<(Kind, String)>) {
+    async fn inventory(&self, active: Option<&Session>, delete: Option<Kind>) {
         let active = active.map(|s| s.name.clone());
         let root = self.root.clone();
         let protected = [self.main_data.clone(), self.config.clone()];
         let result = tokio::task::spawn_blocking(move || {
-            let problem = delete
-                .and_then(|(kind, name)| {
-                    remove(&root, kind, &name, active.as_deref(), &protected).err()
-                })
-                .map(io);
-            let (entries, list_problem) = list(&root, active.as_deref());
-            (entries, problem.or(list_problem))
+            let problem =
+                delete.and_then(|kind| delete_group(&root, kind, active.as_deref(), &protected));
+            let (totals, list_problem) = totals(&root, active.as_deref());
+            (totals, problem.or(list_problem))
         })
         .await;
         self.state.send_modify(|s| match result {
-            Ok((entries, problem)) => {
-                s.entries = Some(entries);
+            Ok((totals, problem)) => {
+                s.totals = Some(totals);
                 s.storage_problem = problem;
             }
             Err(error) => s.storage_problem = Some(io(error)),
@@ -343,70 +354,92 @@ fn valid_name(kind: Kind, name: &str) -> bool {
     })
 }
 
-fn size(root: &Path) -> stdio::Result<u64> {
-    let mut total = 0u64;
-    let mut pending = vec![root.to_owned()];
-    while let Some(path) = pending.pop() {
-        let meta = fs::symlink_metadata(&path)?;
-        if plain(&meta) {
-            if meta.is_dir() {
-                for child in fs::read_dir(path)? {
-                    pending.push(child?.path());
-                }
-            } else if meta.is_file() {
-                total = total.saturating_add(meta.len());
-            }
-        }
+fn size(path: &Path) -> stdio::Result<u64> {
+    let meta = fs::symlink_metadata(path)?;
+    if !plain(&meta) {
+        return Ok(0);
     }
-    Ok(total)
+    if meta.is_file() {
+        return Ok(meta.len());
+    }
+    if !meta.is_dir() {
+        return Ok(0);
+    }
+    let mut bytes = 0u64;
+    for child in fs::read_dir(path)? {
+        bytes = bytes.saturating_add(size(&child?.path())?);
+    }
+    Ok(bytes)
 }
 
-fn list(root: &Path, active: Option<&str>) -> (Vec<Entry>, Option<String>) {
-    let mut entries = Vec::new();
-    let mut problems = Vec::new();
-    for kind in [Kind::Export, Kind::Folder] {
-        if let Err(error) = list_kind(root, kind, active, &mut entries) {
-            problems.push(io(error));
-        }
-    }
-    entries.sort_by(|a, b| b.name.cmp(&a.name));
-    (entries, (!problems.is_empty()).then(|| problems.join("; ")))
-}
-
-fn list_kind(
+fn visit(
     root: &Path,
     kind: Kind,
     active: Option<&str>,
-    entries: &mut Vec<Entry>,
-) -> stdio::Result<()> {
+    mut entry: impl FnMut(&str, &Path) -> stdio::Result<()>,
+) -> Option<String> {
     let path = match checked_root(root, kind, false) {
-        Ok(p) => p,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(e),
+        Ok(path) => path,
+        Err(e) if e.kind() == ErrorKind::NotFound => return None,
+        Err(e) => return Some(io(e)),
     };
-    for child in fs::read_dir(path)? {
-        let child = child?;
-        let Ok(name) = child.file_name().into_string() else {
-            continue;
-        };
-        if !valid_name(kind, &name)
-            || (matches!(kind, Kind::Folder) && Some(name.as_str()) == active)
-        {
-            continue;
-        }
-        let meta = fs::symlink_metadata(child.path())?;
-        if plain(&meta)
-            && matches!(kind, Kind::Folder) == meta.is_dir()
-            && (meta.is_dir() || meta.is_file())
-        {
-            entries.push(Entry {
-                kind,
-                name,
-                bytes: size(&child.path())?,
-            });
+    let children = match fs::read_dir(path) {
+        Ok(children) => children,
+        Err(e) => return Some(io(e)),
+    };
+    let mut first = None;
+    for child in children {
+        let result = (|| {
+            let child = child?;
+            let Ok(name) = child.file_name().into_string() else {
+                return Ok(());
+            };
+            if !valid_name(kind, &name) || (matches!(kind, Kind::Folder) && active == Some(&name)) {
+                return Ok(());
+            }
+            let path = child.path();
+            let meta = fs::symlink_metadata(&path)?;
+            if plain(&meta)
+                && match kind {
+                    Kind::Export => meta.is_file(),
+                    Kind::Folder => meta.is_dir(),
+                }
+            {
+                entry(&name, &path)?;
+            }
+            Ok::<(), stdio::Error>(())
+        })();
+        if let Err(e) = result {
+            first.get_or_insert_with(|| io(e));
         }
     }
-    Ok(())
+    first
+}
+
+fn totals(root: &Path, active: Option<&str>) -> (Totals, Option<String>) {
+    let mut out = Totals::default();
+    let export_error = visit(root, Kind::Export, active, |_, path| {
+        out.exports.count += 1;
+        out.exports.bytes = out.exports.bytes.saturating_add(size(path)?);
+        Ok(())
+    });
+    let folder_error = visit(root, Kind::Folder, active, |_, path| {
+        out.folders.count += 1;
+        out.folders.bytes = out.folders.bytes.saturating_add(size(path)?);
+        Ok(())
+    });
+    (out, export_error.or(folder_error))
+}
+
+fn delete_group(
+    root: &Path,
+    kind: Kind,
+    active: Option<&str>,
+    protected: &[PathBuf],
+) -> Option<String> {
+    visit(root, kind, active, |name, _| {
+        remove(root, kind, name, active, protected)
+    })
 }
 
 fn remove(
@@ -470,34 +503,18 @@ mod tests {
         fs::write(folders.join(b).join("data"), b"abc").unwrap();
         fs::write(history.join(format!("{a}.jsonl")), b"export").unwrap();
         fs::write(history.join("unknown.jsonl"), b"untouched").unwrap();
-        let (entries, problem) = list(root, Some(a));
+        let (counts, problem) = totals(root, Some(a));
         assert!(problem.is_none());
-        assert_eq!(entries.len(), 2);
+        assert_eq!((counts.folders.count, counts.folders.bytes), (1, 3));
+        assert_eq!((counts.exports.count, counts.exports.bytes), (1, 6));
         assert!(
-            entries
-                .iter()
-                .any(|e| matches!(e.kind, Kind::Folder) && e.name == b && e.bytes == 3)
+            delete_group(root, Kind::Folder, Some(a), &[folders.join(b).join("main")]).is_some()
         );
-        assert!(
-            entries
-                .iter()
-                .any(|e| matches!(e.kind, Kind::Export) && e.bytes == 6)
-        );
-        assert!(remove(root, Kind::Folder, a, Some(a), &[]).is_err());
-        assert!(
-            remove(
-                root,
-                Kind::Folder,
-                b,
-                Some(a),
-                &[folders.join(b).join("main")]
-            )
-            .is_err()
-        );
-        assert!(remove(root, Kind::Folder, "../other", None, &[]).is_err());
-        remove(root, Kind::Folder, b, Some(a), &[]).unwrap();
-        remove(root, Kind::Export, &format!("{a}.jsonl"), Some(a), &[]).unwrap();
+        assert!(folders.join(b).is_dir());
+        assert!(delete_group(root, Kind::Folder, Some(a), &[]).is_none());
+        assert!(delete_group(root, Kind::Export, Some(a), &[]).is_none());
         assert!(folders.join(a).is_dir() && history.join("unknown.jsonl").exists());
+        assert!(!folders.join(b).exists() && !history.join(format!("{a}.jsonl")).exists());
     }
 
     #[cfg(unix)]
@@ -509,7 +526,7 @@ mod tests {
         let name = "1700000000.000000000";
         fs::write(outside.0.join("kept"), b"untouched").unwrap();
         std::os::unix::fs::symlink(&outside.0, folders.join(name)).unwrap();
-        assert!(list(&dir.0, None).0.is_empty());
+        assert_eq!(totals(&dir.0, None).0.folders.count, 0);
         assert!(remove(&dir.0, Kind::Folder, name, None, &[]).is_err());
         assert!(outside.0.join("kept").exists());
     }
@@ -520,8 +537,8 @@ mod tests {
         let dir = Temp::new();
         let root = &dir.0;
         fs::write(root.join("config.toml"), "default_connection='fixture'\ndefault_model='fixture'\n[connections.fixture]\nbase_url='http://127.0.0.1:1/v1'\n").unwrap();
-        let (state, mut observe) = watch::channel(State::default());
-        let (send, requests) = mpsc::channel(1);
+        let (state, _) = watch::channel(State::default());
+        let (_, requests) = mpsc::channel(1);
         let worker = Worker {
             root: root.into(),
             bundled: std::env::var_os("SHELLBOY_BIN").unwrap().into(),
@@ -532,63 +549,66 @@ mod tests {
             state,
         };
         let cancel = CancellationToken::new();
-        let running = tokio::spawn(worker.run(cancel.clone()));
-        let wait = Duration::from_secs(20);
         let mut previous = None;
         for fail in [false, true] {
-            send.send(Request::Open).await.unwrap();
-            let session = timeout(
-                wait,
-                observe.wait_for(|s| s.session.is_some() || s.problem.is_some()),
-            )
-            .await
-            .unwrap()
-            .unwrap()
-            .clone();
-            assert!(session.problem.is_none(), "{:?}", session.problem);
-            let name = session.session.unwrap();
+            let mut session = worker.open(&cancel).await.unwrap();
+            let name = session.name.clone();
             assert_ne!(Some(&name), previous.as_ref());
+            let instance = session.scope.welcome.instance_id.clone();
+            let seeded = format!("rescue fixture seeded message {fail}");
+            let command =
+                serde_json::from_value(serde_json::json!({"command":"message.send", "args":{
+                    "thread_id":session.thread,"text":seeded,"human":true
+                }}))
+                .unwrap();
+            let receipt = ipc::call_selected(&session.scope.data, &instance, command, None, None)
+                .await
+                .unwrap();
+            assert!(receipt.ok, "{:?}", receipt.error);
+            let message_id = receipt.result.unwrap()["message_id"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            let command =
+                serde_json::from_value(serde_json::json!({"command":"wait","args":{"conditions":[
+                {"type":"message_delivered","message_id":message_id}
+            ],"timeout_ms":5000}}))
+                .unwrap();
+            let applied = ipc::call_selected(&session.scope.data, &instance, command, None, None)
+                .await
+                .unwrap();
+            assert!(applied.ok, "{:?}", applied.error);
             let history = root.join("rescue-history");
             if fail {
-                // Refuse the destination without touching the first export.
                 fs::rename(&history, root.join("first-export")).unwrap();
                 fs::write(&history, b"blocked").unwrap();
             }
-            send.send(Request::Close {
-                session: name.clone(),
-            })
-            .await
-            .unwrap();
-            let closed = timeout(wait, observe.wait_for(|s| s.session.is_none()))
-                .await
-                .unwrap()
-                .unwrap()
-                .clone();
-            assert_eq!(closed.problem.is_some(), fail);
+            // Retain only the fixture's observation of the actual child's stopped event.
+            let mut stopped = session.owner.stopped.clone();
+            assert!(stopped.borrow().is_none());
+            let child = session.owner.child.take().unwrap();
+            let result = worker.close(session).await;
+            assert_eq!(result.is_err(), fail, "{result:?}");
             assert!(root.join("rescue").join(&name).is_dir());
             if !fail {
                 let jsonl = fs::read_to_string(history.join(format!("{name}.jsonl"))).unwrap();
                 assert!(jsonl.contains("shellboy-thread-export"));
+                assert!(jsonl.contains(&seeded), "missing saved message in export");
             }
-            send.send(Request::List).await.unwrap();
-            let inventory = timeout(
-                wait,
-                observe.wait_for(|s| {
-                    s.entries.as_ref().is_some_and(|entries| {
-                        entries
-                            .iter()
-                            .any(|e| matches!(e.kind, Kind::Folder) && e.name == name)
-                    })
-                }),
+            let exact = timeout(
+                OWNER_START_TIMEOUT,
+                stopped.wait_for(|event| event.as_deref() == Some(&instance)),
             )
             .await
             .unwrap()
             .unwrap()
             .clone();
-            assert_eq!(inventory.storage_problem.is_some(), fail);
+            assert_eq!(exact.as_deref(), Some(instance.as_str()));
+            drop(child);
+            let (counts, problem) = totals(root, None);
+            assert_eq!(counts.folders.count, if fail { 2 } else { 1 });
+            assert_eq!(problem.is_some(), fail);
             previous = Some(name);
         }
-        cancel.cancel();
-        running.await.unwrap();
     }
 }

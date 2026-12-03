@@ -4,50 +4,57 @@ import { defaultBridgeUrl, ShellboyData, WebSocketTransport, type RescueState } 
 import { AppModel } from "../../../ui-core/src";
 import { materializeHistoryPresentation } from "../../../ui-core/src/conversation";
 import { Button } from "../system/components/Button";
-import { HelpChat, HelpChatArea, HelpChatInput, HelpChatMessage } from "../system/components";
+import { HelpChat, HelpChatArea, HelpChatMessage } from "../system/components";
 import { Notice } from "../system/components/Notice";
-import { startupMessage } from "./StartupTroubleshooting";
+import { startupLocationFacts } from "./StartupTroubleshooting";
+import { startupPlanFacts } from "./StartupPlan";
+import { ConversationComposer } from "./ConversationComposer";
 
 export function RescueChat({ model, state, mainReady }: { model: AppModel; state: RescueState; mainReady: boolean }) {
   const t = model.t.value;
-  const [notSent, setNotSent] = useState(false);
+  const [feedback, setFeedback] = useState("");
+  const [pending, setPending] = useState(false);
   const [facts, setFacts] = useState("");
   const [dismissed, setDismissed] = useState<string | null>(null);
   useEffect(() => { if (!state.problem) setDismissed(null); }, [state.problem]);
-  const phase = model.data.launcher.value;
-  const action = (open: boolean) => {
-    if (open) {
-      const stage = model.data.startupStage.value ?? phase?.startup_stage;
-      const failure = phase?.failure?.kind;
-      setFacts([failure ? t(`desktop.failure.${failure}`) : undefined, startupMessage(stage, t)].filter(Boolean).join("\n"));
-      setNotSent(!model.data.link.rescueAction({ action: "open" }));
-    } else if (state.session) {
-      setNotSent(!model.data.link.rescueAction({ action: "close", session: state.session }));
-    }
+  const action = async (open: boolean) => {
+    if (pending || (!open && !state.session)) return;
+    if (open) setFacts(rescueStartupFacts(model));
+    setPending(true);
+    setFeedback("");
+    const result = await model.data.link.rescueAction(open ? { action: "open" } : { action: "close", session: state.session! });
+    setPending(false);
+    if (!result.ok) setFeedback(result.error.message);
   };
   const open = state.starting || !!state.session;
   return <HelpChatArea>
-    {(!mainReady || open) && !state.closing && <HelpChat title={t("rescue.ask")} open={open} onToggle={state.starting || open ? undefined : action}>
+    {(!mainReady || open) && !state.closing && <HelpChat title={t("rescue.ask")} open={open} onToggle={pending || state.starting || open ? undefined : () => void action(true)}>
       <p>{t("rescue.disclosure")}</p>
       {mainReady && <p role="status">{t("rescue.mainReady")}</p>}
       {state.starting && <p role="status">{t("rescue.starting")}</p>}
       {state.session && state.thread && <Conversation key={state.session} main={model} session={state.session} thread={state.thread} facts={facts} />}
-      {state.session && <div><Button onClick={() => action(false)}>{t("rescue.close")}</Button></div>}
+      {state.session && <div><Button disabled={pending} onClick={() => void action(false)}>{t("rescue.close")}</Button></div>}
     </HelpChat>}
     {state.closing && <p role="status">{t("rescue.exporting")}</p>}
     {state.problem && state.problem !== dismissed && <Notice tone="bad" actions={
       <Button variant="ghost" onClick={() => setDismissed(state.problem)}>{t("rescue.dismiss")}</Button>
     }>{state.problem}</Notice>}
-    {notSent && <Notice tone="bad">{t("core.notSent")}</Notice>}
+    {feedback && <Notice tone="bad">{feedback}</Notice>}
   </HelpChatArea>;
+}
+
+export function rescueStartupFacts(model: AppModel): string {
+  const t = model.t.value;
+  const launcher = model.data.launcher.value;
+  if (!launcher) return "";
+  const record = model.data.startupProgress.value;
+  const locations = startupLocationFacts({ ...launcher, startup_stage: model.data.startupStage.value ?? launcher.startup_stage }, model.data.dataDir.value, t);
+  return [launcher.failure ? t(`desktop.failure.${launcher.failure.kind}`) : t("core.starting"),
+    ...(record ? startupPlanFacts(record, t) : []), ...locations.map(({ key, value }) => `${key}: ${value}`)].join("\n");
 }
 
 function Conversation({ main, session, thread, facts }: { main: AppModel; session: string; thread: string; facts: string }) {
   const t = main.t.value;
-  const [draft, setDraft] = useState("");
-  const [feedback, setFeedback] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [includeFacts, setIncludeFacts] = useState(true);
   const [conversation, setConversation] = useState<ReturnType<typeof openRescueConversation>>();
   useEffect(() => {
     const rescue = openRescueConversation(main, session, thread);
@@ -55,27 +62,11 @@ function Conversation({ main, session, thread, facts }: { main: AppModel; sessio
     setConversation(rescue);
     return () => { rescue.model.dispose(); rescue.model.data.stop(); };
   }, [main, session, thread]);
-  const submit = async () => {
-    if (!conversation || busy) return;
-    const text = draft;
-    const body = includeFacts ? `Help the person understand the startup problem and propose next steps. Ask before changing anything.\n\nStudio startup facts:\n${facts}\n\nUser message:\n${text}` : text;
-    setBusy(true);
-    setFeedback("");
-    try {
-      const outcome = await conversation.model.ops.messageSend({ thread_id: thread, text: body });
-      if (outcome.ok) { setDraft(current => current === text ? "" : current); setIncludeFacts(false); }
-      else {
-        if (outcome.error.kind === "unconfirmed") setIncludeFacts(false);
-        setFeedback(outcome.error.message);
-      }
-    } finally { setBusy(false); }
-  };
   return <>
     {conversation?.rows.value.map(row => row.type === "message" && <HelpChatMessage key={row.id} speaker={t(row.speaker.kind === "you" ? "rescue.you" : "rescue.assistant")}>
       {row.text}{row.truncated && <> {t("rescue.truncated")}</>}
     </HelpChatMessage>)}
-    <HelpChatInput label={t("rescue.message")} send={t("rescue.send")} text={draft} disabled={busy || conversation?.model.data.owner.value.state !== "connected"} onChange={setDraft} onSend={() => void submit()} />
-    {feedback && <Notice tone="bad">{feedback}</Notice>}
+    {conversation && <ConversationComposer model={conversation.model} firstMessagePrefix={`Help the person understand the startup problem and propose next steps. Ask before changing anything.\n\nStudio startup facts (a snapshot):\n${facts}\n\nUser message:\n`} />}
   </>;
 }
 

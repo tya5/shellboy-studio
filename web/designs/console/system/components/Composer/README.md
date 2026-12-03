@@ -10,3 +10,7 @@ The composer contains a two-row text area and one action row: model picker and c
 Styles are colocated in `style.css`.
 
 Styles: style.css in this directory.
+
+#273 uses the same Conversation composer and receipt controls in the startup
+rescue panel. The optional first-message context becomes part of the reserved
+text; explicit retry and receipt checks use that same ordinary operation.

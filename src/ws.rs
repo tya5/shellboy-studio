@@ -392,39 +392,6 @@ fn handle_frame<O: Owner>(
     handles: &mut HashMap<u64, AbortHandle>,
 ) -> Option<ServerFrame> {
     match frame {
-        ClientFrame::Rescue { request } => {
-            let Some(rescue) = state
-                .launcher
-                .as_ref()
-                .and_then(|c| c.rescue.as_ref())
-                .filter(|_| !state.auth.is_disabled())
-            else {
-                return Some(error_frame(
-                    "not_allowed",
-                    "rescue requires desktop authentication",
-                ));
-            };
-            if matches!(&request, crate::launcher::rescue::Request::Open)
-                && (!matches!(
-                    state.launcher.as_ref().map(|c| c.state.borrow().phase),
-                    Some(
-                        crate::launcher::Phase::Starting
-                            | crate::launcher::Phase::Failed
-                            | crate::launcher::Phase::Exited
-                    )
-                ) || matches!(state.hub.owner_state(), OwnerState::Connected { .. }))
-            {
-                return Some(error_frame(
-                    "invalid_state",
-                    "Ask for help is available during startup or troubleshooting",
-                ));
-            }
-            rescue
-                .requests
-                .try_send(request)
-                .err()
-                .map(|_| error_frame("busy", "rescue action already queued"))
-        }
         ClientFrame::Launcher {
             action,
             instance_id,
@@ -508,6 +475,61 @@ fn handle_frame<O: Owner>(
                     id,
                     BridgeError::new("invalid_call", "call id already in flight"),
                 ));
+            }
+            if command == "rescue.action" {
+                let error = |code, text| Some(result_error(id, BridgeError::new(code, text)));
+                let Some((control, rescue)) = state
+                    .launcher
+                    .as_ref()
+                    .and_then(|c| c.rescue.as_ref().map(|rescue| (c, rescue)))
+                    .filter(|_| !state.auth.is_disabled())
+                else {
+                    return error("not_allowed", "rescue requires desktop authentication");
+                };
+                use crate::launcher::{
+                    Phase,
+                    rescue::{Admission, Request},
+                };
+                let Ok(request) = serde_json::from_value::<Request>(args.unwrap_or(Value::Null))
+                else {
+                    return error("invalid_call", "invalid rescue action");
+                };
+                if matches!(request, Request::Open)
+                    && (!matches!(
+                        control.state.borrow().phase,
+                        Phase::Starting | Phase::Failed | Phase::Exited
+                    ) || matches!(state.hub.owner_state(), OwnerState::Connected { .. }))
+                {
+                    return error(
+                        "invalid_state",
+                        "Ask for help is available during startup or troubleshooting",
+                    );
+                }
+                if outstanding.load(Ordering::SeqCst) >= SESSION_IN_FLIGHT + SESSION_QUEUE {
+                    return error("busy", "too many calls in flight; retry on user action");
+                }
+                let (reply, receipt) = tokio::sync::oneshot::channel();
+                if rescue
+                    .requests
+                    .try_send(Admission { request, reply })
+                    .is_err()
+                {
+                    return error("busy", "Rescue is busy or unavailable. Try again.");
+                }
+                outstanding.fetch_add(1, Ordering::SeqCst);
+                let slot = Outstanding(outstanding.clone());
+                let tx = results_tx.clone();
+                let handle = tasks.spawn(async move {
+                    let _slot = slot;
+                    let frame = match receipt.await {
+                        Ok(Ok(())) => ServerFrame::Result { id, response: Some(json!({"ok": true, "operation_id": "gateway", "protocol_version": 0, "result": {"accepted": true}})), error: None },
+                        Ok(Err(reason)) => result_error(id, BridgeError::new("invalid_state", reason)),
+                        Err(_) => result_error(id, BridgeError::new("unconfirmed", "The launcher did not confirm rescue action admission")),
+                    };
+                    let _ = tx.send(frame).await;
+                });
+                handles.insert(id, handle);
+                return None;
             }
             // The gateway's own calls: they never reach the owner.
             if command == "bridge.memory" {

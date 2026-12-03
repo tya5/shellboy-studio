@@ -65,6 +65,21 @@ function operationFacts(record: StartupProgressRecord, t: Translate) {
   };
 }
 
+function interruptionLabel(record: StartupProgressRecord, t: Translate) {
+  const key = Object.hasOwn(interruptionCopy, record.interruption) ? interruptionCopy[record.interruption] : undefined;
+  return key ? t(key) : null;
+}
+
+export function startupPlanFacts(record: StartupProgressRecord, t: Translate, now = Date.now()): string[] {
+  const { current, label, work, progressMeter, fractionLabel, eta, noEstimate, prior } = operationFacts(record, t);
+  return [t("startup.plan.heading"), ...startupSteps.map(step => `${t(`startup.plan.${step}`)}${step === current ? ` (${t("startup.plan.current")})` : ""}`),
+    label, work?.label, progressMeter && `${progressMeter.label}: ${Math.floor(progressMeter.value * 100 + 1e-9)}%`, fractionLabel, eta?.label,
+    now >= record.last_progress_at_ms ? t("startup.plan.elapsed", { seconds: seconds(now - record.stage_started_at_ms) }) : null,
+    (record.work || record.settlement) && now >= record.last_progress_at_ms ? t("startup.plan.fresh", { seconds: seconds(now - record.last_progress_at_ms) }) : null,
+    prior, noEstimate ? t("startup.plan.noEstimate") : null, interruptionLabel(record, t),
+  ].filter((fact): fact is string => !!fact);
+}
+
 function StartupPlan({ record, t }: { record: StartupProgressRecord; t: Translate }) {
   const { current, check, label, counter, hasActivity, work, prior, progressMeter, fractionLabel, eta, noEstimate } = operationFacts(record, t);
   const [now, setNow] = useState(Date.now);
@@ -75,8 +90,7 @@ function StartupPlan({ record, t }: { record: StartupProgressRecord; t: Translat
   }, [record.instance_id]);
   const ages = now >= record.last_progress_at_ms
     ? { elapsed: seconds(now - record.stage_started_at_ms), last: seconds(now - record.last_progress_at_ms) } : null;
-  const costKey = Object.hasOwn(interruptionCopy, record.interruption) ? interruptionCopy[record.interruption] : undefined;
-  const cost = costKey ? t(costKey) : null;
+  const cost = interruptionLabel(record, t);
   const details = JSON.stringify(record, null, 2);
   const status = <StatusMark status="running" label={label} />;
   const detail = <div class="startup-step-detail">

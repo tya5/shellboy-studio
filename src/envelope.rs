@@ -25,9 +25,6 @@ pub enum ClientFrame {
     },
     /// Drop a pending call.
     Cancel { id: u64 },
-    Rescue {
-        request: crate::launcher::rescue::Request,
-    },
     Launcher {
         action: crate::launcher::Action,
         instance_id: Option<String>,

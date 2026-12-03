@@ -1,12 +1,12 @@
 //! Desktop rescue state is separate from the main owner's lifecycle.
 use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, sync::Arc};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 
 #[derive(Clone)]
 pub struct Control {
-    pub requests: mpsc::Sender<Request>,
+    pub requests: mpsc::Sender<Admission>,
     pub state: watch::Receiver<State>,
 }
 
@@ -16,7 +16,12 @@ pub enum Request {
     Open,
     Close { session: String },
     List,
-    Delete { kind: Kind, name: String },
+    Delete { kind: Kind },
+}
+
+pub struct Admission {
+    pub request: Request,
+    pub reply: oneshot::Sender<Result<(), &'static str>>,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize)]
@@ -26,11 +31,16 @@ pub enum Kind {
     Folder,
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct Entry {
-    pub kind: Kind,
-    pub name: String,
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Total {
+    pub count: u64,
     pub bytes: u64,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Totals {
+    pub exports: Total,
+    pub folders: Total,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -40,7 +50,7 @@ pub struct State {
     pub session: Option<String>,
     pub thread: Option<String>,
     pub problem: Option<String>,
-    pub entries: Option<Vec<Entry>>,
+    pub totals: Option<Totals>,
     pub storage_problem: Option<String>,
     #[serde(skip)]
     pub scope: Option<Arc<Scope>>,

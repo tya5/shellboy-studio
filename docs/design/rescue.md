@@ -18,3 +18,9 @@ it never blocks starting another rescue.
 If export fails, Close still leaves the panel and requests shutdown. Studio shows
 that export error; the existing Core folder remains in Settings as a leftover.
 No shutdown acknowledgement is presented as proof of process exit.
+
+Settings shows only two aggregate counts and sizes. Each group has one confirmed
+delete action. The bridge acknowledges or refuses launcher actions on the request
+that originated them; filesystem results come from launcher state. The panel
+uses the ordinary composer, with vetted startup facts prefixed to the first
+message and with normal receipt/retry handling.

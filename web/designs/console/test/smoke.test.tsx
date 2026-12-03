@@ -1,3 +1,4 @@
+import { rescueStartupFacts } from "../screens/RescueChat";
 import { parseServerFrame } from "../../../data/src/protocol";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
 import { ANALYTICS_NOW, analyticsPeriodFixture } from "../../../ui-core/test/analytics-period-fixture";
@@ -2802,7 +2803,7 @@ it("starts rescue from startup, keeps one panel at Ready, and returns on Close e
   const { model, data, t } = await fixtureModel({ route: "inbox", lang: "en" });
   const launcher = { instance_id: null, ready_at_ms: null, automatic_restart_available: false, restarted_after: null, failure: null };
   const desktop = { t: "hello", bridge_version: "0.9.0", desktop: true, core_management: true } as const;
-  const closed = { starting: false, closing: false, session: null, thread: null, problem: null, entries: null, storage_problem: null };
+  const closed = { starting: false, closing: false, session: null, thread: null, problem: null, totals: null, storage_problem: null };
   const button = (el: ParentNode, label: string) => [...el.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
   try {
     t.push({ ...desktop, owner: { state: "unreachable" } });
@@ -2810,7 +2811,17 @@ it("starts rescue from startup, keeps one panel at Ready, and returns on Close e
     t.push({ t: "rescue_state", state: closed });
     const el = draw(model);
     act(() => el.querySelector<HTMLElement>(".help-chat summary")!.click());
-    expect(t.sent).toContainEqual({ t: "rescue", request: { action: "open" } });
+    const rescueCall = () => t.calls("rescue.action").at(-1);
+    expect(rescueCall()).toMatchObject({ args: { action: "open" } });
+    const admit = () => {
+      const call = rescueCall();
+      if (call?.t !== "call") throw new Error("expected rescue action");
+      t.push({ t: "result", id: call.id, response: { protocol_version: 0, operation_id: "gateway", ok: true, result: { accepted: true } } });
+    };
+    await act(async () => t.push({ t: "result", id: rescueCall()!.id, error: { code: "busy", message: "Rescue action refused" } }));
+    await vi.waitFor(() => expect(el.querySelector('[role="alert"]')?.textContent ?? "").toContain("Rescue action refused"));
+    act(() => el.querySelector<HTMLElement>(".help-chat summary")!.click());
+    await act(async () => admit());
     await act(async () => t.push({ t: "rescue_state", state: { ...closed, starting: true } }));
     const panel = el.querySelector(".help-chat");
     await act(async () => t.push({ ...desktop, owner: connected }));
@@ -2819,7 +2830,8 @@ it("starts rescue from startup, keeps one panel at Ready, and returns on Close e
     const session = "1700000000.000000000";
     await act(async () => t.push({ t: "rescue_state", state: { ...closed, session } }));
     act(() => button(el, "Close")!.click());
-    expect(t.sent).toContainEqual({ t: "rescue", request: { action: "close", session } });
+    expect(rescueCall()).toMatchObject({ args: { action: "close", session } });
+    await act(async () => admit());
     await act(async () => t.push({ t: "rescue_state", state: { ...closed, session, closing: true } }));
     expect(el.querySelector(".help-chat")).toBeNull();
     expect(el.querySelector(".shell")).not.toBeNull();
@@ -2827,6 +2839,20 @@ it("starts rescue from startup, keeps one panel at Ready, and returns on Close e
     expect(el.querySelector('[role="alert"]')?.textContent).toContain("Cannot write Thread export");
     act(() => button(el, "Dismiss")!.click());
     expect(el.querySelector('[role="alert"]')?.textContent ?? "").not.toContain("Cannot write Thread export");
-    expect(t.sent.filter(frame => frame.t === "rescue" && frame.request.action === "close")).toHaveLength(1);
+    expect(t.sent.filter(frame => frame.t === "call" && frame.command === "rescue.action" && (frame.args as { action: string }).action === "close")).toHaveLength(1);
+  } finally { model.dispose(); data.stop(); }
+});
+
+
+it("copies approved startup progress and locations into rescue context without raw error text", async () => {
+  const { model, data, t } = await fixtureModel({ route: "inbox", lang: "en" });
+  try {
+    t.push({ t: "hello", bridge_version: "0.9.1", data_dir: "/fixture/core", desktop: true, core_management: true, owner: { state: "unreachable" } });
+    t.push({ t: "launcher_state", state: { phase: "failed", instance_id: null, ready_at_ms: null, automatic_restart_available: false, restarted_after: null,
+      startup_stage: "database_migration", studio_log: "/fixture/studio.log", core_log: "/fixture/core.log", startup_diagnostic: "raw diagnostic", failure: { kind: "owner_failure", message: "raw exception" } } });
+    t.push({ t: "startup_stage", stage: "database_migration", progress: { version: 1, instance_id: "fixture", stage: "database_migration", stage_started_at_ms: 1, last_progress_at_ms: 2, interruption: "resume_committed_migrations", migration: { version: 3, current: 2, total: 4 } } });
+    const copy = rescueStartupFacts(model);
+    for (const fact of ["/fixture/core", "/fixture/studio.log", "/fixture/core.log", model.t.value("startup.plan.preparing"), model.t.value("startup.plan.services"), model.t.value("startup.plan.migrationCost"), model.t.value("startup.plan.update", { version: 3, current: 2, total: 4, done: 1 })]) expect(copy).toContain(fact);
+    expect(copy).not.toMatch(/raw exception|raw diagnostic/);
   } finally { model.dispose(); data.stop(); }
 });

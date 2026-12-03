@@ -22,6 +22,15 @@ export function startupMessage(stage: StartupStage | null | undefined, t: Transl
   }
 }
 
+export function startupLocationFacts(state: LauncherState, dataDir: string | undefined, t: Translate) {
+  return [
+    ...(state.studio_log ? [{ key: t("desktop.failure.studioLog"), value: state.studio_log }] : []),
+    ...(state.core_log ? [{ key: t("desktop.failure.coreLog"), value: state.core_log }] : []),
+    { key: t("core.stage"), value: state.startup_stage ? startupMessage(state.startup_stage, t) : t("desktop.failure.unknown") },
+    { key: t("desktop.failure.directory"), value: dataDir ?? t("desktop.failure.unknown") },
+  ];
+}
+
 export function StartupTroubleshooting({ model, state, t }: { model: AppModel; state: LauncherState; t: Translate }) {
   const [feedback, setFeedback] = useState("");
   const cause = state.failure?.kind ?? "owner_failure";
@@ -32,10 +41,7 @@ export function StartupTroubleshooting({ model, state, t }: { model: AppModel; s
   const rows = [
     ...(state.failure ? [{ key: t(cause === "exited_before_ready" ? "desktop.failure.status" : "desktop.failure.happened"), value: state.failure.message }] : []),
     ...(state.startup_diagnostic ? [{ key: t("desktop.failure.diagnostic"), value: state.startup_diagnostic }] : []),
-    ...(state.studio_log ? [{ key: t("desktop.failure.studioLog"), value: state.studio_log }] : []),
-    ...(state.core_log ? [{ key: t("desktop.failure.coreLog"), value: state.core_log }] : []),
-    { key: t("core.stage"), value: state.startup_stage ? startupMessage(state.startup_stage, t) : t("desktop.failure.unknown") },
-    { key: t("desktop.failure.directory"), value: model.data.dataDir.value ?? t("desktop.failure.unknown") },
+    ...startupLocationFacts(state, model.data.dataDir.value, t),
   ];
   return <main class="startup-troubleshooting">
     <PageHeader title={t("desktop.failure.title")} />
