@@ -1,5 +1,5 @@
 import { CoreSettings } from "./CoreSettings";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { GuideRegistrationView, guideSearchRows } from "./GuideRegistration";
 import { isImeKeydown, CAPABILITY_CONFIG, DEFAULT_RETAINED_BYTES, RETAINED_MIB, parseRetainedBudgetMiB, CONFIG_FIELDS, fieldOf, formatRoute, settingsSection, SETTINGS_SECTIONS, valueAt, translator, type ConfigKey, type MessageKey, type DesignContext, type SettingsSection } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
@@ -26,6 +26,7 @@ const ICONS: Record<SettingsSection, IconRole> = { general: "settings.general", 
 export function SettingsView({ context }: { context: DesignContext }) {
   const model = context.model;
   const t = model.t.value;
+  const addConnection = useRef<HTMLAnchorElement>(null);
   const section = settingsSection(model.route.value);
   useEffect(() => { if (section === "studio") void model.loadPairingHosts(); }, [section, model]);
   const canEdit = model.data.capabilities.value.includes(CAPABILITY_CONFIG);
@@ -87,8 +88,8 @@ export function SettingsView({ context }: { context: DesignContext }) {
       case "connections":
         return <>
           <SettingsShare model={model} settingId={search("connections.share", "share.title", ["share.intro"]).settingId} />
-          <Section settingId={search("connections.add", "setup.add", ["setup.intro"]).settingId} title={t("setup.open")} sub={t("setup.intro")}><div class="setup-actions"><a class="nav-link" href={formatRoute({ view: "setup" })} onClick={() => model.setup.beginAdd()}>{t("setup.add")}</a></div></Section>
-          <ConfigPanel model={model}>{canEdit && facts && !model.config.read.value.error ? connectionCards(model, search) : null}</ConfigPanel>
+          <Section settingId={search("connections.add", "setup.add", ["setup.intro"]).settingId} title={t("setup.open")} sub={t("setup.intro")}><div class="setup-actions"><a ref={addConnection} class="nav-link" href={formatRoute({ view: "setup" })} onClick={() => model.setup.beginAdd()}>{t("setup.add")}</a></div></Section>
+          <ConfigPanel model={model}>{canEdit && facts && !model.config.read.value.error ? connectionCards(model, search, () => addConnection.current) : null}</ConfigPanel>
         </>;
       case "compaction":
         return <ConfigPanel model={model}><Section title={t("set.compact.file")} sub={t("set.threadSettings")}><FactList missing={missing} unavailable={t("config.cardUnavailable")} facts={[

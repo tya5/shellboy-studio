@@ -152,7 +152,7 @@ function ModelCatalog({ connections, load, current, t, onSelect }: {
 }
 
 /** One section per connection in the file. */
-export function connectionCards(model: AppModel, search: RegisterSetting) {
+export function connectionCards(model: AppModel, search: RegisterSetting, getSurvivingFocusTarget: () => HTMLElement | null) {
   const t = model.t.value;
   const facts = model.config.read.value.value;
   if (!facts) return null;
@@ -182,7 +182,7 @@ export function connectionCards(model: AppModel, search: RegisterSetting) {
           }
         return (
           <Section key={name} title={t("config.connection", { name })}>
-            <ConnectionActions model={model} name={name} editable={editable} />
+            <ConnectionActions model={model} name={name} editable={editable} getSurvivingFocusTarget={getSurvivingFocusTarget} />
             <FactList missing={t("common.notReadable")} facts={rows} />
           </Section>
         );
@@ -191,21 +191,20 @@ export function connectionCards(model: AppModel, search: RegisterSetting) {
   );
 }
 
-function ConnectionActions({ model, name, editable }: { model: AppModel; name: string; editable: boolean }) {
+function ConnectionActions({ model, name, editable, getSurvivingFocusTarget }: { model: AppModel; name: string; editable: boolean; getSurvivingFocusTarget: () => HTMLElement | null }) {
   const t = model.t.value;
   const [confirm, setConfirm] = useState(false);
-  const [removal, setRemoval] = useState<"confirm" | "pending" | "required" | "unconfirmed">();
+  const [removal, setRemoval] = useState<"confirm" | "pending" | "admitted" | "required" | "unconfirmed">();
   const removeOpener = useRef<HTMLButtonElement>(null);
+  const saving = model.config.fieldSaving.value;
+  const pending = removal === "pending" || (removal === "admitted" && saving);
+  // A successful readback removes this row. If the write settles but the row
+  // survives, do not present the acknowledgement as a confirmed removal.
+  const refused = removal === "required" || removal === "unconfirmed" || (removal === "admitted" && !saving);
   const remove = async () => {
     setRemoval("pending");
-    const result = await model.config.removeConnection(name);
-    if (result.kind === "admitted") { setRemoval(undefined); return; }
-    const error = result.kind === "refused" ? result.error : undefined;
-    // Core does not distinguish these two bindings in its refusal details.
-    setRemoval(error?.kind === "owner" && error.code === "config_invalid"
-      && error.message === "Cannot remove the default or embedding connection" ? "required" : "unconfirmed");
+    setRemoval(await model.config.removeConnection(name));
   };
-  const refused = removal === "required" || removal === "unconfirmed";
   const action = model.config.connectionAction.value;
   const busy = action?.state === "testing" || action?.state === "clearing";
   const source = model.config.read.value.value?.loaded.credentialSource?.[name];
@@ -220,11 +219,13 @@ function ConnectionActions({ model, name, editable }: { model: AppModel; name: s
       </> : <Button variant="ghost" disabled={busy} onClick={() => setConfirm(true)}>{t("config.clearKey")}</Button>}
       {editable ? <Button variant="ghost" buttonRef={removeOpener} disabled={busy || model.config.fieldSaving.value} onClick={() => setRemoval("confirm")}>{t("config.removeConnection")}</Button> : null}
     </div>
-    {removal ? <WorkSheet key={refused ? "refusal" : "confirmation"} open role="alertdialog" dismissOnOutside={false} focusCloseOnOpen footerClose
+    {removal ? <WorkSheet open role="alertdialog" dismissOnOutside={false} focusCloseOnOpen footerClose committedReturn
+      closeBlocked={pending} closeFocusPhase={refused ? "refused" : pending ? "pending" : "confirm"}
       title={t(refused ? "config.connectionNotRemoved" : "config.confirmRemoveConnection", { name })}
       closeLabel={t(refused ? "common.close" : "core.cancel")}
-      onClose={() => { if (removal !== "pending") setRemoval(undefined); }} getReturnFocusTarget={() => removeOpener.current}
-      footerActions={!refused ? <Button variant="stop-confirm" disabled={removal === "pending" || model.config.fieldSaving.value} onClick={() => void remove()}>{t("config.removeConnection")}</Button> : null}>
+      onClose={() => setRemoval(undefined)}
+      getReturnFocusTarget={() => removeOpener.current?.isConnected ? removeOpener.current : getSurvivingFocusTarget()}
+      footerActions={!refused ? <Button variant="stop-confirm" disabled={pending || saving} onClick={() => void remove()}>{t("config.removeConnection")}</Button> : null}>
       {refused ? <Notice tone="bad">{t(removal === "required" ? "config.connectionRequired" : "config.removeConnectionUnconfirmed", { name })}</Notice>
         : <div>{t("config.removeConnectionBody", { name })}</div>}
     </WorkSheet> : null}

@@ -43,3 +43,6 @@ the focus target when `focusCloseOnOpen` is set.
 Use `footerClose` for a compact confirmation and its refusal when both need the
 same title, body, and footer spacing. Provide the destructive action through
 `footerActions` only while it can be confirmed; a refusal has just Close.
+When the same interaction changes phase, `closeFocusPhase` can refocus the
+close action without reopening the modal. `closeBlocked` prevents dismissal
+while leaving that action focusable during a pending operation.
