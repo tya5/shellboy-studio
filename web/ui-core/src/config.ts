@@ -174,6 +174,7 @@ const parseInt10 = (raw: string): number | undefined => {
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
+type ConfigWriteOutcome = { kind: "admitted"; hash: string } | { kind: "refused"; error?: OpError } | { kind: "not-submitted" };
 type ConfigWrite = { field: string; value?: unknown };
 const configWrite = (field: string, value: unknown): ConfigWrite => value === undefined ? { field } : { field, value };
 
@@ -336,9 +337,9 @@ export class ConfigEditor {
     await this.writeSetting(path, [{ field: fieldOf(path) }], false);
   }
 
-  async applyChanges(hash: string, changes: readonly ConfigWrite[], onFailure: (error: OpError) => void): Promise<string | undefined> {
-    if (this.read.peek().value?.file.contentHash !== hash || !changes.length) return undefined;
-    return this.writeSetting(["connections.share"], [...changes], false, undefined, onFailure);
+  async applyChanges(hash: string, changes: readonly ConfigWrite[]): Promise<ConfigWriteOutcome> {
+    if (this.read.peek().value?.file.contentHash !== hash || !changes.length) return { kind: "not-submitted" };
+    return this.writeSetting(["connections.share"], [...changes], false, undefined, true);
   }
 
   async undoLast(): Promise<void> {
@@ -346,9 +347,9 @@ export class ConfigEditor {
     if (saved?.undo.length) await this.writeSetting(saved.path, saved.undo, false);
   }
 
-  private async writeSetting(path: readonly string[], changes: ConfigWrite[], undoable: boolean, paths = [path], onFailure?: (error: OpError) => void): Promise<string | undefined> {
+  private async writeSetting(path: readonly string[], changes: ConfigWrite[], undoable: boolean, paths = [path], reportOutcome = false): Promise<ConfigWriteOutcome> {
     const read = this.read.peek();
-    if (this.fieldSaving.peek() || read.error || !read.value?.file.valid) return undefined;
+    if (this.fieldSaving.peek() || read.error || !read.value?.file.valid) return { kind: "not-submitted" };
     const field = fieldOf(path);
     const file = read.value.file;
     const previous = paths.map((key) => configWrite(fieldOf(key), valueAt(file.values, key)));
@@ -363,21 +364,20 @@ export class ConfigEditor {
     this.changedElsewhere.value = undefined;
     try {
       const out = await this.ops.configSet(file.contentHash, changes);
-      if (!this.shown || session !== this.session) return undefined;
+      if (!this.shown || session !== this.session) return { kind: "refused" };
       if (!out.ok) {
-        if (onFailure) onFailure(out.error);
-        else this.fieldError.value = { field, reason: out.error.message };
-        return undefined;
+        if (!reportOutcome) this.fieldError.value = { field, reason: out.error.message };
+        return { kind: "refused", error: out.error };
       }
-      if (out.value.written === false) return undefined;
+      if (out.value.written === false) return { kind: "refused" };
       const hash = out.value.content_hash;
-      if (typeof hash !== "string" || !hash) return undefined;
+      if (typeof hash !== "string" || !hash) return { kind: "refused" };
       const changed = Array.isArray(out.value.changes) ? out.value.changes.map(record).filter((change) => changes.some(({ field }) => change?.field === field)) : [];
       const exact = changed.map((change) => change?.restart_required).filter((value): value is boolean => typeof value === "boolean");
       const restartRequired = exact.length ? exact.some(Boolean) : typeof out.value.restart_required === "boolean" ? out.value.restart_required : undefined;
       pending.saved = { hash, field, path, restartRequired, undo: changed.some((change) => change?.sensitive === true) ? [] : undo };
       this.confirmWrite();
-      return hash;
+      return { kind: "admitted", hash };
     } finally {
       if (this.confirmation === pending && !pending.saved) {
         this.confirmation = undefined;
