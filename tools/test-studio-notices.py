@@ -34,16 +34,17 @@ class NoticeFixtures(unittest.TestCase):
         metadata = {'name': 'fixture', 'version': '1.2.3', 'license': 'MIT'}
         (path.parent / 'package.json').write_text(json.dumps(metadata))
         locked = self.root / 'package-lock.json'
-        locked.write_text(json.dumps({'packages': {package: dict(metadata, integrity='locked')}}))
+        locked.write_text(json.dumps({'packages': {package: dict(metadata, integrity='locked'),
+                                              'node_modules/dev-fixture': {'dev': True}}}))
         source = {'fixture 1.2.3': {'integrity': 'locked', 'license': 'MIT', 'package_file': 'LICENSE',
                                     'sha256': hashlib.sha256(grant).hexdigest()}}
         self.assertTrue(any('fixture 1.2.3' in names and text.encode() == grant
-                            for _, names, text in web_sections([package], self.root, source, ['MIT'])))
+                            for _, names, text in web_sections(self.root, source, ['MIT'])))
         with self.assertRaises(ValueError):
-            web_sections([package], self.root, source, ['ISC'])
+            web_sections(self.root, source, ['ISC'])
         path.write_bytes(b'changed')
         with self.assertRaises(ValueError):
-            web_sections([package], self.root, source, ['MIT'])
+            web_sections(self.root, source, ['MIT'])
 
     def test_upstream_notice_must_be_present_in_checksum_verified_archive(self):
         filename = 'artifact.tar.gz'
@@ -108,7 +109,6 @@ class NoticeFixtures(unittest.TestCase):
             'integrity': 'locked', 'license': 'MIT', 'package_file': 'LICENSE',
             'sha256': hashlib.sha256(b'Web fixture grant').hexdigest(),
         }})
-        inventory = write('inventory.json', [web_package])
         locked = write('locked.json', [package['id']])
         output = self.root / STUDIO
         item = {'crate': package, 'requirement': 'MIT', 'path': None}
@@ -122,7 +122,7 @@ class NoticeFixtures(unittest.TestCase):
         def generate(report):
             return subprocess.run(
                 [sys.executable, '-B', str(ROOT / 'studio-notice.py'), str(write('report.json', report)),
-                 str(locked), str(inventory), str(output), str(self.root), str(web_root)],
+                 str(locked), str(output), str(self.root), str(web_root)],
                 capture_output=True, text=True,
             )
 

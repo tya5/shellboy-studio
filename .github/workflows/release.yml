@@ -26,6 +26,7 @@ jobs:
       source_sha: ${{ steps.proof.outputs.source_sha }}
       core_pin: ${{ steps.proof.outputs.core_pin }}
       matrix: ${{ steps.matrix.outputs.build }}
+      desktops: ${{ steps.matrix.outputs.desktops }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,7 +47,9 @@ jobs:
       - name: Read build recipes from the verified release checkout
         id: matrix
         run: |
-          echo "build=$(jq -ce '{include: [.include[] | select(.archive != "desktop-zip")]}' release-source/.github/studio-release-targets.json)" >> "$GITHUB_OUTPUT"
+          matrix=release-source/.github/studio-release-targets.json
+          echo "build=$(jq -ce '{include: [.include[] | select(.archive != "desktop-zip")]}' "$matrix")" >> "$GITHUB_OUTPUT"
+          echo "desktops=$(jq -ce '[.include[] | select(.archive == "desktop-zip") | {key: .os, value: .}] | from_entries' "$matrix")" >> "$GITHUB_OUTPUT"
   notices:
     needs: guard
     runs-on: ubuntu-22.04
@@ -102,7 +105,7 @@ jobs:
       RELEASE_TARGET: ${{ matrix.target }}
       RELEASE_EXECUTABLE: ${{ matrix.executable }}
       RELEASE_ARCHIVE: ${{ matrix.archive }}
-      RELEASE_FEATURES: ${{ matrix.features }}
+      RELEASE_RECIPE: ${{ toJSON(matrix) }}
       NOTICE_DIR: release-notices
     steps:
       - name: Refuse release work before the approved publication window
@@ -159,12 +162,14 @@ jobs:
           python tools/check-release.py
           cargo +1.99.1 test --locked
       - name: Build the locked release binary
+        id: studio
         run: |
           if [[ "$RELEASE_TARGET" == "aarch64-apple-darwin" ]]; then export MACOSX_DEPLOYMENT_TARGET=14.0; fi
-          options=()
-          if [[ -n "$RELEASE_FEATURES" ]]; then options=(--features "$RELEASE_FEATURES"); fi
-          cargo +1.99.1 build --locked --release "${options[@]}" --bin "${RELEASE_EXECUTABLE%.exe}" --target "$RELEASE_TARGET"
-          "target/$RELEASE_TARGET/release/$RELEASE_EXECUTABLE" --version
+          bash tools/build-release-studio.sh "$RELEASE_RECIPE"
+      - name: Verify built Studio binary
+        env:
+          STUDIO_BINARY: ${{ steps.studio.outputs.binary }}
+        run: '"$STUDIO_BINARY" --version'
       - name: Build bundled Core for the Linux desktop AppImage
         if: matrix.archive == 'AppImage'
         env:
@@ -184,8 +189,9 @@ jobs:
         if: matrix.archive == 'AppImage'
         env:
           GH_TOKEN: ${{ github.token }}
+          STUDIO_BINARY: ${{ steps.studio.outputs.binary }}
         run: |
-          bash tools/build-linux-appimage.sh "target/$RELEASE_TARGET/release/$RELEASE_EXECUTABLE" \
+          bash tools/build-linux-appimage.sh "$STUDIO_BINARY" \
             "$RUNNER_TEMP/linux-owner/bin/shellboy" "$RELEASE_TAG" "$NOTICE_DIR"
       - name: Package CLI archive
         if: matrix.archive != 'AppImage'
@@ -228,6 +234,7 @@ jobs:
       studio_ref: refs/tags/${{ inputs.release_tag || github.ref_name }}
       expected_sha: ${{ needs.guard.outputs.source_sha }}
       release_app: true
+      release_recipe: ${{ toJSON(fromJSON(needs.guard.outputs.desktops)['macos-15']) }}
 
   windows-release-desktop:
     needs: [guard, notices]
@@ -236,6 +243,7 @@ jobs:
       studio_ref: refs/tags/${{ inputs.release_tag || github.ref_name }}
       expected_sha: ${{ needs.guard.outputs.source_sha }}
       release_app: true
+      release_recipe: ${{ toJSON(fromJSON(needs.guard.outputs.desktops)['windows-latest']) }}
 
   draft:
     name: SHA256SUMS and draft release

@@ -4,5 +4,5 @@
   {"os":"ubuntu-22.04","target":"x86_64-unknown-linux-gnu","executable":"shellboy-studio","archive":"tar.gz","features":""},
   {"os":"ubuntu-22.04","target":"x86_64-unknown-linux-gnu","executable":"shellboy-studio-desktop","archive":"AppImage","features":"linux-desktop"},
   {"os":"macos-15","target":"aarch64-apple-darwin","executable":"shellboy-studio","archive":"desktop-zip","features":""},
-  {"os":"windows-latest","target":"x86_64-pc-windows-msvc","executable":"shellboy-studio-desktop","archive":"desktop-zip","features":"windows-desktop"}
+  {"os":"windows-latest","target":"x86_64-pc-windows-msvc","executable":"shellboy-studio-desktop.exe","archive":"desktop-zip","features":"windows-desktop"}
 ]}

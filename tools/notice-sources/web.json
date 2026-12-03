@@ -11,6 +11,13 @@
     "package_file": "LICENSE",
     "sha256": "a11fc89e4c6b118854c7a667734a0b2e6bf2af5e45c6686de31adbccc8f3ae8d"
   },
+  "argparse 3.0.4": {
+    "integrity": "sha512-fwWK3Zq22l4XJJjx5mcBHGikIk+hJqO+32dPm0Jur7+rtG5x1scOjSfdT9ZKeWHPpsya/l0HHK4tDImBkTrtvA==",
+    "license": "PSF-2.0",
+    "license_exception": true,
+    "package_file": "LICENSE",
+    "sha256": "ab745c5061d1dea43a3885e5b4b6befc7e983954954775c5736debeefcdfd89b"
+  },
   "entities 8.1.0": {
     "integrity": "sha512-kxL7msIffSuh9aaFAMD7rxAIuTRMAHMeBtgHW2yUdWw732ZNh4MehkF2gdjvtdmikkaIP9bFDDJOPlsvm7avrA==",
     "license": "BSD-2-Clause",

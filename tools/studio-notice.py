@@ -1,4 +1,4 @@
-"""Render Studio's release notice from reviewed Rust and shipped npm material."""
+"""Render Studio's release notice from reviewed Rust and locked runtime npm packages."""
 from collections import defaultdict
 from html import escape
 import json
@@ -13,14 +13,13 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ROOT / 'tools/notice-sources'
 
 
-def web_sections(inventory, web, reviewed, accepted):
+def web_sections(web, reviewed, accepted):
     locked = json.loads((web / 'package-lock.json').read_bytes())['packages']
     grouped = defaultdict(list)
-    if not inventory:
-        raise ValueError('Empty bundled web inventory')
-    for path in sorted(set(inventory)):
+    for path, expected in sorted(locked.items()):
+        if not path or expected.get('dev') is True:
+            continue
         name = path.rsplit('node_modules/', 1)[1]
-        expected = locked[path]
         root = web / path
         installed = json.loads((root / 'package.json').read_bytes())
         version = expected['version']
@@ -29,7 +28,8 @@ def web_sections(inventory, web, reviewed, accepted):
         if (installed['name'], installed['version'], installed['license']) != (name, version, license):
             raise ValueError(f'Installed package differs from npm lock: {identity}')
         row = reviewed[identity]
-        if license not in accepted or license != row['license'] or expected['integrity'] != row['integrity']:
+        if ((license not in accepted and row.get('license_exception') is not True)
+                or license != row['license'] or expected['integrity'] != row['integrity']):
             raise ValueError(f'Unreviewed web notice source or license: {identity}')
         source = root / row['package_file'] if 'package_file' in row else SOURCES / row['upstream_file']
         text = reviewed_text(source, row['sha256'])
@@ -39,12 +39,12 @@ def web_sections(inventory, web, reviewed, accepted):
     return [(f'npm: {license}', tuple(sorted(names)), text) for (license, text), names in grouped.items()]
 
 
-def render(rust_report, locked_rust, web_inventory, output, sources_dir=SOURCES, web_root=ROOT / 'web'):
+def render(rust_report, locked_rust, output, sources_dir=SOURCES, web_root=ROOT / 'web'):
     sources = json.loads((sources_dir / 'sources.json').read_bytes())
     reviewed_web = json.loads((sources_dir / 'web.json').read_bytes())
     accepted = tomllib.loads((ROOT / 'about.toml').read_text())['accepted']
     sections = collect(json.loads(rust_report.read_bytes()), sources, json.loads(locked_rust.read_bytes()))
-    sections.extend(web_sections(json.loads(web_inventory.read_bytes()), web_root, reviewed_web, accepted))
+    sections.extend(web_sections(web_root, reviewed_web, accepted))
     html = ['<!doctype html>', '<html lang="en">', '<meta charset="utf-8">',
             '<title>Shellboy Studio third-party notices</title>', '<h1>Shellboy Studio third-party notices</h1>',
             f'<p>Bundled binaries: <a href="{notice_payload.CORE}">Core notices</a> and '
