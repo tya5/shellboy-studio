@@ -1,5 +1,7 @@
 use super::*;
-use crate::launcher::rescue::{Admission, Control, Kind, Request, Scope, State, Totals};
+use crate::launcher::rescue::{
+    Admission, Control, Kind, Request, Scope, SeedProblem, State, Totals,
+};
 use shellboy::{
     ipc,
     protocol::{Command, OwnerShutdownArgs},
@@ -48,17 +50,13 @@ impl Worker {
     pub(super) async fn run(mut self, cancel: CancellationToken) {
         let mut active: Option<Session> = None;
         loop {
-            let Admission {
-                request,
-                reply,
-                startup_facts,
-            } = tokio::select! {
+            let Admission { request, reply } = tokio::select! {
                 biased;
                 _ = cancel.cancelled() => break,
                 request = self.requests.recv() => match request { Some(r) => r, None => break },
             };
             let refusal = match &request {
-                Request::Open if active.is_some() => Some("A rescue is already open"),
+                Request::Open { .. } if active.is_some() => Some("A rescue is already open"),
                 Request::Close { session }
                     if active.as_ref().is_none_or(|a| a.name != *session) =>
                 {
@@ -70,20 +68,20 @@ impl Worker {
                 let _ = reply.send(Err(reason.into()));
                 continue;
             }
-            let reply = if matches!(request, Request::Open | Request::Close { .. }) {
+            let reply = if matches!(request, Request::Open { .. } | Request::Close { .. }) {
                 let _ = reply.send(Ok(()));
                 None
             } else {
                 Some(reply)
             };
             match request {
-                Request::Open => {
+                Request::Open { startup_facts } => {
                     self.state.send_modify(|s| {
                         s.starting = true;
                         s.problem = None;
                         s.seed_problem = None;
                     });
-                    match self.open(&cancel, startup_facts.as_deref()).await {
+                    match self.open(&cancel, &startup_facts).await {
                         Ok((session, seed_problem)) => {
                             self.state.send_modify(|s| {
                                 s.starting = false;
@@ -140,8 +138,8 @@ impl Worker {
     async fn open(
         &self,
         cancel: &CancellationToken,
-        facts: Option<&str>,
-    ) -> Result<(Session, Option<String>), String> {
+        facts: &str,
+    ) -> Result<(Session, Option<SeedProblem>), String> {
         let root = checked_root(&self.root, Kind::Folder, true).map_err(io)?;
         let (name, data) = loop {
             let now = std::time::SystemTime::now()
@@ -205,11 +203,7 @@ impl Worker {
                 });
             }
         };
-        let seed_problem = if let Some(facts) = facts {
-            seed_thread(&data, &instance, &thread, facts).await
-        } else {
-            None
-        };
+        let seed_problem = seed_thread(&data, &instance, &thread, facts).await;
         let scope = Arc::new(Scope {
             data,
             welcome,
@@ -276,7 +270,12 @@ impl Worker {
     }
 }
 
-async fn seed_thread(data: &Path, instance: &str, thread: &str, facts: &str) -> Option<String> {
+async fn seed_thread(
+    data: &Path,
+    instance: &str,
+    thread: &str,
+    facts: &str,
+) -> Option<SeedProblem> {
     let command = serde_json::from_value(serde_json::json!({"command":"message.send","args":{
         "thread_id": thread, "text": facts, "deliver": "next", "sender_label": "Studio"
     }}))
@@ -288,20 +287,15 @@ async fn seed_thread(data: &Path, instance: &str, thread: &str, facts: &str) -> 
     .await
     {
         Ok(Ok(reply)) if reply.ok => None,
-        Ok(Ok(reply)) => Some(format!(
-            "Startup facts were not sent: {}",
+        Ok(Ok(reply)) => Some(SeedProblem::Refused(
             reply
                 .error
-                .map_or_else(|| "Core refused the message".into(), |e| e.message)
+                .map_or_else(|| "Core refused the message".into(), |e| e.message),
         )),
-        Ok(Err(e)) => Some(format!(
-            "Could not confirm whether the startup facts were sent: {}",
-            e.message
+        Ok(Err(e)) => Some(SeedProblem::Unconfirmed(e.message)),
+        Err(_) => Some(SeedProblem::Unconfirmed(
+            "Core did not return a result".into(),
         )),
-        Err(_) => Some(
-            "Could not confirm whether the startup facts were sent: Core did not return a result"
-                .into(),
-        ),
     }
 }
 
@@ -576,6 +570,66 @@ mod tests {
         assert!(!folders.join(b).exists() && !history.join(format!("{a}.jsonl")).exists());
     }
 
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn first_send_uses_real_ipc_for_refusal_and_lost_result() {
+        use shellboy::protocol::{PROTOCOL_VERSION, read_frame, write_frame};
+        for refuse in [true, false] {
+            let root = PathBuf::from("/tmp").join(format!("sb-seed-{}", random_hex().unwrap()));
+            fs::create_dir(&root).unwrap();
+            let dir = Temp(root);
+            let socket = dir.0.join("owner.sock");
+            let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+            let instance = "fixture";
+            fs::write(dir.0.join("endpoint.json"), serde_json::json!({"protocol_version": PROTOCOL_VERSION, "instance_id": instance, "transport": "unix", "address": socket}).to_string()).unwrap();
+            let peer = async {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let _: ipc::Hello = read_frame(&mut stream).await.unwrap().unwrap();
+                write_frame(
+                    &mut stream,
+                    &ipc::Welcome {
+                        protocol_version: PROTOCOL_VERSION,
+                        instance_id: instance.into(),
+                        operation_epoch: "fixture.0".into(),
+                        capabilities: vec![],
+                        owner_version: None,
+                    },
+                )
+                .await
+                .unwrap();
+                let request: shellboy::protocol::Request =
+                    read_frame(&mut stream).await.unwrap().unwrap();
+                let Command::MessageSend(args) = request.command else {
+                    panic!("expected startup send");
+                };
+                assert_eq!(args.thread_id.as_deref(), Some("rescue"));
+                assert_eq!(args.text, "startup record");
+                if refuse {
+                    write_frame(&mut stream, &serde_json::json!({"protocol_version": PROTOCOL_VERSION, "operation_id": request.operation_id, "ok": false, "error": {"code":"input_limit", "message":"message exceeds configured input limit"}})).await.unwrap();
+                }
+            };
+            let (result, ()) = tokio::join!(
+                seed_thread(&dir.0, instance, "rescue", "startup record"),
+                peer
+            );
+            match (refuse, result) {
+                (true, Some(SeedProblem::Refused(reason))) => {
+                    assert!(reason.contains("input limit"))
+                }
+                (false, Some(SeedProblem::Unconfirmed(reason))) => {
+                    assert!(reason.contains("unconfirmed"))
+                }
+                outcome => panic!("unexpected seed outcome {outcome:?}"),
+            }
+            // No replay connection follows either response or EOF.
+            tokio::select! {
+                biased;
+                _ = listener.accept() => panic!("unexpected second seed connection"),
+                _ = std::future::ready(()) => {},
+            }
+        }
+    }
+
     #[tokio::test]
     async fn both_deletions_reply_without_consuming_inventory_watch() {
         let dir = Temp::new();
@@ -603,7 +657,6 @@ mod tests {
             send.send(Admission {
                 request: Request::Delete { kind },
                 reply,
-                startup_facts: None,
             })
             .await
             .unwrap();
@@ -664,7 +717,9 @@ mod tests {
                 ready_at_ms: None,
                 automatic_restart_available: false,
                 restarted_after: None,
-                failure: None,
+                failure: Some(crate::launcher::Failure::ExitedBeforeReady(
+                    "raw fixture error".into(),
+                )),
                 stop_outcome: None,
                 startup_stage: None,
                 startup_diagnostic: None,
@@ -672,15 +727,23 @@ mod tests {
                 core_log: None,
                 setup_warning: None,
             };
+            let progress = (!fail).then_some(&record);
             let first = crate::launcher::rescue::startup_facts(
                 &launcher,
                 None,
-                Some(&record),
+                progress,
                 root,
                 Some("studio.log"),
                 Some("core.log"),
             );
-            let (mut session, seed_problem) = worker.open(&cancel, Some(&first)).await.unwrap();
+            if fail {
+                assert!(first.contains("Launcher failure kind: exited_before_ready"));
+                assert!(!first.contains("raw fixture error"));
+            } else {
+                assert!(first.contains(&format!("Startup record: {record}")));
+                assert!(!first.contains("Launcher failure kind"));
+            }
+            let (mut session, seed_problem) = worker.open(&cancel, &first).await.unwrap();
             assert!(seed_problem.is_none());
             let name = session.name.clone();
             assert_ne!(Some(&name), previous.as_ref());

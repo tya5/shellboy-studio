@@ -5,7 +5,7 @@ import { Button } from "../system/components/Button";
 import { HelpChat, HelpChatArea } from "../system/components";
 import { Notice } from "../system/components/Notice";
 import { OrderedHistory } from "./Conversation";
-import { ConversationComposer } from "./ConversationComposer";
+import { ConversationComposer, UnconfirmedSendNotice } from "./ConversationComposer";
 
 export function RescueChat({ model, state, mainReady, transport }: { model: AppModel; state: RescueState; mainReady: boolean; transport?: Transport }) {
   const t = model.t.value;
@@ -27,7 +27,7 @@ export function RescueChat({ model, state, mainReady, transport }: { model: AppM
       <p>{t("rescue.disclosure")}</p>
       {mainReady && <p role="status">{t("rescue.mainReady")}</p>}
       {state.starting && <p role="status">{t("rescue.starting")}</p>}
-      {state.seed_problem && <p role="status">{state.seed_problem}</p>}
+      {state.seed_problem && <p role="status">{t(`rescue.seed.${state.seed_problem.kind}`, { reason: state.seed_problem.reason })}</p>}
       {state.session && state.thread && <Conversation key={state.session} main={model} session={state.session} thread={state.thread} transport={transport} />}
       {state.session && <div><Button disabled={pending} onClick={() => void action(false)}>{t("rescue.close")}</Button></div>}
     </HelpChat>}
@@ -57,6 +57,7 @@ export function Conversation({ main, session, thread, transport }: { main: AppMo
   const handle = conversation.handle.value;
   return <>
     {handle && <OrderedHistory model={conversation} handle={handle} win={conversation.longReader.value} t={main.t.value} />}
-    <ConversationComposer model={conversation} embedded />
+    <UnconfirmedSendNotice model={conversation} />
+    <ConversationComposer model={conversation} />
   </>;
 }
