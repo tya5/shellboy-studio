@@ -274,7 +274,7 @@ export class AppModel {
   readonly branches: Branches;
   readonly branchCompare: BranchCompare;
   readonly config: ConfigEditor;
-  readonly guidePreference = signal<{ available: boolean; busy: boolean; error?: string }>({ available: false, busy: false });
+  readonly guidePreference = signal<{ enabled: boolean; busy: boolean; error?: string } | null>(null);
   readonly setup: ConnectionSetup;
   readonly embedding: EmbeddingSetup;
   readonly apps: AppsModel;

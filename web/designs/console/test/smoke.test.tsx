@@ -1699,7 +1699,7 @@ describe("Settings controls previously colocated with Threads", () => {
     const el = draw(model);
     expect(el.querySelector('[data-setting-id="guide.manual"]')).not.toBeNull();
     expect(el.querySelector('[data-setting-id="guide.registration"]')).toBeNull();
-    act(() => { model.guidePreference.value = { available: true, busy: false }; });
+    act(() => { model.guidePreference.value = { enabled: true, busy: false }; });
     expect(text(el.querySelector('[data-setting-id="guide.registration"]')!)).toContain("Applies the next time Studio starts Core");
     expect(t.calls("config.set")).toHaveLength(0);
   });

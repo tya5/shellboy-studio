@@ -344,7 +344,6 @@ impl Launch {
             let mut ready = false;
             let mut ready_closed = false;
             let mut manual = None;
-            let mut reconcile: Option<std::pin::Pin<Box<_>>> = None;
             let exit = loop {
                 let child = &mut self.owner.child;
                 let ready_signal = &mut self.owner.ready;
@@ -366,29 +365,16 @@ impl Launch {
                         self.owner.child = None;
                         break Some(result);
                     },
-                    () = async {
-                        match &mut reconcile {
-                            Some(work) => work.await,
-                            None => std::future::pending().await,
-                        }
-                    } => reconcile = None,
                     changed = ready_signal.changed(), if !ready && !ready_closed => {
                         if changed.is_ok() {
-                            let instance = ready_signal.borrow_and_update().clone();
-                            if let Some(instance_id) = instance {
+                            if let Some(instance_id) = ready_signal.borrow_and_update().clone() {
                                 ready = true;
                                 self.state.send_modify(|state| {
                                     state.phase = Phase::Running;
                                     state.instance_id = Some(instance_id.clone());
                                     state.ready_at_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok().and_then(|elapsed| elapsed.as_millis().try_into().ok());
                                 });
-                                self.owner.instance_id = Some(instance_id.clone());
-                                let data = self.owner.data.clone();
-                                let resources = self.owner.resources().to_owned();
-                                reconcile = Some(Box::pin(async move {
-                                    let owner = IpcOwner::new(data.clone());
-                                    crate::desktop_guides::reconcile(&owner, &instance_id, &data, &resources).await;
-                                }));
+                                self.owner.instance_id = Some(instance_id);
                                 self.crashes.clear();
                                 let warning = self.owner.env.as_ref().and_then(|env| env.warning.clone());
                                 self.diagnostic.send_replace(warning);
@@ -604,6 +590,9 @@ impl ManagedOwner {
         resources
     }
 
+    // Former registrations used <data>/studio/agent-pointer.md and Docs names
+    // studio (<data>/studio/docs) and recipes (<bundle resources>/recipes).
+    // The owner does not expose who added those rows: preserve them, even on an exact match.
     fn guide_args(&self) -> std::io::Result<Vec<OsString>> {
         if !crate::guide_preference::enabled(&self.studio_config)? {
             return Ok(Vec::new());

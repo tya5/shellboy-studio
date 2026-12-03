@@ -463,7 +463,7 @@ async fn start_studio_for_docs(root: &Path) -> (tokio::process::Child, std::net:
 }
 
 #[tokio::test]
-async fn studio_start_installs_docs_and_restart_respects_user_removal() {
+async fn attached_studio_installs_local_docs_without_registering_them() {
     let bin = PathBuf::from(std::env::var_os("SHELLBOY_BIN").expect("explicit owner binary"));
     let root = temp_root();
     let data = root.join("data");
@@ -475,15 +475,30 @@ async fn studio_start_installs_docs_and_restart_respects_user_removal() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|item| item["id"] == "studio"),
+            .all(|item| item["id"] != "studio"),
         "{list}"
     );
-    assert_installed_user_guide(&bin, &root).await;
     let registered = std::fs::read_to_string(data.join("studio/docs/app-guide.md")).unwrap();
     let response = http_get(address, "/_shellboy/guide.md").await;
     let (headers, body) = response.split_once("\r\n\r\n").unwrap();
     assert!(headers.starts_with("HTTP/1.1 200 "), "{headers}");
     assert_eq!(body, registered, "HTTP guide response body");
+    let docs = data.join("studio/docs");
+    cli_json(
+        &bin,
+        &root,
+        &[
+            "docs",
+            "source",
+            "add",
+            "--name",
+            "studio",
+            "--path",
+            docs.to_str().unwrap(),
+        ],
+    )
+    .await;
+    assert_installed_user_guide(&bin, &root).await;
     let search = cli_json(
         &bin,
         &root,
@@ -583,6 +598,9 @@ async fn windows_desktop_starts_the_bundled_owner_with_empty_or_existing_config(
         let desktop_bin = root.join("Shellboy Studio.exe");
         std::fs::copy(env!("CARGO_BIN_EXE_shellboy-studio-desktop"), &desktop_bin).unwrap();
         std::fs::copy(&core, root.join("shellboy.exe")).unwrap();
+        let settings = home.join("appdata/shellboy-studio");
+        // The exact pinned binary predates serve launch inputs. Argv is covered by the synthetic managed child.
+        shellboy_studio::guide_preference::set_enabled(&settings, false).unwrap();
         let mut desktop = Desktop(
             isolated_command(&desktop_bin, &home)
                 .args(["bundle-server", "--data-dir"])
@@ -592,7 +610,6 @@ async fn windows_desktop_starts_the_bundled_owner_with_empty_or_existing_config(
                 .spawn()
                 .unwrap(),
         );
-        let settings = home.join("appdata/shellboy-studio");
         tokio::time::timeout(Duration::from_secs(45), async {
             // The GUI executable need not have a console. Use the desktop handoff's address.
             let marker = loop {
@@ -668,7 +685,7 @@ async fn windows_desktop_starts_the_bundled_owner_with_empty_or_existing_config(
 
 #[cfg(target_os = "macos")]
 #[tokio::test]
-async fn desktop_start_registers_guide_without_an_existing_owner() {
+async fn managed_desktop_restart_preserves_independently_added_exact_guide_rows() {
     use std::os::unix::process::CommandExt;
     use tokio::io::AsyncBufReadExt;
 
@@ -701,10 +718,12 @@ async fn desktop_start_registers_guide_without_an_existing_owner() {
     std::fs::copy(env!("CARGO_BIN_EXE_shellboy-studio"), &desktop_bin).unwrap();
     std::fs::copy(&core, &core_bin).unwrap();
 
-    let recipe = bundle.join("Resources/recipes/demo/SKILL.md");
-    std::fs::create_dir_all(recipe.parent().unwrap()).unwrap();
-    let recipe_body = "# Trial recipe\n\nUse the frobnicate command.\n";
-    std::fs::write(&recipe, recipe_body).unwrap();
+    let settings = home.join("Library/Application Support/shellboy-studio");
+    // Keep this runtime witness on the exact pin, which predates launch inputs.
+    shellboy_studio::guide_preference::set_enabled(&settings, false).unwrap();
+    let data = root.join("data");
+    let pointer = data.join("studio/agent-pointer.md");
+    let docs = data.join("studio/docs");
 
     let start = || async {
         let mut command = isolated_command(&desktop_bin, &home);
@@ -744,47 +763,45 @@ async fn desktop_start_registers_guide_without_an_existing_owner() {
         assert!(status.success(), "{status}");
     };
     let desktop = start().await;
-    let list = cli_json(&core, &root, &["docs", "list"]).await;
-    assert!(
-        list["result"]["items"]
+    let cli = |args: &[&str]| {
+        let mut command = isolated_command(&core, &home);
+        command.args(args).arg("--data-dir").arg(&data);
+        command
+    };
+    command_json(cli(&[
+        "layer",
+        "add",
+        "--global",
+        "--id",
+        "manual-pointer",
+        "--file",
+        pointer.to_str().unwrap(),
+    ]))
+    .await;
+    command_json(cli(&[
+        "docs",
+        "source",
+        "add",
+        "--name",
+        "studio",
+        "--path",
+        docs.to_str().unwrap(),
+    ]))
+    .await;
+    let layers = command_json(cli(&["layer", "list", "--global"])).await;
+    let saved = |rows: &Value| {
+        rows["result"]["items"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|item| item["id"] == "studio"),
-        "{list}"
-    );
-    assert_installed_user_guide(&core, &root).await;
-    let found = cli_json(
-        &core,
-        &root,
-        &[
-            "docs",
-            "search",
-            "--source",
-            "recipes",
-            "--query",
-            "frobnicate",
-        ],
-    )
-    .await;
-    assert_eq!(
-        found["result"]["items"][0]["id"], "recipes/demo/SKILL.md",
-        "{found}"
-    );
-    let read = cli_json(
-        &core,
-        &root,
-        &["docs", "get", "--id", "recipes/demo/SKILL.md"],
-    )
-    .await;
-    assert_eq!(read["result"]["text"], recipe_body, "{read}");
-    let removed = cli_json(
-        &core,
-        &root,
-        &["docs", "source", "remove", "--name", "recipes"],
-    )
-    .await;
-    assert_eq!(removed["result"]["removed"], true, "{removed}");
+            .find(|row| row["id"] == "manual-pointer")
+            .unwrap()
+            .clone()
+    };
+    let before = saved(&layers);
+    assert_eq!(before["source"]["path"], pointer.to_str().unwrap());
+    let sources = command_json(cli(&["docs", "source", "list"])).await;
+    let config_bytes = std::fs::read(&config).unwrap();
     stop(desktop, libc::SIGHUP).await;
     let startup_log = root.join("data/logs/shellboy.log");
     let quick_checks = || {
@@ -801,10 +818,15 @@ async fn desktop_start_registers_guide_without_an_existing_owner() {
         "fresh start must witness the recovery check"
     );
     let restarted = start().await;
-    let list = cli_json(&core, &root, &["docs", "list"]).await;
-    let items = list["result"]["items"].as_array().expect("docs list");
-    assert!(items.iter().any(|item| item["id"] == "studio"), "{list}");
-    assert!(items.iter().all(|item| item["id"] != "recipes"), "{list}");
+    assert_eq!(
+        saved(&command_json(cli(&["layer", "list", "--global"])).await),
+        before
+    );
+    assert_eq!(
+        command_json(cli(&["docs", "source", "list"])).await["result"],
+        sources["result"]
+    );
+    assert_eq!(std::fs::read(&config).unwrap(), config_bytes);
     stop(restarted, libc::SIGTERM).await;
     assert_eq!(
         quick_checks(),
@@ -1655,7 +1677,7 @@ async fn fresh_websocket_write_uses_the_new_epoch_on_the_same_running_owner() {
     let root = temp_root();
     let data = root.join("data");
     let config = root.join("config.toml");
-    std::fs::write(&config, "default_connection='fixture'\ndefault_model='fixture'\nextra_instructions=[]\n[connections.fixture]\nbase_url='http://127.0.0.1:1/v1'\n").unwrap();
+    std::fs::write(&config, "default_connection='fixture'\ndefault_model='fixture'\n[connections.fixture]\nbase_url='http://127.0.0.1:1/v1'\n").unwrap();
     let core = DataOwner::start(Some(config), Some(data.clone()), root.clone())
         .await
         .unwrap();
@@ -1664,10 +1686,7 @@ async fn fresh_websocket_write_uses_the_new_epoch_on_the_same_running_owner() {
     let (send, receive) = tokio::sync::mpsc::channel(8);
     let server = LocalServer::bind(&core, send).await.unwrap();
     let serving = tokio::spawn(control.serve(receive));
-    // The bridge's initial guide registration is a background ConfigSet before
-    // its Connected publication. Keep it out of the receipt-pressure window.
-    let (addr, studio, cancel) =
-        common::start_without_guide_registration(Arc::new(IpcOwner::new(data.clone())), true).await;
+    let (addr, studio, cancel) = common::start(Arc::new(IpcOwner::new(data.clone())), true).await;
     let cookie = login(addr, &studio).await;
     let mut request = format!("ws://{addr}/ws").into_client_request().unwrap();
     request
@@ -1692,21 +1711,6 @@ async fn fresh_websocket_write_uses_the_new_epoch_on_the_same_running_owner() {
         .unwrap()
     };
     let before = status().await;
-    let guide_config_dir = root.join("studio-config");
-    let guide_data_dir = root.join("studio-data");
-    let guide_pointer = guide_data_dir.join("studio").join("agent-pointer.md");
-    std::fs::create_dir_all(guide_pointer.parent().unwrap()).unwrap();
-    std::fs::write(
-        &guide_pointer,
-        "Synthetic guide pointer for registration test.\n",
-    )
-    .unwrap();
-    shellboy_studio::guide_preference::set_enabled(&guide_config_dir, false).unwrap();
-    let owner = IpcOwner::new(data.clone());
-    shellboy_studio::guide_preference::register(&owner, &guide_config_dir, &guide_data_dir)
-        .await
-        .expect("first start with guide preference disabled succeeds without writing");
-
     let epoch = before["operation_epoch"].as_str().unwrap().to_owned();
     let instance = before["instance_id"].as_str().unwrap().to_owned();
     let pressure = core
@@ -1738,61 +1742,6 @@ async fn fresh_websocket_write_uses_the_new_epoch_on_the_same_running_owner() {
     let after = status().await;
     assert_eq!(after["instance_id"], before["instance_id"]);
     assert_ne!(after["operation_epoch"], before["operation_epoch"]);
-
-    shellboy_studio::guide_preference::set_enabled(&guide_config_dir, true).unwrap();
-    shellboy_studio::guide_preference::register(&owner, &guide_config_dir, &guide_data_dir)
-        .await
-        .expect("registration write after the independent same-instance epoch roll is accepted");
-    let config_after_registration = ipc::call(
-        &data,
-        CoreCommand::ConfigGet(shellboy::protocol::ConfigGetArgs {}),
-        None,
-        None,
-    )
-    .await
-    .unwrap();
-    assert!(
-        config_after_registration.ok,
-        "{config_after_registration:?}"
-    );
-    let persisted_config = config_after_registration.result.unwrap();
-    let registered = persisted_config
-        .pointer("/file/values/extra_instructions")
-        .and_then(Value::as_array)
-        .expect("Core persisted extra_instructions");
-    assert_eq!(
-        registered
-            .iter()
-            .filter(|path| path.as_str() == guide_pointer.to_str())
-            .count(),
-        1,
-        "the owner accepted and persisted one guide pointer"
-    );
-    let before_second_registration = registered.clone();
-    shellboy_studio::guide_preference::register(&owner, &guide_config_dir, &guide_data_dir)
-        .await
-        .expect("second start observes the already registered pointer");
-    let config_after_second_registration = ipc::call(
-        &data,
-        CoreCommand::ConfigGet(shellboy::protocol::ConfigGetArgs {}),
-        None,
-        None,
-    )
-    .await
-    .unwrap();
-    assert!(
-        config_after_second_registration.ok,
-        "{config_after_second_registration:?}"
-    );
-    let persisted_after_second_config = config_after_second_registration.result.unwrap();
-    let persisted_after_second = persisted_after_second_config
-        .pointer("/file/values/extra_instructions")
-        .and_then(Value::as_array)
-        .expect("Core retained extra_instructions after the second start");
-    assert_eq!(
-        persisted_after_second, &before_second_registration,
-        "the already-registered start does not mutate Core config"
-    );
 
     ws.send(Message::Text(
         json!({"t":"call","id":1,"command":"thread.create","args":{"cwd":root.to_str().unwrap()}})
