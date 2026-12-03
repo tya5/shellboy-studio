@@ -80,7 +80,7 @@ function HeaderEditor({ handle, cwd, model, actions, titleButton, fallback }: { 
   };
   const opener = edit?.opener;
   const editorLabel = t(editor === "cwd" ? "header.directory" : "header.rename");
-  return editor ? <WorkSheet open committedReturn title={editorLabel} closeLabel={t("common.close")} onClose={() => { if (!busy) close(); }} getReturnFocusTarget={() => visibleFocusTarget(opener) ?? visibleFocusTarget(titleButton.current) ?? fallback()}>
+  return editor ? <WorkSheet open committedReturn title={editorLabel} close={{ label: t("common.close") }} onClose={() => { if (!busy) close(); }} getReturnFocusTarget={() => visibleFocusTarget(opener) ?? visibleFocusTarget(titleButton.current) ?? fallback()}>
     {editor === "cwd" ? <code>{cwd}</code> : <form class="stack" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
       <Field ariaLabel={editorLabel} value={value} disabled={busy} onInput={event => { if (edit) setDraft({ ...edit, value: event.currentTarget.value }); }} />
       {error ? <Notice tone="bad">{error}</Notice> : null}

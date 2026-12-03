@@ -10,7 +10,7 @@ export type ThreadDeleteTarget = { threadId: string };
 type SheetProps = { model: AppModel; actions: ThreadActions; getReturnFocusTarget: () => HTMLElement | null; onClose: () => void };
 function DeleteSheet({ model, getReturnFocusTarget, onClose, children }: SheetProps & { children: ComponentChildren }) {
   const t = model.t.value;
-  return <WorkSheet open committedReturn role="alertdialog" dismissOnOutside={false} focusCloseOnOpen title={t("thread.deletePreview")} closeLabel={t("thread.deleteCancel")} describedBy="thread-delete-description" getReturnFocusTarget={getReturnFocusTarget} onClose={onClose}>{children}</WorkSheet>;
+  return <WorkSheet open committedReturn role="alertdialog" dismissOnOutside={false} title={t("thread.deletePreview")} close={{ label: t("thread.deleteCancel"), focus: "initial" }} describedBy="thread-delete-description" getReturnFocusTarget={getReturnFocusTarget} onClose={onClose}>{children}</WorkSheet>;
 }
 
 type SetTarget = { threadIds: readonly string[]; session: object | undefined; titleOf: (id: string) => string | undefined };

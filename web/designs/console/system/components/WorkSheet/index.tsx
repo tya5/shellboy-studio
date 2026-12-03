@@ -31,18 +31,31 @@ export function useWorkSheetDialog({ open, onClose, getReturnFocusTarget, focusO
   }, onCancel: (event: Event) => { event.preventDefault(); onClose(); } };
 }
 
-export function WorkSheet({ open, title, closeLabel, onClose, children, role = "dialog", dismissOnOutside = true, describedBy, focusCloseOnOpen = false, footerActions, getReturnFocusTarget, committedReturn, footerClose = false, closeBlocked = false, closeFocusPhase }: { footerClose?: boolean; closeBlocked?: boolean; closeFocusPhase?: string; committedReturn?: boolean; open: boolean; title: string; closeLabel: string; onClose: () => void; children: ComponentChildren; role?: "dialog" | "alertdialog"; dismissOnOutside?: boolean; describedBy?: string; focusCloseOnOpen?: boolean; footerActions?: ComponentChildren; getReturnFocusTarget: () => HTMLElement | null }) {
+type CloseControl = {
+  label: string;
+  placement?: "header" | "footer" | "compact-footer";
+  dismissible?: boolean;
+  focus?: "initial" | "follow" | undefined;
+};
+
+export function WorkSheet({ open, title, close, onClose, children, role = "dialog", dismissOnOutside = true, describedBy, footerActions, getReturnFocusTarget, committedReturn }: { close: CloseControl; committedReturn?: boolean; open: boolean; title: string; onClose: () => void; children: ComponentChildren; role?: "dialog" | "alertdialog"; dismissOnOutside?: boolean; describedBy?: string; footerActions?: ComponentChildren; getReturnFocusTarget: () => HTMLElement | null }) {
   const closeButton = useRef<HTMLButtonElement>(null);
   const titleId = `work-sheet-title-${useId()}`;
   const bodyId = `work-sheet-body-${useId()}`;
-  const dismiss = () => { if (!closeBlocked) onClose(); };
+  const { label, placement = "header", dismissible = true, focus } = close;
+  const dismiss = () => { if (dismissible) onClose(); };
   const dialog = useWorkSheetDialog({ open, onClose: dismiss, getReturnFocusTarget, dismissOnOutside, committedReturn });
+  const followLabel = focus === "follow" ? label : undefined;
+  const followDismissibility = focus === "follow" ? dismissible : undefined;
   useLayoutEffect(() => {
-    if (open && focusCloseOnOpen) closeButton.current?.focus();
-  }, [open, focusCloseOnOpen, closeFocusPhase]);
-  const hasFooter = footerClose || !!footerActions;
-  return <dialog {...dialog} class={footerClose ? "work-sheet work-sheet-footer-close" : "work-sheet"} role={role} aria-modal="true" aria-labelledby={titleId} aria-describedby={describedBy ?? bodyId}>
-    <div class="work-sheet-head"><h2 id={titleId}>{title}</h2>{hasFooter ? null : role === "alertdialog" ? <Button buttonRef={closeButton} aria-disabled={closeBlocked || undefined} onClick={dismiss}>{closeLabel}</Button> : <IconButton glyph="settings.close" buttonRef={closeButton} label={closeLabel} aria-disabled={closeBlocked || undefined} onClick={dismiss} />}</div>
-    <div id={bodyId} class="work-sheet-body">{children}{hasFooter ? <div class="work-sheet-actions"><Button buttonRef={closeButton} aria-disabled={closeBlocked || undefined} onClick={dismiss}>{closeLabel}</Button>{footerActions}</div> : null}</div>
+    if (open && focus) closeButton.current?.focus();
+  }, [open, focus, followLabel, followDismissibility]);
+  const props = { buttonRef: closeButton, "aria-disabled": !dismissible || undefined, onClick: dismiss };
+  const inFooter = placement !== "header";
+  const closeAction = inFooter || role === "alertdialog" ? <Button {...props}>{label}</Button>
+    : <IconButton {...props} glyph="settings.close" label={label} />;
+  return <dialog {...dialog} class={placement === "compact-footer" ? "work-sheet work-sheet-footer-close" : "work-sheet"} role={role} aria-modal="true" aria-labelledby={titleId} aria-describedby={describedBy ?? bodyId}>
+    <div class="work-sheet-head"><h2 id={titleId}>{title}</h2>{!inFooter && closeAction}</div>
+    <div id={bodyId} class="work-sheet-body">{children}{inFooter ? <div class="work-sheet-actions">{closeAction}{footerActions}</div> : null}</div>
   </dialog>;
 }

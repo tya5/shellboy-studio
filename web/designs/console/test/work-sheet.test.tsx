@@ -19,7 +19,7 @@ it("locks app scroll panes and only dismisses on a genuine primary backdrop clic
   let open = true;
   const onClose = vi.fn(() => { open = false; draw(); });
   const returnTarget = vi.fn(() => opener);
-  const draw = () => render(<WorkSheet open={open} title="Work" closeLabel="Close" getReturnFocusTarget={returnTarget} onClose={onClose}><p>Details</p></WorkSheet>, host);
+  const draw = () => render(<WorkSheet open={open} title="Work" close={{ label: "Close" }} getReturnFocusTarget={returnTarget} onClose={onClose}><p>Details</p></WorkSheet>, host);
   const showModal = vi.spyOn(HTMLDialogElement.prototype, "showModal");
   await act(async () => { draw(); await Promise.resolve(); });
   const dialog = host.querySelector<HTMLDialogElement>("dialog")!;
@@ -56,7 +56,7 @@ it("looks up the focus target when the sheet is dismissed", async () => {
   let returnTarget = initial;
   let open = true;
   const getReturnFocusTarget = vi.fn(() => returnTarget);
-  const draw = () => render(<WorkSheet open={open} title="Work" closeLabel="Close" getReturnFocusTarget={getReturnFocusTarget} onClose={() => { open = false; draw(); }}><p>Details</p></WorkSheet>, host);
+  const draw = () => render(<WorkSheet open={open} title="Work" close={{ label: "Close" }} getReturnFocusTarget={getReturnFocusTarget} onClose={() => { open = false; draw(); }}><p>Details</p></WorkSheet>, host);
   await act(async () => { draw(); await Promise.resolve(); });
   returnTarget = current;
   await act(async () => { host.querySelector<HTMLButtonElement>(".work-sheet-head button")!.click(); await Promise.resolve(); });
@@ -71,7 +71,7 @@ it("allows Escape to cancel alertdialog while blocking outside dismissal", async
   document.body.append(host, opener); opener.focus();
   let open = true;
   const onClose = vi.fn(() => { open = false; draw(); });
-  const draw = () => render(<WorkSheet open={open} role="alertdialog" dismissOnOutside={false} focusCloseOnOpen title="Delete" closeLabel="Cancel" describedBy="delete-summary" getReturnFocusTarget={() => opener} onClose={onClose}><p id="delete-summary">Confirm delete?</p></WorkSheet>, host);
+  const draw = () => render(<WorkSheet open={open} role="alertdialog" dismissOnOutside={false} title="Delete" close={{ label: "Cancel", focus: "initial" }} describedBy="delete-summary" getReturnFocusTarget={() => opener} onClose={onClose}><p id="delete-summary">Confirm delete?</p></WorkSheet>, host);
   await act(async () => { draw(); await Promise.resolve(); });
   const dialog = host.querySelector<HTMLDialogElement>("dialog")!;
   const cancel = dialog.querySelector<HTMLButtonElement>(".work-sheet-head button")!;
@@ -89,7 +89,7 @@ it("allows Escape to cancel alertdialog while blocking outside dismissal", async
 
 it.each([390, 1280])("keeps title and Close outside the single scrolling body at %ipx", async width => {
   const host = document.createElement("div"); host.style.width = `${width}px`; document.body.append(host);
-  await act(async () => render(<WorkSheet open title="Long selection" closeLabel="Close" onClose={() => {}} getReturnFocusTarget={() => null}><ul>{Array.from({length: 30}, (_, i) => <li key={i}>Preview row {i}</li>)}</ul></WorkSheet>, host));
+  await act(async () => render(<WorkSheet open title="Long selection" close={{ label: "Close" }} onClose={() => {}} getReturnFocusTarget={() => null}><ul>{Array.from({length: 30}, (_, i) => <li key={i}>Preview row {i}</li>)}</ul></WorkSheet>, host));
   const dialog = host.querySelector("dialog")!;
   expect(dialog.querySelector(".work-sheet-head h2")?.textContent).toBe("Long selection");
   const close = dialog.querySelector(".work-sheet-head button[aria-label='Close']");
