@@ -110,7 +110,7 @@ function ShareForm({ model, firstRun = false, settingId }: ShareProps) {
     } catch { setError(["share.failed"]); }
   };
   const apply = () => {
-    if (!ready || !plan || plan.limit || needsConfirmation || locked || hash || refusal?.removal || (removed.size && !plan.changes.length)) return;
+    if (!ready || !plan || plan.limit || needsConfirmation || locked || hash || refusal?.removal || !plan.canApply) return;
     void run(async () => {
       setRefusal(undefined);
       let failed = false;
@@ -183,7 +183,7 @@ function ShareForm({ model, firstRun = false, settingId }: ShareProps) {
           <FactList missing={t("share.unset")} facts={transitions(warning.routing.map(row => ({ ...row, field: `${warning.name}.${row.field}` })))} />
         </div>)}
         {warningIdentity ? <Check checked={!needsConfirmation} onChange={checked => setAck(checked ? warningIdentity : undefined)}>{t("share.confirmRouting")}</Check> : null}
-        <div class="setup-actions"><Button variant="primary" disabled={!ready || locked || !!plan.limit || needsConfirmation || !!refusal?.removal || (!!removed.size && !plan.changes.length)} onClick={apply}>{t("share.apply")}</Button><Button variant="ghost" disabled={locked} onClick={reset}>{t("share.cancel")}</Button></div>
+        <div class="setup-actions"><Button variant="primary" disabled={!ready || locked || !!plan.limit || needsConfirmation || !!refusal?.removal || !plan.canApply} onClick={apply}>{t("share.apply")}</Button><Button variant="ghost" disabled={locked} onClick={reset}>{t("share.cancel")}</Button></div>
       </> : null}
       {hash && !confirmed ? invalidated ? <Notice tone="wait">{t("share.changed")}</Notice> : <Notice>{t("share.applying")}</Notice> : null}
       {restart && confirmed && !next ? <RestartAfterSetup model={model} /> : null}

@@ -176,6 +176,17 @@ function importLimit(changes: SettingsChange[], removals: { label: string }[]): 
   return undefined;
 }
 
+function filterSource(source: Table, removed: ReadonlySet<string>, path: string[] = []): Table {
+  return Object.fromEntries(Object.entries(source).flatMap(([key, value]) => {
+    const child = [...path, key];
+    if (removed.has(fieldOf(child))) return [];
+    const nested = table(value);
+    if (!nested || !Object.keys(nested).length) return [[key, value]];
+    const remaining = filterSource(nested, removed, child);
+    return Object.keys(remaining).length ? [[key, remaining]] : [];
+  }));
+}
+
 export function settingsPreview(imported: ImportedSettings, facts: ConfigFacts, removed: ReadonlySet<string> = new Set()) {
   const current = facts.file.values;
   const changes: SettingsChange[] = [];
@@ -192,19 +203,16 @@ export function settingsPreview(imported: ImportedSettings, facts: ConfigFacts, 
     rows.push({ field: displayField(path), before: previewValue(before, path), value: previewValue(value, path) });
   };
   const addLeaf = (value: unknown, path: string[]) => {
-    const field = fieldOf(path);
-    if (removed.has(field) || same(readPath(current, path), value)) return;
+    if (same(readPath(current, path), value)) return;
     write(value, path);
     preview(value, path);
   };
-  for (const [key, value] of Object.entries(imported)) {
+  for (const [key, value] of Object.entries(filterSource(imported, removed))) {
     const definitions = key === "connections" ? table(value) : undefined;
     if (!definitions) { leaves(value, [key], addLeaf); continue; }
     // An empty table contributes no definitions; it does not replace the saved map.
     for (const [name, connection] of Object.entries(definitions)) {
       const path = ["connections", name];
-      const field = fieldOf(path);
-      if (removed.has(field)) continue;
       if (table(connection)) connectionNames.push(name);
       const prior = table(readPath(current, path));
       const active = table(readPath(facts.loaded.values, path));
@@ -238,5 +246,5 @@ export function settingsPreview(imported: ImportedSettings, facts: ConfigFacts, 
       }
     }
   }
-  return { changes, removals, rows, added, replaced, connectionNames, warnings, limit: importLimit(changes, removals), hash: facts.file.contentHash };
+  return { changes, removals, rows, canApply: changes.length > 0 || removed.size === 0, added, replaced, connectionNames, warnings, limit: importLimit(changes, removals), hash: facts.file.contentHash };
 }
