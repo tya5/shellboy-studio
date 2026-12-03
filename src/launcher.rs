@@ -100,6 +100,8 @@ pub struct Control {
     pub exit_requested: tokio_util::sync::CancellationToken,
     pub diagnostic: watch::Receiver<Option<String>>,
     pub requests: mpsc::Sender<Request>,
+    #[doc(hidden)]
+    pub startup_attempt: Option<crate::startup_attempt::Input>,
     pub state: watch::Receiver<State>,
     pub marker: String,
     pub setup_warning: watch::Receiver<Option<String>>,

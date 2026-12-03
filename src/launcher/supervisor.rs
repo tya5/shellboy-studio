@@ -70,10 +70,35 @@ impl RestartState {
     }
 }
 
-pub(super) fn ready_instance_line(line: &[u8]) -> Option<String> {
-    let value = serde_json::from_slice::<serde_json::Value>(line).ok()?;
-    (value.get("event")?.as_str()? == "ready")
-        .then(|| value.get("instance_id")?.as_str().map(str::to_owned))?
+#[derive(Debug, PartialEq)]
+pub(super) enum ServeEvent {
+    Starting(uuid::Uuid),
+    Ready(String),
+    CleanStopped(String),
+    Other,
+}
+
+pub(super) fn serve_event_line(line: &[u8]) -> ServeEvent {
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(line) else {
+        return ServeEvent::Other;
+    };
+    let Some(id) = value["instance_id"].as_str() else {
+        return ServeEvent::Other;
+    };
+    match value["event"].as_str() {
+        Some("starting") => id.parse().map_or(ServeEvent::Other, ServeEvent::Starting),
+        Some("ready") => ServeEvent::Ready(id.to_owned()),
+        Some("stopped")
+            if value["protocol_version"].as_u64()
+                == Some(u64::from(shellboy::protocol::PROTOCOL_VERSION))
+                && value["state"] == "stopped"
+                && value["ok"] == true
+                && !id.is_empty() =>
+        {
+            ServeEvent::CleanStopped(id.to_owned())
+        }
+        _ => ServeEvent::Other,
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -129,17 +154,26 @@ mod tests {
     }
 
     #[test]
-    fn recognizes_only_core_ready_records_and_preserves_typed_startup_reason() {
+    fn recognizes_serve_events_and_preserves_typed_startup_reason() {
         assert_eq!(
-            ready_instance_line(br#"{"event":"ready","state":"ready","instance_id":"owned"}"#)
-                .as_deref(),
-            Some("owned")
+            serve_event_line(br#"{"event":"ready","state":"ready","instance_id":"owned"}"#),
+            ServeEvent::Ready("owned".into())
         );
         assert_eq!(
-            ready_instance_line(br#"{"event":"stopped","state":"stopped","instance_id":"owned"}"#),
-            None
+            serve_event_line(br#"{"event":"stopped","state":"stopped","instance_id":"owned"}"#),
+            ServeEvent::Other
         );
-        assert_eq!(ready_instance_line(b"not json"), None);
+        assert_eq!(
+            serve_event_line(br#"{"event":"starting","instance_id":"invalid"}"#),
+            ServeEvent::Other
+        );
+        assert_eq!(
+            serve_event_line(
+                br#"{"event":"starting","instance_id":"496caedd-7126-4ed9-b5e7-75d20a9ecd76"}"#
+            ),
+            ServeEvent::Starting("496caedd-7126-4ed9-b5e7-75d20a9ecd76".parse().unwrap())
+        );
+        assert_eq!(serve_event_line(b"not json"), ServeEvent::Other);
         assert_eq!(
             startup_error_line(
                 br#"{"ok":false,"error":{"message":"bad config","hint":"check config"}}"#

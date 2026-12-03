@@ -1,3 +1,5 @@
+import { startupProgress, type StartupProgressRecord } from "./startup-progress";
+import { admitInputOperationId } from "./message-provenance";
 import type { ArtifactScopeFilter, CompactListFilters } from "./record-pages";
 
 // Wire types of the bridge's /ws envelope (src/envelope.rs) and the owner payloads the
@@ -68,7 +70,7 @@ export type ServerFrame =
   | { t: "operation_id"; id: number; operation_id: string }
   | { t: "result"; id: number; response?: OwnerResponse; error?: BridgeError }
   | { t: "changed"; thread_ids: string[]; list: boolean; config_changed: boolean }
-  | { t: "live"; thread_id: string; attempt_id: string; input_through_node_id?: string | null; gap: boolean; deltas: { offset: number; reasoning: boolean; text: string }[] }
+  | { t: "live"; thread_id: string; attempt_id: string; input_through_node_id?: string | null; input_operation_id?: string; gap: boolean; deltas: { offset: number; reasoning: boolean; text: string }[] }
   | { t: "shell_placement"; thread_id: string; execution_id: string; seq: number }
   | { t: "attempt_end"; thread_id: string; attempt_id: string; outcome: "adopted" | "not_adopted"; output_limit?: AttemptOutputLimit | null; seq: number }
   | { t: "live_end"; thread_id: string }
@@ -76,7 +78,7 @@ export type ServerFrame =
   | { t: "owner"; event: OwnerEvent; owner: OwnerState }
   | { t: "error"; error: BridgeError }
   | { t: "launcher_state"; state: LauncherState }
-  | { t: "startup_stage"; stage: StartupStage | null }
+  | { t: "startup_stage"; stage: StartupStage | null; progress?: StartupProgressRecord | null }
   | { t: "launcher_diagnostic"; message: string | null };
 
 export type ParsedFrame = { ok: true; frame: ServerFrame } | { ok: false; reason: string; code?: "frame_too_large" };
@@ -137,6 +139,7 @@ export function parseServerFrame(text: string): ParsedFrame {
       if (
         typeof v.thread_id !== "string" ||
         typeof v.attempt_id !== "string" ||
+        (v.input_operation_id !== undefined && !admitInputOperationId(v.input_operation_id)) ||
         (v.input_through_node_id != null && typeof v.input_through_node_id !== "string") ||
         typeof v.gap !== "boolean" ||
         !Array.isArray(v.deltas) ||
@@ -173,9 +176,10 @@ export function parseServerFrame(text: string): ParsedFrame {
         || typeof state.automatic_restart_available !== "boolean") return bad("bad fields");
       return { ok: true, frame: v as unknown as ServerFrame };
     }
-    case "startup_stage":
-      if (v.stage !== null && !STARTUP_STAGES.some(stage => stage === v.stage)) return bad("bad fields");
-      return { ok: true, frame: v as unknown as ServerFrame };
+    case "startup_stage": {
+      const stage = STARTUP_STAGES.find(stage => stage === v.stage) ?? null;
+      return { ok: true, frame: { t: "startup_stage", stage, progress: startupProgress(v.progress) } };
+    }
     case "launcher_diagnostic":
       if (v.message !== null && typeof v.message !== "string") return bad("bad fields");
       return { ok: true, frame: v as unknown as ServerFrame };
@@ -418,7 +422,7 @@ export interface SpillToolSources {
 }
 /** Public Core302 structure only; never inferred from notification body text. */
 export type NotificationDescriptor =
-  | { kind: 'turn_started' }
+  | { kind: 'turn_started'; input_operation_id?: string }
   | { kind: 'recovery_resumed' }
   | { kind: 'instructions_observed'; observation: 'first_seen' | 'updated' | 'removed' }
   | { kind: 'thread_settings_changed'; changed_fields: ('cwd' | 'connection' | 'model' | 'effort')[] }

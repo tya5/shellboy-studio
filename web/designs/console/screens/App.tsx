@@ -1,9 +1,10 @@
 import { useSignal } from "@preact/signals";
 import { type ComponentChildren, type ComponentType } from "preact";
 import { visibleFocusTarget } from "../system/focus";
+import { StartupProgress } from "./StartupPlan";
 import { useWorkSheetDialog } from "../system/components/WorkSheet";
 import { clockAge, useClockPane } from "./clock-display";
-import { SetupWarning, StartupProgress, StartupTroubleshooting } from "./StartupTroubleshooting";
+import { SetupWarning, StartupTroubleshooting } from "./StartupTroubleshooting";
 import { CoreBanner, CoreStatusLink } from "./CoreSettings";
 import { SidebarTree } from "./SidebarTree";
 import threadListLimits from "../../../data/src/core-thread-list-limits.json";
@@ -368,11 +369,15 @@ export function App({ context }: { context: DesignContext }) {
       <header class="brand"><BrandLogo /><span class="brand-label">{t("brand")}</span></header>
       {launcher.phase === "failed" || launcher.failure?.kind === "exited_before_ready"
         ? <StartupTroubleshooting key={launcher.phase} model={model} state={launcher} t={t} />
-        : <StartupProgress stage={model.data.startupStage.value} t={t} quitNotSent={deferredExit === "not-sent"} onQuit={() => {
-          if (!model.data.link.launcherAction("exit")) { setDeferredExit("not-sent"); return; }
-          setDeferredExit("detached");
-          model.data.link.stop();
-        }} />}
+        : (() => {
+          const onQuit = () => {
+            if (!model.data.link.launcherAction("exit")) { setDeferredExit("not-sent"); return; }
+            setDeferredExit("detached");
+            model.data.link.stop();
+          };
+          const quitNotSent = deferredExit === "not-sent";
+          return <StartupProgress stage={model.data.startupStage.value} record={model.data.startupProgress.value} t={t} quitNotSent={quitNotSent} onQuit={onQuit} />;
+        })()}
     </div>;
   }
 

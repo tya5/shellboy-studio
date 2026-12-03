@@ -91,6 +91,8 @@ pub enum ServerFrame {
     },
     StartupStage {
         stage: Option<shellboy::shared::startup::StartupStage>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        progress: Option<serde_json::Value>,
     },
     LauncherDiagnostic {
         message: Option<String>,
@@ -117,6 +119,8 @@ pub enum ServerFrame {
         thread_id: String,
         attempt_id: String,
         input_through_node_id: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        input_operation_id: Option<String>,
         gap: bool,
         deltas: Vec<crate::live::Delta>,
     },

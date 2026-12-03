@@ -12,7 +12,7 @@ Download Studio for your platform from the [published releases](https://github.c
 
 The desktop app opens your default browser and signs in locally. It attaches to an owner already running on the selected data directory or starts its bundled Core if needed. To use custom Core settings, launch with `--config PATH` and `--data-dir PATH`; relative paths are resolved from the launch folder. Don't start a second owner for the same data. Opening the app again reopens the running Studio, but a different requested data directory requires quitting the existing Studio first.
 
-Starting with Studio v0.6.1, the macOS and Windows desktop bundles include the pinned Shellboy Services tools and recipes. On macOS, look inside `Shellboy Studio.app/Contents/Resources`: the tools are in `bin/` and the recipes in `recipes/`. On Windows, the tools sit next to `shellboy.exe`, and the recipes are in `recipes/` in the extracted folder. The tools are on the PATH of Core that Studio starts, not on the system PATH or the PATH of an already running Core. Ask a Thread to search the `recipes` Docs source, or run `shellboy docs search --source recipes --query team`. Studio does not configure or start these services.
+Starting with Studio v0.6.1, the macOS and Windows desktop bundles include the pinned Shellboy Services tools and recipes. On macOS, look inside `Shellboy Studio.app/Contents/Resources`: the tools are in `bin/` and the recipes in `recipes/`. On Windows, the tools sit next to `shellboy.exe`, and the recipes are in `recipes/` in the extracted folder. The tools are on the PATH of Core that Studio starts, not on the system PATH or the PATH of an already running Core. Studio does not configure or start these services.
 
 ### Run the Linux desktop AppImage
 
@@ -91,6 +91,7 @@ The v2 interface uses consistent headings, links, action buttons, and loading an
 - Use the sidebar’s **Awaiting you** filter with search, tags, or a directory. The same filters apply to **Pinned**, **All**, and **Archived**.
 - Open **Requests by recipient** to see pending requests grouped by name: **You** appears first when present, then other recipients by name. Choose **Show more questions** within a group or **Show more recipients** below the groups. A count with `+` is a lower bound. Open a request to see **From → To**: a Thread title links to its conversation when available; a named recipient is plain text. Answer requests for **You** here; other groups are read-only.
 - In **Conversation**, the composer sends text to the model using the default next-safe-boundary delivery. Studio does not send input to a running shell; the model writes to the shells it starts. Studio always sends messages at the next safe boundary and has no **Now** choice. Use **Move to background** and **Stop this shell** in the right panel to manage shell execution. **Stop model** interrupts the current Turn without stopping shells. To stop the Run and its shells, open the **Running** section’s ⋮ menu in **Activity**, choose **Stop everything…**, then confirm. In recovery wait, the notice above the composer shows Core’s saved reason and the available actions. Use **Stop** and confirm to stop the Run and its shells, choose **Change model**, or send a new instruction to explicitly continue recovery. **Retry** may incur additional usage; if it is unavailable, the notice explains why. Recovery wait does not clear a reply duty. Drafts stay with their Thread when you switch. A queued message may show **Waiting for the shell to finish** while a foreground shell is holding it; the caption is informational. Find that shell in **Activity** and use its row menu or details to move it to the background.
+- When a send starts a Turn, your message stays above that Turn’s notifications and streaming reply, including while the message is being saved. A send held for later delivery stays below the current reply.
 
 Received asks show their reply state on the message when it is available.
 Choose **View reply** to read the saved reply. With Core v0.20.0, an ask that
@@ -180,7 +181,13 @@ Open global **Settings** and search by setting name. **General** and **Connectio
 
 ### Change the Guide preference
 
-Open **Settings > Guide registration**. If the owner supports guide registration, use **Enable guide registration** or **Disable guide registration** to control whether Studio registers its guide pointer with the owner’s common instruction files. Check the status there: when applied live, it affects new turns, not the one already running. If a restart is required, use **Settings > Core** when work can safely stop. If the owner does not support registration or the pointer is not registered, use the line shown under **Guide your agent** in that folder’s `AGENTS.md`; Studio does not edit the file.
+Use **Settings > Agent** to enable or disable bundled guides. This applies the next time Studio starts its own Core; disabling it passes neither the pointer nor the Docs sources.
+
+If you start Core yourself, use `shellboy serve --instructions /absolute/data/studio/agent-pointer.md --docs-source 'studio-guide=/absolute/data/studio/docs' --docs-source 'studio-recipes=/absolute/bundle/recipes'`, substituting your paths. Omit the recipes option if the bundle does not have that folder. On an owner you already run, add the pointer with `shellboy layer add --global --id studio-guide --file /absolute/data/studio/agent-pointer.md` and the folders with `shellboy docs source add --name NAME --path PATH`. For one project, you can instead copy the line under **Guide your agent** into `AGENTS.md`. Studio does not change an owner it did not start.
+
+When the selected owner has the source named `studio-recipes` (as on a managed launch with bundled guides enabled and recipes available), ask a Thread to search it or run `shellboy docs search --source studio-recipes --query team`. If you set it up manually, use the name you registered.
+
+After Core reports that the legacy settings moved, you can remove `extra_instructions` and `docs.sources` from `config.toml` yourself. Studio never edits that file for its guides. Removing the keys or opting out of launch inputs does not disable registrations already stored in Core. Inspect them with `shellboy layer list --global` and `shellboy docs source list`; remove only your own obsolete entries with `shellboy layer remove --global --id ID` and `shellboy docs source remove --name NAME`.
 
 ## Studio retained data
 
@@ -229,7 +236,7 @@ Keep default authentication for normal use. Explicit `--no-auth` is for disposab
 
 ## Apps, guides, and troubleshooting
 
-**Apps** lists `shellboy-app:` artifacts. Use **All apps** for apps across the current Core owner, including archived Threads, or select a Thread to see just its apps. The owner-wide list shows each app’s Thread title when available. You can still open apps and continue through the list without a title. Use **Show more apps** to continue through Core’s pages in newest creation order. A Thread registers a web app built in a folder with `shellboy artifact add --uri shellboy-app:./FOLDER`. The same app opens from the Thread's Possessions, and an HTML file registered as an artifact opens there as one static page without the app API. Review an app before using it: its Thread may also have started a background service for it, which runs as a program on the owner's machine. `shellboy-studio guide user` and `shellboy-studio guide agent` print the bundled guides without starting the bridge. Startup rewrites `$SHELLBOY_DATA_DIR/studio/agent-guide.md`; the app API guide is in the `studio` docs source and is also served at `/_shellboy/guide.md`. If values go missing after an update, the app may use the earlier layout; ask its Thread to follow “Moving an app made for an earlier layout.”
+**Apps** lists `shellboy-app:` artifacts. Use **All apps** for apps across the current Core owner, including archived Threads, or select a Thread to see just its apps. The owner-wide list shows each app’s Thread title when available. You can still open apps and continue through the list without a title. Use **Show more apps** to continue through Core’s pages in newest creation order. A Thread registers a web app built in a folder with `shellboy artifact add --uri shellboy-app:./FOLDER`. The same app opens from the Thread's Possessions, and an HTML file registered as an artifact opens there as one static page without the app API. Review an app before using it: its Thread may also have started a background service for it, which runs as a program on the owner's machine. `shellboy-studio guide user` and `shellboy-studio guide agent` print the bundled guides without starting the bridge. Startup rewrites `$SHELLBOY_DATA_DIR/studio/agent-guide.md`; the app API guide is in the `studio-guide` Docs source and is also served at `/_shellboy/guide.md`. If values go missing after an update, the app may use the earlier layout; ask its Thread to follow “Moving an app made for an earlier layout.”
 
 Use **New app** or choose a template to start a request. Review the prompt and working folder before sending. The app appears after the Thread builds and registers it.
 
@@ -267,7 +274,7 @@ If Studio cannot reach Core, check that Core is running under the same OS accoun
 
 デスクトップ版は既定のブラウザを開き、ローカルで認証します。指定のデータディレクトリに稼働中のオーナーがいれば接続し、いなければ同梱の Core を起動します。Core の設定とデータの場所は `--config PATH` と `--data-dir PATH` で指定でき、相対パスの基準は起動フォルダです。同じデータに対して別のオーナーを起動しないでください。アプリをもう一度開くと既存の Studio が開きます。別のデータディレクトリを使う場合は、先に既存の Studio を終了してください。
 
-Studio v0.6.1 から、macOS と Windows のデスクトップ版には、バージョンを固定した Shellboy Services のツールとレシピが同梱されています。macOS では `Shellboy Studio.app/Contents/Resources` 内の `bin/` にツール、`recipes/` にレシピがあります。Windows では展開したフォルダの `shellboy.exe` と同じ場所にツールがあり、`recipes/` にレシピがあります。ツールは Studio が起動した Core の PATH で使えます。システムや、すでに稼働中の Core の PATH は変わりません。レシピを探すには、スレッドに Docs の `recipes` ソースを検索するよう頼むか、`shellboy docs search --source recipes --query team` を実行します。Studio はこれらのサービスの設定や起動を行いません。
+Studio v0.6.1 から、macOS と Windows のデスクトップ版には、バージョンを固定した Shellboy Services のツールとレシピが同梱されています。macOS では `Shellboy Studio.app/Contents/Resources` 内の `bin/` にツール、`recipes/` にレシピがあります。Windows では展開したフォルダの `shellboy.exe` と同じ場所にツールがあり、`recipes/` にレシピがあります。ツールは Studio が起動した Core の PATH で使えます。システムや、すでに稼働中の Core の PATH は変わりません。Studio はこれらのサービスの設定や起動を行いません。
 
 ### Linux でデスクトップ版 AppImage を起動する
 
@@ -318,6 +325,7 @@ Zed でローカルプロジェクトを開き、外部エージェントとし�
 - サイドバーの **あなた待ち** は検索語、タグ、ディレクトリと組み合わせられます。同じ条件が **ピン留め**、**すべて**、**アーカイブ済み** に適用されます。
 - **宛先ごとの依頼** を開くと、返答待ちの依頼が宛先の名前ごとに並びます。**あなた** 宛ての依頼があれば先頭に、そのほかは名前順に表示されます。グループ内の続きを見るには **質問をさらに表示**、グループを追加で見るには一覧の下の **宛先をさらに表示** を選びます。`+` 付きの件数は下限です。依頼を開くと **送信元 → 宛先** が表示されます。スレッド名が表示されていれば、そのリンクから会話を開けます。名前で指定された宛先にはリンクがありません。Studio で回答できるのは **あなた** 宛ての依頼だけです。
 - **会話** の入力欄は、既定の次の安全な区切りでモデルにメッセージを送ります。Studio から実行中のシェルへ入力を送ることはできません。モデルは自分が開始したシェルに書き込みます。Studio は常に次の安全な区切りでメッセージを送り、**今すぐ** の選択肢はありません。右パネルの **バックグラウンドに移動** と **このシェルを停止** でシェルを操作します。**モデルを止める** は現在の Turn のみを中断し、シェルは停止しません。Run とそのシェルを止めるには、**動作** タブの **実行中** セクションで ⋮ メニューを開き、**すべて止める…** を選んで確認します。復旧待ちでは、入力欄の上に Core が保存した理由と利用できる操作が表示されます。**停止** を選んで確認すると Run とそのシェルが止まります。**モデルを変更** するか、新しい指示を送信して処理を再開することもできます。**再試行** では追加の利用量が発生する場合があります。使えないときは通知に理由が表示されます。復旧待ちになっても返信義務は消えません。書きかけはスレッドを切り替えても元のスレッドに残ります。フォアグラウンドのシェルが送信を待たせているとき、送信待ちのメッセージに **シェルの終わりを待っています** と表示される場合があります。この表示は状態を知らせるものです。**動作** タブの実行中シェルの行メニューまたは詳細から、バックグラウンドに移動できます。
+- 送信したメッセージで Turn が始まると、そのメッセージは保存中も、その Turn の通知と受信中の応答より上に表示されます。後で届くように保留されたメッセージは、現在の応答より下に表示されます。
 
 #### 子スレッドを探す
 
@@ -402,9 +410,15 @@ Tab または Shift+Tab で行メニューから出ると、その行の外の�
 
 全体の **設定** を開き、項目名で検索します。**一般** と **接続** では Core の既定値やモデルサービスを設定します。**要約**、**索引**、**保存と容量**では、対応する Core の設定や上限を確認できます。**外観** はこのブラウザの表示、**Studio** は起動・保持データ・スマホとのペアリング、**Core** はオーナーの起動や停止を管理します。会話ごとの設定は、その会話のヘッダーで **設定を開く** を選びます。
 
-#### ガイドの登録を切り替える
+#### 同梱ガイドを切り替える
 
-**設定 > ガイドの登録** を開きます。オーナーがガイドの登録に対応している場合は、**ガイドの登録を有効にする** または **ガイドの登録を無効にする** を選び、オーナーの共通の指示ファイルに Studio ガイドへの案内を登録するかどうかを切り替えます。適用状態は同じ画面で確認できます。稼働中のオーナーに適用された場合も、対象は新しい Turn です。再起動が必要なら、作業を安全に止められるときに **設定 > Core** を使います。オーナーが登録に対応していない場合や未登録の場合は、**エージェントへの案内** の一行を対象フォルダの `AGENTS.md` に貼り付けられます。Studio はそのファイルを編集しません。
+**設定 > エージェント**で同梱ガイドを有効または無効にできます。次回 Studio が Core を起動するときに適用され、無効の場合は案内ファイルも Docs ソースも渡しません。
+
+自分で Core を起動する場合は、`shellboy serve --instructions /absolute/data/studio/agent-pointer.md --docs-source 'studio-guide=/absolute/data/studio/docs' --docs-source 'studio-recipes=/absolute/bundle/recipes'` のパスを実際のものに置き換えます。レシピのフォルダがなければ、そのオプションは省けます。稼働中のオーナーには `shellboy layer add --global --id studio-guide --file /absolute/data/studio/agent-pointer.md` で案内を、`shellboy docs source add --name NAME --path PATH` でフォルダを追加できます。単一のプロジェクトでは、**エージェントへの案内**の一行を `AGENTS.md` に貼り付ける方法もあります。Studio は自分で起動していないオーナーを変更しません。
+
+選択中のオーナーに `studio-recipes` ソースがある場合（レシピが同梱され、ガイドを有効にして Studio が Core を起動した場合など）、スレッドにそのソースを検索するよう頼むか、`shellboy docs search --source studio-recipes --query team` を実行します。手動で設定した場合は、登録したソース名を使います。
+
+Core が旧設定の移行完了を報告したら、`config.toml` の `extra_instructions` と `docs.sources` は手動で削除できます。Studio はガイドのためにこのファイルを編集しません。旧キーを削除したり、起動時の同梱ガイドを無効にしたりしても、Core に保存済みの登録は有効なままです。`shellboy layer list --global` と `shellboy docs source list` で確認し、自分の不要な登録だけを `shellboy layer remove --global --id ID` と `shellboy docs source remove --name NAME` で削除できます。
 
 ### Studio の保持データ
 
@@ -444,7 +458,7 @@ Studio はループバックのまま、別の端末から届くプライベー�
 
 ### アプリ、ガイド、トラブル対応
 
-**アプリ** は `shellboy-app:` 成果物の一覧です。**すべてのアプリ** には、アーカイブ済みのスレッドも含め、現在の Core オーナー全体のアプリが表示されます。スレッドを選ぶと、そのスレッドのアプリだけを確認できます。全体の一覧では取得できる場合に所有スレッド名も表示します。スレッド名がなくても、アプリを開いたり一覧の続きを表示したりできます。**さらにアプリを表示** で Core が作成日時の新しい順で返すページを続けて読み込めます。スレッドがフォルダに作り、`shellboy artifact add --uri shellboy-app:./FOLDER` で登録した Web アプリです。同じアプリはスレッドの所有物からも開けます。HTML ファイルを成果物として登録した場合は、アプリ API なしの単一ページとして開きます。スレッドがアプリ用のバックグラウンドサービスを起動している場合があり、それはオーナーの端末上のプログラムとして動くので、使う前にアプリを確認してください。`shellboy-studio guide user` と `shellboy-studio guide agent` で Studio を起動せずに同梱ガイドを読めます。起動時には `$SHELLBOY_DATA_DIR/studio/agent-guide.md` が上書きされます。アプリ API のガイドは `studio` の Docs ソースと `/_shellboy/guide.md` で読めます。更新後に値が表示されないときは、以前の配置を使っている可能性があります。作成したスレッドに「Moving an app made for an earlier layout」に沿った移行を依頼してください。
+**アプリ** は `shellboy-app:` 成果物の一覧です。**すべてのアプリ** には、アーカイブ済みのスレッドも含め、現在の Core オーナー全体のアプリが表示されます。スレッドを選ぶと、そのスレッドのアプリだけを確認できます。全体の一覧では取得できる場合に所有スレッド名も表示します。スレッド名がなくても、アプリを開いたり一覧の続きを表示したりできます。**さらにアプリを表示** で Core が作成日時の新しい順で返すページを続けて読み込めます。スレッドがフォルダに作り、`shellboy artifact add --uri shellboy-app:./FOLDER` で登録した Web アプリです。同じアプリはスレッドの所有物からも開けます。HTML ファイルを成果物として登録した場合は、アプリ API なしの単一ページとして開きます。スレッドがアプリ用のバックグラウンドサービスを起動している場合があり、それはオーナーの端末上のプログラムとして動くので、使う前にアプリを確認してください。`shellboy-studio guide user` と `shellboy-studio guide agent` で Studio を起動せずに同梱ガイドを読めます。起動時には `$SHELLBOY_DATA_DIR/studio/agent-guide.md` が上書きされます。アプリ API のガイドは `/_shellboy/guide.md` で読めます。選択中の Core で `studio-guide` が利用できる場合は、その Docs ソースからも読めます。更新後に値が表示されないときは、以前の配置を使っている可能性があります。作成したスレッドに「Moving an app made for an earlier layout」に沿った移行を依頼してください。
 
 **新しいアプリ** またはテンプレートから作成を依頼できます。送信前に依頼文と作業フォルダを確認してください。スレッドが作成して登録すると一覧に表示されます。
 

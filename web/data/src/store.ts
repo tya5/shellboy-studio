@@ -1,4 +1,5 @@
 import { ThreadActionScope } from "./thread-action-scope";
+import { type StartupProgressRecord } from "./startup-progress";
 import { LIST_READ_SCOPE, ReadCache, ReadLease } from "./read-cache";
 import { RetainedBudget, RetainedMap, retainedStringBytes, type RetainedReservation } from "./retained-budget";
 import type { DefinitionKind, ShellDefinition } from "./schedules";
@@ -264,6 +265,7 @@ export class ShellboyData {
   readonly desktop: ReadonlySignal<boolean> = this.desktopSig;
   readonly launcher = signal<LauncherState | null>(null);
   readonly managedInstance = computed(() => this.launcher.value?.instance_id ?? null);
+  readonly startupProgress = signal<StartupProgressRecord | null>(null);
   readonly startupStage = signal<StartupStage | null>(null);
   readonly coreManagement = signal(false);
   private coreStatusRefs = 0;
@@ -933,6 +935,7 @@ export class ShellboyData {
           this.desktopDiagnosticSig.value = null;
           this.launcher.value = null;
           this.startupStage.value = null;
+          this.startupProgress.value = null;
           this.coreManagement.value = false;
           this.ownerSig.value = { state: "unknown" };
           for (const entry of this.entries.values()) this.retireWorkLabels(entry);
@@ -967,7 +970,10 @@ export class ShellboyData {
         if (f.owner.state === "connected") { this.notifyHints(); void this.resyncAll(); }
         break;
       case "startup_stage":
-        this.startupStage.value = f.stage;
+        batch(() => {
+          this.startupStage.value = f.stage;
+          this.startupProgress.value = f.progress ?? null;
+        });
         return;
       case "launcher_state":
         this.launcher.value = f.state;

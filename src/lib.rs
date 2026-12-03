@@ -12,13 +12,14 @@ pub mod apps;
 mod artifact_content;
 pub mod assets;
 pub mod auth;
-pub mod desktop_guides;
 pub mod diagnostics;
 pub mod docs_source;
 pub mod envelope;
 pub mod events;
 pub mod hub;
 pub mod launcher;
+#[doc(hidden)]
+pub mod startup_attempt;
 
 pub mod live;
 mod login_startup;

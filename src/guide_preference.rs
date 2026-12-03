@@ -1,4 +1,4 @@
-//! Bridge-owned opt-out: absent means registration is enabled.
+//! Bridge-owned opt-out: absent means managed launch guides are enabled.
 use std::{fs, io, path::Path};
 
 pub fn enabled(dir: &Path) -> io::Result<bool> {
@@ -24,95 +24,6 @@ pub fn set_enabled(dir: &Path, value: bool) -> io::Result<()> {
         let _ = fs::remove_file(temporary);
     }
     result
-}
-
-/// Reconcile the pointer through the owner's public, hash-checked configuration API.
-#[cfg(feature = "next-shellboy")]
-pub async fn register<O: crate::owner::Owner>(
-    owner: &O,
-    config_dir: &Path,
-    data_dir: &Path,
-) -> Result<(), String> {
-    use shellboy::protocol::{Command, ConfigChange, ConfigGetArgs, ConfigSetArgs};
-    if !enabled(config_dir).map_err(|e| e.to_string())? {
-        return Ok(());
-    }
-    let response = owner
-        .call(Command::ConfigGet(ConfigGetArgs {}), None, None)
-        .await
-        .map_err(|e| e.message)?;
-    if !response.ok {
-        return Err(response
-            .error
-            .map(|e| e.message)
-            .unwrap_or_else(|| "config.get failed".into()));
-    }
-    let result = response.result.ok_or("config.get missing result")?;
-    let Some(file) = result.get("file") else {
-        return Ok(());
-    };
-    if file.get("valid").and_then(|v| v.as_bool()) != Some(true) {
-        return Err("configuration file is invalid".into());
-    }
-    let Some(paths) = file
-        .pointer("/values/extra_instructions")
-        .and_then(|v| v.as_array())
-    else {
-        return Ok(());
-    };
-    if !paths.iter().all(|p| p.is_string()) {
-        return Err("invalid extra_instructions".into());
-    }
-    let pointer = data_dir.join("studio").join("agent-pointer.md");
-    let pointer = pointer.to_str().ok_or("non-UTF-8 pointer path")?;
-    if paths.iter().any(|p| p.as_str() == Some(pointer)) {
-        return Ok(());
-    }
-    let hash = file
-        .get("content_hash")
-        .and_then(|v| v.as_str())
-        .ok_or("config.get missing content hash")?;
-    let mut paths = paths.clone();
-    paths.push(serde_json::Value::String(pointer.to_owned()));
-    let changes = vec![ConfigChange {
-        field: "extra_instructions".into(),
-        value: Some(serde_json::Value::Array(paths)),
-    }];
-    let command = Command::ConfigSet(ConfigSetArgs {
-        expected_hash: Some(hash.into()),
-        changes,
-    });
-    let response = owner
-        .call_announcing(command, None, &mut |_| {})
-        .await
-        .map_err(|e| e.message)?;
-    if !response.ok {
-        return Err(response
-            .error
-            .map(|e| e.message)
-            .unwrap_or_else(|| "config.set failed".into()));
-    }
-    Ok(())
-}
-
-#[cfg(feature = "next-shellboy")]
-pub(crate) async fn register_with_diagnostics(
-    owner: &impl crate::owner::Owner,
-    config_dir: &Path,
-    data_dir: &Path,
-) {
-    match tokio::time::timeout(
-        std::time::Duration::from_secs(10),
-        register(owner, config_dir, data_dir),
-    )
-    .await
-    {
-        Ok(Ok(())) => {}
-        Ok(Err(error)) => {
-            crate::diagnostics::line(&format!("shellboy-studio: guide registration: {error}"))
-        }
-        Err(_) => crate::diagnostics::line("shellboy-studio: guide registration timed out"),
-    }
 }
 
 #[cfg(test)]

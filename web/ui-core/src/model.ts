@@ -16,7 +16,6 @@ import { SenderTitles } from "./sender-titles";
 import { senderFact } from "../../data/src/sender";
 import { BranchCompare } from "./branch-compare";
 import { pairingHosts, issuePairing } from "../../data/src/pairing";
-import { GuideRegistration } from "./guide-registration";
 import { recentAppFolders } from "./app-templates";
 // Screen logic over the data layer: which Thread is open, what the views show, the send, stop,
 // retry and archive flows. Saved facts stay in the data layer; nothing here is optimistic.
@@ -275,7 +274,7 @@ export class AppModel {
   readonly branches: Branches;
   readonly branchCompare: BranchCompare;
   readonly config: ConfigEditor;
-  readonly guideRegistration: GuideRegistration;
+  readonly guidePreference = signal<{ enabled: boolean; busy: boolean; error?: string } | null>(null);
   readonly setup: ConnectionSetup;
   readonly embedding: EmbeddingSetup;
   readonly apps: AppsModel;
@@ -511,7 +510,6 @@ export class AppModel {
         untracked(() => void this.config.configChanged());
       }
     }));
-    this.guideRegistration = new GuideRegistration(this.ops);
     this.setup = new ConnectionSetup(this.ops);
     this.embedding = new EmbeddingSetup(this.ops, this.setup);
     this.retainedOutputs = new RetainedMap(this.data.retainedBudget, id => this.writeOutput(id), true);

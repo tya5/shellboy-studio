@@ -319,21 +319,16 @@ mod live_text {
         hub.watch(&tab, vec!["t1".into()], false).unwrap();
         let cancel = start_loop(owner.clone(), hub.clone());
         // A baseline mid-attempt carries the retained tail.
-        tx.send(text(
-            "baseline",
-            1,
-            json!([entry("t1", "a1", false, json!([delta(5, "tail")]))]),
-            false,
-        ))
-        .unwrap();
+        let identified = |offset, body| {
+            let mut value = entry("t1", "a1", false, json!([delta(offset, body)]));
+            value["input_operation_id"] = json!("owner-epoch:trigger-send");
+            value
+        };
+        tx.send(text("baseline", 1, json!([identified(5, "tail")]), false))
+            .unwrap();
         let _ = drain_initial_resync(&owner, &hub, &tab).await;
-        tx.send(text(
-            "text",
-            2,
-            json!([entry("t1", "a1", false, json!([delta(9, " more")]))]),
-            false,
-        ))
-        .unwrap();
+        tx.send(text("text", 2, json!([identified(9, " more")]), false))
+            .unwrap();
         until("3 polls", || owner.event_args.lock().unwrap().len() == 3).await;
         let args = owner.event_args.lock().unwrap().clone();
         assert!(
@@ -341,7 +336,20 @@ mod live_text {
             "every poll asks for text"
         );
         assert_eq!(args[0].change_cursor, None, "text starts with a baseline");
-        let frames = texts(hub.take_live(&tab));
+        let out = hub.take_live(&tab);
+        let [
+            Out::Text {
+                input_operation_id, ..
+            },
+        ] = out.as_slice()
+        else {
+            panic!("expected one live text frame: {out:?}");
+        };
+        assert_eq!(
+            input_operation_id.as_deref(),
+            Some("owner-epoch:trigger-send")
+        );
+        let frames = texts(out);
         assert_eq!(frames, vec![("a1".into(), false, "tail more".into())]);
         // A gap: the tab must discard first.
         tx.send(text(
@@ -457,333 +465,4 @@ mod live_text {
         );
         cancel.cancel();
     }
-}
-
-// Guide reconciliation precedes Connected. Exercise that startup dependency
-// separately from hint fixtures, whose ConfigGet must always be answered.
-#[cfg(feature = "next-shellboy")]
-mod guide_startup {
-    use super::*;
-    use shellboy::protocol::Command;
-    use shellboy::protocol::{ApiError, ErrorCode, Origin};
-    use shellboy_studio::owner::Owner;
-    use std::sync::{
-        Arc,
-        atomic::{AtomicUsize, Ordering},
-    };
-    use tokio::sync::Semaphore;
-
-    struct ConfigGate {
-        inner: Arc<MockOwner>,
-        entered: AtomicUsize,
-        release: Semaphore,
-        fail: bool,
-    }
-    impl Owner for ConfigGate {
-        async fn call_with_welcome(
-            &self,
-            command: Command,
-            operation_id: Option<String>,
-            origin: Option<Origin>,
-        ) -> EventReply {
-            self.inner
-                .call_with_welcome(command, operation_id, origin)
-                .await
-        }
-
-        async fn call(
-            &self,
-            command: Command,
-            operation_id: Option<String>,
-            origin: Option<Origin>,
-        ) -> Reply {
-            if matches!(command, Command::ConfigGet(_)) {
-                self.entered.fetch_add(1, Ordering::SeqCst);
-                self.release.acquire().await.unwrap().forget();
-                return if self.fail {
-                    Err(ApiError::new(
-                        ErrorCode::InvalidState,
-                        "synthetic unavailable config",
-                    ))
-                } else {
-                    ok("instance", json!({}))
-                };
-            }
-            self.inner.call(command, operation_id, origin).await
-        }
-    }
-
-    async fn startup(disabled: bool, fail: bool) {
-        let (inner, tx) = mock(|_| None);
-        let state = app_state(inner.clone(), false, "127.0.0.1:0".parse().unwrap());
-        if disabled {
-            shellboy_studio::guide_preference::set_enabled(&state.config.config_dir, false)
-                .unwrap();
-        }
-        let owner = Arc::new(ConfigGate {
-            inner: inner.clone(),
-            entered: AtomicUsize::new(0),
-            release: Semaphore::new(0),
-            fail,
-        });
-        let hub = Hub::new();
-        let (tab, _) = hub.register().unwrap();
-        hub.watch(&tab, vec!["t1".into()], true).unwrap();
-        let cancel = CancellationToken::new();
-        let task = tokio::spawn(events::run_with_guide(
-            owner.clone(),
-            hub.clone(),
-            fast_poll(),
-            cancel.clone(),
-            events::ObserverMode::Personal {
-                config_dir: state.config.config_dir.clone(),
-                data_dir: state.config.data_dir.clone(),
-            },
-        ));
-        tx.send(events("instance", "baseline", 1, &[], false))
-            .unwrap();
-        if !disabled {
-            until("registration entered", || {
-                owner.entered.load(Ordering::SeqCst) == 1
-            })
-            .await;
-            assert_eq!(
-                inner.event_args.lock().unwrap().len(),
-                1,
-                "ConfigGet blocks the next poll, not cursor decoding"
-            );
-            assert!(!matches!(hub.take(&tab).1, OwnerState::Connected { .. }));
-            owner.release.add_permits(1);
-        }
-        let _ = drain_initial_resync(&inner, &hub, &tab).await;
-        tx.send(events("instance", "changed", 2, &["t1"], false))
-            .unwrap();
-        until("changed consumed", || {
-            inner.event_args.lock().unwrap().len() == 3
-        })
-        .await;
-        assert_eq!(owner.entered.load(Ordering::SeqCst), usize::from(!disabled));
-        assert_eq!(
-            inner.event_args.lock().unwrap()[1].change_cursor.as_deref(),
-            Some(event_cursor("instance", 1).as_str())
-        );
-        let (pending, owner_state) = hub.take(&tab);
-        assert!(matches!(owner_state, OwnerState::Connected { .. }));
-        assert!(pending.threads.contains("t1"));
-        cancel.cancel();
-        task.await.unwrap();
-        if disabled {
-            std::fs::remove_dir_all(state.config.config_dir.parent().unwrap()).unwrap();
-        }
-    }
-
-    #[tokio::test]
-    async fn slow_guide_config_delays_connected_until_released_without_losing_cursor() {
-        startup(false, false).await;
-    }
-    #[tokio::test]
-    async fn guide_error_does_not_prevent_connected_or_hints() {
-        startup(false, true).await;
-    }
-    #[tokio::test]
-    async fn guide_disabled_never_reads_owner_config() {
-        startup(true, false).await;
-    }
-}
-
-#[cfg(feature = "next-shellboy")]
-#[tokio::test]
-async fn desktop_reconciles_each_owner_without_blocking_replacement_hints() {
-    use shellboy::{
-        ipc::Welcome,
-        protocol::{ApiError, Command, ErrorCode, Origin},
-    };
-    use shellboy_studio::{desktop_guides, owner::Owner};
-    use std::sync::{Arc, Mutex};
-    use tokio::sync::{Semaphore, watch};
-
-    struct Script {
-        events: Arc<MockOwner>,
-        current: Mutex<String>,
-        read_started: Semaphore,
-        release_read: Semaphore,
-        refused: Mutex<Vec<String>>,
-        entered: Mutex<Vec<String>>,
-        saved: Mutex<Vec<String>>,
-        release: Semaphore,
-    }
-    impl Owner for Script {
-        async fn call_with_welcome(
-            &self,
-            command: Command,
-            id: Option<String>,
-            origin: Option<Origin>,
-        ) -> EventReply {
-            if matches!(command, Command::EventsWait(_)) {
-                let reply = self.events.call_with_welcome(command, id, origin).await?;
-                *self.current.lock().unwrap() = reply.0.instance_id.clone();
-                return Ok(reply);
-            }
-
-            let id = self.current.lock().unwrap().clone();
-            if id == "first" && matches!(command, Command::DocsSourceList(_)) {
-                self.read_started.add_permits(1);
-                self.release_read.acquire().await.unwrap().forget();
-            }
-            let welcome = Welcome {
-                protocol_version: shellboy::protocol::PROTOCOL_VERSION,
-                instance_id: id.clone(),
-                operation_epoch: format!("{id}.0"),
-                capabilities: vec![],
-                owner_version: None,
-            };
-            Ok((
-                welcome,
-                ok(
-                    &id,
-                    match command {
-                        Command::DocsSourceList(_) => json!({"items": [], "content_hash": id}),
-                        Command::ConfigGet(_) => json!({"file": {
-                            "valid": true, "content_hash": id, "values": {"extra_instructions": []}
-                        }}),
-                        _ => panic!("unexpected guide read"),
-                    },
-                )?,
-            ))
-        }
-
-        async fn call(&self, _: Command, _: Option<String>, _: Option<Origin>) -> Reply {
-            panic!("desktop guide writes must be selected")
-        }
-
-        async fn call_selected(
-            &self,
-            selected: &str,
-            command: Command,
-            announce: Option<&mut (dyn FnMut(&str) + Send)>,
-        ) -> Reply {
-            let instance = self.current.lock().unwrap().clone();
-            if selected != instance {
-                self.refused.lock().unwrap().push(selected.to_owned());
-                return Err(ApiError::new(ErrorCode::InvalidState, "owner changed")
-                    .details(json!({"request_may_have_been_applied": false})));
-            }
-            if let Some(announce) = announce {
-                announce(&format!("{instance}.1:test"));
-            }
-            match command {
-                Command::ConfigSet(args) => {
-                    assert_eq!(args.expected_hash.as_deref(), Some(instance.as_str()));
-                    return ok(&instance, json!({}));
-                }
-                Command::DocsSourceAdd(args) => {
-                    assert_eq!(args.name, "studio");
-                    assert_eq!(args.expected_hash, instance);
-                }
-                _ => panic!("unexpected guide write"),
-            }
-            self.entered.lock().unwrap().push(instance.clone());
-            self.release.acquire().await.unwrap().forget();
-            self.saved.lock().unwrap().push(instance.clone());
-            ok(&instance, json!({}))
-        }
-    }
-
-    let (events, send) = mock(|_| None);
-    let owner = Arc::new(Script {
-        events: events.clone(),
-        current: Mutex::new(String::new()),
-        read_started: Semaphore::new(0),
-        release_read: Semaphore::new(0),
-        refused: Mutex::new(vec![]),
-        entered: Mutex::new(vec![]),
-        saved: Mutex::new(vec![]),
-        release: Semaphore::new(0),
-    });
-    let state = app_state(events.clone(), false, "127.0.0.1:0".parse().unwrap());
-    let hub = Hub::new();
-    let (tab, _) = hub.register().unwrap();
-    hub.watch(&tab, vec!["t1".into()], true).unwrap();
-    let cancel = CancellationToken::new();
-    let (publish, owners) = watch::channel(None);
-    let observer = tokio::spawn(events::run_with_guide(
-        owner.clone(),
-        hub.clone(),
-        fast_poll(),
-        cancel.clone(),
-        events::ObserverMode::Desktop {
-            data_dir: state.config.data_dir.clone(),
-            publish,
-        },
-    ));
-    let mut ready = hub.desktop_ready();
-    let worker = tokio::spawn({
-        let (owner, cancel, hub) = (owner.clone(), cancel.clone(), hub.clone());
-        async move {
-            desktop_guides::register(
-                &owner,
-                desktop_guides::Guides {
-                    config: &state.config.config_dir,
-                    data: &state.config.data_dir,
-                    studio: Some(&state.config.data_dir),
-                    recipes: None,
-                },
-                owners,
-                &cancel,
-                &hub,
-                |_| {},
-            )
-            .await;
-        }
-    });
-    send.send(common::events("first", "baseline", 1, &[], false))
-        .unwrap();
-    drain_initial_resync(&events, &hub, &tab).await;
-    tokio::time::timeout(
-        std::time::Duration::from_secs(2),
-        owner.read_started.acquire(),
-    )
-    .await
-    .unwrap()
-    .unwrap()
-    .forget();
-    assert_eq!(
-        ready.try_recv(),
-        Err(tokio::sync::oneshot::error::TryRecvError::Empty)
-    );
-
-    send.send(common::events("replacement", "baseline", 2, &[], false))
-        .unwrap();
-    until("replacement published before stale write starts", || matches!(hub.owner_state(), OwnerState::Connected { info } if info.instance_id.as_deref() == Some("replacement"))).await;
-    assert!(owner.entered.lock().unwrap().is_empty());
-    owner.release_read.add_permits(1);
-    until("replacement write entered", || {
-        *owner.entered.lock().unwrap() == ["replacement"]
-    })
-    .await;
-    assert_eq!(*owner.refused.lock().unwrap(), ["first"]);
-    hub.take(&tab);
-    send.send(common::events("replacement", "changed", 3, &["t1"], false))
-        .unwrap();
-    until("replacement hint delivered before write completes", || {
-        hub.take(&tab).0.threads.contains("t1")
-    })
-    .await;
-    assert!(owner.saved.lock().unwrap().is_empty());
-    assert_eq!(
-        ready.try_recv(),
-        Err(tokio::sync::oneshot::error::TryRecvError::Empty)
-    );
-    owner.release.add_permits(1);
-    until("replacement write completed", || {
-        *owner.saved.lock().unwrap() == ["replacement"]
-    })
-    .await;
-    tokio::time::timeout(std::time::Duration::from_secs(2), ready)
-        .await
-        .unwrap()
-        .unwrap();
-    cancel.cancel();
-    observer.await.unwrap();
-    worker.await.unwrap();
 }
