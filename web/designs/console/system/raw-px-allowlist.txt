@@ -9,6 +9,7 @@ components/KeyValue/style.css grid-template-columns 112px
 components/LoadingRows/style.css height 44px
 components/LoadingRows/style.css margin-left 40px
 components/LoadingRows/style.css height 64px
+components/Notice/style.css flex 240px
 components/SelectRow/style.css box-shadow 2px
 components/StatusMark/style.css stroke-width 1.5px
 components/ThreadItem/style.css min-width 18px
