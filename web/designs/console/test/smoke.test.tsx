@@ -1694,55 +1694,18 @@ describe("Settings controls previously colocated with Threads", () => {
     expect(text(el)).toContain("Applies after the owner restarts");
   });
 
-  it("mounts guide paths in one list with row actions and one labelled add row", async () => {
-    const pointer = "/fixture/studio/agent-pointer.md";
-    const guide = "/fixture/team-guide.md";
-    const file = { valid: true, content_hash: "guides", values: { extra_instructions: [guide, pointer] } };
-    const { model, t, db } = await fixtureModel({ route: "settings", section: "agent", configure(db) {
-      const answer = db.answer;
-      db.answer = call => call.command === "config.get" ? { ok: true, result: { file } } : answer(call);
-    } });
-    const el = draw(model);
-    await act(async () => { model.guideRegistration.update("/fixture", true); await settle(t, db); });
-    const section = el.querySelector('[data-setting-id="guide.files"]')!;
-    const list = section.querySelector("ul.guide-file-list")!;
-    expect([...list.children].map(row => row.querySelector("code")?.textContent)).toEqual([guide, pointer]);
-    const removes = [...list.querySelectorAll<HTMLButtonElement>("li > button.btn-ghost")];
-    expect(removes.map(button => [text(button), button.disabled])).toEqual([["Remove file", false], ["Remove file", true]]);
-    const addRow = section.querySelector(".guide-file-add")!;
-    const input = addRow.querySelector("input")!;
-    const add = addRow.querySelector<HTMLButtonElement>(":scope > button.btn-ghost")!;
-    expect(addRow.querySelector("label[for]")?.getAttribute("for")).toBe(input.id);
-    expect(add.disabled).toBe(true);
-    act(() => { input.value = "/fixture/new.md"; input.dispatchEvent(new Event("input", { bubbles: true })); });
-    expect(add.disabled).toBe(false);
-    expect(section.querySelector(".work-row")).toBeNull();
+  it("offers manual guide setup without reading or writing owner settings", async () => {
+    const { model, t } = await fixtureModel({ route: "settings", section: "agent" });
+    const legacyBrowserPrefs = { lang: "en" as const, guideOptOut: true };
+    const el = draw(model, legacyBrowserPrefs);
+    expect(el.querySelector('[data-setting-id="guide.manual"]')).not.toBeNull();
+    expect(el.querySelector('[data-setting-id="guide.registration"]')).toBeNull();
+    const toggle = () => el.querySelector('[data-setting-id="guide.registration"] button[aria-pressed]');
+    act(() => { model.guidePreference.value = { enabled: true, busy: false }; });
+    expect(toggle()?.getAttribute("aria-pressed")).toBe("true");
+    act(() => { model.guidePreference.value = { enabled: false, busy: false }; });
+    expect(toggle()?.getAttribute("aria-pressed")).toBe("false");
     expect(t.calls("config.set")).toHaveLength(0);
-  });
-
-  it("retains the guide path on refusal and clears it only after success", async () => {
-    const pointer = "/fixture/studio/agent-pointer.md";
-    const file = { valid: true, content_hash: "guides", values: { extra_instructions: [pointer] } };
-    let refuse = true;
-    const { model, t, db } = await fixtureModel({ route: "settings", section: "agent", configure(db) {
-      const answer = db.answer;
-      db.answer = call => call.command === "config.get" ? { ok: true, result: { file } }
-        : call.command === "config.set" ? refuse ? { ok: false, code: "operation_conflict", message: "Guide file changed" }
-          : { ok: true, result: { written: true, changes: [] } } : answer(call);
-    } });
-    const el = draw(model);
-    await act(async () => { model.guideRegistration.update("/fixture", true); await settle(t, db); });
-    const section = el.querySelector('[data-setting-id="guide.files"]')!;
-    const input = section.querySelector("input")!;
-    const add = section.querySelector<HTMLButtonElement>(".guide-file-add > button")!;
-    act(() => { input.value = "/fixture/new.md"; input.dispatchEvent(new Event("input", { bubbles: true })); });
-    await act(async () => { add.click(); await settle(t, db); });
-    expect(input.value).toBe("/fixture/new.md");
-    expect(text(section)).toContain("Guide file changed");
-    refuse = false;
-    await act(async () => { add.click(); await settle(t, db); });
-    expect(input.value).toBe("");
-    expect(text(section.querySelector("ul")!)).toContain("/fixture/new.md");
   });
 
   it("focuses Settings model search and restores the trigger on Escape", async () => {

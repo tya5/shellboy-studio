@@ -114,7 +114,8 @@ Initial default `cargo test --locked` failed two bridge tests with frame waits:
 `new_tabs_start_from_the_current_owner_state_and_hear_about_changes`. Eleven
 other bridge tests passed. This failure is retained, not treated as pair success.
 
-Cause: the full bridge starts `run_with_guide`, unlike direct event-loop tests.
+Historical cause (the registration path described here is retired): the full
+bridge started `run_with_guide`, unlike direct event-loop tests.
 After consuming the baseline, registration reads ConfigGet before announcing
 Connected or polling the next cursor. The hint fixture's handler omitted that
 command; common MockOwner intentionally waits forever for unknown commands.
@@ -154,8 +155,8 @@ no runtime switch or publication is authorized by this record.
 
 ### Public-binary pair follow-up
 
-Library-start fixtures now create their synthetic guide pointer before serving,
-matching the CLI install prerequisite; the serving task removes its owned
+At the time of this validation, library-start fixtures created their synthetic guide pointer before serving,
+matching the then-current CLI install prerequisite; the serving task removed its owned
 UUID directory on shutdown. They never register an unowned user path. With
 that correction, the independent public Core binary suite passes all six
 real_owner tests, including branch settle and live-to-saved text. The prior

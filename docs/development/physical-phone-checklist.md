@@ -122,12 +122,11 @@ Record exact Studio SHA/tree, OS version, package and signing status, and the ac
 - Windows x64: verify initial Off, one per-user shortcut targeting the desktop executable, actual login launch, whether the ZIP shortcut appears in Settings > Apps > Startup, and whether disabling there keeps the shortcut. Studio must not show On based on shortcut presence. Remove the shortcut and verify Off after returning to Studio.
 - Both: verify ordinary attach/start behavior is unchanged and no OS registration targets Core. Verify an authenticated remote browser cannot change the host setting. Linux shows unavailable (no desktop launcher; #129); no XDG registration is performed.
 
-## #227 Desktop Guide Registration After an Epoch Roll (Unverified)
+## Desktop Guide Preference (Unverified)
 
 On a separately authorized disposable desktop owner, record the Studio/Core
-pair, OS, owner instance and operation epochs, and pointer state. Exercise a
-same-instance epoch roll after the desktop worker reads configuration but
-before its selected write starts. If that ordering cannot be observed, mark
-this case unverified. Verify the pointer persists using the new epoch without
-replay, and that readiness is reported once for the current owner. Do not roll
-an epoch on a working owner for this check.
+pair, OS, owner instance, and bridge-confirmed preference. Verify the preference
+applies on the next managed launch only: enabled passes the bundled guide inputs;
+disabled passes none. Verify attaching to an already-running owner does not
+change its registrations or `config.toml`. The old #227 guide registration write
+is retired; do not roll an epoch on a working owner for this check.

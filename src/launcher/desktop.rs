@@ -213,17 +213,6 @@ impl Drop for Launch {
 }
 
 impl Launch {
-    pub fn bundled_recipes(&self) -> PathBuf {
-        let bin = self
-            .owner
-            .bundled
-            .parent()
-            .expect("bundled Core has a parent");
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
-        let bin = bin.parent().expect("Core bin is in Resources");
-        bin.join("recipes")
-    }
-
     /// Only in the process that holds running.lock (`hold_running`).
     pub async fn prepare(
         dir: &Path,
@@ -290,6 +279,7 @@ impl Launch {
         let (setup_warning, warning_rx) = watch::channel(None);
         let owner = ManagedOwner {
             bundled,
+            studio_config: dir.into(),
             config,
             cwd: cwd.into(),
             log: dir.join("owner.log"),
@@ -576,6 +566,7 @@ pub(super) struct OwnerEnvironment {
 
 struct ManagedOwner {
     bundled: PathBuf,
+    studio_config: PathBuf,
     config: PathBuf,
     cwd: PathBuf,
     log: PathBuf,
@@ -592,6 +583,41 @@ struct ManagedOwner {
 }
 
 impl ManagedOwner {
+    fn resources(&self) -> &Path {
+        let resources = self.bundled.parent().expect("bundled Core has a parent");
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        let resources = resources.parent().expect("Core bin is in Resources");
+        resources
+    }
+
+    // Former registrations used <data>/studio/agent-pointer.md and Docs names
+    // studio (<data>/studio/docs) and recipes (<bundle resources>/recipes).
+    // The owner does not expose who added those rows: preserve them, even on an exact match.
+    fn guide_args(&self) -> std::io::Result<Vec<OsString>> {
+        if !crate::guide_preference::enabled(&self.studio_config)? {
+            return Ok(Vec::new());
+        }
+        let resources = self.resources();
+        let studio = self.data.join("studio");
+        let pointer = studio.join("agent-pointer.md");
+        let mut args = Vec::new();
+        if pointer.is_file() {
+            args.extend(["--instructions".into(), pointer.into_os_string()]);
+        }
+        for (name, path) in [
+            ("studio-guide", studio.join("docs")),
+            ("studio-recipes", resources.join("recipes")),
+        ] {
+            if path.is_dir() {
+                let mut source = OsString::from(name);
+                source.push("=");
+                source.push(path);
+                args.extend(["--docs-source".into(), source]);
+            }
+        }
+        Ok(args)
+    }
+
     fn startup_failure(&self) -> Option<super::supervisor::StartupDiagnostic> {
         use std::io::{Read, Seek, SeekFrom};
         let mut file = File::open(&self.log).ok()?;
@@ -688,6 +714,14 @@ impl ManagedOwner {
             .arg(&self.data)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        match self.guide_args() {
+            Ok(args) => {
+                command.args(args);
+            }
+            Err(error) => crate::diagnostics::line(&format!(
+                "shellboy-studio: Cannot read guide preference: {error}"
+            )),
+        }
         let written = log.lock().unwrap_or_else(|p| p.into_inner()).len();
         self.start_log_offset.store(written, Ordering::SeqCst);
         let mut child = spawn(command)?;
@@ -1530,7 +1564,8 @@ mod tests {
         fs::write(&config, "").unwrap();
         let data = custom.join("data");
         let mut owner = ManagedOwner {
-            bundled: dir.0.join("fixture-core"),
+            studio_config: dir.0.clone(),
+            bundled: dir.0.join("bundle/bin/fixture-core"),
             config: config.clone(),
             cwd: dir.0.clone(),
             log: dir.0.join("owner.log"),
@@ -1547,6 +1582,19 @@ mod tests {
             output: None,
             start_log_offset: Arc::default(),
         };
+        let pointer = data.join("studio").join("agent-pointer.md");
+        let guide = data.join("studio").join("docs");
+        let recipes = owner.resources().join("recipes");
+        fs::create_dir_all(&guide).unwrap();
+        fs::create_dir_all(&recipes).unwrap();
+        fs::write(&pointer, "fixture pointer").unwrap();
+        let source_arg = |name: &str, path: &Path| {
+            let mut arg = OsString::from(name);
+            arg.push(path);
+            arg
+        };
+        let guide_arg = source_arg("studio-guide=", &guide);
+        let recipes_arg = source_arg("studio-recipes=", &recipes);
         // Keep the unrelated process alive until the witness explicitly releases it.
         let mut external = child_held_by_stdin();
         owner
@@ -1562,23 +1610,47 @@ mod tests {
         )
         .await;
         assert!(external.try_wait().unwrap().is_none());
-        owner
-            .start_with(&Probe(false), |command| {
-                let args: Vec<_> = command.as_std().get_args().collect();
-                assert_eq!(
-                    args,
-                    [
-                        "--config".as_ref(),
-                        config.as_os_str(),
-                        "serve".as_ref(),
-                        "--data-dir".as_ref(),
-                        data.as_os_str()
-                    ]
-                );
-                Ok(sleeper())
-            })
-            .await
-            .unwrap();
+        for enabled in [false, true] {
+            crate::guide_preference::set_enabled(&owner.studio_config, enabled).unwrap();
+            owner
+                .start_with(&Probe(false), |command| {
+                    let args: Vec<_> = command.as_std().get_args().collect();
+                    let values = |flag: &str| {
+                        args.iter()
+                            .enumerate()
+                            .filter(|(_, arg)| **arg == std::ffi::OsStr::new(flag))
+                            .map(|(index, _)| *args.get(index + 1).expect("guide option value"))
+                            .collect::<Vec<_>>()
+                    };
+                    let instructions = values("--instructions");
+                    let sources = values("--docs-source");
+                    assert_eq!(
+                        instructions
+                            .iter()
+                            .filter(|arg| **arg == pointer.as_os_str())
+                            .count(),
+                        usize::from(enabled),
+                    );
+                    if enabled {
+                        assert!(sources.contains(&guide_arg.as_os_str()));
+                        assert!(sources.contains(&recipes_arg.as_os_str()));
+                    } else {
+                        for source in sources {
+                            let name = source.as_encoded_bytes().split(|&byte| byte == b'=').next();
+                            assert!(
+                                name != Some(b"studio-guide") && name != Some(b"studio-recipes"),
+                                "opted-out spawn passed Studio Docs source {source:?}"
+                            );
+                        }
+                    }
+                    Ok(sleeper())
+                })
+                .await
+                .unwrap();
+            if !enabled {
+                owner.child.take().unwrap().kill().await.unwrap();
+            }
+        }
         let pid = owner.child.as_ref().unwrap().id().unwrap();
         assert!(
             owner
@@ -1608,6 +1680,7 @@ mod tests {
         let config = dir.0.join("config.toml");
         fs::write(&config, "").unwrap();
         let make_owner = || ManagedOwner {
+            studio_config: dir.0.clone(),
             bundled: dir.0.join("bin/shellboy"),
             config: config.clone(),
             cwd: dir.0.clone(),
@@ -1769,6 +1842,7 @@ mod tests {
         let started = platform::process_start(std::process::id()).await.unwrap();
         let server = fixture_studio(path, listener, started, &data);
         let mut owner = ManagedOwner {
+            studio_config: path.clone(),
             bundled: path.join("fixture-core"),
             config,
             cwd: path.clone(),

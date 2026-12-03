@@ -334,16 +334,25 @@ struct GuidePreferenceBody {
     enabled: bool,
 }
 
-fn guide_authorized<O: Owner>(state: &AppState<O>, headers: &HeaderMap) -> bool {
-    authorized(state, headers)
+fn admit_guide_preference<O: Owner>(
+    state: &AppState<O>,
+    headers: &HeaderMap,
+) -> Result<(), StatusCode> {
+    if !authorized(state, headers) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    if state.launcher.is_none() {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    Ok(())
 }
 
 async fn guide_preference_get<O: Owner>(
     State(state): State<AppState<O>>,
     headers: HeaderMap,
 ) -> Response {
-    if !authorized(&state, &headers) {
-        return StatusCode::UNAUTHORIZED.into_response();
+    if let Err(status) = admit_guide_preference(&state, &headers) {
+        return status.into_response();
     }
     match crate::guide_preference::enabled(&state.config.config_dir) {
         Ok(enabled) => axum::Json(serde_json::json!({ "enabled": enabled })).into_response(),
@@ -356,8 +365,8 @@ async fn guide_preference_set<O: Owner>(
     headers: HeaderMap,
     axum::Json(body): axum::Json<GuidePreferenceBody>,
 ) -> Response {
-    if !guide_authorized(&state, &headers) {
-        return StatusCode::UNAUTHORIZED.into_response();
+    if let Err(status) = admit_guide_preference(&state, &headers) {
+        return status.into_response();
     }
     match crate::guide_preference::set_enabled(&state.config.config_dir, body.enabled) {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
@@ -465,19 +474,8 @@ pub async fn serve<O: Owner>(
     poll: crate::events::PollConfig,
     cancel: tokio_util::sync::CancellationToken,
 ) -> std::io::Result<()> {
-    serve_with_desktop_owner(listener, state, poll, cancel, None).await
-}
-
-#[doc(hidden)]
-pub async fn serve_with_desktop_owner<O: Owner>(
-    listener: tokio::net::TcpListener,
-    state: AppState<O>,
-    poll: crate::events::PollConfig,
-    cancel: tokio_util::sync::CancellationToken,
-    desktop: Option<tokio::sync::watch::Sender<Option<crate::desktop_guides::OwnerIdentity>>>,
-) -> std::io::Result<()> {
     let app = router(state.clone()).into_make_service_with_connect_info::<SocketAddr>();
-    run_bridge(state, poll, cancel.clone(), desktop, async move {
+    run_bridge(state, poll, cancel.clone(), async move {
         axum::serve(listener, app)
             .with_graceful_shutdown(cancel.cancelled_owned())
             .await
@@ -498,7 +496,7 @@ pub async fn serve_team_backend<O: Owner>(
         crate::team::STATUS_PATH,
         get(move || async move { crate::team::backend_status(hub.team_readiness()) }),
     );
-    run_bridge(state, poll, cancel.clone(), None, async move {
+    run_bridge(state, poll, cancel.clone(), async move {
         axum::serve(listener, app)
             .with_graceful_shutdown(cancel.cancelled_owned())
             .await
@@ -510,7 +508,6 @@ async fn run_bridge<O: Owner>(
     state: AppState<O>,
     poll: crate::events::PollConfig,
     cancel: CancellationToken,
-    desktop: Option<tokio::sync::watch::Sender<Option<crate::desktop_guides::OwnerIdentity>>>,
     server: impl std::future::Future<Output = std::io::Result<()>>,
 ) -> std::io::Result<()> {
     // `serve` owns stopping: the same token ends the app listeners.
@@ -521,21 +518,12 @@ async fn run_bridge<O: Owner>(
         inner.cancel();
     });
     let apps = state.apps.clone();
-    let poller = tokio::spawn(crate::events::run_with_guide(
+    let poller = tokio::spawn(crate::events::run_with_data_dir(
         state.owner.clone(),
         state.hub.clone(),
         poll,
         cancel.clone(),
-        match desktop {
-            Some(publish) => crate::events::ObserverMode::Desktop {
-                data_dir: state.config.data_dir.clone(),
-                publish,
-            },
-            None => crate::events::ObserverMode::Personal {
-                config_dir: state.config.config_dir.clone(),
-                data_dir: state.config.data_dir.clone(),
-            },
-        },
+        Some(state.config.data_dir.clone()),
     ));
     let result = server.await;
     cancel.cancel();

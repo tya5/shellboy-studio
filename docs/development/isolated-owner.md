@@ -66,9 +66,9 @@ make the paths distinct. Provenance: `core-studio-isolated-morning-handoff-20261
 and `core-studio-morning-smoke-driver.py`.
 
 That combination can advertise the fixture path in Studio's Hello while dialing a
-different owner. `web/app/main.ts:151` automatically registers the advertised
-path after the browser observes a connected owner with config editing; the writer
-is `web/ui-core/src/guide-registration.ts` (`config.set` on `extra_instructions`).
+different owner. At the time, the retired browser guide registration effect used
+`config.set` on that owner. Current Studio passes guide inputs only when it
+starts its own Core and does not register guides on an attached owner.
 
 This identifies the path-generating procedure and the misrouting mechanism. The
 original headless driver did not run the browser guide effect itself; the five

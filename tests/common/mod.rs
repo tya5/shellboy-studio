@@ -275,44 +275,12 @@ pub async fn start<O: Owner>(
     owner: Arc<O>,
     debug: bool,
 ) -> (std::net::SocketAddr, AppState<O>, CancellationToken) {
-    start_with_guide_enabled(owner, debug, None).await
-}
-
-pub async fn start_without_guide_registration<O: Owner>(
-    owner: Arc<O>,
-    debug: bool,
-) -> (std::net::SocketAddr, AppState<O>, CancellationToken) {
-    start_with_guide_enabled(owner, debug, Some(false)).await
-}
-
-async fn start_with_guide_enabled<O: Owner>(
-    owner: Arc<O>,
-    debug: bool,
-    enabled: Option<bool>,
-) -> (std::net::SocketAddr, AppState<O>, CancellationToken) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let state = app_state(owner, debug, addr);
     let cancel = CancellationToken::new();
-    // The real CLI installs this file before serving. Library fixtures must not
-    // register a missing extra-instruction path in a disposable real owner.
-    let fixture_root = state.config.data_dir.parent().unwrap().to_owned();
-    let guide_dir = state.config.data_dir.join("studio");
-    std::fs::create_dir_all(&guide_dir).unwrap();
-    std::fs::write(
-        guide_dir.join("agent-pointer.md"),
-        "Synthetic local test instructions.\n",
-    )
-    .unwrap();
-    if let Some(enabled) = enabled {
-        shellboy_studio::guide_preference::set_enabled(&state.config.config_dir, enabled).unwrap();
-    }
     let serving = serve(listener, state.clone(), fast_poll(), cancel.clone());
-    tokio::spawn(async move {
-        let result = serving.await;
-        let _ = std::fs::remove_dir_all(fixture_root);
-        result
-    });
+    tokio::spawn(serving);
     (addr, state, cancel)
 }
 

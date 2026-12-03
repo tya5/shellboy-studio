@@ -15,11 +15,7 @@ use crate::{
     seam,
 };
 use shellboy::protocol::{ApiError, Command, ErrorCode, EventsWaitStatus};
-use std::{
-    path::{Path, PathBuf},
-    sync::Arc,
-    time::Duration,
-};
+use std::{path::PathBuf, sync::Arc, time::Duration};
 use tokio_util::sync::CancellationToken;
 
 #[cfg(unix)]
@@ -43,42 +39,21 @@ impl Default for PollConfig {
     }
 }
 
-pub enum ObserverMode {
-    NoGuide,
-    Personal {
-        config_dir: PathBuf,
-        data_dir: PathBuf,
-    },
-    Desktop {
-        data_dir: PathBuf,
-        publish: tokio::sync::watch::Sender<Option<crate::desktop_guides::OwnerIdentity>>,
-    },
-}
-
-impl ObserverMode {
-    fn data_dir(&self) -> Option<&Path> {
-        match self {
-            Self::NoGuide => None,
-            Self::Personal { data_dir, .. } | Self::Desktop { data_dir, .. } => Some(data_dir),
-        }
-    }
-}
-
 pub async fn run<O: Owner>(
     owner: Arc<O>,
     hub: Arc<Hub>,
     config: PollConfig,
     cancel: CancellationToken,
 ) {
-    run_with_guide(owner, hub, config, cancel, ObserverMode::NoGuide).await;
+    run_with_data_dir(owner, hub, config, cancel, None).await;
 }
 
-pub async fn run_with_guide<O: Owner>(
+pub(crate) async fn run_with_data_dir<O: Owner>(
     owner: Arc<O>,
     hub: Arc<Hub>,
     config: PollConfig,
     cancel: CancellationToken,
-    mode: ObserverMode,
+    data_dir: Option<PathBuf>,
 ) {
     let mut cursor: Option<String> = None;
     let mut more = false;
@@ -129,16 +104,13 @@ pub async fn run_with_guide<O: Owner>(
                         "shellboy-studio: owner unreachable: {reason}"
                     ));
                 }
-                let stage = if let Some(data_dir) = mode.data_dir() {
+                let stage = if let Some(data_dir) = data_dir.as_deref() {
                     shellboy::app::startup_stage::read(data_dir).await
                 } else {
                     None
                 };
                 hub.owner_unreachable(stage, !announced_unreachable);
                 announced_unreachable = true;
-                if connected_now && let ObserverMode::Desktop { publish, .. } = &mode {
-                    publish.send_replace(None);
-                }
                 connected_now = false;
                 hub.live_clear(); // the owner is gone, and with it the text it held
                 cursor = None;
@@ -158,17 +130,6 @@ pub async fn run_with_guide<O: Owner>(
             .as_deref()
             .is_some_and(|last| last != welcome.instance_id);
         let owner_transition = if !connected_now || restarted {
-            #[cfg(feature = "next-shellboy")]
-            if let ObserverMode::Personal {
-                config_dir,
-                data_dir,
-            } = &mode
-            {
-                tokio::select! {
-                    _ = cancel.cancelled() => return,
-                    () = crate::guide_preference::register_with_diagnostics(owner.as_ref(), config_dir, data_dir) => {},
-                }
-            }
             let event = if restarted {
                 OwnerEvent::Restarted
             } else {
@@ -202,18 +163,6 @@ pub async fn run_with_guide<O: Owner>(
                 shell_placements: result.shell_placement_changes,
             },
         );
-        if let ObserverMode::Desktop { publish, .. } = &mode {
-            let identity = crate::desktop_guides::OwnerIdentity {
-                instance_id: welcome.instance_id,
-            };
-            publish.send_if_modified(|current| {
-                if current.as_ref() == Some(&identity) {
-                    return false;
-                }
-                *current = Some(identity);
-                true
-            });
-        }
     }
 }
 

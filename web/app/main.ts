@@ -51,19 +51,16 @@ async function main(): Promise<void> {
   }
 
   const prefs = signal<Prefs>(loadPrefs(store, DESIGNS));
-  const guidePreferenceReady = signal(false);
   async function readGuidePreference(): Promise<void> {
-    guidePreferenceReady.value = false;
+    model.guidePreference.value = null;
     try {
       const response = await fetch("/guide-preference", { credentials: "same-origin" });
       if (!response.ok) return;
       const value: unknown = await response.json();
       if (typeof value !== "object" || value === null || !("enabled" in value) || typeof value.enabled !== "boolean") return;
-      prefs.value = { ...prefs.value, guideOptOut: !value.enabled };
-      guidePreferenceReady.value = true;
-    } catch { /* Do not register until the bridge preference is available. */ }
+      model.guidePreference.value = { enabled: value.enabled, busy: false };
+    } catch { /* Leave the desktop control unavailable. */ }
   }
-  await readGuidePreference();
   effect(() => {
     document.documentElement.dataset.ds = prefs.value.theme;
     document.documentElement.lang = prefs.value.lang;
@@ -93,6 +90,7 @@ async function main(): Promise<void> {
       if (location.hash !== hash) location.hash = hash;
     },
   });
+  await readGuidePreference();
   effect(() => model.insights.rolling.setComparison(prefs.value.analyticsCompare === true));
   model.applyRoute(parseRoute(location.hash));
   addEventListener("hashchange", () => model.applyRoute(parseRoute(location.hash)));
@@ -103,21 +101,19 @@ async function main(): Promise<void> {
     designs: DESIGNS,
     prefs,
     teamSession: { confirmed: teamOidc, signOut },
+    setGuideEnabled(enabled) {
+      const confirmed = model.guidePreference.peek();
+      if (!confirmed || confirmed.busy) return;
+      const pending = { enabled: confirmed.enabled, busy: true };
+      model.guidePreference.value = pending;
+      void fetch("/guide-preference", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled }) }).then((response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        model.guidePreference.value = { enabled, busy: false };
+      }).catch((error: unknown) => {
+        model.guidePreference.value = { enabled: confirmed.enabled, busy: false, error: error instanceof Error ? error.message : String(error) };
+      });
+    },
     setPrefs(change) {
-      if (change.guideOptOut !== undefined) {
-        const desired = change.guideOptOut;
-        model.guideRegistration.state.value = { ...model.guideRegistration.state.peek(), busy: true, error: undefined };
-        void fetch("/guide-preference", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled: !desired }) }).then((response) => {
-          if (!response.ok) throw new Error(`HTTP ${response.status}`);
-          const next = { ...prefs.value, guideOptOut: desired };
-          prefs.value = next;
-          savePrefs(store, next);
-          model.guideRegistration.state.value = { ...model.guideRegistration.state.peek(), busy: false };
-        }).catch((error: unknown) => {
-          model.guideRegistration.state.value = { ...model.guideRegistration.state.peek(), busy: false, error: error instanceof Error ? error.message : String(error) };
-        });
-        return;
-      }
       const next = { ...prefs.value, ...change };
       prefs.value = next;
       model.lang.value = next.lang;
@@ -149,12 +145,6 @@ async function main(): Promise<void> {
       unmount?.();
       unmount = module.mount(root, context);
     });
-  });
-  effect(() => {
-    const owner = data.owner.value;
-    const dir = data.dataDir.value;
-    const optedOut = prefs.value.guideOptOut === true;
-    if (guidePreferenceReady.value && owner.state === "connected" && data.capabilities.value.includes("config.edit")) model.guideRegistration.update(dir, !optedOut);
   });
   model.start();
 }
