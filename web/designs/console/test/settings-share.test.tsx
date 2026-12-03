@@ -27,7 +27,7 @@ it.each([false, true])("imports an exported profile and opens a conversation (ex
         case "config.set": {
           const changes = (call.args as { changes: { field: string }[] }).changes;
           const change_index = changes.findIndex(({ field }) => field === "data_dir");
-          if (change_index >= 0) return { ok: false, error: { code: "invalid_argument", message: "Core refused data_dir", details: { change_index, written: false } } };
+          if (change_index >= 0) return { ok: false, code: "invalid_argument", message: "Core refused data_dir", details: { change_index, written: false } };
           hash = "imported";
           values = profile;
           sources = { proxy: existing ? "stored" : "none" };
