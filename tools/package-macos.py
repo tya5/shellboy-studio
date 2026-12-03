@@ -10,6 +10,7 @@ import tempfile
 import tomllib
 
 import desktop_services
+import notice_payload
 
 TARGET = "aarch64-apple-darwin"
 BRAND_ICON = Path(__file__).resolve().parents[1] / "web/app/public/brand/studio-teal-512.png"
@@ -73,6 +74,7 @@ def main():
     for name in ("studio-bin", "core-bin", "services", "out"):
         parser.add_argument(f"--{name}", type=Path, required=True)
     parser.add_argument("--release", action="store_true")
+    parser.add_argument("--notices", type=Path, required=True)
     args = parser.parse_args()
     manifest = tomllib.loads(Path("Cargo.toml").read_text())
     version = manifest["package"]["version"]
@@ -85,11 +87,13 @@ def main():
     with tempfile.TemporaryDirectory(prefix="studio-macos-app-") as tmp:
         root = Path(tmp)
         app = stage(root, args.studio_bin, args.core_bin, version, studio, core, args.release, args.services)
+        notice_payload.copy(args.notices, app / "Contents/Resources")
         subprocess.run(["ditto", "-c", "-k", "--keepParent", str(app), str(archive)], check=True)
         unpack = root / "unpack"
         subprocess.run(["ditto", "-x", "-k", str(archive), str(unpack)], check=True)
         assert [p.name for p in unpack.iterdir()] == [app.name]
         contents = unpack / app.name / "Contents"
+        notice_payload.verify(args.notices, lambda name: (contents / "Resources" / name).read_bytes())
         assert (contents / "Info.plist").read_bytes() == (app / "Contents/Info.plist").read_bytes()
         assert plistlib.loads((contents / "Info.plist").read_bytes())["CFBundleIconFile"] == "AppIcon.icns"
         assert (contents / "Resources/AppIcon.icns").read_bytes()[:4] == b"icns"

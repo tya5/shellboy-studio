@@ -6,6 +6,8 @@ import shutil
 import tarfile
 import zipfile
 
+import notice_payload
+
 
 def main():
     name = f"shellboy-studio-{os.environ['RELEASE_TAG']}-{os.environ['RELEASE_TARGET']}"
@@ -15,6 +17,7 @@ def main():
     shutil.copy2(Path('target') / os.environ['RELEASE_TARGET'] / 'release' / executable, stage / executable)
     for file in ('LICENSE', 'README.md', 'AGENTS.md'):
         shutil.copy2(file, stage / file)
+    notice_payload.copy(os.environ['NOTICE_DIR'], stage)
     shutil.copytree('docs', stage / 'docs')
     output = Path('dist')
     output.mkdir()

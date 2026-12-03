@@ -4,6 +4,7 @@ set -euo pipefail
 studio_bin=$1
 core_bin=$2
 release_tag=$3
+notices=$4
 target=x86_64-unknown-linux-gnu
 tool="$RUNNER_TEMP/appimagetool"
 services="$RUNNER_TEMP/studio-services"
@@ -18,5 +19,5 @@ sudo apt-get install -y libfuse2
 
 # Keep output relative in both callers: the packager must resolve it before extraction.
 python3 tools/package-linux.py --studio-bin "$studio_bin" --core-bin "$core_bin" \
-  --services "$services" --appimagetool "$tool" --out dist --release-tag "$release_tag"
+  --services "$services" --appimagetool "$tool" --out dist --release-tag "$release_tag" --notices "$notices"
 python3 tools/test-linux-desktop.py "dist/shellboy-studio-desktop-$release_tag-x86_64.AppImage"

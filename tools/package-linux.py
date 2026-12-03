@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 
 import desktop_services
+import notice_payload
 
 TARGET = "x86_64-unknown-linux-gnu"
 BRAND_ICON = Path(__file__).resolve().parents[1] / "web/app/public/brand/studio-teal-512.png"
@@ -72,6 +73,7 @@ def main():
     for path in ("studio-bin", "core-bin", "services", "appimagetool", "out"):
         parser.add_argument(f"--{path}", type=Path, required=True)
     parser.add_argument("--release-tag", required=True)
+    parser.add_argument("--notices", type=Path, required=True)
     args = parser.parse_args()
     artifact = artifact_name(args.release_tag)
     output = (args.out / artifact).resolve()
@@ -80,6 +82,7 @@ def main():
         raise FileExistsError(output)
     with tempfile.TemporaryDirectory(prefix="studio-linux-appimage-") as tmp:
         appdir, entries = app_dir(Path(tmp), args.studio_bin, args.core_bin, args.services)
+        notice_payload.copy(args.notices, appdir)
         env = dict(os.environ, ARCH="x86_64", APPIMAGE_EXTRACT_AND_RUN="1", SOURCE_DATE_EPOCH="0")
         subprocess.run([str(args.appimagetool.resolve()), "--no-appstream", str(appdir), str(output)], check=True, env=env)
         if not output.is_file() or not os.access(output, os.X_OK) or output.stat().st_size == 0:
@@ -94,6 +97,7 @@ def main():
         if extracted.returncode != 0:
             raise ValueError(f"AppImage extraction failed: {extracted.stderr}")
         packaged = unpack / "squashfs-root"
+        notice_payload.verify(args.notices, lambda name: (packaged / name).read_bytes())
         if not (packaged / "AppRun").is_file() or not (packaged / "shellboy-studio.desktop").is_file():
             raise ValueError("AppImage is missing its launcher or desktop entry")
         if not (packaged / "usr/bin/shellboy-studio-desktop").is_file() or not (packaged / "usr/bin/shellboy").is_file():
