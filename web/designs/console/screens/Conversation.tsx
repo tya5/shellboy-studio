@@ -1,3 +1,4 @@
+import { ConversationComposer } from "./ConversationComposer";
 import { readWorkSummaryEdges, workSummaryCounts, workSummaryEdges, type WorkSummaryCounts } from "../../../ui-core/src/work-summary-counts";
 import { HistoryBodies } from "../../../ui-core/src/history-bodies";
 import { ClockElapsed, ClockTime, useClockText } from "./clock-display";
@@ -37,7 +38,6 @@ import { WindowedScroll } from "./WindowedScroll";
 import { BranchMark } from "../system/components/BranchMark";
 import { Button, IconButton } from "../system/components/Button";
 import { CopyButton } from "../system/components/CopyButton";
-import { Composer } from "../system/components/Composer";
 import { ContextRing } from "../system/components/ContextRing";
 import { DataTable } from "../system/components/DataTable";
 import { Section, SectionRow } from "../system/components/Section";
@@ -1251,11 +1251,6 @@ export function Conversation({ model, panelCollapsed = false, rightPanelWidth, o
     model.setPanelTab(tab);
     openPhonePanelIfHidden();
   };
-  const send = model.sendState.value;
-  const pendingOwn = model.pendingOwnMessage.value;
-  const hasSendReceipt = !!pendingOwn?.receiptId;
-  const sendBlocked = model.ownSendBlocked();
-  const conn = model.connection.value;
   const diagnostic = win?.diagnostic.value;
 
   return (
@@ -1269,30 +1264,13 @@ export function Conversation({ model, panelCollapsed = false, rightPanelWidth, o
             <Button variant="primary" onClick={() => void model.createThread()}>{t("action.new")}</Button>
           </EmptyState>}
         <ConversationStatus key="permanent-conversation-status" model={model} />
-        {send.kind === "unconfirmed" ? (
-          <Notice tone="wait" actions={<><Button variant="warn" disabled={hasSendReceipt ? false : !model.canResend(pendingOwn)} onClick={() => void (hasSendReceipt ? model.checkSendReceipt(pendingOwn) : model.resend(pendingOwn))}>{hasSendReceipt ? t("composer.checkReceipt") : t("composer.retry")}</Button><Button variant="outline" onClick={() => model.discardUnconfirmed()}>{t("composer.discard")}</Button></>}>
-            {t("composer.unconfirmed")}{!hasSendReceipt && !model.canResend()?<div>{t("composer.retryUnavailable")}</div>:null}
-          </Notice>
-        ) : null}
-        {handle ? <div class="dock">
-          {send.kind === "failed" ? <Notice tone="bad" actions={send.configuration ? <ConnectionRecovery model={model} /> : undefined}><OwnerDiagnostic t={t} {...send.diagnostic} message={t("composer.failed", { message: send.message })} /></Notice> : null}
-          <RecoveryNotice key={handle.threadId} model={model} />
-          <Composer
-            label={t("composer.label")}
-            placeholder={t("composer.placeholder")}
-            feedback={pendingOwn ? t(`composer.pending.${pendingOwn.phase}`) : undefined}
-            draftStatus={text=>{const admission=model.localSendAdmission(text);return {blocked:admission!=="ready",feedback:admission==="slotsfull"?t("composer.pending.slotsfull"):admission==="bytesfull"?t("composer.pending.bytesfull"):undefined};}}
-            start={details ? <ModelPicker model={model} details={details} onThreadSettings={() => openThreadPanel("settings")} /> : undefined}
-            context={context ? <ContextRing fill={context.fill} state={context.state} label={t("context.title")} stateLabel={t(`context.state.${context.state}`)} onOpen={() => openThreadPanel("info")} /> : undefined}
-            shortcutHint={t("composer.hint")}
-            sendLabel={t("composer.send")}
-            canSend={conn === "connected" && !sendBlocked}
-            busy={send.kind === "sending"}
-            draftScope={handle.threadId}
-            onSend={(text,onReserved) => model.send(text,onReserved)}
-            stop={model.canStop.value && details?.turn_id ? { label: t("composer.stop"), run: () => void model.stopModel(details.turn_id!) } : undefined}
-          />
-        </div> : null}
+        {handle ? <ConversationComposer model={model}
+          configurationRecovery={<ConnectionRecovery model={model} />}
+          recovery={<RecoveryNotice key={handle.threadId} model={model} />}
+          start={details ? <ModelPicker model={model} details={details} onThreadSettings={() => openThreadPanel("settings")} /> : undefined}
+          context={context ? <ContextRing fill={context.fill} state={context.state} label={t("context.title")} stateLabel={t(`context.state.${context.state}`)} onOpen={() => openThreadPanel("info")} /> : undefined}
+          stop={model.canStop.value && details?.turn_id ? { label: t("composer.stop"), run: () => void model.stopModel(details.turn_id!) } : undefined}
+        /> : null}
         {handle ? <div class="phone-panel-footer"><ShellFooter side="right"><ShellToggle panel expanded={!!phonePanel} label={t(phonePanel ? "panel.collapse" : "panel.expand")} onClick={() => onTogglePhonePanel?.()} /></ShellFooter></div> : null}
       </div>
       {handle && !phonePanel && onPanelWidth ? <LayoutSeparator side="right" label={t("panel.resize")} controls="conversation-right-panel"

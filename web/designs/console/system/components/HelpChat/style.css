@@ -1,11 +1,8 @@
 .help-chat-area{align-self:start;inline-size:100%;min-block-size:0;max-inline-size:80ch;overflow:auto;padding:var(--space-12) var(--space-24);display:grid;gap:var(--space-12)}
 @container app (max-width:899px){.help-chat-area{padding-inline:var(--space-12)}}
-.help-chat{min-inline-size:0;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel)}
+.help-chat{min-inline-size:0;}
 .help-chat > summary{cursor:pointer;padding:var(--space-8) var(--space-16);font:var(--type-label)}
-.help-chat-body{display:grid;min-inline-size:0;gap:var(--space-12);padding:var(--space-12) var(--space-16) var(--space-16);border-block-start:1px solid var(--line)}
+.help-chat-body{display:grid;min-inline-size:0;gap:var(--space-12);padding:var(--space-12) var(--space-16) var(--space-16);}
 .help-chat-body p{margin:0;overflow-wrap:anywhere}
 .help-chat-message{padding:var(--space-12);background:var(--inset);border-radius:var(--radius-s)}
 .help-chat-message p{margin-block-start:var(--space-4);white-space:pre-wrap}
-.help-chat-input{display:grid;min-inline-size:0;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:var(--space-8)}
-.help-chat-input textarea{min-inline-size:0;min-block-size:var(--size-control);padding:var(--space-8);font:var(--type-body);color:var(--fg);background:var(--inset);border:1px solid var(--line);border-radius:var(--radius-s);resize:vertical}
-@container app (max-width:899px){.help-chat-input textarea,.help-chat-input button{min-block-size:var(--size-touch)}}

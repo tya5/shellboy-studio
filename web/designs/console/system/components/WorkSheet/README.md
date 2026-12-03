@@ -47,5 +47,5 @@ while it can be confirmed. Use `focus: { transition }` to refocus Close on a cha
 without reopening the modal or depending on its label.
 
 In Settings > Core, use the existing alert-dialog confirmation before deleting
-one identified rescue export or folder (#273). Show file operation results in
+one aggregate group of rescue exports or leftover folders (#273). Show file operation results in
 the Settings section, not as confirmation that a rescue process stopped.

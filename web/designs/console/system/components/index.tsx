@@ -1,1 +1,1 @@
-export { HelpChat, HelpChatArea, HelpChatInput, HelpChatMessage } from "./HelpChat";
+export { HelpChat, HelpChatArea, HelpChatMessage } from "./HelpChat";
