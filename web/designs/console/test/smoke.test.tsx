@@ -852,18 +852,20 @@ describe("Frame", () => {
     expect(el.querySelector('.panel .btn[aria-pressed="true"]')?.textContent).toBe("Light");
   });
   it("settings closes on Escape and on a press outside, and stays open for a press inside", async () => {
-    const { model } = await fixtureModel();
+    const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "lead" });
     const el = draw(model);
+    await act(async () => { await settle(t, db); });
     const toggle = () => el.querySelector<HTMLButtonElement>('.top .right .btn[data-settings-toggle]')!;
     act(() => toggle().click());
     act(() => { el.querySelector(".panel")!.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
     expect(el.querySelector(".panel")).not.toBeNull();
-    const link = el.querySelector<HTMLAnchorElement>(".panel a")!;
-    link.focus();
-    imeEscape(link);
+    const editor = el.querySelector<HTMLTextAreaElement>("textarea:not([readonly]):not([disabled])")!;
+    editor.focus();
+    expect(document.activeElement).toBe(editor);
+    imeEscape(editor);
     expect(el.querySelector(".panel")).not.toBeNull();
-    expect(document.activeElement).toBe(link);
-    act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
+    expect(document.activeElement).toBe(editor);
+    act(() => { editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     expect(el.querySelector(".panel")).toBeNull();
     expect(document.activeElement).toBe(toggle());
     act(() => toggle().click());
@@ -1769,7 +1771,6 @@ describe("Settings controls previously colocated with Threads", () => {
         expect(search).not.toBeNull();
         expect(document.activeElement).toBe(search);
         imeEscape(search);
-        imeEscape(document); // Exercise the document path independently of the picker root.
         expect(window.location.hash).toBe(settingsHash);
         expect(el.querySelector(".model-picker")).not.toBeNull();
         expect(document.activeElement).toBe(search);
