@@ -739,24 +739,21 @@ impl ManagedOwner {
         let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
         self.output = (stdout.is_some() || stderr.is_some()).then(|| {
             tokio::spawn(async move {
-                use super::supervisor::{ServeIdentity, serve_identity_line};
+                use super::supervisor::{ServeEvent, serve_event_line};
                 let mut starting_tx = Some(starting_tx);
-                copy_output(&log, stdout, stderr, |line| {
-                    match serve_identity_line(line) {
-                        Some(ServeIdentity::Starting(instance_id)) => {
-                            if let Some(tx) = starting_tx.take() {
-                                let _ = tx.send(instance_id);
-                            }
-                        }
-                        Some(ServeIdentity::Ready(instance_id)) => {
-                            ready_tx.send_replace(Some(instance_id));
-                        }
-                        None => {
-                            if let Some(instance_id) = clean_stop_instance(line) {
-                                stopped_tx.send_replace(Some(instance_id));
-                            }
+                copy_output(&log, stdout, stderr, |line| match serve_event_line(line) {
+                    ServeEvent::Starting(instance_id) => {
+                        if let Some(tx) = starting_tx.take() {
+                            let _ = tx.send(instance_id);
                         }
                     }
+                    ServeEvent::Ready(instance_id) => {
+                        ready_tx.send_replace(Some(instance_id));
+                    }
+                    ServeEvent::CleanStopped(instance_id) => {
+                        stopped_tx.send_replace(Some(instance_id));
+                    }
+                    ServeEvent::Other => {}
                 })
                 .await;
             })
@@ -863,20 +860,6 @@ fn ensure_config_file(path: &Path) -> std::io::Result<()> {
 
 pub(super) fn io(error: impl std::fmt::Display) -> String {
     error.to_string()
-}
-
-fn clean_stop_instance(line: &[u8]) -> Option<String> {
-    let report: serde_json::Value = serde_json::from_slice(line).ok()?;
-    (report["protocol_version"].as_u64() == Some(u64::from(shellboy::protocol::PROTOCOL_VERSION))
-        && report["event"] == "stopped"
-        && report["state"] == "stopped"
-        && report["ok"] == true)
-        .then(|| {
-            report["instance_id"]
-                .as_str()
-                .filter(|id| !id.is_empty())
-                .map(str::to_owned)
-        })?
 }
 
 async fn wait_for_ready(
@@ -1515,15 +1498,15 @@ mod tests {
             "protocol_version": shellboy::protocol::PROTOCOL_VERSION,
             "event": "stopped", "state": "stopped", "ok": true, "instance_id": "owner-a"
         });
-        let read = |report: &serde_json::Value| {
-            super::clean_stop_instance(&serde_json::to_vec(report).unwrap())
-        };
-        assert_eq!(read(&report).as_deref(), Some("owner-a"));
+        use crate::launcher::supervisor::{ServeEvent, serve_event_line};
+        let read =
+            |report: &serde_json::Value| serve_event_line(&serde_json::to_vec(report).unwrap());
+        assert_eq!(read(&report), ServeEvent::CleanStopped("owner-a".into()));
         report["ok"] = false.into();
-        assert_eq!(read(&report), None);
+        assert_eq!(read(&report), ServeEvent::Other);
         report["ok"] = true.into();
         report["instance_id"] = "".into();
-        assert_eq!(read(&report), None);
+        assert_eq!(read(&report), ServeEvent::Other);
     }
 
     #[tokio::test]

@@ -28,8 +28,45 @@ export function StartupProgress({ stage, record, t, onQuit, quitNotSent }: { sta
   </main>;
 }
 
-function StartupPlan({ record, t }: { record: StartupProgressRecord; t: Translate }) {
+function operationFacts(record: StartupProgressRecord, t: Translate) {
   const { current, detail: detailLabel } = projectStartup(record.stage);
+  const check = record.interruption === "restart_read_only_check";
+  const migration = record.migration;
+  const capture = record.settlement?.unit === "staged_capture_threads" && record.settlement.total
+    ? { done: record.settlement.done, total: record.settlement.total } : null;
+  const workLabel = record.work?.unit === "cache_misses" ? t("startup.plan.activity", { count: record.work.done })
+    : record.work?.unit === "sqlite_progress_callbacks" ? t("startup.plan.callbacks", { count: record.work.done }) : null;
+  const fraction = record.estimated_fraction_done;
+  const remaining = record.estimated_remaining_ms;
+  const lastCheck = check && record.estimate_source === "last_check";
+  const fractionLabel = lastCheck && fraction != null
+    ? t("startup.plan.fraction", { percent: Math.floor(fraction * 100 + 1e-9) }) : null;
+  const etaSeconds = remaining != null && remaining > 0 && (lastCheck || capture)
+    ? Math.ceil(remaining / 1000) : null;
+  const eta = etaSeconds == null ? null : {
+    seconds: etaSeconds,
+    label: t(lastCheck ? "startup.plan.checkEta" : "startup.plan.captureEta", { seconds: etaSeconds }),
+  };
+  const previous = migration ? record.previous_migration_ms : record.previous_stage_ms;
+  const label = detailLabel === "updating" && migration ? t("startup.plan.update", { ...migration, done: migration.current - 1 })
+    : detailLabel === "settling" && capture ? t("startup.plan.captures", capture) : t(`startup.plan.${detailLabel}`);
+  return {
+    current, check, label, fractionLabel, eta,
+    counter: migration ? migration.current - 1 : capture?.done,
+    work: workLabel && record.work ? { value: record.work.done, label: workLabel } : null,
+    hasActivity: Boolean(record.work || record.settlement),
+    progressMeter: fraction == null ? null : {
+      value: fraction,
+      label: t(migration ? "startup.plan.migrationMeter" : capture ? "startup.plan.captureMeter" : "startup.plan.checkMeter"),
+    },
+    prior: previous == null || eta ? null
+      : t(migration ? "startup.plan.priorMigration" : "startup.plan.prior", { seconds: seconds(previous) }),
+    noEstimate: check && !fractionLabel && !eta,
+  };
+}
+
+function StartupPlan({ record, t }: { record: StartupProgressRecord; t: Translate }) {
+  const { current, check, label, counter, hasActivity, work, prior, progressMeter, fractionLabel, eta, noEstimate } = operationFacts(record, t);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     setNow(Date.now());
@@ -38,34 +75,18 @@ function StartupPlan({ record, t }: { record: StartupProgressRecord; t: Translat
   }, [record.instance_id]);
   const ages = now >= record.last_progress_at_ms
     ? { elapsed: seconds(now - record.stage_started_at_ms), last: seconds(now - record.last_progress_at_ms) } : null;
-  const check = record.interruption === "restart_read_only_check";
-  const migration = record.migration;
-  const capture = record.settlement?.unit === "staged_capture_threads" && record.settlement.total
-    ? { done: record.settlement.done, total: record.settlement.total } : null;
-  const work = record.work?.unit === "cache_misses" ? t("startup.plan.activity", { count: record.work.done })
-    : record.work?.unit === "sqlite_progress_callbacks" ? t("startup.plan.callbacks", { count: record.work.done }) : null;
-  const fraction = record.estimated_fraction_done;
-  const remaining = record.estimated_remaining_ms;
-  const lastCheck = check && record.estimate_source === "last_check";
-  const fractionLabel = lastCheck && fraction != null
-    ? t("startup.plan.fraction", { percent: Math.floor(fraction * 100 + 1e-9) }) : null;
-  const eta = remaining != null && remaining > 0 && (lastCheck || capture)
-    ? t(lastCheck ? "startup.plan.checkEta" : "startup.plan.captureEta", { seconds: Math.ceil(remaining / 1000) }) : null;
-  const previous = migration ? record.previous_migration_ms : record.previous_stage_ms;
-  const label = detailLabel === "updating" && migration ? t("startup.plan.update", { ...migration, done: migration.current - 1 })
-    : detailLabel === "settling" && capture ? t("startup.plan.captures", capture) : t(`startup.plan.${detailLabel}`);
   const costKey = Object.hasOwn(interruptionCopy, record.interruption) ? interruptionCopy[record.interruption] : undefined;
   const cost = costKey ? t(costKey) : null;
-  const meterKey = migration ? "migrationMeter" : capture ? "captureMeter" : "checkMeter";
   const details = JSON.stringify(record, null, 2);
+  const status = <StatusMark status="running" label={label} />;
   const detail = <div class="startup-step-detail">
-    <div role="status">{migration || capture ? <data value={migration ? migration.current - 1 : capture!.done}><StatusMark status="running" label={label} /></data> : <StatusMark status="running" label={label} />}</div>
-    {ages && (record.work || record.settlement) && <p><time dateTime={`PT${ages.last}S`}>{t("startup.plan.fresh", { seconds: ages.last })}</time></p>}
-    {work && <p><data value={record.work!.done}>{work}</data></p>}
-    {fraction != null && <progress aria-label={t(`startup.plan.${meterKey}`)} value={fraction} max={1} />}
-    {ages && <p>{t("startup.plan.elapsed", { seconds: ages.elapsed })}{previous != null && !eta ? ` · ${t(migration ? "startup.plan.priorMigration" : "startup.plan.prior", { seconds: seconds(previous) })}` : null}</p>}
-    {(fractionLabel || eta) && <p>{fractionLabel}{fractionLabel && eta ? " · " : null}{eta && <time dateTime={`PT${Math.ceil(remaining! / 1000)}S`}>{eta}</time>}</p>}
-    {check && !fractionLabel && !eta && <p>{t("startup.plan.noEstimate")}</p>}
+    <div role="status">{counter == null ? status : <data value={counter}>{status}</data>}</div>
+    {ages && hasActivity && <p><time dateTime={`PT${ages.last}S`}>{t("startup.plan.fresh", { seconds: ages.last })}</time></p>}
+    {work && <p><data value={work.value}>{work.label}</data></p>}
+    {progressMeter && <progress aria-label={progressMeter.label} value={progressMeter.value} max={1} />}
+    {ages && <p>{t("startup.plan.elapsed", { seconds: ages.elapsed })}{prior && ` · ${prior}`}</p>}
+    {(fractionLabel || eta) && <p>{fractionLabel}{fractionLabel && eta ? " · " : null}{eta && <time dateTime={`PT${eta.seconds}S`}>{eta.label}</time>}</p>}
+    {noEstimate && <p>{t("startup.plan.noEstimate")}</p>}
   </div>;
   return <>
     <section aria-labelledby="startup-plan-steps">
