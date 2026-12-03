@@ -1631,8 +1631,18 @@ mod tests {
                             .count(),
                         usize::from(enabled),
                     );
-                    assert_eq!(sources.contains(&guide_arg.as_os_str()), enabled);
-                    assert_eq!(sources.contains(&recipes_arg.as_os_str()), enabled);
+                    if enabled {
+                        assert!(sources.contains(&guide_arg.as_os_str()));
+                        assert!(sources.contains(&recipes_arg.as_os_str()));
+                    } else {
+                        for source in sources {
+                            let name = source.as_encoded_bytes().split(|&byte| byte == b'=').next();
+                            assert!(
+                                name != Some(b"studio-guide") && name != Some(b"studio-recipes"),
+                                "opted-out spawn passed Studio Docs source {source:?}"
+                            );
+                        }
+                    }
                     Ok(sleeper())
                 })
                 .await
