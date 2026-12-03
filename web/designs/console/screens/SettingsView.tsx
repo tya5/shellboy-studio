@@ -15,6 +15,7 @@ import { Section } from "../system/components/Section";
 import { SubView } from "../system/components/SubView";
 import { type IconRole } from "../system/components/Icon";
 import { AppearanceChoices, appearanceSearchRows } from "./Appearance";
+import { StudioUpdates } from "./StudioUpdates";
 import { LoginStartup } from "./LoginStartup";
 import { SettingsShare } from "./SettingsShare";
 import { connectionCards, ConnectionRemovalDialog, ConnectionModelRow, ConfigControl, ConfigPanel, SettingFeedback, configRowValue } from "./SettingsConfig";
@@ -127,6 +128,7 @@ export function SettingsView({ context }: { context: DesignContext }) {
         search("studio.startup", "studio.startup.open", ["studio.startup.hint"]);
         return <>
           <LoginStartup t={t} />
+          <StudioUpdates context={context} t={t} />
           <Section settingId={search("studio.pair", "pair.title", ["pair.help"]).settingId} title={t("pair.title")} sub={t("pair.help")}>
             {model.pairing.value.error ? <Notice tone="bad">{t("pair.error")}</Notice> : null}
             {!model.pairing.value.hosts.length ? <p>{t("pair.noHosts")}</p> : model.pairing.value.hosts.map(host => {

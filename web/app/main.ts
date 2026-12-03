@@ -96,7 +96,33 @@ async function main(): Promise<void> {
   addEventListener("hashchange", () => model.applyRoute(parseRoute(location.hash)));
   setInterval(() => model.tick(), TICK_MS);
 
+  const updateState = signal<{ enabled: boolean; version: string | null }>();
+  const updateBusy = signal(false);
+  const updateFailed = signal(false);
+  async function readUpdates() {
+    try {
+      const response = await fetch("/release-notice");
+      if (!response.ok) return;
+      const { enabled, version } = await response.json();
+      if (typeof enabled === "boolean" && (version === null || (typeof version === "string" && /^v\d+\.\d+\.\d+$/.test(version)))) {
+        updateState.value = { enabled, version };
+      }
+    } catch { /* The optional notice never blocks Studio. */ }
+  }
+  void readUpdates();
   const context: DesignContext = {
+    updates: { state: updateState, busy: updateBusy, failed: updateFailed, async setEnabled(enabled) {
+      const current = updateState.peek();
+      if (!current || updateBusy.peek()) return;
+      updateBusy.value = true;
+      updateFailed.value = false;
+      try {
+        const response = await fetch("/release-notice", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled }) });
+        if (!response.ok) throw new Error("update preference not saved");
+        updateState.value = { ...current, enabled };
+      } catch { updateFailed.value = true; }
+      finally { updateBusy.value = false; }
+    } },
     model,
     designs: DESIGNS,
     prefs,
@@ -123,6 +149,7 @@ async function main(): Promise<void> {
       const ok = await exchangeToken(token.trim());
       if (ok) {
         await readGuidePreference();
+        void readUpdates();
         data.stop();
         data.start();
       }

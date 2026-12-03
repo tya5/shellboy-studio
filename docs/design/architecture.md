@@ -481,6 +481,12 @@ Each adds its operations to the allowlist and its own tests.
 - One binary `shellboy-studio` per OS/CPU, frontend embedded. Release assets and
   installer follow Shellboy's pattern (archives with SHA-256, `install.sh` /
   `install.ps1`, no sudo, `~/.local/bin`) so users install both the same way.
+- The desktop bridge owns one optional HTTPS release-list request per launch,
+  with a five-second timeout and a 1 MiB body limit. It does not retry, follow
+  redirects, or request another page. Bridge shutdown cancels the check. Studio
+  settings persist the startup opt-out; the browser reads the in-memory result
+  over the authenticated bridge and remembers a dismissed version in its
+  existing viewer preferences. The check never downloads release assets.
 - Until the first binary release: `cargo install --locked --git
   https://github.com/tya5/shellboy-studio --tag <tag>` (documents the Node
   requirement; `build.rs` builds the frontend).

@@ -601,6 +601,7 @@ async fn windows_desktop_starts_the_bundled_owner_with_empty_or_existing_config(
         let settings = home.join("appdata/shellboy-studio");
         // The exact pinned binary predates serve launch inputs. Argv is covered by the synthetic managed child.
         shellboy_studio::guide_preference::set_enabled(&settings, false).unwrap();
+        shellboy_studio::release_notice::set_enabled(&settings, false).unwrap();
         let mut desktop = Desktop(
             isolated_command(&desktop_bin, &home)
                 .args(["bundle-server", "--data-dir"])
@@ -726,6 +727,7 @@ async fn managed_desktop_restart_preserves_independently_added_exact_guide_rows(
     let settings = home.join("Library/Application Support/shellboy-studio");
     // Keep this runtime witness on the exact pin, which predates launch inputs.
     shellboy_studio::guide_preference::set_enabled(&settings, false).unwrap();
+    shellboy_studio::release_notice::set_enabled(&settings, false).unwrap();
     let start = || async {
         let mut command = isolated_command(&desktop_bin, &home);
         command.process_group(0);

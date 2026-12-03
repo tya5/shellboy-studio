@@ -1302,6 +1302,7 @@ exit 93
     let settings = root
         .path()
         .join("Library/Application Support/shellboy-studio");
+    shellboy_studio::release_notice::set_enabled(&settings, false).unwrap();
     let mut child = tokio::process::Command::new(desktop)
         .args(["bundle-server", "--config"])
         .arg(&config)
