@@ -78,7 +78,7 @@ Never write raw pixel values: see the Layout contract above for the only excepti
 
 ### Action strength (操作の強さ)
 
-A bordered or filled box means "press me", so use as few as possible. Six strengths only:
+A bordered or filled box means "press me", so use as few as possible. Six action strengths, plus two non-action surfaces:
 
 | Strength | Part | Use |
 |---|---|---|
@@ -88,6 +88,8 @@ A bordered or filled box means "press me", so use as few as possible. Six streng
 | Text link | `a`; `.nav-link` when standalone | Navigation. Underlined in prose; standalone links are `accent` without underline, underlined on hover and focus, `size-touch` high at phone width. An action that does not navigate is never a link. |
 | Segmented | ButtonGroup | One choice out of a few (language, effort, view, state filter with counts, period). One `raised` container, only the chosen segment filled (`accent-bg` with an `accent` edge). Two groups in a row sit `space-16` apart in `.choice-row`; an independent action goes outside as ghost. Real tabs that switch panels stay PanelTabs or AppTabs. |
 | Bordered chip | `.tag-badge`, Chip (removable) | Tags and removable tokens (attachments, FilterChips) only; never actions or menu triggers. |
+| Switch (no frame) | Switch: track + label only | Use for a known binary setting that applies immediately. Not for actions, unknown values, or choices submitted later. |
+| Notice/banner (no border) | Subtle tinted background; ghost actions and text links | Use to surface a status or advisory inline. Do not make the whole notice pressable or use it for primary or blocking actions. |
 
 In one region, only the primary and the outline beside it have a border or fill. Several options that can be on together are Check boxes in a `fieldset` whose `legend` is the setting name, never a ButtonGroup. A list of values the person adds and removes (instruction files) is one list inside its Section with `line` separators, a ghost Remove in each row's action column and, below it, a Field with a visible label and a ghost Add; never nested cards or full-width buttons. Sources: [VS Code Settings editor](https://code.visualstudio.com/docs/getstarted/settings), [Apple HIG Lists and tables](https://developer.apple.com/design/human-interface-guidelines/lists-and-tables).
 

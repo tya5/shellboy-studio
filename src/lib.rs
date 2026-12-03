@@ -25,6 +25,7 @@ pub mod live;
 mod login_startup;
 pub mod owner;
 pub mod process;
+pub mod release_notice;
 pub mod seam;
 pub mod server;
 pub mod ws_limits {

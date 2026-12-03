@@ -24,6 +24,7 @@ export interface DesignContext {
   setGuideEnabled?(enabled: boolean): void;
   /** Present only for designs mounted with the browser team front. */
   teamSession?: { confirmed: ReadonlySignal<boolean>; signOut(): Promise<boolean> };
+  updates?: { state: ReadonlySignal<{ enabled: boolean; version: string | null } | undefined>; busy: ReadonlySignal<boolean>; failed: ReadonlySignal<boolean>; setEnabled(enabled: boolean): Promise<void> };
   /** Exchange a pasted token for a session and reconnect. False when the bridge rejects it. */
   submitToken(token: string): Promise<boolean>;
 }

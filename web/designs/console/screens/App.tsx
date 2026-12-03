@@ -34,6 +34,7 @@ import { ThreadMovePicker } from "../system/components/ThreadMovePicker";
 import { ShellFooter, ShellToggle } from "../system/components/ShellToggle";
 import { useSidebarThreadSelection } from "../system/components/SidebarThreadSelection";
 import { formatCount, formatNumber } from "../../../ui-core/src";
+import { ReleaseNotice } from "./StudioUpdates";
 import { ThreadHeader } from "./ThreadHeader";
 import { Conversation } from "./Conversation";
 import { Inbox } from "./Inbox";
@@ -481,6 +482,7 @@ export function App({ context }: { context: DesignContext }) {
           </header>}
           {settings ? <Settings context={context} onClose={() => setSettings(false)} /> : null}
           <div class="alerts">
+            <ReleaseNotice context={context} t={t} />
             {conn === "authNeeded" ? <AuthPrompt context={context} /> : null}
             <CoreBanner model={model} />
             {conn === "ownerDown" && !model.data.coreManagement.value ? <Notice tone="wait">{t("banner.ownerDown")}</Notice> : null}
