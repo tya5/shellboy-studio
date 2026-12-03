@@ -99,7 +99,7 @@ impl Inner {
 
 pub struct Hub {
     inner: Mutex<Inner>,
-    startup_stage: tokio::sync::watch::Sender<Option<shellboy::app::StartupStage>>,
+    startup_stage: tokio::sync::watch::Sender<Option<shellboy::shared::startup::StartupStage>>,
 }
 
 /// Removes the session when dropped.
@@ -295,7 +295,7 @@ impl Hub {
 
     pub(crate) fn startup_stages(
         &self,
-    ) -> tokio::sync::watch::Receiver<Option<shellboy::app::StartupStage>> {
+    ) -> tokio::sync::watch::Receiver<Option<shellboy::shared::startup::StartupStage>> {
         self.startup_stage.subscribe()
     }
 
@@ -315,7 +315,7 @@ impl Hub {
 
     pub(crate) fn owner_unreachable(
         &self,
-        stage: Option<shellboy::app::StartupStage>,
+        stage: Option<shellboy::shared::startup::StartupStage>,
         announce: bool,
     ) {
         let mut inner = self.lock();

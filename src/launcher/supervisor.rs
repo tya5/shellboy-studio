@@ -79,7 +79,7 @@ pub(super) fn ready_instance_line(line: &[u8]) -> Option<String> {
 #[derive(Debug, PartialEq)]
 pub(super) struct StartupDiagnostic {
     pub message: String,
-    pub stage: Option<shellboy::app::StartupStage>,
+    pub stage: Option<shellboy::shared::startup::StartupStage>,
 }
 
 pub(super) fn startup_error_line(line: &[u8]) -> Option<StartupDiagnostic> {

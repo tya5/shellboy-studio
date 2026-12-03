@@ -43,7 +43,7 @@ pub struct State {
     pub restarted_after: Option<String>,
     pub failure: Option<Failure>,
     pub stop_outcome: Option<StopOutcome>,
-    pub startup_stage: Option<shellboy::app::StartupStage>,
+    pub startup_stage: Option<shellboy::shared::startup::StartupStage>,
     pub startup_diagnostic: Option<String>,
     pub studio_log: Option<String>,
     pub core_log: Option<String>,

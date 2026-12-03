@@ -90,7 +90,7 @@ pub enum ServerFrame {
         state: crate::launcher::State,
     },
     StartupStage {
-        stage: Option<shellboy::app::StartupStage>,
+        stage: Option<shellboy::shared::startup::StartupStage>,
     },
     LauncherDiagnostic {
         message: Option<String>,
