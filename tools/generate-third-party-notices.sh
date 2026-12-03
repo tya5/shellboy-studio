@@ -32,5 +32,5 @@ cargo "+$rust" fetch --locked
 python3 -B tools/locked-rust-packages.py "$matrix" "$tool_dir/locked.json"
 PATH="$tool_dir/bin:$PATH" cargo "+$rust" about generate --frozen --fail \
     "$@" --features "$features" --format json --output-file "$tool_dir/licenses.json"
-(cd web && node notice-build.mjs "$tool_dir/web.json")
-python3 -B tools/studio-notice.py "$tool_dir/licenses.json" "$tool_dir/locked.json" "$tool_dir/web.json" "$output"
+(cd web && node notice-build.mjs)
+python3 -B tools/studio-notice.py "$tool_dir/licenses.json" "$tool_dir/locked.json" "$output"

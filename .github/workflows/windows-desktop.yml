@@ -11,18 +11,20 @@ on:
       release_app:
         required: true
         type: boolean
+      release_recipe:
+        type: string
+        default: ''
 permissions:
   contents: read
 jobs:
   desktop:
-    runs-on: windows-latest
+    runs-on: ${{ inputs.release_app && fromJSON(inputs.release_recipe).os || 'windows-latest' }}
     timeout-minutes: 60
     env:
       EXPECTED_SHA: ${{ inputs.expected_sha }}
       GH_TOKEN: ${{ github.token }}
       RELEASE_APP: ${{ inputs.release_app }}
       STUDIO_REF: ${{ inputs.studio_ref }}
-      TARGET: x86_64-pc-windows-msvc
     steps:
       - uses: actions/checkout@v4
         with:
@@ -62,9 +64,6 @@ jobs:
           git -C "$owner" checkout --detach "$core"
           python tools/verify-desktop-core.py --owner "$owner" "${core_check[@]}"
           echo "pin=$core" >> "$GITHUB_OUTPUT"
-      - name: Verify and stage pinned services release
-        shell: bash
-        run: python tools/desktop_services.py x86_64-pc-windows-msvc "$RUNNER_TEMP/studio-services"
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.99.1 --profile minimal
       - uses: Swatinem/rust-cache@v2
@@ -87,20 +86,21 @@ jobs:
         working-directory: web
         run: npm run build
       - name: Build locked Studio desktop binary
+        id: studio
         shell: bash
-        run: |
-          row=$(jq -ce --arg target "x86_64-pc-windows-msvc" '[.include[] | select(.target == $target and .archive == "desktop-zip")] | if length == 1 then .[0] else error("invalid desktop recipe") end' .github/studio-release-targets.json)
-          bin=$(jq -er '.executable' <<< "$row")
-          features=$(jq -r '.features' <<< "$row")
-          options=()
-          if [[ -n "$features" ]]; then options=(--features "$features"); fi
-          cargo +1.99.1 build --locked --release --target "x86_64-pc-windows-msvc" --bin "$bin" "${options[@]}"
+        env:
+          RELEASE_RECIPE: ${{ inputs.release_recipe }}
+        run: bash tools/build-release-studio.sh "$RELEASE_RECIPE" windows-latest
+      - name: Verify and stage pinned services release
+        shell: bash
+        env:
+          TARGET: ${{ steps.studio.outputs.target }}
+        run: python tools/desktop_services.py "$TARGET" "$RUNNER_TEMP/studio-services"
       - name: Build locked Core binary
         shell: bash
-        run: |
-          set -euo pipefail
-          owner="$RUNNER_TEMP/windows-owner-source"
-          cargo +1.99.1 install --target-dir "$GITHUB_WORKSPACE/target" --locked --path "$owner" --root "$RUNNER_TEMP/windows-owner" --target "$TARGET"
+        env:
+          TARGET: ${{ steps.studio.outputs.target }}
+        run: cargo +1.99.1 install --target-dir "$GITHUB_WORKSPACE/target" --locked --path "$RUNNER_TEMP/windows-owner-source" --root "$RUNNER_TEMP/windows-owner" --target "$TARGET"
       - name: Verify built Core binary version and pin
         shell: bash
         run: |
@@ -120,13 +120,14 @@ jobs:
       - name: Zip and inspect the desktop pair
         shell: bash
         env:
+          STUDIO_BINARY: ${{ steps.studio.outputs.binary }}
           CORE_PIN: ${{ steps.core.outputs.pin }}
         run: |
           set -euo pipefail
           package_mode=()
           if [[ "$RELEASE_APP" == true ]]; then package_mode=(--release-tag "${STUDIO_REF#refs/tags/}"); fi
           python tools/package-windows.py --notices "$RUNNER_TEMP/release-notices" --studio "$EXPECTED_SHA" --core "$CORE_PIN" "${package_mode[@]}" \
-            --studio-bin "target/$TARGET/release/shellboy-studio-desktop.exe" \
+            --studio-bin "$STUDIO_BINARY" \
             --core-bin "$RUNNER_TEMP/windows-owner/bin/shellboy.exe" --services "$RUNNER_TEMP/studio-services" --out desktop-artifact
       - uses: actions/upload-artifact@v4
         with:

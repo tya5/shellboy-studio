@@ -38,6 +38,7 @@ def checksums(path):
 
 def extract(archive, destination, target=None):
     files = set()
+    notice_seen = False
     with tarfile.open(archive, 'r:gz') as tar:
         for item in tar:
             path = PurePosixPath(item.name)
@@ -45,14 +46,19 @@ def extract(archive, destination, target=None):
                 ':' in part or '\\' in part for part in path.parts
             ):
                 raise ValueError(f'unsafe services archive path: {item.name}')
+            name = path.as_posix()
+            if name == NOTICE:
+                if notice_seen or not item.isfile() or item.size == 0:
+                    raise ValueError(f'invalid services notice member: {item.name}')
+                notice_seen = True
+                continue  # Release notices are obtained independently from published assets.
             if item.isdir():
                 continue
             if not item.isfile():
                 raise ValueError(f'non-regular services archive entry: {item.name}')
-            name = path.as_posix()
             tool = target is not None and is_tool(name, target)
             if target is not None:
-                if not tool and name not in ('LICENSE', NOTICE):
+                if not tool and name != 'LICENSE':
                     raise ValueError(f'unexpected services binary archive entry: {name}')
             elif name != 'LICENSE' and path.parts[:1] not in (('recipes',), ('docs',)):
                 continue

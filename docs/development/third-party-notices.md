@@ -16,16 +16,13 @@ explicitly approved crates that declare MIT and ship no license text can
 use the standard MIT template with a missing-copyright disclosure; the
 template supplies no holder.
 
-The production web build records npm sources contributing rendered code, CSS, fonts, and other assets.
-Vite's resolved-asset hook records sources before size-based inlining or emission,
-without changing the default threshold. Explicit CSS `?inline` requests are rejected
-because they bypass that hook.
-The notice generator resolves each root against `web/package-lock.json`,
-checks the installed identity and license, and verifies the package or pinned
-upstream license text against the reviewed digest. The same built web assets
-are embedded in all release variants. A dependency used only to perform the
-build is not treated as a shipped web package. Normal Linux Checks run the
-same strict Studio generator.
+The web notice admits every non-dev package in `web/package-lock.json`, even
+if tree-shaking removes it. The generator verifies each installed identity,
+license and reviewed grant against the lock and pinned source digest. The
+PSF-2.0 approval for `argparse 3.0.4` is scoped to that exact locked package
+and its shipped LICENSE. The production Vite build separately refuses rendered
+modules from dev-only or unlocked packages. The same built web assets are
+embedded in all release variants. Normal Linux Checks run the same generator.
 
 The release workflow also obtains the original, unmodified Core and Services
 notice bytes from checksum-verified assets of their exact published pins. It checks each target archive matching

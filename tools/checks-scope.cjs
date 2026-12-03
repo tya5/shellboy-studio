@@ -36,7 +36,7 @@ async function scope({ github, context, allOses }) {
 const appImageInputs = [
   'tools/package-linux.py', 'tools/build-linux-appimage.sh', 'tools/test-linux-desktop.py',
   'tools/linux-ws-client.mjs', 'tools/desktop_services.py', 'tools/notice_payload.py',
-  'tools/test-notice-payload.py', '.github/studio-release-targets.json',
+  'tools/test-notice-payload.py', 'tools/build-release-studio.sh', '.github/studio-release-targets.json',
   'tools/services-pin.toml', 'tools/services-SHA256SUMS', 'Cargo.toml', 'Cargo.lock',
   '.github/workflows/release.yml', '.github/workflows/ci.yml', '.github/workflows/exact-owner.yml',
 ];
