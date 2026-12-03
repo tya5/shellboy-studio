@@ -119,9 +119,13 @@ jobs:
         env:
           SHELLBOY_BIN: ${{ runner.temp }}/exact-owner-bin/shellboy
         run: |
-          if [ "$RUNNER_OS" = "Windows" ]; then export SHELLBOY_BIN="$RUNNER_TEMP/exact-owner-bin/shellboy.exe"; fi
+          features=real-owner-tests
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            export SHELLBOY_BIN="$RUNNER_TEMP/exact-owner-bin/shellboy.exe"
+            features+=,windows-desktop
+          fi
           test -x "$SHELLBOY_BIN" || test -f "$SHELLBOY_BIN"
-          cargo +1.99.1 test --locked --features real-owner-tests --test real_owner -- --nocapture
+          cargo +1.99.1 test --locked --features "$features" --test real_owner -- --nocapture
       # Do not publish executable caches from review branches or fork runs.
       - name: Save the verified owner binary after integration (cache miss only)
         if: success() && steps.owner-cache.outputs.cache-hit != 'true' && github.repository == 'tya5/shellboy-studio' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/land/batch')
