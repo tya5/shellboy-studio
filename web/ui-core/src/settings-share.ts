@@ -77,7 +77,7 @@ export function exportableSettings(facts: ConfigFacts): { text: string; omitted:
 }
 
 export type SettingsImportFailure =
-  | { kind: "too_large" | "nothing_importable" | "read_failed" }
+  | { kind: "too_large" | "nothing_importable" | "read_failed" | "invalid_utf8" }
   | { kind: "syntax"; line: number; column: number }
   | { kind: "not_serializable"; field: string };
 
@@ -104,13 +104,12 @@ function unrepresentable(value: unknown, path: string[] = []): string | undefine
 /** Read bounded TOML; the owner, not Studio, validates configuration keys and values. */
 export async function parseSharedSettings(file: Blob): Promise<SettingsImportResult> {
   if (file.size > SETTINGS_FILE_LIMIT) return { ok: false, error: { kind: "too_large" } };
+  let bytes: ArrayBuffer;
+  try { bytes = await file.arrayBuffer(); }
+  catch { return { ok: false, error: { kind: "read_failed" } }; }
   let text: string;
-  try {
-    // UTF-8 decoding consumes a leading BOM before TOML sees it.
-    text = new TextDecoder().decode(await file.arrayBuffer());
-  } catch {
-    return { ok: false, error: { kind: "read_failed" } };
-  }
+  try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+  catch { return { ok: false, error: { kind: "invalid_utf8" } }; }
   let settings: Table;
   try { settings = parse(text, { integersAsBigInt: "asNeeded" }); }
   catch (error) {
@@ -166,11 +165,11 @@ const MAX_PATH_BYTES = 512;
 const MAX_VALUE_BYTES = 128 * 1024;
 export type SettingsImportLimit = { kind: "batch"; count: number } | { kind: "path" | "value"; field: string };
 
-function importLimit(changes: SettingsChange[], labels: string[]): SettingsImportLimit | undefined {
+function importLimit(changes: SettingsChange[], removals: { label: string }[]): SettingsImportLimit | undefined {
   if (changes.length > MAX_CHANGES) return { kind: "batch", count: changes.length };
   const utf8 = new TextEncoder();
   for (const [i, { field, value }] of changes.entries()) {
-    const label = labels[i]!;
+    const label = removals[i]!.label;
     if (utf8.encode(field).length > MAX_PATH_BYTES) return { kind: "path", field: label };
     if (utf8.encode(JSON.stringify(value)).length > MAX_VALUE_BYTES) return { kind: "value", field: label };
   }
@@ -180,8 +179,11 @@ function importLimit(changes: SettingsChange[], labels: string[]): SettingsImpor
 export function settingsPreview(imported: ImportedSettings, facts: ConfigFacts, removed: ReadonlySet<string> = new Set()) {
   const current = facts.file.values;
   const changes: SettingsChange[] = [];
-  const labels: string[] = [];
-  const write = (value: unknown, path: string[]) => { changes.push({ field: fieldOf(path), value }); labels.push(displayField(path)); };
+  const removals: { label: string; wholeConnection: boolean }[] = [];
+  const write = (value: unknown, path: string[], wholeConnection = false) => {
+    changes.push({ field: fieldOf(path), value });
+    removals.push({ label: displayField(path), wholeConnection });
+  };
   const rows: { field: string; before: unknown; value: unknown }[] = [];
   const warnings: { name: string; url: string; source: "stored" | "env" | "custom"; routing: typeof rows }[] = [];
   const added: string[] = [], replaced: string[] = [], connectionNames: string[] = [];
@@ -209,28 +211,32 @@ export function settingsPreview(imported: ImportedSettings, facts: ConfigFacts, 
       const whole = !prior;
       const start = changes.length;
       if (whole) {
-        write(connection, path);
+        write(connection, path, true);
         leaves(connection, path, preview);
       } else {
         leaves(connection, path, addLeaf);
       }
       if (start === changes.length) continue;
       (prior ? replaced : added).push(displayName(name));
-      const source = own(facts.loaded.credentialSource, name) ?? own(facts.file.credentialSource, name);
-      const previous = active ?? prior;
+      const sources = [own(facts.file.credentialSource, name), own(facts.loaded.credentialSource, name)];
+      const source = sources.includes("stored") ? "stored" : sources.includes("env") ? "env"
+        : [prior, active].some(side => isHidden(side?.headers) || isHidden(side?.extra_headers)) ? "custom" : undefined;
+      if (!source) continue;
       const submitted = new Set(changes.slice(start).map(change => change.field));
+      const sends = (key: string) => whole || submitted.has(fieldOf([...path, key]));
       const routing = ["base_url", "api", "api_key_header", "api_key_env"].flatMap(key => {
+        if (!sends(key)) return [];
         const proposed = own(connection, key);
-        if (!whole && (proposed === undefined || !submitted.has(fieldOf([...path, key])))) return [];
-        const before = own(previous, key);
-        if (same(before, proposed)) return [];
-        return [{ field: key, before: previewValue(before, [...path, key]), value: previewValue(proposed, [...path, key]) }];
+        // Show the saved change first, but also warn about an effective-only change.
+        const previous = [prior, active].find(side => side && !same(own(side, key), proposed));
+        if (!previous) return [];
+        return [{ field: key, before: previewValue(own(previous, key), [...path, key]), value: previewValue(proposed, [...path, key]) }];
       });
-      if (previous && routing.length && (source === "stored" || source === "env" || isHidden(previous.headers) || isHidden(previous.extra_headers))) {
-        const url = previewValue(whole || submitted.has(fieldOf([...path, "base_url"])) ? own(connection, "base_url") : previous.base_url, [...path, "base_url"]);
-        warnings.push({ name: displayName(name), url: typeof url === "string" ? url : "", source: source === "stored" || source === "env" ? source : "custom", routing });
+      if (routing.length) {
+        const url = previewValue(sends("base_url") ? own(connection, "base_url") : (prior ?? active)?.base_url, [...path, "base_url"]);
+        warnings.push({ name: displayName(name), url: typeof url === "string" ? url : "", source, routing });
       }
     }
   }
-  return { changes, labels, rows, added, replaced, connectionNames, warnings, limit: importLimit(changes, labels), hash: facts.file.contentHash };
+  return { changes, removals, rows, added, replaced, connectionNames, warnings, limit: importLimit(changes, removals), hash: facts.file.contentHash };
 }

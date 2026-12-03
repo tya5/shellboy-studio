@@ -58,6 +58,11 @@ future_field = "test"
     expect(await parse('default_model = "chat"\r\n@')).toEqual({ ok: false, error: { kind: "syntax", line: 2, column: 1 } });
   });
 
+  it("rejects malformed UTF-8 even where replacement would leave valid TOML", async () => {
+    const input = new Blob(['extra_instructions = ["/fixture/', new Uint8Array([0xc3, 0x28]), '.md"]']);
+    expect(await parseSharedSettings(input)).toEqual({ ok: false, error: { kind: "invalid_utf8" } });
+  });
+
   it("rejects oversize input before parsing", async () => {
     expect(await parse("!".repeat(SETTINGS_FILE_LIMIT + 1))).toEqual({ ok: false, error: { kind: "too_large" } });
   });
