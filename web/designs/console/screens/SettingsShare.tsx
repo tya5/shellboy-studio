@@ -1,6 +1,6 @@
 import { RestartAfterSetup } from "./SetupParts";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { CAPABILITY_CONFIG, fieldOf, formatRoute, showConfigValue, type AppModel, type MessageKey } from "../../../ui-core/src";
+import { CAPABILITY_CONFIG, formatRoute, showConfigValue, type AppModel, type MessageKey } from "../../../ui-core/src";
 import { exportableSettings, settingsPreview, parseSharedSettings, SETTINGS_FILE_LIMIT, type ImportScope, type ImportedSettings, type SettingsImportFailure, type SettingsImportLimit } from "../../../ui-core/src/settings-share";
 import { Button } from "../system/components/Button";
 import { Check } from "../system/components/Check";
@@ -43,7 +43,7 @@ function ShareForm({ model, firstRun = false, settingId }: ShareProps) {
   const [file, setFile] = useState<{ name: string; imported: ImportedSettings }>();
   const [error, setError] = useState<[MessageKey, Record<string, string | number>?]>();
   const [refusal, setRefusal] = useState<{ removal?: ImportScope; diagnostic?: string; reason: string }>();
-  const [removed, setRemoved] = useState<ReadonlyMap<string, string>>(new Map());
+  const [removed, setRemoved] = useState<readonly ImportScope[]>([]);
   const [omitted, setOmitted] = useState<string[]>([]);
   const [ack, setAck] = useState<string>();
   const [receipt, setReceipt] = useState<{ hash: string; wrote: boolean }>();
@@ -56,7 +56,7 @@ function ShareForm({ model, firstRun = false, settingId }: ShareProps) {
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const supported = model.data.capabilities.value.includes(CAPABILITY_CONFIG);
   const ready = supported && model.connection.value === "connected" && !!facts?.file.valid && !!facts.file.contentHash && !read.error && !read.loading;
-  const plan = file && facts ? settingsPreview(file.imported, facts, new Set(removed.keys())) : undefined;
+  const plan = file && facts ? settingsPreview(file.imported, facts, removed.map(({ sourcePath }) => sourcePath)) : undefined;
   const warningIdentity = plan?.routingIdentity;
   const needsConfirmation = !!warningIdentity && ack !== warningIdentity;
   const confirmed = !!receipt && ready && facts?.file.contentHash === hash
@@ -84,7 +84,7 @@ function ShareForm({ model, firstRun = false, settingId }: ShareProps) {
     catch { if (active.current) setError([failed]); }
     finally { pending.current = false; if (active.current) setBusy(false); }
   };
-  const reset = () => { setFile(undefined); setReceipt(undefined); setError(undefined); setSkipped([]); setAck(undefined); setRefusal(undefined); setRemoved(new Map()); };
+  const reset = () => { setFile(undefined); setReceipt(undefined); setError(undefined); setSkipped([]); setAck(undefined); setRefusal(undefined); setRemoved([]); };
   const readFile = (picked?: File) => {
     if (!picked || locked || !ready || !open || pending.current) return;
     reset();
@@ -172,9 +172,9 @@ function ShareForm({ model, firstRun = false, settingId }: ShareProps) {
     {open && refusal ? <Notice tone="bad" actions={refusal.removal ? <Button disabled={locked} onClick={() => {
       const removal = refusal.removal;
       if (!removal) return;
-      setRemoved(new Map([...removed, [fieldOf(removal.sourcePath), removal.label]])); setAck(undefined); setRefusal(undefined);
+      setRemoved([...removed, removal]); setAck(undefined); setRefusal(undefined);
     }}>{t(refusal.removal.wholeConnection ? "share.removeRefusedConnection" : "share.removeRefused", { field: refusal.removal.label })}</Button> : undefined}>{refusal.diagnostic ? t("share.refusedField", { field: refusal.diagnostic, reason: refusal.reason }) : refusal.reason}</Notice> : null}
-    {open && removed.size ? <Notice tone="wait">{t("share.importOmitted", { names: [...removed.values()].join(", ") })}</Notice> : null}
+    {open && removed.length ? <Notice tone="wait">{t("share.importOmitted", { names: removed.map(({ label }) => label).join(", ") })}</Notice> : null}
     {open && !hash && plan?.limit ? <Notice tone="bad">{t(...importLimitMessage(plan.limit))}</Notice> : null}
     {open && !file ? pick : null}
     {open && plan && file ? <>

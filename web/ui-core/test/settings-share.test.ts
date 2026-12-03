@@ -94,6 +94,13 @@ future_field = "test"
     expect(emptyMap.operations.map(({ change }) => change)).toHaveLength(0);
   });
 
+  it("omits source paths by segment, keeping a quoted dotted key distinct", async () => {
+    const settings = await imported('"fixture.option" = true\n[fixture]\noption = false');
+    const changes = (removed: string[][]) => settingsPreview(settings, empty, removed).operations.map(({ change }) => change);
+    expect(changes([["fixture"]])).toEqual([{ field: '"fixture.option"', value: true }]);
+    expect(changes([["fixture.option"]])).toEqual([{ field: "fixture.option", value: false }]);
+  });
+
   it("checks the owner wire limits using UTF-8 paths and JSON values", async () => {
     const path = settingsPreview(await imported(`"${"界".repeat(171)}" = true`), empty);
     expect(path.limit?.kind).toBe("path");

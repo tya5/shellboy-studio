@@ -114,10 +114,12 @@ it.each(["sensitive", "over-limit", "grouped", "regrouped"] as const)("keeps the
   const credentialLikeName = "sk-fixture0000000000000000000000";
   const coreLabel = (mode === "grouped" || mode === "regrouped") ? "connections.proxy.api_key_env" : "The field path";
   let present = mode === "regrouped";
+  let confirmedImport = false;
+  const remainingConnection = { api: "responses", base_url: "https://fixture.test/v1" };
   const f = await fixtureModel({ capabilities: ["config.edit"], configure(db) {
     const other = db.answer.bind(db);
     db.answer = call => {
-      if (call.command === "config.get") return { ok: true, result: { file: { present: true, valid: true, content_hash: present ? "with-connection" : "fresh", values: present ? { connections: { proxy: { api: "responses", base_url: "https://old.test/v1" } } } : {} } } };
+      if (call.command === "config.get") return { ok: true, result: { file: { present: true, valid: true, content_hash: confirmedImport ? "imported" : present ? "with-connection" : "fresh", values: confirmedImport ? { connections: { proxy: remainingConnection } } : present ? { connections: { proxy: { api: "responses", base_url: "https://old.test/v1" } } } : {}, credential_source: confirmedImport ? { proxy: "stored" } : {} } } };
       if (call.command === "config.set") {
         const { changes } = call.args as { changes: { field: string }[] };
         const change_index = changes.findIndex(({ field }) => field === (mode === "grouped" ? "connections.proxy" : mode === "regrouped" ? coreLabel : credentialLikeName));
@@ -145,16 +147,29 @@ it.each(["sensitive", "over-limit", "grouped", "regrouped"] as const)("keeps the
       await step(() => apply.click());
       expect(f.t.calls("config.set")).toHaveLength(0);
     } else if (mode === "regrouped") {
+      const hint = () => f.t.push({ t: "changed", config_changed: true, thread_ids: [], list: false });
+      const success = () => host.querySelector('a[href="#/conversation"]');
       await step(() => apply.click());
+      const reads = f.t.calls("config.get").length;
+      present = false;
+      await step(hint);
+      expect(f.t.calls("config.get").length).toBeGreaterThan(reads);
+      expect(f.model.config.read.value.value?.file.contentHash).toBe("fresh");
+      expect(button("Apply settings").disabled).toBe(true);
       await step(() => host.querySelector<HTMLButtonElement>('[role="alert"] button')!.click());
       expect(f.t.calls("config.set")).toHaveLength(1);
-      present = false;
-      await step(() => f.t.push({ t: "changed", config_changed: true, thread_ids: [], list: false }));
-      expect(f.t.calls("config.set")).toHaveLength(1);
+      expect(success()).toBeNull();
       await step(() => button("Apply settings").click());
-      expect(f.t.calls("config.set")[1]?.args).toMatchObject({ expected_hash: "fresh", changes: [{ field: "connections.proxy", value: { api: "responses", base_url: "https://fixture.test/v1" } }] });
-      const retry = f.t.calls("config.set")[1]?.args as { changes: { value: Record<string, unknown> }[] };
-      expect(retry.changes[0]?.value).not.toHaveProperty("api_key_env");
+      expect(f.t.calls("config.set")).toHaveLength(2);
+      expect(f.t.calls("config.set")[1]?.args).toMatchObject({ expected_hash: "fresh" });
+      expect((f.t.calls("config.set")[1]?.args as { changes: unknown }).changes)
+        .toEqual([{ field: "connections.proxy", value: remainingConnection }]);
+      expect(success()).toBeNull();
+      await step(hint);
+      expect(success()).toBeNull();
+      confirmedImport = true;
+      await step(hint);
+      expect(success()).not.toBeNull();
     } else if (mode === "grouped") {
       await step(() => apply.click());
       expect(host.textContent).toContain(coreLabel);
