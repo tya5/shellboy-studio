@@ -1,7 +1,7 @@
 import { RestartAfterSetup } from "./SetupParts";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { CAPABILITY_CONFIG, formatRoute, showConfigValue, type AppModel, type MessageKey } from "../../../ui-core/src";
-import { exportableSettings, settingsPreview, parseSharedSettings, SETTINGS_FILE_LIMIT, type ImportedSettings } from "../../../ui-core/src/settings-share";
+import { exportableSettings, settingsPreview, parseSharedSettings, SETTINGS_FILE_LIMIT, type ImportedSettings, type SettingsImportFailure } from "../../../ui-core/src/settings-share";
 import { Button } from "../system/components/Button";
 import { Check } from "../system/components/Check";
 import { FactList } from "../system/components/FactList";
@@ -9,6 +9,16 @@ import { Field } from "../system/components/Field";
 import { Notice } from "../system/components/Notice";
 import { Section } from "../system/components/Section";
 import { SettingRow } from "../system/components/SettingRow";
+
+function importFailureMessage(error: SettingsImportFailure): [MessageKey, Record<string, string | number>?] {
+  switch (error.kind) {
+    case "too_large": return ["share.tooLarge"];
+    case "read_failed": return ["share.readFailed"];
+    case "nothing_importable": return ["share.nothingImportable"];
+    case "syntax": return ["share.syntax", { line: error.line, column: error.column }];
+    case "not_serializable": return ["share.notSerializable", { field: error.field }];
+  }
+}
 
 type ShareProps = { model: AppModel; firstRun?: boolean; settingId?: string };
 
@@ -22,7 +32,9 @@ function ShareForm({ model, firstRun = false, settingId }: ShareProps) {
   const read = model.config.read.value;
   const facts = read.value;
   const [file, setFile] = useState<{ name: string; imported: ImportedSettings }>();
-  const [error, setError] = useState<MessageKey>();
+  const [error, setError] = useState<[MessageKey, Record<string, string | number>?]>();
+  const [refusal, setRefusal] = useState<{ field?: string; reason: string }>();
+  const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
   const [omitted, setOmitted] = useState<string[]>([]);
   const [ack, setAck] = useState<string>();
   const [hash, setHash] = useState<string>();
@@ -34,15 +46,15 @@ function ShareForm({ model, firstRun = false, settingId }: ShareProps) {
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const supported = model.data.capabilities.value.includes(CAPABILITY_CONFIG);
   const ready = supported && model.connection.value === "connected" && !!facts?.file.valid && !!facts.file.contentHash && !read.error && !read.loading;
-  const plan = file && facts ? settingsPreview(file.imported, facts) : undefined;
-  const warningIdentity = plan?.warnings.length ? JSON.stringify([plan.hash, plan.changes, plan.warnings]) : undefined;
+  const plan = file && facts ? settingsPreview(file.imported, facts, removed) : undefined;
+  const warningIdentity = plan?.warnings.length ? JSON.stringify([plan.hash, plan.warnings, [...removed]]) : undefined;
   const needsConfirmation = !!warningIdentity && ack !== warningIdentity;
   const confirmed = !!hash && ready && facts?.file.contentHash === hash;
   const values = facts?.file.values;
   const defaultConnection = typeof values?.default_connection === "string" ? values.default_connection : undefined;
   const defaultModel = typeof values?.default_model === "string" ? values.default_model : undefined;
   const defaultSource = defaultConnection ? facts?.file.credentialSource?.[defaultConnection] : undefined;
-  const keys = file ? [...file.imported.connections.keys()] : [];
+  const keys = plan?.connectionNames ?? [];
   const next = confirmed ? [
     ...keys.filter(name => name === defaultConnection),
     ...keys.filter(name => name !== defaultConnection),
@@ -58,18 +70,19 @@ function ShareForm({ model, firstRun = false, settingId }: ShareProps) {
     pending.current = true;
     setBusy(true); setError(undefined);
     try { await work(); }
-    catch { if (active.current) setError(failed); }
+    catch { if (active.current) setError([failed]); }
     finally { pending.current = false; if (active.current) setBusy(false); }
   };
-  const reset = () => { setFile(undefined); setHash(undefined); setError(undefined); setSkipped([]); setAck(undefined); };
+  const reset = () => { setFile(undefined); setHash(undefined); setError(undefined); setSkipped([]); setAck(undefined); setRefusal(undefined); setRemoved(new Set()); };
   const readFile = (picked?: File) => {
     if (!picked || locked || !ready || !open || pending.current) return;
     reset();
     void run(async () => {
-      if (picked.size > SETTINGS_FILE_LIMIT) throw new Error();
-      const imported = parseSharedSettings(await picked.text());
-      if (active.current) setFile({ name: picked.name, imported });
-    }, "share.invalid");
+      const result = await parseSharedSettings(picked);
+      if (!active.current) return;
+      if (result.ok) setFile({ name: picked.name, imported: result.settings });
+      else setError(importFailureMessage(result.error));
+    });
   };
   const download = () => {
     if (!ready || !facts) return;
@@ -83,12 +96,22 @@ function ShareForm({ model, firstRun = false, settingId }: ShareProps) {
         const link = document.createElement("a");
         link.href = url; link.download = "shellboy-settings.toml"; link.click(); setOmitted(omitted);
       } finally { URL.revokeObjectURL(url); }
-    } catch { setError("share.failed"); }
+    } catch { setError(["share.failed"]); }
   };
   const apply = () => {
     if (!ready || !plan || needsConfirmation || locked || hash) return;
     void run(async () => {
-      const saved = plan.changes.length ? await model.config.applyChanges(plan.hash, plan.changes.map(({ field, value }) => value === undefined ? { field } : { field, value })) : plan.hash;
+      setRefusal(undefined);
+      let failed = false;
+      const saved = plan.changes.length ? await model.config.applyChanges(plan.hash, plan.changes, failure => {
+        failed = true;
+        if (!active.current) return;
+        const details = failure.kind === "owner" && failure.details && typeof failure.details === "object" ? failure.details as Record<string, unknown> : undefined;
+        const index = details?.change_index;
+        const field = details?.written === false && typeof index === "number" && Number.isSafeInteger(index) && index >= 0 ? plan.changes[index]?.field : undefined;
+        setRefusal({ field, reason: failure.message });
+      }) : plan.hash;
+      if (failed) return;
       if (!saved) throw new Error();
       if (active.current) setHash(saved);
     });
@@ -122,22 +145,28 @@ function ShareForm({ model, firstRun = false, settingId }: ShareProps) {
       <SettingRow label={t("share.importAction")} read={file?.name ?? t("share.noFile")} control={<Button variant="ghost" aria-expanded={open} disabled={locked} onClick={() => { if (open) reset(); setOpen(!open); }}>{t("threadSettings.change")}</Button>} />
     </> : null}
     {!supported ? <Notice tone="wait">{t("config.readonlyError")}</Notice> : null}
-    {error ? <Notice tone="bad">{t(error)}</Notice> : null}
+    {error ? <Notice tone="bad">{t(...error)}</Notice> : null}
     {omitted.length ? <Notice tone="wait">{t("share.omitted", { names: omitted.join(", ") })}</Notice> : null}
+    {open && refusal ? <Notice tone="bad" actions={refusal.field ? <Button disabled={locked} onClick={() => {
+      const field = refusal.field;
+      if (!field) return;
+      setRemoved(new Set([...removed, field])); setAck(undefined); setRefusal(undefined);
+    }}>{t("share.removeRefused")}</Button> : undefined}>{refusal.field ? t("share.refusedField", { field: refusal.field, reason: refusal.reason }) : refusal.reason}</Notice> : null}
+    {open && removed.size ? <Notice tone="wait">{t("share.importOmitted", { names: [...removed].join(", ") })}</Notice> : null}
     {open && !file ? pick : null}
     {open && plan && file ? <>
       {!hash ? <>
         <FactList missing={t("share.unset")} facts={[
           ...plan.added.map(name => ({ label: name, value: t("share.added") })),
           ...plan.replaced.map(name => ({ label: name, value: t("share.replaced") })),
-          ...transitions(plan.changes),
+          ...transitions(plan.rows),
         ]} />
         {plan.warnings.map(warning => <div class="stack" key={warning.name}>
           <Notice tone="wait">{t(warning.source === "stored" ? "share.savedKeyRoute" : "share.otherKeyRoute", { name: warning.name, url: warning.url })}</Notice>
           <FactList missing={t("share.unset")} facts={transitions(warning.routing.map(row => ({ ...row, field: `${warning.name}.${row.field}` })))} />
         </div>)}
         {warningIdentity ? <Check checked={!needsConfirmation} onChange={checked => setAck(checked ? warningIdentity : undefined)}>{t("share.confirmRouting")}</Check> : null}
-        <div class="setup-actions"><Button variant="primary" disabled={!ready || locked || needsConfirmation} onClick={apply}>{t("share.apply")}</Button><Button variant="ghost" disabled={locked} onClick={reset}>{t("share.cancel")}</Button></div>
+        <div class="setup-actions"><Button variant="primary" disabled={!ready || locked || needsConfirmation || !!refusal?.field || (!!removed.size && !plan.changes.length)} onClick={apply}>{t("share.apply")}</Button><Button variant="ghost" disabled={locked} onClick={reset}>{t("share.cancel")}</Button></div>
       </> : null}
       {hash && !confirmed ? invalidated ? <Notice tone="wait">{t("share.changed")}</Notice> : <Notice>{t("share.applying")}</Notice> : null}
       {restart && confirmed && !next ? <RestartAfterSetup model={model} /> : null}

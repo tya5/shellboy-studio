@@ -327,9 +327,9 @@ export class ConfigEditor {
     await this.writeSetting(path, [{ field: fieldOf(path) }], false);
   }
 
-  async applyChanges(hash: string, changes: readonly ConfigWrite[]): Promise<string | undefined> {
+  async applyChanges(hash: string, changes: readonly ConfigWrite[], onFailure: (error: OpError) => void): Promise<string | undefined> {
     if (this.read.peek().value?.file.contentHash !== hash || !changes.length) return undefined;
-    return this.writeSetting(["connections.share"], [...changes], false);
+    return this.writeSetting(["connections.share"], [...changes], false, undefined, onFailure);
   }
 
   async undoLast(): Promise<void> {
@@ -337,13 +337,13 @@ export class ConfigEditor {
     if (saved?.undo.length) await this.writeSetting(saved.path, saved.undo, false);
   }
 
-  private async writeSetting(path: readonly string[], changes: ConfigWrite[], undoable: boolean, paths = [path]): Promise<string | undefined> {
+  private async writeSetting(path: readonly string[], changes: ConfigWrite[], undoable: boolean, paths = [path], importFailure?: (error: OpError) => void): Promise<string | undefined> {
     const read = this.read.peek();
     if (this.fieldSaving.peek() || read.error || !read.value?.file.valid) return undefined;
     const field = fieldOf(path);
     const file = read.value.file;
     const previous = paths.map((key) => configWrite(fieldOf(key), valueAt(file.values, key)));
-    if (changes.some((change) => isHidden(change.value))) return undefined;
+    if (!importFailure && changes.some((change) => isHidden(change.value))) return undefined;
     const undo = undoable && previous.every((change) => !isHidden(change.value)) ? previous : [];
     const session = this.session;
     const pending: NonNullable<ConfigEditor["confirmation"]> = { field, expected: file.contentHash };
@@ -357,7 +357,8 @@ export class ConfigEditor {
       const out = await this.ops.configSet(file.contentHash, changes);
       if (!this.shown || session !== this.session) return undefined;
       if (!out.ok) {
-        this.fieldError.value = { field, reason: out.error.message };
+        if (importFailure) importFailure(out.error);
+        else this.fieldError.value = { field, reason: out.error.message };
         return undefined;
       }
       if (out.value.written === false) return undefined;
