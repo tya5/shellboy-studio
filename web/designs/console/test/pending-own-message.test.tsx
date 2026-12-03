@@ -1213,7 +1213,13 @@ it.each(['matching', 'other', 'missing'] as const)('keeps the pending send in or
    await flush();
   });
   const acknowledged = order();
-  if (matching) await save(textNode('input', input, 1, { client_operation_id: inputOperationId }), notice);
+  if (matching) {
+   const inputRow = () => [...host.querySelectorAll('.conversation-row')].find(row => row.querySelector('.message-markdown')?.textContent?.trim() === input);
+   const pendingCaption = f.model.t.value('composer.pending.waiting');
+   expect(inputRow()?.textContent).toContain(pendingCaption);
+   await save(textNode('input', input, 1, { client_operation_id: inputOperationId }), notice);
+   expect(inputRow()?.textContent).not.toContain(pendingCaption);
+  }
   const afterNotification = matching ? [input, 'notification'] : ['notification', input];
   const afterText = matching ? [input, 'notification', answer] : ['notification', answer, input];
   expect({ pending, notified, streaming, acknowledged, saved: order() }).toEqual({
