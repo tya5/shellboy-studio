@@ -987,6 +987,24 @@ async fn open_or_start_with<F: std::future::Future<Output = Result<(), String>>>
     spawn: impl FnOnce() -> Result<Option<tokio::process::Child>, super::startup_report::Failure>,
     open: impl FnOnce(String) -> F,
 ) -> Result<ServerHandoff, super::startup_report::Failure> {
+    open_or_start_inner(
+        dir,
+        data_dir,
+        spawn,
+        open,
+        #[cfg(test)]
+        |_| {},
+    )
+    .await
+}
+
+async fn open_or_start_inner<F: std::future::Future<Output = Result<(), String>>>(
+    dir: &Path,
+    data_dir: &Path,
+    spawn: impl FnOnce() -> Result<Option<tokio::process::Child>, super::startup_report::Failure>,
+    open: impl FnOnce(String) -> F,
+    #[cfg(test)] on_probe_locked: impl FnOnce(&File),
+) -> Result<ServerHandoff, super::startup_report::Failure> {
     use super::startup_report::{Cause, Failure};
     let storage_error = |path: &Path, cause: &dyn std::fmt::Display| {
         Failure::new(
@@ -1012,6 +1030,8 @@ async fn open_or_start_with<F: std::future::Future<Output = Result<(), String>>>
         .map_err(|e| storage_error(&dir.join("running.lock"), &e))?;
     let can_start = match running.try_lock() {
         Ok(()) => {
+            #[cfg(test)]
+            on_probe_locked(&running);
             let marker = dir.join("running.json");
             fs::remove_file(&marker)
                 .or_else(|e| {
@@ -1701,9 +1721,18 @@ mod tests {
             opens.borrow_mut().push(url);
             std::future::ready(Ok(()))
         };
+        let retained_probe = RefCell::new(None);
+        let retain_probe = |running: &File| {
+            // Keep the same open file description alive across the handoff, as a fork can.
+            assert!(
+                retained_probe
+                    .replace(Some(running.try_clone().unwrap()))
+                    .is_none()
+            );
+        };
         let (first, second) = tokio::join!(
-            open_or_start_with(path, &data, spawn, open),
-            open_or_start_with(path, &data, spawn, open)
+            open_or_start_inner(path, &data, spawn, open, retain_probe),
+            open_or_start_inner(path, &data, spawn, open, retain_probe)
         );
         if let Some(task) = task.into_inner() {
             task.abort();
@@ -1713,6 +1742,12 @@ mod tests {
         second.unwrap().result.unwrap();
         let expected = format!("http://{address}/#token={}", token.token());
         assert_eq!(opens.into_inner(), vec![expected.clone(), expected]);
+        // Both authenticated handoffs have completed before releasing the duplicate.
+        drop(
+            retained_probe
+                .into_inner()
+                .expect("successful running-lock probe"),
+        );
     }
 
     #[cfg(unix)]
