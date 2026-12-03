@@ -497,10 +497,10 @@ export function App({ context }: { context: DesignContext }) {
             <CoreBanner model={model} />
             {desktop && mainReady && survivor && <Notice>
               {t("rescue.survivor")}{" "}
-              {rescue?.action === "refused" && <>{t("rescue.stopRefused")}{" "}</>}
-              {rescue?.action === "unknown" && <>{t("rescue.stopUnknown")}{" "}</>}
-              <Button variant="ghost" panelLink disabled={rescue?.action === "pending"} onClick={() => model.data.link.rescueAction({ t: "rescue_open_survivor", instance_id: survivor })}>{t("rescue.openSurvivor")}</Button>
-              <Button variant="ghost" panelLink disabled={rescue?.action === "pending"} onClick={() => model.data.link.rescueAction({ t: "rescue_stop", instance_id: survivor })}>{t("rescue.stopSurvivor")}</Button>
+              {rescue && (rescue.action.state === "refused" || rescue.action.state === "unknown") &&
+                <>{t(`rescue.${rescue.action.kind}.${rescue.action.state}`)}{" "}</>}
+              <Button variant="ghost" panelLink disabled={rescue?.action.state === "pending"} onClick={() => model.data.link.rescueAction({ t: "rescue_open_survivor", instance_id: survivor })}>{t("rescue.openSurvivor")}</Button>
+              <Button variant="ghost" panelLink disabled={rescue?.action.state === "pending"} onClick={() => model.data.link.rescueAction({ t: "rescue_stop", instance_id: survivor })}>{t("rescue.stopSurvivor")}</Button>
             </Notice>}
             {conn === "ownerDown" && !model.data.coreManagement.value ? <Notice tone="wait">{t("banner.ownerDown")}</Notice> : null}
             {conn === "connected" && launcher?.setup_warning ? <SetupWarning t={t} warning={launcher.setup_warning} dataDir={model.data.dataDir.value} log={launcher.studio_log} /> : null}

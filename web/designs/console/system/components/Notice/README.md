@@ -12,9 +12,3 @@ A message that belongs to the screen, not to one row: connection trouble, a fail
 `banner` renders the application banner: a full-bleed row with no corners, `wait-bg` ground (the `wait` tone unless another is given), a `line` below, `space-4` × `space-12` padding, `type-caption` in `font-sans` and `fg`, the icon in `wait`. Place it as the first child of `.app`, above `.shell`, so the layout reserves its height; never overlay it. It holds one sentence in the UI language and at most one text link to the setting or guide that explains it, and no bordered button. It is `role="status"` (a static condition). The bridge supplies the fact; the design draws it.
 
 Styles: style.css in this directory
-
-The desktop Console may use a neutral Notice for a running rescue owner reported
-by the launcher. Use borderless text actions for Open and Stop; do not use this
-line as an exit confirmation. Show a short reason if shutdown was refused or
-admission could not be confirmed. Keep Open and Stop disabled while the launcher
-reports an action pending.

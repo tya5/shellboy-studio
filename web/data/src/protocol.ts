@@ -61,11 +61,15 @@ export type LauncherAction = "start" | "stop" | "restart" | "exit";
 const rescuePhases = ["closed", "starting", "ready", "failed"] as const;
 const rescueProblems = ["owner_unavailable", "reply_unconfirmed", "message_not_applied"] as const;
 export interface RescueState {
+  max_message_bytes: number;
   generation: number;
   phase: typeof rescuePhases[number];
   waiting: boolean;
   survivor: string | null;
-  action: "idle" | "pending" | "admitted" | "refused" | "unknown";
+  action: { state: "idle" } | {
+    state: "pending" | "admitted" | "refused" | "unknown";
+    kind: "open" | "stop" | "return";
+  };
   problem: typeof rescueProblems[number] | null;
   profile: string | null;
   thread_id: string | null;
@@ -93,7 +97,7 @@ export type ServerFrame =
   | { t: "resync" }
   | { t: "owner"; event: OwnerEvent; owner: OwnerState }
   | { t: "error"; error: BridgeError }
-  | { t: "rescue_state"; state: RescueState }
+  | { t: "rescue_state"; state: Omit<RescueState, "max_message_bytes">; max_message_bytes: number }
   | { t: "launcher_state"; state: LauncherState }
   | { t: "startup_stage"; stage: StartupStage | null; progress?: StartupProgressRecord | null }
   | { t: "launcher_diagnostic"; message: string | null };
@@ -179,11 +183,16 @@ export function parseServerFrame(text: string): ParsedFrame {
     case "resync":
       return { ok: true, frame: { t: "resync" } };
     case "rescue_state": {
+      if (typeof v.max_message_bytes !== "number" || !Number.isSafeInteger(v.max_message_bytes) || v.max_message_bytes <= 0) return bad("bad rescue byte limit");
       const state = v.state;
       if (!isObject(state) || !rescuePhases.some(phase => phase === state.phase)
-        || !Number.isSafeInteger(state.generation) || typeof state.waiting !== "boolean" || !["idle", "pending", "admitted", "refused", "unknown"].some(action => state.action === action)
+        || !Number.isSafeInteger(state.generation) || typeof state.waiting !== "boolean"
         || !(state.problem === null || rescueProblems.some(problem => problem === state.problem))
         || ![state.profile, state.thread_id, state.survivor].every(x => x === null || typeof x === "string")) return bad("bad fields");
+      const action = state.action;
+      if (!isObject(action) || (action.state !== "idle"
+        && (!["pending", "admitted", "refused", "unknown"].some(value => value === action.state)
+          || !["open", "stop", "return"].some(value => value === action.kind)))) return bad("bad action");
       return { ok: true, frame: v as unknown as ServerFrame };
     }
     case "launcher_state": {

@@ -2837,26 +2837,32 @@ it("renders Core startup activity and qualified estimates independently of the l
 it("keeps startup help open when Core becomes ready and requests Return to Core without losing the draft early", async () => {
   const { model, data, t, db } = await fixtureModel({ route: "inbox" });
   const desktop = { t: "hello", bridge_version: "0.9.0", desktop: true, core_management: true } as const;
-  const closed = { generation: 0, phase: "closed", waiting: false, action: "idle", survivor: null, problem: null, profile: null, thread_id: null } as const;
+  const closed = { generation: 0, phase: "closed", waiting: false, action: { state: "idle" }, survivor: null, problem: null, profile: null, thread_id: null } as const;
   const ready = { ...closed, generation: 7, phase: "ready" } as const;
   try {
     t.push({ ...desktop, owner: { state: "unreachable" } });
     t.push({ t: "launcher_state", state: { phase: "starting", instance_id: null, ready_at_ms: null,
       automatic_restart_available: false, restarted_after: null, failure: null } });
-    t.push({ t: "rescue_state", state: { ...closed } });
+    t.push({ t: "rescue_state", max_message_bytes: 24, state: { ...closed } });
     const el = draw(model);
     const panel = () => el.querySelector<HTMLDetailsElement>(".help-chat")!;
     expect(panel().open).toBe(false);
     act(() => panel().querySelector("summary")!.click());
     expect(t.sent.at(-1)).toMatchObject({ t: "rescue_open" });
     expect(panel().open).toBe(false);
-    act(() => t.push({ t: "rescue_state", state: { ...ready } }));
+    act(() => t.push({ t: "rescue_state", max_message_bytes: 24, state: { ...ready } }));
     expect(panel().open).toBe(true);
     const field = panel().querySelector("textarea")!;
     act(() => { field.value = "Why is startup slow?"; field.dispatchEvent(new Event("input", { bubbles: true })); });
     const button = (key: "rescue.send" | "rescue.return") => [...panel().querySelectorAll("button")]
       .find(candidate => candidate.textContent?.trim() === model.t.value(key))!;
     const originalPanel = panel();
+    // The bridge supplies the limit; a multibyte draft just above it stays unsent.
+    act(() => { field.value = "日".repeat(9); field.dispatchEvent(new Event("input", { bubbles: true })); });
+    act(() => button("rescue.send").click());
+    expect(el.textContent).toContain(model.t.value("rescue.tooLong"));
+    expect(t.calls("rescue.send").at(-1)).toBeUndefined();
+    act(() => { field.value = "Why is startup slow?"; field.dispatchEvent(new Event("input", { bubbles: true })); });
     act(() => t.push({ t: "launcher_state", state: { phase: "failed", instance_id: null, ready_at_ms: null,
       automatic_restart_available: false, restarted_after: null, failure: { kind: "configuration", message: "fixture" } } }));
     expect(el.querySelector("main.startup-troubleshooting")).not.toBeNull();
@@ -2916,16 +2922,16 @@ it("renders admitted rescue History until retirement", async () => {
     close() {}
   }
   vi.stubGlobal("WebSocket", RescueSocket);
-  const ready = { generation: 1, phase: "ready", waiting: false, action: "idle", survivor: null, problem: null, profile: "/fixture/rescue", thread_id: thread } as const;
+  const ready = { generation: 1, phase: "ready", waiting: false, action: { state: "idle" }, survivor: null, problem: null, profile: "/fixture/rescue", thread_id: thread } as const;
   try {
     t.push({ ...hello, owner: connected });
     t.push({ t: "launcher_state", state: { phase: "running", instance_id: "main", ready_at_ms: 1, automatic_restart_available: false, restarted_after: null, failure: null } });
     const el = draw(model);
-    await act(async () => t.push({ t: "rescue_state", state: ready }));
+    await act(async () => t.push({ t: "rescue_state", max_message_bytes: 24, state: ready }));
     expect(rescuePath).toBe("/rescue-history");
     await vi.waitFor(() => expect(calls.find(call => call.command === "history.window")?.args).toMatchObject({ thread_id: thread }));
     await vi.waitFor(() => expect(el.querySelector(".help-chat")?.textContent).toContain("text 1"));
-    act(() => t.push({ t: "rescue_state", state: { ...ready, phase: "failed", thread_id: null, problem: "owner_unavailable" } }));
+    act(() => t.push({ t: "rescue_state", max_message_bytes: 24, state: { ...ready, phase: "failed", thread_id: null, problem: "owner_unavailable" } }));
     expect(el.querySelector(".help-chat")?.textContent).not.toContain("text 1");
   } finally { model.dispose(); data.stop(); }
 });

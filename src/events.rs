@@ -133,14 +133,14 @@ async fn observe<O, F, Read>(
         let request = async {
             if let ObserverMode::Rescue(scope) = &mode {
                 owner
-                    .call_selected(&scope.welcome.instance_id, Command::EventsWait(args), None)
+                    .call_selected(&scope.instance, Command::EventsWait(args), None)
                     .await
-                    .map(|response| (scope.welcome.clone(), response))
+                    .map(|response| (scope.instance.clone(), response))
             } else {
                 owner
                     .call_with_welcome(Command::EventsWait(args), None, None)
                     .await
-                    .map(|(welcome, reply)| (Arc::new(welcome), reply))
+                    .map(|(welcome, reply)| (welcome.instance_id, reply))
             }
         };
         let outcome = tokio::select! {
@@ -164,19 +164,19 @@ async fn observe<O, F, Read>(
             continue;
         }
         let decoded = match outcome {
-            Ok((welcome, response)) if response.ok => response
+            Ok((instance, response)) if response.ok => response
                 .result
                 .clone()
                 .ok_or_else(|| "events.wait reply has no result".to_owned())
                 .and_then(seam::decode_events_result)
-                .map(|(result, text)| (welcome, result, text)),
+                .map(|(result, text)| (instance, result, text)),
             Ok((_, response)) => Err(response
                 .error
                 .map(|e| format!("{:?}: {}", e.code, e.message))
                 .unwrap_or_else(|| "owner refused events.wait".into())),
             Err(error) => Err(format!("{:?}: {}", error.code, error.message)),
         };
-        let (welcome, result, text) = match decoded {
+        let (instance, result, text) = match decoded {
             Ok(ok) => ok,
             Err(reason) => {
                 if let ObserverMode::Rescue(scope) = &mode {
@@ -224,10 +224,9 @@ async fn observe<O, F, Read>(
         };
         backoff = config.backoff_min;
         announced_unreachable = false;
-        let instance = Some(welcome.instance_id.clone());
         let restarted = last_instance
             .as_deref()
-            .is_some_and(|last| last != welcome.instance_id);
+            .is_some_and(|last| last != instance);
         let owner_transition = if !connected_now || restarted {
             #[cfg(feature = "next-shellboy")]
             if let ObserverMode::Personal {
@@ -245,12 +244,12 @@ async fn observe<O, F, Read>(
             } else {
                 OwnerEvent::Connected
             };
-            Some((connected(instance.clone()), event))
+            Some((connected(Some(instance.clone())), event))
         } else {
             None
         };
         connected_now = true;
-        last_instance = instance;
+        last_instance = Some(instance.clone());
         cursor = Some(result.change_cursor);
         more = result.more;
         let reset = matches!(
@@ -275,7 +274,7 @@ async fn observe<O, F, Read>(
         );
         if let ObserverMode::Desktop { publish, .. } = &mode {
             let identity = crate::desktop_guides::OwnerIdentity {
-                instance_id: welcome.instance_id.clone(),
+                instance_id: instance,
             };
             publish.send_if_modified(|current| {
                 if current.as_ref() == Some(&identity) {

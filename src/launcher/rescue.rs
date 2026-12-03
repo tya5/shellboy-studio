@@ -71,7 +71,7 @@ pub enum Phase {
 }
 
 pub struct Scope {
-    pub(crate) welcome: std::sync::Arc<shellboy::ipc::Welcome>,
+    pub(crate) instance: String,
     pub(crate) thread: String,
     pub(crate) hub: std::sync::Arc<crate::hub::Hub>,
     pub(crate) cancel: tokio_util::sync::CancellationToken,
@@ -79,9 +79,9 @@ pub struct Scope {
 
 impl std::fmt::Debug for Scope {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("RescueScope")
-            .field("instance", &self.welcome.instance_id)
-            .field("thread", &self.thread)
+        f.debug_tuple("RescueScope")
+            .field(&self.instance)
+            .field(&self.thread)
             .finish()
     }
 }
@@ -100,8 +100,27 @@ pub struct State {
     pub(crate) profile: Option<String>,
 }
 
-/// Launcher action progress and last admission outcome, never a process-exit observation.
+/// Launcher action progress and admission, not process exit.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", content = "kind", rename_all = "snake_case")]
+#[cfg_attr(
+    not(any(
+        target_os = "macos",
+        windows,
+        all(target_os = "linux", feature = "linux-desktop")
+    )),
+    expect(dead_code, reason = "desktop-only action transitions")
+)]
+pub(crate) enum SurvivorAction {
+    #[default]
+    Idle,
+    Pending(ActionKind),
+    Admitted(ActionKind),
+    Refused(ActionKind),
+    Unknown(ActionKind),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(
     not(any(
@@ -109,18 +128,12 @@ pub struct State {
         windows,
         all(target_os = "linux", feature = "linux-desktop")
     )),
-    expect(
-        dead_code,
-        reason = "only the desktop launcher observes shutdown admission"
-    )
+    expect(dead_code, reason = "desktop-only action kinds")
 )]
-pub(crate) enum SurvivorAction {
-    #[default]
-    Idle,
-    Pending,
-    Admitted,
-    Refused,
-    Unknown,
+pub(crate) enum ActionKind {
+    Open,
+    Stop,
+    Return,
 }
 
 impl State {

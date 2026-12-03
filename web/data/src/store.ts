@@ -980,7 +980,7 @@ export class ShellboyData {
         });
         return;
       case "rescue_state":
-        this.rescue.value = f.state;
+        this.rescue.value = { ...f.state, max_message_bytes: f.max_message_bytes };
         break;
       case "launcher_state":
         this.launcher.value = f.state;

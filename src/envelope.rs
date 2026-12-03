@@ -100,6 +100,7 @@ pub enum ServerFrame {
     },
     RescueState {
         state: crate::launcher::rescue::State,
+        max_message_bytes: usize,
     },
     LauncherState {
         state: crate::launcher::State,

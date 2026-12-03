@@ -14,15 +14,19 @@ export function RescueChat({ model, state, mainReady, t }: { model: AppModel; st
   const [submitting, setSubmitting] = useState(false);
   const submit = async () => {
     if (submitting || state.waiting) return;
-    if (new TextEncoder().encode(draft).length > 8192) { setFeedback(t("rescue.tooLong")); return; }
+    if (new TextEncoder().encode(draft).length > state.max_message_bytes) { setFeedback(t("rescue.tooLong")); return; }
     const text = draft;
     setSubmitting(true);
     setFeedback("");
     try {
       const result = await model.data.link.call("rescue.send", { generation: state.generation, text }, { mutation: true }).promise;
       if (result.ok && result.response.ok) setDraft(current => current === text ? "" : current);
-      else setFeedback(t(!result.ok && (result.error.kind === "unconfirmed" || ("code" in result.error && result.error.code === "rescue_unconfirmed"))
-        ? "rescue.sendUnknown" : "rescue.sendRefused"));
+      else {
+        const code = !result.ok && "code" in result.error ? result.error.code : undefined;
+        setFeedback(t(code === "rescue_message_too_long" ? "rescue.tooLong"
+          : !result.ok && (result.error.kind === "unconfirmed" || code === "rescue_unconfirmed")
+            ? "rescue.sendUnknown" : "rescue.sendRefused"));
+      }
     } finally { setSubmitting(false); }
   };
   const action = (frame: Parameters<typeof model.data.link.rescueAction>[0]) => {

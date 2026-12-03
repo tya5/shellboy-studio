@@ -109,7 +109,15 @@ pub async fn session<O: Owner>(
         .map(|c| c.state.clone());
     if let Some(rx) = &mut rescue {
         let state = rx.borrow_and_update().clone();
-        if !send(&mut socket, &ServerFrame::RescueState { state }).await {
+        if !send(
+            &mut socket,
+            &ServerFrame::RescueState {
+                state,
+                max_message_bytes: crate::launcher::rescue::MAX_MESSAGE,
+            },
+        )
+        .await
+        {
             return;
         }
     }
@@ -177,7 +185,7 @@ pub async fn session<O: Owner>(
                 Some(rx.borrow_and_update().clone())
             } => {
                 let Some(state) = update else { break };
-                if !send(&mut socket, &ServerFrame::RescueState { state }).await { break; }
+                if !send(&mut socket, &ServerFrame::RescueState { state, max_message_bytes: crate::launcher::rescue::MAX_MESSAGE }).await { break; }
             }
             changed = stage.changed(), if management => {
                 if changed.is_err() { break; }
@@ -345,7 +353,7 @@ fn handle_frame<O: Owner>(
                 _ => None,
             };
         }
-        Some(scope.welcome.instance_id.clone())
+        Some(scope.instance.clone())
     } else {
         None
     };
@@ -516,7 +524,13 @@ fn handle_frame<O: Owner>(
                 else {
                     return Some(fail("invalid_call", "Invalid rescue message"));
                 };
-                if operation_id.is_some() || text.trim().is_empty() || text.len() > MAX_MESSAGE {
+                if text.len() > MAX_MESSAGE {
+                    return Some(fail(
+                        "rescue_message_too_long",
+                        "Rescue message exceeds the UTF-8 byte limit",
+                    ));
+                }
+                if operation_id.is_some() || text.trim().is_empty() {
                     return Some(fail("invalid_call", "Invalid rescue message"));
                 }
                 if handles.len() >= SESSION_IN_FLIGHT + SESSION_QUEUE {

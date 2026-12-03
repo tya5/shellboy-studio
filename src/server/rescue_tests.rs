@@ -75,13 +75,7 @@ fn reply(text: &str) -> OwnerResponse<Value> {
 
 fn scope(instance: &str) -> Arc<rescue::Scope> {
     Arc::new(rescue::Scope {
-        welcome: Arc::new(
-            serde_json::from_value(
-                json!({"protocol_version":shellboy::protocol::PROTOCOL_VERSION,
-            "instance_id":instance,"operation_epoch":"fixture"}),
-            )
-            .unwrap(),
-        ),
+        instance: instance.into(),
         thread: "admitted".into(),
         hub: Hub::new(),
         cancel: CancellationToken::new(),

@@ -683,10 +683,7 @@ impl ManagedOwner {
         owner: &impl Owner,
         spawn: impl FnOnce(Process) -> Result<Child, String>,
     ) -> Result<Option<String>, Refusal> {
-        if startup::probe(owner).await? {
-            if self.rescue {
-                return Err("Rescue profile already has an owner Studio did not start".into());
-            }
+        if !self.rescue && startup::probe(owner).await? {
             return Ok(None);
         }
         if let Some(child) = &mut self.child {
