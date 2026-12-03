@@ -1,20 +1,20 @@
-import { computed } from "@preact/signals-core";
+import { effect } from "@preact/signals-core";
 import { useEffect, useState } from "preact/hooks";
-import { defaultBridgeUrl, ShellboyData, WebSocketTransport, type RescueState } from "../../../data/src";
+import { defaultBridgeUrl, ShellboyData, WebSocketTransport, type RescueState, type Transport } from "../../../data/src";
 import { AppModel } from "../../../ui-core/src";
-import { materializeHistoryPresentation } from "../../../ui-core/src/conversation";
 import { Button } from "../system/components/Button";
-import { HelpChat, HelpChatArea, HelpChatMessage } from "../system/components";
+import { HelpChat, HelpChatArea } from "../system/components";
 import { Notice } from "../system/components/Notice";
 import { startupLocationFacts } from "./StartupTroubleshooting";
 import { startupPlanFacts } from "./StartupPlan";
+import { OrderedHistory } from "./Conversation";
 import { ConversationComposer } from "./ConversationComposer";
 
 export function RescueChat({ model, state, mainReady }: { model: AppModel; state: RescueState; mainReady: boolean }) {
   const t = model.t.value;
   const [feedback, setFeedback] = useState("");
   const [pending, setPending] = useState(false);
-  const [facts, setFacts] = useState("");
+  const [facts, setFacts] = useState<string>();
   const [dismissed, setDismissed] = useState<string | null>(null);
   useEffect(() => { if (!state.problem) setDismissed(null); }, [state.problem]);
   const action = async (open: boolean) => {
@@ -53,34 +53,30 @@ export function rescueStartupFacts(model: AppModel): string {
     ...(record ? startupPlanFacts(record, t) : []), ...locations.map(({ key, value }) => `${key}: ${value}`)].join("\n");
 }
 
-function Conversation({ main, session, thread, facts }: { main: AppModel; session: string; thread: string; facts: string }) {
-  const t = main.t.value;
-  const [conversation, setConversation] = useState<ReturnType<typeof openRescueConversation>>();
+export function Conversation({ main, session, thread, facts, transport }: { main: AppModel; session: string; thread: string; facts?: string; transport?: Transport }) {
+  const [conversation, setConversation] = useState<AppModel>();
   useEffect(() => {
-    const rescue = openRescueConversation(main, session, thread);
-    rescue.model.data.start();
-    setConversation(rescue);
-    return () => { rescue.model.dispose(); rescue.model.data.stop(); };
-  }, [main, session, thread]);
+    const data = new ShellboyData({
+      retainedBudget: main.data.retainedBudget,
+      transport: transport ?? new WebSocketTransport({ url: () => defaultBridgeUrl().replace(/\/ws$/, `/rescue-ws/${encodeURIComponent(session)}`) }),
+      schedule: callback => void requestAnimationFrame(callback),
+    });
+    const model = new AppModel({ data });
+    model.applyRoute({ view: "conversation", threadId: thread });
+    const ready = effect(() => {
+      if (model.connection.value !== "connected" || model.handle.value?.threadId !== thread) return;
+      // Core is not connected until after data.start(), so the disposer exists here.
+      ready();
+      if (facts !== undefined) void model.send(`Help the person understand the startup problem and propose next steps. Ask before changing anything.\n\nStudio startup facts (a snapshot):\n${facts}`);
+      setConversation(model);
+    });
+    model.start();
+    return () => { ready(); model.dispose(); data.stop(); };
+  }, [main, session, thread, transport, facts]);
+  if (!conversation) return null;
+  const handle = conversation.handle.value;
   return <>
-    {conversation?.rows.value.map(row => row.type === "message" && <HelpChatMessage key={row.id} speaker={t(row.speaker.kind === "you" ? "rescue.you" : "rescue.assistant")}>
-      {row.text}{row.truncated && <> {t("rescue.truncated")}</>}
-    </HelpChatMessage>)}
-    {conversation && <ConversationComposer model={conversation.model} firstMessagePrefix={`Help the person understand the startup problem and propose next steps. Ask before changing anything.\n\nStudio startup facts (a snapshot):\n${facts}\n\nUser message:\n`} />}
+    {handle && <OrderedHistory model={conversation} handle={handle} win={conversation.longReader.value} t={main.t.value} />}
+    <ConversationComposer model={conversation} embedded />
   </>;
-}
-
-function openRescueConversation(main: AppModel, session: string, thread: string) {
-  const data = new ShellboyData({
-    retainedBudget: main.data.retainedBudget,
-    transport: new WebSocketTransport({ url: () => defaultBridgeUrl().replace(/\/ws$/, `/rescue-ws/${encodeURIComponent(session)}`) }),
-    schedule: callback => void requestAnimationFrame(callback),
-  });
-  const model = new AppModel({ data });
-  model.applyRoute({ view: "conversation", threadId: thread });
-  const rows = computed(() => {
-    const snapshot = model.longReader.value?.acceptedView.current;
-    return snapshot ? materializeHistoryPresentation(snapshot.rows, undefined, snapshot.revision ?? 0).rows : [];
-  });
-  return { model, rows };
 }

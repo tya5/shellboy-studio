@@ -1,3 +1,5 @@
+import { Conversation as RescueConversation } from "../screens/RescueChat";
+import { RescueStorage } from "../screens/RescueStorage";
 import { rescueStartupFacts } from "../screens/RescueChat";
 import { parseServerFrame } from "../../../data/src/protocol";
 import { ANALYTICS_NOW, analyticsPeriodFixture } from "../../../ui-core/test/analytics-period-fixture";
@@ -2802,7 +2804,7 @@ it("starts rescue from startup, keeps one panel at Ready, and returns on Close e
   const { model, data, t } = await fixtureModel({ route: "inbox", lang: "en" });
   const launcher = { instance_id: null, ready_at_ms: null, automatic_restart_available: false, restarted_after: null, failure: null };
   const desktop = { t: "hello", bridge_version: "0.9.0", desktop: true, core_management: true } as const;
-  const closed = { starting: false, closing: false, session: null, thread: null, problem: null, totals: null, storage_problem: null };
+  const closed = { starting: false, closing: false, session: null, thread: null, problem: null, totals: null, storage_problem: null, completed_delete: null };
   const button = (el: ParentNode, label: string) => [...el.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
   try {
     t.push({ ...desktop, owner: { state: "unreachable" } });
@@ -2854,4 +2856,59 @@ it("copies approved startup progress and locations into rescue context without r
     for (const fact of ["/fixture/core", "/fixture/studio.log", "/fixture/core.log", model.t.value("startup.plan.preparing"), model.t.value("startup.plan.services"), model.t.value("startup.plan.migrationCost"), model.t.value("startup.plan.update", { version: 3, current: 2, total: 4, done: 1 })]) expect(copy).toContain(fact);
     expect(copy).not.toMatch(/raw exception|raw diagnostic/);
   } finally { model.dispose(); data.stop(); }
+});
+
+
+it("sends startup facts from the mounted rescue conversation and uses the normal failed row", async () => {
+  const { model, data } = await fixtureModel({ lang: "en" });
+  const transport = new FakeTransport();
+  const el = document.createElement("div");
+  document.body.appendChild(el);
+  try {
+    act(() => render(<RescueConversation main={model} session="rescue" thread="lead" facts="The vetted facts" transport={transport} />, el));
+    expect(el.querySelector("textarea")).toBeNull();
+    await act(async () => { transport.open(); transport.push({ t: "hello", bridge_version: "0.9.1", owner: { state: "connected", info: { protocol_version: 85, instance_id: "i1", capabilities: ["history.window"] } } }); });
+    const sent = transport.calls("message.send");
+    expect(sent).toHaveLength(1);
+    const first = sent[0];
+    if (!first) throw new Error("expected first rescue message");
+    expect(first.args).toMatchObject({ thread_id: "lead", text: expect.stringContaining("The vetted facts") });
+    const db = fixtureDb();
+    db.answered.add(first.id);
+    await act(async () => { transport.ownerError(first.id, "invalid_input", "First send refused"); await settle(transport, db); });
+    await vi.waitFor(() => {
+      const failed = el.querySelector('[data-pending-phase="failed"]');
+      expect(failed?.textContent ?? "").toContain("The vetted facts");
+      expect(failed?.querySelector("button")?.textContent).toContain("Retry");
+      expect(failed?.querySelector("button")?.disabled).toBe(false);
+    });
+    expect(transport.calls("message.send")).toHaveLength(1);
+    expect(el.querySelector(".dock")).toBeNull();
+  } finally { act(() => render(null, el)); el.remove(); model.dispose(); data.stop(); }
+});
+
+it("holds rescue deletion through admission and settles only on matching inventory completion", async () => {
+  const { model, data, t } = await fixtureModel({ lang: "en" });
+  const el = document.createElement("div");
+  document.body.appendChild(el);
+  const state = { starting: false, closing: false, session: null, thread: null, problem: null,
+    totals: { exports: { count: 1, bytes: 99 }, folders: { count: 0, bytes: 0 } }, storage_problem: null, completed_delete: null };
+  const button = (root: ParentNode) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Delete all history")!;
+  try {
+    t.push({ t: "rescue_state", state });
+    act(() => render(<RescueStorage model={model} />, el));
+    act(() => button(el).click());
+    act(() => button(document.querySelector('[role="alertdialog"]')!).click());
+    const call = t.calls("rescue.action").at(-1)!;
+    const args = call.args as { action: string; request_id: string };
+    expect(args.action).toBe("delete");
+    expect(button(el).disabled).toBe(true);
+    await act(async () => t.ok(call.id, { accepted: true }));
+    expect(button(el).disabled).toBe(true);
+    await act(async () => t.push({ t: "rescue_state", state: { ...state, completed_delete: "other" } }));
+    expect(button(el).disabled).toBe(true);
+    await act(async () => t.push({ t: "rescue_state", state: { ...state, completed_delete: args.request_id, storage_problem: "File is busy" } }));
+    expect(button(el).disabled).toBe(false);
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain("File is busy");
+  } finally { act(() => render(null, el)); el.remove(); model.dispose(); data.stop(); }
 });

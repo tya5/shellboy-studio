@@ -67,10 +67,10 @@ export type LauncherAction = "start" | "stop" | "restart" | "exit";
 
 export type RescueKind = "export" | "folder";
 export type RescueTotal = { count: number; bytes: number };
-export type RescueRequest = { action: "open" | "list" } | { action: "close"; session: string } | { action: "delete"; kind: RescueKind };
+export type RescueRequest = { action: "open" | "list" } | { action: "close"; session: string } | { action: "delete"; kind: RescueKind; request_id: string };
 export type RescueState = {
   starting: boolean; closing: boolean; session: string | null; thread: string | null;
-  problem: string | null; totals: { exports: RescueTotal; folders: RescueTotal } | null; storage_problem: string | null;
+  problem: string | null; totals: { exports: RescueTotal; folders: RescueTotal } | null; storage_problem: string | null; completed_delete: string | null;
 };
 
 export type ClientFrame =
@@ -189,7 +189,7 @@ export function parseServerFrame(text: string): ParsedFrame {
       const s = v.state;
       const total = (v: unknown) => isObject(v) && [v.count, v.bytes].every(n => typeof n === "number" && Number.isSafeInteger(n) && n >= 0);
       if (!isObject(s) || typeof s.starting !== "boolean" || typeof s.closing !== "boolean"
-        || ![s.session, s.thread, s.problem, s.storage_problem].every(value => value === null || typeof value === "string")
+        || ![s.session, s.thread, s.problem, s.storage_problem, s.completed_delete].every(value => value === null || typeof value === "string")
         || !(s.totals === null || (isObject(s.totals) && total(s.totals.exports) && total(s.totals.folders)))) return bad("bad rescue state");
       return { ok: true, frame: v as unknown as ServerFrame };
     }

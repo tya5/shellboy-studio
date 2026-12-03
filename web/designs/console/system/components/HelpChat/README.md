@@ -15,3 +15,7 @@ surrounding startup details change. Do not add a rescue-specific draft, send but
 width. Place it after startup details. A single **Close** action beside the
 conversation exits the panel and initiates export; do not use a disclosure
 collapse to abandon the owned child. Do not use this as a second Console.
+
+Use the same ordered Conversation rows and Composer inside the disclosure,
+without Console dock spacing or a second frame. Do not add transcript or
+receipt controls specific to HelpChat.
