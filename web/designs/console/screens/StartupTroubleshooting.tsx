@@ -22,7 +22,7 @@ export function startupMessage(stage: StartupStage | null | undefined, t: Transl
   }
 }
 
-export function startupLocationFacts(state: LauncherState, dataDir: string | undefined, t: Translate) {
+function startupLocationFacts(state: LauncherState, dataDir: string | undefined, t: Translate) {
   return [
     ...(state.studio_log ? [{ key: t("desktop.failure.studioLog"), value: state.studio_log }] : []),
     ...(state.core_log ? [{ key: t("desktop.failure.coreLog"), value: state.core_log }] : []),
