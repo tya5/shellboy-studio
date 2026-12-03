@@ -123,6 +123,10 @@ export class Link {
     return this.transport.send({ t: "watch", thread_ids: threadIds, list });
   }
 
+  rescueAction(request: import("./protocol").RescueRequest): boolean {
+    return this.conn.peek() === "open" && this.transport.send({ t: "rescue", request });
+  }
+
   launcherAction(action: import("./protocol").LauncherAction, instance?: string): boolean {
     return this.conn.peek() === "open" && this.transport.send({ t: "launcher", action, ...(instance ? { instance_id: instance } : {}) });
   }

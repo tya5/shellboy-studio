@@ -45,3 +45,7 @@ Use `compact-footer` when confirmation and refusal share the compact title,
 body and footer spacing. Pass the destructive action as `footerActions` only
 while it can be confirmed. Use `focus: { transition }` to refocus Close on a change of interaction phase
 without reopening the modal or depending on its label.
+
+In Settings > Core, use the existing alert-dialog confirmation before deleting
+one identified rescue export or folder (#273). Show file operation results in
+the Settings section, not as confirmation that a rescue process stopped.

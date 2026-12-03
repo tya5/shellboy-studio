@@ -65,7 +65,15 @@ export interface LauncherState {
 }
 export type LauncherAction = "start" | "stop" | "restart" | "exit";
 
+export type RescueEntry = { kind: "export" | "folder"; name: string; bytes: number };
+export type RescueRequest = { action: "open" | "list" } | { action: "close"; session: string } | ({ action: "delete" } & Pick<RescueEntry, "kind" | "name">);
+export type RescueState = {
+  starting: boolean; closing: boolean; session: string | null; thread: string | null;
+  problem: string | null; entries: RescueEntry[] | null; storage_problem: string | null;
+};
+
 export type ClientFrame =
+  | { t: "rescue"; request: RescueRequest }
   | { t: "call"; id: number; command: string; args?: unknown; operation_id?: string }
   | { t: "watch"; thread_ids: string[]; list: boolean }
   | { t: "cancel"; id: number }
@@ -84,6 +92,7 @@ export type ServerFrame =
   | { t: "owner"; event: OwnerEvent; owner: OwnerState }
   | { t: "error"; error: BridgeError }
   | { t: "release_notice"; state: ReleaseNoticeState }
+  | { t: "rescue_state"; state: RescueState }
   | { t: "launcher_state"; state: LauncherState }
   | { t: "startup_stage"; stage: StartupStage | null; progress?: StartupProgressRecord | null }
   | { t: "launcher_diagnostic"; message: string | null };
@@ -175,6 +184,15 @@ export function parseServerFrame(text: string): ParsedFrame {
       const version = state.version === null ? null : decodeReleaseTag(state.version);
       if (version === undefined) return bad("bad fields");
       return { ok: true, frame: { t: "release_notice", state: { enabled: state.enabled, version } } };
+    }
+    case "rescue_state": {
+      const s = v.state;
+      if (!isObject(s) || typeof s.starting !== "boolean" || typeof s.closing !== "boolean"
+        || ![s.session, s.thread, s.problem, s.storage_problem].every(value => value === null || typeof value === "string")
+        || !(s.entries === null || (Array.isArray(s.entries) && s.entries.every(row => isObject(row)
+          && (row.kind === "folder" || row.kind === "export") && typeof row.name === "string"
+          && typeof row.bytes === "number" && Number.isFinite(row.bytes) && row.bytes >= 0)))) return bad("bad rescue state");
+      return { ok: true, frame: v as unknown as ServerFrame };
     }
     case "launcher_state": {
       const state = v.state;

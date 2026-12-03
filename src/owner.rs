@@ -136,3 +136,60 @@ pub async fn startup_probe(owner: &impl Owner) -> Result<(), ApiError> {
         .await
         .map(|_| ())
 }
+
+/// A normal bridge connection bound to the fresh rescue instance, never to the main profile.
+pub(crate) struct RescueOwner(pub std::sync::Arc<crate::launcher::rescue::Scope>);
+
+impl Owner for RescueOwner {
+    async fn call(
+        &self,
+        command: Command,
+        operation_id: Option<String>,
+        _: Option<Origin>,
+    ) -> Result<Response<Value>, ApiError> {
+        ipc::call_selected(
+            &self.0.data,
+            &self.0.welcome.instance_id,
+            command,
+            operation_id,
+            None,
+        )
+        .await
+    }
+
+    async fn call_announcing(
+        &self,
+        command: Command,
+        _: Option<Origin>,
+        announce: &mut (dyn FnMut(&str) + Send),
+    ) -> Result<Response<Value>, ApiError> {
+        ipc::call_selected(
+            &self.0.data,
+            &self.0.welcome.instance_id,
+            command,
+            None,
+            Some(announce),
+        )
+        .await
+    }
+
+    async fn call_with_welcome(
+        &self,
+        command: Command,
+        id: Option<String>,
+        origin: Option<Origin>,
+    ) -> Result<(ipc::Welcome, Response<Value>), ApiError> {
+        let response = self.call(command, id, origin).await?;
+        let w = &self.0.welcome;
+        Ok((
+            ipc::Welcome {
+                protocol_version: w.protocol_version,
+                instance_id: w.instance_id.clone(),
+                operation_epoch: w.operation_epoch.clone(),
+                capabilities: w.capabilities.clone(),
+                owner_version: w.owner_version.clone(),
+            },
+            response,
+        ))
+    }
+}

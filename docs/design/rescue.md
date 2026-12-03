@@ -14,3 +14,7 @@ existing export to `rescue-history/<timestamp>` before requesting exact-instance
 shutdown. Settings reports the count and size of exports and leftover rescue
 folders and only deletes them on request. A failed deletion reports its reason;
 it never blocks starting another rescue.
+
+If export fails, Close still leaves the panel and requests shutdown. Studio shows
+that export error; the existing Core folder remains in Settings as a leftover.
+No shutdown acknowledgement is presented as proof of process exit.
