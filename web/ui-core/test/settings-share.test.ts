@@ -25,7 +25,7 @@ describe("settings sharing", () => {
     expect(text).not.toMatch(/alice|redacted|headers/);
     const preview = settingsPreview(await imported(text), empty);
     expect(preview).toMatchObject({ hash: "target", added: ["proxy"], warnings: [] });
-    expect(preview.changes).toEqual(expect.arrayContaining([
+    expect(preview.operations.map(({ change }) => change)).toEqual(expect.arrayContaining([
       { field: "default_connection", value: "proxy" },
       { field: "compaction.summary_max_chars", value: 5000 },
       { field: "connections.proxy", value: expect.objectContaining({ api_key_env: "TEAM_KEY", models: { include: ["model-*"], exclude: ["model-old"] } }) },
@@ -45,7 +45,7 @@ future_field = "test"
 "X.Fixture" = "fixture-header-value"
 `);
     const plan = settingsPreview(settings, empty);
-    expect(plan.changes).toEqual(expect.arrayContaining([
+    expect(plan.operations.map(({ change }) => change)).toEqual(expect.arrayContaining([
       { field: "extra_instructions", value: ["/fixture/AGENTS.md"] },
       { field: "shell.executable", value: "C:/fixture/pwsh.exe" },
       { field: "future_root", value: true },
@@ -80,18 +80,18 @@ future_field = "test"
     const facts = { ...source, loaded: { ...source.loaded, values: source.file.values, credentialSource: { proxy: "stored" } } };
     const preview = settingsPreview(settings, facts);
     expect(preview.warnings).toContainEqual(expect.objectContaining({ name: "proxy", url: "https://other.test/v1", source: "stored" }));
-    expect(preview.changes).toEqual(expect.arrayContaining([
+    expect(preview.operations.map(({ change }) => change)).toEqual(expect.arrayContaining([
       { field: "default_model", value: "model-b" }, { field: "connections.proxy.api", value: "chat_completions" },
     ]));
-    expect(preview.changes.map(({ field }) => field)).not.toContain("connections.proxy.api_key_env");
+    expect(preview.operations.map(({ change }) => change).map(({ field }) => field)).not.toContain("connections.proxy.api_key_env");
   });
 
   it("merges supplied leaves into a saved-only connection and never replaces the connections map", async () => {
     const plan = settingsPreview(await imported('[connections.proxy]\nssl_verify = false'), source);
-    expect(plan.changes).toContainEqual({ field: "connections.proxy.ssl_verify", value: false });
-    expect(plan.changes.some(({ field }) => field === "connections.proxy")).toBe(false);
+    expect(plan.operations.map(({ change }) => change)).toContainEqual({ field: "connections.proxy.ssl_verify", value: false });
+    expect(plan.operations.map(({ change }) => change).some(({ field }) => field === "connections.proxy")).toBe(false);
     const emptyMap = settingsPreview(await imported('[connections]'), source);
-    expect(emptyMap.changes).toHaveLength(0);
+    expect(emptyMap.operations.map(({ change }) => change)).toHaveLength(0);
   });
 
   it("checks the owner wire limits using UTF-8 paths and JSON values", async () => {
@@ -109,6 +109,6 @@ future_field = "test"
     const result = exportableSettings({ ...source, file: { ...source.file, values, redacted: ["connections.masked.base_url"] } });
     expect(result.omitted).toEqual(["masked"]);
     expect(result.text).not.toMatch(/masked|redacted|default_model/);
-    expect(settingsPreview(await imported(result.text), empty).changes).toContainEqual(expect.objectContaining({ field: "connections.proxy" }));
+    expect(settingsPreview(await imported(result.text), empty).operations.map(({ change }) => change)).toContainEqual(expect.objectContaining({ field: "connections.proxy" }));
   });
 });

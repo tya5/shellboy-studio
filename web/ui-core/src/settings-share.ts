@@ -3,7 +3,8 @@ import { CONFIG_FIELDS, CONNECTION_FIELDS, CONNECTION_SECRETS, fieldOf, isHidden
 
 export const SETTINGS_FILE_LIMIT = 1024 * 1024;
 type Table = Record<string, unknown>;
-type SettingsChange = { field: string; value: unknown };
+export type ImportScope = { sourcePath: string[]; label: string; wholeConnection: boolean };
+type ImportOperation = { change: { field: string; value: unknown }; scope: ImportScope };
 export type ImportedSettings = Table;
 const globals = new Map(Object.entries(CONFIG_FIELDS).filter(([key]) => key !== "shell.executable"));
 const connections = new Map<string, { kind: string; options?: readonly string[] }>([
@@ -165,11 +166,10 @@ const MAX_PATH_BYTES = 512;
 const MAX_VALUE_BYTES = 128 * 1024;
 export type SettingsImportLimit = { kind: "batch"; count: number } | { kind: "path" | "value"; field: string };
 
-function importLimit(changes: SettingsChange[], removals: { label: string }[]): SettingsImportLimit | undefined {
-  if (changes.length > MAX_CHANGES) return { kind: "batch", count: changes.length };
+function importLimit(operations: ImportOperation[]): SettingsImportLimit | undefined {
+  if (operations.length > MAX_CHANGES) return { kind: "batch", count: operations.length };
   const utf8 = new TextEncoder();
-  for (const [i, { field, value }] of changes.entries()) {
-    const label = removals[i]!.label;
+  for (const { change: { field, value }, scope: { label } } of operations) {
     if (utf8.encode(field).length > MAX_PATH_BYTES) return { kind: "path", field: label };
     if (utf8.encode(JSON.stringify(value)).length > MAX_VALUE_BYTES) return { kind: "value", field: label };
   }
@@ -189,13 +189,12 @@ function filterSource(source: Table, removed: ReadonlySet<string>, path: string[
 
 export function settingsPreview(imported: ImportedSettings, facts: ConfigFacts, removed: ReadonlySet<string> = new Set()) {
   const current = facts.file.values;
-  const changes: SettingsChange[] = [];
-  const removals: { label: string; wholeConnection: boolean }[] = [];
+  const operations: ImportOperation[] = [];
   const write = (value: unknown, path: string[], wholeConnection = false) => {
-    changes.push({ field: fieldOf(path), value });
-    removals.push({ label: displayField(path), wholeConnection });
+    operations.push({ change: { field: fieldOf(path), value }, scope: { sourcePath: path, label: displayField(path), wholeConnection } });
   };
   const rows: { field: string; before: unknown; value: unknown }[] = [];
+  const candidateRoutes = [];
   const warnings: { name: string; url: string; source: "stored" | "env" | "custom"; routing: typeof rows }[] = [];
   const added: string[] = [], replaced: string[] = [], connectionNames: string[] = [];
   const preview = (value: unknown, path: string[]) => {
@@ -217,34 +216,42 @@ export function settingsPreview(imported: ImportedSettings, facts: ConfigFacts, 
       const prior = table(readPath(current, path));
       const active = table(readPath(facts.loaded.values, path));
       const whole = !prior;
-      const start = changes.length;
+      const start = operations.length;
       if (whole) {
         write(connection, path, true);
         leaves(connection, path, preview);
       } else {
         leaves(connection, path, addLeaf);
       }
-      if (start === changes.length) continue;
+      if (start === operations.length) continue;
       (prior ? replaced : added).push(displayName(name));
       const sources = [own(facts.file.credentialSource, name), own(facts.loaded.credentialSource, name)];
       const source = sources.includes("stored") ? "stored" : sources.includes("env") ? "env"
         : [prior, active].some(side => isHidden(side?.headers) || isHidden(side?.extra_headers)) ? "custom" : undefined;
       if (!source) continue;
-      const submitted = new Set(changes.slice(start).map(change => change.field));
-      const sends = (key: string) => whole || submitted.has(fieldOf([...path, key]));
-      const routing = ["base_url", "api", "api_key_header", "api_key_env"].flatMap(key => {
-        if (!sends(key)) return [];
-        const proposed = own(connection, key);
-        // Show the saved change first, but also warn about an effective-only change.
-        const previous = [prior, active].find(side => side && !same(own(side, key), proposed));
-        if (!previous) return [];
-        return [{ field: key, before: previewValue(own(previous, key), [...path, key]), value: previewValue(proposed, [...path, key]) }];
+      const edits = operations.slice(start);
+      const candidate = (key: string) => {
+        if (whole) return { value: own(connection, key) };
+        const edit = edits.find(({ scope: { sourcePath } }) => sourcePath.length === 3 && sourcePath[2] === key);
+        return edit ? { value: edit.change.value } : undefined;
+      };
+      const route = ["base_url", "api", "api_key_header", "api_key_env"].flatMap(key => {
+        const next = candidate(key);
+        if (!next) return [];
+        const previous = [prior, active].find(side => side && !same(own(side, key), next.value));
+        return previous ? [{ key, before: own(previous, key), value: next.value }] : [];
       });
-      if (routing.length) {
-        const url = previewValue(sends("base_url") ? own(connection, "base_url") : (prior ?? active)?.base_url, [...path, "base_url"]);
+      if (route.length) {
+        const nextUrl = candidate("base_url");
+        const baseUrl = nextUrl ? nextUrl.value : (prior ?? active)?.base_url;
+        candidateRoutes.push({ name, source, baseUrl, route });
+        const url = previewValue(baseUrl, [...path, "base_url"]);
+        const routing = route.map(({ key, before, value }) => ({ field: key, before: previewValue(before, [...path, key]), value: previewValue(value, [...path, key]) }));
         warnings.push({ name: displayName(name), url: typeof url === "string" ? url : "", source, routing });
       }
     }
   }
-  return { changes, removals, rows, canApply: changes.length > 0 || removed.size === 0, added, replaced, connectionNames, warnings, limit: importLimit(changes, removals), hash: facts.file.contentHash };
+  return { operations, rows, canApply: operations.length > 0 || removed.size === 0, added, replaced, connectionNames, warnings,
+    routingIdentity: candidateRoutes.length ? JSON.stringify([facts.file.contentHash, candidateRoutes]) : undefined,
+    limit: importLimit(operations), hash: facts.file.contentHash };
 }
