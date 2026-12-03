@@ -1,9 +1,3 @@
-<!--
-Release cut checklist: #281 is pending landing; rebase onto main after it
-lands. Verify the final cut with Core v0.22.0 and bundled Services v0.5.0
-before publication.
--->
-
 # Studio v0.9.0
 
 [日本語](#日本語)
@@ -20,7 +14,7 @@ The detailed startup progress view (#272) follows in the next release, Studio v0
 - **Find every child Thread under its expanded parent (#259).** Expanding a parent loads its own child pages, including older or re-parented Threads outside the loaded top-level pages. Use Show more in that group for further children. Collapsed parents do not fetch children. The Show more styling follow-up (#275) is not included.
 - **A fresh desktop installation opens connection setup on first launch (#278).** Studio starts with an empty configuration instead of creating an example connection. Existing configurations are left untouched.
 - **Import your `config.toml` directly from Settings (#277).** Import merges the named connections and fields the file supplies, including `default_connection` and `default_model` when set. Delete an unused `proxy` placeholder separately in Settings or with `config unset`. Settings go through Core's own configuration writer, with no separate Studio allowlist. This includes headers, `ssl_verify`, `shell.executable`, `extra_instructions`, and per-connection settings. API keys still come from the key store or environment, not from the imported file. The preview lists every proposed change and still asks for confirmation if a change affects how existing credentials are routed. Confirm to apply the changes in one atomic batch. If Core refuses, nothing is applied; Studio shows Core's reason and the field when Core names it. A leading UTF-8 BOM is accepted, and TOML syntax errors report the line and column.
-- **Pending landing — Concurrent desktop opens reuse the running Studio instance (#281).** Studio releases its running-lock probe before starting the instance, fixing a `WouldBlock` error that could occur when opening Studio concurrently.
+- **Concurrent desktop opens reuse the running Studio instance (#281).** Studio releases its running-lock probe before starting the instance, fixing a `WouldBlock` error that could occur when opening Studio concurrently.
 - **Desktop Quit lets the managed Core finish safely (#270).** If Core is still starting, quitting Studio leaves startup work running in the background and defers shutdown until Core is ready. Desktop Quit, TERM or HUP on macOS and Linux, and shutdown or sign-out on Windows use the same graceful shutdown path for the Core that Studio started. Studio does not stop a separately managed Core or force-stop a draining Core. Studio confirms a clean stop only after the child exits successfully and Core reports a successful stop for the same instance; otherwise it records the outcome as unconfirmed.
 
 ### Upgrade
@@ -45,7 +39,7 @@ Studio v0.9.0 と組み合わせるのは Core v0.22.0（タグ `v0.22.0`、コ�
 - **親 Thread を展開して、すべての子 Thread をたどれます（#259）。** 親ごとに子 Thread をページ単位で読み込むため、親を付け替えた古い Thread など、読み込み済みの最上位ページにない子も表示できます。続きはそのグループ内の「さらに表示」から読み込みます。折りたたんだ親の子は取得しません。「さらに表示」の見た目の改善（#275）は今回の対象外です。
 - **新規インストールしたデスクトップ版を初めて起動すると、接続設定が開きます（#278）。** Studio はサンプル接続を作らず、空の設定で起動します。既存の設定は変更しません。
 - **設定画面から `config.toml` をそのままインポートできます（#277）。** インポートでは、ファイルに記載された接続と項目だけを追加・更新します。`default_connection` と `default_model` も、記載されている場合に更新します。不要なサンプル接続 `proxy` は、設定画面または `config unset` で別途削除してください。ヘッダー、`ssl_verify`、`shell.executable`、`extra_instructions`、接続ごとの設定も含め、Studio 独自の許可リストではなく Core の設定書き込み処理で検証します。API キーは引き続きキーストアまたは環境変数から取得し、インポートするファイルからは読み込みません。プレビューには変更予定の項目がすべて表示され、既存の認証情報の送信先や送信方法が変わる場合は、従来どおり確認が必要です。適用を確定すると、すべての変更を一括で書き込みます。Core が拒否した場合は何も適用せず、Core が返した理由と、項目名が示された場合はその名前を表示します。先頭に UTF-8 BOM があっても読み込めます。TOML の構文エラーには行番号と列番号を表示します。
-- **取り込み待ち — デスクトップ版を同時に開いても、同じ Studio インスタンスを使います（#281）。** Studio の起動前に確認用のロックを解放し、同時に開いたときに発生することがあった `WouldBlock` エラーを修正します。
+- **デスクトップ版を同時に開いても、同じ Studio インスタンスを使います（#281）。** Studio の起動前に確認用のロックを解放し、同時に開いたときに発生することがあった `WouldBlock` エラーを修正します。
 - **デスクトップ版を終了すると、Studio が起動した Core は安全に終了するための処理を行います（#270）。** Core の起動中に Studio を終了しても、起動処理はバックグラウンドで続き、Core の準備が整ってから終了処理を始めます。デスクトップ版の終了、macOS と Linux の TERM・HUP、Windows のシャットダウン・サインアウトでは、Studio が起動した Core に同じ終了処理を要求します。別途管理されている Core は停止せず、終了処理中の Core を強制終了しません。子プロセスが正常に終了し、同じ Core インスタンスから正常停止の報告を得られた場合だけ正常停止と確認します。それ以外は未確認として記録します。
 
 ### 更新時
