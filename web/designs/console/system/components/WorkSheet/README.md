@@ -43,5 +43,5 @@ the focus target when `close.focus` requests it.
 The `close` control describes its label, placement, and focus.
 Use `compact-footer` when confirmation and refusal share the compact title,
 body and footer spacing. Pass the destructive action as `footerActions` only
-while it can be confirmed. Use `focus: "follow"` when a change to the close
-label should focus that control without reopening the modal.
+while it can be confirmed. Use `focus: { transition }` to refocus Close on a change of interaction phase
+without reopening the modal or depending on its label.

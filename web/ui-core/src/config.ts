@@ -337,12 +337,18 @@ export class ConfigEditor {
     await this.writeSetting(path, [{ field: fieldOf(path) }], false);
   }
 
-  async removeConnection(name: string): Promise<"removed" | "required" | "failed" | "unconfirmed"> {
+  private reserveGuardedWrite() {
     const read = this.read.peek();
-    if (this.fieldSaving.peek() || read.error || !read.value?.file.valid) return "failed";
+    if (this.fieldSaving.peek() || read.error || !read.value?.file.valid) return;
     this.fieldSaving.value = true;
+    return read.value.file;
+  }
+
+  async removeConnection(name: string): Promise<"removed" | "required" | "failed" | "unconfirmed"> {
+    const file = this.reserveGuardedWrite();
+    if (!file) return "failed";
     try {
-      const out = await this.ops.configSet(read.value.file.contentHash, [{ field: fieldOf(["connections", name]) }]);
+      const out = await this.ops.configSet(file.contentHash, [{ field: fieldOf(["connections", name]) }]);
       if (out.ok) return out.value.written === true ? "removed" : "failed";
       const error = out.error;
       if (error.kind === "unconfirmed") return "unconfirmed";
@@ -367,16 +373,14 @@ export class ConfigEditor {
   }
 
   private async writeSetting(path: readonly string[], changes: ConfigWrite[], undoable: boolean, paths = [path], reportOutcome = false): Promise<ConfigWriteOutcome> {
-    const read = this.read.peek();
-    if (this.fieldSaving.peek() || read.error || !read.value?.file.valid) return { kind: "not-submitted" };
+    const file = this.reserveGuardedWrite();
+    if (!file) return { kind: "not-submitted" };
     const field = fieldOf(path);
-    const file = read.value.file;
     const previous = paths.map((key) => configWrite(fieldOf(key), valueAt(file.values, key)));
     const undo = undoable && previous.every((change) => !isHidden(change.value)) ? previous : [];
     const session = this.session;
     const pending: NonNullable<ConfigEditor["confirmation"]> = { field, expected: file.contentHash };
     this.confirmation = pending;
-    this.fieldSaving.value = true;
     this.pendingField.value = field;
     this.lastSaved.value = undefined;
     this.fieldError.value = undefined;

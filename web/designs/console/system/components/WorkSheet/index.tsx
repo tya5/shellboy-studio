@@ -34,7 +34,7 @@ export function useWorkSheetDialog({ open, onClose, getReturnFocusTarget, focusO
 type CloseControl = {
   label: string;
   placement?: "header" | "footer" | "compact-footer";
-  focus?: "initial" | "follow" | undefined;
+  focus?: "initial" | { transition: string } | undefined;
 };
 
 export function WorkSheet({ open, title, close, onClose, children, role = "dialog", dismissOnOutside = true, describedBy, footerActions, getReturnFocusTarget, committedReturn }: { close: CloseControl; committedReturn?: boolean; open: boolean; title: string; onClose: () => void; children: ComponentChildren; role?: "dialog" | "alertdialog"; dismissOnOutside?: boolean; describedBy?: string; footerActions?: ComponentChildren; getReturnFocusTarget: () => HTMLElement | null }) {
@@ -43,10 +43,11 @@ export function WorkSheet({ open, title, close, onClose, children, role = "dialo
   const bodyId = `work-sheet-body-${useId()}`;
   const { label, placement = "header", focus } = close;
   const dialog = useWorkSheetDialog({ open, onClose, getReturnFocusTarget, dismissOnOutside, committedReturn });
-  const followLabel = focus === "follow" ? label : undefined;
+  const focusRequested = focus !== undefined;
+  const transition = typeof focus === "object" ? focus.transition : undefined;
   useLayoutEffect(() => {
-    if (open && focus) closeButton.current?.focus();
-  }, [open, focus, followLabel]);
+    if (open && focusRequested) closeButton.current?.focus();
+  }, [open, focusRequested, transition]);
   const props = { buttonRef: closeButton, onClick: onClose };
   const inFooter = placement !== "header";
   const closeAction = inFooter || role === "alertdialog" ? <Button {...props}>{label}</Button>

@@ -70,6 +70,10 @@ it.each(["refused", "error", "lost receipt", "removed", "close while pending", "
       expect(dialog()).toBeNull();
       expect(document.activeElement).toBe(survivingControl);
     } else {
+      const heading = opened!.querySelector("h2")!;
+      heading.tabIndex = -1;
+      heading.focus();
+      expect(document.activeElement).toBe(heading);
       await act(async () => {
         if (outcome === "lost receipt") { t.drop(); await flush(); }
         else await settle(t, db);
