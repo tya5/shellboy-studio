@@ -39,6 +39,7 @@ pub struct Entry {
     pub thread_id: String,
     pub attempt_id: String,
     pub input_through_node_id: Option<String>,
+    pub input_operation_id: Option<String>,
     /// Text after the caller's position was lost.
     pub gap: bool,
     pub deltas: Vec<Delta>,
@@ -47,6 +48,7 @@ pub struct Entry {
 struct Attempt {
     id: String,
     input_through_node_id: Option<String>,
+    input_operation_id: Option<String>,
     /// Changes whenever earlier text may no longer line up (new attempt, or a gap).
     epoch: u64,
     gap: bool,
@@ -87,6 +89,7 @@ pub enum Out {
         thread_id: String,
         attempt_id: String,
         input_through_node_id: Option<String>,
+        input_operation_id: Option<String>,
         gap: bool,
         deltas: Vec<Delta>,
     },
@@ -140,6 +143,7 @@ impl Store {
                     Attempt {
                         id: entry.attempt_id.clone(),
                         input_through_node_id: entry.input_through_node_id,
+                        input_operation_id: entry.input_operation_id,
                         epoch: self.next_epoch,
                         gap: entry.gap,
                         deltas: VecDeque::new(),
@@ -196,6 +200,7 @@ impl Store {
             thread_id: thread_id.to_owned(),
             attempt_id: attempt.id.clone(),
             input_through_node_id: attempt.input_through_node_id.clone(),
+            input_operation_id: attempt.input_operation_id.clone(),
             gap: if fresh { attempt.gap } else { lost },
             deltas,
         })
@@ -218,6 +223,7 @@ mod tests {
             thread_id: thread.into(),
             attempt_id: attempt.into(),
             input_through_node_id: None,
+            input_operation_id: None,
             gap,
             deltas,
         }
