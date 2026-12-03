@@ -484,9 +484,12 @@ Each adds its operations to the allowlist and its own tests.
 - The desktop bridge owns one optional HTTPS request for GitHub’s latest release per launch,
   with a five-second timeout and a 1 MiB body limit. It does not retry, follow
   redirects, or request another page. Bridge shutdown cancels the check. Studio
-  settings persist the startup opt-out; the browser reads the in-memory result
-  over the authenticated bridge and remembers a dismissed version in its
-  existing viewer preferences. The check never downloads release assets.
+  settings persist the startup opt-out. The authenticated bridge publishes the
+  preference independently of the lookup result. The browser keeps a write
+  pending until the bridge confirms the requested preference, the write fails,
+  or the connection closes; HTTP success alone does not settle it. The browser
+  remembers a dismissed version in its existing viewer preferences. The check
+  never downloads release assets.
 - Until the first binary release: `cargo install --locked --git
   https://github.com/tya5/shellboy-studio --tag <tag>` (documents the Node
   requirement; `build.rs` builds the frontend).

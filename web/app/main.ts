@@ -1,6 +1,7 @@
 import { RetainedBudget } from "../data/src/retained-budget";
 import { showAuthMode, teamOidc } from "./auth-mode";
 import { signOut } from "./team-session";
+import { createUpdatePreference } from "./update-preference";
 // Entry point: session exchange, preferences, routing to the fragment, the selected design.
 // The only module that touches browser globals besides the WebSocket transport and the design.
 import { effect, signal } from "@preact/signals-core";
@@ -96,19 +97,12 @@ async function main(): Promise<void> {
   addEventListener("hashchange", () => model.applyRoute(parseRoute(location.hash)));
   setInterval(() => model.tick(), TICK_MS);
 
-  const updateBusy = signal(false);
-  const updateFailed = signal(false);
+  const updates = createUpdatePreference(data.releaseNotice, async enabled => {
+    const response = await fetch("/release-notice", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled }) });
+    return response.ok;
+  });
   const context: DesignContext = {
-    updates: { busy: updateBusy, failed: updateFailed, async setEnabled(enabled) {
-      if (!data.releaseNotice.peek() || updateBusy.peek()) return;
-      updateBusy.value = true;
-      updateFailed.value = false;
-      try {
-        const response = await fetch("/release-notice", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled }) });
-        if (!response.ok) throw new Error("update preference not saved");
-      } catch { updateFailed.value = true; }
-      finally { updateBusy.value = false; }
-    } },
+    updates,
     model,
     designs: DESIGNS,
     prefs,

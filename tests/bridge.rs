@@ -1844,10 +1844,10 @@ async fn desktop_release_preference_is_published_to_both_views_during_lookup() {
     let mut first = connect(addr, Some(&cookie), Some(&origin)).await.unwrap();
     let mut second = connect(addr, Some(&cookie), Some(&origin)).await.unwrap();
     for view in [&mut first, &mut second] {
-        assert_eq!(
-            next_t(view, "release_notice").await["state"],
-            json!({"enabled":true,"version":null})
-        );
+        let frame = next_t(view, "release_notice").await;
+        let snapshot = &frame["state"];
+        assert_eq!(snapshot["enabled"], true);
+        assert!(snapshot["version"].is_null());
     }
     let request = Request::post("/release-notice")
         .header(header::HOST, addr.to_string())
@@ -1866,17 +1866,17 @@ async fn desktop_release_preference_is_published_to_both_views_during_lookup() {
     );
     assert!(!release_notice::enabled(&state.config.config_dir).unwrap());
     for view in [&mut first, &mut second] {
-        assert_eq!(
-            next_t(view, "release_notice").await["state"],
-            json!({"enabled":false,"version":null})
-        );
+        let frame = next_t(view, "release_notice").await;
+        let snapshot = &frame["state"];
+        assert_eq!(snapshot["enabled"], false);
+        assert!(snapshot["version"].is_null());
     }
     finish_lookup.send("v9.0.0".to_owned()).unwrap();
     for view in [&mut first, &mut second] {
-        assert_eq!(
-            next_t(view, "release_notice").await["state"],
-            json!({"enabled":false,"version":"v9.0.0"})
-        );
+        let frame = next_t(view, "release_notice").await;
+        let snapshot = &frame["state"];
+        assert_eq!(snapshot["enabled"], false);
+        assert_eq!(snapshot["version"], "v9.0.0");
     }
     lookup.await.unwrap();
     server.abort();
