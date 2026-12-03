@@ -1186,18 +1186,21 @@ fn bundled_desktop_prints_cli_information() {
 
 #[cfg(target_os = "macos")]
 #[tokio::test]
-async fn bundled_server_serves_authenticated_startup_while_core_config_init_is_held() {
-    bundled_startup_fixture(false).await;
+async fn bundled_server_creates_empty_config_at_the_selected_path_before_serve() {
+    bundled_startup_fixture(None).await;
 }
 
 #[cfg(target_os = "macos")]
 #[tokio::test]
 async fn bundled_server_defers_exit_until_the_same_core_is_ready() {
-    bundled_startup_fixture(true).await;
+    bundled_startup_fixture(Some(
+        b"# existing user config\r\n[ui]\r\nlanguage = \"ja\"\r\n",
+    ))
+    .await;
 }
 
 #[cfg(target_os = "macos")]
-async fn bundled_startup_fixture(defer_exit: bool) {
+async fn bundled_startup_fixture(existing: Option<&[u8]>) {
     use std::{fs, io::Write, os::unix::fs::PermissionsExt, process::Stdio};
     let root = SyntheticDir::new();
     let app = root.path().join("Studio.app/Contents");
@@ -1229,16 +1232,8 @@ async fn bundled_startup_fixture(defer_exit: bool) {
             .open(fifo)
             .unwrap(),
     );
-    let preflight = concat!(
-        "#!/bin/sh\n",
-        "[ \"$3 $4\" = 'config init' ] || exit 91\n",
-        "dir=${0%/*}\n",
-        ": > \"$dir/entered\"\n",
-        "read -r release < \"$dir/release\"\n",
-        "exit 7\n",
-    );
     let held_core = r#"#!/bin/sh
-[ "$3" = 'serve' ] || exit 91
+[ "$1" = '--config' ] && [ "$3" = 'serve' ] && [ -f "$2" ] || exit 91
 dir=${0%/*}
 exec 3< "$dir/release"
 stop() {
@@ -1248,6 +1243,7 @@ stop() {
     exit 0
 }
 trap stop TERM
+printf '%s' "$2" > "$dir/config-path"
 printf '%s\n' "$$" > "$dir/entered"
 read -r release <&3 || exit 92
 printf '%s\n' "$$" > "$dir/ready"
@@ -1255,11 +1251,13 @@ printf '%s\n' '{"event":"ready","state":"ready","instance_id":"fixture-owner"}'
 read -r abort <&3
 exit 93
 "#.replace("__PROTOCOL__", &shellboy::protocol::PROTOCOL_VERSION.to_string());
-    fs::write(&core, if defer_exit { &held_core } else { preflight }).unwrap();
-    let config = root.path().join("config.toml");
-    if defer_exit {
-        fs::write(&config, "").unwrap();
+    fs::write(&core, held_core).unwrap();
+    let config = root.path().join("selected/config.toml");
+    if let Some(bytes) = existing {
+        fs::create_dir_all(config.parent().unwrap()).unwrap();
+        fs::write(&config, bytes).unwrap();
     }
+
     fs::set_permissions(&core, fs::Permissions::from_mode(0o700)).unwrap();
     let settings = root
         .path()
@@ -1292,7 +1290,7 @@ exit 93
         let marker = loop {
             assert!(
                 child.try_wait().unwrap().is_none(),
-                "bundle server exited before preflight"
+                "bundle server exited before Core serve"
             );
             if core.with_file_name("entered").exists() {
                 let marker = fs::read(settings.join("running.json")).unwrap();
@@ -1322,7 +1320,12 @@ exit 93
         (origin, addr)
     })
     .await
-    .expect("verified HTTP must answer while Core preflight is still held");
+    .expect("verified HTTP must answer while Core serve is still starting");
+    assert_eq!(
+        fs::read_to_string(core.with_file_name("config-path")).unwrap(),
+        config.to_str().unwrap()
+    );
+    assert_eq!(fs::read(&config).unwrap(), existing.unwrap_or(b""));
     let token = fs::read_to_string(settings.join("token")).unwrap();
     let login = http(
         addr,
@@ -1350,65 +1353,49 @@ exit 93
         next_t(&mut ws, "launcher_state").await["state"]["phase"],
         "starting"
     );
-    if defer_exit {
-        let pid = fs::read_to_string(core.with_file_name("entered")).unwrap();
-        put(&mut ws, json!({"t":"launcher","action":"exit"})).await;
-        // A subsequent rejected action proves the authenticated socket handled Exit first.
-        put(&mut ws, json!({"t":"launcher","action":"restart"})).await;
-        assert_eq!(
-            next_t(&mut ws, "error").await["error"]["code"],
-            "invalid_state"
-        );
-        assert!(child.try_wait().unwrap().is_none());
-        assert!(!core.with_file_name("ready").exists());
-        assert!(!core.with_file_name("drained").exists());
-        assert_eq!(
-            fs::read_to_string(core.with_file_name("entered")).unwrap(),
-            pid
-        );
-        assert_eq!(
-            http(
-                addr,
-                Request::get("/healthz")
-                    .header(header::HOST, addr.to_string())
-                    .body(Body::empty())
-                    .unwrap()
-            )
+    let pid = fs::read_to_string(core.with_file_name("entered")).unwrap();
+    put(&mut ws, json!({"t":"launcher","action":"exit"})).await;
+    // A subsequent rejected action proves the authenticated socket handled Exit first.
+    put(&mut ws, json!({"t":"launcher","action":"restart"})).await;
+    assert_eq!(
+        next_t(&mut ws, "error").await["error"]["code"],
+        "invalid_state"
+    );
+    assert!(child.try_wait().unwrap().is_none());
+    assert!(!core.with_file_name("ready").exists());
+    assert!(!core.with_file_name("drained").exists());
+    assert_eq!(
+        fs::read_to_string(core.with_file_name("entered")).unwrap(),
+        pid
+    );
+    assert_eq!(
+        http(
+            addr,
+            Request::get("/healthz")
+                .header(header::HOST, addr.to_string())
+                .body(Body::empty())
+                .unwrap()
+        )
+        .await
+        .status(),
+        StatusCode::OK
+    );
+    gate.0.write_all(b"release\n").unwrap();
+    assert!(
+        tokio::time::timeout(Duration::from_secs(5), child.wait())
             .await
-            .status(),
-            StatusCode::OK
-        );
-        gate.0.write_all(b"release\n").unwrap();
-        assert!(
-            tokio::time::timeout(Duration::from_secs(5), child.wait())
-                .await
-                .unwrap()
-                .unwrap()
-                .success()
-        );
-        assert_eq!(
-            fs::read_to_string(core.with_file_name("ready")).unwrap(),
-            pid
-        );
-        assert_eq!(
-            fs::read_to_string(core.with_file_name("drained")).unwrap(),
-            pid
-        );
-    } else {
-        gate.0.write_all(b"release\n").unwrap();
-        assert_eq!(
-            next_t(&mut ws, "launcher_state").await["state"]["failure"]["kind"],
-            "configuration"
-        );
-        put(&mut ws, json!({"t":"launcher","action":"exit"})).await;
-        assert!(
-            tokio::time::timeout(Duration::from_secs(5), child.wait())
-                .await
-                .unwrap()
-                .unwrap()
-                .success()
-        );
-    }
+            .unwrap()
+            .unwrap()
+            .success()
+    );
+    assert_eq!(
+        fs::read_to_string(core.with_file_name("ready")).unwrap(),
+        pid
+    );
+    assert_eq!(
+        fs::read_to_string(core.with_file_name("drained")).unwrap(),
+        pid
+    );
 }
 
 #[tokio::test]

@@ -649,43 +649,22 @@ impl ManagedOwner {
                 .kill_on_drop(true);
             command
         };
-        // The one writer of owner.log: Core's stdout and stderr, from `config init` and `serve`.
+        // The one writer of owner.log: Core's stdout and stderr from `serve`.
         let log = Arc::new(Mutex::new(
             LogWriter::open(self.log.clone(), self.start_log_offset.clone(), open_log)
                 .map_err(io)?,
         ));
-        let configure = async {
-            match fs::symlink_metadata(&self.config) {
-                Ok(_) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                    let mut init = process()
-                        .args(["config", "init"])
-                        .stdout(Stdio::piped())
-                        .stderr(Stdio::piped())
-                        .spawn()
-                        .map_err(io)?;
-                    let (stdout, stderr) = (init.stdout.take(), init.stderr.take());
-                    let result = timeout(Duration::from_secs(10), async {
-                        copy_output(&log, stdout, stderr, |_| {}).await;
-                        init.wait().await
-                    })
-                    .await
-                    .map_err(|_| "Core config initialization timed out")?
-                    .map_err(io)?;
-                    if !result.success() {
-                        return Err("Core config initialization failed. See owner.log.".into());
-                    }
-                }
-                Err(e) => return Err(io(e)),
-            }
-            Ok::<(), String>(())
-        };
-        configure.await.map_err(|reason| Refusal {
-            reason,
-            failure: super::Failure::Configuration(
-                "Core configuration could not be initialized. See owner.log.".into(),
-            ),
-        })?;
+        let config = self.config.clone();
+        tokio::task::spawn_blocking(move || ensure_config_file(&config))
+            .await
+            .map_err(io)
+            .and_then(|result| result.map_err(io))
+            .map_err(|reason| Refusal {
+                reason,
+                failure: super::Failure::Configuration(
+                    "Core configuration file could not be created.".into(),
+                ),
+            })?;
         let config = self.config.clone();
         self.stop_budget = tokio::task::spawn_blocking(move || {
             let config = shellboy::config::Config::parse(&fs::read_to_string(config).ok()?).ok()?;
@@ -803,6 +782,30 @@ async fn copy_output(
         if !matches!(written, Ok(Ok(()))) {
             return;
         }
+    }
+}
+
+fn ensure_config_file(path: &Path) -> std::io::Result<()> {
+    use std::io::ErrorKind;
+    match fs::symlink_metadata(path) {
+        Ok(_) => return Ok(()),
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    match options.open(path) {
+        Ok(_) => Ok(()),
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => Ok(()),
+        Err(error) => Err(error),
     }
 }
 
