@@ -1,3 +1,5 @@
+import stepOrder from "./startup-steps.json";
+
 export interface StartupProgressRecord {
   version: 1;
   instance_id: string;
@@ -24,8 +26,8 @@ export function startupProgress(v: unknown): StartupProgressRecord | null {
     ? v as unknown as StartupProgressRecord : null;
 }
 
-export const startupSteps = ["preparing", "opening", "before", "updating", "after", "settling", "services"] as const;
-type Row = typeof startupSteps[number];
+type Row = "preparing" | "opening" | "before" | "updating" | "after" | "settling" | "services";
+export const startupSteps = stepOrder as readonly Row[];
 type Detail = Row | "pragmas" | "validating" | "checking" | "other";
 type Placement = { current: Row | null; detail: Detail };
 const placementFor: Readonly<Record<string, Placement>> = {

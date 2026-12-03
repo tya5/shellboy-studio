@@ -44,6 +44,7 @@ pub struct Shared<O> {
     pub cancel: CancellationToken,
     pub launcher: Option<crate::launcher::Control>,
     login_startup_requests: Arc<Mutex<()>>,
+    pub(crate) rescue_history: Option<tokio::sync::watch::Receiver<crate::launcher::rescue::State>>,
 }
 
 pub type AppState<O> = Arc<Shared<O>>;
@@ -73,6 +74,7 @@ impl<O: Owner> Shared<O> {
             cancel,
             launcher: None,
             login_startup_requests: Arc::new(Mutex::new(())),
+            rescue_history: None,
         })
     }
 }
@@ -110,7 +112,8 @@ pub fn router<O: Owner>(state: AppState<O>) -> Router {
             "/login-startup",
             get(login_startup_get::<O>).post(login_startup_set::<O>),
         )
-        .route("/ws", get(ws_upgrade::<O>));
+        .route("/ws", get(ws_upgrade::<O>))
+        .route("/rescue-history", get(rescue_history_upgrade::<O>));
     if state.config.debug {
         router = router.route("/debug", get(debug_page));
     }
@@ -457,6 +460,46 @@ async fn ws_upgrade<O: Owner>(
         .on_upgrade(move |socket: WebSocket| ws::session(socket, state, guard, owner_state))
 }
 
+async fn rescue_history_upgrade<O: Owner>(
+    State(main): State<AppState<O>>,
+    headers: HeaderMap,
+    upgrade: WebSocketUpgrade,
+) -> Response {
+    if main.auth.is_disabled() || !origin_ok(&headers) || !authorized(&main, &headers) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let Some(rescue) = main
+        .launcher
+        .as_ref()
+        .and_then(|launcher| launcher.rescue.as_ref())
+    else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Some((guard, owner_state)) = rescue.history_hub.register() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let mut state = Shared::with_cancel(
+        Arc::new(crate::owner::IpcOwner::new(rescue.data_dir.clone())),
+        rescue.history_hub.clone(),
+        Auth::disabled(),
+        ServerConfig {
+            listen: main.config.listen,
+            extra_hosts: Vec::new(),
+            debug: false,
+            data_dir: rescue.data_dir.clone(),
+            config_dir: main.config.config_dir.clone(),
+        },
+        main.cancel.child_token(),
+    );
+    let shared = Arc::get_mut(&mut state).expect("new rescue history state");
+    shared.global.clone_from(&main.global);
+    shared.rescue_history = Some(rescue.state.clone());
+    upgrade
+        .max_message_size(ws::MAX_CLIENT_FRAME)
+        .max_frame_size(ws::MAX_CLIENT_FRAME)
+        .on_upgrade(move |socket| ws::session(socket, state, guard, owner_state))
+}
+
 /// Run the bridge until `cancel` fires: the HTTP server and the one `events.wait` loop.
 /// Both end on cancellation; open WebSockets are dropped with the server.
 pub async fn serve<O: Owner>(
@@ -541,9 +584,59 @@ async fn run_bridge<O: Owner>(
             },
         },
     ));
+    let rescue_poller = state
+        .launcher
+        .as_ref()
+        .and_then(|launcher| launcher.rescue.clone())
+        .map(|rescue| {
+            let cancel = cancel.clone();
+            tokio::spawn(run_rescue_history(rescue, poll, cancel))
+        });
     let result = server.await;
     cancel.cancel();
     let _ = poller.await;
+    if let Some(rescue_poller) = rescue_poller {
+        let _ = rescue_poller.await;
+    }
     apps.stopped().await;
     result
+}
+
+async fn run_rescue_history(
+    mut rescue: crate::launcher::rescue::Control,
+    poll: crate::events::PollConfig,
+    cancel: CancellationToken,
+) {
+    use crate::launcher::rescue::Phase;
+    let owner = Arc::new(crate::owner::IpcOwner::new(rescue.data_dir));
+    loop {
+        let ready = rescue.state.borrow_and_update().phase == Phase::Ready;
+        if !ready {
+            tokio::select! {
+                _ = cancel.cancelled() => return,
+                result = rescue.state.changed() => if result.is_err() { return },
+            }
+            continue;
+        }
+        let scoped = cancel.child_token();
+        let observer = crate::events::run(
+            owner.clone(),
+            rescue.history_hub.clone(),
+            poll,
+            scoped.clone(),
+        );
+        tokio::pin!(observer);
+        loop {
+            tokio::select! {
+                _ = &mut observer => return,
+                result = rescue.state.changed() => {
+                    if result.is_err() || rescue.state.borrow_and_update().phase != Phase::Ready {
+                        scoped.cancel();
+                        observer.await;
+                        break;
+                    }
+                }
+            }
+        }
+    }
 }

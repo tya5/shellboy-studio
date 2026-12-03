@@ -991,10 +991,13 @@ shutdown once Ready, or ending the retained process before Ready. Reaching Ready
 on main does not close rescue. Returning to main leaves the rescue profile intact.
 
 The rescue command queue holds one pending request and the launcher owns one
-cancellable conversation observation task. The view uses an encoded byte budget within the existing WebSocket frame bound
-(8 KiB inputs and up to 64 KiB of saved reply text each). If earlier text falls
-out of the view, Studio shows the retained profile and Thread identity. Core
-owns the actual history there. `rescue_state` is a coalesced snapshot, not a
-second history store. The original call ID correlates a send with a launcher
-refusal, a Core receipt, or an unconfirmed result; only the receipt clears a draft. Closing drops observation before stopping;
-a lost receipt is not replayed. The rescue child uses a separate capped owner log.
+cancellable delivery and settlement observation. The launcher stores no transcript.
+The desktop-authenticated History socket uses the existing History reads and owner
+live facts with a separate hub pointing only at the rescue profile. The panel borrows
+the standard History reader and the browser's shared retained-data budget; Core owns
+the complete saved History. The original call ID correlates a send with launcher
+refusal, a Core receipt, or an unconfirmed outcome; only the receipt clears a draft.
+Unknown first-message delivery does not repeat startup context. Reopening probes the
+fixed profile for an exact compatible owner before starting a new child. Only a child
+spawned and retained in this Studio instance can be ended through its process handle.
+A lost shutdown witness is not a clean exit. The rescue child uses a separate capped log.

@@ -4,10 +4,12 @@ use tokio::sync::{mpsc, watch};
 
 pub(crate) const MAX_MESSAGE: usize = 8 * 1024;
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Control {
     pub(crate) requests: mpsc::Sender<Request>,
     pub(crate) state: watch::Receiver<State>,
+    pub(crate) data_dir: std::path::PathBuf,
+    pub(crate) history_hub: std::sync::Arc<crate::hub::Hub>,
 }
 
 #[cfg_attr(
@@ -70,9 +72,9 @@ pub struct State {
     pub(crate) waiting: bool,
     pub(crate) problem: Option<Problem>,
     pub(crate) thread_id: Option<String>,
+    #[serde(skip)]
+    pub(crate) instance_id: Option<String>,
     pub(crate) profile: Option<String>,
-    pub(crate) earlier_messages: bool,
-    pub(crate) messages: Vec<Message>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -93,50 +95,6 @@ pub(crate) enum Problem {
     ReplyUnconfirmed,
     MessageNotApplied,
     ShutdownUnconfirmed,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub(crate) struct Message {
-    pub(crate) sequence: u64,
-    pub(crate) human: bool,
-    pub(crate) text: String,
-    pub(crate) truncated: bool,
-}
-
-#[cfg(any(
-    target_os = "macos",
-    windows,
-    all(target_os = "linux", feature = "linux-desktop")
-))]
-impl State {
-    // Bounded view only. The rescue owner retains the complete Thread in its profile.
-    pub(crate) fn append(&mut self, mut message: Message) {
-        // Charge encoded rebuildable text against the existing 8 MiB frame
-        // bound; reserve space for the envelope and the bounded profile path.
-        const BUDGET: usize = shellboy::protocol::MAX_FRAME_BYTES - 64 * 1024;
-        message.sequence = self.messages.last().map_or(1, |last| last.sequence + 1);
-        self.messages.push(message);
-        if let Ok(encoded) = serde_json::to_vec(&self.messages)
-            && encoded.len() > BUDGET
-        {
-            let mut excess = encoded.len() - BUDGET;
-            let first = self
-                .messages
-                .iter()
-                .take_while(|entry| {
-                    if excess == 0 {
-                        return false;
-                    }
-                    excess = excess.saturating_sub(
-                        serde_json::to_vec(entry).map_or(0, |bytes| bytes.len() + 1),
-                    );
-                    true
-                })
-                .count();
-            self.messages.drain(..first);
-            self.earlier_messages = true;
-        }
-    }
 }
 
 /// Stable, structured counterparts of the Starting plan and Copy details.
@@ -160,7 +118,7 @@ pub(crate) fn startup_context(
     // The bridge supplies only validated current-attempt progress. No log contents,
     // diagnostic strings, configuration values or exception prose are copied.
     json!({
-        "steps": ["preparing", "opening", "before", "updating", "after", "settling", "services"],
+        "steps": serde_json::from_str::<serde_json::Value>(include_str!("../../web/data/src/startup-steps.json")).expect("valid Studio startup step inventory"),
         "progress": progress,
         "interruption": progress.and_then(|record| record.get("interruption")),
         "copy_details": { "phase": lifecycle.phase, "stage": stage, "failure": failure,

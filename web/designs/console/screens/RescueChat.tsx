@@ -1,6 +1,7 @@
-import { useState } from "preact/hooks";
-import type { RescueState } from "../../../data/src/protocol";
+import { useEffect, useState } from "preact/hooks";
+import type { RescueState } from "../../../data/src";
 import type { AppModel } from "../../../ui-core/src";
+import { openRescueHistory } from "../../../ui-core/src/rescue-history";
 import type { Translate } from "../../../ui-core/src/i18n";
 import { Button } from "../system/components/Button";
 import { HelpChat, HelpChatInput, HelpChatMessage } from "../system/components/HelpChat";
@@ -38,11 +39,7 @@ export function RescueChat({ model, state, mainReady, t }: { model: AppModel; st
       <p>{t("rescue.about")}</p>
       {mainReady && <p role="status">{t("rescue.ready")}</p>}
       {state.thread_id && <p>{t("rescue.savedAt")} <code>{state.profile}</code> · <code>{state.thread_id}</code></p>}
-      {state.earlier_messages && <p>{t("rescue.earlier")}</p>}
-      {state.messages.map(message => <HelpChatMessage key={state.generation + ":" + message.sequence}
-        speaker={t(message.human ? "rescue.you" : "rescue.assistant")}>
-        {message.text}{message.truncated && <> {t("rescue.truncated")}</>}
-      </HelpChatMessage>)}
+      {state.thread_id && state.phase === "ready" && <RescueHistory key={state.thread_id} main={model} thread={state.thread_id} t={t} />}
       <div role="status">{state.phase === "starting" ? t("rescue.starting") : state.phase === "stopping" ? t("rescue.stopping") : state.waiting ? t("rescue.waiting") : null}</div>
       {state.problem && <Notice tone="bad">{t(`rescue.${state.problem}`)}</Notice>}
       {state.phase === "ready" && <HelpChatInput label={t("rescue.message")} send={t("rescue.send")} text={draft} disabled={state.waiting || submitting} onChange={setDraft} onSend={() => void submit()} />}
@@ -50,4 +47,18 @@ export function RescueChat({ model, state, mainReady, t }: { model: AppModel; st
     </HelpChat>
     {feedback && <Notice tone="bad">{feedback}</Notice>}
   </>;
+}
+
+function RescueHistory({ main, thread, t }: { main: AppModel; thread: string; t: Translate }) {
+  const [reader, setReader] = useState<ReturnType<typeof openRescueHistory>>();
+  useEffect(() => {
+    const history = openRescueHistory(main, thread);
+    history.start();
+    setReader(history);
+    return () => history.close();
+  }, [main, thread]);
+  return <>{reader?.rows.value.map(row => row.type === "message" &&
+    <HelpChatMessage key={row.id} speaker={t(row.speaker.kind === "you" ? "rescue.you" : "rescue.assistant")}>
+      {row.text}{row.truncated && <> {t("rescue.truncated")}</>}
+    </HelpChatMessage>)}</>;
 }

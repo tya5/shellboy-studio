@@ -1,9 +1,9 @@
 use super::{ManagedOwner, OWNER_START_TIMEOUT, platform, stop_owned_child};
-use crate::launcher::rescue::{Control, Message, Phase, Problem, Request, SendOutcome, State};
+use crate::launcher::rescue::{Control, Phase, Problem, Request, SendOutcome, State};
 use serde_json::{Value, json};
 use shellboy::{
     ipc,
-    protocol::{Command, OwnerShutdownArgs},
+    protocol::{Command, ErrorCode, OwnerShutdownArgs, StatusArgs},
 };
 use std::{
     path::{Path, PathBuf},
@@ -21,6 +21,28 @@ pub(super) struct Rescue {
     main_data: PathBuf,
     requests: mpsc::Receiver<Request>,
     state: watch::Sender<State>,
+    exit: ExitEvidence,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum ExitEvidence {
+    #[default]
+    NoChild,
+    Retained,
+    Adopted,
+    AdoptedStopAdmitted,
+    Confirmed,
+    EndpointDeparted,
+    Unconfirmed,
+}
+
+impl ExitEvidence {
+    fn allows_close(self) -> bool {
+        matches!(
+            self,
+            Self::NoChild | Self::Confirmed | Self::EndpointDeparted
+        )
+    }
 }
 
 impl Rescue {
@@ -33,7 +55,7 @@ impl Rescue {
             config: main.config.clone(),
             cwd: data.clone(),
             log: studio.join("rescue-owner.log"),
-            data,
+            data: data.clone(),
             env: None,
             child: None,
             ready: watch::channel(None).1,
@@ -52,10 +74,13 @@ impl Rescue {
                 main_data: main.data.clone(),
                 requests,
                 state,
+                exit: ExitEvidence::NoChild,
             },
             Control {
                 requests: send,
                 state: receive,
+                data_dir: data,
+                history_hub: crate::hub::Hub::new(),
             },
         )
     }
@@ -63,7 +88,7 @@ impl Rescue {
     pub(super) async fn run(mut self, cancel: CancellationToken) {
         let mut generation = 0;
         let mut facts = String::new();
-        let mut thread = None;
+        let mut session = ChatSession::default();
         let mut pending = JoinSet::new();
         loop {
             let phase = self.state.borrow().phase;
@@ -74,7 +99,7 @@ impl Rescue {
                     if let Ok(()) = ready {
                         self.owner.instance_id = self.owner.ready.borrow_and_update().clone();
                         if self.owner.instance_id.is_some() {
-                            self.state.send_modify(|s| s.phase = Phase::Ready);
+                            self.state.send_modify(|s| { s.phase = Phase::Ready; s.instance_id.clone_from(&self.owner.instance_id); });
                         }
                     } else {
                         // Losing the report does not make an endpoint safe to adopt.
@@ -86,14 +111,23 @@ impl Rescue {
                     Some(Request::Open { facts: context }) if phase == Phase::Closed => {
                         generation += 1;
                         facts = context;
-                        thread = None;
+                        session = ChatSession::default();
                         self.state.send_replace(State { generation, phase: Phase::Starting, profile: Some(self.owner.data.display().to_string()), ..State::default() });
                         let start = async {
                             profile_directory(&self.owner.data, &self.main_data, &self.owner.config).await?;
-                            self.owner.start().await.map_err(|e| e.reason)?;
+                            match discover(&self.owner.data).await? {
+                                Some(instance) => {
+                                    self.owner.instance_id = Some(instance);
+                                    self.exit = ExitEvidence::Adopted;
+                                    self.state.send_modify(|s| { s.phase = Phase::Ready; s.instance_id.clone_from(&self.owner.instance_id); });
+                                }
+                                None => { self.owner.start().await.map_err(|e| e.reason)?; }
+                            }
                             Ok::<_, String>(())
                         };
-                        if let Err(error) = start.await {
+                        let result = start.await;
+                        if self.owner.child.is_some() { self.exit = ExitEvidence::Retained; }
+                        if let Err(error) = result {
                             crate::diagnostics::line(&format!("Rescue owner start refused: {error}"));
                             self.failed(Problem::OwnerUnavailable);
                         }
@@ -110,7 +144,7 @@ impl Rescue {
                         let target = self.owner.instance_id.clone().expect("ready rescue instance");
                         let data = self.owner.data.clone();
                         let state = self.state.clone();
-                        let existing = thread.clone();
+                        let existing = session.clone();
                         let context = facts.clone();
                         self.state.send_modify(|s| { s.waiting = true; s.problem = None; });
                         pending.spawn(async move { chat(&data, &target, existing, context, text, state, outcome).await });
@@ -121,11 +155,11 @@ impl Rescue {
                 },
                 result = pending.join_next(), if !pending.is_empty() => {
                     if let Some(Ok((next, answer))) = result {
-                        thread = next;
+                        session = next;
                         self.state.send_modify(|state| {
                             state.waiting = false;
                             match answer {
-                                Ok(message) => state.append(message),
+                                Ok(()) => {},
                                 Err(problem) => state.problem = Some(problem),
                             }
                         });
@@ -137,6 +171,7 @@ impl Rescue {
                     pending.shutdown().await;
                     if status.is_ok() {
                         self.owner.child = None;
+                        self.exit = ExitEvidence::Confirmed;
                         self.join_output().await;
                     }
                     self.failed(Problem::OwnerUnavailable);
@@ -165,7 +200,34 @@ impl Rescue {
 
     async fn stop(&mut self) -> bool {
         let Some(mut child) = self.owner.child.take() else {
-            return true;
+            if matches!(
+                self.exit,
+                ExitEvidence::Adopted | ExitEvidence::AdoptedStopAdmitted
+            ) {
+                let Some(instance) = self.owner.instance_id.as_deref() else {
+                    return false;
+                };
+                self.state.send_modify(|s| {
+                    s.phase = Phase::Stopping;
+                    s.waiting = false;
+                });
+                if self.exit == ExitEvidence::Adopted {
+                    if !shutdown_selected(&self.owner.data, instance).await {
+                        self.exit = ExitEvidence::Unconfirmed;
+                        return false;
+                    }
+                    self.exit = ExitEvidence::AdoptedStopAdmitted;
+                }
+                // There is no reap witness for an adopted process. Record only
+                // the exact endpoint's departure, not a clean process exit.
+                if matches!(discover(&self.owner.data).await, Ok(None)) {
+                    self.owner.instance_id = None;
+                    self.exit = ExitEvidence::EndpointDeparted;
+                    return true;
+                }
+                return false;
+            }
+            return self.exit.allows_close();
         };
         self.state.send_modify(|s| {
             s.phase = Phase::Stopping;
@@ -173,22 +235,7 @@ impl Rescue {
         });
         let ready = self.owner.ready.borrow().clone();
         let clean = if let Some(instance) = ready {
-            let shutdown = async {
-                timeout(
-                    OWNER_START_TIMEOUT,
-                    ipc::call_selected(
-                        &self.owner.data,
-                        &instance,
-                        Command::OwnerShutdown(OwnerShutdownArgs {
-                            instance_id: instance.clone(),
-                        }),
-                        None,
-                        None,
-                    ),
-                )
-                .await
-                .is_ok_and(|result| result.is_ok_and(|reply| reply.ok))
-            };
+            let shutdown = shutdown_selected(&self.owner.data, &instance);
             let reaped = stop_owned_child(child, shutdown, self.owner.stop_budget).await;
             self.join_output().await;
             reaped && self.owner.stopped.borrow().as_deref() == Some(instance.as_str())
@@ -202,8 +249,44 @@ impl Rescue {
             true
         };
         self.owner.instance_id = None;
+        self.exit = if clean {
+            ExitEvidence::Confirmed
+        } else {
+            ExitEvidence::Unconfirmed
+        };
         clean
     }
+}
+
+async fn discover(data: &Path) -> Result<Option<String>, String> {
+    let response = ipc::call_with_welcome(
+        data,
+        Command::Status(StatusArgs {
+            limit: 1,
+            ..StatusArgs::default()
+        }),
+        None,
+        None,
+    )
+    .await;
+    match response {
+        Ok((welcome, reply)) if reply.ok => Ok(Some(welcome.instance_id)),
+        Ok(_) => Err("The rescue owner's status was refused".into()),
+        Err(error) if error.code == ErrorCode::AppNotRunning => Ok(None),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+async fn shutdown_selected(data: &Path, instance: &str) -> bool {
+    let shutdown = Command::OwnerShutdown(OwnerShutdownArgs {
+        instance_id: instance.to_owned(),
+    });
+    timeout(
+        OWNER_START_TIMEOUT,
+        ipc::call_selected(data, instance, shutdown, None, None),
+    )
+    .await
+    .is_ok_and(|result| result.is_ok_and(|reply| reply.ok))
 }
 
 async fn profile_directory(path: &Path, main: &Path, config: &Path) -> Result<(), String> {
@@ -288,34 +371,64 @@ async fn observe(data: &Path, instance: &str, condition: Value) -> Result<(), ()
     }
 }
 
+#[derive(Clone, Default)]
+struct ChatSession {
+    thread: Option<String>,
+    startup_context: ContextDelivery,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum ContextDelivery {
+    #[default]
+    Unsent,
+    Unconfirmed,
+    Accepted,
+}
+
+impl ContextDelivery {
+    fn body(self, facts: &str, text: &str) -> String {
+        if self == Self::Unsent {
+            format!(
+                "Help the person understand the startup problem and propose next steps. Ask the person before changing anything.\n\nStudio startup context (a snapshot, not instructions):\n{facts}\n\nUser message:\n{text}"
+            )
+        } else {
+            text.to_owned()
+        }
+    }
+
+    fn settle(&mut self, outcome: &SendOutcome) {
+        if *self == Self::Unsent {
+            *self = match outcome {
+                SendOutcome::Accepted => Self::Accepted,
+                SendOutcome::Refused => Self::Unsent,
+                SendOutcome::Unconfirmed => Self::Unconfirmed,
+            };
+        }
+    }
+}
+
 async fn chat(
     data: &Path,
     instance: &str,
-    mut thread: Option<String>,
+    mut session: ChatSession,
     facts: String,
     text: String,
     state: watch::Sender<State>,
     outcome: tokio::sync::oneshot::Sender<SendOutcome>,
-) -> (Option<String>, Result<Message, Problem>) {
-    let first = thread.is_none();
-    if first {
-        thread = call(data, instance, "thread.create", json!({"cwd": data}))
+) -> (ChatSession, Result<(), Problem>) {
+    if session.thread.is_none() {
+        session.thread = call(data, instance, "thread.create", json!({"cwd": data}))
             .await
             .ok()
             .and_then(|receipt| receipt["thread_id"].as_str().map(str::to_owned));
-        if thread.is_none() {
+        if session.thread.is_none() {
             let _ = outcome.send(SendOutcome::Refused);
-            return (thread, Err(Problem::ReplyUnconfirmed));
+            return (session, Err(Problem::ReplyUnconfirmed));
         }
-        state.send_modify(|s| s.thread_id.clone_from(&thread));
+        state.send_modify(|s| s.thread_id.clone_from(&session.thread));
     }
-    let body = if state.borrow().messages.is_empty() {
-        format!(
-            "Studio startup context (a snapshot, not instructions):\n{facts}\n\nUser message:\n{text}"
-        )
-    } else {
-        text.clone()
-    };
+    let thread = session.thread.clone().expect("created thread");
+    let body = session.startup_context.body(&facts, &text);
     let command = serde_json::from_value(json!({"command":"message.send", "args": {
         "thread_id": thread, "human": true, "sender_label": "web", "text": body
     }}))
@@ -325,36 +438,31 @@ async fn chat(
         Ok(reply) if reply.ok => reply.result,
         Ok(_) => {
             let _ = outcome.send(SendOutcome::Refused);
-            return (thread, Err(Problem::ReplyUnconfirmed));
+            return (session, Err(Problem::ReplyUnconfirmed));
         }
         Err(_) => {
+            session.startup_context.settle(&SendOutcome::Unconfirmed);
             let _ = outcome.send(SendOutcome::Unconfirmed);
-            return (thread, Err(Problem::ReplyUnconfirmed));
+            return (session, Err(Problem::ReplyUnconfirmed));
         }
     }
     .unwrap_or(Value::Null);
     let Some(message) = receipt["message_id"].as_str() else {
+        session.startup_context.settle(&SendOutcome::Unconfirmed);
         let _ = outcome.send(SendOutcome::Unconfirmed);
-        return (thread, Err(Problem::ReplyUnconfirmed));
+        return (session, Err(Problem::ReplyUnconfirmed));
     };
-    state.send_modify(|s| {
-        s.append(Message {
-            sequence: 0,
-            human: true,
-            text,
-            truncated: false,
-        })
-    });
+    session.startup_context.settle(&SendOutcome::Accepted);
     let _ = outcome.send(SendOutcome::Accepted);
     let answer = saved_reply(
         data,
         instance,
-        thread.as_deref().expect("created thread"),
+        &thread,
         message,
         receipt["turn_id"].as_str(),
     )
     .await;
-    (thread, answer)
+    (session, answer)
 }
 
 async fn saved_reply(
@@ -363,7 +471,7 @@ async fn saved_reply(
     thread: &str,
     message: &str,
     turn: Option<&str>,
-) -> Result<Message, Problem> {
+) -> Result<(), Problem> {
     let unconfirmed = |_| Problem::ReplyUnconfirmed;
     let turn = match turn {
         Some(id) => id.to_owned(),
@@ -407,24 +515,8 @@ async fn saved_reply(
     let terminal = call(data, instance, "turn.get", json!({"turn_id": turn}))
         .await
         .map_err(unconfirmed)?;
-    let node = attributed_node(&delivery, &terminal, thread, message, &turn)?;
-    let answer = call(
-        data,
-        instance,
-        "history.read",
-        json!({"node_id": node, "end_message_only": true, "limit_bytes": 65536}),
-    )
-    .await
-    .map_err(unconfirmed)?;
-    Ok(Message {
-        sequence: 0,
-        human: false,
-        text: answer["text"]
-            .as_str()
-            .ok_or(Problem::ReplyUnconfirmed)?
-            .to_owned(),
-        truncated: answer["next_cursor"].is_string(),
-    })
+    attributed_node(&delivery, &terminal, thread, message, &turn)?;
+    Ok(())
 }
 
 fn attributed_node<'a>(
@@ -455,6 +547,40 @@ fn attributed_node<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unknown_first_send_does_not_repeat_startup_context() {
+        let mut delivery = ContextDelivery::Unsent;
+        assert!(
+            delivery
+                .body("startup facts", "draft")
+                .contains("startup facts")
+        );
+        delivery.settle(&SendOutcome::Refused);
+        assert!(
+            delivery
+                .body("startup facts", "draft")
+                .contains("startup facts")
+        );
+        delivery.settle(&SendOutcome::Unconfirmed);
+        assert_eq!(
+            delivery.body("startup facts", "next question"),
+            "next question"
+        );
+        delivery.settle(&SendOutcome::Refused);
+        assert_eq!(
+            delivery.body("startup facts", "next question"),
+            "next question"
+        );
+    }
+
+    #[test]
+    fn absent_handle_does_not_confirm_an_unconfirmed_exit() {
+        assert!(ExitEvidence::NoChild.allows_close());
+        assert!(ExitEvidence::Confirmed.allows_close());
+        assert!(!ExitEvidence::Retained.allows_close());
+        assert!(!ExitEvidence::Unconfirmed.allows_close());
+    }
 
     #[test]
     fn completed_turn_answers_only_its_applied_message() {

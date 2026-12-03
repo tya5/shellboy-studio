@@ -2837,20 +2837,20 @@ it("renders Core startup activity and qualified estimates independently of the l
 it("keeps startup help open when Core becomes ready and returns only on launcher confirmation", async () => {
   const { model, data, t, db } = await fixtureModel({ route: "inbox" });
   const desktop = { t: "hello", bridge_version: "0.9.0", desktop: true, core_management: true } as const;
-  const closed = { generation: 0, phase: "closed", waiting: false, problem: null, profile: null, thread_id: null, earlier_messages: false, messages: [] } as const;
-  const ready = { ...closed, generation: 7, phase: "ready", messages: [] } as const;
+  const closed = { generation: 0, phase: "closed", waiting: false, problem: null, profile: null, thread_id: null } as const;
+  const ready = { ...closed, generation: 7, phase: "ready" } as const;
   try {
     t.push({ ...desktop, owner: { state: "unreachable" } });
     t.push({ t: "launcher_state", state: { phase: "starting", instance_id: null, ready_at_ms: null,
       automatic_restart_available: false, restarted_after: null, failure: null } });
-    t.push({ t: "rescue_state", state: { ...closed, messages: [] } });
+    t.push({ t: "rescue_state", state: { ...closed } });
     const el = draw(model);
     const panel = () => el.querySelector<HTMLDetailsElement>(".help-chat")!;
     expect(panel().open).toBe(false);
     act(() => panel().querySelector("summary")!.click());
     expect(t.sent.at(-1)).toEqual({ t: "rescue_open" });
     expect(panel().open).toBe(false);
-    act(() => t.push({ t: "rescue_state", state: { ...ready, messages: [] } }));
+    act(() => t.push({ t: "rescue_state", state: { ...ready } }));
     expect(panel().open).toBe(true);
     const field = panel().querySelector("textarea")!;
     act(() => { field.value = "Why is startup slow?"; field.dispatchEvent(new Event("input", { bubbles: true })); });
@@ -2882,7 +2882,7 @@ it("keeps startup help open when Core becomes ready and returns only on launcher
     act(() => button("rescue.return").click());
     expect(t.sent.at(-1)).toEqual({ t: "rescue_close", generation: 7 });
     expect(panel().open).toBe(true);
-    act(() => t.push({ t: "rescue_state", state: { ...closed, generation: 7, messages: [] } }));
+    act(() => t.push({ t: "rescue_state", state: { ...closed, generation: 7 } }));
     expect(el.querySelector(".help-chat")).toBeNull();
     expect(el.querySelector(".shell")).not.toBeNull();
   } finally { model.dispose(); data.stop(); }

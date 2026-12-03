@@ -307,6 +307,43 @@ fn handle_frame<O: Owner>(
             return Some(error_frame("invalid_frame", &message));
         }
     };
+    let selected_rescue = if let Some(scope) = &state.rescue_history {
+        let scope = scope.borrow();
+        let thread = scope.thread_id.as_deref();
+        let permitted = scope.phase == crate::launcher::rescue::Phase::Ready
+            && match &frame {
+                ClientFrame::Call {
+                    command,
+                    args,
+                    operation_id: None,
+                    ..
+                } => match command.as_str() {
+                    "history.window" | "thread.get" => {
+                        thread.is_some()
+                            && args.as_ref().and_then(|a| a["thread_id"].as_str()) == thread
+                    }
+                    "history.read" => thread.is_some(),
+                    _ => false,
+                },
+                ClientFrame::Watch { thread_ids, .. } => {
+                    thread_ids.iter().all(|id| Some(id.as_str()) == thread)
+                }
+                ClientFrame::Cancel { .. } => true,
+                _ => false,
+            };
+        if !permitted || scope.instance_id.is_none() {
+            return match frame {
+                ClientFrame::Call { id, .. } => Some(result_error(
+                    id,
+                    BridgeError::new("not_allowed", "Not a rescue history read"),
+                )),
+                _ => None,
+            };
+        }
+        scope.instance_id.clone()
+    } else {
+        None
+    };
     match frame {
         frame @ (ClientFrame::RescueOpen | ClientFrame::RescueClose { .. }) => {
             use crate::launcher::{Phase, rescue::Request};
@@ -422,7 +459,7 @@ fn handle_frame<O: Owner>(
         }
         ClientFrame::Watch { thread_ids, list } => state
             .hub
-            .watch(guard, thread_ids, list)
+            .watch(guard, thread_ids, list && state.rescue_history.is_none())
             .err()
             .map(|m| error_frame("invalid_watch", &m)),
         ClientFrame::Cancel { id } => {
@@ -556,7 +593,9 @@ fn handle_frame<O: Owner>(
                 else {
                     return;
                 };
-                let outcome = if operation_id.is_none() && access(&command) == Access::Mutation {
+                let outcome = if let Some(instance) = selected_rescue {
+                    owner.call_selected(&instance, command, None).await
+                } else if operation_id.is_none() && access(&command) == Access::Mutation {
                     let Ok(permit) = tx.clone().reserve_owned().await else {
                         return;
                     };

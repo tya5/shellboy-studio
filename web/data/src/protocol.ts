@@ -67,8 +67,6 @@ export interface RescueState {
   problem: typeof rescueProblems[number] | null;
   profile: string | null;
   thread_id: string | null;
-  earlier_messages: boolean;
-  messages: { sequence: number; human: boolean; text: string; truncated: boolean }[];
 }
 
 export type ClientFrame =
@@ -181,10 +179,7 @@ export function parseServerFrame(text: string): ParsedFrame {
       if (!isObject(state) || !rescuePhases.some(phase => phase === state.phase)
         || !Number.isSafeInteger(state.generation) || typeof state.waiting !== "boolean"
         || !(state.problem === null || rescueProblems.some(problem => problem === state.problem))
-        || typeof state.earlier_messages !== "boolean"
-        || ![state.profile, state.thread_id].every(x => x === null || typeof x === "string")
-        || !Array.isArray(state.messages) || !state.messages.every(message => isObject(message)
-          && Number.isSafeInteger(message.sequence) && typeof message.human === "boolean" && typeof message.text === "string" && typeof message.truncated === "boolean")) return bad("bad fields");
+        || ![state.profile, state.thread_id].every(x => x === null || typeof x === "string")) return bad("bad fields");
       return { ok: true, frame: v as unknown as ServerFrame };
     }
     case "launcher_state": {

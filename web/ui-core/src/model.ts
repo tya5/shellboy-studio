@@ -611,9 +611,14 @@ export class AppModel {
     });
   }
 
+  startConversationReader(): void {
+    this.disposers.push(effect(() => this.syncOpenThread()));
+    this.disposers.push(effect(() => this.syncWindow()));
+  }
+
   start(): void {
     this.listHandle = this.data.trackThreadList();
-    this.disposers.push(effect(() => this.syncOpenThread()));
+    this.startConversationReader();
     this.trackSidebarRead();
     const replyThread = computed(() => this.route.value.view === "conversation" && this.details.value?.pending_replies
       ? this.details.value.thread_id : undefined);
@@ -624,7 +629,6 @@ export class AppModel {
         return this.replyPages.observe(thread);
     }));
     this.disposers.push(effect(() => this.settlePanelOperations()));
-    this.disposers.push(effect(() => this.syncWindow()));
     this.observeOwnHolds();
     this.observeReceivedAsks();
     this.disposers.push(effect(() => {
