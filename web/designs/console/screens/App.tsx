@@ -13,7 +13,7 @@ import { sidebarTree, type SidebarOccurrence } from "../../../ui-core/src/sideba
 import { BrandLogo } from "../system/components/BrandLogo";
 import { threadMenuEntries } from "../system/components/thread-menu";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { CAPABILITY_TAGS, CAPABILITY_CWDS, CAPABILITY_REPARENT, formatRoute, readSidebarWidth, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN, statusLabel, statusOfActivity, viewShortcut, navShortcut, panelShortcut, type DesignContext, type ViewName } from "../../../ui-core/src";
+import { isImeKeydown, CAPABILITY_TAGS, CAPABILITY_CWDS, CAPABILITY_REPARENT, formatRoute, readSidebarWidth, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN, statusLabel, statusOfActivity, viewShortcut, navShortcut, panelShortcut, type DesignContext, type ViewName } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { Tooltip } from "../system/components/Tooltip";
 import { Field } from "../system/components/Field";
@@ -191,7 +191,7 @@ export function App({ context }: { context: DesignContext }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing || e.keyCode === 229
+      if (e.defaultPrevented || isImeKeydown(e)
         || document.querySelector('dialog:modal, dialog[open][aria-modal="true"], [role="dialog"][aria-modal="true"]:not([hidden])')) return;
       const target = e.target instanceof Element ? e.target : document.activeElement;
       if (target?.closest('input,textarea,select,[role="textbox"]')

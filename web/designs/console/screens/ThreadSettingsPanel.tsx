@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ThreadDetails } from "../../../data/src";
-import { readThreadSettings, type AppModel, type MessageKey } from "../../../ui-core/src";
+import { isImeKeydown, readThreadSettings, type AppModel, type MessageKey } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { ButtonGroup } from "../system/components/ButtonGroup";
 import { Field } from "../system/components/Field";
@@ -124,7 +124,7 @@ function ThreadSetting({ model, row, details, enabled, highlighted }: { model: A
   return <SettingRow settingId={settingId(row.field)} label={label} highlighted={highlighted} feedback={feedback}
     read={editing ? undefined : <><span class={typeof shown === "number" || row.field === "cwd" || row.field === "agents" || row.field === "model" ? "mono" : undefined}>{displayed}</span>{row.defaultable ? <div class="muted caption">{t(inherited ? "threadSettings.default" : "threadSettings.overridden")}</div> : null}</>}
     control={editing ? <div class="stack" ref={editor} onKeyDown={event => {
-      if (event.isComposing || busy) return;
+      if (isImeKeydown(event) || busy) return;
       if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); }
       if (event.key === "Enter" && (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement)) { event.preventDefault(); void save(edit); }
     }}>

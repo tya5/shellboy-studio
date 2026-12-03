@@ -1,7 +1,7 @@
 import { CoreSettings } from "./CoreSettings";
 import { useEffect, useState } from "preact/hooks";
 import { GuideRegistrationView, guideSearchRows } from "./GuideRegistration";
-import { CAPABILITY_CONFIG, DEFAULT_RETAINED_BYTES, RETAINED_MIB, parseRetainedBudgetMiB, CONFIG_FIELDS, fieldOf, formatRoute, settingsSection, SETTINGS_SECTIONS, valueAt, translator, type ConfigKey, type MessageKey, type DesignContext, type SettingsSection } from "../../../ui-core/src";
+import { isImeKeydown, CAPABILITY_CONFIG, DEFAULT_RETAINED_BYTES, RETAINED_MIB, parseRetainedBudgetMiB, CONFIG_FIELDS, fieldOf, formatRoute, settingsSection, SETTINGS_SECTIONS, valueAt, translator, type ConfigKey, type MessageKey, type DesignContext, type SettingsSection } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { CopyButton } from "../system/components/CopyButton";
 import { EffortControl } from "../system/components/ModelPicker/EffortControl";
@@ -180,7 +180,7 @@ function RetainedBudgetSetting({ context, settingId }: { context: DesignContext;
       control={<Field ariaLabel={label} inputMode="numeric" value={draft ?? shown}
         onInput={event => setDraft(event.currentTarget.value)}
         onBlur={event => commit(event.currentTarget.value)}
-        onKeyDown={event => { if (event.key === "Enter") commit(event.currentTarget.value); if (event.key === "Escape") setDraft(undefined); }} />}
+        onKeyDown={event => { if (isImeKeydown(event)) return; if (event.key === "Enter") commit(event.currentTarget.value); if (event.key === "Escape") setDraft(undefined); }} />}
     />
     <FactList missing="" facts={[{ label: t("studio.retainedUsed"), value: `${mib(used)} / ${mib(bytes)} MiB` }, { label: t("studio.retainedPinned"), value: `${mib(pinned)} MiB` }]} />
   </>;
