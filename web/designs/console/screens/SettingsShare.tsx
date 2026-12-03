@@ -45,7 +45,8 @@ function ShareForm({ model, firstRun = false, settingId }: ShareProps) {
   const [removed, setRemoved] = useState<ReadonlyMap<string, string>>(new Map());
   const [omitted, setOmitted] = useState<string[]>([]);
   const [ack, setAck] = useState<string>();
-  const [hash, setHash] = useState<string>();
+  const [receipt, setReceipt] = useState<{ hash: string; wrote: boolean }>();
+  const hash = receipt?.hash;
   const [busy, setBusy] = useState(false);
   const [skipped, setSkipped] = useState<readonly string[]>([]);
   const [open, setOpen] = useState(firstRun);
@@ -57,7 +58,8 @@ function ShareForm({ model, firstRun = false, settingId }: ShareProps) {
   const plan = file && facts ? settingsPreview(file.imported, facts, new Set(removed.keys())) : undefined;
   const warningIdentity = plan?.warnings.length ? JSON.stringify([plan.hash, plan.warnings, [...removed]]) : undefined;
   const needsConfirmation = !!warningIdentity && ack !== warningIdentity;
-  const confirmed = !!hash && ready && facts?.file.contentHash === hash;
+  const confirmed = !!receipt && ready && facts?.file.contentHash === hash
+    && (!receipt.wrote || model.config.lastSaved.value?.hash === hash);
   const values = facts?.file.values;
   const defaultConnection = typeof values?.default_connection === "string" ? values.default_connection : undefined;
   const defaultModel = typeof values?.default_model === "string" ? values.default_model : undefined;
@@ -81,7 +83,7 @@ function ShareForm({ model, firstRun = false, settingId }: ShareProps) {
     catch { if (active.current) setError([failed]); }
     finally { pending.current = false; if (active.current) setBusy(false); }
   };
-  const reset = () => { setFile(undefined); setHash(undefined); setError(undefined); setSkipped([]); setAck(undefined); setRefusal(undefined); setRemoved(new Map()); };
+  const reset = () => { setFile(undefined); setReceipt(undefined); setError(undefined); setSkipped([]); setAck(undefined); setRefusal(undefined); setRemoved(new Map()); };
   const readFile = (picked?: File) => {
     if (!picked || locked || !ready || !open || pending.current) return;
     reset();
@@ -123,7 +125,7 @@ function ShareForm({ model, firstRun = false, settingId }: ShareProps) {
       }) : plan.hash;
       if (failed) return;
       if (!saved) throw new Error();
-      if (active.current) setHash(saved);
+      if (active.current) setReceipt({ hash: saved, wrote: plan.changes.length > 0 });
     });
   };
   const saveKey = (input: HTMLInputElement | null) => {
