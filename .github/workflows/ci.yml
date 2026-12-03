@@ -109,7 +109,6 @@ jobs:
       - name: Verify locked third-party coverage for the release variants
         if: ${{ !cancelled() && runner.os == 'Linux' }}
         run: |
-          node --test web/test-runtime-modules.mjs
           sh tools/generate-third-party-notices.sh "$RUNNER_TEMP/THIRD-PARTY-NOTICES.html"
       - name: Rust format
         if: ${{ !cancelled() }}

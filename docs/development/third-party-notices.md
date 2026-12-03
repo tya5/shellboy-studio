@@ -16,13 +16,14 @@ explicitly approved crates that declare MIT and ship no license text can
 use the standard MIT template with a missing-copyright disclosure; the
 template supplies no holder.
 
-The web notice admits every non-dev package in `web/package-lock.json`, even
-if tree-shaking removes it. The generator verifies each installed identity,
-license and reviewed grant against the lock and pinned source digest. The
-PSF-2.0 approval for `argparse 3.0.4` is scoped to that exact locked package
-and its shipped LICENSE. The production Vite build separately refuses rendered
-modules from dev-only or unlocked packages. The same built web assets are
-embedded in all release variants. Normal Linux Checks run the same generator.
+The web notice covers every package entry in `web/package-lock.json`,
+including development dependencies and optional packages for other platforms.
+It verifies each published tarball against locked integrity, its package
+identity, and the digest of each reviewed notice source. License exceptions
+are exact-version approvals, not additions to the allow-list. The approved
+Rolldown binding versions lacking shipped MIT text use the reviewed standard
+MIT grant and disclose that the package did not provide a copyright notice.
+Normal Linux Checks run the same generator.
 
 The release workflow also obtains the original, unmodified Core and Services
 notice bytes from checksum-verified assets of their exact published pins. It checks each target archive matching

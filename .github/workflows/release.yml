@@ -75,6 +75,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
           rustup toolchain install 1.99.1 --profile minimal
           npm --prefix web ci
+          npm --prefix web run build
           mkdir release-notices
           sh tools/generate-third-party-notices.sh release-notices/THIRD-PARTY-NOTICES.html
           python3 tools/published-notices.py release-notices

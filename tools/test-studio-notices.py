@@ -1,4 +1,5 @@
 """Owner-free witnesses for locked web evidence and original published notice bytes."""
+from base64 import b64encode
 import hashlib
 from io import BytesIO
 import json
@@ -17,34 +18,25 @@ ROOT = Path(__file__).parent
 published = runpy.run_path(str(ROOT / 'published-notices.py'))
 archive_notice = published['archive_notice']
 matching_notice = published['matching_notice']
-generator = runpy.run_path(str(ROOT / 'studio-notice.py'))
-web_sections = generator['web_sections']
 
 
 class NoticeFixtures(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
 
-    def test_exact_web_grant_and_attribution(self):
-        package = 'node_modules/fixture'
-        (self.root / package).mkdir(parents=True)
-        grant = b'Fixture copyright and full grant\n'
-        path = self.root / package / 'LICENSE'
-        path.write_bytes(grant)
-        metadata = {'name': 'fixture', 'version': '1.2.3', 'license': 'MIT'}
-        (path.parent / 'package.json').write_text(json.dumps(metadata))
-        locked = self.root / 'package-lock.json'
-        locked.write_text(json.dumps({'packages': {package: dict(metadata, integrity='locked'),
-                                              'node_modules/dev-fixture': {'dev': True}}}))
-        source = {'fixture 1.2.3': {'integrity': 'locked', 'license': 'MIT', 'package_file': 'LICENSE',
-                                    'sha256': hashlib.sha256(grant).hexdigest()}}
-        self.assertTrue(any('fixture 1.2.3' in names and text.encode() == grant
-                            for _, names, text in web_sections(self.root, source, ['MIT'])))
-        with self.assertRaises(ValueError):
-            web_sections(self.root, source, ['ISC'])
-        path.write_bytes(b'changed')
-        with self.assertRaises(ValueError):
-            web_sections(self.root, source, ['MIT'])
+    def npm_fixture(self, name, grant, license='MIT', **flags):
+        metadata = {'name': name, 'version': '1.0.0', 'license': license}
+        archive_path = self.root / f'{name}.tgz'
+        with tarfile.open(archive_path, 'w:gz') as archive:
+            for path, data in {'package/package.json': json.dumps(metadata).encode(),
+                               'package/LICENSE': grant}.items():
+                member = tarfile.TarInfo(path)
+                member.size = len(data)
+                archive.addfile(member, BytesIO(data))
+        integrity = 'sha512-' + b64encode(hashlib.sha512(archive_path.read_bytes()).digest()).decode('ascii')
+        row = dict(version='1.0.0', license=license, integrity=integrity, resolved=archive_path.as_uri(), **flags)
+        source = dict(integrity=integrity, license=license, package_files={'LICENSE': hashlib.sha256(grant).hexdigest()})
+        return row, source, archive_path
 
     def test_upstream_notice_must_be_present_in_checksum_verified_archive(self):
         filename = 'artifact.tar.gz'
@@ -95,24 +87,21 @@ class NoticeFixtures(unittest.TestCase):
             return path
 
         write('sources.json', sources)
-        web_package = 'node_modules/web-fixture'
         web_root = self.root / 'web'
-        web_package_dir = web_root / web_package
-        web_package_dir.mkdir(parents=True)
-        metadata = {'name': 'web-fixture', 'version': '1.0.0', 'license': 'MIT'}
-        (web_package_dir / 'package.json').write_text(json.dumps(metadata))
-        web_grant = b'Web fixture copyright and complete grant'
-        (web_package_dir / 'LICENSE').write_bytes(web_grant)
-        # The synthetic production bundle does not load this runtime lock entry.
-        (web_root / 'dist').mkdir()
-        (web_root / 'dist' / 'main.js').write_text('globalThis.app = true;', encoding='utf-8')
-        (web_root / 'package-lock.json').write_text(json.dumps({
-            'packages': {web_package: dict(metadata, integrity='locked')},
-        }))
-        write('web.json', {'web-fixture 1.0.0': {
-            'integrity': 'locked', 'license': 'MIT', 'package_file': 'LICENSE',
-            'sha256': hashlib.sha256(web_grant).hexdigest(),
-        }})
+        web_root.mkdir()
+        web_grants = {
+            'web-runtime': b'Fixture copyright and runtime grant',
+            'web-dev': b'Fixture copyright and development grant',
+        }
+        web_lock, web_sources, web_archives = {}, {}, {}
+        for name, web_grant in web_grants.items():
+            flags = {'dev': True} if name == 'web-dev' else {}
+            row, source, archive = self.npm_fixture(name, web_grant, **flags)
+            web_lock[f'node_modules/{name}'] = row
+            web_sources[f'{name} 1.0.0'] = source
+            web_archives[name] = archive
+        (web_root / 'package-lock.json').write_text(json.dumps({'packages': web_lock}))
+        write('web.json', web_sources)
         locked = write('locked.json', [package['id']])
         output = self.root / STUDIO
         item = {'crate': package, 'requirement': 'MIT', 'path': None}
@@ -134,13 +123,34 @@ class NoticeFixtures(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         notice = output.read_bytes()
         self.assertIn(grant, notice)
-        self.assertIn(b'web-fixture 1.0.0', notice)
-        self.assertIn(web_grant, notice)
+        for name, web_grant in web_grants.items():
+            self.assertIn(f'{name} 1.0.0'.encode(), notice)
+            self.assertIn(web_grant, notice)
         output.unlink()
         for report in cases:
             with self.subTest(report=report):
                 self.assertNotEqual(generate(report).returncode, 0)
                 self.assertFalse(output.exists())
+        web_sources['web-dev 1.0.0']['package_files']['LICENSE'] = hashlib.sha256(b'wrong grant').hexdigest()
+        write('web.json', web_sources)
+        self.assertNotEqual(generate(full).returncode, 0)
+        self.assertFalse(output.exists())
+        web_sources['web-dev 1.0.0']['package_files']['LICENSE'] = hashlib.sha256(web_grants['web-dev']).hexdigest()
+        write('web.json', web_sources)
+        archive = web_archives['web-dev']
+        original_archive = archive.read_bytes()
+        archive.write_bytes(original_archive + b'changed')
+        self.assertNotEqual(generate(full).returncode, 0)
+        self.assertFalse(output.exists())
+        archive.write_bytes(original_archive)
+        row, source, _ = self.npm_fixture('web-off-policy', b'Unapproved grant', license='MPL-2.0', dev=True)
+        lock_path = web_root / 'package-lock.json'
+        lock_path.write_text(json.dumps({'packages': web_lock | {'node_modules/web-off-policy': row}}))
+        write('web.json', web_sources | {'web-off-policy 1.0.0': source})
+        self.assertNotEqual(generate(full).returncode, 0)
+        self.assertFalse(output.exists())
+        lock_path.write_text(json.dumps({'packages': web_lock}))
+        write('web.json', web_sources)
         (self.root / 'LICENSE').write_bytes(grant + b' changed')
         self.assertNotEqual(generate(full).returncode, 0)
         self.assertFalse(output.exists())
