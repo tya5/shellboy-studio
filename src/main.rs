@@ -268,6 +268,7 @@ async fn run_bundle_server(
         config_dir,
         debug: false,
     };
+    let admission = launch.startup_admission();
     let state = bridge_state(
         config,
         launch.auth.take().expect("prepared authentication"),
@@ -279,7 +280,8 @@ async fn run_bundle_server(
     let installed = install_guides(&state.config.data_dir);
     let (publish_owner, owners) = tokio::sync::watch::channel(None);
     let ready = state.hub.desktop_ready();
-    let (result, (), (), ()) = tokio::join!(
+    let ((), result, (), (), ()) = tokio::join!(
+        admission.run(&state.hub, &cancel),
         shellboy_studio::server::serve_with_desktop_owner(
             listener,
             state.clone(),

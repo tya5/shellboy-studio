@@ -530,6 +530,10 @@ async fn run_bridge<O: Owner>(
             Some(publish) => crate::events::ObserverMode::Desktop {
                 data_dir: state.config.data_dir.clone(),
                 publish,
+                startup_attempt: state
+                    .launcher
+                    .as_ref()
+                    .and_then(|control| control.startup_attempt.clone()),
             },
             None => crate::events::ObserverMode::Personal {
                 config_dir: state.config.config_dir.clone(),

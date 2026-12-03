@@ -19,6 +19,8 @@ pub mod envelope;
 pub mod events;
 pub mod hub;
 pub mod launcher;
+#[doc(hidden)]
+pub mod startup_attempt;
 
 pub mod live;
 mod login_startup;

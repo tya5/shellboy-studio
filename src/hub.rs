@@ -99,7 +99,10 @@ impl Inner {
 
 pub struct Hub {
     inner: Mutex<Inner>,
-    startup_stage: tokio::sync::watch::Sender<Option<shellboy::shared::startup::StartupStage>>,
+    startup_stage: tokio::sync::watch::Sender<(
+        Option<shellboy::shared::startup::StartupStage>,
+        Option<serde_json::Value>,
+    )>,
 }
 
 /// Removes the session when dropped.
@@ -118,7 +121,7 @@ impl Drop for SessionGuard {
 impl Hub {
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
-            startup_stage: tokio::sync::watch::channel(None).0,
+            startup_stage: tokio::sync::watch::channel((None, None)).0,
             inner: Mutex::new(Inner {
                 next: 0,
                 owner: OwnerState::Unreachable,
@@ -295,7 +298,10 @@ impl Hub {
 
     pub(crate) fn startup_stages(
         &self,
-    ) -> tokio::sync::watch::Receiver<Option<shellboy::shared::startup::StartupStage>> {
+    ) -> tokio::sync::watch::Receiver<(
+        Option<shellboy::shared::startup::StartupStage>,
+        Option<serde_json::Value>,
+    )> {
         self.startup_stage.subscribe()
     }
 
@@ -305,12 +311,22 @@ impl Hub {
         match inner.owner {
             OwnerState::Connected { .. } => TeamReadiness::Connected,
             OwnerState::Unreachable
-                if !inner.owner_observed || self.startup_stage.borrow().is_some() =>
+                if !inner.owner_observed || self.startup_stage.borrow().0.is_some() =>
             {
                 TeamReadiness::NotReady
             }
             OwnerState::Unreachable => TeamReadiness::Unreachable,
         }
+    }
+
+    pub(crate) fn startup_progress(&self, value: Option<serde_json::Value>) {
+        self.startup_stage.send_if_modified(|observation| {
+            if observation.1 == value {
+                return false;
+            }
+            observation.1 = value;
+            true
+        });
     }
 
     pub(crate) fn owner_unreachable(
@@ -325,10 +341,10 @@ impl Hub {
             inner.owner_observed = true;
         }
         self.startup_stage.send_if_modified(|previous| {
-            if *previous == stage {
+            if previous.0 == stage {
                 return false;
             }
-            *previous = stage;
+            previous.0 = stage;
             true
         });
         if announce {
@@ -367,7 +383,7 @@ impl Hub {
                 inner.owner_observed = true;
             }
             self.startup_stage
-                .send_if_modified(|stage| stage.take().is_some());
+                .send_if_modified(|observation| observation.0.take().is_some());
             inner.publish_desktop_ready();
         }
         for session in inner.sessions.values_mut() {

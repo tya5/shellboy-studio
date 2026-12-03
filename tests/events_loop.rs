@@ -714,6 +714,7 @@ async fn desktop_reconciles_each_owner_without_blocking_replacement_hints() {
         events::ObserverMode::Desktop {
             data_dir: state.config.data_dir.clone(),
             publish,
+            startup_attempt: None,
         },
     ));
     let mut ready = hub.desktop_ready();

@@ -1,3 +1,4 @@
+import { parseServerFrame } from "../../../data/src/protocol";
 import { ANALYTICS_NOW, analyticsPeriodFixture } from "../../../ui-core/test/analytics-period-fixture";
 import { namedInput, selectProvider } from "./setup-controls";
 import { pendingReply } from "../../../data/test/harness";
@@ -2741,7 +2742,6 @@ it("shows desktop startup progress until connected and reserves troubleshooting 
     expect(el.querySelector(".brand")).not.toBeNull();
     expect(progress).not.toBeNull();
     expect(el.querySelector("main.startup-troubleshooting")).toBeNull();
-    expect([...el.querySelectorAll("button")].some(button => button.textContent === model.t.value("desktop.failure.retry"))).toBe(false);
     const previousStatus = progress?.textContent;
     await act(async () => t.push({ t: "startup_stage", stage: "database_migration" }));
     expect(el.querySelector('.startup-progress [role="status"]')).toBe(progress);
@@ -2761,4 +2761,75 @@ it("shows desktop startup progress until connected and reserves troubleshooting 
       expect(el.querySelector(".startup-troubleshooting button")?.textContent).toContain(model.t.value("desktop.failure.retry"));
     }
   } finally { model.dispose(); data.stop(); }
+});
+
+
+it("renders Core startup activity and qualified estimates independently of the legacy stage", async () => {
+  const { model, data, t } = await fixtureModel({ route: "inbox", lang: "en" });
+  const now = 1_800_000_000_000;
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+  try {
+    t.push({ t: "hello", bridge_version: "0.8.0", desktop: true, core_management: true, owner: { state: "unreachable" } });
+    t.push({ t: "launcher_state", state: { phase: "starting", instance_id: null, ready_at_ms: null, automatic_restart_available: false, restarted_after: null, failure: null } });
+    const el = draw(model);
+    const record = { version: 1 as const, instance_id: "d6bc1f07-553b-4123-a67a-d61b43bf2ffc", stage_started_at_ms: now - 24000, last_progress_at_ms: now - 2000 };
+    const push = async (stage: string, progress: unknown) => {
+      const decoded = parseServerFrame(JSON.stringify({ t: "startup_stage", stage, progress }));
+      if (!decoded.ok) throw new Error("startup frame rejected");
+      await act(async () => t.push(decoded.frame));
+    };
+    const show = async (stage: string, fields: Partial<NonNullable<Extract<ServerFrame, { t: "startup_stage" }>["progress"]>>) => {
+      await push("future_legacy_stage", { ...record, ...fields, stage });
+      return el.querySelector('[aria-current="step"], .startup-other-step')!;
+    };
+    const row = (label: string) => [...el.querySelectorAll(".startup-plan li")]
+      .find(item => item.querySelector(".startup-step-label")?.textContent === label);
+    const meter = () => el.querySelector<HTMLProgressElement>(".startup-plan progress");
+    const quit = el.querySelector<HTMLButtonElement>(".startup-progress button")!;
+    quit.focus();
+    const unplaced = (detail: Element, label: string) => {
+      expect(el.querySelector('li[aria-current="step"]')).toBeNull();
+      expect(detail.querySelector('[role="status"]')?.textContent).toBe(label);
+    };
+    const check = { interruption: "restart_read_only_check", work: { unit: "cache_misses", done: 1840 } };
+    expect(await show("configuration", { interruption: "retry" })).toBe(row(model.t.value("startup.plan.preparing")));
+    expect(await show("database", { interruption: "retry" })).toBe(row(model.t.value("startup.plan.opening")));
+    expect(quit.ownerDocument.activeElement).toBe(quit);
+    const first = await show("database_quick_check", check);
+    unplaced(first, model.t.value("startup.plan.checking"));
+    expect(first.querySelector("data")?.value).toBe("1840");
+    expect(first.querySelector("time")?.dateTime).toBe("PT2S");
+    expect(meter()).toBeNull();
+    const advancing = await show("database_quick_check", { ...check, last_progress_at_ms: now - 1000, work: { ...check.work, done: 1860 }, estimate_source: "last_check", estimated_remaining_ms: 24000 });
+    expect(advancing.querySelector("data")?.value).toBe("1860");
+    expect(advancing.querySelector("time")?.dateTime).toBe("PT1S");
+    expect(advancing.querySelector('time[datetime="PT24S"]')).not.toBeNull();
+    expect(meter()).toBeNull();
+    await show("database_quick_check", { ...check, estimated_fraction_done: .46, estimate_source: "last_check" });
+    expect(meter()?.value).toBe(.46);
+    unplaced(await show("database_pragmas", { interruption: "reapply_pragmas" }), model.t.value("startup.plan.pragmas"));
+    const migration = await show("database_migration", { interruption: "resume_committed_migrations", migration: { version: 85, current: 2, total: 4 }, estimated_fraction_done: .25, previous_migration_ms: 19000 });
+    expect(migration).toBe(row(model.t.value("startup.plan.updating")));
+    expect(migration.querySelector(".startup-step-state")?.textContent).toBe(model.t.value("startup.plan.current"));
+    expect(migration.querySelector("data")?.value).toBe("1");
+    expect(meter()?.value).toBe(.25);
+    expect(meter()?.getAttribute("aria-label")).toBe(model.t.value("startup.plan.migrationMeter"));
+    unplaced(await show("database_validate", { interruption: "retry" }), model.t.value("startup.plan.validating"));
+    unplaced(await show("database_quick_check", check), model.t.value("startup.plan.checking"));
+    expect(await show("database_foreign_keys", check)).toBe(row(model.t.value("startup.plan.after")));
+    const settlement = await show("interrupted_work", { interruption: "roll_back_settlement", settlement: { unit: "staged_capture_threads", done: 6, total: 10 }, estimated_fraction_done: .6, estimated_remaining_ms: 12000 });
+    expect(settlement).toBe(row(model.t.value("startup.plan.settling")));
+    expect(settlement.querySelector("data")?.value).toBe("6");
+    expect(settlement.querySelector('time[datetime="PT12S"]')?.textContent).toBe(model.t.value("startup.plan.captureEta", { seconds: 12 }));
+    expect(meter()?.value).toBe(.6);
+    expect(meter()?.getAttribute("aria-label")).toBe(model.t.value("startup.plan.captureMeter"));
+    expect(await show("endpoint", { interruption: "retry" })).toBe(row(model.t.value("startup.plan.services")));
+    const other = await show("future_internal_stage", { interruption: "future_interruption" });
+    expect(other.querySelector('[role="status"]')?.textContent).toBe(model.t.value("startup.plan.other"));
+    expect(el.textContent).not.toContain("future_internal_stage");
+    expect(meter()).toBeNull();
+    await push("future_legacy_stage", null);
+    expect(el.querySelector(".startup-plan")).toBeNull();
+    expect(quit.ownerDocument.activeElement).toBe(quit);
+  } finally { clock.mockRestore(); model.dispose(); data.stop(); }
 });

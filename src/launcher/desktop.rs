@@ -302,6 +302,7 @@ impl Launch {
             instance_id: None,
             output: None,
             start_log_offset: Arc::default(),
+            startup_attempt: None,
         };
         Ok(Self {
             listener: Some(listener),
@@ -311,6 +312,7 @@ impl Launch {
                 exit_requested: CancellationToken::new(),
                 diagnostic: receiver,
                 requests: send,
+                startup_attempt: None,
                 state: state_rx,
                 marker: identity,
                 setup_warning: warning_rx,
@@ -325,6 +327,14 @@ impl Launch {
             diagnostic,
             crashes: std::collections::VecDeque::new(),
         })
+    }
+
+    #[doc(hidden)]
+    pub fn startup_admission(&mut self) -> crate::startup_attempt::Admission {
+        let (input, admission) = crate::startup_attempt::Admission::channel();
+        self.owner.startup_attempt = Some(input.clone());
+        self.control.startup_attempt = Some(input);
+        admission
     }
 
     pub async fn start_initial(&mut self) {
@@ -372,12 +382,15 @@ impl Launch {
                         }
                     },
                     result = async { match child { Some(p) => p.wait().await, None => std::future::pending().await } } => {
+                        self.owner.startup_event(crate::startup_attempt::Event::Exited).await;
                         self.owner.child = None;
                         break Some(result);
                     },
                     changed = ready_signal.changed(), if !ready && !ready_closed => {
                         if changed.is_ok() {
-                            if let Some(instance_id) = ready_signal.borrow_and_update().clone() {
+                            let instance = ready_signal.borrow_and_update().clone();
+                            if let Some(instance_id) = instance {
+                                self.owner.startup_event(crate::startup_attempt::Event::Ready).await;
                                 ready = true;
                                 self.state.send_modify(|state| {
                                     state.phase = Phase::Running;
@@ -501,6 +514,9 @@ impl Launch {
         // Leave startup alone. The ready watch retains the report even if the child exits immediately.
         let reaped_successfully = match wait_for_ready(&mut child, &mut self.owner.ready).await {
             Ok(instance) => {
+                self.owner
+                    .startup_event(crate::startup_attempt::Event::Ready)
+                    .await;
                 self.state
                     .send_modify(|state| state.phase = Phase::Stopping);
                 platform::stop_child(
@@ -513,6 +529,9 @@ impl Launch {
             }
             Err(status) => status.is_ok_and(|status| status.success()),
         };
+        self.owner
+            .startup_event(crate::startup_attempt::Event::Exited)
+            .await;
         if let Some(output) = self.owner.output.take() {
             let _ = output.await;
         }
@@ -589,9 +608,16 @@ struct ManagedOwner {
     output: Option<tokio::task::JoinHandle<()>>,
     /// Where this start's output begins in `log`; the log's writer resets it when it rotates.
     start_log_offset: Arc<AtomicU64>,
+    startup_attempt: Option<crate::startup_attempt::Input>,
 }
 
 impl ManagedOwner {
+    async fn startup_event(&mut self, event: crate::startup_attempt::Event) {
+        if let Some(attempt) = &self.startup_attempt {
+            attempt.send(event).await;
+        }
+    }
+
     fn startup_failure(&self) -> Option<super::supervisor::StartupDiagnostic> {
         use std::io::{Read, Seek, SeekFrom};
         let mut file = File::open(&self.log).ok()?;
@@ -629,6 +655,8 @@ impl ManagedOwner {
             if child.try_wait().map_err(io)?.is_none() {
                 return Err("The existing bundled process has not exited".into());
             }
+            self.startup_event(crate::startup_attempt::Event::Exited)
+                .await;
             self.child = None;
         }
         if self.env.is_none() {
@@ -690,7 +718,17 @@ impl ManagedOwner {
             .stderr(Stdio::piped());
         let written = log.lock().unwrap_or_else(|p| p.into_inner()).len();
         self.start_log_offset.store(written, Ordering::SeqCst);
+        let baseline = if self.startup_attempt.is_some() {
+            crate::startup_attempt::read_baseline(&self.data).await
+        } else {
+            crate::startup_attempt::Baseline::Unproven
+        };
         let mut child = spawn(command)?;
+        if let Some(attempt) = &self.startup_attempt {
+            attempt
+                .send(crate::startup_attempt::Event::Spawned(baseline))
+                .await;
+        }
         let (ready_tx, ready_rx) = watch::channel(None);
         self.ready = ready_rx;
         let (stopped_tx, stopped_rx) = watch::channel(None);
@@ -1546,6 +1584,7 @@ mod tests {
             instance_id: None,
             output: None,
             start_log_offset: Arc::default(),
+            startup_attempt: None,
         };
         // Keep the unrelated process alive until the witness explicitly releases it.
         let mut external = child_held_by_stdin();
@@ -1624,6 +1663,7 @@ mod tests {
             instance_id: None,
             output: None,
             start_log_offset: Arc::default(),
+            startup_attempt: None,
         };
 
         let mut crashing = make_owner();
@@ -1785,6 +1825,7 @@ mod tests {
             instance_id: None,
             output: None,
             start_log_offset: Arc::default(),
+            startup_attempt: None,
         };
         owner
             .start_with(&IpcOwner::new(data.clone()), |_| {
@@ -1818,6 +1859,7 @@ exit 92
                 exit_requested: exit.clone(),
                 diagnostic: receiver,
                 requests: send,
+                startup_attempt: None,
                 state: observed.clone(),
                 marker: String::new(),
                 setup_warning: warning_rx,

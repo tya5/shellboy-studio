@@ -1,0 +1,81 @@
+import type { StartupStage } from "../../../data/src/protocol";
+import { Button } from "../system/components/Button";
+import { Notice } from "../system/components/Notice";
+import { PageHeader } from "../system/components/PageHeader";
+import { useEffect, useState } from "preact/hooks";
+import { projectStartup, startupSteps, type StartupProgressRecord } from "../../../data/src/startup-progress";
+import type { Translate } from "../../../ui-core/src/i18n";
+import { StatusMark } from "../system/components/StatusMark";
+import { CopyDetails, startupMessage } from "./StartupTroubleshooting";
+
+const seconds = (ms: number) => Math.floor(ms / 1000);
+const interruptionCopy: Readonly<Record<string, Parameters<Translate>[0]>> = {
+  retry: "startup.plan.retryCost", release_lock_and_retry: "startup.plan.lockCost",
+  reopen_database: "startup.plan.dbCost", reapply_pragmas: "startup.plan.pragmaCost",
+  resume_committed_migrations: "startup.plan.migrationCost", restart_read_only_check: "startup.plan.checkCost",
+  roll_back_settlement: "startup.plan.settlementCost", resume_control_recovery: "startup.plan.controlCost",
+  rebind_endpoint: "startup.plan.endpointCost", unclean_close: "startup.plan.closeCost",
+};
+
+export function StartupProgress({ stage, record, t, onQuit, quitNotSent }: { stage: StartupStage | null | undefined; record: StartupProgressRecord | null; t: Translate; onQuit: () => void; quitNotSent: boolean }) {
+  return <main class={record ? "startup-progress startup-plan" : "startup-progress"}>
+    <PageHeader title={t("core.starting")} />
+    <div key="progress" class={record ? "startup-plan-content" : undefined}>{record ? <StartupPlan record={record} t={t} /> : <div role="status"><StatusMark status="running" label={startupMessage(stage, t)} /></div>}</div>
+    <div key="quit">
+      <Button onClick={onQuit}>{t("launcher.exit")}</Button>
+      {quitNotSent ? <Notice tone="bad">{t("launcher.exitNotSent")}</Notice> : null}
+    </div>
+  </main>;
+}
+
+function StartupPlan({ record, t }: { record: StartupProgressRecord; t: Translate }) {
+  const { current, detail: detailLabel } = projectStartup(record.stage);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [record.instance_id]);
+  const ages = now >= record.last_progress_at_ms
+    ? { elapsed: seconds(now - record.stage_started_at_ms), last: seconds(now - record.last_progress_at_ms) } : null;
+  const check = record.interruption === "restart_read_only_check";
+  const migration = record.migration;
+  const capture = record.settlement?.unit === "staged_capture_threads" && record.settlement.total
+    ? { done: record.settlement.done, total: record.settlement.total } : null;
+  const work = record.work?.unit === "cache_misses" ? t("startup.plan.activity", { count: record.work.done })
+    : record.work?.unit === "sqlite_progress_callbacks" ? t("startup.plan.callbacks", { count: record.work.done }) : null;
+  const fraction = record.estimated_fraction_done;
+  const remaining = record.estimated_remaining_ms;
+  const lastCheck = check && record.estimate_source === "last_check";
+  const fractionLabel = lastCheck && fraction != null
+    ? t("startup.plan.fraction", { percent: Math.floor(fraction * 100 + 1e-9) }) : null;
+  const eta = remaining != null && remaining > 0 && (lastCheck || capture)
+    ? t(lastCheck ? "startup.plan.checkEta" : "startup.plan.captureEta", { seconds: Math.ceil(remaining / 1000) }) : null;
+  const previous = migration ? record.previous_migration_ms : record.previous_stage_ms;
+  const label = detailLabel === "updating" && migration ? t("startup.plan.update", { ...migration, done: migration.current - 1 })
+    : detailLabel === "settling" && capture ? t("startup.plan.captures", capture) : t(`startup.plan.${detailLabel}`);
+  const costKey = Object.hasOwn(interruptionCopy, record.interruption) ? interruptionCopy[record.interruption] : undefined;
+  const cost = costKey ? t(costKey) : null;
+  const meterKey = migration ? "migrationMeter" : capture ? "captureMeter" : "checkMeter";
+  const details = JSON.stringify(record, null, 2);
+  const detail = <div class="startup-step-detail">
+    <div role="status">{migration || capture ? <data value={migration ? migration.current - 1 : capture!.done}><StatusMark status="running" label={label} /></data> : <StatusMark status="running" label={label} />}</div>
+    {ages && (record.work || record.settlement) && <p><time dateTime={`PT${ages.last}S`}>{t("startup.plan.fresh", { seconds: ages.last })}</time></p>}
+    {work && <p><data value={record.work!.done}>{work}</data></p>}
+    {fraction != null && <progress aria-label={t(`startup.plan.${meterKey}`)} value={fraction} max={1} />}
+    {ages && <p>{t("startup.plan.elapsed", { seconds: ages.elapsed })}{previous != null && !eta ? ` · ${t(migration ? "startup.plan.priorMigration" : "startup.plan.prior", { seconds: seconds(previous) })}` : null}</p>}
+    {(fractionLabel || eta) && <p>{fractionLabel}{fractionLabel && eta ? " · " : null}{eta && <time dateTime={`PT${Math.ceil(remaining! / 1000)}S`}>{eta}</time>}</p>}
+    {check && !fractionLabel && !eta && <p>{t("startup.plan.noEstimate")}</p>}
+  </div>;
+  return <>
+    <section aria-labelledby="startup-plan-steps">
+      <h2 id="startup-plan-steps">{t("startup.plan.heading")}</h2>
+      <ol>{startupSteps.map((step, i) => <li key={step} aria-current={step === current ? "step" : undefined}>
+        <span class="startup-step-number" aria-hidden="true">{i + 1}</span><span class="startup-step-label">{t(`startup.plan.${step}`)}</span><span class="startup-step-state">{step === current ? t("startup.plan.current") : null}</span>
+        {step === current && detail}
+      </li>)}</ol>
+      {!current && <div class="startup-other-step">{detail}</div>}
+    </section>
+    <div class="startup-plan-footer"><p><strong>{t("startup.plan.quit")}</strong></p><p>{t("startup.plan.background")} {cost}</p>{check && <p>{t("startup.plan.checkReason")}</p>}<p>{t("startup.plan.wait")}</p><CopyDetails key={record.instance_id} t={t} text={details} /></div>
+  </>;
+}
