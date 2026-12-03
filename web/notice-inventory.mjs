@@ -25,14 +25,32 @@ export function noticeInventory(webRoot) {
         // Vite flattens CSS imports before the bundle hooks see the stylesheet.
         const postcss = config.css?.postcss;
         if (typeof postcss === "string") throw new Error("Notice inventory requires inline PostCSS configuration");
-        return { css: { postcss: { ...postcss, plugins: [...(postcss?.plugins ?? []), {
-          postcssPlugin: "studio-css-notice-sources",
-          OnceExit(tree, { result }) {
-            const ids = new Set();
-            tree.walk(node => { if (node.source?.input?.file) ids.add(node.source.input.file); });
-            cssSources.set(result.opts.from, ids);
+        const inlineLimit = config.build?.assetsInlineLimit;
+        if (typeof inlineLimit === "number") throw new Error("Use Vite's default or callback inline policy for release notices");
+        return {
+          build: {
+            assetsInlineLimit(file, bytes) {
+              // Vite calls this after resolving and reading the original asset,
+              // before choosing a data URL or emitting a separate file.
+              record(file);
+              return inlineLimit?.(file, bytes);
+            },
           },
-        }] } } };
+          css: { postcss: { ...postcss, plugins: [...(postcss?.plugins ?? []), {
+            postcssPlugin: "studio-css-notice-sources",
+            OnceExit(tree, { result }) {
+              const ids = new Set();
+              tree.walk(node => { if (node.source?.input?.file) ids.add(node.source.input.file); });
+              cssSources.set(result.opts.from, ids);
+              // Explicit inline requests bypass the Vite asset limit hook.
+              tree.walkDecls(declaration => {
+                if (/[?&]inline(?:[&#"'\s)]|$)/.test(declaration.value)) {
+                  throw declaration.error("Use size-based CSS asset inlining so the release can verify provenance");
+                }
+              });
+            },
+          }] } },
+        };
       },
       configResolved(config) { root = config.root; },
       renderChunk(_, chunk) {

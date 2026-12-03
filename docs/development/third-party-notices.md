@@ -16,7 +16,10 @@ explicitly approved crates that declare MIT and ship no license text can
 use the standard MIT template with a missing-copyright disclosure; the
 template supplies no holder.
 
-The production web build records npm sources contributing rendered code, CSS, fonts, and other emitted assets.
+The production web build records npm sources contributing rendered code, CSS, fonts, and other assets.
+Vite's resolved-asset hook records sources before size-based inlining or emission,
+without changing the default threshold. Explicit CSS `?inline` requests are rejected
+because they bypass that hook.
 The notice generator resolves each root against `web/package-lock.json`,
 checks the installed identity and license, and verifies the package or pinned
 upstream license text against the reviewed digest. The same built web assets

@@ -4,6 +4,8 @@ from io import BytesIO
 import json
 from pathlib import Path
 import runpy
+import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -117,18 +119,23 @@ class NoticeFixtures(unittest.TestCase):
             {'crates': [], 'licenses': [], 'selected_requirements': {}},
             dict(full, selected_requirements={package['id']: ['MIT', 'Apache-2.0 WITH LLVM-exception']}),
         ]
-        render = generator['render']
-        render(write('report.json', full), locked, inventory, output, self.root, web_root)
+        def generate(report):
+            return subprocess.run(
+                [sys.executable, '-B', str(ROOT / 'studio-notice.py'), str(write('report.json', report)),
+                 str(locked), str(inventory), str(output), str(self.root), str(web_root)],
+                capture_output=True, text=True,
+            )
+
+        result = generate(full)
+        self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(grant, output.read_bytes())
         output.unlink()
         for report in cases:
             with self.subTest(report=report):
-                with self.assertRaises(ValueError):
-                    render(write('report.json', report), locked, inventory, output, self.root, web_root)
+                self.assertNotEqual(generate(report).returncode, 0)
                 self.assertFalse(output.exists())
         (self.root / 'LICENSE').write_bytes(grant + b' changed')
-        with self.assertRaises(ValueError):
-            render(write('report.json', full), locked, inventory, output, self.root, web_root)
+        self.assertNotEqual(generate(full).returncode, 0)
         self.assertFalse(output.exists())
 
 
