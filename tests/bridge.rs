@@ -1018,6 +1018,8 @@ async fn no_auth_http_keeps_host_origin_and_disables_pairing_credentials() {
                     .unwrap();
                 let expected = if path == "/auth-mode" {
                     StatusCode::OK
+                } else if disabled && path == "/guide-preference" {
+                    StatusCode::NOT_FOUND // This fixture has no desktop launcher.
                 } else if disabled && method == "POST" && path.starts_with("/pairing") {
                     StatusCode::CONFLICT
                 } else if disabled && method == "GET" {

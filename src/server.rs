@@ -334,19 +334,25 @@ struct GuidePreferenceBody {
     enabled: bool,
 }
 
-fn guide_authorized<O: Owner>(state: &AppState<O>, headers: &HeaderMap) -> bool {
-    authorized(state, headers)
+fn admit_guide_preference<O: Owner>(
+    state: &AppState<O>,
+    headers: &HeaderMap,
+) -> Result<(), StatusCode> {
+    if !authorized(state, headers) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    if state.launcher.is_none() {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    Ok(())
 }
 
 async fn guide_preference_get<O: Owner>(
     State(state): State<AppState<O>>,
     headers: HeaderMap,
 ) -> Response {
-    if !authorized(&state, &headers) {
-        return StatusCode::UNAUTHORIZED.into_response();
-    }
-    if state.launcher.is_none() {
-        return StatusCode::NOT_FOUND.into_response();
+    if let Err(status) = admit_guide_preference(&state, &headers) {
+        return status.into_response();
     }
     match crate::guide_preference::enabled(&state.config.config_dir) {
         Ok(enabled) => axum::Json(serde_json::json!({ "enabled": enabled })).into_response(),
@@ -359,11 +365,8 @@ async fn guide_preference_set<O: Owner>(
     headers: HeaderMap,
     axum::Json(body): axum::Json<GuidePreferenceBody>,
 ) -> Response {
-    if !guide_authorized(&state, &headers) {
-        return StatusCode::UNAUTHORIZED.into_response();
-    }
-    if state.launcher.is_none() {
-        return StatusCode::NOT_FOUND.into_response();
+    if let Err(status) = admit_guide_preference(&state, &headers) {
+        return status.into_response();
     }
     match crate::guide_preference::set_enabled(&state.config.config_dir, body.enabled) {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),

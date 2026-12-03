@@ -12,7 +12,7 @@ Download Studio for your platform from the [published releases](https://github.c
 
 The desktop app opens your default browser and signs in locally. It attaches to an owner already running on the selected data directory or starts its bundled Core if needed. To use custom Core settings, launch with `--config PATH` and `--data-dir PATH`; relative paths are resolved from the launch folder. Don't start a second owner for the same data. Opening the app again reopens the running Studio, but a different requested data directory requires quitting the existing Studio first.
 
-Starting with Studio v0.6.1, the macOS and Windows desktop bundles include the pinned Shellboy Services tools and recipes. On macOS, look inside `Shellboy Studio.app/Contents/Resources`: the tools are in `bin/` and the recipes in `recipes/`. On Windows, the tools sit next to `shellboy.exe`, and the recipes are in `recipes/` in the extracted folder. The tools are on the PATH of Core that Studio starts, not on the system PATH or the PATH of an already running Core. Ask a Thread to search the `studio-recipes` Docs source, or run `shellboy docs search --source studio-recipes --query team`. Studio does not configure or start these services.
+Starting with Studio v0.6.1, the macOS and Windows desktop bundles include the pinned Shellboy Services tools and recipes. On macOS, look inside `Shellboy Studio.app/Contents/Resources`: the tools are in `bin/` and the recipes in `recipes/`. On Windows, the tools sit next to `shellboy.exe`, and the recipes are in `recipes/` in the extracted folder. The tools are on the PATH of Core that Studio starts, not on the system PATH or the PATH of an already running Core. Studio does not configure or start these services.
 
 ### Run the Linux desktop AppImage
 
@@ -184,6 +184,8 @@ Use **Settings > Agent** to enable or disable bundled guides. This applies the n
 
 If you start Core yourself, use `shellboy serve --instructions /absolute/data/studio/agent-pointer.md --docs-source 'studio-guide=/absolute/data/studio/docs' --docs-source 'studio-recipes=/absolute/bundle/recipes'`, substituting your paths. Omit the recipes option if the bundle does not have that folder. On an owner you already run, add the pointer with `shellboy layer add --global --id studio-guide --file /absolute/data/studio/agent-pointer.md` and the folders with `shellboy docs source add --name NAME --path PATH`. For one project, you can instead copy the line under **Guide your agent** into `AGENTS.md`. Studio does not change an owner it did not start.
 
+Ask a Thread to search the `studio-recipes` Docs source, or run `shellboy docs search --source studio-recipes --query team`.
+
 After Core reports that the legacy settings moved, you can remove `extra_instructions` and `docs.sources` from `config.toml` yourself. Studio never edits that file for its guides. Removing the keys or opting out of launch inputs does not disable registrations already stored in Core. Inspect them with `shellboy layer list --global` and `shellboy docs source list`; remove only your own obsolete entries with `shellboy layer remove --global --id ID` and `shellboy docs source remove --name NAME`.
 
 ## Studio retained data
@@ -271,7 +273,7 @@ If Studio cannot reach Core, check that Core is running under the same OS accoun
 
 デスクトップ版は既定のブラウザを開き、ローカルで認証します。指定のデータディレクトリに稼働中のオーナーがいれば接続し、いなければ同梱の Core を起動します。Core の設定とデータの場所は `--config PATH` と `--data-dir PATH` で指定でき、相対パスの基準は起動フォルダです。同じデータに対して別のオーナーを起動しないでください。アプリをもう一度開くと既存の Studio が開きます。別のデータディレクトリを使う場合は、先に既存の Studio を終了してください。
 
-Studio v0.6.1 から、macOS と Windows のデスクトップ版には、バージョンを固定した Shellboy Services のツールとレシピが同梱されています。macOS では `Shellboy Studio.app/Contents/Resources` 内の `bin/` にツール、`recipes/` にレシピがあります。Windows では展開したフォルダの `shellboy.exe` と同じ場所にツールがあり、`recipes/` にレシピがあります。ツールは Studio が起動した Core の PATH で使えます。システムや、すでに稼働中の Core の PATH は変わりません。レシピを探すには、スレッドに Docs の `studio-recipes` ソースを検索するよう頼むか、`shellboy docs search --source studio-recipes --query team` を実行します。Studio はこれらのサービスの設定や起動を行いません。
+Studio v0.6.1 から、macOS と Windows のデスクトップ版には、バージョンを固定した Shellboy Services のツールとレシピが同梱されています。macOS では `Shellboy Studio.app/Contents/Resources` 内の `bin/` にツール、`recipes/` にレシピがあります。Windows では展開したフォルダの `shellboy.exe` と同じ場所にツールがあり、`recipes/` にレシピがあります。ツールは Studio が起動した Core の PATH で使えます。システムや、すでに稼働中の Core の PATH は変わりません。Studio はこれらのサービスの設定や起動を行いません。
 
 ### Linux でデスクトップ版 AppImage を起動する
 
@@ -411,6 +413,8 @@ Tab または Shift+Tab で行メニューから出ると、その行の外の�
 **設定 > エージェント**で同梱ガイドを有効または無効にできます。次回 Studio が Core を起動するときに適用され、無効の場合は案内ファイルも Docs ソースも渡しません。
 
 自分で Core を起動する場合は、`shellboy serve --instructions /absolute/data/studio/agent-pointer.md --docs-source 'studio-guide=/absolute/data/studio/docs' --docs-source 'studio-recipes=/absolute/bundle/recipes'` のパスを実際のものに置き換えます。レシピのフォルダがなければ、そのオプションは省けます。稼働中のオーナーには `shellboy layer add --global --id studio-guide --file /absolute/data/studio/agent-pointer.md` で案内を、`shellboy docs source add --name NAME --path PATH` でフォルダを追加できます。単一のプロジェクトでは、**エージェントへの案内**の一行を `AGENTS.md` に貼り付ける方法もあります。Studio は自分で起動していないオーナーを変更しません。
+
+レシピを探すには、スレッドに Docs の `studio-recipes` ソースを検索するよう頼むか、`shellboy docs search --source studio-recipes --query team` を実行します。
 
 Core が旧設定の移行完了を報告したら、`config.toml` の `extra_instructions` と `docs.sources` は手動で削除できます。Studio はガイドのためにこのファイルを編集しません。旧キーを削除したり、起動時の同梱ガイドを無効にしたりしても、Core に保存済みの登録は有効なままです。`shellboy layer list --global` と `shellboy docs source list` で確認し、自分の不要な登録だけを `shellboy layer remove --global --id ID` と `shellboy docs source remove --name NAME` で削除できます。
 
