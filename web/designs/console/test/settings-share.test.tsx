@@ -74,7 +74,6 @@ it.each([false, true])("imports an exported profile and opens a conversation (ex
     expect(host.querySelector('input[type="password"]')).toBeNull();
     expect(host.querySelector('a[href="#/conversation"]')).toBeNull();
     if (existing) {
-      hash = "other";
       await step(() => f.t.push({ t: "changed", config_changed: true, thread_ids: [], list: false }));
       expect(host.querySelector('a[href="#/conversation"]')).toBeNull();
     }
