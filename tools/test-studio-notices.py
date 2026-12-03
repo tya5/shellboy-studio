@@ -7,12 +7,16 @@ import runpy
 import tarfile
 import tempfile
 import unittest
+import zipfile
 
 from notice_payload import STUDIO, verify
 
 ROOT = Path(__file__).parent
-archive_notice = runpy.run_path(str(ROOT / 'published-notices.py'))['archive_notice']
-web_sections = runpy.run_path(str(ROOT / 'studio-notice.py'))['web_sections']
+published = runpy.run_path(str(ROOT / 'published-notices.py'))
+archive_notice = published['archive_notice']
+matching_notice = published['matching_notice']
+generator = runpy.run_path(str(ROOT / 'studio-notice.py'))
+web_sections = generator['web_sections']
 
 
 class NoticeFixtures(unittest.TestCase):
@@ -55,6 +59,77 @@ class NoticeFixtures(unittest.TestCase):
             archive_notice(self.root, filename, 'missing.html', digest)
         with self.assertRaises(ValueError):
             verify(self.root, lambda _: notice)
+
+    def test_all_matching_target_archives_must_agree(self):
+        filename = 'windows.zip'
+        other = 'macos.zip'
+        digests = {}
+        members = {filename: STUDIO, other: STUDIO}
+        for asset in members:
+            path = self.root / asset
+            with zipfile.ZipFile(path, 'w') as archive:
+                archive.writestr(STUDIO, asset.encode())
+            digests[asset] = hashlib.sha256(path.read_bytes()).hexdigest()
+        with self.assertRaises(ValueError):
+            matching_notice(self.root, members, digests)
+        with zipfile.ZipFile(self.root / other, 'w') as archive:
+            archive.writestr(STUDIO, filename.encode())
+        digests[other] = hashlib.sha256((self.root / other).read_bytes()).hexdigest()
+        self.assertEqual(matching_notice(self.root, members, digests), filename.encode())
+
+    def test_generator_refuses_missing_coverage_or_changed_grant(self):
+        package = {'id': 'fixture-id', 'name': 'fixture', 'version': '1.0.0',
+                   'source': 'registry+https://github.com/rust-lang/crates.io-index',
+                   'manifest_path': str(self.root / 'Cargo.toml')}
+        grant = b'Reviewed fixture grant'
+        (self.root / 'LICENSE').write_bytes(grant)
+        sources = {'packages': {'fixture 1.0.0': {'licenses': ['MIT'], 'package_file': 'LICENSE',
+                   'sha256': hashlib.sha256(grant).hexdigest()}}, 'templates': {}}
+
+        def write(name, data):
+            path = self.root / name
+            path.write_text(json.dumps(data), encoding='utf-8')
+            return path
+
+        write('sources.json', sources)
+        web_package = 'node_modules/web-fixture'
+        web_root = self.root / 'web'
+        web_package_dir = web_root / web_package
+        web_package_dir.mkdir(parents=True)
+        metadata = {'name': 'web-fixture', 'version': '1.0.0', 'license': 'MIT'}
+        (web_package_dir / 'package.json').write_text(json.dumps(metadata))
+        (web_package_dir / 'LICENSE').write_bytes(b'Web fixture grant')
+        (web_root / 'package-lock.json').write_text(json.dumps({
+            'packages': {web_package: dict(metadata, integrity='locked')},
+        }))
+        write('web.json', {'web-fixture 1.0.0': {
+            'integrity': 'locked', 'license': 'MIT', 'package_file': 'LICENSE',
+            'sha256': hashlib.sha256(b'Web fixture grant').hexdigest(),
+        }})
+        inventory = write('inventory.json', [web_package])
+        locked = write('locked.json', [package['id']])
+        output = self.root / STUDIO
+        item = {'crate': package, 'requirement': 'MIT', 'path': None}
+        association = {'id': 'MIT', 'name': 'MIT', 'text': 'Fallback text', 'used_by': [item]}
+        full = {'crates': [{'package': package}], 'licenses': [association],
+                'selected_requirements': {package['id']: ['MIT']}}
+        cases = [
+            {'crates': [], 'licenses': [], 'selected_requirements': {}},
+            dict(full, selected_requirements={package['id']: ['MIT', 'Apache-2.0 WITH LLVM-exception']}),
+        ]
+        render = generator['render']
+        render(write('report.json', full), locked, inventory, output, self.root, web_root)
+        self.assertIn(grant, output.read_bytes())
+        output.unlink()
+        for report in cases:
+            with self.subTest(report=report):
+                with self.assertRaises(ValueError):
+                    render(write('report.json', report), locked, inventory, output, self.root, web_root)
+                self.assertFalse(output.exists())
+        (self.root / 'LICENSE').write_bytes(grant + b' changed')
+        with self.assertRaises(ValueError):
+            render(write('report.json', full), locked, inventory, output, self.root, web_root)
+        self.assertFalse(output.exists())
 
 
 if __name__ == '__main__':

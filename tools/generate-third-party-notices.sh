@@ -10,7 +10,7 @@ version=0.9.3
 rust=1.99.1
 tool_dir=$(mktemp -d)
 trap 'rm -rf "$tool_dir"' EXIT
-# This exact crates.io source is patched only to retain per-package provenance.
+# This exact crates.io source is patched to retain selected requirements and per-package provenance.
 source_archive="$tool_dir/cargo-about.crate"
 curl -fsSL "https://static.crates.io/crates/cargo-about/cargo-about-$version.crate" -o "$source_archive"
 printf '%s  %s\n' f2309e4e7cd6fbb25c4c8d68e69c728936dec58a0cb7940dcb382d5be32aa52b "$source_archive" | shasum -a 256 -c -
@@ -29,7 +29,8 @@ for target in $targets; do
 done
 [ "$#" -gt 0 ]
 cargo "+$rust" fetch --locked
+python3 -B tools/locked-rust-packages.py "$matrix" "$tool_dir/locked.json"
 PATH="$tool_dir/bin:$PATH" cargo "+$rust" about generate --frozen --fail \
     "$@" --features "$features" --format json --output-file "$tool_dir/licenses.json"
 (cd web && node notice-build.mjs "$tool_dir/web.json")
-python3 tools/studio-notice.py "$tool_dir/licenses.json" "$tool_dir/web.json" "$output"
+python3 -B tools/studio-notice.py "$tool_dir/licenses.json" "$tool_dir/locked.json" "$tool_dir/web.json" "$output"

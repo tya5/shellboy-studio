@@ -3,16 +3,17 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 import tarfile
 import tempfile
 import tomllib
+import zipfile
 
 import desktop_services
 import notice_payload
 
-TARGET = 'x86_64-unknown-linux-gnu'
 CORE_REPO = 'tya5/shellboy'
 SERVICES_REPO = 'tya5/shellboy-services'
 
@@ -41,6 +42,13 @@ def archive_notice(assets, filename, member, digest):
     with archive.open('rb') as handle:
         if hashlib.file_digest(handle, 'sha256').hexdigest() != digest:
             raise ValueError(f'Archive checksum mismatch: {filename}')
+    if filename.endswith('.zip'):
+        with zipfile.ZipFile(archive) as bundle:
+            entries = [entry for entry in bundle.infolist() if entry.filename == member]
+            if (len(entries) != 1 or entries[0].is_dir() or entries[0].file_size == 0
+                    or stat.S_IFMT(entries[0].external_attr >> 16) not in (0, stat.S_IFREG)):
+                raise ValueError(f'Missing or invalid published notice: {filename}/{member}')
+            return bundle.read(entries[0])
     with tarfile.open(archive, 'r:gz') as bundle:
         entries = [entry for entry in bundle if entry.name == member]
         if len(entries) != 1 or not entries[0].isfile() or entries[0].size == 0:
@@ -49,7 +57,23 @@ def archive_notice(assets, filename, member, digest):
             return notice.read()
 
 
-def core_notice(root, assets):
+def matching_notice(assets, members, digests):
+    notices = [archive_notice(assets, name, member, digests[name]) for name, member in members.items()]
+    first, *rest = notices
+    if any(notice != first for notice in rest):
+        raise ValueError('Published notices differ between the required target archives')
+    return first
+
+
+def download(repo, tag, assets, members):
+    args = ['gh', 'release', 'download', tag, '--repo', repo, '--dir', str(assets),
+            '--pattern', 'SHA256SUMS']
+    for name in members:
+        args.extend(['--pattern', name])
+    subprocess.run(args, check=True)
+
+
+def core_notice(root, assets, targets):
     tag, revision = core_pin(root)
     require_published(CORE_REPO, tag)
     ref = f'refs/tags/{tag}'
@@ -58,34 +82,40 @@ def core_notice(root, assets):
         text=True).splitlines())
     if tags.get(ref + '^{}', tags.get(ref)) != revision:
         raise ValueError(f'Published Core {tag} does not match the locked revision')
-    directory = f'shellboy-{tag}-{TARGET}'
-    filename = directory + '.tar.gz'
-    subprocess.run(['gh', 'release', 'download', tag, '--repo', CORE_REPO, '--dir', str(assets),
-                    '--pattern', 'SHA256SUMS', '--pattern', filename], check=True)
-    digest, = [line.split()[0] for line in (assets / 'SHA256SUMS').read_text().splitlines()
-               if line.split()[-1] == filename]
-    return archive_notice(assets, filename, f'{directory}/{notice_payload.STUDIO}', digest)
+    members = {}
+    for target in targets:
+        directory = f'shellboy-{tag}-{target}'
+        extension = 'zip' if target.endswith('-windows-msvc') else 'tar.gz'
+        members[f'{directory}.{extension}'] = f'{directory}/{notice_payload.STUDIO}'
+    download(CORE_REPO, tag, assets, members)
+    checksums = (assets / 'SHA256SUMS').read_text().splitlines()
+    digests = {}
+    for name in members:
+        digest, = [digest for digest, asset in map(str.split, checksums) if asset == name]
+        digests[name] = digest
+    return matching_notice(assets, members, digests)
 
 
-def services_notice(root, assets):
+def services_notice(root, assets, targets):
     tag = tomllib.loads((root / 'tools/services-pin.toml').read_text())['version']
     require_published(SERVICES_REPO, tag)
-    filename = desktop_services.binary_archive(TARGET)
-    subprocess.run(['gh', 'release', 'download', tag, '--repo', SERVICES_REPO, '--dir', str(assets),
-                    '--pattern', 'SHA256SUMS', '--pattern', filename], check=True)
+    members = {desktop_services.binary_archive(target): notice_payload.STUDIO for target in targets}
+    download(SERVICES_REPO, tag, assets, members)
     pinned = desktop_services.checksums(root / 'tools/services-SHA256SUMS')
     if desktop_services.checksums(assets / 'SHA256SUMS') != pinned:
         raise ValueError('Published Services checksums differ from the Studio pin')
-    return archive_notice(assets, filename, notice_payload.STUDIO, pinned[filename])
+    return matching_notice(assets, members, pinned)
 
 
 def main(root, destination):
+    recipes = json.loads((root / '.github/studio-release-targets.json').read_bytes())['include']
+    targets = sorted({row['target'] for row in recipes if row['archive'] in ('AppImage', 'desktop-zip')})
     with tempfile.TemporaryDirectory() as tmp:
         core, services = Path(tmp) / 'core', Path(tmp) / 'services'
         core.mkdir()
         services.mkdir()
-        notices = {notice_payload.CORE: core_notice(root, core),
-                   notice_payload.SERVICES: services_notice(root, services)}
+        notices = {notice_payload.CORE: core_notice(root, core, targets),
+                   notice_payload.SERVICES: services_notice(root, services, targets)}
         for name, notice in notices.items():
             (destination / name).write_bytes(notice)
 

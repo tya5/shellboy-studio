@@ -39,11 +39,17 @@ def supplement(pkg, identity, source, templates):
     return text
 
 
-def collect(report, sources):
+def collect(report, sources, locked):
     templates = sources['templates']
     packages = {row['package']['id']: row['package'] for row in report['crates']}
     third_party = {key for key, pkg in packages.items() if pkg['source'] is not None}
     names = {key: f"{pkg['name']} {pkg['version']}" for key, pkg in packages.items()}
+    if not locked or set(locked) - third_party:
+        raise ValueError(f'Locked packages missing from the scanner: {sorted(set(locked) - third_party)}')
+    selected = report['selected_requirements']
+    if any(not selected.get(key) for key in third_party):
+        raise ValueError('Scanner omitted selected requirements for a third-party package')
+    expected = {(key, requirement) for key in third_party for requirement in selected[key]}
     coverage = set()
     missing = defaultdict(set)
     sections = []
@@ -60,14 +66,14 @@ def collect(report, sources):
                 raise ValueError(f"Unreviewed CC0-1.0 selection for {names[key]}")
             if item['path'] is None:
                 missing[key].add(requirement)
-            coverage.add(key)
+            coverage.add((key, requirement))
             used_by.add(names[key])
         if used_by:
             if not row['text'].strip():
                 raise ValueError(f"Empty license text: {row['id']}")
             sections.append((row['name'], tuple(sorted(used_by)), row['text']))
-    if third_party != coverage:
-        raise ValueError(f"Packages without license text: {sorted(third_party - coverage)}")
+    if expected != coverage:
+        raise ValueError(f'Scanner associations differ from selected requirements: {sorted(expected ^ coverage)}')
 
     for key in sorted(third_party, key=names.__getitem__):
         pkg, identity = packages[key], names[key]
