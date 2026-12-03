@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact";
 import type { RegisterSetting } from "./setting-search";
-import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { isImeKeydown, CAPABILITY_CONFIG, CONNECTION_FIELDS, CONNECTION_SECRETS, fieldOf, isHidden, isHiddenName, showConfigValue, valueAt, type AppModel, type ConfigFacts, type ConfigFieldSpec, type MessageKey } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { ButtonGroup } from "../system/components/ButtonGroup";
@@ -216,24 +216,27 @@ function ConnectionActions({ model, name, editable, onRemove }: { model: AppMode
   </>;
 }
 
-/** The interaction survives a config read error or the removal of its row. */
+/** The modal has its own lifetime, independent of the owner-driven row. */
 export function ConnectionRemovalDialog({ model, name, opener, onClose, getSurvivingFocusTarget }: { model: AppModel; name: string; opener: HTMLElement; onClose: () => void; getSurvivingFocusTarget: () => HTMLElement | null }) {
   const t = model.t.value;
-  const [phase, setPhase] = useState<"confirm" | "pending" | "required" | "unconfirmed">("confirm");
+  const [phase, setPhase] = useState<"confirm" | "pending" | "required" | "failed">("confirm");
+  const removed = useRef(false);
   const pending = phase === "pending";
-  const refused = phase === "required" || phase === "unconfirmed";
+  const refused = phase === "required" || phase === "failed";
   const remove = async () => {
     setPhase("pending");
     const result = await model.config.removeConnection(name);
-    if (result === "removed") onClose();
-    else setPhase(result);
+    if (result === "removed") {
+      removed.current = true;
+      onClose();
+    } else setPhase(result);
   };
   return <WorkSheet open role="alertdialog" dismissOnOutside={false} committedReturn
-    close={{ label: t(refused ? "common.close" : "core.cancel"), placement: "compact-footer", dismissible: !pending, focus: "follow" }}
+    close={{ label: t(phase === "confirm" ? "core.cancel" : "common.close"), placement: "compact-footer", focus: "follow" }}
     title={t(refused ? "config.connectionNotRemoved" : "config.confirmRemoveConnection", { name })}
-    onClose={onClose} getReturnFocusTarget={() => visibleFocusTarget(opener) ?? getSurvivingFocusTarget()}
+    onClose={onClose} getReturnFocusTarget={() => (removed.current ? null : visibleFocusTarget(opener)) ?? getSurvivingFocusTarget()}
     footerActions={!refused ? <Button variant="stop-confirm" disabled={pending} onClick={() => void remove()}>{t("config.removeConnection")}</Button> : null}>
-    {refused ? <Notice tone="bad">{t(phase === "required" ? "config.connectionRequired" : "config.removeConnectionUnconfirmed", { name })}</Notice>
+    {refused ? <Notice tone="bad">{t(phase === "required" ? "config.connectionRequired" : "config.removeConnectionFailed", { name })}</Notice>
       : <div>{t("config.removeConnectionBody", { name })}</div>}
   </WorkSheet>;
 }

@@ -10,23 +10,22 @@ import { fixtureModel, settle } from "../../../ui-core/test/fixture";
 import { DESIGNS } from "../../registry";
 import { App } from "../screens/App";
 
-it.each(["refused", "removed", "readback failed", "old read fails before ACK", "old read fails after ACK"] as const)("unsets only the confirmed connection and honors the owner result: %s", async (outcome) => {
+it.each(["refused", "error", "removed", "close while pending", "escape while pending"] as const)("unsets only the confirmed connection and honors the owner result: %s", async (outcome) => {
   const name = "my.proxy";
   let removed = false;
-  const race = outcome.startsWith("old read");
   const hint = () => ({ t: "changed" as const, thread_ids: [], list: false, config_changed: true });
   const { model, t, db } = await fixtureModel({ route: "settings", section: "connections", capabilities: ["config.edit"], configure(db) {
     const original = db.answer.bind(db);
     db.answer = (call) => {
       if (call.command === "config.get") {
-        if (removed && outcome === "readback failed") return { ok: false, code: "internal_error", message: "readback unavailable" };
         const side = { present: true, valid: true, content_hash: removed ? "after" : "before", values: { connections: removed ? {} : { [name]: {} } } };
         return { ok: true, result: { loaded: side, file: side } };
       }
       if (call.command === "config.set") {
         if (outcome === "refused") return { ok: false, code: "config_invalid", message: "Cannot remove the default or embedding connection", details: { written: false } };
+        if (outcome === "error") return { ok: false, code: "internal_error" };
         removed = true;
-        return { ok: true, result: { written: true, content_hash: "after" } };
+        return { ok: true, result: { written: true } };
       }
       return original(call);
     };
@@ -50,70 +49,50 @@ it.each(["refused", "removed", "readback failed", "old read fails before ACK", "
     const opened = dialog();
     const outsideFocus = vi.fn();
     trigger.addEventListener("focus", outsideFocus);
-    if (race) {
-      const survivingControl = root.querySelector('[data-setting-id="connections.add"] a');
-      const priorReads = new Set(t.calls("config.get").map(call => call.id));
-      await act(async () => { t.push(hint()); });
-      const oldRead = t.calls("config.get").find(call => !priorReads.has(call.id))!;
-      await act(async () => { button(opened!, "config.removeConnection")!.click(); });
-      const write = t.calls("config.set").find(call => !db.answered.has(call.id))!;
-      expect(write.args).toEqual({ expected_hash: "before", changes: [{ field: 'connections."my.proxy"' }] });
-      const ack = () => t.ok(write.id, { written: true, content_hash: "after" });
-      if (outcome === "old read fails after ACK") await act(async () => { ack(); await flush(); });
-      await act(async () => { t.push(hint()); });
-      expect(t.calls("config.get").at(-1)).toBe(oldRead);
-      await act(async () => { t.ownerError(oldRead.id, "internal_error"); });
-      expect(dialog()).toBe(opened);
-      expect(opened?.querySelector('[role="alert"]')).toBeNull();
-      const eligible = t.calls("config.get").at(-1)!;
-      expect(eligible.id).not.toBe(oldRead.id);
-      const after = { present: true, valid: true, content_hash: "after", values: { connections: {} } };
-      await act(async () => { t.ok(eligible.id, { loaded: after, file: after }); await flush(); });
-      if (outcome === "old read fails before ACK") {
-        expect(dialog()).toBe(opened);
-        await act(async () => { ack(); await flush(); });
-      }
-      expect(dialog()).toBeNull();
-      expect(root.contains(trigger)).toBe(false);
-      expect(document.activeElement).toBe(survivingControl);
-      expect(t.calls("config.get").at(-1)?.id).toBe(eligible.id);
-      expect(t.calls("config.set").map(call => call.id)).toEqual([write.id]);
-      return;
-    }
-    await act(async () => { button(opened!, "config.removeConnection")!.click(); await settle(t, db); });
-    expect(dialog()).toBe(opened);
-    expect(outsideFocus).not.toHaveBeenCalled();
+    const readsBefore = t.calls("config.get").map(call => call.id);
+    await act(async () => { button(opened!, "config.removeConnection")!.click(); });
+    const write = t.calls("config.set").at(-1)!;
     expect(t.calls("config.set").map(call => call.args)).toEqual([{ expected_hash: "before", changes: [{ field: 'connections."my.proxy"' }] }]);
-    if (outcome === "refused") {
-      expect(dialog()?.querySelector('[role="alert"]')).not.toBeNull();
-      expect(button(opened!, "config.removeConnection")).toBeUndefined();
+    const survivingControl = root.querySelector('[data-setting-id="connections.add"] a');
+    expect(survivingControl).not.toBeNull();
+
+    if (outcome === "close while pending" || outcome === "escape while pending") {
+      expect(button(opened!, "config.removeConnection")?.disabled).toBe(true);
       const close = button(opened!, "common.close")!;
       expect(document.activeElement).toBe(close);
-      await act(async () => { close.click(); });
-      expect(document.activeElement).toBe(trigger);
-      expect(root.contains(trigger)).toBe(true);
+      await act(async () => {
+        if (outcome === "close while pending") close.click();
+        else opened!.dispatchEvent(new Event("cancel", { cancelable: true }));
+      });
+      expect(dialog()).toBeNull();
+      expect(document.activeElement).toBe(survivingControl);
+      await act(async () => { t.ownerError(write.id, "internal_error"); await flush(); });
+      expect(dialog()).toBeNull();
+      expect(document.activeElement).toBe(survivingControl);
     } else {
-      expect(root.contains(trigger)).toBe(true);
-      expect(opened?.contains(document.activeElement)).toBe(true);
-      act(() => button(opened!, "core.cancel")!.click());
-      expect(dialog()).toBe(opened);
-      const survivingControl = root.querySelector('[data-setting-id="connections.add"] a');
-      expect(survivingControl).not.toBeNull();
-      t.push({ t: "changed", thread_ids: [], list: false, config_changed: true });
       await act(async () => { await settle(t, db); });
-      if (outcome === "readback failed") {
+      if (outcome === "removed") {
+        expect(dialog()).toBeNull();
+        expect(document.activeElement).toBe(survivingControl);
+      } else {
         expect(dialog()).toBe(opened);
+        expect(outsideFocus).not.toHaveBeenCalled();
         expect(opened?.querySelector('[role="alert"]')).not.toBeNull();
         expect(button(opened!, "config.removeConnection")).toBeUndefined();
         const close = button(opened!, "common.close")!;
         expect(document.activeElement).toBe(close);
-        const reads = t.calls("config.get").map(call => call.id);
-        const writes = t.calls("config.set").map(call => call.id);
-        await act(async () => { close.click(); await settle(t, db); });
-        expect(t.calls("config.get").map(call => call.id)).toEqual(reads);
-        expect(t.calls("config.set").map(call => call.id)).toEqual(writes);
-      } else expect(root.contains(trigger)).toBe(false);
-      expect(dialog()).toBeNull();
+        await act(async () => { close.click(); });
+        expect(dialog()).toBeNull();
+        expect(document.activeElement).toBe(trigger);
+      }
+    }
+    expect(root.contains(trigger)).toBe(true);
+    expect(t.calls("config.get").map(call => call.id)).toEqual(readsBefore);
+    expect(t.calls("config.set").map(call => call.id)).toEqual([write.id]);
+    if (outcome === "removed") {
+      t.push(hint());
+      await act(async () => { await settle(t, db); });
+      expect(root.contains(trigger)).toBe(false);
       expect(document.activeElement).toBe(survivingControl);
     }
   } finally {

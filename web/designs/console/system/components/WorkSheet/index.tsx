@@ -34,7 +34,6 @@ export function useWorkSheetDialog({ open, onClose, getReturnFocusTarget, focusO
 type CloseControl = {
   label: string;
   placement?: "header" | "footer" | "compact-footer";
-  dismissible?: boolean;
   focus?: "initial" | "follow" | undefined;
 };
 
@@ -42,15 +41,13 @@ export function WorkSheet({ open, title, close, onClose, children, role = "dialo
   const closeButton = useRef<HTMLButtonElement>(null);
   const titleId = `work-sheet-title-${useId()}`;
   const bodyId = `work-sheet-body-${useId()}`;
-  const { label, placement = "header", dismissible = true, focus } = close;
-  const dismiss = () => { if (dismissible) onClose(); };
-  const dialog = useWorkSheetDialog({ open, onClose: dismiss, getReturnFocusTarget, dismissOnOutside, committedReturn });
+  const { label, placement = "header", focus } = close;
+  const dialog = useWorkSheetDialog({ open, onClose, getReturnFocusTarget, dismissOnOutside, committedReturn });
   const followLabel = focus === "follow" ? label : undefined;
-  const followDismissibility = focus === "follow" ? dismissible : undefined;
   useLayoutEffect(() => {
     if (open && focus) closeButton.current?.focus();
-  }, [open, focus, followLabel, followDismissibility]);
-  const props = { buttonRef: closeButton, "aria-disabled": !dismissible || undefined, onClick: dismiss };
+  }, [open, focus, followLabel]);
+  const props = { buttonRef: closeButton, onClick: onClose };
   const inFooter = placement !== "header";
   const closeAction = inFooter || role === "alertdialog" ? <Button {...props}>{label}</Button>
     : <IconButton {...props} glyph="settings.close" label={label} />;

@@ -127,8 +127,9 @@ A parent continuation appears after the last visible row in its branch as a `rol
 Each band is built from its own accepted root membership and accepted parent-page rows. One visible-branch projection emits the rendered occurrences, branch-end loading/continuation treeitems, and demanded parent reads; closed bands and collapsed ancestors emit no demand. Reconcile reads by data-owner instance, parent ID, and archive scope so matching All/Pins copies share an unarchived page while Archive remains independent. Keep `has_children` from the accepted row for that page; never splice it from the shared exact-summary map. The child continuation is the last treeitem in its visible branch and uses the APG tree arrow model, then focuses the first newly accepted child after activation. Do not add recursive prefetch or a separate `.side-note` for child continuation.
 
 Settings connection removal uses the existing guarded config unset after explicit
-confirmation. The dialog stays open until ConfigEditor verifies removal through
-owner readback; an unavailable readback offers Close without another request.
+confirmation. The guarded write result closes the dialog on success; the
+ordinary owner refresh changes the row. Close or Escape dismisses the modal
+without cancelling or repeating the write.
 The row action stays a ghost button; the final action uses the
 Button destructive token. The running-use refusal is Core's decision
 ([validation](https://github.com/tya5/shellboy/blob/5e8fdd1d4addd8d731bd5a8dbc7a751c6a58f63c/src/config_edit.rs#L874-L887));

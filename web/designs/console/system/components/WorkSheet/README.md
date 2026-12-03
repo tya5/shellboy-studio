@@ -40,8 +40,8 @@ Use `footerActions` to put the provided action beside the sheet's Cancel
 button in a confirmation. Cancel replaces the heading control and remains
 the focus target when `close.focus` requests it.
 
-The `close` control describes its label, placement, availability, and focus.
+The `close` control describes its label, placement, and focus.
 Use `compact-footer` when confirmation and refusal share the compact title,
 body and footer spacing. Pass the destructive action as `footerActions` only
 while it can be confirmed. Use `focus: "follow"` when a change to the close
-label or dismissibility should focus that control without reopening the modal.
+label should focus that control without reopening the modal.
