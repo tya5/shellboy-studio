@@ -40,11 +40,11 @@ it.each(["refused", "error", "lost receipt", "removed", "close while pending", "
     await act(async () => { render(<App context={{ model, designs: DESIGNS, prefs: signal<Prefs>({ design: "console", theme: "console", lang: "en", weights: { cached: 0.1, output: 5 } }), setPrefs: () => {}, submitToken: async () => true }} />, root); await settle(t, db); });
     const trigger = button(root, "config.removeConnection")!;
     act(() => trigger.click());
-    expect(t.calls("config.set")).toHaveLength(0);
+    expect(t.calls("config.set").at(0)).toBeUndefined();
     expect(document.activeElement).toBe(button(dialog()!, "core.cancel"));
     await act(async () => { button(dialog()!, "core.cancel")!.click(); });
     expect(document.activeElement).toBe(trigger);
-    expect(t.calls("config.set")).toHaveLength(0);
+    expect(t.calls("config.set").at(0)).toBeUndefined();
     act(() => trigger.click());
     const opened = dialog();
     const outsideFocus = vi.fn();
@@ -80,11 +80,10 @@ it.each(["refused", "error", "lost receipt", "removed", "close while pending", "
       } else {
         expect(dialog()).toBe(opened);
         expect(outsideFocus).not.toHaveBeenCalled();
-        expect(opened?.querySelector('[role="alert"]')?.textContent).toBe(tr(
-          outcome === "lost receipt" ? "config.removeConnectionUnconfirmed"
-            : outcome === "refused" ? "config.connectionRequired" : "config.removeConnectionFailed",
-          { name },
-        ));
+        expect(opened?.querySelector('[role="alert"]')).not.toBeNull();
+        const title = tr(outcome === "lost receipt" ? "config.connectionRemovalUnconfirmed" : "config.connectionNotRemoved");
+        const namedHeading = [...opened!.querySelectorAll("h2")].find(heading => heading.textContent?.trim() === title);
+        expect(namedHeading).toBe(document.getElementById(opened!.getAttribute("aria-labelledby")!));
         expect(button(opened!, "config.removeConnection")).toBeUndefined();
         const close = button(opened!, "common.close")!;
         expect(document.activeElement).toBe(close);
