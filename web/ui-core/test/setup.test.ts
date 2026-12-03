@@ -71,7 +71,7 @@ describe("showing the screen", () => {
   it("opens setup once on a fresh desktop with an empty config", async () => {
     const m = await open({ values: {} }, "conversation");
     try {
-      m.t.push({ t: "launcher_state", state: { phase: "running", instance_id: "i1", ready_at_ms: null, automatic_restart_available: true, restarted_after: null } });
+      m.t.push({ t: "launcher_state", state: { phase: "running", instance_id: "i1", ready_at_ms: null, automatic_restart_available: true, restarted_after: null, failure: null } });
       await settle(m.t, m.db);
       expect(m.model.route.value.view).toBe("setup");
       m.model.navigate({ view: "conversation" });
