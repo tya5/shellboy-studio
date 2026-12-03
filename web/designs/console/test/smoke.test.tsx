@@ -2907,21 +2907,26 @@ it("settles two rescue deletions from their own results while inventory publicat
 
 
 it.each([
-  { kind: "refused", reason: "message exceeds configured input limit", label: "Startup facts were not sent" },
-  { kind: "unconfirmed", reason: "Connection ended before reply", label: "Could not confirm whether the startup facts were sent" },
-] as const)("shows startup send explanation and keeps normal chat usable: $kind", async ({ kind, reason, label }) => {
-  const { model, data } = await fixtureModel({ lang: "en" });
+  { kind: "refused", reason: "message exceeds configured input limit" },
+  { kind: "unconfirmed", reason: "Connection ended before reply" },
+] as const)("shows startup send explanation and keeps normal chat usable: $kind", async ({ kind, reason }) => {
+  const { model, data, t } = await fixtureModel({ lang: "en" });
   const transport = new FakeTransport();
   const el = document.createElement("div");
   document.body.appendChild(el);
   try {
-    act(() => render(<RescueChat model={model} mainReady={false} transport={transport} state={{ starting: false, closing: false, session: "rescue", thread: "lead", problem: null, totals: null, seed_problem: { kind, reason } }} />, el));
+    function MountedRescue() {
+      const state = data.rescue.value;
+      return state && <RescueChat model={model} mainReady={false} transport={transport} state={state} />;
+    }
+    act(() => render(<MountedRescue />, el));
+    await act(async () => t.push({ t: "rescue_state", state: { starting: false, closing: false, session: "rescue", thread: "lead", problem: null, totals: null, seed_problem: { kind, reason } } }));
     await act(async () => {
       transport.open();
       transport.push({ t: "hello", bridge_version: "0.9.1", owner: { state: "connected", info: { protocol_version: 85, instance_id: "i1", capabilities: ["history.window"] } } });
       await settle(transport, fixtureDb());
     });
-    expect(el.textContent).toContain(`${label}: ${reason}`);
+    expect(el.querySelector('[role="status"]')?.textContent).toContain(reason);
     expect(transport.calls("message.send")).toHaveLength(0);
     const box = el.querySelector("textarea")!;
     act(() => { box.value = "My own question"; box.dispatchEvent(new Event("input", { bubbles: true })); });

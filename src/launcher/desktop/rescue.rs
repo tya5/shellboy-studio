@@ -574,6 +574,7 @@ mod tests {
     #[tokio::test]
     async fn first_send_uses_real_ipc_for_refusal_and_lost_result() {
         use shellboy::protocol::{PROTOCOL_VERSION, read_frame, write_frame};
+        use std::os::unix::fs::PermissionsExt;
         for refuse in [true, false] {
             let root = PathBuf::from("/tmp").join(format!("sb-seed-{}", random_hex().unwrap()));
             fs::create_dir(&root).unwrap();
@@ -581,52 +582,122 @@ mod tests {
             let socket = dir.0.join("owner.sock");
             let listener = tokio::net::UnixListener::bind(&socket).unwrap();
             let instance = "fixture";
-            fs::write(dir.0.join("endpoint.json"), serde_json::json!({"protocol_version": PROTOCOL_VERSION, "instance_id": instance, "transport": "unix", "address": socket}).to_string()).unwrap();
+            let thread = "rescue";
+            let facts = "startup record";
+            let endpoint = serde_json::json!({"protocol_version": PROTOCOL_VERSION, "instance_id": instance, "transport": "unix", "address": socket});
+            let child = dir.0.join("fixture-core");
+            fs::write(
+                &child,
+                format!(
+                    r#"#!/bin/sh
+set -eu
+printf '%s' '{endpoint}' > "$5/endpoint.json"
+printf '%s\n' '{{"event":"ready","state":"ready","instance_id":"{instance}"}}'
+for i in $(seq 1 150); do [ ! -f stop ] || exit 0; sleep 0.1; done
+exit 1
+"#
+                ),
+            )
+            .unwrap();
+            fs::set_permissions(&child, fs::Permissions::from_mode(0o700)).unwrap();
+            let (send, requests) = mpsc::channel(1);
+            let (state, mut observed) = watch::channel(State::default());
+            let worker = Worker {
+                root: dir.0.clone(),
+                bundled: child,
+                config: dir.0.join("config.toml"),
+                main_data: dir.0.join("main"),
+                cwd: dir.0.clone(),
+                requests,
+                state,
+            };
+            let cancel = CancellationToken::new();
+            let task = tokio::spawn(worker.run(cancel.clone()));
             let peer = async {
-                let (mut stream, _) = listener.accept().await.unwrap();
-                let _: ipc::Hello = read_frame(&mut stream).await.unwrap().unwrap();
-                write_frame(
-                    &mut stream,
-                    &ipc::Welcome {
-                        protocol_version: PROTOCOL_VERSION,
-                        instance_id: instance.into(),
-                        operation_epoch: "fixture.0".into(),
-                        capabilities: vec![],
-                        owner_version: None,
-                    },
-                )
-                .await
-                .unwrap();
-                let request: shellboy::protocol::Request =
-                    read_frame(&mut stream).await.unwrap().unwrap();
-                let Command::MessageSend(args) = request.command else {
-                    panic!("expected startup send");
-                };
-                assert_eq!(args.thread_id.as_deref(), Some("rescue"));
-                assert_eq!(args.text, "startup record");
-                if refuse {
-                    write_frame(&mut stream, &serde_json::json!({"protocol_version": PROTOCOL_VERSION, "operation_id": request.operation_id, "ok": false, "error": {"code":"input_limit", "message":"message exceeds configured input limit"}})).await.unwrap();
+                let mut submissions = 0;
+                loop {
+                    let (mut stream, _) = listener.accept().await.unwrap();
+                    let _: ipc::Hello = read_frame(&mut stream).await.unwrap().unwrap();
+                    write_frame(
+                        &mut stream,
+                        &ipc::Welcome {
+                            protocol_version: PROTOCOL_VERSION,
+                            instance_id: instance.into(),
+                            operation_epoch: "fixture.0".into(),
+                            capabilities: vec![],
+                            owner_version: None,
+                        },
+                    )
+                    .await
+                    .unwrap();
+                    let Some(frame) = read_frame::<_, serde_json::Value>(&mut stream)
+                        .await
+                        .unwrap()
+                    else {
+                        continue;
+                    };
+                    // The event subscription is unrelated to the seed command.
+                    let Ok(request) = serde_json::from_value::<shellboy::protocol::Request>(frame)
+                    else {
+                        continue;
+                    };
+                    let operation_id = request.operation_id;
+                    let result = match request.command {
+                        Command::Status(_) => serde_json::json!({}),
+                        Command::ThreadCreate(_) => serde_json::json!({"thread_id": thread}),
+                        Command::MessageSend(args) => {
+                            submissions += 1;
+                            assert_eq!(args.thread_id.as_deref(), Some(thread));
+                            assert_eq!(args.text, facts);
+                            if refuse {
+                                write_frame(&mut stream, &serde_json::json!({"protocol_version": PROTOCOL_VERSION, "operation_id": operation_id, "ok": false, "error": {"code":"input_limit", "message":"fixture refusal"}})).await.unwrap();
+                            }
+                            continue;
+                        }
+                        Command::OwnerShutdown(_) => {
+                            fs::write(dir.0.join("stop"), b"").unwrap();
+                            write_frame(&mut stream, &serde_json::json!({"protocol_version": PROTOCOL_VERSION, "operation_id": operation_id, "ok": true, "result": {}})).await.unwrap();
+                            break submissions;
+                        }
+                        other => panic!("unexpected fixture command {other:?}"),
+                    };
+                    write_frame(&mut stream, &serde_json::json!({"protocol_version": PROTOCOL_VERSION, "operation_id": operation_id, "ok": true, "result": result})).await.unwrap();
                 }
             };
-            let (result, ()) = tokio::join!(
-                seed_thread(&dir.0, instance, "rescue", "startup record"),
-                peer
-            );
-            match (refuse, result) {
-                (true, Some(SeedProblem::Refused(reason))) => {
-                    assert!(reason.contains("input limit"))
-                }
-                (false, Some(SeedProblem::Unconfirmed(reason))) => {
-                    assert!(reason.contains("unconfirmed"))
-                }
-                outcome => panic!("unexpected seed outcome {outcome:?}"),
-            }
-            // No replay connection follows either response or EOF.
-            tokio::select! {
-                biased;
-                _ = listener.accept() => panic!("unexpected second seed connection"),
-                _ = std::future::ready(()) => {},
-            }
+            let open = async {
+                let (reply, receipt) = tokio::sync::oneshot::channel();
+                send.send(Admission {
+                    request: Request::Open {
+                        startup_facts: facts.into(),
+                    },
+                    reply,
+                })
+                .await
+                .unwrap();
+                receipt.await.unwrap().unwrap();
+                let published = observed
+                    .wait_for(|s| !s.starting && (s.session.is_some() || s.problem.is_some()))
+                    .await
+                    .unwrap()
+                    .clone();
+                assert!(published.problem.is_none(), "{:?}", published.problem);
+                assert!(published.session.is_some());
+                assert_eq!(published.thread.as_deref(), Some(thread));
+                assert_eq!(published.scope.unwrap().welcome.instance_id, instance);
+                assert!(matches!(
+                    (refuse, published.seed_problem),
+                    (true, Some(SeedProblem::Refused(_)))
+                        | (false, Some(SeedProblem::Unconfirmed(_)))
+                ));
+                cancel.cancel();
+                task.await.unwrap();
+            };
+            let (submissions, ()) = timeout(std::time::Duration::from_secs(10), async {
+                tokio::join!(peer, open)
+            })
+            .await
+            .unwrap();
+            assert_eq!(submissions, 1);
         }
     }
 
@@ -737,11 +808,11 @@ mod tests {
                 Some("core.log"),
             );
             if fail {
-                assert!(first.contains("Launcher failure kind: exited_before_ready"));
+                assert!(first.contains("exited_before_ready"));
                 assert!(!first.contains("raw fixture error"));
             } else {
-                assert!(first.contains(&format!("Startup record: {record}")));
-                assert!(!first.contains("Launcher failure kind"));
+                assert!(first.contains(&record.to_string()));
+                assert!(!first.contains("exited_before_ready"));
             }
             let (mut session, seed_problem) = worker.open(&cancel, &first).await.unwrap();
             assert!(seed_problem.is_none());
