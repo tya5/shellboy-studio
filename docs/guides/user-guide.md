@@ -184,7 +184,7 @@ Use **Settings > Agent** to enable or disable bundled guides. This applies the n
 
 If you start Core yourself, use `shellboy serve --instructions /absolute/data/studio/agent-pointer.md --docs-source 'studio-guide=/absolute/data/studio/docs' --docs-source 'studio-recipes=/absolute/bundle/recipes'`, substituting your paths. Omit the recipes option if the bundle does not have that folder. On an owner you already run, add the pointer with `shellboy layer add --global --id studio-guide --file /absolute/data/studio/agent-pointer.md` and the folders with `shellboy docs source add --name NAME --path PATH`. For one project, you can instead copy the line under **Guide your agent** into `AGENTS.md`. Studio does not change an owner it did not start.
 
-Ask a Thread to search the `studio-recipes` Docs source, or run `shellboy docs search --source studio-recipes --query team`.
+When the selected owner has the source named `studio-recipes` (as on a managed launch with bundled guides enabled and recipes available), ask a Thread to search it or run `shellboy docs search --source studio-recipes --query team`. If you set it up manually, use the name you registered.
 
 After Core reports that the legacy settings moved, you can remove `extra_instructions` and `docs.sources` from `config.toml` yourself. Studio never edits that file for its guides. Removing the keys or opting out of launch inputs does not disable registrations already stored in Core. Inspect them with `shellboy layer list --global` and `shellboy docs source list`; remove only your own obsolete entries with `shellboy layer remove --global --id ID` and `shellboy docs source remove --name NAME`.
 
@@ -414,7 +414,7 @@ Tab または Shift+Tab で行メニューから出ると、その行の外の�
 
 自分で Core を起動する場合は、`shellboy serve --instructions /absolute/data/studio/agent-pointer.md --docs-source 'studio-guide=/absolute/data/studio/docs' --docs-source 'studio-recipes=/absolute/bundle/recipes'` のパスを実際のものに置き換えます。レシピのフォルダがなければ、そのオプションは省けます。稼働中のオーナーには `shellboy layer add --global --id studio-guide --file /absolute/data/studio/agent-pointer.md` で案内を、`shellboy docs source add --name NAME --path PATH` でフォルダを追加できます。単一のプロジェクトでは、**エージェントへの案内**の一行を `AGENTS.md` に貼り付ける方法もあります。Studio は自分で起動していないオーナーを変更しません。
 
-レシピを探すには、スレッドに Docs の `studio-recipes` ソースを検索するよう頼むか、`shellboy docs search --source studio-recipes --query team` を実行します。
+選択中のオーナーに `studio-recipes` ソースがある場合（レシピが同梱され、ガイドを有効にして Studio が Core を起動した場合など）、スレッドにそのソースを検索するよう頼むか、`shellboy docs search --source studio-recipes --query team` を実行します。手動で設定した場合は、登録したソース名を使います。
 
 Core が旧設定の移行完了を報告したら、`config.toml` の `extra_instructions` と `docs.sources` は手動で削除できます。Studio はガイドのためにこのファイルを編集しません。旧キーを削除したり、起動時の同梱ガイドを無効にしたりしても、Core に保存済みの登録は有効なままです。`shellboy layer list --global` と `shellboy docs source list` で確認し、自分の不要な登録だけを `shellboy layer remove --global --id ID` と `shellboy docs source remove --name NAME` で削除できます。
 
