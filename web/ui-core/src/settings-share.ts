@@ -1,10 +1,10 @@
-import { parse, stringify, type TomlTable } from "smol-toml";
-import { CONFIG_FIELDS, CONNECTION_FIELDS, fieldOf, isHidden, type ConfigFacts } from "./config";
+import { parse, stringify, TomlError, type TomlTable } from "smol-toml";
+import { CONFIG_FIELDS, CONNECTION_FIELDS, CONNECTION_SECRETS, fieldOf, isHidden, type ConfigFacts } from "./config";
 
 export const SETTINGS_FILE_LIMIT = 1024 * 1024;
 type Table = Record<string, unknown>;
 export type SettingsChange = { field: string; value?: unknown };
-export interface ImportedSettings { fields: Map<string, unknown>; connections: Map<string, Map<string, unknown>> }
+export type ImportedSettings = Table;
 const globals = new Map(Object.entries(CONFIG_FIELDS).filter(([key]) => key !== "shell.executable"));
 const connections = new Map<string, { kind: string; options?: readonly string[] }>([
   ...CONNECTION_FIELDS.filter(field => field.key !== "ssl_verify").map(field => [field.key, field] as const),
@@ -76,64 +76,129 @@ export function exportableSettings(facts: ConfigFacts): { text: string; omitted:
   return { text: stringify(result), omitted };
 }
 
-/** TOML parsing errors and unsupported content are deliberately not echoed to the UI. */
-export function parseSharedSettings(text: string): ImportedSettings {
-  const parsed: Table = parse(text);
-  const take = (obj: Table, schema: ReadonlyMap<string, { kind: string; options?: readonly string[] }>, prefix = "", out = new Map<string, unknown>()) => {
-    for (const [name, value] of Object.entries(obj)) {
-      const key = prefix + name;
-      const spec = schema.get(key);
-      if (spec && valid(key, value, spec)) out.set(key, value);
-      else if (table(value) && [...schema.keys()].some(k => k.startsWith(`${key}.`))) take(table(value)!, schema, `${key}.`, out);
-      else throw new Error();
+export type SettingsImportFailure =
+  | { kind: "too_large" | "nothing_importable" | "read_failed" }
+  | { kind: "syntax"; line: number; column: number }
+  | { kind: "not_serializable"; field: string };
+
+type SettingsImportResult = { ok: true; settings: ImportedSettings } | { ok: false; error: SettingsImportFailure };
+
+function unrepresentable(value: unknown, path: string[] = []): string | undefined {
+  const obj = table(value);
+  if (obj) {
+    for (const [key, item] of Object.entries(obj)) {
+      const invalid = unrepresentable(item, [...path, key]);
+      if (invalid !== undefined) return invalid;
     }
-    return out;
-  };
-  const { connections: raw, ...root } = parsed;
-  const fields = take(root, globals);
-  const imported = new Map<string, Map<string, unknown>>();
-  if (raw !== undefined && !table(raw)) throw new Error();
-  for (const [name, row] of Object.entries(table(raw) ?? {})) {
-    if (!validName(name) || !table(row)) throw new Error();
-    const fields = take(table(row)!, connections);
-    if (!fields.has("api") || !fields.has("base_url")) throw new Error();
-    imported.set(name, fields);
+  } else if (Array.isArray(value)) {
+    for (const item of value) {
+      const invalid = unrepresentable(item, path);
+      if (invalid !== undefined) return invalid;
+    }
+  } else if (!["string", "boolean"].includes(typeof value) && !(typeof value === "number" && Number.isFinite(value))) {
+    return fieldOf(path);
   }
-  if (!fields.size && !imported.size) throw new Error();
-  return { fields, connections: imported };
+  return undefined;
 }
 
-export function settingsPreview(imported: ImportedSettings, facts: ConfigFacts) {
+/** Read bounded TOML; the owner, not Studio, validates configuration keys and values. */
+export async function parseSharedSettings(file: Blob): Promise<SettingsImportResult> {
+  if (file.size > SETTINGS_FILE_LIMIT) return { ok: false, error: { kind: "too_large" } };
+  let text: string;
+  try {
+    // UTF-8 decoding consumes a leading BOM before TOML sees it.
+    text = new TextDecoder().decode(await file.arrayBuffer());
+  } catch {
+    return { ok: false, error: { kind: "read_failed" } };
+  }
+  let settings: Table;
+  try { settings = parse(text, { integersAsBigInt: "asNeeded" }); }
+  catch (error) {
+    if (!(error instanceof TomlError)) throw error;
+    return { ok: false, error: { kind: "syntax", line: error.line, column: error.column } };
+  }
+  if (!Object.keys(settings).length) return { ok: false, error: { kind: "nothing_importable" } };
+  const field = unrepresentable(settings);
+  if (field !== undefined) return { ok: false, error: { kind: "not_serializable", field } };
+  return { ok: true, settings };
+}
+
+const own = (source: unknown, key: string): unknown => {
+  const obj = table(source);
+  return obj && Object.hasOwn(obj, key) ? obj[key] : undefined;
+};
+const readPath = (source: unknown, path: string[]) => path.reduce(own, source);
+
+function leaves(value: unknown, path: string[], visit: (value: unknown, path: string[]) => void): void {
+  const entries = Object.entries(table(value) ?? {});
+  if (!entries.length) visit(value, path);
+  else for (const [key, item] of entries) leaves(item, [...path, key], visit);
+}
+
+function previewValue(value: unknown, path: string[]): unknown {
+  if (path[0] === "connections" && path.length >= 3) {
+    if (CONNECTION_SECRETS.some(({ key }) => key === path[2]) && value !== undefined) return "[redacted]";
+    if (path[2] === "base_url" && typeof value === "string") {
+      try {
+        const url = new URL(value);
+        if (url.username || url.password || url.search || url.hash) return url.origin + url.pathname;
+      } catch { return "[redacted]"; }
+    }
+  }
+  return value;
+}
+
+export function settingsPreview(imported: ImportedSettings, facts: ConfigFacts, removed: ReadonlySet<string> = new Set()) {
   const current = facts.file.values;
-  const existing = table(current?.connections) ?? {};
-  const changes: (SettingsChange & { before: unknown })[] = [];
-  const warnings: { name: string; url: string; source: "stored" | "env" | "custom"; routing: { field: string; before: unknown; value: unknown }[] }[] = [];
-  const loaded = table(facts.loaded.values?.connections) ?? {};
-  const added: string[] = [], replaced: string[] = [];
-  for (const [field, value] of imported.fields) {
-    const before = at(current, field);
-    if (!same(before, value)) changes.push({ field, before, value });
+  const changes: SettingsChange[] = [];
+  const rows: { field: string; before: unknown; value: unknown }[] = [];
+  const warnings: { name: string; url: string; source: "stored" | "env" | "custom"; routing: typeof rows }[] = [];
+  const added: string[] = [], replaced: string[] = [], connectionNames: string[] = [];
+  const preview = (value: unknown, path: string[]) => {
+    const before = readPath(current, path);
+    rows.push({ field: fieldOf(path), before: previewValue(before, path), value: previewValue(value, path) });
+  };
+  const addLeaf = (value: unknown, path: string[]) => {
+    const field = fieldOf(path);
+    if (removed.has(field) || same(readPath(current, path), value)) return;
+    changes.push({ field, value });
+    preview(value, path);
+  };
+  for (const [key, value] of Object.entries(imported)) {
+    const definitions = key === "connections" ? table(value) : undefined;
+    if (!definitions || !Object.keys(definitions).length) { leaves(value, [key], addLeaf); continue; }
+    for (const [name, connection] of Object.entries(definitions)) {
+      const path = ["connections", name];
+      const field = fieldOf(path);
+      if (removed.has(field)) continue;
+      if (table(connection)) connectionNames.push(name);
+      const prior = table(readPath(current, path));
+      const active = table(readPath(facts.loaded.values, path));
+      const whole = !prior || !active;
+      const start = changes.length;
+      if (whole) {
+        changes.push({ field, value: connection });
+        leaves(connection, path, preview);
+      } else {
+        leaves(connection, path, addLeaf);
+      }
+      if (start === changes.length) continue;
+      (prior || active ? replaced : added).push(name);
+      const source = own(facts.loaded.credentialSource, name) ?? own(facts.file.credentialSource, name);
+      const previous = active ?? prior;
+      const submitted = new Set(changes.slice(start).map(change => change.field));
+      const routing = ["base_url", "api", "api_key_header", "api_key_env"].flatMap(key => {
+        const proposed = own(connection, key);
+        if (!whole && (proposed === undefined || !submitted.has(fieldOf([...path, key])))) return [];
+        const before = own(previous, key);
+        if (same(before, proposed)) return [];
+        return [{ field: key, before: previewValue(before, [...path, key]), value: previewValue(proposed, [...path, key]) }];
+      });
+      if (previous && routing.length && (source === "stored" || source === "env" || isHidden(previous.headers) || isHidden(previous.extra_headers))) {
+        const url = previewValue(whole || submitted.has(fieldOf([...path, "base_url"])) ? own(connection, "base_url") : previous.base_url, [...path, "base_url"]);
+        warnings.push({ name, url: typeof url === "string" ? url : "", source: source === "stored" || source === "env" ? source : "custom", routing });
+      }
+    }
   }
-  for (const [name, connection] of imported.connections) {
-    const prior = table(at(existing, name));
-    const active = table(at(loaded, name));
-    (prior || active ? replaced : added).push(name);
-    const source = at(facts.loaded.credentialSource, name) ?? at(facts.file.credentialSource, name);
-    const headers = at(active ?? prior, "headers");
-    const routing = ["base_url", "api", "api_key_header"].map(field => ({ field, before: at(active ?? prior, field), value: connection.get(field) }));
-    if ((prior || active) && routing.some(({ before, value }) => !same(before, value)) && (source === "stored" || source === "env" || isHidden(headers))) {
-      warnings.push({ name, url: connection.get("base_url") as string, source: source === "stored" || source === "env" ? source : "custom", routing });
-    }
-    for (const [key, value] of connection) {
-      const before = at(prior, key);
-      if (!same(before, value)) changes.push({ field: fieldOf(["connections", name, ...key.split(".")]), before, value });
-    }
-    // Optional omitted overrides return to Core defaults. Do not touch private headers or credentials.
-    for (const key of ["api_key_env", "api_key_header", "default_effort", "models.include", "models.exclude"]) {
-      const before = at(prior, key);
-      if (!connection.has(key) && before !== undefined && before !== null && (!Array.isArray(before) || before.length))
-        changes.push({ field: fieldOf(["connections", name, ...key.split(".")]), before });
-    }
-  }
-  return { changes, added, replaced, warnings, hash: facts.file.contentHash };
+  return { changes, rows, added, replaced, connectionNames, warnings, hash: facts.file.contentHash };
 }

@@ -13,6 +13,7 @@ import { SettingsShare } from "../screens/SettingsShare";
 it.each([false, true])("imports an exported profile and opens a conversation (existing key: %s)", async existing => {
   const profile = { default_connection: "proxy", default_model: "chat", connections: { proxy: { api: "chat_completions", base_url: "https://proxy.example.test/v1", api_key_env: "TEAM_KEY", models: { include: ["chat"] } } } };
   const { text } = exportableSettings(readConfigFacts({ file: { valid: true, content_hash: "source", values: { ...profile, data_dir: "/fixture/source" } } }));
+  const input = existing ? `\uFEFFdata_dir = "/fixture/source"\n${text}` : text;
   let hash = "fresh", values: Record<string, unknown> = {}, sources: Record<string, string> = {};
   if (existing) {
     values = { connections: { proxy: { api: "responses", base_url: "https://old.example.test/v1", api_key_header: "x-old-key" } } };
@@ -23,7 +24,15 @@ it.each([false, true])("imports an exported profile and opens a conversation (ex
     db.answer = call => {
       switch (call.command) {
         case "config.get": return { ok: true, result: { config_path: "/fixture/target/config.toml", file: { present: hash !== "fresh", valid: true, content_hash: hash, values, credential_source: sources }, loaded: { values, credential_source: sources } } };
-        case "config.set": hash = "imported"; values = profile; sources = { proxy: existing ? "stored" : "none" }; return { ok: true, result: { written: true, content_hash: hash, changes: [], restart_required: true } };
+        case "config.set": {
+          const changes = (call.args as { changes: { field: string }[] }).changes;
+          const change_index = changes.findIndex(({ field }) => field === "data_dir");
+          if (change_index >= 0) return { ok: false, error: { code: "invalid_argument", message: "Core refused data_dir", details: { change_index, written: false } } };
+          hash = "imported";
+          values = profile;
+          sources = { proxy: existing ? "stored" : "none" };
+          return { ok: true, result: { written: true, content_hash: hash, changes: [], restart_required: true } };
+        }
         case "credentials.set": sources = { proxy: "stored" }; return { ok: true, result: { connection: "proxy", stored: true, replaced: false, key_source: "stored", credentials_path: "/fixture/target/credentials.toml", permissions_tightened: false, changed_by: null } };
         case "thread.create": return { ok: true, result: details("lead") };
         default: return other(call);
@@ -36,7 +45,7 @@ it.each([false, true])("imports an exported profile and opens a conversation (ex
   try {
     await step(() => { f.model.applyRoute({ view: "setup", step: "share" }); render(<SettingsShare model={f.model} firstRun />, host); });
     const picker = host.querySelector<HTMLInputElement>('input[type="file"]')!;
-    Object.defineProperty(picker, "files", { value: [new File([text], "shared.toml", { type: "application/toml" })] });
+    Object.defineProperty(picker, "files", { value: [new File([input], "shared.toml", { type: "application/toml" })] });
     await step(() => picker.dispatchEvent(new Event("change", { bubbles: true })));
     expect(host.textContent).toContain(existing ? "Overwrite connection" : "Add connection");
     expect(host.textContent).toContain("Not set → chat");
@@ -44,14 +53,24 @@ it.each([false, true])("imports an exported profile and opens a conversation (ex
       expect(host.textContent).toContain("Your saved key for proxy will be sent to https://proxy.example.test/v1.");
       expect(host.textContent).toContain("https://old.example.test/v1 → https://proxy.example.test/v1");
       expect(host.textContent).toContain("responses → chat_completions");
-      expect(host.textContent).toContain("x-old-key → Not set");
+
       expect(select("Apply settings").disabled).toBe(true);
       await step(() => host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
       expect(select("Apply settings").disabled).toBe(false);
     }
     expect(f.t.calls("config.set")).toHaveLength(0);
     await step(() => select("Apply settings").click());
-    expect(f.t.calls("config.set")[0]?.args).toMatchObject({ expected_hash: "fresh", changes: expect.arrayContaining([{ field: "connections.proxy.api_key_env", value: "TEAM_KEY" }]) });
+    if (existing) {
+      expect(f.t.calls("config.set")).toHaveLength(1);
+      await step(() => select("Remove from this import").click());
+      expect(f.t.calls("config.set")).toHaveLength(1);
+      expect(select("Apply settings").disabled).toBe(true);
+      await step(() => host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
+      await step(() => select("Apply settings").click());
+      expect(f.t.calls("config.set")).toHaveLength(2);
+      expect(f.t.calls("config.set")[1]?.args).not.toMatchObject({ changes: expect.arrayContaining([expect.objectContaining({ field: "data_dir" })]) });
+    }
+    expect(f.t.calls("config.set").at(-1)?.args).toMatchObject({ expected_hash: "fresh", changes: expect.arrayContaining([existing ? { field: "connections.proxy.api_key_env", value: "TEAM_KEY" } : { field: "connections.proxy", value: profile.connections.proxy }]) });
     expect(host.querySelector('input[type="password"]')).toBeNull();
     await step(() => f.t.push({ t: "changed", config_changed: true, thread_ids: [], list: false }));
     if (!existing) {
@@ -66,7 +85,7 @@ it.each([false, true])("imports an exported profile and opens a conversation (ex
       expect(f.t.calls("credentials.set")[0]?.args).toEqual({ connection: "proxy", value: "fixture-key" });
       expect(key.value).toBe("");
     } else {
-      expect(f.t.calls("config.set")[0]?.args).toMatchObject({ changes: expect.arrayContaining([{ field: "connections.proxy.api_key_header" }]) });
+      expect(f.t.calls("config.set")[0]?.args).not.toMatchObject({ changes: expect.arrayContaining([{ field: "connections.proxy.api_key_header" }]) });
       expect(f.t.calls("credentials.set")).toHaveLength(0);
     }
     expect(host.textContent).toContain('First conversation: proxy / chat');

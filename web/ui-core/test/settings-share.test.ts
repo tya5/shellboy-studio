@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readConfigFacts } from "../src/config";
-import { exportableSettings, parseSharedSettings, settingsPreview } from "../src/settings-share";
+import { exportableSettings, parseSharedSettings, SETTINGS_FILE_LIMIT, settingsPreview } from "../src/settings-share";
 
 const source = readConfigFacts({
   file: { present: true, valid: true, content_hash: "source", values: {
@@ -11,48 +11,77 @@ const source = readConfigFacts({
 });
 const empty = readConfigFacts({ file: { valid: true, content_hash: "target", values: {} } });
 
+const parse = (text: string) => parseSharedSettings(new Blob([text]));
+async function imported(text: string) {
+  const result = await parse(text);
+  if (!result.ok) throw new Error(result.error.kind);
+  return result.settings;
+}
+
 describe("settings sharing", () => {
-  it("uses Core TOML and sends only approved portable fields into a different data directory", () => {
+  it("keeps exports portable while restoring their settings into another directory", async () => {
     const { text, omitted } = exportableSettings(source);
     expect(omitted).toEqual([]);
     expect(text).not.toMatch(/alice|redacted|headers/);
-    const settings = parseSharedSettings(text);
-    const preview = settingsPreview(settings, empty);
-    expect(preview).toMatchObject({ hash: "target", added: ["proxy"], replaced: [], warnings: [] });
-    expect(preview.changes.map(({ field, value }) => ({ field, value }))).toEqual(expect.arrayContaining([
-      { field: "default_connection", value: "proxy" }, { field: "default_model", value: "model-a" },
-      { field: "compaction.summary_max_chars", value: 5000 }, { field: "connections.proxy.default_effort", value: "high" },
-      { field: "connections.proxy.models.include", value: ["model-*"] }, { field: "connections.proxy.models.exclude", value: ["model-old"] },
-      { field: "connections.proxy.api_key_env", value: "TEAM_KEY" },
-    ]));
-  });
-
-  it("rejects injected credentials, urls carrying credentials and machine paths before preview", () => {
-    for (const content of [
-      'shell.executable = "/tmp/sh"', 'extra_instructions = ["/tmp/AGENTS.md"]', '[__proto__]\nunknown = true',
-      '[connections.proxy]\napi = "responses"\nbase_url = "https://user:pass@example.test"',
-      '[connections.proxy]\napi = "responses"\nbase_url = "https://example.test?token=secret"',
-      '[connections.proxy]\napi = "responses"\nbase_url = "https://example.test"\nheaders = "secret"',
-    ]) expect(() => parseSharedSettings(content)).toThrow();
-  });
-
-  it("previews the routing change and cleared fields without blocking a stored key overwrite", () => {
-    const imported = parseSharedSettings('default_model = "model-b"\n[connections.proxy]\napi = "chat_completions"\nbase_url = "https://other.test/v1"');
-    const preview = settingsPreview(imported, { ...source, file: { ...source.file, credentialSource: { proxy: "stored" } } });
-    expect(preview.replaced).toEqual(["proxy"]);
-    expect(preview.warnings).toEqual([{ name: "proxy", url: "https://other.test/v1", source: "stored", routing: [
-      { field: "base_url", before: "https://example.test/v1", value: "https://other.test/v1" },
-      { field: "api", before: "responses", value: "chat_completions" },
-      { field: "api_key_header", before: undefined, value: undefined },
-    ] }]);
+    const preview = settingsPreview(await imported(text), empty);
+    expect(preview).toMatchObject({ hash: "target", added: ["proxy"], warnings: [] });
     expect(preview.changes).toEqual(expect.arrayContaining([
-      { field: "default_model", before: "model-a", value: "model-b" },
-      { field: "connections.proxy.api_key_env", before: "TEAM_KEY" },
-      { field: "connections.proxy.models.exclude", before: ["model-old"] },
+      { field: "default_connection", value: "proxy" },
+      { field: "compaction.summary_max_chars", value: 5000 },
+      { field: "connections.proxy", value: expect.objectContaining({ api_key_env: "TEAM_KEY", models: { include: ["model-*"], exclude: ["model-old"] } }) },
     ]));
   });
 
-  it("omits an unexportable connection and its default pair but preserves other connections", () => {
+  it("prepares a BOM-prefixed full config without a Studio allowlist, and masks header values in preview", async () => {
+    const settings = await imported(`\uFEFFextra_instructions = ["/fixture/AGENTS.md"]\r
+shell.executable = "C:/fixture/pwsh.exe"
+future_root = true
+[connections.proxy]
+api = "responses"
+base_url = "https://example.test/v1"
+ssl_verify = false
+future_field = "test"
+[connections.proxy.headers]
+"X.Fixture" = "fixture-header-value"
+`);
+    const plan = settingsPreview(settings, empty);
+    expect(plan.changes).toEqual(expect.arrayContaining([
+      { field: "extra_instructions", value: ["/fixture/AGENTS.md"] },
+      { field: "shell.executable", value: "C:/fixture/pwsh.exe" },
+      { field: "future_root", value: true },
+      { field: "connections.proxy", value: expect.objectContaining({ ssl_verify: false, future_field: "test", headers: { "X.Fixture": "fixture-header-value" } }) },
+    ]));
+    expect(plan.rows).toContainEqual({ field: 'connections.proxy.headers."X.Fixture"', before: undefined, value: "[redacted]" });
+  });
+
+  it("returns the parser's location for malformed TOML without echoing source", async () => {
+    expect(await parse('default_model = "chat"\r\n@')).toEqual({ ok: false, error: { kind: "syntax", line: 2, column: 1 } });
+  });
+
+  it("rejects oversize input before parsing", async () => {
+    expect(await parse("!".repeat(SETTINGS_FILE_LIMIT + 1))).toEqual({ ok: false, error: { kind: "too_large" } });
+  });
+
+  it("names an empty document separately from bad syntax", async () => {
+    expect(await parse("# config")).toEqual({ ok: false, error: { kind: "nothing_importable" } });
+  });
+
+  it("does not coerce values the JSON write path cannot carry losslessly", async () => {
+    expect(await parse("limits.shell_raw_bytes = 9007199254740993")).toEqual({ ok: false, error: { kind: "not_serializable", field: "limits.shell_raw_bytes" } });
+  });
+
+  it("warns before changing credential routing and preserves fields absent from the import", async () => {
+    const settings = await imported('default_model = "model-b"\n[connections.proxy]\napi = "chat_completions"\nbase_url = "https://other.test/v1"');
+    const facts = { ...source, loaded: { ...source.loaded, values: source.file.values, credentialSource: { proxy: "stored" } } };
+    const preview = settingsPreview(settings, facts);
+    expect(preview.warnings).toContainEqual(expect.objectContaining({ name: "proxy", url: "https://other.test/v1", source: "stored" }));
+    expect(preview.changes).toEqual(expect.arrayContaining([
+      { field: "default_model", value: "model-b" }, { field: "connections.proxy.api", value: "chat_completions" },
+    ]));
+    expect(preview.changes.map(({ field }) => field)).not.toContain("connections.proxy.api_key_env");
+  });
+
+  it("omits an unexportable connection and its default pair but preserves other connections", async () => {
     const values = { ...source.file.values, default_connection: "masked", connections: {
       proxy: { api: "responses", base_url: "https://example.test/v1" },
       masked: { api: "responses", base_url: "https://example.test/%5Bredacted%5D" },
@@ -60,6 +89,6 @@ describe("settings sharing", () => {
     const result = exportableSettings({ ...source, file: { ...source.file, values, redacted: ["connections.masked.base_url"] } });
     expect(result.omitted).toEqual(["masked"]);
     expect(result.text).not.toMatch(/masked|redacted|default_model/);
-    expect([...parseSharedSettings(result.text).connections.keys()]).toEqual(["proxy"]);
+    expect(settingsPreview(await imported(result.text), empty).changes).toContainEqual(expect.objectContaining({ field: "connections.proxy" }));
   });
 });
