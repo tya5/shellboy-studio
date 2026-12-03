@@ -101,13 +101,17 @@ class NoticeFixtures(unittest.TestCase):
         web_package_dir.mkdir(parents=True)
         metadata = {'name': 'web-fixture', 'version': '1.0.0', 'license': 'MIT'}
         (web_package_dir / 'package.json').write_text(json.dumps(metadata))
-        (web_package_dir / 'LICENSE').write_bytes(b'Web fixture grant')
+        web_grant = b'Web fixture copyright and complete grant'
+        (web_package_dir / 'LICENSE').write_bytes(web_grant)
+        # The synthetic production bundle does not load this runtime lock entry.
+        (web_root / 'dist').mkdir()
+        (web_root / 'dist' / 'main.js').write_text('globalThis.app = true;', encoding='utf-8')
         (web_root / 'package-lock.json').write_text(json.dumps({
             'packages': {web_package: dict(metadata, integrity='locked')},
         }))
         write('web.json', {'web-fixture 1.0.0': {
             'integrity': 'locked', 'license': 'MIT', 'package_file': 'LICENSE',
-            'sha256': hashlib.sha256(b'Web fixture grant').hexdigest(),
+            'sha256': hashlib.sha256(web_grant).hexdigest(),
         }})
         locked = write('locked.json', [package['id']])
         output = self.root / STUDIO
@@ -128,7 +132,10 @@ class NoticeFixtures(unittest.TestCase):
 
         result = generate(full)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn(grant, output.read_bytes())
+        notice = output.read_bytes()
+        self.assertIn(grant, notice)
+        self.assertIn(b'web-fixture 1.0.0', notice)
+        self.assertIn(web_grant, notice)
         output.unlink()
         for report in cases:
             with self.subTest(report=report):
