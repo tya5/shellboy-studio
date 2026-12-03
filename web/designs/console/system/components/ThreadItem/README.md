@@ -42,6 +42,6 @@ reflect the same Thread ID. Do not show it outside selection mode.
 The Thread title beside its status mark follows [Icon alignment](../Icon/README.md).
 
 
-The child fold may be uncounted when the accepted scoped list row says `has_children` but has not supplied count evidence. Never render zero in that state. The branch continuation is a separate `role=treeitem` placed last inside its owning group; it participates in SidebarTree arrow navigation and is not a tabbable control outside the tree. Its inset uses the same capped depth classes and spacing tokens as the direct child rows. Band-level continuation controls do not use this inset.
+The child fold may be uncounted when the accepted scoped list row says `has_children` but has not supplied count evidence. Never render zero in that state. The child continuation uses the shared borderless `Button` list-action variant. It is a separate `role=treeitem` placed last inside its owning group; it participates in SidebarTree arrow navigation and is not a tabbable control outside the tree. Its inset uses the same capped depth classes and spacing tokens as the direct child rows. Band-level continuation controls do not use this inset.
 
 Tree-item keyboard actions ignore keydowns that belong to IME composition.
