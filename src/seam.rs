@@ -47,42 +47,24 @@ pub fn events_args(change_cursor: Option<String>, timeout_ms: u64) -> EventsWait
 pub fn decode_events_result(
     value: Value,
 ) -> Result<(EventsWaitResult, Option<Vec<Entry>>), String> {
-    #[cfg(feature = "next-shellboy")]
-    // The pinned DTO predates #559. Read only the additive field from the same bounded list.
-    let input_ids = value
-        .get("live_text")
-        .and_then(Value::as_array)
-        .map(|entries| {
-            entries
-                .iter()
-                .map(|entry| {
-                    entry
-                        .get("input_operation_id")
-                        .and_then(Value::as_str)
-                        .filter(|id| !id.is_empty() && id.len() <= 1024)
-                        .map(str::to_owned)
-                })
-                .collect::<Vec<_>>()
-        });
     let result = serde_json::from_value::<EventsWaitResult>(value)
         .map_err(|error| format!("unexpected events.wait result: {error}"))?;
     #[cfg(feature = "next-shellboy")]
-    let text = live_entries(&result, input_ids.unwrap_or_default());
+    let text = live_entries(&result);
     #[cfg(not(feature = "next-shellboy"))]
     let text = None;
     Ok((result, text))
 }
 
 #[cfg(feature = "next-shellboy")]
-fn live_entries(result: &EventsWaitResult, input_ids: Vec<Option<String>>) -> Option<Vec<Entry>> {
+fn live_entries(result: &EventsWaitResult) -> Option<Vec<Entry>> {
     result.live_text.as_ref().map(|list| {
         list.iter()
-            .zip(input_ids.into_iter().chain(std::iter::repeat_with(|| None)))
-            .map(|(e, input_operation_id)| Entry {
+            .map(|e| Entry {
                 thread_id: e.thread_id.clone(),
                 attempt_id: e.attempt_id.clone(),
                 input_through_node_id: e.input_through_node_id.clone(),
-                input_operation_id,
+                input_operation_id: e.input_operation_id.clone(),
                 gap: e.gap,
                 deltas: e
                     .deltas

@@ -1,6 +1,7 @@
 //! Owner-free, typed wire acceptance for the pinned Core protocol.
 #![cfg(feature = "next-shellboy")]
 use serde_json::json;
+use shellboy::protocol::Validate;
 use shellboy::protocol::{
     Command, ErrorCode, IdKind, IdResolveArgs, RunDetails, ThreadDetails, ThreadSummary,
     ThreadTarget,

@@ -127,6 +127,8 @@ pub fn access(command: &Command) -> Access {
         | Command::IndexRebuild(..)
         | Command::IndexProbe(..)
         | Command::DocsSourceList(..)
+        | Command::DocsSourceGet(..)
+        | Command::DocsSourceUpdate(..)
         | Command::DocsSourceAdd(..)
         | Command::DocsSourceRemove(..)
         | Command::StorageCollect(..)

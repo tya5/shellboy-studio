@@ -3,6 +3,7 @@
 #![allow(dead_code)]
 use serde::Serialize;
 use serde_json::{Value, json};
+use shellboy::protocol::Validate;
 use shellboy::protocol::{
     ApiError, Command, ErrorCode, EventCursor, EventsWaitArgs, Origin, Request, Response,
     write_frame,
