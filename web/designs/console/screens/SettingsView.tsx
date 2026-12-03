@@ -17,7 +17,7 @@ import { type IconRole } from "../system/components/Icon";
 import { AppearanceChoices, appearanceSearchRows } from "./Appearance";
 import { LoginStartup } from "./LoginStartup";
 import { SettingsShare } from "./SettingsShare";
-import { connectionCards, ConnectionModelRow, ConfigControl, ConfigPanel, SettingFeedback, configRowValue } from "./SettingsConfig";
+import { connectionCards, ConnectionRemovalDialog, ConnectionModelRow, ConfigControl, ConfigPanel, SettingFeedback, configRowValue } from "./SettingsConfig";
 
 import { settingSearch, type SettingSearch } from "./setting-search";
 
@@ -28,6 +28,8 @@ export function SettingsView({ context }: { context: DesignContext }) {
   const t = model.t.value;
   const addConnection = useRef<HTMLAnchorElement>(null);
   const section = settingsSection(model.route.value);
+  const [connectionRemoval, setConnectionRemoval] = useState<{ name: string; opener: HTMLButtonElement }>();
+  useEffect(() => { if (section !== "connections") setConnectionRemoval(undefined); }, [section]);
   useEffect(() => { if (section === "studio") void model.loadPairingHosts(); }, [section, model]);
   const canEdit = model.data.capabilities.value.includes(CAPABILITY_CONFIG);
   const facts = model.config.read.value.value;
@@ -89,7 +91,9 @@ export function SettingsView({ context }: { context: DesignContext }) {
         return <>
           <SettingsShare model={model} settingId={search("connections.share", "share.title", ["share.intro"]).settingId} />
           <Section settingId={search("connections.add", "setup.add", ["setup.intro"]).settingId} title={t("setup.open")} sub={t("setup.intro")}><div class="setup-actions"><a ref={addConnection} class="nav-link" href={formatRoute({ view: "setup" })} onClick={() => model.setup.beginAdd()}>{t("setup.add")}</a></div></Section>
-          <ConfigPanel model={model}>{canEdit && facts && !model.config.read.value.error ? connectionCards(model, search, () => addConnection.current) : null}</ConfigPanel>
+          <ConfigPanel model={model}>{canEdit && facts && !model.config.read.value.error ? connectionCards(model, search, (name, opener) => setConnectionRemoval({ name, opener })) : null}</ConfigPanel>
+          {connectionRemoval ? <ConnectionRemovalDialog model={model} {...connectionRemoval} getSurvivingFocusTarget={() => addConnection.current}
+            onClose={() => setConnectionRemoval(current => current === connectionRemoval ? undefined : current)} /> : null}
         </>;
       case "compaction":
         return <ConfigPanel model={model}><Section title={t("set.compact.file")} sub={t("set.threadSettings")}><FactList missing={missing} unavailable={t("config.cardUnavailable")} facts={[
