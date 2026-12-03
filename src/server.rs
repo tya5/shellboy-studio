@@ -524,6 +524,7 @@ async fn run_bridge<O: Owner>(
         poll,
         cancel.clone(),
         Some(state.config.data_dir.clone()),
+        state.launcher.as_ref().and_then(|control| control.startup_attempt.clone()),
     ));
     let result = server.await;
     cancel.cancel();

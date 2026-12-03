@@ -45,7 +45,7 @@ pub async fn run<O: Owner>(
     config: PollConfig,
     cancel: CancellationToken,
 ) {
-    run_with_data_dir(owner, hub, config, cancel, None).await;
+    run_with_data_dir(owner, hub, config, cancel, None, None).await;
 }
 
 pub(crate) async fn run_with_data_dir<O: Owner>(
@@ -54,7 +54,30 @@ pub(crate) async fn run_with_data_dir<O: Owner>(
     config: PollConfig,
     cancel: CancellationToken,
     data_dir: Option<PathBuf>,
+    startup_attempt: Option<crate::startup_attempt::Input>,
 ) {
+    observe(owner, hub, config, cancel, data_dir, startup_attempt, |data_dir| async move {
+        shellboy::app::startup_stage::read_progress(&data_dir).await
+    })
+    .await;
+}
+
+async fn observe<O, F, Read>(
+    owner: Arc<O>,
+    hub: Arc<Hub>,
+    config: PollConfig,
+    cancel: CancellationToken,
+    data_dir: Option<PathBuf>,
+    startup_attempt: Option<crate::startup_attempt::Input>,
+    read_progress: F,
+) where
+    O: Owner,
+    F: Fn(PathBuf) -> Read,
+    Read:
+        std::future::Future<Output = Option<shellboy::app::startup_stage::Record>> + Send + 'static,
+{
+    // Dropping the observer also cancels the outstanding sample, if any.
+    let mut sample = tokio::task::JoinSet::new();
     let mut cursor: Option<String> = None;
     let mut more = false;
     let mut connected_now = false;
@@ -109,12 +132,20 @@ pub(crate) async fn run_with_data_dir<O: Owner>(
                 } else {
                     None
                 };
-                hub.owner_unreachable(stage, !announced_unreachable);
-                announced_unreachable = true;
                 connected_now = false;
                 hub.live_clear(); // the owner is gone, and with it the text it held
                 cursor = None;
                 more = false;
+                hub.owner_unreachable(stage, !announced_unreachable);
+                announced_unreachable = true;
+                let _ = sample.try_join_next();
+                if sample.is_empty()
+                    && let (Some(data_dir), Some(attempt)) = (&data_dir, &startup_attempt)
+                {
+                    let attempt = attempt.clone();
+                    let read = read_progress(data_dir.clone());
+                    sample.spawn(async move { attempt.sample(read).await });
+                }
                 tokio::select! {
                     _ = cancel.cancelled() => return,
                     _ = tokio::time::sleep(backoff) => {}
@@ -176,4 +207,129 @@ fn is_capacity_busy(error: &ApiError) -> bool {
                     .and_then(|v| v.as_bool())
                     == Some(false)
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        envelope::OwnerState,
+        startup_attempt::{Admission, Event},
+    };
+    use serde_json::{Value, json};
+    use shellboy::{
+        ipc::Welcome,
+        protocol::{Origin, Response},
+    };
+    use tokio::sync::{Mutex, mpsc, oneshot};
+
+    type Reply = Result<(Welcome, Response<Value>), ApiError>;
+    struct ScriptedOwner(Mutex<mpsc::UnboundedReceiver<Reply>>);
+
+    impl Owner for ScriptedOwner {
+        async fn call_with_welcome(
+            &self,
+            command: Command,
+            _: Option<String>,
+            _: Option<Origin>,
+        ) -> Reply {
+            assert!(matches!(command, Command::EventsWait(_)));
+            self.0.lock().await.recv().await.unwrap()
+        }
+
+        async fn call(
+            &self,
+            _: Command,
+            _: Option<String>,
+            _: Option<Origin>,
+        ) -> Result<Response<Value>, ApiError> {
+            panic!("observer must use events.wait with Welcome")
+        }
+    }
+
+    #[tokio::test]
+    async fn observer_reconnects_while_the_rich_sample_is_held() {
+        let data = crate::startup_attempt::ProgressTestDir::new();
+        std::fs::write(data.path().join("startup-stage.json"), "\"database\"").unwrap();
+        let hub = Hub::new();
+        let (tab, _) = hub.register().unwrap();
+        let cancel = CancellationToken::new();
+        let (input, admission) = Admission::channel();
+        let (replies, script) = mpsc::unbounded_channel();
+        let (entered, started) = oneshot::channel();
+        let (release, held) = oneshot::channel::<()>();
+        let channels = std::sync::Mutex::new(Some((entered, held)));
+        let ready = || {
+            Ok((
+                Welcome {
+                    protocol_version: shellboy::protocol::PROTOCOL_VERSION,
+                    instance_id: "ready".into(),
+                    operation_epoch: "ready.0".into(),
+                    capabilities: vec![],
+                    owner_version: None,
+                },
+                Response::success(
+                    "ready:1",
+                    json!({
+                        "status": "baseline", "change_cursor": "cursor", "changes": [], "more": false,
+                        "config_changed": false, "index_changed": false, "retention_changed": false
+                    }),
+                ),
+            ))
+        };
+        let exercise = async {
+            input.send(Event::Starting(uuid::Uuid::nil())).await;
+            replies.send(ready()).unwrap();
+            tab.wake.notified().await;
+            assert_eq!(hub.take(&tab).0.owner, Some(OwnerEvent::Connected));
+            replies
+                .send(Err(ApiError::new(ErrorCode::AppNotRunning, "starting")))
+                .unwrap();
+            started.await.unwrap();
+            assert!(matches!(hub.owner_state(), OwnerState::Unreachable));
+            assert_eq!(hub.take(&tab).0.owner, Some(OwnerEvent::Unreachable));
+            assert_eq!(
+                hub.startup_stages().borrow().0,
+                Some(shellboy::shared::startup::StartupStage::Database)
+            );
+            // One more unreachable retry while the first read is held, then a ready owner.
+            replies
+                .send(Err(ApiError::new(ErrorCode::AppNotRunning, "starting")))
+                .unwrap();
+            replies.send(ready()).unwrap();
+            tab.wake.notified().await;
+            assert!(
+                matches!(hub.owner_state(), OwnerState::Connected { info } if info.instance_id.as_deref() == Some("ready"))
+            );
+            assert_eq!(hub.take(&tab).0.owner, Some(OwnerEvent::Connected));
+            input.send(Event::Ready).await;
+            cancel.cancel();
+            drop(release);
+        };
+        let observer = observe(
+            Arc::new(ScriptedOwner(Mutex::new(script))),
+            hub.clone(),
+            PollConfig::default(),
+            cancel.clone(),
+            Some(data.path().to_owned()),
+            Some(input.clone()),
+            |_| {
+                let (entered, held) = channels
+                    .lock()
+                    .unwrap()
+                    .take()
+                    .expect("only one sample may be dispatched while held");
+                async {
+                    entered.send(()).unwrap();
+                    let _ = held.await;
+                    None
+                }
+            },
+        );
+        tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(observer, admission.run(&hub, &cancel), exercise);
+        })
+        .await
+        .expect("observer must reconnect before releasing the rich read");
+    }
 }

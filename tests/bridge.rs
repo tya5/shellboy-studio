@@ -1189,20 +1189,27 @@ fn bundled_desktop_prints_cli_information() {
 #[cfg(target_os = "macos")]
 #[tokio::test]
 async fn bundled_server_creates_empty_config_at_the_selected_path_before_serve() {
-    bundled_startup_fixture(None).await;
+    bundled_startup_fixture(None, false).await;
 }
 
 #[cfg(target_os = "macos")]
 #[tokio::test]
 async fn bundled_server_defers_exit_until_the_same_core_is_ready() {
-    bundled_startup_fixture(Some(
-        b"# existing user config\r\n[ui]\r\nlanguage = \"ja\"\r\n",
-    ))
+    bundled_startup_fixture(
+        Some(b"# existing user config\r\n[ui]\r\nlanguage = \"ja\"\r\n"),
+        false,
+    )
     .await;
 }
 
 #[cfg(target_os = "macos")]
-async fn bundled_startup_fixture(existing: Option<&[u8]>) {
+#[tokio::test]
+async fn bundled_server_admits_only_current_attempt_progress() {
+    bundled_startup_fixture(Some(b""), true).await;
+}
+
+#[cfg(target_os = "macos")]
+async fn bundled_startup_fixture(existing: Option<&[u8]>, progress: bool) {
     use std::{fs, io::Write, os::unix::fs::PermissionsExt, process::Stdio};
     let root = SyntheticDir::new();
     let app = root.path().join("Studio.app/Contents");
@@ -1237,6 +1244,19 @@ async fn bundled_startup_fixture(existing: Option<&[u8]>) {
     let held_core = r#"#!/bin/sh
 [ "$1" = '--config' ] && [ "$3" = 'serve' ] && [ -f "$2" ] || exit 91
 dir=${0%/*}
+instance=fixture-owner
+if [ -f "$dir/announce-starting" ]; then
+    if [ -f "$dir/initial-progress" ]; then
+        instance=496caedd-7126-4ed9-b5e7-75d20a9ecd76
+    else
+        instance=ca0a36ba-3673-4ee2-8e18-2f5234e82e76
+    fi
+    printf '{"protocol_version":__PROTOCOL__,"event":"starting","instance_id":"%s","data_dir":"%s"}\n' "$instance" "$5"
+fi
+if [ -f "$dir/initial-progress" ]; then
+    printf '%s' '"owner_lock"' > "$5/startup-stage.json"
+    mv "$dir/initial-progress" "$5/startup-progress.json" || exit 95
+fi
 exec 3< "$dir/release"
 stop() {
     printf '%s\n' "$$" >> "$dir/drained"
@@ -1248,9 +1268,11 @@ trap stop TERM
 printf '%s' "$2" > "$dir/config-path"
 printf '%s\n' "$$" > "$dir/entered"
 read -r release <&3 || exit 92
+[ "$release" != exit ] || exit 0
 printf '%s\n' "$$" > "$dir/ready"
-printf '%s\n' '{"event":"ready","state":"ready","instance_id":"fixture-owner"}'
+printf '{"event":"ready","state":"ready","instance_id":"%s"}\n' "$instance"
 read -r abort <&3
+[ "$abort" != abort ] || exit 0
 exit 93
 "#.replace("__PROTOCOL__", &shellboy::protocol::PROTOCOL_VERSION.to_string());
     fs::write(&core, held_core).unwrap();
@@ -1260,6 +1282,21 @@ exit 93
         fs::write(&config, bytes).unwrap();
     }
 
+    let data = root.path().join("data");
+    let progress_path = data.join("startup-progress.json");
+    let stale = json!({
+        "version": 1, "instance_id": "d6bc1f07-553b-4123-a67a-d61b43bf2ffc",
+        "stage": "database_quick_check", "stage_started_at_ms": 1000, "last_progress_at_ms": 2000,
+        "interruption": "restart_read_only_check", "work": {"unit": "cache_misses", "done": 1840}
+    });
+    let mut record = stale.clone();
+    record["instance_id"] = json!("496caedd-7126-4ed9-b5e7-75d20a9ecd76");
+    if progress {
+        fs::create_dir_all(&data).unwrap();
+        fs::write(&progress_path, stale.to_string()).unwrap();
+        fs::write(core.with_file_name("announce-starting"), "").unwrap();
+        fs::write(core.with_file_name("initial-progress"), record.to_string()).unwrap();
+    }
     fs::set_permissions(&core, fs::Permissions::from_mode(0o700)).unwrap();
     let settings = root
         .path()
@@ -1355,6 +1392,188 @@ exit 93
         next_t(&mut ws, "launcher_state").await["state"]["phase"],
         "starting"
     );
+    if progress {
+        async fn until_frame(
+            ws: &mut Ws,
+            expected: &str,
+            mut matches: impl FnMut(&Value) -> bool,
+        ) -> Value {
+            tokio::time::timeout(Duration::from_secs(15), async {
+                loop {
+                    let Message::Text(text) = ws.next().await.unwrap().unwrap() else {
+                        continue;
+                    };
+                    let frame: Value = serde_json::from_str(text.as_str()).unwrap();
+                    if matches(&frame) {
+                        return frame;
+                    }
+                }
+            })
+            .await
+            .unwrap_or_else(|_| panic!("waiting for {expected}"))
+        }
+        fn is_phase(frame: &Value, phase: &str) -> bool {
+            frame["t"] == "launcher_state" && frame["state"]["phase"] == phase
+        }
+        fn is_stage(frame: &Value, stage: &str) -> bool {
+            frame["t"] == "startup_stage" && frame["stage"] == stage
+        }
+        async fn phase_and_clear(ws: &mut Ws, expected: &str) {
+            let (mut reached, mut cleared) = (false, false);
+            until_frame(ws, expected, |frame| {
+                reached |= is_phase(frame, expected);
+                cleared |= frame["t"] == "startup_stage" && frame.get("progress").is_none();
+                reached && cleared
+            })
+            .await;
+        }
+        let legacy = |stage: &str| {
+            fs::write(data.join("startup-stage.json"), json!(stage).to_string()).unwrap()
+        };
+        let publish = |value: &Value| {
+            let tmp = data.join("startup-fixture.tmp");
+            fs::write(&tmp, value.to_string()).unwrap();
+            fs::rename(&tmp, &progress_path).unwrap();
+        };
+        let first = until_frame(&mut ws, "admitted quick check", |frame| {
+            assert_ne!(frame["progress"]["instance_id"], stale["instance_id"]);
+            frame["t"] == "startup_stage" && frame.get("progress").is_some()
+        })
+        .await;
+        assert_eq!(first["stage"], "owner_lock");
+        assert_eq!(first["progress"]["stage"], "database_quick_check");
+        assert_eq!(first["progress"]["instance_id"], record["instance_id"]);
+        assert_eq!(first["progress"]["work"]["done"], 1840);
+        publish(&stale);
+        until_frame(
+            &mut ws,
+            "clear after a valid record with a different identity",
+            |frame| frame["t"] == "startup_stage" && frame.get("progress").is_none(),
+        )
+        .await;
+
+        record["work"]["done"] = json!(2000);
+        record["last_progress_at_ms"] = json!(3000);
+        record["check_inputs"] = json!({"prior_activity": 4000, "prior_ms": 48000, "prior_pages": 1, "current_pages": 1, "elapsed_ms": 24000});
+        record["estimated_fraction_done"] = json!(0.5);
+        record["estimated_remaining_ms"] = json!(24000);
+        record["estimate_source"] = json!("last_check");
+        publish(&record);
+        let rich = until_frame(&mut ws, "advanced admitted check", |frame| {
+            frame["t"] == "startup_stage" && frame["progress"]["work"]["done"] == 2000
+        })
+        .await;
+        assert_eq!(
+            rich["progress"]["instance_id"],
+            first["progress"]["instance_id"]
+        );
+        assert_eq!(rich["progress"]["last_progress_at_ms"], 3000);
+        assert!(rich["progress"].get("check_inputs").is_none());
+        let mut invalid = record.clone();
+        invalid["estimated_fraction_done"] = json!(0.9);
+        publish(&invalid);
+        until_frame(
+            &mut ws,
+            "invalid record clears progress without publication",
+            |frame| {
+                if frame["t"] != "startup_stage" {
+                    return false;
+                }
+                assert!(
+                    frame.get("progress").is_none(),
+                    "invalid record must not reach browser"
+                );
+                true
+            },
+        )
+        .await;
+        publish(&record);
+        until_frame(&mut ws, "valid progress restored before Ready", |frame| {
+            frame["t"] == "startup_stage"
+                && frame["progress"]["instance_id"] == record["instance_id"]
+        })
+        .await;
+        let migration = json!({"version": 1, "instance_id": record["instance_id"],
+            "stage": "database_migration", "stage_started_at_ms": 4000, "last_progress_at_ms": 4500,
+            "interruption": "resume_committed_migrations", "migration": {"version": 85, "current": 2, "total": 4},
+            "estimated_fraction_done": 0.25, "previous_migration_ms": 19000});
+        publish(&migration);
+        let migrating = until_frame(&mut ws, "migration progress", |frame| {
+            frame["t"] == "startup_stage" && frame["progress"]["stage"] == "database_migration"
+        })
+        .await;
+        assert_eq!(migrating["progress"]["migration"], migration["migration"]);
+        let settlement = json!({"version": 1, "instance_id": record["instance_id"],
+            "stage": "interrupted_work", "stage_started_at_ms": 5000, "last_progress_at_ms": 23000,
+            "interruption": "roll_back_settlement", "settlement": {"unit": "staged_capture_threads", "done": 6, "total": 10},
+            "settlement_elapsed_ms": 18000, "estimated_fraction_done": 0.6, "estimated_remaining_ms": 12000});
+        publish(&settlement);
+        let settling = until_frame(&mut ws, "settlement progress", |frame| {
+            frame["t"] == "startup_stage" && frame["progress"]["stage"] == "interrupted_work"
+        })
+        .await;
+        assert_eq!(settling["progress"]["settlement"], settlement["settlement"]);
+        record = settlement;
+        gate.0.write_all(b"release\n").unwrap();
+        phase_and_clear(&mut ws, "running").await;
+        // The process is still alive, with a valid record on disk, but has reported Ready.
+        legacy("database");
+        let ready = until_frame(&mut ws, "legacy after Ready", |frame| {
+            is_stage(frame, "database")
+        })
+        .await;
+        assert_eq!(ready["stage"], "database");
+        assert!(ready.get("progress").is_none());
+        gate.0.write_all(b"abort\n").unwrap();
+        until_frame(&mut ws, "exited", |frame| is_phase(frame, "exited")).await;
+
+        fs::remove_file(core.with_file_name("entered")).unwrap();
+        put(&mut ws, json!({"t":"launcher","action":"start"})).await;
+        until_frame(&mut ws, "replacement starting", |frame| {
+            is_phase(frame, "starting")
+        })
+        .await;
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !core.with_file_name("entered").exists() {
+                tokio::task::yield_now().await
+            }
+        })
+        .await
+        .expect("replacement child entered serve");
+        legacy("owner_lock");
+        let replacement = until_frame(&mut ws, "replacement legacy observation", |frame| {
+            is_stage(frame, "owner_lock")
+        })
+        .await;
+        assert_eq!(replacement["stage"], "owner_lock");
+        assert!(replacement.get("progress").is_none());
+        record["instance_id"] = json!("ca0a36ba-3673-4ee2-8e18-2f5234e82e76");
+        publish(&record);
+        let admitted = until_frame(&mut ws, "replacement progress", |frame| {
+            frame["t"] == "startup_stage" && frame.get("progress").is_some()
+        })
+        .await;
+        assert_eq!(admitted["progress"]["instance_id"], record["instance_id"]);
+        // Exit before Ready with rich progress still admitted and the file still present.
+        gate.0.write_all(b"exit\n").unwrap();
+        phase_and_clear(&mut ws, "exited").await;
+        legacy("database");
+        let retired = until_frame(&mut ws, "legacy after exit", |frame| {
+            is_stage(frame, "database")
+        })
+        .await;
+        assert_eq!(retired["stage"], "database");
+        assert!(retired.get("progress").is_none());
+        put(&mut ws, json!({"t":"launcher","action":"exit"})).await;
+        assert!(
+            tokio::time::timeout(Duration::from_secs(5), child.wait())
+                .await
+                .unwrap()
+                .unwrap()
+                .success()
+        );
+        return;
+    }
     let pid = fs::read_to_string(core.with_file_name("entered")).unwrap();
     put(&mut ws, json!({"t":"launcher","action":"exit"})).await;
     // A subsequent rejected action proves the authenticated socket handled Exit first.
@@ -1446,6 +1665,7 @@ async fn desktop_restart_follows_owner_transition_for_each_instance() {
         requests: send,
         state: lifecycle,
         marker: "test-marker".into(),
+        startup_attempt: None,
     });
     let cancel = state.cancel.clone();
     let server = tokio::spawn(serve(listener, state.clone(), fast_poll(), cancel.clone()));

@@ -91,6 +91,8 @@ pub enum ServerFrame {
     },
     StartupStage {
         stage: Option<shellboy::shared::startup::StartupStage>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        progress: Option<serde_json::Value>,
     },
     LauncherDiagnostic {
         message: Option<String>,

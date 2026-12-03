@@ -1,3 +1,4 @@
+import { startupProgress, type StartupProgressRecord } from "./startup-progress";
 import type { ArtifactScopeFilter, CompactListFilters } from "./record-pages";
 
 // Wire types of the bridge's /ws envelope (src/envelope.rs) and the owner payloads the
@@ -76,7 +77,7 @@ export type ServerFrame =
   | { t: "owner"; event: OwnerEvent; owner: OwnerState }
   | { t: "error"; error: BridgeError }
   | { t: "launcher_state"; state: LauncherState }
-  | { t: "startup_stage"; stage: StartupStage | null }
+  | { t: "startup_stage"; stage: StartupStage | null; progress?: StartupProgressRecord | null }
   | { t: "launcher_diagnostic"; message: string | null };
 
 export type ParsedFrame = { ok: true; frame: ServerFrame } | { ok: false; reason: string; code?: "frame_too_large" };
@@ -173,9 +174,10 @@ export function parseServerFrame(text: string): ParsedFrame {
         || typeof state.automatic_restart_available !== "boolean") return bad("bad fields");
       return { ok: true, frame: v as unknown as ServerFrame };
     }
-    case "startup_stage":
-      if (v.stage !== null && !STARTUP_STAGES.some(stage => stage === v.stage)) return bad("bad fields");
-      return { ok: true, frame: v as unknown as ServerFrame };
+    case "startup_stage": {
+      const stage = STARTUP_STAGES.find(stage => stage === v.stage) ?? null;
+      return { ok: true, frame: { t: "startup_stage", stage, progress: startupProgress(v.progress) } };
+    }
     case "launcher_diagnostic":
       if (v.message !== null && typeof v.message !== "string") return bad("bad fields");
       return { ok: true, frame: v as unknown as ServerFrame };
