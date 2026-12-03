@@ -17,3 +17,7 @@
 .btn-panel-link:hover,.btn-panel-link:focus-visible{text-decoration:underline}
 
 .btn-stop-confirm{background:var(--bad);color:var(--on-bad);border-color:var(--bad)}
+
+.btn.btn-list-action{justify-content:flex-start;min-block-size:var(--size-touch);min-inline-size:var(--size-touch);padding:var(--space-12) var(--space-8);border:0;background:transparent;color:var(--accent);font-weight:400;text-align:start}
+.btn-list-action:hover:not(:disabled),.btn-list-action:focus-visible{text-decoration:underline}
+.btn-list-action-mark{flex:none;color:var(--muted)}

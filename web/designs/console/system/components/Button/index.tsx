@@ -2,7 +2,7 @@ import { Icon, type IconRole } from "../Icon";
 import { Tooltip } from "../Tooltip";
 import type { ComponentChildren, JSX, Ref } from "preact";
 
-type Variant = "outline" | "primary" | "ghost" | "warn" | "stop" | "stop-confirm";
+type Variant = "outline" | "primary" | "ghost" | "list-action" | "warn" | "stop" | "stop-confirm";
 
 type SharedProps = {
   variant?: Variant;
@@ -23,6 +23,7 @@ type ActionProps = SharedProps & Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement
 
 type LinkProps = SharedProps & Omit<JSX.AnchorHTMLAttributes<HTMLAnchorElement>, "href" | "icon" | "label"> & {
   href: string;
+  variant?: Exclude<Variant, "list-action">;
   panelLink?: never;
   buttonRef?: never;
 };
@@ -39,6 +40,7 @@ export function Button(props: ActionProps | LinkProps) {
   const { variant = "outline", panelLink, icon, compactIcon, label, children, buttonRef, class: customClass, ...rest } = props;
   return (
     <button ref={buttonRef} type="button" class={buttonClass(panelLink ? "ghost" : variant, icon, panelLink, customClass, compactIcon)} aria-label={label} {...rest}>
+      {variant === "list-action" ? <span class="btn-list-action-mark" aria-hidden="true">{"\u2026"}</span> : null}
       {children}
     </button>
   );
