@@ -337,9 +337,16 @@ export class ConfigEditor {
     await this.writeSetting(path, [{ field: fieldOf(path) }], false);
   }
 
-  async removeConnection(name: string): Promise<ConfigWriteOutcome> {
+  async removeConnection(name: string): Promise<"admitted" | "required" | "unconfirmed"> {
     const path = ["connections", name];
-    return this.writeSetting(path, [{ field: fieldOf(path) }], false, undefined, true);
+    const outcome = await this.writeSetting(path, [{ field: fieldOf(path) }], false, undefined, true);
+    if (outcome.kind === "admitted") return "admitted";
+    const error = outcome.kind === "refused" ? outcome.error : undefined;
+    // Pinned Core has no dedicated discriminator for the running-use refusal.
+    if (error?.kind === "owner" && error.code === "config_invalid"
+      && error.message === "Cannot remove the default or embedding connection"
+      && record(error.details)?.written === false) return "required";
+    return "unconfirmed";
   }
 
   async applyChanges(hash: string, changes: readonly ConfigWrite[]): Promise<ConfigWriteOutcome> {

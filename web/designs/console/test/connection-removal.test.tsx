@@ -3,7 +3,7 @@ import "@preact/signals";
 import { signal } from "@preact/signals-core";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type { Prefs } from "../../../ui-core/src";
 import { fixtureModel, settle } from "../../../ui-core/test/fixture";
 import { DESIGNS } from "../../registry";
@@ -37,24 +37,37 @@ it.each([true, false])("unsets only the confirmed connection and honors the owne
     act(() => trigger.click());
     expect(t.calls("config.set")).toHaveLength(0);
     expect(document.activeElement).toBe(button(dialog()!, "Cancel"));
-    act(() => button(dialog()!, "Cancel").click());
+    await act(async () => { button(dialog()!, "Cancel").click(); });
     expect(document.activeElement).toBe(trigger);
     expect(t.calls("config.set")).toHaveLength(0);
     act(() => trigger.click());
-    await act(async () => { button(dialog()!, "Remove connection").click(); await settle(t, db); });
+    const opened = dialog();
+    const outsideFocus = vi.fn();
+    trigger.addEventListener("focus", outsideFocus);
+    await act(async () => { button(opened!, "Remove connection").click(); await settle(t, db); });
+    expect(dialog()).toBe(opened);
+    expect(outsideFocus).not.toHaveBeenCalled();
     expect(t.calls("config.set").map(call => call.args)).toEqual([{ expected_hash: "before", changes: [{ field: 'connections."my.proxy"' }] }]);
     if (refused) {
-      expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain("restart Core before removing it");
+      expect(dialog()?.querySelector('[role="alert"]')).not.toBeNull();
+      expect(dialog()?.querySelectorAll("button")).toHaveLength(1);
       const close = button(dialog()!, "Close");
       expect(document.activeElement).toBe(close);
-      act(() => close.click());
+      await act(async () => { close.click(); });
       expect(document.activeElement).toBe(trigger);
       expect(root.contains(trigger)).toBe(true);
     } else {
       expect(root.contains(trigger)).toBe(true);
+      expect(opened?.contains(document.activeElement)).toBe(true);
+      act(() => button(opened!, "Cancel").click());
+      expect(dialog()).toBe(opened);
+      const survivingControl = root.querySelector('[data-setting-id="connections.add"] a');
+      expect(survivingControl).not.toBeNull();
       t.push({ t: "changed", thread_ids: [], list: false, config_changed: true });
       await act(async () => { await settle(t, db); });
       expect(root.contains(trigger)).toBe(false);
+      expect(dialog()).toBeNull();
+      expect(document.activeElement).toBe(survivingControl);
     }
   } finally {
     render(null, root);
