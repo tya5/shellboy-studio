@@ -18,8 +18,11 @@ then Run anyway if Windows offers it. Do not turn off SmartScreen or bypass
 your organization's policy.
 
 Double-click again to reopen the running Studio. Closing the browser tab
-doesn't stop Studio. In Settings > Core, choose Quit Studio and confirm. If
-Studio's Core is starting, startup can continue in the background; Studio
+doesn't stop Studio. Choose Quit Studio directly on the dedicated startup
+page. If the main Studio interface is open, choose Settings > Core > Quit
+Studio and confirm. The separate startup-failure page offers Retry and
+diagnostic details. If Studio's Core is starting, startup can continue in
+the background; Studio
 requests normal shutdown once Core is ready. Studio waits for its child to
 exit without forcing it, even if a stop request fails or the shutdown
 threshold passes. Quit does not stop a separately started Core. Studio uses the same
