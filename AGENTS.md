@@ -22,13 +22,16 @@ not expanded automatically.
 ## Boundaries
 
 - The bridge is a thin client: no agent logic, no model calls, no direct access
-  to Shellboy's database or data-directory files, no copied protocol types. Use
+  to Shellboy's database or copied protocol types. Keep data-directory access
+  confined to explicitly owned boundaries, such as installing the Studio guide
+  copies and reading bounded startup records through Core's reader. Use
   `shellboy::protocol` and `shellboy::ipc` from the pinned git tag.
 - The browser (data layer) talks only to the bridge; the bridge talks only to the owner's
   public RPC. If the Web needs something the RPC lacks, propose a general
   external-client surface in Shellboy instead of a workaround here. No polling
   stand-ins for missing core features.
-- No agent-protocol integrations (ACP, A2A, AG-UI, product-specific adapters).
+- No agent-protocol adapters in the Studio bridge (ACP, A2A, AG-UI, or
+  product-specific adapters). The packaged Services ACP executable is a separate client.
 - Every queue, buffer, task and concurrency limit has a documented bound, owner
   and shutdown path. No unbounded per-client buffers.
 - Security: loopback bind and token by default; LAN binding only by explicit

@@ -19,7 +19,7 @@ Studio is the browser and desktop interface for [Shellboy](https://github.com/ty
 
 ## Start
 
-**Published pairing:** [Studio v0.4.3](https://github.com/tya5/shellboy-studio/releases/tag/v0.4.3) + [Core v0.16.0](https://github.com/tya5/shellboy/releases/tag/v0.16.0), protocol 26 ([exact revision](docs/release-v0.4.3.md)). The screenshot and feature list describe current source, which may be ahead of the download.
+**Studio v0.9.1 pairing:** [Core v0.23.0](https://github.com/tya5/shellboy/releases/tag/v0.23.0) (IPC 85) and, in desktop packages, [Shellboy Services v0.5.1](https://github.com/tya5/shellboy-services/releases/tag/v0.5.1). See the [v0.9.1 release notes](docs/release-v0.9.1.md). The screenshot and feature list describe current source, which may be ahead of the download.
 
 Download the matching archive from [Releases](https://github.com/tya5/shellboy-studio/releases) and verify it against `SHA256SUMS`. If upgrading, [back up before starting the new Core](#upgrading-and-connecting).
 
@@ -44,10 +44,10 @@ Download the matching archive from [Releases](https://github.com/tya5/shellboy-s
 ### Windows desktop ZIP
 
 1. On Windows x64, download and extract the full `x86_64-pc-windows-msvc` desktop ZIP. Keep the extracted files and folders together.
-2. Open `Shellboy Studio.exe`. On a company PC, ask IT if either executable is blocked; do not bypass SmartScreen, Defender, or application-control policy.
+2. Open `Shellboy Studio.exe`. On a company PC, ask IT if any bundled executable is blocked; do not bypass SmartScreen, Defender, or application-control policy.
 3. Continue in your default browser. If it does not open, see the [Windows desktop guide](docs/guides/windows-desktop.txt) for startup logs and company-PC checks.
 
-Both desktop packages include the pinned [Shellboy Services](https://github.com/tya5/shellboy-services) tools and recipes. Studio puts the tools on the PATH of Core it starts; it does not change the PATH of an already running Core. On macOS the tools and recipes are in the app’s `Contents/Resources/bin/` and `Contents/Resources/recipes/`; on Windows the tools sit next to `shellboy.exe` and the recipes are in `recipes/`. See [guide and recipe setup](docs/guides/user-guide.md#change-the-guide-preference). Studio does not start or configure any of these services for you.
+The macOS and Windows desktop ZIPs and the Linux desktop AppImage all include Core and the pinned Shellboy Services tools (`shellboy-acp`, `shellboy-editor`, `shellboy-mcp`) and recipes. Studio puts the tools on the PATH of Core it starts; it does not change the PATH of an already running Core. On macOS the tools and recipes are in the app’s `Contents/Resources/bin/` and `Contents/Resources/recipes/`; on Windows the tools sit next to `shellboy.exe` and the recipes are in `recipes/`. See [guide and recipe setup](docs/guides/user-guide.md#change-the-guide-preference). Studio does not start or configure any of these services for you.
 
 On first run, choose **Connect a model service**, or **Import settings** if you have a portable TOML file. An API key, when required, is separate from a Claude or ChatGPT subscription. See [Connect a model](docs/guides/user-guide.md#connect-a-model).
 
@@ -71,4 +71,4 @@ Follow the [isolated-owner guide](docs/development/isolated-owner.md) to start t
 
 The bridge embeds the built frontend; plain Vite runs only the frontend. See [AGENTS.md](AGENTS.md) and the [architecture](docs/design/architecture.md). Run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test` from the root, and `npm run check` from `web/`. The explicit `real-owner-tests` suite uses the exact paired Core and temporary data in CI; owner-free checks are not integration evidence.
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). For dependency notices in Studio v0.9.1 packages, see [Third-party notices](docs/guides/user-guide.md#third-party-notices).
