@@ -21,12 +21,16 @@ class DraftReleaseTests(unittest.TestCase):
         workflow = Path(__file__).resolve().parents[1] / "workflows" / "release.yml"
         draft = workflow.read_text().split("      - name: Create a draft release", 1)[1]
         script = "\n".join(line[10:] for line in draft.split("        run: |\n", 1)[1].splitlines())
-        stub = 'gh() { printf "%s\\n" "$@"; cat; }\n'
+        # System32's bash.exe is the WSL launcher, not the release workflow's Git Bash.
+        bash = (Path(os.environ["ProgramFiles"]) / "Git" / "bin" / "bash.exe"
+                if sys.platform == "win32" else Path("/bin/bash"))
+        self.assertTrue(bash.is_file(), f"Release test requires Bash at {bash}")
+        stub = 'gh() { printf "%s\\n" "$@"; while IFS= read -r line; do printf "%s\\n" "$line"; done; }\n'
         for core, services in [("", "v0.5.1"), ("v0.23.0", ""), ("v0.23.0", "v0.5.1")]:
             with self.subTest(core=core, services=services):
                 env = dict(os.environ, CORE_TAG=core, SERVICES_TAG=services,
                            RELEASE_TAG="v0.9.1", GITHUB_REPOSITORY=REPO)
-                result = subprocess.run(["bash", "-e", "-c", stub + script], env=env,
+                result = subprocess.run([str(bash), "--noprofile", "--norc", "-e", "-c", stub + script], env=env,
                                         capture_output=True, text=True)
                 if core and services:
                     self.assertEqual(result.returncode, 0, result.stderr)
