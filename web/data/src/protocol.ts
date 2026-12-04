@@ -76,7 +76,7 @@ export type RescueState = {
 };
 
 export type ClientFrame =
-  | { t: "call"; id: number; command: string; args?: unknown; operation_id?: string }
+  | { t: "call"; id: number; command: string; args?: unknown; operation_id?: string; selected_instance?: string }
   | { t: "watch"; thread_ids: string[]; list: boolean }
   | { t: "cancel"; id: number }
   | { t: "launcher"; action: LauncherAction; instance_id?: string };

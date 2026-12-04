@@ -88,23 +88,30 @@ fn refused(status: StatusCode, reason: impl Into<String>) -> Response {
         .into_response()
 }
 
-pub(crate) async fn upload<O: Owner>(
-    State(state): State<AppState<O>>,
-    RoutePath((instance, thread)): RoutePath<(String, String)>,
-    headers: HeaderMap,
-    body: Body,
-) -> Response {
+#[derive(Serialize)]
+struct ImageLimits {
+    file: u64,
+    request: u64,
+}
+
+fn admission<'a, O: Owner>(
+    state: &'a AppState<O>,
+    headers: &HeaderMap,
+    instance: &str,
+    require_origin: bool,
+) -> Result<&'a crate::launcher::rescue::Control, (StatusCode, String)> {
     if state.auth.is_disabled()
-        || headers
-            .get(header::ORIGIN)
-            .and_then(|h| h.to_str().ok())
-            .is_none()
-        || !crate::server::authorized(&state, &headers)
+        || (require_origin
+            && headers
+                .get(header::ORIGIN)
+                .and_then(|h| h.to_str().ok())
+                .is_none())
+        || !crate::server::authorized(state, headers)
     {
-        return refused(
+        return Err((
             StatusCode::FORBIDDEN,
-            "An authenticated Studio origin is required",
-        );
+            "An authenticated Studio origin is required".into(),
+        ));
     }
     let Some(storage) = state
         .launcher
@@ -112,61 +119,200 @@ pub(crate) async fn upload<O: Owner>(
         .and_then(|control| control.rescue.as_ref())
         .filter(|_| state.owner.is_local_ipc())
     else {
-        return refused(
+        return Err((
             StatusCode::FORBIDDEN,
-            "Image upload requires the desktop Studio bridge",
-        );
+            "Image upload requires the desktop Studio bridge".into(),
+        ));
     };
     if instance.is_empty()
-        || thread.is_empty()
-        || !matches!(state.hub.owner_state(), OwnerState::Connected { info } if info.instance_id.as_deref() == Some(instance.as_str()))
+        || !matches!(state.hub.owner_state(), OwnerState::Connected { info } if info.instance_id.as_deref() == Some(instance))
     {
-        return refused(
+        return Err((
             StatusCode::CONFLICT,
-            "The selected Core is no longer connected",
-        );
+            "The selected Core is no longer connected".into(),
+        ));
     }
+    Ok(storage)
+}
+
+async fn core_limits<O: Owner>(
+    state: &AppState<O>,
+    instance: &str,
+) -> Result<ImageLimits, (StatusCode, String)> {
     let config_reply = {
         let Ok(_permit) = state.global.try_acquire() else {
-            return busy();
+            return Err((
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Studio is busy; try again".into(),
+            ));
         };
         awaiting_core(
             &state.cancel,
             state
                 .owner
-                .call_selected(&instance, Command::ConfigGet(ConfigGetArgs {}), None),
+                .call_selected(instance, Command::ConfigGet(ConfigGetArgs {}), None),
         )
         .await
     };
     let config = match config_reply {
         Some(Ok(reply)) if reply.protocol_version == PROTOCOL_VERSION && reply.ok => reply.result,
         Some(Ok(reply)) if reply.protocol_version == PROTOCOL_VERSION => {
-            return refused(
+            return Err((
                 StatusCode::CONFLICT,
                 reply.error.map_or_else(
                     || "Core did not report its attachment limit".into(),
                     |error| error.message,
                 ),
-            );
+            ));
         }
         None => {
-            return refused(
+            return Err((
                 StatusCode::GATEWAY_TIMEOUT,
-                "Core did not report its attachment limit before Studio stopped waiting",
-            );
+                "Core did not report its attachment limit before Studio stopped waiting".into(),
+            ));
         }
         _ => None,
     };
-    let Some(limit) = config
-        .as_ref()
-        .and_then(|value| value.pointer("/loaded/values/limits/attachment_file_bytes"))
-        .and_then(|value| value.as_u64())
-        .filter(|limit| *limit > 0)
-    else {
-        return refused(
+    let limit = |name: &str| {
+        config
+            .as_ref()?
+            .get("loaded")?
+            .get("values")?
+            .get("limits")?
+            .get(name)?
+            .as_u64()
+            .filter(|n| *n > 0)
+    };
+    let (Some(file), Some(request)) = (
+        limit("attachment_file_bytes"),
+        limit("attachment_request_bytes"),
+    ) else {
+        return Err((
             StatusCode::CONFLICT,
-            "Core did not report its attachment limit",
+            "Core did not report its attachment limits".into(),
+        ));
+    };
+    Ok(ImageLimits { file, request })
+}
+
+pub(crate) async fn limits<O: Owner>(
+    State(state): State<AppState<O>>,
+    RoutePath(instance): RoutePath<String>,
+    headers: HeaderMap,
+) -> Response {
+    if let Err((status, reason)) = admission(&state, &headers, &instance, true) {
+        return refused(status, reason);
+    }
+    match core_limits(&state, &instance).await {
+        Ok(limits) => Json(limits).into_response(),
+        Err((status, reason)) => refused(status, reason),
+    }
+}
+
+// Only generated image basenames under the launcher's ordinary directory are
+// accepted; never take a filesystem path from the browser.
+pub(crate) async fn preview<O: Owner>(
+    State(state): State<AppState<O>>,
+    RoutePath((instance, name)): RoutePath<(String, String)>,
+    headers: HeaderMap,
+) -> Response {
+    let preview = async {
+        let storage = admission(&state, &headers, &instance, false).ok()?;
+        let ext = generated_extension(&name)?;
+        let root = &storage.images.root;
+        directory(root.parent()?).ok()?;
+        directory(root).ok()?;
+        let path = root.join(&name);
+        let meta = tokio::fs::symlink_metadata(&path).await.ok()?;
+        if !ordinary(&meta) || !meta.is_file() {
+            return None;
+        }
+        let mut open = tokio::fs::OpenOptions::new();
+        open.read(true);
+        #[cfg(unix)]
+        open.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        #[cfg(windows)]
+        open.custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT);
+        let file = open.open(&path).await.ok()?;
+        let opened = file.metadata().await.ok()?;
+        if !ordinary(&opened) || !opened.is_file() {
+            return None;
+        }
+        let mime = match ext {
+            "png" => "image/png",
+            "jpg" => "image/jpeg",
+            "gif" => "image/gif",
+            "webp" => "image/webp",
+            _ => return None,
+        };
+        use tokio::io::AsyncReadExt;
+        let mut file = file.take(opened.len());
+        let mut prefix = vec![0; opened.len().min(12) as usize];
+        file.read_exact(&mut prefix).await.ok()?;
+        if format(&prefix) != Some(ext) {
+            return None;
+        }
+        let body = Body::from_stream(
+            futures_util::stream::once(async move {
+                Ok::<_, io::Error>(axum::body::Bytes::from(prefix))
+            })
+            .chain(futures_util::stream::try_unfold(
+                file,
+                |mut file| async move {
+                    let mut chunk = vec![0; 16 * 1024];
+                    let count = file.read(&mut chunk).await?;
+                    if count == 0 {
+                        return Ok::<_, io::Error>(None);
+                    }
+                    chunk.truncate(count);
+                    Ok(Some((axum::body::Bytes::from(chunk), file)))
+                },
+            )),
         );
+        Some(
+            (
+                [
+                    (header::CONTENT_TYPE, mime),
+                    (header::CACHE_CONTROL, "no-store"),
+                    (
+                        header::HeaderName::from_static("x-content-type-options"),
+                        "nosniff",
+                    ),
+                ],
+                body,
+            )
+                .into_response(),
+        )
+    };
+    preview
+        .await
+        .unwrap_or_else(|| StatusCode::NOT_FOUND.into_response())
+}
+
+fn generated_extension(name: &str) -> Option<&str> {
+    let (id, ext) = name.split_once('.')?;
+    (id.len() == 32
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        && matches!(ext, "png" | "jpg" | "gif" | "webp"))
+    .then_some(ext)
+}
+
+pub(crate) async fn upload<O: Owner>(
+    State(state): State<AppState<O>>,
+    RoutePath((instance, thread)): RoutePath<(String, String)>,
+    headers: HeaderMap,
+    body: Body,
+) -> Response {
+    let storage = match admission(&state, &headers, &instance, true) {
+        Ok(storage) if !thread.is_empty() => storage,
+        Ok(_) => return refused(StatusCode::BAD_REQUEST, "An exact Thread is required"),
+        Err((status, reason)) => return refused(status, reason),
+    };
+    let limit = match core_limits(&state, &instance).await {
+        Ok(limits) => limits.file.min(limits.request),
+        Err((status, reason)) => return refused(status, reason),
     };
     let images = &storage.images;
     let stored = {
@@ -313,17 +459,11 @@ fn visit_root(root: &Path, mut each: impl FnMut(&Path, u64) -> io::Result<()>) -
     }
     for entry in fs::read_dir(root)? {
         let entry = entry?;
-        if !entry
+        if entry
             .file_name()
             .to_str()
-            .and_then(|name| name.split_once('.'))
-            .is_some_and(|(id, ext)| {
-                id.len() == 32
-                    && id
-                        .bytes()
-                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-                    && matches!(ext, "png" | "jpg" | "gif" | "webp")
-            })
+            .and_then(generated_extension)
+            .is_none()
         {
             continue;
         }
@@ -588,7 +728,7 @@ mod tests {
                 }
                 Command::ConfigGet(_) => Ok(CoreResponse::success(
                     "read",
-                    json!({"loaded":{"values":{"limits":{"attachment_file_bytes":16}}}}),
+                    json!({"loaded":{"values":{"limits":{"attachment_file_bytes":16,"attachment_request_bytes":32}}}}),
                 )),
                 Command::AttachmentAdd(args) => {
                     let thread = args.thread_id.as_deref().unwrap();
@@ -853,6 +993,59 @@ mod tests {
             StatusCode::GATEWAY_TIMEOUT
         );
         assert!(observed.try_recv().is_err());
+        cancel.cancel();
+        worker.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn preview_is_session_scoped_and_unavailable_after_delete() {
+        let Fixture {
+            temp,
+            cancel,
+            storage,
+            worker,
+            app,
+            cookie,
+            observed: _observed,
+            ..
+        } = fixture();
+        let root = root(&temp.0);
+        fs::create_dir(&root).unwrap();
+        let name = "00000000000000000000000000000001.png";
+        fs::write(root.join(name), PNG).unwrap();
+        let get = |instance: &str, name: &str, cookie: &str| {
+            app.clone().oneshot(
+                Request::get(format!("/composer-image-preview/{instance}/{name}"))
+                    .header("host", "owner.example:18753")
+                    .header("cookie", cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+        };
+        assert_eq!(
+            get("selected", name, "invalid").await.unwrap().status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            get("stale", name, &cookie).await.unwrap().status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            get("selected", "foreign.png", &cookie)
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        let reply = get("selected", name, &cookie).await.unwrap();
+        assert_eq!(reply.status(), StatusCode::OK);
+        assert_eq!(reply.headers()[header::CONTENT_TYPE], "image/png");
+        assert_eq!(&to_bytes(reply.into_body(), 1024).await.unwrap()[..], PNG);
+        delete(&storage).await.unwrap();
+        assert_eq!(
+            get("selected", name, &cookie).await.unwrap().status(),
+            StatusCode::NOT_FOUND
+        );
         cancel.cancel();
         worker.await.unwrap();
     }

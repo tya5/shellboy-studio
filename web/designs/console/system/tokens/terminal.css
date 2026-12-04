@@ -62,6 +62,8 @@
   --radius: 2px;
   --radius-m: 2px;
   --motion-spin: 1.6s;
+  /* Square preview for composer and saved conversation images. */
+  --composer-image-size: 88px;
   /* Intrinsic size reserved for a skipped card in a long content list. */
   --size-card-estimate: 180px;
   /* Minimum width of an Analytics stat column. */

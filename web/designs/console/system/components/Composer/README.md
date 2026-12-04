@@ -14,3 +14,7 @@ Styles: style.css in this directory.
 #273 uses the same Conversation composer and receipt controls in the startup
 rescue panel without the Console dock spacing. The startup facts are sent as
 the Thread's initial message, never prefixed to the person's draft.
+
+### Square image thumbnails (#292)
+
+Use the thumbnail strip inside the existing composer, above the text field, for a local image draft; use a read-only `ImageThumbnail` for Studio-owned images already saved in the conversation. Do not use this variant for generic files, document previews, names, or as a substitute for the Activity attachment list. The square image is the surface: no chip or decorative frame. File names are accessible and in tooltips, not captions; upload outcomes are shown on the thumbnail. The native picker follows [ChatGPT image inputs](https://help.openai.com/en/articles/8400551-chatgpt-image-inputs-faq) and [Claude attachments](https://support.claude.com/en/articles/8241126-uploading-files-to-claude); removal is a shared button. Restore focus to the next removable thumbnail, the previous removable thumbnail, or the picker, in that order. Read-only accepted and unconfirmed images offer no remove action.
