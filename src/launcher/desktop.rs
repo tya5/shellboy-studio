@@ -299,7 +299,7 @@ impl Launch {
             start_log_offset: Arc::default(),
             startup_attempt: None,
         };
-        let (rescue, rescue_control) = rescue::Worker::new(dir, &owner, state_rx.clone());
+        let (rescue, rescue_control) = rescue::Worker::new(dir, &owner, send.clone());
         Ok(Self {
             rescue: Some(rescue),
             listener: Some(listener),
@@ -340,21 +340,25 @@ impl Launch {
     }
 
     pub async fn supervise(&mut self, cancel: CancellationToken) {
+        let registry = IpcOwner::new(self.owner.data.clone());
+        self.supervise_with(cancel, &registry).await;
+    }
+
+    async fn supervise_with(&mut self, cancel: CancellationToken, registry: &impl Owner) {
         let rescue_cancel = cancel.child_token();
-        let guide_owner = IpcOwner::new(self.owner.data.clone());
         let rescue = self
             .rescue
             .take()
-            .map(|worker| tokio::spawn(worker.run(rescue_cancel.clone(), guide_owner)));
-        self.supervise_main(cancel).await;
+            .map(|worker| tokio::spawn(worker.run(rescue_cancel.clone())));
+        self.supervise_main(cancel, registry).await;
         rescue_cancel.cancel();
         if let Some(rescue) = rescue {
             let _ = rescue.await;
         }
     }
 
-    async fn supervise_main(&mut self, cancel: CancellationToken) {
-        use super::{Action, Phase, State};
+    async fn supervise_main(&mut self, cancel: CancellationToken, registry: &impl Owner) {
+        use super::{Action, Phase, Request, State};
         use crate::launcher::supervisor::{Decision, RestartState};
         let mut restart_state = RestartState::new();
         loop {
@@ -364,10 +368,14 @@ impl Launch {
                     _ = cancel.cancelled() => break,
                     request = self.requests.recv() => {
                         let Some(request) = request else { break };
-                        if request.instance_id.is_none() && matches!(request.action, Action::Start | Action::Restart) {
-                            restart_state.manual_start();
-                            self.state.send_replace(State::starting());
-                            self.start().await;
+                        match request {
+                            Request::Lifecycle { action: Action::Start | Action::Restart, instance_id: None } => {
+                                restart_state.manual_start();
+                                self.state.send_replace(State::starting());
+                                self.start().await;
+                            }
+                            Request::DeleteGuides { reply } => { let _ = reply.send(self.delete_guides(registry).await); }
+                            _ => {}
                         }
                     }
                 }
@@ -386,13 +394,16 @@ impl Launch {
                     _ = cancel.cancelled() => break None,
                     request = self.requests.recv() => {
                         let Some(request) = request else { break None; };
-                        // An accepted manual action leaves through a separate branch before exit classification.
-                        if matches!(request.action, Action::Stop | Action::Restart)
-                            && request.instance_id == self.owner.instance_id
-                            && (request.instance_id.is_some() || request.action == Action::Stop)
-                        {
-                            manual = Some(request.action);
-                            break None;
+                        match request {
+                            // An accepted manual action leaves before exit classification.
+                            Request::Lifecycle { action: action @ (Action::Stop | Action::Restart), instance_id }
+                                if instance_id == self.owner.instance_id
+                                    && (instance_id.is_some() || action == Action::Stop) => {
+                                manual = Some(action);
+                                break None;
+                            }
+                            Request::DeleteGuides { reply } => { let _ = reply.send(self.delete_guides(registry).await); }
+                            _ => {}
                         }
                     },
                     result = async { match child { Some(p) => p.wait().await, None => std::future::pending().await } } => {
@@ -579,6 +590,39 @@ impl Launch {
         self.diagnostic.send_replace(Some(
             self.crashes.iter().cloned().collect::<Vec<_>>().join("\n"),
         ));
+    }
+
+    async fn delete_guides(
+        &mut self,
+        registry: &impl Owner,
+    ) -> (Option<super::rescue::Total>, super::rescue::Outcome) {
+        use super::rescue::{ActionFailure, StorageGroup};
+        if self.state.borrow().phase == super::Phase::Starting {
+            return (
+                None,
+                Err(ActionFailure::nothing(
+                    "Core is starting. Try again after startup.",
+                )),
+            );
+        }
+        // Registration is a veto for standing rows; concurrent hand registration is not serialized.
+        let registered = storage::registered_guides(registry)
+            .await
+            .map_err(ActionFailure::nothing);
+        let root = self.owner.studio_config.clone();
+        let data = self.owner.data.clone();
+        match tokio::task::spawn_blocking(move || {
+            let outcome = registered.and_then(|paths| storage::remove_guides(&root, &data, &paths));
+            (
+                Some(storage::measure(&root, &data, StorageGroup::Guides)),
+                outcome,
+            )
+        })
+        .await
+        {
+            Ok(result) => result,
+            Err(error) => (None, Err(ActionFailure::unconfirmed(io(error)))),
+        }
     }
 
     async fn start(&mut self) {
@@ -1994,6 +2038,174 @@ exit 92
         assert_eq!(observed.borrow().stop_outcome, Some(StopOutcome::Clean));
     }
 
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn held_managed_start_refuses_guide_delete_until_ready() {
+        use crate::launcher::rescue::{Admission, FailureKind, StorageAction, StorageGroup};
+        use crate::launcher::{Action, Phase, Request};
+        use shellboy::protocol::{ApiError, Command, Origin, Response};
+        use std::io::Write;
+        use std::os::unix::fs::PermissionsExt;
+        use std::sync::atomic::AtomicUsize;
+
+        struct Registry(AtomicUsize);
+        impl Owner for Registry {
+            async fn call(
+                &self,
+                command: Command,
+                _: Option<String>,
+                _: Option<Origin>,
+            ) -> Result<Response<serde_json::Value>, ApiError> {
+                assert!(matches!(command, Command::DocsSourceList(_)));
+                self.0.fetch_add(1, Ordering::SeqCst);
+                Ok(Response::success(
+                    "fixture",
+                    serde_json::json!({"items": []}),
+                ))
+            }
+        }
+
+        let dir = Temp::new();
+        let root = &dir.0;
+        let data = root.join("data");
+        let copies = crate::docs_source::install(&data, "fixture").unwrap();
+        let guide = copies.join("app-guide.md");
+        let bundled = root.join("fixture-core");
+        fs::write(
+            &bundled,
+            r#"#!/bin/sh
+exec 3<release
+read -r ready <&3 || exit 91
+printf '%s\n' '{"event":"ready","state":"ready","instance_id":"fixture-owner"}'
+read -r stop <&3
+exit 0
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&bundled, fs::Permissions::from_mode(0o700)).unwrap();
+        let gate = root.join("release");
+        assert!(
+            std::process::Command::new("mkfifo")
+                .arg(&gate)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let mut release = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(gate)
+            .unwrap();
+        let owner = ManagedOwner {
+            studio_config: root.clone(),
+            bundled,
+            config: root.join("config.toml"),
+            cwd: root.clone(),
+            log: root.join("owner.log"),
+            data: data.clone(),
+            env: Some(OwnerEnvironment {
+                vars: vec![],
+                warning: None,
+            }),
+            child: None,
+            starting: None,
+            ready: watch::channel(None).1,
+            stopped: watch::channel(None).1,
+            stop_budget: None,
+            instance_id: None,
+            output: None,
+            start_log_offset: Arc::default(),
+            startup_attempt: None,
+        };
+        let (send, requests) = mpsc::channel(1);
+        let (worker, rescue) = rescue::Worker::new(root, &owner, send.clone());
+        let (state, mut observed) = watch::channel(super::super::State {
+            phase: Phase::Stopped,
+            ..super::super::State::starting()
+        });
+        let (diagnostic, receiver) = watch::channel(None);
+        let (setup_warning, warning_rx) = watch::channel(None);
+        let cancel = CancellationToken::new();
+        let mut launch = Launch {
+            rescue: Some(worker),
+            listener: None,
+            data_dir: data,
+            auth: None,
+            control: Control {
+                rescue: Some(rescue.clone()),
+                exit_requested: cancel.clone(),
+                diagnostic: receiver,
+                requests: send.clone(),
+                startup_attempt: None,
+                state: observed.clone(),
+                marker: String::new(),
+                setup_warning: warning_rx,
+                studio_log: None,
+                core_log: None,
+            },
+            setup_warning,
+            marker: root.join("running.json"),
+            owner,
+            requests,
+            state,
+            diagnostic,
+            crashes: Default::default(),
+        };
+        let registry = Registry(AtomicUsize::new(0));
+        timeout(Duration::from_secs(15), async {
+            tokio::join!(launch.supervise_with(cancel.clone(), &registry), async {
+                send.send(Request::Lifecycle {
+                    action: Action::Start,
+                    instance_id: None,
+                })
+                .await
+                .unwrap();
+                observed
+                    .wait_for(|state| state.phase == Phase::Starting)
+                    .await
+                    .unwrap();
+                let delete = || async {
+                    let (reply, receipt) = tokio::sync::oneshot::channel();
+                    rescue
+                        .requests
+                        .send(Admission {
+                            request: crate::launcher::rescue::Request::Storage {
+                                action: StorageAction::Delete {
+                                    group: StorageGroup::Guides,
+                                },
+                            },
+                            reply,
+                        })
+                        .await
+                        .unwrap();
+                    receipt.await.unwrap()
+                };
+                assert_eq!(
+                    delete().await.unwrap_err().kind,
+                    FailureKind::NothingRemoved
+                );
+                assert!(guide.is_file());
+                assert_eq!(registry.0.load(Ordering::SeqCst), 0);
+                writeln!(release, "ready").unwrap();
+                observed
+                    .wait_for(|state| state.phase == Phase::Running)
+                    .await
+                    .unwrap();
+                delete().await.unwrap();
+                assert_eq!(registry.0.load(Ordering::SeqCst), 1);
+                assert!(!guide.exists());
+                writeln!(release, "stop").unwrap();
+                observed
+                    .wait_for(|state| state.phase == Phase::Exited)
+                    .await
+                    .unwrap();
+                cancel.cancel();
+            });
+        })
+        .await
+        .expect("launcher fixture watchdog");
+    }
+
     /// A verified running Studio: holds running.lock, writes its marker, answers /healthz.
     fn fixture_studio(
         path: &Path,
@@ -2252,9 +2464,10 @@ exit 92
         let temp = Temp::new();
         let unavailable = temp.0.join("blocked");
         fs::write(&unavailable, b"not a directory").unwrap();
+        let diagnostic_marker = "storage-fixture-4f49";
         let failure = super::super::startup_report::Failure::new(
             super::super::startup_report::Cause::Storage,
-            "Storage unavailable",
+            diagnostic_marker,
         );
         let expected_root = &temp.0;
         assert!(
@@ -2270,7 +2483,7 @@ exit 92
                     assert!(
                         fs::read_to_string(path)
                             .unwrap()
-                            .contains("Storage unavailable")
+                            .contains(diagnostic_marker)
                     );
                     Ok(())
                 },

@@ -14,7 +14,7 @@ export function StudioStorage({ model }: { model: AppModel }) {
   const [feedback, setFeedback] = useState("");
   const [selection, select] = useState<{ group: Group; total: Total }>();
   const [pending, setPending] = useState(false);
-  const [failure, setFailure] = useState("");
+  const [failure, setFailure] = useState<{ title: "studioStorage.failed" | "studioStorage.partial" | "studioStorage.unconfirmed"; reason: string }>();
   const epoch = useRef(0);
   const opener = useRef<HTMLButtonElement>();
   const heading = useRef<HTMLDivElement>(null);
@@ -41,7 +41,12 @@ export function StudioStorage({ model }: { model: AppModel }) {
     if (epoch.current !== current) return;
     setPending(false);
     if (!reply.ok) {
-      setFailure(reply.error.message);
+      const error = reply.error;
+      const code = error.kind === "bridge" ? error.code : error.kind;
+      const title = code === "inventory_partially_removed" ? "studioStorage.partial"
+        : code === "inventory_failed" || code === "busy" || code === "not_applied" || code === "not_connected"
+          ? "studioStorage.failed" : "studioStorage.unconfirmed";
+      setFailure({ title, reason: error.message });
       return;
     }
     select(undefined);
@@ -56,16 +61,16 @@ export function StudioStorage({ model }: { model: AppModel }) {
         control={<Button variant="ghost" disabled={!total || !!total.reason || !total.count} aria-label={t("studioStorage.deleteGroup", { group: label })} onClick={event => {
           if (!total) return;
           opener.current = event.currentTarget;
-          setFailure("");
+          setFailure(undefined);
           select({ group, total });
         }}>{t("studioStorage.delete")}</Button>} />;
     })}
   </Section></div>
   {selection && <WorkSheet open committedReturn role="alertdialog" dismissOnOutside={false}
-    title={failure ? t("studioStorage.failed") : t("studioStorage.confirm", { group: t(`studioStorage.${selection.group}`) })}
+    title={failure ? t(failure.title) : t("studioStorage.confirm", { group: t(`studioStorage.${selection.group}`) })}
     close={{ label: t(failure ? "common.close" : "core.cancel"), placement: "compact-footer", focus: { transition: failure ? "failure" : "confirm" } }}
     onClose={() => { if (!pending) select(undefined); }} getReturnFocusTarget={() => opener.current?.disabled ? heading.current : opener.current ?? null}
     footerActions={<Button variant={failure ? "warn" : "stop-confirm"} disabled={pending} onClick={() => void remove()}>{t(failure ? "studioStorage.retry" : "studioStorage.delete")}</Button>}>
-    {failure ? <Notice tone="bad">{failure}</Notice> : <p>{t("studioStorage.confirmBody", { amount: amount(selection.total) })}</p>}
+    {failure ? <Notice tone="bad">{failure.reason}</Notice> : <p>{t("studioStorage.confirmBody", { amount: amount(selection.total) })}</p>}
   </WorkSheet>}</>;
 }

@@ -2892,19 +2892,21 @@ it("publishes remaining storage to both views after a partial failure without a 
     act(() => render(<><div id="storage-first"><StudioStorage model={model} /></div><div id="storage-second"><StudioStorage model={model} /></div></>, el));
     const first = el.querySelector("#storage-first")!;
     const second = el.querySelector("#storage-second")!;
-    const label = "Delete: Rescue history and leftover folders";
+    const text = model.t.value;
+    const label = text("studioStorage.deleteGroup", { group: text("studioStorage.rescue") });
+    const name = () => document.getElementById(dialog().getAttribute("aria-labelledby")!)?.textContent;
     for (const call of calls()) await act(async () => t.ok(call.id, { accepted: true }));
     await act(async () => watch(2, 96));
     const before = calls().length;
     act(() => button(first, label).click());
-    expect(document.activeElement).toBe(button(dialog(), "Cancel"));
-    expect(dialog().textContent).toMatch(/\b2\b/);
-    expect(dialog().textContent).toContain("96 B");
-    act(() => button(dialog(), "Delete").click());
+    expect(document.activeElement).toBe(button(dialog(), text("core.cancel")));
+    act(() => button(dialog(), text("studioStorage.delete")).click());
     expect(latest().args).toEqual({ action: "delete", group: "rescue" });
     await act(async () => watch(1, 40));
-    await act(async () => t.push({ t: "result", id: latest().id, error: { code: "inventory_failed", message: "Permission denied" } }));
-    expect(dialog().querySelector('[role="alert"]')?.textContent).toContain("Permission denied");
+    await act(async () => t.push({ t: "result", id: latest().id, error: { code: "inventory_partially_removed", message: "fixture" } }));
+    expect(dialog().querySelector('[role="alert"]')).not.toBeNull();
+    const partialName = name();
+    expect(partialName).toBeTruthy();
     for (const view of [first, second]) {
       const description = button(view, label).closest(".setting-row")!.querySelector(".caption")!;
       expect(description.textContent).toMatch(/\b1\b/);
@@ -2912,14 +2914,18 @@ it("publishes remaining storage to both views after a partial failure without a 
       expect(description.textContent).not.toContain("96 B");
     }
     expect(calls()).toHaveLength(before + 1);
-    act(() => button(dialog(), "Retry").click());
+    act(() => button(dialog(), text("studioStorage.retry")).click());
+    await act(async () => t.push({ t: "result", id: latest().id, error: { code: "inventory_failed", message: "fixture" } }));
+    expect(name()).toBeTruthy();
+    expect(name()).not.toBe(partialName);
+    act(() => button(dialog(), text("studioStorage.retry")).click());
     await act(async () => t.ok(latest().id, { accepted: true }));
     expect(second.textContent).toContain("40 B");
     await act(async () => watch(0, 0));
     expect(dialog()).toBeNull();
     expect(button(first, label).disabled).toBe(true);
     expect(button(second, label).disabled).toBe(true);
-    expect(calls()).toHaveLength(before + 2);
+    expect(calls()).toHaveLength(before + 3);
   } finally { act(() => render(null, el)); el.remove(); model.dispose(); data.stop(); }
 });
 

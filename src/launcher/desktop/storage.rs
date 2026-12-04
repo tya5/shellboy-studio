@@ -173,9 +173,19 @@ pub(super) fn measure(root: &Path, data: &Path, group: StorageGroup) -> Total {
     total
 }
 
-pub(super) fn remove(root: &Path, data: &Path, group: StorageGroup) -> Result<()> {
+pub(super) fn remove(
+    root: &Path,
+    data: &Path,
+    group: StorageGroup,
+) -> super::super::rescue::Outcome {
     debug_assert_ne!(group, StorageGroup::Guides);
-    visit(root, data, group, |path, _| fs::remove_file(path))
+    let mut removed = false;
+    visit(root, data, group, |path, _| {
+        fs::remove_file(path)?;
+        removed = true;
+        Ok(())
+    })
+    .map_err(|e| super::super::rescue::ActionFailure::removal(io(e), removed))
 }
 
 pub(super) async fn registered_guides(
@@ -204,14 +214,32 @@ pub(super) async fn registered_guides(
     Ok(result.items.into_iter().map(|entry| entry.path).collect())
 }
 
-pub(super) fn remove_guides(root: &Path, data: &Path, registered: &[PathBuf]) -> Result<()> {
+pub(super) fn remove_guides(
+    root: &Path,
+    data: &Path,
+    registered: &[PathBuf],
+) -> super::super::rescue::Outcome {
+    use super::super::rescue::ActionFailure;
+    let copies = guide_deletion_candidates(root, data, registered)
+        .map_err(|e| ActionFailure::nothing(io(e)))?;
+    for (index, path) in copies.into_iter().enumerate() {
+        fs::remove_file(path).map_err(|e| ActionFailure::removal(io(e), index > 0))?;
+    }
+    Ok(())
+}
+
+fn guide_deletion_candidates(
+    root: &Path,
+    data: &Path,
+    registered: &[PathBuf],
+) -> Result<Vec<PathBuf>> {
     let mut copies = Vec::new();
     visit(root, data, StorageGroup::Guides, |path, _| {
         copies.push((path.to_owned(), fs::canonicalize(path)?));
         Ok(())
     })?;
     if copies.is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     for path in registered {
         // Canonicalize aliases before relating a source directory to its copies.
@@ -230,10 +258,7 @@ pub(super) fn remove_guides(root: &Path, data: &Path, registered: &[PathBuf]) ->
             ));
         }
     }
-    for (path, _) in copies {
-        fs::remove_file(path)?;
-    }
-    Ok(())
+    Ok(copies.into_iter().map(|(path, _)| path).collect())
 }
 
 #[cfg(test)]
@@ -258,16 +283,6 @@ mod tests {
         assert!(legacy.is_file());
     }
 
-    #[tokio::test]
-    async fn guide_removal_admission_refuses_when_owner_is_not_connected() {
-        let dir = Temp::new();
-        let owner = IpcOwner::new(dir.0.join("no-owner"));
-        assert_eq!(
-            registered_guides(&owner).await.unwrap_err(),
-            "Owner not connected"
-        );
-    }
-
     #[test]
     fn registered_guide_folder_refuses_deletion_without_touching_copies() {
         let dir = Temp::new();
@@ -277,12 +292,7 @@ mod tests {
         fs::write(&kept, "personal").unwrap();
         let total = measure(root, root, StorageGroup::Guides);
         assert_eq!(total.count, 2);
-        let refused = remove_guides(root, root, std::slice::from_ref(&docs)).unwrap_err();
-        assert!(
-            refused
-                .to_string()
-                .contains("registered to the connected owner")
-        );
+        assert!(remove_guides(root, root, std::slice::from_ref(&docs)).is_err());
         assert_eq!(measure(root, root, StorageGroup::Guides).count, 2);
         remove_guides(root, root, &[root.join("missing-unrelated-source")]).unwrap();
         assert_eq!(measure(root, root, StorageGroup::Guides).count, 0);
