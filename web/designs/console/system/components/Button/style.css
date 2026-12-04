@@ -6,7 +6,7 @@
 .btn-icon-compact{width:var(--size-row-action);min-height:var(--size-row-action)}
 .btn-ghost{border-color:transparent;background:transparent}
 .btn-ghost:hover,.btn-ghost:focus-visible,.btn-ghost[aria-haspopup][aria-expanded=true]{background:var(--hover)}
-.btn-ghost:disabled{background:transparent}
+.btn-ghost:is(:disabled,[aria-disabled="true"]){background:transparent}
 .btn-ghost.btn-icon .i{color:var(--muted)}
 @container app (max-width:899px){
   .btn-icon{width:var(--size-touch);min-height:var(--size-touch)}
@@ -19,7 +19,7 @@
 .btn-stop-confirm{background:var(--bad);color:var(--on-bad);border-color:var(--bad)}
 
 .btn.btn-list-action{justify-content:flex-start;min-block-size:var(--size-touch);min-inline-size:var(--size-touch);padding:var(--space-12) var(--space-8);border:0;background:transparent;color:var(--accent);font-weight:400;text-align:start}
-.btn-list-action:hover:not(:disabled),.btn-list-action:focus-visible{text-decoration:underline}
+.btn-list-action:hover:not(:disabled,[aria-disabled="true"]),.btn-list-action:focus-visible{text-decoration:underline}
 .btn-list-action-mark{flex:none;color:var(--muted)}
 
 .btn-with-reason {
