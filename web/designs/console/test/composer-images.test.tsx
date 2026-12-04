@@ -353,10 +353,11 @@ it("renders the saved History attachment at its item without reading Activity", 
   const host = document.body.appendChild(document.createElement("div"));
   try {
     await act(async () => { render(<Conversation model={model} panelCollapsed />, host); await settle(t, db); });
-    const image = host.querySelector<HTMLImageElement>(`img[alt="${model.t.value("composer.images.saved")}"]`);
+    const url = `/composer-image-preview/i1/lead/${id}`;
+    const image = await waitForCondition("exact saved History thumbnail", () =>
+      host.querySelector<HTMLImageElement>(`img[src="${url}"][alt="${model.t.value("composer.images.saved")}"]`));
     expect(host.textContent).toContain("Saved with image");
-    expect(image?.getAttribute("src")).toBe(`/composer-image-preview/i1/lead/${id}`);
-    act(() => { image!.dispatchEvent(new Event("error")); });
+    act(() => { image.dispatchEvent(new Event("error")); });
     expect(host.textContent).toContain(model.t.value("composer.images.unavailable"));
     expect(host.contains(image)).toBe(false);
     expect(t.calls("attachment.list").find(call => (call.args as { thread_id?: string }).thread_id === "lead")).toBeUndefined();
