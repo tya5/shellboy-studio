@@ -61,6 +61,15 @@ async function shot(lang, width, tag) {
   writeFileSync(join(out, `${lang}-${width}-${tag}.png`), Buffer.from(data, 'base64'));
   console.log(lang, width, tag);
 }
+async function fill(selector, value) {
+  await run((selector, value) => {
+    const input = document.querySelector(selector);
+    input.focus();
+    input.value = value;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }, selector, value);
+}
+const visibleButton = (label) => [...document.querySelectorAll('button')].some(button => button.getClientRects().length && button.textContent.trim() === label);
 const keyCodes = { ArrowDown: 40, Enter: 13, Tab: 9 };
 async function key(key) {
   for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: keyCodes[key], ...(key === 'Enter' && type === 'keyDown' ? { text: '\r' } : {}) });
@@ -104,6 +113,19 @@ try {
       await wait(first => document.activeElement?.textContent.trim() === first, first);
       assert.equal(await run(() => document.activeElement.closest('dialog[open]').innerText.includes('AGENTS.md')), screen === 'instruction');
       await shot(lang, width, `${screen}-picker`);
+      if (screen !== 'thread') {
+        const input = 'dialog[data-picker-sheet][open] input';
+        const prefix = screen === 'guide' ? '/home/demo/gui' : '/home/demo/AG';
+        const completed = screen === 'guide' ? '/home/demo/guides' : path;
+        await fill(input, prefix);
+        await wait((input, prefix, completed) => document.querySelector(input)?.value === prefix && [...document.querySelectorAll('[data-picker-completions] button')].some(button => button.textContent.trim() === completed), input, prefix, completed);
+        if (width === 390) await click('dialog[open] summary', ja ? '場所' : 'Places');
+        await shot(lang, width, `${screen}-completion`);
+        await fill(input, '/home/demo');
+        await key('Enter');
+        if (width === 390) await click('dialog[open] summary', ja ? '場所' : 'Places');
+        await run(first => [...document.querySelectorAll('dialog[open] [data-picker-result]')].find(b => b.textContent.trim() === first).focus(), first);
+      }
       if (screen === 'instruction') {
         await key('ArrowDown'); await key('ArrowDown');
         assert.equal(await run(() => document.activeElement.textContent.trim()), 'AGENTS.md');
@@ -192,11 +214,14 @@ try {
         const opener = screen === 'parent' ? '[data-conversation-header] button[aria-haspopup=menu]' : 'button[data-mock-model-trigger]';
         await wait((panel, excluded) => [...document.querySelectorAll(`${panel} button`)].some(b => b.textContent.trim() === excluded), panel, excluded);
         await shot(lang, width, `${screen}-after`);
-        await run((panel, candidate) => {
-          const input = document.querySelector(`${panel} input`);
-          input.value = candidate;
-          input.dispatchEvent(new Event('input', { bubbles: true }));
-        }, panel, candidate);
+        if (screen === 'parent') {
+          assert.equal(await run(visibleButton, 'Late fixture result'), false);
+          await fill(`${panel} input`, 'Late fixture result');
+          await wait(visibleButton, 'Late fixture result');
+        } else {
+          await run(opener => document.querySelector(opener).addEventListener('mock-model-chosen', () => { document.body.dataset.modelChoice = 'chosen'; }), opener);
+        }
+        await fill(`${panel} input`, candidate);
         await wait((panel, candidate, excluded) => {
           const labels = [...document.querySelectorAll(`${panel} button`)].map(b => b.textContent.trim());
           return labels.includes(candidate) && !labels.includes(excluded);
@@ -206,7 +231,26 @@ try {
         await shot(lang, width, `${screen}-selected`);
         await click(`${panel} footer button`, ja ? 'キャンセル' : 'Cancel');
         await wait((panel, opener) => !document.querySelector(panel) && document.activeElement.matches(opener), panel, opener);
-        assert(await run((screen, candidate) => screen === 'parent' ? !document.querySelector('.thread-move-list') : !document.querySelector('button[data-mock-model-trigger]').textContent.includes(candidate), screen, candidate));
+        if (screen === 'parent') {
+          const confirm = ja ? '移動' : 'Move';
+          assert.equal(await run(visibleButton, confirm), false);
+          await click(opener);
+          await click('[role=menuitem]', ja ? '親を設定' : 'Set parent');
+          await wait(selector => !!document.querySelector(selector), `${panel} input`);
+          await fill(`${panel} input`, candidate);
+          await click(`${panel} button`, candidate);
+          await click(`${panel} footer button`, ja ? '選ぶ' : 'Choose');
+          await wait(visibleButton, confirm);
+          await wait(candidate => [...document.querySelectorAll('h2,h3')].some(heading => heading.textContent.includes(candidate)), candidate);
+          await shot(lang, width, 'parent-preview');
+        } else {
+          assert.equal(await run(() => document.body.dataset.modelChoice), undefined);
+          await click(opener);
+          await wait(selector => !!document.querySelector(selector), `${panel} input`);
+          await click(`${panel} button`, candidate);
+          await click(`${panel} footer button`, ja ? '選ぶ' : 'Choose');
+          await wait(() => document.body.dataset.modelChoice === 'chosen');
+        }
       } else {
         await wait(screen => !!document.querySelector(screen === 'parent' ? '.thread-move-list' : '.model-picker'), screen);
         await shot(lang, width, `${screen}-before`);

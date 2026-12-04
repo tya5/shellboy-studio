@@ -1,10 +1,11 @@
-import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Button } from '../../designs/console/system/components/Button';
 import { DataTable } from '../../designs/console/system/components/DataTable';
 import { Disclosure } from '../../designs/console/system/components/Disclosure';
 import { Field } from '../../designs/console/system/components/Field';
 import { Icon } from '../../designs/console/system/components/Icon';
 import { ListRow } from '../../designs/console/system/components/ListRow';
+import { isImeKeydown } from '../../ui-core/src/commands';
 import { Picker } from './Picker';
 
 const home = '/home/demo';
@@ -46,13 +47,12 @@ export function PathPicker({ kind, lang, initial, onChoose, onClose, returnFocus
   const listing = useRef<HTMLDivElement>(null);
   const current = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
-    (listing.current?.querySelector('button') ?? current.current)?.focus();
+    (listing.current?.querySelector('button[data-picker-result]') ?? current.current)?.focus();
   }, [folder]);
   const openFolder = (path: string) => { setFile(undefined); setFolder(path); };
   const ja = lang === 'ja';
   const ui = ja ? { places: '場所', home: 'ホーム', thread: 'スレッドの作業フォルダ', guides: '登録済みガイド・スキル', address: 'パスを入力', invalid: '対象のパスが見つかりません', sort: '並べ替え', hidden: '隠し項目を表示', type: 'ファイルの種類', all: 'すべて', md: 'Markdown', png: 'PNG', name: '名前', modified: '更新日', size: 'サイズ' }
     : { places: 'Places', home: 'Home', thread: 'Thread working folder', guides: 'Registered guides and skills', address: 'Type a path', invalid: 'No matching path', sort: 'Sort by', hidden: 'Show hidden items', type: 'File type', all: 'All files', md: 'Markdown', png: 'PNG', name: 'Name', modified: 'Modified', size: 'Size' };
-  const addressList = useId();
   const [typed, type] = useState<string>();
   const [invalid, setInvalid] = useState(false);
   const [hidden, setHidden] = useState(false);
@@ -82,9 +82,9 @@ export function PathPicker({ kind, lang, initial, onChoose, onClose, returnFocus
         <Button variant="ghost" aria-current={path === folder ? 'location' : undefined} buttonRef={path === folder ? current : undefined} onClick={() => { if (path !== folder) go(path); }}>{part}</Button>
       </span>)}</nav>}
     input={<>
-      <Field label={ui.address} value={typed ?? folder} list={addressList} error={invalid ? ui.invalid : undefined}
+      <Field label={ui.address} value={typed ?? folder} error={invalid ? ui.invalid : undefined}
         onInput={event => { type(event.currentTarget.value); setInvalid(false); }} onKeyDown={event => {
-          if (event.key !== 'Enter') return;
+          if (event.key !== 'Enter' || isImeKeydown(event)) return;
           event.preventDefault();
           const path = (typed ?? folder).replace(/\/$/, '') || '/';
           const match = candidates.includes(path) ? path : suggestions.length === 1 ? suggestions[0] : undefined;
@@ -92,7 +92,9 @@ export function PathPicker({ kind, lang, initial, onChoose, onClose, returnFocus
           if (Object.hasOwn(tree, match)) go(match);
           else { go(parent(match)); setFile(match); }
         }} />
-      <datalist id={addressList}>{suggestions.map(path => <option value={path} key={path} />)}</datalist></>}
+      {typed && suggestions.some(path => path !== typed) ? <div data-picker-completions>
+        {suggestions.filter(path => path !== typed).map(path => <Button key={path} variant="ghost" onClick={() => type(path)}>{path}</Button>)}
+      </div> : null}</>}
     places={
         <Disclosure touchTarget open={matchMedia('(min-width: 601px)').matches}><summary>{ui.places}</summary>
           {places.map(([name, path]) => <ListRow key={path} id={`place:${path}`} title={name} icon="thread.directory" onSelect={() => go(path)} />)}
@@ -104,29 +106,25 @@ export function PathPicker({ kind, lang, initial, onChoose, onClose, returnFocus
             <Button variant="ghost" aria-pressed={hidden} onClick={() => { setHidden(!hidden); setFile(undefined); }}>{ui.hidden}</Button>
           </div>
           <div ref={listing} aria-label={copy.items} role="group" onKeyDown={event => {
-            const buttons = [...event.currentTarget.querySelectorAll('button')];
+            const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button[data-picker-result]')];
             const from = buttons.indexOf(document.activeElement as HTMLButtonElement);
-            if (from === -1) return;
-            if (event.key === 'Enter' && !event.isComposing) {
-              const row = shown[from];
-              if (!row) return;
-              event.preventDefault();
-              activate(row.name);
-              return;
-            }
+            if (from === -1 || isImeKeydown(event)) return;
             const to = event.key === 'ArrowDown' ? from + 1 : event.key === 'ArrowUp' ? from - 1 : event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : undefined;
             if (to !== undefined) { event.preventDefault(); buttons[Math.max(0, Math.min(buttons.length - 1, to))]?.focus(); return; }
-            if (event.key.length !== 1 || event.key === ' ' || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
+            if (event.key.length !== 1 || event.key === ' ' || event.ctrlKey || event.altKey || event.metaKey) return;
+            // Match Console Menu's 500 ms window and repeated-initial cycling.
             const now = performance.now();
-            const prefix = (now - typeAhead.current.at < 650 ? typeAhead.current.value : '') + event.key.toLocaleLowerCase();
+            const character = event.key.toLocaleLowerCase();
+            const previous = now - typeAhead.current.at < 500 ? typeAhead.current.value : '';
+            const prefix = [...previous].every(value => value === character) ? character : previous + character;
             typeAhead.current = { value: prefix, at: now };
-            buttons.find(button => button.textContent?.trim().toLocaleLowerCase().startsWith(prefix))?.focus();
+            [...buttons.slice(from + 1), ...buttons.slice(0, from + 1)].find(button => button.textContent?.trim().toLocaleLowerCase().startsWith(prefix))?.focus();
           }}>
             {shown.length ? <DataTable caption={copy.items} flat compact centerRows columns={[{ label: ui.name }, { label: ui.modified }, { label: ui.size, numeric: true }]} rows={shown.map(({ name, day, size }) => {
               const path = join(folder, name);
               const directory = name.endsWith('/');
               return { key: path, cells: [<ListRow id={path} title={directory ? name.slice(0, -1) : name} icon={directory ? 'thread.directory' : 'artifact.text'} selected={!directory && path === file}
-                onSelect={() => directory ? go(path) : setFile(path)} onDoubleClick={() => activate(name)} />,
+                onSelect={() => directory ? go(path) : setFile(path)} onActivate={() => activate(name)} />,
                 new Intl.DateTimeFormat(lang, { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(Date.UTC(2026, 10, day)),
                 size ? `${(size / 1024).toFixed(1)} KB` : '—'] };
             })} /> : <p>{copy.empty}</p>}
