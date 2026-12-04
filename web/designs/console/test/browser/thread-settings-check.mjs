@@ -46,11 +46,32 @@ try{
   assert.equal(facts.tabs,6); assert.equal(facts.theme,theme); assert.equal(facts.title,'thread.connection'); assert.equal(facts.overflow,false); assert(facts.read.includes('8192') && facts.read.includes('このスレッドで設定'));
   const shot=await call('Page.captureScreenshot',{format:'png'});
   await writeFile(`${process.env.SHOTS}/settings-${width}-${theme}.png`,Buffer.from(shot.data,'base64'));
-  await evaluate("document.querySelector('#panel-page-settings [data-setting-id=\"thread.connection\"] button').click(); true");
-  await until(()=>evaluate("document.activeElement?.getAttribute('aria-label')==='接続先'"));
-  await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
-  await call('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
-  await until(()=>evaluate("document.activeElement?.textContent==='変更'"));
+  for (const field of ['title','connection','model','effort']) {
+   // Reopen the inspector through the existing picker link on both layouts.
+   if (field !== 'title') {
+    await evaluate("document.querySelector('.dock .model-picker-anchor button').click(); true");
+    await until(()=>evaluate("!![...document.querySelectorAll('.model-picker button')].find(b=>b.textContent.includes('このスレッドの設定'))"));
+    await evaluate("[...document.querySelectorAll('.model-picker button')].find(b=>b.textContent.includes('このスレッドの設定')).click(); true");
+   }
+   const row = `document.querySelector('#panel-page-settings:not([hidden]) [data-setting-id="thread.${field}"]')`;
+   await until(()=>evaluate(`!!${row}?.getBoundingClientRect().width`));
+   assert(await evaluate(`!${row}.querySelector('input,select')`));
+   await evaluate(`${row}.querySelector('button').click(); true`);
+   if (field === 'title') {
+    await until(()=>evaluate("document.activeElement?.getAttribute('aria-label')==='Thread の名前を変更'"));
+   } else {
+    await until(()=>evaluate("document.activeElement?.closest('[role=dialog]')?.getAttribute('aria-label')==='このスレッドの設定'"));
+   }
+   if (width === 390) assert(await evaluate("!document.querySelector('dialog[open] [data-setting-id]')"));
+   await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+   await call('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+   await until(()=>evaluate("!document.querySelector('dialog[open] input[aria-label=\"Thread の名前を変更\"], .model-picker')"));
+  }
+  if (width === 390) {
+   await evaluate("document.querySelector('.dock .model-picker-anchor button').click(); true");
+   await until(()=>evaluate("!![...document.querySelectorAll('.model-picker button')].find(b=>b.textContent.includes('このスレッドの設定'))"));
+   await evaluate("[...document.querySelectorAll('.model-picker button')].find(b=>b.textContent.includes('このスレッドの設定')).click(); true");
+  }
   await evaluate("document.querySelector('#panel-tab-info').click(); true");
   await until(()=>evaluate("document.querySelector('#panel-page-info:not([hidden])')?.textContent.includes('トークン')"));
   await until(()=>evaluate("document.querySelector('#panel-page-info table')?.rows.length>1"));

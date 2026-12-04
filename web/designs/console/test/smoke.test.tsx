@@ -736,11 +736,11 @@ describe("Conversation", () => {
     const el = draw(model);
     act(() => model.setPanelTab("settings"));
     const row = el.querySelector<HTMLElement>('[data-setting-id="thread.title"]')!;
-    const action = (name: string) => [...row.querySelectorAll("button")].find(button => button.textContent === name)!;
-    act(() => action("Change").click());
-    expect(row.querySelector("input")?.value).toBe(model.details.value?.title);
-    await act(async () => { action("Save").click(); });
-    expect(row.querySelector("input")).toBeNull();
+    act(() => row.querySelector("button")!.click());
+    const editor = el.querySelector('dialog[open]')!;
+    expect(editor.querySelector("input")?.value).toBe(model.details.value?.title);
+    await act(async () => { editor.querySelector<HTMLButtonElement>('button[type="submit"]')!.click(); });
+    expect(el.querySelector('dialog[open] input')).toBeNull();
     expect(t.calls("thread.set")).toHaveLength(0);
   });
 
