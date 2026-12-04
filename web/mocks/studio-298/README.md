@@ -1,0 +1,62 @@
+# Studio #298: owner path picker (Step 1 mock)
+
+The before captures mount the current Console with synthetic owner facts: Guide
+registration and its existing guide pointer, Thread Settings and its existing
+AGENTS.md location, and the New button in the Thread list. Main does not have the
+three proposed path entry fields or a New Thread form. After captures mark each
+placement **Proposed**; evaluate the placements separately from the picker itself.
+
+- Guide registration: proposed **Add guide folder** opens a folder picker. The
+  Markdown pointer in the existing copy guidance links to the read-only preview.
+- Thread Settings: the displayed AGENTS.md location opens the same read-only
+  preview. The proposed **Add instruction file** entry uses file mode.
+- New Thread: the existing New action opens a proposed working-folder choice.
+  Before, it creates directly using the inherited working folder. The mock does
+  not submit or create a Thread.
+- A single mock `PathField` uses shared Console Field, Button, KeyValue, ListRow
+  and WorkSheet. It starts at the current folder (or the current file's parent)
+  when known, otherwise the fixture home. Navigate down with a folder row and up
+  with Parent folder. Folder mode omits files; file mode selects a file then
+  confirms explicitly. The chosen absolute path fills the original editable
+  field; cancelling leaves it alone. Tab reaches controls, arrows move among
+  entries, Enter activates an entry, and closing returns focus to Browse.
+- If the owner is on another machine, the field remains editable with the reason
+  and no Browse action. Both Markdown links reuse the existing artifact preview
+  and renderer in a shared sheet. Preview IDs and content are synthetic; this
+  does not imply that production Settings paths are registered artifacts.
+
+## References
+
+- [VS Code simple file dialog](https://github.com/microsoft/vscode/blob/main/src/vs/workbench/services/dialogs/browser/simpleFileDialog.ts): use an editor-controlled path chooser rather than the browser file input; support file/folder modes and keyboard navigation in a remote context.
+- [Jellyfin server folder browser](https://github.com/jellyfin/jellyfin-web/blob/master/src/components/directorybrowser/directorybrowser.js): browse a server-side directory, navigate to the parent, and return the chosen path to the setting.
+
+Use the picker only for paths on the owner machine when the Studio bridge is
+on that same machine. Do not use it as an upload, file manager, content browser,
+or editor. Do not add a second picker, recents, or native browser file access.
+No production source, save semantics, Core contract, or viewer changes. The
+mock-only Vite transforms mount the proposals on the real screens, and the
+read-only Markdown viewer receives only fixture bytes. No filesystem is read.
+
+## Reproduce
+
+From `web/`, `npm ci`, then:
+
+```sh
+npm exec -- vite --config mocks/studio-298/vite.config.mjs --host 127.0.0.1 --port 4398 --strictPort
+```
+
+Open `http://127.0.0.1:4398/?screen=guide&lang=en`; use `screen=instruction` or
+`screen=thread` for the other surfaces. Append `&after` to see the mock,
+`&remote` for browsing unavailable, or use `lang=ja`.
+
+```sh
+'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' \
+  --headless=new --use-mock-keychain --password-store=basic \
+  --user-data-dir="$(mktemp -d)" --remote-debugging-address=127.0.0.1 \
+  --remote-debugging-port=9397 --no-first-run --disable-background-networking about:blank
+node mocks/studio-298/capture.mjs /tmp/studio298-evidence
+```
+
+Captures cover EN/JA at 1440 and 390, with keyboard down/up/selection, absolute
+editable values, remote fallback, and read-only rendered Markdown. This is
+synthetic browser evidence, not an installed or physical-device witness.

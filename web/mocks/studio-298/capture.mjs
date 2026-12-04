@@ -1,0 +1,133 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import assert from 'node:assert/strict';
+
+const out = process.argv[2];
+if (!out) throw new Error('Usage: node capture.mjs OUTPUT_DIRECTORY');
+mkdirSync(out, { recursive: true });
+const base = process.env.MOCK_URL ?? 'http://127.0.0.1:4398/';
+const targets = await (await fetch(`http://127.0.0.1:${process.env.CDP_PORT ?? '9397'}/json/list`)).json();
+const socket = new WebSocket(targets.find(target => target.type === 'page').webSocketDebuggerUrl);
+await new Promise(resolve => socket.addEventListener('open', resolve, { once: true }));
+let id = 0;
+const pending = new Map();
+socket.onmessage = ({ data }) => {
+  const response = JSON.parse(data);
+  pending.get(response.id)?.(response);
+  pending.delete(response.id);
+};
+async function cdp(method, params = {}) {
+  const request = ++id;
+  const response = await new Promise(resolve => {
+    pending.set(request, resolve);
+    socket.send(JSON.stringify({ id: request, method, params }));
+  });
+  if (response.error) throw Error(JSON.stringify(response.error));
+  return response.result;
+}
+async function run(fn, ...args) {
+  const { result, exceptionDetails } = await cdp('Runtime.evaluate', {
+    expression: `(${fn})(...${JSON.stringify(args)})`, returnByValue: true, awaitPromise: true,
+  });
+  if (exceptionDetails) throw Error(result.description ?? JSON.stringify(exceptionDetails));
+  return result.value;
+}
+async function wait(fn, ...args) {
+  for (let i = 0; i < 70; ++i) {
+    if (await run(fn, ...args).catch(() => false)) return;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  throw Error(`Missing state: ${fn} ${args}\n${await run(() => document.body.innerText.slice(0, 800))}`);
+}
+async function click(selector, text) {
+  await wait((selector, text) => [...document.querySelectorAll(selector)].some(el => el.getClientRects().length && (text === null || el.textContent.trim() === text)), selector, text ?? null);
+  await run((selector, text) => {
+    const el = [...document.querySelectorAll(selector)].find(el => el.getClientRects().length && (text === null || el.textContent.trim() === text));
+    el.scrollIntoView({ block: 'nearest' });
+    el.click();
+  }, selector, text ?? null);
+}
+async function go(screen, lang, width, after, remote = false) {
+  const url = `${base}?screen=${screen}&lang=${lang}&width=${width}${after ? '&after' : ''}${remote ? '&remote' : ''}`;
+  await cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 500 });
+  await cdp('Page.navigate', { url });
+  await wait(url => location.href === url && !!document.querySelector('.view'), url);
+  await run(async () => { await document.fonts.ready; });
+  assert.equal(await run(() => innerWidth), width);
+}
+async function shot(lang, width, tag) {
+  await run(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const { data } = await cdp('Page.captureScreenshot', { format: 'png', fromSurface: true });
+  writeFileSync(join(out, `${lang}-${width}-${tag}.png`), Buffer.from(data, 'base64'));
+  console.log(lang, width, tag);
+}
+const keyCodes = { ArrowDown: 40, Enter: 13, Tab: 9 };
+async function key(key) {
+  for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: keyCodes[key], ...(key === 'Enter' && type === 'keyDown' ? { text: '\r' } : {}) });
+}
+const path = '/home/demo/AGENTS.md';
+const pointer = 'agent-guide.md';
+try {
+  for (const lang of ['en', 'ja']) for (const width of [1440, 390]) {
+    const ja = lang === 'ja';
+    const browse = ja ? 'オーナー側のパスを参照' : 'Browse owner paths';
+    const useFolder = ja ? 'このフォルダーを使う' : 'Use this folder';
+    const useFile = ja ? 'このファイルを使う' : 'Use this file';
+    const parent = ja ? '親フォルダー' : 'Parent folder';
+    const newLabel = ja ? '新規' : 'New';
+    const threadList = ja ? 'スレッド一覧を開く' : 'Open thread list';
+    for (const screen of ['guide', 'instruction', 'thread']) {
+      async function prepare(after, remote = false) {
+        await go(screen, lang, width, after, remote);
+        if (screen === 'instruction' && width === 390) await click('.phone-panel-footer .shell-toggle-panel');
+        if (screen === 'thread' && width === 390) await click('button[aria-label=' + JSON.stringify(threadList) + ']');
+        const ready = screen === 'guide' ? pointer : screen === 'instruction' ? path : newLabel;
+        await wait((screen, ready) => screen === 'thread' ? [...document.querySelectorAll('#thread-sidebar button')].some(b => b.getAttribute('aria-label') === ready && b.getClientRects().length) : document.body.innerText.includes(ready), screen, ready);
+        if (screen !== 'thread') await run(ready => [...document.querySelectorAll('code,span')].find(el => el.textContent.includes(ready) && el.getClientRects().length)?.scrollIntoView({block:'center'}), ready);
+        if (screen === 'thread' && after) await click(`#thread-sidebar button[aria-label=${JSON.stringify(newLabel)}]`);
+      }
+      await prepare(false);
+      await shot(lang, width, `${screen}-before`);
+      await prepare(true);
+      if (screen !== 'thread') {
+        const anchor = `[href="#mock-preview-${screen}"]`;
+        await wait(anchor => !!document.querySelector(anchor), anchor);
+        await shot(lang, width, `${screen}-after`);
+        await click(anchor);
+        await wait(() => !!document.querySelector('dialog[open] .artifact-preview h1') && !!document.querySelector('dialog[open] .artifact-preview strong'));
+        assert(await run(() => !document.querySelector('.artifact-preview textarea, .artifact-preview [contenteditable]')));
+        await shot(lang, width, `${screen}-markdown`);
+        await click('dialog[open] .work-sheet-actions button', ja ? '閉じる' : 'Close');
+        await wait(anchor => document.activeElement.matches(anchor), anchor);
+      }
+      if (screen === 'thread') await shot(lang, width, 'thread-after');
+      await click('button', browse);
+      const first = screen === 'thread' ? 'atlas' : 'guides';
+      await wait(first => document.activeElement?.textContent.trim() === first, first);
+      assert.equal(await run(() => document.activeElement.closest('dialog[open]').innerText.includes('AGENTS.md')), screen === 'instruction');
+      await shot(lang, width, `${screen}-picker`);
+      if (screen === 'instruction') {
+        await key('ArrowDown'); await key('ArrowDown');
+        assert.equal(await run(() => document.activeElement.textContent.trim()), 'AGENTS.md');
+        await key('Enter');
+        await click('dialog[open] button', useFile);
+      } else {
+        await key('Enter');
+        const child = screen === 'thread' ? '/home/demo/projects/atlas' : '/home/demo/guides';
+        await wait(child => document.activeElement.closest('dialog')?.querySelector('code')?.textContent === child, child);
+        await click('dialog[open] button', parent);
+        await wait(first => document.activeElement.textContent.trim() === first, first);
+        await key('Enter');
+        await click('dialog[open] button', useFolder);
+      }
+      const chosen = screen === 'thread' ? '/home/demo/projects/atlas' : screen === 'guide' ? '/home/demo/guides' : path;
+      await wait((chosen, browse) => [...document.querySelectorAll('input')].some(input => input.value === chosen && !input.readOnly) && document.activeElement.textContent.trim() === browse, chosen, browse);
+      await shot(lang, width, `${screen}-chosen`);
+      await prepare(true, true);
+      await wait(() => [...document.querySelectorAll('.form-field-help')].some(el => /another machine|別のマシン/.test(el.textContent) && !!el.parentElement.querySelector('input:not([readonly]):not([disabled])')));
+      assert(await run(browse => ![...document.querySelectorAll('button')].some(b => b.textContent.trim() === browse), browse));
+      await run(() => [...document.querySelectorAll('.form-field-help')].find(el => /another machine|別のマシン/.test(el.textContent)).scrollIntoView({block:'center'}));
+      await shot(lang, width, `${screen}-remote`);
+    }
+  }
+} finally { socket.close(); }
