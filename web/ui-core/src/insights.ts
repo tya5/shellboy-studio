@@ -563,6 +563,11 @@ export class Insights {
     }
   }
 
+  retentionChanged(): void {
+    if (this.shown === "settings:storage" || this.shown === "storage") this.refreshRead("storage");
+    else this.storage.value = { ...this.storage.peek(), readAt: undefined };
+  }
+
   /** A resource section opened or the owner came back. */
   ensureAnalytics(section: AnalyticsSection): void {
     this.showing(section);

@@ -85,7 +85,7 @@ export type ServerFrame =
   | { t: "hello"; bridge_version: string; listen?: string; data_dir?: string; owner: OwnerState; desktop?: boolean; core_management?: boolean }
   | { t: "operation_id"; id: number; operation_id: string }
   | { t: "result"; id: number; response?: OwnerResponse; error?: BridgeError }
-  | { t: "changed"; thread_ids: string[]; list: boolean; config_changed: boolean }
+  | { t: "changed"; thread_ids: string[]; list: boolean; config_changed: boolean; retention_changed?: boolean }
   | { t: "live"; thread_id: string; attempt_id: string; input_through_node_id?: string | null; input_operation_id?: string; gap: boolean; deltas: { offset: number; reasoning: boolean; text: string }[] }
   | { t: "shell_placement"; thread_id: string; execution_id: string; seq: number }
   | { t: "attempt_end"; thread_id: string; attempt_id: string; outcome: "adopted" | "not_adopted"; output_limit?: AttemptOutputLimit | null; seq: number }

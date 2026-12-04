@@ -27,3 +27,5 @@ and mutation admission are separate from these read states.
 Use `compactActions` for a small trailing action that stays on the same line as the title. The default header still wraps.
 
 For a divided card list, put each complete row in `SectionRow` inside `SectionBody`. Keep notices and pagination outside the row slots.
+
+An inspector that removes a focused row action may supply the section heading as a programmatic focus fallback. The heading does not enter the tab order.

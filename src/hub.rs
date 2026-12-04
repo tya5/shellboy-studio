@@ -30,6 +30,7 @@ pub struct Pending {
     pub threads: BTreeSet<String>,
     pub list: bool,
     pub config_changed: bool,
+    pub retention_changed: bool,
     pub attempt_ends: Vec<shellboy::protocol::EventAttemptEnd>,
     pub shell_placements: BTreeMap<(String, String), shellboy::protocol::EventShellPlacementChange>,
 }
@@ -46,6 +47,7 @@ pub struct EventUpdate {
     pub reset: bool,
     pub resync: bool,
     pub config_changed: bool,
+    pub retention_changed: bool,
 }
 
 struct Session {
@@ -336,6 +338,7 @@ impl Hub {
             reset,
             resync,
             config_changed,
+            retention_changed,
             shell_placements,
         }: EventUpdate,
     ) {
@@ -358,6 +361,10 @@ impl Hub {
         }
         for session in inner.sessions.values_mut() {
             let mut touched = false;
+            if retention_changed && !session.pending.retention_changed {
+                session.pending.retention_changed = true;
+                touched = true;
+            }
             if config_changed && !session.pending.config_changed {
                 session.pending.config_changed = true;
                 touched = true;
