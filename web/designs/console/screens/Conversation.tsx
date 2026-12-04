@@ -677,7 +677,7 @@ function MessageRelation({ relationship, model }: { relationship: ReturnType<typ
   if (relationship.kind === "reply") return <div class="caption" data-message-relation="reply">{t("convo.relationReply")} <code>{relationship.requestId}</code></div>;
   if (relationship.kind !== "request") return null;
   return <div class="caption" data-message-relation="request">
-    {relationship.state === "awaiting_own_ask" ? t("convo.relation.awaiting_own_ask") : <>{t("convo.relationRequest")} · {t(`convo.relation.${relationship.state}`)}</>}
+    {relationship.state === "awaiting_own_ask" ? t("convo.relation.awaiting_own_ask") : <>{t("convo.relationRequest")}{relationship.state !== undefined ? <> · {t(`convo.relation.${relationship.state}`)}</> : null}</>}
     {relationship.replyId ? <ReplyBody key={relationship.replyId} model={model} id={relationship.replyId} /> : null}
   </div>;
 }

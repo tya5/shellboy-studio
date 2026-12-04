@@ -154,6 +154,8 @@ const isTerminalAsk = (ask: ReceivedAsk) => ask.reply_state !== "pending" && ask
 function acceptedReceivedAsk(history: MessageProvenance | undefined, cached: RetainedReceivedAsk | undefined): ReceivedAsk | undefined {
   if (history === undefined) return cached?.fact;
   if (!history.expect_reply) return undefined;
+  // A History request marker alone is not an observed receipt state.
+  if (history.reply_state === undefined) return cached?.fact;
   if (!cached) return history;
   if (isTerminalAsk(cached.fact)) return cached.fact;
   return isTerminalAsk(history) || !cached.exact ? history : cached.fact;

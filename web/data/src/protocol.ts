@@ -468,6 +468,7 @@ export type NotificationDescriptor =
 
 export type MessageProvenance =
   | {expect_reply:false;reply_to?:string}
+  | {expect_reply:true;reply_state?:never;reply_node_id?:never}
   | {expect_reply:true;reply_state:'pending'|'awaiting_own_ask'|'ignored'|'cancelled';reply_node_id?:never}
   | {expect_reply:true;reply_state:'replied';reply_node_id:string};
 
@@ -754,7 +755,7 @@ export interface MessageReplied {
 export type MessageHeldBy =
   | { kind: "foreground_shell"; execution_id: string }
   | { kind: "response_generation" | "run_completion" | "recovery_wait" | "stopping" | "previous_instance_interrupted" | "terminal_before_path_admission" | "uncertain_path_admission" | "unknown" };
-export type ReceivedAsk = Extract<MessageProvenance, { expect_reply: true }>;
+export type ReceivedAsk = Extract<MessageProvenance, { reply_state: string }>;
 
 export interface MessageDetails {
   message_id: string;

@@ -444,7 +444,7 @@ const decodeMessageDetailsFor = (messageId: string): Decoder<MessageDetails> => 
   return { ok: true, value: {
     message_id, thread_id, delivery_status,
     held_by: held_by as MessageDetails["held_by"],
-    receivedAsk: relation?.expect_reply ? relation : undefined,
+    receivedAsk: relation?.expect_reply && relation.reply_state !== undefined ? relation : undefined,
   } };
 };
 

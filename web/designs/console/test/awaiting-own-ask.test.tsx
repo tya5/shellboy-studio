@@ -9,17 +9,36 @@ import { details, pendingReply, summary, type FakeOwnerDb } from '../../../data/
 import type { Prefs } from '../../../ui-core/src';
 import { DESIGNS } from '../../registry';
 import { App } from '../screens/App';
+import ownerRequestWindow from './fixtures/core-v0.23.0-request-window.json';
 
 let host: HTMLElement | undefined, cleanup: (() => void) | undefined;
 afterEach(() => { if (host) render(null, host); host?.remove(); host = undefined; cleanup?.(); cleanup = undefined; });
 
-async function mount(configure: (db: FakeOwnerDb) => void) {
-  const r = await fixtureModel({ route: 'conversation', threadId: 'lead', configure });
+async function mount(configure: (db: FakeOwnerDb) => void, threadId = 'lead') {
+  const r = await fixtureModel({ route: 'conversation', threadId, configure });
   host = document.createElement('div'); document.body.append(host); cleanup = () => { r.model.dispose(); r.data.stop(); };
   const prefs = signal<Prefs>({ design: 'console', theme: 'console', lang: 'en', weights: { cached: .1, output: 5 } });
   await act(async () => { render(<App context={{ model: r.model, prefs, designs: DESIGNS, setPrefs() {}, submitToken: async () => true }} />, host!); await settle(r.t, r.db); });
   return { ...r, host: host! };
 }
+
+it('shows only Request for a state-less ask from the Core v0.23.0 owner window', async () => {
+  // Captured with history.window items:true on a scratch owner with a loopback model.
+  const threadId = ownerRequestWindow.thread_id;
+  const request = ownerRequestWindow.items.find(row => row.kind === 'user')!;
+  const r = await mount(db => {
+    db.threads[threadId] = summary(threadId);
+    db.details[threadId] = details(threadId);
+    const answer = db.answer.bind(db);
+    db.answer = call => call.command === 'history.window' && (call.args as { thread_id: string }).thread_id === threadId
+      ? { ok: true, result: ownerRequestWindow }
+      : answer(call);
+  }, threadId);
+  const message = r.host.querySelector(`[data-node="${request.node_id}"]`);
+  expect(message?.textContent).toContain('Synthetic request caption witness.');
+  expect(message?.querySelector('[data-message-relation="request"]')?.textContent).toBe('Request');
+  expect(r.t.calls('message.get')).toHaveLength(0);
+});
 
 describe('Core protocol 43 awaiting_own_ask reply state', () => {
   it('shows a request awaiting its own ask with the Asked back relation caption', async () => {
