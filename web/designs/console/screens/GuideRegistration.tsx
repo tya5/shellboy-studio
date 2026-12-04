@@ -1,5 +1,5 @@
 import { useSignal } from "@preact/signals";
-import { useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { GuideSource } from "../../../data/src";
 import { errorMessage } from "../../../ui-core/src/model";
 import { CorePathPicker, pathPickerOwner } from "./CorePathPicker";
