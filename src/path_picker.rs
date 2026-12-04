@@ -125,11 +125,9 @@ mod tests {
 
     #[test]
     fn typed_hidden_file_requires_visibility_and_listing_has_ordered_ancestors() {
-        let dir = tempfile::Builder::new()
-            .prefix("picker-")
-            .tempdir()
-            .unwrap();
-        let file = dir.path().join(".instructions.md");
+        let dir = std::env::temp_dir().join(format!("studio-picker-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&dir).unwrap();
+        let file = dir.join(".instructions.md");
         fs::write(&file, "instructions").unwrap();
         let read = |hidden| {
             browse(Browse {
@@ -154,5 +152,6 @@ mod tests {
             ancestors.last().unwrap()["path"],
             display(canonical.parent().unwrap().parent().unwrap()).unwrap()
         );
+        fs::remove_dir_all(dir).unwrap();
     }
 }
