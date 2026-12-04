@@ -8,6 +8,8 @@ import { Section } from "../system/components/Section";
 import { SettingRow } from "../system/components/SettingRow";
 import { SettingFeedbackLine } from "./SettingsConfig";
 
+export type RoutedThreadSetting = "title" | "connection" | "model" | "effort";
+const hasOtherEditor = (field: FieldName): field is RoutedThreadSetting => field === "title" || field === "connection" || field === "model" || field === "effort";
 type FieldName = Parameters<AppModel["ops"]["setThreadSetting"]>[1];
 const unreadable = Symbol("unreadable override");
 type Value = string | number | boolean | typeof unreadable | undefined;
@@ -42,7 +44,7 @@ function wireValue(value: Value) {
   return typeof value === "boolean" ? value ? "on" : "off" : value === unreadable ? "" : String(value ?? "");
 }
 
-export function ThreadSettingsPanel({ model, details, destination }: { model: AppModel; details: ThreadDetails; destination?: SettingsDestination | undefined }) {
+export function ThreadSettingsPanel({ model, details, destination, onChangeOwner }: { model: AppModel; details: ThreadDetails; destination?: SettingsDestination | undefined; onChangeOwner?: (field: RoutedThreadSetting) => void }) {
   const t = model.t.value;
   const root = useRef<HTMLDivElement>(null);
   const [highlight, setHighlight] = useState<FieldName>();
@@ -58,7 +60,14 @@ export function ThreadSettingsPanel({ model, details, destination }: { model: Ap
   const enabled = model.data.capabilities.value.includes("thread.settings") && model.data.owner.value.state === "connected";
   return <div class="stack" ref={root}>
     {rows(details).map(({ section, entries }) => <Section key={section} title={t(section)}>
-      {entries.map(row => <ThreadSetting key={row.field} model={model} row={row} details={details} enabled={enabled} highlighted={highlight === row.field} />)}
+      {entries.map(row => {
+        const field = row.field;
+        return hasOtherEditor(field)
+          ? <SettingRow key={field} settingId={settingId(field)} label={t(row.label)} highlighted={highlight === field}
+              read={<span class={field === "model" ? "mono" : undefined}>{(typeof row.own === "string" && row.own) || t(field === "title" ? "threadSettings.automatic" : "config.notSet")}</span>}
+              control={<Button variant="ghost" aria-label={t("threadSettings.changeNamed", { field: t(row.label) })} disabled={!enabled || !onChangeOwner} onClick={() => onChangeOwner?.(field)}>{t("threadSettings.change")}</Button>} />
+          : <ThreadSetting key={field} model={model} row={row} details={details} enabled={enabled} highlighted={highlight === field} />;
+      })}
     </Section>)}
   </div>;
 }
@@ -116,9 +125,9 @@ function ThreadSetting({ model, row, details, enabled, highlighted }: { model: A
     close();
   };
   const displayed = shown === unreadable ? t("common.notReadable") : typeof shown === "boolean" ? t(shown ? "config.on" : "config.off")
-    : shown === undefined || shown === "" ? t(row.field === "title" ? "threadSettings.automatic" : "config.notSet") : String(shown);
+    : shown === undefined || shown === "" ? t("config.notSet") : String(shown);
   const saved = undo && Object.is(undo.expected, row.own) ? undo : undefined;
-  const undoValue = row.field !== "title" && saved && saved.previous !== unreadable && !Object.is(saved.expected, saved.previous) ? saved : undefined;
+  const undoValue = saved && saved.previous !== unreadable && !Object.is(saved.expected, saved.previous) ? saved : undefined;
   const feedback = busy || error || saved ? <SettingFeedbackLine text={busy ? t("common.loading") : error ?? t(row.field === "agents" ? "threadSettings.applyNextTurn" : "config.applyNow")}
     undoLabel={t("config.undo")} busy={!enabled || busy} onUndo={undoValue && !error ? () => void save(wireValue(undoValue.previous)) : undefined} /> : null;
   return <SettingRow settingId={settingId(row.field)} label={label} highlighted={highlighted} feedback={feedback}

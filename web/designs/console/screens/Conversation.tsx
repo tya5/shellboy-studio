@@ -31,9 +31,10 @@ import { ConversationItems, type ConversationItem, type ConversationToolSummary,
 import { ConversationCharacter } from "../system/components/ConversationCharacter";
 import { computed, effect } from "@preact/signals-core";
 import { memo } from "preact/compat";
+import { flushSync } from "preact/compat";
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { readRightPanelWidth, RIGHT_PANEL_WIDTH_MAX, RIGHT_PANEL_WIDTH_MIN, collectExecutionSteps, toolLabel, activityLabel, activityStatus, activityStatusLabel, statusLabel, renderOutput, projectStderrLines, type OutputLine, formatClock, formatDuration, formatRoute, formatTokens, formatCount, errorMessage, parseTime, type AppModel, type ConversationRow, type StepRow as Step } from "../../../ui-core/src";
-import { ThreadSettingsPanel, type SettingsDestination } from "./ThreadSettingsPanel";
+import { ThreadSettingsPanel, type RoutedThreadSetting, type SettingsDestination } from "./ThreadSettingsPanel";
 import { WindowedScroll } from "./WindowedScroll";
 import { BranchMark } from "../system/components/BranchMark";
 import { Button, IconButton } from "../system/components/Button";
@@ -1081,7 +1082,7 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
   </section>;
 }
 
-function RightPanel({ model, panelCollapsed = false, phone, destination, clearDestination, onSheetActiveLabel }: { model: AppModel; panelCollapsed?: boolean; phone?: boolean; onSheetActiveLabel?: (label: string | undefined) => void; destination?: SettingsDestination | undefined; clearDestination: () => void }) {
+function RightPanel({ model, panelCollapsed = false, phone, destination, clearDestination, onSheetActiveLabel, onChangeOwner }: { model: AppModel; panelCollapsed?: boolean; phone?: boolean; onSheetActiveLabel?: (label: string | undefined) => void; destination?: SettingsDestination | undefined; clearDestination: () => void; onChangeOwner?: (field: RoutedThreadSetting) => void }) {
   const t = model.t.value;
   const caps = model.data.capabilities.value;
   const supportsAttachments = caps.includes(CAPABILITY_ATTACHMENT_PAGE);
@@ -1165,7 +1166,7 @@ function RightPanel({ model, panelCollapsed = false, phone, destination, clearDe
         const active = tab.id === selectedTab;
         const drilledIn = active && !panelCollapsed && detail && (selectedTab === "possessions") === (detail.kind === "attachment" || detail.kind === "artifact");
         return <PanelPage key={tab.id} id={tab.id} hidden={!active || panelCollapsed}>
-          {tab.id === "settings" ? (active && !panelCollapsed && model.details.value ? <ThreadSettingsPanel key={owner.state === "connected" ? owner.info.instance_id ?? "connected" : owner.state} model={model} details={model.details.value} destination={destination} /> : null) : <div class="panel-list-frame" hidden={!!drilledIn}>{tab.id === "work" ? <PanelActivity model={model} visible={(phone || panelVisible) && active && !panelCollapsed && !drilledIn} /> : tab.id === "info" ? (usageThread ? <ThreadAnalytics key={usageKey} model={model} threadId={usageThread} /> : null) : tab.id === "possessions" ? <PanelPossessions model={model} platform={artifactPlatform} /> : <PanelReplies model={model} visible={(phone || panelVisible) && active && !panelCollapsed && !drilledIn} side={tab.id === "reply-needed" ? "owed_by" : "asked_by"} />}</div>}
+          {tab.id === "settings" ? (active && !panelCollapsed && model.details.value ? <ThreadSettingsPanel key={owner.state === "connected" ? owner.info.instance_id ?? "connected" : owner.state} model={model} details={model.details.value} destination={destination} onChangeOwner={onChangeOwner} /> : null) : <div class="panel-list-frame" hidden={!!drilledIn}>{tab.id === "work" ? <PanelActivity model={model} visible={(phone || panelVisible) && active && !panelCollapsed && !drilledIn} /> : tab.id === "info" ? (usageThread ? <ThreadAnalytics key={usageKey} model={model} threadId={usageThread} /> : null) : tab.id === "possessions" ? <PanelPossessions model={model} platform={artifactPlatform} /> : <PanelReplies model={model} visible={(phone || panelVisible) && active && !panelCollapsed && !drilledIn} side={tab.id === "reply-needed" ? "owed_by" : "asked_by"} />}</div>}
           {drilledIn ? <PanelDetail visible={!!(phone || panelVisible)} key={`${detail.kind}:${detail.id}`} model={model} tabLabel={tab.label} onBack={closeDetail} artifactPlatform={artifactPlatform} /> : null}
         </PanelPage>;
       })}
@@ -1192,7 +1193,7 @@ export function OrderedHistory({ model, handle, win, t, openThreadSettings }: { 
     liveBoundary={boundary?.ordinal} /></>;
 }
 
-export function Conversation({ model, panelCollapsed = false, rightPanelWidth, onPanelWidth, phonePanel, onTogglePhonePanel, onClosePhonePanel, onOpenPhonePanel }: { model: AppModel; panelCollapsed?: boolean; rightPanelWidth?: number; onPanelWidth?: (width: number) => void; phonePanel?: boolean; onTogglePhonePanel?: () => void; onClosePhonePanel?: () => void; onOpenPhonePanel?: () => void }) {
+export function Conversation({ model, panelCollapsed = false, rightPanelWidth, onPanelWidth, phonePanel, onTogglePhonePanel, onClosePhonePanel, onOpenPhonePanel, onRenameThread }: { model: AppModel; panelCollapsed?: boolean; rightPanelWidth?: number; onPanelWidth?: (width: number) => void; phonePanel?: boolean; onTogglePhonePanel?: () => void; onClosePhonePanel?: () => void; onOpenPhonePanel?: () => void; onRenameThread?: () => void }) {
   const [sheetActiveLabel, setSheetActiveLabel] = useState<string>();
   const t = model.t.value;
   const handle = model.handle.value;
@@ -1251,6 +1252,12 @@ export function Conversation({ model, panelCollapsed = false, rightPanelWidth, o
     model.setPanelTab(tab);
     openPhonePanelIfHidden();
   };
+  const changeSettingOwner = (field: RoutedThreadSetting) => {
+    // The composer is outside the modal phone panel. Release the modal before its search takes focus.
+    if (phonePanel) flushSync(() => onClosePhonePanel?.());
+    if (field === "title") onRenameThread?.();
+    else model.openModelPicker();
+  };
   const diagnostic = win?.diagnostic.value;
 
   return (
@@ -1275,8 +1282,8 @@ export function Conversation({ model, panelCollapsed = false, rightPanelWidth, o
       {handle && !phonePanel && onPanelWidth ? <LayoutSeparator side="right" label={t("panel.resize")} controls="conversation-right-panel"
         width={readRightPanelWidth(rightPanelWidth)} min={RIGHT_PANEL_WIDTH_MIN} max={RIGHT_PANEL_WIDTH_MAX}
         disabled={panelCollapsed} onWidth={onPanelWidth} /> : null}
-      {handle && !phonePanel ? <RightPanel key={handle.threadId} model={model} panelCollapsed={panelCollapsed} destination={destination} clearDestination={clearDestination} /> : null}
-      {handle && phonePanel ? <WorkSheet open title={sheetActiveLabel ? `${t("panel.title")} · ${sheetActiveLabel}` : t("panel.title")} close={{ label: t("common.close"), focus: model.panelDetail.value?.activityRowOnPhone ? "initial" : undefined }} onClose={() => onClosePhonePanel?.()} getReturnFocusTarget={() => root.current?.querySelector<HTMLElement>(".phone-panel-footer .shell-toggle-panel") ?? null}><RightPanel key={handle.threadId} model={model} phone onSheetActiveLabel={setSheetActiveLabel} destination={destination} clearDestination={clearDestination} /></WorkSheet> : null}
+      {handle && !phonePanel ? <RightPanel key={handle.threadId} model={model} panelCollapsed={panelCollapsed} destination={destination} clearDestination={clearDestination} onChangeOwner={changeSettingOwner} /> : null}
+      {handle && phonePanel ? <WorkSheet open title={sheetActiveLabel ? `${t("panel.title")} · ${sheetActiveLabel}` : t("panel.title")} close={{ label: t("common.close"), focus: model.panelDetail.value?.activityRowOnPhone ? "initial" : undefined }} onClose={() => onClosePhonePanel?.()} getReturnFocusTarget={() => root.current?.querySelector<HTMLElement>(".phone-panel-footer .shell-toggle-panel") ?? null}><RightPanel key={handle.threadId} model={model} phone onSheetActiveLabel={setSheetActiveLabel} destination={destination} clearDestination={clearDestination} onChangeOwner={changeSettingOwner} /></WorkSheet> : null}
       {shellStopTarget ? <WorkSheet open role="alertdialog" dismissOnOutside={false} title={t("action.shellStop")} close={{ label: t("thread.deleteCancel"), focus: "initial" }} describedBy="shell-stop-description" onClose={() => setShellStopTarget(undefined)} getReturnFocusTarget={() => shellStopReturnFocus.current}>
         <div class="shell-stop-confirmation"><p id="shell-stop-description">{t("action.shellStopConfirmCommand", { command: shellStopTarget.command })}</p><Button variant="stop" onClick={() => { const {executionId}=shellStopTarget; setShellStopTarget(undefined); void model.stopShell(executionId); }}>{t("action.shellStop")}</Button></div>
       </WorkSheet> : null}
