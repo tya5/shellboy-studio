@@ -487,22 +487,30 @@ fn handle_frame<O: Owner>(
             operation_id,
             selected_instance,
         } => {
+            let picker_write = command == "attachment.add";
             let attachment_maintenance =
                 matches!(command.as_str(), "attachment.remove" | "storage.collect");
-            if attachment_maintenance && selected_instance.as_deref().is_none_or(str::is_empty) {
-                return Some(result_error(id, BridgeError::new("not_allowed", "Select the current Core owner for attachment maintenance")));
-            }
-            let picker_write = command == "attachment.add";
-            if picker_write && (selected_instance.as_deref().is_none_or(str::is_empty) || !path_browse_allowed(state)) {
-                return Some(result_error(id, BridgeError::new("not_allowed", "Path changes need the selected local Core owner")));
-            }
-            if selected_instance.is_some()
-                && ((!attachment_maintenance && !matches!(command.as_str(), "attachment.add" | "message.send" | "draft.submit"))
+            let selected_required =
+                picker_write || attachment_maintenance || selected_instance.is_some();
+            if selected_required
+                && (selected_instance.as_deref().is_none_or(str::is_empty)
+                    || !(attachment_maintenance
+                        || matches!(
+                            command.as_str(),
+                            "attachment.add" | "message.send" | "draft.submit"
+                        ))
                     || (attachment_maintenance && operation_id.is_some())
                     || state.rescue_thread.is_some()
-                    || state.auth.is_disabled())
+                    || state.auth.is_disabled()
+                    || (picker_write && !path_browse_allowed(state)))
             {
-                return Some(result_error(id, BridgeError::new("not_allowed", "selected instance is only available for a path change, image draft submission, message send, or attachment maintenance")));
+                return Some(result_error(
+                    id,
+                    BridgeError::new(
+                        "not_allowed",
+                        "This call requires an eligible command and exact selected Core owner",
+                    ),
+                ));
             }
             if handles.contains_key(&id) {
                 return Some(result_error(
@@ -764,32 +772,36 @@ fn handle_frame<O: Owner>(
                 };
                 #[cfg(not(feature = "next-shellboy"))]
                 let transfer_instance: Option<String> = None;
-                let outcome = if let Some(instance) = transfer_instance {
-                    owner.call_selected(&instance, command, None).await
-                } else if operation_id.is_none() && access(&command) == Access::Mutation {
+                let announce_id = transfer_instance.is_none()
+                    && operation_id.is_none()
+                    && access(&command) == Access::Mutation;
+                let mut permit = if announce_id {
                     let Ok(permit) = tx.clone().reserve_owned().await else {
                         return;
                     };
-                    let mut permit = Some(permit);
-                    let mut announce = |operation_id: &str| {
-                        if let Some(permit) = permit.take() {
-                            permit.send(ServerFrame::OperationId {
-                                id,
-                                operation_id: operation_id.to_owned(),
-                            });
-                        }
-                    };
-                    if let Some(instance) = selected_instance {
-                        owner
-                            .call_selected(&instance, command, Some(&mut announce))
-                            .await
-                    } else {
-                        owner.call_announcing(command, None, &mut announce).await
+                    Some(permit)
+                } else {
+                    None
+                };
+                let mut announce = |operation_id: &str| {
+                    if let Some(permit) = permit.take() {
+                        permit.send(ServerFrame::OperationId {
+                            id,
+                            operation_id: operation_id.to_owned(),
+                        });
                     }
-                } else if let (Some(instance), Some(id)) =
-                    (selected_instance.as_deref(), operation_id.as_ref())
-                {
-                    owner.replay_selected(instance, command, id.clone()).await
+                };
+                let outcome = if let Some(instance) = transfer_instance.or(selected_instance) {
+                    owner
+                        .call_selected(
+                            &instance,
+                            command,
+                            operation_id,
+                            announce_id.then_some(&mut announce as &mut (dyn FnMut(&str) + Send)),
+                        )
+                        .await
+                } else if announce_id {
+                    owner.call_announcing(command, None, &mut announce).await
                 } else {
                     owner.call(command, operation_id, None).await
                 };

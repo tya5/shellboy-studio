@@ -1,4 +1,4 @@
-import { PageDrafts, type DraftTarget } from "./page-drafts";
+import { PageDrafts, draftOutcomeUncertain, type DraftMessagePayload, type DraftTarget } from "./page-drafts";
 import type { DefinitionAction, DefinitionKind, ShellDefinition } from "../../data/src/schedules";
 import { PageRun } from "../../data/src/page-run";
 import type { ContextCommand, MessageProvenance, ReceivedAsk } from "../../data/src/protocol";
@@ -172,7 +172,7 @@ export class AppModel {
   // Browser page memory only; cases scoped by exact Core instance and Thread.
   readonly pageDrafts = new PageDrafts();
   private draftOwner?: string;
-  private imageSend?: { operationId: string; target: DraftTarget };
+  private draftSubmission?: { operationId: string; target: DraftTarget };
   composerTarget(): DraftTarget | undefined {
     const owner = this.data.owner.value, thread = this.handle.value?.threadId;
     const instance = owner.state === "connected" ? owner.info.instance_id : this.draftOwner;
@@ -181,7 +181,7 @@ export class AppModel {
   sendComposer(target: DraftTarget, text: string): Promise<boolean> {
     const current = this.composerTarget();
     if (current?.instance !== target.instance || current.thread !== target.thread || this.pageDrafts.get(target).text !== text || !text.trim()) return Promise.resolve(false);
-    return this.deliver(target.thread, text, this.pageDrafts.get(target).pathAttachment?.localOperation, undefined, target);
+    return this.deliver(target.thread, text, this.pageDrafts.get(target).pathAttachment?.key, undefined, target);
   }
 
   readonly pairing = signal<{ hosts: string[]; links: Record<string, { url: string; expires: number }>; error?: string }>({ hosts: [], links: {} });
@@ -664,8 +664,8 @@ export class AppModel {
         const switched = this.draftOwner !== undefined;
         this.draftOwner = owner.info.instance_id;
         if (switched) this.pageDrafts.reset();
-        if (switched && this.imageSend) {
-          this.imageSend = undefined;
+        if (switched && this.draftSubmission) {
+          this.draftSubmission = undefined;
           this.releaseOwnSends();
           this.pendingOwnMessage.value = undefined;
           this.acceptedOwnMessages.value = [];
@@ -1673,20 +1673,35 @@ export class AppModel {
     const current = this.ownSendCurrent;
     const receipt = await this.ops.sendReceipt(pending.receiptId, pending.threadId);
     if (this.pendingOwnMessage.peek() !== pending) return false;
-    const image = this.imageSend?.operationId === pending.operationId ? this.imageSend : undefined;
+    const draft = this.draftSubmission?.operationId === pending.operationId ? this.draftSubmission : undefined;
     if (!receipt.ok) {
-      if (image && receipt.error.kind === "not_applied") {
-        this.imageSend = undefined;
-        this.pageDrafts.unlock(image.target);
+      if (draft && receipt.error.kind === "not_applied") {
+        this.draftSubmission = undefined;
+        if (this.pageDrafts.get(draft.target).pathAttachment) this.pageDrafts.settleMessage(draft.target, pending.operationId, pending.receiptId, "refused");
+        else this.pageDrafts.finishImages(draft.target);
         this.releaseOwnSends([pending.operationId]);
         this.pendingOwnMessage.value = undefined;
         this.sendState.value = { kind: "failed", message: receipt.error.message };
       }
       return false;
     }
-    if (!current?.() && !image) return this.discardUnconfirmed();
+    if (!current?.() && !draft) return this.discardUnconfirmed();
     this.publishOwnSend(pending, receipt.value);
     return true;
+  }
+
+  /** Plain path messages can replay their frozen request; managed PNG submit stays receipt-only. */
+  canReplayPathSend(pending = this.pendingOwnMessage.value): boolean {
+    const target = this.composerTarget();
+    const path = this.pageDrafts.get(target).pathAttachment;
+    return !!target && !!pending && this.pendingOwnMessage.value === pending && pending.phase === "unconfirmed"
+      && target.thread === pending.threadId && path?.key === pending.operationId
+      && path.message.kind === "uncertain" && path.message.payload.command === "message.send";
+  }
+
+  replayPathSend(pending = this.pendingOwnMessage.peek()): Promise<boolean> {
+    if (!pending || !this.canReplayPathSend(pending)) return Promise.resolve(false);
+    return this.deliver(pending.threadId, pending.text, pending.operationId, undefined, this.composerTarget());
   }
 
   /** Explicitly send again only when no Core operation ID was ever announced. */
@@ -1694,7 +1709,7 @@ export class AppModel {
     const threadId = this.selectedId.value;
     const pending = this.pendingOwnMessage.peek();
     if (!pending || (original && original !== pending) || !this.ownSendCurrent?.() || threadId !== pending.threadId || !["failed", "unconfirmed"].includes(pending.phase)) return false;
-    if (pending.phase === "unconfirmed" && pending.receiptId || this.imageSend?.operationId === pending.operationId) return false;
+    if (pending.phase === "unconfirmed" && pending.receiptId || this.draftSubmission?.operationId === pending.operationId) return false;
     // A local pending key is not sent to Core; Send again gets a fresh Core ID.
     return this.deliver(threadId, pending.text, pending.operationId);
   }
@@ -1702,9 +1717,9 @@ export class AppModel {
   discardUnconfirmed(): boolean {
     const pending = this.pendingOwnMessage.peek();
     if (pending?.phase !== "unconfirmed") return false;
-    if (this.imageSend?.operationId === pending.operationId) {
-      this.pageDrafts.clear(this.imageSend.target);
-      this.imageSend = undefined;
+    if (this.draftSubmission?.operationId === pending.operationId) {
+      this.pageDrafts.clear(this.draftSubmission.target);
+      this.draftSubmission = undefined;
     }
     this.releaseOwnSends([pending.operationId]);
     batch(() => {
@@ -1724,7 +1739,7 @@ export class AppModel {
   }
   canResend(original?:PendingOwnMessage):boolean {
     const pending=this.pendingOwnMessage.value;
-    return (!original||original===pending) && this.data.owner.value.state==="connected" && !!pending && this.imageSend?.operationId !== pending.operationId && (pending.phase === "failed" || (pending.phase === "unconfirmed" && !pending.receiptId)) && this.handle.value?.threadId===pending.threadId && this.selectedId.value===pending.threadId && ["failed","unconfirmed"].includes(pending.phase) && this.pendingOwnIsCurrent();
+    return (!original||original===pending) && this.data.owner.value.state==="connected" && !!pending && this.draftSubmission?.operationId !== pending.operationId && (pending.phase === "failed" || (pending.phase === "unconfirmed" && !pending.receiptId)) && this.handle.value?.threadId===pending.threadId && this.selectedId.value===pending.threadId && ["failed","unconfirmed"].includes(pending.phase) && this.pendingOwnIsCurrent();
   }
   ownSendBlocked(): boolean {
     return !!this.pendingOwnMessage.value || this.acceptedOwnMessages.value.length >= 8;
@@ -1776,10 +1791,12 @@ export class AppModel {
   }
 
   private publishOwnSend(pending: PendingOwnMessage, accepted: MessageAccepted, diagnosticId = pending.receiptId): void {
-    const image = this.imageSend?.operationId === pending.operationId ? this.imageSend : undefined;
-    if (image) {
-      this.pageDrafts.clear(image.target);
-      this.imageSend = undefined;
+    const draft = this.draftSubmission?.operationId === pending.operationId ? this.draftSubmission : undefined;
+    if (draft) {
+      if (pending.receiptId && this.pageDrafts.get(draft.target).pathAttachment)
+        this.pageDrafts.settleMessage(draft.target, pending.operationId, pending.receiptId, "applied");
+      else this.pageDrafts.clear(draft.target);
+      this.draftSubmission = undefined;
       if (!this.ownSendCurrent?.()) {
         this.releaseOwnSends([pending.operationId]);
         this.pendingOwnMessage.value = undefined;
@@ -1826,12 +1843,11 @@ export class AppModel {
     const pathAttachment = draftTarget ? this.pageDrafts.get(draftTarget).pathAttachment : undefined;
     const withImages = draftTarget && this.pageDrafts.get(draftTarget).images.length > 0 ? draftTarget : undefined;
     if (pathAttachment && !owner.info.operation_epoch) { this.releaseOwnSends([operationId]); return false; }
-    const attachmentOperation = pathAttachment && (pathAttachment.attachmentOperation ?? `${owner.info.operation_epoch}:${this.ops.localMutationKey()}`);
-    const messageOperation = pathAttachment && (pathAttachment.messageOperation ?? `${owner.info.operation_epoch}:${this.ops.localMutationKey()}`);
+    const nextStepId = () => `${owner.info.operation_epoch}:${this.ops.localMutationKey()}`;
     this.ownSendCurrent = current;
-    if (draftTarget && (withImages || pathAttachment)) this.imageSend = { operationId, target: draftTarget };
+    if (draftTarget && (withImages || pathAttachment)) this.draftSubmission = { operationId, target: draftTarget };
     const resumeRecovery = old ? old.resumeRecovery : route.view === "conversation" && this.recovery.peek() ? true : undefined;
-    this.pendingOwnMessage.value = {threadId,scope,operationId,text,resumeRecovery,receiptId:pathAttachment?.messageOperation ?? (old?.phase === "failed" ? old.receiptId : undefined),phase:"sending",...(withImages ? { imageDraftSend: true } : { plainMessageSend: true }),clientOrdinal:old?.clientOrdinal ?? this.nextTailOrdinal()};
+    this.pendingOwnMessage.value = {threadId,scope,operationId,text,resumeRecovery,receiptId:old?.receiptId,phase:"sending",...(withImages ? { imageDraftSend: true } : { plainMessageSend: true }),clientOrdinal:old?.clientOrdinal ?? this.nextTailOrdinal()};
     this.sendState.value = { kind: "sending" };
     let originalPlainOperation=this.pendingOwnMessage.peek();
     if(current()&&originalPlainOperation?.operationId===operationId){
@@ -1853,53 +1869,62 @@ export class AppModel {
     const dispatchCurrent = () => {
       const now = this.data.owner.peek();
       return now.state === "connected" && now.info.instance_id === owner.info.instance_id
-        && (pathAttachment ? this.imageSend?.operationId === operationId : current())
+        && (pathAttachment ? this.draftSubmission?.operationId === operationId : current())
         && this.pendingOwnMessage.peek()?.operationId === operationId;
     };
     const resetReservation = () => {
       if (this.pendingOwnMessage.peek()?.operationId !== operationId) return;
-      if (draftTarget) this.pageDrafts.unlock(draftTarget);
-      this.imageSend = undefined;
+      if (draftTarget) this.pageDrafts.finishImages(draftTarget);
+      this.draftSubmission = undefined;
       this.releaseOwnSends([operationId]);
       this.pendingOwnMessage.value = undefined;
       this.sendState.value = { kind: "idle" };
     };
-    const snapshot = withImages ? await this.pageDrafts.prepare(withImages, dispatchCurrent, this.ops) : undefined;
-    if ((withImages && !snapshot) || !dispatchCurrent()) { resetReservation(); return false; }
     const selected = pathAttachment && draftTarget ? { selectedInstance: draftTarget.instance, canSend: dispatchCurrent, onSent() {} } : undefined;
-    if (pathAttachment && draftTarget && selected && attachmentOperation && messageOperation) {
-      this.pageDrafts.lock(draftTarget);
-      this.pageDrafts.pathRefused(draftTarget, operationId, false);
-      this.pageDrafts.pathOperation(draftTarget, operationId, "attachmentOperation", attachmentOperation);
-      const attached = await this.ops.addPathAttachment(threadId, pathAttachment.path, /\.png$/i.test(pathAttachment.path) ? "image" : "file", selected, attachmentOperation);
-      if (!attached.ok || !dispatchCurrent()) {
-        if (!attached.ok && dispatchCurrent()) this.pageDrafts.pathRefused(draftTarget, operationId, attached.error.kind === "owner" && attached.error.code !== "io_failed");
+    if (!dispatchCurrent()) { resetReservation(); return false; }
+    if (pathAttachment && draftTarget && selected && pathAttachment.attachment.kind !== "confirmed") {
+      const step = pathAttachment.attachment.kind === "uncertain" ? pathAttachment.attachment : {
+        id: nextStepId(), payload: { thread: threadId, path: pathAttachment.path, kind: /\.png$/i.test(pathAttachment.path) ? "image" as const : "file" as const },
+      };
+      this.pageDrafts.reserveAttachment(draftTarget, operationId, step.id, step.payload);
+      const { thread, path, kind } = step.payload;
+      const attached = await this.ops.addPathAttachment(thread, path, kind, selected, step.id);
+      if (this.draftSubmission?.operationId !== operationId || this.pendingOwnMessage.peek()?.operationId !== operationId) return false;
+      if (!attached.ok) {
+        if (!draftOutcomeUncertain(attached.error)) this.pageDrafts.settleAttachment(draftTarget, operationId, step.id, "refused");
         resetReservation();
-        if (!attached.ok && current()) {
-          this.sendState.value = { kind: "failed", message: errorMessage(attached.error) };
-        }
+        if (current()) this.sendState.value = { kind: "failed", message: errorMessage(attached.error) };
         return false;
       }
+      this.pageDrafts.settleAttachment(draftTarget, operationId, step.id, "confirmed");
+      if (!dispatchCurrent()) { resetReservation(); return false; }
     }
-    const announceMessage = (id: string) => {
-      if (pathAttachment && draftTarget) this.pageDrafts.pathOperation(draftTarget, operationId, "messageOperation", id);
-      announce(id);
-    };
-    if (pathAttachment && draftTarget && messageOperation) announceMessage(messageOperation);
-    const replayMessage = messageOperation ?? (old?.phase === "failed" ? old.receiptId : undefined);
-    const out: Outcome<MessageAccepted> = withImages && snapshot
-      ? await this.ops.submitImageDraft(threadId, withImages.instance, snapshot, dispatchCurrent, announceMessage, messageOperation)
-      : await this.ops.messageSend({ thread_id: threadId, text, deliver: "next", ...(resumeRecovery ? { resume_recovery: true } : {}) }, replayMessage, announceMessage, selected);
+    const frozenMessage = pathAttachment?.message.kind === "uncertain" ? pathAttachment.message : undefined;
+    const snapshot = !frozenMessage && withImages ? await this.pageDrafts.prepare(withImages, dispatchCurrent, this.ops) : undefined;
+    if ((!frozenMessage && withImages && !snapshot) || !dispatchCurrent()) { resetReservation(); return false; }
+    const payload: DraftMessagePayload = frozenMessage?.payload ?? (snapshot
+      ? { command: "draft.submit", thread: threadId, draft: snapshot }
+      : { command: "message.send", args: { thread_id: threadId, text, deliver: "next", ...(resumeRecovery ? { resume_recovery: true } : {}) } });
+    const messageOperation = pathAttachment ? frozenMessage?.id ?? nextStepId() : old?.phase === "failed" ? old.receiptId : undefined;
+    if (pathAttachment && draftTarget && messageOperation) {
+      this.pageDrafts.reserveMessage(draftTarget, operationId, messageOperation, payload);
+      announce(messageOperation);
+    }
+    const out: Outcome<MessageAccepted> = payload.command === "draft.submit" && withImages
+      ? await this.ops.submitImageDraft(payload.thread, withImages.instance, payload.draft, dispatchCurrent, announce, messageOperation)
+      : payload.command === "message.send" ? await this.ops.messageSend(payload.args, messageOperation, announce, selected)
+      : { ok: false, error: { kind: "not_applied", message: "Image draft is no longer available" } };
     if (!originalPlainOperation || this.pendingOwnMessage.peek() !== originalPlainOperation) return false;
-    if (out.ok && (current() || this.imageSend?.operationId === operationId)) {
+    if (out.ok && (current() || this.draftSubmission?.operationId === operationId)) {
       this.publishOwnSend(originalPlainOperation, out.value, out.ownerOperationId);
       return true;
     }
     const uncertain = !out.ok && (out.error.kind === "unconfirmed" || out.error.kind === "invalid_response"
-      || ((withImages || pathAttachment) && out.error.kind === "owner" && out.error.code === "io_failed"));
+      || ((withImages || pathAttachment) && draftOutcomeUncertain(out.error)));
     if (draftTarget && (withImages || pathAttachment) && !uncertain) {
-      this.pageDrafts.unlock(draftTarget);
-      this.imageSend = undefined;
+      if (pathAttachment && messageOperation) this.pageDrafts.settleMessage(draftTarget, operationId, messageOperation, "refused");
+      else this.pageDrafts.finishImages(draftTarget);
+      this.draftSubmission = undefined;
       this.releaseOwnSends([operationId]);
       this.pendingOwnMessage.value = undefined;
     }

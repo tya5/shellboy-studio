@@ -48,28 +48,14 @@ pub trait Owner: Send + Sync + 'static {
         &self,
         instance: &str,
         command: Command,
+        operation_id: Option<String>,
         announce: Option<&mut (dyn FnMut(&str) + Send)>,
     ) -> impl Future<Output = Result<Response<Value>, ApiError>> + Send {
         async move {
-            let _ = (instance, command, announce);
+            let _ = (instance, command, operation_id, announce);
             Err(ApiError::new(
                 shellboy::protocol::ErrorCode::InvalidState,
                 "owner does not support selected writes",
-            ))
-        }
-    }
-
-    fn replay_selected(
-        &self,
-        instance: &str,
-        command: Command,
-        operation_id: String,
-    ) -> impl Future<Output = Result<Response<Value>, ApiError>> + Send {
-        async move {
-            let _ = (instance, command, operation_id);
-            Err(ApiError::new(
-                shellboy::protocol::ErrorCode::InvalidState,
-                "owner does not support selected replay",
             ))
         }
     }
@@ -122,18 +108,10 @@ impl Owner for IpcOwner {
         &self,
         instance: &str,
         command: Command,
+        operation_id: Option<String>,
         announce: Option<&mut (dyn FnMut(&str) + Send)>,
     ) -> Result<Response<Value>, ApiError> {
-        ipc::call_selected(&self.data_dir, instance, command, None, announce).await
-    }
-
-    async fn replay_selected(
-        &self,
-        instance: &str,
-        command: Command,
-        operation_id: String,
-    ) -> Result<Response<Value>, ApiError> {
-        ipc::call_selected(&self.data_dir, instance, command, Some(operation_id), None).await
+        ipc::call_selected(&self.data_dir, instance, command, operation_id, announce).await
     }
 
     async fn call_announcing(
