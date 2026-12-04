@@ -1,5 +1,8 @@
 // @vitest-environment happy-dom
 import "@preact/signals";
+import { signal } from "@preact/signals-core";
+import { loadPrefs } from "../../../ui-core/src/prefs";
+import { SettingsView } from "../screens/SettingsView";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
@@ -43,6 +46,54 @@ it("uses Core's byte count and shows the Core reason when managed collection fai
     });
     expect(host.textContent).toContain(formatBytes(4096));
     expect(f.t.calls("storage.collect")).toHaveLength(1);
+  } finally {
+    render(null, host);
+    host.remove();
+    f.model.dispose();
+    f.data.stop();
+  }
+});
+
+
+it("keeps accepted bytes while reopening Storage after an offscreen retention event", async () => {
+  const f = await fixtureModel({ route: "settings", section: "storage", configure(db) {
+    const answer = db.answer.bind(db);
+    db.answer = call => call.command === "storage.status"
+      ? { ok: true, result: { managed_bytes: 8192, logical_managed_bytes: 2048 } } : answer(call);
+  } });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const context = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} },
+    [{ name: "console", themes: [{ name: "light" }] }])), setPrefs: () => {}, designs: [], submitToken: async () => false };
+  const open = async (section: "storage" | "general") => {
+    await act(async () => f.model.navigate({ view: "settings", section }));
+  };
+  try {
+    await act(async () => {
+      f.t.push({ t: "hello", bridge_version: "test", core_management: true, owner: { state: "connected", info: { protocol_version: 85, instance_id: "i1", capabilities: [] } } });
+      render(<SettingsView context={context} />, host);
+      await settle(f.t, f.db);
+    });
+    expect(host.textContent).toContain(formatBytes(8192));
+    await open("general");
+    expect(host.textContent).not.toContain(formatBytes(8192));
+    const existing = new Set(f.t.calls("storage.status").map(call => call.id));
+    const reopened = () => f.t.calls("storage.status").filter(call => !existing.has(call.id));
+    await act(async () => {
+      f.t.push({ t: "changed", config_changed: false, thread_ids: [], list: false, retention_changed: true });
+      await settle(f.t, f.db);
+    });
+    expect(reopened()).toHaveLength(0);
+    await open("storage");
+    const receipt = await vi.waitFor(() => {
+      expect(reopened()).toHaveLength(1);
+      return reopened()[0]!;
+    });
+    expect(host.textContent).toContain(formatBytes(8192));
+    await act(async () => f.t.ok(receipt.id, { managed_bytes: 4096, logical_managed_bytes: 2048 }));
+    await vi.waitFor(() => expect(host.textContent).toContain(formatBytes(4096)));
+    expect(reopened()).toHaveLength(1);
+    expect(f.t.calls("storage.collect")).toHaveLength(0);
   } finally {
     render(null, host);
     host.remove();

@@ -564,8 +564,8 @@ export class Insights {
   }
 
   retentionChanged(): void {
+    this.storage.value = { ...this.storage.peek(), readAt: undefined };
     if (this.shown === "settings:storage" || this.shown === "storage") this.refreshRead("storage");
-    else this.storage.value = { ...this.storage.peek(), readAt: undefined };
   }
 
   /** A resource section opened or the owner came back. */
@@ -712,7 +712,8 @@ export class Insights {
   private ensureRead(kind: ResourceRead): void {
     const s = this.resource(kind).peek();
     const disconnected = kind === "memory" ? memoryReadIssue(s.error) === "disconnected" : lostConnection(s.error);
-    if (!s.loading && s.value === undefined && (s.error === undefined || disconnected)) this.refreshRead(kind);
+    const staleStorage = kind === "storage" && s.value !== undefined && s.readAt === undefined;
+    if (!s.loading && (staleStorage || (s.value === undefined && (s.error === undefined || disconnected)))) this.refreshRead(kind);
   }
 
   private resource(kind: ResourceRead): Signal<ReadState<unknown>> {
