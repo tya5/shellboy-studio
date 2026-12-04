@@ -1,4 +1,4 @@
-import type { ComponentChildren } from "preact";
+import { Fragment, type ComponentChildren } from "preact";
 import { useId, useState } from "preact/hooks";
 import { type AnswerSchema, type AnswerValue, type TypedReply } from "../../../../../data/src/typed-answer";
 import { Button } from "../Button";
@@ -21,7 +21,12 @@ function Group({ label, help, error, guidance, children }: { label: string; help
   </fieldset>;
 }
 
-type DateTimeEdit = { localDateTime: string };
+type Occurrence = { value: string; offset: string };
+type DateTimeEdit = { localDateTime: string } & (
+  | { kind: "single"; value: string }
+  | { kind: "gap" }
+  | { kind: "overlap"; options: [Occurrence, Occurrence]; selected?: string }
+);
 type DraftValue = AnswerValue | DateTimeEdit;
 const isDateTimeEdit = (value: DraftValue | undefined): value is DateTimeEdit =>
   typeof value === "object" && "localDateTime" in value;
@@ -33,23 +38,33 @@ const dateTimeField = {
     const date = new Date(typeof value === "string" ? value : "");
     return Number.isFinite(date.valueOf()) ? new Date(wallTime(date)).toISOString().slice(0, -1) : "";
   },
-  edit(localDateTime: string): DateTimeEdit { return { localDateTime }; },
-  encode({ localDateTime }: DateTimeEdit): string | undefined {
-    if (!localDateTime) return "";
-    // Date resolves repeated local times to the earlier instant. Reject any gap adjustment.
-    const resolved = new Date(localDateTime);
-    if (wallTime(resolved) !== Date.parse(`${localDateTime}Z`)) return undefined;
-    return resolved.toISOString();
+  edit(localDateTime: string): DateTimeEdit {
+    if (!localDateTime) return { localDateTime, kind: "single", value: "" };
+    const first = new Date(localDateTime);
+    const entered = Date.parse(`${localDateTime}Z`);
+    if (wallTime(first) !== entered) return { localDateTime, kind: "gap" };
+    // The platform picks the first occurrence. A backward shift supplies the other
+    // candidate; require the same wall time so ordinary times around it stay single.
+    const dayLater = new Date(first.valueOf() + 86_400_000);
+    const shift = dayLater.getTimezoneOffset() - first.getTimezoneOffset();
+    const second = new Date(first.valueOf() + shift * 60_000);
+    if (shift <= 0 || wallTime(second) !== entered) return { localDateTime, kind: "single", value: first.toISOString() };
+    const occurrence = (date: Date): Occurrence => {
+      const offset = -date.getTimezoneOffset();
+      const pad = (n: number) => String(n).padStart(2, "0");
+      return { value: date.toISOString(), offset: `UTC${offset < 0 ? "-" : "+"}${pad(Math.floor(Math.abs(offset) / 60))}:${pad(Math.abs(offset) % 60)}` };
+    };
+    return { localDateTime, kind: "overlap", options: [occurrence(first), occurrence(second)] };
   },
 };
 
 export function TypedAnswer({ schema, error, pointer, busy, labels, onReply, extra }: {
   schema: AnswerSchema; error?: string | undefined; pointer?: string | undefined; busy?: boolean | undefined;
-  labels: { submit: string; decline: string; number: string; dateTimeGap: string; guidance: (required: boolean, min?: number, max?: number) => string }; onReply: (value: TypedReply) => void; extra?: ComponentChildren;
+  labels: { submit: string; decline: string; number: string; dateTimeGap: string; dateTimeOverlap: string; occurrence: (order: "first" | "second", offset: string) => string; guidance: (required: boolean, min?: number, max?: number) => string }; onReply: (value: TypedReply) => void; extra?: ComponentChildren;
 }) {
   const [draft, setDraft] = useState<Map<string, DraftValue>>(() => new Map(Object.entries(schema.properties).flatMap(([key, property]) =>
     property.default !== undefined ? [[key, property.default] as const] : [])));
-  const [localError, setLocalError] = useState<{ key: string; kind: "number" | "dateTimeGap" }>();
+  const [localError, setLocalError] = useState<{ key: string; kind: "number" | "dateTimeGap" | "dateTimeOverlap" }>();
   const set = (key: string, value: DraftValue | undefined) => {
     setDraft(previous => { const next = new Map(previous); if (value === undefined) next.delete(key); else next.set(key, value); return next; });
     if (localError?.key === key) setLocalError(undefined);
@@ -74,8 +89,9 @@ export function TypedAnswer({ schema, error, pointer, busy, labels, onReply, ext
         if (typeof parsed !== "number" || !Number.isFinite(parsed)) { setLocalError({ key, kind: "number" }); return; }
         answer.push([key, parsed]);
       } else if (isDateTimeEdit(value)) {
-        const encoded = dateTimeField.encode(value);
-        if (encoded === undefined) { setLocalError({ key, kind: "dateTimeGap" }); return; }
+        if (value.kind === "gap") { setLocalError({ key, kind: "dateTimeGap" }); return; }
+        const encoded = value.kind === "single" ? value.value : value.selected;
+        if (encoded === undefined) { setLocalError({ key, kind: "dateTimeOverlap" }); return; }
         answer.push([key, encoded]);
       } else if (value !== undefined) answer.push([key, value]);
       else if (property.type === "boolean" && schema.required?.includes(key)) answer.push([key, false]);
@@ -104,7 +120,9 @@ export function TypedAnswer({ schema, error, pointer, busy, labels, onReply, ext
       </Group>;
       const numeric = property.type === "number" || property.type === "integer";
       const format = property.type === "string" ? property.format : undefined;
-      return <Field key={key} label={label} help={help} error={fieldError} disabled={busy} required={required}
+      const overlap = isDateTimeEdit(value) && value.kind === "overlap" ? value : undefined;
+      return <Fragment key={key}>
+        <Field label={label} help={help} error={localError?.key === key && localError.kind === "dateTimeOverlap" ? undefined : fieldError} disabled={busy} required={required}
         type={numeric ? "number" : format === "uri" ? "url" : format === "date-time" ? "datetime-local" : format ?? "text"}
         {...(numeric ? { name: numericName(key), defaultValue: typeof value === "number" ? value : "" }
           : { value: format === "date-time" ? dateTimeField.display(value) : typeof value === "string" ? value : "" })}
@@ -116,7 +134,13 @@ export function TypedAnswer({ schema, error, pointer, busy, labels, onReply, ext
           const next = event.currentTarget.value;
           if (format === "date-time") set(key, next || required ? dateTimeField.edit(next) : undefined);
           else set(key, next);
-        }} />;
+        }} />
+        {overlap ? <Group label={label} guidance={labels.dateTimeOverlap} error={localError?.key === key && localError.kind === "dateTimeOverlap" ? labels.guidance(true) : undefined}>
+          <ChoiceList label={labels.dateTimeOverlap} required disabled={busy} value={overlap.selected}
+            choices={overlap.options.map(({ value, offset }, index) => ({ value, label: labels.occurrence(index === 0 ? "first" : "second", offset) }))}
+            onChange={selected => set(key, { ...overlap, selected })} />
+        </Group> : null}
+      </Fragment>;
     })}
     {error && !keys.some(matches) ? <div role="alert">{error}</div> : null}
     <div class="acts">{extra}<Button variant="ghost" disabled={busy} onClick={() => onReply({ action: "decline" })}>{labels.decline}</Button>

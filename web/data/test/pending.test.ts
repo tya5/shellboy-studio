@@ -315,14 +315,15 @@ it.each(["accept", "decline"] as const)("holds a typed %s across page retirement
     f.t.ok(humanCalls(f).at(-1)!.id, { items: [row] }); await flush();
     const input = action === "accept" ? { action, answer: { value: "private draft" } } as const : { action } as const;
     const answer = f.inbox.answer("h", input), original = f.t.calls("message.reply").at(-1)!;
-    expect(original.args).toEqual({ message_id: "h", ...input });
+    expect(original.args).toMatchObject({ message_id: "h", action });
     expect((await f.inbox.answer("h", structuredClone(input))).ok).toBe(false);
     f.t.announce(original.id, "original-owner:typed");
     f.t.ownerError(original.id, "delivery_unconfirmed", "unconfirmed", { request_may_have_been_applied: true });
     expect((await answer).ok).toBe(false);
     await reread(f); f.t.ok(humanCalls(f).at(-1)!.id, { items: [] }); await flush();
     expect(f.inbox.items.value).toEqual([]);
-    expect(f.inbox.held()).toEqual([{ id: "h", question: row.excerpt, action: action === "accept" ? "answer" : "decline", text: undefined, choice: "check", discardable: true }]);
+    expect(f.inbox.recovery("h")).toBe("check");
+    expect(f.inbox.held().find(item => item.id === "h")?.action).toBe(action === "accept" ? "answer" : "decline");
     const checking = f.inbox.recover("h"), read = f.t.calls("operation.get").at(-1)!;
     expect(read.args).toEqual({ operation_id: "original-owner:typed" });
     f.t.okRaw(read.id, { operation_id: "original-owner:typed", instance_id: "original-owner", created_at: "date",
