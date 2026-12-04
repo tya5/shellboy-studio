@@ -70,7 +70,7 @@ async function setup(capabilities?: string[], holdStatus=false, configure?: Para
  return {...f,host,context,prefs,store,stored};
 }
 
-async function setupExposedPanel() {
+async function setupExposedPanel(configure?: Parameters<typeof fixtureModel>[0]) {
   const original = ResizeObserver;
   vi.stubGlobal('ResizeObserver', class extends original {
    constructor(private readonly callback: ResizeObserverCallback) { super(callback); }
@@ -78,7 +78,7 @@ async function setupExposedPanel() {
     if (node.matches('[data-panel-root]')) this.callback([], this);
    }
   });
-  return setup().finally(() => vi.unstubAllGlobals());
+  return setup(undefined, false, configure).finally(() => vi.unstubAllGlobals());
 }
 
 
@@ -111,6 +111,64 @@ describe('right panel purpose',()=>{
    expect(reopened?.textContent).toBeTruthy();
    expect(reopened?.textContent).not.toBe(visible);
   } finally { observer.disconnect(); f.model.dispose(); }
+ });
+
+ it('shows saved definition facts without treating missing facts as Off or a skipped run as an execution', async () => {
+  const at = '2026-11-21T00:00:00Z';
+  const base = { enabled: false, cwd: '/fixture', description: null, latest: null };
+  const schedule = { ...base, schedule_id: 'sched', command: 'echo schedule', cron: '0 9 * * *', at: null, next_at: null };
+  let scheduleFacts: Record<string, unknown> = { last_skipped_at: at, notify: ['skipped'] };
+  const latest = { execution_id: 'exec', state: 'stopped', exit_code: null, end_reason: 'explicit_stop', started_at: at, ended_at: at, output_tail: '' };
+  const f = await setupExposedPanel({ configure(db) {
+   const fallback = db.answer.bind(db);
+   db.answer = call => {
+    if (call.command === 'schedule.list') return { ok: true, result: { thread_id: 'lead', items: [{ ...schedule, ...scheduleFacts }] } };
+    if (call.command === 'service.list') return { ok: true, result: { thread_id: 'lead', items: [
+     { ...base, service_id: 'svc', name: 'tracker', command: 'echo service', description: 'Tracks issues', latest },
+     { ...base, service_id: 'unnamed', name: null, command: 'echo unnamed', latest: { ...latest, end_reason: null } },
+    ] } };
+    return fallback(call);
+   };
+  } });
+  const t = f.model.t.value;
+  const pump = async (run: () => void) => { await act(run); await act(async () => { await settle(f.t, f.db); }); };
+  const hint = () => f.t.push({ t: 'changed', config_changed: false, thread_ids: ['lead'], list: false });
+  const detail = () => f.host.querySelector('[data-panel-detail]')!;
+  const fact = (label: string) => [...detail().querySelectorAll('dt')].find(dt => dt.textContent === label)?.nextElementSibling?.textContent;
+  const open = async (id: string) => {
+   const button = activityPanel(f.host).querySelector<HTMLButtonElement>(`[data-panel-row-id="${id}"] .panel-list-main`)!;
+   const reads = f.t.calls().length;
+   await pump(() => button.click());
+   expect(f.t.calls()).toHaveLength(reads);
+  };
+  const back = () => pump(() => detail().querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
+  try {
+   await pump(hint);
+   const services = activityGroup(f.host, t('service.heading'));
+   expect(services.textContent).toContain('tracker');
+   expect(services.textContent).not.toContain('echo service');
+   expect(services.textContent).toContain('echo unnamed');
+   await open('svc');
+   expect([...detail().querySelectorAll('h3')].map(node => node.textContent)).toContain('tracker');
+   expect(fact(t('schedule.description'))).toBe('Tracks issues');
+   expect(fact(t('schedule.command'))).toBe('echo service');
+   expect(fact(t('schedule.endReason'))).toBe('explicit_stop');
+   await back();
+   await open('unnamed');
+   expect(fact(t('schedule.endReason'))).toBeUndefined();
+   await back();
+   await open('sched');
+   expect(fact(t('schedule.lastSkipped'))).toBe(new Date(at).toLocaleString('ja', { dateStyle: 'medium', timeStyle: 'short' }));
+   expect(fact(t('schedule.notifySkipped'))).toBe(t('schedule.on'));
+   expect(fact(t('schedule.result'))).toBe(t('schedule.none'));
+   scheduleFacts = { last_skipped_at: null, notify: [] };
+   await pump(hint);
+   expect(fact(t('schedule.lastSkipped'))).toBeUndefined();
+   expect(fact(t('schedule.notifySkipped'))).toBe(t('schedule.off'));
+   scheduleFacts = {};
+   await pump(hint);
+   expect(fact(t('schedule.notifySkipped'))).toBeUndefined();
+  } finally { f.model.dispose(); f.data.stop(); }
  });
 
  it.each([1280,390])('reads definitions on hints and uses exact Activity commands at %i', async width => {

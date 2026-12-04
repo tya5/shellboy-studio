@@ -7,10 +7,13 @@ export interface ShellDefinition {
   cwd: string;
   command: string;
   description?: string;
+  name?: string;
+  lastSkippedAt?: string;
+  notifySkipped?: boolean;
   next?: string;
   cron?: string;
   at?: string;
-  latest?: { state: string; started: string; ended?: string; exit?: number; output: string };
+  latest?: { state: string; started: string; ended?: string; exit?: number; endReason?: string; output: string };
 }
 
 const record = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
@@ -28,9 +31,16 @@ export function decodeDefinitions(raw: unknown, kind: DefinitionKind, thread: st
     let latest: ShellDefinition["latest"];
     if (e !== null) {
       if (!record(e) || typeof e.state !== "string" || typeof e.started_at !== "string" || typeof e.output_tail !== "string") return;
-      latest = { state: e.state, started: e.started_at, ended: text(e.ended_at), exit: typeof e.exit_code === "number" ? e.exit_code : undefined, output: e.output_tail };
+      latest = { state: e.state, started: e.started_at, ended: text(e.ended_at), exit: typeof e.exit_code === "number" ? e.exit_code : undefined, endReason: text(e.end_reason), output: e.output_tail };
     }
-    rows.set(id, { id, enabled: item.enabled, cwd: item.cwd, command: item.command, description: text(item.description), next: text(item.next_at), cron: text(item.cron), at: text(item.at), latest });
+    const notify = item.notify;
+    // Core stores [] when notices are off; only a reported setting can imply Off.
+    const notifySkipped = Array.isArray(notify)
+      ? notify.length === 0 ? false : notify.length === 1 && notify[0] === "skipped" ? true : undefined
+      : undefined;
+    const facts = kind === "service" ? { name: text(item.name) }
+      : { lastSkippedAt: text(item.last_skipped_at), notifySkipped };
+    rows.set(id, { id, ...facts, enabled: item.enabled, cwd: item.cwd, command: item.command, description: text(item.description), next: text(item.next_at), cron: text(item.cron), at: text(item.at), latest });
   }
   return rows;
 }
