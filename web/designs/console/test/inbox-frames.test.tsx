@@ -21,16 +21,15 @@ async function fixture(hasRecipient = true) {
   const adapter = fixturePendingAdapter([]);
   const items = signal<PendingItem[]>([]), loading = signal(false), stale = signal(false), error = signal<OpError | undefined>(undefined);
   const loaded = signal(true), complete = signal(true), hasMore = signal(false);
-  const displayComplete = signal(true);
-  const pending = { ...adapter, items, loading, stale, error, loaded, complete, hasMore, displayComplete };
+  const pending = { ...adapter, items, loading, stale, error, loaded, complete, hasMore };
   const { model, t, db } = await fixtureModel({ route: "inbox", pending, configure(db) { db.replies = hasRecipient ? [pendingReply(question.id, "lead", { kind: "name", name: "human" }, question.question)] : []; } }); close = () => model.dispose();
   host = document.createElement("div"); document.body.append(host);
   const draw = () => act(() => render(<Inbox model={model} />, host!));
   const frame = async () => { await act(async () => { await settle(t, db); await new Promise<void>(resolve => requestAnimationFrame(() => resolve())); }); return { empty: !!host!.querySelector(".empty-state-root"), question: host!.querySelector(".q .question-card-text")?.textContent, text: host!.textContent }; };
-  return { items, loading, stale, error, loaded, displayComplete, complete, hasMore, draw, frame, model };
+  return { items, loading, stale, error, loaded, complete, hasMore, draw, frame, model };
 }
 for (const state of ["loading", "stale"] as const) it(`does not paint confirmed empty while ${state} before the first question`, async () => {
-  const f = await fixture(); act(() => { f[state].value = true; f.displayComplete.value = false; }); f.draw();
+  const f = await fixture(); act(() => { f[state].value = true; f.complete.value = false; }); f.draw();
   const first = await f.frame(); expect(first.empty).toBe(false);
   act(() => { f.items.value = [question]; }); expect((await f.frame()).question).toBe(question.question);
   act(() => { f[state].value = false; }); expect((await f.frame()).question).toBe(question.question);
@@ -38,21 +37,21 @@ for (const state of ["loading", "stale"] as const) it(`does not paint confirmed 
 it("does not paint empty between separate refresh invalidation and replacement frames", async () => {
   const f = await fixture(); act(() => { f.items.value = [question]; }); f.draw();
   expect((await f.frame()).question).toBe(question.question);
-  act(() => { f.stale.value = true; f.displayComplete.value = false; f.items.value = []; }); expect((await f.frame()).empty).toBe(false);
+  act(() => { f.stale.value = true; f.complete.value = false; f.items.value = []; }); expect((await f.frame()).empty).toBe(false);
   act(() => { f.loading.value = true; }); expect((await f.frame()).empty).toBe(false);
   act(() => { f.items.value = [question]; }); expect((await f.frame()).question).toBe(question.question);
-  act(() => { f.stale.value = false; f.loading.value = false; f.displayComplete.value = true; }); expect((await f.frame()).question).toBe(question.question);
+  act(() => { f.stale.value = false; f.loading.value = false; f.complete.value = true; }); expect((await f.frame()).question).toBe(question.question);
 });
 it("paints confirmed empty only after empty loading finishes, and retains empty beside a refresh error", async () => {
-  const f = await fixture(false); act(() => { f.loading.value = true; f.displayComplete.value = false; }); f.draw();
+  const f = await fixture(false); act(() => { f.loading.value = true; f.complete.value = false; }); f.draw();
   expect((await f.frame()).empty).toBe(false);
-  act(() => { f.loading.value = false; f.displayComplete.value = true; }); expect((await f.frame()).empty).toBe(true);
+  act(() => { f.loading.value = false; f.complete.value = true; }); expect((await f.frame()).empty).toBe(true);
   act(() => { f.error.value = { kind: "owner", code: "synthetic_error", message: "Synthetic error" }; });
   const failed = await f.frame(); expect(failed.empty).toBe(true); expect(host!.querySelector(".qlist [role=alert]")).toBeTruthy();
 });
 it("uses the human page for rows and continuation when recipients omit human", async () => {
   const f = await fixture(false);
-  act(() => { f.items.value = [question]; f.complete.value = false; f.hasMore.value = true; f.displayComplete.value = false; });
+  act(() => { f.items.value = [question]; f.complete.value = false; f.hasMore.value = true; });
   f.draw();
   expect((await f.frame()).question).toBe(question.question);
   const more = [...host!.querySelectorAll<HTMLButtonElement>(".qlist section button")]
@@ -65,12 +64,12 @@ it("uses the human page for rows and continuation when recipients omit human", a
 });
 it("keeps the human continuation visible until the request list is complete", async () => {
   const f = await fixture();
-  act(() => { f.complete.value = false; f.hasMore.value = true; f.displayComplete.value = false; });
+  act(() => { f.complete.value = false; f.hasMore.value = true; });
   f.draw();
   const partial = await f.frame();
   expect(partial.empty).toBe(false);
   expect(host!.querySelector(".qlist button")).not.toBeNull();
-  act(() => { f.complete.value = true; f.hasMore.value = false; f.displayComplete.value = true; });
+  act(() => { f.complete.value = true; f.hasMore.value = false; });
   expect((await f.frame()).empty).toBe(true);
 });
 it("retains a displayed question during loading/stale", async () => {
@@ -81,44 +80,52 @@ it("retains a displayed question during loading/stale", async () => {
 it("clears old question content on adapter scope replacement and recovers from error without empty flash", async () => {
   const f = await fixture(); act(() => { f.items.value = [question]; }); f.draw();
   expect((await f.frame()).question).toBe(question.question);
-  act(() => { f.items.value = []; f.stale.value = true; f.displayComplete.value = false; f.error.value = { kind: "owner", code: "synthetic_error", message: "Synthetic retry" }; });
+  act(() => { f.items.value = []; f.stale.value = true; f.complete.value = false; f.error.value = { kind: "owner", code: "synthetic_error", message: "Synthetic retry" }; });
   const failed = await f.frame(); expect(failed.empty).toBe(false); expect(failed.question).toBeUndefined();
   act(() => { f.error.value = undefined; f.loading.value = true; }); expect((await f.frame()).empty).toBe(false);
   act(() => { f.items.value = [{ ...question, id: "replacement", threadId: "other", question: "Other synthetic question" }]; f.stale.value = false; f.loading.value = false; });
   const fresh = await f.frame(); expect(fresh.question).toBe("Other synthetic question"); expect(fresh.text).not.toContain(question.question);
 });
 
-it("holds the successful page across several RAFs while a real synthetic transport refresh is unanswered", async () => {
+it("keeps the published empty Inbox while hint-driven reads are held", async () => {
   const transport = new FakeTransport(); let sequence = 0;
   const data = new ShellboyData({ retainedBudget: new RetainedBudget(), transport, newId: () => `synthetic-${++sequence}` });
-  const inbox = new HumanInbox(data), list = data.trackThreadList(); data.start(); transport.open();
-  transport.push({ t: "hello", bridge_version: "synthetic", data_dir: "/synthetic", owner: connected }); await flush();
-  transport.ok(transport.calls("thread.list").find(c => !(c.args as { awaiting?: string }).awaiting)!.id, { items: [] }); await flush();
+  const inbox = new HumanInbox(data);
+  close = () => { inbox.close(); data.stop(); };
+  data.start(); transport.open();
+  transport.push({ t: "hello", bridge_version: "synthetic", owner: connected });
+  await flush();
   const humanPage = () => transport.calls("message.list").at(-1)!;
-  const duty = { message_id: "synthetic-reply", asked_by: "lead", sender: {kind:"model",thread_id:"lead"},
-    recipient: {kind:"name",name:"human"}, excerpt: question.question, created_at: "2026-01-01T00:00:00Z" };
-  transport.ok(humanPage().id, { items: [duty], next_cursor: "synthetic-next" }); await flush();
-  const { model, t, db } = await fixtureModel({ route: "inbox", pending: inbox });
-  close = () => { model.dispose(); inbox.close(); list.close(); data.stop(); };
-  host = document.createElement("div"); document.body.append(host); act(() => render(<Inbox model={model} />, host!));
+  transport.ok(humanPage().id, { items: [] });
+  await flush();
+  const { model, t, db } = await fixtureModel({ route: "inbox", pending: inbox, configure(db) { db.replies = []; } });
+  close = () => { model.dispose(); inbox.close(); data.stop(); };
+  host = document.createElement("div"); document.body.append(host);
+  act(() => render(<Inbox model={model} />, host!));
   await act(async () => { await settle(t, db); });
-  const before = inbox.items.peek();
-  transport.push({ t: "changed", thread_ids: [], list: true, config_changed: false }); await flush();
-  const pending = humanPage(); expect(inbox.loading.peek()).toBe(true);
-  for (let frame = 0; frame < 3; frame++) {
-    await act(async () => { await new Promise<void>(resolve => requestAnimationFrame(() => resolve())); });
-    expect(host!.querySelector(".empty-state-root")).toBeNull(); expect(host!.querySelector(".q .question-card-text")?.textContent).toBe(question.question); expect(inbox.items.peek()).toBe(before);
-  }
-  transport.ok(pending.id, { items: [] });
-  db.threads.lead = { ...db.threads.lead!, activity: "running" };
-  db.replies = [];
-  await act(async () => { t.push({ t: "changed", thread_ids: [], list: true, config_changed: false }); await settle(t, db); await flush(); });
-  expect(inbox.items.peek()).toEqual([]);
-  const empty = host!.querySelector(".empty-state-root")!;
-  expect(empty.closest(".qlist")).not.toBeNull();
-  expect(host!.querySelector(".qdetail .empty-state-root")).toBeNull();
-  expect(host!.querySelector(".qlist section h2")).toBeNull();
-  expect(host!.querySelector(".qlist .other")).toBeNull();
+  const title = (name: string) => [...host!.querySelectorAll("h2, h3")].some(node => node.textContent === name);
+  const empty = () => title(model.t.value("inbox.emptyTitle"));
+  const you = () => [...host!.querySelectorAll("section")].some(region => region.getAttribute("aria-label") === model.t.value("inbox.recipientYou"));
+  expect(empty()).toBe(true);
+  expect(you()).toBe(false);
+  const directory = () => t.calls("message.recipients").at(-1)!;
+  const before = [humanPage().id, directory().id];
+  const hint = { t: "changed", thread_ids: [], list: true, config_changed: false } as const;
+  await act(async () => { transport.push({ ...hint, thread_ids: [] }); t.push({ ...hint, thread_ids: [] }); await flush(); });
+  expect(humanPage().id).not.toBe(before[0]);
+  expect(directory().id).not.toBe(before[1]);
+  expect(empty()).toBe(true);
+  expect(you()).toBe(false);
+  const duty = pendingReply(question.id, "lead", { kind: "name", name: "human" }, question.question);
+  await act(async () => {
+    transport.ok(humanPage().id, { items: [duty] });
+    db.replies = [duty];
+    await settle(t, db);
+    await flush();
+  });
+  expect(empty()).toBe(false);
+  expect(you()).toBe(true);
+  expect(host!.textContent).toContain(question.question);
 });
 
 it("cancels the selected human question and waits for the owner hint to remove it", async () => {

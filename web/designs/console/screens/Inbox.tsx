@@ -53,9 +53,9 @@ export function Inbox({ model }: { model: AppModel }) {
     const title = (threadTitle(p.threadId, p.sender) || t("inbox.titleUnavailable")) + (count === undefined ? "" : ` (${formatCount({ count, exact: summary?.awaiting_named_count_exact !== false })})`);
     return <QuestionItem key={p.id} title={title} age={clockAge(model.now, p.askedAt)} question={p.question} current={p.id === current?.id} onClick={() => setPicked(p.id)} />;
   };
-  const directoryComplete = directory.displayComplete === true;
-  const namedGroupsEmpty = groups.every(({ state, items }) => state?.displayComplete === true && items.length === 0);
-  const pendingComplete = model.pending.displayComplete?.value === true;
+  const directoryComplete = directory.complete === true;
+  const namedGroupsEmpty = groups.every(({ state, items }) => state?.complete === true && items.length === 0);
+  const pendingComplete = model.pending.complete?.value === true;
   const humanEmpty = pendingComplete && items.length === 0;
   const showHumanSection = items.length > 0 || !pendingComplete;
   const showEmpty = humanEmpty && held.length === 0 && directoryComplete && namedGroupsEmpty;

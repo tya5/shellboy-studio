@@ -74,8 +74,6 @@ export const fixturePendingAdapter = (items: PendingItem[] = fixturePending): Pe
   return {
     items: signal(items),
     loaded: signal(true),
-    displayComplete: signal(true),
-    settledComplete: signal(true),
     complete: signal(true),
     hasMore: signal(false),
     answers,
