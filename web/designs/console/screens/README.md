@@ -154,3 +154,7 @@ Button destructive token. The running-use refusal is Core's decision
 change the default separately, or change the embedding connection and restart
 ([default change](https://github.com/tya5/shellboy/blob/5e8fdd1d4addd8d731bd5a8dbc7a751c6a58f63c/docs/guides/configuration.md#L170-L174),
 [embedding restart](https://github.com/tya5/shellboy/blob/5e8fdd1d4addd8d731bd5a8dbc7a751c6a58f63c/docs/guides/configuration.md#L149-L152)).
+
+## Right-panel tab counts (#308)
+
+Received and Outgoing requests count the same accepted directional `ReplyPages` cut as their rows, never `thread.get.pending_replies`. An incomplete cut contributes a lower bound; a first or failed read without a cut contributes no badge. A refresh keeps the previous cut. Activity already counts its Running and Pending rows from the same work projection used by the body; its other sections are not included in that count. Possessions, Analytics, and Thread Settings have no tab counts.

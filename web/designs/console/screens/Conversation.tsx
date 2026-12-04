@@ -872,13 +872,13 @@ function PanelActivity({ model, visible }: { model: AppModel; visible: boolean }
 function PanelReplies({ model, side, visible }: { model: AppModel; visible: boolean; side: "owed_by" | "asked_by" }) {
   const t = model.t.value;
   const tab = side === "owed_by" ? "reply-needed" : "awaiting-reply";
-  const page = model.replyPages[side].value;
+  const { page, count } = model.replyPages.presentation(side);
   // Core's typed list of owed duties held open by this Thread's own ask; never derived here.
   const askedBack = side === "owed_by" ? model.details.value?.pending_replies?.awaiting_own_ask : undefined;
   return <div class="panel-list" data-panel-list={tab}>
-    <PanelSection label={t(side === "owed_by" ? "panel.heading.reply_needed" : "panel.heading.awaiting_reply")} count={page.loaded ? page.items.length : undefined}
+    <PanelSection label={t(side === "owed_by" ? "panel.heading.reply_needed" : "panel.heading.awaiting_reply")} count={count?.count}
       resource={{ value: page.loaded ? page.items : undefined, loading: page.loading, error: page.error }} disconnected={model.connection.value !== "connected"}
-      partial={page.loaded && !page.complete} loadingLabel={t("common.loading")} unavailableLabel={page.error ? errorMessage(page.error) : t("activity.listReadFailed")} refreshFailedLabel={t("activity.refreshFailed")}
+      partial={count?.exact === false} loadingLabel={t("common.loading")} unavailableLabel={page.error ? errorMessage(page.error) : t("activity.listReadFailed")} refreshFailedLabel={t("activity.refreshFailed")}
       emptyLabel={<EmptyState compact role={side === "owed_by" ? "empty.panelReplies" : "empty.panelAwaiting"} title={t(side === "owed_by" ? "panel.empty.owed" : "panel.empty.asked")} body={t(side === "owed_by" ? "panel.empty.owedBody" : "panel.empty.askedBody")} />}>
     {page.items.map(reply => {
       const human = reply.recipient.kind === "name" && reply.recipient.name === "human";
@@ -1093,7 +1093,7 @@ function RightPanel({ model, panelCollapsed = false, phone, destination, clearDe
     ? model.attachmentSection.observe(threadId) : undefined, [model, activeAttachments, owner, threadId]);
   const selectedTab = !(supportsAttachments || supportsArtifacts) && model.panelTab.value === "possessions" ? "work" : model.panelTab.value;
   const replyCount = (side: "owed_by" | "asked_by") => {
-    return formatCount(model.details.value?.pending_replies?.[side]);
+    return formatCount(model.replyPages.presentation(side).count);
   };
   const tabs = [
     { id: "work", label: t("panel.tab.work"), icon: "panel.work" as const, count: model.work.value.running.length + model.work.value.pending.length },
