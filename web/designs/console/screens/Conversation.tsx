@@ -1,3 +1,4 @@
+import {agent, canChooseAgent, AgentNotice, AgentPicker, AgentSelection} from "../../../mocks/studio-585/projection";
 import { ImageThumbnail } from "../system/components/Composer";
 import { ConversationComposer, UnconfirmedSendNotice } from "./ConversationComposer";
 import { readWorkSummaryEdges, workSummaryCounts, workSummaryEdges, type WorkSummaryCounts } from "../../../ui-core/src/work-summary-counts";
@@ -1325,6 +1326,7 @@ export function Conversation({ model, panelCollapsed = false, rightPanelWidth, o
   return (
     <RequestShellStop.Provider value={requestShellStop}><>
       <div ref={root} class="convo">
+        {agent ? <AgentNotice /> : null}
         {diagnostic ? <output hidden data-window-diagnostic="true"
           data-reason={diagnostic.reason} data-generation={diagnostic.generation}
           data-revision={diagnostic.revision ?? ""} data-owner-epoch={diagnostic.ownerEpoch} /> : null}
@@ -1336,8 +1338,8 @@ export function Conversation({ model, panelCollapsed = false, rightPanelWidth, o
         {handle ? <><UnconfirmedSendNotice model={model} /><div class="dock"><ConversationComposer model={model} allowImages allowStop
           configurationRecovery={<ConnectionRecovery model={model} />}
           recovery={<RecoveryNotice key={handle.threadId} model={model} />}
-          start={details ? <ModelPicker model={model} details={details} onThreadSettings={() => openThreadPanel("settings")} /> : undefined}
-          context={context ? <ContextRing facts={context} lang={model.lang.value} label={t("context.title")} stateLabel={t(`context.state.${context.state}`)} offLabel={t("context.off")} onOpen={() => openThreadPanel("info")} /> : undefined}
+          start={agent ? <AgentSelection model={model} /> : canChooseAgent ? <AgentPicker model={model} /> : details ? <ModelPicker model={model} details={details} onThreadSettings={() => openThreadPanel("settings")} /> : undefined}
+          context={!agent && context ? <ContextRing facts={context} lang={model.lang.value} label={t("context.title")} stateLabel={t(`context.state.${context.state}`)} offLabel={t("context.off")} onOpen={() => openThreadPanel("info")} /> : undefined}
         /></div></> : null}
         {handle ? <div class="phone-panel-footer"><ShellFooter side="right"><ShellToggle panel expanded={!!phonePanel} label={t(phonePanel ? "panel.collapse" : "panel.expand")} onClick={() => onTogglePhonePanel?.()} /></ShellFooter></div> : null}
       </div>

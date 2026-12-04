@@ -1,3 +1,4 @@
+import {agent, fixedBackend, noCompaction} from "../../../mocks/studio-585/projection";
 import { CorePathPicker, pathPickerOwner } from "./CorePathPicker";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ThreadDetails } from "../../../data/src";
@@ -61,12 +62,12 @@ export function ThreadSettingsPanel({ model, details, destination, onChangeOwner
   const enabled = model.data.capabilities.value.includes("thread.settings") && model.data.owner.value.state === "connected";
   return <div class="stack" ref={root}>
     {rows(details).map(({ section, entries }) => <Section key={section} title={t(section)}>
-      {entries.map(row => {
+      {agent && section === "set.section.compaction" ? <SettingRow label={t(section)} control={<Button variant="ghost" disabledReason={noCompaction}>{t("threadSettings.change")}</Button>} /> : entries.filter(row => !agent || row.field !== "max_tokens").map(row => {
         const field = row.field;
         return hasOtherEditor(field)
           ? <SettingRow key={field} settingId={settingId(field)} label={t(row.label)} highlighted={highlight === field}
               read={<span class={field === "model" ? "mono" : undefined}>{(typeof row.own === "string" && row.own) || t(field === "title" ? "threadSettings.automatic" : "config.notSet")}</span>}
-              control={<Button variant="ghost" aria-label={t("threadSettings.changeNamed", { field: t(row.label) })} disabled={!enabled || !onChangeOwner} onClick={() => onChangeOwner?.(field)}>{t("threadSettings.change")}</Button>} />
+              control={agent && (field === "model" || field === "effort") ? null : <Button variant="ghost" aria-label={t("threadSettings.changeNamed", { field: t(row.label) })} disabled={!enabled || !onChangeOwner} disabledReason={agent && field === "connection" ? fixedBackend : undefined} onClick={() => onChangeOwner?.(field)}>{t("threadSettings.change")}</Button>} />
           : <ThreadSetting key={field} model={model} row={row} details={details} enabled={enabled} highlighted={highlight === field} />;
       })}
     </Section>)}

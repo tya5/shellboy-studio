@@ -1,3 +1,4 @@
+import {agent, noFork, noRewind} from "../../../mocks/studio-585/projection";
 import { useId } from "preact/hooks";
 import { useClockPane, useClockText } from "./clock-display";
 // Branches (#138): a Thread's lines of work as coloured vertical lanes, where each split off, the two picked lines
@@ -90,12 +91,12 @@ function PointActions({ model, target, lane, ordinal, at }: { model: AppModel; t
     </>;
   }
   return <>
-    {fork.kind !== "forking" && <Field label={t("branches.forkRequest")} value={prompt} onInput={(e) => b.setRequestDraft("fork", target, e.currentTarget.value)} />}
+    {!agent && fork.kind !== "forking" && <Field label={t("branches.forkRequest")} value={prompt} onInput={(e) => b.setRequestDraft("fork", target, e.currentTarget.value)} />}
     <div class="branch-buttons">
-      <Button variant="primary" disabled={fork.kind === "forking"} onClick={() => void b.forkAt(target)}><Icon role="branch.mark" size="small" /><span data-icon-label="">{t("branches.forkHere")}</span></Button>
-      <Button variant="ghost" disabled={rewind.kind === "previewing"} aria-busy={rewind.kind === "previewing" || undefined} onClick={() => void b.previewRewind(target)}>{t("branches.rewindHere", { lane })}</Button>
+      <Button variant="primary" disabled={fork.kind === "forking"} disabledReason={agent ? noFork : undefined} onClick={() => void b.forkAt(target)}><Icon role="branch.mark" size="small" /><span data-icon-label="">{t("branches.forkHere")}</span></Button>
+      <Button variant="ghost" disabled={rewind.kind === "previewing"} disabledReason={agent ? noRewind : undefined} aria-busy={rewind.kind === "previewing" || undefined} onClick={() => void b.previewRewind(target)}>{t("branches.rewindHere", { lane })}</Button>
     </div>
-    <p class="caption muted">{t("branches.forkNote", { n: ordinal !== undefined ? ordinal + 1 : "?", lane })}</p>
+    {!agent && <p class="caption muted">{t("branches.forkNote", { n: ordinal !== undefined ? ordinal + 1 : "?", lane })}</p>}
     {fork.kind === "failed" ? <Notice tone="bad">{t("branches.forkFailed", { message: fork.error.message })}</Notice> : null}
     {fork.kind === "done" ? <Notice actions={<a class="nav-link" href={conversation(fork.threadId)}>{t("branches.openConversation")}</a>}>{t("branches.forkDone", { title: fork.title })}</Notice> : null}
     {rewind.kind === "refused" ? <Notice tone="bad">{t("branches.refused", { message: rewind.error.message })}</Notice> : null}

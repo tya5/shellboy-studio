@@ -1,3 +1,4 @@
+import {agent, AgentMark} from "../../../mocks/studio-585/projection";
 import { visibleFocusTarget } from "../system/focus";
 import type { ThreadActions } from "../../../ui-core/src/branching";
 import type { Ref, RefObject } from "preact";
@@ -50,7 +51,7 @@ export function ThreadHeader({ model, actions, fallback, settings, onSettings, o
   return <>
     <ConversationHeader folder={folderName(cwd)} label={t("thread.rowMenu")} entries={entries}
       title={id ? <Button buttonRef={titleButton} variant="ghost" title={t("header.rename")} onClick={() => open("title")}>{title}</Button> : <b>{title}</b>}
-      status={status ? <StatusMark status={status} label={statusLabel(t, status)} word={!phone} /> : undefined}
+      status={agent ? <AgentMark /> : status ? <StatusMark status={status} label={statusLabel(t, status)} word={!phone} /> : undefined}
       actions={<Button variant="ghost" icon label={t(settings ? "settings.close" : "settings.open")} aria-expanded={settings} data-settings-toggle onClick={onSettings}><Icon role="settings.applicationPanel" /></Button>}>
       <span class="menu"><Button variant="ghost" icon label={t("threads.open")} buttonRef={listButtonRef} onClick={onList}><Icon role="nav.openThreadList" /></Button></span>
     </ConversationHeader>
