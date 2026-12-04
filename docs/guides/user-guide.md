@@ -185,7 +185,7 @@ Open global **Settings** and search by setting name. **General** and **Connectio
 
 In desktop Studio, **Settings > Storage & capacity > Files Studio leaves on disk** shows measured counts and sizes for startup failure reports, rescue history and leftover folders, rotated logs, and generated Docs copies. Choose **Delete** for one group and review its count and size before confirming. If Studio refuses, read the reason and retry after resolving it. Active logs and rescue folders are excluded. To delete generated Docs copies, the owner must be connected and the copies must not be registered to it. Studio can recreate these copies on a later launch. This section does not change Core data or delete anything automatically.
 
-Legacy startup failure reports in the system temporary folder are left for the operating system to clean up; Studio does not sweep them.
+Startup failure reports in the system temporary folder, including legacy reports and reports from failures that prevent Studio from using its storage, are left for the operating system to clean up. Studio does not sweep them.
 
 ### Change the Guide preference
 
@@ -430,7 +430,7 @@ Tab または Shift+Tab で行メニューから出ると、その行の外の�
 
 デスクトップ版の **設定 > 保存と容量 > Studio がディスクに残したファイル** で、起動失敗レポート、レスキュー履歴と残存フォルダー、ローテーション済みログ、生成された Docs のコピーの実測件数とサイズを確認できます。グループの **削除** を選び、件数とサイズを確認します。削除できない場合は理由が表示され、解決後に再試行できます。使用中のログとレスキューフォルダーは対象外です。Docs のコピーを削除するには、オーナーが接続済みで、対象のコピーがそのオーナーに登録されていない必要があります。コピーは後の起動時に再生成できます。Core のデータは変更されず、自動削除も行いません。
 
-以前にシステムの一時フォルダーに作成された起動失敗レポートは、OS のクリーンアップに任せます。Studio は一括削除しません。
+システムの一時フォルダーにある起動失敗レポート（以前のレポートや、Studio の保存先が使えないときのレポートなど）は、OS のクリーンアップに任せます。Studio は一括削除しません。
 
 #### 同梱ガイドを切り替える
 

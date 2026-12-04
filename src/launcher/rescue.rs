@@ -15,21 +15,17 @@ pub struct Control {
 pub enum Action {
     Open,
     Close { session: String },
-    List,
-    Delete { kind: Kind },
 }
 
 pub enum Request {
     Open { startup_facts: String },
     Storage { action: StorageAction },
     Close { session: String },
-    List,
-    Delete { kind: Kind },
 }
 
 pub struct Admission {
     pub request: Request,
-    pub reply: oneshot::Sender<Result<Option<StorageTotals>, String>>,
+    pub reply: oneshot::Sender<Result<(), String>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -48,7 +44,7 @@ pub enum StorageGroup {
     Guides,
 }
 
-#[derive(Debug, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct StorageTotals {
     pub reports: Total,
     pub rescue: Total,
@@ -85,7 +81,7 @@ pub struct State {
     pub thread: Option<String>,
     pub problem: Option<String>,
     pub seed_problem: Option<SeedProblem>,
-    pub totals: Option<Totals>,
+    pub totals: Option<StorageTotals>,
     #[serde(skip)]
     pub scope: Option<Arc<Scope>>,
 }

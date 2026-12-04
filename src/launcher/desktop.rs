@@ -780,6 +780,11 @@ impl ManagedOwner {
             .arg(&self.data)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        let guide_access = if rescue {
+            None
+        } else {
+            Some(crate::docs_source::ACCESS.lock().await)
+        };
         match if rescue {
             Ok(Vec::new())
         } else {
@@ -807,6 +812,7 @@ impl ManagedOwner {
             tokio::spawn(async move {
                 use super::supervisor::{ServeEvent, serve_event_line};
                 let mut starting_tx = Some(starting_tx);
+                let mut guide_access = guide_access;
                 copy_output(&log, stdout, stderr, |line| match serve_event_line(line) {
                     ServeEvent::Starting(instance_id) => {
                         if let Some(tx) = starting_tx.take() {
@@ -814,6 +820,7 @@ impl ManagedOwner {
                         }
                     }
                     ServeEvent::Ready(instance_id) => {
+                        drop(guide_access.take());
                         ready_tx.send_replace(Some(instance_id));
                     }
                     ServeEvent::CleanStopped(instance_id) => {
@@ -1331,19 +1338,25 @@ async fn endpoint_matches(marker: &Marker) -> bool {
 async fn open_local_report<F: std::future::Future<Output = Result<(), String>>>(
     failure: &super::startup_report::Failure,
     settings: Option<&Path>,
-    root: &Path,
+    root: Option<&Path>,
+    temporary: &Path,
     open: impl FnOnce(String) -> F,
 ) -> Result<(), String> {
-    let path = storage::write_report(
-        root,
-        super::startup_report::page(failure, settings).as_bytes(),
-    )
-    .map_err(|error| {
-        format!(
-            "Studio could not write a troubleshooting page: {error}. {}",
-            failure.detail
+    let page = super::startup_report::page(failure, settings);
+    let path = root
+        .filter(|_| failure.cause != super::startup_report::Cause::Storage)
+        .map(|root| storage::write_report(root, page.as_bytes()))
+        .and_then(Result::ok)
+        .map_or_else(
+            || storage::write_temporary_report(temporary, page.as_bytes()),
+            Ok,
         )
-    })?;
+        .map_err(|error| {
+            format!(
+                "Studio could not write a troubleshooting page: {error}. {}",
+                failure.detail
+            )
+        })?;
     let url = url::Url::from_file_path(&path).map_err(|()| manual_path(&path))?;
     open(url.into()).await.map_err(|_| manual_path(&path))
 }
@@ -1363,6 +1376,7 @@ pub async fn recover_startup(
         outcome,
         settings,
         settings,
+        &std::env::temp_dir(),
         |url| async move { platform::open_browser(&url).await },
         |message| async move { show_manual_error(&message, settings).await },
     )
@@ -1373,6 +1387,7 @@ async fn recover_startup_with<F, G>(
     outcome: Result<(), super::startup_report::Failure>,
     settings: Option<&Path>,
     root: Option<&Path>,
+    temporary: &Path,
     open: impl FnOnce(String) -> F,
     manual: impl FnOnce(String) -> G,
 ) -> Result<(), String>
@@ -1383,13 +1398,8 @@ where
     let Err(failure) = outcome else {
         return Ok(());
     };
-    match root {
-        Some(root) => {
-            if let Err(message) = open_local_report(&failure, settings, root, open).await {
-                manual(message).await;
-            }
-        }
-        None => manual(failure.detail.clone()).await,
+    if let Err(message) = open_local_report(&failure, settings, root, temporary, open).await {
+        manual(message).await;
     }
     Err(failure.detail)
 }
@@ -2227,6 +2237,7 @@ exit 92
                 failure,
                 Some(&dir.0),
                 Some(&dir.0),
+                &dir.0,
                 |url| async move {
                     let path = url::Url::parse(&url).unwrap().to_file_path().unwrap();
                     let page = fs::read_to_string(path).unwrap();
@@ -2236,6 +2247,40 @@ exit 92
                     Ok(())
                 },
                 |_| async { panic!("working file opener must not open a popup") }
+            )
+            .await
+            .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn unavailable_studio_storage_still_opens_temporary_report() {
+        let temp = Temp::new();
+        let unavailable = temp.0.join("blocked");
+        fs::write(&unavailable, b"not a directory").unwrap();
+        let failure = super::super::startup_report::Failure::new(
+            super::super::startup_report::Cause::Storage,
+            "Storage unavailable",
+        );
+        let expected_root = &temp.0;
+        assert!(
+            recover_startup_with(
+                Err(failure),
+                Some(&unavailable),
+                Some(&unavailable),
+                &temp.0,
+                |url| async move {
+                    let path = url::Url::parse(&url).unwrap().to_file_path().unwrap();
+                    assert!(path.starts_with(expected_root));
+                    assert_eq!(path.file_name().unwrap(), "startup.html");
+                    assert!(
+                        fs::read_to_string(path)
+                            .unwrap()
+                            .contains("Storage unavailable")
+                    );
+                    Ok(())
+                },
+                |_| async { panic!("temporary report should open") }
             )
             .await
             .is_err()

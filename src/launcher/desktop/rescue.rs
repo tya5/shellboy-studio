@@ -70,7 +70,7 @@ impl Worker {
                 continue;
             }
             let reply = if matches!(request, Request::Open { .. } | Request::Close { .. }) {
-                let _ = reply.send(Ok(None));
+                let _ = reply.send(Ok(()));
                 None
             } else {
                 Some(reply)
@@ -99,7 +99,7 @@ impl Worker {
                         }),
                     }
                     if self.state.borrow().totals.is_some() {
-                        let _ = self.inventory(active.as_ref(), None).await;
+                        let _ = self.storage(active.as_ref(), StorageAction::List).await;
                     }
                 }
                 Request::Close { .. } => {
@@ -117,20 +117,12 @@ impl Worker {
                         s.problem = result.err();
                     });
                     if self.state.borrow().totals.is_some() {
-                        let _ = self.inventory(None, None).await;
+                        let _ = self.storage(None, StorageAction::List).await;
                     }
                 }
                 Request::Storage { action } => {
                     let result = self.storage(active.as_ref(), action).await;
-                    let _ = reply.expect("storage reply").send(result.map(Some));
-                }
-                Request::List | Request::Delete { .. } => {
-                    let kind = match request {
-                        Request::Delete { kind } => Some(kind),
-                        _ => None,
-                    };
-                    let result = self.inventory(active.as_ref(), kind).await;
-                    let _ = reply.expect("inventory reply").send(result.map(|()| None));
+                    let _ = reply.expect("storage reply").send(result);
                 }
             }
         }
@@ -254,51 +246,57 @@ impl Worker {
         .map_err(|e| e.message)
     }
 
-    async fn storage(
-        &self,
-        active: Option<&Session>,
-        action: StorageAction,
-    ) -> Result<StorageTotals, String> {
+    async fn storage(&self, active: Option<&Session>, action: StorageAction) -> Result<(), String> {
         let root = self.root.clone();
         let active = active.map(|s| s.name.clone());
         let protected = [self.main_data.clone(), self.config.clone()];
-        let guide_paths = if matches!(
+        let guides = matches!(
             action,
             StorageAction::Delete {
                 group: StorageGroup::Guides
             }
-        ) {
-            Some(super::storage::registered_guides(&IpcOwner::new(protected[0].clone())).await?)
+        );
+        let guide_access = if guides {
+            crate::docs_source::ACCESS.try_lock().ok()
         } else {
             None
         };
-        tokio::task::spawn_blocking(move || {
-            use super::storage;
-            if let StorageAction::Delete { group } = action {
-                match group {
-                    StorageGroup::Rescue => {
-                        if active.is_some() {
-                            return Err(
-                                "A rescue folder is in use. Close the rescue and try again.".into(),
-                            );
-                        }
-                        for kind in [Kind::Export, Kind::Folder] {
-                            if let Some(reason) = delete_group(&root, kind, None, &protected) {
-                                return Err(reason);
-                            }
-                        }
-                    }
-                    StorageGroup::Guides => storage::remove_guides(
-                        &root,
-                        &protected[0],
-                        guide_paths.as_deref().expect("guide admission"),
-                    )
-                    .map_err(io)?,
-                    _ => storage::remove(&root, &protected[0], group).map_err(io)?,
-                }
+        // Protect this Studio's installer and managed launch; a simultaneous hand registration by the same user is not serialized here.
+        let guide_paths = match (guides, guide_access.as_ref()) {
+            (true, Some(_)) => {
+                super::storage::registered_guides(&IpcOwner::new(protected[0].clone())).await
             }
+            (true, None) => Err("Studio is preparing guides. Try again after startup.".into()),
+            (false, _) => Ok(Vec::new()),
+        };
+        let (measured, removal) = tokio::task::spawn_blocking(move || {
+            use super::storage;
+            let _guide_access = guide_access;
+            let removal = match action {
+                StorageAction::List => Ok(()),
+                StorageAction::Delete {
+                    group: StorageGroup::Rescue,
+                } if active.is_some() => {
+                    Err("A rescue folder is in use. Close the rescue and try again.".into())
+                }
+                StorageAction::Delete {
+                    group: StorageGroup::Rescue,
+                } => [Kind::Export, Kind::Folder]
+                    .into_iter()
+                    .try_for_each(|kind| {
+                        delete_group(&root, kind, None, &protected).map_or(Ok(()), Err)
+                    }),
+                StorageAction::Delete {
+                    group: StorageGroup::Guides,
+                } => guide_paths.and_then(|paths| {
+                    storage::remove_guides(&root, &protected[0], &paths).map_err(io)
+                }),
+                StorageAction::Delete { group } => {
+                    storage::remove(&root, &protected[0], group).map_err(io)
+                }
+            };
             let (rescue, reason) = totals(&root, active.as_deref());
-            Ok(StorageTotals {
+            let measured = StorageTotals {
                 rescue: Total {
                     count: rescue.exports.count + rescue.folders.count,
                     bytes: rescue.exports.bytes.saturating_add(rescue.folders.bytes),
@@ -307,30 +305,14 @@ impl Worker {
                 reports: storage::measure(&root, &protected[0], StorageGroup::Reports),
                 logs: storage::measure(&root, &protected[0], StorageGroup::Logs),
                 guides: storage::measure(&root, &protected[0], StorageGroup::Guides),
-            })
-        })
-        .await
-        .map_err(io)?
-    }
-
-    async fn inventory(
-        &self,
-        active: Option<&Session>,
-        delete: Option<Kind>,
-    ) -> Result<(), String> {
-        let active = active.map(|s| s.name.clone());
-        let root = self.root.clone();
-        let protected = [self.main_data.clone(), self.config.clone()];
-        let (totals, problem) = tokio::task::spawn_blocking(move || {
-            let problem =
-                delete.and_then(|kind| delete_group(&root, kind, active.as_deref(), &protected));
-            let (totals, list_problem) = totals(&root, active.as_deref());
-            (totals, problem.or(list_problem))
+            };
+            (measured, removal)
         })
         .await
         .map_err(io)?;
-        self.state.send_modify(|s| s.totals = Some(totals));
-        problem.map_or(Ok(()), Err)
+        self.state
+            .send_modify(|state| state.totals = Some(measured));
+        removal
     }
 }
 
@@ -606,6 +588,59 @@ mod tests {
     use super::*;
     use crate::launcher::desktop::tests::Temp;
 
+    #[tokio::test]
+    async fn partial_rescue_removal_publishes_remaining_totals_before_refusing() {
+        let dir = Temp::new();
+        let root = &dir.0;
+        let name = "1700000000.000000000";
+        let folder = checked_root(root, Kind::Folder, true).unwrap().join(name);
+        fs::create_dir(&folder).unwrap();
+        let protected = folder.join("config.toml");
+        fs::write(&protected, b"protected").unwrap();
+        let export = checked_root(root, Kind::Export, true)
+            .unwrap()
+            .join(format!("{name}.jsonl"));
+        fs::write(&export, b"export").unwrap();
+        let (_, requests) = mpsc::channel(1);
+        let (state, mut observed) = watch::channel(State::default());
+        let worker = Worker {
+            root: root.clone(),
+            bundled: root.join("core"),
+            config: protected.clone(),
+            main_data: root.join("main"),
+            cwd: root.clone(),
+            requests,
+            state,
+        };
+        worker.storage(None, StorageAction::List).await.unwrap();
+        assert_eq!(
+            observed
+                .borrow_and_update()
+                .totals
+                .as_ref()
+                .unwrap()
+                .rescue
+                .count,
+            2
+        );
+        let error = worker
+            .storage(
+                None,
+                StorageAction::Delete {
+                    group: StorageGroup::Rescue,
+                },
+            )
+            .await
+            .unwrap_err();
+        assert!(error.contains("contains the main Core"));
+        assert!(observed.has_changed().unwrap());
+        let snapshot = observed.borrow();
+        let total = &snapshot.totals.as_ref().unwrap().rescue;
+        assert_eq!((total.count, total.bytes), (1, 9));
+        assert!(protected.is_file());
+        assert!(!export.exists());
+    }
+
     #[test]
     fn inventory_and_delete_are_scoped_and_report_actual_sizes() {
         let dir = Temp::new();
@@ -784,7 +819,7 @@ read -r shutdown <&3
     }
 
     #[tokio::test]
-    async fn both_deletions_reply_without_consuming_inventory_watch() {
+    async fn storage_replies_without_consuming_inventory_watch() {
         let dir = Temp::new();
         let root = &dir.0;
         let name = "123.000000001";
@@ -805,10 +840,18 @@ read -r shutdown <&3
         };
         let cancel = CancellationToken::new();
         let task = tokio::spawn(worker.run(cancel.clone()));
-        for (kind, success) in [(Kind::Export, true), (Kind::Folder, false)] {
+        for (action, success) in [
+            (StorageAction::List, true),
+            (
+                StorageAction::Delete {
+                    group: StorageGroup::Rescue,
+                },
+                false,
+            ),
+        ] {
             let (reply, result) = tokio::sync::oneshot::channel();
             send.send(Admission {
-                request: Request::Delete { kind },
+                request: Request::Storage { action },
                 reply,
             })
             .await
@@ -824,7 +867,7 @@ read -r shutdown <&3
         }
         assert!(held.has_changed().unwrap());
         let totals = held.borrow_and_update().totals.clone().unwrap();
-        assert_eq!((totals.exports.count, totals.folders.count), (0, 1));
+        assert_eq!(totals.rescue.count, 1);
         cancel.cancel();
         task.await.unwrap();
     }

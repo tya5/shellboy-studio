@@ -65,6 +65,29 @@ pub(super) fn write_report(root: &Path, bytes: &[u8]) -> std::result::Result<Pat
     Ok(report)
 }
 
+pub(super) fn write_temporary_report(
+    root: &Path,
+    bytes: &[u8],
+) -> std::result::Result<PathBuf, String> {
+    let dir = root.join(format!("shellboy-studio-{}", random_hex()?));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        fs::DirBuilder::new().mode(0o700).create(&dir).map_err(io)?;
+    }
+    #[cfg(windows)]
+    fs::create_dir(&dir).map_err(io)?;
+    let path = dir.join("startup.html");
+    let result = open_file(&path, OpenOptions::new().write(true).create_new(true), true)
+        .and_then(|mut file| file.write_all(bytes));
+    if let Err(error) = result {
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_dir(&dir);
+        return Err(io(error));
+    }
+    Ok(path)
+}
+
 fn optional<T>(result: Result<T>) -> Result<Option<T>> {
     match result {
         Ok(value) => Ok(Some(value)),
