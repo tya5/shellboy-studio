@@ -1411,6 +1411,24 @@ async fn show_manual_error(message: &str, _settings: Option<&Path>) {
 }
 
 #[cfg(test)]
+pub(crate) fn run_storage_fixture(
+    root: &Path,
+    cancel: CancellationToken,
+) -> (
+    crate::launcher::rescue::Control,
+    tokio::task::JoinHandle<()>,
+) {
+    let (worker, control) = rescue::Worker::with_paths(
+        root,
+        &root.join("unused-core"),
+        &root.join("unused-config"),
+        &root.join("unused-main"),
+        root,
+    );
+    (control, tokio::spawn(worker.run(cancel)))
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

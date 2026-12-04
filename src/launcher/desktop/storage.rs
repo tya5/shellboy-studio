@@ -153,9 +153,10 @@ pub(super) fn measure(root: &Path, group: StorageGroup) -> Total {
 }
 
 pub(super) fn remove(root: &Path, group: StorageGroup) -> super::super::rescue::Outcome {
-    if group == StorageGroup::Images {
-        return crate::composer_images::remove(root);
-    }
+    assert!(
+        group != StorageGroup::Images,
+        "image removal is owned by the image store"
+    );
     let mut removed = false;
     visit(root, group, |path, _| {
         fs::remove_file(path)?;
