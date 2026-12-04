@@ -91,48 +91,59 @@ pub(crate) async fn preview<O: Owner>(
     headers: HeaderMap,
 ) -> Response {
     let read = async {
-        if !desktop_owner(&state, &instance)
-            || !crate::server::authorized(&state, &headers)
-            || !uuid(&attachment)
-        {
-            return None;
+        if state.auth.is_disabled() || !crate::server::authorized(&state, &headers) {
+            return Err(StatusCode::FORBIDDEN);
         }
-        let _permit = state.global.try_acquire().ok()?;
-        let reply = tokio::time::timeout(
-            std::time::Duration::from_secs(10),
-            state.owner.call_selected(
-                &instance,
-                Command::AttachmentList(AttachmentListArgs {
-                    attachment_ids: Some(vec![attachment.clone()]),
-                    thread_id: Some(thread.clone()),
-                    limit: 1,
-                    cursor: None,
-                }),
-                None,
-            ),
-        )
-        .await
-        .ok()?
-        .ok()?;
-        if !reply.ok || reply.protocol_version != PROTOCOL_VERSION {
-            return None;
+        if !uuid(&attachment) || thread.is_empty() {
+            return Err(StatusCode::BAD_REQUEST);
         }
-        let value = reply.result?;
-        let [row] = value.get("items")?.as_array()?.as_slice() else {
-            return None;
+        if !desktop_owner(&state, &instance) {
+            return Err(StatusCode::SERVICE_UNAVAILABLE);
+        }
+        let reply = {
+            let _permit = state
+                .global
+                .try_acquire()
+                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+            tokio::time::timeout(
+                std::time::Duration::from_secs(10),
+                state.owner.call_selected(
+                    &instance,
+                    Command::AttachmentList(AttachmentListArgs {
+                        attachment_ids: Some(vec![attachment.clone()]),
+                        thread_id: Some(thread.clone()),
+                        limit: 1,
+                        cursor: None,
+                    }),
+                    None,
+                ),
+            )
+            .await
+            .map_err(|_| StatusCode::GATEWAY_TIMEOUT)?
+            .map_err(|_| StatusCode::BAD_GATEWAY)?
         };
-        if row.get("attachment_id")?.as_str()? != attachment
-            || row.get("thread_id")?.as_str()? != thread
-            || row.get("kind")?.as_str()? != "image"
-            || !row.get("managed")?.as_bool()?
-        {
-            return None;
+        if reply.protocol_version != PROTOCOL_VERSION {
+            return Err(StatusCode::BAD_GATEWAY);
         }
-        let path = Path::new(row.get("path")?.as_str()?);
-        let name = path.file_stem()?.to_str()?;
+        if !reply.ok {
+            return Err(
+                if reply.error.is_some_and(|error| {
+                    error.code == shellboy::protocol::ErrorCode::ThreadNotFound
+                }) {
+                    StatusCode::NOT_FOUND
+                } else {
+                    StatusCode::BAD_GATEWAY
+                },
+            );
+        }
+        let path = preview_path(reply.result.as_ref(), &thread, &attachment)?;
+        let name = path
+            .file_stem()
+            .and_then(|name| name.to_str())
+            .ok_or(StatusCode::BAD_GATEWAY)?;
         let root = &state.config.data_dir;
-        if managed_path(root, name)?.as_path() != path || !safe_path(root, path) {
-            return None;
+        if managed_path(root, name).as_deref() != Some(path) || !safe_path(root, path) {
+            return Err(StatusCode::BAD_GATEWAY);
         }
         let mut open = tokio::fs::OpenOptions::new();
         open.read(true);
@@ -140,16 +151,18 @@ pub(crate) async fn preview<O: Owner>(
         open.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
         #[cfg(windows)]
         open.custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT);
-        let file = open.open(path).await.ok()?;
-        let meta = file.metadata().await.ok()?;
+        let file = open.open(path).await.map_err(|_| StatusCode::BAD_GATEWAY)?;
+        let meta = file.metadata().await.map_err(|_| StatusCode::BAD_GATEWAY)?;
         if !ordinary(&meta) || !meta.is_file() {
-            return None;
+            return Err(StatusCode::BAD_GATEWAY);
         }
         let mut file = file.take(meta.len());
         let mut prefix = [0; 8];
-        file.read_exact(&mut prefix).await.ok()?;
+        file.read_exact(&mut prefix)
+            .await
+            .map_err(|_| StatusCode::BAD_GATEWAY)?;
         if prefix != *b"\x89PNG\r\n\x1a\n" {
-            return None;
+            return Err(StatusCode::BAD_GATEWAY);
         }
         let body = Body::from_stream(
             futures_util::stream::once(async move {
@@ -161,28 +174,101 @@ pub(crate) async fn preview<O: Owner>(
                     let mut chunk = vec![0; 16 * 1024];
                     let size = file.read(&mut chunk).await?;
                     if size == 0 {
-                        return Ok::<_, io::Error>(None);
+                        return if file.limit() == 0 {
+                            Ok(None)
+                        } else {
+                            Err(io::ErrorKind::UnexpectedEof.into())
+                        };
                     }
                     chunk.truncate(size);
                     Ok(Some((Bytes::from(chunk), file)))
                 },
             )),
         );
-        Some(
-            (
-                [
-                    (header::CONTENT_TYPE, "image/png"),
-                    (header::CACHE_CONTROL, "no-store"),
-                    (
-                        header::HeaderName::from_static("x-content-type-options"),
-                        "nosniff",
-                    ),
-                ],
-                body,
-            )
-                .into_response(),
+        Ok((
+            [
+                (header::CONTENT_TYPE, "image/png"),
+                (header::CACHE_CONTROL, "no-store"),
+                (
+                    header::HeaderName::from_static("x-content-type-options"),
+                    "nosniff",
+                ),
+            ],
+            body,
         )
+            .into_response())
     };
-    read.await
-        .unwrap_or_else(|| StatusCode::NOT_FOUND.into_response())
+    read.await.unwrap_or_else(IntoResponse::into_response)
+}
+
+// Only an exact, well-formed Core reply can establish absence or unavailability.
+fn preview_path<'a>(
+    value: Option<&'a serde_json::Value>,
+    thread: &str,
+    attachment: &str,
+) -> Result<&'a Path, StatusCode> {
+    let bad = StatusCode::BAD_GATEWAY;
+    let items = value
+        .and_then(|v| v.get("items"))
+        .and_then(|v| v.as_array())
+        .ok_or(bad)?;
+    let row = match items.as_slice() {
+        [] => return Err(StatusCode::NOT_FOUND),
+        [row] => row,
+        _ => return Err(bad),
+    };
+    if row.get("attachment_id").and_then(|id| id.as_str()) != Some(attachment)
+        || row.get("thread_id").and_then(|id| id.as_str()) != Some(thread)
+    {
+        return Err(bad);
+    }
+    if row
+        .get("kind")
+        .and_then(|value| value.as_str())
+        .ok_or(bad)?
+        != "image"
+        || !row
+            .get("managed")
+            .and_then(|value| value.as_bool())
+            .ok_or(bad)?
+    {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    if let Some(reason) = row
+        .get("unavailable_reason")
+        .filter(|reason| !reason.is_null())
+    {
+        reason.as_str().ok_or(bad)?;
+        return Err(StatusCode::GONE);
+    }
+    row.get("path")
+        .and_then(|value| value.as_str())
+        .map(Path::new)
+        .ok_or(bad)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn exact_preview_separates_owner_absence_unavailability_and_bad_replies() {
+        assert_eq!(
+            preview_path(Some(&json!({"items":[]})), "t", "a"),
+            Err(StatusCode::NOT_FOUND)
+        );
+        assert_eq!(preview_path(None, "t", "a"), Err(StatusCode::BAD_GATEWAY));
+        let mut reply = json!({"items":[{"attachment_id":"a","thread_id":"t","kind":"image","managed":true,"path":"managed.png"}]});
+        assert_eq!(
+            preview_path(Some(&reply), "t", "a"),
+            Ok(Path::new("managed.png"))
+        );
+        assert_eq!(
+            preview_path(Some(&reply), "other", "a"),
+            Err(StatusCode::BAD_GATEWAY)
+        );
+        reply["items"][0]["unavailable_reason"] = json!("Core reclaimed this image");
+        assert_eq!(preview_path(Some(&reply), "t", "a"), Err(StatusCode::GONE));
+    }
 }

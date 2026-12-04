@@ -109,45 +109,75 @@ it.each(["refused", "lost"] as const)("keeps the page draft scoped during a held
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
 });
 
-it("shows a newly submitted image from the next Core attachment page without opening Activity", async () => {
+it("settles a lost submit from its receipt and leaves the opaque saved row unscanned", async () => {
   const f = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true, capabilities: ["history.window", "attachment.list.page"], configure(db) { db.history.lead = []; } });
   const { model, data, t, db } = f;
   transfers(f);
   const host = document.createElement("div");
   document.body.append(host);
-  const node = "new-image-message";
-  const saved = () => host.querySelector<HTMLImageElement>('img[alt="Conversation image"]');
+  const node = "new-image-message", receipt = "owner-draft-receipt";
+  const answer = db.answer.bind(db);
+  t.onCall = call => { if (call.command === "draft.submit") db.answered.add(call.id); };
   const drain = () => act(async () => { await settle(t, db); });
+  const accept = { thread_id: "lead", message_id: node };
   try {
     await act(async () => { render(<Conversation model={model} panelCollapsed />, host); await settle(t, db); });
-    expect(t.calls("attachment.list")).toHaveLength(0);
     act(() => { pick(host, [png("image.png")]); enter(host, "Sent with image"); });
     act(() => button(host, "Send").click());
     await vi.waitFor(async () => { await drain(); expect(t.calls("draft.submit")).toHaveLength(1); });
     const submit = t.calls("draft.submit")[0]!;
     db.answered.add(submit.id);
-    const answer = db.answer.bind(db);
-    db.answer = call => {
-      if (call.command !== "attachment.list") return answer(call);
-      const attachment = { source_node_id: node, attachment_id: "new-image", delivery_status: "applied", thread_id: "lead", path: "/core/managed/clipboard/managed-1.png", kind: "image", selected: true, managed: true };
-      return { ok: true, result: (call.args as { cursor?: string }).cursor
-        ? { items: [attachment], limit: 50, filters: { thread_id: "lead" } }
-        : { items: Array.from({ length: 50 }, (_, i) => ({ ...attachment, attachment_id: `old-${i}`, source_node_id: `old-node-${i}` })), next_cursor: "second-page", limit: 50, filters: { thread_id: "lead" } } };
-    };
     await act(async () => {
-      t.ok(submit.id, { thread_id: "lead", message_id: node });
-      db.history.lead!.push({ kind: "user", node_id: node, items: [{ kind: "text", item_identity: "new-text", text: "Sent with image", text_complete: true }] });
+      t.announce(submit.id, receipt);
+      t.push({ t: "result", id: submit.id, error: { code: "owner_error", message: "Reply lost", owner_error: { code: "io_failed", message: "Reply lost" } } });
+    });
+    expect(model.pendingOwnMessage.value).toMatchObject({ phase: "unconfirmed", receiptId: receipt });
+    expect(host.querySelector("textarea")!.value).toBe("Sent with image");
+    db.answer = call => call.command === "operation.get" ? { ok: true, result: {
+      operation_id: receipt, instance_id: "i1", created_at: "2026-12-04T00:00:00Z", current_instance: true,
+      state: "completed", replay_policy: "return_saved_outcome", targets: {}, result_uncertain: false, result_expired: false, outcome: { result: accept },
+    } } : answer(call);
+    await act(async () => { const checked = model.checkSendReceipt(); await settle(t, db); expect(await checked).toBe(true); });
+    expect(host.querySelector("textarea")!.value).toBe("");
+    expect(host.querySelector('img[alt="image.png"]')).toBeNull();
+    await act(async () => {
+      db.history.lead!.push({ kind: "user", node_id: node, items: [{ kind: "text", item_identity: "new-text", text: "Sent with image", text_complete: true }, { kind: "unavailable", item_identity: "opaque-ref", reason: "opaque" }] });
       db.historyRevisions.lead = 2;
       t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false });
       await settle(t, db);
     });
-    await vi.waitFor(async () => { await drain(); expect(saved()).not.toBeNull(); });
-    expect(t.calls("attachment.list").map(call => call.args)).toEqual([{ thread_id: "lead", limit: 50 }, { thread_id: "lead", limit: 50, cursor: "second-page" }]);
+    await vi.waitFor(async () => { await drain(); expect(host.querySelector(`[data-node="${node}"]`)).not.toBeNull(); });
+    await act(async () => {
+      for (const group of host.querySelectorAll<HTMLDetailsElement>("[data-work-group]")) {
+        group.open = true;
+        group.dispatchEvent(new Event("toggle"));
+      }
+    });
+    await vi.waitFor(() => expect(host.querySelector('[data-items-unavailable-reason="opaque"]')).not.toBeNull());
+    expect(host.querySelector('img[alt="Conversation image"]')).toBeNull();
+    expect(t.calls("attachment.list")).toHaveLength(0);
+    expect(model.acceptedOwnMessages.value).toHaveLength(0);
+    expect(t.calls("draft.submit")).toHaveLength(1);
+    expect(t.calls("message.send")).toHaveLength(0);
+  } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
+});
+
+it("clears text and image drafts together on a Core instance change", async () => {
+  const { model, data, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true });
+  const host = document.createElement("div");
+  document.body.append(host);
+  try {
+    act(() => render(<ConversationComposer model={model} allowImages />, host));
+    act(() => { pick(host, [png("old.png")]); enter(host, "Old owner draft"); });
+    const first = model.composerTarget()!;
+    expect(model.pageDrafts.get(first).images).toHaveLength(1);
+    await act(async () => {
+      t.push({ t: "hello", bridge_version: "0.0.1", desktop: true, owner: { state: "connected", info: { protocol_version: 5, instance_id: "i2", capabilities: ["history.window"] } } });
+      await settle(t, db);
+    });
+    expect(model.composerTarget()?.instance).toBe("i2");
+    expect(model.pageDrafts.get(first)).toEqual({ text: "", images: [] });
     expect(host.querySelector("textarea")!.value).toBe("");
-    expect(saved()!.getAttribute("src")).toBe("/composer-image-preview/i1/lead/new-image");
-    const row = saved()!.closest(`[data-node="${node}"]`)!;
-    expect(row.textContent).toContain("Sent with image");
-    act(() => { saved()!.dispatchEvent(new Event("error")); });
-    expect(row.querySelector('[role="img"][aria-label="Conversation image"]')?.textContent).toBe("Image unavailable");
+    expect(button(host, "Remove old.png")).toBeNull();
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
 });

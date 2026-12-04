@@ -67,6 +67,9 @@ function placementIndex(rows: readonly HistoryItem[], projection?: SavedItemProj
 export function ownSendPresentation(scope: string, cohort: readonly PendingOwnMessage[], rows: readonly HistoryItem[], live: readonly OwnSendTailRow[], projection?: SavedItemProjection): OwnSendLocalRegion {
   const { saved, positions, last, afterByPosition, starts, latestStart } = placementIndex(rows, projection);
   const retire = cohort.filter(row => row.plainMessageSend === true && row.receiptId !== undefined && saved.has(row.receiptId));
+  // A submitted image draft is not a plain send. Retire it only on its exact accepted user node.
+  const savedImageNodes = new Set(rows.filter(row => row.kind === "user").map(row => row.node_id));
+  for (const row of cohort) if (row.imageDraftSend && row.phase === "accepted" && row.messageId && savedImageNodes.has(row.messageId)) retire.push(row);
   const retiring = new Set(retire.map(row => row.operationId));
   const localRows = cohort.filter(row => !retiring.has(row.operationId));
   const byInput = new Map(localRows.flatMap(row => row.plainMessageSend && row.receiptId !== undefined ? [[row.receiptId, row] as const] : []));
