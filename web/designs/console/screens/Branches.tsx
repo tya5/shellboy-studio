@@ -1,3 +1,4 @@
+import { useId } from "preact/hooks";
 import { useClockPane, useClockText } from "./clock-display";
 // Branches (#138): a Thread's lines of work as coloured vertical lanes, where each split off, the two picked lines
 // compared from their split, and New branch / Rewind on a selected message. Approved mock:
@@ -157,6 +158,7 @@ function Compare({ model, family, graph, name, held, visible }: { model: AppMode
 }
 
 export function Branches({ model }: { model: AppModel }) {
+  const compareHint = useId();
   const t = model.t.value;
   const b = model.branches;
   const c = model.branchCompare;
@@ -357,8 +359,8 @@ export function Branches({ model }: { model: AppModel }) {
       </div> : null}
     </div>
     {graph && lanes.length > 1 ? <div class="branches-bar branches-phone-only">
-      <span class="caption branches-bar-text">{pickedLanes.length === 2 ? <><LaneName mark={markOf(pickedLanes[0]!)} name={name(pickedLanes[0]!.item)} /> {t("branches.and")} <LaneName mark={markOf(pickedLanes[1]!)} name={name(pickedLanes[1]!.item)} /></> : t("branches.compareCount")}</span>
-      <Button variant="primary" disabled={pickedLanes.length !== 2} disabledReason={t("branches.pickTwo")} onClick={openCompare}>{t("branches.compare")}</Button>
+      <span class="caption branches-bar-text" id={compareHint}>{pickedLanes.length === 2 ? <><LaneName mark={markOf(pickedLanes[0]!)} name={name(pickedLanes[0]!.item)} /> {t("branches.and")} <LaneName mark={markOf(pickedLanes[1]!)} name={name(pickedLanes[1]!.item)} /></> : t("branches.compareCount")}</span>
+      <Button variant="primary" disabled={pickedLanes.length !== 2} aria-describedby={pickedLanes.length !== 2 ? compareHint : undefined} onClick={openCompare}>{t("branches.compare")}</Button>
     </div> : null}
   </div>;
 }
