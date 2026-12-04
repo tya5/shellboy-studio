@@ -1,3 +1,4 @@
+import { waitForCondition } from "../../../test-support/wait-for-condition.mjs";
 // @vitest-environment happy-dom
 import "@preact/signals";
 import { signal } from "@preact/signals-core";
@@ -36,7 +37,7 @@ it("uses Core's byte count and shows the Core reason when managed collection fai
     expect(call).toMatchObject({ selected_instance:"i1", args:{ category:"managed_images" } });
     const reads = f.t.calls("storage.status").length;
     await act(async () => f.t.ok(call.id, { managed_failure_count:1, managed_failures:[["a1", "Core could not reclaim this file"]] }));
-    await vi.waitFor(() => expect(host.textContent).toContain("Core could not reclaim this file"));
+    await waitForCondition("Core refusal rendered", () => host.textContent?.includes("Core could not reclaim this file"));
     expect(host.textContent).toContain(formatBytes(8192));
     expect(f.t.calls("storage.status")).toHaveLength(reads);
     managedBytes = 4096;
@@ -85,13 +86,10 @@ it("keeps accepted bytes while reopening Storage after an offscreen retention ev
     });
     expect(reopened()).toHaveLength(0);
     await open("storage");
-    const receipt = await vi.waitFor(() => {
-      expect(reopened()).toHaveLength(1);
-      return reopened()[0]!;
-    });
+    const receipt = await waitForCondition("new Storage status request held on reopen", () => reopened()[0]);
     expect(host.textContent).toContain(formatBytes(8192));
     await act(async () => f.t.ok(receipt.id, { managed_bytes: 4096, logical_managed_bytes: 2048 }));
-    await vi.waitFor(() => expect(host.textContent).toContain(formatBytes(4096)));
+    await waitForCondition("refreshed managed bytes displayed", () => host.textContent?.includes(formatBytes(4096)));
     expect(reopened()).toHaveLength(1);
     expect(f.t.calls("storage.collect")).toHaveLength(0);
   } finally {

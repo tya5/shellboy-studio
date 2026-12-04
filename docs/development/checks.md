@@ -75,7 +75,8 @@ savings or warm-cache performance on the new cache keys.
 
 `npm run check` rejects sleeps, `waitForTimeout`, raw animation-frame waits, and
 traffic inventories or call counts used inside readiness predicates. It covers
-web test files and fixtures and the production browser witness in `tools/tail-e2e.mjs`.
+web test files and fixtures, including the Thread Settings and Button reason browser witnesses,
+and the production browser witness in `tools/tail-e2e.mjs`.
 The syntax check catches common forms; review still checks what each test uses
 as proof. Exact counts after a causal boundary remain valid when the count is
 itself the contract (for example, a bounded read or no duplicate send).
@@ -92,5 +93,5 @@ When frame scheduling is the behavior under test, use
 the fixture's simulated boundary. Do not use its frame count to infer that a
 screen is ready. Standalone Console browser scripts unreferenced by an automated
 entry point were removed; historical validation reports may name their old paths.
-The exact-pair browser witness still uses a disposable profile and the shared
-Chrome keychain flags; local synthetic and installed-device evidence remain distinct.
+The Ubuntu exact-owner job runs all retained browser witnesses. They use a
+disposable profile and the shared Chrome keychain flags; local synthetic and installed-device evidence remain distinct.

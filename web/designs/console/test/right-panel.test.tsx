@@ -1,3 +1,4 @@
+import { waitForCondition } from "../../../test-support/wait-for-condition.mjs";
 import { pendingReply } from "../../../data/test/harness";
 // @vitest-environment happy-dom
 import '@preact/signals';
@@ -753,18 +754,13 @@ describe('right panel purpose',()=>{
    retained();
    const prior = new Set(f.t.calls('message.list').map(call => call.id));
    await act(async () => f.t.push({ t: 'changed', config_changed: false, thread_ids: ['lead'], list: false }));
-   const request = await vi.waitFor(() => {
-    const call = f.t.calls('message.list').find(call => !prior.has(call.id) && matchesDirection(call));
-    expect(call).toBeDefined();
-    return call!;
-   });
+   const request = await waitForCondition('directional request refresh is held', () =>
+    f.t.calls('message.list').find(call => !prior.has(call.id) && matchesDirection(call)));
    retained();
    await act(async () => { f.db.answered.add(request.id); f.t.ok(request.id, replacementPage); });
-   await vi.waitFor(() => {
-    expect(tab().getAttribute('aria-label')).toBe(`${heading} ${replacementPage.items.length}`);
-    expect(panel().textContent).toContain('Replacement request');
-    expect(panel().textContent).not.toContain('Original request');
-   });
+   await waitForCondition('replacement request and exact count rendered', () =>
+    tab().getAttribute('aria-label') === `${heading} ${replacementPage.items.length}` &&
+    panel().textContent?.includes('Replacement request') && !panel().textContent?.includes('Original request'));
   } finally { f.model.dispose(); f.data.stop(); }
  });
 
@@ -1544,6 +1540,6 @@ it.each([false, true])('returns focus to the retained attachment when hint arriv
   else { await receipt(); expect(button.isConnected).toBe(true); await hint(); }
   expect(f.host.querySelector('[data-panel-row-id="managed"]')?.textContent).toContain('photo.png');
   expect(button.isConnected).toBe(false);
-  await vi.waitFor(() => expect(document.activeElement?.matches('[data-panel-row-id="managed"] [data-panel-row-trigger]')).toBe(true));
+  await waitForCondition("focus returns to retained attachment", () => document.activeElement?.matches('[data-panel-row-id="managed"] [data-panel-row-trigger]'));
  } finally { f.model.dispose(); f.data.stop(); }
 });
