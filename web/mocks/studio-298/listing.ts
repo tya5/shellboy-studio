@@ -27,10 +27,13 @@ export function syntheticListing(path = home, hidden = false): PathListing | und
     child = parent(child);
     ancestors.unshift({ name: child.split('/').at(-1) || '/', path: child });
   }
-  return { directory, home, ancestors, file, listing_status: "complete",
-    entries: entries(directory).flatMap((name, index) => hidden || !name.startsWith('.') ? [{
-      name: name.replace(/\/$/, ''), path: join(directory, name), folder: name.endsWith('/'),
-      bytes: name.endsWith('/') ? null : 768 + index * 512,
-      modified: Date.UTC(2026, 10, index + 1) / 1000,
-    }] : []) };
+  return { directory, home, ancestors, file: file ? row(container, entries(container).findIndex(name => join(container, name) === file)) : null, listing_status: "complete" as const,
+    entries: entries(directory).flatMap((name, index) => hidden || !name.startsWith('.') ? [row(directory, index)] : []) };
+}
+
+function row(directory: string, index: number) {
+  const name = entries(directory)[index]!;
+  const common = { name: name.replace(/\/$/, ''), path: join(directory, name), modified: Date.UTC(2026, 10, index + 1) / 1000 };
+  return name.endsWith('/') ? { ...common, folder: true as const, kind: null, bytes: null }
+    : { ...common, folder: false as const, kind: name === 'palette.png' ? 'image' as const : 'file' as const, bytes: 768 + index * 512 };
 }

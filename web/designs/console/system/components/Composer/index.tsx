@@ -2,7 +2,6 @@ import type { ComponentChildren } from "preact";
 
 import { useEffect, useRef, useState } from "preact/hooks";
 import { composerAction } from "../../../../../ui-core/src";
-import { COMPOSER_IMAGE_TYPES } from "../../../../../ui-core/src/page-drafts";
 import { Icon } from "../Icon";
 import { Button } from "../Button";
 
@@ -94,11 +93,11 @@ export function Composer(props: { label: string; placeholder: string; feedback?:
   );
 }
 
-export function ComposerImagePicker({ label, disabled, disabledReason, buttonRef, onPick, source }: {
+export function ComposerAttachmentPicker({ label, disabled, disabledReason, buttonRef, onPick, source }: {
   label: string; disabled: boolean; disabledReason: string; buttonRef: import("preact").Ref<HTMLButtonElement>; onPick: (files: readonly File[]) => void; source?: (openDevice: () => void) => ComponentChildren;
 }) {
   const input = useRef<HTMLInputElement>(null);
-  return <><input ref={input} hidden type="file" multiple accept={COMPOSER_IMAGE_TYPES.join(",")} onChange={event => {
+  return <><input ref={input} hidden type="file" multiple onChange={event => {
     onPick(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = "";
   }} />{source ? source(() => input.current?.click()) : <Button icon buttonRef={buttonRef} label={label} actionTooltip={label} variant="ghost" disabled={disabled} disabledReason={disabledReason} onClick={() => input.current?.click()}><Icon role="composer.addAttachment" /></Button>}</>;
 }
@@ -121,6 +120,16 @@ export function ImageThumbnail({ src, file, name, status, remove, onError }: {
       : <span class="image-thumbnail-empty" role="img" aria-label={name}></span>}
     {status && <span role="status" class="image-thumbnail-status">{status}</span>}
     {remove && <Button variant="ghost" buttonRef={remove.ref} icon compactIcon label={remove.label} title={remove.label} class="image-thumbnail-remove" onClick={remove.run}><Icon role="composer.removeAttachment" size="small" /></Button>}
+  </div>;
+}
+
+export function DraftFileChip({ name, size, status, remove }: {
+  name: string; size?: string; status?: string;
+  remove?: { label: string; run: () => void; ref?: import("preact").Ref<HTMLButtonElement> };
+}) {
+  return <div class="draft-file-chip">
+    <span><bdi>{name}</bdi><span class="caption muted">{size}</span>{status && <span role="status" class="caption">{status}</span>}</span>
+    {remove && <Button variant="ghost" buttonRef={remove.ref} icon compactIcon label={remove.label} title={remove.label} onClick={remove.run}><Icon role="composer.removeAttachment" size="small" /></Button>}
   </div>;
 }
 

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { formatBytes } from "../../../ui-core/src";
 import { waitForCondition } from "../../../test-support/wait-for-condition.mjs";
 import "@preact/signals";
 import { render } from "preact";
@@ -72,8 +73,7 @@ it.each(["refused", "lost"] as const)("keeps the page draft scoped during a held
   });
   try {
     act(() => render(<ConversationComposer model={model} allowImages />, host));
-    act(() => { pick(host, [png("first.png"), png("second.png"), png("third.png"), png("remove.png"), new File(["text"], "bad.png", { type: "text/plain" })]); enter(host, "画像を見て"); });
-    expect(button(host, "Remove bad.png")).toBeNull();
+    act(() => { pick(host, [png("first.png"), png("second.png"), png("third.png"), png("remove.png")]); enter(host, "画像を見て"); });
     expect(host.querySelector('img[alt="first.png"]')).not.toBeNull();
     act(() => { const remove = button(host, "Remove remove.png"); remove.focus(); remove.click(); });
     expect(document.activeElement).toBe(button(host, "Remove third.png"));
@@ -213,6 +213,75 @@ it.each([{ desktop: true, allowImages: false }, { desktop: false, allowImages: t
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
 });
 
+type DraftUpload = { instance_id: string; draft_id: string; action: { type: string; encoded_bytes?: number; filename?: string; upload_id?: string; offset?: number; base64?: string } };
+type DraftSubmit = { thread_id: string; draft: { draft_id: string; text: string; attachments: { id: string; kind: string; path: string }[] } };
+
+async function receiveDeviceFile({ t, db }: Pick<Fixture, "t" | "db">, file: File, binary: string, kind: "image" | "file", draftId?: string) {
+  const request = (step: string, matches: (args: DraftUpload) => boolean) => waitForCondition(
+    `${step} for device file ${file.name}`, () => t.calls("draft.image").find(call => matches(call.args as DraftUpload)),
+  );
+  const begin = await request("begin", ({ instance_id, draft_id, action }) => instance_id === "i1"
+    && (draftId === undefined || draft_id === draftId) && action.type === "begin"
+    && action.encoded_bytes === file.size && action.filename === (kind === "file" ? file.name : undefined));
+  const { draft_id, action } = begin.args as DraftUpload;
+  expect(action).toMatchObject(kind === "file" ? { kind, filename: file.name } : { type: "begin" });
+  const upload_id = `upload-${file.name}`;
+  const forUpload = (args: DraftUpload) => args.instance_id === "i1" && args.draft_id === draft_id && args.action.upload_id === upload_id;
+  db.answered.add(begin.id);
+  await act(async () => t.ok(begin.id, { type: "begun", upload_id }));
+  let received = "";
+  while (received.length < binary.length) {
+    const append = await request("append", args => forUpload(args) && args.action.type === "append" && args.action.offset === received.length);
+    const chunk = atob((append.args as DraftUpload).action.base64!);
+    expect(chunk.length).toBeGreaterThan(0);
+    received += chunk;
+    db.answered.add(append.id);
+    await act(async () => t.ok(append.id, { type: "appended", received_bytes: received.length }));
+  }
+  expect(received).toBe(binary);
+  const commit = await request("commit", args => forUpload(args) && args.action.type === "commit");
+  const attachment = { id: `managed-${file.name}`, path: `/owner/${file.name}`, kind };
+  db.answered.add(commit.id);
+  await act(async () => t.ok(commit.id, { type: "committed", attachment }));
+  return { draftId: draft_id, attachment, begin };
+}
+
+it("transfers all four device image formats and a named file through one draft", async () => {
+  const { model, data, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true });
+  const host = document.body.appendChild(document.createElement("div"));
+  const files = [png("pasted-image"), new File(["jpeg"], "b.jpg", { type: "image/jpeg" }), new File(["gif"], "c.gif", { type: "image/gif" }),
+    new File(["webp!"], "d.webp", { type: "image/webp" }), new File(["notes"], "notes.txt", { type: "text/plain" })];
+  try {
+    await act(async () => { render(<Conversation model={model} panelCollapsed />, host); await settle(t, db); });
+    act(() => {
+      const paste = new Event("paste", { bubbles: true, cancelable: true });
+      Object.defineProperty(paste, "clipboardData", { value: { files: [files[0], new File(["skip"], "paste.txt", { type: "text/plain" })], getData: () => "" } });
+      host.querySelector("textarea")!.dispatchEvent(paste);
+      pick(host, files.slice(1)); enter(host, "Formats");
+    });
+    expect([...host.querySelectorAll(".image-thumbnail img")].map(img => img.getAttribute("alt"))).toEqual(files.slice(0, 4).map(file => file.name));
+    expect([...host.querySelectorAll(".draft-file-chip bdi")].map(node => node.textContent)).toEqual(["notes.txt"]);
+    expect(host.querySelector(".draft-file-chip .caption")?.textContent).toBe("5 B");
+    act(() => button(host, "Send").click());
+    const attachments = [];
+    let draftId: string | undefined;
+    for (const [file, binary, kind] of [
+      [files[0]!, atob(encodedPng), "image"], [files[1]!, "jpeg", "image"], [files[2]!, "gif", "image"],
+      [files[3]!, "webp!", "image"], [files[4]!, "notes", "file"],
+    ] as const) {
+      const uploaded = await receiveDeviceFile({ t, db }, file, binary, kind, draftId);
+      draftId = uploaded.draftId;
+      attachments.push(uploaded.attachment);
+    }
+    const submit = await waitForCondition("formats submit for the lead draft", () => t.calls("draft.submit").find(call => {
+      const { thread_id, draft } = call.args as DraftSubmit;
+      return call.selected_instance === "i1" && thread_id === "lead" && draft.draft_id === draftId && draft.text === "Formats" + "\ufffc".repeat(5);
+    }));
+    expect((submit.args as DraftSubmit).draft.attachments.map(({ id, kind, path }) => ({ id, kind, path }))).toEqual(attachments);
+    await act(async () => t.ok(submit.id, { thread_id: "lead", message_id: "saved-formats" }));
+  } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
+});
+
 it.each(["attachment refusal and replay", "off-Thread acceptance", "message refusal", "not-applied receipt", "message replay"] as const)("stages a visible Picker choice and handles %s", async (scenario) => {
   const { model, data, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true });
   const host = document.createElement("div"); document.body.append(host);
@@ -245,7 +314,7 @@ it.each(["attachment refusal and replay", "off-Thread acceptance", "message refu
     const call = await exactCall("bridge.path_browse", call =>
       !pendingBrowse.has(call.id) && (call.args as { instance_id?: string }).instance_id === "i1");
     pendingBrowse.add(call.id);
-    await act(async () => t.ok(call.id, { directory:"/fixture", home:"/fixture", ancestors:[], file:null, listing_status:"complete", entries:[{path,name:"readme.md",folder:false,bytes:100,modified:null}] }));
+    await act(async () => t.ok(call.id, { directory:"/fixture", home:"/fixture", ancestors:[], file:null, listing_status:"complete", entries:[{path,name:"readme.md",folder:false,kind:"file",bytes:100,modified:null}] }));
   };
   const choose = async () => { await open(); await click(() => named("readme.md")); await click(() => named(label("picker.use"))); };
   const send = () => click(() => named(label("composer.send")));
@@ -254,8 +323,8 @@ it.each(["attachment refusal and replay", "off-Thread acceptance", "message refu
     await settle(t, db);
     await act(async () => render(<><UnconfirmedSendNotice model={model} /><ConversationComposer model={model} allowImages /></>, host));
     await open(); await click(() => named(label("threadSettings.cancel")));
-    expect(host.textContent).not.toContain(label("picker.pathDraft"));
-    await choose(); expect(host.textContent).toContain(label("picker.pathDraft"));
+    expect(host.querySelector(".draft-file-chip")).toBeNull();
+    await choose(); expect(host.querySelector(".draft-file-chip bdi")?.textContent).toBe("readme.md");
     if (scenario === "message replay") {
       const trigger = named(label("composer.images.attach"))!;
       await act(async () => trigger.click());
@@ -267,22 +336,22 @@ it.each(["attachment refusal and replay", "off-Thread acceptance", "message refu
       expect(host.querySelector("dialog[open]")).toBeNull();
       await act(async () => trigger.click());
     }
-    expect(t.calls("attachment.add")).toHaveLength(0);
+    expect(attachments()).toEqual([]);
     await act(async () => enter(host, messageText));
     await send();
     let registrationIds: number[];
     if (scenario === "attachment refusal and replay") {
       const refused = await attachment(call => !!call.operation_id);
-      expect(t.calls("message.send")).toHaveLength(0);
+      expect(t.calls("message.send")).toEqual([]);
       await act(async () => t.ownerError(refused.id, "invalid_argument", "Core refused the file"));
       await waitForCondition("Core attachment refusal shown", () => host.textContent?.includes("Core refused the file"));
-      expect(t.calls("message.send")).toHaveLength(0);
-      await click(() => named(label("composer.images.remove", { name:path })));
+      expect(t.calls("message.send")).toEqual([]);
+      await click(() => named(label("composer.images.remove", { name:"readme.md" })));
       await choose(); await send();
       const attached = await attachment(call => call.id !== refused.id && !!call.operation_id && call.operation_id !== refused.operation_id);
       expect(attached).toMatchObject({ selected_instance:"i1", args:{ thread_id:"lead", paths:[path], kind:"file" } });
       expect(attached.operation_id).not.toBe(refused.operation_id);
-      expect(t.calls("message.send")).toHaveLength(0);
+      expect(t.calls("message.send")).toEqual([]);
       await act(async () => t.ownerError(attached.id, "delivery_unconfirmed", "Receipt lost", { request_may_have_been_applied:true }));
       await waitForCondition("lost attachment receipt shown", () => host.textContent?.includes("Receipt lost"));
       await send();
@@ -300,7 +369,7 @@ it.each(["attachment refusal and replay", "off-Thread acceptance", "message refu
     expect(attachments().some(call => call.operation_id === message.operation_id)).toBe(false);
     if (scenario === "attachment refusal and replay") {
       await act(async () => t.ok(message.id, { thread_id: "lead", message_id: "saved" }));
-      await waitForCondition("applied message clears its attachment draft", () => !host.textContent?.includes(label("picker.pathDraft")));
+      await waitForCondition("applied message clears its attachment draft", () => !host.querySelector(".draft-file-chip"));
       expect(attachments().map(call => call.id)).toEqual(registrationIds);
       return;
     }
@@ -335,7 +404,7 @@ it.each(["attachment refusal and replay", "off-Thread acceptance", "message refu
       }
       if (scenario !== "message replay") {
         await waitForCondition("definite refusal permits correction", () => !field().readOnly);
-        expect(host.textContent).toContain(label("picker.pathDraft"));
+        expect(host.querySelector(".draft-file-chip bdi")?.textContent).toBe("readme.md");
         await act(async () => enter(host, correctedText));
         await send();
       }
@@ -348,7 +417,7 @@ it.each(["attachment refusal and replay", "off-Thread acceptance", "message refu
         expect(next.args).toMatchObject({ thread_id:"lead", text:"Corrected attachment message" });
       }
       await act(async () => t.ok(next.id, { thread_id:"lead", message_id:"saved" }));
-      await waitForCondition("applied message clears its attachment draft", () => !host.textContent?.includes(label("picker.pathDraft")));
+      await waitForCondition("applied message clears its attachment draft", () => !host.querySelector(".draft-file-chip"));
       expect(attachments().map(call => call.id)).toEqual(registrationIds);
       return;
     }
@@ -357,7 +426,7 @@ it.each(["attachment refusal and replay", "off-Thread acceptance", "message refu
     await act(async () => { model.route.value = { view:"conversation", threadId:"child" }; await settle(t, db); });
     await act(async () => t.ok(message.id, { thread_id:"lead", message_id:"saved" }));
     await act(async () => { model.route.value = { view:"conversation", threadId:"lead" }; await settle(t, db); });
-    await waitForCondition("return to cleared attachment draft", () => !host.textContent?.includes(label("picker.pathDraft")) && host.querySelector("textarea")?.value === "");
+    await waitForCondition("return to cleared attachment draft", () => !host.querySelector(".draft-file-chip") && host.querySelector("textarea")?.value === "");
     expect(attachments().map(call => call.id)).toEqual(registrationIds);
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
 });
@@ -382,5 +451,90 @@ it("renders the saved History attachment at its item without reading Activity", 
     expect(host.textContent).toContain(model.t.value("composer.images.unavailable"));
     expect(host.contains(image)).toBe(false);
     expect(t.calls("attachment.list").find(call => (call.args as { thread_id?: string }).thread_id === "lead")).toBeUndefined();
+  } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
+});
+
+it("settles a held mixed device and Core-machine draft after switching Threads", async () => {
+  const { model, data, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true });
+  const host = document.body.appendChild(document.createElement("div"));
+  const file = new File(["notes"], "notes.txt", { type: "text/plain" });
+  try {
+    t.push({ t:"hello", desktop:true, path_browse:true, bridge_version:"test", owner:{ state:"connected", info:{ protocol_version:85, instance_id:"i1", operation_epoch:"test.0", capabilities:["history.window"] } } });
+    await settle(t, db);
+    await act(async () => render(<ConversationComposer model={model} allowImages />, host));
+    const tr = model.t.value;
+    const action = (label: string) => [...document.querySelectorAll<HTMLElement>("button,[role=menuitem]")].find(node => node.getAttribute("aria-label") === label || node.textContent?.trim() === label);
+    const chooseExact = async (name: string, kind: "image" | "file", bytes: number) => {
+      await act(async () => action(tr("composer.images.attach"))!.click());
+      expect(action(tr("picker.device"))).toBeDefined();
+      const initialPath = model.details.value?.cwd || undefined;
+      await act(async () => action(tr("picker.browse"))!.click());
+      const browseAt = (path: string | undefined) => t.calls("bridge.path_browse").find(call => {
+        const args = call.args as { instance_id: string; path?: string };
+        return !db.answered.has(call.id) && args.instance_id === "i1" && args.path === path;
+      });
+      const browse = await waitForCondition("initial Core picker browse", () => browseAt(initialPath));
+      const listing = { directory: "/fixture", home: "/fixture", ancestors: [], listing_status: "truncated", entries: [] };
+      db.answered.add(browse.id);
+      await act(async () => t.ok(browse.id, { ...listing, file: null }));
+      const typed = host.querySelector<HTMLInputElement>("dialog input")!;
+      const path = `/fixture/${name}`;
+      await act(async () => { typed.value = path; typed.dispatchEvent(new Event("input", { bubbles: true })); });
+      await act(async () => { typed.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+      const exact = await waitForCondition(`Core picker resolve ${path}`, () => browseAt(path));
+      db.answered.add(exact.id);
+      await act(async () => t.ok(exact.id, { ...listing, file: { path, name, folder: false, kind, bytes, modified: null } }));
+      const choose = await waitForCondition(`Use enabled for ${path}`, () => {
+        const candidate = action(tr("picker.use"));
+        return candidate instanceof HTMLButtonElement && !candidate.disabled ? candidate : undefined;
+      });
+      await act(async () => choose.click());
+    };
+    await chooseExact("unlisted.txt", "file", 73);
+    const chip = host.querySelector(".draft-file-chip")!;
+    expect(chip.querySelector("bdi")?.textContent).toBe("unlisted.txt");
+    expect(chip.textContent).toContain(formatBytes(73));
+    await act(async () => button(host, tr("composer.images.remove", { name: "unlisted.txt" })).click());
+    await chooseExact("core.JPEG", "image", 100);
+    act(() => { pick(host, [file]); enter(host, "Mixed"); });
+    expect(host.querySelector(".draft-file-chip bdi")?.textContent).toBe(file.name);
+    expect(host.querySelector('.image-thumbnail-empty[aria-label="core.JPEG"]')).not.toBeNull();
+    expect(host.querySelector('img[alt="core.JPEG"]')).toBeNull();
+    const registrations = () => t.calls("attachment.add").filter(call => {
+      const args = call.args as { thread_id: string; paths: string[]; kind: string };
+      return call.selected_instance === "i1" && args.thread_id === "lead" && args.kind === "image" && args.paths.includes("/fixture/core.JPEG");
+    });
+    expect(registrations()).toEqual([]);
+    act(() => button(host, tr("composer.send")).click());
+    const registered = await waitForCondition("registration of the selected JPEG for lead", () => registrations().find(call => !db.answered.has(call.id)));
+    expect(registered.args).toEqual({ thread_id: "lead", paths: ["/fixture/core.JPEG"], kind: "image" });
+    db.answered.add(registered.id);
+    await act(async () => t.ok(registered.id, [{ attachment_id: "registered" }]));
+    const { draftId, attachment, begin } = await receiveDeviceFile({ t, db }, file, "notes", "file");
+    const submissions = () => t.calls("draft.submit").filter(call => {
+      const { thread_id, draft } = call.args as DraftSubmit;
+      return call.selected_instance === "i1" && thread_id === "lead" && draft.draft_id === draftId;
+    });
+    const sent = await waitForCondition("mixed submit for the lead draft", () => submissions().find(call => !db.answered.has(call.id)
+      && (call.args as DraftSubmit).draft.text === "Mixed\ufffc"));
+    expect((sent.args as DraftSubmit).draft.attachments).toMatchObject([attachment]);
+    db.answered.add(sent.id); // The generic navigation fixture must not settle this submit.
+    await act(async () => { model.route.value = { view: "conversation", threadId: "child" }; await settle(t, db); });
+    act(() => enter(host, "Other draft"));
+    await act(async () => t.ok(sent.id, { thread_id: "lead", message_id: "saved-mixed" }));
+    expect(host.querySelector("textarea")?.value).toBe("Other draft");
+    await act(async () => { model.route.value = { view: "conversation", threadId: "lead" }; await settle(t, db); });
+    expect(host.querySelector("textarea")?.value).toBe("");
+    expect(host.querySelector(".draft-file-chip, .image-thumbnail")).toBeNull();
+    expect(registrations().map(call => call.id)).toEqual([registered.id]);
+    expect(t.calls("draft.image").filter(call => {
+      const args = call.args as DraftUpload;
+      return args.instance_id === "i1" && args.draft_id === draftId && args.action.type === "begin";
+    }).map(call => call.id)).toEqual([begin.id]);
+    expect(submissions().map(call => call.id)).toEqual([sent.id]);
+    expect(t.calls("message.send").find(call => {
+      const args = call.args as { thread_id?: string; text?: string };
+      return args.thread_id === "lead" && args.text === "Mixed";
+    })).toBeUndefined();
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
 });

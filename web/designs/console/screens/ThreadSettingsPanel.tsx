@@ -148,7 +148,7 @@ function ThreadSetting({ model, row, details, enabled, highlighted }: { model: A
       {pathField && (local ? <Button buttonRef={picker} variant="ghost" disabled={busy} disabledReason={disabledReason} onClick={() => setPicking(true)}>{t("picker.browse")}</Button>
         : <span class="muted caption">{t("picker.remote")}</span>)}
       {picking && editing && <CorePathPicker model={model} kind={row.field === "cwd" ? "folder" : "file"} initial={edit}
-        onChoose={setEdit} onClose={() => setPicking(false)} returnFocus={() => picker.current} />}
+        onChoose={selected => setEdit(selected.path)} onClose={() => setPicking(false)} returnFocus={() => picker.current} />}
       <div class="band end"><Button disabled={busy} disabledReason={disabledReason} onClick={close}>{t("threadSettings.cancel")}</Button>
       <Button variant="primary" disabled={busy || !enabled} disabledReason={disabledReason} onClick={() => void save(edit)}>{t("threadSettings.save")}</Button></div>
     </div> : <ButtonGroup label={label}>

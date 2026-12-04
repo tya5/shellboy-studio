@@ -822,11 +822,13 @@ export class Operations {
   }
   browsePath(instance_id: string, path: string | undefined, hidden: boolean): Promise<Outcome<PathListing>> {
     return this.run("bridge.path_browse", { instance_id, path, hidden }, outcomeDecoder(raw => {
+      const entry = (value: unknown): value is PathEntry => isObject(value)
+        && typeof value.name === "string" && typeof value.path === "string" && typeof value.folder === "boolean"
+        && (value.folder ? value.kind === null : value.kind === "image" || value.kind === "file")
+        && (value.bytes === null || typeof value.bytes === "number") && (value.modified === null || typeof value.modified === "number");
       if (!isObject(raw) || typeof raw.directory !== "string" || (raw.home !== null && typeof raw.home !== "string") || (raw.listing_status !== "complete" && raw.listing_status !== "truncated" && raw.listing_status !== "unavailable")
-        || !Array.isArray(raw.ancestors) || !raw.ancestors.every(item => isObject(item) && typeof item.name === "string" && typeof item.path === "string") || (raw.file !== null && typeof raw.file !== "string")
-        || !Array.isArray(raw.entries) || !raw.entries.every(entry => isObject(entry)
-          && typeof entry.name === "string" && typeof entry.path === "string" && typeof entry.folder === "boolean"
-          && (entry.bytes === null || typeof entry.bytes === "number") && (entry.modified === null || typeof entry.modified === "number"))) {
+        || !Array.isArray(raw.ancestors) || !raw.ancestors.every(item => isObject(item) && typeof item.name === "string" && typeof item.path === "string")
+        || (raw.file !== null && (!entry(raw.file) || raw.file.folder)) || !Array.isArray(raw.entries) || !raw.entries.every(entry)) {
         return { ok: false, reason: "Invalid path listing" };
       }
       return { ok: true, value: raw as unknown as PathListing };
@@ -835,7 +837,7 @@ export class Operations {
   draftImage(instance_id: string, draft_id: string, action: Record<string, unknown>): Promise<Outcome<Record<string, unknown>>> {
     return this.run("draft.image", { instance_id, draft_id, action }, outcomeDecoder(raw => isObject(raw) ? { ok: true, value: raw } : { ok: false, reason: "Invalid draft image result" }), {});
   }
-  submitImageDraft(thread_id: string, instance: string, draft: Record<string, unknown>, current: () => boolean, onOperationId: (id: string) => void, operationId?: string): Promise<Outcome<MessageAccepted>> {
+  submitAttachmentDraft(thread_id: string, instance: string, draft: Record<string, unknown>, current: () => boolean, onOperationId: (id: string) => void, operationId?: string): Promise<Outcome<MessageAccepted>> {
     return this.run("draft.submit", { thread_id, create: {}, deliver: "next", draft }, outcomeDecoder(decodeSendFor(thread_id)), { onOperationId, operationId, dispatch: { selectedInstance: instance, canSend: current, onSent() {} } });
   }
   messageSend(args: MessageSendArgs, operationId?: string, onOperationId?: (id: string) => void, dispatch?: DispatchHooks): Promise<Outcome<MessageAccepted>> {
@@ -973,5 +975,6 @@ export class Operations {
   }
 }
 
-export type PathListing = { directory: string; home: string | null; ancestors: { name: string; path: string }[]; file: string | null; listing_status: "complete" | "truncated" | "unavailable";
-  entries: { name: string; path: string; folder: boolean; bytes: number | null; modified: number | null }[] };
+export type PathEntry = { name: string; path: string; bytes: number | null; modified: number | null }
+  & ({ folder: true; kind: null } | { folder: false; kind: "image" | "file" });
+export type PathListing = { directory: string; home: string | null; ancestors: { name: string; path: string }[]; file: PathEntry | null; listing_status: "complete" | "truncated" | "unavailable"; entries: PathEntry[] };

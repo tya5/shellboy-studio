@@ -4,9 +4,9 @@ import { Menu, isMenuOpenKey } from "../system/components/Menu";
 import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { draftControls, isComposerImage } from "../../../ui-core/src/page-drafts";
-import type { AppModel } from "../../../ui-core/src";
+import { formatBytes, type AppModel } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
-import { Composer, ComposerImagePicker, ImageThumbnail, ImageThumbnailStrip } from "../system/components/Composer";
+import { Composer, ComposerAttachmentPicker, DraftFileChip, ImageThumbnail, ImageThumbnailStrip } from "../system/components/Composer";
 import { Notice } from "../system/components/Notice";
 import { OwnerDiagnostic } from "./OwnerDiagnostic";
 
@@ -61,14 +61,14 @@ export function ConversationComposer({ model, start, context, allowStop = false,
       {recovery}
       {draft.images.some(row => row.state === "uploading") && <Notice tone="wait">{t("composer.images.uploading")}</Notice>}
       {picking && local && target && <CorePathPicker model={model} kind="file" {...(model.details.value?.cwd ? { initial: model.details.value.cwd } : {})}
-        onChoose={path => model.pageDrafts.selectPath(target, path, model.ops.localMutationKey())} onClose={() => setPicking(false)} returnFocus={() => picker.current} />}
+        onChoose={selected => { if (!selected.folder) model.pageDrafts.selectPath(target, selected, model.ops.localMutationKey()); }} onClose={() => setPicking(false)} returnFocus={() => picker.current} />}
       {status && <Notice tone={lost ? "wait" : "bad"}>{status}</Notice>}
       <Composer label={t("composer.label")} placeholder={t("composer.placeholder")} shortcutHint={t("composer.hint")}
         feedback={pending ? t(`composer.pending.${pending.phase}`) : undefined}
         draftStatus={text => {
           const admission = model.localSendAdmission(text);
           return { blocked: admission !== "ready", feedback: admission === "slotsfull" ? t("composer.pending.slotsfull") : admission === "bytesfull" ? t("composer.pending.bytesfull") : undefined };
-        }} start={<>{enabled && <ComposerImagePicker label={t("composer.images.attach")} buttonRef={picker} disabled={!!pickerBlock} disabledReason={pickerBlock ? t(pickerBlock) : ""} onPick={pick} source={openDevice => <>
+        }} start={<>{enabled && <ComposerAttachmentPicker label={t("composer.images.attach")} buttonRef={picker} disabled={!!pickerBlock} disabledReason={pickerBlock ? t(pickerBlock) : ""} onPick={pick} source={openDevice => <>
           <Button icon buttonRef={picker} id={`${menuId}-trigger`} label={t("composer.images.attach")} variant="ghost" aria-haspopup="menu" aria-expanded={!!sources}
             disabled={!!pickerBlock} disabledReason={pickerBlock ? t(pickerBlock) : ""}
             onKeyDown={event => { if (isMenuOpenKey(event.key)) { event.preventDefault(); toggleSources("keyboard"); } }} onClick={() => toggleSources("pointer")}><Icon role="composer.addAttachment" /></Button>
@@ -80,16 +80,26 @@ export function ConversationComposer({ model, start, context, allowStop = false,
         canSend={!sendBlock} sendBlockReason={sendBlock ? t(sendBlock) : undefined} emptyReason={t("composer.enterMessage")} busyReason={t("activity.actionPending")} busy={send.kind === "sending" || !!draft.preparingImages}
         draftScope={enabled ? undefined : model.handle.value?.threadId}
         controlledDraft={enabled ? { readonly: !target || !controls.editable, text: draft.text, read: () => model.pageDrafts.get(target).text, update: text => { if (target) model.pageDrafts.text(target, text); } } : undefined}
-        attachments={enabled && target && (draft.images.length || draft.pathAttachment) ? <ImageThumbnailStrip>{draft.images.map((image, index) => <ImageThumbnail key={image.id} file={image.file} name={image.name}
-          status={image.state === "ready" ? undefined : t(`composer.images.${image.state}`)} remove={controls.editable && removable(image) ? {
-            label: t("composer.images.remove", { name: image.name }), ref: node => { if (node) removers.current.set(image.id, node); else removers.current.delete(image.id); },
+        attachments={enabled && target && (draft.images.length || draft.pathAttachment) ? <ImageThumbnailStrip>{draft.images.map((image, index) => {
+          const status = image.state === "ready" ? undefined : t(`composer.images.${image.state}`);
+          const remove = controls.editable && removable(image) ? {
+            label: t("composer.images.remove", { name: image.name }), ref: (node: HTMLButtonElement | null) => { if (node) removers.current.set(image.id, node); else removers.current.delete(image.id); },
             run: () => {
               focusAfterRemoval.current = draft.images.slice(index + 1).find(removable)?.id ?? draft.images.slice(0, index).reverse().find(removable)?.id ?? "picker";
               model.pageDrafts.remove(target, image.id);
             },
-          } : undefined} />)}{draft.pathAttachment && <ImageThumbnail name={draft.pathAttachment.path} status={t("picker.pathDraft")}
-          remove={!controls.removePath ? undefined : { label: t("composer.images.remove", { name: draft.pathAttachment.path }),
-            run: () => { model.pageDrafts.removePath(target); picker.current?.focus(); } }} />}</ImageThumbnailStrip> : undefined}
+          } : undefined;
+          return image.kind === "image"
+            ? <ImageThumbnail key={image.id} file={image.file} name={image.name} status={status} remove={remove} />
+            : <DraftFileChip key={image.id} name={image.name} size={formatBytes(image.size)} status={status} remove={remove} />;
+        })}{draft.pathAttachment && (() => {
+          const item = draft.pathAttachment;
+          const remove = controls.removePath ? { label: t("composer.images.remove", { name: item.name }),
+            run: () => { model.pageDrafts.removePath(target); picker.current?.focus(); } } : undefined;
+          return item.kind === "image"
+            ? <ImageThumbnail name={item.name} status={t("composer.images.unavailable")} remove={remove} />
+            : <DraftFileChip name={item.name} size={item.bytes === null ? undefined : formatBytes(item.bytes)} remove={remove} />;
+        })()}</ImageThumbnailStrip> : undefined}
         onPaste={enabled && target ? event => {
           const files = Array.from(event.clipboardData?.files ?? []).filter(isComposerImage);
           if (!files.length) return;

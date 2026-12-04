@@ -1,6 +1,6 @@
 import { focusByPrefix } from "../system/typeahead";
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { PathListing } from "../../../data/src";
+import type { PathEntry, PathListing } from "../../../data/src";
 import { errorMessage } from "../../../ui-core/src/model";
 import { isImeKeydown, type AppModel } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
@@ -18,12 +18,13 @@ export function pathPickerOwner(model: AppModel) {
     ? owner.info.instance_id ?? undefined : undefined;
 }
 
-type Decision = { kind: "navigate" } | { kind: "stage"; path: string };
+type Selection = { path: string; folder: true } | (PathEntry & { folder: false });
+type Decision = { kind: "navigate" } | { kind: "stage"; selected: Selection };
 const navigate: Decision = { kind: "navigate" };
-const stage = (path: string): Decision => ({ kind: "stage", path });
+const stage = (selected: Selection): Decision => ({ kind: "stage", selected });
 
 export function CorePathPicker({ model, kind, initial, onClose, onChoose, returnFocus, chooseLabel, choiceNote }: {
-  model: AppModel; kind: "file" | "folder"; initial?: string; onClose(): void; onChoose(path: string): void;
+  model: AppModel; kind: "file" | "folder"; initial?: string; onClose(): void; onChoose(selected: Selection): void;
   returnFocus(): HTMLElement | null; chooseLabel?: string; choiceNote?: string;
 }) {
   const t = model.t.value;
@@ -44,8 +45,8 @@ export function CorePathPicker({ model, kind, initial, onClose, onChoose, return
     update(state => !result.ok ? { ...state, busy: false, error: errorMessage(result.error) } : {
       ...state, busy: false, listing: result.value, typed: undefined,
       decision: !resolveChoice ? navigate : kind === "folder"
-        ? result.value.file === null ? stage(result.value.directory) : navigate
-        : result.value.file && matches(result.value.file, state.filter) ? stage(result.value.file) : navigate,
+        ? result.value.file === null ? stage({ path: result.value.directory, folder: true }) : navigate
+        : result.value.file && matches(result.value.file.name, state.filter) ? !result.value.file.folder ? stage(result.value.file) : navigate : navigate,
     });
   }
   useEffect(() => { if (instance !== original.current) onClose(); }, [instance]);
@@ -57,12 +58,12 @@ export function CorePathPicker({ model, kind, initial, onClose, onChoose, return
   const matches = (name: string, by = filter) => by === "all" || name.toLowerCase().endsWith(`.${by}`);
   const accept = (resolved: Decision) => {
     if (resolved.kind === "stage" && instance && instance === pathPickerOwner(model) && !busy && !error) {
-      onChoose(resolved.path); onClose();
+      onChoose(resolved.selected); onClose();
     }
   };
-  const chooseResult = (row: { folder: boolean; path: string }, activate: boolean) => {
+  const chooseResult = (row: PathEntry, activate: boolean) => {
     if (!row.folder) {
-      const selected = stage(row.path);
+      const selected = stage(row);
       if (activate) accept(selected);
       else update(state => ({ ...state, typed: undefined, decision: selected }));
       return;
@@ -72,7 +73,7 @@ export function CorePathPicker({ model, kind, initial, onClose, onChoose, return
   const results = (listing?.entries ?? []).filter(row => (hidden || !row.name.startsWith(".")) && (row.folder || kind === "file" && matches(row.name))).sort((a, b) =>
     Number(b.folder) - Number(a.folder) || (sort.descending ? -1 : 1) * (sort.key === "name" ? a.name.localeCompare(b.name, locale)
       : sort.key === "modified" ? (a.modified ?? 0) - (b.modified ?? 0) : (a.bytes ?? 0) - (b.bytes ?? 0)));
-  const choice = typed === undefined && !busy && !error && decision.kind === "stage" ? decision.path : undefined;
+  const choice = typed === undefined && !busy && !error && decision.kind === "stage" ? decision.selected.path : undefined;
   const suggestions = typed ? results.filter(row => row.path.startsWith(typed) && row.path !== typed) : [];
   const columns = (["name", "modified", "size"] as const).map(key => ({ label: t(`picker.${key}`), track: key, numeric: key === "size",
     sort: sort.key === key ? (sort.descending ? "descending" as const : "ascending" as const) : undefined,
@@ -85,7 +86,7 @@ export function CorePathPicker({ model, kind, initial, onClose, onChoose, return
       {listing?.ancestors.map(ancestor => <Button key={ancestor.path} variant="ghost" onClick={() => void load(ancestor.path)}>{ancestor.name}</Button>)}
       {listing && (kind === "folder" && decision.kind === "navigate"
         ? <Button aria-current="location" variant="ghost" disabled={busy || !!error || typed !== undefined}
-            onClick={() => update(state => ({ ...state, decision: stage(listing.directory) }))}>{listing.directory}</Button>
+            onClick={() => update(state => ({ ...state, decision: stage({ path: listing.directory, folder: true }) }))}>{listing.directory}</Button>
         : <span aria-current="location">{listing.directory}</span>)}
     </nav>}
     input={<><Field ariaLabel={t("picker.typePath")} value={typed ?? listing?.directory ?? initial ?? ""}

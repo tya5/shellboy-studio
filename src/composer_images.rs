@@ -1,4 +1,4 @@
-//! Browser composer admission for Core-managed images. Studio writes no image files.
+//! Browser composer admission for Core-managed attachments and image previews. Studio writes no attachment files.
 use crate::{envelope::OwnerState, owner::Owner, server::AppState};
 use axum::{
     body::{Body, Bytes},
@@ -8,10 +8,7 @@ use axum::{
 };
 use futures_util::StreamExt;
 use shellboy::protocol::{AttachmentListArgs, Command, DraftSubmitArgs, PROTOCOL_VERSION};
-use std::{
-    fs, io,
-    path::{Path, PathBuf},
-};
+use std::{fs, io, path::Path};
 use tokio::io::AsyncReadExt;
 use uuid::Uuid;
 
@@ -27,12 +24,56 @@ pub(crate) fn uuid(id: &str) -> bool {
     Uuid::parse_str(id).is_ok_and(|value| value.hyphenated().to_string() == id)
 }
 
-fn managed_path(root: &Path, id: &str) -> Option<PathBuf> {
-    uuid(id).then(|| {
-        root.join("managed")
-            .join("clipboard")
-            .join(format!("{id}.png"))
-    })
+struct PreviewFormat {
+    suffix: &'static str,
+    mime: &'static str,
+    signature: fn(&[u8; 12]) -> bool,
+}
+
+const PREVIEW_FORMATS: &[PreviewFormat] = &[
+    PreviewFormat {
+        suffix: "png",
+        mime: "image/png",
+        signature: |prefix| prefix.starts_with(b"\x89PNG\r\n\x1a\n"),
+    },
+    PreviewFormat {
+        suffix: "jpg",
+        mime: "image/jpeg",
+        signature: |prefix| prefix.starts_with(&[0xff, 0xd8, 0xff]),
+    },
+    PreviewFormat {
+        suffix: "gif",
+        mime: "image/gif",
+        signature: |prefix| prefix.starts_with(b"GIF87a") || prefix.starts_with(b"GIF89a"),
+    },
+    PreviewFormat {
+        suffix: "webp",
+        mime: "image/webp",
+        signature: |prefix| prefix.starts_with(b"RIFF") && &prefix[8..12] == b"WEBP",
+    },
+];
+
+fn image_format(path: &Path, id: &str) -> Option<&'static PreviewFormat> {
+    let (stem, suffix) = path.file_name()?.to_str()?.rsplit_once('.')?;
+    if stem != id || !uuid(id) {
+        return None;
+    }
+    PREVIEW_FORMATS
+        .iter()
+        .find(|format| format.suffix == suffix)
+}
+
+fn managed_name(path: &Path, id: &str, kind: &str) -> bool {
+    match kind {
+        "image" => image_format(path, id).is_some(),
+        // Core's attachment upload owns filename validation; the bridge binds the managed ID.
+        "file" if uuid(id) => path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .and_then(|name| name.strip_prefix(id)?.strip_prefix("--"))
+            .is_some_and(|name| !name.is_empty()),
+        _ => false,
+    }
 }
 
 pub(crate) fn submit_scope(args: &DraftSubmitArgs) -> bool {
@@ -53,17 +94,17 @@ pub(crate) fn submit_scope(args: &DraftSubmitArgs) -> bool {
         && !args.draft.attachments.is_empty()
         && args.draft.attachments.iter().all(|item| {
             uuid(&item.id)
-                && item.kind == "image"
+                && matches!(item.kind.as_str(), "image" | "file")
                 && item.state == "ready"
                 && item.position.is_some()
         })
 }
 
 pub(crate) fn submit_paths(args: &DraftSubmitArgs, root: &Path) -> bool {
-    args.draft.attachments.iter().all(|item| {
-        managed_path(root, &item.id).as_deref() == Some(item.path.as_path())
-            && safe_path(root, &item.path)
-    })
+    args.draft
+        .attachments
+        .iter()
+        .all(|item| managed_name(&item.path, &item.id, &item.kind) && safe_path(root, &item.path))
 }
 
 fn ordinary(meta: &fs::Metadata) -> bool {
@@ -79,9 +120,14 @@ fn ordinary(meta: &fs::Metadata) -> bool {
 
 fn safe_path(root: &Path, path: &Path) -> bool {
     let managed = root.join("managed");
-    [root, managed.as_path(), managed.join("clipboard").as_path()]
-        .into_iter()
-        .all(|dir| fs::symlink_metadata(dir).is_ok_and(|m| ordinary(&m) && m.is_dir()))
+    let clipboard = managed.join("clipboard");
+    path.parent() == Some(clipboard.as_path())
+        && path
+            .file_name()
+            .is_some_and(|leaf| clipboard.join(leaf).as_os_str() == path.as_os_str())
+        && [root, managed.as_path(), clipboard.as_path()]
+            .into_iter()
+            .all(|dir| fs::symlink_metadata(dir).is_ok_and(|m| ordinary(&m) && m.is_dir()))
         && fs::symlink_metadata(path).is_ok_and(|m| ordinary(&m) && m.is_file())
 }
 
@@ -138,12 +184,9 @@ pub(crate) async fn preview<O: Owner>(
             );
         }
         let path = preview_path(reply.result.as_ref(), &thread, &attachment)?;
-        let name = path
-            .file_stem()
-            .and_then(|name| name.to_str())
-            .ok_or(StatusCode::BAD_GATEWAY)?;
         let root = &state.config.data_dir;
-        if managed_path(root, name).as_deref() != Some(path) || !safe_path(root, path) {
+        let format = image_format(path, &attachment).ok_or(StatusCode::BAD_GATEWAY)?;
+        if !safe_path(root, path) {
             return Err(StatusCode::BAD_GATEWAY);
         }
         let mut open = tokio::fs::OpenOptions::new();
@@ -158,11 +201,11 @@ pub(crate) async fn preview<O: Owner>(
             return Err(StatusCode::BAD_GATEWAY);
         }
         let mut file = file.take(meta.len());
-        let mut prefix = [0; 8];
+        let mut prefix = [0; 12];
         file.read_exact(&mut prefix)
             .await
             .map_err(|_| StatusCode::BAD_GATEWAY)?;
-        if prefix != *b"\x89PNG\r\n\x1a\n" {
+        if !(format.signature)(&prefix) {
             return Err(StatusCode::BAD_GATEWAY);
         }
         let body = Body::from_stream(
@@ -188,7 +231,7 @@ pub(crate) async fn preview<O: Owner>(
         );
         Ok((
             [
-                (header::CONTENT_TYPE, "image/png"),
+                (header::CONTENT_TYPE, format.mime),
                 (header::CACHE_CONTROL, "no-store"),
                 (
                     header::HeaderName::from_static("x-content-type-options"),
@@ -262,6 +305,7 @@ mod tests {
     use base64::{Engine, engine::general_purpose::STANDARD};
     use serde_json::{Value, json};
     use shellboy::protocol::{ApiError, ErrorCode, Origin, Response as OwnerResponse};
+    use std::path::PathBuf;
     use std::sync::{Arc, Mutex};
     use tokio::sync::{mpsc, watch};
     use tokio_util::sync::CancellationToken;
@@ -320,6 +364,18 @@ mod tests {
         }
     }
 
+    #[test]
+    fn draft_submit_binds_the_managed_file_to_its_id() {
+        let file = format!("{ATTACHMENT}--notes.txt");
+        assert!(managed_name(Path::new(&file), ATTACHMENT, "file"));
+        assert!(!managed_name(Path::new(&file), ATTACHMENT, "image"));
+        assert!(!managed_name(
+            Path::new(&file),
+            "00000000-0000-4000-8000-000000000000",
+            "file"
+        ));
+    }
+
     #[tokio::test]
     async fn authenticated_preview_serves_bytes_and_separates_absence_from_retry() {
         let root = std::env::temp_dir()
@@ -328,7 +384,10 @@ mod tests {
             .join(format!("studio-preview-{}", Uuid::new_v4()));
         fs::create_dir(&root).unwrap();
         let _directory = TestDirectory(root.clone());
-        let path = managed_path(&root, ATTACHMENT).unwrap();
+        let path = root
+            .join("managed")
+            .join("clipboard")
+            .join(format!("{ATTACHMENT}.png"));
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         let png = STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP476DwHwAGAAJfNM1AwAAAAABJRU5ErkJggg==").unwrap();
         fs::write(&path, &png).unwrap();
@@ -411,19 +470,54 @@ mod tests {
             preview(false).await.unwrap().status(),
             StatusCode::FORBIDDEN
         );
-        let assert_bytes = |response: Response| async {
+        for (extension, media, bytes) in [
+            ("png", "image/png", png.as_slice()),
+            ("jpg", "image/jpeg", b"\xff\xd8\xff........."),
+            ("gif", "image/gif", b"GIF89a......"),
+            ("webp", "image/webp", b"RIFF....WEBP"),
+        ] {
+            let image = path.with_extension(extension);
+            fs::write(&image, bytes).unwrap();
+            let mut item = ready.clone();
+            item["items"][0]["path"] = json!(image);
+            *owner.0.lock().unwrap() = Ok(item);
+            let response = preview(true).await.unwrap();
             assert_eq!(response.status(), StatusCode::OK);
-            assert_eq!(response.headers()[header::CONTENT_TYPE], "image/png");
+            assert_eq!(response.headers()[header::CONTENT_TYPE], media);
             assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
             assert_eq!(
                 axum::body::to_bytes(response.into_body(), 4096)
                     .await
                     .unwrap()
                     .as_ref(),
-                png.as_slice()
+                bytes
             );
-        };
-        assert_bytes(preview(true).await.unwrap()).await;
+        }
+        let other = path.with_file_name("00000000-0000-4000-8000-000000000000.png");
+        fs::write(&other, &png).unwrap();
+        let mut item = ready.clone();
+        item["items"][0]["path"] = json!(other);
+        *owner.0.lock().unwrap() = Ok(item);
+        assert_eq!(
+            preview(true).await.unwrap().status(),
+            StatusCode::BAD_GATEWAY
+        );
+        let wrong_signature = path.with_extension("jpg");
+        fs::write(&wrong_signature, &png).unwrap();
+        let mut item = ready.clone();
+        item["items"][0]["path"] = json!(wrong_signature);
+        *owner.0.lock().unwrap() = Ok(item);
+        assert_eq!(
+            preview(true).await.unwrap().status(),
+            StatusCode::BAD_GATEWAY
+        );
+        let file = path.with_file_name(format!("{ATTACHMENT}--notes.jpg"));
+        fs::write(&file, &png).unwrap();
+        let mut item = ready.clone();
+        item["items"][0]["path"] = json!(file);
+        item["items"][0]["kind"] = json!("file");
+        *owner.0.lock().unwrap() = Ok(item);
+        assert_eq!(preview(true).await.unwrap().status(), StatusCode::NOT_FOUND);
         *owner.0.lock().unwrap() = Ok(json!({"items":[]}));
         assert_eq!(preview(true).await.unwrap().status(), StatusCode::NOT_FOUND);
         let mut unavailable = ready.clone();
@@ -439,7 +533,7 @@ mod tests {
             StatusCode::BAD_GATEWAY
         );
         *owner.0.lock().unwrap() = Ok(ready);
-        assert_bytes(preview(true).await.unwrap()).await;
+        assert_eq!(preview(true).await.unwrap().status(), StatusCode::OK);
         cancel.cancel();
     }
 }

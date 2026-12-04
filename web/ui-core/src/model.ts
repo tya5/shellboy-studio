@@ -97,7 +97,7 @@ export interface PendingOwnMessage {
   readonly messageId?: string;
   readonly heldAtAcceptance?: { hint?: string; operationId?: string };
   readonly plainMessageSend?: true;
-  readonly imageDraftSend?: true;
+  readonly attachmentDraftSend?: true;
   readonly resumeRecovery?: true;
   readonly clientOrdinal: number;
 }
@@ -1708,7 +1708,7 @@ export class AppModel {
     return true;
   }
 
-  /** Plain path messages can replay their frozen request; managed PNG submit stays receipt-only. */
+  /** Plain path messages can replay their frozen request; managed attachment submit stays receipt-only. */
   canReplayPathSend(pending = this.pendingOwnMessage.value): boolean {
     const target = this.composerTarget();
     const path = this.pageDrafts.get(target).pathAttachment;
@@ -1779,7 +1779,7 @@ export class AppModel {
     const rows = this.ownMutationRows(region.scope);
     const sameRow = (a: PendingOwnMessage, b: PendingOwnMessage) => a.operationId === b.operationId
       && a.threadId === b.threadId && a.scope === b.scope && a.messageId === b.messageId
-      && a.phase === b.phase && a.plainMessageSend === b.plainMessageSend && a.imageDraftSend === b.imageDraftSend;
+      && a.phase === b.phase && a.plainMessageSend === b.plainMessageSend && a.attachmentDraftSend === b.attachmentDraftSend;
     if (rows.length !== region.cohort.length || rows.some((row, index) => !sameRow(row, region.cohort[index]!)) || !current()) return;
     const retiring = new Set(region.retire.map(row => row.operationId));
     this.releaseOwnSends(retiring);
@@ -1865,7 +1865,7 @@ export class AppModel {
     this.ownSendCurrent = current;
     if (draftTarget && (withImages || pathAttachment)) this.draftSubmission = { operationId, target: draftTarget };
     const resumeRecovery = old ? old.resumeRecovery : route.view === "conversation" && this.recovery.peek() ? true : undefined;
-    this.pendingOwnMessage.value = {threadId,scope,operationId,text,resumeRecovery,receiptId:old?.receiptId,phase:"sending",...(withImages ? { imageDraftSend: true } : { plainMessageSend: true }),clientOrdinal:old?.clientOrdinal ?? this.nextTailOrdinal()};
+    this.pendingOwnMessage.value = {threadId,scope,operationId,text,resumeRecovery,receiptId:old?.phase === "failed" ? old.receiptId : undefined,phase:"sending",...(withImages ? { attachmentDraftSend: true } : { plainMessageSend: true }),clientOrdinal:old?.clientOrdinal ?? this.nextTailOrdinal()};
     this.sendState.value = { kind: "sending" };
     let originalPlainOperation=this.pendingOwnMessage.peek();
     if(current()&&originalPlainOperation?.operationId===operationId){
@@ -1902,7 +1902,7 @@ export class AppModel {
     if (!dispatchCurrent()) { resetReservation(); return false; }
     if (pathAttachment && draftTarget && selected && pathAttachment.attachment.kind !== "confirmed") {
       const step = pathAttachment.attachment.kind === "uncertain" ? pathAttachment.attachment : {
-        id: nextStepId(), payload: { thread: threadId, path: pathAttachment.path, kind: /\.png$/i.test(pathAttachment.path) ? "image" as const : "file" as const },
+        id: nextStepId(), payload: { thread: threadId, path: pathAttachment.path, kind: pathAttachment.kind },
       };
       this.pageDrafts.reserveAttachment(draftTarget, operationId, step.id, step.payload);
       const { thread, path, kind } = step.payload;
@@ -1929,7 +1929,7 @@ export class AppModel {
       announce(messageOperation);
     }
     const out: Outcome<MessageAccepted> = payload.command === "draft.submit" && withImages
-      ? await this.ops.submitImageDraft(payload.thread, withImages.instance, payload.draft, dispatchCurrent, announce, messageOperation)
+      ? await this.ops.submitAttachmentDraft(payload.thread, withImages.instance, payload.draft, dispatchCurrent, announce, messageOperation)
       : payload.command === "message.send" ? await this.ops.messageSend(payload.args, messageOperation, announce, selected)
       : { ok: false, error: { kind: "not_applied", message: "Image draft is no longer available" } };
     if (!originalPlainOperation || this.pendingOwnMessage.peek() !== originalPlainOperation) return false;

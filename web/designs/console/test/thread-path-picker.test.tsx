@@ -12,8 +12,8 @@ import { App } from '../screens/App';
 
 const previous = '/workspace/OLD.md';
 const chosen = '/workspace/AGENTS.md';
-const listing = (file: string | null, listing_status: "complete" | "truncated" | "unavailable" = "complete") => ({ directory: '/workspace', home: '/home/demo', ancestors: [{ name: '/', path: '/' }], file, listing_status,
-  entries: [{ path: chosen, name: 'AGENTS.md', folder: false, bytes: 100, modified: null }] });
+const listing = (file: string | null, listing_status: "complete" | "truncated" | "unavailable" = "complete"): import("../../../data/src").PathListing => ({ directory: '/workspace', home: '/home/demo', ancestors: [{ name: '/', path: '/' }], file: file ? { path: file, name: file.slice(file.lastIndexOf("/") + 1), folder: false, kind: "file", bytes: 100, modified: null } : null, listing_status,
+  entries: [{ path: chosen, name: 'AGENTS.md', folder: false, kind: "file", bytes: 100, modified: null }] });
 
 async function mountSettings() {
   const f = await fixtureModel({ capabilities: ['thread.settings'], configure(db) {
@@ -162,7 +162,7 @@ it('uses one folder navigation for a double-click', async () => {
     const row = f.row('agents');
     await f.click(row, t('threadSettings.change'));
     await f.click(row, t('picker.browse'));
-    await f.respond(previous, { ...listing(previous), entries: [{ path: folder, name: 'guides', folder: true, bytes: 0, modified: null }] });
+    await f.respond(previous, { ...listing(previous), entries: [{ path: folder, name: 'guides', folder: true, kind: null, bytes: null, modified: null }] });
     const control = f.button(f.dialog(), 'guides');
     act(() => {
       control.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
