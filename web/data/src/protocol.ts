@@ -1,3 +1,4 @@
+import type { AnswerSchema } from "./typed-answer";
 import { startupProgress, type StartupProgressRecord } from "./startup-progress";
 import { admitInputOperationId } from "./message-provenance";
 import type { ArtifactScopeFilter, CompactListFilters } from "./record-pages";
@@ -343,6 +344,7 @@ export interface ReplySender {
 }
 export type ReplyDirection = { owed_by: string } | { asked_by: string } | { to: string };
 export interface PendingReply {
+  answer_schema?: AnswerSchema;
   message_id: string;
   created_at: string;
   asked_by: string | null;

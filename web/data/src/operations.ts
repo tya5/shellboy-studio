@@ -1,3 +1,4 @@
+import type { ReplyInput } from "./typed-answer";
 import { decodeAppPage, type AppPage } from "./app-catalogue";
 import type { ReadCache, ReadLease, ReadScope } from "./read-cache";
 import { recordFilters, validPageFacts, type ArtifactScopeFilter, type MessageListFilters, type NameListFilters, type ShellListFilters, type StatusFilters, type ThreadListFilters, type ThreadScopeFilter } from "./record-pages";
@@ -105,6 +106,7 @@ function replyPage(direction: ReplyDirection): Decoder<Page<PendingReply, Messag
       || !isObject(row.recipient)) return "invalid pending reply";
     if (row.sender.kind === "model" ? (typeof row.sender.thread_id !== "string" || row.sender.thread_id !== row.asked_by) : row.asked_by !== null)
       return "invalid pending reply sender";
+    if (row.answer_schema !== undefined && (!isObject(row.answer_schema) || row.answer_schema.type !== "object" || !isObject(row.answer_schema.properties))) return "invalid answer form";
     const recipient = row.recipient;
     if (!(recipient.kind === "name" && typeof recipient.name === "string")
       && !(recipient.kind === "thread" && typeof recipient.thread_id === "string")) return "invalid reply recipient";
@@ -844,8 +846,8 @@ export class Operations {
       : "asked_by" in direction ? { asked_by_thread_id: direction.asked_by } : { to: direction.to };
     return this.run("message.list", { ...selector, limit: REPLY_PAGE_SIZE, ...(cursor === undefined ? {} : { cursor }) }, outcomeDecoder(replyPage(direction)), undefined, read);
   }
-  messageReply(messageId: string, text: string, operationId?: string): Promise<Outcome<MutationResult>> {
-    return this.run("message.reply", { message_id: messageId, text }, outcomeDecoder(decodeReplyFor(messageId)), { operationId });
+  messageReply(messageId: string, input: ReplyInput, operationId?: string): Promise<Outcome<MutationResult>> {
+    return this.run("message.reply", { message_id: messageId, ...(typeof input === "string" ? { text: input } : input) }, outcomeDecoder(decodeReplyFor(messageId)), { operationId });
   }
   messageCancel(messageId: string, operationId?: string): Promise<Outcome<MutationResult>> {
     return this.run("message.cancel", { message_ids: [messageId] }, outcomeDecoder(decodeCancelFor(messageId)), { operationId });

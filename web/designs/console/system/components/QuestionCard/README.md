@@ -16,3 +16,5 @@ A caller-owned in-flight operation can disable answer submission through `busy`.
 `waitingWord` names the awaiting mark. Pass it only when the question waits for the person. When both `waitingWord` and a distinct `label` are supplied, the mark sits beside the label. The right-panel request detail omits `label` because its Back action already names the tab. A request waiting for the person then shows the mark on its own. A request this Thread owes another Thread passes neither `label` nor `waitingWord` and shows no mark.
 
 A status mark beside the question label follows [Icon alignment](../Icon/README.md); the question body is not part of the pair.
+
+A saved answer schema replaces the textarea with native controls using Field, Check and ChoiceList (see [HTML forms](https://developer.mozilla.org/en-US/docs/Learn_web_development/Extensions/Forms)). The card holds only unsaved input, sends accept or decline through its existing action, and displays Core errors at the referenced field. Do not use for locally inferred reply acceptance.

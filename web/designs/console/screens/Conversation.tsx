@@ -1047,6 +1047,7 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
   }
   if (detail.kind === "schedule" || detail.kind === "service") return <section class="panel-detail" data-panel-detail=""><div class="panel-detail-head">{back}<h3>{t(detail.kind === "schedule" ? "schedule.heading" : "service.heading")}</h3></div><SchedulePanel model={model} kind={detail.kind} detailId={detail.id} /></section>;
   const error = panelOperationError(model, detail.id);
+  const operation = model.panelOperations.value.get(detail.id);
   if (detail.kind === "step") {
     const command = step?.command ?? running?.command;
     const description = step?.description?.trim() || (running?.label !== running?.command?.trim() ? running?.label : undefined);
@@ -1120,7 +1121,7 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
   const replyCancel = reply && side === "asked_by" ? panelCancel(model, reply.message_id, "reply") : undefined;
   const canAnswer = reply && (side === "owed_by" || reply.recipient.kind === "name" && reply.recipient.name === "human");
   return <section class="panel-detail" data-panel-detail="" aria-label={t("panel.requestDetail")}><div class="panel-detail-head">{back}</div>
-    {canAnswer ? <QuestionCard id={`panel-${reply.message_id}`} heading={parties} waitingWord={side === "asked_by" ? t("status.awaiting") : undefined} question={body?.text ?? reply.excerpt} answerLabel={t("inbox.answer")} submitLabel={t("inbox.answerResume")} error={error} busy={panelOperationBlocked(model, reply.message_id)} onAnswer={text => { void model.runPanelOperation(reply.message_id, { kind: "answer", text, side }); }} />
+    {canAnswer ? <QuestionCard key={reply.message_id} id={`panel-${reply.message_id}`} answerSchema={reply.answer_schema} field={operation && operation.disposition !== "pending" ? operation.field : undefined} declineLabel={t("inbox.decline")} numberLabel={t("inbox.numberRepresentation")} heading={parties} waitingWord={side === "asked_by" ? t("status.awaiting") : undefined} question={body?.text ?? reply.excerpt} answerLabel={t("inbox.answer")} submitLabel={t("inbox.answerResume")} error={error} busy={panelOperationBlocked(model, reply.message_id)} onAnswer={text => { void model.runPanelOperation(reply.message_id, { kind: "answer", text, side }); }} />
       : <>{parties}<p>{body?.text ?? reply?.excerpt ?? t("work.textUnavailable")}</p></>}
     {replyCancel ? <Button disabled={replyCancel.disabled} onClick={replyCancel.run}>{replyCancel.label}</Button> : null}
   </section>;

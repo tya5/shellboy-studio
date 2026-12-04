@@ -1,3 +1,5 @@
+import type { ReplyInput } from "../../data/src/typed-answer";
+
 import { RetainedBudget } from "../../data/src/retained-budget";
 import type { HistoryItem, WorkItem } from "../../data/src/protocol";
 // The shared fixture: one fake owner behind the data layer's fake transport, with records in the
@@ -69,8 +71,8 @@ export const fixturePending: PendingItem[] = [
   { id: "q2", threadId: "hold", question: "I drafted 3 replies. Please review them.", askedAt: at(1) },
 ];
 
-export const fixturePendingAdapter = (items: PendingItem[] = fixturePending): PendingAdapter & { answers: [string, string][] } => {
-  const answers: [string, string][] = [];
+export const fixturePendingAdapter = (items: PendingItem[] = fixturePending): PendingAdapter & { answers: [string, ReplyInput][] } => {
+  const answers: [string, ReplyInput][] = [];
   return {
     items: signal(items),
     loaded: signal(true),
