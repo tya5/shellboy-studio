@@ -231,6 +231,9 @@ pub(crate) async fn upload<O: Owner>(
         )
         .await
     };
+    // The reservation covers Studio's wait, not Core settlement. After an
+    // unconfirmed Add, a fresh warned Delete may remove bytes even if Core
+    // later records the path. Do not pin indefinitely or replay the Add.
     drop(pending);
     let outcome = match reply {
         Some(Ok(reply)) if reply.protocol_version == PROTOCOL_VERSION && reply.ok => {
@@ -557,6 +560,7 @@ mod tests {
     struct Mock {
         events: mpsc::UnboundedSender<Command>,
         hold_preflight: AtomicBool,
+        release_add: tokio::sync::Semaphore,
     }
     impl Owner for Mock {
         fn is_local_ipc(&self) -> bool {
@@ -596,13 +600,18 @@ mod tests {
                     if thread == "after-dispatch" {
                         return std::future::pending().await;
                     }
+                    if thread == "held-then-replied" {
+                        self.release_add.acquire().await.unwrap().forget();
+                    }
                     match thread {
                         "refused" => Ok(CoreResponse::failure(
                             "add",
                             ApiError::new(ErrorCode::InputLimit, "Core protected total exceeded"),
                         )),
                         "lost" => Err(ApiError::new(ErrorCode::IoFailed, "connection lost")),
-                        "thread" => Ok(CoreResponse::success("add", json!([]))),
+                        "thread" | "held-then-replied" => {
+                            Ok(CoreResponse::success("add", json!([])))
+                        }
                         _ => panic!("unexpected target"),
                     }
                 }
@@ -611,8 +620,21 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn browser_upload_authenticates_streams_original_bytes_and_reports_exact_add_outcomes() {
+    struct Fixture {
+        temp: Temp,
+        owner: std::sync::Arc<Mock>,
+        observed: mpsc::UnboundedReceiver<Command>,
+        cancel: tokio_util::sync::CancellationToken,
+        storage: Control,
+        worker: tokio::task::JoinHandle<()>,
+        app: axum::Router,
+        cookie: String,
+    }
+
+    const PNG: &[u8] = b"\x89PNG\r\n\x1a\noriginal";
+    const ORIGIN: &str = "https://owner.example:18753";
+
+    fn fixture() -> Fixture {
         let temp = Temp(std::env::temp_dir().join(Uuid::new_v4().to_string()));
         fs::create_dir(&temp.0).unwrap();
         let hub = Hub::new();
@@ -626,10 +648,11 @@ mod tests {
             vec![],
             hub::EventUpdate::default(),
         );
-        let (events, mut observed) = mpsc::unbounded_channel();
+        let (events, observed) = mpsc::unbounded_channel();
         let owner = std::sync::Arc::new(Mock {
             events,
             hold_preflight: AtomicBool::new(false),
+            release_add: tokio::sync::Semaphore::new(0),
         });
         let auth = Auth::new("t".repeat(64));
         let listen = "127.0.0.1:18753".parse().unwrap();
@@ -652,7 +675,6 @@ mod tests {
         );
         let cancel = state.cancel.clone();
         let (storage, worker) = launcher::desktop::run_storage_fixture(&temp.0, cancel.clone());
-        let mut totals = storage.state.clone();
         let (requests, _read) = mpsc::channel(1);
         std::sync::Arc::get_mut(&mut state).unwrap().launcher = Some(launcher::Control {
             rescue: Some(storage.clone()),
@@ -666,27 +688,61 @@ mod tests {
             studio_log: None,
             core_log: None,
         });
-        let app = server::router(state);
-        let png = b"\x89PNG\r\n\x1a\noriginal";
+        Fixture {
+            temp,
+            owner,
+            observed,
+            cancel,
+            storage,
+            worker,
+            app: server::router(state),
+            cookie,
+        }
+    }
+
+    fn request(
+        app: &axum::Router,
+        target: &str,
+        origin: &str,
+        cookie: &str,
+        body: Body,
+    ) -> impl Future<Output = Result<Response, std::convert::Infallible>> + use<> {
+        app.clone().oneshot(
+            Request::post(target)
+                .header("host", "owner.example:18753")
+                .header("origin", origin)
+                .header("cookie", cookie)
+                .header("content-type", "text/plain")
+                .body(body)
+                .unwrap(),
+        )
+    }
+
+    #[tokio::test]
+    async fn browser_upload_authenticates_streams_original_bytes_and_reports_exact_add_outcomes() {
+        let Fixture {
+            temp,
+            owner,
+            mut observed,
+            cancel,
+            storage,
+            worker,
+            app,
+            cookie,
+        } = fixture();
+        let mut totals = storage.state.clone();
         let send = |target: &str, origin: &str, cookie: &str, body: Body| {
-            app.clone().oneshot(
-                Request::post(target)
-                    .header("host", "owner.example:18753")
-                    .header("origin", origin)
-                    .header("cookie", cookie)
-                    .header("content-type", "text/plain")
-                    .body(body)
-                    .unwrap(),
-            )
+            request(&app, target, origin, cookie, body)
         };
-        let origin = "https://owner.example:18753";
+        let png = PNG;
+        let origin = ORIGIN;
         let target = "/composer-images/selected/thread";
         for (url, from, session) in [
             (target, "https://wrong.example", cookie.as_str()),
             (target, origin, "wrong"),
         ] {
             assert_eq!(
-                send(url, from, session, Body::from(png.as_slice()))
+                send(url, from, session, Body::from(png))
                     .await
                     .unwrap()
                     .status(),
@@ -698,7 +754,7 @@ mod tests {
                 "/composer-images/stale/thread",
                 origin,
                 &cookie,
-                Body::from(png.as_slice())
+                Body::from(png)
             )
             .await
             .unwrap()
@@ -708,15 +764,10 @@ mod tests {
         assert!(!root(&temp.0).exists());
         assert!(observed.try_recv().is_err());
         assert_eq!(
-            send(
-                target,
-                origin,
-                &cookie,
-                Body::from([png.as_slice(), b"!"].concat())
-            )
-            .await
-            .unwrap()
-            .status(),
+            send(target, origin, &cookie, Body::from([png, b"!"].concat()))
+                .await
+                .unwrap()
+                .status(),
             StatusCode::PAYLOAD_TOO_LARGE
         );
         assert_eq!(
@@ -781,78 +832,110 @@ mod tests {
             )
             .await;
         }
-        let unrelated = root(&temp.0).join("foreign.png");
-        fs::write(&unrelated, b"keep").unwrap();
-        for (thread, hold_preflight, expected) in [
-            ("thread", true, "refused"),
-            ("before-dispatch", false, "refused"),
-            ("after-dispatch", false, "unconfirmed"),
-        ] {
-            owner
-                .hold_preflight
-                .store(hold_preflight, Ordering::Relaxed);
-            let url = format!("/composer-images/selected/{thread}");
-            let request = send(&url, origin, &cookie, Body::from(png.as_slice()));
-            tokio::pin!(request);
-            let event = async {
-                assert!(matches!(
-                    observed.recv().await.unwrap(),
-                    Command::ConfigGet(_)
-                ));
-                if hold_preflight {
-                    return None;
-                }
-                let Command::AttachmentAdd(args) = observed.recv().await.unwrap() else {
-                    panic!("expected held Add");
-                };
-                assert_eq!(args.thread_id.as_deref(), Some(thread));
-                let [path] = args.paths.as_slice() else {
-                    panic!("expected one path");
-                };
-                Some(PathBuf::from(path))
-            };
-            let pending = tokio::select! {
-                biased;
-                result = &mut request => panic!("owner did not hold reply: {result:?}"),
-                path = event => path,
-            };
-            if let Some(path) = &pending {
-                expect_total(&mut totals, 1, png.len() as u64).await;
-                assert_eq!(
-                    delete(&storage).await.unwrap_err().kind,
-                    FailureKind::NothingRemoved
-                );
-                assert_eq!(fs::read(path).unwrap(), png);
-                expect_total(&mut totals, 1, png.len() as u64).await;
-            } else {
-                delete(&storage).await.unwrap();
-                for path in &originals {
-                    assert_eq!(
-                        fs::symlink_metadata(path).unwrap_err().kind(),
-                        ErrorKind::NotFound
-                    );
-                }
-                expect_total(&mut totals, 0, 0).await;
-            }
-            tokio::time::pause();
-            tokio::time::advance(CORE_REPLY_TIME).await;
-            let reply = request.await.unwrap();
-            tokio::time::resume();
-            let result: Value =
-                serde_json::from_slice(&to_bytes(reply.into_body(), 1024).await.unwrap()).unwrap();
-            assert_eq!(result["status"], expected);
-            if let Some(path) = pending {
-                assert_eq!(fs::read(&path).unwrap(), png);
-                delete(&storage).await.unwrap();
-                assert_eq!(
-                    fs::symlink_metadata(path).unwrap_err().kind(),
-                    ErrorKind::NotFound
-                );
-                expect_total(&mut totals, 0, 0).await;
-            }
-            assert_eq!(fs::read(&unrelated).unwrap(), b"keep");
+        owner.hold_preflight.store(true, Ordering::Relaxed);
+        let preflight = send(target, origin, &cookie, Body::from(png));
+        tokio::pin!(preflight);
+        tokio::select! {
+            biased;
+            result = &mut preflight => panic!("owner did not hold preflight: {result:?}"),
+            command = observed.recv() => assert!(matches!(command, Some(Command::ConfigGet(_)))),
         }
+        delete(&storage).await.unwrap();
+        for path in originals {
+            assert_eq!(
+                fs::symlink_metadata(path).unwrap_err().kind(),
+                ErrorKind::NotFound
+            );
+        }
+        expect_total(&mut totals, 0, 0).await;
+        assert_eq!(
+            deadline(preflight).await.status(),
+            StatusCode::GATEWAY_TIMEOUT
+        );
+        assert!(observed.try_recv().is_err());
         cancel.cancel();
         worker.await.unwrap();
+    }
+
+    async fn deadline(
+        call: impl Future<Output = Result<Response, std::convert::Infallible>>,
+    ) -> Response {
+        tokio::time::pause();
+        tokio::time::advance(CORE_REPLY_TIME).await;
+        let reply = call.await.unwrap();
+        tokio::time::resume();
+        reply
+    }
+
+    async fn witness_held_add(thread: &str, core_replies: bool, status: &str) {
+        let Fixture {
+            temp,
+            owner,
+            mut observed,
+            cancel,
+            storage,
+            worker,
+            app,
+            cookie,
+        } = fixture();
+        let mut totals = storage.state.clone();
+        let url = format!("/composer-images/selected/{thread}");
+        let upload = request(&app, &url, ORIGIN, &cookie, Body::from(PNG));
+        tokio::pin!(upload);
+        let path = tokio::select! {
+            biased;
+            result = &mut upload => panic!("owner did not hold Add: {result:?}"),
+            path = async {
+                assert!(matches!(observed.recv().await.unwrap(), Command::ConfigGet(_)));
+                let Command::AttachmentAdd(args) = observed.recv().await.unwrap() else { panic!("expected held Add"); };
+                assert_eq!(args.thread_id.as_deref(), Some(thread));
+                let [path] = args.paths.as_slice() else { panic!("expected one path"); };
+                PathBuf::from(path)
+            } => path,
+        };
+        let unrelated = root(&temp.0).join("foreign.png");
+        fs::write(&unrelated, b"keep").unwrap();
+        expect_total(&mut totals, 1, PNG.len() as u64).await;
+        assert_eq!(
+            delete(&storage).await.unwrap_err().kind,
+            FailureKind::NothingRemoved
+        );
+        assert_eq!(fs::read(&path).unwrap(), PNG);
+        expect_total(&mut totals, 1, PNG.len() as u64).await;
+        let reply = if core_replies {
+            owner.release_add.add_permits(1);
+            upload.await.unwrap()
+        } else {
+            deadline(upload).await
+        };
+        let result: Value =
+            serde_json::from_slice(&to_bytes(reply.into_body(), 1024).await.unwrap()).unwrap();
+        assert_eq!(result["status"], status);
+        assert!(observed.try_recv().is_err());
+        assert_eq!(fs::read(&path).unwrap(), PNG);
+        delete(&storage).await.unwrap();
+        assert_eq!(
+            fs::symlink_metadata(path).unwrap_err().kind(),
+            ErrorKind::NotFound
+        );
+        assert_eq!(fs::read(&unrelated).unwrap(), b"keep");
+        expect_total(&mut totals, 0, 0).await;
+        cancel.cancel();
+        worker.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn fresh_delete_removes_the_original_after_core_replies() {
+        witness_held_add("held-then-replied", true, "accepted").await;
+    }
+
+    #[tokio::test]
+    async fn fresh_delete_removes_the_original_after_studio_stops_waiting() {
+        witness_held_add("after-dispatch", false, "unconfirmed").await;
+    }
+
+    #[tokio::test]
+    async fn add_deadline_before_dispatch_is_a_refusal() {
+        witness_held_add("before-dispatch", false, "refused").await;
     }
 }

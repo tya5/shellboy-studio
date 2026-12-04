@@ -2946,6 +2946,45 @@ it("publishes remaining storage to both views after a partial failure without a 
   }
 });
 
+it("keeps the past-image warning visible when Delete is refused and retried", async () => {
+  const { model, data, t } = await fixtureModel({ lang: "en" });
+  const el = document.createElement("div");
+  document.body.append(el);
+  const button = (root: ParentNode, label: string) => [...root.querySelectorAll("button")]
+    .find(b => buttonAccessibleName(b) === label)!;
+  const dialog = () => el.querySelector('[role="alertdialog"]')!;
+  const text = model.t.value;
+  const warning = text("studioStorage.images.warning");
+  try {
+    act(() => render(<StudioStorage model={model} />, el));
+    await act(async () => t.ok(t.calls("bridge.studio_storage").at(-1)!.id, { accepted: true }));
+    await act(async () => t.push({ t: "rescue_state", state: {
+      starting: false, closing: false, session: null, thread: null, problem: null, seed_problem: null,
+      totals: { reports: null, rescue: null, logs: null, guides: null, images: { count: 1, bytes: 24 } },
+    } }));
+    act(() => button(el, text("studioStorage.deleteGroup", { group: text("studioStorage.images") })).click());
+    expect(dialog().textContent).toContain(warning);
+    act(() => button(dialog(), text("studioStorage.delete")).click());
+    const first = t.calls("bridge.studio_storage").at(-1)!;
+    expect(first.args).toEqual({ action: "delete", group: "images" });
+    await act(async () => t.push({ t: "result", id: first.id, error: { code: "inventory_failed", message: "An image is still being attached." } }));
+    expect(dialog().textContent).toContain("An image is still being attached.");
+    expect(dialog().textContent).toContain(warning);
+    const retry = button(dialog(), text("studioStorage.retry"));
+    expect(retry.disabled).toBe(false);
+    act(() => retry.click());
+    const second = t.calls("bridge.studio_storage").at(-1)!;
+    expect(second.id).not.toBe(first.id);
+    expect(second.args).toEqual(first.args);
+    expect(dialog().textContent).toContain(warning);
+    await act(async () => t.ok(second.id, { accepted: true }));
+    expect(dialog()).toBeNull();
+  } finally {
+    act(() => render(null, el));
+    el.remove(); model.dispose(); data.stop();
+  }
+});
+
 it.each([
   { kind: "refused", reason: "message exceeds configured input limit" },
   { kind: "unconfirmed", reason: "Connection ended before reply" },
