@@ -39,7 +39,7 @@ pub fn install(data_dir: &Path, guide: &str) -> io::Result<PathBuf> {
 /// The same instance-only guide inputs are used for managed startup and manual setup.
 pub(crate) fn guide_args(data: &Path, recipes: Option<&Path>) -> Vec<std::ffi::OsString> {
     let mut args = Vec::new();
-    let pointer = data.join("studio/agent-pointer.md");
+    let pointer = data.join("studio").join("agent-pointer.md");
     if pointer.is_file() {
         args.extend(["--instructions".into(), pointer.into_os_string()]);
     }
@@ -111,7 +111,7 @@ mod tests {
         let recipes = root.0.join("recipes");
         assert!(serve_line(&data, Some(&recipes), false).is_none());
         let docs = install(&data, "fixture").unwrap();
-        let pointer = data.join("studio/agent-pointer.md");
+        let pointer = data.join("studio").join("agent-pointer.md");
         fs::write(&pointer, "fixture").unwrap();
         let line = serve_line(&data, Some(&recipes), true).unwrap();
         assert_eq!(
