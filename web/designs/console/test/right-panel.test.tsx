@@ -1317,7 +1317,7 @@ describe('right panel purpose',()=>{
     expect(document.activeElement).toBe(button);
     await act(async () => button.click());
    }
-   await act(async () => panel.querySelector('form')!.dispatchEvent(new Event('submit', {bubbles:true,cancelable:true})));
+   await act(async () => { panel.querySelector('form')!.dispatchEvent(new Event('submit', {bubbles:true,cancelable:true})); });
    expect(replies().map(reply => reply.id)).toEqual([call.id]);
    await act(async()=>{ f.t.ownerError(call.id, 'invalid_argument', 'Name refused', {field:'/a~1b'}); await flush(); });
    const field = panel.querySelector<HTMLInputElement>('input[aria-invalid=true]')!;
