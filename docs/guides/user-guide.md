@@ -185,7 +185,7 @@ Open global **Settings** and search by setting name. **General** and **Connectio
 
 In desktop Studio, **Settings > Storage & capacity > Files Studio leaves on disk** shows measured counts and sizes for startup failure reports, rescue history and leftover folders, rotated logs, and generated Docs copies. Choose **Delete** for startup failure reports, rescue history and leftover folders, or rotated logs, and review the count and size before confirming. If removal stops early, Studio distinguishes a partial removal from a refusal and shows what remains. Read the reason before retrying. Active logs and rescue folders are excluded. Generated Docs copies are listed for information only. Studio refreshes them in place; there is no Delete action. This section does not change Core data or delete anything automatically.
 
-Startup failure reports in the system temporary folder, including legacy reports and reports from failures that prevent Studio from using its storage, are left for the operating system to clean up. Studio does not sweep them.
+Studio counts and deletes only published startup failure reports. It leaves unfinished `.part` files alone because another launcher may still be writing them. Startup failure reports in the system temporary folder, including legacy reports and reports from failures that prevent Studio from using its storage, are left for the operating system to clean up. Studio does not sweep them.
 
 ### Change the Guide preference
 
@@ -430,7 +430,7 @@ Tab または Shift+Tab で行メニューから出ると、その行の外の�
 
 デスクトップ版の **設定 > 保存と容量 > Studio がディスクに残したファイル** で、起動失敗レポート、レスキュー履歴と残存フォルダー、ローテーション済みログ、生成された Docs のコピーの実測件数とサイズを確認できます。起動失敗レポート、レスキュー履歴と残存フォルダー、ローテーション済みログは、**削除** を選び、件数とサイズを確認してから削除できます。途中で停止した場合は、一部を削除したのか、何も削除しなかったのかと、残っている量が表示されます。再試行の前に理由を確認してください。使用中のログとレスキューフォルダーは対象外です。生成された Docs のコピーは表示のみです。Studio が同じ場所で更新するため、削除操作はありません。Core のデータは変更されず、自動削除も行いません。
 
-システムの一時フォルダーにある起動失敗レポート（以前のレポートや、Studio の保存先が使えないときのレポートなど）は、OS のクリーンアップに任せます。Studio は一括削除しません。
+Studio は公開済みの起動失敗レポートだけを集計・削除します。別のランチャーがまだ書き込んでいる可能性があるため、作成途中の `.part` ファイルには触れません。システムの一時フォルダーにある起動失敗レポート（以前のレポートや、Studio の保存先が使えないときのレポートなど）は、OS のクリーンアップに任せます。Studio は一括削除しません。
 
 #### 同梱ガイドを切り替える
 
