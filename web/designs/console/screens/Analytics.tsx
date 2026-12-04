@@ -235,7 +235,7 @@ function ThreadUsageDetails({ model, weights }: { model: AppModel; weights: Weig
           return { key: g.key, cells: [
             <>{threadRows.has(g.key) ? <a class="nav-link" href={formatRoute({ view: "conversation", threadId: g.key })}>{nameOf(g.key)}</a> : <span class="mono">{nameOf(g.key)}</span>}
               {groupIncomplete(g) ? <div class="muted caption">{t("common.incomplete")}</div> : null}</>,
-            ...usageCells(t, model.lang.value, g.conversation, !complete), walk.status === "loading" || effective.value === undefined ? placeholder : effectiveLabel(t, effective.value, effective.lowerBound || !complete), !complete || rate.value === undefined ? placeholder : <>{percent(rate.value)}{rate.excluded ? <div class="muted caption">{excludedNote(t, rate.excluded)}</div> : null}</>, summary,
+            ...usageCells(t, model.lang.value, g.conversation, !complete), walk.status === "loading" || effective.value === undefined ? placeholder : effectiveLabel(t, effective.value, effective.lowerBound || !complete), <>{!complete || rate.value === undefined ? placeholder : percent(rate.value)}{rate.excluded ? <div class="muted caption">{excludedNote(t, rate.excluded)}</div> : null}</>, summary,
             mean !== undefined ? formatTokens(Math.round(mean)) : t("analytics.noValue"),
             g.inputMax !== undefined ? formatTokens(g.inputMax) : t("analytics.noValue"), formatNumber(g.compactions, model.lang.value),
             <><Button variant="ghost" aria-pressed={selected === g.key} aria-label={`${t("usage.showModels")}: ${nameOf(g.key)}`} onClick={() => select(selected === g.key ? undefined : g.key)}>{t("usage.showModels")}</Button>
@@ -410,11 +410,18 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
   const dailyTotals = dailyParts.map(values => values.some(v => v !== undefined) ? values.reduce<number>((sum, v) => sum + (v ?? 0), 0) : undefined);
   const dailyLowerBound = !complete || days.some((d, index) => d.recorded && (d.incomplete || d.inconsistent || dailyParts[index]!.some(v => v === undefined)));
 
+  const summaryCount = walk.coverage.windows > 0 ? formatNumber(totals.summaryRequests, language) : undefined;
+  const summaryShare = complete && !totals.effectiveLowerBound && !totals.summaryEffectiveLowerBound
+    && totals.summaryEffective !== undefined && totals.effective !== undefined && totals.effective > 0
+    ? shareText(totals.summaryEffective / totals.effective) : undefined;
   const summaryStat = (
     <Stat
       label={t("stat.summary")}
       {...statValue(totals.summaryEffective !== undefined ? effectiveLabel(t, totals.summaryEffective, totals.summaryEffectiveLowerBound || !complete) : undefined)}
-      note={complete && !totals.effectiveLowerBound && totals.summaryEffective !== undefined && totals.effective ? t("stat.summaryNote", { share: shareText(totals.summaryEffective / totals.effective), n: formatNumber(totals.summaryRequests, language) }) : undefined}
+      note={[
+        summaryCount !== undefined ? t("stat.summaryRequests", { n: complete ? summaryCount : t("usage.minimum", { value: summaryCount }) }) : undefined,
+        summaryShare !== undefined ? t("stat.summaryShare", { share: summaryShare }) : undefined,
+      ].filter(Boolean).join(" · ") || undefined}
     />
   );
   const eventsStat = <Stat label={t("stat.compactions")} {...statValue(hasSomething ? complete ? formatNumber(totals.compactions, language) : t("usage.minimum", { value: formatNumber(totals.compactions, language) }) : undefined)} note={t("stat.compactionsNote")} />;

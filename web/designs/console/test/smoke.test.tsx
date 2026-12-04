@@ -925,11 +925,12 @@ describe("Recorded usage (#118)", () => {
       expect(r.t.calls("usage.get").at(-1)?.args).toMatchObject({ thread_id: "lead", group_by: "model" });
     } finally { dispose(r); }
   });
-  async function info() {
+  async function info(missingUsage = false) {
     const r = await fixtureModel({ configure(db) {
       const orig = db.answer.bind(db);
       db.answer = c => c.command === "usage.get" ? { ok: true, result: {
         ...group("lead"), thread_id: "lead", coverage: { scope_complete: true },
+        ...(missingUsage ? { cache: { ...group("lead").cache, paired_count: 0, unknown_pair_count: 1 } } : {}),
         model_attempts: { ...group("lead").model_attempts, ...usageItem("lead", { input: 23, cached: 4, output: 7, state: "failed", count: 1 }).model_attempts },
         compaction: usageItem("lead", { input: 100, cached: 40, output: 3, compactions: 1, summary: [71, 16, 8] }).compaction,
       } } : orig(c);
@@ -955,6 +956,20 @@ describe("Recorded usage (#118)", () => {
     const g = group("lead", 200); g.cache.unknown_pair_count = 1; g.model_attempts.completed!.cached_tokens.unknown_count = 1;
     const r = await byThread([g]);
     try { const row = r.el.querySelector("tbody tr")!; expect(text(row)).toContain("20%"); expect(text(row)).toContain(r.model.t.value("usage.excludedOne")); expect(text(row)).not.toContain("No value"); } finally { dispose(r); }
+  });
+  it("keeps cache exclusions visible when there are no usable pairs", async () => {
+    const g = usageItem("lead", { input: null, cached: null, output: 3, count: 1, unknown: 1 });
+    const r = await byThread([g]);
+    try {
+      const row = text(r.el.querySelector("tbody tr")!);
+      expect(row).toContain("1 request without usage is not included");
+      expect(row).not.toMatch(/\d+%/);
+    } finally { dispose(r); }
+    const thread = await info(true);
+    try {
+      expect(text(thread.panel)).toContain("1 request without usage is not included");
+      expect(text(thread.panel)).not.toMatch(/\d+%/);
+    } finally { dispose(thread); }
   });
   it("shows separate summary tokens in both Thread Info and By Thread", async () => {
     const r = await info();
@@ -1359,6 +1374,45 @@ describe("Analytics", () => {
       act(() => { cached!.value = "0.75"; cached!.dispatchEvent(new Event("input", { bubbles: true })); });
       expect(prefs.value.weights.cached).toBe(0.75);
     } finally { model.dispose(); }
+  });
+  const summaryCost = (el: Element) => {
+    const card = [...el.querySelectorAll('[role="group"][aria-labelledby]')]
+      .find(group => text(document.getElementById(group.getAttribute("aria-labelledby")!)!) === "Summary cost");
+    expect(card).toBeDefined();
+    return text(card!);
+  };
+  it.each(["exact", "partial tokens", "incomplete scope", "empty"])("shows summary request counts independently of the share (%s)", async kind => {
+    const group = usageItem("2026-11-07", { input: 100, cached: 0, output: 0, compactions: 3, summary: [100, 0, 0] });
+    if (kind === "partial tokens") group.compaction.output_tokens.unknown_count = 1;
+    const result = { ...usagePage(kind === "empty" ? [] : [group]), scope_complete: kind !== "incomplete scope" };
+    const r = await fixtureModel({ route: "analytics", section: "overview", configure(db) {
+      const answer = db.answer;
+      db.answer = call => call.command === "usage.get" ? { ok: true, result } : answer(call);
+    } });
+    try {
+      const shown = summaryCost(draw(r.model));
+      expect(shown).toContain(`Requests: ${kind === "empty" ? "0" : kind === "incomplete scope" ? "At least 3" : "3"}`);
+      if (kind === "exact") expect(shown).toContain("50% of effective tokens");
+      else expect(shown).not.toContain("% of effective tokens");
+    } finally { r.model.dispose(); r.data.stop(); }
+  });
+  it("shows a lower-bound request count only after a usage page arrives, even with another page held", async () => {
+    const r = await fixtureModel({ route: "inbox" });
+    try {
+      const el = draw(r.model);
+      await act(async () => { r.model.applyRoute({ view: "analytics", section: "overview" }); await flushPromises(); });
+      expect(summaryCost(el)).not.toContain("Requests:");
+      const first = r.t.calls("usage.get")[0]!;
+      const group = usageItem("2026-11-07", { input: 100, cached: 0, output: 0, compactions: 3, summary: [100, 0, 0] });
+      await act(async () => { r.db.answered.add(first.id); r.t.ok(first.id, usagePage([group], "more")); await flushPromises(); });
+      expect(summaryCost(el)).toContain("Requests: At least 3");
+      expect(summaryCost(el)).not.toContain("% of effective tokens");
+      const next = r.t.calls("usage.get")[1]!;
+      await act(async () => { r.db.answered.add(next.id); r.t.ok(next.id, usagePage([])); await flushPromises(); });
+      expect(summaryCost(el)).toContain("Requests: 3");
+      expect(summaryCost(el)).toContain("50% of effective tokens");
+      expect(r.t.calls("usage.get")).toHaveLength(2);
+    } finally { r.model.dispose(); r.data.stop(); }
   });
   it("lists its sections with the shared navigation and shows one pane at a time", async () => {
     const { el } = await open("overview");

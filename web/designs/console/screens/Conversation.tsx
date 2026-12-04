@@ -917,7 +917,7 @@ function ThreadAnalytics({ model, threadId }: { model: AppModel; threadId: strin
     { key: t("usage.input"), value: tokenTotal(t, usage.conversation.input, usage.scopeIncomplete, model.lang.value), mono: true },
     { key: t("usage.output"), value: tokenTotal(t, usage.conversation.output, usage.scopeIncomplete, model.lang.value), mono: true },
     { key: t("usage.cached"), value: tokenTotal(t, usage.conversation.cached, usage.scopeIncomplete, model.lang.value), mono: true },
-    { key: t("series.cacheRate"), value: usage.cachedPercent === undefined ? t("analytics.noValue") : `${usage.cachedPercent}%${usage.cacheExcluded ? ` · ${excludedUsageLabel(t, usage.cacheExcluded)}` : ""}`, mono: true },
+    { key: t("series.cacheRate"), value: [usage.cachedPercent === undefined ? t("analytics.noValue") : `${usage.cachedPercent}%`, usage.cacheExcluded ? excludedUsageLabel(t, usage.cacheExcluded) : undefined].filter(Boolean).join(" · "), mono: true },
     { key: t("usage.attempts"), value: usage.attempts, mono: true },
   ] : [];
   const summary = usage?.summary;
