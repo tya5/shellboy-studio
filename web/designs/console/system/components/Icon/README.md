@@ -28,7 +28,8 @@ The module-private glyph registry stores factories, not SVG VNodes. Invoke a fac
 | `output.openDetails` | Open the shell execution in the Activity panel. | Lucide `panelRightOpen` (`icons/panel-right-open.svg`) |
 | `menu.checked` | Show that a toggle item in a menu (`menuitemcheckbox`) is on. | Lucide `check` (`icons/check.svg`) |
 | `composer.modelMenu` | Show that the composer model control opens its picker. | Lucide `chevronDown` (`icons/chevron-down.svg`) |
-| `composer.removeAttachment` | Remove one attachment token from the composer before sending. | Lucide `x` (`icons/x.svg`) |
+| `composer.addAttachment` | Open the native composer image picker. | Lucide `plus` (`icons/plus.svg`) |
+| `composer.removeAttachment` | Remove one draft image thumbnail from the composer before sending. | Lucide `x` (`icons/x.svg`) |
 | `thread.create` | Create a new Thread from the sidebar. | Lucide `plus` (`icons/plus.svg`) |
 | `thread.search` | Find a Thread in the sidebar list. | Lucide `search` (`icons/search.svg`) |
 | `settings.applicationPanel` | Open or close the application Settings panel from the main header. | Lucide `settings` (`icons/settings.svg`) |
