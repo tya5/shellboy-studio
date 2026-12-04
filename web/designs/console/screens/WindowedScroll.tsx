@@ -139,6 +139,11 @@ export function WindowedScroll({ model, win, renderRow, live, liveBoundary, stat
         measure: (ref) => {
           if (renderAcceptedView && ref !== accepted) return;
           start = rowOrigin(box);
+          // Read native motion before measurements and tail correction can overwrite it.
+          if (intent.current.detachBeforeLayout(box, () => { win.pathChanged.value = false; })) {
+            const context = accepted ? readingContext(accepted, () => win.acceptedView.isCurrent(accepted)) : undefined;
+            readingAnchor.current.capture(box, context);
+          }
           const current = active.current;
           if (current) {
             for (const node of dirty.current) {

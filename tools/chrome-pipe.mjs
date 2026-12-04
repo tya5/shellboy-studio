@@ -10,19 +10,17 @@ export function launchChrome(chromeBin, profile, onEvent = () => {}) {
   const browser = spawn(chromeBin, [
     '--headless', '--window-size=1440,960', '--lang=en-US', '--no-first-run', '--no-default-browser-check',
     '--use-mock-keychain', '--password-store=basic', '--disable-background-networking', '--disable-extensions', '--no-proxy-server',
-    '--remote-debugging-pipe', `--user-data-dir=${profile}`, 'about:blank',
+    '--remote-debugging-pipe', `--user-data-dir=${profile}`, '--no-startup-window',
   ], { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
   const [, , stderr, input, output] = browser.stdio;
   const pending = new Map();
   let next = 0;
   let failure;
-  let startup;
   let tail = '';
   let frame = '';
   const status = () => browser.pid ? (browser.exitCode ?? browser.signalCode ?? 'running') : 'not started';
   const fail = error => {
     failure ??= error;
-    startup?.reject(failure);
     for (const { reject } of pending.values()) reject(failure);
   };
   let signalError;
@@ -60,7 +58,6 @@ export function launchChrome(chromeBin, profile, onEvent = () => {}) {
         frame = frame.slice(end + 1);
         if (response.id !== undefined) pending.get(response.id)?.resolve(response);
         else {
-          startup?.observe(response);
           onEvent(response);
         }
       }
@@ -96,30 +93,9 @@ export function launchChrome(chromeBin, profile, onEvent = () => {}) {
 
   async function attachStartupPage() {
     const watchdog = AbortSignal.timeout(15_000);
-    let onTimeout;
-    const page = new Promise((resolve, reject) => {
-      startup = {
-        reject,
-        observe({ method, params }) {
-          if (!['Target.targetCreated', 'Target.targetInfoChanged'].includes(method)) return;
-          const { type, url, targetId } = params.targetInfo;
-          if (type === 'page' && url === 'about:blank') resolve(targetId);
-        },
-      };
-      onTimeout = () => reject(new Error('Chrome did not report its startup page'));
-      watchdog.addEventListener('abort', onTimeout, { once: true });
-    });
-    try {
-      // Subscribe before discovery, which also reports already-created targets.
-      const [, targetId] = await Promise.all([
-        request('Target.setDiscoverTargets', { discover: true }, undefined, watchdog),
-        page,
-      ]);
-      return await request('Target.attachToTarget', { targetId, flatten: true }, undefined, watchdog);
-    } finally {
-      startup = undefined;
-      watchdog.removeEventListener('abort', onTimeout);
-    }
+    // Own the page by its creation receipt, not a discovery event or a transient URL.
+    const { targetId } = await request('Target.createTarget', { url: 'about:blank' }, undefined, watchdog);
+    return request('Target.attachToTarget', { targetId, flatten: true }, undefined, watchdog);
   }
 
   return {

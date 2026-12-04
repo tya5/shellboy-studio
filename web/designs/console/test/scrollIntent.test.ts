@@ -99,3 +99,22 @@ it("does not write scrollTop when geometry and the requested position are unchan
   expect(writes).toBe(0);
   top = 300; intent.program(el, el.scrollHeight); expect(writes).toBe(1); expect(top).toBe(400);
 });
+
+
+it("observes a Home scroll before a layout pass can pin the tail again", () => {
+  const intent = new ScrollIntent(), el = box();
+  intent.program(el, 950);
+  intent.key("Home");
+  expect(intent.detachBeforeLayout(el)).toBe(false);
+  el.scrollTop = 0; // The browser has moved, but has not delivered scroll yet.
+  expect(intent.detachBeforeLayout(el)).toBe(true);
+  expect(intent.scroll(el)).toBe(false);
+});
+
+it("does not mistake a resize clamp for motion during an upward key gesture", () => {
+  const intent = new ScrollIntent(), el = box();
+  intent.program(el, 950);
+  intent.key("Home");
+  Object.assign(el, { clientHeight: 200, scrollTop: 850 });
+  expect(intent.detachBeforeLayout(el)).toBe(false);
+});

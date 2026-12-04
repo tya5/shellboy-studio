@@ -22,6 +22,15 @@ export class ScrollIntent {
   }
   key(key: string): void { this.upward = ["PageUp", "Home", "ArrowUp"].includes(key); }
   wheel(deltaY: number): void { this.upward = deltaY < 0; }
+  /** Native scrolling can update scrollTop before its queued scroll event is delivered. */
+  detachBeforeLayout(box: HTMLElement, onUserMove?: () => void): boolean {
+    const limit = box.scrollHeight - box.clientHeight;
+    if (!this.following || limit <= 0 || box.scrollTop >= Math.min(this.top, limit)) return false;
+    const resized = this.height !== box.scrollHeight || this.viewport !== box.clientHeight;
+    if (resized && !this.upward) return false;
+    this.scroll(box, onUserMove);
+    return !this.following;
+  }
   scroll(box: HTMLElement, onUserMove?: () => void): boolean {
     const top = box.scrollTop;
     const resized = this.height !== box.scrollHeight || this.viewport !== box.clientHeight;

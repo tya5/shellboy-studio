@@ -51,8 +51,7 @@ const browser = launchChrome(chromeBin, profile, response => {
 
 let atFailure;
 try {
-  // Let Chrome create its initial tab as part of startup, then attach to the
-  // page it actually reports. One watchdog detects a hung startup.
+  // The pipe owns creation and attachment under one startup watchdog.
   ({ sessionId } = await browser.attachStartupPage());
   const call = (method, params = {}) => browser.call(method, params, sessionId);
   async function evaluate(fn, ...args) {
