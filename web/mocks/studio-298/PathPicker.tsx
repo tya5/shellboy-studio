@@ -71,6 +71,7 @@ export function PathPicker({ kind, lang, initial, onChoose, onClose, returnFocus
   const suggestions = candidates.filter(path => path.startsWith(typed ?? folder));
   const go = (path: string) => { type(undefined); setInvalid(false); openFolder(path); };
   const accept = (path: string) => { onChoose(path); onClose(); };
+  const activate = (name: string) => name.endsWith('/') ? go(join(folder, name)) : accept(join(folder, name));
   const places = [[ui.home, home], [ui.thread, `${home}/projects`], [ui.guides, `${home}/guides`]] as const;
 
   return <Picker title={copy[kind]} cancelLabel={copy.cancel} chooseLabel={chooseLabel ?? copy.use}
@@ -106,6 +107,13 @@ export function PathPicker({ kind, lang, initial, onChoose, onClose, returnFocus
             const buttons = [...event.currentTarget.querySelectorAll('button')];
             const from = buttons.indexOf(document.activeElement as HTMLButtonElement);
             if (from === -1) return;
+            if (event.key === 'Enter' && !event.isComposing) {
+              const row = shown[from];
+              if (!row) return;
+              event.preventDefault();
+              activate(row.name);
+              return;
+            }
             const to = event.key === 'ArrowDown' ? from + 1 : event.key === 'ArrowUp' ? from - 1 : event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : undefined;
             if (to !== undefined) { event.preventDefault(); buttons[Math.max(0, Math.min(buttons.length - 1, to))]?.focus(); return; }
             if (event.key.length !== 1 || event.key === ' ' || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
@@ -118,7 +126,7 @@ export function PathPicker({ kind, lang, initial, onChoose, onClose, returnFocus
               const path = join(folder, name);
               const directory = name.endsWith('/');
               return { key: path, cells: [<ListRow id={path} title={directory ? name.slice(0, -1) : name} icon={directory ? 'thread.directory' : 'artifact.text'} selected={!directory && path === file}
-                onSelect={() => directory ? go(path) : setFile(path)} onDoubleClick={() => { if (!directory) accept(path); }} />,
+                onSelect={() => directory ? go(path) : setFile(path)} onDoubleClick={() => activate(name)} />,
                 new Intl.DateTimeFormat(lang, { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(Date.UTC(2026, 10, day)),
                 size ? `${(size / 1024).toFixed(1)} KB` : '—'] };
             })} /> : <p>{copy.empty}</p>}

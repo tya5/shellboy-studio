@@ -107,10 +107,12 @@ try {
       if (screen === 'instruction') {
         await key('ArrowDown'); await key('ArrowDown');
         assert.equal(await run(() => document.activeElement.textContent.trim()), 'AGENTS.md');
-        await key('Enter');
+        await click('dialog[open] button', 'AGENTS.md');
         await wait(path => [...document.querySelectorAll('dialog[open] [role=status]')].some(el => el.textContent === path), '/home/demo/AGENTS.md');
         await shot(lang, width, 'instruction-selected');
-        await click('dialog[open] button', use);
+        await run(() => [...document.querySelectorAll('dialog[open] button')].find(b => b.textContent.trim() === 'AGENTS.md').focus());
+        await key('Enter');
+        await wait(() => !document.querySelector('dialog[data-picker-sheet][open]'));
       } else {
         await key('Enter');
         const child = screen === 'thread' ? '/home/demo/projects/atlas' : '/home/demo/guides';
@@ -183,9 +185,32 @@ try {
       } else {
         await click(after ? 'button[data-mock-model-trigger]' : 'button.model-picker-anchor, .model-picker-anchor button');
       }
-      if (after) await wait(() => !!document.querySelector('dialog[data-picker-sheet][open] input'));
-      else await wait(screen => !!document.querySelector(screen === 'parent' ? '.thread-move-list' : '.model-picker'), screen);
-      await shot(lang, width, `${screen}-${after ? 'after' : 'before'}`);
+      if (after) {
+        const panel = 'dialog[data-picker-sheet][open]';
+        const candidate = screen === 'parent' ? 'Review query path' : 'local / mock-small';
+        const excluded = screen === 'parent' ? 'Wait for the nightly build' : 'local / mock-large';
+        const opener = screen === 'parent' ? '[data-conversation-header] button[aria-haspopup=menu]' : 'button[data-mock-model-trigger]';
+        await wait((panel, excluded) => [...document.querySelectorAll(`${panel} button`)].some(b => b.textContent.trim() === excluded), panel, excluded);
+        await shot(lang, width, `${screen}-after`);
+        await run((panel, candidate) => {
+          const input = document.querySelector(`${panel} input`);
+          input.value = candidate;
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        }, panel, candidate);
+        await wait((panel, candidate, excluded) => {
+          const labels = [...document.querySelectorAll(`${panel} button`)].map(b => b.textContent.trim());
+          return labels.includes(candidate) && !labels.includes(excluded);
+        }, panel, candidate, excluded);
+        await click(`${panel} button`, candidate);
+        await wait((panel, candidate) => document.querySelector(`${panel} footer [role=status]`)?.textContent === candidate, panel, candidate);
+        await shot(lang, width, `${screen}-selected`);
+        await click(`${panel} footer button`, ja ? 'キャンセル' : 'Cancel');
+        await wait((panel, opener) => !document.querySelector(panel) && document.activeElement.matches(opener), panel, opener);
+        assert(await run((screen, candidate) => screen === 'parent' ? !document.querySelector('.thread-move-list') : !document.querySelector('button[data-mock-model-trigger]').textContent.includes(candidate), screen, candidate));
+      } else {
+        await wait(screen => !!document.querySelector(screen === 'parent' ? '.thread-move-list' : '.model-picker'), screen);
+        await shot(lang, width, `${screen}-before`);
+      }
     }
   }
 } finally { socket.close(); }
