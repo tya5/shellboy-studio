@@ -4469,7 +4469,10 @@ async fn managed_png_composer_commands_reach_the_pinned_owner() {
         let owner = &owner;
         let instance = &serve.instance;
         async move {
-            let reply = owner.call_selected(instance, command, None).await.unwrap();
+            let reply = owner
+                .call_selected(instance, command, None, None)
+                .await
+                .unwrap();
             assert!(reply.ok, "{reply:?}");
             reply.result.unwrap()
         }
