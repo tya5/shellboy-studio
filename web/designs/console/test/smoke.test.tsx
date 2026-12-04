@@ -1406,6 +1406,8 @@ describe("Analytics", () => {
       const el = draw(r.model);
       await act(async () => { r.model.applyRoute({ view: "analytics", section: "overview" }); await flushPromises(); });
       expect(summaryCost(el)).not.toContain(count("0"));
+      expect(summaryCost(el)).not.toContain(count(minimum("0")));
+
       const first = r.t.calls("usage.get")[0]!;
       const group = usageItem("2026-11-07", { input: 100, cached: 0, output: 0, compactions: 3, summary: [100, 0, 0] });
       await act(async () => { r.db.answered.add(first.id); r.t.ok(first.id, usagePage([group], "more")); await flushPromises(); });
