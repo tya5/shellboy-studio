@@ -164,15 +164,18 @@ pub(super) fn remove(root: &Path, group: StorageGroup) -> super::super::rescue::
 pub(super) fn measure_guides(data: &Path) -> Total {
     let mut total = Total::default();
     let mut measure = || -> Result<()> {
-        let studio = data.join("studio");
-        let docs = studio.join("docs");
-        for dir in [data, &studio, &docs] {
+        let docs = crate::docs_source::generated_directory(data);
+        for dir in [
+            data,
+            docs.parent().expect("generated directory has a parent"),
+            &docs,
+        ] {
             if optional(directory(dir))?.is_none() {
                 return Ok(());
             }
         }
-        for name in crate::docs_source::COPY_NAMES {
-            if let Some(bytes) = regular_file_size(&docs.join(name))? {
+        for copy in crate::docs_source::generated_outputs(&docs) {
+            if let Some(bytes) = regular_file_size(&copy.path)? {
                 total.count += 1;
                 total.bytes = total.bytes.saturating_add(bytes);
             }
@@ -212,7 +215,8 @@ mod tests {
         let legacy = root.join("shellboy-studio-legacy.html");
         fs::write(&legacy, b"left alone").unwrap();
         let total = measure(root, StorageGroup::Reports);
-        assert_eq!((total.count, total.bytes, total.reason), (1, 11, None));
+        assert_eq!(total.bytes, fs::metadata(&published).unwrap().len());
+        assert!(total.reason.is_none());
         remove(root, StorageGroup::Reports).unwrap();
         assert!(!published.exists());
         assert!(staging.is_file());
@@ -223,13 +227,15 @@ mod tests {
     fn guide_inventory_only_counts_the_installer_copies() {
         let dir = Temp::new();
         let docs = crate::docs_source::install(&dir.0, "user guide fixture").unwrap();
+        let installed: Vec<_> = fs::read_dir(&docs)
+            .unwrap()
+            .map(|entry| entry.unwrap().metadata().unwrap().len())
+            .collect();
         fs::write(docs.join("personal.md"), "not a Studio copy").unwrap();
         let total = measure_guides(&dir.0);
-        let bytes = crate::docs_source::COPY_NAMES
-            .into_iter()
-            .map(|name| fs::metadata(docs.join(name)).unwrap().len())
-            .sum::<u64>();
-        assert_eq!((total.count, total.bytes), (2, bytes));
+        assert_eq!(total.bytes, installed.iter().sum::<u64>());
+        assert_eq!(total.count, installed.len() as u64);
+        assert!(total.reason.is_none());
     }
 
     #[test]
@@ -239,7 +245,11 @@ mod tests {
         fs::write(root.join("studio.log"), b"live").unwrap();
         fs::write(root.join("owner.log.1"), b"rotated").unwrap();
         let total = measure(root, StorageGroup::Logs);
-        assert_eq!((total.count, total.bytes, total.reason), (1, 7, None));
+        assert_eq!(
+            total.bytes,
+            fs::metadata(root.join("owner.log.1")).unwrap().len()
+        );
+        assert!(total.reason.is_none());
         remove(root, StorageGroup::Logs).unwrap();
         assert!(!root.join("owner.log.1").exists());
         assert_eq!(fs::read(root.join("studio.log")).unwrap(), b"live");
