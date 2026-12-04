@@ -44,7 +44,7 @@ function useMountedViewport(viewportState: { height: number; following: boolean;
 
 export type WindowScrollModel = Pick<AppModel,'t'|'shells'|'handle'|'senderPageSelected'|'bodyState'>;
 
-export function WindowedScroll({ model, win, renderRow, live, liveBoundary, statusLine, scrollPort, renderAcceptedView, onVisibleNodes }: { model: WindowScrollModel; win: ConversationWindow; renderRow: (row: ConversationRow) => VNode; live: ComponentChildren; liveBoundary?: number; statusLine?: ComponentChildren; scrollPort?: ScrollViewPort<object>; renderAcceptedView?: (ref: WindowAcceptedSnapshot) => ComponentChildren; onVisibleNodes?: (ids: readonly string[]) => void }) {
+export function WindowedScroll({ model, win, renderRow, live, liveBoundary, statusLine, scrollPort, renderAcceptedView, onVisibleNodes }: { model: WindowScrollModel; win: ConversationWindow; renderRow: (row: ConversationRow) => VNode; live: ComponentChildren; liveBoundary?: number; statusLine?: ComponentChildren; scrollPort?: ScrollViewPort<object>; renderAcceptedView?: (ref: WindowAcceptedSnapshot) => ComponentChildren; onVisibleNodes?: (snapshot: WindowAcceptedSnapshot, ids: readonly string[]) => void }) {
   const port: ScrollViewPort<object> = scrollPort ?? win;
   const t = model.t.value;
   win.version.value; // redraw on every change the window reports
@@ -100,7 +100,7 @@ export function WindowedScroll({ model, win, renderRow, live, liveBoundary, stat
         const id = current.nodeIds[index];
         return id === undefined || !byKey.current.has(current.geometry.keys[index]!) ? [] : [id];
       });
-      onVisibleNodes(ids ?? []);
+      onVisibleNodes(accepted, ids ?? []);
     }
   };
   const readingIndex = useMemo(() => ({

@@ -837,14 +837,20 @@ export class AppModel {
 
   private readonly receivedAsks: RetainedMap<string, RetainedReceivedAsk>;
 
-  private readonly visibleRequestNodes = signal<{ reader: ConversationWindow; ids: ReadonlySet<string> }>();
+  private readonly visibleRequestNodes = signal<{ reader: ConversationWindow; snapshot: WindowAcceptedSnapshot; ids: ReadonlySet<string> }>();
 
-  setVisibleRequestNodes(reader: ConversationWindow, ids: readonly string[]): void {
+  setVisibleRequestNodes(reader: ConversationWindow, measured: { snapshot: WindowAcceptedSnapshot; ids: readonly string[] } | undefined): void {
     if (reader !== this.longReader.peek()) return;
+    if (!measured) {
+      this.visibleRequestNodes.value = undefined;
+      return;
+    }
+    const { snapshot, ids } = measured;
+    if (!reader.acceptedView.isCurrent(snapshot)) return;
     const next = new Set(ids);
     const previous = this.visibleRequestNodes.peek();
-    if (previous?.reader === reader && previous.ids.size === next.size && ids.every(id => previous.ids.has(id))) return;
-    this.visibleRequestNodes.value = { reader, ids: next };
+    if (previous?.reader === reader && previous.snapshot === snapshot && previous.ids.size === next.size && ids.every(id => previous.ids.has(id))) return;
+    this.visibleRequestNodes.value = { reader, snapshot, ids: next };
   }
 
   receivedAsk(id: string, history: MessageProvenance | undefined): MessageProvenance | undefined {
@@ -881,9 +887,18 @@ export class AppModel {
         if (tick !== lastTick) { lastTick = tick; dirty = true; }
         settled.value;
         const connected = this.data.connection.value === "open";
-        if (!reader.acceptedView.isCurrent(snapshot)) return;
         const visible = this.visibleRequestNodes.value;
-        const demanded = visible?.reader === reader ? visible.ids : undefined;
+        const measured = visible?.reader === reader ? visible : undefined;
+        if (!reader.acceptedView.isCurrent(snapshot) || (measured && measured.snapshot !== snapshot)) {
+          // Keep the pass parked until this cut has been measured. Its exact in-flight
+          // receipt may settle, but neither settlement nor a hint can launch another.
+          if (!connected && pending) {
+            pending.cancel.cancel();
+            pending = undefined;
+          }
+          return;
+        }
+        const demanded = measured?.ids;
         const inWindow = new Set<string>();
         const eligible = new Map<string, string>();
         const updates: [string, ReceivedAsk][] = [];
