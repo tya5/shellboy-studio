@@ -6,7 +6,11 @@ const socket = new WebSocket(url, { headers: { Origin: origin, Cookie: cookie } 
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
 let reportedState = false;
 let quitSent = false;
-input.once('line', () => {
+input.on('line', line => {
+  if (line === 'config') {
+    socket.send(JSON.stringify({ t: 'call', id: 1, command: 'config.get', args: {} }));
+    return;
+  }
   const sendQuit = () => socket.send(JSON.stringify({ t: 'launcher', action: 'exit' }), error => {
     if (error) {
       console.error(error.message);
@@ -31,6 +35,9 @@ socket.on('message', data => {
       (frame.state.phase === 'running' || ['failed', 'exited', 'stopped'].includes(frame.state.phase))) {
     reportedState = true;
     console.log(JSON.stringify(frame.state));
+  }
+  if (frame.t === 'result' && frame.id === 1) {
+    console.log(JSON.stringify({ config_path: frame.response?.result?.config_path ?? null }));
   }
 });
 socket.on('close', () => {

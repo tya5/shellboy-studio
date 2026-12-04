@@ -42,13 +42,13 @@ export function Button(props: ActionProps | LinkProps) {
   }
   const { variant = "outline", panelLink, icon, compactIcon, label, children, buttonRef, disabledReason, disabled, "aria-describedby": describedBy, class: customClass, ...rest } = props;
   const reason = disabled || rest["aria-disabled"] === true ? disabledReason : undefined;
-  return (<>
+  const action = (
     <button ref={buttonRef} type="button" class={buttonClass(panelLink ? "ghost" : variant, icon, panelLink, customClass, compactIcon)} aria-label={label} disabled={disabled} aria-describedby={[describedBy, reason && reasonId].filter(Boolean).join(" ") || undefined} {...rest}>
       {variant === "list-action" ? <span class="btn-list-action-mark" aria-hidden="true">{"\u2026"}</span> : null}
       {children}
     </button>
-    {reason ? <span class="muted caption" id={reasonId}>{reason}</span> : null}
-  </>);
+  );
+  return disabledReason !== undefined ? <span class="btn-with-reason">{action}{reason ? <span class="muted caption" id={reasonId}>{reason}</span> : null}</span> : action;
 }
 
 export function IconButton({ glyph, label, tooltip = label, ...props }: Omit<ActionProps, "children" | "icon" | "label"> & { glyph: IconRole; label: string; tooltip?: string }) {

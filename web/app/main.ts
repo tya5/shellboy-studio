@@ -1,3 +1,4 @@
+import { createGuidePreference } from "./guide-preference";
 import { RetainedBudget } from "../data/src/retained-budget";
 import { showAuthMode, teamOidc } from "./auth-mode";
 import { signOut } from "./team-session";
@@ -52,16 +53,6 @@ async function main(): Promise<void> {
   }
 
   const prefs = signal<Prefs>(loadPrefs(store, DESIGNS));
-  async function readGuidePreference(): Promise<void> {
-    model.guidePreference.value = null;
-    try {
-      const response = await fetch("/guide-preference", { credentials: "same-origin" });
-      if (!response.ok) return;
-      const value: unknown = await response.json();
-      if (typeof value !== "object" || value === null || !("enabled" in value) || typeof value.enabled !== "boolean") return;
-      model.guidePreference.value = { enabled: value.enabled, busy: false };
-    } catch { /* Leave the desktop control unavailable. */ }
-  }
   effect(() => {
     document.documentElement.dataset.ds = prefs.value.theme;
     document.documentElement.lang = prefs.value.lang;
@@ -91,7 +82,8 @@ async function main(): Promise<void> {
       if (location.hash !== hash) location.hash = hash;
     },
   });
-  await readGuidePreference();
+  const guide = createGuidePreference(model.guidePreference);
+  await guide.read();
   effect(() => model.insights.rolling.setComparison(prefs.value.analyticsCompare === true));
   model.applyRoute(parseRoute(location.hash));
   addEventListener("hashchange", () => model.applyRoute(parseRoute(location.hash)));
@@ -104,18 +96,7 @@ async function main(): Promise<void> {
     designs: DESIGNS,
     prefs,
     teamSession: { confirmed: teamOidc, signOut },
-    setGuideEnabled(enabled) {
-      const confirmed = model.guidePreference.peek();
-      if (!confirmed || confirmed.busy) return;
-      const pending = { enabled: confirmed.enabled, busy: true };
-      model.guidePreference.value = pending;
-      void fetch("/guide-preference", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled }) }).then((response) => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        model.guidePreference.value = { enabled, busy: false };
-      }).catch((error: unknown) => {
-        model.guidePreference.value = { enabled: confirmed.enabled, busy: false, error: error instanceof Error ? error.message : String(error) };
-      });
-    },
+    setGuideEnabled: guide.setEnabled,
     setPrefs(change) {
       const next = { ...prefs.value, ...change };
       prefs.value = next;
@@ -125,7 +106,7 @@ async function main(): Promise<void> {
     async submitToken(token) {
       const ok = await exchangeToken(token.trim());
       if (ok) {
-        await readGuidePreference();
+        await guide.read();
         data.stop();
         data.start();
       }
