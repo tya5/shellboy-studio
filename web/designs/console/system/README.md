@@ -193,3 +193,23 @@ When the right panel collapses, all tab panels are hidden and unfocusable; the f
 Settings navigation and save behavior are specified in `patterns/settings.md`.
 
 - BranchLanes has screen-specific `size-lane-column`, `size-lane-node`, and `size-lane-line` geometry tokens; keep those dimensions out of spacing roles.
+
+## Picker (proposed, Studio #298)
+
+Use for a tentative choice in a searchable or browsable collection: file/folder,
+Set parent, or model. Do not use for editing, short select lists, or confirmation
+of mutations. The adapter owns eligibility and choice; #299 owns live overlays.
+References: Apple Open/Save panels, Windows Common Item Dialog and GTK FileChooser;
+see the comparison in `web/mocks/studio-298/README.md`.
+
+| Region | Token contract |
+| --- | --- |
+| Shell | Centered 70vw by 70dvh on desktop. Full-screen sheet on phone; same slot order. Use the existing WorkSheet, panel and scrim. |
+| Edge and gaps | One inline start for title, path, typed input and the results region. Shell inset `space-24` desktop / `space-16` phone; section gap `space-12`; control gap `space-8`. |
+| Header | `type-heading`, then a `line` divider and `space-12` inset. Breadcrumb before input; one accessible input label, not a second visual heading. |
+| Results | Optional Places column `size-control × 5` and `space-16` gutter; collapse Places above results at phone width. The results region fills the remainder and scrolls. |
+| Rows | Shared ListRow: `size-control` minimum on desktop, `size-touch` on phone. Icon and name centered on the same row with `space-8` gap. Name flexible, date `size-touch × 2`, size `size-touch × 1.5`; metadata uses tabular figures, sizes right-aligned. Sort only in the headers. |
+| Footer | `line` divider and `space-12` inset. Choice at inline start (`type-caption`), Cancel and Choose at inline end (`type-label`), baseline-aligned with `space-8` gaps. Long paths wrap rather than displacing actions. |
+
+This is a design contract for the synthetic mock only. No production component
+is exported or used by the product on this branch.
