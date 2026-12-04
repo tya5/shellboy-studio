@@ -807,7 +807,7 @@ export class Operations {
   }
   browsePath(instance_id: string, path: string | undefined, hidden: boolean): Promise<Outcome<PathListing>> {
     return this.run("bridge.path_browse", { instance_id, path, hidden }, outcomeDecoder(raw => {
-      if (!isObject(raw) || typeof raw.directory !== "string" || typeof raw.home !== "string" || typeof raw.truncated !== "boolean"
+      if (!isObject(raw) || typeof raw.directory !== "string" || (raw.home !== null && typeof raw.home !== "string") || (raw.listing_status !== "complete" && raw.listing_status !== "truncated" && raw.listing_status !== "unavailable")
         || !Array.isArray(raw.ancestors) || !raw.ancestors.every(item => isObject(item) && typeof item.name === "string" && typeof item.path === "string") || (raw.file !== null && typeof raw.file !== "string")
         || !Array.isArray(raw.entries) || !raw.entries.every(entry => isObject(entry)
           && typeof entry.name === "string" && typeof entry.path === "string" && typeof entry.folder === "boolean"
@@ -928,5 +928,5 @@ export class Operations {
   }
 }
 
-export type PathListing = { directory: string; home: string; ancestors: { name: string; path: string }[]; file: string | null; truncated: boolean;
+export type PathListing = { directory: string; home: string | null; ancestors: { name: string; path: string }[]; file: string | null; listing_status: "complete" | "truncated" | "unavailable";
   entries: { name: string; path: string; folder: boolean; bytes: number | null; modified: number | null }[] };

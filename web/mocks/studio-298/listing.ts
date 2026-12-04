@@ -27,7 +27,7 @@ export function syntheticListing(path = home, hidden = false): PathListing | und
     child = parent(child);
     ancestors.unshift({ name: child.split('/').at(-1) || '/', path: child });
   }
-  return { directory, home, ancestors, file, truncated: false,
+  return { directory, home, ancestors, file, listing_status: "complete",
     entries: entries(directory).flatMap((name, index) => hidden || !name.startsWith('.') ? [{
       name: name.replace(/\/$/, ''), path: join(directory, name), folder: name.endsWith('/'),
       bytes: name.endsWith('/') ? null : 768 + index * 512,

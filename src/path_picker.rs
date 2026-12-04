@@ -35,9 +35,21 @@ fn display(path: &Path) -> io::Result<String> {
 }
 
 pub(crate) fn browse(args: Browse) -> io::Result<serde_json::Value> {
-    let home = home_dir()
+    browse_with(args, home_dir(), |dir, hidden| {
+        list_directory(fs::read_dir(dir)?, hidden)
+    })
+}
+
+fn browse_with(
+    args: Browse,
+    home: Option<PathBuf>,
+    list: impl FnOnce(&Path, bool) -> io::Result<(Vec<Entry>, bool)>,
+) -> io::Result<serde_json::Value> {
+    let input = args
+        .path
+        .map(PathBuf::from)
+        .or_else(|| home.clone())
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Home folder is unavailable"))?;
-    let input = args.path.map(PathBuf::from).unwrap_or_else(|| home.clone());
     if !input.is_absolute() || input.as_os_str().len() > 4096 {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -74,9 +86,24 @@ pub(crate) fn browse(args: Browse) -> io::Result<serde_json::Value> {
             "Not a file or folder",
         ));
     };
+    let (entries, listing_status) = match list(dir, args.hidden) {
+        Ok((entries, true)) => (entries, "truncated"),
+        Ok((entries, false)) => (entries, "complete"),
+        Err(_) => (Vec::new(), "unavailable"),
+    };
+    let mut ancestors = dir.ancestors().skip(1).map(|part| {
+        Ok(serde_json::json!({"name": display(part.file_name().map(Path::new).unwrap_or(part))?, "path":display(part)?}))
+    }).collect::<io::Result<Vec<_>>>()?;
+    ancestors.reverse();
+    Ok(
+        serde_json::json!({"directory": display(dir)?, "ancestors": ancestors, "home": home.as_deref().and_then(|path| display(path).ok()), "file": file, "entries": entries, "listing_status": listing_status}),
+    )
+}
+
+fn list_directory(items: fs::ReadDir, hidden: bool) -> io::Result<(Vec<Entry>, bool)> {
     let mut entries = Vec::new();
     let mut truncated = false;
-    for (index, item) in fs::read_dir(dir)?.enumerate() {
+    for (index, item) in items.enumerate() {
         if index >= LISTING_BUDGET {
             truncated = true;
             break;
@@ -85,7 +112,7 @@ pub(crate) fn browse(args: Browse) -> io::Result<serde_json::Value> {
         let Ok(name) = item.file_name().into_string() else {
             continue;
         };
-        if !args.hidden && name.starts_with('.') {
+        if !hidden && name.starts_with('.') {
             continue;
         }
         let Ok(metadata) = item.metadata() else {
@@ -106,13 +133,7 @@ pub(crate) fn browse(args: Browse) -> io::Result<serde_json::Value> {
                 .map(|time| time.as_secs()),
         });
     }
-    let mut ancestors = dir.ancestors().skip(1).map(|part| {
-        Ok(serde_json::json!({"name": display(part.file_name().map(Path::new).unwrap_or(part))?, "path":display(part)?}))
-    }).collect::<io::Result<Vec<_>>>()?;
-    ancestors.reverse();
-    Ok(
-        serde_json::json!({"directory": display(dir)?, "ancestors": ancestors, "home": display(&home)?, "file": file, "entries": entries, "truncated": truncated}),
-    )
+    Ok((entries, truncated))
 }
 
 fn home_dir() -> Option<PathBuf> {
@@ -128,6 +149,35 @@ fn home_dir() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resolved_file_survives_unavailable_home_and_parent_listing() {
+        let dir = std::env::temp_dir().join(format!("studio-picker-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&dir).unwrap();
+        let file = dir.join("selected.md");
+        fs::write(&file, "fixture").unwrap();
+        let result = browse_with(
+            Browse {
+                instance_id: "fixture".into(),
+                path: Some(display(&file).unwrap()),
+                hidden: true,
+            },
+            None,
+            |_, _| {
+                Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "unavailable listing",
+                ))
+            },
+        );
+        let expected = display(&file.canonicalize().unwrap()).unwrap();
+        fs::remove_dir_all(dir).unwrap();
+        let result = result.unwrap();
+        assert_eq!(result["file"], expected);
+        assert!(result["home"].is_null());
+        assert_eq!(result["entries"], serde_json::json!([]));
+        assert_eq!(result["listing_status"], "unavailable");
+    }
 
     #[test]
     fn typed_hidden_file_requires_visibility_and_listing_has_ordered_ancestors() {
@@ -177,7 +227,7 @@ mod tests {
             .unwrap()
         };
         let listing = query(&dir);
-        assert_eq!(listing["truncated"], true);
+        assert_eq!(listing["listing_status"], "truncated");
         let rows = listing["entries"].as_array().unwrap();
         assert_eq!(rows.len(), LISTING_BUDGET);
         let canonical = dir.canonicalize().unwrap();

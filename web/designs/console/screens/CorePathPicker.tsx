@@ -59,6 +59,15 @@ export function CorePathPicker({ model, kind, initial, onClose, onChoose, return
       onChoose(resolved.path); onClose();
     }
   };
+  const chooseResult = (row: { folder: boolean; path: string }, activate: boolean) => {
+    if (!row.folder) {
+      const selected = stage(row.path);
+      if (activate) accept(selected);
+      else update(state => ({ ...state, typed: undefined, decision: selected }));
+      return;
+    }
+    void load(row.path);
+  };
   const results = (listing?.entries ?? []).filter(row => (hidden || !row.name.startsWith(".")) && (row.folder || kind === "file" && matches(row.name))).sort((a, b) =>
     Number(b.folder) - Number(a.folder) || (sort.descending ? -1 : 1) * (sort.key === "name" ? a.name.localeCompare(b.name, locale)
       : sort.key === "modified" ? (a.modified ?? 0) - (b.modified ?? 0) : (a.bytes ?? 0) - (b.bytes ?? 0)));
@@ -96,7 +105,8 @@ export function CorePathPicker({ model, kind, initial, onClose, onChoose, return
       </div>
       {busy && <Notice tone="wait">{t("common.loading")}</Notice>}
       {error && <Notice tone="bad">{error}</Notice>}
-      {listing?.truncated && <Notice tone="wait">{t("picker.truncated")}</Notice>}
+      {!busy && !error && listing?.listing_status === "unavailable" && <Notice tone="bad">{t("picker.listingUnavailable")}</Notice>}
+      {!busy && !error && listing?.listing_status === "truncated" && <Notice tone="wait">{t("picker.truncated")}</Notice>}
       <div onKeyDown={event => {
         const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("button[data-picker-result]")];
         const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
@@ -107,8 +117,8 @@ export function CorePathPicker({ model, kind, initial, onClose, onChoose, return
         focusByPrefix(typeAhead.current, event.key, buttons, index);
       }}><DataTable flat centerRows caption={t("picker.contents")} columns={columns} rows={results.map(row => ({ key: row.path, cells: [
         <ListRow id={row.path} title={row.name} icon={row.folder ? "thread.directory" : "artifact.text"} selected={row.path === choice} disabled={busy}
-          onSelect={() => { if (row.folder) void load(row.path); else update(state => ({ ...state, typed: undefined, decision: stage(row.path) })); }}
-          onActivate={() => { if (row.folder) void load(row.path); else accept(stage(row.path)); }} />,
+          pickerResult onSelect={() => chooseResult(row, false)}
+          onActivate={row.folder ? undefined : () => chooseResult(row, true)} />,
         row.modified === null ? "—" : new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" }).format(row.modified * 1000),
         row.bytes === null ? "—" : `${(row.bytes / 1024).toFixed(1)} KB`,
       ] }))} /></div>
