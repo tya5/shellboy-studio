@@ -80,7 +80,7 @@ describe('Core protocol 43 awaiting_own_ask reply state', () => {
     expect(r.host.textContent).toContain(r.model.t.value('convo.relation.cancelled'));
     expect(r.host.querySelector('[data-message-relation="request"] summary')).toBeNull();
     r.db.messages.duty = { ...receipt, reply: { state: 'replied', node_id: 'saved-reply' } };
-    r.db.history.lead = r.db.history.lead!.map(row => row.node_id === 'duty' ? { ...row, provenance: { ...row.provenance, message: { expect_reply: true } } } : row);
+    r.db.history.lead = r.db.history.lead!.map(row => row.node_id === 'duty' ? { ...row, provenance: { message: { expect_reply: true } } } : row);
     r.db.historyRevisions.lead = (r.db.historyRevisions.lead ?? 1) + 1;
     await hint('unrelated');
     expect(gets()).toEqual([exact]);
