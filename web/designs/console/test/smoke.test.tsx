@@ -1,3 +1,4 @@
+import { createGuidePreference } from "../../../app/guide-preference";
 import { StudioStorage } from "../screens/StudioStorage";
 import { Conversation as RescueConversation, RescueChat } from "../screens/RescueChat";
 import { parseServerFrame } from "../../../data/src/protocol";
@@ -40,13 +41,14 @@ function imeEscape(target: EventTarget) {
   expect(event.defaultPrevented).toBe(false);
 }
 
-function draw(model: AppModel, prefs: Partial<Prefs> = {}, teamSession?: DesignContext["teamSession"]) {
+function draw(model: AppModel, prefs: Partial<Prefs> = {}, teamSession?: DesignContext["teamSession"], setGuideEnabled?: DesignContext["setGuideEnabled"]) {
   const value = signal<Prefs>({ design: "console", theme: "console", lang: "en", weights: { cached: 0.1, output: 5 }, ...prefs });
   const context: DesignContext = {
     model,
     designs: DESIGNS,
     prefs: value,
     ...(teamSession ? { teamSession } : {}),
+    ...(setGuideEnabled ? { setGuideEnabled } : {}),
     setPrefs(change) {
       value.value = { ...value.value, ...change };
       model.lang.value = value.value.lang;
@@ -1719,17 +1721,30 @@ describe("Settings controls previously colocated with Threads", () => {
       const answer = db.answer;
       db.answer = call => call.command === "config.get" ? { ok: true, result: { file, loaded: file } } : answer(call);
     } });
-    const el = draw(model);
+    let finish!: (response: Response) => void;
+    const held = new Promise<Response>(resolve => { finish = resolve; });
+    const changes: unknown[] = [];
+    const guide = createGuidePreference(model.guidePreference, async (_url, options) => {
+      if (options?.method !== "POST") return Response.json({ enabled: true });
+      changes.push(JSON.parse(String(options.body)));
+      return held;
+    });
+    await guide.read();
+    const el = draw(model, {}, undefined, guide.setEnabled);
     await act(async () => { await settle(t, db); });
-    const section = el.querySelector('[data-setting-id="guide.configured"]')!;
-    expect(text(section)).toContain(path);
-    expect(text(section)).toContain("Source: config.toml → extra_instructions");
-    expect(text(section)).toContain("restart Core");
-    expect(section.querySelector("button")).toBeNull();
-    act(() => { model.guidePreference.value = { enabled: true, busy: true }; });
-    const button = el.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')!;
-    expect(button.disabled).toBe(true);
-    expect(text(el.querySelector(`[id="${button.getAttribute("aria-describedby")}"]`)!)).toContain("Saving the guide preference");
+    expect(text(el)).toContain(path);
+    expect(text(el)).toContain("extra_instructions");
+    const actions = () => [...el.querySelectorAll("button")];
+    expect(actions().some(action => !action.disabled && /delete/i.test(action.getAttribute("aria-label") ?? text(action)))).toBe(false);
+    const button = actions().find(action => text(action) === model.t.value("guide.disable"))!;
+    act(() => button.click());
+    expect(changes).toEqual([{ enabled: false }]);
+    const pending = actions().find(action => text(action) === model.t.value("guide.disable"))!;
+    expect(pending.disabled).toBe(true);
+    const reason = document.getElementById(pending.getAttribute("aria-describedby")!);
+    expect(reason?.checkVisibility()).toBe(true);
+    expect(reason?.textContent?.trim()).toBeTruthy();
+    await act(async () => { finish(new Response()); await held; });
     expect(t.calls("config.set")).toHaveLength(0);
   });
 
