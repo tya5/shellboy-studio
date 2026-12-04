@@ -358,7 +358,7 @@ export function Branches({ model }: { model: AppModel }) {
     </div>
     {graph && lanes.length > 1 ? <div class="branches-bar branches-phone-only">
       <span class="caption branches-bar-text">{pickedLanes.length === 2 ? <><LaneName mark={markOf(pickedLanes[0]!)} name={name(pickedLanes[0]!.item)} /> {t("branches.and")} <LaneName mark={markOf(pickedLanes[1]!)} name={name(pickedLanes[1]!.item)} /></> : t("branches.compareCount")}</span>
-      <Button variant="primary" disabled={pickedLanes.length !== 2} onClick={openCompare}>{t("branches.compare")}</Button>
+      <Button variant="primary" disabled={pickedLanes.length !== 2} disabledReason={t("branches.pickTwo")} onClick={openCompare}>{t("branches.compare")}</Button>
     </div> : null}
   </div>;
 }

@@ -60,7 +60,7 @@ export function StudioStorage({ model }: { model: AppModel }) {
       const total = totals?.[group];
       const label = t(`studioStorage.${group}`);
       return <SettingRow key={group} label={label} description={<>{total && !total.reason ? amount(total) : total?.reason ?? t("studioStorage.unavailable")}<br />{t(`studioStorage.${group}.note`)}</>}
-        control={group === "guides" ? null : <Button variant="ghost" disabled={!total || !!total.reason || !total.count} aria-label={t("studioStorage.deleteGroup", { group: label })} onClick={event => {
+        control={group === "guides" ? null : <Button variant="ghost" disabled={!total || !!total.reason || !total.count} disabledReason={total && !total.reason && !total.count ? t("studioStorage.empty") : undefined} aria-label={t("studioStorage.deleteGroup", { group: label })} onClick={event => {
           if (!total) return;
           opener.current = event.currentTarget;
           setFailure(undefined);

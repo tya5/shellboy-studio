@@ -102,6 +102,15 @@ def check_acp(acp, core, data, env):
             ) from error
 
 
+def fixture_environment(parent, home, config, data, fakebin, handoff):
+    # Never inherit an owner endpoint, instance, or config selector from the caller.
+    env = {key: value for key, value in parent.items() if not key.startswith("SHELLBOY_")}
+    env.update(HOME=str(home), XDG_CONFIG_HOME=str(config), XDG_DATA_HOME=str(home / ".local/share"),
+               SHELLBOY_CONFIG=str(config / "shellboy/config.toml"), SHELLBOY_DATA_DIR=str(data),
+               PATH=f"{fakebin}:{parent['PATH']}", STUDIO_HANDOFF_FIFO=str(handoff))
+    return env
+
+
 def main():
     appimage = Path(sys.argv[1]).resolve()
     with tempfile.TemporaryDirectory(prefix="studio-appimage-smoke-") as tmp:
@@ -127,9 +136,7 @@ with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
     pipe.write(json.dumps({"url": url, "appdir": os.environ["APPDIR"]}) + "\\n")
 ''', encoding="utf-8")
         opener.chmod(0o755)
-        env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(config),
-                   SHELLBOY_DATA_DIR=str(data), PATH=f"{fakebin}:{os.environ['PATH']}",
-                   STUDIO_HANDOFF_FIFO=str(handoff))
+        env = fixture_environment(os.environ, home, config, data, fakebin, handoff)
         fifo = os.open(handoff, os.O_RDWR | os.O_NONBLOCK)
         app = None
         ws_client = None

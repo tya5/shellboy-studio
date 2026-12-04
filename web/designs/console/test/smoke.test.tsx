@@ -1712,6 +1712,27 @@ describe("Settings controls previously colocated with Threads", () => {
     expect(t.calls("config.set")).toHaveLength(0);
   });
 
+  it("shows the source and manual removal of saved Core instructions without a delete action", async () => {
+    const path = "/fixture/configured-guide.md";
+    const file = { present: true, valid: true, content_hash: "instructions", values: { extra_instructions: [path] } };
+    const { model, t, db } = await fixtureModel({ route: "settings", section: "agent", capabilities: ["config.edit"], configure(db) {
+      const answer = db.answer;
+      db.answer = call => call.command === "config.get" ? { ok: true, result: { file, loaded: file } } : answer(call);
+    } });
+    const el = draw(model);
+    await act(async () => { await settle(t, db); });
+    const section = el.querySelector('[data-setting-id="guide.configured"]')!;
+    expect(text(section)).toContain(path);
+    expect(text(section)).toContain("Source: config.toml → extra_instructions");
+    expect(text(section)).toContain("restart Core");
+    expect(section.querySelector("button")).toBeNull();
+    act(() => { model.guidePreference.value = { enabled: true, busy: true }; });
+    const button = el.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')!;
+    expect(button.disabled).toBe(true);
+    expect(text(el.querySelector(`[id="${button.getAttribute("aria-describedby")}"]`)!)).toContain("Saving the guide preference");
+    expect(t.calls("config.set")).toHaveLength(0);
+  });
+
   it("focuses Settings model search and restores the trigger on Escape", async () => {
     const values = { connections: { proxy: {} }, default_connection: "proxy", default_model: "test-model" };
     const file = { present: true, valid: true, content_hash: "models", values };

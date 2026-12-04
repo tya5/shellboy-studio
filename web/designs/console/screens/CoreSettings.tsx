@@ -94,7 +94,7 @@ export function CoreSettings({ model }: { model: AppModel }) {
     setRestartStamp(workStamp(current));
   };
   const buttons = <>{canStart ? <Button variant="primary" onClick={() => { if (!model.data.link.launcherAction("start")) setFeedback(t("core.notSent")); }}><Icon role="core.start" size="small" /><span data-icon-label="">{t("core.start")}</span></Button> : null}
-    {managed ? <Button variant="primary" disabled={!available || busy} onClick={event => requestRestart(event.currentTarget)}><Icon role="action.retry" size="small" /><span data-icon-label="">{t("launcher.restart")}</span></Button> : null}
+    {managed ? <Button variant="primary" disabled={!available || busy} disabledReason={!available ? error ?? t("core.reading") : undefined} onClick={event => requestRestart(event.currentTarget)}><Icon role="action.retry" size="small" /><span data-icon-label="">{t("launcher.restart")}</span></Button> : null}
     {canStop ? <Button variant="warn" disabled={busy} onClick={() => void execute("stop")}>{t("core.stop")}</Button> : null}
     {desktop ? <Button buttonRef={exitOpener} onClick={() => setConfirmExit(true)}>{t("launcher.exit")}</Button> : null}</>;
   const work = (items: readonly WorkItem[], links: boolean) => <ul class="steps-list">{items.map(row => {
