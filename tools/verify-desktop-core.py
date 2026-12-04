@@ -8,6 +8,33 @@ import subprocess
 import tomllib
 
 
+CORE_REPO = "tya5/shellboy"
+CORE_REMOTE = f"https://github.com/{CORE_REPO}"
+
+
+def require_published_core(pin, version, *, run=subprocess.check_output):
+    tag = f"v{version}"
+    expected = f"Pinned Core {pin} must match the exact commit of a published stable Core vX.Y.Z tag ({tag})"
+    if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
+        raise ValueError(expected)
+    ref = f"refs/tags/{tag}"
+    try:
+        release = json.loads(run(["gh", "release", "view", tag, "--repo", CORE_REPO,
+                                  "--json", "tagName,isDraft,isPrerelease,publishedAt"], text=True))
+        if (release.get("tagName") != tag or release.get("isDraft") is not False
+                or release.get("isPrerelease") is not False or not release.get("publishedAt")):
+            raise ValueError("Core release is not published and stable")
+        refs = dict(line.split("\t")[::-1] for line in run(
+            ["git", "ls-remote", "--exit-code", "--tags", CORE_REMOTE, ref, ref + "^{}"],
+            text=True).splitlines())
+        resolved = refs.get(ref + "^{}", refs.get(ref))
+        if ref not in refs or resolved != pin:
+            raise ValueError(f"Core tag resolves to {resolved}, not {pin}")
+    except (subprocess.CalledProcessError, OSError, ValueError) as error:
+        raise ValueError(f"{expected}: {error}") from error
+    return tag
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--owner", type=Path, required=True)
@@ -20,19 +47,7 @@ def main():
     version, = [pkg["version"] for pkg in lock["package"] if pkg["name"] == "shellboy"]
     info = verifier["verify"](root, args.owner, args.binary_version, version=version)
     if args.release:
-        tag = "v" + version
-        if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
-            raise SystemExit("The pinned Core does not name a stable published release")
-        release = subprocess.run(["gh", "release", "view", tag, "--repo", "tya5/shellboy", "--json", "isDraft,isPrerelease,tagName"], capture_output=True, text=True)
-        if release.returncode:
-            raise SystemExit(f"Pinned Core {info['owner_commit']} does not have published Core release {tag}")
-        data = json.loads(release.stdout)
-        if data != {"isDraft": False, "isPrerelease": False, "tagName": tag}:
-            raise SystemExit(f"Core {tag} is not a stable public release")
-        subprocess.run(["git", "-C", str(args.owner), "fetch", "--depth", "1", "origin", f"refs/tags/{tag}:refs/tags/{tag}"], check=True)
-        peeled = verifier["git"](args.owner, "rev-parse", f"refs/tags/{tag}^{{commit}}")
-        if peeled != info["owner_commit"]:
-            raise SystemExit(f"Core {tag} peels to {peeled}, not pinned Core {info['owner_commit']}")
+        require_published_core(info["owner_commit"], version)
     print(json.dumps(info, sort_keys=True))
 
 

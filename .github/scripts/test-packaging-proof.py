@@ -1,5 +1,7 @@
 """Owner-free test fixtures for packaging evidence."""
 from copy import deepcopy
+import json
+import subprocess
 from pathlib import Path
 import runpy
 import tempfile
@@ -64,6 +66,40 @@ class ProofTests(unittest.TestCase):
                 else:
                     with self.assertRaises(ValueError):
                         P["core_pin"](root)
+
+
+class CoreReleaseTests(unittest.TestCase):
+    def test_requires_published_release_and_exact_git_tag(self):
+        check = runpy.run_path(str(Path(__file__).resolve().parents[2] / "tools/verify-desktop-core.py"))["require_published_core"]
+        tag = "v1.2.3"
+        ref = f"refs/tags/{tag}"
+        released = dict(tagName=tag, isDraft=False, isPrerelease=False, publishedAt="2026-12-04T00:00:00Z")
+        for release, refs, good in (
+            (released, f"{SHA}\t{ref}\n", True),
+            (released, f"{'b'*40}\t{ref}\n{SHA}\t{ref}^{{}}\n", True),
+            (released, f"{SHA}\t{ref}\n{'b'*40}\t{ref}^{{}}\n", False),
+            (released | {"isDraft": True}, f"{SHA}\t{ref}\n", False),
+            (released | {"isPrerelease": True}, f"{SHA}\t{ref}\n", False),
+            (released | {"publishedAt": None}, f"{SHA}\t{ref}\n", False),
+            (None, f"{SHA}\t{ref}\n", False),
+            (released, "", False),
+        ):
+            def run(argv, *, text):
+                if argv[0] == "gh":
+                    self.assertIn("tya5/shellboy", argv)
+                    if release is None:
+                        raise subprocess.CalledProcessError(1, argv)
+                    return json.dumps(release)
+                self.assertIn("https://github.com/tya5/shellboy", argv)
+                self.assertEqual(argv[-2:], [ref, ref + "^{}"])
+                return refs
+
+            with self.subTest(release=release, refs=refs):
+                if good:
+                    self.assertEqual(check(SHA, "1.2.3", run=run), tag)
+                else:
+                    with self.assertRaisesRegex(ValueError, rf"{SHA}.*published stable Core vX.Y.Z"):
+                        check(SHA, "1.2.3", run=run)
 
 
 if __name__ == "__main__":

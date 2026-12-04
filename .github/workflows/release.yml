@@ -41,7 +41,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Require successful exact-SHA Checks and owner proof
+      - name: Require a published Core tag and successful exact-SHA Checks and owner proof
         id: proof
         run: python3 .github/scripts/packaging-proof.py --source release-source
       - name: Read build recipes from the verified release checkout
