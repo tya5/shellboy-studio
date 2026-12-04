@@ -80,6 +80,8 @@ Thread exposes a Run ID. The Activity tab is available in the phone sheet. The A
 Pending deliveries explains an unavailable initial read. The Info tab explains a failed Summary usage refresh without hiding previously accepted values.
 The Info tab only shows an empty Recent compactions state when the accepted owner result proves it.
 
+Pending detail displays a local Cancel refusal directly; an RPC failure retains its action context.
+
 ## Sidebar filters
 
 Search and filter controls sit above the `.side-list`. Filters include Awaiting you

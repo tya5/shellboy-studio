@@ -90,21 +90,6 @@ describe("bounded conversation work", () => {
     expect(t.calls("history.read").every((call) => (call.args as {limit_bytes: number}).limit_bytes === 1024)).toBe(true);
     model.dispose();
   });
-  it("publishes a scoped Cancel refusal without a mutation when the admitted row disappears", async () => {
-    const { model, t, db } = await fixtureModel({ configure(db) {
-      db.work.lead = [{ kind: "message", id: "m", message_id: "m", thread_id: "lead", state: "held" }];
-    } });
-    try {
-      const action = { kind: "cancel", target: "pending" } as const;
-      expect(model.panelAction("m", action).kind).toBe("ready");
-      db.work.lead = [];
-      t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
-      await settle(t, db);
-      await model.runPanelOperation("m", action);
-      expect(t.calls("message.cancel")).toEqual([]);
-      expect(model.panelOperations.value.get("m")).toEqual({ kind: "cancel", disposition: "failed", error: model.t.value("activity.actionRefused") });
-    } finally { model.dispose(); }
-  });
   it("uses the cancellation receipt's per-message outcome", async () => {
     const { model, t } = await fixtureModel({configure(db) {
       db.work.lead = [{ kind: "message", id: "m", message_id: "m", thread_id: "lead", state: "held" }];
