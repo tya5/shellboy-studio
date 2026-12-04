@@ -19,6 +19,7 @@ pub mod envelope;
 pub mod events;
 pub mod hub;
 pub mod launcher;
+mod path_picker;
 #[doc(hidden)]
 pub mod startup_attempt;
 

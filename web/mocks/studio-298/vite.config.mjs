@@ -22,16 +22,19 @@ export default { ...product, root, plugins: [...product.plugins, { name: 'studio
   return <MonitorPopover`);
   }
   if (id.endsWith('/components/DataTable/index.tsx')) {
+    if (source.includes('track?: string')) return source;
     source = `import { Button } from '../Button';\n${source}`;
     source = once(source, '  numeric?: boolean;', '  numeric?: boolean; track?: string; sort?: "ascending" | "descending"; onSort?: () => void;');
     source = once(source, '        <thead>', '        {columns.some(c => c.track) ? <colgroup>{columns.map(c => <col key={c.track} data-picker-track={c.track} />)}</colgroup> : null}\n        <thead>');
     return once(source, '>{c.label}</th>', ' aria-sort={c.sort}>{c.onSort ? <Button variant="ghost" onClick={c.onSort}>{c.label}{c.sort ? <span aria-hidden="true">{c.sort === "ascending" ? " ↑" : " ↓"}</span> : null}</Button> : c.label}</th>');
   }
   if (id.endsWith('/components/ListRow/index.tsx')) {
+    if (source.includes('wrapTitle?: boolean')) return source;
     source = once(source, 'readonly onSelect:', 'readonly disabled?: boolean; readonly onActivate?: () => void; readonly onSelect:');
     return once(source, 'onClick={event => panel.onSelect(event.currentTarget)}', 'onClick={event => panel.onSelect(event.currentTarget)} disabled={panel.disabled} data-picker-result={panel.onActivate ? true : undefined} onDblClick={panel.onActivate} onKeyDown={event => { if (panel.onActivate && event.key === "Enter" && !event.isComposing && event.keyCode !== 229) { event.preventDefault(); panel.onActivate(); } }}');
   }
   if (id.endsWith('/components/WorkSheet/index.tsx')) {
+    if (source.includes('pickerLayout?: boolean')) return source;
     source = once(source, 'footerActions, getReturnFocusTarget', 'footerActions, footerNote, pickerLayout, getReturnFocusTarget');
     source = once(source, 'footerActions?: ComponentChildren;', 'footerActions?: ComponentChildren; footerNote?: ComponentChildren; pickerLayout?: boolean;');
     source = once(source, '<dialog {...dialog} class=', '<dialog {...dialog} data-picker-sheet={pickerLayout || undefined} class=');
@@ -39,6 +42,7 @@ export default { ...product, root, plugins: [...product.plugins, { name: 'studio
     return once(source, '  </dialog>;' , '    {pickerLayout ? <footer>{footerNote}<div class="work-sheet-actions">{closeAction}{footerActions}</div></footer> : null}\n    </dialog>;');
   }
   if (id.endsWith('/components/Menu/index.tsx')) {
+    if (source.includes('unavailableReason?: string')) return source;
     // The shared Menu normally omits disabled items. This mock keeps a reason-bearing item focusable but inert.
     source = once(source, 'disabled?: boolean; keepOpen?', 'disabled?: boolean; unavailableReason?: string; keepOpen?');
     source = once(source, 'aria-checked={entry.checked} tabIndex', 'aria-checked={entry.checked} aria-disabled={entry.unavailableReason ? true : undefined} tabIndex');
@@ -79,6 +83,7 @@ export default { ...product, root, plugins: [...product.plugins, { name: 'studio
     return once(source, '>{displayed}</span>', `>{${enabled} && row.field === 'agents' && displayed.endsWith('.md') ? <MarkdownPath path={displayed} kind="instruction" /> : displayed}</span>`);
   }
   if (id.endsWith('/screens/App.tsx')) {
+    if (source.includes('function NewThreadFolder')) return source;
     source = `import { NewFolder } from '../../../mocks/studio-298/Placements';\n${source}`;
     source = once(source, '  const [drawer, setDrawer] = useState(false);', '  const [drawer, setDrawer] = useState(false);\n  const [pathMockOpener, setPathMockOpener] = useState<HTMLButtonElement>();');
     source = once(source, 'onClick={() => { setDrawer(false); void model.createThread(); }}', `onClick={event => { if (${enabled}) setPathMockOpener(event.currentTarget); else { setDrawer(false); void model.createThread(); } }}`);

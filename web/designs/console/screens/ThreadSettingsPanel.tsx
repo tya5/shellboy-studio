@@ -1,3 +1,4 @@
+import { CorePathPicker, pathPickerOwner } from "./CorePathPicker";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ThreadDetails } from "../../../data/src";
 import { isImeKeydown, readThreadSettings, type AppModel, type MessageKey } from "../../../ui-core/src";
@@ -77,6 +78,10 @@ function ThreadSetting({ model, row, details, enabled, highlighted }: { model: A
   const t = model.t.value;
   const label = t(row.label);
   const [edit, setEdit] = useState<string>();
+  const [picking, setPicking] = useState(false);
+  const picker = useRef<HTMLButtonElement>(null);
+  const pathField = row.field === "agents" || row.field === "cwd";
+  const local = pathPickerOwner(model);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   const [settle, setSettle] = useState<{ expected: Value; previous: Value; before: ThreadDetails }>();
@@ -133,12 +138,16 @@ function ThreadSetting({ model, row, details, enabled, highlighted }: { model: A
   return <SettingRow settingId={settingId(row.field)} label={label} highlighted={highlighted} feedback={feedback}
     read={editing ? undefined : <><span class={typeof shown === "number" || row.field === "cwd" || row.field === "agents" || row.field === "model" ? "mono" : undefined}>{displayed}</span>{row.defaultable ? <div class="muted caption">{t(inherited ? "threadSettings.default" : "threadSettings.overridden")}</div> : null}</>}
     control={editing ? <div class="stack" ref={editor} onKeyDown={event => {
-      if (isImeKeydown(event) || busy) return;
+      if (isImeKeydown(event) || busy || picking) return;
       if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); }
       if (event.key === "Enter" && (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement)) { event.preventDefault(); void save(edit); }
     }}>
       {row.field === "spill" ? <Field ariaLabel={label} as="select" value={edit} disabled={busy} options={[{ value: "on", label: t("config.on") }, { value: "off", label: t("config.off") }]} onSelectChange={setEdit} />
         : <Field ariaLabel={label} value={edit} disabled={busy} onInput={event => setEdit(event.currentTarget.value)} />}
+      {pathField && (local ? <Button buttonRef={picker} variant="ghost" disabled={busy} onClick={() => setPicking(true)}>{t("picker.browse")}</Button>
+        : <span class="muted caption">{t("picker.remote")}</span>)}
+      {picking && editing && <CorePathPicker model={model} kind={row.field === "cwd" ? "folder" : "file"} initial={edit}
+        onChoose={setEdit} onClose={() => setPicking(false)} returnFocus={() => picker.current} />}
       <div class="band end"><Button disabled={busy} onClick={close}>{t("threadSettings.cancel")}</Button>
       <Button variant="primary" disabled={busy || !enabled} onClick={() => void save(edit)}>{t("threadSettings.save")}</Button></div>
     </div> : <ButtonGroup label={label}>

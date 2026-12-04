@@ -73,6 +73,10 @@ async fn send(socket: &mut WebSocket, frame: &ServerFrame) -> bool {
     }
 }
 
+fn path_browse_allowed<O: Owner>(state: &AppState<O>) -> bool {
+    !state.auth.is_disabled() && state.rescue_thread.is_none() && state.owner.is_local_ipc()
+}
+
 pub async fn session<O: Owner>(
     mut socket: WebSocket,
     state: AppState<O>,
@@ -87,6 +91,7 @@ pub async fn session<O: Owner>(
         owner: owner_state,
         desktop: state.launcher.as_ref().map(|_| true),
         core_management: !state.auth.is_disabled(),
+        path_browse: path_browse_allowed(&state),
     };
     if !send(&mut socket, &hello).await {
         return;
@@ -601,6 +606,55 @@ fn handle_frame<O: Owner>(
                 return None;
             }
             // The gateway's own calls: they never reach the owner.
+            if command == "bridge.path_browse" {
+                if outstanding.load(Ordering::SeqCst) >= SESSION_IN_FLIGHT + SESSION_QUEUE {
+                    return Some(result_error(
+                        id,
+                        BridgeError::new("busy", "Too many calls in flight"),
+                    ));
+                }
+                let Ok(args) =
+                    serde_json::from_value::<crate::path_picker::Browse>(args.unwrap_or_default())
+                else {
+                    return Some(result_error(
+                        id,
+                        BridgeError::new("invalid_argument", "Invalid path browse request"),
+                    ));
+                };
+                if operation_id.is_some()
+                    || !path_browse_allowed(state)
+                    || !matches!(state.hub.owner_state(), OwnerState::Connected { info } if info.instance_id.as_deref() == Some(&*args.instance_id))
+                {
+                    return Some(result_error(
+                        id,
+                        BridgeError::new(
+                            "not_allowed",
+                            "Path browsing needs the current local Core owner",
+                        ),
+                    ));
+                }
+                let Ok(permit) = state.global.clone().try_acquire_owned() else {
+                    return Some(result_error(
+                        id,
+                        BridgeError::new("busy", "Too many calls in flight"),
+                    ));
+                };
+                outstanding.fetch_add(1, Ordering::SeqCst);
+                let slot = Outstanding(outstanding.clone());
+                let tx = results_tx.clone();
+                let handle = tasks.spawn(async move {
+                    let _slot = slot;
+                    let read = tokio::task::spawn_blocking(move || { let _permit = permit; crate::path_picker::browse(args) }).await;
+                    let frame = match read {
+                        Ok(Ok(result)) => ServerFrame::Result { id, response: Some(json!({"protocol_version": 0, "operation_id": "gateway", "ok": true, "result": result})), error: None },
+                        Ok(Err(error)) => result_error(id, BridgeError::new("path_unavailable", error.to_string())),
+                        Err(_) => result_error(id, BridgeError::new("io_failed", "Path browse did not finish")),
+                    };
+                    let _ = tx.send(frame).await;
+                });
+                handles.insert(id, handle);
+                return None;
+            }
             if command == "bridge.memory" {
                 let tx = results_tx.clone();
                 let handle = tasks.spawn(async move {

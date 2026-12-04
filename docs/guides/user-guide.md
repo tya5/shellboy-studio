@@ -102,6 +102,10 @@ Choose **View reply** to read the saved reply. With Core v0.20.0, an ask that
 was already answered in another Thread may not show its reply state when you
 first open the conversation.
 
+### Choose a path on the Core computer
+
+Use **Browse the Core computer** in Thread settings to select an instruction file or working folder. You can still type a path. Browsing is available only when Studio’s bridge runs on the Core computer.
+
 ### Find child Threads
 
 Expand a parent in the Thread sidebar to load its direct children, including children outside the loaded top-level pages. Choose **Show more threads** within that parent’s group to load its next child page, not the next top-level page. Use **Set parent** in the row menu or Conversation menu to change where a Thread appears in the sidebar. This organization is separate from **Branches**, which shows where lines of conversation history diverged.
@@ -346,6 +350,10 @@ Zed でローカルプロジェクトを開き、外部エージェントとし�
 - **宛先ごとの依頼** を開くと、返答待ちの依頼が宛先の名前ごとに並びます。**あなた** 宛ての依頼があれば先頭に、そのほかは名前順に表示されます。グループ内の続きを見るには **質問をさらに表示**、グループを追加で見るには一覧の下の **宛先をさらに表示** を選びます。`+` 付きの件数は下限です。依頼を開くと **送信元 → 宛先** が表示されます。スレッド名が表示されていれば、そのリンクから会話を開けます。名前で指定された宛先にはリンクがありません。Studio で回答できるのは **あなた** 宛ての依頼だけです。実行中の作業はスレッドの **動作** で確認できます。
 - **会話** の入力欄は、既定の次の安全な区切りでモデルにメッセージを送ります。Studio から実行中のシェルへ入力を送ることはできません。モデルは自分が開始したシェルに書き込みます。Studio は常に次の安全な区切りでメッセージを送り、**今すぐ** の選択肢はありません。右パネルの **バックグラウンドに移動** と **このシェルを停止** でシェルを操作します。**モデルを止める** は現在の Turn のみを中断し、シェルは停止しません。Run とそのシェルを止めるには、**動作** タブの **実行中** セクションで ⋮ メニューを開き、**すべて止める…** を選んで確認します。復旧待ちでは、入力欄の上に Core が保存した理由と利用できる操作が表示されます。**停止** を選んで確認すると Run とそのシェルが止まります。**モデルを変更** するか、新しい指示を送信して処理を再開することもできます。**再試行** では追加の利用量が発生する場合があります。使えないときは通知に理由が表示されます。復旧待ちになっても返信義務は消えません。書きかけはスレッドを切り替えても元のスレッドに残ります。フォアグラウンドのシェルが送信を待たせているとき、送信待ちのメッセージに **シェルの終わりを待っています** と表示される場合があります。この表示は状態を知らせるものです。**動作** タブの実行中シェルの行メニューまたは詳細から、バックグラウンドに移動できます。
 - Core が Turn のきっかけとなったメッセージを特定すると、そのメッセージは Turn の開始通知と受信中の応答より先に表示されます。保留表示が保存済みの履歴に置き換わっても、順序は変わりません。先送りされたメッセージは、Core が Turn の起点として特定するまで現在の応答より下に表示されます。
+
+#### Core のパソコンでパスを選ぶ
+
+**Core のパソコンを参照**から、スレッド設定の指示ファイルや作業フォルダを選べます。パスの手入力も可能です。参照は Studio のブリッジが Core と同じパソコンで動いている場合に限られます。
 
 #### 子スレッドを探す
 

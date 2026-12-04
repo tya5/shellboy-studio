@@ -50,3 +50,5 @@ Use `card` for a panel row inside a card: the row owns flush inline padding and 
 Use the stacked panel-row layout when people need the title to identify an item, such as a request question. The title gets up to two lines; the muted facts line holds the other party and age. A long party label truncates independently instead of competing with the title. The overflow action stays alongside the top of the row.
 
 An Activity attachment row may use the visible action slot for Remove. Keep the selection button separate from the action; use WorkSheet for confirmation and keep unselected references read-only.
+
+Picker Places opt into wrapped titles; Picker results can provide a distinct Enter/double-click activation without changing ordinary selection.

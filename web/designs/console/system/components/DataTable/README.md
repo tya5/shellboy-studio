@@ -14,3 +14,5 @@ Styles are colocated in `system/components/DataTable/style.css`.
 Styles: style.css in this directory
 
 Compact flat rankings may dedicate a non-numeric column to a decorative bar. The table owns the shared column bounds. A tooltip-wrapped row button can truncate its visible label while keeping the full name on focus and hover.
+
+Picker may provide sortable column headers and named tracks shared by headers and cells. Do not add sort controls for a fixed-order result.

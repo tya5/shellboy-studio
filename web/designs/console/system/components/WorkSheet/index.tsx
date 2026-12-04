@@ -37,7 +37,7 @@ type CloseControl = {
   focus?: "initial" | { transition: string } | undefined;
 };
 
-export function WorkSheet({ open, title, close, onClose, children, role = "dialog", dismissOnOutside = true, describedBy, footerActions, getReturnFocusTarget, committedReturn }: { close: CloseControl; committedReturn?: boolean; open: boolean; title: string; onClose: () => void; children: ComponentChildren; role?: "dialog" | "alertdialog"; dismissOnOutside?: boolean; describedBy?: string; footerActions?: ComponentChildren; getReturnFocusTarget: () => HTMLElement | null }) {
+export function WorkSheet({ open, title, close, onClose, children, role = "dialog", dismissOnOutside = true, describedBy, footerActions, pickerLayout, footerNote, getReturnFocusTarget, committedReturn }: { close: CloseControl; committedReturn?: boolean; open: boolean; title: string; onClose: () => void; children: ComponentChildren; role?: "dialog" | "alertdialog"; dismissOnOutside?: boolean; describedBy?: string; footerActions?: ComponentChildren; pickerLayout?: boolean; footerNote?: ComponentChildren; getReturnFocusTarget: () => HTMLElement | null }) {
   const closeButton = useRef<HTMLButtonElement>(null);
   const titleId = `work-sheet-title-${useId()}`;
   const bodyId = `work-sheet-body-${useId()}`;
@@ -52,8 +52,9 @@ export function WorkSheet({ open, title, close, onClose, children, role = "dialo
   const inFooter = placement !== "header";
   const closeAction = inFooter || role === "alertdialog" ? <Button {...props}>{label}</Button>
     : <IconButton {...props} glyph="settings.close" label={label} />;
-  return <dialog {...dialog} class={placement === "compact-footer" ? "work-sheet work-sheet-footer-close" : "work-sheet"} role={role} aria-modal="true" aria-labelledby={titleId} aria-describedby={describedBy ?? bodyId}>
-    <div class="work-sheet-head"><h2 id={titleId}>{title}</h2>{!inFooter && closeAction}</div>
-    <div id={bodyId} class="work-sheet-body">{children}{inFooter ? <div class="work-sheet-actions">{closeAction}{footerActions}</div> : null}</div>
+  return <dialog {...dialog} data-picker-sheet={pickerLayout || undefined} class={placement === "compact-footer" ? "work-sheet work-sheet-footer-close" : "work-sheet"} role={role} aria-modal="true" aria-labelledby={titleId} aria-describedby={describedBy ?? bodyId}>
+    <div class="work-sheet-head" data-sheet-head=""><h2 id={titleId}>{title}</h2>{!inFooter && closeAction}</div>
+    <div id={bodyId} class="work-sheet-body" data-sheet-body="">{children}{inFooter && !pickerLayout ? <div class="work-sheet-actions">{closeAction}{footerActions}</div> : null}</div>
+    {pickerLayout ? <footer>{footerNote}<div class="work-sheet-actions" data-sheet-actions="">{closeAction}{footerActions}</div></footer> : null}
   </dialog>;
 }
