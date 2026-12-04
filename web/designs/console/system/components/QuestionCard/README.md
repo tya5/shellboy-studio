@@ -20,3 +20,5 @@ A status mark beside the question label follows [Icon alignment](../Icon/README.
 A saved answer schema replaces the textarea with native controls using Field, Check and ChoiceList (see [HTML forms](https://developer.mozilla.org/en-US/docs/Learn_web_development/Extensions/Forms)). The card holds only unsaved input, sends accept or decline through its existing action, and displays Core errors at the referenced field. Do not use for locally inferred reply acceptance.
 
 Numeric fields distinguish a blank optional value from unfinished native number input. The latter shows a syntax error at the field; Core still decides range and integrality.
+
+Typed mode requires the saved schema and active translator in one prop. The card owns the localized field labels and guidance. An untouched date-time default is sent verbatim; an edit uses the time zone at the entered date, choosing the earlier instant in an overlap and showing a field error for a gap.

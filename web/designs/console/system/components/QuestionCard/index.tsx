@@ -1,11 +1,13 @@
+import type { Translate } from "../../../../../ui-core/src/i18n";
 import type { AnswerSchema, ReplyInput } from "../../../../../data/src/typed-answer";
 import { TypedAnswer } from "./TypedAnswer";
 import { useState } from "preact/hooks";
 import { StatusMark } from "../StatusMark";
 import { Button } from "../Button";
 
-export function QuestionCard(props: { id: string; label?: string | undefined; waitingWord?: string | undefined; question: string; heading?: preact.ComponentChildren; readOnlyNote?: string | undefined; answerLabel: string; submitLabel: string; error?: string | undefined; busy?: boolean; onAnswer: (input: ReplyInput) => void; answerSchema?: AnswerSchema | undefined; field?: string | undefined; declineLabel?: string; numberLabel?: string; groupGuidance?: (required: boolean, min?: number, max?: number) => string; extra?: preact.ComponentChildren }) {
+export function QuestionCard(props: { id: string; label?: string | undefined; waitingWord?: string | undefined; question: string; heading?: preact.ComponentChildren; readOnlyNote?: string | undefined; answerLabel: string; submitLabel: string; error?: string | undefined; busy?: boolean; onAnswer: (input: ReplyInput) => void; typed?: { schema: AnswerSchema; t: Translate; field?: string | undefined } | undefined; extra?: preact.ComponentChildren }) {
   const [text, setText] = useState("");
+  const typed = props.typed;
   return (
     <section class="q" data-read-only={props.readOnlyNote ? "" : undefined}>
       {props.heading}
@@ -14,7 +16,10 @@ export function QuestionCard(props: { id: string; label?: string | undefined; wa
         {props.label && props.waitingWord ? <span data-icon-label="">{props.label}</span> : props.label}
       </div> : null}
       <div class="question-card-text">{props.question}</div>
-      {props.readOnlyNote ? <p class="muted caption">{props.readOnlyNote}</p> : props.answerSchema ? <TypedAnswer key={props.id} schema={props.answerSchema} error={props.error} pointer={props.field} busy={props.busy} labels={{ submit: props.submitLabel, decline: props.declineLabel ?? "", number: props.numberLabel ?? "", guidance: props.groupGuidance ?? (() => "") }} onReply={props.onAnswer} extra={props.extra} /> : <>
+      {props.readOnlyNote ? <p class="muted caption">{props.readOnlyNote}</p> : typed ? <TypedAnswer key={props.id} schema={typed.schema} error={props.error} pointer={typed.field} busy={props.busy} labels={{
+        submit: props.submitLabel, decline: typed.t("inbox.decline"), number: typed.t("inbox.numberRepresentation"), dateTimeGap: typed.t("inbox.dateTimeGap"),
+        guidance: (required, min, max) => [required ? typed.t("inbox.requiredField") : "", min !== undefined ? typed.t("inbox.minChoices", { count: min }) : "", max !== undefined ? typed.t("inbox.maxChoices", { count: max }) : ""].filter(Boolean).join(" "),
+      }} onReply={props.onAnswer} extra={props.extra} /> : <>
       <label for={`answer-${props.id}`}>{props.answerLabel}</label>
       <textarea id={`answer-${props.id}`} value={text} onInput={(e) => setText(e.currentTarget.value)} />
       {props.error ? <div role="alert">{props.error}</div> : null}

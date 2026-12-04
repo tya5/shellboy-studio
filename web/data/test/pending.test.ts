@@ -307,6 +307,34 @@ it("page-two answer waits for a hint, which re-reads from the first page",async(
  expect(humanCalls(f)).toHaveLength(before); await reread(f); expect(humanCalls(f)).toHaveLength(before+1);expect((humanCalls(f).at(-1)!.args as Record<string,unknown>).cursor).toBeUndefined();
  f.t.ok(humanCalls(f).at(-1)!.id,{items:[]});await flush();await answer;f.close();
 });
+it.each(["accept", "decline"] as const)("holds a typed %s across page retirement without keeping or exposing the form", async action => {
+  const f = await fixture();
+  try {
+    await flush();
+    const row = { ...human("h", "a"), answer_schema: { type: "object", properties: { value: { type: "string" } } } };
+    f.t.ok(humanCalls(f).at(-1)!.id, { items: [row] }); await flush();
+    const input = action === "accept" ? { action, answer: { value: "private draft" } } as const : { action } as const;
+    const answer = f.inbox.answer("h", input), original = f.t.calls("message.reply").at(-1)!;
+    expect(original.args).toEqual({ message_id: "h", ...input });
+    expect((await f.inbox.answer("h", structuredClone(input))).ok).toBe(false);
+    f.t.announce(original.id, "original-owner:typed");
+    f.t.ownerError(original.id, "delivery_unconfirmed", "unconfirmed", { request_may_have_been_applied: true });
+    expect((await answer).ok).toBe(false);
+    await reread(f); f.t.ok(humanCalls(f).at(-1)!.id, { items: [] }); await flush();
+    expect(f.inbox.items.value).toEqual([]);
+    expect(f.inbox.held()).toEqual([{ id: "h", question: row.excerpt, action: action === "accept" ? "answer" : "decline", text: undefined, choice: "check", discardable: true }]);
+    const checking = f.inbox.recover("h"), read = f.t.calls("operation.get").at(-1)!;
+    expect(read.args).toEqual({ operation_id: "original-owner:typed" });
+    f.t.okRaw(read.id, { operation_id: "original-owner:typed", instance_id: "original-owner", created_at: "date",
+      current_instance: true, state: "completed", replay_policy: "return_saved_outcome", targets: {},
+      result_uncertain: false, result_expired: false, outcome: { result: replyResult(original) } });
+    expect((await checking).ok).toBe(true);
+    expect(f.t.calls("message.reply")).toHaveLength(1);
+    expect(f.t.calls("message.cancel")).toHaveLength(0);
+    expect(f.inbox.held()).toEqual([]);
+  } finally { f.close(); }
+});
+
 it("checks the exact Inbox receipt repeatedly after busy and malformed results, without writing", async () => {
   const f = await fixture(); await fill(f);
   const answer = f.inbox.answer("h", "exact text"), original = f.t.calls("message.reply").at(-1)!;

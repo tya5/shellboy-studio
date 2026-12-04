@@ -21,30 +21,38 @@ function Group({ label, help, error, guidance, children }: { label: string; help
   </fieldset>;
 }
 
-function localDateTime(value: string) {
-  const date = new Date(value);
-  if (!Number.isFinite(date.valueOf())) return "";
-  return new Date(date.valueOf() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, -1);
-}
+type DateTimeEdit = { localDateTime: string };
+type DraftValue = AnswerValue | DateTimeEdit;
+const isDateTimeEdit = (value: DraftValue | undefined): value is DateTimeEdit =>
+  typeof value === "object" && "localDateTime" in value;
+const wallTime = (date: Date) => date.valueOf() - date.getTimezoneOffset() * 60_000;
 
-function withViewerOffset(local: string) {
-  if (!local) return "";
-  const minutes = -new Date().getTimezoneOffset();
-  const pad = (part: number) => String(part).padStart(2, "0");
-  const seconds = local.length === 16 ? `${local}:00` : local;
-  return `${seconds}${minutes < 0 ? "-" : "+"}${pad(Math.floor(Math.abs(minutes) / 60))}:${pad(Math.abs(minutes) % 60)}`;
-}
+const dateTimeField = {
+  display(value: DraftValue | undefined): string {
+    if (isDateTimeEdit(value)) return value.localDateTime;
+    const date = new Date(typeof value === "string" ? value : "");
+    return Number.isFinite(date.valueOf()) ? new Date(wallTime(date)).toISOString().slice(0, -1) : "";
+  },
+  edit(localDateTime: string): DateTimeEdit { return { localDateTime }; },
+  encode({ localDateTime }: DateTimeEdit): string | undefined {
+    if (!localDateTime) return "";
+    // Date resolves repeated local times to the earlier instant. Reject any gap adjustment.
+    const resolved = new Date(localDateTime);
+    if (wallTime(resolved) !== Date.parse(`${localDateTime}Z`)) return undefined;
+    return resolved.toISOString();
+  },
+};
 
 export function TypedAnswer({ schema, error, pointer, busy, labels, onReply, extra }: {
   schema: AnswerSchema; error?: string | undefined; pointer?: string | undefined; busy?: boolean | undefined;
-  labels: { submit: string; decline: string; number: string; guidance: (required: boolean, min?: number, max?: number) => string }; onReply: (value: TypedReply) => void; extra?: ComponentChildren;
+  labels: { submit: string; decline: string; number: string; dateTimeGap: string; guidance: (required: boolean, min?: number, max?: number) => string }; onReply: (value: TypedReply) => void; extra?: ComponentChildren;
 }) {
-  const [draft, setDraft] = useState<Map<string, AnswerValue>>(() => new Map(Object.entries(schema.properties).flatMap(([key, property]) =>
-    property.default !== undefined ? [[key, property.type === "string" && property.format === "date-time" && typeof property.default === "string" ? localDateTime(property.default) : property.default] as const] : [])));
-  const [numberError, setNumberError] = useState<string>();
-  const set = (key: string, value: AnswerValue | undefined) => {
+  const [draft, setDraft] = useState<Map<string, DraftValue>>(() => new Map(Object.entries(schema.properties).flatMap(([key, property]) =>
+    property.default !== undefined ? [[key, property.default] as const] : [])));
+  const [localError, setLocalError] = useState<{ key: string; kind: "number" | "dateTimeGap" }>();
+  const set = (key: string, value: DraftValue | undefined) => {
     setDraft(previous => { const next = new Map(previous); if (value === undefined) next.delete(key); else next.set(key, value); return next; });
-    setNumberError(undefined);
+    if (localError?.key === key) setLocalError(undefined);
   };
   const keys = Object.keys(schema.properties);
   const matches = (key: string) => pointer === fieldPointer(key) || pointer?.startsWith(`${fieldPointer(key)}/`);
@@ -62,10 +70,14 @@ export function TypedAnswer({ schema, error, pointer, busy, labels, onReply, ext
         // Native number controls expose unfinished input as an empty value with badInput set.
         if (!token && !input.validity.badInput) continue;
         let parsed: unknown;
-        try { parsed = JSON.parse(token); } catch { setNumberError(key); return; }
-        if (typeof parsed !== "number" || !Number.isFinite(parsed)) { setNumberError(key); return; }
+        try { parsed = JSON.parse(token); } catch { setLocalError({ key, kind: "number" }); return; }
+        if (typeof parsed !== "number" || !Number.isFinite(parsed)) { setLocalError({ key, kind: "number" }); return; }
         answer.push([key, parsed]);
-      } else if (value !== undefined) answer.push([key, property.type === "string" && property.format === "date-time" && typeof value === "string" ? withViewerOffset(value) : value]);
+      } else if (isDateTimeEdit(value)) {
+        const encoded = dateTimeField.encode(value);
+        if (encoded === undefined) { setLocalError({ key, kind: "dateTimeGap" }); return; }
+        answer.push([key, encoded]);
+      } else if (value !== undefined) answer.push([key, value]);
       else if (property.type === "boolean" && schema.required?.includes(key)) answer.push([key, false]);
     }
     onReply({ action: "accept", answer: Object.fromEntries(answer) });
@@ -75,7 +87,7 @@ export function TypedAnswer({ schema, error, pointer, busy, labels, onReply, ext
     {Object.entries(schema.properties).map(([key, property]) => {
       const label = property.title ?? key;
       const help = property.description;
-      const fieldError = key === numberError ? labels.number : matches(key) ? error : undefined;
+      const fieldError = localError?.key === key ? labels[localError.kind] : matches(key) ? error : undefined;
       const required = schema.required?.includes(key) === true;
       const value = draft.get(key);
       if (property.type === "boolean") return <Group key={key} label={label} help={help} error={fieldError} guidance={labels.guidance(required)}>
@@ -95,14 +107,14 @@ export function TypedAnswer({ schema, error, pointer, busy, labels, onReply, ext
       return <Field key={key} label={label} help={help} error={fieldError} disabled={busy} required={required}
         type={numeric ? "number" : format === "uri" ? "url" : format === "date-time" ? "datetime-local" : format ?? "text"}
         {...(numeric ? { name: numericName(key), defaultValue: typeof value === "number" ? value : "" }
-          : { value: typeof value === "string" ? value : "" })}
+          : { value: format === "date-time" ? dateTimeField.display(value) : typeof value === "string" ? value : "" })}
         min={numeric ? property.minimum : undefined} max={numeric ? property.maximum : undefined}
         step={numeric ? property.type === "integer" ? 1 : "any" : format === "date-time" ? "any" : undefined}
         minLength={property.type === "string" ? property.minLength : undefined} maxLength={property.type === "string" ? property.maxLength : undefined}
         onInput={event => {
-          if (numeric) { if (numberError === key) setNumberError(undefined); return; }
+          if (numeric) { if (localError?.key === key) setLocalError(undefined); return; }
           const next = event.currentTarget.value;
-          if (format === "date-time" && !next && !required) set(key, undefined);
+          if (format === "date-time") set(key, next || required ? dateTimeField.edit(next) : undefined);
           else set(key, next);
         }} />;
     })}
