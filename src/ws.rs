@@ -90,6 +90,7 @@ pub async fn session<O: Owner>(
         data_dir: state.config.data_dir.display().to_string(),
         owner: owner_state,
         desktop: state.launcher.as_ref().map(|_| true),
+        bundled_services_version: state.launcher.as_ref().map(|_| env!("STUDIO_SERVICES_PIN")),
         core_management: !state.auth.is_disabled(),
         path_browse: path_browse_allowed(&state),
     };
@@ -432,13 +433,15 @@ fn handle_frame<O: Owner>(
                 let owner = state.hub.owner_state();
                 let allowed = match (&owner, action, lifecycle.phase) {
                     (
-                        OwnerState::Unreachable,
+                        OwnerState::Unreachable | OwnerState::ProtocolRefused { .. },
                         Action::Start | Action::Restart,
                         Phase::Stopped | Phase::Exited | Phase::Failed | Phase::External,
                     ) => instance_id.is_none(),
-                    (OwnerState::Unreachable, Action::Stop, Phase::Starting) => {
-                        instance_id.is_none()
-                    }
+                    (
+                        OwnerState::Unreachable | OwnerState::ProtocolRefused { .. },
+                        Action::Stop,
+                        Phase::Starting,
+                    ) => instance_id.is_none(),
                     (
                         OwnerState::Connected { info },
                         Action::Stop | Action::Restart,

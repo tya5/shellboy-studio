@@ -1,5 +1,5 @@
 import { useState } from "preact/hooks";
-import type { LauncherState, StartupStage } from "../../../data/src/protocol";
+import type { ApiError, LauncherState, StartupStage } from "../../../data/src/protocol";
 import type { AppModel } from "../../../ui-core/src";
 import type { Translate } from "../../../ui-core/src/i18n";
 import { Button } from "../system/components/Button";
@@ -31,6 +31,23 @@ function startupLocationFacts(state: LauncherState, dataDir: string | undefined,
   ];
 }
 
+export function protocolRefusalText(error: ApiError, t: Translate): string {
+  const details = error.details;
+  const facts = details && typeof details === "object" ? details as Record<string, unknown> : {};
+  const version = (key: string) => {
+    const value = facts[key];
+    return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
+  };
+  const client = version("client_protocol_version");
+  const core = version("owner_protocol_version");
+  return [error.message,
+    client === undefined ? undefined : `${t("conn.clientProtocol")}: ${client}`,
+    core === undefined ? undefined : `${t("conn.ownerProtocol")}: ${core}`,
+    typeof facts.owner_version === "string" && facts.owner_version ? `${t("studio.ownerVersion")}: ${facts.owner_version}` : undefined,
+    error.hint,
+  ].filter(Boolean).join(" · ");
+}
+
 export function StartupTroubleshooting({ model, state, t }: { model: AppModel; state: LauncherState; t: Translate }) {
   const [feedback, setFeedback] = useState("");
   const cause = state.failure?.kind ?? "owner_failure";
@@ -38,9 +55,11 @@ export function StartupTroubleshooting({ model, state, t }: { model: AppModel; s
   const guidance = state.startup_stage === "owner_lock" ? "ownerLock"
     : cause === "configuration" || state.startup_stage === "configuration" ? "checkConfig"
     : cause === "protocol_mismatch" ? "checkVersion" : "logs";
+  const owner = model.data.owner.value;
+  const refusal = cause === "protocol_mismatch" && owner.state === "protocol_refused" ? owner.error : undefined;
   const rows = [
-    ...(state.failure ? [{ key: t(cause === "exited_before_ready" ? "desktop.failure.status" : "desktop.failure.happened"), value: state.failure.message }] : []),
-    ...(state.startup_diagnostic ? [{ key: t("desktop.failure.diagnostic"), value: state.startup_diagnostic }] : []),
+    ...(state.failure ? [{ key: t(cause === "exited_before_ready" ? "desktop.failure.status" : "desktop.failure.happened"), value: refusal ? protocolRefusalText(refusal, t) : state.failure.message }] : []),
+    ...(state.startup_diagnostic && state.startup_diagnostic !== state.failure?.message ? [{ key: t("desktop.failure.diagnostic"), value: state.startup_diagnostic }] : []),
     ...startupLocationFacts(state, model.data.dataDir.value, t),
   ];
   return <main class="startup-troubleshooting">

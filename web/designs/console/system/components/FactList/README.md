@@ -17,3 +17,5 @@ Editable facts now delegate to SettingRow; read-only facts retain the compact de
 Settings search may assign a stable `settingId` (for a row, use its Core key or namespaced preference ID). IDs are not display labels and must not depend on the language.
 
 For a settings card whose values and controls are all unavailable, pass `unavailable` to show one line instead of an empty list of facts.
+
+The existing Studio information section (#320) uses FactList for connected Core build and protocol and for the desktop package's Services version. Keep the connected facts distinct from bundle metadata; missing Core build information is not filled from the package pin.

@@ -336,7 +336,14 @@ mod tests {
         let owner = Arc::new(PreviewOwner(Mutex::new(Ok(ready.clone()))));
         let hub = Hub::new();
         hub.apply_events(
-            Some((hub::connected(Some(INSTANCE.into())), OwnerEvent::Connected)),
+            Some((
+                hub::connected(
+                    Some(INSTANCE.into()),
+                    shellboy::protocol::PROTOCOL_VERSION,
+                    None,
+                ),
+                OwnerEvent::Connected,
+            )),
             [],
             None,
             vec![],

@@ -567,7 +567,7 @@ export class AppModel {
       if (conn !== "open") return this.data.failedAttempts.value >= AUTH_HINT_ATTEMPTS ? "authNeeded" : "connecting";
       const owner = this.data.owner.value;
       if (owner.state === "connected") return "connected";
-      return owner.state === "unreachable" ? "ownerDown" : "connecting";
+      return owner.state === "unknown" ? "connecting" : "ownerDown";
     });
     this.disposers.push(effect(() => {
       const settingsShown = this.route.value.view === "settings" || (this.route.value.view === "setup" && this.route.value.step === "share");

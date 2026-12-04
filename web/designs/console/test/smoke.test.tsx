@@ -1712,6 +1712,45 @@ describe("Settings controls previously colocated with Threads", () => {
     } finally { model.dispose(); data.stop(); }
   });
 
+  it("uses the current Welcome for Core version facts and Hello for bundled Services in Settings", async () => {
+    const { model, data, t } = await fixtureModel({ route: "settings", section: "studio" });
+    try {
+      const el = draw(model);
+      const fact = (id: string) => el.querySelector(`[data-setting-id="studio.fact.${id}"] dd`)?.textContent;
+      await act(async () => t.push({ t: "hello", desktop: true, bridge_version: "0.9.1", bundled_services_version: "v0.5.1",
+        owner: { state: "connected", info: { instance_id: "i1", capabilities: [], protocol_version: 85, owner_version: "0.23.0 test-build" } } }));
+      expect(fact("ownerVersion")).toBe("0.23.0 test-build");
+      expect(fact("coreProtocol")).toBe("85");
+      expect(fact("servicesVersion")).toBe("v0.5.1");
+      await act(async () => t.push({ t: "owner", event: "restarted", owner: { state: "connected",
+        info: { capabilities: [], instance_id: "replacement", protocol_version: 85 } } }));
+      expect(fact("ownerVersion")).not.toContain("0.23.0");
+      expect(fact("coreProtocol")).toBe("85");
+      expect(fact("servicesVersion")).toBe("v0.5.1");
+    } finally { model.dispose(); data.stop(); }
+  });
+
+  it("renders a typed Core handshake refusal in place without inferring a bundled owner", async () => {
+    const { model, t, data } = await fixtureModel({ route: "inbox" });
+    try {
+      const el = draw(model);
+      const footer = () => el.querySelector("footer.status")!.textContent ?? "";
+      const refused = (message: string, details?: unknown) => t.push({ t: "owner", event: "unreachable", owner: {
+        state: "protocol_refused", error: { code: "protocol_mismatch", message, details },
+      } });
+      await act(async () => refused("Use the Core release matching your client.", { client_protocol_version: 85, owner_protocol_version: 88 }));
+      expect(footer()).toContain("Studio protocol: 85");
+      expect(footer()).toContain("Core protocol: 88");
+      expect(footer()).toContain("Use the Core release matching your client.");
+      expect(footer()).not.toMatch(/update Studio/i);
+      await act(async () => refused("Core refused the handshake."));
+      expect(footer()).toContain("Core refused the handshake.");
+      expect(footer()).not.toContain("Core protocol: 88");
+      await act(async () => t.push({ t: "owner", event: "unreachable", owner: { state: "unreachable" } }));
+      expect(footer()).not.toContain("Core refused the handshake.");
+    } finally { model.dispose(); data.stop(); }
+  });
+
   it("shows reconnect, disconnect, and a version mismatch only after a typed launcher result", async () => {
     const { model, t, data } = await fixtureModel({ route: "inbox" });
     try {

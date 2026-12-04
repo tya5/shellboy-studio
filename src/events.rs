@@ -114,6 +114,9 @@ async fn observe<O, F, Read>(
             backoff = (backoff * 2).min(config.backoff_max);
             continue;
         }
+        let protocol_refusal = refusal
+            .filter(|error| error.code == shellboy::protocol::ErrorCode::ProtocolMismatch)
+            .cloned();
         let decoded = match outcome {
             Ok((welcome, response)) if response.ok => response
                 .result
@@ -144,7 +147,11 @@ async fn observe<O, F, Read>(
                 hub.live_clear(); // the owner is gone, and with it the text it held
                 cursor = None;
                 more = false;
-                hub.owner_unreachable(stage, !announced_unreachable);
+                if let Some(error) = protocol_refusal {
+                    hub.owner_protocol_refused(error);
+                } else {
+                    hub.owner_unreachable(stage, !announced_unreachable);
+                }
                 announced_unreachable = true;
                 let _ = sample.try_join_next();
                 if sample.is_empty()
@@ -175,7 +182,7 @@ async fn observe<O, F, Read>(
                 } else {
                     OwnerEvent::Connected
                 };
-                let mut next = connected(instance.clone());
+                let mut next = connected(instance.clone(), welcome.protocol_version, welcome.owner_version);
                 if let crate::envelope::OwnerState::Connected { info } = &mut next {
                     info.operation_epoch = Some(welcome.operation_epoch.clone());
                 }
@@ -260,6 +267,55 @@ mod tests {
         ) -> Result<Response<Value>, ApiError> {
             panic!("observer must use events.wait with Welcome")
         }
+    }
+
+    #[tokio::test]
+    async fn observer_publishes_handshake_refusal_and_replaces_it_with_welcome_facts() {
+        let hub = Hub::new();
+        let (tab, _) = hub.register().unwrap();
+        let cancel = CancellationToken::new();
+        let (replies, script) = mpsc::unbounded_channel();
+        let exercise = async {
+            let error = ApiError::new(ErrorCode::ProtocolMismatch, "Core says update the client");
+            replies.send(Err(error.clone())).unwrap();
+            tab.wake.notified().await;
+            let (pending, owner) = hub.take(&tab);
+            assert_eq!(pending.owner, Some(OwnerEvent::Unreachable));
+            assert_eq!(
+                owner,
+                OwnerState::ProtocolRefused {
+                    error: Box::new(error)
+                }
+            );
+            replies.send(Ok((Welcome {
+                protocol_version: shellboy::protocol::PROTOCOL_VERSION,
+                instance_id: "replacement".into(),
+                operation_epoch: "replacement.0".into(),
+                capabilities: vec![],
+                owner_version: Some("fixture owner build".into()),
+            }, Response::success("replacement:1", json!({
+                "status": "baseline", "change_cursor": "cursor", "changes": [], "more": false,
+                "config_changed": false, "index_changed": false, "retention_changed": false
+            })) ))).unwrap();
+            tab.wake.notified().await;
+            let (pending, owner) = hub.take(&tab);
+            assert_eq!(pending.owner, Some(OwnerEvent::Connected));
+            assert!(matches!(owner, OwnerState::Connected { info }
+                if info.owner_version.as_deref() == Some("fixture owner build")
+                    && info.protocol_version == shellboy::protocol::PROTOCOL_VERSION));
+            cancel.cancel();
+        };
+        let observer = run(
+            Arc::new(ScriptedOwner(Mutex::new(script))),
+            hub.clone(),
+            PollConfig::default(),
+            cancel.clone(),
+        );
+        tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(observer, exercise);
+        })
+        .await
+        .expect("observer must publish both handshake outcomes");
     }
 
     #[tokio::test]

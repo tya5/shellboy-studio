@@ -5,7 +5,7 @@ import { visibleFocusTarget } from "../system/focus";
 import { StartupProgress } from "./StartupPlan";
 import { useWorkSheetDialog } from "../system/components/WorkSheet";
 import { clockAge, useClockPane } from "./clock-display";
-import { SetupWarning, StartupTroubleshooting } from "./StartupTroubleshooting";
+import { protocolRefusalText, SetupWarning, StartupTroubleshooting } from "./StartupTroubleshooting";
 import { CoreBanner, CoreStatusLink } from "./CoreSettings";
 import { SidebarTree } from "./SidebarTree";
 import threadListLimits from "../../../data/src/core-thread-list-limits.json";
@@ -347,13 +347,15 @@ export function App({ context }: { context: DesignContext }) {
   const [wasConnected, setWasConnected] = useState(false);
   useEffect(() => { if (conn === "connected") setWasConnected(true); }, [conn]);
   const launcher = model.data.launcher.value;
-  const connectionState = conn === "connected" ? "connected" : launcher?.phase === "failed" && launcher.failure?.kind === "protocol_mismatch" ? "mismatch"
+  const owner = model.data.owner.value;
+  const refusal = owner.state === "protocol_refused" ? owner.error : undefined;
+  const connectionState = conn === "connected" ? "connected" : refusal || (launcher?.phase === "failed" && launcher.failure?.kind === "protocol_mismatch") ? "mismatch"
     : conn === "ownerDown" || conn === "authNeeded" ? "disconnected" : wasConnected ? "reconnecting" : "connecting";
   const statusFooter = <footer class={`status${connectionState === "connected" ? "" : " status-attention"}`}>
     {connectionState === "connected" && desktop && model.data.coreManagement.value ? <CoreStatusLink model={model} /> : <StatusMark feedback
       status={connectionState === "connected" ? "completed" : connectionState === "disconnected" || connectionState === "mismatch" ? "recovery" : "waiting"}
       label={t(`conn.${connectionState}`)} />}
-    {connectionState === "connected" ? null : <span>{t(`conn.guidance.${connectionState}`)}</span>}
+    {connectionState === "connected" ? null : <span>{connectionState === "mismatch" ? (refusal ? protocolRefusalText(refusal, t) : launcher?.failure?.message) : t(`conn.guidance.${connectionState}`)}</span>}
     {connectionState === "mismatch" ? <a class="nav-link" href="https://github.com/tya5/shellboy-studio/releases">{t("conn.releaseNotes")}</a>
       : connectionState === "disconnected" ? <a class="nav-link" href={formatRoute({ view: "setup" })}>{t("setup.openConnection")}</a> : null}
     <div class="right">

@@ -198,6 +198,8 @@ export function SettingsView({ context }: { context: DesignContext }) {
         rows.set(section, appearanceSearchRows(context));
         return <Section title={t("set.section.appearance")}><AppearanceChoices context={context} searchable /></Section>;
       case "studio": {
+        const owner = model.data.owner.value;
+        const info = owner.state === "connected" ? owner.info : undefined;
         const retained = search("studio.retained-budget", "studio.retainedBudget", ["studio.retainedHelp"]);
         search("studio.startup", "studio.startup.open", ["studio.startup.hint"]);
         return <>
@@ -212,7 +214,7 @@ export function SettingsView({ context }: { context: DesignContext }) {
           </Section>
           <Section settingId={search("studio.remote", "studio.remote", ["studio.remoteGuide"]).settingId} title={t("studio.remote")} sub={t("studio.remoteGuide")}><FactList missing={missing} unavailable={t("config.cardUnavailable")} facts={[{ ...search("studio.fact.listen", "studio.listen"), value: model.data.listen.value, mono: true }]} /><p><code>shellboy-studio guide user</code></p><p><code>shellboy-studio --allow-host HOSTNAME</code></p><p>{t("studio.hostGuide")}</p></Section>
           <Section settingId={search("studio.token", "studio.token", ["studio.tokenGuide"]).settingId} title={t("studio.token")}><p>{t("studio.tokenGuide")}</p></Section>
-          <Section settingId={search("studio.info", "studio.info").settingId} title={t("studio.info")}><RetainedBudgetSetting context={context} settingId={retained.settingId} /><FactList missing={missing} unavailable={t("config.cardUnavailable")} facts={[{ ...search("studio.fact.version", "studio.version"), value: model.data.bridgeVersion.value, mono: true }, { ...search("studio.fact.ownerVersion", "studio.ownerVersion") }, {label:t("studio.ownerDataFolder"), value:model.data.dataDir.value, mono:true}]} /></Section>
+          <Section settingId={search("studio.info", "studio.info").settingId} title={t("studio.info")}><RetainedBudgetSetting context={context} settingId={retained.settingId} /><FactList missing={missing} unavailable={t("config.cardUnavailable")} facts={[{ ...search("studio.fact.version", "studio.version"), value: model.data.bridgeVersion.value, mono: true }, { ...search("studio.fact.ownerVersion", "studio.ownerVersion"), value: info?.owner_version, mono: true }, { ...search("studio.fact.coreProtocol", "studio.coreProtocol"), value: info?.protocol_version?.toString(), mono: true }, ...(model.data.desktop.value ? [{ ...search("studio.fact.servicesVersion", "studio.servicesVersion"), value: model.data.bundledServicesVersion.value, mono: true }] : []), {label:t("studio.ownerDataFolder"), value:model.data.dataDir.value, mono:true}]} /></Section>
         </>;
       }
       case "index":
