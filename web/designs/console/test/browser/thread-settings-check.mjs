@@ -26,13 +26,12 @@ try{
  }
  const base=`http://127.0.0.1:${port}/designs/console/test/browser/thread-settings-fixture.html`;
  await until(async()=>(await fetch(base)).ok);
- for (const width of [1280,390]) for (const theme of ["console","light"]) {
-  await call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
-  await call('Page.navigate',{url:`${base}?theme=${theme}`});
-  await until(()=>evaluate("!!document.querySelector('.dock .model-picker-anchor button')"));
-  await evaluate("document.querySelector('.dock .model-picker-anchor button').click(); true");
-  await until(()=>evaluate("!![...document.querySelectorAll('.model-picker button')].find(b=>b.textContent.includes('このスレッドの設定'))"));
-  await evaluate("[...document.querySelectorAll('.model-picker button')].find(b=>b.textContent.includes('このスレッドの設定')).click(); true");
+ const pick = (selector,key) => `[...document.querySelectorAll(${JSON.stringify(selector)})].find(el=>(el.getAttribute('aria-label') ?? el.textContent.trim())===window.fixtureTranslate?.(${JSON.stringify(key)}))`;
+ const picker = pick('[role="dialog"]','model.change');
+ const rename = pick('dialog[open] input','header.rename');
+ const search = pick('[role="dialog"] input','model.search');
+ const openSettings = async () => {
+  await openSettings();
   const facts=await until(()=>evaluate(`(() => {
     const p=document.querySelector('#panel-page-settings:not([hidden])');
     const target=p?.querySelector('[data-highlighted]');
@@ -48,30 +47,22 @@ try{
   await writeFile(`${process.env.SHOTS}/settings-${width}-${theme}.png`,Buffer.from(shot.data,'base64'));
   for (const field of ['title','connection','model','effort']) {
    // Reopen the inspector through the existing picker link on both layouts.
-   if (field !== 'title') {
-    await evaluate("document.querySelector('.dock .model-picker-anchor button').click(); true");
-    await until(()=>evaluate("!![...document.querySelectorAll('.model-picker button')].find(b=>b.textContent.includes('このスレッドの設定'))"));
-    await evaluate("[...document.querySelectorAll('.model-picker button')].find(b=>b.textContent.includes('このスレッドの設定')).click(); true");
-   }
+   if (field !== 'title') await openSettings();
    const row = `document.querySelector('#panel-page-settings:not([hidden]) [data-setting-id="thread.${field}"]')`;
    await until(()=>evaluate(`!!${row}?.getBoundingClientRect().width`));
    assert(await evaluate(`!${row}.querySelector('input,select')`));
    await evaluate(`${row}.querySelector('button').click(); true`);
    if (field === 'title') {
-    await until(()=>evaluate("document.activeElement?.getAttribute('aria-label')==='Thread の名前を変更'"));
+    await until(()=>evaluate(`!!(${rename}) && document.activeElement === (${rename})`));
    } else {
-    await until(()=>evaluate("document.activeElement?.closest('[role=dialog]')?.getAttribute('aria-label')==='このスレッドの設定'"));
+    await until(()=>evaluate(`!!(${picker}) && (${picker}).contains(${search}) && document.activeElement === (${search})`));
    }
    if (width === 390) assert(await evaluate("!document.querySelector('dialog[open] [data-setting-id]')"));
    await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
    await call('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
-   await until(()=>evaluate("!document.querySelector('dialog[open] input[aria-label=\"Thread の名前を変更\"], .model-picker')"));
+   await until(()=>evaluate(`!(${rename}) && !(${picker})`));
   }
-  if (width === 390) {
-   await evaluate("document.querySelector('.dock .model-picker-anchor button').click(); true");
-   await until(()=>evaluate("!![...document.querySelectorAll('.model-picker button')].find(b=>b.textContent.includes('このスレッドの設定'))"));
-   await evaluate("[...document.querySelectorAll('.model-picker button')].find(b=>b.textContent.includes('このスレッドの設定')).click(); true");
-  }
+  if (width === 390) await openSettings();
   await evaluate("document.querySelector('#panel-tab-info').click(); true");
   await until(()=>evaluate("document.querySelector('#panel-page-info:not([hidden])')?.textContent.includes('トークン')"));
   await until(()=>evaluate("document.querySelector('#panel-page-info table')?.rows.length>1"));

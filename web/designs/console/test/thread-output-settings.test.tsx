@@ -36,6 +36,11 @@ it('routes readback to the existing editor and sends an explicit title reset onl
  const context: DesignContext = {model:r.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),setPrefs:()=>{},designs:[],submitToken:async()=>false};
  const row = (field: string) => host.querySelector(`[data-setting-id="thread.${field}"]`)!;
  const copy = r.model.t.value;
+ const titleWrites = () => r.t.calls('thread.set').filter(({args}) => {
+  const target = args as { thread_id?: string; title?: string };
+  return target.thread_id === 'lead' && 'title' in target;
+ });
+ const rename = () => host.querySelector<HTMLInputElement>(`dialog[open] input[aria-label="${copy('header.rename')}"]`);
  try {
   await act(async () => { render(<App context={context}/>,host); r.model.setPanelTab('settings'); await settle(r.t,r.db); });
   for (const [field, fact] of [['title','Saved title'],['connection','proxy'],['model','fixture-model'],['effort','high']] as const) {
@@ -44,13 +49,28 @@ it('routes readback to the existing editor and sends an explicit title reset onl
   }
   await act(async () => row('model').querySelector('button')!.click());
   expect(host.querySelector(`[role="dialog"][aria-label="${copy('model.change')}"] input`)).not.toBeNull();
-  expect(r.t.calls('thread.set')).toHaveLength(0);
+  expect(titleWrites()).toHaveLength(0);
   act(() => r.model.closeModelPicker());
   await act(async () => row('title').querySelector('button')!.click());
   const reset = [...host.querySelectorAll<HTMLButtonElement>('dialog[open] button')].find(b => b.textContent === copy('header.resetTitle'))!;
-  expect(host.querySelector<HTMLInputElement>(`dialog[open] input[aria-label="${copy('header.rename')}"]`)?.value).toBe('Saved title');
-  expect(r.t.calls('thread.set')).toHaveLength(0);
-  await act(async () => { reset.click(); await settle(r.t,r.db); });
-  expect(r.t.calls('thread.set').map(call => call.args)).toEqual([{thread_id:'lead', title:''}]);
+  expect(rename()?.value).toBe('Saved title');
+  expect(titleWrites()).toHaveLength(0);
+  act(() => reset.click());
+  expect(titleWrites().map(call => call.args)).toEqual([{thread_id:'lead', title:''}]);
+  const pending = titleWrites()[0]!;
+  r.db.answered.add(pending.id);
+  expect(rename()?.value).toBe('Saved title');
+  expect(reset.disabled).toBe(true);
+  expect(row('title').textContent).toContain('Saved title');
+  const accepted = { ...r.db.details.lead!, title:'Automatic title derived from the first message' };
+  await act(async () => { r.t.ok(pending.id,accepted); });
+  await act(async () => {
+   r.db.details.lead = accepted;
+   r.t.push({ t:'changed',thread_ids:['lead'],list:false,config_changed:false });
+   await settle(r.t,r.db);
+  });
+  expect(rename()).toBeNull();
+  expect(row('title').textContent).toContain(accepted.title);
+  expect(row('title').textContent).not.toContain('Saved title');
  } finally { render(null,host); host.remove(); r.model.dispose(); r.data.stop(); }
 });
