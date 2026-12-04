@@ -1,23 +1,16 @@
 import type { ComponentChildren } from "preact";
 
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { composerAction } from "../../../../../ui-core/src";
 import { COMPOSER_IMAGE_TYPES } from "../../../../../ui-core/src/page-drafts";
 import { Icon } from "../Icon";
 import { Button } from "../Button";
 import { Tooltip } from "../Tooltip";
 
-export function Composer(props: { label: string; placeholder: string; feedback?: string; shortcutHint?: string; sendLabel: string; canSend: boolean; busy: boolean; draftStatus?: (text: string) => { blocked: boolean; feedback?: string }; draftScope?: string; controlledDraft?: { readonly?: boolean; text: string; read(): string; update(text: string): void }; attachments?: ComponentChildren; onPaste?: (event: ClipboardEvent) => void; onDrop?: (event: DragEvent) => void; onDragOver?: (event: DragEvent) => void; start?: ComponentChildren; context?: ComponentChildren; stop?: { label: string; run: () => void }; onSend: (text: string, onReserved?: () => void) => Promise<boolean> }) {
+export function Composer(props: { label: string; placeholder: string; feedback?: string; shortcutHint?: string; sendLabel: string; canSend: boolean; busy: boolean; draftStatus?: (text: string) => { blocked: boolean; feedback?: string }; draftScope?: string; controlledDraft?: { readonly?: boolean; text: string; read(): string; update(text: string): void }; attachments?: ComponentChildren; onPaste?: (event: ClipboardEvent) => void; onDrop?: (event: DragEvent) => void; onDragOver?: (event: DragEvent) => void; start?: ComponentChildren; context?: ComponentChildren; stop: { label: string; disabledReason: string; run?: () => void }; onSend: (text: string, onReserved?: () => void) => Promise<boolean> }) {
   const [, renderDraft] = useState(0);
   const drafts = useRef(new Map<string | undefined, string>());
   const textarea = useRef<HTMLTextAreaElement>(null);
-  const stopButton = useRef<HTMLButtonElement>(null);
-  const removingFocusedStop = !props.stop && stopButton.current
-    && stopButton.current.ownerDocument.activeElement === stopButton.current;
-  useLayoutEffect(() => {
-    const field = textarea.current;
-    if (removingFocusedStop && field && field.ownerDocument.activeElement === field.ownerDocument.body) field.focus();
-  });
   const generation = useRef(0);
   const latestScope = useRef(props.draftScope);
   if (latestScope.current !== props.draftScope) latestScope.current = props.draftScope;
@@ -89,9 +82,9 @@ export function Composer(props: { label: string; placeholder: string; feedback?:
         {feedback ? <span class="composer-hint" role="status">{feedback}</span> : null}
         <div class="right">
           {props.context}
-          {props.stop ? <Button buttonRef={stopButton} icon label={props.stop.label} title={props.stop.label} variant="stop" onClick={props.stop.run}>
+          <Button icon label={props.stop.label} variant="stop" disabled={!props.stop.run} disabledReason={props.stop.disabledReason} onClick={props.stop.run}>
             <Icon role="action.stop" size="small" />
-          </Button> : null}
+          </Button>
           {props.shortcutHint ? <Tooltip label={props.shortcutHint} descriptionId={shortcutId}>{send}</Tooltip> : send}
         </div>
       </div>

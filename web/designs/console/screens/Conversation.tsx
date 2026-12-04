@@ -1269,7 +1269,7 @@ export function Conversation({ model, panelCollapsed = false, rightPanelWidth, o
           recovery={<RecoveryNotice key={handle.threadId} model={model} />}
           start={details ? <ModelPicker model={model} details={details} onThreadSettings={() => openThreadPanel("settings")} /> : undefined}
           context={context ? <ContextRing fill={context.fill} state={context.state} label={t("context.title")} stateLabel={t(`context.state.${context.state}`)} onOpen={() => openThreadPanel("info")} /> : undefined}
-          stop={model.canStop.value && details?.turn_id ? { label: t("composer.stop"), run: () => void model.stopModel(details.turn_id!) } : undefined}
+          stop={model.canStop.value && details?.turn_id ? () => void model.stopModel(details.turn_id!) : undefined}
         /></div></> : null}
         {handle ? <div class="phone-panel-footer"><ShellFooter side="right"><ShellToggle panel expanded={!!phonePanel} label={t(phonePanel ? "panel.collapse" : "panel.expand")} onClick={() => onTogglePhonePanel?.()} /></ShellFooter></div> : null}
       </div>
