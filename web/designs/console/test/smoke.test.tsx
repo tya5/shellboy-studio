@@ -1770,14 +1770,20 @@ describe("Settings controls previously colocated with Threads", () => {
     const instance = model.data.owner.value;
     if (instance.state !== "connected" || !instance.info.instance_id) throw new Error("expected attached fixture owner");
     const line = "shellboy serve --instructions '/fixture/space path/studio/agent-pointer.md'";
-    const el = draw(model, {}, undefined, undefined, async () => ({ instance: instance.info.instance_id!, line }));
+    const read = vi.fn<NonNullable<DesignContext["readGuideServeLine"]>>().mockResolvedValueOnce({ instance: instance.info.instance_id!, line }).mockResolvedValue(undefined);
+    const el = draw(model, {}, undefined, undefined, read);
     await act(async () => { await settle(t, db); });
     const copy = () => el.querySelector('button[aria-label="Copy Core serve command"]');
     const code = () => [...el.querySelectorAll("code")].some(node => text(node) === line);
     expect(code()).toBe(true);
-    expect(copy()).not.toBeNull();
-    act(() => t.push({ t: "launcher_state", state: { phase: "running", instance_id: instance.info.instance_id,
-      ready_at_ms: null, automatic_restart_available: false, restarted_after: null, failure: null } }));
+    const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    try {
+      await act(async () => { copy()!.dispatchEvent(new MouseEvent("click", { bubbles: true })); await flushPromises(); });
+      expect(write).toHaveBeenCalledWith(line);
+    } finally { write.mockRestore(); }
+    await act(async () => { t.push({ t: "launcher_state", state: { phase: "running", instance_id: instance.info.instance_id,
+      ready_at_ms: null, automatic_restart_available: false, restarted_after: null, failure: null } }); await flushPromises(); });
+    expect(read).toHaveBeenCalledTimes(2);
     expect(copy()).toBeNull();
     expect(code()).toBe(false);
   });
