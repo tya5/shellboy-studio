@@ -5,16 +5,18 @@ import { act } from 'preact/test-utils';
 import { expect, it } from 'vitest';
 import { fixtureModel } from '../../../ui-core/test/fixture';
 import { flush, pendingReply, settle } from '../../../data/test/harness';
+import { encodeClientFrame } from '../../../data/src/transport';
 import { Inbox } from '../screens/Inbox';
 
 it('submits native typed fields to the fixture owner and locates the returned field error', async () => {
   const question = pendingReply('form', 'lead', { kind: 'name', name: 'human' }, 'Choose');
-  question.answer_schema = { type: 'object', required: ['count'], properties: {
+  question.answer_schema = { type: 'object', required: ['count', 'options'], properties: {
     'a/b': { type: 'string', title: 'Name', default: 'draft' },
     count: { type: 'integer', title: 'Count', minimum: 1, default: 2 },
+    amount: { type: 'number', title: 'Amount' },
     notify: { type: 'boolean', title: 'Notify', default: false },
     pick: { type: 'string', oneOf: [{ const: 'keep', title: 'Keep' }], default: 'keep' },
-    options: { type: 'array', items: { anyOf: [{ const: 'one', title: 'One' }] }, default: ['one'] },
+    options: { type: 'array', items: { anyOf: [{ const: 'one', title: 'One' }, { const: 'two', title: 'Two' }] }, default: ['one'], minItems: 2, maxItems: 2 },
   } };
   const { model, t, db, data } = await fixtureModel({ route: 'inbox', realPending: true, configure: db => { db.replies = [question]; } });
   const host = document.createElement('div'); document.body.append(host);
@@ -24,12 +26,29 @@ it('submits native typed fields to the fixture owner and locates the returned fi
     const form = host.querySelector('form')!;
     expect(form.querySelector('input[type=number]')?.getAttribute('min')).toBe('1');
     expect(form.querySelector<HTMLInputElement>('input[type=radio]')?.checked).toBe(true);
-    await act(async () => { form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+    const edit = (input: HTMLInputElement, value: string) => { input.value = value; input.dispatchEvent(new Event('input', { bubbles: true })); };
+    const [count, amount] = form.querySelectorAll<HTMLInputElement>('input[type=number]');
+    const group = [...form.querySelectorAll('fieldset')].find(field => field.querySelector('legend')?.textContent === 'options')!;
+    const guidance = document.getElementById(group.getAttribute('aria-describedby')!)!;
+    expect(guidance.textContent).toContain(model.t.value('inbox.minChoices', { count: 2 }));
+    expect(guidance.textContent).toContain(model.t.value('inbox.requiredField'));
+    await act(async () => {
+      edit(form.querySelector<HTMLInputElement>('input[type=text]')!, 'edited');
+      edit(count!, '1.00000000000000001');
+      edit(amount!, '1e20');
+      group.querySelectorAll<HTMLInputElement>('input[type=checkbox]')[1]!.click();
+    });
+    await act(async () => { form.querySelector<HTMLButtonElement>('button[type=submit]')!.click(); });
     const submitted = t.calls('message.reply').at(-1)!;
-    expect(submitted.args).toEqual({ message_id: 'form', action: 'accept', answer: { 'a/b': 'draft', count: 2, notify: false, pick: 'keep', options: ['one'] } });
+    const wire = encodeClientFrame(submitted);
+    expect(wire).toContain('"count":1.00000000000000001');
+    expect(wire).toContain('"amount":1e20');
+    expect(JSON.parse(wire).args).toEqual({ message_id: 'form', action: 'accept', answer: { 'a/b': 'edited', count: 1, amount: 1e20, notify: false, pick: 'keep', options: ['one', 'two'] } });
     await act(async () => { t.ownerError(submitted.id, 'invalid_argument', 'Owner rejected this name', { field: '/a~1b', keyword: 'minLength' }); await flush(); });
     const input = form.querySelector<HTMLInputElement>('input[aria-invalid=true]')!;
-    expect(input.value).toBe('draft');
+    expect(input.value).toBe('edited');
+    expect(count?.value).toBe('1.00000000000000001');
+    expect(group.querySelectorAll('input:checked')).toHaveLength(2);
     expect(document.getElementById(input.getAttribute('aria-describedby')!)?.textContent).toContain('Owner rejected this name');
     const decline = [...form.querySelectorAll('button')].find(button => button.textContent === model.t.value('inbox.decline'))!;
     await act(async () => { decline.click(); });
@@ -41,5 +60,20 @@ it('submits native typed fields to the fixture owner and locates the returned fi
     db.answered.add(submitted.id); db.answered.add(declined.id); db.replies = [];
     await act(async () => { t.push({ t: 'changed', thread_ids: ['lead'], list: true, config_changed: false }); await settle(t, db); });
     expect(host.querySelector('form')).toBeNull();
+  } finally { render(null, host); host.remove(); model.dispose(); data.stop(); }
+});
+
+
+it('reports a malformed owner form without falling back to a text reply', async () => {
+  const question = Object.assign(pendingReply('bad', 'lead', { kind: 'name', name: 'human' }, 'Bad'), {
+    answer_schema: { type: 'object', properties: { choice: { type: 'array', items: null } } },
+  });
+  const { model, t, db, data } = await fixtureModel({ route: 'inbox', realPending: true, configure: db => { db.replies = [question as unknown as ReturnType<typeof pendingReply>]; } });
+  const host = document.createElement('div'); document.body.append(host);
+  try {
+    await act(async () => { render(<Inbox model={model} />, host); await settle(t, db); });
+    expect(host.querySelector('[role=alert]')?.textContent).toContain(model.t.value('inbox.questionsFailed'));
+    expect(host.querySelector('form, textarea')).toBeNull();
+    expect(t.calls('message.reply')).toHaveLength(0);
   } finally { render(null, host); host.remove(); model.dispose(); data.stop(); }
 });

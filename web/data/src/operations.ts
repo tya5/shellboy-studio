@@ -1,4 +1,4 @@
-import type { ReplyInput } from "./typed-answer";
+import { renderableAnswerSchema, type ReplyInput } from "./typed-answer";
 import { decodeAppPage, type AppPage } from "./app-catalogue";
 import type { ReadCache, ReadLease, ReadScope } from "./read-cache";
 import { recordFilters, validPageFacts, type ArtifactScopeFilter, type MessageListFilters, type NameListFilters, type ShellListFilters, type StatusFilters, type ThreadListFilters, type ThreadScopeFilter } from "./record-pages";
@@ -106,7 +106,7 @@ function replyPage(direction: ReplyDirection): Decoder<Page<PendingReply, Messag
       || !isObject(row.recipient)) return "invalid pending reply";
     if (row.sender.kind === "model" ? (typeof row.sender.thread_id !== "string" || row.sender.thread_id !== row.asked_by) : row.asked_by !== null)
       return "invalid pending reply sender";
-    if (row.answer_schema !== undefined && (!isObject(row.answer_schema) || row.answer_schema.type !== "object" || !isObject(row.answer_schema.properties))) return "invalid answer form";
+    if (row.answer_schema !== undefined && !renderableAnswerSchema(row.answer_schema)) return "invalid answer form";
     const recipient = row.recipient;
     if (!(recipient.kind === "name" && typeof recipient.name === "string")
       && !(recipient.kind === "thread" && typeof recipient.thread_id === "string")) return "invalid reply recipient";

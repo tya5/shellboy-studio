@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useId, useState } from "preact/hooks";
-import type { AnswerSchema, AnswerValue, TypedReply } from "../../../../../data/src/typed-answer";
+import { isJsonNumber, type AnswerSchema, type AnswerValue, type NumericToken, type TypedReply } from "../../../../../data/src/typed-answer";
 import { Button } from "../Button";
 import { Check } from "../Check";
 import { ChoiceList } from "../ChoiceList";
@@ -8,25 +8,15 @@ import { Field } from "../Field";
 
 const fieldPointer = (key: string) => `/${key.replaceAll("~", "~0").replaceAll("/", "~1")}`;
 
-function Group({ label, help, error, required, children }: { label: string; help?: string | undefined; error?: string | undefined; required: boolean; children: ComponentChildren }) {
+function Group({ label, help, error, guidance, children }: { label: string; help?: string | undefined; error?: string | undefined; guidance?: string | undefined; children: ComponentChildren }) {
   const id = useId();
-  return <fieldset class="question-answer-group" aria-describedby={[(help ? `${id}-help` : undefined), (error ? `${id}-error` : undefined)].filter(Boolean).join(" ") || undefined} aria-invalid={error ? true : undefined} data-required={required || undefined}>
+  return <fieldset class="question-answer-group" aria-describedby={[(help ? `${id}-help` : undefined), (guidance ? `${id}-guidance` : undefined), (error ? `${id}-error` : undefined)].filter(Boolean).join(" ") || undefined} aria-invalid={error ? true : undefined}>
     <legend>{label}</legend>
     {help ? <p class="muted caption" id={`${id}-help`}>{help}</p> : null}
+    {guidance ? <p class="muted caption" id={`${id}-guidance`}>{guidance}</p> : null}
     {children}
     {error ? <p role="alert" id={`${id}-error`}>{error}</p> : null}
   </fieldset>;
-}
-
-// Compare decimal spellings before JSON serialization can round a numeric input.
-function decimalIdentity(text: string): string | undefined {
-  const match = /^([+-]?)(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i.exec(text);
-  if (!match || !`${match[2]}${match[3] ?? ""}`) return;
-  const digits = `${match[2]}${match[3] ?? ""}`.replace(/^0+/, "");
-  if (!digits) return "0";
-  const significant = digits.replace(/0+$/, "");
-  const exponent = Number(match[4] ?? 0) - (match[3]?.length ?? 0) + digits.length - significant.length;
-  return `${match[1] === "-" ? "-" : ""}${significant}e${exponent}`;
 }
 
 function localDateTime(value: string) {
@@ -37,7 +27,7 @@ function localDateTime(value: string) {
 
 export function TypedAnswer({ schema, error, pointer, busy, labels, onReply, extra }: {
   schema: AnswerSchema; error?: string | undefined; pointer?: string | undefined; busy?: boolean | undefined;
-  labels: { submit: string; decline: string; number: string }; onReply: (value: TypedReply) => void; extra?: ComponentChildren;
+  labels: { submit: string; decline: string; number: string; guidance: (required: boolean, min?: number, max?: number) => string }; onReply: (value: TypedReply) => void; extra?: ComponentChildren;
 }) {
   const [draft, setDraft] = useState<Map<string, AnswerValue>>(() => new Map(Object.entries(schema.properties).flatMap(([key, property]) =>
     property.default !== undefined ? [[key, property.default] as const] : [])));
@@ -52,14 +42,14 @@ export function TypedAnswer({ schema, error, pointer, busy, labels, onReply, ext
   return <form class="question-answer-form" noValidate onSubmit={event => {
     event.preventDefault();
     if (busy) return;
-    const answer: [string, AnswerValue][] = [];
+    const answer: [string, AnswerValue | NumericToken][] = [];
     for (const [key, property] of Object.entries(schema.properties)) {
       const value = draft.get(key);
       if (property.type === "number" || property.type === "integer") {
         if (value === undefined || value === "") continue;
-        const numeric = Number(value);
-        if (!Number.isFinite(numeric) || (typeof value === "string" && decimalIdentity(value) !== decimalIdentity(String(numeric))) || (Number.isInteger(numeric) && !Number.isSafeInteger(numeric))) { setNumberError(key); return; }
-        answer.push([key, numeric]);
+        const token = String(value);
+        if (!isJsonNumber(token)) { setNumberError(key); return; }
+        answer.push([key, { numberToken: token }]);
       } else if (value !== undefined) answer.push([key, value]);
       else if (property.type === "boolean" && schema.required?.includes(key)) answer.push([key, false]);
     }
@@ -73,16 +63,16 @@ export function TypedAnswer({ schema, error, pointer, busy, labels, onReply, ext
       const fieldError = key === numberError ? labels.number : matches(key) ? error : undefined;
       const required = schema.required?.includes(key) === true;
       const value = draft.get(key);
-      if (property.type === "boolean") return <Group key={key} label={label} help={help} error={fieldError} required={required}>
+      if (property.type === "boolean") return <Group key={key} label={label} help={help} error={fieldError} guidance={labels.guidance(required)}>
         <Check checked={value === true} disabled={busy} onChange={checked => set(key, checked)}>{label}</Check>
       </Group>;
       if (property.type === "array") {
         const selected = Array.isArray(value) ? value : [];
-        return <Group key={key} label={label} help={help} error={fieldError} required={required}>
-          {property.items.anyOf.map(choice => <Check key={choice.const} checked={selected.includes(choice.const)} disabled={busy || (!selected.includes(choice.const) && selected.length >= (property.maxItems ?? Infinity))} onChange={checked => set(key, checked ? [...selected, choice.const] : selected.filter(value => value !== choice.const))}>{choice.title}</Check>)}
+        return <Group key={key} label={label} help={help} error={fieldError} guidance={labels.guidance(required, property.minItems, property.maxItems)}>
+          {property.items.anyOf.map(choice => <Check key={choice.const} checked={selected.includes(choice.const)} disabled={busy} onChange={checked => set(key, checked ? [...selected, choice.const] : selected.filter(value => value !== choice.const))}>{choice.title}</Check>)}
         </Group>;
       }
-      if (property.type === "string" && property.oneOf) return <Group key={key} label={label} help={help} error={fieldError} required={required}>
+      if (property.type === "string" && property.oneOf) return <Group key={key} label={label} help={help} error={fieldError} guidance={labels.guidance(required)}>
         <ChoiceList label={label} choices={property.oneOf.map(choice => ({ value: choice.const, label: choice.title }))} value={typeof value === "string" ? value : undefined} onChange={choice => set(key, choice)} required={required} disabled={busy} />
       </Group>;
       const numeric = property.type === "number" || property.type === "integer";

@@ -104,7 +104,7 @@ export function Inbox({ model }: { model: AppModel }) {
             answerSchema={current.answerSchema}
             field={failure?.id === current.id ? failure.field : undefined}
             declineLabel={t("inbox.decline")}
-            numberLabel={t("inbox.numberRepresentation")}
+            numberLabel={t("inbox.numberRepresentation")} groupGuidance={(required, min, max) => [required ? t("inbox.requiredField") : "", min !== undefined ? t("inbox.minChoices", { count: min }) : "", max !== undefined ? t("inbox.maxChoices", { count: max }) : ""].filter(Boolean).join(" ")}
             answerLabel={t("inbox.answer")}
             submitLabel={t("inbox.answerResume")}
             error={failure?.id === current.id ? failure.message : undefined}
