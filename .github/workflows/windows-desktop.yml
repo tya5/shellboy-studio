@@ -91,11 +91,6 @@ jobs:
         env:
           RELEASE_RECIPE: ${{ inputs.release_recipe }}
         run: bash tools/build-release-studio.sh "$RELEASE_RECIPE" windows-latest
-      - name: Verify and stage pinned services release
-        shell: bash
-        env:
-          TARGET: ${{ steps.studio.outputs.target }}
-        run: python tools/desktop_services.py "$TARGET" "$RUNNER_TEMP/studio-services"
       - name: Build locked Core binary
         shell: bash
         env:
@@ -117,6 +112,14 @@ jobs:
         if: ${{ !inputs.release_app }}
         shell: bash
         run: python tools/test-notice-payload.py "$RUNNER_TEMP/release-notices"
+      - name: Stage pinned Services and producer notices
+        shell: bash
+        env:
+          TARGET: ${{ steps.studio.outputs.target }}
+          RELEASE_APP: ${{ inputs.release_app }}
+        run: |
+          if [ "$RELEASE_APP" = true ]; then set -- --release; else set -- --notices "$RUNNER_TEMP/release-notices"; fi
+          python tools/desktop_services.py "$TARGET" "$RUNNER_TEMP/studio-services" "$@"
       - name: Zip and inspect the desktop pair
         shell: bash
         env:

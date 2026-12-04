@@ -93,13 +93,18 @@ class GuardEntryPointTests(unittest.TestCase):
                        GITHUB_SHA=source_sha, GITHUB_REPOSITORY=REPO, REPOSITORY_ID="2",
                        RELEASE_TAG="v4.5.6", CANDIDATE_VERSION="4.5.6",
                        GITHUB_OUTPUT=str(output), GITHUB_STEP_SUMMARY=str(summary))
+            services_pin = root / 'tools/services-pin.toml'
+            services_pin.parent.mkdir()
+            services_pin.write_text('version = "v0.5.1"\n')
             release_lookups = []
 
-            def run(argv, *, text):
+            def run(argv, *, text=False):
                 if argv == ["git", "-C", tmp, "rev-parse", "HEAD"]:
                     return source_sha + "\n"
                 if argv[:3] == ["gh", "release", "view"]:
                     release_lookups.append(argv[3])
+                    if "tya5/shellboy-services" in argv:
+                        return json.dumps(dict(isDraft=False, isPrerelease=False, tagName="v0.5.1"))
                     self.assertIn("tya5/shellboy", argv)
                     raise subprocess.CalledProcessError(1, argv)
                 if argv == ["gh", "api", "--paginate", "--slurp",
@@ -117,11 +122,18 @@ class GuardEntryPointTests(unittest.TestCase):
                         P["main"]()
                 self.assertIn(pin, str(refused.exception))
                 self.assertIn("vX.Y.Z", str(refused.exception))
-                self.assertEqual(release_lookups, ["v1.2.3"])
+                self.assertEqual(release_lookups, ["v0.5.1", "v1.2.3"])
                 self.assertFalse(output.exists())
                 self.assertFalse(summary.exists())
 
                 release_lookups.clear()
+                services_revision = 'd' * 40
+                services_pin.write_text(f'revision = "{services_revision}"\n')
+                with patch.object(sys, "argv", ["packaging-proof.py", "--source", tmp]):
+                    with self.assertRaisesRegex(ValueError, services_revision):
+                        P["main"]()
+                self.assertEqual(release_lookups, [])
+
                 with patch.object(sys, "argv", ["packaging-proof.py", "--source", tmp, "--candidate"]):
                     P["main"]()
                 self.assertEqual(release_lookups, [])

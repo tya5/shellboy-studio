@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import runpy
 import subprocess
+import sys
 import tomllib
 
 OS = ("ubuntu-22.04", "macos-15", "windows-latest")
@@ -38,6 +39,16 @@ def release_core_tag(source, pin):
     version, = [p["version"] for p in lock["package"] if p["name"] == "shellboy"]
     verifier = runpy.run_path(str(Path(__file__).resolve().parents[2] / "tools/verify-desktop-core.py"))
     return verifier["require_published_core"](pin, version)
+
+
+def release_services_tag(source):
+    tools = Path(__file__).resolve().parents[2] / 'tools'
+    sys.path.insert(0, str(tools))
+    try:
+        import desktop_services
+    finally:
+        sys.path.pop(0)
+    return desktop_services.require_published_tag(desktop_services.read_pin(source))
 
 
 def successful(item):
@@ -95,6 +106,7 @@ def main():
         raise ValueError("Packaging version differs from exact source")
     pin = core_pin(args.source)
     if not args.candidate:
+        print(f"Published Services tag: {release_services_tag(args.source)}")
         print(f"Published Core tag: {release_core_tag(args.source, pin)}")
     repo = os.environ["GITHUB_REPOSITORY"]
     run_id = proof(api, repo, int(os.environ["REPOSITORY_ID"]), sha, dispatch_only=args.candidate)
