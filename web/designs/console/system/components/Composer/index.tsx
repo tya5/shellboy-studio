@@ -93,3 +93,14 @@ export function Composer(props: { label: string; placeholder: string; feedback?:
     </div>
   );
 }
+
+/** A native picker opened by the shared composer action. */
+export function ComposerImagePicker({ label, accept, disabled, onPick }: {
+  label: string; accept: string; disabled: boolean; onPick: (files: readonly File[]) => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  return <><input ref={input} hidden type="file" multiple accept={accept} onChange={event => {
+    onPick(Array.from(event.currentTarget.files ?? []));
+    event.currentTarget.value = "";
+  }} /><Button variant="ghost" disabled={disabled} onClick={() => input.current?.click()}>{label}</Button></>;
+}

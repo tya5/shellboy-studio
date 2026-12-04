@@ -131,6 +131,7 @@ fn visit(
                 }
             }
         }
+        StorageGroup::Images => crate::composer_images::visit(root, each)?,
         StorageGroup::Logs => crate::diagnostics::with_rotated_logs(root, |paths| {
             paths.iter().try_for_each(|path| file(path))
         })?,
@@ -152,6 +153,19 @@ pub(super) fn measure(root: &Path, group: StorageGroup) -> Total {
 }
 
 pub(super) fn remove(root: &Path, group: StorageGroup) -> super::super::rescue::Outcome {
+    let _images = if group == StorageGroup::Images {
+        Some(
+            crate::composer_images::IMAGE_FILES
+                .try_lock()
+                .map_err(|_| {
+                    super::super::rescue::ActionFailure::nothing(
+                        "An image upload is in progress. Try again after it ends.",
+                    )
+                })?,
+        )
+    } else {
+        None
+    };
     let mut removed = false;
     visit(root, group, |path, _| {
         fs::remove_file(path)?;

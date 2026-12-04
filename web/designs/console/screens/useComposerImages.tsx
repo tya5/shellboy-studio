@@ -2,16 +2,16 @@ import { useRef, useState } from "preact/hooks";
 import type { AppModel } from "../../../ui-core/src";
 import { addDraftImages, composerImageTypes, uploadComposerImage, type DraftImage } from "../../../ui-core/src/composer-images";
 import { Button } from "../system/components/Button";
+import { ComposerImagePicker } from "../system/components/Composer";
 import { Notice } from "../system/components/Notice";
 
-// Temporary controls; the approved chip design will replace the draft presentation.
+// Temporary controls until the draft presentation is approved.
 export function useComposerImages(model: AppModel, enabled: boolean) {
   const t = model.t.value;
   const owner = model.data.owner.value;
   const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
   const thread = model.handle.value?.threadId;
   const allowed = enabled && model.data.desktop.value;
-  const input = useRef<HTMLInputElement>(null);
   const drafts = useRef(new Map<string, DraftImage[]>());
   const working = useRef(false);
   const [, redraw] = useState(0);
@@ -31,9 +31,7 @@ export function useComposerImages(model: AppModel, enabled: boolean) {
   return {
     busy: working.current,
     blocked: rows.some(row => row.result?.status === "unconfirmed"),
-    picker: allowed ? <><input ref={input} hidden type="file" multiple accept={composerImageTypes} onChange={event => {
-      pick(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = "";
-    }} /><Button variant="ghost" disabled={!key || working.current} onClick={() => input.current?.click()}>{t("composer.images.attach")}</Button></> : undefined,
+    picker: allowed ? <ComposerImagePicker label={t("composer.images.attach")} accept={composerImageTypes} disabled={!key || working.current} onPick={pick} /> : undefined,
     status: working.current || rows.length ? <Notice tone={rows.some(row => row.result?.status === "refused") ? "bad" : undefined}>
       {working.current && <div>{t("composer.images.uploading")}</div>}
       {rows.map((row, index) => <div key={index}><bdi>{row.file.name}</bdi>{row.result && <> · {t(`composer.images.${row.result.status}`)}{"reason" in row.result && row.result.reason ? `: ${row.result.reason}` : ""}</>}

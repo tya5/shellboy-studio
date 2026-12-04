@@ -18,6 +18,7 @@ pub(super) struct Worker {
     cwd: PathBuf,
     requests: mpsc::Receiver<Admission>,
     state: watch::Sender<State>,
+    images_changed: Arc<tokio::sync::Notify>,
 }
 
 struct Session {
@@ -31,6 +32,7 @@ impl Worker {
     pub(super) fn new(root: &Path, owner: &ManagedOwner) -> (Self, Control) {
         let (send, requests) = mpsc::channel(1);
         let (state, receive) = watch::channel(State::default());
+        let images_changed = Arc::new(tokio::sync::Notify::new());
         (
             Self {
                 root: root.into(),
@@ -40,9 +42,11 @@ impl Worker {
                 cwd: owner.cwd.clone(),
                 requests,
                 state,
+                images_changed: images_changed.clone(),
             },
             Control {
                 requests: send,
+                images_changed,
                 state: receive,
             },
         )
@@ -54,6 +58,13 @@ impl Worker {
             let Admission { request, reply } = tokio::select! {
                 biased;
                 _ = cancel.cancelled() => break,
+                _ = self.images_changed.notified() => {
+                    let root = self.root.clone();
+                    if let Ok(total) = tokio::task::spawn_blocking(move || super::storage::measure(&root, StorageGroup::Images)).await {
+                        self.publish_group(StorageGroup::Images, total);
+                    }
+                    continue;
+                }
                 request = self.requests.recv() => match request { Some(r) => r, None => break },
             };
             let refusal = match &request {
@@ -253,6 +264,7 @@ impl Worker {
                 StorageGroup::Reports => &mut totals.reports,
                 StorageGroup::Rescue => &mut totals.rescue,
                 StorageGroup::Logs => &mut totals.logs,
+                StorageGroup::Images => &mut totals.images,
             } = Some(total);
         });
     }
@@ -278,6 +290,7 @@ impl Worker {
                 reports: Some(storage::measure(&root, StorageGroup::Reports)),
                 logs: Some(storage::measure(&root, StorageGroup::Logs)),
                 guides: Some(storage::measure_guides(&protected[0])),
+                images: Some(storage::measure(&root, StorageGroup::Images)),
             })
             .await
             .map_err(|e| ActionFailure::nothing(io(e)))?;
@@ -614,6 +627,7 @@ mod tests {
             cwd: root.clone(),
             requests,
             state,
+            images_changed: Arc::new(tokio::sync::Notify::new()),
         };
         let cancel = CancellationToken::new();
         let task = tokio::spawn(worker.run(cancel.clone()));
@@ -732,6 +746,7 @@ read -r shutdown <&3
                 cwd: dir.0.clone(),
                 requests,
                 state,
+                images_changed: Arc::new(tokio::sync::Notify::new()),
             };
             let cancel = CancellationToken::new();
             let task = tokio::spawn(worker.run(cancel.clone()));
@@ -852,6 +867,7 @@ read -r shutdown <&3
             cwd: root.into(),
             requests,
             state,
+            images_changed: Arc::new(tokio::sync::Notify::new()),
         };
         let cancel = CancellationToken::new();
         let mut previous = None;

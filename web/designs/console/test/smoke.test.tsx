@@ -2885,7 +2885,7 @@ it("publishes remaining storage to both views after a partial failure without a 
   const initial = total([remaining.bytes, 56]);
   const watch = (rescue: typeof empty) => t.push({ t: "rescue_state", state: {
     starting: false, closing: false, session: null, thread: null, problem: null, seed_problem: null,
-    totals: { reports: empty, rescue, logs: empty, guides },
+    totals: { reports: empty, rescue, logs: empty, guides, images: empty },
   } });
   const button = (root: ParentNode, label: string) => [...root.querySelectorAll("button")]
     .find(b => buttonAccessibleName(b) === label);
