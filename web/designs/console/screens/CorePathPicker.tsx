@@ -50,8 +50,9 @@ export function CorePathPicker({ model, kind, initial, onClose, onChoose, return
   }
   useEffect(() => { if (instance !== original.current) onClose(); }, [instance]);
   useEffect(() => {
+    const unwatch = model.guideSources.watchPicker();
     void load(initial || undefined);
-    return () => { ++sequence.current; };
+    return () => { ++sequence.current; unwatch(); };
   }, []);
   const matches = (name: string, by = filter) => by === "all" || name.toLowerCase().endsWith(`.${by}`);
   const accept = (resolved: Decision) => {
@@ -95,6 +96,7 @@ export function CorePathPicker({ model, kind, initial, onClose, onChoose, return
       }} /></>}
     places={<Disclosure touchTarget open={typeof matchMedia !== "undefined" && matchMedia("(min-width: 601px)").matches}><summary>{t("picker.places")}</summary>
       {places.flatMap(([title, path]) => path ? [<ListRow key={title} id={title} title={title} wrapTitle icon="thread.directory" onSelect={() => void load(path)} />] : [])}
+      {model.guideSources.value.value.rows?.map(source => <ListRow key={`guide:${source.name}`} id={`guide:${source.name}`} title={source.name} wrapTitle icon="thread.directory" onSelect={() => void load(source.path, hidden, false)} />)}
     </Disclosure>}
     results={<>
       {suggestions.length ? <div data-picker-completions>{suggestions.map(row => <Button key={row.path} variant="ghost" onClick={() => void load(row.path)}>{row.path}</Button>)}</div> : null}

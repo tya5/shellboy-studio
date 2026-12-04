@@ -42,6 +42,10 @@ pub fn access(command: &Command) -> Access {
         | Command::StorageStatus(..)
         // Branches view.
         | Command::ThreadBranches(..) => Access::Read,
+        Command::DocsSourceList(..) => Access::Read,
+        Command::DocsSourceAdd(..) => Access::Mutation,
+        Command::DocsSourceRemove(args) if args.expected_path.as_ref().is_some_and(|path| !path.is_empty()) => Access::Mutation,
+        Command::DocsSourceRemove(..) => Access::Denied,
         Command::MessageSend(args) if args.deliver != Deliver::Next => Access::Denied,
         Command::ThreadCreate(..)
         | Command::MessageSend(..)
@@ -132,12 +136,9 @@ pub fn access(command: &Command) -> Access {
         | Command::IndexRetry(..)
         | Command::IndexRebuild(..)
         | Command::IndexProbe(..)
-        | Command::DocsSourceList(..)
 
         | Command::DocsSourceGet(..)
         | Command::DocsSourceUpdate(..)
-        | Command::DocsSourceAdd(..)
-        | Command::DocsSourceRemove(..)
         | Command::StorageCollect(..)
         | Command::ConfigAdopt(..)
         | Command::LayerAdd(..)

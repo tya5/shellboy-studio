@@ -1,4 +1,5 @@
 import { answerErrorPointer, type ReplyInput } from "../../data/src/typed-answer";
+import { GuideSources } from "./guide-sources";
 import { PageDrafts, draftOutcomeUncertain, type DraftMessagePayload, type DraftTarget } from "./page-drafts";
 import type { DefinitionAction, DefinitionKind, ShellDefinition } from "../../data/src/schedules";
 import { PageRun } from "../../data/src/page-run";
@@ -295,6 +296,7 @@ export class AppModel {
   readonly branches: Branches;
   readonly branchCompare: BranchCompare;
   readonly config: ConfigEditor;
+  readonly guideSources: GuideSources;
   readonly guidePreference = signal<{ enabled: boolean; busy: boolean; error?: string } | null>(null);
   readonly setup: ConnectionSetup;
   readonly embedding: EmbeddingSetup;
@@ -476,6 +478,8 @@ export class AppModel {
     this.contextCommands = new PageRun(this.data, row => row.name, "Invalid Context commands continuation");
     this.artifacts = new ArtifactObservation(this.data);
     this.ops = options.data.operations;
+    this.guideSources = new GuideSources(this.data, this.route);
+    this.disposers.push(() => this.guideSources.dispose());
     this.pending = options.pending ?? new HumanInbox(options.data);
     this.replyPages = new ReplyPages(this.data);
     this.lang = signal(options.lang ?? "en");

@@ -53,3 +53,5 @@ the Settings section, not as confirmation that a rescue process stopped.
 Use an alert dialog with initial Cancel focus for removing an attachment reference or asking Core to reclaim stored bytes. The confirmation describes the affected scope; the owner decides whether to perform the operation.
 
 Use the Picker-owned layout variant only for the shared Picker. WorkSheet retains modal hosting, dismissal, and focus return.
+
+Settings > Guides uses the existing form and confirmation variants (WAI-ARIA APG dialog / alert dialog patterns) to add or remove one source. Use the Picker sheet only to fill the path field; it does not commit the form. Return focus to the opener, or the section Add action when a removed row no longer exists.

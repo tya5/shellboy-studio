@@ -9,3 +9,5 @@ For existing Thread path fields, Places contains only Home, the Thread working f
 Styles: style.css in this directory.
 
 An unavailable directory listing gets an error notice, separate from the bounded-list notice; exact resolved paths remain eligible.
+
+Registered guide Places (#318) are live destinations from the same Core registry read as Settings > Guides. They navigate without staging a choice and never replace the fixed Places or the manual address field.
