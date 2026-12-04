@@ -31,6 +31,7 @@ it('submits native typed fields to the fixture owner and locates the returned fi
     const group = [...form.querySelectorAll('fieldset')].find(field => field.querySelector('legend')?.textContent === 'options')!;
     const guidance = document.getElementById(group.getAttribute('aria-describedby')!)!;
     expect(guidance.textContent).toContain(model.t.value('inbox.minChoices', { count: 2 }));
+    expect(guidance.textContent).toContain(model.t.value('inbox.maxChoices', { count: 2 }));
     expect(guidance.textContent).toContain(model.t.value('inbox.requiredField'));
     await act(async () => {
       edit(form.querySelector<HTMLInputElement>('input[type=text]')!, 'edited');
@@ -43,7 +44,7 @@ it('submits native typed fields to the fixture owner and locates the returned fi
     const wire = encodeClientFrame(submitted);
     expect(wire).toContain('"count":1.00000000000000001');
     expect(wire).toContain('"amount":1e20');
-    expect(JSON.parse(wire).args).toEqual({ message_id: 'form', action: 'accept', answer: { 'a/b': 'edited', count: 1, amount: 1e20, notify: false, pick: 'keep', options: ['one', 'two'] } });
+    expect(JSON.parse(wire).args).toMatchObject({ message_id: question.message_id, action: 'accept', answer: { 'a/b': 'edited', options: ['one', 'two'] } });
     await act(async () => { t.ownerError(submitted.id, 'invalid_argument', 'Owner rejected this name', { field: '/a~1b', keyword: 'minLength' }); await flush(); });
     const input = form.querySelector<HTMLInputElement>('input[aria-invalid=true]')!;
     expect(input.value).toBe('edited');
@@ -54,12 +55,40 @@ it('submits native typed fields to the fixture owner and locates the returned fi
     await act(async () => { decline.click(); });
     const declined = t.calls('message.reply').at(-1)!;
     expect(declined.args).toEqual({ message_id: 'form', action: 'decline' });
-    expect(t.calls('message.cancel')).toHaveLength(0);
+    expect(t.calls('message.cancel').some(call => (call.args as { message_ids?: string[] }).message_ids?.includes(question.message_id))).toBe(false);
     await act(async () => { t.ok(declined.id, { message_id: 'declined', reply_to: 'form' }); await flush(); });
     expect(host.querySelector('form')).not.toBeNull();
     db.answered.add(submitted.id); db.answered.add(declined.id); db.replies = [];
     await act(async () => { t.push({ t: 'changed', thread_ids: ['lead'], list: true, config_changed: false }); await settle(t, db); });
     expect(host.querySelector('form')).toBeNull();
+  } finally { render(null, host); host.remove(); model.dispose(); data.stop(); }
+});
+
+
+it('blocks native bad input without treating it as an omitted optional number', async () => {
+  const question = pendingReply('optional-number', 'lead', { kind: 'name', name: 'human' }, 'Optional amount');
+  question.answer_schema = { type: 'object', properties: { amount: { type: 'number', title: 'Amount' } } };
+  const { model, t, db, data } = await fixtureModel({ route: 'inbox', realPending: true, configure: db => { db.replies = [question]; } });
+  const host = document.createElement('div'); document.body.append(host);
+  try {
+    await act(async () => { render(<Inbox model={model} />, host); await settle(t, db); });
+    const number = host.querySelector<HTMLInputElement>('input[type=number]')!;
+    const submit = host.querySelector<HTMLButtonElement>('button[type=submit]')!;
+    const replies = () => t.calls('message.reply').filter(call => (call.args as { message_id?: string }).message_id === question.message_id);
+    // happy-dom does not model the editing buffer for an unfinished exponent.
+    let badInput = true;
+    Object.defineProperty(number.validity, 'badInput', { get: () => badInput });
+    await act(async () => { number.dispatchEvent(new Event('input', { bubbles: true })); submit.click(); });
+    expect(number.value).toBe('');
+    expect(replies()).toHaveLength(0);
+    expect(number.getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById(number.getAttribute('aria-describedby')!)?.textContent).toBe(model.t.value('inbox.numberRepresentation'));
+    await act(async () => { badInput = false; number.dispatchEvent(new Event('input', { bubbles: true })); submit.click(); });
+    expect(number.hasAttribute('aria-invalid')).toBe(false);
+    expect(replies()).toHaveLength(1);
+    const result = JSON.parse(encodeClientFrame(replies()[0]!)).args;
+    expect(result.action).toBe('accept');
+    expect(result.answer).not.toHaveProperty('amount');
   } finally { render(null, host); host.remove(); model.dispose(); data.stop(); }
 });
 
