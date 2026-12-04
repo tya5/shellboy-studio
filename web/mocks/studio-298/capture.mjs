@@ -129,5 +129,35 @@ try {
       await run(() => [...document.querySelectorAll('.form-field-help')].find(el => /another machine|別のマシン/.test(el.textContent)).scrollIntoView({block:'center'}));
       await shot(lang, width, `${screen}-remote`);
     }
+    const trigger = `button[aria-label=${JSON.stringify(ja ? '画像を添付' : 'Attach images')}]`;
+    const device = ja ? 'この端末から' : 'From this device';
+    const core = ja ? 'Core のマシンから' : 'From the Core machine';
+    const choose = ja ? 'パスで添付' : 'Attach by path';
+    await go('composer', lang, width, false);
+    await wait(trigger => !!document.querySelector(trigger), trigger);
+    await shot(lang, width, 'composer-before');
+    await go('composer', lang, width, true);
+    await click(trigger);
+    await wait(() => !!document.querySelector('[role=menu]'));
+    await shot(lang, width, 'composer-after');
+    await run(() => document.querySelector('input[type=file]').addEventListener('click', event => {
+      event.preventDefault(); document.documentElement.dataset.devicePicker = 'opened';
+    }, { once: true }));
+    await click('[role=menuitem]', device);
+    await wait(() => document.documentElement.dataset.devicePicker === 'opened');
+    await click(trigger);
+    await click('[role=menuitem]', core);
+    await wait(() => document.activeElement?.textContent.trim() === 'guides');
+    await shot(lang, width, 'composer-picker');
+    await click('dialog[open] button', 'palette.png');
+    await click('dialog[open] button', choose);
+    await wait(() => document.body.innerText.includes('/home/demo/palette.png') && !document.querySelector('dialog[open]'));
+    await shot(lang, width, 'composer-chosen');
+    await go('composer', lang, width, true, true);
+    await click(trigger);
+    await click('[role=menuitem]', core);
+    await wait(() => /another machine|別のマシン/.test(document.querySelector('dialog[open]')?.innerText ?? ''));
+    assert(await run(() => !document.querySelector('dialog[open] [role=group]')));
+    await shot(lang, width, 'composer-remote');
   }
 } finally { socket.close(); }

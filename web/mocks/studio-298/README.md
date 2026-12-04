@@ -13,8 +13,12 @@ placement **Proposed**; evaluate the placements separately from the picker itsel
 - New Thread: the existing New action opens a proposed working-folder choice.
   Before, it creates directly using the inherited working folder. The mock does
   not submit or create a Thread.
-- A single mock `PathField` uses shared Console Field, Button, KeyValue, ListRow
-  and WorkSheet. It starts at the current folder (or the current file's parent)
+- The composer image-attach button opens the shared `Menu` with **From this device**
+  (the existing browser input, unchanged) and **From the Core machine** (the same
+  `PathPicker`). The latter shows path-only attachment with no copy, or explains
+  why it is unavailable for a remote owner. The mock does not upload or attach bytes.
+- One mock `PathPicker` uses shared Console Button, KeyValue, ListRow and WorkSheet.
+  The settings and New Thread placements reuse it through `PathField`. It starts at the current folder (or the current file's parent)
   when known, otherwise the fixture home. Navigate down with a folder row and up
   with Parent folder. Folder mode omits files; file mode selects a file then
   confirms explicitly. The chosen absolute path fills the original editable
@@ -46,7 +50,7 @@ npm exec -- vite --config mocks/studio-298/vite.config.mjs --host 127.0.0.1 --po
 ```
 
 Open `http://127.0.0.1:4398/?screen=guide&lang=en`; use `screen=instruction` or
-`screen=thread` for the other surfaces. Append `&after` to see the mock,
+`screen=thread`, or `screen=composer` for the other surfaces. Append `&after` to see the mock,
 `&remote` for browsing unavailable, or use `lang=ja`.
 
 ```sh
