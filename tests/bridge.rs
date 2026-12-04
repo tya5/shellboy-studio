@@ -1680,6 +1680,7 @@ async fn guide_serve_route_returns_fixture_paths_only_for_attached_owner() {
                 info: OwnerInfo {
                     protocol_version: shellboy::protocol::PROTOCOL_VERSION,
                     instance_id: Some(instance.into()),
+                    owner_version: None,
                     operation_epoch: None,
                     capabilities: vec![],
                 },
