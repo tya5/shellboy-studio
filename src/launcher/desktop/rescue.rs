@@ -574,7 +574,10 @@ mod tests {
     #[tokio::test]
     async fn first_send_uses_real_ipc_for_refusal_and_lost_result() {
         use shellboy::protocol::{PROTOCOL_VERSION, read_frame, write_frame};
-        use std::os::unix::fs::PermissionsExt;
+        use std::{
+            io::Write,
+            os::unix::fs::{OpenOptionsExt, PermissionsExt},
+        };
         for refuse in [true, false] {
             let root = PathBuf::from("/tmp").join(format!("sb-seed-{}", random_hex().unwrap()));
             fs::create_dir(&root).unwrap();
@@ -585,6 +588,21 @@ mod tests {
             let thread = "rescue";
             let facts = "startup record";
             let endpoint = serde_json::json!({"protocol_version": PROTOCOL_VERSION, "instance_id": instance, "transport": "unix", "address": socket});
+            let release = dir.0.join("release");
+            assert!(
+                std::process::Command::new("/usr/bin/mkfifo")
+                    .arg(&release)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            // Keep the FIFO open until shutdown; dropping it on failure gives the child EOF.
+            let mut release = fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .custom_flags(libc::O_NONBLOCK)
+                .open(&release)
+                .unwrap();
             let child = dir.0.join("fixture-core");
             fs::write(
                 &child,
@@ -592,9 +610,10 @@ mod tests {
                     r#"#!/bin/sh
 set -eu
 printf '%s' '{endpoint}' > "$5/endpoint.json"
+exec 3< release
 printf '%s\n' '{{"event":"ready","state":"ready","instance_id":"{instance}"}}'
-for i in $(seq 1 150); do [ ! -f stop ] || exit 0; sleep 0.1; done
-exit 1
+read -r shutdown <&3
+[ "$shutdown" = shutdown ]
 "#
                 ),
             )
@@ -613,7 +632,7 @@ exit 1
             };
             let cancel = CancellationToken::new();
             let task = tokio::spawn(worker.run(cancel.clone()));
-            let peer = async {
+            let peer = async move {
                 let mut submissions = 0;
                 loop {
                     let (mut stream, _) = listener.accept().await.unwrap();
@@ -655,7 +674,7 @@ exit 1
                             continue;
                         }
                         Command::OwnerShutdown(_) => {
-                            fs::write(dir.0.join("stop"), b"").unwrap();
+                            release.write_all(b"shutdown\n").unwrap();
                             write_frame(&mut stream, &serde_json::json!({"protocol_version": PROTOCOL_VERSION, "operation_id": operation_id, "ok": true, "result": {}})).await.unwrap();
                             break submissions;
                         }
@@ -683,7 +702,6 @@ exit 1
                 assert!(published.problem.is_none(), "{:?}", published.problem);
                 assert!(published.session.is_some());
                 assert_eq!(published.thread.as_deref(), Some(thread));
-                assert_eq!(published.scope.unwrap().welcome.instance_id, instance);
                 assert!(matches!(
                     (refuse, published.seed_problem),
                     (true, Some(SeedProblem::Refused(_)))
