@@ -5,6 +5,7 @@ import { DESIGNS } from '../../../registry';
 import { fixtureModel, settle } from '../../../../ui-core/test/fixture';
 import type { Prefs } from '../../../../ui-core/src';
 import { WorkSheet } from '../../system/components/WorkSheet';
+import { ParentPicker } from '../../../../mocks/studio-299/ParentPicker';
 
 const lang = new URLSearchParams(location.search).get('lang') === 'ja' ? 'ja' : 'en';
 document.documentElement.lang = lang;
@@ -56,14 +57,29 @@ Object.assign(window, { async overlay299(action: 'rename' | 'tags' | 'parent', a
     const section = await whenVisible(() => findEditor(false));
     const holder = document.createElement('div');
     document.body.append(holder);
-    render(<WorkSheet open title={title} close={{label:t('common.close')}} onClose={()=>render(null,holder)} getReturnFocusTarget={()=>opener}><div class="stack" data-editor-mock/></WorkSheet>, holder);
-    const body = holder.querySelector('[data-editor-mock]')!;
-    const hint = section.querySelector('.sect-title .caption');
-    if (hint) body.append(hint);
-    for (const child of [...section.children]) {
-      if (!child.matches('.sect-head')) body.append(child);
+    const dismiss = () => { render(null, holder); holder.remove(); };
+    if (action === 'parent') {
+      const actions = f.model.threadActions.peek();
+      const move = actions.move.peek();
+      if (move.kind !== 'picking') throw Error('Expected the Thread parent candidate phase');
+      const inline = section.parentElement!;
+      inline.style.display = 'none';
+      render(<ParentPicker model={f.model} actions={actions} move={move} title={title}
+        cancelLabel={t('thread.deleteCancel')} chooseLabel={lang === 'ja' ? '選択' : 'Choose'}
+        opener={opener} dismiss={dismiss} preview={() => {
+          inline.style.display = 'contents';
+          dismiss();
+        }} />, holder);
+    } else {
+      render(<WorkSheet open title={title} close={{label:t('common.close')}} onClose={dismiss} getReturnFocusTarget={()=>opener}><div class="stack" data-editor-mock/></WorkSheet>, holder);
+      const body = holder.querySelector('[data-editor-mock]')!;
+      const hint = section.querySelector('.sect-title .caption');
+      if (hint) body.append(hint);
+      for (const child of [...section.children]) {
+        if (!child.matches('.sect-head')) body.append(child);
+      }
+      section.remove();
     }
-    section.remove();
   }
   const editor = await whenVisible(() => findEditor(after || action === 'rename'));
   if (after && action !== 'rename') editor.querySelector('input')?.focus();
