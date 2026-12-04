@@ -1,11 +1,12 @@
 import { backToConnections, openConnection } from "./connection-navigation";
 // @vitest-environment happy-dom
 import "@preact/signals";
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it } from 'vitest';
 import { act } from 'preact/test-utils';
 import { render } from 'preact';
 import { signal } from '@preact/signals-core';
 import { fixtureModel, settle } from '../../../ui-core/test/fixture';
+import { waitForCondition } from "../../../test-support/wait-for-condition.mjs";
 import { fieldOf } from "../../../ui-core/src/config";
 
 import { mount } from '..';
@@ -66,11 +67,7 @@ it.each(['read-only', 'temporarily disabled'] as const)('consumes the reveal whe
  let held: ReturnType<typeof m.t.calls>[number] | undefined;
  if (valid) {
   save = m.model.config.saveField(['connections', name, 'max_tokens'], '8192', 'int');
-  held = await vi.waitFor(() => {
-   const call = m.t.calls('config.set').find(call => (call.args as { changes: { field: string; value: unknown }[] }).changes.some(change => change.field === fieldOf(['connections', name, 'max_tokens']) && change.value === 8192));
-   expect(call).toBeDefined();
-   return call!;
-  });
+  held = await waitForCondition('exact connection Save dispatch', () => m.t.calls('config.set').find(call => (call.args as { changes: { field: string; value: unknown }[] }).changes.some(change => change.field === fieldOf(['connections', name, 'max_tokens']) && change.value === 8192)));
   m.db.answered.add(held.id);
  }
  await act(async () => m.model.navigateToSettingFocus({ view: 'settings', section: 'connections' }, id));
