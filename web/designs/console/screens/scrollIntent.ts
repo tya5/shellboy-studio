@@ -22,21 +22,20 @@ export class ScrollIntent {
   }
   key(key: string): void { this.upward = ["PageUp", "Home", "ArrowUp"].includes(key); }
   wheel(deltaY: number): void { this.upward = deltaY < 0; }
-  /** Native scrolling can update scrollTop before its queued scroll event is delivered. */
+  /** The layout writer only needs to know whether it has just lost permission to pin. */
   detachBeforeLayout(box: HTMLElement, onUserMove?: () => void): boolean {
-    const limit = box.scrollHeight - box.clientHeight;
-    if (!this.following || limit <= 0 || box.scrollTop >= Math.min(this.top, limit)) return false;
-    const resized = this.height !== box.scrollHeight || this.viewport !== box.clientHeight;
-    if (resized && !this.upward) return false;
-    this.scroll(box, onUserMove);
-    return !this.following;
+    return this.following && !this.observe(box, onUserMove);
   }
   scroll(box: HTMLElement, onUserMove?: () => void): boolean {
+    return this.observe(box, onUserMove);
+  }
+  private observe(box: HTMLElement, onUserMove?: () => void): boolean {
     const top = box.scrollTop;
     const resized = this.height !== box.scrollHeight || this.viewport !== box.clientHeight;
     this.height = box.scrollHeight;
     this.viewport = box.clientHeight;
-    if (box.scrollHeight <= box.clientHeight) {
+    const limit = Math.max(0, box.scrollHeight - box.clientHeight);
+    if (limit === 0) {
       if (this.programTop === undefined && top !== this.top) onUserMove?.();
       this.following = true;
       this.programTop = undefined;
@@ -49,11 +48,18 @@ export class ScrollIntent {
       return this.following;
     }
     this.programTop = undefined;
-    if (top !== this.top && (!resized || this.upward)) onUserMove?.();
-    if (top < this.top && (!resized || this.upward)) this.following = false;
-    else if (top > this.top && !resized && box.scrollHeight - top - box.clientHeight <= 1) this.following = true;
+    // Compare against the old offset clamped to today's geometry. A queued
+    // resize scroll and a pre-layout sample must agree on what actually moved.
+    const previous = Math.min(this.top, limit);
+    const clamped = this.top > limit && Math.abs(top - limit) < 1;
+    const moved = !clamped && top !== previous && (!resized || this.upward);
     this.top = top;
-    this.upward = false;
+    if (moved) {
+      this.upward = false;
+      if (top < previous) this.following = false;
+      else if (!resized && limit - top <= 1) this.following = true;
+      onUserMove?.();
+    }
     return this.following;
   }
 }
