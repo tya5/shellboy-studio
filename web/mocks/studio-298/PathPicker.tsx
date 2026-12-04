@@ -53,8 +53,8 @@ export function PathPicker({ kind, lang, initial, onChoose, onClose, returnFocus
   }, [folder]);
   const openFolder = (path: string) => { setFile(undefined); setFolder(path); };
   const ja = lang === 'ja';
-  const ui = ja ? { places: '場所', home: 'ホーム', thread: 'スレッドの作業フォルダ', guides: '登録済みガイド・スキル', address: 'パスを入力', invalid: '対象のパスが見つかりません', sort: '並べ替え', hidden: '隠し項目を表示', type: 'ファイルの種類', all: 'すべて', md: 'Markdown', png: 'PNG', name: '名前', modified: '更新日', size: 'サイズ' }
-    : { places: 'Places', home: 'Home', thread: 'Thread working folder', guides: 'Registered guides and skills', address: 'Type a path', invalid: 'No matching path', sort: 'Sort by', hidden: 'Show hidden items', type: 'File type', all: 'All files', md: 'Markdown', png: 'PNG', name: 'Name', modified: 'Modified', size: 'Size' };
+  const ui = ja ? { places: '場所', home: 'ホーム', thread: 'スレッドの作業フォルダ', guides: '登録済みガイド・スキル', address: 'パスを入力', invalid: '対象のパスが見つかりません', hidden: '隠し項目を表示', type: 'ファイルの種類', all: 'すべて', md: 'Markdown', png: 'PNG', name: '名前', modified: '更新日', size: 'サイズ' }
+    : { places: 'Places', home: 'Home', thread: 'Thread working folder', guides: 'Registered guides and skills', address: 'Type a path', invalid: 'No matching path', hidden: 'Show hidden items', type: 'File type', all: 'All files', md: 'Markdown', png: 'PNG', name: 'Name', modified: 'Modified', size: 'Size' };
   const [typed, type] = useState<string>();
   const [invalid, setInvalid] = useState(false);
   const [hidden, setHidden] = useState(false);
@@ -67,7 +67,7 @@ export function PathPicker({ kind, lang, initial, onChoose, onClose, returnFocus
     .filter(row => visible(row.name) && eligible(row.name))
     .sort((a, b) => Number(b.name.endsWith('/')) - Number(a.name.endsWith('/')) || (sort.descending ? -1 : 1) * (sort.key === 'modified' ? a.day - b.day : sort.key === 'size' ? a.size - b.size : a.name.localeCompare(b.name)));
   const columns = (['name', 'modified', 'size'] as const).map(key => ({
-    label: ui[key], numeric: key === 'size',
+    label: ui[key], track: key, numeric: key === 'size',
     sort: sort.key === key ? (sort.descending ? 'descending' : 'ascending') : undefined,
     onSort: () => setSort({ key, descending: sort.key === key && !sort.descending }),
   }));
@@ -126,7 +126,7 @@ export function PathPicker({ kind, lang, initial, onChoose, onClose, returnFocus
             typeAhead.current = { value: prefix, at: now };
             [...buttons.slice(from + 1), ...buttons.slice(0, from + 1)].find(button => button.textContent?.trim().toLocaleLowerCase().startsWith(prefix))?.focus();
           }}>
-            {shown.length ? <DataTable caption={copy.items} flat compact centerRows columns={columns} rows={shown.map(({ name, day, size }) => {
+            {shown.length ? <DataTable caption={copy.items} flat centerRows columns={columns} rows={shown.map(({ name, day, size }) => {
               const path = join(folder, name);
               const directory = name.endsWith('/');
               return { key: path, cells: [<ListRow id={path} title={directory ? name.slice(0, -1) : name} icon={directory ? 'thread.directory' : 'artifact.text'} selected={!directory && path === file}

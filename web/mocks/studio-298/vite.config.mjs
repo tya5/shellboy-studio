@@ -23,7 +23,8 @@ export default { ...product, root, plugins: [...product.plugins, { name: 'studio
   }
   if (id.endsWith('/components/DataTable/index.tsx')) {
     source = `import { Button } from '../Button';\n${source}`;
-    source = once(source, '  numeric?: boolean;', '  numeric?: boolean; sort?: "ascending" | "descending"; onSort?: () => void;');
+    source = once(source, '  numeric?: boolean;', '  numeric?: boolean; track?: string; sort?: "ascending" | "descending"; onSort?: () => void;');
+    source = once(source, '        <thead>', '        {columns.some(c => c.track) ? <colgroup>{columns.map(c => <col key={c.track} data-picker-track={c.track} />)}</colgroup> : null}\n        <thead>');
     return once(source, '>{c.label}</th>', ' aria-sort={c.sort}>{c.onSort ? <Button variant="ghost" onClick={c.onSort}>{c.label}{c.sort ? <span aria-hidden="true">{c.sort === "ascending" ? " ↑" : " ↓"}</span> : null}</Button> : c.label}</th>');
   }
   if (id.endsWith('/components/ListRow/index.tsx')) {
