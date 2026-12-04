@@ -144,8 +144,39 @@ it.each([['UTC-04:00', '2026-11-01T05:30:00.000Z'], ['UTC-05:00', '2026-11-01T06
     expect(group.textContent).toContain('UTC-05:00');
     await act(async () => radios.find(radio => radio.closest('label')?.textContent?.includes(offset))!.click());
     await act(async () => submit.click());
-    expect(t.calls('message.reply').at(-1)?.args).toMatchObject({ action: 'accept', answer: {
+    expect(t.calls('message.reply').at(-1)?.args).toMatchObject({ message_id: question.message_id, action: 'accept', answer: {
       untouched: '2026-11-01T01:30:00-05:00', edited: '2026-07-15T16:00:00.000Z', repeated: instant,
     } });
   } finally { render(null, host); host.remove(); model.dispose(); data.stop(); vi.useRealTimers(); vi.unstubAllEnvs(); }
+});
+
+it('reads live date-time bad input at Submit without replacing a default or an intentional clear', async () => {
+  const question = pendingReply('date-input', 'lead', { kind: 'name', name: 'human' }, 'Set times');
+  const original = '2026-07-15T12:20:30+05:30';
+  question.answer_schema = { type: 'object', properties: {
+    untouched: { type: 'string', format: 'date-time', default: original },
+    cleared: { type: 'string', format: 'date-time', default: original },
+  } };
+  const { model, t, db, data } = await fixtureModel({ route: 'inbox', realPending: true, configure: db => { db.replies = [question]; } });
+  const host = document.createElement('div'); document.body.append(host);
+  try {
+    await act(async () => { render(<Inbox model={model} />, host); await settle(t, db); });
+    const [, cleared] = host.querySelectorAll<HTMLInputElement>('input[type=datetime-local]');
+    const submit = host.querySelector<HTMLButtonElement>('button[type=submit]')!;
+    expect(cleared!.value).not.toBe('');
+    // happy-dom has no partial segment editing buffer; drive the control's native submit facts.
+    let badInput = true;
+    Object.defineProperty(cleared!.validity, 'badInput', { get: () => badInput });
+    cleared!.value = '';
+    await act(async () => submit.click());
+    expect(t.calls('message.reply')).toHaveLength(0);
+    expect(cleared!.getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById(cleared!.getAttribute('aria-describedby')!)?.textContent).toBe(model.t.value('inbox.dateTimeRepresentation'));
+    badInput = false;
+    await act(async () => submit.click());
+    expect(cleared!.hasAttribute('aria-invalid')).toBe(false);
+    const call = t.calls('message.reply').at(-1)!;
+    expect(call.args).toMatchObject({ message_id: question.message_id, action: 'accept', answer: { untouched: original } });
+    expect(call.args).not.toHaveProperty('answer.cleared');
+  } finally { render(null, host); host.remove(); model.dispose(); data.stop(); }
 });

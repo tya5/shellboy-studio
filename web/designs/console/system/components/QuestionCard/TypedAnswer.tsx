@@ -8,7 +8,7 @@ import { Field } from "../Field";
 
 const fieldPointer = (key: string) => `/${key.replaceAll("~", "~0").replaceAll("/", "~1")}`;
 
-const numericName = (key: string) => `number:${key}`;
+const inputName = (key: string) => `answer:${key}`;
 
 function Group({ label, help, error, guidance, children }: { label: string; help?: string | undefined; error?: string | undefined; guidance?: string | undefined; children: ComponentChildren }) {
   const id = useId();
@@ -33,10 +33,17 @@ const isDateTimeEdit = (value: DraftValue | undefined): value is DateTimeEdit =>
 const wallTime = (date: Date) => date.valueOf() - date.getTimezoneOffset() * 60_000;
 
 const dateTimeField = {
-  display(value: DraftValue | undefined): string {
-    if (isDateTimeEdit(value)) return value.localDateTime;
+  displayDefault(value: AnswerValue | undefined): string {
     const date = new Date(typeof value === "string" ? value : "");
     return Number.isFinite(date.valueOf()) ? new Date(wallTime(date)).toISOString().slice(0, -1) : "";
+  },
+  read(input: HTMLInputElement, draft: DraftValue | undefined): DraftValue | undefined {
+    const live = input.value;
+    if (isDateTimeEdit(draft)) return draft.localDateTime === live ? draft : this.edit(live);
+    // Browsers normalize seconds and fractions in datetime-local values.
+    const initial = input.defaultValue;
+    if (live === initial || (live && initial && Date.parse(`${live}Z`) === Date.parse(`${initial}Z`))) return draft;
+    return this.edit(live);
   },
   edit(localDateTime: string): DateTimeEdit {
     if (!localDateTime) return { localDateTime, kind: "single", value: "" };
@@ -60,11 +67,11 @@ const dateTimeField = {
 
 export function TypedAnswer({ schema, error, pointer, busy, labels, onReply, extra }: {
   schema: AnswerSchema; error?: string | undefined; pointer?: string | undefined; busy?: boolean | undefined;
-  labels: { submit: string; decline: string; number: string; dateTimeGap: string; dateTimeOverlap: string; occurrence: (order: "first" | "second", offset: string) => string; guidance: (required: boolean, min?: number, max?: number) => string }; onReply: (value: TypedReply) => void; extra?: ComponentChildren;
+  labels: { submit: string; decline: string; number: string; dateTimeRepresentation: string; dateTimeGap: string; dateTimeOverlap: string; occurrence: (order: "first" | "second", offset: string) => string; guidance: (required: boolean, min?: number, max?: number) => string }; onReply: (value: TypedReply) => void; extra?: ComponentChildren;
 }) {
   const [draft, setDraft] = useState<Map<string, DraftValue>>(() => new Map(Object.entries(schema.properties).flatMap(([key, property]) =>
     property.default !== undefined ? [[key, property.default] as const] : [])));
-  const [localError, setLocalError] = useState<{ key: string; kind: "number" | "dateTimeGap" | "dateTimeOverlap" }>();
+  const [localError, setLocalError] = useState<{ key: string; kind: "number" | "dateTimeRepresentation" | "dateTimeGap" | "dateTimeOverlap" }>();
   const set = (key: string, value: DraftValue | undefined) => {
     setDraft(previous => { const next = new Map(previous); if (value === undefined) next.delete(key); else next.set(key, value); return next; });
     if (localError?.key === key) setLocalError(undefined);
@@ -79,7 +86,7 @@ export function TypedAnswer({ schema, error, pointer, busy, labels, onReply, ext
     for (const [key, property] of Object.entries(schema.properties)) {
       const value = draft.get(key);
       if (property.type === "number" || property.type === "integer") {
-        const input = event.currentTarget.elements.namedItem(numericName(key));
+        const input = event.currentTarget.elements.namedItem(inputName(key));
         if (!(input instanceof HTMLInputElement)) return;
         const token = input.value;
         // Native number controls expose unfinished input as an empty value with badInput set.
@@ -88,14 +95,26 @@ export function TypedAnswer({ schema, error, pointer, busy, labels, onReply, ext
         try { parsed = JSON.parse(token); } catch { setLocalError({ key, kind: "number" }); return; }
         if (typeof parsed !== "number" || !Number.isFinite(parsed)) { setLocalError({ key, kind: "number" }); return; }
         answer.push([key, parsed]);
-      } else if (isDateTimeEdit(value)) {
-        if (value.kind === "gap") { setLocalError({ key, kind: "dateTimeGap" }); return; }
-        const encoded = value.kind === "single" ? value.value : value.selected;
-        if (encoded === undefined) { setLocalError({ key, kind: "dateTimeOverlap" }); return; }
-        answer.push([key, encoded]);
-      } else if (value !== undefined) answer.push([key, value]);
+      } else if (property.type === "string" && property.format === "date-time" && !property.oneOf) {
+        const input = event.currentTarget.elements.namedItem(inputName(key));
+        if (!(input instanceof HTMLInputElement)) return;
+        if (input.validity.badInput) { setLocalError({ key, kind: "dateTimeRepresentation" }); return; }
+        const live = dateTimeField.read(input, value);
+        if (isDateTimeEdit(live)) {
+          if (!live.localDateTime && !schema.required?.includes(key)) continue;
+          if (live.kind === "gap") { setLocalError({ key, kind: "dateTimeGap" }); return; }
+          const encoded = live.kind === "single" ? live.value : live.selected;
+          if (encoded === undefined) {
+            if (live !== value) set(key, live);
+            setLocalError({ key, kind: "dateTimeOverlap" });
+            return;
+          }
+          answer.push([key, encoded]);
+        } else if (live !== undefined) answer.push([key, live]);
+      } else if (value !== undefined && !isDateTimeEdit(value)) answer.push([key, value]);
       else if (property.type === "boolean" && schema.required?.includes(key)) answer.push([key, false]);
     }
+    setLocalError(undefined);
     onReply({ action: "accept", answer: Object.fromEntries(answer) });
   }}>
     {schema.title ? <h3>{schema.title}</h3> : null}
@@ -124,15 +143,16 @@ export function TypedAnswer({ schema, error, pointer, busy, labels, onReply, ext
       return <Fragment key={key}>
         <Field label={label} help={help} error={localError?.key === key && localError.kind === "dateTimeOverlap" ? undefined : fieldError} disabled={busy} required={required}
         type={numeric ? "number" : format === "uri" ? "url" : format === "date-time" ? "datetime-local" : format ?? "text"}
-        {...(numeric ? { name: numericName(key), defaultValue: typeof value === "number" ? value : "" }
-          : { value: format === "date-time" ? dateTimeField.display(value) : typeof value === "string" ? value : "" })}
+        {...(numeric ? { name: inputName(key), defaultValue: typeof value === "number" ? value : "" }
+          : format === "date-time" ? { name: inputName(key), defaultValue: dateTimeField.displayDefault(property.default) }
+          : { value: typeof value === "string" ? value : "" })}
         min={numeric ? property.minimum : undefined} max={numeric ? property.maximum : undefined}
         step={numeric ? property.type === "integer" ? 1 : "any" : format === "date-time" ? "any" : undefined}
         minLength={property.type === "string" ? property.minLength : undefined} maxLength={property.type === "string" ? property.maxLength : undefined}
         onInput={event => {
           if (numeric) { if (localError?.key === key) setLocalError(undefined); return; }
           const next = event.currentTarget.value;
-          if (format === "date-time") set(key, next || required ? dateTimeField.edit(next) : undefined);
+          if (format === "date-time") set(key, dateTimeField.edit(next));
           else set(key, next);
         }} />
         {overlap ? <Group label={label} guidance={labels.dateTimeOverlap} error={localError?.key === key && localError.kind === "dateTimeOverlap" ? labels.guidance(true) : undefined}>
