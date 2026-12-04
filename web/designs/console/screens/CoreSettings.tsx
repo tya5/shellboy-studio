@@ -51,6 +51,7 @@ type Manual = "restart" | "stop";
 
 export function CoreSettings({ model }: { model: AppModel }) {
   const workHint = useId();
+  const restartHint = useId();
   const t = model.t.value;
   const { instance, managed, lifecycle, phase, label, stageLabel } = coreState(model);
   const allowed = model.data.coreManagement.value;
@@ -70,6 +71,8 @@ export function CoreSettings({ model }: { model: AppModel }) {
   const confirmationChanged = !!restartStamp && (!!error || !current || restartStamp !== workStamp(current));
   const canStart = allowed && model.data.owner.value.state === "unreachable" && !!lifecycle && ["stopped", "exited", "failed", "external"].includes(lifecycle.phase);
   const canStop = allowed && !refused && (phase === "starting" ? lifecycle?.phase === "starting" && !instance : phase === "running" && !!instance && (!lifecycle || managed || ["external", "exited", "stopped", "failed"].includes(lifecycle.phase)));
+  const restartRefusal = confirmationChanged ? t("core.changed")
+    : busy ? t("core.actionPending") : !canStop || !managed ? t("core.restartOwnerChanged") : undefined;
 
   useEffect(() => {
     const handle = model.data.watchCoreStatus();
@@ -136,9 +139,9 @@ export function CoreSettings({ model }: { model: AppModel }) {
     </WorkSheet> : null}
     {restartStamp ? <WorkSheet open role="alertdialog" dismissOnOutside={false} title={t("launcher.restart")} close={{ label: t("core.cancel"), focus: "initial" }} onClose={() => setRestartStamp(undefined)} getReturnFocusTarget={() => opener.current}>
       <div>{t("core.interrupted")}</div><div>{t("core.rule")}</div>{work(current?.rows ?? [], false)}
-      {current && !current.complete ? <div id={workHint}>{t("core.partial")}</div> : null}
-      {confirmationChanged ? <div>{t("core.changed")}</div> : null}
-      <Button variant="primary" disabled={confirmationChanged || !canStop || busy || !managed} onClick={() => { setRestartStamp(undefined); void execute("restart"); }}>{t("launcher.restart")}</Button>
+      {current && !current.complete ? <div>{t("core.partial")}</div> : null}
+      {restartRefusal ? <div id={restartHint}>{restartRefusal}</div> : null}
+      <Button variant="primary" disabled={restartRefusal !== undefined} aria-describedby={restartRefusal ? restartHint : undefined} onClick={() => { setRestartStamp(undefined); void execute("restart"); }}>{t("launcher.restart")}</Button>
     </WorkSheet> : null}
   </>;
 }
