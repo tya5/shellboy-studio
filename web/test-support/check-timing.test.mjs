@@ -17,6 +17,8 @@ for (const [name, code] of Object.entries({
   'full inventory': "await waitForCondition('ready', () => expect(t.sent).toEqual(frames));",
   'aliased inventory': "const trace = t.sent; await waitForCondition('ready', () => expect(trace).toEqual(expected));",
   'aliased count': "const log = t.calls('status'); const trace = log; await waitForCondition('ready', () => trace.length > 0);",
+  'imported wait alias': "import { waitForCondition as observe } from './wait-for-condition.mjs'; await observe('ready', () => t.sent.length > 0);",
+  'local wait alias': "const observe = waitForCondition; const ready = () => t.sent.length > 0; await observe('ready', ready);",
   'named predicate': "const ready = () => t.sent.length > 0; await waitForCondition('ready', ready);",
   'named function alias': "function ready() { return t.sent.length > 0; } const check = ready; await waitForCondition('ready', check);",
   'call count': "await waitForCondition('ready', () => t.calls('status').length === 2);",

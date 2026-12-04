@@ -91,7 +91,7 @@ export function timingProblems(file, text) {
       if (waiting && (countMatchers.has(name) || (value && isTraffic(value)))) {
         report(node, 'observe a specific state or receipt, not a traffic inventory');
       }
-      if (waiters.has(name)) {
+      if (tracks(node.expression, candidate => waiters.has(candidate), false)) {
         for (const arg of node.arguments) {
           if (ts.isIdentifier(arg) || ts.isFunctionLike(arg) || ts.isParenthesizedExpression(arg) || ts.isAsExpression(arg)) scanPredicate(arg);
           else scan(arg, true);
