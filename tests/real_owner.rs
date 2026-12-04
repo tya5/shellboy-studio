@@ -7,7 +7,8 @@ use common::*;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use shellboy::protocol::{
-    Command as CoreCommand, ThreadListArgs, ThreadListOrder, ThreadListState, TurnTarget,
+    Command as CoreCommand, DocsSourceEntry, DocsSourceListResult, DocsSourceRemoveResult,
+    ThreadListArgs, ThreadListOrder, ThreadListState, TurnTarget,
 };
 use shellboy_studio::owner::{IpcOwner, Owner};
 use std::{
@@ -462,27 +463,29 @@ async fn start_studio_for_docs(root: &Path) -> (tokio::process::Child, std::net:
     (child, address)
 }
 
+async fn studio_docs_registration(bin: &Path, root: &Path) -> Option<DocsSourceEntry> {
+    let mut response = cli_json(bin, root, &["docs", "source", "list"]).await;
+    let registry: DocsSourceListResult =
+        serde_json::from_value(response["result"].take()).expect("owner's Docs registration list");
+    registry
+        .items
+        .into_iter()
+        .find(|entry| entry.name == "studio")
+}
+
 #[tokio::test]
-async fn attached_studio_installs_local_docs_without_registering_them() {
+async fn attached_studio_never_recreates_a_user_removed_docs_registration() {
     let bin = PathBuf::from(std::env::var_os("SHELLBOY_BIN").expect("explicit owner binary"));
     let root = temp_root();
     let data = root.join("data");
     let owner = start_owner(&bin, &root, &data);
     let (mut studio, address) = start_studio_for_docs(&root).await;
-    let list = cli_json(&bin, &root, &["docs", "list"]).await;
-    assert!(
-        list["result"]["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|item| item["id"] != "studio"),
-        "{list}"
-    );
-    let registered = std::fs::read_to_string(data.join("studio/docs/app-guide.md")).unwrap();
+    assert!(studio_docs_registration(&bin, &root).await.is_none());
+    let local_guide = std::fs::read_to_string(data.join("studio/docs/app-guide.md")).unwrap();
     let response = http_get(address, "/_shellboy/guide.md").await;
     let (headers, body) = response.split_once("\r\n\r\n").unwrap();
     assert!(headers.starts_with("HTTP/1.1 200 "), "{headers}");
-    assert_eq!(body, registered, "HTTP guide response body");
+    assert_eq!(body, local_guide, "HTTP guide response body");
     let docs = data.join("studio/docs");
     cli_json(
         &bin,
@@ -498,6 +501,11 @@ async fn attached_studio_installs_local_docs_without_registering_them() {
         ],
     )
     .await;
+    let registered = studio_docs_registration(&bin, &root)
+        .await
+        .expect("person's saved Studio registration");
+    assert_eq!(registered.path, docs.canonicalize().unwrap());
+    assert_ne!(registered.launch_provided, Some(true));
     assert_installed_user_guide(&bin, &root).await;
     let search = cli_json(
         &bin,
@@ -528,27 +536,28 @@ async fn attached_studio_installs_local_docs_without_registering_them() {
     let section = command_json(read).await;
     let text = section["result"]["text"].as_str().unwrap();
     assert!(text.contains("shellboy.call"), "{text}");
-    studio.kill().await.unwrap();
-
-    let removed = cli_json(
+    // Only the person creates the saved row; Studio installs files, not registrations.
+    let mut removed = cli_json(
         &bin,
         &root,
         &["docs", "source", "remove", "--name", "studio"],
     )
     .await;
-    assert_eq!(removed["result"]["removed"], true, "{removed}");
+    let removed: DocsSourceRemoveResult =
+        serde_json::from_value(removed["result"].take()).expect("owner's registry removal receipt");
+    assert!(removed.removed && removed.written, "{removed:?}");
+    assert_eq!(removed.source.name, registered.name);
+    assert_eq!(removed.source.path, registered.path);
+    assert!(studio_docs_registration(&bin, &root).await.is_none());
+    assert_eq!(
+        std::fs::read_to_string(docs.join("app-guide.md")).unwrap(),
+        local_guide
+    );
+    studio.kill().await.unwrap();
     let path = data.join("studio/docs/user-guide.md");
     std::fs::write(&path, "# Outdated guide fixture\n").unwrap();
     let (mut restarted, _) = start_studio_for_docs(&root).await;
-    let list = cli_json(&bin, &root, &["docs", "list"]).await;
-    assert!(
-        list["result"]["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|item| item["id"] != "studio"),
-        "{list}"
-    );
+    assert!(studio_docs_registration(&bin, &root).await.is_none());
     let restored = std::fs::read_to_string(&path).unwrap();
     assert_eq!(
         restored,
