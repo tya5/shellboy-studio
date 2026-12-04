@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { waitForCondition } from "../../../test-support/wait-for-condition.mjs";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
@@ -39,7 +40,7 @@ it("makes only an active panel without a tab stop focusable itself", async () =>
   panel().focus();
   expect(document.activeElement).toBe(panel());
   show(<PanelPage id="work" hidden={false}><button>Open detail</button></PanelPage>);
-  await vi.waitFor(() => expect(panel().hasAttribute("tabindex")).toBe(false));
+  await waitForCondition("temporary fallback tab stop is removed", () => !panel().hasAttribute("tabindex"));
   show(<PanelPage id="work" hidden><p>Hidden panel</p></PanelPage>);
   expect(panel().hasAttribute("tabindex")).toBe(false);
 });

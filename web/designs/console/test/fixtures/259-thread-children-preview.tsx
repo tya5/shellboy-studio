@@ -1,4 +1,5 @@
 import "@preact/signals";
+import { waitForCondition } from "../../../../test-support/wait-for-condition.mjs";
 import { render } from "preact";
 import { signal } from "@preact/signals-core";
 import { fixtureModel } from "../../../../ui-core/test/fixture";
@@ -51,12 +52,7 @@ const dbData = (db: import("../../../../data/test/harness").FakeOwnerDb) => {
 };
 const f = await fixtureModel({ route: "conversation", threadId: "all-parent", capabilities: ["history.window", "thread.tags"], settle: false, configure: dbData });
 async function answerOneParentPage(parentId: string, from = 0) {
-  let call = f.t.calls("thread.list").slice(from).find(frame => !f.db.answered.has(frame.id) && (frame.args as { parent?: string }).parent === parentId);
-  for (let i = 0; !call && i < 100; i++) {
-    await new Promise(resolve => requestAnimationFrame(() => resolve(undefined)));
-    call = f.t.calls("thread.list").slice(from).find(frame => !f.db.answered.has(frame.id) && (frame.args as { parent?: string }).parent === parentId);
-  }
-  if (!call) throw new Error(`No pending parent page for ${parentId}`);
+  const call = await waitForCondition(`pending parent page for ${parentId}`, () => f.t.calls("thread.list").slice(from).find(frame => !f.db.answered.has(frame.id) && (frame.args as { parent?: string }).parent === parentId));
   const previewCall = { ...call, args: { ...call.args as object, limit: 3 } };
   f.db.answered.add(call.id);
   const response = f.db.answer(previewCall);
@@ -71,8 +67,7 @@ render(<App context={context} />, document.getElementById("root")!);
 await settle(f.t, f.db);
 if (window.innerWidth <= 899) {
   document.querySelector<HTMLButtonElement>(".menu button")?.click();
-  for (let i = 0; i < 1000 && !document.querySelector("#thread-sidebar[open]"); i++) await new Promise(resolve => requestAnimationFrame(() => resolve(undefined)));
-  if (!document.querySelector("#thread-sidebar[open]")) throw new Error("Phone drawer did not open for fixture interaction");
+  await waitForCondition("phone fixture drawer open", () => document.querySelector("#thread-sidebar[open]"));
 }
 const parentButton = (band: string, id: string) => {
   const group = [...document.querySelectorAll<HTMLElement>(".tgroup")].find(node => node.getAttribute("aria-label") === band);
@@ -85,7 +80,7 @@ const expand = async (band: string, id: string, answerReads: boolean) => {
 };
 if (!isMain && ["loading", "more", "after"].includes(state)) {
   await expand("All", "all-parent", !isMain && state !== "loading");
-  if (state === "loading") { parentButton("Pinned", "pin-parent")?.click(); for (let i = 0; i < 100 && !f.t.calls("thread.list").some(call => (call.args as { parent?: string }).parent === "pin-parent"); i++) await new Promise(resolve => requestAnimationFrame(() => resolve(undefined))); }
+  if (state === "loading") { parentButton("Pinned", "pin-parent")?.click(); await waitForCondition("pinned parent read is held", () => f.t.calls("thread.list").some(call => (call.args as { parent?: string }).parent === "pin-parent")); }
   if (state === "after") {
     const more = [...document.querySelectorAll<HTMLButtonElement>('button[id^="thread-tree-more-"]')].find(button => button.closest("[role=tree]")?.getAttribute("aria-label")?.startsWith("All"));
     more?.click();
@@ -120,8 +115,7 @@ const ready = () => {
   if (state === "collapsed") return isMain ? !!document.querySelector('[href="#/conversation/all-parent"]') : !!parentButton("All", "all-parent");
   return isMain ? true : !!parentButton("All", "all-parent")?.getAttribute("aria-expanded");
 };
-for (let i = 0; i < 1000 && !ready(); i++) await new Promise(resolve => requestAnimationFrame(() => resolve(undefined)));
-if (!ready()) throw new Error(`Preview state did not render: ${state}`);
+await waitForCondition(`preview state ${state}`, ready);
 (document.documentElement as HTMLElement).dataset.previewReady = state;
 (document.documentElement as HTMLElement).dataset.previewVersion = isMain ? "main" : "current";
 (document.documentElement as HTMLElement).dataset.previewTheme = params.get("theme") ?? "light";

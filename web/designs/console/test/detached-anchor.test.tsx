@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { animationClock } from "../../../test-support/animation-clock";
 import '@preact/signals';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
@@ -118,15 +119,13 @@ it.each([
   { condition: 'duplicated', body: 'New earlier paragraph.\n\nKeep reading here\n\nKeep reading here', expectedTops: [40, 90], expectedScroll: 130 },
 ])('handles a reading paragraph $condition by the full body', async ({ body, expectedTops, expectedScroll }) => {
   let resize: ResizeObserverCallback | undefined;
-  let frame: FrameRequestCallback | undefined;
   vi.stubGlobal('ResizeObserver', class {
     constructor(callback: ResizeObserverCallback) { resize = callback; }
     observe() {}
     unobserve() {}
     disconnect() {}
   });
-  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { frame = callback; return 1; });
-  vi.stubGlobal('cancelAnimationFrame', () => { frame = undefined; });
+  const clock = animationClock();
   const f = await mounted(false, [rows()[0], {
     node_id: 'reading', kind: 'assistant_response',
     items: [{ item_identity: 'answer', kind: 'text', text: 'Keep reading here', text_complete: false }],
@@ -146,7 +145,7 @@ it.each([
     await act(async () => { button.click(); await settle(f.t, f.db); });
     expect(f.host.textContent).toContain('New earlier paragraph.');
     expect(f.t.calls('history.read')).toHaveLength(1);
-    await act(async () => { resize!([], {} as ResizeObserver); frame!(0); });
+    await act(async () => { resize!([], {} as ResizeObserver); clock.deliver(); });
     expect(readingTops()).toEqual(expectedTops);
     expect(f.box.scrollTop).toBe(expectedScroll);
   } finally { f.close(); }

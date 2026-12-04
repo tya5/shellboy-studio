@@ -5,7 +5,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.ui.json",
     "test": "vitest run",
-    "check": "npm run -s typecheck && node designs/console/system/check-raw-px.mjs && vitest run",
+    "check": "npm run -s typecheck && node designs/console/system/check-raw-px.mjs && node --test test-support/check-timing.test.mjs && node test-support/check-timing.mjs && vitest run",
     "tokens": "node designs/console/system/gen-tokens.mjs",
     "build": "vite build",
     "dev": "vite"

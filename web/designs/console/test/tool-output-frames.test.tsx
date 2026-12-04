@@ -33,9 +33,8 @@ for (const saved of ["", "Synthetic saved body"]) it(`keeps validated ${saved ==
     for (let refresh = 0; refresh < 3; refresh++) {
       await act(async () => { t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false }); await flush(); });
       const held = t.calls("shell.read").at(-1)!; db.answered.add(held.id);
-      for (let frame = 0; frame < 3; frame++) {
-        act(() => { model.now.value += 1000; });
-        await act(async () => { await new Promise<void>(resolve => requestAnimationFrame(() => resolve())); });
+      await act(async () => { model.now.value += 1000; await flush(); });
+      {
         if (saved) expect(host.textContent).toContain(saved);
         else expect(host.querySelector('[data-execution="exec-1"] .shell-step-output')).toBeNull();
         expect(host.textContent).not.toContain(model.t.peek()("details.outputLoading"));

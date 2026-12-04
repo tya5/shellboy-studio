@@ -4,22 +4,16 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
+import { waitForCondition } from '../web/test-support/wait-for-condition.mjs';
 import { launchChrome } from './chrome-pipe.mjs';
 
 const runFile = promisify(execFile);
 const [profile, control, chromeBin, core, scratch] = process.argv.slice(2);
 const origin = await readFile('/dev/stdin', 'utf8');
-async function waitFor(label, observe) {
-  const deadline = Date.now() + 15_000;
-  do {
-    browser.check();
-    const result = await observe();
-    if (result) return result;
-    await delay(50); // Wait only on observable UI or fixture state, never to advance a scenario.
-  } while (Date.now() < deadline);
-  throw new Error(`Timed out: ${label}`);
-}
+const waitFor = (label, observe) => waitForCondition(label, () => {
+  browser.check();
+  return observe();
+}, { timeout: 15_000, interval: 50 });
 
 let admission;
 let replacing;

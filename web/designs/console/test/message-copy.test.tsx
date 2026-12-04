@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { waitForCondition } from "../../../test-support/wait-for-condition.mjs";
 import "@preact/signals";
 import { signal } from "@preact/signals-core";
 import { render } from "preact";
@@ -40,10 +41,9 @@ it("copies exact saved Markdown and fence contents, and uses the full read for m
       await act(async () => { button!.click(); });
       expect(write.mock.calls).toEqual([[text]]);
     };
-    const savedReply = await vi.waitFor(() => {
+    const savedReply = await waitForCondition("saved reply displays its code", () => {
       const row = message("That is the complete example.");
-      expect(row?.querySelector("pre code")?.textContent).toBe(code);
-      return row;
+      return row?.querySelector("pre code")?.textContent === code ? row : undefined;
     });
     await copy(buttonsNamed(savedReply, messageCopy)[0], reply);
     await copy(buttonsNamed(savedReply, translate("code.copy"))[0], code);
