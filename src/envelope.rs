@@ -36,6 +36,8 @@ pub enum ClientFrame {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct OwnerInfo {
     pub protocol_version: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner_version: Option<String>,
     pub instance_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub operation_epoch: Option<String>,
@@ -48,6 +50,7 @@ pub struct OwnerInfo {
 pub enum OwnerState {
     Connected { info: OwnerInfo },
     Unreachable,
+    ProtocolRefused { error: Box<ApiError> },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -91,6 +94,8 @@ pub enum ServerFrame {
         owner: OwnerState,
         #[serde(skip_serializing_if = "Option::is_none")]
         desktop: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        bundled_services_version: Option<&'static str>,
         core_management: bool,
         path_browse: bool,
     },

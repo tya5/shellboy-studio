@@ -15,13 +15,14 @@ export interface ApiError {
 }
 
 export interface OwnerInfo {
+  owner_version?: string;
   protocol_version: number;
   instance_id: string | null;
   operation_epoch?: string | null;
   capabilities: string[];
 }
 
-export type OwnerState = { state: "connected"; info: OwnerInfo } | { state: "unreachable" };
+export type OwnerState = { state: "connected"; info: OwnerInfo } | { state: "unreachable" } | { state: "protocol_refused"; error: ApiError };
 
 export type OwnerEvent = "connected" | "unreachable" | "restarted";
 
@@ -84,7 +85,7 @@ export type ClientFrame =
   | { t: "launcher"; action: LauncherAction; instance_id?: string };
 
 export type ServerFrame =
-  | { t: "hello"; bridge_version: string; listen?: string; data_dir?: string; owner: OwnerState; desktop?: boolean; core_management?: boolean; path_browse?: boolean }
+  | { t: "hello"; bridge_version: string; listen?: string; data_dir?: string; owner: OwnerState; desktop?: boolean; bundled_services_version?: string; core_management?: boolean; path_browse?: boolean }
   | { t: "operation_id"; id: number; operation_id: string }
   | { t: "result"; id: number; response?: OwnerResponse; error?: BridgeError }
   | { t: "changed"; thread_ids: string[]; list: boolean; config_changed: boolean; retention_changed?: boolean }
@@ -111,7 +112,10 @@ const isStrings = (v: unknown): v is string[] =>
 function validOwnerState(v: unknown): v is OwnerState {
   if (!isObject(v)) return false;
   if (v.state === "unreachable") return true;
-  return v.state === "connected" && isObject(v.info) && typeof v.info.protocol_version === "number";
+  if (v.state === "protocol_refused") return isObject(v.error) && v.error.code === "protocol_mismatch"
+    && typeof v.error.message === "string" && (v.error.hint === undefined || typeof v.error.hint === "string");
+  return v.state === "connected" && isObject(v.info) && typeof v.info.protocol_version === "number"
+    && (v.info.owner_version === undefined || typeof v.info.owner_version === "string");
 }
 
 /** Strict enough to keep the state machine honest; unknown `t` is reported, not guessed. */
@@ -143,7 +147,8 @@ export function parseServerFrame(text: string): ParsedFrame {
   const bad = (why: string): ParsedFrame => ({ ok: false, reason: `${v.t} frame: ${why}` });
   switch (v.t) {
     case "hello":
-      if (typeof v.bridge_version !== "string" || !validOwnerState(v.owner)) return bad("bad fields");
+      if (typeof v.bridge_version !== "string" || !validOwnerState(v.owner)
+        || (v.bundled_services_version !== undefined && !decodeReleaseTag(v.bundled_services_version))) return bad("bad fields");
       return { ok: true, frame: v as unknown as ServerFrame };
     case "operation_id":
       if (typeof v.id !== "number" || typeof v.operation_id !== "string" || !v.operation_id) return bad("bad fields");

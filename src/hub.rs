@@ -283,12 +283,14 @@ impl Hub {
         let inner = self.lock();
         match inner.owner {
             OwnerState::Connected { .. } => TeamReadiness::Connected,
-            OwnerState::Unreachable
+            OwnerState::Unreachable | OwnerState::ProtocolRefused { .. }
                 if !inner.owner_observed || self.startup_stage.borrow().0.is_some() =>
             {
                 TeamReadiness::NotReady
             }
-            OwnerState::Unreachable => TeamReadiness::Unreachable,
+            OwnerState::Unreachable | OwnerState::ProtocolRefused { .. } => {
+                TeamReadiness::Unreachable
+            }
         }
     }
 
@@ -308,11 +310,8 @@ impl Hub {
         announce: bool,
     ) {
         let mut inner = self.lock();
+        let announce = announce || matches!(inner.owner, OwnerState::ProtocolRefused { .. });
         inner.owner = OwnerState::Unreachable;
-        #[cfg(unix)]
-        {
-            inner.owner_observed = true;
-        }
         self.startup_stage.send_if_modified(|previous| {
             if previous.0 == stage {
                 return false;
@@ -320,11 +319,30 @@ impl Hub {
             previous.0 = stage;
             true
         });
+        Self::publish_unreachable(&mut inner, announce);
+    }
+
+    fn publish_unreachable(inner: &mut Inner, announce: bool) {
+        #[cfg(unix)]
+        {
+            inner.owner_observed = true;
+        }
         if announce {
             for session in inner.sessions.values_mut() {
                 session.pending.owner = Some(OwnerEvent::Unreachable);
                 session.wake.notify_one();
             }
+        }
+    }
+
+    pub(crate) fn owner_protocol_refused(&self, error: shellboy::protocol::ApiError) {
+        let mut inner = self.lock();
+        let next = OwnerState::ProtocolRefused {
+            error: Box::new(error),
+        };
+        if inner.owner != next {
+            inner.owner = next;
+            Self::publish_unreachable(&mut inner, true);
         }
     }
 
@@ -524,10 +542,15 @@ impl Hub {
     }
 }
 
-pub fn connected(instance_id: Option<String>) -> OwnerState {
+pub fn connected(
+    instance_id: Option<String>,
+    protocol_version: u32,
+    owner_version: Option<String>,
+) -> OwnerState {
     OwnerState::Connected {
         info: OwnerInfo {
-            protocol_version: shellboy::protocol::PROTOCOL_VERSION,
+            protocol_version,
+            owner_version,
             instance_id,
             operation_epoch: None,
             capabilities: crate::seam::owner_capabilities(),
@@ -607,7 +630,10 @@ mod tests {
         hub.watch(&a, vec!["t1".into()], true).unwrap();
         hub.hint(["t1"]);
         hub.apply_events(
-            Some((connected(Some("i".into())), OwnerEvent::Connected)),
+            Some((
+                connected(Some("i".into()), shellboy::protocol::PROTOCOL_VERSION, None),
+                OwnerEvent::Connected,
+            )),
             std::iter::empty(),
             None,
             vec![],
@@ -772,7 +798,14 @@ mod desktop_readiness_tests {
         hub.owner_unreachable(None, true);
         assert_eq!(ready.try_recv(), Err(TryRecvError::Empty));
         hub.apply_events(
-            Some((connected(Some("instance".into())), OwnerEvent::Connected)),
+            Some((
+                connected(
+                    Some("instance".into()),
+                    shellboy::protocol::PROTOCOL_VERSION,
+                    None,
+                ),
+                OwnerEvent::Connected,
+            )),
             [],
             None,
             vec![],

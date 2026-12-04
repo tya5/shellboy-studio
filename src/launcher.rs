@@ -156,7 +156,7 @@ mod supervisor;
 mod startup {
     use super::Failure;
     use crate::owner::{Owner, startup_probe};
-    use shellboy::protocol::{ApiError, ErrorCode, PROTOCOL_VERSION};
+    use shellboy::protocol::{ApiError, ErrorCode};
 
     pub(super) const OWNER_FAILURE: &str =
         "The bundled owner failed. See studio.log and owner.log.";
@@ -184,24 +184,11 @@ mod startup {
 
     impl Refusal {
         fn from_probe(error: ApiError) -> Self {
-            fn mismatch(error: &ApiError) -> Option<u32> {
-                if error.code != ErrorCode::ProtocolMismatch {
-                    return None;
-                }
-                let details = error.details.as_ref()?;
-                let client = details.get("client_protocol_version")?.as_u64()?;
-                let owner = u32::try_from(details.get("owner_protocol_version")?.as_u64()?).ok()?;
-                (client == u64::from(PROTOCOL_VERSION) && owner != PROTOCOL_VERSION)
-                    .then_some(owner)
-            }
-            let failure = mismatch(&error).map_or_else(
-                || Failure::OwnerFailure(OWNER_FAILURE.into()),
-                |owner| Failure::ProtocolMismatch(format!(concat!(
-                "この Studio は protocol {studio} の Core と組み合わせます。つないだ owner は protocol {owner} です。データの置き場をバックアップしてから、owner の shellboy.exe をこの Studio に同梱のものに入れ替えてください。",
-                "\n\n",
-                "This Studio requires Core protocol {studio}. The owner uses protocol {owner}. Back up the data directory, then replace the owner's shellboy.exe with the copy bundled with this Studio."
-            ), studio = PROTOCOL_VERSION, owner = owner)),
-            );
+            let failure = if error.code == ErrorCode::ProtocolMismatch {
+                Failure::ProtocolMismatch(error.message.clone())
+            } else {
+                Failure::OwnerFailure(OWNER_FAILURE.into())
+            };
             Self {
                 reason: error.message,
                 failure,
@@ -221,7 +208,7 @@ mod startup {
     #[cfg(test)]
     mod tests {
         use super::*;
-        use serde_json::{Value, json};
+        use serde_json::Value;
         use shellboy::protocol::{Command, Origin, Response};
 
         struct FakeOwner(ApiError);
@@ -239,39 +226,27 @@ mod startup {
         }
 
         #[tokio::test]
-        async fn attach_refusal_reports_both_protocols_in_both_languages() {
-            let other = PROTOCOL_VERSION + 1;
-            let owner = FakeOwner(
-                ApiError::new(ErrorCode::ProtocolMismatch, "fixture mismatch").details(json!({
-                    "client_protocol_version": PROTOCOL_VERSION,
-                    "owner_protocol_version": other,
-                })),
-            );
-            let refusal = probe(&owner).await.expect_err("attach must be refused");
-            assert_eq!(refusal.reason, "fixture mismatch");
-            assert!(matches!(refusal.failure, Failure::ProtocolMismatch(_)));
-            let message = refusal.failure.message();
-            assert!(message.contains(&format!("protocol {PROTOCOL_VERSION} の Core")));
-            assert!(message.contains(&format!(
-                "owner は protocol {other} です。データの置き場をバックアップ"
-            )));
-            assert!(message.contains(&format!(
-                "Core protocol {PROTOCOL_VERSION}. The owner uses protocol {other}. Back up"
-            )));
-            assert!(message.contains("shellboy.exe"));
-            assert!(!message.contains("版は不明"));
-            println!("STUDIO21_DIAGNOSTIC={}", json!(message));
+        async fn attach_protocol_refusal_preserves_core_text_even_without_details() {
+            let message = "fixture mismatch";
+            let refusal = probe(&FakeOwner(ApiError::new(
+                ErrorCode::ProtocolMismatch,
+                message,
+            )))
+            .await
+            .expect_err("attach must be refused");
+            assert_eq!(refusal.failure, Failure::ProtocolMismatch(message.into()));
+            assert_eq!(refusal.reason, message);
         }
 
         #[tokio::test]
         async fn non_version_refusals_keep_generic_diagnostic() {
-            for code in [ErrorCode::ProtocolMismatch, ErrorCode::IoFailed] {
-                let refusal = probe(&FakeOwner(ApiError::new(code, "fixture refusal")))
-                    .await
-                    .expect_err("attach must be refused");
-                assert_eq!(refusal.failure, Failure::OwnerFailure(OWNER_FAILURE.into()));
-                assert_eq!(refusal.failure.message(), OWNER_FAILURE);
-            }
+            let refusal = probe(&FakeOwner(ApiError::new(
+                ErrorCode::IoFailed,
+                "fixture refusal",
+            )))
+            .await
+            .expect_err("attach must be refused");
+            assert_eq!(refusal.failure, Failure::OwnerFailure(OWNER_FAILURE.into()));
         }
     }
 }

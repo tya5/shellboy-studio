@@ -24,6 +24,23 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
 
 fn main() {
     let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
+    let services = root.join("tools/services-pin.toml");
+    println!("cargo:rerun-if-changed={}", services.display());
+    let pin = fs::read_to_string(services).expect("read desktop Services pin");
+    let version = pin
+        .trim()
+        .strip_prefix("version = \"")
+        .and_then(|value| value.strip_suffix('"'))
+        .expect("expected one version in desktop Services pin");
+    let parts: Vec<_> = version.strip_prefix('v').unwrap_or("").split('.').collect();
+    assert!(
+        parts.len() == 3
+            && parts
+                .iter()
+                .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit())),
+        "invalid desktop Services pin"
+    );
+    println!("cargo:rustc-env=STUDIO_SERVICES_PIN={version}");
     let icon = root.join("web/app/public/brand/studio-teal.ico");
     println!("cargo:rerun-if-changed={}", icon.display());
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {

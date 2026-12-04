@@ -453,6 +453,7 @@ export class ShellboyData {
   readonly owner: ReadonlySignal<OwnerView>;
   /** Features the owner advertises (empty until protocol 3). Enable features from this. */
   readonly capabilities: ReadonlySignal<string[]>;
+  readonly bundledServicesVersion = signal<string | undefined>(undefined);
   readonly bridgeVersion: ReadonlySignal<string | undefined>;
   /** Which owner this bridge talks to. Only after sign-in. */
   readonly dataDir: ReadonlySignal<string | undefined>;
@@ -973,6 +974,7 @@ export class ShellboyData {
         this.coreManagement.value = f.core_management === true;
         this.pathBrowse.value = f.path_browse === true;
         this.bridgeVersionSig.value = f.bridge_version;
+        this.bundledServicesVersion.value = f.bundled_services_version;
         this.dataDirSig.value = f.data_dir;
         this.listenSig.value = typeof f.listen === "string" ? f.listen : undefined;
         batch(() => this.setOwner(f.owner));
@@ -1117,7 +1119,7 @@ export class ShellboyData {
       }
     }
     this.ownerSig.value = owner;
-    if (owner.state === "unreachable") {
+    if (owner.state !== "connected") {
       for (const entry of this.entries.values()) this.retireWorkLabels(entry);
       this.markAllStale();
       this.discardAllPreviews("owner_unreachable");
