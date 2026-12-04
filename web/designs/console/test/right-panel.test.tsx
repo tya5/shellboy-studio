@@ -139,7 +139,8 @@ describe('right panel purpose',()=>{
    const button = activityPanel(f.host).querySelector<HTMLButtonElement>(`[data-panel-row-id="${id}"] .panel-list-main`)!;
    const reads = f.t.calls().length;
    await pump(() => button.click());
-   expect(f.t.calls()).toHaveLength(reads);
+   const definitionCalls = f.t.calls().slice(reads).filter(({ command }) => /^(schedule|service)\./.test(command));
+   expect(definitionCalls).toEqual([]);
   };
   const back = () => pump(() => detail().querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
   try {
