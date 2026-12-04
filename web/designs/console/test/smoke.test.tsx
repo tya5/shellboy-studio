@@ -610,14 +610,30 @@ describe("Conversation", () => {
     });
     expect(el.querySelector("[data-panel-detail]")?.textContent).toContain("2.4s");
     expect(el.querySelector(".top [data-context-state]")).toBeNull();
-    const ring = el.querySelector<HTMLButtonElement>('.composer-row button[aria-label="Context: 41.2 K / 200 K - Below threshold"]')!;
+    const ring = el.querySelector('.composer-row .context-ring')?.closest('button')!;
     expect(ring).not.toBeNull();
-    expect(ring.title).toBe(ring.getAttribute("aria-label"));
     act(() => ring.click());
     expect(el.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain("Analytics");
     expect(el.querySelector('#panel-page-info:not([hidden])')).not.toBeNull();
     expect(text(el)).not.toContain("Shellboy event v1");
     expect(el.querySelector('.st[data-status="running"]')).toBeTruthy();
+  });
+  it.each([
+    { threshold: 180000, state: "normal", amounts: "41.2 K / 180 K" },
+    { threshold: 0, state: "disabled", amounts: "41.2 K / off" },
+    { threshold: undefined, state: "unknown", amounts: undefined },
+  ] as const)("shares owner context facts between the tooltip and name: $state", async ({ threshold, state, amounts }) => {
+    const { model } = await fixtureModel({ configure(db) {
+      for (const row of Object.values(db.details)) row.effective_auto_compact_at = threshold;
+    } });
+    const el = draw(model);
+    const ring = el.querySelector('.composer-row .context-ring')?.closest('button')!;
+    const name = ring.getAttribute("aria-label")!;
+    expect(ring.getAttribute("title")).toBeNull();
+    expect(ring.parentElement?.querySelector('[popover]')?.textContent).toBe(name);
+    expect(name).toContain(model.t.value(`context.state.${state}`));
+    if (amounts) expect(name).toContain(amounts);
+    else expect(name).not.toMatch(/\d/);
   });
   it("offers Stop only with an open Run, and the composer needs a connection", async () => {
     const { model, t } = await fixtureModel();
@@ -798,7 +814,9 @@ describe("Conversation", () => {
       await (await import("../../../data/test/harness")).settle(t, db);
     });
     expect(el.querySelector("[data-context-state]")?.getAttribute("data-context-state")).toBe("unknown");
-    expect(text(el)).not.toContain("Usage");
+    const ring = el.querySelector('.composer-row .context-ring')?.closest('button');
+    expect(ring?.getAttribute("aria-label")).toContain(model.t.value("context.state.unknown"));
+    expect(ring?.getAttribute("aria-label")).not.toMatch(/\d/);
   });
 });
 
