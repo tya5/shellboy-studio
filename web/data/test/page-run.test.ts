@@ -17,28 +17,27 @@ describe("PageRun continuation", () => {
       await flush();
     };
     try {
-      expect(pages.state.value.displayComplete).not.toBe(true);
+      expect(pages.state.value.complete).not.toBe(true);
       await accept([], "partial");
-      expect(pages.state.value.displayComplete).toBe(false);
+      expect(pages.state.value.complete).toBe(false);
       const refresh = pages.refresh();
-      expect(pages.state.value.displayComplete).toBe(false);
+      expect(pages.state.value.complete).toBe(false);
       await accept([]);
       await refresh;
       for (const rows of [[], [1]]) {
         const before = pages.state.value;
         expect(before.items).toEqual(rows);
-        expect(before.displayComplete).toBe(true);
+        expect(before.complete).toBe(true);
         const reread = pages.refresh();
-        expect(pages.state.value).toMatchObject({ items: rows, header: rows.length, displayComplete: true, loading: true });
-        expect(pages.settledComplete.value).toBe(false);
+        expect(pages.state.value).toMatchObject({ items: rows, header: rows.length, complete: true, loading: true });
         pending.shift()!({ ok: false, error: { kind: "owner", code: "busy", message: "busy" } });
         await reread;
-        expect(pages.state.value).toMatchObject({ items: rows, header: rows.length, displayComplete: true, error: { code: "busy" } });
+        expect(pages.state.value).toMatchObject({ items: rows, header: rows.length, complete: true, error: { code: "busy" } });
         void pages.refresh();
         await accept([1]);
       }
     } finally { pages.close(); }
-    expect(pages.state.value.displayComplete).not.toBe(true);
+    expect(pages.state.value.complete).not.toBe(true);
   });
 
   it("serves a pending continuation on a successful read even with more hints queued", async () => {
@@ -46,7 +45,6 @@ describe("PageRun continuation", () => {
     let hint = () => {};
     const pending: { cursor?: string; resolve: (out: Outcome<{ page: Page<number> }>) => void }[] = [];
     pages.observe(notify => { hint = notify; return { close() {} }; }, cursor => new Promise(resolve => pending.push({ cursor, resolve })));
-    expect(pages.settledComplete.value).toBe(false);
     const finish = (cursor: string | undefined, page: Page<number>) => {
       const read = pending.shift();
       expect(read).toBeDefined();
@@ -56,7 +54,6 @@ describe("PageRun continuation", () => {
     try {
       finish(undefined, { items: [1], next_cursor: "old" });
       await flush();
-      expect(pages.settledComplete.value).toBe(false);
       hint();
       const more = pages.more();
       hint();
@@ -104,7 +101,6 @@ describe("PageRun continuation", () => {
         take()({ ok: false, error: transport });
         await flush();
         expect(pages.state.value).toMatchObject({ items: [1], cursor: "retained", error: transport });
-              expect(pages.settledComplete.value).toBe(false);
         const more = pages.more();
         take("retained")({ ok: true, value: { page: { items: [2] } } });
         await more;

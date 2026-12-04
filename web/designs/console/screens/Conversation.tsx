@@ -760,7 +760,7 @@ function PanelPossessions({ model, platform }: { model: AppModel; platform: Retu
     {model.data.capabilities.value.includes(CAPABILITY_ARTIFACTS) ? <ArtifactList model={model} platform={platform} onSelect={(id, opener) => model.openInPanel({ kind: "artifact", id }, panelFocusReturn(opener), true)} /> : null}
     {model.data.capabilities.value.includes(CAPABILITY_ATTACHMENT_PAGE) ? <PanelSection label={t("panel.attachments")} count={state.loaded ? state.items.length : undefined}
       resource={{ value: state.loaded ? state.items : undefined, loading: state.loading, error: state.error }} disconnected={model.connection.value !== "connected"}
-      partial={state.loaded && !state.displayComplete} loadingLabel={t("panel.attachmentsLoading")} unavailableLabel={t("panel.attachmentsFailed")} refreshFailedLabel={t("activity.refreshFailed")}
+      partial={state.loaded && !state.complete} loadingLabel={t("panel.attachmentsLoading")} unavailableLabel={t("panel.attachmentsFailed")} refreshFailedLabel={t("activity.refreshFailed")}
       emptyLabel={<EmptyState compact role="empty.panelAttachments" title={t("panel.empty.attachments")} body={t("panel.empty.attachmentsBody")} />}>
       {state.items.map(row => <SectionRow key={row.attachment_id}><ListRow card id={row.attachment_id}
         title={row.path.split(/[\\/]/).filter(Boolean).at(-1) ?? row.path} icon="panel.attachment"
@@ -813,7 +813,7 @@ function ContextCommands({ model }: { model: AppModel }) {
   const disconnected = model.connection.value !== "connected";
   return <PanelSection label={t("contextCommands.heading")} count={state.loaded ? state.items.length : undefined}
     resource={{ value: state.loaded ? state.items : undefined, loading: state.loading, error: state.error }} disconnected={disconnected}
-    partial={state.loaded && !state.displayComplete}
+    partial={state.loaded && !state.complete}
     loadingLabel={t("common.loading")} emptyLabel={t("contextCommands.empty")} unavailableLabel={t(disconnected ? "contextCommands.listUnavailable" : "activity.listReadFailed")} refreshFailedLabel={t("activity.refreshFailed")}>
     {state.items.map(row => <SectionRow key={row.name}><ListRow card id={row.name} title={row.name}
       onSelect={opener => model.openInPanel({ kind: "context-command", id: row.name }, panelFocusReturn(opener), true)} /></SectionRow>)}
@@ -878,7 +878,7 @@ function PanelReplies({ model, side, visible }: { model: AppModel; visible: bool
   return <div class="panel-list" data-panel-list={tab}>
     <PanelSection label={t(side === "owed_by" ? "panel.heading.reply_needed" : "panel.heading.awaiting_reply")} count={page.loaded ? page.items.length : undefined}
       resource={{ value: page.loaded ? page.items : undefined, loading: page.loading, error: page.error }} disconnected={model.connection.value !== "connected"}
-      partial={page.loaded && !page.displayComplete} loadingLabel={t("common.loading")} unavailableLabel={page.error ? errorMessage(page.error) : t("activity.listReadFailed")} refreshFailedLabel={t("activity.refreshFailed")}
+      partial={page.loaded && !page.complete} loadingLabel={t("common.loading")} unavailableLabel={page.error ? errorMessage(page.error) : t("activity.listReadFailed")} refreshFailedLabel={t("activity.refreshFailed")}
       emptyLabel={<EmptyState compact role={side === "owed_by" ? "empty.panelReplies" : "empty.panelAwaiting"} title={t(side === "owed_by" ? "panel.empty.owed" : "panel.empty.asked")} body={t(side === "owed_by" ? "panel.empty.owedBody" : "panel.empty.askedBody")} />}>
     {page.items.map(reply => {
       const human = reply.recipient.kind === "name" && reply.recipient.name === "human";

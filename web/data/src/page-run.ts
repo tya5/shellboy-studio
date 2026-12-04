@@ -1,5 +1,5 @@
 import { ReadLease } from "./read-cache";
-import { computed, signal, type ReadonlySignal } from "@preact/signals-core";
+import { signal, type ReadonlySignal } from "@preact/signals-core";
 import { Cancel } from "./operations";
 import { type ShellboyData, type Handle } from "./store";
 import type { Page } from "./protocol";
@@ -8,20 +8,15 @@ import type { Outcome, OpError } from "./errors";
 type Load<T, H> = (cursor: string | undefined, cancel: Cancel, lease: ReadLease, refresh: boolean) => Promise<Outcome<{ page: Page<T>; header?: H }>>;
 type Intent = "more" | "refresh" | "reconcile";
 type Session<T, H> = { load: Load<T, H>; owner: ReturnType<ShellboyData["owner"]["peek"]>; watch?: Handle; read?: Cancel; displayed: ReadLease[]; pages: number; cursors: Set<string>; queued: boolean; explicit?: { intent: Intent; done: () => void } };
-type Section<T, H> = { items: readonly T[]; header?: H; cursor?: string; loading: boolean; loadingMore?: boolean; refreshing?: boolean; error?: OpError; complete?: boolean; displayComplete?: boolean; loaded?: boolean };
+type Section<T, H> = { items: readonly T[]; header?: H; cursor?: string; loading: boolean; loadingMore?: boolean; refreshing?: boolean; error?: OpError; complete?: boolean; loaded?: boolean };
 /** A Thread ID (its hints), or a caller-owned hint source for a list that spans Threads. */
 export type HintSource = string | ((notify: () => void) => Handle);
 
 /** One visible section. Each hint rebuilds the loaded prefix before publishing it. */
 export class PageRun<T, H = never> {
   private readonly stateSignal = signal<Section<T, H>>({ items: [], loading: false });
+  /** Rows, header and completeness belong to the last accepted cut, not the current read. */
   readonly state: ReadonlySignal<Section<T, H>> = this.stateSignal;
-  /** True only when this accepted cut is settled and reached the end of the list. */
-  readonly settledComplete = computed(() => {
-    const state = this.state.value;
-    return state.loaded === true && !state.loading && !state.loadingMore && !state.refreshing
-      && !state.error && state.complete === true;
-  });
   private session?: Session<T, H>;
 
   constructor(private readonly data: ShellboyData, private readonly key: (row: T) => string | number, private readonly invalidContinuation: string) {}
@@ -99,7 +94,7 @@ export class PageRun<T, H = never> {
     let readPages = 0;
     const pages = intent === undefined || intent === "reconcile" ? session.pages : 1;
     const fail = (error: OpError, invalidateCursor: boolean) => {
-      this.stateSignal.value = { ...previous, cursor: invalidateCursor ? undefined : previous.cursor, complete: false, loading: false, loadingMore: false, refreshing: false, error };
+      this.stateSignal.value = { ...previous, cursor: invalidateCursor ? undefined : previous.cursor, loading: false, loadingMore: false, refreshing: false, error };
       lease.close();
     };
     try {
@@ -129,7 +124,7 @@ export class PageRun<T, H = never> {
       session.pages = appendCursor === undefined ? readPages : session.pages + readPages;
       const replaced = appendCursor === undefined ? session.displayed.splice(0) : [];
       session.displayed.push(lease);
-      this.stateSignal.value = { items, header, loading: false, loadingMore: false, refreshing: false, loaded: true, cursor, complete: cursor === undefined, displayComplete: cursor === undefined };
+      this.stateSignal.value = { items, header, loading: false, loadingMore: false, refreshing: false, loaded: true, cursor, complete: cursor === undefined };
       for (const old of replaced) old.close();
     } finally {
       off();

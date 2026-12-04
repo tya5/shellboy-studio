@@ -102,7 +102,7 @@ Read-backed empty lines (#303):
 
 - Inbox (human, recipient directory, named requests), Apps catalogue, and
   Activity attachments, artifacts, replies, and context commands use PageRun's
-  `displayComplete`, written only with an accepted page cut. A refresh cannot
+  `complete`, written only with an accepted page cut. A refresh cannot
   switch Inbox from its empty line back to the provisional You section.
 - Activity work, services and schedules use the accepted published resource in
   `PanelSection`; Core Settings uses its instance-matched Core work cut. None
