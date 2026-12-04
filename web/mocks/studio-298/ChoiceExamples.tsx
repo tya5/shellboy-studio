@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import { Field } from '../../designs/console/system/components/Field';
 import { ListRow } from '../../designs/console/system/components/ListRow';
-import { Picker } from './Picker';
+import { Picker } from '../../designs/console/system/components/Picker';
 
 export function ChoiceExample({ kind, choices, title, limit, initial, onClose, onChoose, returnFocus }: {
   kind: 'parent' | 'model'; choices: readonly { id: string; label: string; disabled?: boolean; fixed?: boolean }[]; title: string; limit?: number; initial?: string;

@@ -50,3 +50,5 @@ Action entries require a semantic `IconRole`; use the same role for the same
 operation across menus. Choice entries use `checked`, not `icon`, and keep the
 aligned check column even when unchecked. Separators have neither. Action and
 choice labels share [Icon alignment](../Icon/README.md).
+
+Menu and Picker use the same 500 ms prefix matching and repeated-initial cycling in `system/typeahead.ts`.
