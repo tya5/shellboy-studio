@@ -1,6 +1,6 @@
 //! Operation allowlist (M1). One exhaustive `match`, not a registry: a new Shellboy
 //! `Command` variant does not compile until someone decides whether the UI offers it.
-use shellboy::protocol::{Command, Deliver};
+use shellboy::protocol::{Command, Deliver, StorageCategory};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Access {
@@ -78,6 +78,9 @@ pub fn access(command: &Command) -> Access {
             if args.thread_id.as_ref().is_some_and(|id| !id.is_empty())
                 && (1..=200).contains(&args.limit) => Access::Read,
         Command::AttachmentList(..) => Access::Denied,
+        Command::AttachmentRemove(args) if args.thread_id.as_ref().is_some_and(|id| !id.trim().is_empty())
+            && !args.attachment_id.trim().is_empty() => Access::Mutation,
+        Command::StorageCollect(args) if args.category == Some(StorageCategory::ManagedImages) => Access::Mutation,
         // The distinct working directories, assumed to read like `thread.tags`.
         #[cfg(feature = "next-cwds")]
         Command::ThreadCwds(..) => Access::Read,

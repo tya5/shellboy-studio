@@ -757,17 +757,51 @@ const activitySections = [
 function PanelPossessions({ model, platform }: { model: AppModel; platform: ReturnType<typeof useArtifactReveal> }) {
   const t = model.t.value;
   const state = model.attachmentSection.state.value;
+  const owner = model.data.owner.value;
+  const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
+  const thread = model.handle.value?.threadId;
+  const allowed = !!instance && !!thread && model.data.coreManagement.value && model.connection.value === "connected";
+  const [selection, select] = useState<{ id: string; name: string; image: boolean; managed: boolean; thread: string; instance: string; opener: HTMLElement }>();
+  const [pending, setPending] = useState(false);
+  const [refusal, setRefusal] = useState<{ instance: string; thread: string; error: import("../../../data/src").OpError }>();
+  const description = useId();
+  const target = selection && selection.thread === thread && selection.instance === instance && allowed ? selection : undefined;
+  async function remove() {
+    if (!target || pending) return;
+    const current = () => {
+      const owner = model.data.owner.peek();
+      return owner.state === "connected" && owner.info.instance_id === target.instance && model.handle.peek()?.threadId === target.thread;
+    };
+    setPending(true); setRefusal(undefined);
+    const out = await model.ops.attachmentRemove(target.thread, target.id, { selectedInstance: target.instance, canSend: current, onSent() {} });
+    setPending(false); select(undefined);
+    if (!out.ok && current()) setRefusal({ instance: target.instance, thread: target.thread, error: out.error });
+    // The existing Thread watch publishes the updated attachment selection.
+  }
   return <div class="panel-list" data-panel-list="possessions">
     {model.data.capabilities.value.includes(CAPABILITY_ARTIFACTS) ? <ArtifactList model={model} platform={platform} onSelect={(id, opener) => model.openInPanel({ kind: "artifact", id }, panelFocusReturn(opener), true)} /> : null}
     {model.data.capabilities.value.includes(CAPABILITY_ATTACHMENT_PAGE) ? <PanelSection label={t("panel.attachments")} count={state.loaded ? state.items.length : undefined}
       resource={{ value: state.loaded ? state.items : undefined, loading: state.loading, error: state.error }} disconnected={model.connection.value !== "connected"}
       partial={state.loaded && !state.complete} loadingLabel={t("panel.attachmentsLoading")} unavailableLabel={t("panel.attachmentsFailed")} refreshFailedLabel={t("activity.refreshFailed")}
       emptyLabel={<EmptyState compact role="empty.panelAttachments" title={t("panel.empty.attachments")} body={t("panel.empty.attachmentsBody")} />}>
-      {state.items.map(row => <SectionRow key={row.attachment_id}><ListRow card id={row.attachment_id}
-        title={row.path.split(/[\\/]/).filter(Boolean).at(-1) ?? row.path} icon="panel.attachment"
+      {refusal && refusal.thread === thread && refusal.instance === instance && <Notice tone="bad"><OwnerDiagnostic t={t} message={refusal.error.message}
+        code={"code" in refusal.error ? refusal.error.code : undefined} hint={refusal.error.kind === "owner" ? refusal.error.hint : undefined} /></Notice>}
+      {state.items.map(row => {
+        const name = row.path.split(/[\\/]/).filter(Boolean).at(-1) ?? row.path;
+        return <SectionRow key={row.attachment_id}><ListRow card id={row.attachment_id}
+        title={name} icon="panel.attachment"
+        afterActions={allowed && row.selected && instance && thread && row.thread_id === thread ? <Button variant="ghost" label={t("attachment.removeNamed", { name })}
+          disabled={pending} onClick={event => select({ id: row.attachment_id, name, image: row.kind === "image", managed: row.managed, thread, instance, opener: event.currentTarget })}>{t("attachment.remove")}</Button> : undefined}
         subtitle={t(row.kind === "image" ? "panel.attachmentImage" : "panel.attachmentFile")}
         selected={model.panelOpener.value.possessions?.id === row.attachment_id}
-        onSelect={opener => model.openInPanel({ kind: "attachment", id: row.attachment_id }, panelFocusReturn(opener), true)} /></SectionRow>)}
+        onSelect={opener => model.openInPanel({ kind: "attachment", id: row.attachment_id }, panelFocusReturn(opener), true)} /></SectionRow>;
+      })}
+      {target && <WorkSheet open committedReturn role="alertdialog" title={t("attachment.removeNamed", { name: target.name })}
+        dismissOnOutside={false} describedBy={description} close={{ label: t("thread.deleteCancel"), placement: "compact-footer", focus: "initial" }}
+        onClose={() => { if (!pending) select(undefined); }} getReturnFocusTarget={() => target.opener.isConnected ? target.opener : null}
+        footerActions={<Button variant="stop-confirm" disabled={pending} onClick={() => void remove()}>{t("attachment.remove")}</Button>}>
+        <p id={description}>{t(target.image ? "attachment.removeImage" : "attachment.removeFile")}{!target.managed && <> {t("attachment.pathKept")}</>}</p>
+      </WorkSheet>}
       {state.loadingMore ? <p role="status">{t("panel.attachmentsLoading")}</p> : null}
       {state.cursor !== undefined ? <Button disabled={state.loadingMore} onClick={() => model.attachmentSection.more()}>{t("panel.attachmentsMore")}</Button> : null}
     </PanelSection> : null}

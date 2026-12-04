@@ -605,6 +605,14 @@ export class Operations {
   threadCwds(args: NamesArgs = {}, read?: ReadOptions): Promise<Outcome<Page<string, NameListFilters>>> {
     return this.run("thread.cwds", args, outcomeDecoder(decodeNames), undefined, read);
   }
+  attachmentRemove(threadId: string, attachmentId: string, dispatch: DispatchHooks): Promise<Outcome<MutationResult>> {
+    return this.run("attachment.remove", { thread_id: threadId, attachment_id: attachmentId }, outcomeDecoder(raw =>
+      isObject(raw) && raw.attachment_id === attachmentId && raw.removed === true
+        ? { ok: true, value: raw } : { ok: false, reason: "Invalid attachment removal result" }), { dispatch });
+  }
+  collectManagedImages(dispatch: DispatchHooks): Promise<Outcome<MutationResult>> {
+    return this.run("storage.collect", { category: "managed_images" }, outcomeDecoder(decodeRecord), { dispatch });
+  }
   attachmentList(threadId: string, cursor?: string, read?: ReadOptions): Promise<Outcome<Page<AttachmentDetails, ThreadScopeFilter>>> {
     return this.run("attachment.list", { thread_id: threadId, limit: ATTACHMENT_PAGE_SIZE, ...(cursor === undefined ? {} : { cursor }) }, outcomeDecoder(attachmentPage(threadId)), undefined, read);
   }

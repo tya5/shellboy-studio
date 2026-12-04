@@ -481,8 +481,19 @@ fn handle_frame<O: Owner>(
             operation_id,
             selected_instance,
         } => {
+            let attachment_maintenance =
+                matches!(command.as_str(), "attachment.remove" | "storage.collect");
+            if attachment_maintenance && selected_instance.as_deref().is_none_or(str::is_empty) {
+                return Some(result_error(
+                    id,
+                    BridgeError::new(
+                        "not_allowed",
+                        "Select the current Core owner for attachment maintenance",
+                    ),
+                ));
+            }
             if selected_instance.is_some()
-                && (command != "draft.submit"
+                && ((!attachment_maintenance && command != "draft.submit")
                     || operation_id.is_some()
                     || state.rescue_thread.is_some()
                     || state.auth.is_disabled())
@@ -491,7 +502,7 @@ fn handle_frame<O: Owner>(
                     id,
                     BridgeError::new(
                         "not_allowed",
-                        "selected instance is only available for a fresh image draft submission",
+                        "selected instance requires a fresh image draft submission or attachment maintenance request",
                     ),
                 ));
             }

@@ -1509,3 +1509,34 @@ it('does not route global shortcuts from Japanese IME, editors, or handled event
   expect(f.model.route.peek().view).toBe('settings');
  } finally { f.model.dispose(); f.data.stop(); }
 });
+
+it('confirms exact attachment removal and keeps the row until the owner hint', async () => {
+ const f = await setup(['attachment.list.page']);
+ const row = { attachment_id:'managed', source_node_id:'source', thread_id:'lead', path:'/fixture/photo.png', kind:'image', delivery_status:'applied', selected:true, managed:true };
+ const answer = f.db.answer.bind(f.db);
+ f.db.answer = call => call.command === 'attachment.list' ? {ok:true, result:{items:[row]}} : answer(call);
+ try {
+  await act(async () => {
+   f.t.push({t:'hello', bridge_version:'test', core_management:true, owner:{state:'connected',info:{protocol_version:85,instance_id:'i1',capabilities:['attachment.list.page']}}});
+   await settle(f.t, f.db);
+  });
+  await act(async () => { f.host.querySelector<HTMLButtonElement>('[data-panel-tab="possessions"]')!.click(); });
+  await act(async () => { await settle(f.t, f.db); });
+  const t = f.model.t.value;
+  const button = [...f.host.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === t('attachment.removeNamed', {name:'photo.png'}))!;
+  expect(button).toBeDefined();
+  await act(async () => button.click());
+  const dialog = f.host.querySelector('dialog[role="alertdialog"]')!;
+  expect(dialog.textContent).toContain(t('attachment.removeImage'));
+  expect(f.t.calls('attachment.remove')).toHaveLength(0);
+  await act(async () => [...dialog.querySelectorAll('button')].find(b => b.textContent === t('attachment.remove'))!.click());
+  const call = f.t.calls('attachment.remove')[0]!;
+  expect(call).toMatchObject({selected_instance:'i1', args:{thread_id:'lead', attachment_id:'managed'}});
+  await act(async () => f.t.ok(call.id, {attachment_id:'managed', removed:true}));
+  expect(button.isConnected).toBe(true);
+  row.selected = false;
+  await act(async () => { f.t.push({t:'changed', config_changed:false, thread_ids:['lead'], list:false}); await settle(f.t, f.db); });
+  expect(f.host.querySelector('[data-panel-row-id="managed"]')?.textContent).toContain('photo.png');
+  expect(button.isConnected).toBe(false);
+ } finally { f.model.dispose(); f.data.stop(); }
+});
