@@ -7,57 +7,67 @@ export const isComposerImage = (file: File) => COMPOSER_IMAGE_TYPES.some(type =>
 export interface DraftTarget { instance: string; thread: string }
 type State = "ready" | "uploading" | "accepted" | "refused" | "unconfirmed" | "notProcessed";
 type Managed = { id: string; path: string };
-interface DraftImage { id: number; file: File; name: string; state: State; reason?: string; managed?: Managed }
-interface ImageDraft { id?: string; images: readonly DraftImage[]; busy?: boolean; submission?: { unconfirmed: boolean; reason: string } }
-const empty: ImageDraft = { images: [] };
+interface DraftImage { id: number; file?: File; name: string; state: State; reason?: string; managed?: Managed }
+interface PageDraft { text: string; id?: string; images: readonly DraftImage[]; busy?: boolean }
+const empty: PageDraft = { text: "", images: [] };
 const key = ({ instance, thread }: DraftTarget) => JSON.stringify([instance, thread]);
 // Core DRAFT_IMAGE_CHUNK_BYTES (decoded bytes, not base64 length).
 const chunkBytes = 1024 * 1024;
 const uncertain = (error: OpError) => error.kind === "unconfirmed" || error.kind === "invalid_response" || error.kind === "connection_lost" || (error.kind === "owner" && error.code === "io_failed");
 
-export class PageImageDrafts {
-  private readonly entries = signal<ReadonlyMap<string, ImageDraft>>(new Map());
+export class PageDrafts {
+  private readonly entries = signal<ReadonlyMap<string, PageDraft>>(new Map());
   private serial = 0;
-  get(target?: DraftTarget): ImageDraft { return target ? this.entries.value.get(key(target)) ?? empty : empty; }
-  private change(target: DraftTarget, reduce: (draft: ImageDraft) => ImageDraft) {
+  private generation = 0;
+  reset() { this.generation++; this.entries.value = new Map(); }
+  text(target: DraftTarget, text: string) { this.change(target, draft => draft.busy ? draft : { ...draft, text }); }
+  clear(target: DraftTarget) { this.change(target, () => empty); }
+  unlock(target: DraftTarget) { this.change(target, draft => ({ ...draft, busy: false })); }
+  get(target?: DraftTarget): PageDraft { return target ? this.entries.value.get(key(target)) ?? empty : empty; }
+  private change(target: DraftTarget, reduce: (draft: PageDraft) => PageDraft) {
     const next = new Map(this.entries.peek());
     const id = key(target), draft = reduce(next.get(id) ?? empty);
-    if (!draft.images.length && !draft.busy) next.delete(id);
+    if (!draft.text && !draft.images.length && !draft.busy) next.delete(id);
     else next.set(id, draft);
     this.entries.value = next;
   }
   remove(target: DraftTarget, id: number) {
-    this.change(target, draft => draft.busy || draft.submission?.unconfirmed ? draft : ({ ...draft, images: draft.images.filter(row => row.id !== id || row.state === "accepted" || row.state === "unconfirmed") }));
+    this.change(target, draft => draft.busy ? draft : ({ ...draft, images: draft.images.filter(row => row.id !== id || row.state === "accepted" || row.state === "unconfirmed") }));
   }
   pick(target: DraftTarget, files: readonly File[]) {
     const images = files.filter(isComposerImage);
     if (!images.length) return;
-    this.change(target, draft => draft.busy || draft.submission?.unconfirmed ? draft : ({ ...draft, images: [...draft.images, ...images.map(file => ({ id: ++this.serial, file, name: file.name, state: "ready" as const }))] }));
+    this.change(target, draft => draft.busy ? draft : ({ ...draft, images: [...draft.images, ...images.map(file => ({ id: ++this.serial, file, name: file.name, state: "ready" as const }))] }));
   }
-  async send(target: DraftTarget, text: string, current: () => boolean, ops: Operations): Promise<boolean> {
+  async prepare(target: DraftTarget, current: () => boolean, ops: Operations): Promise<Record<string, unknown> | undefined> {
     const draft = this.get(target);
-    if (draft.busy || draft.submission?.unconfirmed || draft.images.some(row => row.state === "unconfirmed") || !current()) return false;
+    if (draft.busy || draft.images.some(row => row.state === "unconfirmed") || !current()) return undefined;
+    const generation = this.generation;
+    const change = (reduce: (draft: PageDraft) => PageDraft) => { if (this.generation === generation) this.change(target, reduce); };
     const id = draft.id ?? ops.localMutationKey();
-    this.change(target, prior => ({ ...prior, id, busy: true, submission: undefined }));
-    const update = (image: DraftImage, state: State, reason?: string, managed?: Managed) => this.change(target, prior => ({ ...prior,
-      images: prior.images.map(row => row.id === image.id ? { ...row, state, reason, managed } : row.state === "ready" || row.state === "refused" ? { ...row, state: "notProcessed", reason: undefined } : row),
+    change(prior => ({ ...prior, id, busy: true }));
+    const update = (image: DraftImage, state: State, reason?: string, managed?: Managed) => change(prior => ({ ...prior,
+      images: prior.images.map(row => row.id === image.id ? { ...row, state, reason, managed, file: state === "accepted" || state === "unconfirmed" ? undefined : row.file } : row.state === "ready" || row.state === "refused" ? { ...row, state: "notProcessed", reason: undefined } : row),
     }));
+    let prepared = false;
     try {
       for (const image of draft.images) {
         if (!current()) break;
         if (image.managed) continue;
+        const file = image.file;
+        if (!file) break;
         update(image, "uploading");
         const call = (action: Record<string, unknown>) => ops.draftImage(target.instance, id, action);
-        const begin = await call({ type: "begin", encoded_bytes: image.file.size });
+        const begin = await call({ type: "begin", encoded_bytes: file.size });
         if (!begin.ok || begin.value.type !== "begun" || typeof begin.value.upload_id !== "string") {
           update(image, "refused", begin.ok ? "Core did not confirm an upload ID" : begin.error.message); break;
         }
         const upload_id = begin.value.upload_id;
         let issue: string | undefined;
-        for (let offset = 0; offset < image.file.size;) {
+        for (let offset = 0; offset < file.size;) {
           if (!current()) { issue = "Image transfer stopped after leaving the conversation"; break; }
           try {
-            const bytes = new Uint8Array(await image.file.slice(offset, offset + chunkBytes).arrayBuffer());
+            const bytes = new Uint8Array(await file.slice(offset, offset + chunkBytes).arrayBuffer());
             if (!current()) { issue = "Image transfer stopped after leaving the conversation"; break; }
             let binary = "";
             for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
@@ -78,14 +88,12 @@ export class PageImageDrafts {
         update(image, "accepted", undefined, { id: managed.id, path: managed.path });
       }
       const images = this.get(target).images;
-      if (!current() || !images.length || images.some(row => !row.managed)) return false;
+      if (!current() || !images.length || images.some(row => !row.managed)) return undefined;
+      const text = draft.text;
       const start = new TextEncoder().encode(text).length;
-      const snapshot = { draft_id: id, revision: 0, text: text + "\ufffc".repeat(images.length), cursor: start + 3 * images.length,
+      prepared = true;
+      return { draft_id: id, revision: 0, text: text + "\ufffc".repeat(images.length), cursor: start + 3 * images.length,
         attachments: images.map((row, index) => ({ ...row.managed!, position: start + 3 * index, kind: "image", state: "ready" })), folds: [], literal_paste: false };
-      const result = await ops.submitImageDraft(target.thread, target.instance, snapshot, current);
-      if (result.ok) { this.change(target, () => empty); return true; }
-      this.change(target, prior => ({ ...prior, submission: { unconfirmed: uncertain(result.error), reason: result.error.message } }));
-      return false;
-    } finally { this.change(target, prior => ({ ...prior, busy: false })); }
+    } finally { if (!prepared) change(prior => ({ ...prior, busy: false })); }
   }
 }

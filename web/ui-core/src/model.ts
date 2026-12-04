@@ -1,4 +1,4 @@
-import { PageImageDrafts, type DraftTarget } from "./page-image-drafts";
+import { PageDrafts, type DraftTarget } from "./page-drafts";
 import type { DefinitionAction, DefinitionKind, ShellDefinition } from "../../data/src/schedules";
 import { PageRun } from "../../data/src/page-run";
 import type { ContextCommand, MessageProvenance, ReceivedAsk } from "../../data/src/protocol";
@@ -21,7 +21,7 @@ import { recentAppFolders } from "./app-templates";
 // Screen logic over the data layer: which Thread is open, what the views show, the send, stop,
 // retry and archive flows. Saved facts stay in the data layer; nothing here is optimistic.
 import { batch, computed, effect, signal, untracked, type ReadonlySignal, type Signal } from "@preact/signals-core";
-import { Cancel, messageCancelFailure, type Handle, type MessageAccepted, type Operations, type OpError, type ShellboyData, type ShellEntry, type StderrRange, type ThreadDetails, type ThreadSummary, type ThreadHandle, type ReplyCount } from "../../data/src";
+import { Cancel, messageCancelFailure, type Handle, type MessageAccepted, type Operations, type OpError, type Outcome, type ShellboyData, type ShellEntry, type StderrRange, type ThreadDetails, type ThreadSummary, type ThreadHandle, type ReplyCount } from "../../data/src";
 import { ArtifactObservation, CAPABILITY_HISTORY_WINDOW, ReplyPages, type ReplySide } from "../../data/src";
 import { workRegions, type WorkRegions } from "./work";
 import { ConversationWindow, type WindowAcceptedSnapshot } from "./window";
@@ -94,6 +94,7 @@ export interface PendingOwnMessage {
   readonly messageId?: string;
   readonly heldAtAcceptance?: { hint?: string; operationId?: string };
   readonly plainMessageSend?: true;
+  readonly imageDraftSend?: true;
   readonly resumeRecovery?: true;
   readonly clientOrdinal: number;
 }
@@ -167,17 +168,18 @@ function retainedReceivedAskBytes(key: string, row: RetainedReceivedAsk): number
 
 export class AppModel {
   // Browser page memory only; cases scoped by exact Core instance and Thread.
-  readonly pageImages = new PageImageDrafts();
+  readonly pageDrafts = new PageDrafts();
+  private draftOwner?: string;
+  private imageSend?: { operationId: string; target: DraftTarget };
   composerTarget(): DraftTarget | undefined {
     const owner = this.data.owner.value, thread = this.handle.value?.threadId;
-    return thread && owner.state === "connected" && owner.info.instance_id ? { thread, instance: owner.info.instance_id } : undefined;
+    const instance = owner.state === "connected" ? owner.info.instance_id : this.draftOwner;
+    return thread && instance ? { thread, instance } : undefined;
   }
-  composerScope(target: DraftTarget) {
-    const handle = this.handle.peek(), route = this.route.peek();
-    return () => {
-      const owner = this.data.owner.peek();
-      return handle?.threadId === target.thread && this.handle.peek() === handle && this.route.peek() === route && owner.state === "connected" && owner.info.instance_id === target.instance;
-    };
+  sendComposer(target: DraftTarget, text: string): Promise<boolean> {
+    const current = this.composerTarget();
+    if (current?.instance !== target.instance || current.thread !== target.thread || this.pageDrafts.get(target).text !== text || !text.trim()) return Promise.resolve(false);
+    return this.deliver(target.thread, text, undefined, undefined, target);
   }
 
   readonly pairing = signal<{ hosts: string[]; links: Record<string, { url: string; expires: number }>; error?: string }>({ hosts: [], links: {} });
@@ -649,7 +651,21 @@ export class AppModel {
       }
     }));
     this.disposers.push(effect(() => {
-      this.route.value; this.handle.value; this.data.owner.value;
+      this.route.value; this.handle.value;
+      const owner = this.data.owner.value;
+      if (owner.state === "connected" && owner.info.instance_id && this.draftOwner !== owner.info.instance_id) {
+        const switched = this.draftOwner !== undefined;
+        this.draftOwner = owner.info.instance_id;
+        if (switched) {
+          this.pageDrafts.reset();
+          this.imageSend = undefined;
+          this.releaseOwnSends();
+          this.pendingOwnMessage.value = undefined;
+          this.acceptedOwnMessages.value = [];
+          this.sendState.value = { kind: "idle" };
+          this.ownSendCurrent = undefined;
+        }
+      }
       if (this.ownSendCurrent?.()) return;
       const pending = this.pendingOwnMessage.peek();
       const held = pending?.phase === "sending" || pending?.phase === "unconfirmed";
@@ -1643,8 +1659,19 @@ export class AppModel {
     if (!pending || (original && original !== pending) || pending.phase !== "unconfirmed" || !pending.receiptId) return false;
     const current = this.ownSendCurrent;
     const receipt = await this.ops.sendReceipt(pending.receiptId, pending.threadId);
-    if (this.pendingOwnMessage.peek() !== pending || !receipt.ok) return false;
-    if (!current?.()) return this.discardUnconfirmed();
+    if (this.pendingOwnMessage.peek() !== pending) return false;
+    const image = this.imageSend?.operationId === pending.operationId ? this.imageSend : undefined;
+    if (!receipt.ok) {
+      if (image && receipt.error.kind === "not_applied") {
+        this.imageSend = undefined;
+        this.pageDrafts.unlock(image.target);
+        this.releaseOwnSends([pending.operationId]);
+        this.pendingOwnMessage.value = undefined;
+        this.sendState.value = { kind: "failed", message: receipt.error.message };
+      }
+      return false;
+    }
+    if (!current?.() && !image) return this.discardUnconfirmed();
     this.publishOwnSend(pending, receipt.value);
     return true;
   }
@@ -1654,7 +1681,7 @@ export class AppModel {
     const threadId = this.selectedId.value;
     const pending = this.pendingOwnMessage.peek();
     if (!pending || (original && original !== pending) || !this.ownSendCurrent?.() || threadId !== pending.threadId || !["failed", "unconfirmed"].includes(pending.phase)) return false;
-    if (pending.phase === "unconfirmed" && pending.receiptId) return false;
+    if (pending.phase === "unconfirmed" && pending.receiptId || this.imageSend?.operationId === pending.operationId) return false;
     // A local pending key is not sent to Core; Send again gets a fresh Core ID.
     return this.deliver(threadId, pending.text, pending.operationId);
   }
@@ -1662,6 +1689,10 @@ export class AppModel {
   discardUnconfirmed(): boolean {
     const pending = this.pendingOwnMessage.peek();
     if (pending?.phase !== "unconfirmed") return false;
+    if (this.imageSend?.operationId === pending.operationId) {
+      this.pageDrafts.clear(this.imageSend.target);
+      this.imageSend = undefined;
+    }
     this.releaseOwnSends([pending.operationId]);
     batch(() => {
       this.pendingOwnMessage.value = undefined;
@@ -1680,7 +1711,7 @@ export class AppModel {
   }
   canResend(original?:PendingOwnMessage):boolean {
     const pending=this.pendingOwnMessage.value;
-    return (!original||original===pending) && this.data.owner.value.state==="connected" && !!pending && (pending.phase === "failed" || (pending.phase === "unconfirmed" && !pending.receiptId)) && this.handle.value?.threadId===pending.threadId && this.selectedId.value===pending.threadId && ["failed","unconfirmed"].includes(pending.phase) && this.pendingOwnIsCurrent();
+    return (!original||original===pending) && this.data.owner.value.state==="connected" && !!pending && this.imageSend?.operationId !== pending.operationId && (pending.phase === "failed" || (pending.phase === "unconfirmed" && !pending.receiptId)) && this.handle.value?.threadId===pending.threadId && this.selectedId.value===pending.threadId && ["failed","unconfirmed"].includes(pending.phase) && this.pendingOwnIsCurrent();
   }
   ownSendBlocked(): boolean {
     return !!this.pendingOwnMessage.value || this.acceptedOwnMessages.value.length >= 8;
@@ -1702,7 +1733,7 @@ export class AppModel {
     const rows = this.ownMutationRows(region.scope);
     const sameRow = (a: PendingOwnMessage, b: PendingOwnMessage) => a.operationId === b.operationId
       && a.threadId === b.threadId && a.scope === b.scope && a.messageId === b.messageId
-      && a.phase === b.phase && a.plainMessageSend === b.plainMessageSend;
+      && a.phase === b.phase && a.plainMessageSend === b.plainMessageSend && a.imageDraftSend === b.imageDraftSend;
     if (rows.length !== region.cohort.length || rows.some((row, index) => !sameRow(row, region.cohort[index]!)) || !current()) return;
     const retiring = new Set(region.retire.map(row => row.operationId));
     this.releaseOwnSends(retiring);
@@ -1732,6 +1763,17 @@ export class AppModel {
   }
 
   private publishOwnSend(pending: PendingOwnMessage, accepted: MessageAccepted, diagnosticId = pending.receiptId): void {
+    const image = this.imageSend?.operationId === pending.operationId ? this.imageSend : undefined;
+    if (image) {
+      this.pageDrafts.clear(image.target);
+      this.imageSend = undefined;
+      if (!this.ownSendCurrent?.()) {
+        this.releaseOwnSends([pending.operationId]);
+        this.pendingOwnMessage.value = undefined;
+        this.sendState.value = { kind: "idle" };
+        return;
+      }
+    }
     batch(() => {
       this.acceptedOwnMessages.value = [...this.acceptedOwnMessages.peek(), {
         ...pending, phase: "accepted", messageId: accepted.message_id,
@@ -1742,7 +1784,7 @@ export class AppModel {
     });
   }
 
-  private async deliver(threadId: string, text: string, operationId = this.ops.localMutationKey(), onReserved?: () => void): Promise<boolean> {
+  private async deliver(threadId: string, text: string, operationId = this.ops.localMutationKey(), onReserved?: () => void, draftTarget?: DraftTarget): Promise<boolean> {
     const handle = this.handle.peek(), route = this.route.peek();
     if (!handle || handle.threadId !== threadId) return false;
     const old = this.pendingOwnMessage.peek();
@@ -1768,14 +1810,16 @@ export class AppModel {
       return this.handle.peek() === handle && this.route.peek() === route &&
         (now.state !== "connected" || now.info.instance_id === owner.info.instance_id);
     };
+    const withImages = draftTarget && this.pageDrafts.get(draftTarget).images.length > 0 ? draftTarget : undefined;
     this.ownSendCurrent = current;
+    if (withImages) this.imageSend = { operationId, target: withImages };
     const resumeRecovery = old ? old.resumeRecovery : route.view === "conversation" && this.recovery.peek() ? true : undefined;
-    this.pendingOwnMessage.value = {threadId,scope,operationId,text,resumeRecovery,receiptId:old?.phase === "failed" ? old.receiptId : undefined,phase:"sending",plainMessageSend:true,clientOrdinal:old?.clientOrdinal ?? this.nextTailOrdinal()};
+    this.pendingOwnMessage.value = {threadId,scope,operationId,text,resumeRecovery,receiptId:old?.phase === "failed" ? old.receiptId : undefined,phase:"sending",...(withImages ? { imageDraftSend: true } : { plainMessageSend: true }),clientOrdinal:old?.clientOrdinal ?? this.nextTailOrdinal()};
     this.sendState.value = { kind: "sending" };
     let originalPlainOperation=this.pendingOwnMessage.peek();
     if(current()&&originalPlainOperation?.operationId===operationId){
       // A UI observer cannot orphan an already-owned send by throwing.
-      try { onReserved?.(); } catch { /* The pending operation still owns the text. */ }
+      try { if (draftTarget && !withImages) this.pageDrafts.clear(draftTarget); onReserved?.(); } catch { /* The pending operation still owns the text. */ }
     }
     if(!current()||this.data.owner.peek().state!=="connected"||!originalPlainOperation||this.pendingOwnMessage.peek()!==originalPlainOperation||this.sendState.peek().kind!=="sending"){
       if(this.pendingOwnMessage.peek()===originalPlainOperation){
@@ -1784,17 +1828,43 @@ export class AppModel {
       }
       return false;
     }
-    const out = await this.ops.messageSend({ thread_id: threadId, text, deliver: "next", ...(resumeRecovery ? { resume_recovery: true } : {}) }, old?.phase === "failed" ? old.receiptId : undefined, announced => {
+    const announce = (announced: string) => {
       if (this.pendingOwnMessage.peek() !== originalPlainOperation) return;
       originalPlainOperation = { ...originalPlainOperation!, receiptId: announced };
       this.pendingOwnMessage.value = originalPlainOperation;
-    });
+    };
+    let out: Outcome<MessageAccepted>;
+    if (withImages) {
+      const dispatchCurrent = () => current() && this.data.owner.peek().state === "connected"
+        && this.pendingOwnMessage.peek()?.operationId === operationId;
+      const snapshot = await this.pageDrafts.prepare(withImages, dispatchCurrent, this.ops);
+      if (!snapshot || !dispatchCurrent()) {
+        if (this.imageSend?.operationId === operationId) {
+          this.pageDrafts.unlock(withImages);
+          this.imageSend = undefined;
+          this.releaseOwnSends([operationId]);
+          this.pendingOwnMessage.value = undefined;
+          this.sendState.value = { kind: "idle" };
+        }
+        return false;
+      }
+      out = await this.ops.submitImageDraft(threadId, withImages.instance, snapshot, dispatchCurrent, announce);
+    } else {
+      out = await this.ops.messageSend({ thread_id: threadId, text, deliver: "next", ...(resumeRecovery ? { resume_recovery: true } : {}) }, old?.phase === "failed" ? old.receiptId : undefined, announce);
+    }
     if (!originalPlainOperation || this.pendingOwnMessage.peek() !== originalPlainOperation) return false;
-    if (out.ok && current()) {
+    if (out.ok && (current() || withImages)) {
       this.publishOwnSend(originalPlainOperation, out.value, out.ownerOperationId);
       return true;
     }
-    const uncertain = !out.ok && (out.error.kind === "unconfirmed" || out.error.kind === "invalid_response");
+    const uncertain = !out.ok && (out.error.kind === "unconfirmed" || out.error.kind === "invalid_response"
+      || (withImages && out.error.kind === "owner" && out.error.code === "io_failed"));
+    if (withImages && !uncertain) {
+      this.pageDrafts.unlock(withImages);
+      this.imageSend = undefined;
+      this.releaseOwnSends([operationId]);
+      this.pendingOwnMessage.value = undefined;
+    }
     if (!current() && !uncertain) {
       this.releaseOwnSends([operationId]);
       this.pendingOwnMessage.value = undefined;
@@ -1802,7 +1872,7 @@ export class AppModel {
       return false;
     }
     if (out.ok) return false;
-    this.pendingOwnMessage.value = {...originalPlainOperation,phase:uncertain?"unconfirmed":"failed"};
+    if (!withImages || uncertain) this.pendingOwnMessage.value = {...originalPlainOperation,phase:uncertain?"unconfirmed":"failed"};
     this.sendState.value = uncertain
       ? { kind: "unconfirmed", operationId, text }
       : { kind: "failed", message: errorMessage(out.error), diagnostic: { ...(out.error.kind === "owner" ? { code: out.error.code, hint: out.error.hint } : out.error.kind === "bridge" ? { code: out.error.code } : {}), operationId: out.ownerOperationId }, ...(out.error.kind === "owner" && needsConnectionSetup(out.error.code, out.error.details) ? { configuration: true } : {}) };
