@@ -2325,10 +2325,10 @@ describe("Apps", () => {
     act(() => [...el.querySelectorAll("summary")].find(summary => text(summary) === model.t.value("apps.openNamed"))!.click());
     const input = el.querySelector<HTMLInputElement>(`input[aria-label="${model.t.value("apps.nameLabel")}"]`)!;
     act(() => { input.value = "bad/name"; input.dispatchEvent(new Event("input", { bubbles: true })); });
-    const open = input.form!.querySelector<HTMLButtonElement>('button[type="submit"]')!;
-    expect(open.disabled).toBe(false);
-    expect(open.getAttribute("aria-disabled")).toBe("true");
-    expect(document.getElementById(open.getAttribute("aria-describedby")!)?.textContent).toBe(model.t.value("apps.invalidName"));
+    const openAction = input.form!.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    expect(openAction.disabled).toBe(false);
+    expect(openAction.getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById(openAction.getAttribute("aria-describedby")!)?.textContent).toBe(model.t.value("apps.invalidName"));
     act(() => { input.value = "alpha"; input.dispatchEvent(new Event("input", { bubbles: true })); });
     await act(async () => { input.form!.querySelector("button")!.click(); await settle(t, db); });
     await act(async () => { t.ok(older.id, { apps: [{ name: "board", title: "Board", instances: [] }] }); await settle(t, db); });
