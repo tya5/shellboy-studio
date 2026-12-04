@@ -666,27 +666,44 @@ describe('right panel purpose',()=>{
   } finally {f.model.dispose();f.data.stop();}
  });
 
- it('keeps the Received badge and body on the same accepted directional cut', async () => {
-  const f = await setup(undefined, false, { configure(db) { db.replies = []; } });
-  const tab = () => f.host.querySelector<HTMLButtonElement>('[data-panel-tab="reply-needed"]')!;
-  const panel = () => f.host.querySelector('[data-panel-list="reply-needed"]')!;
-  const heading = f.model.t.value('panel.heading.reply_needed');
-  const empty = f.model.t.value('panel.empty.owed');
-  const hint = () => f.t.push({ t: 'changed', config_changed: false, thread_ids: ['lead'], list: false });
+ it.each([
+  { id: 'reply-needed', headingKey: 'panel.heading.reply_needed', filter: 'owed_by_thread_id', received: true },
+  { id: 'awaiting-reply', headingKey: 'panel.heading.awaiting_reply', filter: 'asked_by_thread_id', received: false },
+ ] as const)('keeps the $id badge and rows on the same accepted directional cut', async ({ id, headingKey, filter, received }) => {
+  const row = (id: string, text: string) => pendingReply(id, received ? 'child' : 'lead',
+   { kind: 'thread', thread_id: received ? 'lead' : 'child' }, text);
+  const f = await setup(undefined, false, { configure(db) {
+   db.details.lead!.pending_replies = { owed_by: { count: 41, exact: true }, asked_by: { count: 42, exact: true } };
+   db.replies = Array.from({ length: 17 }, (_, i) => row(`original-${i}`, `Original request ${i + 1}`));
+  } });
+  const tab = () => f.host.querySelector<HTMLButtonElement>(`[data-panel-tab="${id}"]`)!;
+  const panel = () => f.host.querySelector(`[data-panel-list="${id}"]`)!;
+  const heading = f.model.t.value(headingKey);
+  const retained = () => {
+   expect(tab().getAttribute('aria-label')).toBe(`${heading} 16+`);
+   expect(panel().textContent).toContain('Original request 1');
+   expect(panel().textContent).not.toContain('Replacement request');
+  };
   try {
-   await act(async () => tab().click());
-   expect(tab().getAttribute('aria-label')).toBe(heading);
-   expect(panel().textContent).toContain(empty);
-   f.db.replies = [pendingReply('replacement', 'child', { kind: 'thread', thread_id: 'lead' }, 'Replacement request')];
-   const prior = f.t.calls('message.list').length;
-   await act(async () => { hint(); await flush(16); });
-   expect(f.t.calls('message.list').slice(prior).some(call => (call.args as { owed_by_thread_id?: string }).owed_by_thread_id === 'lead')).toBe(true);
-   expect(tab().getAttribute('aria-label')).toBe(heading);
-   expect(panel().textContent).toContain(empty);
-   await act(async () => { await settle(f.t, f.db); });
-   expect(tab().getAttribute('aria-label')).toBe(`${heading} 1`);
-   expect(panel().textContent).toContain('Replacement request');
-   expect(panel().textContent).not.toContain(empty);
+   await act(async () => { tab().click(); await settle(f.t, f.db); });
+   retained();
+   f.db.replies = [row('replacement', 'Replacement request')];
+   const prior = new Set(f.t.calls('message.list').map(call => call.id));
+   await act(async () => f.t.push({ t: 'changed', config_changed: false, thread_ids: ['lead'], list: false }));
+   const request = await vi.waitFor(() => {
+    const call = f.t.calls('message.list').find(call => !prior.has(call.id) && (call.args as Record<string, unknown>)[filter] === 'lead');
+    expect(call).toBeDefined();
+    return call!;
+   });
+   retained();
+   const response = f.db.answer(request);
+   if (!response.ok) throw new Error('Expected a directional page');
+   await act(async () => { f.db.answered.add(request.id); f.t.ok(request.id, response.result); });
+   await vi.waitFor(() => {
+    expect(tab().getAttribute('aria-label')).toBe(`${heading} 1`);
+    expect(panel().textContent).toContain('Replacement request');
+    expect(panel().textContent).not.toContain('Original request');
+   });
   } finally { f.model.dispose(); f.data.stop(); }
  });
 
