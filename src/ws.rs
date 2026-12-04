@@ -482,7 +482,7 @@ fn handle_frame<O: Owner>(
             selected_instance,
         } => {
             if selected_instance.is_some()
-                && (command != "message.send"
+                && (command != "draft.submit"
                     || operation_id.is_some()
                     || state.rescue_thread.is_some()
                     || state.auth.is_disabled())
@@ -491,7 +491,7 @@ fn handle_frame<O: Owner>(
                     id,
                     BridgeError::new(
                         "not_allowed",
-                        "selected instance is only available for a fresh main conversation Send",
+                        "selected instance is only available for a fresh image draft submission",
                     ),
                 ));
             }
@@ -608,6 +608,38 @@ fn handle_frame<O: Owner>(
                 Ok(command) => command,
                 Err(e) => return Some(result_error(id, e)),
             };
+            #[cfg(feature = "next-shellboy")]
+            match &command {
+                Command::DraftImage(args)
+                    if operation_id.is_some()
+                        || !crate::composer_images::desktop_owner(state, &args.instance_id) =>
+                {
+                    return Some(result_error(
+                        id,
+                        BridgeError::new(
+                            "not_allowed",
+                            "draft image transfer requires the selected desktop owner",
+                        ),
+                    ));
+                }
+                Command::DraftSubmit(args)
+                    if !selected_instance.as_deref().is_some_and(|instance| {
+                        crate::composer_images::desktop_owner(state, instance)
+                    }) || !crate::composer_images::submit_paths(
+                        args,
+                        &state.config.data_dir,
+                    ) =>
+                {
+                    return Some(result_error(
+                        id,
+                        BridgeError::new(
+                            "not_allowed",
+                            "draft submission requires managed images on the selected desktop owner",
+                        ),
+                    ));
+                }
+                _ => {}
+            }
             if let Some(thread) = &state.rescue_thread
                 && access(&command) == Access::Mutation
                 && !matches!(&command, Command::MessageSend(args) if args.thread_id.as_ref() == Some(thread))
@@ -667,7 +699,16 @@ fn handle_frame<O: Owner>(
                 else {
                     return;
                 };
-                let outcome = if operation_id.is_none() && access(&command) == Access::Mutation {
+                #[cfg(feature = "next-shellboy")]
+                let transfer_instance = match &command {
+                    Command::DraftImage(args) => Some(args.instance_id.clone()),
+                    _ => None,
+                };
+                #[cfg(not(feature = "next-shellboy"))]
+                let transfer_instance: Option<String> = None;
+                let outcome = if let Some(instance) = transfer_instance {
+                    owner.call_selected(&instance, command, None).await
+                } else if operation_id.is_none() && access(&command) == Access::Mutation {
                     let Ok(permit) = tx.clone().reserve_owned().await else {
                         return;
                     };

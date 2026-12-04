@@ -62,7 +62,7 @@ url = "=2.5.8"
 
 semver = "=1.0.28"
 reqwest = { version = "=0.13.5", default-features = false, features = ["rustls"] }
-# Pull browser image body chunks without buffering the upload. Already in the HTTP graph.
+# Stream a managed image preview without buffering the file.
 futures-util = { version = "=0.3.34", default-features = false, features = ["std"] }
 
 [target.'cfg(unix)'.dependencies]

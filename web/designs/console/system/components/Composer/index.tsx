@@ -2,11 +2,12 @@ import type { ComponentChildren } from "preact";
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { composerAction } from "../../../../../ui-core/src";
+import { COMPOSER_IMAGE_TYPES } from "../../../../../ui-core/src/page-image-drafts";
 import { Icon } from "../Icon";
 import { Button } from "../Button";
 import { Tooltip } from "../Tooltip";
 
-export function Composer(props: { label: string; placeholder: string; feedback?: string; shortcutHint?: string; sendLabel: string; canSend: boolean; busy: boolean; draftStatus?: (text: string) => { blocked: boolean; feedback?: string }; draftScope?: string; draft?: { text: string; read(): string; update(value: string): void }; attachments?: ComponentChildren; onPaste?: (event: ClipboardEvent) => void; onDrop?: (event: DragEvent) => void; onDragOver?: (event: DragEvent) => void; start?: ComponentChildren; context?: ComponentChildren; stop?: { label: string; run: () => void }; onSend: (text: string, onReserved?: () => void) => Promise<boolean> }) {
+export function Composer(props: { label: string; placeholder: string; feedback?: string; shortcutHint?: string; sendLabel: string; canSend: boolean; busy: boolean; draftStatus?: (text: string) => { blocked: boolean; feedback?: string }; draftScope?: string; attachments?: ComponentChildren; onPaste?: (event: ClipboardEvent) => void; onDrop?: (event: DragEvent) => void; onDragOver?: (event: DragEvent) => void; start?: ComponentChildren; context?: ComponentChildren; stop?: { label: string; run: () => void }; onSend: (text: string, onReserved?: () => void) => Promise<boolean> }) {
   const [, renderDraft] = useState(0);
   const drafts = useRef(new Map<string | undefined, string>());
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -20,9 +21,8 @@ export function Composer(props: { label: string; placeholder: string; feedback?:
   const generation = useRef(0);
   const latestScope = useRef(props.draftScope);
   if (latestScope.current !== props.draftScope) latestScope.current = props.draftScope;
-  const text = props.draft?.text ?? drafts.current.get(props.draftScope) ?? "";
+  const text = drafts.current.get(props.draftScope) ?? "";
   const updateDraft = (value: string) => {
-    if (props.draft) { props.draft.update(value); return; }
     const scope = props.draftScope;
     if ((drafts.current.get(scope) ?? "") === value) return;
     drafts.current.delete(scope);
@@ -37,10 +37,9 @@ export function Composer(props: { label: string; placeholder: string; feedback?:
   const submitting = useRef(false);
   const submit = async () => {
     const submittedScope = props.draftScope;
-    const submittedText = props.draft?.read() ?? drafts.current.get(submittedScope) ?? "";
+    const submittedText = drafts.current.get(submittedScope) ?? "";
     if (submitting.current || !props.canSend || props.draftStatus?.(submittedText).blocked || props.busy || submittedText.trim() === "") return;
     const clearOriginal = () => {
-      if (props.draft) return;
       if (drafts.current.get(submittedScope) !== submittedText) return;
       drafts.current.delete(submittedScope);
       renderDraft(++generation.current);
@@ -101,7 +100,7 @@ export function ComposerImagePicker({ label, disabled, buttonRef, onPick }: {
   label: string; disabled: boolean; buttonRef: import("preact").Ref<HTMLButtonElement>; onPick: (files: readonly File[]) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
-  return <><input ref={input} hidden type="file" multiple accept="image/png,image/jpeg,image/gif,image/webp" onChange={event => {
+  return <><input ref={input} hidden type="file" multiple accept={COMPOSER_IMAGE_TYPES.join(",")} onChange={event => {
     onPick(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = "";
   }} /><Tooltip label={label}><Button icon buttonRef={buttonRef} label={label} variant="ghost" disabled={disabled} onClick={() => input.current?.click()}><Icon role="composer.addAttachment" /></Button></Tooltip></>;
 }
@@ -123,7 +122,7 @@ export function ImageThumbnail({ src, file, name, status, unavailable, remove }:
     {url && url !== failed ? <img src={url} alt={name} loading={file ? undefined : "lazy"} onError={() => setFailed(url)} />
       : <span class="image-thumbnail-empty" role="img" aria-label={name}>{unavailable && url === failed ? unavailable : null}</span>}
     {status && <span role="status" class="image-thumbnail-status">{status}</span>}
-    {remove && <Button buttonRef={remove.ref} icon compactIcon label={remove.label} title={remove.label} class="image-thumbnail-remove" onClick={remove.run}><Icon role="composer.removeAttachment" size="small" /></Button>}
+    {remove && <Button variant="ghost" buttonRef={remove.ref} icon compactIcon label={remove.label} title={remove.label} class="image-thumbnail-remove" onClick={remove.run}><Icon role="composer.removeAttachment" size="small" /></Button>}
   </div>;
 }
 

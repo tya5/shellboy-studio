@@ -7,7 +7,6 @@ use tokio_util::sync::CancellationToken;
 #[derive(Clone)]
 pub struct Control {
     pub requests: mpsc::Sender<Admission>,
-    pub(crate) images: Arc<crate::composer_images::ImageStorage>,
     pub state: watch::Receiver<State>,
 }
 
@@ -50,7 +49,7 @@ pub enum FailureKind {
     all(target_os = "linux", feature = "linux-desktop")
 ))]
 impl ActionFailure {
-    pub(crate) fn nothing(reason: impl Into<String>) -> Self {
+    pub(super) fn nothing(reason: impl Into<String>) -> Self {
         Self {
             kind: FailureKind::NothingRemoved,
             reason: reason.into(),
@@ -64,7 +63,7 @@ impl ActionFailure {
         }
     }
 
-    pub(crate) fn removal(reason: impl Into<String>, removed: bool) -> Self {
+    pub(super) fn removal(reason: impl Into<String>, removed: bool) -> Self {
         Self {
             kind: if removed {
                 FailureKind::PartiallyRemoved
@@ -89,7 +88,6 @@ pub enum StorageGroup {
     Reports,
     Rescue,
     Logs,
-    Images,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -98,7 +96,6 @@ pub struct StorageTotals {
     pub rescue: Option<Total>,
     pub logs: Option<Total>,
     pub guides: Option<Total>,
-    pub images: Option<Total>,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize)]

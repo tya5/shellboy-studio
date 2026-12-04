@@ -4331,3 +4331,66 @@ async fn fixture_admission_matches_the_pinned_owner() {
     cancel.cancel();
     stop_owner(&bin, &data, serve).await;
 }
+
+#[cfg(feature = "next-shellboy")]
+#[tokio::test]
+async fn managed_png_composer_commands_reach_the_pinned_owner() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let bin = PathBuf::from(std::env::var_os("SHELLBOY_BIN").expect("explicit owner binary"));
+    let root = temp_root();
+    let data = root.join("data");
+    let serve = start_owner(&bin, &root, &data);
+    let owner = IpcOwner::new(data.clone());
+    let call = |name: &str, args| {
+        let command: CoreCommand =
+            serde_json::from_value(json!({"command":name,"args":args})).unwrap();
+        assert_ne!(
+            shellboy_studio::allowlist::access(&command),
+            shellboy_studio::allowlist::Access::Denied
+        );
+        let owner = &owner;
+        let instance = &serve.instance;
+        async move {
+            let reply = owner.call_selected(instance, command, None).await.unwrap();
+            assert!(reply.ok, "{reply:?}");
+            reply.result.unwrap()
+        }
+    };
+    let thread = call("thread.create", json!({})).await["thread_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let draft_id = uuid::Uuid::new_v4().to_string();
+    let transfer = |action| {
+        call(
+            "draft.image",
+            json!({"instance_id":serve.instance,"draft_id":draft_id,"action":action}),
+        )
+    };
+    let base64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP476DwHwAGAAJfNM1AwAAAAABJRU5ErkJggg==";
+    let png = STANDARD.decode(base64).unwrap();
+    let begin = transfer(json!({"type":"begin","encoded_bytes":png.len()})).await;
+    let upload = begin["upload_id"].as_str().unwrap();
+    assert_eq!(
+        transfer(json!({"type":"append","upload_id":upload,"offset":0,"base64":base64})).await["received_bytes"],
+        png.len()
+    );
+    let commit = transfer(json!({"type":"commit","upload_id":upload})).await;
+    let image = &commit["attachment"];
+    let path = Path::new(image["path"].as_str().unwrap());
+    assert_eq!(std::fs::read(path).unwrap(), png);
+    let submit = call("draft.submit", json!({"thread_id":thread,"create":{},"deliver":"next","draft":{
+        "draft_id":draft_id,"revision":0,"text":"PNG\u{fffc}","cursor":6,
+        "attachments":[{"id":image["id"],"path":path,"kind":"image","state":"ready","position":3}],"folds":[],"literal_paste":false
+    }})).await;
+    let listed = call("attachment.list", json!({"thread_id":thread,"limit":50})).await;
+    let [saved] = listed["items"].as_array().unwrap().as_slice() else {
+        panic!("expected one saved image: {listed}");
+    };
+    assert_eq!(saved["source_node_id"], submit["message_id"]);
+    assert_eq!(saved["kind"], "image");
+    assert_eq!(saved["managed"], true);
+    assert_eq!(saved["path"], image["path"]);
+    stop_owner(&bin, &data, serve).await;
+    std::fs::remove_dir_all(root).unwrap();
+}
