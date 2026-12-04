@@ -178,11 +178,7 @@ pub(super) async fn registered_guides(
     }
     let result: DocsSourceListResult = serde_json::from_value(response.result.unwrap_or_default())
         .map_err(|_| "Could not verify registered guide paths".to_owned())?;
-    Ok(result
-        .items
-        .into_iter()
-        .map(|entry| PathBuf::from(entry.path))
-        .collect())
+    Ok(result.items.into_iter().map(|entry| entry.path).collect())
 }
 
 pub(super) fn remove_guides(root: &Path, data: &Path, registered: &[PathBuf]) -> Result<()> {
