@@ -2988,7 +2988,12 @@ it("publishes remaining storage to both views after a partial failure without a 
     expect(second.textContent).toContain(amount(remaining));
     await act(async () => watch(empty));
     expect(dialog()).toBeNull();
-    for (const view of [first, second]) expect(button(view, rescueDelete)?.disabled).toBe(true);
+    for (const view of [first, second]) {
+      const unavailable = button(view, rescueDelete)!;
+      expect(unavailable.getAttribute("aria-disabled")).toBe("true");
+      act(() => unavailable.click());
+    }
+    expect(dialog()).toBeNull();
     expect(calls().map(call => call.id)).toEqual([...lists, ...deletes]);
   } finally {
     act(() => { render(null, first); render(null, second); });
