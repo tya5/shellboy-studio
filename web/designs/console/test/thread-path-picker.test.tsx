@@ -34,7 +34,31 @@ async function mountSettings() {
   const row = (id: 'agents' | 'cwd') => host.querySelector<HTMLElement>(`[data-setting-id="thread.${id}"]`)!;
   const dialog = () => host.querySelector<HTMLDialogElement>('dialog[open][data-picker-sheet]')!;
   const button = (within: HTMLElement, label: string) => [...within.querySelectorAll('button')].find(b => b.textContent?.trim() === label)!;
-  const click = async (within: HTMLElement, label: string) => { await act(async () => button(within, label).click()); };
+  const click = async (within: HTMLElement, label: string) => {
+    await act(async () => {
+      const target = button(within, label);
+      expect(target.disabled).toBe(false);
+      target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
+      target.focus();
+      target.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0 }));
+      target.dispatchEvent(new PointerEvent('click', { bubbles: true, button: 0 }));
+    });
+  };
+  const focusOnBrowse = async (within: HTMLElement) => {
+    await vi.waitFor(() => expect(document.activeElement).toBe(button(within, t('picker.browse'))));
+  };
+  const confirm = async (field: 'agents' | 'cwd', value: string) => {
+    const save = writes(field)[0]!;
+    expect(writes(field).map(call => call.args)).toEqual([{ thread_id: 'lead', [field]: value }]);
+    dbUpdate(field, value);
+    f.db.answered.add(save.id);
+    await act(async () => f.t.ok(save.id, f.db.details.lead));
+    await act(async () => { f.t.push({ t: 'changed', list: false, thread_ids: ['lead'], config_changed: false }); await settle(f.t, f.db); });
+    expect(row(field).textContent).toContain(value);
+  };
+  const dbUpdate = (field: 'agents' | 'cwd', value: string) => {
+    f.db.details.lead = { ...f.db.details.lead!, [field === 'agents' ? 'agents_path' : 'cwd']: value };
+  };
   let reads = 0;
   const respond = async (value: ReturnType<typeof listing>) => {
     const call = await vi.waitFor(() => { const call = f.t.calls('bridge.path_browse')[reads]; expect(call).toBeDefined(); return call!; });
@@ -42,7 +66,7 @@ async function mountSettings() {
     await act(async () => f.t.ok(call.id, value));
     return call;
   };
-  return { ...f, writes, tLabel: t, row, dialog, button, click, respond, close: () => { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); } };
+  return { ...f, writes, confirm, focusOnBrowse, tLabel: t, row, dialog, button, click, respond, close: () => { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); } };
 }
 
 it('chooses or cancels an instruction-file path without writing until the existing Save', async () => {
@@ -57,6 +81,7 @@ it('chooses or cancels an instruction-file path without writing until the existi
     await f.click(f.dialog(), 'AGENTS.md');
     await f.click(f.dialog(), t('threadSettings.cancel'));
     expect(input().value).toBe(previous);
+    await f.focusOnBrowse(row);
     expect(f.writes('agents')).toHaveLength(0);
 
     await f.click(row, t('picker.browse'));
@@ -74,6 +99,7 @@ it('chooses or cancels an instruction-file path without writing until the existi
     await f.click(f.dialog(), 'AGENTS.md');
     await f.click(f.dialog(), t('picker.use'));
     expect(input().value).toBe(chosen);
+    await f.focusOnBrowse(row);
     expect(f.writes('agents')).toHaveLength(0);
     const edited = '/workspace/edited.md';
     await act(async () => {
@@ -81,14 +107,7 @@ it('chooses or cancels an instruction-file path without writing until the existi
       input().dispatchEvent(new Event('input', { bubbles: true }));
     });
     await f.click(row, t('threadSettings.save'));
-    expect(f.writes('agents').map(call => call.args)).toEqual([{ thread_id: 'lead', agents: edited }]);
-    const save = f.writes('agents')[0]!;
-    f.db.answered.add(save.id);
-    const confirmed = { ...f.db.details.lead!, agents_path: edited };
-    await act(async () => f.t.ok(save.id, confirmed));
-    f.db.details.lead = confirmed;
-    await act(async () => { f.t.push({ t: 'changed', list: false, thread_ids: ['lead'], config_changed: false }); await settle(f.t, f.db); });
-    expect(row.textContent).toContain(edited);
+    await f.confirm('agents', edited);
   } finally { f.close(); }
 });
 
@@ -97,6 +116,14 @@ it('navigates to the directory of a typed file without staging the folder', asyn
   const t = f.tLabel, row = f.row('cwd');
   try {
     await f.click(row, t('threadSettings.change'));
+    await f.click(row, t('picker.browse'));
+    await f.respond({ ...listing(null), directory: '/initial' });
+    await f.click(f.dialog(), t('picker.home'));
+    await f.respond({ ...listing(null), directory: '/home/demo' });
+    await f.click(f.dialog(), t('threadSettings.cancel'));
+    expect(row.querySelector('input')?.value).toBe('/initial');
+    await f.focusOnBrowse(row);
+    expect(f.writes('cwd')).toHaveLength(0);
     await f.click(row, t('picker.browse'));
     await f.respond({ ...listing(null), directory: '/initial' });
     const input = f.dialog().querySelector('input')!;
@@ -114,7 +141,10 @@ it('navigates to the directory of a typed file without staging the folder', asyn
     expect(f.button(f.dialog(), t('picker.use')).disabled).toBe(false);
     await f.click(f.dialog(), t('picker.use'));
     expect(row.querySelector('input')?.value).toBe('/workspace');
+    await f.focusOnBrowse(row);
     expect(f.writes('cwd')).toHaveLength(0);
+    await f.click(row, t('threadSettings.save'));
+    await f.confirm('cwd', '/workspace');
   } finally { f.close(); }
 });
 
