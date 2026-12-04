@@ -183,6 +183,8 @@ Open the global **Analytics** screen and choose a **Period**. Under **By Thread*
 
 Open global **Settings** and search by setting name. **General** and **Connections** cover Core defaults and model services. Use **Summary**, **Indexing**, or **Storage & capacity** for their respective Core settings and limits. **Appearance** changes this browser’s display; **Studio** contains app preferences such as startup, retained data, and phone pairing. **Core** manages the owner lifecycle. For just one conversation, choose **Open settings** in its header instead.
 
+In desktop Studio, **Settings > Storage & capacity > Files Studio leaves on disk** shows measured counts and sizes for startup failure reports, rescue history and leftover folders, rotated logs, and generated Docs copies. Choose **Delete** for one group and review its count and size before confirming. If Studio refuses, read the reason and retry after resolving it. Active logs and rescue folders are excluded. To delete generated Docs copies, the owner must be connected and the copies must not be registered to it. Studio can recreate these copies on a later launch. This section does not change Core data or delete anything automatically.
+
 Legacy startup failure reports in the system temporary folder are left for the operating system to clean up; Studio does not sweep them.
 
 ### Change the Guide preference
@@ -425,6 +427,8 @@ Tab または Shift+Tab で行メニューから出ると、その行の外の�
 ### 設定項目を探す
 
 全体の **設定** を開き、項目名で検索します。**一般** と **接続** では Core の既定値やモデルサービスを設定します。**要約**、**索引**、**保存と容量**では、対応する Core の設定や上限を確認できます。**外観** はこのブラウザの表示、**Studio** は起動・保持データ・スマホとのペアリング、**Core** はオーナーの起動や停止を管理します。会話ごとの設定は、その会話のヘッダーで **設定を開く** を選びます。
+
+デスクトップ版の **設定 > 保存と容量 > Studio がディスクに残したファイル** で、起動失敗レポート、レスキュー履歴と残存フォルダー、ローテーション済みログ、生成された Docs のコピーの実測件数とサイズを確認できます。グループの **削除** を選び、件数とサイズを確認します。削除できない場合は理由が表示され、解決後に再試行できます。使用中のログとレスキューフォルダーは対象外です。Docs のコピーを削除するには、オーナーが接続済みで、対象のコピーがそのオーナーに登録されていない必要があります。コピーは後の起動時に再生成できます。Core のデータは変更されず、自動削除も行いません。
 
 以前にシステムの一時フォルダーに作成された起動失敗レポートは、OS のクリーンアップに任せます。Studio は一括削除しません。
 

@@ -4,10 +4,12 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub(crate) const COPY_NAMES: [&str; 2] = ["user-guide.md", "app-guide.md"];
+
 pub fn install(data_dir: &Path, guide: &str) -> io::Result<PathBuf> {
     let folder = std::path::absolute(data_dir.join("studio").join("docs"))?;
     fs::create_dir_all(&folder)?;
-    fs::write(folder.join("user-guide.md"), guide)?;
-    fs::write(folder.join("app-guide.md"), crate::apps::GUIDE)?;
+    fs::write(folder.join(COPY_NAMES[0]), guide)?;
+    fs::write(folder.join(COPY_NAMES[1]), crate::apps::GUIDE)?;
     Ok(folder)
 }
