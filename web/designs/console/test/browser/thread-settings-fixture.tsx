@@ -20,3 +20,5 @@ f.t.onCall = call => queueMicrotask(() => {
   if (answer.ok) f.t.ok(call.id, answer.result);
   else f.t.ownerError(call.id, answer.code, answer.message, answer.details);
 });
+
+Object.assign(window, { fixtureTranslate: f.model.t.value });
