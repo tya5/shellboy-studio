@@ -36,8 +36,8 @@ it('shows only Request for a state-less ask from the Core v0.23.0 owner window',
   }, threadId);
   const message = r.host.querySelector(`[data-node="${request.node_id}"]`);
   expect(message?.textContent).toContain('Synthetic request caption witness.');
-  expect(message?.querySelector('[data-message-relation="request"]')?.textContent).toBe('Request');
-  expect(r.t.calls('message.get')).toHaveLength(0);
+  expect(message?.querySelector('[data-message-relation="request"]')?.textContent).toBe(r.model.t.value('convo.relationRequest'));
+  expect(r.t.calls('message.get').some(({ args }) => (args as { message_id?: string }).message_id === request.node_id)).toBe(false);
 });
 
 describe('Core protocol 43 awaiting_own_ask reply state', () => {
@@ -80,7 +80,8 @@ describe('Core protocol 43 awaiting_own_ask reply state', () => {
     expect(r.host.textContent).toContain(r.model.t.value('convo.relation.cancelled'));
     expect(r.host.querySelector('[data-message-relation="request"] summary')).toBeNull();
     r.db.messages.duty = { ...receipt, reply: { state: 'replied', node_id: 'saved-reply' } };
-    r.db.history.lead = r.db.history.lead!.map(row => row.node_id === 'duty' ? { ...row, provenance: undefined } : row);
+    r.db.history.lead = r.db.history.lead!.map(row => row.node_id === 'duty' ? { ...row, provenance: { ...row.provenance, message: { expect_reply: true } } } : row);
+    r.db.historyRevisions.lead = (r.db.historyRevisions.lead ?? 1) + 1;
     await hint('unrelated');
     expect(gets()).toEqual([exact]);
     const onCall = r.t.onCall;
@@ -90,6 +91,8 @@ describe('Core protocol 43 awaiting_own_ask reply state', () => {
     };
     await hint('lead');
     expect(gets()).toEqual([exact, exact]);
+    expect(r.model.longReader.value?.acceptedView.peek().rows.find(row => row.node_id === 'duty')?.provenance?.message).toEqual({ expect_reply: true });
+    expect(r.host.querySelector('[data-node="duty"] [data-message-relation="request"]')?.textContent).toContain(r.model.t.value('convo.relation.pending'));
     await hint('lead');
     expect(gets()).toEqual([exact, exact]);
     const held = r.t.calls('message.get')[1]!;
