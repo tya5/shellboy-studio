@@ -131,11 +131,12 @@ The underlying scan is bounded; when truncated, changes outside its scanned set
 may be missed and the response marks this. The watcher stops on bridge shutdown.
 Unnamed legacy pages retain their existing app-wide notifications.
 
-### Library and named tabs
+### Library and named apps
 
-The library uses a fixed All apps entrance and a scrollable strip of app tabs.
-Reload is in the app toolbar. A tab's adjacent add control opens an inline name
-field; a named tab and its toolbar use `App title: name`. Previously opened names
+The section navigator lists All apps and open apps. The desktop column can
+collapse, and narrow layouts open the navigator in a sheet. Reload is in the app
+toolbar. The library card opens the name field; a named app row and its toolbar
+use `App title: name`. Previously opened names
 appear in the app's card. The UI calls these names, not instances; the existing
 route and API terminology remain unchanged.
 

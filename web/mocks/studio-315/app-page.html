@@ -1,0 +1,15 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="./app-page.css"><title>Fixture app</title></head><body><main id="content"></main><script>
+const ja = new URLSearchParams(location.search).get('lang') === 'ja';
+const name = new URLSearchParams(location.search).get('name');
+const titles = ja ? { board:'進行中の作業', calendar:'今週の予定', notes:'チームメモ' } : { board:'Work in progress', calendar:'This week', notes:'Team notes' };
+const lines = ja ? ['画面の確認','資料の更新','次の作業を整理'] : ['Review the screens','Update the docs','Plan the next steps'];
+const heading = document.createElement('h1'); heading.textContent = titles[name]; content.append(heading);
+for (const item of lines) { const line = document.createElement('label'); const input = document.createElement('input'); input.type = 'checkbox'; line.append(input, item); content.append(line); }
+const first = content.querySelector('input');
+const report = () => parent.postMessage({ fixtureChecklist: first.checked }, '*');
+first.addEventListener('change', report);
+addEventListener('message', event => {
+  if (event.source === parent && event.data?.fixtureReadChecklist) report();
+});
+report();
+</script></body></html>

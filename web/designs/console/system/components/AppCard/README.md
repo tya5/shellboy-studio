@@ -8,3 +8,5 @@
 Keep the title heading and its primary native link before the sibling instance links in DOM order. The app title is the one primary native link. Its stretched pseudo-element covers the card; named-instance links remain sibling anchors layered above it and independently focusable. The folder name is shown only when it differs from the title ignoring case. Bound Thread context remains visible.
 
 Styles: style.css in this directory
+
+The title link stretches across the card. Other interactive descendants sit above that overlay, so links, disclosure summaries and form controls receive their own pointer input.

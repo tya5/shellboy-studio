@@ -1,7 +1,7 @@
 # ButtonGroup
 
 - **Use for:** Choose one of a few short peer options as a segmented control: a view (Cards or Tiles), a state filter with counts, a period, a theme, a language, an effort level.
-- **Do not use for:** Use Check in a fieldset when several options can be on at once, ChoiceList when options need explanatory notes, PanelTabs or AppTabs for real tabs that switch panels (`aria-controls`), and Button for independent actions such as Refresh, which sit outside the group.
+- **Do not use for:** Use Check in a fieldset when several options can be on at once, ChoiceList when options need explanatory notes, PanelTabs for real tabs that switch panels (`aria-controls`), and Button for independent actions such as Refresh, which sit outside the group.
 - **Why:** Design system v2 segmented control: one container with only the chosen segment filled reads as one choice, where a row of bordered buttons read as separate actions.
 - **Source:** [Material 3 Segmented buttons](https://m3.material.io/components/segmented-buttons/overview), [Radix Toggle Group](https://www.radix-ui.com/primitives/docs/components/toggle-group)
 
