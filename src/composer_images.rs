@@ -13,17 +13,39 @@ use shellboy::protocol::{
     AttachmentAddArgs, AttachmentKind, Command, ConfigGetArgs, PROTOCOL_VERSION,
 };
 use std::{
+    collections::BTreeSet,
     fs,
     io::{self, ErrorKind},
     path::{Path, PathBuf},
+    sync::Mutex as SyncMutex,
     time::Duration,
 };
 use tokio::{io::AsyncWriteExt, sync::Mutex};
 use uuid::Uuid;
 
-// The desktop launcher owns this root and already excludes a second desktop server.
-// Serialize publication and confirmed removal; a second upload is refused, not queued.
-pub(crate) static IMAGE_FILES: Mutex<()> = Mutex::const_new(());
+// Publication and confirmed removal share one admission gate. The per-file
+// reservation survives that gate for the bounded selected-owner Add only.
+static IMAGES: ImageStorage = ImageStorage {
+    files: Mutex::const_new(()),
+    adding: SyncMutex::new(BTreeSet::new()),
+};
+
+struct ImageStorage {
+    files: Mutex<()>,
+    adding: SyncMutex<BTreeSet<PathBuf>>,
+}
+
+struct PendingAdd<'a> {
+    storage: &'a ImageStorage,
+    path: PathBuf,
+}
+
+impl Drop for PendingAdd<'_> {
+    fn drop(&mut self) {
+        self.storage.adding.lock().unwrap().remove(&self.path);
+    }
+}
+
 const CORE_REPLY_TIME: Duration = Duration::from_secs(10);
 const UPLOAD_TIME: Duration = Duration::from_secs(120);
 
@@ -133,16 +155,21 @@ pub(crate) async fn upload<O: Owner>(
     };
     let root = root(&state.config.config_dir);
     let stored = {
-        let Ok(_files) = IMAGE_FILES.try_lock() else {
+        let Ok(_files) = IMAGES.files.try_lock() else {
             return busy();
         };
         tokio::select! {
             biased;
             _ = state.cancel.cancelled() => return refused(StatusCode::SERVICE_UNAVAILABLE, "Studio is closing"),
-            result = tokio::time::timeout(UPLOAD_TIME, stage(&root, body, limit)) => result,
+            result = tokio::time::timeout(UPLOAD_TIME, stage(&root, body, limit)) => {
+                result.map(|staged| staged.map(|path| {
+                    IMAGES.adding.lock().unwrap().insert(path.clone());
+                    PendingAdd { storage: &IMAGES, path }
+                }))
+            }
         }
     };
-    let path = match stored {
+    let pending = match stored {
         Ok(Ok(path)) => path,
         Ok(Err(StageError::Limit)) => {
             return refused(
@@ -165,7 +192,7 @@ pub(crate) async fn upload<O: Owner>(
         Err(_) => return refused(StatusCode::REQUEST_TIMEOUT, "Image upload did not complete"),
     };
     storage.images_changed.notify_one();
-    let Some(path) = path.to_str().filter(|_| path.is_absolute()) else {
+    let Some(path) = pending.path.to_str().filter(|_| pending.path.is_absolute()) else {
         return refused(
             StatusCode::BAD_REQUEST,
             "The Studio image path is not valid UTF-8",
@@ -195,6 +222,7 @@ pub(crate) async fn upload<O: Owner>(
         )
         .await
     };
+    drop(pending);
     let outcome = match reply {
         Some(Ok(reply)) if reply.protocol_version == PROTOCOL_VERSION && reply.ok => {
             Outcome::Accepted
@@ -297,9 +325,21 @@ pub(crate) fn visit(
 ))]
 pub(crate) fn remove(config: &Path) -> crate::launcher::rescue::Outcome {
     use crate::launcher::rescue::ActionFailure;
-    let _files = IMAGE_FILES.try_lock().map_err(|_| {
+    let _files = IMAGES.files.try_lock().map_err(|_| {
         ActionFailure::nothing("An image upload is in progress. Try again after it ends.")
     })?;
+    let dir = root(config);
+    if IMAGES
+        .adding
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|path| path.parent() == Some(dir.as_path()))
+    {
+        return Err(ActionFailure::nothing(
+            "An image is still being attached. Confirm Delete again after it ends.",
+        ));
+    }
     let mut removed = false;
     visit(config, |path, _| {
         fs::remove_file(path)?;
@@ -440,10 +480,7 @@ mod tests {
     use futures_util::FutureExt;
     use serde_json::{Value, json};
     use shellboy::protocol::{ApiError, ErrorCode, Origin, Response as CoreResponse};
-    use std::sync::{
-        Mutex as SyncMutex,
-        atomic::{AtomicBool, Ordering},
-    };
+    use std::sync::atomic::{AtomicBool, Ordering};
     use tower::ServiceExt;
 
     struct Temp(PathBuf);
@@ -690,8 +727,25 @@ mod tests {
                 result = &mut request => panic!("owner did not hold reply: {result:?}"),
                 _ = owner.2.notified() => {}
             }
-            remove(&temp.0).unwrap();
-            assert_eq!(fs::read_dir(root(&temp.0)).unwrap().count(), 1);
+            assert!(
+                IMAGES.files.try_lock().is_ok(),
+                "IPC must not hold storage admission"
+            );
+            if hold_preflight {
+                remove(&temp.0).unwrap();
+                assert_eq!(fs::read_dir(root(&temp.0)).unwrap().count(), 1);
+            } else {
+                let failure = remove(&temp.0).unwrap_err();
+                assert_eq!(failure.kind, launcher::rescue::FailureKind::NothingRemoved);
+                let mut protected = vec![];
+                visit(&temp.0, |path, _| {
+                    protected.push(path.to_owned());
+                    Ok(())
+                })
+                .unwrap();
+                assert_eq!(protected.len(), 1);
+                assert_eq!(fs::read(&protected[0]).unwrap(), png);
+            }
             tokio::time::pause();
             tokio::time::advance(CORE_REPLY_TIME).await;
             let reply = request.await.unwrap();
@@ -700,6 +754,7 @@ mod tests {
                 serde_json::from_slice(&to_bytes(reply.into_body(), 1024).await.unwrap()).unwrap();
             assert_eq!(result["status"], expected);
             remove(&temp.0).unwrap();
+            assert_eq!(fs::read_dir(root(&temp.0)).unwrap().count(), 1);
         }
         assert_eq!(
             fs::read(root(&temp.0).join("foreign.png")).unwrap(),

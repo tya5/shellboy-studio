@@ -31,7 +31,6 @@ export interface CallOptions {
   operationId?: string;
   /** Mutations jump ahead of queued reads. */
   mutation?: boolean;
-  selectedInstance?: string;
   /** Called when the call is written to the socket (it can no longer be dropped silently). */
   onSent?: () => void;
   canSend?: () => boolean;
@@ -147,7 +146,6 @@ export class Link {
     const id = this.nextId++;
     const frame: ClientFrame & { t: "call" } = { t: "call", id, command, args };
     if (options.operationId !== undefined) frame.operation_id = options.operationId;
-    if (options.selectedInstance !== undefined) frame.selected_instance = options.selectedInstance;
     const p: Pending = {
       id,
       frame,
