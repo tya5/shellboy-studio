@@ -60,7 +60,6 @@ pub enum Failure {
 }
 
 #[cfg(any(
-    test,
     target_os = "macos",
     windows,
     all(target_os = "linux", feature = "linux-desktop")
