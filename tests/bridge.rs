@@ -1651,7 +1651,7 @@ async fn guide_serve_route_returns_fixture_paths_only_for_attached_owner() {
     let scratch = SyntheticDir::new();
     let data = scratch.path().join("fixture space");
     let docs = shellboy_studio::docs_source::install(&data, "fixture").unwrap();
-    let pointer = data.join("studio/agent-pointer.md");
+    let pointer = data.join("studio").join("agent-pointer.md");
     std::fs::write(&pointer, "fixture").unwrap();
     let (owner, _tx) = mock(list_handler);
     let mut state = app_state(owner, false, "127.0.0.1:8751".parse().unwrap());
