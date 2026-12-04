@@ -118,10 +118,15 @@ try {
         await wait(() => !!document.querySelector('dialog[open] [role=switch][aria-checked=true]') && [...document.querySelectorAll('[data-picker-result]')].some(row => row.textContent.trim() === '.studio'));
         await click(toggle);
         const header = `dialog[open] th[aria-sort] button`;
+        const visibleFiles = () => [...document.querySelectorAll('dialog[open] [data-picker-result]')].filter(row => row.getClientRects().length && row.textContent.trim().endsWith('.md')).map(row => row.textContent.trim());
+        const ascending = await run(visibleFiles);
+        assert(ascending.length > 1, 'Sort witness needs multiple Markdown rows');
         await click(header);
         await wait(() => !!document.querySelector('dialog[open] th[aria-sort=descending]'));
+        assert.deepEqual(await run(visibleFiles), [...ascending].reverse());
         await click(header);
         await wait(() => !!document.querySelector('dialog[open] th[aria-sort=ascending]'));
+        assert.deepEqual(await run(visibleFiles), ascending);
         await run(first => [...document.querySelectorAll('[data-picker-result]')].find(row => row.textContent.trim() === first).focus(), first);
       }
       await shot(lang, width, `${screen}-picker`);

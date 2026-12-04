@@ -1,9 +1,13 @@
+import { Button } from "../Button";
 import type { ComponentChildren } from "preact";
 
 export interface DataColumn {
   label: string;
   /** Numbers align right, in the mono face. */
   numeric?: boolean;
+  track?: string;
+  sort?: "ascending" | "descending";
+  onSort?: () => void;
 }
 
 export function DataTable({ caption, columns, rows, flat, centerRows, compact }: { caption: string; columns: DataColumn[]; rows: { key: string; cells: ComponentChildren[] }[]; /** Keep columns on a phone: only for tables known to fit. */ flat?: boolean; /** Center cells in rows with taller interactive content. */ centerRows?: boolean; /** Fit action rows and exact values into a narrow flat table. */ compact?: boolean }) {
@@ -11,10 +15,11 @@ export function DataTable({ caption, columns, rows, flat, centerRows, compact }:
     <div class="tbl-wrap">
       <table class={flat ? "tbl" : "tbl tbl-stack"} data-center-rows={centerRows || undefined} data-compact={compact || undefined}>
         <caption class="vh">{caption}</caption>
+        {columns.some(c => c.track) ? <colgroup>{columns.map(c => <col key={c.track ?? c.label} data-picker-track={c.track} />)}</colgroup> : null}
         <thead>
           <tr>
             {columns.map((c, i) => (
-              <th key={i} scope="col" class={c.numeric ? "num" : undefined}>{c.label}</th>
+              <th key={i} scope="col" class={c.numeric ? "num" : undefined} aria-sort={c.sort}>{c.onSort ? <Button variant="ghost" onClick={c.onSort}>{c.label}{c.sort ? <span aria-hidden="true">{c.sort === "ascending" ? " ↑" : " ↓"}</span> : null}</Button> : c.label}</th>
             ))}
           </tr>
         </thead>

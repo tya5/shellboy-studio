@@ -51,3 +51,5 @@ one aggregate group of rescue exports or leftover folders (#273). Show file oper
 the Settings section, not as confirmation that a rescue process stopped.
 
 Use an alert dialog with initial Cancel focus for removing an attachment reference or asking Core to reclaim stored bytes. The confirmation describes the affected scope; the owner decides whether to perform the operation.
+
+Use the Picker-owned layout variant only for the shared Picker. WorkSheet retains modal hosting, dismissal, and focus return.

@@ -805,6 +805,26 @@ export class Operations {
   messageGet(messageId: string, sourceThreadId: string, read?: ReadOptions): Promise<Outcome<MessageDetails>> {
     return this.run("message.get", { message_id: messageId, source_thread_id: sourceThreadId }, outcomeDecoder(decodeMessageDetailsFor(messageId)), undefined, read);
   }
+  docsSources(): Promise<Outcome<DocsSource[]>> {
+    return this.run("docs.source.list", {}, outcomeDecoder(raw => {
+      const items = isObject(raw) ? raw.items : undefined;
+      if (!Array.isArray(items) || !items.every(item => isObject(item) && typeof item.name === "string" && typeof item.path === "string"))
+        return { ok: false, reason: "Invalid docs source list" };
+      return { ok: true, value: items.map(item => ({ name: item.name, path: item.path })) };
+    }), {});
+  }
+  browsePath(instance_id: string, path: string | undefined, hidden: boolean): Promise<Outcome<PathListing>> {
+    return this.run("bridge.path_browse", { instance_id, path, hidden }, outcomeDecoder(raw => {
+      if (!isObject(raw) || typeof raw.directory !== "string" || typeof raw.home !== "string" || typeof raw.truncated !== "boolean"
+        || !Array.isArray(raw.ancestors) || !raw.ancestors.every(item => isObject(item) && typeof item.name === "string" && typeof item.path === "string") || (raw.file !== null && typeof raw.file !== "string")
+        || !Array.isArray(raw.entries) || raw.entries.length > 200 || !raw.entries.every(entry => isObject(entry)
+          && typeof entry.name === "string" && typeof entry.path === "string" && typeof entry.folder === "boolean"
+          && (entry.bytes === null || typeof entry.bytes === "number") && (entry.modified === null || typeof entry.modified === "number"))) {
+        return { ok: false, reason: "Invalid path listing" };
+      }
+      return { ok: true, value: raw as unknown as PathListing };
+    }), {});
+  }
   draftImage(instance_id: string, draft_id: string, action: Record<string, unknown>): Promise<Outcome<Record<string, unknown>>> {
     return this.run("draft.image", { instance_id, draft_id, action }, outcomeDecoder(raw => isObject(raw) ? { ok: true, value: raw } : { ok: false, reason: "Invalid draft image result" }), {});
   }
@@ -915,3 +935,8 @@ export class Operations {
     return this.run("thread.archive", args, outcomeDecoder(decodeRecord), { operationId });
   }
 }
+
+export type PathListing = { directory: string; home: string; ancestors: { name: string; path: string }[]; file: string | null; truncated: boolean;
+  entries: { name: string; path: string; folder: boolean; bytes: number | null; modified: number | null }[] };
+
+export type DocsSource = { name: string; path: string };

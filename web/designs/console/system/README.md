@@ -194,7 +194,7 @@ Settings navigation and save behavior are specified in `patterns/settings.md`.
 
 - BranchLanes has screen-specific `size-lane-column`, `size-lane-node`, and `size-lane-line` geometry tokens; keep those dimensions out of spacing roles.
 
-## Picker (proposed, Studio #298)
+## Picker (Studio #298)
 
 Use for a tentative choice in a searchable or browsable collection: file/folder,
 Set parent, or model. Do not use for editing, short select lists, or confirmation
@@ -209,7 +209,7 @@ see the comparison in `web/mocks/studio-298/README.md`.
 | Header | `type-heading`, then a `line` divider and `space-12` inset. Breadcrumb before input; one accessible input label, not a second visual heading. |
 | Results | Optional Places column `size-control × 5` and `space-16` gutter; collapse Places above results at phone width. The results region fills the remainder and scrolls. |
 | Rows | Shared ListRow owns the minimum in both Places and results: `size-control` on fine-pointer desktop, `size-touch` on coarse pointers at any width and in narrow Console containers. The Picker sets insets, not minimum heights. Icon and name centered on the same row with `space-8` gap. Use the same column tracks for headers and cells (see below). |
-| Footer | `line` divider and `space-12` inset. Choice at inline start (`type-caption`), Cancel and Choose at inline end (`type-label`), baseline-aligned with `space-8` gaps. Long paths wrap rather than displacing actions. |
+| Footer | `line` divider and `space-12` inset. Choice at inline start (`type-body`), Cancel and Choose at inline end (`type-label`), baseline-aligned with `space-8` gaps. Long paths wrap rather than displacing actions. |
 
 File/folder details use a flat, fixed-layout table without the DataTable compact preset: `<colgroup>` owns the tracks,
 so the header cannot resize them independently of the body. Only the results
@@ -226,5 +226,4 @@ exposes `aria-sort`; no separate Sort control. Use the shared Switch for the
 Show hidden toggle. Set parent and model use the same sheet and scroll region
 but do not render empty metadata tracks.
 
-This is a design contract for the synthetic mock only. No production component
-is exported or used by the product on this branch.
+The production path adapter uses the shared Picker; Set parent and Model remain reference placements. Places labels wrap rather than truncate.

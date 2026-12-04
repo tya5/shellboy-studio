@@ -271,6 +271,7 @@ export class ShellboyData {
   readonly managedInstance = computed(() => this.launcher.value?.instance_id ?? null);
   readonly startupProgress = signal<StartupProgressRecord | null>(null);
   readonly startupStage = signal<StartupStage | null>(null);
+  readonly pathBrowse = signal(false);
   readonly coreManagement = signal(false);
   private coreStatusRefs = 0;
   private coreWorkScope?: { instance: string; cancel: Cancel };
@@ -970,6 +971,7 @@ export class ShellboyData {
         this.invalidateDeletePreviews();
         this.desktopSig.value = f.desktop === true;
         this.coreManagement.value = f.core_management === true;
+        this.pathBrowse.value = f.path_browse === true;
         this.bridgeVersionSig.value = f.bridge_version;
         this.dataDirSig.value = f.data_dir;
         this.listenSig.value = typeof f.listen === "string" ? f.listen : undefined;

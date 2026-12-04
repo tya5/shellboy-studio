@@ -90,6 +90,7 @@ pub enum ServerFrame {
         #[serde(skip_serializing_if = "Option::is_none")]
         desktop: Option<bool>,
         core_management: bool,
+        path_browse: bool,
     },
     LauncherState {
         state: crate::launcher::State,
