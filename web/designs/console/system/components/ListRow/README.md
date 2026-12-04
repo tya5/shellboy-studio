@@ -54,3 +54,21 @@ An Activity attachment row may use the visible action slot for Remove. Keep the 
 Picker Places opt into wrapped titles; Picker results can provide a distinct Enter/double-click activation without changing ordinary selection.
 
 Picker result buttons use native click/keyboard for folder navigation and ignore repeated clicks in a multi-click gesture. File results may supply a separate Choose activation.
+
+### Navigation rows
+
+Use `navigation` when the whole row opens one detail view. Consecutive navigation
+rows share thin separators, without a card frame. Pass a semantic leading icon
+when it identifies the item; the shared row adds a decorative trailing disclosure
+indicator inside the same button. In stacked rows, align the leading icon to
+the title, not the metadata; center the trailing chevron on the whole button.
+Hover, press and keyboard focus apply to the
+whole target. On a push to detail, the screen owns returning focus to the row.
+Do not use this mode for expanding content inline, selecting a value, or rows
+with independent trailing actions or menus.
+
+References: [Apple HIG: Lists and tables](https://developer.apple.com/design/human-interface-guidelines/lists-and-tables) and [Material 3: Lists](https://m3.material.io/components/lists/guidelines).
+
+Use `triggerRef` to restore focus to a navigation row after returning from its
+same-pane detail, including when the list has remounted. Use the existing row
+button, not a second focus target around it.

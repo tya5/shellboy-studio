@@ -3,7 +3,7 @@ import { useRowMenu } from "../useRowMenu";
 import type { MenuEntry, MenuItem } from "../Menu";
 import { Icon, type IconRole } from "../Icon";
 
-type PanelRow = {
+type PanelRowBase = {
   readonly card?: boolean;
   readonly id: string;
   readonly title: string;
@@ -19,16 +19,19 @@ type PanelRow = {
   readonly icon?: IconRole;
   readonly waiting?: boolean;
   readonly menuLabel?: string;
-  readonly actions?: readonly { readonly key: string; readonly label: string; readonly icon: IconRole; readonly destructive?: boolean; readonly run?: MenuItem["onSelect"]; readonly href?: string; readonly disabled?: boolean }[];
   readonly error?: string;
   readonly feedback?: ComponentChildren;
-  readonly afterActions?: ComponentChildren;
   readonly disabled?: boolean;
   readonly pickerResult?: boolean;
   readonly onActivate?: () => void;
   readonly wrapTitle?: boolean;
+  readonly triggerRef?: (button: HTMLButtonElement | null) => void;
   readonly onSelect: (opener: HTMLButtonElement) => void;
 };
+type PanelRow = PanelRowBase & (
+  | { readonly navigation: true; readonly actions?: never; readonly afterActions?: never; readonly card?: never }
+  | { readonly navigation?: false; readonly actions?: readonly { readonly key: string; readonly label: string; readonly icon: IconRole; readonly destructive?: boolean; readonly run?: MenuItem["onSelect"]; readonly href?: string; readonly disabled?: boolean }[]; readonly afterActions?: ComponentChildren }
+);
 type ThreadRow = {
   readonly sidebar?: boolean;
   readonly rowProps: Pick<JSX.HTMLAttributes<HTMLDivElement>, "class" | "style" | "draggable" | "onDragStart" | "onDragOver" | "onDragLeave" | "onDrop">;
@@ -44,8 +47,8 @@ export function ListRow(props: (PanelRow | ThreadRow) & { readonly selected?: bo
   const menu = useRowMenu(options);
   const root = thread?.rowProps;
   const subtitle = panel?.subtitle ? <span class="panel-list-subtitle">{panel.subtitle}</span> : null;
-  return <><div {...root} class={root?.class ? `list-row ${root.class}` : "list-row"} data-row-menu-owner="" data-thread-row={thread ? true : undefined} data-sidebar-row={thread?.sidebar || undefined} data-panel-row-id={panel?.id} data-card-row={panel?.card || undefined} data-panel-row-stacked={!!panel?.stacked || undefined} data-waiting={panel?.waiting || undefined} data-row-selected={props.selected || undefined} data-menu-open={menu.open || undefined} aria-current={panel && props.selected ? "true" : undefined} {...menu.rowHandlers}>
-    {panel ? <button data-panel-row-trigger="" class="panel-list-main" type="button" onClick={event => { if (!panel.pickerResult || panel.onActivate || event.detail < 2) panel.onSelect(event.currentTarget); }} disabled={panel.disabled} data-wrap-title={panel.wrapTitle || undefined} data-picker-result={panel.pickerResult || panel.onActivate || undefined} onDblClick={panel.onActivate} onKeyDown={event => { if (panel.onActivate && event.key === "Enter" && !event.isComposing && event.keyCode !== 229) { event.preventDefault(); panel.onActivate(); } }}>{panel.icon ? <Icon role={panel.icon} size="small" /> : null}{panel.command ? <span class="panel-list-copy"><span class="panel-list-title">{panel.title}</span><span class="panel-list-title mono muted caption">{panel.command}</span></span> : <span class="panel-list-title" data-row-title="" data-icon-label={panel.icon && !panel.stacked ? "" : undefined}>{panel.title}</span>}{panel.stacked ? <span class={typeof panel.stacked === "object" ? "panel-list-facts panel-list-request-facts" : "panel-list-facts"}>{typeof panel.stacked === "object" && panel.stacked.label ? <><span class="panel-list-party">{panel.stacked.label}</span>{subtitle ? <span aria-hidden="true">·</span> : null}</> : null}{subtitle}{props.children}</span> : <>{subtitle}{props.children}</>}</button> : props.children}
+  return <><div {...root} class={root?.class ? `list-row ${root.class}` : "list-row"} data-row-menu-owner="" data-thread-row={thread ? true : undefined} data-sidebar-row={thread?.sidebar || undefined} data-panel-row-id={panel?.id} data-panel-row-navigation={panel?.navigation || undefined} data-card-row={panel?.card || undefined} data-panel-row-stacked={!!panel?.stacked || undefined} data-waiting={panel?.waiting || undefined} data-row-selected={props.selected || undefined} data-menu-open={menu.open || undefined} aria-current={panel && props.selected ? "true" : undefined} {...menu.rowHandlers}>
+    {panel ? <button ref={panel.triggerRef} data-panel-row-trigger="" class="panel-list-main" type="button" onClick={event => { if (!panel.pickerResult || panel.onActivate || event.detail < 2) panel.onSelect(event.currentTarget); }} disabled={panel.disabled} data-wrap-title={panel.wrapTitle || undefined} data-picker-result={panel.pickerResult || panel.onActivate || undefined} onDblClick={panel.onActivate} onKeyDown={event => { if (panel.onActivate && event.key === "Enter" && !event.isComposing && event.keyCode !== 229) { event.preventDefault(); panel.onActivate(); } }}>{panel.icon ? <Icon role={panel.icon} size="small" /> : null}{panel.command ? <span class="panel-list-copy"><span class="panel-list-title">{panel.title}</span><span class="panel-list-title mono muted caption">{panel.command}</span></span> : <span class="panel-list-title" data-row-title="" data-icon-label={panel.icon && !panel.stacked ? "" : undefined}>{panel.title}</span>}{panel.stacked ? <span class={typeof panel.stacked === "object" ? "panel-list-facts panel-list-request-facts" : "panel-list-facts"}>{typeof panel.stacked === "object" && panel.stacked.label ? <><span class="panel-list-party">{panel.stacked.label}</span>{subtitle ? <span aria-hidden="true">·</span> : null}</> : null}{subtitle}{props.children}</span> : <>{subtitle}{props.children}</>}{panel.navigation ? <span class="panel-list-chevron"><Icon role="list.openDetail" size="small" /></span> : null}</button> : props.children}
     {options ? <span class="list-row-action" data-row-action="">{menu.trigger}</span> : null}
     {panel && props.afterActions ? <ActionSlot>{props.afterActions}</ActionSlot> : props.afterActions}{menu.menu}
   </div>{panel?.error ? <div role="alert">{panel.error}</div> : null}{panel?.feedback ? <div class="list-row-feedback">{panel.feedback}</div> : null}</>;

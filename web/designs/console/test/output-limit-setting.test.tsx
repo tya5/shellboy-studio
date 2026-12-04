@@ -22,8 +22,15 @@ it.each(['responses','chat_completions','anthropic_messages'])('shows unset and 
  // Mount the same presentation as the application, with a controlled transport only.
  const unmount=mount(root,{model:m.model,designs:DESIGNS,prefs,setPrefs:()=>{},submitToken:async()=>true});dispose=()=>{unmount();m.model.dispose();};
  await act(async()=>settle(m.t,m.db));
- const inputs=[...root.querySelectorAll<HTMLInputElement>('input[aria-label="Maximum output tokens"]')];
- expect(inputs).toHaveLength(2);expect(inputs.map(x=>x.value)).toEqual(['','4096']);
+ const clickRow = (name: string) => act(() => [...root.querySelectorAll("button")].find(b => b.textContent?.trim().startsWith(name))!.click());
+ const input = () => root.querySelector<HTMLInputElement>('input[aria-label="Maximum output tokens"]');
+ expect(input()).toBeNull();
+ clickRow('blank');
+ expect(input()?.value).toBe('');
+ act(() => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === m.model.t.value('panel.backToTab', { tab: m.model.t.value('set.section.connections') }))!.click());
+ expect(document.activeElement?.textContent?.trim()).toMatch(/^blank/);
+ clickRow('configured');
+ expect(input()?.value).toBe('4096');
  expect(root.textContent).toContain('Anthropic Messages');
  expect(m.t.calls('config.set')).toHaveLength(0);expect(m.t.calls('connection.test')).toHaveLength(0);
 });

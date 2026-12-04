@@ -1,5 +1,5 @@
 import { CoreSettings } from "./CoreSettings";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { GuideRegistrationView, guideSearchRows } from "./GuideRegistration";
 import { isImeKeydown, CAPABILITY_CONFIG, DEFAULT_RETAINED_BYTES, RETAINED_MIB, parseRetainedBudgetMiB, CONFIG_FIELDS, fieldOf, formatRoute, settingsSection, SETTINGS_SECTIONS, valueAt, translator, type ConfigKey, type MessageKey, type DesignContext, type SettingsSection } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
@@ -13,12 +13,14 @@ import { PageHeader } from "../system/components/PageHeader";
 import { PairingQr } from "../system/components/PairingQr";
 import { Section } from "../system/components/Section";
 import { SubView } from "../system/components/SubView";
-import { type IconRole } from "../system/components/Icon";
+import { Icon, type IconRole } from "../system/components/Icon";
 import { AppearanceChoices, appearanceSearchRows } from "./Appearance";
 import { ManagedAttachmentStorage } from "./ManagedAttachmentStorage";
 import { StudioStorage } from "./StudioStorage";
 import { StudioUpdates } from "./StudioUpdates";
 import { LoginStartup } from "./LoginStartup";
+import { ListRow } from "../system/components/ListRow";
+import { WorkSheet } from "../system/components/WorkSheet";
 import { SettingsShare } from "./SettingsShare";
 import { connectionCards, ConnectionRemovalDialog, ConnectionModelRow, ConfigControl, ConfigPanel, SettingFeedback, configRowValue } from "./SettingsConfig";
 
@@ -29,27 +31,68 @@ const ICONS: Record<SettingsSection, IconRole> = { general: "settings.general", 
 export function SettingsView({ context }: { context: DesignContext }) {
   const model = context.model;
   const t = model.t.value;
-  const addConnection = useRef<HTMLAnchorElement>(null);
+  const addConnection = useRef<HTMLButtonElement>(null);
+  const shareConnection = useRef<HTMLButtonElement>(null);
+  const backToConnections = useRef<HTMLButtonElement>(null);
+  const connectionsHost = useRef<HTMLDivElement>(null);
+  const connectionRows = useRef(new Map<string, HTMLButtonElement>());
+  const origin = useRef<{ name: string; scrollTop: number }>();
+  const [selectedConnection, selectConnection] = useState<string>();
+  const [shareOpen, setShareOpen] = useState(false);
   const section = settingsSection(model.route.value);
   const [connectionRemoval, setConnectionRemoval] = useState<{ name: string; opener: HTMLButtonElement }>();
-  useEffect(() => { if (section !== "connections") setConnectionRemoval(undefined); }, [section]);
+  useEffect(() => {
+    if (section === "connections") return;
+    origin.current = undefined;
+    selectConnection(undefined);
+    setShareOpen(false);
+    setConnectionRemoval(undefined);
+  }, [section]);
   useEffect(() => { if (section === "studio") void model.loadPairingHosts(); }, [section, model]);
   const canEdit = model.data.capabilities.value.includes(CAPABILITY_CONFIG);
   const facts = model.config.read.value.value;
   const editable = canEdit && !model.config.read.value.error && facts?.file.valid === true;
   const pendingSettingFocus = model.pendingSettingFocus.value;
+  const config = facts?.file.values ?? facts?.loaded.values;
+  const connectionNames = canEdit && !model.config.read.value.error ? Object.keys(config?.connections ?? {}) : [];
+  const connectionForSetting = (id: string) => [...connectionNames].sort((a, b) => b.length - a.length)
+    .find(name => id.startsWith(`connections.${name}.`) || id.startsWith(`connections.${JSON.stringify(name)}.`));
+  const searchConnection = pendingSettingFocus && section === "connections" ? connectionForSetting(pendingSettingFocus) : undefined;
+  const activeConnection = searchConnection ?? (connectionNames.includes(selectedConnection ?? "") ? selectedConnection : undefined);
+  useLayoutEffect(() => {
+    if (section !== "connections") return;
+    const pane = connectionsHost.current?.closest<HTMLElement>(".subview-main");
+    const scroller = pane && settingsScroller(pane);
+    if (activeConnection && scroller) {
+      scroller.scrollTop = 0;
+      if (!pendingSettingFocus) backToConnections.current?.focus({ preventScroll: true });
+      return;
+    }
+    const target = origin.current;
+    if (!target || !scroller) return;
+    origin.current = undefined;
+    if (connectionRemoval) return;
+    scroller.scrollTop = target.scrollTop;
+    const row = connectionRows.current.get(target.name) ?? addConnection.current;
+    row?.scrollIntoView?.({ block: "nearest" });
+    row?.focus({ preventScroll: true });
+  }, [section, activeConnection]);
   useEffect(() => {
     if (!pendingSettingFocus?.startsWith("connections.")) return;
     if (section !== "connections") { model.pendingSettingFocus.value = undefined; return; }
     if (!facts) return;
-    const target = [...document.querySelectorAll<HTMLElement>("[data-setting-id]")]
-      .find((element) => element.dataset.settingId === pendingSettingFocus);
-    const field = target?.querySelector<HTMLInputElement>("input");
-    if (!target || !field) { model.pendingSettingFocus.value = undefined; return; }
-    target.scrollIntoView({ block: "center" });
-    field.focus();
-    if (document.activeElement === field) model.pendingSettingFocus.value = undefined;
-  }, [model, section, pendingSettingFocus, facts]);
+    if (searchConnection) {
+      const target = [...(connectionsHost.current?.querySelectorAll<HTMLElement>("[data-setting-id]") ?? [])]
+        .find(element => element.dataset.settingId === pendingSettingFocus);
+      const disclosure = target?.closest("details");
+      if (disclosure) disclosure.open = true;
+      target?.scrollIntoView?.({ block: "center" });
+      target?.querySelector<HTMLElement>("input, select, button")?.focus();
+      selectConnection(searchConnection);
+    } else if (pendingSettingFocus === "connections.add") addConnection.current?.focus();
+    else if (pendingSettingFocus === "connections.share") shareConnection.current?.focus();
+    model.pendingSettingFocus.value = undefined;
+  }, [model, section, pendingSettingFocus, facts, searchConnection]);
   const rows = new Map<SettingsSection, SettingSearch[]>();
   const body = (section: SettingsSection) => {
     const search = (settingId: string, key: MessageKey, notes: readonly MessageKey[] = [], scope?: string) => {
@@ -90,14 +133,37 @@ export function SettingsView({ context }: { context: DesignContext }) {
               note: <>{t("set.coreLanguageNote")} <a class="nav-link" href={formatRoute({ view: "settings", section: "appearance" })}>{t("set.section.appearance")}</a></>,
             },
           ]} /></ConfigPanel></Section>;
-      case "connections":
+      case "connections": {
+        const title = t("set.section.connections");
+        const share = search("connections.share", "share.title", ["share.intro"]);
+        const add = search("connections.add", "setup.add", ["setup.intro"]);
+        const detail = facts && canEdit && !model.config.read.value.error
+          ? connectionCards(model, search, (name, opener) => setConnectionRemoval({ name, opener }), activeConnection) : null;
         return <>
-          <SettingsShare model={model} settingId={search("connections.share", "share.title", ["share.intro"]).settingId} />
-          <Section settingId={search("connections.add", "setup.add", ["setup.intro"]).settingId} title={t("setup.open")} sub={t("setup.intro")}><div class="setup-actions"><a ref={addConnection} class="nav-link" href={formatRoute({ view: "setup" })} onClick={() => model.setup.beginAdd()}>{t("setup.add")}</a></div></Section>
-          <ConfigPanel model={model}>{canEdit && facts && !model.config.read.value.error ? connectionCards(model, search, (name, opener) => setConnectionRemoval({ name, opener })) : null}</ConfigPanel>
-          {connectionRemoval ? <ConnectionRemovalDialog model={model} {...connectionRemoval} getSurvivingFocusTarget={() => addConnection.current}
+          {activeConnection ? <PageHeader title={activeConnection} toolbar={<Button variant="ghost" buttonRef={backToConnections} onClick={() => selectConnection(undefined)}><Icon role="panel.back" size="small" />{t("panel.backToTab", { tab: title })}</Button>} />
+            : <PageHeader title={title} description={t("set.sub.connections")} actions={<>
+              <Button variant="primary" buttonRef={addConnection} data-setting-id={add.settingId} onClick={() => { model.setup.beginAdd(); model.navigate({ view: "setup" }); }}>{t("setup.add")}</Button>
+              <Button variant="ghost" buttonRef={shareConnection} data-setting-id={share.settingId} onClick={() => setShareOpen(true)}>{t("share.title")}</Button>
+            </>} />}
+          <div ref={connectionsHost}><ConfigPanel model={model}>{activeConnection ? detail : connectionNames.length ? connectionNames.map(name => {
+            const isDefault = name === config?.default_connection;
+            const modelName = isDefault && typeof config?.default_model === "string" ? config.default_model : undefined;
+            const source = facts?.loaded.credentialSource?.[name];
+            const credential = source === "stored" || source === "env" || source === "none" ? source : "unknown";
+            return <ListRow key={name} id={name} title={name} icon="connection.item" stacked navigation
+              triggerRef={button => { if (button) connectionRows.current.set(name, button); else connectionRows.current.delete(name); }}
+              subtitle={<>{modelName ? <code>{modelName}</code> : t("config.noDefaultModel")}{isDefault ? ` / ${t("model.effort.default")}` : ""}{` / ${t(`config.connectionCredential.${credential}`)}`}</>}
+              onSelect={button => {
+                const pane = button.closest<HTMLElement>(".subview-main");
+                origin.current = { name, scrollTop: pane ? settingsScroller(pane).scrollTop : 0 };
+                selectConnection(name);
+              }} />;
+          }) : facts && !model.config.read.value.error && canEdit ? <Notice>{t("config.noConnections")}</Notice> : null}</ConfigPanel></div>
+          {shareOpen ? <WorkSheet open title={t("share.title")} close={{ label: t("common.close"), placement: "compact-footer" }} onClose={() => setShareOpen(false)} getReturnFocusTarget={() => shareConnection.current}><SettingsShare model={model} /></WorkSheet> : null}
+          {connectionRemoval ? <ConnectionRemovalDialog model={model} {...connectionRemoval} getSurvivingFocusTarget={() => backToConnections.current ?? addConnection.current}
             onClose={() => setConnectionRemoval(current => current === connectionRemoval ? undefined : current)} /> : null}
         </>;
+      }
       case "compaction":
         return <Section title={t("set.section.compaction")} sub={t("set.threadSettings")}>
           <a class="nav-link" href={formatRoute({ view: "settings", section: "connections" })}>{t("set.section.connections")}</a>
@@ -159,10 +225,18 @@ export function SettingsView({ context }: { context: DesignContext }) {
   };
   const bodies = new Map(SETTINGS_SECTIONS.map((key) => [key, body(key)]));
   const groupFor = (s: SettingsSection) => s === "general" || s === "connections" ? t("set.group.start") : s === "compaction" || s === "index" || s === "agent" ? t("set.group.agent") : s === "appearance" ? t("set.group.display") : s === "storage" ? t("set.group.data") : t("set.group.app");
-  return <SubView title={t("set.title")} close={{ href: formatRoute({ view: "conversation", threadId: model.selectedId.value }), label: t("common.close") }} groupedNav searchLabel={t("set.search")} items={SETTINGS_SECTIONS.map((s) => ({ key: s, href: formatRoute({ view: "settings", section: s }), role: ICONS[s], label: t(`set.section.${s}`), description: t(`set.sub.${s}`), searchTerms: (["en", "ja"] as const).flatMap((lang) => { const translate = translator(lang); return [translate(`set.section.${s}`), translate(`set.sub.${s}`)]; }), searchRows: rows.get(s), group: groupFor(s), current: s === section }))}>
-    {section !== "core" ? <PageHeader title={t(`set.section.${section}`)} description={t(`set.sub.${section}`)} /> : null}
+  return <SubView title={t("set.title")} close={{ href: formatRoute({ view: "conversation", threadId: model.selectedId.value }), label: t("common.close") }} groupedNav onSearchResult={id => {
+    const name = connectionForSetting(id);
+    if (name) selectConnection(name);
+    else if (id === "connections.add" || id === "connections.share") selectConnection(undefined);
+  }} searchLabel={t("set.search")} items={SETTINGS_SECTIONS.map((s) => ({ key: s, href: formatRoute({ view: "settings", section: s }), role: ICONS[s], label: t(`set.section.${s}`), description: t(`set.sub.${s}`), searchTerms: (["en", "ja"] as const).flatMap((lang) => { const translate = translator(lang); return [translate(`set.section.${s}`), translate(`set.sub.${s}`)]; }), searchRows: rows.get(s), group: groupFor(s), current: s === section }))}>
+    {section !== "core" && section !== "connections" ? <PageHeader title={t(`set.section.${section}`)} description={t(`set.sub.${section}`)} /> : null}
     {bodies.get(section)}
   </SubView>;
+}
+
+function settingsScroller(pane: HTMLElement): HTMLElement {
+  return getComputedStyle(pane).overflowY === "auto" ? pane : pane.closest<HTMLElement>(".subview") ?? pane;
 }
 
 function RetainedBudgetSetting({ context, settingId }: { context: DesignContext; settingId: string }) {
