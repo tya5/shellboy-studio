@@ -17,6 +17,8 @@ for (const [name, code] of Object.entries({
   'full inventory': "await waitForCondition('ready', () => expect(t.sent).toEqual(frames));",
   'aliased inventory': "const trace = t.sent; await waitForCondition('ready', () => expect(trace).toEqual(expected));",
   'aliased count': "const log = t.calls('status'); const trace = log; await waitForCondition('ready', () => trace.length > 0);",
+  'named predicate': "const ready = () => t.sent.length > 0; await waitForCondition('ready', ready);",
+  'named function alias': "function ready() { return t.sent.length > 0; } const check = ready; await waitForCondition('ready', check);",
   'call count': "await waitForCondition('ready', () => t.calls('status').length === 2);",
   'mock count': 'await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));',
   'count in readiness loop': 'while (t.sent.length < 2) await flush();',
@@ -28,6 +30,10 @@ test('allows visible state, exact receipt, causal assertions, and controlled fra
     await waitForCondition('receipt', () => t.calls('status').find(call => call.id === id));
     const trace = t.sent;
     expect(trace).toHaveLength(1);
+    const afterReceipt = () => expect(trace).toHaveLength(1);
+    afterReceipt();
+    const a = b; const b = a;
+    await waitForCondition('cyclic syntax fixture', a);
     { const trace = target.getClientRects(); await waitForCondition('layout', () => trace.length > 0); }
     clock.deliver();
     expect(clock.pending).toBe(0);
