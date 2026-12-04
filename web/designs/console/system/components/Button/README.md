@@ -25,9 +25,11 @@ styles and semantics with a raw button.
 
 Use `disabledReason` when an applicable but disabled action needs an explanation. Text buttons keep a visible caption directly below the action; icon-only buttons show the reason on pointer hover or keyboard focus instead of their usual tooltip. Both associate the reason with `aria-describedby` and use `aria-disabled` to keep the button focusable while blocking activation. Without a reason, `disabled` keeps native semantics. If the row or panel already explains the restriction, use that explanation instead of duplicating it; omit actions that do not apply.
 
+A text action may opt into `reasonSlot` to keep its wrapper and button mounted as a real inline reason appears or disappears. Pass `disabledReason` only when there is a reason to show. Ordinary actions do not need `reasonSlot`.
+
 Styles: style.css in this directory
 
-Use `IconButton` for familiar secondary actions with a required accessible label, visible hover/keyboard Tooltip, and a direct touch target. Keep text for primary actions, recovery, or when the scope is not conveyed by an icon.
+Use `IconButton` for familiar secondary actions with a required accessible label, one stable hover/keyboard Tooltip, and a direct touch target. Adding or removing a disabled reason swaps the tooltip text and description without replacing the focused button. Keep text for primary actions, recovery, or when the scope is not conveyed by an icon.
 
 Use [Icon alignment](../Icon/README.md) for a visible label in an icon-and-label button, not for an icon-only button.
 `stop-confirm` is the filled destructive confirmation button. It uses the
