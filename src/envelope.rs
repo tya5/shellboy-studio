@@ -15,8 +15,6 @@ pub enum ClientFrame {
         args: Option<Value>,
         #[serde(default)]
         operation_id: Option<String>,
-        #[serde(default)]
-        selected_instance: Option<String>,
     },
     /// Replace this tab's subscription.
     Watch {

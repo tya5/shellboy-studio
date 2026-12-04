@@ -540,7 +540,6 @@ function unwrap<T>(response: OwnerResponse, decode: (raw: unknown) => Outcome<T>
 export interface DispatchHooks {
   canSend(): boolean;
   onSent(): void;
-  selectedInstance?: string;
 }
 
 export class Operations {
