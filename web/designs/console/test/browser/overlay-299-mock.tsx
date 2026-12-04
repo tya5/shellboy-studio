@@ -5,11 +5,10 @@ import { DESIGNS } from '../../../registry';
 import { fixtureModel, settle } from '../../../../ui-core/test/fixture';
 import type { Prefs } from '../../../../ui-core/src';
 import { WorkSheet } from '../../system/components/WorkSheet';
-import { ParentPicker } from '../../../../mocks/studio-299/ParentPicker';
 
 const lang = new URLSearchParams(location.search).get('lang') === 'ja' ? 'ja' : 'en';
 document.documentElement.lang = lang;
-const f = await fixtureModel({ route:'conversation', threadId:'lead', lang, capabilities:['thread.tags','thread.reparent','history.window'] });
+const f = await fixtureModel({ route:'conversation', threadId:'lead', lang, capabilities:['thread.tags','thread.reparent','history.window','thread.settings'] });
 const prefs = signal<Prefs>({ design:'console', theme:'console', lang, weights:{cached:0.1,output:5}, panelCollapsed:false });
 mount(document.getElementById('app')!, { model:f.model, designs:DESIGNS, prefs, setPrefs:change=>{prefs.value={...prefs.value,...change};}, submitToken:async()=>true });
 void settle(f.t,f.db);
@@ -34,8 +33,34 @@ function visible(node: HTMLElement) {
     width > 0 && height > 0 && right > 0 && bottom > 0 && left < innerWidth && top < innerHeight;
 }
 
-Object.assign(window, { async overlay299(action: 'rename' | 'tags' | 'parent', after: boolean) {
+const pickerMarker = 'shared Picker (#298)';
+function showPickerPlaceholder(title: string, opener: HTMLElement) {
+  const holder = document.createElement('div');
+  document.body.append(holder);
+  const dismiss = () => { render(null, holder); holder.remove(); };
+  render(<WorkSheet open title={title} close={{label:t('thread.deleteCancel'), placement:'footer'}}
+    onClose={dismiss} getReturnFocusTarget={()=>opener}><p data-picker-placeholder>{pickerMarker}</p></WorkSheet>, holder);
+  return whenVisible(() => [...holder.querySelectorAll<HTMLElement>('dialog:modal [data-picker-placeholder]')]
+    .find(node => node.textContent === pickerMarker && visible(node)));
+}
+
+Object.assign(window, { async overlay299(action: 'rename' | 'tags' | 'parent' | 'model', after: boolean) {
   delete document.body.dataset.capture;
+  if (action === 'model') {
+    const opener = await whenVisible(() => [...document.querySelectorAll<HTMLButtonElement>('.dock .model-picker-anchor > button')]
+      .find(node => visible(node) && !node.disabled));
+    opener.click();
+    const panel = await whenVisible(() => [...document.querySelectorAll<HTMLElement>('.dock .model-picker[role=dialog]')]
+      .find(node => node.getAttribute('aria-label') === t('model.change') && visible(node)));
+    if (after) {
+      f.model.closeModelPicker();
+      await showPickerPlaceholder(t('model.change'), opener);
+    } else if (!panel.querySelector('.model-picker-list')) {
+      throw Error('Expected the product model results');
+    }
+    document.body.dataset.capture = `model-${after?'after':'before'}`;
+    return;
+  }
   const opener = await whenVisible(() => [...document.querySelectorAll<HTMLButtonElement>('.main > .top button')]
     .find(node => node.getAttribute('aria-label') === t('thread.rowMenu') && visible(node)));
   opener.click();
@@ -55,22 +80,16 @@ Object.assign(window, { async overlay299(action: 'rename' | 'tags' | 'parent', a
     });
   if (after && action !== 'rename') {
     const section = await whenVisible(() => findEditor(false));
-    const holder = document.createElement('div');
-    document.body.append(holder);
-    const dismiss = () => { render(null, holder); holder.remove(); };
     if (action === 'parent') {
       const actions = f.model.threadActions.peek();
-      const move = actions.move.peek();
-      if (move.kind !== 'picking') throw Error('Expected the Thread parent candidate phase');
-      const inline = section.parentElement!;
-      inline.style.display = 'none';
-      render(<ParentPicker model={f.model} actions={actions} move={move} title={title}
-        cancelLabel={t('thread.deleteCancel')} chooseLabel={lang === 'ja' ? '選択' : 'Choose'}
-        opener={opener} dismiss={dismiss} preview={() => {
-          inline.style.display = 'contents';
-          dismiss();
-        }} />, holder);
+      actions.cancelMove(actions.move.peek());
+      await showPickerPlaceholder(title, opener);
+      document.body.dataset.capture = 'parent-after';
+      return;
     } else {
+      const holder = document.createElement('div');
+      document.body.append(holder);
+      const dismiss = () => { render(null, holder); holder.remove(); };
       render(<WorkSheet open title={title} close={{label:t('common.close')}} onClose={dismiss} getReturnFocusTarget={()=>opener}><div class="stack" data-editor-mock/></WorkSheet>, holder);
       const body = holder.querySelector('[data-editor-mock]')!;
       const hint = section.querySelector('.sect-title .caption');
