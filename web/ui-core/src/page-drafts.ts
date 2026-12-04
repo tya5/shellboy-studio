@@ -1,5 +1,6 @@
 import { signal } from "@preact/signals";
 import type { Operations } from "../../data/src/operations";
+import type { MessageSendArgs } from "../../data/src/protocol";
 import type { OpError } from "../../data/src/errors";
 
 export const COMPOSER_IMAGE_TYPES = ["image/png"] as const; // Core v0.23.0; extend only when #571 is pinned.
@@ -8,60 +9,88 @@ export interface DraftTarget { instance: string; thread: string }
 type State = "ready" | "uploading" | "accepted" | "refused" | "unconfirmed" | "notProcessed";
 type Managed = { id: string; path: string };
 interface DraftImage { id: number; file?: File; name: string; state: State; reason?: string; managed?: Managed }
-type PathAttachment = { path: string; refused?: boolean; attachmentOperation?: string; messageOperation?: string; localOperation: string };
-interface PageDraft { pathAttachment?: PathAttachment; text: string; id?: string; images: readonly DraftImage[]; busy?: boolean }
+type Step<Payload, Done extends string> = { kind: "none" | "refused" | Done } | { kind: "uncertain"; id: string; payload: Payload };
+export type PathPayload = { thread: string; path: string; kind: "image" | "file" };
+export type DraftMessagePayload = { command: "message.send"; args: MessageSendArgs } | { command: "draft.submit"; thread: string; draft: Record<string, unknown> };
+type PathDraft = { path: string; key: string; attachment: Step<PathPayload, "confirmed">; message: Step<DraftMessagePayload, "applied"> };
+interface PageDraft { pathAttachment?: PathDraft; text: string; id?: string; images: readonly DraftImage[]; preparingImages?: boolean }
+const frozen = (draft: PageDraft) => draft.pathAttachment?.attachment.kind === "uncertain" || draft.pathAttachment?.message.kind === "uncertain";
+export const draftControls = (draft: PageDraft) => ({
+  editable: !draft.preparingImages && !frozen(draft),
+  removePath: !draft.preparingImages && (draft.pathAttachment?.attachment.kind === "none" || draft.pathAttachment?.attachment.kind === "refused"),
+  canSend: !draft.preparingImages && draft.pathAttachment?.message.kind !== "uncertain" && !draft.images.some(image => image.state === "unconfirmed"),
+});
 const empty: PageDraft = { text: "", images: [] };
 const key = ({ instance, thread }: DraftTarget) => JSON.stringify([instance, thread]);
 // Core DRAFT_IMAGE_CHUNK_BYTES (decoded bytes, not base64 length).
 const chunkBytes = 1024 * 1024;
-const uncertain = (error: OpError) => error.kind === "unconfirmed" || error.kind === "invalid_response" || error.kind === "connection_lost" || (error.kind === "owner" && error.code === "io_failed");
+export const draftOutcomeUncertain = (error: OpError) => error.kind === "unconfirmed" || error.kind === "invalid_response" || error.kind === "connection_lost" || (error.kind === "owner" && error.code === "io_failed");
 
 export class PageDrafts {
   private readonly entries = signal<ReadonlyMap<string, PageDraft>>(new Map());
   private serial = 0;
   private generation = 0;
   reset() { this.generation++; this.entries.value = new Map(); }
-  text(target: DraftTarget, text: string) { this.change(target, draft => draft.busy || draft.pathAttachment?.messageOperation ? draft : { ...draft, text }); }
+  text(target: DraftTarget, text: string) { this.change(target, draft => !draftControls(draft).editable ? draft : { ...draft, text }); }
   clear(target: DraftTarget) { this.change(target, () => empty); }
-  lock(target: DraftTarget) { this.change(target, draft => ({ ...draft, busy: true })); }
-  unlock(target: DraftTarget) { this.change(target, draft => ({ ...draft, busy: false })); }
+  finishImages(target: DraftTarget) { this.change(target, draft => ({ ...draft, preparingImages: false })); }
   get(target?: DraftTarget): PageDraft { return target ? this.entries.value.get(key(target)) ?? empty : empty; }
   private change(target: DraftTarget, reduce: (draft: PageDraft) => PageDraft) {
     const next = new Map(this.entries.peek());
     const id = key(target), draft = reduce(next.get(id) ?? empty);
-    if (!draft.text && !draft.images.length && !draft.pathAttachment && !draft.busy) next.delete(id);
+    if (!draft.text && !draft.images.length && !draft.pathAttachment && !draft.preparingImages) next.delete(id);
     else next.set(id, draft);
     this.entries.value = next;
   }
   remove(target: DraftTarget, id: number) {
-    this.change(target, draft => draft.busy || draft.pathAttachment?.messageOperation ? draft : ({ ...draft, images: draft.images.filter(row => row.id !== id || row.state === "accepted" || row.state === "unconfirmed") }));
+    this.change(target, draft => !draftControls(draft).editable ? draft : ({ ...draft, images: draft.images.filter(row => row.id !== id || row.state === "accepted" || row.state === "unconfirmed") }));
   }
   pick(target: DraftTarget, files: readonly File[]) {
     const images = files.filter(isComposerImage);
     if (!images.length) return;
-    this.change(target, draft => draft.busy || draft.pathAttachment?.messageOperation ? draft : ({ ...draft, images: [...draft.images, ...images.map(file => ({ id: ++this.serial, file, name: file.name, state: "ready" as const }))] }));
+    this.change(target, draft => !draftControls(draft).editable ? draft : ({ ...draft, images: [...draft.images, ...images.map(file => ({ id: ++this.serial, file, name: file.name, state: "ready" as const }))] }));
   }
-  selectPath(target: DraftTarget, path: string, localOperation: string) {
-    this.change(target, draft => draft.busy || (draft.pathAttachment?.attachmentOperation && !draft.pathAttachment.refused) ? draft : { ...draft, pathAttachment: { path, localOperation } });
+  selectPath(target: DraftTarget, path: string, key: string) {
+    this.change(target, draft => draft.preparingImages || draft.pathAttachment ? draft : {
+      ...draft, pathAttachment: { path, key, attachment: { kind: "none" }, message: { kind: "none" } },
+    });
   }
   removePath(target: DraftTarget) {
-    this.change(target, draft => draft.busy || (draft.pathAttachment?.attachmentOperation && !draft.pathAttachment.refused) ? draft : { ...draft, pathAttachment: undefined });
+    this.change(target, draft => draftControls(draft).removePath ? { ...draft, pathAttachment: undefined } : draft);
   }
-  pathRefused(target: DraftTarget, localOperation: string, refused: boolean) {
-    this.change(target, draft => draft.pathAttachment?.localOperation === localOperation
-      ? { ...draft, pathAttachment: { ...draft.pathAttachment, refused } } : draft);
+  private changePath(target: DraftTarget, key: string, reduce: (path: PathDraft) => PathDraft | undefined) {
+    this.change(target, draft => {
+      const path = draft.pathAttachment;
+      if (path?.key !== key) return draft;
+      const next = reduce(path);
+      return next ? { ...draft, pathAttachment: next } : empty;
+    });
   }
-  pathOperation(target: DraftTarget, localOperation: string, step: "attachmentOperation" | "messageOperation", id: string) {
-    this.change(target, draft => draft.pathAttachment?.localOperation === localOperation
-      ? { ...draft, pathAttachment: { ...draft.pathAttachment, [step]: id } } : draft);
+  reserveAttachment(target: DraftTarget, key: string, id: string, payload: PathPayload) {
+    this.changePath(target, key, path => ({ ...path, attachment: { kind: "uncertain", id, payload } }));
   }
+  settleAttachment(target: DraftTarget, key: string, id: string, kind: "confirmed" | "refused") {
+    this.changePath(target, key, path => path.attachment.kind === "uncertain" && path.attachment.id === id
+      ? { ...path, attachment: { kind } } : path);
+  }
+  reserveMessage(target: DraftTarget, key: string, id: string, payload: DraftMessagePayload) {
+    this.changePath(target, key, path => ({ ...path, message: { kind: "uncertain", id, payload } }));
+  }
+  settleMessage(target: DraftTarget, key: string, id: string, kind: "applied" | "refused") {
+    this.change(target, draft => {
+      const path = draft.pathAttachment;
+      if (path?.key !== key || path.message.kind !== "uncertain" || path.message.id !== id) return draft;
+      return kind === "applied" ? empty : { ...draft, preparingImages: false, pathAttachment: { ...path, message: { kind } } };
+    });
+  }
+
   async prepare(target: DraftTarget, current: () => boolean, ops: Operations): Promise<Record<string, unknown> | undefined> {
     const draft = this.get(target);
-    if (draft.busy || draft.images.some(row => row.state === "unconfirmed") || !current()) return undefined;
+    if (draft.preparingImages || draft.images.some(row => row.state === "unconfirmed") || !current()) return undefined;
     const generation = this.generation;
     const change = (reduce: (draft: PageDraft) => PageDraft) => { if (this.generation === generation) this.change(target, reduce); };
     const id = draft.id ?? ops.localMutationKey();
-    change(prior => ({ ...prior, id, busy: true }));
+    change(prior => ({ ...prior, id, preparingImages: true }));
     const update = (image: DraftImage, state: State, reason?: string, managed?: Managed) => change(prior => ({ ...prior,
       images: prior.images.map(row => row.id === image.id ? { ...row, state, reason, managed, file: state === "accepted" || state === "unconfirmed" ? undefined : row.file } : row.state === "ready" || row.state === "refused" ? { ...row, state: "notProcessed", reason: undefined } : row),
     }));
@@ -96,7 +125,7 @@ export class PageDrafts {
         }
         if (issue || !current()) { update(image, "refused", issue ?? "Image transfer stopped after leaving the conversation"); break; }
         const commit = await call({ type: "commit", upload_id });
-        if (!commit.ok) { update(image, uncertain(commit.error) ? "unconfirmed" : "refused", commit.error.message); break; }
+        if (!commit.ok) { update(image, draftOutcomeUncertain(commit.error) ? "unconfirmed" : "refused", commit.error.message); break; }
         const managed = commit.value.attachment as Partial<Managed> | undefined;
         if (commit.value.type !== "committed" || typeof managed?.id !== "string" || typeof managed.path !== "string") {
           update(image, "unconfirmed", "Core did not confirm the committed image"); break;
@@ -110,6 +139,6 @@ export class PageDrafts {
       prepared = true;
       return { draft_id: id, revision: 0, text: text + "\ufffc".repeat(images.length), cursor: start + 3 * images.length,
         attachments: images.map((row, index) => ({ ...row.managed!, position: start + 3 * index, kind: "image", state: "ready" })), folds: [], literal_paste: false };
-    } finally { if (!prepared) change(prior => ({ ...prior, busy: false })); }
+    } finally { if (!prepared) change(prior => ({ ...prior, preparingImages: false })); }
   }
 }

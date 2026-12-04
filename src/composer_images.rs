@@ -116,6 +116,7 @@ pub(crate) async fn preview<O: Owner>(
                         cursor: None,
                     }),
                     None,
+                    None,
                 ),
             )
             .await
@@ -290,10 +291,11 @@ mod tests {
             &self,
             instance: &str,
             command: Command,
+            operation_id: Option<String>,
             announce: Option<&mut (dyn FnMut(&str) + Send)>,
         ) -> Result<OwnerResponse<Value>, ApiError> {
             assert_eq!(instance, INSTANCE);
-            assert!(announce.is_none());
+            assert!(operation_id.is_none() && announce.is_none());
             let Command::AttachmentList(args) = command else {
                 panic!("preview must use an exact attachment lookup");
             };

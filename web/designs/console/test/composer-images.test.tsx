@@ -4,7 +4,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { Conversation } from "../screens/Conversation";
-import { ConversationComposer } from "../screens/ConversationComposer";
+import { ConversationComposer, UnconfirmedSendNotice } from "../screens/ConversationComposer";
 import { fixtureModel, settle } from "../../../ui-core/test/fixture";
 
 const encodedPng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP476DwHwAGAAJfNM1AwAAAAABJRU5ErkJggg==";
@@ -218,7 +218,7 @@ it.each([{ desktop: true, allowImages: false }, { desktop: false, allowImages: t
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
 });
 
-it("stages a visible Picker choice, separates refusal from replay, and settles off-Thread", async () => {
+it.each(["off-Thread acceptance", "message refusal", "not-applied receipt", "message replay"] as const)("stages a visible Picker choice and handles %s", async (scenario) => {
   const { model, data, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true });
   const host = document.createElement("div"); document.body.append(host);
   const path = "/fixture/readme.md";
@@ -242,7 +242,7 @@ it("stages a visible Picker choice, separates refusal from replay, and settles o
   try {
     t.push({ t:"hello", desktop:true, path_browse:true, bridge_version:"test", owner:{ state:"connected", info:{ protocol_version:85, instance_id:"i1", operation_epoch:"test.0", capabilities:["history.window"] } } });
     await settle(t, db);
-    await act(async () => render(<ConversationComposer model={model} allowImages />, host));
+    await act(async () => render(<><UnconfirmedSendNotice model={model} /><ConversationComposer model={model} allowImages /></>, host));
     await open(); await click(() => named(label("threadSettings.cancel")));
     expect(host.textContent).not.toContain(label("picker.pathDraft"));
     await choose(); expect(host.textContent).toContain(label("picker.pathDraft"));
@@ -269,6 +269,42 @@ it("stages a visible Picker choice, separates refusal from replay, and settles o
     const message = await vi.waitFor(() => { expect(t.calls("message.send")).toHaveLength(1); return t.calls("message.send")[0]!; });
     expect(message).toMatchObject({ selected_instance:"i1", args:{ thread_id:"lead", text:"Read the attached file" } });
     expect(message.operation_id).not.toBe(attached.operation_id);
+    if (scenario !== "off-Thread acceptance") {
+      const field = () => host.querySelector("textarea")!;
+      if (scenario === "message refusal") {
+        await act(async () => t.ownerError(message.id, "invalid_argument", "Correct the message"));
+        await vi.waitFor(() => expect(host.textContent).toContain("Correct the message"));
+      } else {
+        await act(async () => t.ownerError(message.id, "delivery_unconfirmed", "Message receipt lost", { request_may_have_been_applied:true }));
+        await vi.waitFor(() => expect(field().readOnly).toBe(true));
+        if (scenario === "message replay") {
+          await click(() => named(label("composer.retry")));
+        } else {
+          await click(() => named(label("composer.checkReceipt")));
+          const check = await vi.waitFor(() => { const check = t.calls("operation.get").find(call => (call.args as { operation_id?: string }).operation_id === message.operation_id); expect(check).toBeDefined(); return check!; });
+          await act(async () => t.ok(check.id, { operation_id: message.operation_id, instance_id:"i1", created_at:"2026-12-04T00:00:00Z", current_instance:true,
+            state:"failed", replay_policy:"return_saved_outcome", targets:{}, result_uncertain:false, result_expired:false,
+            outcome:{ error:{ code:"invalid_argument", message:"Receipt proves no send" } } }));
+          await vi.waitFor(() => expect(host.textContent).toContain("Receipt proves no send"));
+        }
+      }
+      if (scenario !== "message replay") {
+        await vi.waitFor(() => expect(field().readOnly).toBe(false));
+        expect(host.textContent).toContain(label("picker.pathDraft"));
+        await act(async () => enter(host, "Corrected attachment message"));
+        await send();
+      }
+      const next = await vi.waitFor(() => { expect(t.calls("message.send")).toHaveLength(2); return t.calls("message.send")[1]!; });
+      if (scenario === "message replay") expect(next).toMatchObject({ operation_id: message.operation_id, args: message.args });
+      else {
+        expect(next.operation_id).not.toBe(message.operation_id);
+        expect(next.args).toMatchObject({ thread_id:"lead", text:"Corrected attachment message" });
+      }
+      expect(t.calls("attachment.add")).toHaveLength(3);
+      await act(async () => t.ok(next.id, { thread_id:"lead", message_id:"saved" }));
+      await vi.waitFor(() => expect(host.textContent).not.toContain(label("picker.pathDraft")));
+      return;
+    }
     db.answered.add(message.id); // Keep the accepted receipt pending while navigating.
 
     await act(async () => { model.route.value = { view:"conversation", threadId:"child" }; await settle(t, db); });
