@@ -16,7 +16,7 @@ export function QuestionCard(props: { id: string; label?: string | undefined; wa
         {props.label && props.waitingWord ? <span data-icon-label="">{props.label}</span> : props.label}
       </div> : null}
       <div class="question-card-text">{props.question}</div>
-      {props.readOnlyNote ? <p class="muted caption">{props.readOnlyNote}</p> : typed ? <TypedAnswer key={props.id} schema={typed.schema} error={props.error} pointer={typed.field} busy={props.busy} labels={{
+      {props.readOnlyNote ? <p class="muted caption">{props.readOnlyNote}</p> : typed ? <TypedAnswer key={props.id} schema={typed.schema} error={props.error} pointer={typed.field} busy={props.busy} disabledReason={props.disabledReason} labels={{
         submit: props.submitLabel, decline: typed.t("inbox.decline"), number: typed.t("inbox.numberRepresentation"), dateTimeGap: typed.t("inbox.dateTimeGap"),
         dateTimeRepresentation: typed.t("inbox.dateTimeRepresentation"),
         dateTimeOverlap: typed.t("inbox.dateTimeOverlap"),

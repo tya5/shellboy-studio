@@ -65,8 +65,8 @@ const dateTimeField = {
   },
 };
 
-export function TypedAnswer({ schema, error, pointer, busy, labels, onReply, extra }: {
-  schema: AnswerSchema; error?: string | undefined; pointer?: string | undefined; busy?: boolean | undefined;
+export function TypedAnswer({ schema, error, pointer, busy, disabledReason, labels, onReply, extra }: {
+  schema: AnswerSchema; error?: string | undefined; pointer?: string | undefined; busy?: boolean | undefined; disabledReason?: string | undefined;
   labels: { submit: string; decline: string; number: string; dateTimeRepresentation: string; dateTimeGap: string; dateTimeOverlap: string; occurrence: (order: "first" | "second", offset: string) => string; guidance: (required: boolean, min?: number, max?: number) => string }; onReply: (value: TypedReply) => void; extra?: ComponentChildren;
 }) {
   const [draft, setDraft] = useState<Map<string, DraftValue>>(() => new Map(Object.entries(schema.properties).flatMap(([key, property]) =>
@@ -163,7 +163,7 @@ export function TypedAnswer({ schema, error, pointer, busy, labels, onReply, ext
       </Fragment>;
     })}
     {error && !keys.some(matches) ? <div role="alert">{error}</div> : null}
-    <div class="acts">{extra}<Button variant="ghost" disabled={busy} onClick={() => onReply({ action: "decline" })}>{labels.decline}</Button>
-      <Button type="submit" variant="primary" disabled={busy}>{labels.submit}</Button></div>
+    <div class="acts">{extra}<Button variant="ghost" disabled={busy} disabledReason={disabledReason} reasonSlot onClick={() => onReply({ action: "decline" })}>{labels.decline}</Button>
+      <Button type="submit" variant="primary" disabled={busy} disabledReason={disabledReason} reasonSlot>{labels.submit}</Button></div>
   </form>;
 }

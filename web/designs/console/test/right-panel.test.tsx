@@ -1298,8 +1298,27 @@ describe('right panel purpose',()=>{
    const panel = f.host.querySelector('[data-panel-detail]')!;
    expect(panel.querySelector('textarea')).toBeNull();
    await act(async()=>panel.querySelector<HTMLButtonElement>('button[type=submit]')!.click());
-   const call = f.t.calls('message.reply').at(-1)!;
+
+   const replies = () => f.t.calls('message.reply').filter(call =>
+    (call.args as {message_id?: string}).message_id === 'owed-human');
+   const call = await waitForCondition('exact typed Accept for the displayed Ask', () => replies().find(call =>
+    (call.args as {action?: string}).action === 'accept'));
    expect(call.args).toMatchObject({message_id:'owed-human',action:'accept',answer:{'a/b':'draft'}});
+   const buttons = await waitForCondition('both typed actions expose the held reason', () => {
+    const form = panel.querySelector('form');
+    const accept = form?.querySelector<HTMLButtonElement>('button[type=submit]');
+    const decline = [...form?.querySelectorAll('button') ?? []].find(button => button.textContent === f.model.t.value('inbox.decline'));
+    return accept?.getAttribute('aria-disabled') === 'true' && decline?.getAttribute('aria-disabled') === 'true' ? [accept, decline] : undefined;
+   });
+   for (const button of buttons) {
+    expect(button.disabled).toBe(false);
+    expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent).toBe(f.model.t.value('activity.actionPending'));
+    button.focus();
+    expect(document.activeElement).toBe(button);
+    await act(async () => button.click());
+   }
+   await act(async () => panel.querySelector('form')!.dispatchEvent(new Event('submit', {bubbles:true,cancelable:true})));
+   expect(replies().map(reply => reply.id)).toEqual([call.id]);
    await act(async()=>{ f.t.ownerError(call.id, 'invalid_argument', 'Name refused', {field:'/a~1b'}); await flush(); });
    const field = panel.querySelector<HTMLInputElement>('input[aria-invalid=true]')!;
    expect(field.value).toBe('draft');
