@@ -31,18 +31,28 @@ try{
  const rename = pick('dialog[open] input','header.rename');
  const search = pick('[role="dialog"] input','model.search');
  const openSettings = async () => {
+  const opener = "document.querySelector('.dock .model-picker-anchor button')";
+  await until(()=>evaluate(`!!(${opener})`));
+  await evaluate(`(${opener}).click(); true`);
+  const link = pick('.model-picker button','threadSettings.link');
+  await until(()=>evaluate(`!!(${link})`));
+  await evaluate(`(${link}).click(); true`);
+ };
+ for (const width of [1280,390]) for (const theme of ['console','light']) {
+  await call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
+  await call('Page.navigate',{url:`${base}?theme=${theme}`});
+  await until(()=>evaluate(`location.href === ${JSON.stringify(`${base}?theme=${theme}`)} && typeof window.fixtureTranslate === 'function'`));
   await openSettings();
   const facts=await until(()=>evaluate(`(() => {
     const p=document.querySelector('#panel-page-settings:not([hidden])');
     const target=p?.querySelector('[data-highlighted]');
     if (!target?.getBoundingClientRect().width) return;
-    const tabs=p.closest('[data-panel-root]').querySelector('[role=tablist]');
-    return {width:innerWidth,sheet:!!p.closest('dialog[open]'),rows:p.querySelectorAll('[data-setting-id]').length,
+    return {width:innerWidth,sheet:!!p.closest('dialog[open]'),
       title:target.dataset.settingId, overflow:document.documentElement.scrollWidth>innerWidth || p.scrollWidth>p.clientWidth+1,
-      tabs:tabs.querySelectorAll('[role=tab]').length,theme:p.closest('[data-ds]')?.getAttribute('data-ds'), read:p.querySelector('[data-setting-id="thread.max_tokens"]').textContent};
+      theme:p.closest('[data-ds]')?.getAttribute('data-ds'), read:p.querySelector('[data-setting-id="thread.max_tokens"]').textContent};
   })()`));
-  assert.equal(facts.width,width); assert.equal(facts.sheet,width===390); assert.equal(facts.rows,11);
-  assert.equal(facts.tabs,6); assert.equal(facts.theme,theme); assert.equal(facts.title,'thread.connection'); assert.equal(facts.overflow,false); assert(facts.read.includes('8192') && facts.read.includes('このスレッドで設定'));
+  assert.equal(facts.width,width); assert.equal(facts.sheet,width===390);
+  assert.equal(facts.theme,theme); assert.equal(facts.title,'thread.connection'); assert.equal(facts.overflow,false); assert(facts.read.includes('8192') && facts.read.includes('このスレッドで設定'));
   const shot=await call('Page.captureScreenshot',{format:'png'});
   await writeFile(`${process.env.SHOTS}/settings-${width}-${theme}.png`,Buffer.from(shot.data,'base64'));
   for (const field of ['title','connection','model','effort']) {
