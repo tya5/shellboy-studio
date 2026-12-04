@@ -610,8 +610,9 @@ describe("Conversation", () => {
     });
     expect(el.querySelector("[data-panel-detail]")?.textContent).toContain("2.4s");
     expect(el.querySelector(".top [data-context-state]")).toBeNull();
-    const ring = el.querySelector<HTMLButtonElement>('.composer-row button[aria-label="Context: Below threshold"]')!;
+    const ring = el.querySelector<HTMLButtonElement>('.composer-row button[aria-label="Context: 41.2 K / 200 K - Below threshold"]')!;
     expect(ring).not.toBeNull();
+    expect(ring.title).toBe(ring.getAttribute("aria-label"));
     act(() => ring.click());
     expect(el.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain("Analytics");
     expect(el.querySelector('#panel-page-info:not([hidden])')).not.toBeNull();
@@ -2372,7 +2373,7 @@ describe("Settings", () => {
     } });
     const el = draw(model);
     const loading = () => [...el.querySelectorAll('[role="status"]')].some(node => text(node) === model.t.value("common.loading"));
-    for (const section of ["connections", "general", "compaction", "storage", "index"] as const) {
+    for (const section of ["connections", "general", "storage", "index"] as const) {
       act(() => model.applyRoute({ view: "settings", section }));
       expect(loading()).toBe(true);
       expect(text(el)).not.toContain(model.t.value("config.cardUnavailable"));
@@ -2381,6 +2382,11 @@ describe("Settings", () => {
     expect(text(el)).toContain(model.t.value("set.models.defaults"));
     act(() => model.applyRoute({ view: "settings", section: "storage" }));
     expect([...el.querySelectorAll("a")].some(link => text(link) === model.t.value("set.store.open"))).toBe(true);
+    act(() => model.applyRoute({ view: "settings", section: "compaction" }));
+    expect(loading()).toBe(false);
+    expect(text(el)).toContain(model.t.value("set.threadSettings"));
+    const guidance = [...el.querySelectorAll('section')].find(section => section.getAttribute("aria-label") === model.t.value("set.section.compaction") && text(section).includes(model.t.value("set.threadSettings")));
+    expect(guidance?.querySelector('input')).toBeNull();
     act(() => model.applyRoute({ view: "settings", section: "appearance" }));
     expect(loading()).toBe(false);
     act(() => model.applyRoute({ view: "settings", section: "connections" }));

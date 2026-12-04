@@ -99,10 +99,9 @@ export function SettingsView({ context }: { context: DesignContext }) {
             onClose={() => setConnectionRemoval(current => current === connectionRemoval ? undefined : current)} /> : null}
         </>;
       case "compaction":
-        return <ConfigPanel model={model}><Section title={t("set.compact.file")} sub={t("set.threadSettings")}><FactList missing={missing} unavailable={t("config.cardUnavailable")} facts={[
-          fileFact("set.compact.autoAt", "compaction.auto_at_tokens", "set.compact.autoNote"),
-          fileFact("set.compact.maxChars", "compaction.summary_max_chars"),
-        ]} /></Section></ConfigPanel>;
+        return <Section title={t("set.section.compaction")} sub={t("set.threadSettings")}>
+          <a class="nav-link" href={formatRoute({ view: "settings", section: "connections" })}>{t("set.section.connections")}</a>
+        </Section>;
       case "storage":
         return <><ManagedAttachmentStorage model={model} />{model.data.desktop.value && model.data.coreManagement.value && model.data.rescue.value !== null && <StudioStorage model={model} />}<Section title={t("set.store.file")} sub={t("set.store.see")} actions={<a class="nav-link" href={formatRoute({ view: "analytics", section: "storage" })}>{t("set.store.open")}</a>}><ConfigPanel model={model}><FactList missing={missing} unavailable={t("config.cardUnavailable")} facts={[
           fileFact("set.store.warnBytes", "limits.data_warning_bytes"),
