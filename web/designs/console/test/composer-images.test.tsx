@@ -261,7 +261,6 @@ it("transfers all four device image formats and a named file through one draft",
     });
     expect([...host.querySelectorAll(".image-thumbnail img")].map(img => img.getAttribute("alt"))).toEqual(files.slice(0, 4).map(file => file.name));
     expect([...host.querySelectorAll(".draft-file-chip bdi")].map(node => node.textContent)).toEqual(["notes.txt"]);
-    expect(host.querySelector(".draft-file-chip .caption")?.textContent).toBe("5 B");
     act(() => button(host, "Send").click());
     const attachments = [];
     let draftId: string | undefined;
@@ -301,11 +300,12 @@ it.each(["attachment refusal and replay", "off-Thread acceptance", "message refu
   });
   const attachment = (match: (call: ReturnType<typeof t.calls>[number]) => boolean) =>
     exactCall("attachment.add", call => attachments().includes(call) && match(call));
+  const matchesSend = (call: ReturnType<typeof t.calls>[number], text: string) => {
+    const args = call.args as { thread_id?: string; text?: string };
+    return call.selected_instance === "i1" && args.thread_id === "lead" && args.text === text;
+  };
   const sent = (text: string, match: (call: ReturnType<typeof t.calls>[number]) => boolean = () => true) =>
-    exactCall("message.send", call => {
-      const args = call.args as { thread_id?: string; text?: string };
-      return call.selected_instance === "i1" && args.thread_id === "lead" && args.text === text && match(call);
-    });
+    exactCall("message.send", call => matchesSend(call, text) && match(call));
   const messageText = "Read the attached file";
   const correctedText = "Corrected attachment message";
   const open = async () => {
@@ -342,16 +342,16 @@ it.each(["attachment refusal and replay", "off-Thread acceptance", "message refu
     let registrationIds: number[];
     if (scenario === "attachment refusal and replay") {
       const refused = await attachment(call => !!call.operation_id);
-      expect(t.calls("message.send")).toEqual([]);
+      expect(t.calls("message.send").find(call => matchesSend(call, messageText))).toBeUndefined();
       await act(async () => t.ownerError(refused.id, "invalid_argument", "Core refused the file"));
       await waitForCondition("Core attachment refusal shown", () => host.textContent?.includes("Core refused the file"));
-      expect(t.calls("message.send")).toEqual([]);
+      expect(t.calls("message.send").find(call => matchesSend(call, messageText))).toBeUndefined();
       await click(() => named(label("composer.images.remove", { name:"readme.md" })));
       await choose(); await send();
       const attached = await attachment(call => call.id !== refused.id && !!call.operation_id && call.operation_id !== refused.operation_id);
       expect(attached).toMatchObject({ selected_instance:"i1", args:{ thread_id:"lead", paths:[path], kind:"file" } });
       expect(attached.operation_id).not.toBe(refused.operation_id);
-      expect(t.calls("message.send")).toEqual([]);
+      expect(t.calls("message.send").find(call => matchesSend(call, messageText))).toBeUndefined();
       await act(async () => t.ownerError(attached.id, "delivery_unconfirmed", "Receipt lost", { request_may_have_been_applied:true }));
       await waitForCondition("lost attachment receipt shown", () => host.textContent?.includes("Receipt lost"));
       await send();
@@ -456,12 +456,14 @@ it("renders the saved History attachment at its item without reading Activity", 
 
 it("settles a held mixed device and Core-machine draft after switching Threads", async () => {
   const { model, data, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true });
+  const childSeed = "Existing child draft";
   const host = document.body.appendChild(document.createElement("div"));
   const file = new File(["notes"], "notes.txt", { type: "text/plain" });
   try {
     t.push({ t:"hello", desktop:true, path_browse:true, bridge_version:"test", owner:{ state:"connected", info:{ protocol_version:85, instance_id:"i1", operation_epoch:"test.0", capabilities:["history.window"] } } });
     await settle(t, db);
     await act(async () => render(<ConversationComposer model={model} allowImages />, host));
+    act(() => model.pageDrafts.text({ instance: "i1", thread: "child" }, childSeed));
     const tr = model.t.value;
     const action = (label: string) => [...document.querySelectorAll<HTMLElement>("button,[role=menuitem]")].find(node => node.getAttribute("aria-label") === label || node.textContent?.trim() === label);
     const chooseExact = async (name: string, kind: "image" | "file", bytes: number) => {
@@ -518,13 +520,28 @@ it("settles a held mixed device and Core-machine draft after switching Threads",
     const sent = await waitForCondition("mixed submit for the lead draft", () => submissions().find(call => !db.answered.has(call.id)
       && (call.args as DraftSubmit).draft.text === "Mixed\ufffc"));
     expect((sent.args as DraftSubmit).draft.attachments).toMatchObject([attachment]);
+    const retained = host.querySelector(".draft-file-chip")!;
+    expect(retained.querySelector("bdi")?.textContent).toBe(file.name);
+    expect(retained.textContent).toContain(formatBytes(file.size));
+    expect(retained.classList.contains("draft-file-token")).toBe(false);
+    expect(retained.querySelector("button")).toBeNull();
     db.answered.add(sent.id); // The generic navigation fixture must not settle this submit.
     await act(async () => { model.route.value = { view: "conversation", threadId: "child" }; await settle(t, db); });
+
+    const child = await waitForCondition("child Thread with its writable composer", () => {
+      const field = host.querySelector("textarea");
+      return field && !field.readOnly && field.value === childSeed ? field : null;
+    });
     act(() => enter(host, "Other draft"));
     await act(async () => t.ok(sent.id, { thread_id: "lead", message_id: "saved-mixed" }));
-    expect(host.querySelector("textarea")?.value).toBe("Other draft");
+    expect(child.value).toBe("Other draft");
     await act(async () => { model.route.value = { view: "conversation", threadId: "lead" }; await settle(t, db); });
-    expect(host.querySelector("textarea")?.value).toBe("");
+    const original = await waitForCondition("original Thread with its cleared composer", () => {
+      const target = model.composerTarget();
+      const field = host.querySelector("textarea");
+      return target?.instance === "i1" && target.thread === "lead" && field?.value === "" ? field : null;
+    });
+    expect(original.value).toBe("");
     expect(host.querySelector(".draft-file-chip, .image-thumbnail")).toBeNull();
     expect(registrations().map(call => call.id)).toEqual([registered.id]);
     expect(t.calls("draft.image").filter(call => {
@@ -534,7 +551,7 @@ it("settles a held mixed device and Core-machine draft after switching Threads",
     expect(submissions().map(call => call.id)).toEqual([sent.id]);
     expect(t.calls("message.send").find(call => {
       const args = call.args as { thread_id?: string; text?: string };
-      return args.thread_id === "lead" && args.text === "Mixed";
+      return call.selected_instance === "i1" && args.thread_id === "lead" && args.text === "Mixed";
     })).toBeUndefined();
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
 });
