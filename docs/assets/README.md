@@ -4,9 +4,11 @@
 
 Current image: the real Studio screen from the Received and Sent branch rebased onto the landed #197 Option D badges and #198 panels, using the synthetic browser integration fixture (`view=request-tabs-review`, English, light, 1440 × 900 at 1x, Received selected). Captured with the shared Chrome `capture-uiux.mjs` launcher; no real owner or provider was used.
 
-## Regenerate
+## Reproduce the Historical Image
 
-1. From `web/`, run `npm run dev -- --host 127.0.0.1` in the checked-out Studio source. Open `/designs/console/test/browser/integration-fixture.html?view=request-tabs-review&theme=light&lang=en#/conversation/lead` on that server in a fresh Chrome profile at 1440 × 900 CSS px, 1x.
+The current tree no longer ships this standalone fixture. Use a separate checkout at Studio `ac66ae3e151d06f74227c24e52884d6e1c0da120`, the commit that records this image.
+
+1. From `web/` in that checkout, run `npm run dev -- --host 127.0.0.1`. Open `/designs/console/test/browser/integration-fixture.html?view=request-tabs-review&theme=light&lang=en#/conversation/lead` on that server in a fresh Chrome profile at 1440 × 900 CSS px, 1x.
 2. In the conversation panel, select **Received** (受けた依頼). Confirm the incoming question is visible and both **Received** and **Sent** (出した依頼) show `1`. No Core owner, bridge, or provider is needed.
 3. Wait for fonts and move the pointer off the controls. Capture the Studio viewport as a PNG without browser chrome or DOM edits; the shared `capture-uiux.mjs` launcher uses these browser settings. Check legibility and keep `studio-reply-duties.png` within 250 KiB.
 

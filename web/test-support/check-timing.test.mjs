@@ -6,11 +6,17 @@ import { waitForCondition } from './wait-for-condition.mjs';
 for (const [name, code] of Object.entries({
   'timer': 'await new Promise(resolve => setTimeout(resolve, 10));',
   'timer import alias': "import { setTimeout as delay } from 'node:timers/promises'; await delay(10);",
+  'local timer alias': 'const delay = setTimeout; await delay(10);',
+  'chained timer alias': 'const timer = window.setTimeout; const delay = timer; await delay(10);',
+  'shorthand destructuring': 'const { requestAnimationFrame } = window; await new Promise(requestAnimationFrame);',
+  'destructured default alias': 'const { delay = setTimeout } = options; await delay(1);',
   'sleep': 'await sleep(10);',
   'Playwright timeout': 'await page.waitForTimeout(10);',
   'frame loop': 'for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);',
   'frame call': 'await new Promise(resolve => window.requestAnimationFrame(resolve));',
   'full inventory': "await waitForCondition('ready', () => expect(t.sent).toEqual(frames));",
+  'aliased inventory': "const trace = t.sent; await waitForCondition('ready', () => expect(trace).toEqual(expected));",
+  'aliased count': "const log = t.calls('status'); const trace = log; await waitForCondition('ready', () => trace.length > 0);",
   'call count': "await waitForCondition('ready', () => t.calls('status').length === 2);",
   'mock count': 'await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));',
   'count in readiness loop': 'while (t.sent.length < 2) await flush();',
@@ -20,7 +26,9 @@ test('allows visible state, exact receipt, causal assertions, and controlled fra
   const code = `
     await waitForCondition('ready', () => target.getClientRects().length > 0);
     await waitForCondition('receipt', () => t.calls('status').find(call => call.id === id));
-    expect(t.calls('status')).toHaveLength(1);
+    const trace = t.sent;
+    expect(trace).toHaveLength(1);
+    { const trace = target.getClientRects(); await waitForCondition('layout', () => trace.length > 0); }
     clock.deliver();
     expect(clock.pending).toBe(0);
   `;
