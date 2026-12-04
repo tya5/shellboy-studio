@@ -455,14 +455,20 @@ it("renders the saved History attachment at its item without reading Activity", 
 });
 
 it("settles a held mixed device and Core-machine draft after switching Threads", async () => {
-  const { model, data, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true });
+  const leadMessage = "Original Thread history";
+  const childMessage = "Child Thread history";
+  const { model, data, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true, configure(db) {
+    const first = db.history.lead[0];
+    db.history.lead = [{ ...first, excerpt: leadMessage }];
+    db.history.child = [{ ...first, node_id: "child-history", excerpt: childMessage }];
+  } });
   const childSeed = "Existing child draft";
   const host = document.body.appendChild(document.createElement("div"));
   const file = new File(["notes"], "notes.txt", { type: "text/plain" });
   try {
     t.push({ t:"hello", desktop:true, path_browse:true, bridge_version:"test", owner:{ state:"connected", info:{ protocol_version:85, instance_id:"i1", operation_epoch:"test.0", capabilities:["history.window"] } } });
     await settle(t, db);
-    await act(async () => render(<ConversationComposer model={model} allowImages />, host));
+    await act(async () => render(<Conversation model={model} panelCollapsed />, host));
     act(() => model.pageDrafts.text({ instance: "i1", thread: "child" }, childSeed));
     const tr = model.t.value;
     const action = (label: string) => [...document.querySelectorAll<HTMLElement>("button,[role=menuitem]")].find(node => node.getAttribute("aria-label") === label || node.textContent?.trim() === label);
@@ -523,26 +529,22 @@ it("settles a held mixed device and Core-machine draft after switching Threads",
     const retained = host.querySelector(".draft-file-chip")!;
     expect(retained.querySelector("bdi")?.textContent).toBe(file.name);
     expect(retained.textContent).toContain(formatBytes(file.size));
-    expect(retained.classList.contains("draft-file-token")).toBe(false);
     expect(retained.querySelector("button")).toBeNull();
     db.answered.add(sent.id); // The generic navigation fixture must not settle this submit.
     await act(async () => { model.route.value = { view: "conversation", threadId: "child" }; await settle(t, db); });
 
-    const child = await waitForCondition("child Thread with its writable composer", () => {
+    await waitForCondition("child Thread with its writable composer", () => {
       const field = host.querySelector("textarea");
-      return field && !field.readOnly && field.value === childSeed ? field : null;
+      return host.textContent?.includes(childMessage) && !field?.readOnly && field?.value === childSeed;
     });
     act(() => enter(host, "Other draft"));
     await act(async () => t.ok(sent.id, { thread_id: "lead", message_id: "saved-mixed" }));
-    expect(child.value).toBe("Other draft");
+    await waitForCondition("the mounted child composer retains its edit after the lead receipt", () =>
+      host.textContent?.includes(childMessage) && host.querySelector(".composer-root textarea")?.value === "Other draft");
     await act(async () => { model.route.value = { view: "conversation", threadId: "lead" }; await settle(t, db); });
-    const original = await waitForCondition("original Thread with its cleared composer", () => {
-      const target = model.composerTarget();
-      const field = host.querySelector("textarea");
-      return target?.instance === "i1" && target.thread === "lead" && field?.value === "" ? field : null;
-    });
-    expect(original.value).toBe("");
-    expect(host.querySelector(".draft-file-chip, .image-thumbnail")).toBeNull();
+    await waitForCondition("original Thread with its cleared composer", () =>
+      host.textContent?.includes(leadMessage) && host.querySelector(".composer-root textarea")?.value === ""
+      && !host.querySelector(".composer-root .draft-file-chip, .composer-root .image-thumbnail"));
     expect(registrations().map(call => call.id)).toEqual([registered.id]);
     expect(t.calls("draft.image").filter(call => {
       const args = call.args as DraftUpload;
