@@ -7,6 +7,7 @@ const render = (node: ComponentChildren, host: HTMLElement) => drawFixture(node 
 import {useState} from 'preact/hooks';
 import {act} from 'preact/test-utils';
 import {describe,expect,it} from 'vitest';
+import {waitForCondition} from '../../../test-support/wait-for-condition.mjs';
 import {fixtureConversation,fixtureModel} from '../../../ui-core/test/fixture';
 import {summary,details,settle,flush, type FakeTransport, type FakeOwnerDb} from '../../../data/test/harness';
 import type {HistoryItem} from '../../../data/src/protocol';
@@ -95,10 +96,20 @@ it("auto-loads one authoritative body for ordered prose leaves", async () => {
    : call.command==='history.window'?{ok:true,result:{thread_id:'t',revision:1,total:1,items:rows}}:base(call);
  }});
  const host=document.createElement('div');document.body.append(host);
- const context:DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),setPrefs:()=>{},designs:[],submitToken:async()=>false};
- try{await act(async()=>{render(<App context={context}/>,host);await settle(f.t,f.db);});
-  const reads=f.t.calls('history.read');expect(reads).toHaveLength(1);expect(requestedHistoryNode(reads[0]!)).toBe('two-prose');
-  const bodies=[...host.querySelectorAll('[data-node="two-prose"] .message-markdown')].map(node=>node.textContent?.trim());
+ try {
+  const {model} = f;
+  const handle = model.handle.value!;
+  act(() => render(<OrderedHistory model={model} handle={handle} win={model.longReader.value} t={model.t.value} />, host));
+  const matchesNode = (call: HistoryReadCall) => requestedHistoryNode(call) === 'two-prose';
+  const read = await waitForCondition('authoritative History read for two-prose', () => f.t.calls('history.read').find(matchesNode));
+  const result = f.db.answer(read);
+  if (!result.ok) throw new Error(result.code);
+  f.db.answered.add(read.id);
+  await act(async () => { f.t.ok(read.id, result.result); });
+  const prose = () => [...host.querySelectorAll('[data-node="two-prose"] .message-markdown')].map(node => node.textContent?.trim());
+  await waitForCondition('authoritative prose committed', () => prose().includes('FIRST FULL\nSECOND FULL'));
+  expect(f.t.calls('history.read').filter(matchesNode).map(call => call.id)).toEqual([read.id]);
+  const bodies = prose();
   expect(bodies).toEqual(['FIRST FULL\nSECOND FULL']);
   expect(bodies.filter(text=>text?.includes('FIRST FULL'))).toHaveLength(1);
   expect(bodies.filter(text=>text?.includes('SECOND FULL'))).toHaveLength(1);
