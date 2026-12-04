@@ -8,6 +8,8 @@ import { Field } from "../Field";
 
 const fieldPointer = (key: string) => `/${key.replaceAll("~", "~0").replaceAll("/", "~1")}`;
 
+const numericName = (key: string) => `number:${key}`;
+
 function Group({ label, help, error, guidance, children }: { label: string; help?: string | undefined; error?: string | undefined; guidance?: string | undefined; children: ComponentChildren }) {
   const id = useId();
   return <fieldset class="question-answer-group" aria-describedby={[(help ? `${id}-help` : undefined), (guidance ? `${id}-guidance` : undefined), (error ? `${id}-error` : undefined)].filter(Boolean).join(" ") || undefined} aria-invalid={error ? true : undefined}>
@@ -46,9 +48,12 @@ export function TypedAnswer({ schema, error, pointer, busy, labels, onReply, ext
     for (const [key, property] of Object.entries(schema.properties)) {
       const value = draft.get(key);
       if (property.type === "number" || property.type === "integer") {
-        if (value === undefined || value === "") continue;
-        const token = String(value);
-        if (!isJsonNumber(token)) { setNumberError(key); return; }
+        const input = event.currentTarget.elements.namedItem(numericName(key));
+        if (!(input instanceof HTMLInputElement)) return;
+        const token = input.value;
+        // Native number controls expose unfinished input as an empty value with badInput set.
+        if (token === "" ? input.validity.badInput : !isJsonNumber(token)) { setNumberError(key); return; }
+        if (token === "") continue;
         answer.push([key, { numberToken: token }]);
       } else if (value !== undefined) answer.push([key, value]);
       else if (property.type === "boolean" && schema.required?.includes(key)) answer.push([key, false]);
@@ -79,14 +84,16 @@ export function TypedAnswer({ schema, error, pointer, busy, labels, onReply, ext
       const format = property.type === "string" ? property.format : undefined;
       return <Field key={key} label={label} help={help} error={fieldError} disabled={busy} required={required}
         type={numeric ? "number" : format === "uri" ? "url" : format === "date-time" ? "datetime-local" : format ?? "text"}
-        value={typeof value === "string" ? (format === "date-time" ? localDateTime(value) : value) : typeof value === "number" ? value : ""}
+        {...(numeric ? { name: numericName(key), defaultValue: typeof value === "number" ? value : "" }
+          : { value: typeof value === "string" ? (format === "date-time" ? localDateTime(value) : value) : "" })}
         min={numeric ? property.minimum : undefined} max={numeric ? property.maximum : undefined}
         step={numeric ? property.type === "integer" ? 1 : "any" : format === "date-time" ? "any" : undefined}
         minLength={property.type === "string" ? property.minLength : undefined} maxLength={property.type === "string" ? property.maxLength : undefined}
         onInput={event => {
+          if (numeric) { if (numberError === key) setNumberError(undefined); return; }
           const next = event.currentTarget.value;
           if (format === "date-time") { const date = new Date(next); set(key, Number.isFinite(date.valueOf()) ? date.toISOString() : undefined); }
-          else set(key, numeric && !next ? undefined : next);
+          else set(key, next);
         }} />;
     })}
     {error && !keys.some(matches) ? <div role="alert">{error}</div> : null}

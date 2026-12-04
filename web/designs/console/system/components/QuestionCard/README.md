@@ -18,3 +18,5 @@ A caller-owned in-flight operation can disable answer submission through `busy`.
 A status mark beside the question label follows [Icon alignment](../Icon/README.md); the question body is not part of the pair.
 
 A saved answer schema replaces the textarea with native controls using Field, Check and ChoiceList (see [HTML forms](https://developer.mozilla.org/en-US/docs/Learn_web_development/Extensions/Forms)). The card holds only unsaved input, sends accept or decline through its existing action, and displays Core errors at the referenced field. Do not use for locally inferred reply acceptance.
+
+Numeric fields distinguish a blank optional value from unfinished native number input. The latter shows a syntax error at the field; Core still decides range and integrality.
