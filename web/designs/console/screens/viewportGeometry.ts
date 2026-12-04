@@ -40,6 +40,16 @@ export class ViewportGeometry {
     }
     return Math.min(first, Math.max(0, this.keys.length - 1));
   }
+  /** Positive intersection with measured rows only; no overscan or provisional heights. */
+  visibleIndices(top: number, height: number): number[] {
+    if (height <= 0 || top + height <= 0) return [];
+    const bottom = top + height;
+    const visible: number[] = [];
+    for (let i = this.locate(top); i < this.keys.length && this.offset(i) < bottom; i++) {
+      if ((this.measured.get(this.keys[i]!) ?? 0) > 0 && this.offset(i + 1) > top) visible.push(i);
+    }
+    return visible;
+  }
   range(top: number, height: number, following: boolean): readonly [number, number] {
     const end = this.keys.length;
     if (!end) return [0, 0];

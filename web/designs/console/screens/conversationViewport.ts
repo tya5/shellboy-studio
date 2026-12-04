@@ -5,6 +5,7 @@ export interface MountedViewport {
   geometry: ViewportGeometry;
   reconcile: (range: readonly [number, number]) => void;
   acceptedCount: number;
+  nodeIds: readonly (string | undefined)[];
   ordinals: readonly (number | undefined)[];
   spacers: readonly { from: number; to: number; node: HTMLDivElement }[];
 }
