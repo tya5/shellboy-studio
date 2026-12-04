@@ -528,6 +528,7 @@ pub fn connected(instance_id: Option<String>) -> OwnerState {
         info: OwnerInfo {
             protocol_version: shellboy::protocol::PROTOCOL_VERSION,
             instance_id,
+            operation_epoch: None,
             capabilities: crate::seam::owner_capabilities(),
         },
     }

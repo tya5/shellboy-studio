@@ -52,3 +52,4 @@ aligned check column even when unchecked. Separators have neither. Action and
 choice labels share [Icon alignment](../Icon/README.md).
 
 Menu and Picker use the same 500 ms prefix matching and repeated-initial cycling in `system/typeahead.ts`.
+Use an inert reason-bearing command when the user needs to know why a normally available choice cannot run. It remains readable and keyboard focusable but has no action (APG Menu and Menubar).

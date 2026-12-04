@@ -805,6 +805,11 @@ export class Operations {
   messageGet(messageId: string, sourceThreadId: string, read?: ReadOptions): Promise<Outcome<MessageDetails>> {
     return this.run("message.get", { message_id: messageId, source_thread_id: sourceThreadId }, outcomeDecoder(decodeMessageDetailsFor(messageId)), undefined, read);
   }
+  addPathAttachment(thread_id: string, path: string, kind: "image" | "file", dispatch: DispatchHooks, operationId?: string, onOperationId?: (id: string) => void): Promise<Outcome<boolean>> {
+    return this.run("attachment.add", { thread_id, paths: [path], kind }, outcomeDecoder(raw =>
+      Array.isArray(raw) && raw.length === 1 && isObject(raw[0]) && typeof raw[0].attachment_id === "string"
+        ? { ok: true, value: true } : { ok: false, reason: "Core did not confirm the attachment" }), { dispatch, operationId, onOperationId });
+  }
   browsePath(instance_id: string, path: string | undefined, hidden: boolean): Promise<Outcome<PathListing>> {
     return this.run("bridge.path_browse", { instance_id, path, hidden }, outcomeDecoder(raw => {
       if (!isObject(raw) || typeof raw.directory !== "string" || (raw.home !== null && typeof raw.home !== "string") || (raw.listing_status !== "complete" && raw.listing_status !== "truncated" && raw.listing_status !== "unavailable")
@@ -820,8 +825,8 @@ export class Operations {
   draftImage(instance_id: string, draft_id: string, action: Record<string, unknown>): Promise<Outcome<Record<string, unknown>>> {
     return this.run("draft.image", { instance_id, draft_id, action }, outcomeDecoder(raw => isObject(raw) ? { ok: true, value: raw } : { ok: false, reason: "Invalid draft image result" }), {});
   }
-  submitImageDraft(thread_id: string, instance: string, draft: Record<string, unknown>, current: () => boolean, onOperationId: (id: string) => void): Promise<Outcome<MessageAccepted>> {
-    return this.run("draft.submit", { thread_id, create: {}, deliver: "next", draft }, outcomeDecoder(decodeSendFor(thread_id)), { onOperationId, dispatch: { selectedInstance: instance, canSend: current, onSent() {} } });
+  submitImageDraft(thread_id: string, instance: string, draft: Record<string, unknown>, current: () => boolean, onOperationId: (id: string) => void, operationId?: string): Promise<Outcome<MessageAccepted>> {
+    return this.run("draft.submit", { thread_id, create: {}, deliver: "next", draft }, outcomeDecoder(decodeSendFor(thread_id)), { onOperationId, operationId, dispatch: { selectedInstance: instance, canSend: current, onSent() {} } });
   }
   messageSend(args: MessageSendArgs, operationId?: string, onOperationId?: (id: string) => void, dispatch?: DispatchHooks): Promise<Outcome<MessageAccepted>> {
     return this.run("message.send", args, outcomeDecoder(decodeSendFor(args.thread_id)), { operationId, onOperationId, dispatch });

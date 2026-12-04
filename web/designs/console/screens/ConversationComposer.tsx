@@ -1,4 +1,7 @@
-import { useLayoutEffect, useRef } from "preact/hooks";
+import { CorePathPicker, pathPickerOwner } from "./CorePathPicker";
+import { Icon } from "../system/components/Icon";
+import { Menu, isMenuOpenKey } from "../system/components/Menu";
+import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { isComposerImage } from "../../../ui-core/src/page-drafts";
 import type { AppModel } from "../../../ui-core/src";
@@ -24,6 +27,11 @@ export function ConversationComposer({ model, start, context, allowStop = false,
   const target = enabled ? model.composerTarget() : undefined;
   const draft = model.pageDrafts.get(target);
   const picker = useRef<HTMLButtonElement>(null);
+  const [sources, setSources] = useState<"pointer" | "keyboard">();
+  const [picking, setPicking] = useState(false);
+  const owner = model.data.owner.value;
+  const local = owner.state === "connected" && owner.info.operation_epoch ? pathPickerOwner(model) : undefined;
+  const menuId = useId();
   const removers = useRef(new Map<number, HTMLButtonElement>());
   const focusAfterRemoval = useRef<number | "picker">();
   const removable = (image: (typeof draft.images)[number]) => image.state !== "accepted" && image.state !== "unconfirmed";
@@ -41,24 +49,36 @@ export function ConversationComposer({ model, start, context, allowStop = false,
       {send.kind === "failed" ? <Notice tone="bad" actions={send.configuration ? configurationRecovery : undefined}><OwnerDiagnostic t={t} {...send.diagnostic} message={t("composer.failed", { message: send.message })} /></Notice> : null}
       {recovery}
       {draft.images.some(row => row.state === "uploading") && <Notice tone="wait">{t("composer.images.uploading")}</Notice>}
+      {picking && local && target && <CorePathPicker model={model} kind="file" {...(model.details.value?.cwd ? { initial: model.details.value.cwd } : {})}
+        onChoose={path => model.pageDrafts.selectPath(target, path, model.ops.localMutationKey())} onClose={() => setPicking(false)} returnFocus={() => picker.current} />}
       {status && <Notice tone={lost ? "wait" : "bad"}>{status}</Notice>}
       <Composer label={t("composer.label")} placeholder={t("composer.placeholder")} shortcutHint={t("composer.hint")}
         feedback={pending ? t(`composer.pending.${pending.phase}`) : undefined}
         draftStatus={text => {
           const admission = model.localSendAdmission(text);
           return { blocked: admission !== "ready", feedback: admission === "slotsfull" ? t("composer.pending.slotsfull") : admission === "bytesfull" ? t("composer.pending.bytesfull") : undefined };
-        }} start={<>{enabled && <ComposerImagePicker label={t("composer.images.attach")} buttonRef={picker} disabled={!target || model.connection.value !== "connected" || !!draft.busy || lost} onPick={pick} />}{start}</>} context={context} stop={stop} sendLabel={t("composer.send")}
+        }} start={<>{enabled && <ComposerImagePicker label={t("composer.images.attach")} buttonRef={picker} disabled={!target || model.connection.value !== "connected" || !!draft.busy || lost} onPick={pick} source={openDevice => <>
+          <Button icon buttonRef={picker} id={`${menuId}-trigger`} label={t("composer.images.attach")} variant="ghost" aria-haspopup="menu" aria-expanded={!!sources}
+            disabled={!target || model.connection.value !== "connected" || !!draft.busy || lost}
+            onKeyDown={event => { if (isMenuOpenKey(event.key)) { event.preventDefault(); setSources("keyboard"); } }} onClick={() => setSources(sources ? undefined : "pointer")}><Icon role="composer.addAttachment" /></Button>
+          <Menu open={!!sources} anchor={picker.current} id={menuId} labelledBy={`${menuId}-trigger`} openMethod={sources ?? "pointer"} onClose={() => setSources(undefined)} entries={[
+            { key: "device", icon: "composer.addAttachment", label: t("picker.device"), onSelect: openDevice },
+            { key: "core", icon: "thread.directory", label: t("picker.browse"), disabled: !!draft.pathAttachment, ...(local ? { onSelect: () => setPicking(true) } : { unavailableReason: t("picker.remoteAttach") }) },
+          ]} />
+        </>} />}{start}</>} context={context} stop={stop} sendLabel={t("composer.send")}
         canSend={model.connection.value === "connected" && !model.ownSendBlocked() && !lost && (!enabled || !!target)} busy={send.kind === "sending" || !!draft.busy}
         draftScope={enabled ? undefined : model.handle.value?.threadId}
-        controlledDraft={enabled ? { readonly: !target, text: draft.text, read: () => model.pageDrafts.get(target).text, update: text => { if (target) model.pageDrafts.text(target, text); } } : undefined}
-        attachments={enabled && target && draft.images.length ? <ImageThumbnailStrip>{draft.images.map((image, index) => <ImageThumbnail key={image.id} file={image.file} name={image.name}
-          status={image.state === "ready" ? undefined : t(`composer.images.${image.state}`)} remove={!draft.busy && removable(image) ? {
+        controlledDraft={enabled ? { readonly: !target || !!draft.pathAttachment?.messageOperation, text: draft.text, read: () => model.pageDrafts.get(target).text, update: text => { if (target) model.pageDrafts.text(target, text); } } : undefined}
+        attachments={enabled && target && (draft.images.length || draft.pathAttachment) ? <ImageThumbnailStrip>{draft.images.map((image, index) => <ImageThumbnail key={image.id} file={image.file} name={image.name}
+          status={image.state === "ready" ? undefined : t(`composer.images.${image.state}`)} remove={!draft.busy && !draft.pathAttachment?.messageOperation && removable(image) ? {
             label: t("composer.images.remove", { name: image.name }), ref: node => { if (node) removers.current.set(image.id, node); else removers.current.delete(image.id); },
             run: () => {
               focusAfterRemoval.current = draft.images.slice(index + 1).find(removable)?.id ?? draft.images.slice(0, index).reverse().find(removable)?.id ?? "picker";
               model.pageDrafts.remove(target, image.id);
             },
-          } : undefined} />)}</ImageThumbnailStrip> : undefined}
+          } : undefined} />)}{draft.pathAttachment && <ImageThumbnail name={draft.pathAttachment.path} status={t("picker.pathDraft")}
+          remove={draft.busy || (draft.pathAttachment.attachmentOperation && !draft.pathAttachment.refused) ? undefined : { label: t("composer.images.remove", { name: draft.pathAttachment.path }),
+            run: () => { model.pageDrafts.removePath(target); picker.current?.focus(); } }} />}</ImageThumbnailStrip> : undefined}
         onPaste={enabled && target ? event => {
           const files = Array.from(event.clipboardData?.files ?? []).filter(isComposerImage);
           if (!files.length) return;

@@ -490,27 +490,19 @@ fn handle_frame<O: Owner>(
             let attachment_maintenance =
                 matches!(command.as_str(), "attachment.remove" | "storage.collect");
             if attachment_maintenance && selected_instance.as_deref().is_none_or(str::is_empty) {
-                return Some(result_error(
-                    id,
-                    BridgeError::new(
-                        "not_allowed",
-                        "Select the current Core owner for attachment maintenance",
-                    ),
-                ));
+                return Some(result_error(id, BridgeError::new("not_allowed", "Select the current Core owner for attachment maintenance")));
+            }
+            let picker_write = command == "attachment.add";
+            if picker_write && (selected_instance.as_deref().is_none_or(str::is_empty) || !path_browse_allowed(state)) {
+                return Some(result_error(id, BridgeError::new("not_allowed", "Path changes need the selected local Core owner")));
             }
             if selected_instance.is_some()
-                && ((!attachment_maintenance && command != "draft.submit")
-                    || operation_id.is_some()
+                && ((!attachment_maintenance && !matches!(command.as_str(), "attachment.add" | "message.send" | "draft.submit"))
+                    || (attachment_maintenance && operation_id.is_some())
                     || state.rescue_thread.is_some()
                     || state.auth.is_disabled())
             {
-                return Some(result_error(
-                    id,
-                    BridgeError::new(
-                        "not_allowed",
-                        "selected instance requires a fresh image draft submission or attachment maintenance request",
-                    ),
-                ));
+                return Some(result_error(id, BridgeError::new("not_allowed", "selected instance is only available for a path change, image draft submission, message send, or attachment maintenance")));
             }
             if handles.contains_key(&id) {
                 return Some(result_error(
@@ -794,6 +786,10 @@ fn handle_frame<O: Owner>(
                     } else {
                         owner.call_announcing(command, None, &mut announce).await
                     }
+                } else if let (Some(instance), Some(id)) =
+                    (selected_instance.as_deref(), operation_id.as_ref())
+                {
+                    owner.replay_selected(instance, command, id.clone()).await
                 } else {
                     owner.call(command, operation_id, None).await
                 };

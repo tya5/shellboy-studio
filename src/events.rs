@@ -89,6 +89,7 @@ async fn observe<O, F, Read>(
     let mut connected_now = false;
     let mut announced_unreachable = false;
     let mut last_instance: Option<String> = None;
+    let mut last_epoch = String::new();
     let mut backoff = config.backoff_min;
     loop {
         let args = seam::events_args(cursor.clone(), if more { 0 } else { config.long_poll_ms });
@@ -166,18 +167,24 @@ async fn observe<O, F, Read>(
         let restarted = last_instance
             .as_deref()
             .is_some_and(|last| last != welcome.instance_id);
-        let owner_transition = if !connected_now || restarted {
-            let event = if restarted {
-                OwnerEvent::Restarted
+        let owner_transition =
+            if !connected_now || restarted || last_epoch != welcome.operation_epoch {
+                let event = if restarted {
+                    OwnerEvent::Restarted
+                } else {
+                    OwnerEvent::Connected
+                };
+                let mut next = connected(instance.clone());
+                if let crate::envelope::OwnerState::Connected { info } = &mut next {
+                    info.operation_epoch = Some(welcome.operation_epoch.clone());
+                }
+                Some((next, event))
             } else {
-                OwnerEvent::Connected
+                None
             };
-            Some((connected(instance.clone()), event))
-        } else {
-            None
-        };
         connected_now = true;
         last_instance = instance;
+        last_epoch = welcome.operation_epoch;
         cursor = Some(result.change_cursor);
         more = result.more;
         let reset = matches!(

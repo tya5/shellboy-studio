@@ -81,6 +81,9 @@ pub fn access(command: &Command) -> Access {
         Command::AttachmentRemove(args) if args.thread_id.as_ref().is_some_and(|id| !id.trim().is_empty())
             && !args.attachment_id.trim().is_empty() => Access::Mutation,
         Command::StorageCollect(args) if args.category == Some(StorageCategory::ManagedImages) => Access::Mutation,
+        Command::AttachmentAdd(args) if args.thread_id.as_ref().is_some_and(|id| !id.is_empty()) &&
+            args.paths.len() == 1 && std::path::Path::new(&args.paths[0]).is_absolute() => Access::Mutation,
+
         // The distinct working directories, assumed to read like `thread.tags`.
         #[cfg(feature = "next-cwds")]
         Command::ThreadCwds(..) => Access::Read,
@@ -129,7 +132,6 @@ pub fn access(command: &Command) -> Access {
         | Command::IndexRetry(..)
         | Command::IndexRebuild(..)
         | Command::IndexProbe(..)
-        | Command::DocsSourceList(..)
         | Command::DocsSourceGet(..)
         | Command::DocsSourceUpdate(..)
         | Command::DocsSourceAdd(..)
