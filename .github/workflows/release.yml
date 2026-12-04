@@ -41,7 +41,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Require a published Core tag and successful exact-SHA Checks and owner proof
+      - name: Require Core and Services release pins and successful exact-SHA Checks and owner proof
         id: proof
         run: python3 .github/scripts/packaging-proof.py --source release-source
       - name: Read build recipes from the verified release checkout
@@ -193,7 +193,7 @@ jobs:
           STUDIO_BINARY: ${{ steps.studio.outputs.binary }}
         run: |
           bash tools/build-linux-appimage.sh "$STUDIO_BINARY" \
-            "$RUNNER_TEMP/linux-owner/bin/shellboy" "$RELEASE_TAG" "$NOTICE_DIR"
+            "$RUNNER_TEMP/linux-owner/bin/shellboy" "$RELEASE_TAG" "$NOTICE_DIR" --release
       - name: Package CLI archive
         if: matrix.archive != 'AppImage'
         run: python tools/package-cli-archive.py

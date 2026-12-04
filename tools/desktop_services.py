@@ -1,6 +1,7 @@
-"""Fetch and verify the pinned services payload at package build time only."""
+"""Stage Services from a checksummed release or an exact main revision."""
 import argparse
 import hashlib
+import json
 from pathlib import Path, PurePosixPath
 import re
 import shutil
@@ -9,10 +10,15 @@ import tarfile
 import tempfile
 import tomllib
 
+import notice_payload
+
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = ('aarch64-apple-darwin', 'x86_64-pc-windows-msvc', 'x86_64-unknown-linux-gnu')
 RECIPES = 'shellboy-services-recipes.tar.gz'
 NOTICE = 'THIRD-PARTY-NOTICES.html'
+REPO = 'tya5/shellboy-services'
+REMOTE = f'https://github.com/{REPO}'
+CARGO = ('cargo', '+1.99.1')
 
 
 def is_tool(name, target):
@@ -91,17 +97,102 @@ def stage(assets, target, destination, lock):
     extract(assets / RECIPES, destination)
 
 
-def fetch(target, destination):
-    pin = tomllib.loads((ROOT / 'tools/services-pin.toml').read_text(encoding='ascii'))
-    version = pin['version']
-    if not re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+', version):
-        raise ValueError('expected a stable shellboy-services release tag')
+def read_pin(root=ROOT):
+    pin = tomllib.loads((root / 'tools/services-pin.toml').read_text(encoding='ascii'))
+    if set(pin) == {'version'} and isinstance(pin['version'], str) and re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+', pin['version']):
+        return 'version', pin['version']
+    if set(pin) == {'revision'} and isinstance(pin['revision'], str) and re.fullmatch(r'[0-9a-f]{40}', pin['revision']):
+        return 'revision', pin['revision']
+    raise ValueError('Services pin must select exactly one stable version tag or full lowercase main revision')
+
+
+def released_tag(pin):
+    kind, value = pin
+    if kind != 'version':
+        raise ValueError(f'Services pin {value} is not a release tag; expected a published stable vMAJOR.MINOR.PATCH tag')
+    return value
+
+
+def require_published_tag(pin):
+    tag = released_tag(pin)
+    expected = {'isDraft': False, 'isPrerelease': False, 'tagName': tag}
+    result = subprocess.check_output(['gh', 'release', 'view', tag, '--repo', REPO,
+                                      '--json', ','.join(expected)])
+    if json.loads(result) != expected:
+        raise ValueError(f'Not a published stable Services release: {tag}')
+    return tag
+
+
+def fetch_release(version, target, destination):
     with tempfile.TemporaryDirectory(prefix='studio-services-') as tmp:
         assets = Path(tmp)
-        subprocess.run(['gh', 'release', 'download', version, '--repo', 'tya5/shellboy-services',
+        subprocess.run(['gh', 'release', 'download', version, '--repo', REPO,
                         '--dir', tmp, '--pattern', 'SHA256SUMS', '--pattern', RECIPES,
                         '--pattern', binary_archive(target)], check=True)
         stage(assets, target, destination, ROOT / 'tools/services-SHA256SUMS')
+
+
+def checkout_main(source, revision):
+    def git(*args):
+        subprocess.run(['git', '-C', str(source), *args], check=True)
+
+    git('init', '--quiet')
+    git('fetch', '--no-tags', REMOTE, 'refs/heads/main:refs/remotes/services/main')
+    try:
+        git('merge-base', '--is-ancestor', revision, 'refs/remotes/services/main')
+    except subprocess.CalledProcessError as error:
+        raise ValueError(f'Services pin {revision} is not a commit on official Services main') from error
+    git('checkout', '--detach', revision)
+    if subprocess.check_output(['git', '-C', str(source), 'rev-parse', 'HEAD'], text=True).strip() != revision:
+        raise ValueError('Checked-out Services source does not match the pin')
+
+
+def stage_source(source, build, target, destination, notices):
+    args = [*CARGO, 'metadata', '--locked', '--no-deps', '--format-version', '1']
+    metadata = json.loads(subprocess.check_output(args, cwd=source))
+    suffix = '.exe' if target.endswith('-windows-msvc') else ''
+    bins = sorted({item['name'] + suffix for package in metadata['packages']
+                   for item in package['targets'] if 'bin' in item['kind']})
+    if not bins or not all(is_tool(name, target) for name in bins):
+        raise ValueError('Unexpected Services binaries in pinned source')
+    subprocess.run([*CARGO, 'build', '--locked', '--release', '--bins', '--target', target,
+                    '--target-dir', str(build)], cwd=source, check=True)
+    notice = build / NOTICE
+    subprocess.run(['sh', 'scripts/generate-third-party-notices.sh', notice.as_posix()],
+                   cwd=source, check=True)
+    if not notice.is_file() or notice.stat().st_size == 0:
+        raise ValueError('Missing producer notice from pinned Services source')
+    (destination / 'bin').mkdir(parents=True)
+    for name in bins:
+        shutil.copy2(build / target / 'release' / name, destination / 'bin' / name)
+    shutil.copyfile(source / 'LICENSE', destination / 'LICENSE')
+    for folder in ('recipes', 'docs'):
+        shutil.copytree(source / folder, destination / folder)
+    shutil.copyfile(notice, notices / notice_payload.SERVICES)
+
+
+def fetch(target, destination, *, release=False, notices=None):
+    pin = read_pin()
+    if release or pin[0] == 'version':
+        fetch_release(released_tag(pin), target, destination)
+        return
+    if notices is None:
+        raise ValueError('Source Services staging needs the existing package notices directory')
+    with tempfile.TemporaryDirectory(prefix='studio-services-') as tmp:
+        source = Path(tmp) / 'source'
+        source.mkdir()
+        checkout_main(source, pin[1])
+        stage_source(source, Path(tmp) / 'target', target, destination, notices)
+
+
+def verify_pin(workdir):
+    kind, value = read_pin()
+    if kind == 'version':
+        for target in TARGETS:
+            fetch_release(value, target, workdir / target)
+    else:
+        with tempfile.TemporaryDirectory(prefix='studio-services-') as source:
+            checkout_main(Path(source), value)
 
 
 def package_entries(payload, target, bin_prefix, resource_prefix):
@@ -120,7 +211,17 @@ def package_entries(payload, target, bin_prefix, resource_prefix):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('target', choices=TARGETS)
-    parser.add_argument('destination', type=Path)
+    parser.add_argument('target', choices=TARGETS, nargs='?')
+    parser.add_argument('destination', type=Path, nargs='?')
+    parser.add_argument('--release', action='store_true')
+    parser.add_argument('--notices', type=Path)
+    parser.add_argument('--verify-pin', type=Path, metavar='WORKDIR')
     args = parser.parse_args()
-    fetch(args.target, args.destination)
+    if args.verify_pin is not None:
+        if args.target or args.destination or args.release or args.notices:
+            parser.error('--verify-pin cannot be combined with staging options')
+        verify_pin(args.verify_pin)
+    else:
+        if args.target is None or args.destination is None:
+            parser.error('staging requires a target and destination')
+        fetch(args.target, args.destination, release=args.release, notices=args.notices)

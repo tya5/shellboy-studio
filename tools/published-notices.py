@@ -97,8 +97,7 @@ def core_notice(root, assets, targets):
 
 
 def services_notice(root, assets, targets):
-    tag = tomllib.loads((root / 'tools/services-pin.toml').read_text())['version']
-    require_published(SERVICES_REPO, tag)
+    tag = desktop_services.require_published_tag(desktop_services.read_pin(root))
     members = {desktop_services.binary_archive(target): notice_payload.STUDIO for target in targets}
     download(SERVICES_REPO, tag, assets, members)
     pinned = desktop_services.checksums(root / 'tools/services-SHA256SUMS')

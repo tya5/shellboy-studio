@@ -114,7 +114,8 @@ jobs:
           studio_version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
           python3 tools/test-notice-payload.py "$RUNNER_TEMP/fixture-notices"
           bash tools/build-linux-appimage.sh target/debug/shellboy-studio-desktop \
-            "$RUNNER_TEMP/exact-owner-bin/shellboy" "v$studio_version" "$RUNNER_TEMP/fixture-notices"
+            "$RUNNER_TEMP/exact-owner-bin/shellboy" "v$studio_version" "$RUNNER_TEMP/fixture-notices" \
+            --notices "$RUNNER_TEMP/fixture-notices"
       - name: Run explicit exact-pair integration suite (temporary data and local mock)
         if: ${{ !cancelled() && steps.verify-owner.outcome == 'success' }}
         env:

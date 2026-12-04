@@ -36,3 +36,16 @@ verifies the extracted bytes before artifact upload. If either upstream pin
 lacks a published notice, release assembly fails; there is no fallback. The
 current pins are intentionally not changed by #285. Candidate and ordinary
 package tests use explicitly labelled synthetic files, not release evidence.
+
+## Services pins on main and in releases
+
+Development may select `revision = "<full Services main commit SHA>"` in
+`tools/services-pin.toml`. Staging verifies ancestry on official Services main,
+builds all tools from that detached revision with Cargo `--locked`, and packages
+the same producer HTML generated from its locked source. A Core/Services
+protocol update changes both pins together. Source staging is not release proof.
+
+Releases must select `version = "vMAJOR.MINOR.PATCH"` for a published stable
+Services tag and update `tools/services-SHA256SUMS` to match its assets. The
+release guard rejects revision pins before packaging. Both paths use the same
+Services notice filename; there is no alternate notice format.
