@@ -36,6 +36,13 @@ measurement run was dispatched.
 
 ## Candidate and release packaging
 
+During development, Studio main may pin an exact commit already on Core main,
+never a Core task-branch tip. Release packaging also requires the official
+published stable Core `vX.Y.Z` tag for the locked Core version to resolve to
+that exact pin. A matching version string or an unpublished tag is not enough.
+The release guard stops before building or drafting; it does not change the
+pin. Development candidates do not require a published tag.
+
 Packaging requires proof from `ci.yml` for its exact Studio commit, not just a
 successful Checks badge. The guard checks the official Core revision in that
 commit's manifest and lock, then requires one completed successful attempt with

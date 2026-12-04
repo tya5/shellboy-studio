@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import subprocess
 import tomllib
 
@@ -30,6 +31,13 @@ def core_pin(source):
             or packages[0].get("source") != f"git+{remote}?rev={pin}#{pin}"):
         raise ValueError("Exact official Core manifest/lock pin mismatch")
     return pin
+
+
+def release_core_tag(source, pin):
+    lock = tomllib.loads((source / "Cargo.lock").read_text(encoding="utf-8"))
+    version, = [p["version"] for p in lock["package"] if p["name"] == "shellboy"]
+    verifier = runpy.run_path(str(Path(__file__).resolve().parents[2] / "tools/verify-desktop-core.py"))
+    return verifier["require_published_core"](pin, version)
 
 
 def successful(item):
@@ -86,6 +94,8 @@ def main():
     if not re.fullmatch(pattern if args.candidate else "v" + pattern, version) or version != ("" if args.candidate else "v") + manifest["package"]["version"]:
         raise ValueError("Packaging version differs from exact source")
     pin = core_pin(args.source)
+    if not args.candidate:
+        print(f"Published Core tag: {release_core_tag(args.source, pin)}")
     repo = os.environ["GITHUB_REPOSITORY"]
     run_id = proof(api, repo, int(os.environ["REPOSITORY_ID"]), sha, dispatch_only=args.candidate)
     receipt = f"Reused Checks https://github.com/{repo}/actions/runs/{run_id} attempt 1; Studio {sha}; Core {pin}"
