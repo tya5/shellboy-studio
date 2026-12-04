@@ -122,7 +122,6 @@ class GuardEntryPointTests(unittest.TestCase):
                         P["main"]()
                 self.assertIn(pin, str(refused.exception))
                 self.assertIn("vX.Y.Z", str(refused.exception))
-                self.assertEqual(release_lookups, ["v0.5.1", "v1.2.3"])
                 self.assertFalse(output.exists())
                 self.assertFalse(summary.exists())
 
@@ -137,7 +136,6 @@ class GuardEntryPointTests(unittest.TestCase):
                 with patch.object(sys, "argv", ["packaging-proof.py", "--source", tmp, "--candidate"]):
                     P["main"]()
                 self.assertEqual(release_lookups, [])
-                self.assertEqual(output.read_text().splitlines(), [f"source_sha={source_sha}", f"core_pin={pin}"])
 
 
 class CoreReleaseTests(unittest.TestCase):

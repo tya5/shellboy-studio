@@ -97,13 +97,23 @@ jobs:
         if: ${{ !inputs.release_app }}
         shell: bash
         run: python tools/test-notice-payload.py "$RUNNER_TEMP/release-notices"
+      - name: Check for a Services source pin
+        if: ${{ !inputs.release_app }}
+        id: services-pin
+        shell: bash
+        run: python tools/desktop_services.py --print-pin-kind >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        if: ${{ steps.services-pin.outputs.kind == 'revision' }}
+        with:
+          name: services-source-notices
+          path: ${{ runner.temp }}/services-source-notices
       - name: Stage pinned Services and producer notices
         shell: bash
         env:
           TARGET: ${{ steps.studio.outputs.target }}
           RELEASE_APP: ${{ inputs.release_app }}
         run: |
-          if [ "$RELEASE_APP" = true ]; then set -- --release; else set -- --notices "$RUNNER_TEMP/release-notices"; fi
+          if [ "$RELEASE_APP" = true ]; then set -- --release; else set -- --notices "$RUNNER_TEMP/release-notices" --source-notices "$RUNNER_TEMP/services-source-notices"; fi
           python tools/desktop_services.py "$TARGET" "$RUNNER_TEMP/studio-services" "$@"
       - name: Zip and inspect the unpacked app
         env:

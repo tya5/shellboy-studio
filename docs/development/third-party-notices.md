@@ -42,7 +42,9 @@ package tests use explicitly labelled synthetic files, not release evidence.
 Development may select `revision = "<full Services main commit SHA>"` in
 `tools/services-pin.toml`. Staging verifies ancestry on official Services main,
 builds all tools from that detached revision with Cargo `--locked`, and packages
-the same producer HTML generated from its locked source. A Core/Services
+the same producer HTML generated from its locked source. Candidate notice generation
+runs on Ubuntu, as in the Services release workflow. The desktop target jobs consume
+the HTML for their exact revision without rerunning the generator. A Core/Services
 protocol update changes both pins together. Source staging is not release proof.
 
 Releases must select `version = "vMAJOR.MINOR.PATCH"` for a published stable

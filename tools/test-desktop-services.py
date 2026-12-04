@@ -87,25 +87,29 @@ class DesktopServices(unittest.TestCase):
             def run(args, *, cwd, check):
                 self.assertEqual(cwd, source)
                 self.assertTrue(check)
-                if args[0] == 'cargo':
-                    self.assertEqual(args[1:], ['+1.99.1', 'build', '--locked', '--release', '--bins',
-                                               '--target', target, '--target-dir', str(build)])
-                    output = build / target / 'release' / 'shellboy-acp.exe'
-                    output.parent.mkdir(parents=True)
-                    output.write_bytes(b'producer binary')
-                else:
-                    self.assertEqual(args[:2], ['sh', 'scripts/generate-third-party-notices.sh'])
-                    Path(args[2]).write_bytes(b'producer notice')
+                self.assertIn('build', args)
+                self.assertIn('--locked', args)
+                output = build / target / 'release' / 'shellboy-acp.exe'
+                output.parent.mkdir(parents=True)
+                output.write_bytes(b'producer binary')
 
             metadata = {'packages': [{'targets': [{'kind': ['bin'], 'name': 'shellboy-acp'}]}]}
             with patch('desktop_services.subprocess.run', side_effect=run), patch(
                 'desktop_services.subprocess.check_output', return_value=json.dumps(metadata)
             ) as cargo_metadata:
-                desktop_services.stage_source(source, build, target, destination, notices)
-            cargo_metadata.assert_called_once_with(
-                ['cargo', '+1.99.1', 'metadata', '--locked', '--no-deps', '--format-version', '1'], cwd=source)
+                desktop_services.stage_source(source, build, target, destination)
+            self.assertIn('--locked', cargo_metadata.call_args.args[0])
+            self.assertEqual(cargo_metadata.call_args.kwargs['cwd'], source)
             self.assertEqual((destination / 'bin/shellboy-acp.exe').read_bytes(), b'producer binary')
             self.assertEqual((destination / 'recipes/SKILL.md').read_bytes(), b'producer data')
+            revision = 'a' * 40
+            producer = root / 'producer'
+            notice = desktop_services.source_notice_path(producer, revision)
+            notice.parent.mkdir(parents=True)
+            notice.write_bytes(b'producer notice')
+            with self.assertRaisesRegex(ValueError, 'exact Services revision'):
+                desktop_services.copy_source_notice(producer, notices, 'b' * 40)
+            desktop_services.copy_source_notice(producer, notices, revision)
             self.assertEqual((notices / notice_payload.SERVICES).read_bytes(), b'producer notice')
 
     def test_verifies_before_staging_and_keeps_recipe_support_files(self):

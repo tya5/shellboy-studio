@@ -39,6 +39,33 @@ jobs:
       - name: Require successful exact-SHA Checks and owner proof
         id: proof
         run: python3 .github/scripts/packaging-proof.py --candidate
+  services-notices:
+    needs: guard
+    runs-on: ubuntu-22.04
+    env:
+      NOTICE_DIR: ${{ runner.temp }}/services-source-notices
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Read the exact Services pin kind
+        id: services-pin
+        run: python3 tools/desktop_services.py --print-pin-kind >> "$GITHUB_OUTPUT"
+      - name: Generate Services producer HTML
+        if: ${{ steps.services-pin.outputs.kind == 'revision' }}
+        run: |
+          rustup toolchain install 1.99.1 --profile minimal
+          python3 tools/desktop_services.py --generate-source-notice "$NOTICE_DIR"
+      - uses: actions/upload-artifact@v4
+        if: ${{ steps.services-pin.outputs.kind == 'revision' }}
+        with:
+          name: services-source-notices
+          path: ${{ env.NOTICE_DIR }}
+          if-no-files-found: error
   build:
     needs: guard
     name: Build ${{ matrix.target }}
@@ -188,7 +215,7 @@ jobs:
           retention-days: 90
 
   macos-candidate-app:
-    needs: guard
+    needs: [guard, services-notices]
     uses: ./.github/workflows/macos-app.yml
     with:
       studio_ref: ${{ inputs.source_sha }}
@@ -196,7 +223,7 @@ jobs:
       release_app: false
 
   windows-candidate-desktop:
-    needs: guard
+    needs: [guard, services-notices]
     uses: ./.github/workflows/windows-desktop.yml
     with:
       studio_ref: ${{ inputs.source_sha }}

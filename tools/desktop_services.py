@@ -147,7 +147,7 @@ def checkout_main(source, revision):
         raise ValueError('Checked-out Services source does not match the pin')
 
 
-def stage_source(source, build, target, destination, notices):
+def stage_source(source, build, target, destination):
     args = [*CARGO, 'metadata', '--locked', '--no-deps', '--format-version', '1']
     metadata = json.loads(subprocess.check_output(args, cwd=source))
     suffix = '.exe' if target.endswith('-windows-msvc') else ''
@@ -157,32 +157,53 @@ def stage_source(source, build, target, destination, notices):
         raise ValueError('Unexpected Services binaries in pinned source')
     subprocess.run([*CARGO, 'build', '--locked', '--release', '--bins', '--target', target,
                     '--target-dir', str(build)], cwd=source, check=True)
-    notice = build / NOTICE
-    subprocess.run(['sh', 'scripts/generate-third-party-notices.sh', notice.as_posix()],
-                   cwd=source, check=True)
-    if not notice.is_file() or notice.stat().st_size == 0:
-        raise ValueError('Missing producer notice from pinned Services source')
     (destination / 'bin').mkdir(parents=True)
     for name in bins:
         shutil.copy2(build / target / 'release' / name, destination / 'bin' / name)
     shutil.copyfile(source / 'LICENSE', destination / 'LICENSE')
     for folder in ('recipes', 'docs'):
         shutil.copytree(source / folder, destination / folder)
+
+
+def source_notice_path(directory, revision):
+    return directory / revision / notice_payload.SERVICES
+
+
+def generate_source_notice(directory):
+    kind, revision = read_pin()
+    if kind == 'version':
+        return
+    notice = source_notice_path(directory.resolve(), revision)
+    notice.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='studio-services-') as tmp:
+        source = Path(tmp)
+        checkout_main(source, revision)
+        subprocess.run(['sh', 'scripts/generate-third-party-notices.sh', str(notice)],
+                       cwd=source, check=True)
+    if not notice.is_file() or notice.stat().st_size == 0:
+        raise ValueError('Missing producer notice from pinned Services source')
+
+
+def copy_source_notice(directory, notices, revision):
+    notice = source_notice_path(directory, revision)
+    if not notice.is_file() or notice.stat().st_size == 0:
+        raise ValueError(f'Missing producer notice for exact Services revision {revision}')
     shutil.copyfile(notice, notices / notice_payload.SERVICES)
 
 
-def fetch(target, destination, *, release=False, notices=None):
+def fetch(target, destination, *, release=False, notices=None, source_notices=None):
     pin = read_pin()
     if release or pin[0] == 'version':
         fetch_release(released_tag(pin), target, destination)
         return
-    if notices is None:
-        raise ValueError('Source Services staging needs the existing package notices directory')
+    if notices is None or source_notices is None:
+        raise ValueError('Source Services staging requires produced HTML and a package notices directory')
+    copy_source_notice(source_notices, notices, pin[1])
     with tempfile.TemporaryDirectory(prefix='studio-services-') as tmp:
         source = Path(tmp) / 'source'
         source.mkdir()
         checkout_main(source, pin[1])
-        stage_source(source, Path(tmp) / 'target', target, destination, notices)
+        stage_source(source, Path(tmp) / 'target', target, destination)
 
 
 def verify_pin(workdir):
@@ -215,13 +236,22 @@ if __name__ == '__main__':
     parser.add_argument('destination', type=Path, nargs='?')
     parser.add_argument('--release', action='store_true')
     parser.add_argument('--notices', type=Path)
-    parser.add_argument('--verify-pin', type=Path, metavar='WORKDIR')
+    parser.add_argument('--source-notices', type=Path)
+    operations = parser.add_mutually_exclusive_group()
+    operations.add_argument('--generate-source-notice', type=Path, metavar='WORKDIR')
+    operations.add_argument('--verify-pin', type=Path, metavar='WORKDIR')
+    operations.add_argument('--print-pin-kind', action='store_true')
     args = parser.parse_args()
-    if args.verify_pin is not None:
-        if args.target or args.destination or args.release or args.notices:
-            parser.error('--verify-pin cannot be combined with staging options')
-        verify_pin(args.verify_pin)
+    if args.generate_source_notice is not None or args.verify_pin is not None or args.print_pin_kind:
+        if args.target or args.destination or args.release or args.notices or args.source_notices:
+            parser.error('pin operations cannot be combined with staging options')
+        if args.generate_source_notice is not None:
+            generate_source_notice(args.generate_source_notice)
+        elif args.verify_pin is not None:
+            verify_pin(args.verify_pin)
+        else:
+            print(f'kind={read_pin()[0]}')
     else:
         if args.target is None or args.destination is None:
             parser.error('staging requires a target and destination')
-        fetch(args.target, args.destination, release=args.release, notices=args.notices)
+        fetch(args.target, args.destination, release=args.release, notices=args.notices, source_notices=args.source_notices)
