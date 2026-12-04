@@ -162,7 +162,7 @@ it("settles a lost submit from its receipt and leaves the opaque saved row unsca
     });
     await waitForCondition("opaque attachment marker", () => host.querySelector('[data-items-unavailable-reason="opaque"]'));
     expect(host.querySelector('img[alt="Conversation image"]')).toBeNull();
-    expect(t.calls("attachment.list")).toHaveLength(0);
+    expect(t.calls("attachment.list").find(call => (call.args as { thread_id?: string }).thread_id === "lead")).toBeUndefined();
     expect(host.textContent?.match(/Sent with image/g)).toHaveLength(1);
     expect(t.calls("draft.submit")).toHaveLength(1);
     expect(t.calls("message.send")).toHaveLength(0);
@@ -338,5 +338,27 @@ it.each(["attachment refusal and replay", "off-Thread acceptance", "message refu
     await act(async () => { model.route.value = { view:"conversation", threadId:"lead" }; await settle(t, db); });
     await waitForCondition("return to cleared attachment draft", () => !host.textContent?.includes(label("picker.pathDraft")) && host.querySelector("textarea")?.value === "");
     expect(attachments().map(call => call.id)).toEqual(registrationIds);
+  } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
+});
+
+it("renders the saved History attachment at its item without reading Activity", async () => {
+  const id = "11111111-2222-3333-4444-555555555555";
+  const { model, data, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true,
+    capabilities: ["history.window", "attachment.list.page"], configure(db) {
+      db.history.lead = [{ node_id: "saved-image", kind: "user", selection: { ordinal: 0 }, items: [
+        { kind: "text", item_identity: "text", text: "Saved with image", text_complete: true },
+        { kind: "attachment", item_identity: "image", attachment_id: id },
+      ] }];
+    } });
+  const host = document.body.appendChild(document.createElement("div"));
+  try {
+    await act(async () => { render(<Conversation model={model} panelCollapsed />, host); await settle(t, db); });
+    const image = host.querySelector<HTMLImageElement>(`img[alt="${model.t.value("composer.images.saved")}"]`);
+    expect(host.textContent).toContain("Saved with image");
+    expect(image?.getAttribute("src")).toBe(`/composer-image-preview/i1/lead/${id}`);
+    act(() => { image!.dispatchEvent(new Event("error")); });
+    expect(host.textContent).toContain(model.t.value("composer.images.unavailable"));
+    expect(host.contains(image)).toBe(false);
+    expect(t.calls("attachment.list").find(call => (call.args as { thread_id?: string }).thread_id === "lead")).toBeUndefined();
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
 });

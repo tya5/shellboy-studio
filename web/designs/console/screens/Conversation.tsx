@@ -1,3 +1,4 @@
+import { ImageThumbnail } from "../system/components/Composer";
 import { ConversationComposer, UnconfirmedSendNotice } from "./ConversationComposer";
 import { readWorkSummaryEdges, workSummaryCounts, workSummaryEdges, type WorkSummaryCounts } from "../../../ui-core/src/work-summary-counts";
 import { HistoryBodies } from "../../../ui-core/src/history-bodies";
@@ -134,6 +135,21 @@ function toolGroupStatus(steps: readonly Step[], completeCoverage: boolean) {
   return completeCoverage && steps.length > 0 && steps.every(step => step.status === "completed") ? "completed" : undefined;
 }
 
+function SavedAttachmentImage({ model, snapshot, attachment }: { model: AppModel; snapshot?: WindowAcceptedSnapshot; attachment: string }) {
+  const owner = model.data.owner.value;
+  const handle = model.handle.value;
+  const reader = model.longReader.value;
+  const thread = handle && reader && snapshot && reader.isCurrentThread(handle) && reader.acceptedView.isCurrent(snapshot) ? handle.threadId : undefined;
+  const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
+  const src = model.data.desktop.value && model.connection.value === "connected" && instance && thread && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(attachment)
+    ? `/composer-image-preview/${encodeURIComponent(instance)}/${encodeURIComponent(thread)}/${encodeURIComponent(attachment)}` : undefined;
+  const [failed, setFailed] = useState<string>();
+  const t = model.t.value;
+  return src && failed !== src
+    ? <ImageThumbnail src={src} name={t("composer.images.saved")} onError={() => setFailed(src)} />
+    : <span class="caption muted">{t("composer.images.unavailable")}</span>;
+}
+
 export function SavedConversationItems({ model, projection: suppliedProjection, displayPlan, renderBefore, trailing, nodes, snapshot,localRegion, openThreadSettings }: { model: AppModel; projection: SavedItemProjection & { sequence?: readonly ({kind: "conversation"; itemKey: string} | {kind: "work"; groupKey: string})[]; workGroups?: readonly ConversationWorkGroup[] }; displayPlan?: ConversationDisplayPlan; nodes?: readonly HistoryItem[]; snapshot?: WindowAcceptedSnapshot; renderBefore?: (item: ConversationItem) => ComponentChildren; trailing?: ComponentChildren;localRegion?: { readonly kind: "unqualified"; readonly tailRows: readonly import("../../../ui-core/src/own-send-presentation").PositionedOwnSendRow[]; readonly renderRow: (row: import("../../../ui-core/src/model").PendingOwnMessage | Extract<import("../../../ui-core/src/own-send-presentation").PositionedOwnSendRow, { kind: "live" }>) => ComponentChildren }; openThreadSettings?: OpenThreadSettings }) {
   const projection = useMemo(() => displayPlan ? projectionFromDisplayPlan(displayPlan) : suppliedProjection, [displayPlan?.entries, displayPlan?.sequence, displayPlan?.workGroups, suppliedProjection]);
   const planEntries = displayPlan?.entries ?? [];
@@ -268,6 +284,7 @@ export function SavedConversationItems({ model, projection: suppliedProjection, 
     }}>{null}</StepRow></section>;
   }}
     renderItem={item => {
+      if (item.source.kind === "attachment") return <SavedAttachmentImage model={model} snapshot={snapshot} attachment={item.source.attachmentId} />;
       const displayEntry = planByKey.get(item.key);
       const displayText = item.source.kind === "text" && "domain" in item.source && item.source.namespace === "handoff" ? item.source.text : displayEntry?.body.kind === "preview" || displayEntry?.body.kind === "typed-canonical" || displayEntry?.body.kind === "typed-partial" ? displayEntry.body.text : undefined;
       const sharedNode = item.source.nodeId ? nodes?.find(node => node.node_id === item.source.nodeId) : undefined;

@@ -123,7 +123,7 @@ export function materializeHistoryPresentation(items: readonly HistoryItem[], sh
       case "human-message": case "received-model": case "received-cli": case "received-unknown": case "model-message": case "summary":
         rows.push({ type: "message", id, itemIdentity: "itemIdentity" in source ? source.itemIdentity : undefined, speaker: speakerOf(node), text: "text" in source ? source.text : "", truncated: source.kind === "text" && source.textComplete === false, at });
         break;
-      case "tool": case "compressed-tool": case "thinking": case "thinking-marker": case "state-change": case "stream-change": case "notification": case "child-notification": case "shell-notification": case "interruption": case "unsupported": case "unavailable": case "empty-ordinary":
+      case "attachment": case "tool": case "compressed-tool": case "thinking": case "thinking-marker": case "state-change": case "stream-change": case "notification": case "child-notification": case "shell-notification": case "interruption": case "unsupported": case "unavailable": case "empty-ordinary":
         rows.push({ type: "note", id, kind: source.kind, text: "", at });
         break;
       default: { const unreachable: never = render; throw new Error(`Unhandled canonical render: ${unreachable}`); }
