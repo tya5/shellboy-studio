@@ -7,6 +7,31 @@ const once = (source, anchor, next) => {
 };
 const enabled = "new URLSearchParams(location.search).has('after')";
 export default { ...product, root, plugins: [...product.plugins, { name: 'studio-298-mock-only', enforce: 'pre', transform(source, id) {
+  if (id.endsWith('/components/ThreadMovePicker/index.tsx')) {
+    source = `import { ChoiceExample } from '../../../../../mocks/studio-298/ChoiceExamples';\n${source}`;
+    return once(source, '    return <div ref={panel}', `    if (new URLSearchParams(location.search).get('screen') === 'parent' && ${enabled}) return <ChoiceExample kind="parent" title={t('org.moveTitle', { title })} choices={[{ id: '', label: t('org.noParent') }, ...shown.map(row => ({id: row.thread_id, label: row.title}))]} onClose={() => org.cancelMove(move)} onChoose={id => org.previewMove(move, id)} returnFocus={() => opener() ?? fallback()} />;
+    return <div ref={panel}`);
+  }
+  if (id.endsWith('/components/ModelPicker/index.tsx')) {
+    source = `import { ChoiceExample } from '../../../../../mocks/studio-298/ChoiceExamples';\nimport { useRef } from 'preact/hooks';\n${source}`;
+    return once(source, '  return <MonitorPopover', `  const trigger = useRef<HTMLButtonElement>(null);
+  if (new URLSearchParams(location.search).get('screen') === 'model' && ${enabled}) return <>
+    <Button data-mock-model-trigger variant="ghost" buttonRef={trigger} onClick={() => model.openModelPicker()}>{modelLabel(details)} · {effortText}</Button>
+    {picker.open ? <ChoiceExample kind="model" title={t('model.change')} choices={choices.map((row, index) => ({ id: String(index), label: modelLabel(row) }))} onClose={() => model.closeModelPicker()} onChoose={() => model.closeModelPicker()} returnFocus={() => trigger.current} /> : null}
+  </>;
+  return <MonitorPopover`);
+  }
+  if (id.endsWith('/components/ListRow/index.tsx')) {
+    source = once(source, 'readonly onSelect:', 'readonly onDoubleClick?: () => void; readonly onSelect:');
+    return once(source, 'onClick={event => panel.onSelect(event.currentTarget)}', 'onClick={event => panel.onSelect(event.currentTarget)} onDblClick={panel.onDoubleClick}');
+  }
+  if (id.endsWith('/components/WorkSheet/index.tsx')) {
+    source = once(source, 'footerActions, getReturnFocusTarget', 'footerActions, footerNote, pickerLayout, getReturnFocusTarget');
+    source = once(source, 'footerActions?: ComponentChildren;', 'footerActions?: ComponentChildren; footerNote?: ComponentChildren; pickerLayout?: boolean;');
+    source = once(source, '<dialog {...dialog} class=', '<dialog {...dialog} data-picker-sheet={pickerLayout || undefined} class=');
+    source = once(source, '{children}{inFooter ?', '{children}{inFooter && !pickerLayout ?');
+    return once(source, '  </dialog>;' , '    {pickerLayout ? <footer>{footerNote}<div class="work-sheet-actions">{closeAction}{footerActions}</div></footer> : null}\n    </dialog>;');
+  }
   if (id.endsWith('/components/Menu/index.tsx')) {
     // The shared Menu normally omits disabled items. This mock keeps a reason-bearing item focusable but inert.
     source = once(source, 'disabled?: boolean; keepOpen?', 'disabled?: boolean; unavailableReason?: string; keepOpen?');

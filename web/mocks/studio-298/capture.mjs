@@ -70,10 +70,8 @@ const pointer = 'agent-guide.md';
 try {
   for (const lang of ['en', 'ja']) for (const width of [1440, 390]) {
     const ja = lang === 'ja';
-    const browse = ja ? 'オーナー側のパスを参照' : 'Browse owner paths';
-    const useFolder = ja ? 'このフォルダーを使う' : 'Use this folder';
-    const useFile = ja ? 'このファイルを使う' : 'Use this file';
-    const parent = ja ? '親フォルダー' : 'Parent folder';
+    const browse = ja ? 'Core のパソコンを参照' : 'Browse the Core computer';
+    const use = ja ? '使う' : 'Use';
     const newLabel = ja ? '新規' : 'New';
     const threadList = ja ? 'スレッド一覧を開く' : 'Open thread list';
     for (const screen of ['guide', 'instruction', 'thread']) {
@@ -110,23 +108,25 @@ try {
         await key('ArrowDown'); await key('ArrowDown');
         assert.equal(await run(() => document.activeElement.textContent.trim()), 'AGENTS.md');
         await key('Enter');
-        await click('dialog[open] button', useFile);
+        await wait(path => [...document.querySelectorAll('dialog[open] [role=status]')].some(el => el.textContent === path), '/home/demo/AGENTS.md');
+        await shot(lang, width, 'instruction-selected');
+        await click('dialog[open] button', use);
       } else {
         await key('Enter');
         const child = screen === 'thread' ? '/home/demo/projects/atlas' : '/home/demo/guides';
         await wait(child => document.activeElement.closest('dialog')?.querySelector('code')?.textContent === child, child);
-        await click('dialog[open] button', parent);
+        await click('dialog[open] nav button', screen === 'thread' ? 'projects' : 'demo');
         await wait(first => document.activeElement.textContent.trim() === first, first);
         await key('Enter');
-        await click('dialog[open] button', useFolder);
+        await click('dialog[open] button', use);
       }
       const chosen = screen === 'thread' ? '/home/demo/projects/atlas' : screen === 'guide' ? '/home/demo/guides' : path;
       await wait((chosen, browse) => [...document.querySelectorAll('input')].some(input => input.value === chosen && !input.readOnly) && document.activeElement.textContent.trim() === browse, chosen, browse);
       await shot(lang, width, `${screen}-chosen`);
       await prepare(true, true);
-      await wait(() => [...document.querySelectorAll('.form-field-help')].some(el => /another machine|別のマシン/.test(el.textContent) && !!el.parentElement.querySelector('input:not([readonly]):not([disabled])')));
+      await wait(() => [...document.querySelectorAll('.form-field-help')].some(el => /another computer|別のパソコン/.test(el.textContent) && !!el.parentElement.querySelector('input:not([readonly]):not([disabled])')));
       assert(await run(browse => ![...document.querySelectorAll('button')].some(b => b.textContent.trim() === browse), browse));
-      await run(() => [...document.querySelectorAll('.form-field-help')].find(el => /another machine|別のマシン/.test(el.textContent)).scrollIntoView({block:'center'}));
+      await run(() => [...document.querySelectorAll('.form-field-help')].find(el => /another computer|別のパソコン/.test(el.textContent)).scrollIntoView({block:'center'}));
       await shot(lang, width, `${screen}-remote`);
     }
     const trigger = `button[aria-label=${JSON.stringify(ja ? '画像を添付' : 'Attach images')}]`;
@@ -162,7 +162,7 @@ try {
     const unavailable = '[role=menuitem][aria-disabled=true]';
     await wait((selector, core, device) => {
       const item = document.querySelector(selector);
-      return item?.innerText.includes(core) && /another machine|別のマシン/.test(item.innerText)
+      return item?.innerText.includes(core) && /another computer|別のパソコン/.test(item.innerText)
         && [...document.querySelectorAll('[role=menuitem]:not([aria-disabled=true])')].some(el => el.textContent.trim() === device);
     }, unavailable, core, device);
     await click(unavailable);
@@ -175,5 +175,17 @@ try {
     }, { once: true }));
     await click('[role=menuitem]', device);
     await wait(() => document.documentElement.dataset.devicePicker === 'opened');
+    for (const screen of ['parent', 'model']) for (const after of [false, true]) {
+      await go(screen, lang, width, after);
+      if (screen === 'parent') {
+        await click(`[data-conversation-header] button[aria-label=${JSON.stringify(ja ? 'スレッド行メニュー' : 'Thread row menu')}]`);
+        await click('[role=menuitem]', ja ? '親を設定' : 'Set parent');
+      } else {
+        await click(after ? 'button[data-mock-model-trigger]' : 'button.model-picker-anchor, .model-picker-anchor button');
+      }
+      if (after) await wait(() => !!document.querySelector('dialog[data-picker-sheet][open] input'));
+      else await wait(screen => !!document.querySelector(screen === 'parent' ? '.thread-move-list' : '.model-picker'), screen);
+      await shot(lang, width, `${screen}-${after ? 'after' : 'before'}`);
+    }
   }
 } finally { socket.close(); }
