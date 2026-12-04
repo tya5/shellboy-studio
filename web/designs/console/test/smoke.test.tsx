@@ -1735,7 +1735,7 @@ describe("Settings controls previously colocated with Threads", () => {
     expect(text(el)).toContain(path);
     expect(text(el)).toContain("extra_instructions");
     const actions = () => [...el.querySelectorAll("button")];
-    expect(actions().some(action => !action.disabled && /delete/i.test(action.getAttribute("aria-label") ?? text(action)))).toBe(false);
+    expect(actions().some(action => /delete/i.test(action.getAttribute("aria-label") ?? text(action)))).toBe(false);
     const button = actions().find(action => text(action) === model.t.value("guide.disable"))!;
     act(() => button.click());
     expect(changes).toEqual([{ enabled: false }]);
@@ -1744,7 +1744,10 @@ describe("Settings controls previously colocated with Threads", () => {
     const reason = document.getElementById(pending.getAttribute("aria-describedby")!);
     expect(reason?.checkVisibility()).toBe(true);
     expect(reason?.textContent?.trim()).toBeTruthy();
-    await act(async () => { finish(new Response()); await held; });
+    await act(async () => { finish(Response.json({ enabled: false })); await flushPromises(); });
+    const confirmed = actions().find(action => text(action) === model.t.value("guide.enable"));
+    expect(confirmed?.disabled).toBe(false);
+    expect(reason?.isConnected).toBe(false);
     expect(t.calls("config.set")).toHaveLength(0);
   });
 
