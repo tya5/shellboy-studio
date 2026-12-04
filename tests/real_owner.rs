@@ -4282,9 +4282,9 @@ async fn fixture_admission_matches_the_pinned_owner() {
             args.insert(field.into(), Value::Array(list));
         }
         let accepted = client.ok(command, json!(args)).await;
-        use shellboy::protocol::{
-            HistoryNodeAvailability, HistoryReadResult, HistoryWindow, ThreadListPage,
-        };
+        use shellboy::protocol::{HistoryNodeAvailability, HistoryReadResult};
+        use shellboy_protocol::history_reply::HistoryWindow;
+        use shellboy_protocol::thread_reply::ThreadListPage;
         if command == "history.window" {
             let window: HistoryWindow = serde_json::from_value(accepted).unwrap();
             assert_eq!(window.total, 4, "{name}");
