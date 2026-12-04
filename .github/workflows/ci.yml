@@ -90,6 +90,20 @@ jobs:
         env:
           PYTHONUTF8: "1"
         run: python3 tools/check-release.py
+      - name: Read release build recipes without compiling
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GITHUB_OUTPUT="$RUNNER_TEMP/release-recipe-outputs"
+          jq -ce '.include[]' .github/studio-release-targets.json | while IFS= read -r recipe; do
+            bash tools/build-release-studio.sh --check-recipe "$recipe"
+          done
+          for os in macos-15 windows-latest; do
+            bash tools/build-release-studio.sh --check-recipe '' "$os"
+          done
+          grep -Fx "binary=target/x86_64-unknown-linux-gnu/release/shellboy-studio" "$GITHUB_OUTPUT"
+          grep -Fx "binary=target/x86_64-unknown-linux-gnu/release/shellboy-studio-desktop" "$GITHUB_OUTPUT"
       - name: Verify the pinned services release assets
         if: ${{ !cancelled() && runner.os == 'Linux' }}
         env:
