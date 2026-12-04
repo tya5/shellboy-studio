@@ -76,7 +76,7 @@ an instance.
 Activity sections appear in this order: Running, pending deliveries, Services,
 Schedules, then Context commands. Each section remains visible when empty;
 Possessions is a separate panel tab. Run stop is in Running when the selected
-Thread exposes a Run ID. The Activity tab is available in the phone sheet.
+Thread exposes a Run ID. The Activity tab is available in the phone sheet. The Activity badge counts the same Running and Pending deliveries rows; a partial cut shows a lower bound, including `0+`.
 
 ## Sidebar filters
 

@@ -1157,8 +1157,10 @@ function RightPanel({ model, panelCollapsed = false, phone, destination, clearDe
   const replyCount = (side: "owed_by" | "asked_by") => {
     return formatCount(model.replyPages.presentation(side).count);
   };
+  const { running, pending, partial } = model.work.value;
+  const workCount = running.length + pending.length;
   const tabs = [
-    { id: "work", label: t("panel.tab.work"), icon: "panel.work" as const, count: model.work.value.running.length + model.work.value.pending.length },
+    { id: "work", label: t("panel.tab.work"), icon: "panel.work" as const, count: partial ? `${workCount}+` as const : workCount },
     { id: "reply-needed", label: t("panel.tab.reply_needed"), heading: t("panel.heading.reply_needed"), icon: "panel.reply_needed" as const, count: replyCount("owed_by") },
     { id: "awaiting-reply", label: t("panel.tab.awaiting_reply"), heading: t("panel.heading.awaiting_reply"), icon: "panel.awaiting_reply" as const, count: replyCount("asked_by") },
     ...((supportsAttachments || supportsArtifacts) ? [{ id: "possessions", label: t("panel.tab.possessions"), icon: "panel.attachment" as const }] : []),
