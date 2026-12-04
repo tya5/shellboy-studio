@@ -24,6 +24,7 @@ use uuid::Uuid;
 // The desktop launcher owns this root and already excludes a second desktop server.
 // Serialize publication and confirmed removal; a second upload is refused, not queued.
 pub(crate) static IMAGE_FILES: Mutex<()> = Mutex::const_new(());
+const CORE_REPLY_TIME: Duration = Duration::from_secs(10);
 const UPLOAD_TIME: Duration = Duration::from_secs(120);
 
 #[derive(Debug, Serialize)]
@@ -88,25 +89,33 @@ pub(crate) async fn upload<O: Owner>(
             "The selected Core is no longer connected",
         );
     }
-    let (Ok(_files), Ok(_owner)) = (IMAGE_FILES.try_lock(), state.global.try_acquire()) else {
-        return refused(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "Studio is busy; no image was attached",
-        );
-    };
-    let config = match state
-        .owner
-        .call_selected(&instance, Command::ConfigGet(ConfigGetArgs {}), None)
+    let config_reply = {
+        let Ok(_permit) = state.global.try_acquire() else {
+            return busy();
+        };
+        awaiting_core(
+            &state.cancel,
+            state
+                .owner
+                .call_selected(&instance, Command::ConfigGet(ConfigGetArgs {}), None),
+        )
         .await
-    {
-        Ok(reply) if reply.protocol_version == PROTOCOL_VERSION && reply.ok => reply.result,
-        Ok(reply) if reply.protocol_version == PROTOCOL_VERSION => {
+    };
+    let config = match config_reply {
+        Some(Ok(reply)) if reply.protocol_version == PROTOCOL_VERSION && reply.ok => reply.result,
+        Some(Ok(reply)) if reply.protocol_version == PROTOCOL_VERSION => {
             return refused(
                 StatusCode::CONFLICT,
                 reply.error.map_or_else(
                     || "Core did not report its attachment limit".into(),
                     |error| error.message,
                 ),
+            );
+        }
+        None => {
+            return refused(
+                StatusCode::GATEWAY_TIMEOUT,
+                "Core did not report its attachment limit before Studio stopped waiting",
             );
         }
         _ => None,
@@ -123,9 +132,15 @@ pub(crate) async fn upload<O: Owner>(
         );
     };
     let root = root(&state.config.config_dir);
-    let stored = tokio::select! {
-        _ = state.cancel.cancelled() => return refused(StatusCode::SERVICE_UNAVAILABLE, "Studio is closing"),
-        result = tokio::time::timeout(UPLOAD_TIME, stage(&root, body, limit)) => result,
+    let stored = {
+        let Ok(_files) = IMAGE_FILES.try_lock() else {
+            return busy();
+        };
+        tokio::select! {
+            biased;
+            _ = state.cancel.cancelled() => return refused(StatusCode::SERVICE_UNAVAILABLE, "Studio is closing"),
+            result = tokio::time::timeout(UPLOAD_TIME, stage(&root, body, limit)) => result,
+        }
     };
     let path = match stored {
         Ok(Ok(path)) => path,
@@ -149,10 +164,7 @@ pub(crate) async fn upload<O: Owner>(
         }
         Err(_) => return refused(StatusCode::REQUEST_TIMEOUT, "Image upload did not complete"),
     };
-    let _publish = PublishOnDrop {
-        guard: Some(_files),
-        notify: &storage.images_changed,
-    };
+    storage.images_changed.notify_one();
     let Some(path) = path.to_str().filter(|_| path.is_absolute()) else {
         return refused(
             StatusCode::BAD_REQUEST,
@@ -171,47 +183,68 @@ pub(crate) async fn upload<O: Owner>(
         );
     }
     let mut admitted = false;
-    let reply = state
-        .owner
-        .call_selected(&instance, command, Some(&mut |_| admitted = true))
-        .await;
+    let reply = {
+        let Ok(_permit) = state.global.try_acquire() else {
+            return busy();
+        };
+        awaiting_core(
+            &state.cancel,
+            state
+                .owner
+                .call_selected(&instance, command, Some(&mut |_| admitted = true)),
+        )
+        .await
+    };
     let outcome = match reply {
-        Ok(reply) if reply.protocol_version == PROTOCOL_VERSION && reply.ok => Outcome::Accepted,
-        Ok(reply) if reply.protocol_version == PROTOCOL_VERSION && !reply.ok => match reply.error {
-            Some(error)
-                if error
-                    .details
-                    .as_ref()
-                    .and_then(|details| details.get("request_may_have_been_applied"))
-                    .and_then(serde_json::Value::as_bool)
-                    == Some(true) =>
-            {
-                Outcome::Unconfirmed {
-                    reason: error.message,
+        Some(Ok(reply)) if reply.protocol_version == PROTOCOL_VERSION && reply.ok => {
+            Outcome::Accepted
+        }
+        Some(Ok(reply)) if reply.protocol_version == PROTOCOL_VERSION && !reply.ok => {
+            match reply.error {
+                Some(error)
+                    if error
+                        .details
+                        .as_ref()
+                        .and_then(|details| details.get("request_may_have_been_applied"))
+                        .and_then(serde_json::Value::as_bool)
+                        == Some(true) =>
+                {
+                    Outcome::Unconfirmed {
+                        reason: error.message,
+                    }
                 }
+                Some(error) => Outcome::Refused {
+                    reason: error.message,
+                },
+                None => unconfirmed(),
             }
-            Some(error) => Outcome::Refused {
-                reason: error.message,
-            },
-            None => unconfirmed(),
-        },
-        Err(error) if !admitted => Outcome::Refused {
+        }
+        Some(Err(error)) if !admitted => Outcome::Refused {
             reason: error.message,
+        },
+        None if !admitted => Outcome::Refused {
+            reason: "Core did not admit the image before Studio stopped waiting".into(),
         },
         _ => unconfirmed(),
     };
     Json(outcome).into_response()
 }
 
-struct PublishOnDrop<'a> {
-    guard: Option<tokio::sync::MutexGuard<'static, ()>>,
-    notify: &'a tokio::sync::Notify,
+fn busy() -> Response {
+    refused(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "Studio is busy; no image was attached",
+    )
 }
 
-impl Drop for PublishOnDrop<'_> {
-    fn drop(&mut self) {
-        drop(self.guard.take());
-        self.notify.notify_one();
+async fn awaiting_core<T>(
+    cancel: &tokio_util::sync::CancellationToken,
+    call: impl std::future::Future<Output = T>,
+) -> Option<T> {
+    tokio::select! {
+        biased;
+        _ = cancel.cancelled() => None,
+        result = tokio::time::timeout(CORE_REPLY_TIME, call) => result.ok(),
     }
 }
 
@@ -254,6 +287,26 @@ pub(crate) fn visit(
         }
     }
     Ok(())
+}
+
+#[cfg(any(
+    test,
+    target_os = "macos",
+    windows,
+    all(target_os = "linux", feature = "linux-desktop")
+))]
+pub(crate) fn remove(config: &Path) -> crate::launcher::rescue::Outcome {
+    use crate::launcher::rescue::ActionFailure;
+    let _files = IMAGE_FILES.try_lock().map_err(|_| {
+        ActionFailure::nothing("An image upload is in progress. Try again after it ends.")
+    })?;
+    let mut removed = false;
+    visit(config, |path, _| {
+        fs::remove_file(path)?;
+        removed = true;
+        Ok(())
+    })
+    .map_err(|error| ActionFailure::removal(error.to_string(), removed))
 }
 
 pub(crate) fn root(config: &Path) -> PathBuf {
@@ -387,7 +440,10 @@ mod tests {
     use futures_util::FutureExt;
     use serde_json::{Value, json};
     use shellboy::protocol::{ApiError, ErrorCode, Origin, Response as CoreResponse};
-    use std::sync::Mutex as SyncMutex;
+    use std::sync::{
+        Mutex as SyncMutex,
+        atomic::{AtomicBool, Ordering},
+    };
     use tower::ServiceExt;
 
     struct Temp(PathBuf);
@@ -396,7 +452,8 @@ mod tests {
             let _ = fs::remove_dir_all(&self.0);
         }
     }
-    struct Mock(SyncMutex<Vec<Command>>);
+    #[derive(Default)]
+    struct Mock(SyncMutex<Vec<Command>>, AtomicBool, tokio::sync::Notify);
     impl Owner for Mock {
         fn is_local_ipc(&self) -> bool {
             true
@@ -417,6 +474,10 @@ mod tests {
         ) -> Result<CoreResponse<Value>, ApiError> {
             assert_eq!(instance, "selected");
             let reply = match &command {
+                Command::ConfigGet(_) if self.1.load(Ordering::Relaxed) => {
+                    self.2.notify_one();
+                    std::future::pending().await
+                }
                 Command::ConfigGet(_) => Ok(CoreResponse::success(
                     "read",
                     json!({"loaded":{"values":{"limits":{"attachment_file_bytes":16}}}}),
@@ -424,7 +485,15 @@ mod tests {
                 Command::AttachmentAdd(args) => {
                     let thread = args.thread_id.as_deref().unwrap();
                     let announce = announce.unwrap();
+                    if thread == "before-dispatch" {
+                        self.2.notify_one();
+                        return std::future::pending().await;
+                    }
                     announce("add");
+                    if thread == "after-dispatch" {
+                        self.2.notify_one();
+                        return std::future::pending().await;
+                    }
                     match thread {
                         "refused" => Ok(CoreResponse::failure(
                             "add",
@@ -457,7 +526,7 @@ mod tests {
             vec![],
             hub::EventUpdate::default(),
         );
-        let owner = std::sync::Arc::new(Mock(SyncMutex::new(Vec::new())));
+        let owner = std::sync::Arc::new(Mock::default());
         let auth = Auth::new("t".repeat(64));
         let listen = "127.0.0.1:18753".parse().unwrap();
         let cookie = format!(
@@ -582,28 +651,59 @@ mod tests {
             }
             assert!(notice.notified().now_or_never().is_some());
         }
-        let calls = owner.0.lock().unwrap();
-        let adds: Vec<_> = calls
-            .iter()
-            .filter_map(|command| match command {
-                Command::AttachmentAdd(args) => Some(args),
-                _ => None,
+        {
+            let calls = owner.0.lock().unwrap();
+            let adds: Vec<_> = calls
+                .iter()
+                .filter_map(|command| match command {
+                    Command::AttachmentAdd(args) => Some(args),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(adds.len(), 3);
+            for args in adds {
+                assert_eq!(args.kind, AttachmentKind::Image);
+                let path = Path::new(&args.paths[0]);
+                assert_eq!(path.parent().unwrap(), root(&temp.0));
+                assert_eq!(fs::read(path).unwrap(), png);
+            }
+            fs::write(root(&temp.0).join("foreign.png"), b"keep").unwrap();
+            let mut sizes = vec![];
+            visit(&temp.0, |_, bytes| {
+                sizes.push(bytes);
+                Ok(())
             })
-            .collect();
-        assert_eq!(adds.len(), 3);
-        for args in adds {
-            assert_eq!(args.kind, AttachmentKind::Image);
-            let path = Path::new(&args.paths[0]);
-            assert_eq!(path.parent().unwrap(), root(&temp.0));
-            assert_eq!(fs::read(path).unwrap(), png);
+            .unwrap();
+            assert_eq!(sizes, vec![png.len() as u64; 3]);
         }
-        fs::write(root(&temp.0).join("foreign.png"), b"keep").unwrap();
-        let mut sizes = vec![];
-        visit(&temp.0, |_, bytes| {
-            sizes.push(bytes);
-            Ok(())
-        })
-        .unwrap();
-        assert_eq!(sizes, vec![png.len() as u64; 3]);
+        for (thread, hold_preflight, expected) in [
+            ("thread", true, "refused"),
+            ("before-dispatch", false, "refused"),
+            ("after-dispatch", false, "unconfirmed"),
+        ] {
+            owner.1.store(hold_preflight, Ordering::Relaxed);
+            let url = format!("/composer-images/selected/{thread}");
+            let request = send(&url, origin, &cookie, Body::from(png.as_slice()));
+            tokio::pin!(request);
+            tokio::select! {
+                biased;
+                result = &mut request => panic!("owner did not hold reply: {result:?}"),
+                _ = owner.2.notified() => {}
+            }
+            remove(&temp.0).unwrap();
+            assert_eq!(fs::read_dir(root(&temp.0)).unwrap().count(), 1);
+            tokio::time::pause();
+            tokio::time::advance(CORE_REPLY_TIME).await;
+            let reply = request.await.unwrap();
+            tokio::time::resume();
+            let result: Value =
+                serde_json::from_slice(&to_bytes(reply.into_body(), 1024).await.unwrap()).unwrap();
+            assert_eq!(result["status"], expected);
+            remove(&temp.0).unwrap();
+        }
+        assert_eq!(
+            fs::read(root(&temp.0).join("foreign.png")).unwrap(),
+            b"keep"
+        );
     }
 }

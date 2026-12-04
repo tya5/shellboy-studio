@@ -50,7 +50,7 @@ pub enum FailureKind {
     all(target_os = "linux", feature = "linux-desktop")
 ))]
 impl ActionFailure {
-    pub(super) fn nothing(reason: impl Into<String>) -> Self {
+    pub(crate) fn nothing(reason: impl Into<String>) -> Self {
         Self {
             kind: FailureKind::NothingRemoved,
             reason: reason.into(),
@@ -64,7 +64,7 @@ impl ActionFailure {
         }
     }
 
-    pub(super) fn removal(reason: impl Into<String>, removed: bool) -> Self {
+    pub(crate) fn removal(reason: impl Into<String>, removed: bool) -> Self {
         Self {
             kind: if removed {
                 FailureKind::PartiallyRemoved
