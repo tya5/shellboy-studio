@@ -4024,6 +4024,118 @@ async fn named_ask_history_window_carries_the_saved_model_sender() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// Core #579: exercise the authenticated Studio bridge against the exact pinned binary.
+#[tokio::test]
+async fn typed_ask_refusal_accept_and_decline_reach_the_pinned_owner() {
+    let bin = PathBuf::from(std::env::var_os("SHELLBOY_BIN").expect("SHELLBOY_BIN required"));
+    let root = temp_root();
+    let data = root.join("data");
+    let schema = json!({"type":"object","properties":{
+        "a/b":{"type":"integer","minimum":2},
+        "when":{"type":"string","format":"date-time"},
+        "day":{"type":"string","format":"date"},
+        "email":{"type":"string","format":"email"}
+    },"required":["a/b","when","day","email"]});
+    std::fs::write(root.join("answer.json"), schema.to_string()).unwrap();
+    let (_accept, accept) = tokio::sync::watch::channel(
+        "shellboy message ask --to human --schema answer.json --text typed-accept-question"
+            .to_owned(),
+    );
+    let (_decline, decline) = tokio::sync::watch::channel(
+        "shellboy message ask --to human --schema answer.json --text typed-decline-question"
+            .to_owned(),
+    );
+    let url = mock_provider_scripted(vec![
+        ("fixture-accept", accept),
+        ("fixture-decline", decline),
+    ])
+    .await;
+    let serve = start_owner_with(&bin, &root, &data, &url);
+    let owner = Arc::new(IpcOwner::new(data));
+    let (addr, state, cancel) = start(owner.clone(), true).await;
+    let cookie = login(addr, &state).await;
+    let mut request = format!("ws://{addr}/ws").into_client_request().unwrap();
+    request
+        .headers_mut()
+        .insert("origin", format!("http://{addr}").parse().unwrap());
+    request
+        .headers_mut()
+        .insert("cookie", cookie.parse().unwrap());
+    let (ws, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+    let mut client = Client { ws, next: 0 };
+    next_t(&mut client.ws, "hello").await;
+
+    for (marker, question, action) in [
+        ("fixture-accept", "typed-accept-question", "accept"),
+        ("fixture-decline", "typed-decline-question", "decline"),
+    ] {
+        let created = client.ok("thread.create", json!({"cwd":root})).await;
+        let thread = created["thread_id"].as_str().unwrap();
+        let sent = client
+            .ok("message.send", json!({"thread_id":thread,"text":marker}))
+            .await;
+        wait_run_ended(
+            &owner,
+            thread,
+            sent["run_id"].as_str().expect("message Run"),
+        )
+        .await;
+        let ask = saved_shell_result(&owner, thread, question).await;
+        assert_eq!(ask["ok"], true, "{ask}");
+        let id = ask["result"]["message_id"].as_str().unwrap();
+        let pending = client
+            .ok(
+                "message.list",
+                json!({"to":"human","reply_state":"awaiting"}),
+            )
+            .await;
+        let row = pending["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["message_id"] == id)
+            .expect("typed ask in Studio Inbox");
+        assert_eq!(row["answer_schema"], schema);
+        let answer = json!({"a/b":2,"when":"2026-12-04T17:00:00+05:30","day":"2026-12-04","email":"person@example"});
+        let mut args = json!({"message_id":id,"action":action});
+        if action == "accept" {
+            let mut invalid = answer.clone();
+            invalid["a/b"] = json!(1);
+            let refused = client
+                .call(
+                    "message.reply",
+                    json!({"message_id":id,"action":"accept","answer":invalid}),
+                )
+                .await;
+            assert_eq!(
+                refused["response"]["error"]["code"], "invalid_argument",
+                "{refused}"
+            );
+            assert_eq!(
+                refused["response"]["error"]["details"]["field"], "/a~1b",
+                "{refused}"
+            );
+            let open = client.ok("message.get", json!({"message_id":id})).await;
+            assert_eq!(open["reply"]["state"], "pending", "{open}");
+            args["answer"] = answer.clone();
+        }
+        let result = client.ok("message.reply", args).await;
+        assert_eq!(result["reply_to"], id);
+        let settled = client.ok("message.get", json!({"message_id":id})).await;
+        assert_eq!(settled["reply"]["state"], "replied", "{settled}");
+        assert_eq!(settled["reply"]["action"], action);
+        if action == "accept" {
+            assert_eq!(settled["reply"]["answer"], answer);
+        } else {
+            assert!(settled["reply"].get("answer").is_none());
+        }
+    }
+    drop(client);
+    cancel.cancel();
+    drop(serve);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[tokio::test]
 async fn two_studio_pages_share_a_real_service_and_see_it_stop() {
     use shellboy::protocol::{
