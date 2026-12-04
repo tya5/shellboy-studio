@@ -1,11 +1,14 @@
 """Owner-free test fixtures for packaging evidence."""
 from copy import deepcopy
 import json
+import os
 import subprocess
+import sys
 from pathlib import Path
 import runpy
 import tempfile
 import unittest
+from unittest.mock import patch
 
 P = runpy.run_path(str(Path(__file__).with_name("packaging-proof.py")))
 SHA = "a" * 40
@@ -66,6 +69,63 @@ class ProofTests(unittest.TestCase):
                 else:
                     with self.assertRaises(ValueError):
                         P["core_pin"](root)
+
+
+class GuardEntryPointTests(unittest.TestCase):
+    def test_release_refuses_unpublished_pin_but_candidate_accepts_exact_proof(self):
+        pin = SHA
+        source_sha = "c" * 40
+        core_remote = "https://github.com/tya5/shellboy"
+        proof_path = f"repos/{REPO}/actions"
+        jobs = [dict(PASS, name=name) for name in sorted(P["CHECKS"] | P["OWNERS"])]
+        for job in jobs:
+            if job["name"] in P["OWNERS"]:
+                job["steps"] = [dict(PASS, name=P[key]) for key in ("CORE_STEP", "SUITE_STEP")]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            output, summary = root / "output", root / "summary"
+            (root / "Cargo.toml").write_text(
+                f'[package]\nversion = "4.5.6"\n[dependencies.shellboy]\ngit = "{core_remote}"\nrev = "{pin}"\n')
+            (root / "Cargo.lock").write_text(
+                f'[[package]]\nname = "shellboy"\nversion = "1.2.3"\nsource = "git+{core_remote}?rev={pin}#{pin}"\n')
+            env = dict(GITHUB_EVENT_NAME="push", SOURCE_SHA=source_sha, WORKFLOW_SHA=source_sha,
+                       GITHUB_SHA=source_sha, GITHUB_REPOSITORY=REPO, REPOSITORY_ID="2",
+                       RELEASE_TAG="v4.5.6", CANDIDATE_VERSION="4.5.6",
+                       GITHUB_OUTPUT=str(output), GITHUB_STEP_SUMMARY=str(summary))
+            release_lookups = []
+
+            def run(argv, *, text):
+                if argv == ["git", "-C", tmp, "rev-parse", "HEAD"]:
+                    return source_sha + "\n"
+                if argv[:3] == ["gh", "release", "view"]:
+                    release_lookups.append(argv[3])
+                    self.assertIn("tya5/shellboy", argv)
+                    raise subprocess.CalledProcessError(1, argv)
+                if argv == ["gh", "api", "--paginate", "--slurp",
+                            f"{proof_path}/workflows/ci.yml/runs?head_sha={source_sha}&status=success&per_page=100"]:
+                    run_record = dict(PASS, id=5, head_sha=source_sha, event="workflow_dispatch",
+                                      run_attempt=1, head_repository={"id": 2})
+                    return json.dumps([{"workflow_runs": [run_record]}])
+                if argv == ["gh", "api", "--paginate", "--slurp", f"{proof_path}/runs/5/attempts/1/jobs?per_page=100"]:
+                    return json.dumps([{"jobs": jobs}])
+                self.fail(f"Unexpected command: {argv!r}")
+
+            with patch.dict(os.environ, env, clear=True), patch.object(subprocess, "check_output", run):
+                with patch.object(sys, "argv", ["packaging-proof.py", "--source", tmp]):
+                    with self.assertRaises(ValueError) as refused:
+                        P["main"]()
+                self.assertIn(pin, str(refused.exception))
+                self.assertIn("vX.Y.Z", str(refused.exception))
+                self.assertEqual(release_lookups, ["v1.2.3"])
+                self.assertFalse(output.exists())
+                self.assertFalse(summary.exists())
+
+                release_lookups.clear()
+                with patch.object(sys, "argv", ["packaging-proof.py", "--source", tmp, "--candidate"]):
+                    P["main"]()
+                self.assertEqual(release_lookups, [])
+                self.assertEqual(output.read_text().splitlines(), [f"source_sha={source_sha}", f"core_pin={pin}"])
 
 
 class CoreReleaseTests(unittest.TestCase):
