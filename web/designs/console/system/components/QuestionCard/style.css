@@ -7,3 +7,7 @@
 
 .q[data-read-only]{border-color:var(--line);background:var(--panel)}
 .q[data-read-only] .lab{color:var(--muted)}
+
+.question-answer-form,.question-answer-group{display:flex;flex-direction:column;gap:var(--space-8);min-inline-size:0}
+.question-answer-group{border:0;margin:0;padding:0}
+.question-answer-group legend{font:var(--type-label);overflow-wrap:anywhere}

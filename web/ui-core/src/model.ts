@@ -1,3 +1,4 @@
+import { answerErrorPointer, type ReplyInput } from "../../data/src/typed-answer";
 import { PageDrafts, draftOutcomeUncertain, type DraftMessagePayload, type DraftTarget } from "./page-drafts";
 import type { DefinitionAction, DefinitionKind, ShellDefinition } from "../../data/src/schedules";
 import { PageRun } from "../../data/src/page-run";
@@ -67,9 +68,9 @@ export type RightPanelTab = "work" | "reply-needed" | "awaiting-reply" | "posses
 export type RightPanelTarget = Readonly<{ kind: "step" | "message" | "reply" | "attachment" | "artifact" | "schedule" | "service" | "context-command"; id: string; replySide?: ReplySide }>;
 export type RightPanelDetail = RightPanelTarget & Readonly<{ opener?: () => boolean; activityRowOnPhone?: boolean }>;
 type PanelOperation = Readonly<{ kind: "cancel" | "answer" } & (
-  { disposition: "pending"; source: "pending" | ReplySide; state: string } | { disposition: "failed" | "unconfirmed"; error: string }
+  { disposition: "pending"; source: "pending" | ReplySide; state: string } | { disposition: "failed" | "unconfirmed"; error: string; field?: string | undefined }
 )>;
-type PanelFailure = { disposition: "failed" | "unconfirmed"; error: string };
+type PanelFailure = { disposition: "failed" | "unconfirmed"; error: string; field?: string | undefined };
 type PanelPreference = Readonly<{ visible: () => boolean; collapsed: () => boolean; write: (collapsed: boolean) => void }>;
 
 export type RecoveryRunTarget = { ownerId: string; runId: string };
@@ -2082,7 +2083,7 @@ export class AppModel {
     return action === "start" || action === "stop" ? this.ops.serviceAction(action, id) : this.ops.scheduleAction(action, id);
   }
 
-  async runPanelOperation(id: string, action: { kind: "cancel"; target: "pending" | "reply" } | { kind: "answer"; text: string; side?: ReplySide }): Promise<void> {
+  async runPanelOperation(id: string, action: { kind: "cancel"; target: "pending" | "reply" } | { kind: "answer"; text: ReplyInput; side?: ReplySide }): Promise<void> {
     const next = new Map(this.panelOperations.peek());
     const previous = next.get(id);
     const handle = this.handle.peek();
@@ -2116,10 +2117,10 @@ export class AppModel {
 
   private panelFailure(error: OpError, cancel = false): PanelFailure {
     return error.kind === "unconfirmed" ? { disposition: "unconfirmed", error: cancel ? this.t.peek()("work.cancelUnconfirmed", { id: error.operationId ?? "unknown" }) : errorMessage(error) }
-      : { disposition: "failed", error: errorMessage(error) };
+      : { disposition: "failed", error: errorMessage(error), field: answerErrorPointer(error) };
   }
 
-  private async submitReply(id: string, text: string): Promise<PanelFailure | undefined> {
+  private async submitReply(id: string, text: ReplyInput): Promise<PanelFailure | undefined> {
     const out = await this.ops.messageReply(id, text);
     return out.ok ? undefined : this.panelFailure(out.error);
   }

@@ -18,3 +18,5 @@ Options keep their natural height, so a note that wraps is never clipped. A shor
 Styles are colocated in `system/components/ChoiceList/style.css`.
 
 Styles: style.css in this directory
+
+A required form group can pass `required` to native radios and disable them while submitting.

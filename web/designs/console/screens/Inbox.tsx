@@ -1,3 +1,4 @@
+import { answerErrorPointer } from "../../../data/src/typed-answer";
 import { clockAge } from "./clock-display";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { errorMessage, formatCount, statusLabel, type AppModel } from "../../../ui-core/src";
@@ -21,11 +22,11 @@ export function Inbox({ model }: { model: AppModel }) {
   const groups = directory.items.filter(row => row.name !== "human").map(row => {
     const page = inbox.group(row.name);
     const state = page?.state.value;
-    const items = (state?.items ?? []).map(item => ({ id: item.message_id, threadId: item.asked_by, question: item.excerpt, askedAt: item.created_at, recipient: row.name, sender: item.sender.label }));
+    const items = (state?.items ?? []).map(item => ({ id: item.message_id, answerSchema: item.answer_schema, threadId: item.asked_by, question: item.excerpt, askedAt: item.created_at, recipient: row.name, sender: item.sender.label }));
     return { row, page, state, items };
   });
   const [picked, setPicked] = useState<string | undefined>(undefined);
-  const [failure, setFailure] = useState<{ id: string; message: string }>();
+  const [failure, setFailure] = useState<{ id: string; message: string; field?: string | undefined }>();
   const [busy, setBusy] = useState<string>();
   const running = useRef<string | undefined>(undefined);
   const previous = useRef<string | undefined>(undefined);
@@ -44,7 +45,7 @@ export function Inbox({ model }: { model: AppModel }) {
     setFailure(undefined);
     try {
       const out = await operation();
-      if (!out.ok) setFailure({ id, message: t(kind, { message: errorMessage(out.error) }) });
+      if (!out.ok) setFailure({ id, message: t(kind, { message: errorMessage(out.error) }), field: answerErrorPointer(out.error) });
     } finally { running.current = undefined; setBusy(undefined); }
   };
   const renderRow = (p: typeof visible[number]) => {
@@ -83,12 +84,12 @@ export function Inbox({ model }: { model: AppModel }) {
       </div>
       <div class="qdetail">
         {held.map(item => <Notice key={`held-${item.id}`} tone="wait" actions={<>
-          {item.choice && model.pending.recover ? <Button variant="warn" disabled={busy !== undefined} disabledReason={t("inbox.recovering")} onClick={() => void actOn(item.id, () => model.pending.recover!(item.id), item.text === undefined ? "work.cancelFailed" : "inbox.answerFailed")}>{item.choice === "check" ? t("composer.checkReceipt") : t("branches.tryAgain")}</Button> : null}
+          {item.choice && model.pending.recover ? <Button variant="warn" disabled={busy !== undefined} disabledReason={t("inbox.recovering")} onClick={() => void actOn(item.id, () => model.pending.recover!(item.id), item.input === undefined ? "work.cancelFailed" : "inbox.answerFailed")}>{item.choice === "check" ? t("composer.checkReceipt") : t("branches.tryAgain")}</Button> : null}
           {item.discardable && model.pending.discard ? <Button variant="ghost" onClick={() => { model.pending.discard?.(item.id); setFailure(undefined); }}>{t("composer.discard")}</Button> : null}
         </>}>
           <div>{item.question}</div>
-          <div>{item.text === undefined ? t("work.cancel") : t("inbox.answer")}</div>
-          {item.text === undefined ? null : <div>{item.text}</div>}
+          <div>{item.input === undefined ? t("work.cancel") : typeof item.input === "object" && item.input.action === "decline" ? t("inbox.decline") : t("inbox.answer")}</div>
+          {item.text !== undefined ? <div>{item.text}</div> : typeof item.input === "object" && item.input.action === "accept" ? <div>{JSON.stringify(item.input.answer)}</div> : null}
           {failure?.id === item.id ? <div role="alert">{failure.message}</div> : null}
         </Notice>)}
         {current && !recovery ? (
@@ -100,6 +101,10 @@ export function Inbox({ model }: { model: AppModel }) {
             waitingWord={readOnly ? undefined : statusLabel(t, "awaiting")}
             readOnlyNote={readOnly ? t("inbox.answeredOutside") : undefined}
             question={current.question}
+            answerSchema={current.answerSchema}
+            field={failure?.id === current.id ? failure.field : undefined}
+            declineLabel={t("inbox.decline")}
+            numberLabel={t("inbox.numberRepresentation")}
             answerLabel={t("inbox.answer")}
             submitLabel={t("inbox.answerResume")}
             error={failure?.id === current.id ? failure.message : undefined}
