@@ -25,7 +25,49 @@ pub enum Request {
 
 pub struct Admission {
     pub request: Request,
-    pub reply: oneshot::Sender<Result<(), String>>,
+    pub reply: oneshot::Sender<Outcome>,
+}
+
+pub type Outcome = Result<(), ActionFailure>;
+
+#[derive(Debug)]
+pub struct ActionFailure {
+    pub kind: FailureKind,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FailureKind {
+    NothingRemoved,
+    PartiallyRemoved,
+    Unconfirmed,
+}
+
+impl ActionFailure {
+    pub(super) fn nothing(reason: impl Into<String>) -> Self {
+        Self {
+            kind: FailureKind::NothingRemoved,
+            reason: reason.into(),
+        }
+    }
+
+    pub(super) fn unconfirmed(reason: impl Into<String>) -> Self {
+        Self {
+            kind: FailureKind::Unconfirmed,
+            reason: reason.into(),
+        }
+    }
+
+    pub(super) fn removal(reason: impl Into<String>, removed: bool) -> Self {
+        Self {
+            kind: if removed {
+                FailureKind::PartiallyRemoved
+            } else {
+                FailureKind::NothingRemoved
+            },
+            reason: reason.into(),
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]

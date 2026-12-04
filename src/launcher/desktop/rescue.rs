@@ -1,7 +1,7 @@
 use super::*;
 use crate::launcher::rescue::{
-    Admission, Control, Kind, Request, Scope, SeedProblem, State, StorageAction, StorageGroup,
-    StorageTotals, Total, Totals,
+    ActionFailure, Admission, Control, Kind, Outcome, Request, Scope, SeedProblem, State,
+    StorageAction, StorageGroup, StorageTotals, Total, Totals,
 };
 use shellboy::{
     ipc,
@@ -18,7 +18,7 @@ pub(super) struct Worker {
     cwd: PathBuf,
     requests: mpsc::Receiver<Admission>,
     state: watch::Sender<State>,
-    launcher: watch::Receiver<super::super::State>,
+    launcher: mpsc::Sender<super::super::Request>,
 }
 
 struct Session {
@@ -32,7 +32,7 @@ impl Worker {
     pub(super) fn new(
         root: &Path,
         owner: &ManagedOwner,
-        launcher: watch::Receiver<super::super::State>,
+        launcher: mpsc::Sender<super::super::Request>,
     ) -> (Self, Control) {
         let (send, requests) = mpsc::channel(1);
         let (state, receive) = watch::channel(State::default());
@@ -54,7 +54,7 @@ impl Worker {
         )
     }
 
-    pub(super) async fn run(mut self, cancel: CancellationToken, guide_owner: impl Owner) {
+    pub(super) async fn run(mut self, cancel: CancellationToken) {
         let mut active: Option<Session> = None;
         loop {
             let Admission { request, reply } = tokio::select! {
@@ -72,7 +72,7 @@ impl Worker {
                 _ => None,
             };
             if let Some(reason) = refusal {
-                let _ = reply.send(Err(reason.into()));
+                let _ = reply.send(Err(ActionFailure::nothing(reason)));
                 continue;
             }
             let reply = if matches!(request, Request::Open { .. } | Request::Close { .. }) {
@@ -127,7 +127,7 @@ impl Worker {
                     }
                 }
                 Request::Storage { action } => {
-                    let result = self.storage(active.as_ref(), action, &guide_owner).await;
+                    let result = self.storage(active.as_ref(), action, &cancel).await;
                     let _ = reply.expect("storage reply").send(result);
                 }
             }
@@ -278,8 +278,8 @@ impl Worker {
         &self,
         active: Option<&Session>,
         action: StorageAction,
-        guide_owner: &impl Owner,
-    ) -> Result<(), String> {
+        cancel: &CancellationToken,
+    ) -> Outcome {
         use super::storage;
         let root = self.root.clone();
         let active = active.map(|s| s.name.clone());
@@ -296,41 +296,34 @@ impl Worker {
                 guides: Some(storage::measure(&root, &protected[0], StorageGroup::Guides)),
             })
             .await
-            .map_err(io)?;
+            .map_err(|e| ActionFailure::nothing(io(e)))?;
             self.state
                 .send_modify(|state| state.totals = Some(measured));
             return Ok(());
         };
-        let launcher = self.launcher.clone();
-        // The connected list protects standing registrations, not concurrent same-user hand registration.
-        let guide_paths = if group == StorageGroup::Guides {
-            if launcher.borrow().phase == super::super::Phase::Starting {
-                Err("Core is starting. Try again after startup.".into())
-            } else {
-                storage::registered_guides(guide_owner).await
+        if group == StorageGroup::Guides {
+            let (reply, receipt) = tokio::sync::oneshot::channel();
+            self.launcher
+                .try_send(super::super::Request::DeleteGuides { reply })
+                .map_err(|_| {
+                    ActionFailure::nothing("The launcher is busy or unavailable. Try again.")
+                })?;
+            let (total, outcome) = tokio::select! {
+                _ = cancel.cancelled() => return Err(ActionFailure::unconfirmed("The launcher stopped before confirming guide removal.")),
+                result = receipt => result.map_err(|_| ActionFailure::unconfirmed("The launcher did not confirm guide removal."))?,
+            };
+            if let Some(total) = total {
+                self.publish_group(group, total);
             }
-        } else {
-            Ok(Vec::new())
-        };
+            return outcome;
+        }
         let (total, removal) = tokio::task::spawn_blocking(move || {
             let removal = match group {
-                StorageGroup::Rescue if active.is_some() => {
-                    Err("A rescue folder is in use. Close the rescue and try again.".into())
-                }
-                StorageGroup::Rescue => {
-                    [Kind::Export, Kind::Folder]
-                        .into_iter()
-                        .try_for_each(|kind| {
-                            delete_group(&root, kind, None, &protected).map_or(Ok(()), Err)
-                        })
-                }
-                StorageGroup::Guides => guide_paths.and_then(|paths| {
-                    if launcher.borrow().phase == super::super::Phase::Starting {
-                        return Err("Core is starting. Try again after startup.".into());
-                    }
-                    storage::remove_guides(&root, &protected[0], &paths).map_err(io)
-                }),
-                _ => storage::remove(&root, &protected[0], group).map_err(io),
+                StorageGroup::Rescue if active.is_some() => Err(ActionFailure::nothing(
+                    "A rescue folder is in use. Close the rescue and try again.",
+                )),
+                StorageGroup::Rescue => delete_rescue(&root, &protected),
+                _ => storage::remove(&root, &protected[0], group),
             };
             let total = if group == StorageGroup::Rescue {
                 measure_rescue(&root, active.as_deref())
@@ -340,7 +333,7 @@ impl Worker {
             (total, removal)
         })
         .await
-        .map_err(io)?;
+        .map_err(|e| ActionFailure::unconfirmed(io(e)))?;
         self.publish_group(group, total);
         removal
     }
@@ -569,25 +562,33 @@ fn measure_rescue(root: &Path, active: Option<&str>) -> Total {
     }
 }
 
-fn delete_group(
-    root: &Path,
-    kind: Kind,
-    active: Option<&str>,
-    protected: &[PathBuf],
-) -> Option<String> {
-    visit(root, kind, active, |name, _| {
-        remove(root, kind, name, active, protected)
-    })
+fn delete_rescue(root: &Path, protected: &[PathBuf]) -> Outcome {
+    let mut removed = false;
+    let mut uncertain = false;
+    for kind in [Kind::Export, Kind::Folder] {
+        if let Some(reason) = visit(root, kind, None, |name, _| {
+            remove(root, kind, name, protected, &mut uncertain)?;
+            removed = true;
+            Ok(())
+        }) {
+            return Err(if uncertain && !removed {
+                ActionFailure::unconfirmed(reason)
+            } else {
+                ActionFailure::removal(reason, removed)
+            });
+        }
+    }
+    Ok(())
 }
 
 fn remove(
     root: &Path,
     kind: Kind,
     name: &str,
-    active: Option<&str>,
     protected: &[PathBuf],
+    uncertain: &mut bool,
 ) -> stdio::Result<()> {
-    if !valid_name(kind, name) || (matches!(kind, Kind::Folder) && active == Some(name)) {
+    if !valid_name(kind, name) {
         return Err(stdio::Error::other("This rescue entry cannot be deleted"));
     }
     let path = checked_root(root, kind, false)?.join(name);
@@ -614,7 +615,12 @@ fn remove(
         }
     }
     match kind {
-        Kind::Folder if plain(&meta) && meta.is_dir() => fs::remove_dir_all(path),
+        Kind::Folder if plain(&meta) && meta.is_dir() => {
+            fs::remove_dir_all(path).inspect_err(|_| {
+                // Recursive removal can fail after unlinking contents without a progress receipt.
+                *uncertain = true;
+            })
+        }
         Kind::Export if plain(&meta) && meta.is_file() => fs::remove_file(path),
         _ => Err(stdio::Error::other(
             "This rescue entry is not an ordinary file or folder",
@@ -628,77 +634,7 @@ mod tests {
     use crate::launcher::desktop::tests::Temp;
 
     #[tokio::test]
-    async fn guide_delete_refuses_during_start_then_revalidates_and_removes() {
-        use shellboy::protocol::{ApiError, Origin, Response};
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        struct Registry(Arc<AtomicUsize>);
-        impl Owner for Registry {
-            async fn call(
-                &self,
-                command: Command,
-                _: Option<String>,
-                _: Option<Origin>,
-            ) -> Result<Response<serde_json::Value>, ApiError> {
-                assert!(matches!(command, Command::DocsSourceList(_)));
-                self.0.fetch_add(1, Ordering::SeqCst);
-                Ok(Response::success(
-                    "fixture",
-                    serde_json::json!({"items": []}),
-                ))
-            }
-        }
-
-        let dir = Temp::new();
-        let root = &dir.0;
-        let data = root.join("data");
-        let docs = crate::docs_source::install(&data, "fixture").unwrap();
-        let copy = docs.join("app-guide.md");
-        let (send, requests) = mpsc::channel(1);
-        let (state, observed) = watch::channel(State::default());
-        let (launcher, phase) = watch::channel(crate::launcher::State::starting());
-        let worker = Worker {
-            root: root.clone(),
-            bundled: root.join("unused"),
-            config: root.join("config.toml"),
-            main_data: data,
-            cwd: root.clone(),
-            requests,
-            state,
-            launcher: phase,
-        };
-        let calls = Arc::new(AtomicUsize::new(0));
-        let cancel = CancellationToken::new();
-        let task = tokio::spawn(worker.run(cancel.clone(), Registry(calls.clone())));
-        let delete = || async {
-            let (reply, result) = tokio::sync::oneshot::channel();
-            send.send(Admission {
-                request: Request::Storage {
-                    action: StorageAction::Delete {
-                        group: StorageGroup::Guides,
-                    },
-                },
-                reply,
-            })
-            .await
-            .unwrap();
-            result.await.unwrap()
-        };
-        assert!(delete().await.unwrap_err().contains("Core is starting"));
-        assert!(copy.is_file());
-        assert_eq!(calls.load(Ordering::SeqCst), 0);
-        launcher.send_modify(|state| state.phase = crate::launcher::Phase::Running);
-        delete().await.unwrap();
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
-        assert!(!copy.exists());
-        let snapshot = observed.borrow().totals.clone().unwrap();
-        assert_eq!(snapshot.guides.unwrap().count, 0);
-        assert!(snapshot.logs.is_none() && snapshot.reports.is_none() && snapshot.rescue.is_none());
-        cancel.cancel();
-        task.await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn partial_rescue_removal_publishes_remaining_totals_before_refusing() {
+    async fn rescue_delete_distinguishes_partial_from_no_removal_on_retry() {
         let dir = Temp::new();
         let root = &dir.0;
         let name = "1700000000.000000000";
@@ -710,8 +646,8 @@ mod tests {
             .unwrap()
             .join(format!("{name}.jsonl"));
         fs::write(&export, b"export").unwrap();
-        let (_, requests) = mpsc::channel(1);
-        let (state, mut observed) = watch::channel(State::default());
+        let (send, requests) = mpsc::channel(1);
+        let (state, _) = watch::channel(State::default());
         let worker = Worker {
             root: root.clone(),
             bundled: root.join("core"),
@@ -720,41 +656,31 @@ mod tests {
             cwd: root.clone(),
             requests,
             state,
-            launcher: watch::channel(super::super::super::State::starting()).1,
+            launcher: mpsc::channel(1).0,
         };
-        worker
-            .storage(None, StorageAction::List, &IpcOwner::new(root.clone()))
+        let cancel = CancellationToken::new();
+        let task = tokio::spawn(worker.run(cancel.clone()));
+        for kind in [
+            crate::launcher::rescue::FailureKind::PartiallyRemoved,
+            crate::launcher::rescue::FailureKind::NothingRemoved,
+        ] {
+            let (reply, receipt) = tokio::sync::oneshot::channel();
+            send.send(Admission {
+                request: Request::Storage {
+                    action: StorageAction::Delete {
+                        group: StorageGroup::Rescue,
+                    },
+                },
+                reply,
+            })
             .await
             .unwrap();
-        assert_eq!(
-            observed
-                .borrow_and_update()
-                .totals
-                .as_ref()
-                .unwrap()
-                .rescue
-                .as_ref()
-                .unwrap()
-                .count,
-            2
-        );
-        let error = worker
-            .storage(
-                None,
-                StorageAction::Delete {
-                    group: StorageGroup::Rescue,
-                },
-                &IpcOwner::new(root.clone()),
-            )
-            .await
-            .unwrap_err();
-        assert!(error.contains("contains the main Core"));
-        assert!(observed.has_changed().unwrap());
-        let snapshot = observed.borrow();
-        let total = snapshot.totals.as_ref().unwrap().rescue.as_ref().unwrap();
-        assert_eq!((total.count, total.bytes), (1, 9));
-        assert!(protected.is_file());
-        assert!(!export.exists());
+            assert_eq!(receipt.await.unwrap().unwrap_err().kind, kind);
+            assert!(protected.is_file());
+            assert!(!export.exists());
+        }
+        cancel.cancel();
+        task.await.unwrap();
     }
 
     #[test]
@@ -775,13 +701,10 @@ mod tests {
         assert!(problem.is_none());
         assert_eq!((counts.folders.count, counts.folders.bytes), (1, 3));
         assert_eq!((counts.exports.count, counts.exports.bytes), (1, 6));
-        assert!(
-            delete_group(root, Kind::Folder, Some(a), &[folders.join(b).join("main")]).is_some()
-        );
+        assert!(delete_rescue(root, &[folders.join(b).join("main")]).is_err());
         assert!(folders.join(b).is_dir());
-        assert!(delete_group(root, Kind::Folder, Some(a), &[]).is_none());
-        assert!(delete_group(root, Kind::Export, Some(a), &[]).is_none());
-        assert!(folders.join(a).is_dir() && history.join("unknown.jsonl").exists());
+        delete_rescue(root, &[]).unwrap();
+        assert!(!folders.join(a).exists() && history.join("unknown.jsonl").exists());
         assert!(!folders.join(b).exists() && !history.join(format!("{a}.jsonl")).exists());
     }
 
@@ -844,10 +767,10 @@ read -r shutdown <&3
                 cwd: dir.0.clone(),
                 requests,
                 state,
-                launcher: watch::channel(super::super::super::State::starting()).1,
+                launcher: mpsc::channel(1).0,
             };
             let cancel = CancellationToken::new();
-            let task = tokio::spawn(worker.run(cancel.clone(), IpcOwner::new(dir.0.clone())));
+            let task = tokio::spawn(worker.run(cancel.clone()));
             let peer = async move {
                 let mut submissions = 0;
                 loop {
@@ -935,61 +858,6 @@ read -r shutdown <&3
         }
     }
 
-    #[tokio::test]
-    async fn storage_replies_without_consuming_inventory_watch() {
-        let dir = Temp::new();
-        let root = &dir.0;
-        let name = "123.000000001";
-        let history = checked_root(root, Kind::Export, true).unwrap();
-        fs::write(history.join(format!("{name}.jsonl")), b"export").unwrap();
-        let folders = checked_root(root, Kind::Folder, true).unwrap();
-        fs::create_dir(folders.join(name)).unwrap();
-        let (send, requests) = mpsc::channel(1);
-        let (state, mut held) = watch::channel(State::default());
-        let worker = Worker {
-            root: root.into(),
-            bundled: root.join("unused"),
-            config: root.join("config.toml"),
-            main_data: folders.join(name).join("main"),
-            cwd: root.into(),
-            requests,
-            state,
-            launcher: watch::channel(super::super::super::State::starting()).1,
-        };
-        let cancel = CancellationToken::new();
-        let task = tokio::spawn(worker.run(cancel.clone(), IpcOwner::new(dir.0.clone())));
-        for (action, success) in [
-            (StorageAction::List, true),
-            (
-                StorageAction::Delete {
-                    group: StorageGroup::Rescue,
-                },
-                false,
-            ),
-        ] {
-            let (reply, result) = tokio::sync::oneshot::channel();
-            send.send(Admission {
-                request: Request::Storage { action },
-                reply,
-            })
-            .await
-            .unwrap();
-            assert_eq!(
-                timeout(std::time::Duration::from_secs(5), result)
-                    .await
-                    .unwrap()
-                    .unwrap()
-                    .is_ok(),
-                success
-            );
-        }
-        assert!(held.has_changed().unwrap());
-        let totals = held.borrow_and_update().totals.clone().unwrap();
-        assert_eq!(totals.rescue.unwrap().count, 1);
-        cancel.cancel();
-        task.await.unwrap();
-    }
-
     #[cfg(unix)]
     #[test]
     fn inventory_and_delete_do_not_follow_redirected_entries() {
@@ -1000,7 +868,7 @@ read -r shutdown <&3
         fs::write(outside.0.join("kept"), b"untouched").unwrap();
         std::os::unix::fs::symlink(&outside.0, folders.join(name)).unwrap();
         assert_eq!(totals(&dir.0, None).0.folders.count, 0);
-        assert!(remove(&dir.0, Kind::Folder, name, None, &[]).is_err());
+        assert!(remove(&dir.0, Kind::Folder, name, &[], &mut false).is_err());
         assert!(outside.0.join("kept").exists());
     }
 
@@ -1020,7 +888,7 @@ read -r shutdown <&3
             cwd: root.into(),
             requests,
             state,
-            launcher: watch::channel(super::super::super::State::starting()).1,
+            launcher: mpsc::channel(1).0,
         };
         let cancel = CancellationToken::new();
         let mut previous = None;

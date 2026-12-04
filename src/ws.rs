@@ -452,7 +452,7 @@ fn handle_frame<O: Owner>(
                 }
                 if control
                     .requests
-                    .try_send(crate::launcher::Request {
+                    .try_send(crate::launcher::Request::Lifecycle {
                         action,
                         instance_id,
                     })
@@ -498,7 +498,7 @@ fn handle_frame<O: Owner>(
                 };
                 use crate::launcher::{
                     Phase,
-                    rescue::{Action, Admission, Request, StorageAction},
+                    rescue::{Action, Admission, FailureKind, Request, StorageAction},
                 };
                 if outstanding.load(Ordering::SeqCst) >= SESSION_IN_FLIGHT + SESSION_QUEUE {
                     return error("busy", "too many calls in flight; retry on user action");
@@ -560,7 +560,12 @@ fn handle_frame<O: Owner>(
                     let _slot = slot;
                     let frame = match receipt.await {
                         Ok(Ok(())) => ServerFrame::Result { id, response: Some(json!({"ok": true, "operation_id": "gateway", "protocol_version": 0, "result": {"accepted": true, "completed": inventory}})), error: None },
-                        Ok(Err(reason)) => result_error(id, BridgeError::new(if inventory { "inventory_failed" } else { "invalid_state" }, reason)),
+                        Ok(Err(failure)) => result_error(id, BridgeError::new(match (inventory, failure.kind) {
+                            (_, FailureKind::Unconfirmed) => "unconfirmed",
+                            (_, FailureKind::PartiallyRemoved) => "inventory_partially_removed",
+                            (true, FailureKind::NothingRemoved) => "inventory_failed",
+                            (false, FailureKind::NothingRemoved) => "invalid_state",
+                        }, failure.reason)),
                         Err(_) => result_error(id, BridgeError::new("unconfirmed", "The launcher did not confirm the rescue action result")),
                     };
                     let _ = tx.send(frame).await;

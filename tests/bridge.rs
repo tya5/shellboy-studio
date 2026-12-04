@@ -1712,15 +1712,15 @@ async fn desktop_restart_follows_owner_transition_for_each_instance() {
                 json!({"t":"launcher","action":"restart","instance_id":instance}),
             )
             .await;
-            assert_eq!(
+            assert!(matches!(
                 tokio::time::timeout(Duration::from_secs(2), requests.recv())
                     .await
                     .unwrap(),
-                Some(Request {
+                Some(Request::Lifecycle {
                     action: Action::Restart,
-                    instance_id: Some(instance.to_owned())
-                })
-            );
+                    instance_id: Some(id)
+                }) if id == instance
+            ));
         }
         state_tx.send_replace(State {
             phase: Phase::Exited,
@@ -1730,15 +1730,15 @@ async fn desktop_restart_follows_owner_transition_for_each_instance() {
         let down = next_t(&mut ws, "owner").await;
         assert_eq!(down["owner"], json!({"state":"unreachable"}));
         put(&mut ws, json!({"t":"launcher","action":"restart"})).await;
-        assert_eq!(
+        assert!(matches!(
             tokio::time::timeout(Duration::from_secs(2), requests.recv())
                 .await
                 .unwrap(),
-            Some(Request {
+            Some(Request::Lifecycle {
                 action: Action::Restart,
                 instance_id: None
             })
-        );
+        ));
     }
     put(&mut ws, json!({"t":"launcher","action":"exit"})).await;
     tokio::time::timeout(Duration::from_secs(2), exit_requested.cancelled())
