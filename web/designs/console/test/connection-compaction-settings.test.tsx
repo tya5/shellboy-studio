@@ -1,3 +1,4 @@
+import { openConnection } from "./connection-navigation";
 // @vitest-environment happy-dom
 import "@preact/signals";
 import { afterEach, expect, it } from "vitest";
@@ -68,7 +69,7 @@ it("shows all connection summary overrides and removes numeric and spill keys wh
   await act(async () => { render(<App context={context} />, root); await settle(m.t, m.db); });
   dispose = () => { render(null, root); m.model.dispose(); };
 
-  act(() => [...root.querySelectorAll("button")].find(b => b.textContent?.trim().startsWith("proxy"))!.click());
+  openConnection(root, "proxy");
   act(() => { root.querySelector("details")!.open = true; });
   const threshold = root.querySelector<HTMLInputElement>('input[aria-label="Auto-summary threshold (tokens)"]')!;
   const summaryChars = root.querySelector<HTMLInputElement>('input[aria-label="Maximum summary characters"]')!;

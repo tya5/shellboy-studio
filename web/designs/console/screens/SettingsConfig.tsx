@@ -1,5 +1,4 @@
 import type { ComponentChildren } from "preact";
-import type { RegisterSetting } from "./setting-search";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { isImeKeydown, CAPABILITY_CONFIG, CONNECTION_FIELDS, CONNECTION_SECRETS, fieldOf, isHidden, isHiddenName, showConfigValue, valueAt, type AppModel, type ConfigFacts, type ConfigFieldSpec, type MessageKey } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
@@ -152,49 +151,45 @@ function ModelCatalog({ connections, load, current, t, onSelect }: {
   </>;
 }
 
-/** Register settings for all connections, but render the editor only for the selected one. */
-export function connectionCards(model: AppModel, search: RegisterSetting, onRemove: (name: string, opener: HTMLButtonElement) => void, selected: string | undefined) {
-  const t = model.t.value;
-  const facts = model.config.read.value.value;
-  if (!facts) return null;
-  const values = facts.file.values ?? facts.loaded.values;
-  const names = Object.keys((values?.connections as Record<string, unknown> | undefined) ?? {});
+type ConnectionField = typeof CONNECTION_FIELDS[number] | typeof CONNECTION_SECRETS[number];
 
+export function connectionSettings(names: string[], editable: boolean) {
+  return names.flatMap(name => [...CONNECTION_FIELDS, ...(editable ? CONNECTION_SECRETS : [])].map((field: ConnectionField) => {
+    const path = ["connections", name, field.key];
+    const notes: MessageKey[] = field.key === "api_key_env" ? ["config.keyNote"] : field.key === "max_tokens" ? ["config.outputTokensNote"] : "inheritNote" in field ? [field.inheritNote] : [];
+    return { name, path, field, settingId: fieldOf(path), label: `config.conn.${field.key}` as const, notes };
+  }));
+}
+
+type ConnectionSetting = ReturnType<typeof connectionSettings>[number];
+
+export function ConnectionDetail({ model, facts, name, settings, onRemove }: { model: AppModel; facts: ConfigFacts; name: string; settings: ConnectionSetting[]; onRemove: (name: string, opener: HTMLButtonElement) => void }) {
+  const t = model.t.value;
   const editable = facts.file.valid;
-  return (
-    <>
-      {names.map((name) => {
-        const rows: Fact[] = CONNECTION_FIELDS.map((field) => {
-          const { key, kind } = field;
-          const inheritNote = "inheritNote" in field ? field.inheritNote : undefined;
-          const path = ["connections", name, key];
-          const noteKeys: MessageKey[] = key === "api_key_env" ? ["config.keyNote"] : key === "max_tokens" ? ["config.outputTokensNote"] : inheritNote ? [inheritNote] : [];
-          const { settingId, label } = search(fieldOf(path), `config.conn.${key}`, noteKeys, name);
-          const env = key === "api_key_env" ? valueAt(values, path) : undefined;
-          const describedBy = key === "max_tokens" ? `connection-output-tokens-${encodeURIComponent(name)}` : undefined;
-          const note = key === "api_key_env" ? <>{t("config.keyNote")} {typeof env === "string" && facts.credentialSet[env] !== undefined ? t(facts.credentialSet[env] ? "config.envSet" : "config.envUnset") : null}</> : describedBy ? <span id={describedBy}>{t("config.outputTokensNote")}</span> : inheritNote ? t(inheritNote) : undefined;
-          const value = configRowValue(t, facts, path);
-          return editable ? { settingId, label, control: <ConfigControl model={model} path={path} label={label} describedBy={describedBy} spec={{ kind, ...("options" in field ? { options: field.options } : {}), ...("inherit" in field ? { inherit: field.inherit } : {}) }} />, ...(note ? { note } : {}) } : { settingId, label, mono: true, ...(value !== undefined ? { value } : {}), ...(note ? { note } : {}) };
-        });
-        if (editable)
-          for (const { key, json } of CONNECTION_SECRETS) {
-            const { settingId, label } = search(fieldOf(["connections", name, key]), `config.conn.${key}`, [], name);
-            rows.push({ settingId, label, control: <SecretEntries model={model} path={["connections", name, key]} label={label} json={json} /> });
-          }
-        if (name !== selected) return null;
-        const primary = new Set(["api", "base_url", "api_key_env", "default_effort", "max_tokens"]);
-        const frequent = rows.filter((_, index) => primary.has(CONNECTION_FIELDS[index]?.key ?? ""));
-        const advanced = rows.filter(row => !frequent.includes(row));
-        return <div key={name}>
-          <ConnectionActions model={model} name={name} editable={editable} onRemove={onRemove} />
-          <FactList missing={t("common.notReadable")} facts={frequent} />
-          <Disclosure touchTarget><summary>{t("config.connectionsAdvanced")}</summary>
-            <FactList missing={t("common.notReadable")} facts={advanced} />
-          </Disclosure>
-        </div>;
-      })}
-    </>
-  );
+  const values = facts.file.values ?? facts.loaded.values;
+  const rows: Record<ConnectionField["placement"], Fact[]> = { main: [], advanced: [] };
+  for (const { name: connection, path, field, settingId, label: labelKey } of settings) {
+    if (connection !== name) continue;
+    const label = t(labelKey);
+    if ("json" in field) {
+      rows[field.placement].push({ settingId, label, control: <SecretEntries model={model} path={path} label={label} json={field.json} /> });
+      continue;
+    }
+    const { key, kind } = field;
+    const env = key === "api_key_env" ? valueAt(values, path) : undefined;
+    const describedBy = key === "max_tokens" ? `connection-output-tokens-${encodeURIComponent(name)}` : undefined;
+    const note = key === "api_key_env" ? <>{t("config.keyNote")} {typeof env === "string" && facts.credentialSet[env] !== undefined ? t(facts.credentialSet[env] ? "config.envSet" : "config.envUnset") : null}</> : describedBy ? <span id={describedBy}>{t("config.outputTokensNote")}</span> : "inheritNote" in field ? t(field.inheritNote) : undefined;
+    rows[field.placement].push({ settingId, label, note, ...(editable
+      ? { control: <ConfigControl model={model} path={path} label={label} describedBy={describedBy} spec={{ kind, ...("options" in field ? { options: field.options } : {}), ...("inherit" in field ? { inherit: field.inherit } : {}) }} /> }
+      : { mono: true, value: configRowValue(t, facts, path) }) });
+  }
+  return <>
+    <ConnectionActions model={model} name={name} editable={editable} onRemove={onRemove} />
+    <FactList missing={t("common.notReadable")} facts={rows.main} />
+    <Disclosure touchTarget><summary>{t("config.connectionsAdvanced")}</summary>
+      <FactList missing={t("common.notReadable")} facts={rows.advanced} />
+    </Disclosure>
+  </>;
 }
 
 function ConnectionActions({ model, name, editable, onRemove }: { model: AppModel; name: string; editable: boolean; onRemove: (name: string, opener: HTMLButtonElement) => void }) {

@@ -49,31 +49,31 @@ export const CONFIG_FIELDS: Partial<Record<ConfigKey, ConfigFieldSpec>> = {
   "retention.clipboard_bytes": { kind: "int" },
 };
 
-/** The rows of one connection. `labelKey` ends an i18n key under `config.conn.`. */
+/** The rows of one connection. Each key also names its label under `config.conn.`. */
 export const CONNECTION_FIELDS = [
-  { key: "api", kind: "choice", options: ["responses", "chat_completions", "anthropic_messages"] },
-  { key: "base_url", kind: "text" },
-  { key: "api_key_env", kind: "name" },
-  { key: "api_key_header", kind: "name" },
-  { key: "default_effort", kind: "text" },
-  { key: "max_tokens", kind: "int" },
-  { key: "auto_at_tokens", kind: "int", inheritNote: "config.inherit.autoAtTokens" },
-  { key: "summary_max_chars", kind: "int", inheritNote: "config.inherit.summaryMaxChars" },
-  { key: "auto_compact_target_percent", kind: "int", inheritNote: "config.inherit.targetPercent" },
-  { key: "spill", kind: "bool", inherit: true, inheritNote: "config.inherit.spill" },
-  { key: "ssl_verify", kind: "bool" },
-  { key: "response_header_timeout_ms", kind: "int" },
-  { key: "stream_idle_timeout_ms", kind: "int" },
-  { key: "request_timeout_ms", kind: "int" },
-  { key: "response_max_retries", kind: "int" },
-] as const satisfies readonly { key: string; kind: ConfigKind; options?: readonly string[]; inherit?: boolean; inheritNote?: MessageKey }[];
+  { key: "api", placement: "main", kind: "choice", options: ["responses", "chat_completions", "anthropic_messages"] },
+  { key: "base_url", placement: "main", kind: "text" },
+  { key: "api_key_env", placement: "main", kind: "name" },
+  { key: "api_key_header", placement: "advanced", kind: "name" },
+  { key: "default_effort", placement: "main", kind: "text" },
+  { key: "max_tokens", placement: "main", kind: "int" },
+  { key: "auto_at_tokens", placement: "advanced", kind: "int", inheritNote: "config.inherit.autoAtTokens" },
+  { key: "summary_max_chars", placement: "advanced", kind: "int", inheritNote: "config.inherit.summaryMaxChars" },
+  { key: "auto_compact_target_percent", placement: "advanced", kind: "int", inheritNote: "config.inherit.targetPercent" },
+  { key: "spill", placement: "advanced", kind: "bool", inherit: true, inheritNote: "config.inherit.spill" },
+  { key: "ssl_verify", placement: "advanced", kind: "bool" },
+  { key: "response_header_timeout_ms", placement: "advanced", kind: "int" },
+  { key: "stream_idle_timeout_ms", placement: "advanced", kind: "int" },
+  { key: "request_timeout_ms", placement: "advanced", kind: "int" },
+  { key: "response_max_retries", placement: "advanced", kind: "int" },
+] as const satisfies readonly { key: string; placement: "main" | "advanced"; kind: ConfigKind; options?: readonly string[]; inherit?: boolean; inheritNote?: MessageKey }[];
 
 /** Entries whose values the owner hides. `extra_body` values are JSON; the others are text. */
 export const CONNECTION_SECRETS = [
-  { key: "headers", json: false },
-  { key: "extra_headers", json: false },
-  { key: "extra_body", json: true },
-] as const satisfies readonly { key: string; json: boolean }[];
+  { key: "headers", placement: "advanced", json: false },
+  { key: "extra_headers", placement: "advanced", json: false },
+  { key: "extra_body", placement: "advanced", json: true },
+] as const satisfies readonly { key: string; placement: "advanced"; json: boolean }[];
 
 /** An entry whose name itself looked like a credential: it can't be addressed from here. */
 export const isHiddenName = (name: string): boolean => name.includes(PLACEHOLDER);

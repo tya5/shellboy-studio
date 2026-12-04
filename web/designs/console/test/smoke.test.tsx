@@ -1,4 +1,5 @@
 import { createGuidePreference } from "../../../app/guide-preference";
+import { backToConnections, connectionButton, openConnection } from "./connection-navigation";
 import { StudioStorage } from "../screens/StudioStorage";
 import { animationClock } from "../../../test-support/animation-clock";
 import { waitForCondition } from "../../../test-support/wait-for-condition.mjs";
@@ -1953,22 +1954,24 @@ describe("Settings controls previously colocated with Threads", () => {
     expect(el.querySelectorAll(".secnav-item")).toHaveLength(1);
   });
 
-  it("Settings search targets repeated connection fields by their stable path", async () => {
-    const values = { connections: { alpha: { request_timeout_ms: 10 }, "beta.prod": { request_timeout_ms: 20 } } };
-    const loaded = { values };
+  it("opens and focuses an Advanced connection field from keyboard search", async () => {
+    const values = { connections: { "beta.prod": { request_timeout_ms: 20 }, alpha: { request_timeout_ms: 10 } } };
     const file = { values, content_hash: "timeouts", valid: true, present: true };
     const { model, t, db } = await fixtureModel({ route: "settings", section: "connections", capabilities: ["config.edit"], configure(db) {
       const answer = db.answer;
-      db.answer = (call) => call.command === "config.get" ? { ok: true, result: { loaded, file } } : answer(call);
+      db.answer = call => call.command === "config.get" ? { ok: true, result: { loaded: file, file } } : answer(call);
     } });
     const el = draw(model);
     await act(async () => { await settle(t, db); });
-    const search = el.querySelector<HTMLInputElement>(".secnav-search input")!;
-    act(() => { search.value = "request timeout"; search.dispatchEvent(new Event("input", { bubbles: true })); });
-    const hits = [...el.querySelectorAll<HTMLAnchorElement>(".secnav-results a")];
-    expect(hits.map(text)).toEqual(["Connections / alpha / Request timeout (ms)", "Connections / beta.prod / Request timeout (ms)"]);
-    act(() => hits[1]!.click());
-    expect(el.querySelector("[data-highlighted]")?.getAttribute("data-setting-id")).toBe('connections."beta.prod".request_timeout_ms');
+    openConnection(el, "alpha");
+    const tr = model.t.value;
+    const search = el.querySelector<HTMLInputElement>(`input[aria-label="${tr("set.search")}"]`)!;
+    act(() => { search.focus(); search.value = tr("config.conn.request_timeout_ms"); search.dispatchEvent(new Event("input", { bubbles: true })); });
+    act(() => { search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    const field = el.querySelector<HTMLInputElement>(`input[aria-label="${tr("config.conn.request_timeout_ms")}"]`);
+    expect(field?.value).toBe("20");
+    expect(field?.closest("details")?.open).toBe(true);
+    expect(document.activeElement).toBe(field);
   });
 
   it("Settings restores refused text and custom effort even when Core returns the same values", async () => {
@@ -1980,7 +1983,7 @@ describe("Settings controls previously colocated with Threads", () => {
     } });
     const el = draw(model);
     await act(async () => { await settle(t, db); });
-    act(() => [...el.querySelectorAll("button")].find(b => text(b).startsWith("proxy"))!.click());
+    openConnection(el, "proxy");
     const commit = async (input: HTMLInputElement, value: string) => {
       act(() => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); });
       act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
@@ -2463,6 +2466,30 @@ describe("Settings", () => {
     expect(text(el)).not.toContain("Changes take effect after owner restart");
     expect(el.querySelector(".subview-main input")).toBeNull();
   });
+  it("returns focus and scroll to the originating connection in a long list", async () => {
+    const name = "Target connection";
+    const connections = Object.fromEntries([...Array.from({ length: 24 }, (_, i) => `Connection ${i + 1}`), name].map(key => [key, { api: "responses" }]));
+    const { model, t, db } = await fixtureModel({ route: "settings", section: "connections", capabilities: ["config.edit"], configure(db) {
+      const answer = db.answer;
+      const file = { values: { connections }, valid: true, present: true, content_hash: "list" };
+      db.answer = call => call.command === "config.get" ? { ok: true, result: { loaded: file, file } } : answer(call);
+    } });
+    const el = draw(model);
+    await act(async () => { await settle(t, db); });
+    const pane = el.querySelector<HTMLElement>(".subview-main")!;
+    pane.style.overflowY = "auto";
+    pane.scrollTop = 700;
+    const onScroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+    try {
+      openConnection(el, name);
+      expect(pane.scrollTop).toBe(0);
+      backToConnections(el, model.t.value);
+      const origin = connectionButton(el, name, "row");
+      expect(document.activeElement).toBe(origin);
+      expect(pane.scrollTop).toBe(700);
+      expect(onScroll.mock.contexts).toContain(origin);
+    } finally { onScroll.mockRestore(); }
+  });
   it("opens sharing from Connections and returns focus to its page action", async () => {
     const { el, model } = await open("connections");
     const t = model.t.value;
@@ -2496,8 +2523,7 @@ describe("Settings", () => {
       };
     } });
     const el = draw(model);
-    const openProxy = () => act(() => [...el.querySelectorAll("button")].find(b => text(b).startsWith("proxy"))!.click());
-    openProxy();
+    openConnection(el, "proxy");
     const input = () => el.querySelector<HTMLInputElement>('input[aria-label="Maximum output tokens"]')!;
     const mark = () => t.push({ t: "changed", thread_ids: [], list: false, config_changed: true });
     const reads = t.calls("config.get").length;
@@ -2511,10 +2537,8 @@ describe("Settings", () => {
     expect(t.calls("config.set").map((call) => call.args)).toEqual([{ expected_hash: "before", changes: [{ field: "connections.proxy.max_tokens", value: 4096 }] }]);
     await act(async () => { mark(); await settle(t, db); });
     expect(t.calls("config.get")).toHaveLength(reads + 1);
-    act(() => model.applyRoute({ view: "settings", section: "general" }));
-    act(() => model.applyRoute({ view: "settings", section: "connections" }));
-    await act(async () => { await settle(t, db); });
-    openProxy();
+    backToConnections(el, model.t.value);
+    openConnection(el, "proxy");
     expect(input().value).toBe("4096");
     expect(t.calls("config.get")).toHaveLength(reads + 1);
     act(() => { input().value = ""; input().dispatchEvent(new FocusEvent("focusout", { bubbles: true })); });
@@ -2613,8 +2637,8 @@ describe("Setup", () => {
       });
     };
     await pump();
-    expect(el.querySelector('button[data-setting-id="connections.add"]')).toBeTruthy();
-    await pump(() => model.applyRoute({ view: "setup" }));
+    await pump(() => connectionButton(el, model.t.value("setup.add")).click());
+    expect(text(el)).toContain(model.t.value("setup.title"));
     await pump(() => selectProvider(el, "openai"));
     const field = el.querySelector<HTMLInputElement>('input[type="password"]')!;
     expect(text(el)).toContain("An API key is required");
@@ -2640,7 +2664,7 @@ describe("Setup", () => {
     expect(JSON.stringify(Object.entries(localStorage))).not.toContain(KEY);
     expect(t.calls("credentials.set")).toHaveLength(1);
     await pump(() => model.applyRoute({ view: "settings", section: "connections" }));
-    await pump(() => [...el.querySelectorAll("button")].find(b => text(b).startsWith("openai"))!.click());
+    openConnection(el, "openai");
     await pump(() => click(button(el, "Remove stored key")));
     expect(t.calls("credentials.clear")).toHaveLength(0);
     await pump(() => click(button(el, "Confirm removal")));

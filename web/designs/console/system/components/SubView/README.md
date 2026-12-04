@@ -18,7 +18,7 @@ Search highlights the destination with a matching `data-setting-id` instead of m
 
 Escape during IME composition does not dismiss the view.
 
-When search targets a field that only mounts in a detail view, `onSearchResult`
-opens that containing view before the existing highlight. A matching field inside
-an Advanced disclosure is revealed before scrolling. Do not use the callback to
-write settings or to add another editor.
+When a search result belongs to a detail that is not yet mounted, the owning
+screen may handle it with `onSearchResult` and return `true` to bypass SubView's
+ordinary scroll/highlight. The owner opens and focuses that destination. This
+hook does not write settings or introduce another editor.
