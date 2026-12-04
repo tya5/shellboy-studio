@@ -6,6 +6,8 @@ import { act } from 'preact/test-utils';
 import { render } from 'preact';
 import { signal } from '@preact/signals-core';
 import { fixtureModel, settle } from '../../../ui-core/test/fixture';
+import { fieldOf } from "../../../ui-core/src/config";
+
 import { mount } from '..';
 import { App } from '../screens/App';
 import { loadPrefs } from '../../../ui-core/src/prefs';
@@ -43,6 +45,39 @@ it('focuses a pending connection setting request after SettingsView mounts its t
  await act(async()=>m.model.navigateToSettingFocus({view:'settings',section:'connections'},'connections.proxy.max_tokens'));
  const target=root.querySelector<HTMLInputElement>('[aria-label="Maximum output tokens"]');
  expect(target).not.toBeNull();expect(document.activeElement).toBe(target);
+});
+
+it.each(['read-only', 'temporarily disabled'] as const)('consumes the reveal when its %s destination is mounted', async state => {
+ const name = 'alpha.prod';
+ const id = fieldOf(["connections", name, "max_tokens"]);
+ const values = { connections: { alpha: { api: 'responses' }, [name]: { api: 'responses', max_tokens: 4096 } } };
+ let valid = state !== 'read-only';
+ const m = await fixtureModel({ route: 'settings', section: 'general', capabilities: ['config.edit'], configure(db) {
+  const before = db.answer.bind(db);
+  db.answer = call => call.command === 'config.get' ? { ok: true, result: { loaded: { values }, file: { present: true, valid, content_hash: String(valid), values } } } : before(call);
+ } });
+ const root = document.createElement('div'); document.body.append(root);
+ const prefs = signal<Prefs>({ design: 'console', theme: 'console', lang: 'en', weights: { cached: 0.1, output: 5 } });
+ const unmount = mount(root, { model: m.model, designs: DESIGNS, prefs, setPrefs: () => {}, submitToken: async () => true });
+ dispose = () => { unmount(); m.model.dispose(); };
+ await act(async () => settle(m.t, m.db));
+ if (valid) act(() => { m.model.config.fieldSaving.value = true; });
+ await act(async () => m.model.navigateToSettingFocus({ view: 'settings', section: 'connections' }, id));
+ const row = [...root.querySelectorAll<HTMLElement>('[data-setting-id]')].find(el => el.dataset.settingId === id)!;
+ expect(row).toBeDefined();
+ expect(row.querySelector('input:not(:disabled)')).toBeNull();
+ expect(m.model.pendingSettingFocus.value).toBeUndefined();
+ const tr = m.model.t.value;
+ const back = [...root.querySelectorAll('button')].find(button => button.textContent?.trim() === tr('panel.backToTab', { tab: tr('set.section.connections') }))!;
+ back.focus();
+ if (valid) act(() => { m.model.config.fieldSaving.value = false; });
+ else {
+  valid = true;
+  await act(async () => { m.t.push({ t: 'changed', thread_ids: [], list: false, config_changed: true }); await settle(m.t, m.db); });
+ }
+ expect(root.querySelector('input[aria-label="Maximum output tokens"]:not(:disabled)')).not.toBeNull();
+ expect(document.activeElement).toBe(back);
+ expect(m.t.calls('config.set')).toHaveLength(0);
 });
 
 it.each(['responses','chat_completions','anthropic_messages'])('saves only max_tokens and reopens configured then unset for %s',async api=>{
