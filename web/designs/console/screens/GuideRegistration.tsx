@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import type { GuideSource } from "../../../data/src";
 import { errorMessage } from "../../../ui-core/src/model";
 import { CorePathPicker, pathPickerOwner } from "./CorePathPicker";
@@ -73,12 +73,12 @@ function Sources({ context }: { context: DesignContext }) {
   const { model } = context;
   const t = model.t.value;
   const instance = model.guideSources.owner();
-  const { rows, acceptedHint, error: readError } = model.guideSources.value;
+  const { rows, error: readError } = model.guideSources.value;
   if (!instance) return null;
-  return <SourceEditor key={instance} context={context} instance={instance} rows={rows} acceptedHint={acceptedHint} readError={readError && errorMessage(readError)} />;
+  return <SourceEditor key={instance} context={context} instance={instance} rows={rows} readError={readError && errorMessage(readError)} />;
 }
 
-function SourceEditor({ context, instance, rows, acceptedHint, readError }: { context: DesignContext; instance: string; rows?: readonly GuideSource[]; acceptedHint?: number; readError?: string }) {
+function SourceEditor({ context, instance, rows, readError }: { context: DesignContext; instance: string; rows?: readonly GuideSource[]; readError?: string }) {
   const { model } = context;
   const t = model.t.value;
   const [editor, setEditor] = useState<{ kind: "add" } | { kind: "remove"; source: GuideSource }>();
@@ -87,8 +87,6 @@ function SourceEditor({ context, instance, rows, acceptedHint, readError }: { co
   const [path, setPath] = useState("");
   const [browse, showBrowse] = useState(false);
   const [pending, setPending] = useState(false);
-  const [confirmed, setConfirmed] = useState<{ path: string; afterHint: number }>();
-  const [superseded, setSuperseded] = useState(false);
   const locked = useRef(false);
   const [error, setError] = useState<string>();
   const add = useRef<HTMLButtonElement>(null);
@@ -100,48 +98,27 @@ function SourceEditor({ context, instance, rows, acceptedHint, readError }: { co
     if (!nameEdited) setName(value.trim().split(/[/\\]/).filter(Boolean).at(-1) ?? "");
   }
   function close() {
-    if (locked.current && !confirmed) return;
+    if (locked.current) return;
     locked.current = false; setPending(false);
-    setEditor(undefined); showBrowse(false); setError(undefined); setConfirmed(undefined);
+    setEditor(undefined); showBrowse(false); setError(undefined);
   }
-  useEffect(() => {
-    if (!editor || !pending || !confirmed || !rows || acceptedHint === undefined || acceptedHint <= confirmed.afterHint) return;
-    // A config hint invalidates the whole registry, not a particular operation or row.
-    // Only the receipt confirms the write; the accepted cut says what is visible now.
-    if (editor.kind === "add") setSuperseded(!rows.some(row => row.name === name.trim() && row.path === confirmed.path && !row.readOnly));
-    locked.current = false;
-    close();
-  }, [editor, pending, confirmed, rows, acceptedHint]);
   async function save() {
     if (!editor || locked.current || model.guideSources.owner() !== instance) return;
     locked.current = true;
-    setPending(true); setError(undefined); setSuperseded(false);
-    let afterHint = model.guideSources.hintAtDispatch();
-    const dispatch = { selectedInstance: instance, canSend: () => model.guideSources.owner() === instance,
-      onSent() { afterHint = model.guideSources.hintAtDispatch(); } };
+    setPending(true); setError(undefined);
+    const dispatch = { selectedInstance: instance, canSend: () => model.guideSources.owner() === instance, onSent() {} };
     const result = editor.kind === "add" ? await model.ops.addGuideSource(name.trim(), path, dispatch)
       : await model.ops.removeGuideSource(editor.source, dispatch);
     if (model.guideSources.owner() !== instance || !locked.current) return;
-    if (!result.ok || result.value.written !== true) {
-      locked.current = false;
-      setPending(false);
-      if (!result.ok) setError(errorMessage(result.error));
-      else if (editor.kind === "remove") setError(t("guide.sourceChanged"));
-      else close(); // A no-op add has no owner change hint.
-      return;
-    }
-    const source = result.value.source as { path?: unknown } | undefined;
-    if (typeof source?.path === "string") setConfirmed({ path: source.path, afterHint });
-    else {
-      locked.current = false;
-      setPending(false);
-      setError(t("guide.sourceReceiptUnknown"));
-    }
+    locked.current = false;
+    setPending(false);
+    if (!result.ok) setError(errorMessage(result.error));
+    else if ("removed" in result.value && !result.value.removed) setError(t("guide.sourceChanged"));
+    else close();
   }
   return <Section settingId="guide.sources" title={t("guide.sources")} source={t("guide.registryOwner")} actions={<Button buttonRef={add} disabled={!rows} onClick={() => {
     opener.current = add.current; setName(""); setNameEdited(false); setPath(""); setEditor({ kind: "add" });
   }}>{t("guide.addSource")}</Button>}>
-    {superseded && <Notice tone="advisory">{t("guide.sourceNotInList")}</Notice>}
     {readError && <Notice tone="bad">{readError}</Notice>}
     {!rows && !readError && <p role="status" class="muted caption">{t("common.loadingRows")}</p>}
     {rows?.map(source => <SettingRow key={source.name} label={source.name} read={<>
