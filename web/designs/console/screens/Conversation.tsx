@@ -376,7 +376,7 @@ function OwnSendContent({model,snapshot,plan,trailing,openThreadSettings}: {mode
   const renderLocal=(message:import("../../../ui-core/src/model").PendingOwnMessage | Extract<import("../../../ui-core/src/own-send-presentation").PositionedOwnSendRow,{kind:"live"}>)=> { if ("kind" in message) { const fact = outputLimitNoticeFacts(message.outputLimit); return fact ? <OutputLimitNotice model={model} fact={fact} openThreadSettings={openThreadSettings} /> : null; } return <aside data-pending-own-message={message.operationId} data-pending-phase={message.phase}><Message bot={false} who={model.t.value("convo.you")} text={message.text} at={model.t.value(message.phase === "sending" || message.phase === "accepted" ? "composer.pending.waiting" : `composer.pending.${message.phase}`)} copyLabel={model.t.value("code.copy")} copiedLabel={model.t.value("code.copied")}/>
     {model.ownMessageWaitsForShell(message) ? <div class="caption muted">{model.t.value("composer.pending.shellWait")}</div> : null}
     {message.heldAtAcceptance ? <div class="caption muted"><OwnerDiagnostic t={model.t.value} code="held" message={model.t.value("diagnostic.heldAtAcceptance")} hint={message.heldAtAcceptance.hint} operationId={message.heldAtAcceptance.operationId} /></div> : null}
-    {message.phase==="failed"?<><Button variant="ghost" disabled={!model.canResend(message)} onClick={()=>void model.resend(message)}>{model.t.value("action.retry")}</Button>{!model.canResend(message)?<span class="caption">{model.t.value("composer.retryUnavailable")}</span>:null}</>:null}</aside>; };
+    {message.phase==="failed"?<><Button variant="ghost" disabled={!model.canResend(message)} disabledReason={model.t.value("composer.retryUnavailable")} onClick={()=>void model.resend(message)}>{model.t.value("action.retry")}</Button></>:null}</aside>; };
   return <SavedConversationItems model={model} projection={projection} displayPlan={plan} nodes={snapshot.rows} snapshot={snapshot}
     localRegion={plan.localRegion.tailRows.length?{kind:"unqualified",tailRows:plan.localRegion.tailRows,renderRow:renderLocal}:undefined}
     trailing={trailing} openThreadSettings={openThreadSettings}/>;
@@ -529,8 +529,8 @@ function OutputActions({ model, text, available, wrap, setWrap, raw, setRaw, lin
   const t = model.t.value;
   return <div class={`output-actions${title || onDetails ? " output-header" : ""}`}>
     {title ? <span class="output-heading">{title}</span> : null}
-    <IconButton glyph="output.wrap" label={t("output.wrapLines")} tooltip={t(wrap ? "output.wrapOn" : "output.wrapOff")} aria-pressed={wrap} disabled={!available} onClick={() => setWrap(value => !value)} />
-    <CopyButton text={available ? text : ""} label={t("output.copyOutput")} copiedLabel={t("code.copied")} failedLabel={t("output.copyFailed")} />
+    <IconButton glyph="output.wrap" label={t("output.wrapLines")} tooltip={t(wrap ? "output.wrapOn" : "output.wrapOff")} aria-pressed={wrap} disabled={!available} disabledReason={t("output.noActionText")} onClick={() => setWrap(value => !value)} />
+    <CopyButton text={available ? text : ""} label={t("output.copyOutput")} emptyReason={t("output.noActionText")} copiedLabel={t("code.copied")} failedLabel={t("output.copyFailed")} />
     {available && lines ? <IconButton glyph="output.format" label={t("output.formatted")} tooltip={t(raw ? "output.formattedOff" : "output.formattedOn")} aria-pressed={!raw} onClick={() => setRaw(value => !value)} /> : null}
     {onDetails ? <IconButton glyph="output.openDetails" label={t("output.openDetails")} onClick={event => onDetails(event.currentTarget)} /> : null}
   </div>;
@@ -830,7 +830,7 @@ function PanelPossessions({ model, platform }: { model: AppModel; platform: Retu
         <p id={description}>{t(target.image ? "attachment.removeImage" : "attachment.removeFile")}{!target.managed && <> {t("attachment.pathKept")}</>}</p>
       </WorkSheet>}
       {state.loadingMore ? <p role="status">{t("panel.attachmentsLoading")}</p> : null}
-      {state.cursor !== undefined ? <Button disabled={state.loadingMore} onClick={() => model.attachmentSection.more()}>{t("panel.attachmentsMore")}</Button> : null}
+      {state.cursor !== undefined ? <Button disabled={state.loadingMore} disabledReason={t("common.loadingRows")} onClick={() => model.attachmentSection.more()}>{t("panel.attachmentsMore")}</Button> : null}
     </PanelSection> : null}
   </div>;
 }
@@ -852,15 +852,13 @@ function panelFocusReturn(opener?: HTMLElement): (() => boolean) | undefined {
   };
 }
 
-function panelOperationBlocked(model: AppModel, id: string): boolean {
-  const state = model.panelOperations.value.get(id);
-  return state !== undefined && state.disposition !== "failed";
-}
-
 function panelCancel(model: AppModel, id: string, target: "pending" | "reply" = "pending") {
+  const action = { kind: "cancel", target } as const;
+  const decision = model.panelAction(id, action);
+  const reason = "reason" in decision ? decision.reason : undefined;
   return { key: "cancel", icon: "action.cancel" as const, label: model.t.value("work.cancel"),
-    disabled: panelOperationBlocked(model, id) || model.connection.value !== "connected",
-    run: () => { void model.runPanelOperation(id, { kind: "cancel", target }); },
+    disabled: reason !== undefined, disabledReason: reason ? model.t.value(reason) : "",
+    run: () => { void model.runPanelOperation(id, action); },
   };
 }
 
@@ -880,7 +878,7 @@ function ContextCommands({ model }: { model: AppModel }) {
     {state.items.map(row => <SectionRow key={row.name}><ListRow card id={row.name} title={row.name}
       onSelect={opener => model.openInPanel({ kind: "context-command", id: row.name }, panelFocusReturn(opener), true)} /></SectionRow>)}
     {state.loadingMore ? <p role="status">{t("common.loading")}</p> : null}
-    {state.cursor !== undefined ? <Button disabled={state.loadingMore} onClick={() => model.contextCommands.more()}>{t("contextCommands.more")}</Button> : null}
+    {state.cursor !== undefined ? <Button disabled={state.loadingMore} disabledReason={t("common.loadingRows")} onClick={() => model.contextCommands.more()}>{t("contextCommands.more")}</Button> : null}
   </PanelSection>;
 }
 
@@ -961,7 +959,7 @@ function PanelReplies({ model, side, visible }: { model: AppModel; visible: bool
         menuLabel={t("panel.rowActions")} actions={actions} error={panelOperationError(model, reply.message_id)} onSelect={opener => model.openInPanel({ kind: "reply", id: reply.message_id, replySide: side }, panelFocusReturn(opener), true)} /></SectionRow>;
     })}
     {page.loadingMore ? <p role="status">{t("common.loading")}</p> : null}
-    {page.cursor ? <Button disabled={page.loadingMore} onClick={() => model.replyPages.more(side)}>{t("panel.attachmentsMore")}</Button> : null}
+    {page.cursor ? <Button disabled={page.loadingMore} disabledReason={t("common.loadingRows")} onClick={() => model.replyPages.more(side)}>{t("panel.attachmentsMore")}</Button> : null}
     </PanelSection>
   </div>;
 }
@@ -1089,7 +1087,7 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
     const action = row ? panelCancel(model, row.id) : undefined;
     return <section class="panel-detail" data-panel-detail=""><div class="panel-detail-head">{back}<h3>{t("work.pending")}</h3></div>
       {row ? <KeyValue rows={[{ key: t("work.pending"), value: detailBody?.text ?? (row.label || t("work.textUnavailable")) }, { key: t("details.status"), value: deliveryStateLabel(t, row.state) }]} /> : <p class="muted caption">{t("work.textUnavailable")}</p>}
-      {action ? <Button disabled={action.disabled} onClick={action.run}>{action.label}</Button> : null}
+      {action ? <Button disabled={action.disabled} disabledReason={action.disabledReason} onClick={action.run}>{action.label}</Button> : null}
       {error ? <p role="alert">{error}</p> : null}
       {detailBody?.loading ? <p role="status">{t("convo.loadingBody")}</p> : null}
     </section>;
@@ -1136,11 +1134,12 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
     : undefined;
   const parties = reply ? <RequestParties t={t} from={senderParty} to={recipientParty} /> : null;
   const replyCancel = reply && side === "asked_by" ? panelCancel(model, reply.message_id, "reply") : undefined;
-  const canAnswer = reply && (side === "owed_by" || reply.recipient.kind === "name" && reply.recipient.name === "human");
+  const answer = reply ? model.panelAction(reply.message_id, { kind: "answer", side }) : undefined;
+  const answerBlock = answer && "reason" in answer ? answer.reason : undefined;
   return <section class="panel-detail" data-panel-detail="" aria-label={t("panel.requestDetail")}><div class="panel-detail-head">{back}</div>
-    {canAnswer ? <QuestionCard key={reply.message_id} id={`panel-${reply.message_id}`} typed={reply.answer_schema ? { schema: reply.answer_schema, t, field: operation && operation.disposition !== "pending" ? operation.field : undefined } : undefined} heading={parties} waitingWord={side === "asked_by" ? t("status.awaiting") : undefined} question={body?.text ?? reply.excerpt} answerLabel={t("inbox.answer")} submitLabel={t("inbox.answerResume")} error={error} busy={panelOperationBlocked(model, reply.message_id)} onAnswer={text => { void model.runPanelOperation(reply.message_id, { kind: "answer", text, side }); }} />
+    {reply && answer && answer.kind !== "absent" ? <QuestionCard key={reply.message_id} id={`panel-${reply.message_id}`} typed={reply.answer_schema ? { schema: reply.answer_schema, t, field: operation && operation.disposition !== "pending" ? operation.field : undefined } : undefined} heading={parties} waitingWord={side === "asked_by" ? t("status.awaiting") : undefined} question={body?.text ?? reply.excerpt} answerLabel={t("inbox.answer")} submitLabel={t("inbox.answerResume")} error={error} busy={!!answerBlock} disabledReason={answerBlock ? t(answerBlock) : undefined} emptyReason={t("inbox.answerEmpty")} onAnswer={text => { void model.runPanelOperation(reply.message_id, { kind: "answer", text, side }); }} />
       : <>{parties}<p>{body?.text ?? reply?.excerpt ?? t("work.textUnavailable")}</p></>}
-    {replyCancel ? <Button disabled={replyCancel.disabled} onClick={replyCancel.run}>{replyCancel.label}</Button> : null}
+    {replyCancel ? <Button disabled={replyCancel.disabled} disabledReason={replyCancel.disabledReason} onClick={replyCancel.run}>{replyCancel.label}</Button> : null}
   </section>;
 }
 

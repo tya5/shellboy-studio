@@ -98,7 +98,7 @@ it.each(["refused", "lost"] as const)("keeps the page draft scoped during a held
     expect(host.textContent).toContain(failure === "lost" ? "Unconfirmed" : "Core refused this image");
     expect(button(host, "Remove first.png")).toBeNull();
     if (failure === "lost") {
-      expect(button(host, "Send").disabled).toBe(true);
+      expect(button(host, "Send").getAttribute("aria-disabled")).toBe("true");
       expect(button(host, "Remove second.png")).toBeNull();
       expect(core.commits).toEqual(["transfer-1", "transfer-2"]);
     } else {
@@ -134,7 +134,7 @@ it("settles a lost submit from its receipt and leaves the opaque saved row unsca
       t.announce(submit.id, receipt);
       t.push({ t: "result", id: submit.id, error: { code: "owner_error", message: "Reply lost", owner_error: { code: "io_failed", message: "Reply lost" } } });
     });
-    expect(button(host, "Send").disabled).toBe(true);
+    expect(button(host, "Send").getAttribute("aria-disabled")).toBe("true");
     expect(host.querySelector("textarea")!.value).toBe("Sent with image");
     db.answer = call => call.command === "operation.get" ? { ok: true, result: {
       operation_id: receipt, instance_id: "i1", created_at: "2026-12-04T00:00:00Z", current_instance: true,
@@ -256,6 +256,17 @@ it.each(["attachment refusal and replay", "off-Thread acceptance", "message refu
     await open(); await click(() => named(label("threadSettings.cancel")));
     expect(host.textContent).not.toContain(label("picker.pathDraft"));
     await choose(); expect(host.textContent).toContain(label("picker.pathDraft"));
+    if (scenario === "message replay") {
+      const trigger = named(label("composer.images.attach"))!;
+      await act(async () => trigger.click());
+      const core = named(label("picker.browse"))!;
+      expect(core.getAttribute("aria-disabled")).toBe("true");
+      expect(document.getElementById(core.getAttribute("aria-describedby")!)?.textContent).toBe(label("picker.pathAlreadyStaged"));
+      expect(named(label("picker.device"))?.getAttribute("aria-disabled")).not.toBe("true");
+      await act(async () => core.click());
+      expect(host.querySelector("dialog[open]")).toBeNull();
+      await act(async () => trigger.click());
+    }
     expect(t.calls("attachment.add")).toHaveLength(0);
     await act(async () => enter(host, messageText));
     await send();
@@ -302,6 +313,16 @@ it.each(["attachment refusal and replay", "off-Thread acceptance", "message refu
         await act(async () => t.ownerError(message.id, "delivery_unconfirmed", "Message receipt lost", { request_may_have_been_applied:true }));
         await waitForCondition("uncertain message freezes editing", () => field().readOnly);
         if (scenario === "message replay") {
+          const trigger = named(label("composer.images.attach"))!;
+          expect(trigger.getAttribute("aria-disabled")).toBe("true");
+          act(() => trigger.focus());
+          for (const key of ["Enter", " ", "ArrowDown"]) {
+            act(() => { trigger.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
+            expect(trigger.getAttribute("aria-expanded")).toBe("false");
+          }
+          act(() => trigger.click());
+          expect(trigger.getAttribute("aria-expanded")).toBe("false");
+          expect(host.textContent).not.toContain(label("composer.retryUnavailable"));
           await click(() => named(label("composer.retry")));
         } else {
           await click(() => named(label("composer.checkReceipt")));

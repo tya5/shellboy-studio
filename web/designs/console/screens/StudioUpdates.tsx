@@ -25,6 +25,6 @@ export function StudioUpdates({ context, t }: { context: DesignContext; t: Trans
     <SettingRow settingId="studio.updates" label={label} description={t("studio.updates.hint")}
       feedback={updates.failed.value ? <span role="status">{t("studio.updates.failed")}</span> : undefined}
       control={<Switch label={label} stateLabel={t(state.enabled ? "studio.startup.on" : "studio.startup.off")}
-        checked={state.enabled} disabled={updates.busy.value} onChange={enabled => void updates.setEnabled(enabled)} />} />
+        checked={state.enabled} disabled={updates.busy.value} disabledReason={t("activity.actionPending")} onChange={enabled => void updates.setEnabled(enabled)} />} />
   </Section>;
 }

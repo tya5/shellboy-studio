@@ -7,3 +7,5 @@ No frame or outer button background: only the track and label are visible. Paddi
 Use for an immediately applied binary setting whose current state is known. Keep the accessible name stable and describe pending or exceptional states separately. The track and thumb distinguish On and Off without relying on color alone.
 
 Use a checkbox for a choice submitted later, or a labeled set of controls for more than two values. Do not show an unchecked switch to represent unknown state.
+
+Use for a binary setting; keep the switch label and checked state independent of its availability. Pass `disabledReason` for a retained switch with an existing blocker: Button places the caption below it and keeps it focusable without toggling. Keep `describedBy` for separate setting help; do not repeat the reason there or use it as the on/off label.

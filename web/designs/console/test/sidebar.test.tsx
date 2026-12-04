@@ -2,6 +2,7 @@
 
 import { buttonAccessibleName } from "./fixtures/accessible-name";
 import "@preact/signals";
+import { DELETE_SET_LIMIT } from "../../../data/src";
 import type { ThreadListArgs, ThreadSummary } from "../../../data/src/protocol";
 import { signal } from "@preact/signals-core";
 import { render } from "preact";
@@ -187,6 +188,23 @@ it("hides named sidebar destinations during phone Thread selection and restores 
     expect(thread).toBeTruthy();
     await act(async () => thread.click());
     expect(thread.checked).toBe(true);
+    const actions = f.model.threadActions.value;
+    const session = actions.selection.value.session;
+    await act(async () => {
+      thread.click();
+      for (let i = 0; i < DELETE_SET_LIMIT; i++) actions.toggleSelectedThread(session, `selected-${i}`, `Selected ${i}`, false);
+    });
+    const limit = document.getElementById(thread.getAttribute("aria-describedby")!)!;
+    expect(limit.textContent).toBe(f.model.t.value("org.selectionLimit", { n: DELETE_SET_LIMIT }));
+    expect(limit.closest("[hidden], [popover]")).toBeNull();
+    expect(getComputedStyle(limit).display).not.toBe("none");
+    thread.focus();
+    expect(document.activeElement).toBe(thread);
+    expect(thread.getAttribute("aria-disabled")).toBe("true");
+    expect(sidebar.contains(limit)).toBe(true);
+    expect(getComputedStyle(limit).position).not.toMatch(/^(absolute|fixed)$/);
+    await act(async () => thread.click());
+    expect(thread.checked).toBe(false);
     const closeName = f.model.t.value("common.close");
     await act(async () => button(sidebar, closeName)!.click());
     expect(named(sidebar, views)).toBeTruthy();
@@ -725,14 +743,14 @@ it('settles the mounted tag session while hidden and ignores late results after 
     await open('lead'); await stage('new-tag');
     await act(async () => { apply().click(); await flush(); });
     await close(); await open('lead');
-    expect(apply().disabled).toBe(true); expect(field().disabled).toBe(true);
+    expect(apply().getAttribute("aria-disabled")).toBe("true"); expect(field().disabled).toBe(true);
     expect(f.t.calls('thread.tag')).toHaveLength(1);
     await close();
     const reads = f.t.calls('thread.list').length;
     await finish('new-tag');
     expect(f.t.calls('thread.list')).toHaveLength(reads);
     await open('lead');
-    expect(apply().disabled).toBe(true);
+    expect(apply().getAttribute("aria-disabled")).toBe("true");
     expect(field().disabled).toBe(false);
     expect(panel()?.textContent).not.toContain('new-tag');
     f.db.threads.lead = summary('lead', { ...f.db.threads.lead!, tags: ['old', 'new-tag'] });
@@ -744,7 +762,7 @@ it('settles the mounted tag session while hidden and ignores late results after 
     await open('other');
     expect(field().value).toBe('');
     expect(panel()?.textContent).not.toContain('old-request');
-    expect(apply().disabled).toBe(true);
+    expect(apply().getAttribute("aria-disabled")).toBe("true");
     await stage('draft-b'); await finish('old-request');
     expect(panel()?.textContent).toContain('draft-b');
     expect(panel()?.textContent).not.toContain('old-request');

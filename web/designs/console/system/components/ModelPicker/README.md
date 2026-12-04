@@ -37,3 +37,5 @@ The model name in the composer trigger uses monospace (`type-code`).
 The model and effort labels beside the menu icon follow [Icon alignment](../Icon/README.md).
 
 Enter in the model ID and custom effort fields does not commit during IME composition.
+
+Place reasons with the blocked chooser, model choice, or effort buttons using the existing read-only or saving state. These buttons stay focusable; input fields keep their own native behavior. Do not present read errors or an empty model list as disabled choices.

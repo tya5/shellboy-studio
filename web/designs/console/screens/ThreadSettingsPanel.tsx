@@ -133,8 +133,9 @@ function ThreadSetting({ model, row, details, enabled, highlighted }: { model: A
     : shown === undefined || shown === "" ? t("config.notSet") : String(shown);
   const saved = undo && Object.is(undo.expected, row.own) ? undo : undefined;
   const undoValue = saved && saved.previous !== unreadable && !Object.is(saved.expected, saved.previous) ? saved : undefined;
+  const disabledReason = t(busy ? "activity.actionPending" : model.data.owner.value.state === "connected" ? "threadSettings.unavailable" : "activity.actionDisconnected");
   const feedback = busy || error || saved ? <SettingFeedbackLine text={busy ? t("common.loading") : error ?? t(row.field === "agents" ? "threadSettings.applyNextTurn" : "config.applyNow")}
-    undoLabel={t("config.undo")} busy={!enabled || busy} onUndo={undoValue && !error ? () => void save(wireValue(undoValue.previous)) : undefined} /> : null;
+    undoLabel={t("config.undo")} disabledReason={disabledReason} busy={!enabled || busy} onUndo={undoValue && !error ? () => void save(wireValue(undoValue.previous)) : undefined} /> : null;
   return <SettingRow settingId={settingId(row.field)} label={label} highlighted={highlighted} feedback={feedback}
     read={editing ? undefined : <><span class={typeof shown === "number" || row.field === "cwd" || row.field === "agents" || row.field === "model" ? "mono" : undefined}>{displayed}</span>{row.defaultable ? <div class="muted caption">{t(inherited ? "threadSettings.default" : "threadSettings.overridden")}</div> : null}</>}
     control={editing ? <div class="stack" ref={editor} onKeyDown={event => {
@@ -144,14 +145,14 @@ function ThreadSetting({ model, row, details, enabled, highlighted }: { model: A
     }}>
       {row.field === "spill" ? <Field ariaLabel={label} as="select" value={edit} disabled={busy} options={[{ value: "on", label: t("config.on") }, { value: "off", label: t("config.off") }]} onSelectChange={setEdit} />
         : <Field ariaLabel={label} value={edit} disabled={busy} onInput={event => setEdit(event.currentTarget.value)} />}
-      {pathField && (local ? <Button buttonRef={picker} variant="ghost" disabled={busy} onClick={() => setPicking(true)}>{t("picker.browse")}</Button>
+      {pathField && (local ? <Button buttonRef={picker} variant="ghost" disabled={busy} disabledReason={disabledReason} onClick={() => setPicking(true)}>{t("picker.browse")}</Button>
         : <span class="muted caption">{t("picker.remote")}</span>)}
       {picking && editing && <CorePathPicker model={model} kind={row.field === "cwd" ? "folder" : "file"} initial={edit}
         onChoose={setEdit} onClose={() => setPicking(false)} returnFocus={() => picker.current} />}
-      <div class="band end"><Button disabled={busy} onClick={close}>{t("threadSettings.cancel")}</Button>
-      <Button variant="primary" disabled={busy || !enabled} onClick={() => void save(edit)}>{t("threadSettings.save")}</Button></div>
+      <div class="band end"><Button disabled={busy} disabledReason={disabledReason} onClick={close}>{t("threadSettings.cancel")}</Button>
+      <Button variant="primary" disabled={busy || !enabled} disabledReason={disabledReason} onClick={() => void save(edit)}>{t("threadSettings.save")}</Button></div>
     </div> : <ButtonGroup label={label}>
-      <Button variant="ghost" buttonRef={change} disabled={!enabled} aria-disabled={busy || undefined} onClick={() => { if (busy) return; setError(undefined); setEdit(wireValue(shown)); }}>{t("threadSettings.change")}</Button>
-      {row.defaultable && !inherited ? <Button variant="ghost" disabled={!enabled || busy} onClick={() => void save("")}>{t("threadSettings.reset")}</Button> : null}
+      <Button variant="ghost" buttonRef={change} disabled={!enabled || busy} disabledReason={disabledReason} onClick={() => { if (busy) return; setError(undefined); setEdit(wireValue(shown)); }}>{t("threadSettings.change")}</Button>
+      {row.defaultable && !inherited ? <Button variant="ghost" disabled={!enabled || busy} disabledReason={disabledReason} onClick={() => void save("")}>{t("threadSettings.reset")}</Button> : null}
     </ButtonGroup>} />;
 }

@@ -67,6 +67,7 @@ const sameShellScope = (a: ShellReadScope | undefined, b: ShellReadScope) => a?.
 export type RightPanelTab = "work" | "reply-needed" | "awaiting-reply" | "possessions" | "info" | "settings";
 export type RightPanelTarget = Readonly<{ kind: "step" | "message" | "reply" | "attachment" | "artifact" | "schedule" | "service" | "context-command"; id: string; replySide?: ReplySide }>;
 export type RightPanelDetail = RightPanelTarget & Readonly<{ opener?: () => boolean; activityRowOnPhone?: boolean }>;
+type PanelAction = { kind: "cancel"; target: "pending" | "reply" } | { kind: "answer"; side?: ReplySide };
 type PanelOperation = Readonly<{ kind: "cancel" | "answer" } & (
   { disposition: "pending"; source: "pending" | ReplySide; state: string } | { disposition: "failed" | "unconfirmed"; error: string; field?: string | undefined }
 )>;
@@ -2072,40 +2073,55 @@ export class AppModel {
     if (next) this.panelOperations.value = next;
   }
 
-  async runDefinitionAction(kind: DefinitionKind, threadId: string, target: ShellDefinition | string, action: DefinitionAction) {
-    const handle = this.handle.peek();
-    const facts = handle?.definitions[kind].peek();
+  definitionActionReason(kind: DefinitionKind, threadId: string, target: ShellDefinition | string) {
+    const handle = this.handle.value;
+    if (this.data.owner.value.state !== "connected") return "activity.actionDisconnected";
+    const facts = handle?.definitions[kind].value;
     const id = typeof target === "string" ? target : target.id;
     const current = facts?.value?.get(id);
-    if (handle?.threadId !== threadId || this.data.owner.peek().state !== "connected" || !facts || facts.stale || facts.loading || facts.error || !current || (typeof target !== "string" && current !== target)) {
-      return { ok: false, refused: true } as const;
-    }
+    if (handle?.threadId !== threadId || !facts || facts.stale || facts.loading || facts.error || !current || (typeof target !== "string" && current !== target)) return "activity.actionRefused";
+  }
+
+  async runDefinitionAction(kind: DefinitionKind, threadId: string, target: ShellDefinition | string, action: DefinitionAction) {
+    if (this.definitionActionReason(kind, threadId, target)) return { ok: false, refused: true } as const;
+    const id = typeof target === "string" ? target : target.id;
     return action === "start" || action === "stop" ? this.ops.serviceAction(action, id) : this.ops.scheduleAction(action, id);
   }
 
-  async runPanelOperation(id: string, action: { kind: "cancel"; target: "pending" | "reply" } | { kind: "answer"; text: ReplyInput; side?: ReplySide }): Promise<void> {
-    const next = new Map(this.panelOperations.peek());
-    const previous = next.get(id);
-    const handle = this.handle.peek();
-    if (!handle || this.connection.peek() !== "connected" || (previous && previous.disposition !== "failed")) return;
-    if (!next.has(id) && next.size >= PANEL_OPERATION_LIMIT) {
-      const settled = [...next].find(([, state]) => state.disposition === "failed");
-      if (!settled) return;
-      next.delete(settled[0]);
-    }
+  panelAction(id: string, action: PanelAction) {
     const facts = this.panelOperationFacts();
     const side = action.kind === "answer" ? action.side ?? "asked_by" : "asked_by";
-    const source = action.kind === "cancel" && action.target === "pending" ? "pending" : side;
+    const source: "pending" | ReplySide = action.kind === "cancel" && action.target === "pending" ? "pending" : side;
     const reply = source === "pending" ? undefined : facts[source].items.find(row => row.message_id === id);
-    if (action.kind === "answer" && (!reply || source !== "owed_by" && !(reply.recipient.kind === "name" && reply.recipient.name === "human"))) return;
+    if (action.kind === "answer" && (!reply || source !== "owed_by" && !(reply.recipient.kind === "name" && reply.recipient.name === "human"))) return { kind: "absent" } as const;
+    const handle = this.handle.value;
+    if (!handle || this.connection.value !== "connected") return { kind: "blocked", reason: "activity.actionDisconnected" } as const;
+    const operations = this.panelOperations.value;
+    const previous = operations.get(id);
+    if (previous?.disposition === "pending") return { kind: "blocked", reason: "activity.actionPending" } as const;
+    if (previous?.disposition === "unconfirmed") return { kind: "blocked", reason: "activity.actionUnconfirmed" } as const;
+    const evict = !previous && operations.size >= PANEL_OPERATION_LIMIT
+      ? [...operations].find(([, operation]) => operation.disposition === "failed")?.[0] : undefined;
+    if (!previous && operations.size >= PANEL_OPERATION_LIMIT && evict === undefined) return { kind: "blocked", reason: "activity.actionLimit" } as const;
     const state = source === "pending"
       ? facts.pending?.items.find(row => row.kind === "message" && row.message_id === id)?.state
       : reply ? "pending" : undefined;
-    if (state === undefined) {
-      next.set(id, { kind: action.kind, disposition: "failed", error: this.t.peek()("activity.actionRefused") });
+    return state === undefined ? { kind: "refused", reason: "activity.actionRefused", handle, evict } as const : { kind: "ready", handle, source, state, evict } as const;
+  }
+
+  async runPanelOperation(id: string, action: Extract<PanelAction, { kind: "cancel" }> | (Extract<PanelAction, { kind: "answer" }> & { text: ReplyInput })): Promise<void> {
+    const decision = this.panelAction(id, action);
+    if (decision.kind === "blocked" || decision.kind === "absent") return;
+    const { handle, evict } = decision;
+    if (this.selectedId.peek() !== handle.threadId) return;
+    const next = new Map(this.panelOperations.peek());
+    if (evict !== undefined) next.delete(evict);
+    if (decision.kind === "refused") {
+      next.set(id, { kind: action.kind, disposition: "failed", error: this.t.peek()(decision.reason) });
       this.panelOperations.value = next;
       return;
     }
+    const { source, state } = decision;
     const pending: PanelOperation = { kind: action.kind, disposition: "pending", source, state };
     next.set(id, pending);
     this.panelOperations.value = next;

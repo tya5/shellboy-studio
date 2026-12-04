@@ -431,7 +431,7 @@ describe("Branches screen", () => {
     expect(replacement).toBeDefined();
     expect(t.cancels()).toContain(expansion!.id);
     const blocked = row("rel|run|6")!.querySelector<HTMLButtonElement>("button.lanes-run")!;
-    expect(blocked.disabled).toBe(true);
+    expect(blocked.getAttribute("aria-disabled")).toBe("true");
     const reads = t.calls("history.window").length;
     await act(async () => blocked.click());
     expect(t.calls("history.window")).toHaveLength(reads);
@@ -549,7 +549,7 @@ describe("Branches screen", () => {
     await refresh();
     expect(held).toBeDefined();
     const before = t.calls("history.window").length;
-    expect(show().disabled).toBe(true);
+    expect(show().getAttribute("aria-disabled")).toBe("true");
     await act(async () => show().click());
     expect(t.calls("history.window")).toHaveLength(before);
     const reply = db.answer(held!);
@@ -982,15 +982,32 @@ describe("Branches screen", () => {
     expect(text(el.querySelector(".branch-pinned"))).toContain("Group them by area.");
   });
 
-  it("the phone Compare bar opens the comparison view and Back returns to the lanes", async () => {
-    const { el, button } = await open();
+  it("keeps the phone family view until two lanes are selected and returns to it on Back", async () => {
+    const { el, model } = await open();
     const bar = el.querySelector(".branches-bar")!;
-    expect(text(bar)).toContain("Release notes and Streaming output");
-    await act(async () => { bar.querySelector<HTMLButtonElement>("button")!.click(); });
-    expect(el.querySelector(".branches")!.getAttribute("data-phone-view")).toBe("compare");
+    const compare = bar.querySelector<HTMLButtonElement>("button")!;
+    const view = () => el.querySelector(".branches")?.getAttribute("data-phone-view");
+    const lane = [...el.querySelectorAll(".branch-line")].find(card => text(card.querySelector(".lanes-name")) === "Streaming output")!;
+    const selected = lane.querySelector<HTMLInputElement>("input[type=checkbox]")!;
+    expect(selected.checked).toBe(true);
+    await act(async () => { selected.click(); });
+    expect(selected.checked).toBe(false);
+    expect(compare.getAttribute("aria-disabled")).toBe("true");
+    const instruction = bar.querySelector(".branches-bar-text")!;
+    expect(compare.getAttribute("aria-describedby")).toBe(instruction.id);
+    expect(text(instruction)).toBe(model.t.value("branches.compareCount"));
+    await act(async () => { compare.focus(); compare.click(); });
+    expect(document.activeElement).toBe(compare);
+    expect(view()).toBe("family");
+
+    await act(async () => { selected.click(); });
+    expect(selected.checked).toBe(true);
+    expect(compare.hasAttribute("aria-disabled")).toBe(false);
+    expect(compare.hasAttribute("aria-describedby")).toBe(false);
+    await act(async () => { compare.click(); });
+    expect(view()).toBe("compare");
     await act(async () => { el.querySelector<HTMLButtonElement>(".branches-back button")!.click(); });
-    expect(el.querySelector(".branches")!.getAttribute("data-phone-view")).toBe("family");
-    expect(button("Compare")).toBeDefined();
+    expect(view()).toBe("family");
   });
 
   it("speaks Japanese", async () => {

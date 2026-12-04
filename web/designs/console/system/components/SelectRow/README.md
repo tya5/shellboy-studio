@@ -32,3 +32,5 @@ At least `size-chip-height` high; a long tag wraps (`overflow-wrap:anywhere`) an
 
 `RowCheckbox` is also available to ThreadItem in explicit sidebar selection mode
 (#36); its accessible label names the Thread and its hit area uses the shared touch token.
+
+`RowCheckbox` preserves native checkbox semantics. Pass `disabledDescriptionId` only when the owning UI already renders an in-flow reason with that ID. A blocked checkbox then remains focusable and does not toggle. Without such a description use native disabling; do not substitute a hover-only tooltip for a shared selection limit.

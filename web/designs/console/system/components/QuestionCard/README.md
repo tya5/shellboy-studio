@@ -22,3 +22,5 @@ A saved answer schema replaces the textarea with native controls using Field, Ch
 Numeric fields distinguish a blank optional value from unfinished native number input. The latter shows a syntax error at the field; Core still decides range and integrality.
 
 Typed mode requires the saved schema and active translator in one prop. The card owns the localized field labels and guidance. Date-time submission reads the native input, distinguishes incomplete input from an intentional clear, and sends an untouched default verbatim; an edit uses the time zone at the entered date, requiring an explicit choice between the two UTC offsets in an overlap and showing a field error for a gap.
+
+Place the reason at the affected Answer or Withdraw action, keeping it focusable while blocked. Explain missing answer text at Answer only. Use the card read-only note, not disabled controls, when the viewer has no answer action.

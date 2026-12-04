@@ -10,3 +10,5 @@ Styles: shared popover rules in `../shared/popover.css`.
 Styles: style.css in this directory.
 
 Escape during IME composition does not dismiss the popover or move focus.
+
+For a retained disabled trigger, pass `disabledReason` to show an in-flow caption below its Button. The trigger stays focusable but cannot activate the popover. Do not use the reason for popover content or owner read feedback.

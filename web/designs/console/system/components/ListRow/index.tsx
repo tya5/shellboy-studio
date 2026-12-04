@@ -30,7 +30,7 @@ type PanelRowBase = {
 };
 type PanelRow = PanelRowBase & (
   | { readonly navigation: true; readonly actions?: never; readonly afterActions?: never; readonly card?: never }
-  | { readonly navigation?: false; readonly actions?: readonly { readonly key: string; readonly label: string; readonly icon: IconRole; readonly destructive?: boolean; readonly run?: MenuItem["onSelect"]; readonly href?: string; readonly disabled?: boolean }[]; readonly afterActions?: ComponentChildren }
+  | { readonly navigation?: false; readonly actions?: readonly { readonly key: string; readonly label: string; readonly icon: IconRole; readonly destructive?: boolean; readonly run?: MenuItem["onSelect"]; readonly href?: string; readonly disabled?: boolean; readonly disabledReason?: string }[]; readonly afterActions?: ComponentChildren }
 );
 type ThreadRow = {
   readonly sidebar?: boolean;
@@ -42,7 +42,7 @@ type ThreadRow = {
 export function ListRow(props: (PanelRow | ThreadRow) & { readonly selected?: boolean; readonly children?: ComponentChildren }) {
   const panel = "onSelect" in props ? props : undefined;
   const thread = "rowProps" in props ? props : undefined;
-  const entries: MenuEntry[] | undefined = panel?.actions?.map(action => ({ key: action.key, label: action.label, icon: action.icon, destructive: action.destructive, disabled: action.disabled, onSelect: action.run, href: action.href }));
+  const entries: MenuEntry[] | undefined = panel?.actions?.map(action => ({ key: action.key, label: action.label, icon: action.icon, destructive: action.destructive, disabled: action.disabled, disabledReason: action.disabledReason, onSelect: action.run, href: action.href }));
   const options = thread?.menu ?? (panel && entries?.length ? { label: panel.menuLabel ?? `Actions for ${panel.title}`, entries } : undefined);
   const menu = useRowMenu(options);
   const root = thread?.rowProps;

@@ -109,8 +109,10 @@ export class ConnectionSetup {
   /** The chosen name is a connection that exists: saving would replace its address, format and key. */
   readonly replaces: ReadonlySignal<boolean>;
   readonly hasDefault: ReadonlySignal<boolean>;
+  readonly testBlock: ReadonlySignal<"setup.test.chooseService" | "activity.actionPending" | "setup.test.enterAddress" | "setup.test.enterKey" | undefined>;
   readonly canTest: ReadonlySignal<boolean>;
   readonly catalogMissing: ReadonlySignal<boolean>;
+  readonly saveBlock: ReadonlySignal<"activity.actionPending" | "setup.save.alreadySaved" | "setup.save.testFirst" | "setup.save.chooseModel" | "setup.save.checkName" | "setup.save.confirmReplacement" | undefined>;
   readonly canSave: ReadonlySignal<boolean>;
 
   private key = "";
@@ -146,18 +148,27 @@ export class ConnectionSetup {
       const p = this.probe.value;
       return p.state === "ready" && p.hasDefault;
     });
-    this.canTest = computed(() => {
+    this.testBlock = computed(() => {
       const s = this.service.value;
-      if (!s || this.test.value.kind === "testing" || this.env.value.kind === "checking") return false;
-      if (this.baseUrl.value.trim() === "") return false;
-      if (s.needsKey && this.env.value.kind !== "using" && !this.keyHeld.value && this.keyDraft.value.trim() === "") return false;
-      return true;
+      if (!s) return "setup.test.chooseService";
+      if (this.test.value.kind === "testing" || this.env.value.kind === "checking") return "activity.actionPending";
+      if (this.baseUrl.value.trim() === "") return "setup.test.enterAddress";
+      if (s.needsKey && this.env.value.kind !== "using" && !this.keyHeld.value && this.keyDraft.value.trim() === "") return "setup.test.enterKey";
     });
+    this.canTest = computed(() => !this.testBlock.value);
     this.catalogMissing = computed(() => {
       const test = this.test.value;
       return test.kind === "failed" && ((test.failure === "url" && test.status === 404) || (test.failure === "other" && test.status === 405) || (test.failure === "empty" && test.status !== undefined && test.status >= 200 && test.status < 300));
     });
-    this.canSave = computed(() => (this.test.value.kind === "ok" || this.catalogMissing.value) && (!this.makeDefault.value || this.model.value.trim() !== "") && this.nameProblem.value === undefined && (!this.replaces.value || this.confirmReplace.value) && !this.saveInFlight.value && this.saveState.value.kind !== "saved");
+    this.saveBlock = computed(() => {
+      if (this.saveInFlight.value) return "activity.actionPending";
+      if (this.saveState.value.kind === "saved") return "setup.save.alreadySaved";
+      if (this.test.value.kind !== "ok" && !this.catalogMissing.value) return "setup.save.testFirst";
+      if (this.makeDefault.value && !this.model.value.trim()) return "setup.save.chooseModel";
+      if (this.nameProblem.value !== undefined) return "setup.save.checkName";
+      if (this.replaces.value && !this.confirmReplace.value) return "setup.save.confirmReplacement";
+    });
+    this.canSave = computed(() => !this.saveBlock.value);
   }
 
   /** True once, when the screen should open by itself. */

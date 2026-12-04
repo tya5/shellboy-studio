@@ -65,7 +65,7 @@ export function StudioStorage({ model }: { model: AppModel }) {
       const label = t(`studioStorage.${group}`);
       const action = deleteAction(total);
       return <SettingRow key={group} label={label} description={<>{total && !total.reason ? amount(total) : total?.reason ?? t("studioStorage.unavailable")}<br />{t(`studioStorage.${group}.note`)}</>}
-        control={group === "guides" ? null : <Button variant="ghost" reasonSlot disabled={action.kind !== "ready"} disabledReason={action.kind === "empty" ? t("studioStorage.empty") : undefined} aria-label={t("studioStorage.deleteGroup", { group: label })} onClick={event => {
+        control={group === "guides" ? null : <Button variant="ghost" reasonSlot disabled={action.kind !== "ready"} disabledReason={action.kind === "empty" ? t("studioStorage.empty") : action.kind === "unavailable" ? t("studioStorage.deleteUnavailable") : undefined} aria-label={t("studioStorage.deleteGroup", { group: label })} onClick={event => {
           if (action.kind !== "ready") return;
           opener.current = event.currentTarget;
           setFailure(undefined);
@@ -76,8 +76,8 @@ export function StudioStorage({ model }: { model: AppModel }) {
   {selection && <WorkSheet open committedReturn role="alertdialog" dismissOnOutside={false}
     title={failure ? t(failure.title) : t("studioStorage.confirm", { group: t(`studioStorage.${selection.group}`) })}
     close={{ label: t(failure ? "common.close" : "core.cancel"), placement: "compact-footer", focus: { transition: failure ? "failure" : "confirm" } }}
-    onClose={() => { if (!pending) select(undefined); }} getReturnFocusTarget={() => visibleFocusTarget(opener.current) ?? heading.current}
-    footerActions={<Button variant={failure ? "warn" : "stop-confirm"} disabled={pending} onClick={() => void remove()}>{t(failure ? "studioStorage.retry" : "studioStorage.delete")}</Button>}>
+    onClose={() => { if (!pending) select(undefined); }} getReturnFocusTarget={() => deleteAction(totals?.[selection.group]).kind !== "unavailable" ? visibleFocusTarget(opener.current) ?? heading.current : heading.current}
+    footerActions={<Button variant={failure ? "warn" : "stop-confirm"} disabled={pending} disabledReason={t("activity.actionPending")} onClick={() => void remove()}>{t(failure ? "studioStorage.retry" : "studioStorage.delete")}</Button>}>
     {failure ? <Notice tone="bad">{failure.reason}</Notice> : <p>{t("studioStorage.confirmBody", { amount: amount(selection.total) })}</p>}
   </WorkSheet>}</>;
 }

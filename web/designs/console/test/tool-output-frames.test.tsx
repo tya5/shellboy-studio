@@ -4,7 +4,7 @@ import { waitForCondition } from "../../../test-support/wait-for-condition.mjs";
 import { signal } from "@preact/signals-core";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import { settle } from "../../../data/test/harness";
 import { loadPrefs, type DesignContext } from "../../../ui-core/src";
@@ -211,7 +211,16 @@ it('keeps execution facts and details when Core reports reclaimed output', async
   const duration = row.querySelector('.shell-step-facts [aria-label^="Duration:"]');
   expect(duration?.textContent).toMatch(/ so far$/);
   expect(duration?.getAttribute("aria-label")).toBe(`Duration: ${duration?.textContent}`);
-  expect(row.querySelector<HTMLButtonElement>('button[aria-label="Copy output"]')?.disabled).toBe(true);
+  const copy = row.querySelector<HTMLButtonElement>('button[aria-label="Copy output"]')!;
+  expect(copy.getAttribute("aria-disabled")).toBe("true");
+  expect(document.getElementById(copy.getAttribute("aria-describedby")!)?.textContent).toBe(r.model.t.value("output.noActionText"));
+  copy.focus();
+  expect(document.activeElement).toBe(copy);
+  const write = vi.spyOn(navigator.clipboard, "writeText");
+  try {
+    await act(async () => copy.click());
+    expect(write).not.toHaveBeenCalled();
+  } finally { write.mockRestore(); }
   expect(row.querySelector<HTMLButtonElement>('button[aria-label="Open execution details"]')?.disabled).toBe(false);
 });
 

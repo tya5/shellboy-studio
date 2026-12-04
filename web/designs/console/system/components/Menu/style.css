@@ -1,5 +1,5 @@
 .menu-popover{width:max-content;min-width:var(--size-menu-min);border-radius:var(--radius-m);background:var(--panel);filter:drop-shadow(var(--shadow-popover))}
-.menu-item{display:flex;align-items:center;gap:var(--space-8);width:100%;min-height:var(--size-control);padding:var(--space-6) var(--space-8);border:0;background:transparent;color:var(--fg);font:var(--type-label);text-align:left;white-space:nowrap;border-radius:var(--radius-s)}
+.menu-item:is(button,a){display:flex;justify-content:flex-start;align-items:center;gap:var(--space-8);width:100%;min-height:var(--size-control);padding:var(--space-6) var(--space-8);border:0;background:transparent;color:var(--fg);font:var(--type-label);text-align:start;white-space:nowrap;border-radius:var(--radius-s)}
 .menu-item-icon{display:grid;place-items:center;flex:none;width:var(--size-icon-menu);height:var(--size-icon-menu);color:var(--muted)}
 .menu-item[aria-checked=true] .menu-item-icon{color:var(--fg)}
 .menu-item:hover{background:var(--hover)}
@@ -10,3 +10,6 @@
 .menu-item.menu-item-destructive:hover{background:var(--bad-soft)}
 .menu-item.menu-item-destructive:focus-visible{background:var(--bad-soft)}
 .menu-separator{height:1px;margin:var(--space-4) calc(-1 * var(--space-4));background:var(--line)}
+
+.menu-popover [role=menu] > :has(> .menu-item){display:flex;align-items:stretch;min-inline-size:0}
+.menu-popover [role=menu] > :has(> .menu-item) > .caption{padding-inline:var(--space-8)}

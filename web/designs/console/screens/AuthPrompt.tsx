@@ -18,6 +18,7 @@ export function AuthPrompt({ context }: { context: DesignContext }) {
           <Button
             variant="primary"
             disabled={token.trim() === ""}
+            disabledReason={t("auth.enterToken")}
             onClick={() => {
               void context.submitToken(token).then((ok) => {
                 setRejected(!ok);

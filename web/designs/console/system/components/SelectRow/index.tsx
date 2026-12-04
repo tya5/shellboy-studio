@@ -2,9 +2,12 @@ import type { ComponentChildren } from "preact";
 import { ListRow } from "../ListRow";
 import type { MenuEntry } from "../Menu";
 
-export type RowCheckboxProps = { label: string; checked: boolean; disabled?: boolean; onToggle: () => void };
-export function RowCheckbox({ label, checked, disabled, onToggle }: RowCheckboxProps) {
-  return <label class="tcheck"><input type="checkbox" aria-label={label} checked={checked} disabled={disabled} onChange={onToggle} /></label>;
+export type RowCheckboxProps = { label: string; checked: boolean; disabled?: boolean; disabledDescriptionId?: string; onToggle: () => void };
+export function RowCheckbox({ label, checked, disabled, disabledDescriptionId, onToggle }: RowCheckboxProps) {
+  const description = disabled ? disabledDescriptionId : undefined;
+  return <label class="tcheck"><input type="checkbox" aria-label={label} checked={checked} disabled={disabled && !description}
+    aria-disabled={description ? true : undefined} aria-describedby={description}
+    onClick={description ? event => event.preventDefault() : undefined} onChange={disabled ? undefined : onToggle} /></label>;
 }
 
 export function SelectRow({ title, href, linkId, status, depth, checked, checkLabel, onToggle, note, tags, tagsLabel, age, action, moveAction, menu, drag }: { title: string; href: string; linkId?: string; status: ComponentChildren; depth: number; checked: boolean; checkLabel: string; onToggle: () => void; note?: string; tags?: readonly string[]; tagsLabel?: string; age?: string; action?: ComponentChildren; moveAction?: ComponentChildren; menu?: { label: string; entries: MenuEntry[] }; drag?: { onDragStart: () => void; onDrop: () => void; over: boolean; onOver: (over: boolean) => void } }) {

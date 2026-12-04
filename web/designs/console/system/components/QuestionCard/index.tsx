@@ -5,7 +5,7 @@ import { useState } from "preact/hooks";
 import { StatusMark } from "../StatusMark";
 import { Button } from "../Button";
 
-export function QuestionCard(props: { id: string; label?: string | undefined; waitingWord?: string | undefined; question: string; heading?: preact.ComponentChildren; readOnlyNote?: string | undefined; answerLabel: string; submitLabel: string; error?: string | undefined; busy?: boolean; onAnswer: (input: ReplyInput) => void; typed?: { schema: AnswerSchema; t: Translate; field?: string | undefined } | undefined; extra?: preact.ComponentChildren }) {
+export function QuestionCard(props: { id: string; label?: string | undefined; waitingWord?: string | undefined; question: string; heading?: preact.ComponentChildren; readOnlyNote?: string | undefined; answerLabel: string; submitLabel: string; error?: string | undefined; busy?: boolean; disabledReason?: string; emptyReason?: string; onAnswer: (input: ReplyInput) => void; typed?: { schema: AnswerSchema; t: Translate; field?: string | undefined } | undefined; extra?: preact.ComponentChildren }) {
   const [text, setText] = useState("");
   const typed = props.typed;
   return (
@@ -28,7 +28,7 @@ export function QuestionCard(props: { id: string; label?: string | undefined; wa
       {props.error ? <div role="alert">{props.error}</div> : null}
       <div class="acts">
         {props.extra}
-        <Button variant="primary" disabled={props.busy || text.trim() === ""} onClick={() => props.onAnswer(text)}>
+        <Button variant="primary" disabled={props.busy || text.trim() === ""} disabledReason={props.disabledReason ?? props.emptyReason} onClick={() => props.onAnswer(text)}>
           {props.submitLabel}
         </Button>
       </div>

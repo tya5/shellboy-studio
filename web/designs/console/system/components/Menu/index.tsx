@@ -2,9 +2,10 @@ import { focusByPrefix } from "../../typeahead";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { Popover } from "../Popover";
+import { Button } from "../Button";
 import { Icon, type IconRole } from "../Icon";
 
-type Item = { key: string; label: string; onSelect?: (focusReturn: HTMLElement | null, placementAnchor: HTMLElement | null) => void; destructive?: boolean; disabled?: boolean; unavailableReason?: string; keepOpen?: boolean };
+type Item = { key: string; label: string; onSelect?: (focusReturn: HTMLElement | null, placementAnchor: HTMLElement | null) => void; destructive?: boolean; disabled?: boolean; disabledReason?: string; keepOpen?: boolean };
 export type ActionMenuItem = Item & { icon: IconRole; checked?: never; href?: string };
 export type MenuItem = ActionMenuItem | (Item & { checked: boolean; icon?: never; href?: never });
 export type MenuEntry = MenuItem | { key: string; separator: true };
@@ -37,7 +38,7 @@ export function Menu({ open, anchor, returnFocusTo, entries, onClose, tabExit, i
     const list = items();
     focusByPrefix(typeahead.current, key, list, list.indexOf(document.activeElement as HTMLElement));
   };
-  const available = entries.filter((entry) => isSeparator(entry) || !entry.disabled);
+  const available = entries.filter((entry) => isSeparator(entry) || !entry.disabled || (!entry.href && !!entry.disabledReason));
   const lead = (entry: MenuItem) => <span class="menu-item-icon">{entry.checked === undefined ? <Icon role={entry.icon} size="menu" /> : entry.checked ? <Icon role="menu.checked" size="menu" /> : null}</span>;
   return <Popover open={open} anchor={anchor} returnFocusTo={returnFocusTo} onClose={onClose} className="menu-popover" pointerPosition={pointerPosition}>
     <div ref={menu} id={id} role="menu" aria-labelledby={labelledBy} tabIndex={-1} onFocusIn={event => {
@@ -61,7 +62,19 @@ export function Menu({ open, anchor, returnFocusTo, entries, onClose, tabExit, i
       else if (event.key === "Enter" || event.key === " ") { event.preventDefault(); (document.activeElement as HTMLElement)?.click(); }
       else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) typeTo(event.key);
     }}>
-      {available.map((entry) => isSeparator(entry) ? <div key={entry.key} class="menu-separator" role="separator" /> : entry.href ? <a key={entry.key} role="menuitem" tabIndex={-1} class={entry.destructive ? "menu-item menu-item-destructive" : "menu-item"} href={entry.href} onClick={() => { onClose(); document.getElementById(labelledBy)?.focus(); }}>{lead(entry)}<span data-icon-label="">{entry.label}</span></a> : <button key={entry.key} type="button" role={entry.checked === undefined ? "menuitem" : "menuitemcheckbox"} aria-checked={entry.checked} aria-disabled={entry.unavailableReason ? true : undefined} tabIndex={-1} class={entry.destructive ? "menu-item menu-item-destructive" : "menu-item"} onClick={() => { if (entry.unavailableReason) return; entry.onSelect?.(returnFocusTo ?? anchor, anchor); if (!entry.keepOpen) { onClose(); document.getElementById(labelledBy)?.focus(); } }}>{lead(entry)}<span data-icon-label="">{entry.label}{entry.unavailableReason && <><br /><small>{entry.unavailableReason}</small></>}</span></button>)}
+      {available.map(entry => {
+        if (isSeparator(entry)) return <div key={entry.key} class="menu-separator" role="separator" />;
+        const className = entry.destructive ? "menu-item menu-item-destructive" : "menu-item";
+        const content = <>{lead(entry)}<span data-icon-label="">{entry.label}</span></>;
+        const close = () => { onClose(); document.getElementById(labelledBy)?.focus(); };
+        if (entry.href) return <a key={entry.key} role="menuitem" tabIndex={-1} class={className} href={entry.href} onClick={close}>{content}</a>;
+        const role = entry.checked === undefined ? "menuitem" : "menuitemcheckbox";
+        const select = () => {
+          entry.onSelect?.(returnFocusTo ?? anchor, anchor);
+          if (!entry.keepOpen) close();
+        };
+        return <Button key={entry.key} variant="ghost" role={role} aria-checked={entry.checked} tabIndex={-1} label={entry.label} class={className} disabled={entry.disabled} disabledReason={entry.disabledReason ?? ""} onClick={select}>{content}</Button>;
+      })}
     </div>
   </Popover>;
 }

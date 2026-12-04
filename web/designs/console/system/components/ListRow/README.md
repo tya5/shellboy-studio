@@ -72,3 +72,5 @@ References: [Apple HIG: Lists and tables](https://developer.apple.com/design/hum
 Use `triggerRef` to restore focus to a navigation row after returning from its
 same-pane detail, including when the list has remounted. Use the existing row
 button, not a second focus target around it.
+
+Pass `disabledReason` on a retained panel menu action to let Menu place the reason with that entry and keep it reachable by arrow keys. Do not put row status or navigation explanations on menu actions.

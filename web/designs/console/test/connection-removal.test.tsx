@@ -59,7 +59,7 @@ it.each(["refused", "error", "lost receipt", "removed", "close while pending", "
     expect(survivingControl).not.toBeNull();
 
     if (outcome === "close while pending" || outcome === "escape while pending") {
-      expect(button(opened!, "config.removeConnection")?.disabled).toBe(true);
+      expect(button(opened!, "config.removeConnection")?.getAttribute("aria-disabled")).toBe("true");
       const close = button(opened!, "common.close")!;
       expect(document.activeElement).toBe(close);
       await act(async () => {

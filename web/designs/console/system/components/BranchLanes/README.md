@@ -18,3 +18,5 @@ Styles: style.css in this directory
 Geometry uses the system `size-lane-column`, `size-lane-node`, and `size-lane-line` tokens; spacing tokens are reserved for gaps and insets. Branch message rows use `size-branch-message-index` for their fixed leading column.
 
 A collapsed range keeps Show visible but disabled when the graph is renewing the same path. Only a range with an admitted expansion shows its loading state.
+
+Put the reason with the selected lane action when its existing admission decision blocks opening. Keep that action focusable and do not give unavailable reasons to the lane history itself.

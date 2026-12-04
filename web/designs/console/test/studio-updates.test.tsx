@@ -44,11 +44,11 @@ it('renders stored preference without waiting for a release and dismisses only t
     await publish(false, 'v1.0.0'); // Even a matching watch value does not settle the write.
     await publish(true, 'v1.0.0'); // The other view's opposing write superseded it.
     expect(checked()).toBe('true');
-    expect(toggle().disabled).toBe(true);
+    expect(toggle().getAttribute("aria-disabled")).toBe("true");
     await act(async () => toggle().click());
     expect(calls()).toHaveLength(1);
     await act(async () => f.t.okRaw(first.id + 1000, { enabled: false }));
-    expect(toggle().disabled).toBe(true);
+    expect(toggle().getAttribute("aria-disabled")).toBe("true");
     await act(async () => f.t.okRaw(first.id, { enabled: false }));
     expect(toggle().disabled).toBe(false);
     expect(checked()).toBe('true'); // Even its own result never overwrites the watch.

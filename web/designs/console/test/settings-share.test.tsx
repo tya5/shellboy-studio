@@ -52,7 +52,8 @@ it.each([false, true])("imports an exported profile and opens a conversation (ex
       expect(host.textContent).toContain("https://old.example.test/v1 → https://proxy.example.test/v1");
       expect(host.textContent).toContain("responses → chat_completions");
 
-      expect(select("Apply settings").disabled).toBe(true);
+      expect(select("Apply settings").getAttribute("aria-disabled")).toBe("true");
+      expect(document.getElementById(select("Apply settings").getAttribute("aria-describedby")!)?.textContent).toBe(f.model.t.value("share.confirmRoutingNeeded"));
       await step(() => select("Apply settings").click());
       expect(f.t.calls("config.set")).toHaveLength(0);
       await step(() => host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
@@ -64,7 +65,7 @@ it.each([false, true])("imports an exported profile and opens a conversation (ex
       expect(f.t.calls("config.set")).toHaveLength(1);
       await step(() => select("Remove from this import").click());
       expect(f.t.calls("config.set")).toHaveLength(1);
-      expect(select("Apply settings").disabled).toBe(true);
+      expect(select("Apply settings").getAttribute("aria-disabled")).toBe("true");
       await step(() => host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
       await step(() => select("Apply settings").click());
       expect(f.t.calls("config.set")).toHaveLength(2);
@@ -143,7 +144,7 @@ it.each(["sensitive", "over-limit", "grouped", "regrouped"] as const)("keeps the
     await step(() => picker.dispatchEvent(new Event("change", { bubbles: true })));
     const apply = button("Apply settings");
     if (mode === "over-limit") {
-      expect(apply.disabled).toBe(true);
+      expect(apply.getAttribute("aria-disabled")).toBe("true");
       await step(() => apply.click());
       expect(f.t.calls("config.set")).toHaveLength(0);
     } else if (mode === "regrouped") {
@@ -154,7 +155,7 @@ it.each(["sensitive", "over-limit", "grouped", "regrouped"] as const)("keeps the
       present = false;
       await step(hint);
       expect(f.t.calls("config.get").length).toBeGreaterThan(reads);
-      expect(button("Apply settings").disabled).toBe(true);
+      expect(button("Apply settings").getAttribute("aria-disabled")).toBe("true");
       await step(() => host.querySelector<HTMLButtonElement>('[role="alert"] button')!.click());
       expect(f.t.calls("config.set")).toHaveLength(1);
       expect(success()).toBeNull();

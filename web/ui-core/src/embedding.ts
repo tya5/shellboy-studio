@@ -32,6 +32,7 @@ export class EmbeddingSetup {
   /** The chosen connection's dialect has no Embeddings API: another connection is needed. */
   readonly unsupported: ReadonlySignal<boolean>;
   readonly models: ReadonlySignal<string[]>;
+  readonly saveBlock: ReadonlySignal<"saving" | "saved" | "connection" | "unsupported" | "model" | undefined>;
   readonly canSave: ReadonlySignal<boolean>;
 
   private cancel = new Cancel();
@@ -60,10 +61,14 @@ export class EmbeddingSetup {
       const t = this.list.value;
       return t.kind === "ok" ? t.facts.models : [];
     });
-    this.canSave = computed(() => {
-      const s = this.saveState.value.kind;
-      return this.connection.value !== undefined && !this.unsupported.value && this.modelDraft.value.trim() !== "" && s !== "saving" && s !== "saved";
+    this.saveBlock = computed(() => {
+      const state = this.saveState.value.kind;
+      if (state === "saving" || state === "saved") return state;
+      if (this.connection.value === undefined) return "connection";
+      if (this.unsupported.value) return "unsupported";
+      return this.modelDraft.value.trim() === "" ? "model" : undefined;
     });
+    this.canSave = computed(() => this.saveBlock.value === undefined);
   }
 
   /** The dialect of a connection, for showing beside its name. */
