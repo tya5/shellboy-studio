@@ -2000,6 +2000,13 @@ impl Client {
         }
     }
 
+    fn terminal_shell(item: &Value) -> bool {
+        matches!(
+            item["state"].as_str(),
+            Some("exited" | "failed" | "stopped")
+        )
+    }
+
     async fn wait_shell_fact<F>(
         &mut self,
         owner: &IpcOwner,
@@ -2025,10 +2032,7 @@ impl Client {
                 if ready(item) {
                     return item.clone();
                 }
-                if matches!(
-                    item["state"].as_str(),
-                    Some("exited" | "failed" | "stopped")
-                ) {
+                if Self::terminal_shell(item) {
                     let details = Self::shell_failure_details(owner, execution).await;
                     panic!(
                         "{phase}: shell {execution} reached a terminal state without the expected fact: {item}; shell.get: {details}"
@@ -3550,7 +3554,8 @@ async fn intervention_provider(
                     let command = if cfg!(windows) {
                         "Start-Sleep -Seconds 300"
                     } else {
-                        "sleep 300"
+                        // Ignore TERM so Stop must escalate. The marker is fixture-local.
+                        "trap '' TERM; touch .stop-fixture-ready; exec sleep 300"
                     };
                     let args = json!({"command":command,"description":"intervention fixture"});
                     let call = json!({"type":"function_call","id":"intervention-shell","call_id":"intervention-shell","name":"shell","arguments":args.to_string()});
@@ -3619,6 +3624,15 @@ async fn intervention_commands_reach_the_pinned_owner() {
             sent["message_id"].as_str().unwrap(),
         )
         .await;
+    if cfg!(unix) {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !root.join(".stop-fixture-ready").is_file() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("Unix Stop fixture did not install its TERM trap");
+    }
     let execution = started["execution_id"].as_str().unwrap().to_owned();
     let tail = owner
         .call(
@@ -3762,14 +3776,29 @@ async fn intervention_commands_reach_the_pinned_owner() {
             &thread,
             &execution,
             "after explicit Stop (sent and accepted)",
-            |item| {
-                matches!(item["state"].as_str(), Some("stopped" | "exited"))
-                    && (!cfg!(windows) || item["exit_code"].as_i64().is_some())
-            },
+            Client::terminal_shell,
         )
         .await;
-    assert_eq!(stopped_shell["execution_id"], execution);
-    assert_ne!(stopped_shell["state"], "running", "{stopped_shell}");
+    // The list reports settlement; only shell.get includes the forced-stop fact.
+    let details = owner
+        .call(
+            CoreCommand::ShellGet(ExecutionTarget {
+                execution_id: execution.clone(),
+            }),
+            None,
+            None,
+        )
+        .await;
+    assert!(
+        details.as_ref().is_ok_and(|reply| {
+            reply.ok
+                && reply
+                    .result
+                    .as_ref()
+                    .is_some_and(|item| item["execution_id"] == execution && item["forced"] == true)
+        }),
+        "after explicit Stop (sent and accepted): shell {execution} settled without a confirmed forced stop: {stopped_shell}; shell.get: {details:?}"
+    );
     gate.notify_one();
     cancel.cancel();
     drop(serve);
