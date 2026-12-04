@@ -84,12 +84,12 @@ export function Inbox({ model }: { model: AppModel }) {
       </div>
       <div class="qdetail">
         {held.map(item => <Notice key={`held-${item.id}`} tone="wait" actions={<>
-          {item.choice && model.pending.recover ? <Button variant="warn" disabled={busy !== undefined} disabledReason={t("inbox.recovering")} onClick={() => void actOn(item.id, () => model.pending.recover!(item.id), item.input === undefined ? "work.cancelFailed" : "inbox.answerFailed")}>{item.choice === "check" ? t("composer.checkReceipt") : t("branches.tryAgain")}</Button> : null}
+          {item.choice && model.pending.recover ? <Button variant="warn" disabled={busy !== undefined} disabledReason={t("inbox.recovering")} onClick={() => void actOn(item.id, () => model.pending.recover!(item.id), item.action === "withdraw" ? "work.cancelFailed" : "inbox.answerFailed")}>{item.choice === "check" ? t("composer.checkReceipt") : t("branches.tryAgain")}</Button> : null}
           {item.discardable && model.pending.discard ? <Button variant="ghost" onClick={() => { model.pending.discard?.(item.id); setFailure(undefined); }}>{t("composer.discard")}</Button> : null}
         </>}>
           <div>{item.question}</div>
-          <div>{item.input === undefined ? t("work.cancel") : typeof item.input === "object" && item.input.action === "decline" ? t("inbox.decline") : t("inbox.answer")}</div>
-          {item.text !== undefined ? <div>{item.text}</div> : typeof item.input === "object" && item.input.action === "accept" ? <div>{JSON.stringify(item.input.answer)}</div> : null}
+          <div>{item.action === "withdraw" ? t("work.cancel") : item.action === "decline" ? t("inbox.decline") : t("inbox.answer")}</div>
+          {item.text !== undefined ? <div>{item.text}</div> : null}
           {failure?.id === item.id ? <div role="alert">{failure.message}</div> : null}
         </Notice>)}
         {current && !recovery ? (
@@ -101,10 +101,7 @@ export function Inbox({ model }: { model: AppModel }) {
             waitingWord={readOnly ? undefined : statusLabel(t, "awaiting")}
             readOnlyNote={readOnly ? t("inbox.answeredOutside") : undefined}
             question={current.question}
-            answerSchema={current.answerSchema}
-            field={failure?.id === current.id ? failure.field : undefined}
-            declineLabel={t("inbox.decline")}
-            numberLabel={t("inbox.numberRepresentation")} groupGuidance={(required, min, max) => [required ? t("inbox.requiredField") : "", min !== undefined ? t("inbox.minChoices", { count: min }) : "", max !== undefined ? t("inbox.maxChoices", { count: max }) : ""].filter(Boolean).join(" ")}
+            typed={current.answerSchema ? { schema: current.answerSchema, t, field: failure?.id === current.id ? failure.field : undefined } : undefined}
             answerLabel={t("inbox.answer")}
             submitLabel={t("inbox.answerResume")}
             error={failure?.id === current.id ? failure.message : undefined}

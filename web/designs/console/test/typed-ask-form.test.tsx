@@ -2,7 +2,7 @@
 import '@preact/signals';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { fixtureModel } from '../../../ui-core/test/fixture';
 import { flush, pendingReply, settle } from '../../../data/test/harness';
 import { Inbox } from '../screens/Inbox';
@@ -13,7 +13,6 @@ it('submits native typed fields to the fixture owner and locates the returned fi
     'a/b': { type: 'string', title: 'Name', default: 'draft' },
     count: { type: 'integer', title: 'Count', minimum: 1, default: 2 },
     amount: { type: 'number', title: 'Amount' },
-    when: { type: 'string', format: 'date-time' },
     day: { type: 'string', format: 'date' },
     email: { type: 'string', format: 'email' },
     notify: { type: 'boolean', title: 'Notify', default: false },
@@ -39,14 +38,13 @@ it('submits native typed fields to the fixture owner and locates the returned fi
       edit(form.querySelector<HTMLInputElement>('input[type=text]')!, 'edited');
       edit(count!, '1.00000000000000001');
       edit(amount!, '1e20');
-      edit(form.querySelector<HTMLInputElement>('input[type=datetime-local]')!, '2026-12-04T17:00');
       edit(form.querySelector<HTMLInputElement>('input[type=date]')!, '2026-12-04');
       edit(form.querySelector<HTMLInputElement>('input[type=email]')!, 'person@example');
       group.querySelectorAll<HTMLInputElement>('input[type=checkbox]')[1]!.click();
     });
     await act(async () => { form.querySelector<HTMLButtonElement>('button[type=submit]')!.click(); });
     const submitted = t.calls('message.reply').at(-1)!;
-    expect(submitted.args).toMatchObject({ message_id: question.message_id, action: 'accept', answer: { 'a/b': 'edited', count: 1, amount: 1e20, when: expect.stringMatching(/^2026-12-04T17:00:00[+-]\d\d:\d\d$/), day: '2026-12-04', email: 'person@example', options: ['one', 'two'] } });
+    expect(submitted.args).toMatchObject({ message_id: question.message_id, action: 'accept', answer: { 'a/b': 'edited', count: 1, amount: 1e20, day: '2026-12-04', email: 'person@example', options: ['one', 'two'] } });
     await act(async () => { t.ownerError(submitted.id, 'invalid_argument', 'Owner rejected this name', { field: '/a~1b', keyword: 'minLength' }); await flush(); });
     const input = form.querySelector<HTMLInputElement>('input[aria-invalid=true]')!;
     expect(input.value).toBe('edited');
@@ -107,4 +105,36 @@ it('reports a malformed owner form without falling back to a text reply', async 
     expect(host.querySelector('form, textarea')).toBeNull();
     expect(t.calls('message.reply')).toHaveLength(0);
   } finally { render(null, host); host.remove(); model.dispose(); data.stop(); }
+});
+
+it('keeps a default verbatim and resolves edited local times, including DST repeats and gaps', async () => {
+  vi.stubEnv('TZ', 'America/New_York');
+  vi.setSystemTime(new Date('2026-01-15T17:00:00Z'));
+  const host = document.createElement('div'); document.body.append(host);
+  const question = pendingReply('dates', 'lead', { kind: 'name', name: 'human' }, 'Set times');
+  question.answer_schema = { type: 'object', properties: {
+    untouched: { type: 'string', format: 'date-time', default: '2026-11-01T01:30:00-05:00' },
+    edited: { type: 'string', format: 'date-time' },
+    repeated: { type: 'string', format: 'date-time' },
+  } };
+  const { model, t, db, data } = await fixtureModel({ route: 'inbox', realPending: true, configure: db => { db.replies = [question]; } });
+  try {
+    expect(new Date().getTimezoneOffset()).toBe(300);
+    expect(new Date('2026-07-15T12:00').getTimezoneOffset()).toBe(240);
+    await act(async () => { render(<Inbox model={model} />, host); await settle(t, db); });
+    const [untouched, edited, repeated] = [...host.querySelectorAll<HTMLInputElement>('input[type=datetime-local]')];
+    expect(untouched!.value).toMatch(/^2026-11-01T01:30/);
+    const submit = host.querySelector<HTMLButtonElement>('button[type=submit]')!;
+    const edit = (input: HTMLInputElement, value: string) => { input.value = value; input.dispatchEvent(new Event('input', { bubbles: true })); };
+    await act(async () => { edit(edited!, '2026-03-08T02:30'); edit(repeated!, '2026-11-01T01:30'); });
+    await act(async () => submit.click());
+    expect(t.calls('message.reply')).toHaveLength(0);
+    expect(edited!.getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById(edited!.getAttribute('aria-describedby')!)?.textContent).toBe(model.t.value('inbox.dateTimeGap'));
+    await act(async () => edit(edited!, '2026-07-15T12:00'));
+    await act(async () => submit.click());
+    expect(t.calls('message.reply').at(-1)?.args).toEqual({ message_id: 'dates', action: 'accept', answer: {
+      untouched: '2026-11-01T01:30:00-05:00', edited: '2026-07-15T16:00:00.000Z', repeated: '2026-11-01T05:30:00.000Z',
+    } });
+  } finally { render(null, host); host.remove(); model.dispose(); data.stop(); vi.useRealTimers(); vi.unstubAllEnvs(); }
 });

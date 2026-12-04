@@ -1281,6 +1281,25 @@ describe('right panel purpose',()=>{
   }finally{f.model.dispose();f.data.stop();}
  });
 
+ it('renders the saved typed Ask and puts the owner refusal on its field in Conversation', async () => {
+  const f = await setupExposedPanel({configure(db) {
+   db.replies[0]!.answer_schema = {type:'object',properties:{'a/b':{type:'string',title:'Name',default:'draft'}}};
+  }});
+  try {
+   await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-panel-tab="awaiting-reply"]')!.click());
+   await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-panel-row-id="owed-human"] button')!.click());
+   const panel = f.host.querySelector('[data-panel-detail]')!;
+   expect(panel.querySelector('textarea')).toBeNull();
+   await act(async()=>panel.querySelector<HTMLButtonElement>('button[type=submit]')!.click());
+   const call = f.t.calls('message.reply').at(-1)!;
+   expect(call.args).toEqual({message_id:'owed-human',action:'accept',answer:{'a/b':'draft'}});
+   await act(async()=>{ f.t.ownerError(call.id, 'invalid_argument', 'Name refused', {field:'/a~1b'}); await flush(); });
+   const field = panel.querySelector<HTMLInputElement>('input[aria-invalid=true]')!;
+   expect(field.value).toBe('draft');
+   expect(document.getElementById(field.getAttribute('aria-describedby')!)?.textContent).toContain('Name refused');
+  } finally { f.model.dispose(); f.data.stop(); }
+ });
+
  it('retains the human question opener after Back on desktop', async () => {
   const f=await setupExposedPanel();
   try {
