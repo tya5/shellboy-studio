@@ -70,21 +70,21 @@ export function Inbox({ model }: { model: AppModel }) {
           {visible.filter(p => p.recipient === "human").map(renderRow)}
           {model.pending.loading?.value && !model.pending.loaded?.value && !model.pending.error?.value ? <p class="muted caption" role="status">{t("inbox.loadingQuestions")}</p> : null}
 
-          {model.pending.hasMore?.value ? <Button variant="ghost" disabled={model.pending.loadingMore?.value} onClick={() => void model.pending.more?.()}>{t("inbox.more")}</Button> : null}
+          {model.pending.hasMore?.value ? <Button variant="ghost" disabled={model.pending.loadingMore?.value} disabledReason={t("inbox.loadingQuestions")} onClick={() => void model.pending.more?.()}>{t("inbox.more")}</Button> : null}
         </Section> : null}
         {model.pending.error?.value ? <p role="alert">{t(model.pending.loaded?.value ? "inbox.refreshFailed" : "inbox.questionsFailed")} {!model.pending.loaded?.value ? errorMessage(model.pending.error.value) : null}</p> : null}
         {!showEmpty ? groups.map(({ row, page, state, items }) => <Section key={row.name} title={row.name} count={formatCount(row.pending)}>
           {items.map(renderRow)}
           {!state?.loaded && state?.loading && !state.error ? <p class="muted caption" role="status">{t("inbox.loadingQuestions")}</p> : null}
           {state?.error ? <p role="alert">{t(state.loaded ? "inbox.refreshFailed" : "inbox.questionsFailed")}</p> : null}
-          {state?.cursor !== undefined ? <Button variant="ghost" disabled={state.loadingMore} onClick={() => void page?.more()}>{t("inbox.more")}</Button> : null}
+          {state?.cursor !== undefined ? <Button variant="ghost" disabled={state.loadingMore} disabledReason={t("inbox.loadingQuestions")} onClick={() => void page?.more()}>{t("inbox.more")}</Button> : null}
         </Section>) : null}
-        {directory.cursor !== undefined ? <Button variant="ghost" disabled={directory.loadingMore} onClick={() => void inbox.names.more()}>{t("inbox.moreRecipients")}</Button> : null}
+        {directory.cursor !== undefined ? <Button variant="ghost" disabled={directory.loadingMore} disabledReason={t("inbox.loadingRecipients")} onClick={() => void inbox.names.more()}>{t("inbox.moreRecipients")}</Button> : null}
       </div>
       <div class="qdetail">
         {held.map(item => <Notice key={`held-${item.id}`} tone="wait" actions={<>
-          {item.choice && model.pending.recover ? <Button variant="warn" disabled={busy !== undefined} onClick={() => void actOn(item.id, () => model.pending.recover!(item.id), item.text === undefined ? "work.cancelFailed" : "inbox.answerFailed")}>{item.choice === "check" ? t("composer.checkReceipt") : t("branches.tryAgain")}</Button> : null}
-          <Button variant="outline" disabled={!item.discardable} onClick={() => { model.pending.discard?.(item.id); setFailure(undefined); }}>{t("composer.discard")}</Button>
+          {item.choice && model.pending.recover ? <Button variant="warn" disabled={busy !== undefined} disabledReason={t("inbox.recovering")} onClick={() => void actOn(item.id, () => model.pending.recover!(item.id), item.text === undefined ? "work.cancelFailed" : "inbox.answerFailed")}>{item.choice === "check" ? t("composer.checkReceipt") : t("branches.tryAgain")}</Button> : null}
+          {item.discardable && model.pending.discard ? <Button variant="ghost" onClick={() => { model.pending.discard?.(item.id); setFailure(undefined); }}>{t("composer.discard")}</Button> : null}
         </>}>
           <div>{item.question}</div>
           <div>{item.text === undefined ? t("work.cancel") : t("inbox.answer")}</div>
