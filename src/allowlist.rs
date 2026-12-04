@@ -132,6 +132,8 @@ pub fn access(command: &Command) -> Access {
         | Command::IndexRetry(..)
         | Command::IndexRebuild(..)
         | Command::IndexProbe(..)
+        | Command::DocsSourceList(..)
+
         | Command::DocsSourceGet(..)
         | Command::DocsSourceUpdate(..)
         | Command::DocsSourceAdd(..)
