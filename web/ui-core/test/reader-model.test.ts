@@ -31,7 +31,7 @@ describe("the long-thread reader in the model", () => {
         onCall?.(call);
         if (call.command === "message.get" && (call.args as { message_id: string }).message_id === first) db.answered.add(call.id);
       };
-      model.setVisibleRequestNodes(reader, { snapshot: before, ids: [first, second] });
+      reader.setVisibleRequestNodes(before, [first, second]);
       expect(callsFor(first)).toHaveLength(1);
       expect(callsFor(second)).toHaveLength(0);
 
@@ -46,11 +46,13 @@ describe("the long-thread reader in the model", () => {
       t.ok(callsFor(first)[0]!.id, db.messages[first]);
       await settle(t, db);
       expect(callsFor(second)).toHaveLength(0);
-      model.setVisibleRequestNodes(reader, { snapshot: before, ids: [second] });
+      reader.setVisibleRequestNodes(before, [second]);
       expect(callsFor(second)).toHaveLength(0);
-      model.setVisibleRequestNodes(reader, { snapshot: after, ids: [second] });
+      reader.setVisibleRequestNodes(after, [second]);
       await settle(t, db);
       expect(callsFor(second)).toHaveLength(1);
+      model.showView("inbox");
+      expect(reader.measuredRequestNodes).toBeUndefined();
     } finally {
       model.dispose();
       data.stop();

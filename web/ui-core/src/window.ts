@@ -151,6 +151,17 @@ export class ConversationWindow {
     generation: 0, epoch: 0, disposed: false, rows: [], range: undefined,
     total: 0, revision: undefined, pending: true,
   });
+  private readonly visibleRequestDemand = signal<{ generation: number; ids: ReadonlySet<string> }>();
+  get measuredRequestNodes() { return this.visibleRequestDemand.value; }
+
+  setVisibleRequestNodes(snapshot: WindowAcceptedSnapshot, ids: readonly string[]): void {
+    if (!this.acceptedView.isCurrent(snapshot)) return;
+    const next = new Set(ids);
+    const prior = this.visibleRequestDemand.peek();
+    if (prior?.generation === snapshot.generation && prior.ids.size === next.size && ids.every(id => prior.ids.has(id))) return;
+    this.visibleRequestDemand.value = { generation: snapshot.generation, ids: next };
+  }
+
   private restoringViewport?: SavedViewport & { recovery?: boolean };
   private jumping = false;
   get pendingNavigation(): boolean { return this.jumping; }
@@ -428,6 +439,7 @@ export class ConversationWindow {
       this.conversationCommit = undefined;
       this.currentThread = undefined;
       this.acceptedInput = undefined;
+      this.visibleRequestDemand.value = undefined;
       this.reader = { read: async () => ({ ok: false, error: { kind: "cancelled", message: "Reader disposed" } }) };
       for (const bucket of this.buckets.values()) this.releaseBucket(bucket);
       this.buckets.clear();
