@@ -837,17 +837,14 @@ export class AppModel {
 
   private readonly receivedAsks: RetainedMap<string, RetainedReceivedAsk>;
 
-  private readonly requestCaptions = signal<ReadonlyMap<symbol, { handle: ThreadHandle; id: string }>>(new Map());
+  private readonly visibleRequestNodes = signal<{ reader: ConversationWindow; ids: ReadonlySet<string> }>();
 
-  /** Demand follows committed caption rows, not the loaded History range. */
-  watchRequestCaption(handle: ThreadHandle, id: string): () => void {
-    const token = Symbol();
-    this.requestCaptions.value = new Map(this.requestCaptions.peek()).set(token, { handle, id });
-    return () => {
-      const next = new Map(this.requestCaptions.peek());
-      next.delete(token);
-      this.requestCaptions.value = next;
-    };
+  setVisibleRequestNodes(reader: ConversationWindow, ids: readonly string[]): void {
+    if (reader !== this.longReader.peek()) return;
+    const next = new Set(ids);
+    const previous = this.visibleRequestNodes.peek();
+    if (previous?.reader === reader && previous.ids.size === next.size && ids.every(id => previous.ids.has(id))) return;
+    this.visibleRequestNodes.value = { reader, ids: next };
   }
 
   receivedAsk(id: string, history: MessageProvenance | undefined): MessageProvenance | undefined {
@@ -885,13 +882,14 @@ export class AppModel {
         settled.value;
         const connected = this.data.connection.value === "open";
         if (!reader.acceptedView.isCurrent(snapshot)) return;
-        const demanded = new Set([...this.requestCaptions.value.values()].flatMap(row => row.handle === handle ? [row.id] : []));
+        const visible = this.visibleRequestNodes.value;
+        const demanded = visible?.reader === reader ? visible.ids : undefined;
         const inWindow = new Set<string>();
         const eligible = new Map<string, string>();
         const updates: [string, ReceivedAsk][] = [];
         for (const row of snapshot.rows) {
           const id = row.node_id;
-          if (!id || !demanded.has(id) || row.provenance?.message?.expect_reply !== true) continue;
+          if (!id || !demanded?.has(id) || row.provenance?.message?.expect_reply !== true) continue;
           const key = keyOf(id);
           const cached = rows.peek(key);
           const accepted = acceptedReceivedAsk(row.provenance?.message, cached);

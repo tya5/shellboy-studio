@@ -153,6 +153,7 @@ export function ConversationItems({ items, toolSummaries = [], renderItem, rende
     prior.current = next;
     return next;
   }, [slots, indexed, viewport?.fallback]);
+  const nodeIds = useMemo(() => slots.map(slot => slot.heading ? undefined : slot.item?.source.nodeId), [slots]);
   const ordinals = useMemo(() => slots.map(slot => ordinalByNode?.get(slot.item?.source.nodeId ?? "")), [slots, ordinalByNode]);
   const mount = viewport?.mount;
   const mountedRefs = useMemo(() => new Map((mount ? slots : []).map(slot => [slot.key, (node: HTMLElement | null) => mount?.(slot.key, node)])), [slots, mount]);
@@ -175,7 +176,7 @@ export function ConversationItems({ items, toolSummaries = [], renderItem, rende
     if (activeControl?.isConnected && document.activeElement === document.body) activeControl.focus({ preventScroll: true });
     committedGeometry.current = geometry;
     if (!geometry || !viewport) return;
-    viewport.commit({ geometry, acceptedCount, ordinals, spacers, reconcile: ([nextFirst, nextEnd]) => {
+    viewport.commit({ geometry, acceptedCount, ordinals, nodeIds, spacers, reconcile: ([nextFirst, nextEnd]) => {
       if (nextFirst !== first || nextEnd !== end) invalidateRange(value => value + 1);
     } });
     return () => viewport.commit(undefined);

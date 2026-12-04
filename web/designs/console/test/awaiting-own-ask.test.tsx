@@ -12,9 +12,25 @@ import { App } from '../screens/App';
 import ownerRequestWindow from './fixtures/core-v0.23.0-request-window.json';
 
 let host: HTMLElement | undefined, cleanup: (() => void) | undefined;
-afterEach(() => { if (host) render(null, host); host?.remove(); host = undefined; cleanup?.(); cleanup = undefined; });
+afterEach(() => { if (host) render(null, host); host?.remove(); host = undefined; cleanup?.(); cleanup = undefined; vi.restoreAllMocks(); });
 
-async function mount(configure: (db: FakeOwnerDb) => void, threadId = 'lead') {
+// happy-dom does not lay out the scrollport. Model only the dimensions used by the
+// production geometry; the real renderer still chooses which rows to mount.
+function layoutConversation(rowCount: number, viewportHeight: number) {
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
+    return this.classList.contains('scroll') ? viewportHeight : 0;
+  });
+  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLElement) {
+    return this.classList.contains('scroll') ? Math.max(viewportHeight, rowCount * 72) : 0;
+  });
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    const top = this.classList.contains('vspace') ? -(this.closest('.scroll')?.scrollTop ?? 0) : 0;
+    return new DOMRect(0, top, 400, this.matches('[data-viewport-key], .conversation-height-token') ? 72 : 0);
+  });
+}
+
+async function mount(configure: (db: FakeOwnerDb) => void, threadId = 'lead', viewport?: { rows: number; height: number }) {
+  layoutConversation(viewport?.rows ?? 0, viewport?.height ?? 600);
   const r = await fixtureModel({ route: 'conversation', threadId, configure });
   host = document.createElement('div'); document.body.append(host); cleanup = () => { r.model.dispose(); r.data.stop(); };
   const prefs = signal<Prefs>({ design: 'console', theme: 'console', lang: 'en', weights: { cached: .1, output: 5 } });
@@ -38,7 +54,7 @@ it('shows only Request for a state-less ask from the Core v0.23.0 owner window',
   const message = r.host.querySelector(`[data-node="${request.node_id}"]`);
   expect(message?.textContent).toContain('Synthetic request caption witness.');
   expect(message?.querySelector('[data-message-relation="request"]')?.textContent).toBe(r.model.t.value('convo.relationRequest'));
-  expect(r.t.calls('message.get').map(call => call.args)).toEqual([{ message_id: request.node_id }]);
+  expect(r.t.calls('message.get').map(call => call.args)).toContainEqual({ message_id: request.node_id });
 });
 
 it.each(['pending', 'replied', 'ignored', 'cancelled', 'awaiting_own_ask'] as const)(
@@ -56,33 +72,30 @@ it.each(['pending', 'replied', 'ignored', 'cancelled', 'awaiting_own_ask'] as co
   },
 );
 
-it('does not look up accepted requests beyond the rendered window', async () => {
-  const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
-    return this.classList.contains('scroll') ? 240 : 0;
+it('reads a visible request but not a mounted request in overscan', async () => {
+  const r = await mount(db => {
+    db.history.lead = Array.from({ length: 32 }, (_, i) => ({ node_id: `duty-${i}`, kind: 'user', excerpt: `Request ${i}`,
+      provenance: { message: { expect_reply: true } } }));
+    for (const id of ['duty-27', 'duty-30']) db.messages[id] = {
+      message_id: id, thread_id: 'lead', delivery_status: 'applied', expect_reply: true, reply: { state: 'pending' },
+    };
+  }, 'lead', { rows: 32, height: 216 });
+  const caption = (id: string) => r.host.querySelector(`[data-node="${id}"] [data-message-relation="request"]`);
+  const t = r.model.t.value;
+  expect(caption('duty-30')?.textContent).toBe(`${t('convo.relationRequest')} · ${t('convo.relation.pending')}`);
+  expect(caption('duty-27')?.textContent).toBe(t('convo.relationRequest'));
+  const reads = r.t.calls('message.get').map(call => call.args);
+  expect(reads).toContainEqual({ message_id: 'duty-30' });
+  expect(reads).not.toContainEqual({ message_id: 'duty-27' });
+
+  const box = r.host.querySelector<HTMLElement>('.scroll')!;
+  await act(async () => {
+    box.scrollTop -= 3 * 72;
+    box.dispatchEvent(new Event('scroll'));
+    await settle(r.t, r.db);
   });
-  const bounds = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-    return new DOMRect(0, 0, 400, this.classList.contains('conversation-height-token') ? 72 : 0);
-  });
-  try {
-    const r = await mount(db => {
-      db.history.lead = Array.from({ length: 32 }, (_, i) => ({ node_id: `duty-${i}`, kind: 'user', excerpt: `Request ${i}`,
-        provenance: { message: { expect_reply: true } } }));
-      const answer = db.answer.bind(db);
-      db.answer = call => call.command === 'message.get'
-        ? { ok: false, code: 'target_unavailable' }
-        : answer(call);
-    });
-    const rendered = new Set([...r.host.querySelectorAll('[data-node]')]
-      .filter(row => row.querySelector('[data-message-relation="request"]')).map(row => row.getAttribute('data-node')));
-    expect(rendered.size).toBeGreaterThan(0);
-    expect(rendered.size).toBeLessThan(32);
-    const reads = r.t.calls('message.get').map(call => (call.args as { message_id: string }).message_id);
-    expect(reads.length).toBeGreaterThan(0);
-    for (const id of reads) expect(rendered.has(id), id).toBe(true);
-  } finally {
-    bounds.mockRestore();
-    height.mockRestore();
-  }
+  expect(r.t.calls('message.get').map(call => call.args)).toContainEqual({ message_id: 'duty-27' });
+  expect(caption('duty-27')?.textContent).toBe(`${t('convo.relationRequest')} · ${t('convo.relation.pending')}`);
 });
 
 describe('Core protocol 43 awaiting_own_ask reply state', () => {

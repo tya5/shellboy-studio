@@ -676,10 +676,6 @@ function speakerDisplay(speaker: Speaker, model: AppModel) {
 type CaptionProvenance = NonNullable<HistoryItem["provenance"]>["message"];
 
 function MessageRelation({ model, id, provenance }: { model: AppModel; id: string; provenance?: CaptionProvenance }) {
-  const handle = model.handle.value;
-  const request = provenance?.expect_reply === true;
-  // Demand follows the measured window, not the scroll port’s initial layout pass.
-  useEffect(() => handle && request ? model.watchRequestCaption(handle, id) : undefined, [model, handle, id, request]);
   const relationship = messageRelationship(model.receivedAsk(id, provenance), id);
   const t = model.t.value;
   if (relationship.kind === "reply") return <div class="caption" data-message-relation="reply">{t("convo.relationReply")} <code>{relationship.requestId}</code></div>;
@@ -1234,11 +1230,12 @@ export function OrderedHistory({ model, handle, win, t, openThreadSettings }: { 
       setBoundary(next === undefined ? undefined : { attempt: next, ordinal: win?.total ?? 0 });
     });
   }, [handle, win]);
+  useLayoutEffect(() => () => { if (win) model.setVisibleRequestNodes(win, []); }, [model, win]);
   if (!model.historySupported) return <Notice tone="bad" title={t("convo.unsupportedOwner")} />;
   if (!win) return <LoadingRows label={t("convo.loading")} rows={5} />;
   return <><ReplyAnnouncement handle={handle} win={win} t={t} /><WindowedScroll model={model} win={win} live={null} renderRow={() => <></>}
     renderAcceptedView={snapshot => <SavedWindowContent model={model} snapshot={snapshot} openThreadSettings={openThreadSettings} />}
-    liveBoundary={boundary?.ordinal} /></>;
+    onVisibleNodes={ids => model.setVisibleRequestNodes(win, ids)} liveBoundary={boundary?.ordinal} /></>;
 }
 
 export function Conversation({ model, panelCollapsed = false, rightPanelWidth, onPanelWidth, phonePanel, onTogglePhonePanel, onClosePhonePanel, onOpenPhonePanel, onRenameThread }: { model: AppModel; panelCollapsed?: boolean; rightPanelWidth?: number; onPanelWidth?: (width: number) => void; phonePanel?: boolean; onTogglePhonePanel?: () => void; onClosePhonePanel?: () => void; onOpenPhonePanel?: () => void; onRenameThread?: () => void }) {

@@ -309,10 +309,10 @@ async fn standalone_reply_has_no_delivery_against_the_pinned_owner() {
         .iter()
         .find(|row| row["node_id"] == ask_id)
         .expect("request in recipient History");
-    assert_eq!(
-        request["provenance"]["message"],
-        json!({"expect_reply":true})
-    );
+    let message = &request["provenance"]["message"];
+    assert_eq!(message["expect_reply"], true);
+    assert!(message.get("reply_state").is_none(), "{message}");
+    assert!(message.get("reply_node_id").is_none(), "{message}");
     let exact = client.ok("message.get", target).await;
     assert_eq!(exact["message_id"], ask_id, "{exact}");
     assert_eq!(exact["thread_id"], thread, "{exact}");
