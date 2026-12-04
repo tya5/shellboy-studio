@@ -101,7 +101,8 @@ export function ComposerImagePicker({ label, disabled, buttonRef, onPick, source
   }} />{source ? source(() => input.current?.click()) : <Tooltip label={label}><Button icon buttonRef={buttonRef} label={label} variant="ghost" disabled={disabled} onClick={() => input.current?.click()}><Icon role="composer.addAttachment" /></Button></Tooltip>}</>;
 }
 
-export function ImageThumbnail({ src, file, name, status, remove }: {
+export function ImageThumbnail({ src, file, name, status, remove, onError }: {
+  onError?: () => void;
   src?: string; file?: File; name: string; status?: string;
   remove?: { label: string; run: () => void; ref?: import("preact").Ref<HTMLButtonElement> };
 }) {
@@ -114,7 +115,7 @@ export function ImageThumbnail({ src, file, name, status, remove }: {
   }, [file]);
   const url = src ?? preview;
   return <div class="image-thumbnail" title={name}>
-    {url ? <img src={url} alt={name} loading={file ? undefined : "lazy"} />
+    {url ? <img src={url} alt={name} loading={file ? undefined : "lazy"} onError={onError} />
       : <span class="image-thumbnail-empty" role="img" aria-label={name}></span>}
     {status && <span role="status" class="image-thumbnail-status">{status}</span>}
     {remove && <Button variant="ghost" buttonRef={remove.ref} icon compactIcon label={remove.label} title={remove.label} class="image-thumbnail-remove" onClick={remove.run}><Icon role="composer.removeAttachment" size="small" /></Button>}

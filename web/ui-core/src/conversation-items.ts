@@ -7,6 +7,7 @@ export const CANONICAL_CASES = {
   terminalPending: { displayPolicy: "client-terminal", id: "terminalPending", normalizedKind: "record", classification: "work", headingCategory: "Notifications", render: "notification", keyPolicy: "canonical", iconRole: "work.notification", openPolicy: "closed", toolPolicy: "none" },
   terminalReading: { displayPolicy: "client-terminal", id: "terminalReading", normalizedKind: "record", classification: "work", headingCategory: "Notifications", render: "notification", keyPolicy: "canonical", iconRole: "work.notification", openPolicy: "closed", toolPolicy: "none" },
   terminalSettled: { displayPolicy: "client-terminal", id: "terminalSettled", normalizedKind: "record", classification: "work", headingCategory: "Problems", render: "unsupported", keyPolicy: "canonical", iconRole: "work.unsupported", openPolicy: "closed", toolPolicy: "none" },
+  attachment: { id: "attachment", normalizedKind: "attachment", classification: "conversation", headingCategory: null, render: "attachment", keyPolicy: "canonical", iconRole: null, openPolicy: "closed", toolPolicy: "none" },
   human: { id: "human", normalizedKind: "user", classification: "conversation", headingCategory: null, render: "human-message", keyPolicy: "canonical", iconRole: null, openPolicy: "closed", toolPolicy: "none" },
   receivedModel: { id: "receivedModel", normalizedKind: "user", classification: "conversation", headingCategory: null, render: "received-model", keyPolicy: "canonical", iconRole: null, openPolicy: "closed", toolPolicy: "none" },
   receivedCli: { id: "receivedCli", normalizedKind: "user", classification: "conversation", headingCategory: null, render: "received-cli", keyPolicy: "canonical", iconRole: null, openPolicy: "closed", toolPolicy: "none" },
@@ -148,6 +149,7 @@ export type NormalizedSavedItem = (SavedItemIdentity | LiveWorkIdentity) & (
   | { readonly kind: "unavailable"; readonly reason?: HistoryItemsUnavailableReason }
   | { readonly kind: "unknown" }
   | { readonly kind: "user" | "summary"; readonly text: string; readonly textComplete?: boolean }
+  | { readonly kind: "attachment"; readonly attachmentId: string }
   | { readonly kind: "ordinaryEmpty" }
   | { readonly kind: "record" | "interruption" }
 );
@@ -280,6 +282,7 @@ function projectSavedItemsCore(rawInput: readonly NormalizedSavedItem[], decoded
       copy = { ...scopedIdentity, kind: "tool", executionIds: Object.freeze(a ? [...new Set(raw)] : fresh), ...(source.callId ? { callId: source.callId } : {}), ...(source.compressed ? { compressed: true } : {}), ...(source.detailUnavailable ? { detailUnavailable: true } : {}), ...(source.executionId ? { executionId: source.executionId } : {}) };
     } else if (source.kind === "text") copy = { ...scopedIdentity, kind: "text", text: source.text, ...(source.textComplete !== undefined ? { textComplete: source.textComplete } : {}) };
     else if (source.kind === "user" || source.kind === "summary") copy = { ...scopedIdentity, kind: source.kind, text: source.text, ...(source.textComplete !== undefined ? { textComplete: source.textComplete } : {}) };
+    else if (source.kind === "attachment") copy = { ...scopedIdentity, kind: source.kind, attachmentId: source.attachmentId };
     else copy = { ...scopedIdentity, kind: source.kind, ...(source.kind === "unavailable" && source.reason ? { reason: source.reason } : {}) } as NormalizedSavedItem;
     preserveDisplayMetadata(source, copy);
     if (classifyConversationItem(source) === "conversation") {
@@ -324,11 +327,12 @@ const NODE_CASES = {
   reasoning: "reasoningMarker", reasoning_unavailable: "reasoningMarker", event: "event", context: "context", context_note: "context", model_stream_observation: "observation", observation: "observation", message: "notification", notification: "notification",
   interruption_details: "interruptionDetails", interruption_context: "interruptionContext", incomplete_response: "incompleteResponse", interrupted_wait: "interruptedWait", unavailable: "unavailable", unknown: "unknown",
 } as const satisfies Record<MatrixNodeKind, CanonicalCaseId>;
-const ASSISTANT_CASES = { text: "assistantText", tool_call: "toolCall", tool_result: "toolResult", reasoning_unavailable: "reasoningMarker", unavailable: "unavailable" } as const satisfies Record<HistorySavedItem["kind"], CanonicalCaseId>;
+const ASSISTANT_CASES = { attachment: "attachment", text: "assistantText", tool_call: "toolCall", tool_result: "toolResult", reasoning_unavailable: "reasoningMarker", unavailable: "unavailable" } as const satisfies Record<HistorySavedItem["kind"], CanonicalCaseId>;
 /** One decision; every presentation column is a value of the returned case. */
 export function classifySavedHistoryCase(nodeKind: string | undefined, itemKind: HistorySavedItem["kind"] | "empty" | "legacy" | "deferred", hasActualReason = false, senderKind?: string): CanonicalCase {
   const id = nodeKind && Object.hasOwn(NODE_CASES, nodeKind) ? NODE_CASES[nodeKind as MatrixNodeKind] : "unknown";
   if (hasActualReason || itemKind === "unavailable") return CANONICAL_CASES.unavailable;
+  if (itemKind === "attachment") return CANONICAL_CASES.attachment;
   if (itemKind === "deferred") return CANONICAL_CASES.unknown;
   if (id === "human") {
     if (itemKind === "empty") return CANONICAL_CASES.ordinaryEmpty;
@@ -338,7 +342,7 @@ export function classifySavedHistoryCase(nodeKind: string | undefined, itemKind:
   if (id === "assistantText") return CANONICAL_CASES[itemKind === "empty" ? "ordinaryEmpty" : itemKind === "legacy" ? "legacyUnknown" : ASSISTANT_CASES[itemKind]];
   return CANONICAL_CASES[id];
 }
-const NORMALIZED_CASES = { text: "assistantText", user: "receivedUnknown", summary: "summary", ordinaryEmpty: "ordinaryEmpty", tool: "toolCall", reasoning: "readableReasoning", reasoning_unavailable: "reasoningMarker", record: "unknown", unknown: "unknown", interruption: "interruptionDetails", unavailable: "unavailable" } as const satisfies Record<NormalizedSavedItem["kind"], CanonicalCaseId>;
+const NORMALIZED_CASES = { attachment: "attachment", text: "assistantText", user: "receivedUnknown", summary: "summary", ordinaryEmpty: "ordinaryEmpty", tool: "toolCall", reasoning: "readableReasoning", reasoning_unavailable: "reasoningMarker", record: "unknown", unknown: "unknown", interruption: "interruptionDetails", unavailable: "unavailable" } as const satisfies Record<NormalizedSavedItem["kind"], CanonicalCaseId>;
 /** Sole normalization boundary for already-normalized direct/live inputs. */
 export function normalizeConversationFacts(input: readonly NormalizedSavedItem[]): readonly NormalizedSavedItem[] {
   return Object.freeze(input.map(item => {
@@ -418,6 +422,7 @@ function projectHistoryNodes(input: { readonly keyScope?: readonly string[]; rea
         case "tool": return { ...identity, kind, executionIds: item?.kind === "tool_call" || item?.kind === "tool_result" ? item.execution_ids : (node.executions ?? []).map(execution => execution.execution_id) };
         case "unavailable": return { ...identity, kind, ...(item?.kind === "unavailable" ? { reason: item.reason } : node.items_unavailable_reason ? { reason: node.items_unavailable_reason } : {}) };
         case "reasoning": return { ...identity, kind };
+        case "attachment": return item?.kind === "attachment" ? { ...identity, kind, attachmentId: item.attachment_id } : { ...identity, kind: "unknown" };
         case "reasoning_unavailable": return { ...identity, kind };
         case "ordinaryEmpty": return { ...identity, kind };
         case "record": case "interruption": return { ...identity, kind };

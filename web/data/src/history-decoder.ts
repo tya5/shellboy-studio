@@ -81,6 +81,14 @@ export const decodeHistoryWindow: (v: unknown) => Decoded<HistoryWindowResult> =
               if (bytes > 4194304) return bad('history item metadata budget exceeded');
             }
             break;
+          case 'attachment': {
+            allowed = ['kind', 'item_identity', 'attachment_id'];
+            if (typeof item.attachment_id !== 'string' || !item.attachment_id.trim()) return bad('invalid saved attachment ID');
+            const length = encoder.encode(item.attachment_id).length;
+            bytes += length;
+            if (length > 256 || bytes > 4194304) return bad('history item metadata budget exceeded');
+            break;
+          }
           case 'reasoning_unavailable': allowed = ['kind', 'item_identity']; break;
           case 'unavailable':
             allowed = ['kind', 'item_identity', 'reason'];

@@ -444,6 +444,7 @@ export interface ToolDescriptor {
 export type ToolDetailAvailability = 'execution_linked' | 'unavailable';
 
 export type HistorySavedItem =
+  | { readonly kind: 'attachment'; readonly item_identity: string; readonly attachment_id: string }
   | { readonly kind: 'text'; readonly item_identity: string; readonly text: string; readonly text_complete: boolean }
   | { readonly kind: 'tool_call' | 'tool_result'; readonly item_identity: string; readonly execution_ids: readonly string[]; readonly descriptor?: ToolDescriptor; readonly detail_availability?: ToolDetailAvailability }
   | { readonly kind: 'reasoning_unavailable'; readonly item_identity: string }
