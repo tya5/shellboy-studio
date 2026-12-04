@@ -9,7 +9,7 @@ const lang = params.get('lang') === 'ja' ? 'ja' : 'en';
 document.documentElement.lang = lang;
 const { setArtifactModel } = await import('./Placements');
 const guide = params.get('screen') === 'guide';
-const { model, t, db } = await fixtureModel({ route: guide ? 'settings' : 'conversation', section: guide ? 'agent' : undefined, threadId: 'lead', lang, capabilities: ['history.window', 'thread.settings'], configure(db) {
+const { model, t, db } = await fixtureModel({ route: guide ? 'settings' : 'conversation', section: guide ? 'agent' : undefined, threadId: 'lead', lang, desktop: params.get('screen') === 'composer', capabilities: ['history.window', 'thread.settings'], configure(db) {
   db.details.lead = { ...db.details.lead!, cwd: '/home/demo/projects', agents_path: '/home/demo/AGENTS.md' };
   db.threads.lead = { ...db.threads.lead!, cwd: '/home/demo/projects' };
 }});

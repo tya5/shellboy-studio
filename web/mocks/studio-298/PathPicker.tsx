@@ -9,7 +9,7 @@ import { WorkSheet } from '../../designs/console/system/components/WorkSheet';
 const home = '/home/demo';
 const tree: Readonly<Record<string, readonly string[]>> = {
   '/': ['home/'], '/home': ['demo/'],
-  [home]: ['guides/', 'projects/', 'AGENTS.md'],
+  [home]: ['guides/', 'projects/', 'AGENTS.md', 'palette.png'],
   [`${home}/guides`]: ['REFERENCE.md', 'STUDIO.md'],
   [`${home}/projects`]: ['atlas/', 'ember/', 'README.md'],
   [`${home}/projects/atlas`]: ['docs/', 'README.md'],
@@ -28,24 +28,30 @@ const labels = {
 
 export function PathField({ label, kind, lang, local, value, onInput }: { label: string; kind: 'file' | 'folder'; lang: 'en' | 'ja'; local: boolean; value: string; onInput: (value: string) => void }) {
   const copy = labels[lang];
-  const [folder, setFolder] = useState<string>();
-  const [file, setFile] = useState<string>();
+  const [open, setOpen] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
+  return <>
+    <Field label={label} value={value} help={local ? undefined : copy.remote} onInput={event => onInput(event.currentTarget.value)} />
+    {local ? <Button variant="ghost" buttonRef={opener} onClick={() => setOpen(true)}><Icon role="thread.directory" size="small" />{copy.browse}</Button> : null}
+    {open ? <PathPicker kind={kind} lang={lang} initial={value} onChoose={onInput} onClose={() => setOpen(false)} returnFocus={() => opener.current} /> : null}
+  </>;
+}
+
+export function PathPicker({ kind, lang, initial, onChoose, onClose, returnFocus, chooseLabel }: { kind: 'file' | 'folder'; lang: 'en' | 'ja'; initial: string; onChoose: (path: string) => void; onClose: () => void; returnFocus: () => HTMLElement | null; chooseLabel?: string }) {
+  const copy = labels[lang];
+  const [folder, setFolder] = useState(() => start(initial));
+  const [file, setFile] = useState<string>();
   const listing = useRef<HTMLDivElement>(null);
   const up = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
-    if (folder !== undefined) (listing.current?.querySelector('button') ?? up.current)?.focus();
+    (listing.current?.querySelector('button') ?? up.current)?.focus();
   }, [folder]);
-  const close = () => setFolder(undefined);
   const openFolder = (path: string) => { setFile(undefined); setFolder(path); };
-  const shown = folder === undefined ? [] : entries(folder).filter(name => kind === 'file' || name.endsWith('/'));
+  const shown = entries(folder).filter(name => kind === 'file' || name.endsWith('/'));
   const choice = kind === 'folder' ? folder : file;
 
-  return <>
-    <Field label={label} value={value} help={local ? undefined : copy.remote} onInput={event => onInput(event.currentTarget.value)} />
-    {local ? <Button variant="ghost" buttonRef={opener} onClick={() => openFolder(start(value))}><Icon role="thread.directory" size="small" />{copy.browse}</Button> : null}
-    {folder !== undefined ? <WorkSheet title={copy[kind]} open close={{ label: copy.cancel, placement: 'compact-footer' }} onClose={close}
-      getReturnFocusTarget={() => opener.current} footerActions={<Button variant="primary" disabled={!choice} onClick={() => { if (choice) { onInput(choice); close(); } }}>{kind === 'folder' ? copy.useFolder : copy.useFile}</Button>}>
+  return <WorkSheet title={copy[kind]} open close={{ label: copy.cancel, placement: 'compact-footer' }} onClose={onClose}
+      getReturnFocusTarget={returnFocus} footerActions={<Button variant="primary" disabled={!choice} onClick={() => { if (choice) { onChoose(choice); onClose(); } }}>{chooseLabel ?? (kind === 'folder' ? copy.useFolder : copy.useFile)}</Button>}>
       <KeyValue rows={[{ key: copy.location, value: <code>{folder}</code> }]} />
       <Button variant="ghost" buttonRef={up} disabled={folder === '/'} onClick={() => openFolder(parent(folder))}><Icon role="panel.back" size="small" />{copy.up}</Button>
       <div ref={listing} aria-label={copy.location} role="group" onKeyDown={event => {
@@ -65,6 +71,5 @@ export function PathField({ label, kind, lang, local, value, onInput }: { label:
         })}
         {!shown.length ? <p>{copy.empty}</p> : null}
       </div>
-    </WorkSheet> : null}
-  </>;
+    </WorkSheet>;
 }

@@ -7,6 +7,10 @@ const once = (source, anchor, next) => {
 };
 const enabled = "new URLSearchParams(location.search).has('after')";
 export default { ...product, root, plugins: [...product.plugins, { name: 'studio-298-mock-only', enforce: 'pre', transform(source, id) {
+  if (id.endsWith('/components/Composer/index.tsx')) {
+    source = `import { AttachmentSources } from '../../../../../mocks/studio-298/AttachmentSources';\n${source}`;
+    return once(source, '  }} /><Tooltip label={label}><Button icon buttonRef={buttonRef} label={label} variant="ghost" disabled={disabled} onClick={() => input.current?.click()}><Icon role="composer.addAttachment" /></Button></Tooltip></>;', `  }} />{${enabled} ? <AttachmentSources label={label} buttonRef={buttonRef} disabled={disabled} openDevice={() => input.current?.click()} /> : <Tooltip label={label}><Button icon buttonRef={buttonRef} label={label} variant="ghost" disabled={disabled} onClick={() => input.current?.click()}><Icon role="composer.addAttachment" /></Button></Tooltip>}</>;`);
+  }
   if (id.endsWith('/screens/ArtifactPanel.tsx')) return once(source, 'function Preview(', 'export function Preview(');
   if (id.endsWith('/screens/GuideRegistration.tsx')) {
     source = `import { AddPath } from '../../../mocks/studio-298/Placements';\n${source}`;
