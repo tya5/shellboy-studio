@@ -1666,6 +1666,25 @@ export class AppModel {
     return this.deliver(threadId, text, undefined, onReserved);
   }
 
+  private refuseDraftMessage(pending: PendingOwnMessage, failure: SendState): boolean {
+    const draft = this.draftSubmission;
+    const owner = this.data.owner.peek();
+    const instance = owner.state === "connected" ? owner.info.instance_id : this.draftOwner;
+    if (this.pendingOwnMessage.peek() !== pending || !draft || draft.operationId !== pending.operationId
+      || draft.target.instance !== instance || draft.target.thread !== pending.threadId) return false;
+    const path = this.pageDrafts.get(draft.target).pathAttachment;
+    if (path) {
+      if (path.key !== pending.operationId || !pending.receiptId || path.message.kind !== "uncertain"
+        || path.message.id !== pending.receiptId) return false;
+      this.pageDrafts.settleMessage(draft.target, pending.operationId, pending.receiptId, "refused");
+    } else this.pageDrafts.finishImages(draft.target);
+    this.draftSubmission = undefined;
+    this.releaseOwnSends([pending.operationId]);
+    this.pendingOwnMessage.value = undefined;
+    this.sendState.value = failure;
+    return true;
+  }
+
   /** Read a known operation's receipt; inconclusive checks never write or retire the draft. */
   async checkSendReceipt(original?: PendingOwnMessage): Promise<boolean> {
     const pending = this.pendingOwnMessage.peek();
@@ -1675,14 +1694,7 @@ export class AppModel {
     if (this.pendingOwnMessage.peek() !== pending) return false;
     const draft = this.draftSubmission?.operationId === pending.operationId ? this.draftSubmission : undefined;
     if (!receipt.ok) {
-      if (draft && receipt.error.kind === "not_applied") {
-        this.draftSubmission = undefined;
-        if (this.pageDrafts.get(draft.target).pathAttachment) this.pageDrafts.settleMessage(draft.target, pending.operationId, pending.receiptId, "refused");
-        else this.pageDrafts.finishImages(draft.target);
-        this.releaseOwnSends([pending.operationId]);
-        this.pendingOwnMessage.value = undefined;
-        this.sendState.value = { kind: "failed", message: receipt.error.message };
-      }
+      if (receipt.error.kind === "not_applied") this.refuseDraftMessage(pending, { kind: "failed", message: receipt.error.message });
       return false;
     }
     if (!current?.() && !draft) return this.discardUnconfirmed();
@@ -1921,12 +1933,11 @@ export class AppModel {
     }
     const uncertain = !out.ok && (out.error.kind === "unconfirmed" || out.error.kind === "invalid_response"
       || ((withImages || pathAttachment) && draftOutcomeUncertain(out.error)));
-    if (draftTarget && (withImages || pathAttachment) && !uncertain) {
-      if (pathAttachment && messageOperation) this.pageDrafts.settleMessage(draftTarget, operationId, messageOperation, "refused");
-      else this.pageDrafts.finishImages(draftTarget);
-      this.draftSubmission = undefined;
-      this.releaseOwnSends([operationId]);
-      this.pendingOwnMessage.value = undefined;
+    if (out.ok) return false;
+    const failure: SendState = { kind: "failed", message: errorMessage(out.error), diagnostic: { ...(out.error.kind === "owner" ? { code: out.error.code, hint: out.error.hint } : out.error.kind === "bridge" ? { code: out.error.code } : {}), operationId: out.ownerOperationId }, ...(out.error.kind === "owner" && needsConnectionSetup(out.error.code, out.error.details) ? { configuration: true } : {}) };
+    if (!uncertain && (withImages || pathAttachment)) {
+      this.refuseDraftMessage(originalPlainOperation, current() ? failure : { kind: "idle" });
+      return false;
     }
     if (!current() && !uncertain) {
       this.releaseOwnSends([operationId]);
@@ -1934,11 +1945,8 @@ export class AppModel {
       this.sendState.value = { kind: "idle" };
       return false;
     }
-    if (out.ok) return false;
-    if ((!withImages && !pathAttachment) || uncertain) this.pendingOwnMessage.value = {...originalPlainOperation,phase:uncertain?"unconfirmed":"failed"};
-    this.sendState.value = uncertain
-      ? { kind: "unconfirmed", operationId, text }
-      : { kind: "failed", message: errorMessage(out.error), diagnostic: { ...(out.error.kind === "owner" ? { code: out.error.code, hint: out.error.hint } : out.error.kind === "bridge" ? { code: out.error.code } : {}), operationId: out.ownerOperationId }, ...(out.error.kind === "owner" && needsConnectionSetup(out.error.code, out.error.details) ? { configuration: true } : {}) };
+    this.pendingOwnMessage.value = { ...originalPlainOperation, phase: uncertain ? "unconfirmed" : "failed" };
+    this.sendState.value = uncertain ? { kind: "unconfirmed", operationId, text } : failure;
     return false;
   }
 
