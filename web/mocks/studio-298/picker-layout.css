@@ -1,0 +1,13 @@
+/* Prototype of the shared Picker layout. All sizing and surfaces use Console tokens. */
+.work-sheet[data-picker-sheet] { width:min(calc(100% - 2 * var(--space-12)), calc(var(--size-work-sheet-width) + var(--size-sidebar))); }
+[data-picker-layout] { display:grid; gap:var(--space-12); }
+[data-picker-layout] > * { min-inline-size:0; }
+[data-picker-controls] { display:flex; flex-wrap:wrap; gap:var(--space-8); align-items:end; }
+[data-picker-sheet] nav { display:flex; flex-wrap:wrap; align-items:center; }
+[data-picker-sheet] [role=status] { overflow-wrap:anywhere; }
+@media (min-width:601px) {
+  [data-picker-layout='with-places'] { grid-template-columns:minmax(0,1fr) minmax(0,3fr); }
+}
+@media (max-width:600px) {
+  .work-sheet[data-picker-sheet] { box-sizing:border-box; inset:0; margin:0; width:100%; max-width:none; height:100dvh; max-height:none; border:0; border-radius:0; }
+}

@@ -10,8 +10,8 @@ export function AttachmentSources({ label, disabled, buttonRef, openDevice, onPa
   const params = new URLSearchParams(location.search);
   const lang = params.get('lang') === 'ja' ? 'ja' : 'en';
   const copy = lang === 'ja' ? {
-    device: 'この端末から', core: 'Core のマシンから', unavailable: 'オーナーが別のマシンにいます', attach: 'パスで添付',
-  } : { device: 'From this device', core: 'From the Core machine', unavailable: 'Owner is on another machine', attach: 'Attach by path' };
+    device: 'この端末から', core: 'Core のマシンから', unavailable: 'Core は別のパソコンにあります', attach: 'パスで添付',
+  } : { device: 'From this device', core: 'From the Core machine', unavailable: 'Core is on another computer', attach: 'Attach by path' };
   const id = useId();
   const opener = useRef<HTMLButtonElement>(null);
   const [menu, setMenu] = useState<'pointer' | 'keyboard'>();

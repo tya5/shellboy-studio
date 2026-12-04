@@ -1,15 +1,17 @@
-import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Button } from '../../designs/console/system/components/Button';
+import { DataTable } from '../../designs/console/system/components/DataTable';
+import { Disclosure } from '../../designs/console/system/components/Disclosure';
 import { Field } from '../../designs/console/system/components/Field';
 import { Icon } from '../../designs/console/system/components/Icon';
-import { KeyValue } from '../../designs/console/system/components/KeyValue';
 import { ListRow } from '../../designs/console/system/components/ListRow';
-import { WorkSheet } from '../../designs/console/system/components/WorkSheet';
+import { Picker } from './Picker';
 
 const home = '/home/demo';
 const tree: Readonly<Record<string, readonly string[]>> = {
   '/': ['home/'], '/home': ['demo/'],
-  [home]: ['guides/', 'projects/', 'AGENTS.md', 'palette.png'],
+  [home]: ['guides/', 'projects/', 'AGENTS.md', 'palette.png', '.studio/'],
+  [`${home}/.studio`]: [],
   [`${home}/guides`]: ['REFERENCE.md', 'STUDIO.md'],
   [`${home}/projects`]: ['atlas/', 'ember/', 'README.md'],
   [`${home}/projects/atlas`]: ['docs/', 'README.md'],
@@ -22,8 +24,8 @@ const entries = (path: string) => Object.hasOwn(tree, path) ? tree[path]! : [];
 const start = (path: string) => Object.hasOwn(tree, path) ? path : entries(parent(path)).some(name => join(parent(path), name) === path) ? parent(path) : home;
 
 const labels = {
-  en: { browse: 'Browse owner paths', remote: 'Browsing unavailable: the owner is on another machine. Enter the path manually.', file: 'Choose an owner file', folder: 'Choose an owner folder', location: 'Owner folder', up: 'Parent folder', useFile: 'Use this file', useFolder: 'Use this folder', cancel: 'Cancel', empty: 'No matching items in this folder.' },
-  ja: { browse: '\u30aa\u30fc\u30ca\u30fc\u5074\u306e\u30d1\u30b9\u3092\u53c2\u7167', remote: '\u30aa\u30fc\u30ca\u30fc\u304c\u5225\u306e\u30de\u30b7\u30f3\u306b\u3044\u308b\u305f\u3081\u53c2\u7167\u3067\u304d\u307e\u305b\u3093\u3002\u30d1\u30b9\u3092\u624b\u5165\u529b\u3057\u3066\u304f\u3060\u3055\u3044\u3002', file: '\u30aa\u30fc\u30ca\u30fc\u5074\u306e\u30d5\u30a1\u30a4\u30eb\u3092\u9078\u629e', folder: '\u30aa\u30fc\u30ca\u30fc\u5074\u306e\u30d5\u30a9\u30eb\u30c0\u30fc\u3092\u9078\u629e', location: '\u30aa\u30fc\u30ca\u30fc\u5074\u306e\u30d5\u30a9\u30eb\u30c0\u30fc', up: '\u89aa\u30d5\u30a9\u30eb\u30c0\u30fc', useFile: '\u3053\u306e\u30d5\u30a1\u30a4\u30eb\u3092\u4f7f\u3046', useFolder: '\u3053\u306e\u30d5\u30a9\u30eb\u30c0\u30fc\u3092\u4f7f\u3046', cancel: '\u30ad\u30e3\u30f3\u30bb\u30eb', empty: '\u3053\u306e\u30d5\u30a9\u30eb\u30c0\u30fc\u306b\u5bfe\u8c61\u306e\u9805\u76ee\u304c\u3042\u308a\u307e\u305b\u3093\u3002' },
+  en: { browse: 'Browse the Core computer', remote: 'Core is on another computer. Enter the path manually.', file: 'Choose a file from the Core computer', folder: 'Choose a folder from the Core computer', location: 'Current path', items: 'Folder contents', selected: 'Chosen path', noSelection: 'No file selected', use: 'Use', cancel: 'Cancel', empty: 'No matching items in this folder.' },
+  ja: { browse: 'Core のパソコンを参照', remote: 'Core は別のパソコンにあります。パスを手入力してください。', file: 'Core のパソコンからファイルを選ぶ', folder: 'Core のパソコンからフォルダを選ぶ', location: '現在のパス', items: 'フォルダの内容', selected: '選択したパス', noSelection: 'ファイル未選択', use: '使う', cancel: 'キャンセル', empty: 'このフォルダに対象の項目がありません。' },
 };
 
 export function PathField({ label, kind, lang, local, value, onInput }: { label: string; kind: 'file' | 'folder'; lang: 'en' | 'ja'; local: boolean; value: string; onInput: (value: string) => void }) {
@@ -42,34 +44,84 @@ export function PathPicker({ kind, lang, initial, onChoose, onClose, returnFocus
   const [folder, setFolder] = useState(() => start(initial));
   const [file, setFile] = useState<string>();
   const listing = useRef<HTMLDivElement>(null);
-  const up = useRef<HTMLButtonElement>(null);
+  const current = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
-    (listing.current?.querySelector('button') ?? up.current)?.focus();
+    (listing.current?.querySelector('button') ?? current.current)?.focus();
   }, [folder]);
   const openFolder = (path: string) => { setFile(undefined); setFolder(path); };
-  const shown = entries(folder).filter(name => kind === 'file' || name.endsWith('/'));
+  const ja = lang === 'ja';
+  const ui = ja ? { places: '場所', home: 'ホーム', thread: 'スレッドの作業フォルダ', guides: '登録済みガイド・スキル', address: 'パスを入力', invalid: '対象のパスが見つかりません', sort: '並べ替え', hidden: '隠し項目を表示', type: 'ファイルの種類', all: 'すべて', md: 'Markdown', png: 'PNG', name: '名前', modified: '更新日', size: 'サイズ' }
+    : { places: 'Places', home: 'Home', thread: 'Thread working folder', guides: 'Registered guides and skills', address: 'Type a path', invalid: 'No matching path', sort: 'Sort by', hidden: 'Show hidden items', type: 'File type', all: 'All files', md: 'Markdown', png: 'PNG', name: 'Name', modified: 'Modified', size: 'Size' };
+  const addressList = useId();
+  const [typed, type] = useState<string>();
+  const [invalid, setInvalid] = useState(false);
+  const [hidden, setHidden] = useState(false);
+  const [filter, setFilter] = useState('all');
+  const [sort, setSort] = useState('name');
+  const typeAhead = useRef({ value: '', at: 0 });
+  const visible = (name: string) => hidden || !name.startsWith('.');
+  const eligible = (name: string) => name.endsWith('/') || (kind === 'file' && (filter === 'all' || name.endsWith(`.${filter}`)));
+  const shown = entries(folder).map((name, i) => ({ name, day: i + 1, size: name.endsWith('/') ? 0 : 768 + i * 512 }))
+    .filter(row => visible(row.name) && eligible(row.name))
+    .sort((a, b) => (sort === 'modified' ? b.day - a.day : sort === 'size' ? b.size - a.size : 0) || Number(b.name.endsWith('/')) - Number(a.name.endsWith('/')) || a.name.localeCompare(b.name));
   const choice = kind === 'folder' ? folder : file;
+  const segments = folder.split('/').filter(Boolean);
+  const crumbs = [{ part: '/', path: '/' }, ...segments.map((part, index) => ({ part, path: '/' + segments.slice(0, index + 1).join('/') }))];
+  const candidates = ['/', ...Object.entries(tree).flatMap(([dir, names]) => names.filter(name => visible(name) && eligible(name)).map(name => join(dir, name)))];
+  const suggestions = candidates.filter(path => path.startsWith(typed ?? folder));
+  const go = (path: string) => { type(undefined); setInvalid(false); openFolder(path); };
+  const accept = (path: string) => { onChoose(path); onClose(); };
+  const places = [[ui.home, home], [ui.thread, `${home}/projects`], [ui.guides, `${home}/guides`]] as const;
 
-  return <WorkSheet title={copy[kind]} open close={{ label: copy.cancel, placement: 'compact-footer' }} onClose={onClose}
-      getReturnFocusTarget={returnFocus} footerActions={<Button variant="primary" disabled={!choice} onClick={() => { if (choice) { onChoose(choice); onClose(); } }}>{chooseLabel ?? (kind === 'folder' ? copy.useFolder : copy.useFile)}</Button>}>
-      <KeyValue rows={[{ key: copy.location, value: <code>{folder}</code> }]} />
-      <Button variant="ghost" buttonRef={up} disabled={folder === '/'} onClick={() => openFolder(parent(folder))}><Icon role="panel.back" size="small" />{copy.up}</Button>
-      <div ref={listing} aria-label={copy.location} role="group" onKeyDown={event => {
-        const buttons = [...event.currentTarget.querySelectorAll('button')];
-        const from = buttons.indexOf(document.activeElement as HTMLButtonElement);
-        if (from === -1) return;
-        const to = event.key === 'ArrowDown' ? from + 1 : event.key === 'ArrowUp' ? from - 1 : event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : undefined;
-        if (to === undefined) return;
-        event.preventDefault();
-        buttons[Math.max(0, Math.min(buttons.length - 1, to))]?.focus();
-      }}>
-        {shown.map(name => {
-          const path = join(folder, name);
-          const directory = name.endsWith('/');
-          return <ListRow key={path} id={path} title={directory ? name.slice(0, -1) : name} icon={directory ? 'thread.directory' : undefined} selected={!directory && path === file}
-            onSelect={() => directory ? openFolder(path) : setFile(path)} />;
-        })}
-        {!shown.length ? <p>{copy.empty}</p> : null}
-      </div>
-    </WorkSheet>;
+  return <Picker title={copy[kind]} cancelLabel={copy.cancel} chooseLabel={chooseLabel ?? copy.use}
+    onClose={onClose} returnFocus={returnFocus} chooseDisabled={!choice} onChoose={() => { if (choice) accept(choice); }}
+    choice={<div aria-label={copy.selected} role="status"><code>{choice ?? copy.noSelection}</code></div>}
+    navigation={      <nav aria-label={copy.location}>{crumbs.map(({ part, path }, index) => <span key={path}>
+        {index > 1 ? <span aria-hidden="true">/</span> : null}
+        <Button variant="ghost" aria-current={path === folder ? 'location' : undefined} buttonRef={path === folder ? current : undefined} onClick={() => { if (path !== folder) go(path); }}>{part}</Button>
+      </span>)}</nav>}
+    input={<>
+      <Field label={ui.address} value={typed ?? folder} list={addressList} error={invalid ? ui.invalid : undefined}
+        onInput={event => { type(event.currentTarget.value); setInvalid(false); }} onKeyDown={event => {
+          if (event.key !== 'Enter') return;
+          event.preventDefault();
+          const path = (typed ?? folder).replace(/\/$/, '') || '/';
+          const match = candidates.includes(path) ? path : suggestions.length === 1 ? suggestions[0] : undefined;
+          if (!match) { setInvalid(true); return; }
+          if (Object.hasOwn(tree, match)) go(match);
+          else { go(parent(match)); setFile(match); }
+        }} />
+      <datalist id={addressList}>{suggestions.map(path => <option value={path} key={path} />)}</datalist></>}
+    places={
+        <Disclosure touchTarget open={matchMedia('(min-width: 601px)').matches}><summary>{ui.places}</summary>
+          {places.map(([name, path]) => <ListRow key={path} id={`place:${path}`} title={name} icon="thread.directory" onSelect={() => go(path)} />)}
+        </Disclosure>}
+    results={<>
+          <div data-picker-controls>
+            <Field as="select" label={ui.sort} value={sort} onSelectChange={setSort} options={[{ value: 'name', label: ui.name }, { value: 'modified', label: ui.modified }, { value: 'size', label: ui.size }]} />
+            {kind === 'file' ? <Field as="select" label={ui.type} value={filter} onSelectChange={value => { setFilter(value); setFile(undefined); }} options={['all', 'md', 'png'].map(value => ({ value, label: ui[value as 'all' | 'md' | 'png'] }))} /> : null}
+            <Button variant="ghost" aria-pressed={hidden} onClick={() => { setHidden(!hidden); setFile(undefined); }}>{ui.hidden}</Button>
+          </div>
+          <div ref={listing} aria-label={copy.items} role="group" onKeyDown={event => {
+            const buttons = [...event.currentTarget.querySelectorAll('button')];
+            const from = buttons.indexOf(document.activeElement as HTMLButtonElement);
+            if (from === -1) return;
+            const to = event.key === 'ArrowDown' ? from + 1 : event.key === 'ArrowUp' ? from - 1 : event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : undefined;
+            if (to !== undefined) { event.preventDefault(); buttons[Math.max(0, Math.min(buttons.length - 1, to))]?.focus(); return; }
+            if (event.key.length !== 1 || event.key === ' ' || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
+            const now = performance.now();
+            const prefix = (now - typeAhead.current.at < 650 ? typeAhead.current.value : '') + event.key.toLocaleLowerCase();
+            typeAhead.current = { value: prefix, at: now };
+            buttons.find(button => button.textContent?.trim().toLocaleLowerCase().startsWith(prefix))?.focus();
+          }}>
+            {shown.length ? <DataTable caption={copy.items} flat compact centerRows columns={[{ label: ui.name }, { label: ui.modified }, { label: ui.size, numeric: true }]} rows={shown.map(({ name, day, size }) => {
+              const path = join(folder, name);
+              const directory = name.endsWith('/');
+              return { key: path, cells: [<ListRow id={path} title={directory ? name.slice(0, -1) : name} icon={directory ? 'thread.directory' : 'artifact.text'} selected={!directory && path === file}
+                onSelect={() => directory ? go(path) : setFile(path)} onDoubleClick={() => { if (!directory) accept(path); }} />,
+                new Intl.DateTimeFormat(lang, { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(Date.UTC(2026, 10, day)),
+                size ? `${(size / 1024).toFixed(1)} KB` : '—'] };
+            })} /> : <p>{copy.empty}</p>}
+          </div>
+    </>} />;
 }
