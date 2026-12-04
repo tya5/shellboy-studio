@@ -499,7 +499,10 @@ export interface ArchiveResult {
 /** Hooks for reads. */
 export const ownerReadKey = (command: string, args: unknown) => JSON.stringify([command, args]);
 
+export interface GuideSource { name: string; path: string; readOnly: boolean }
+
 export interface ReadOptions {
+  selectedInstance?: string;
   retain?: { scope: ReadScope; lease: ReadLease };
   onSent?: () => void;
   /** Cancels the call: dropped if queued, and a `cancel` frame if sent. */
@@ -863,6 +866,27 @@ export class Operations {
   }
   threadFork(args: ThreadForkArgs, operationId?: string, onOperationId?: (id: string) => void, dispatch?: DispatchHooks): Promise<Outcome<ThreadDetails>> {
     return this.run("thread.fork", args, outcomeDecoder(decodeDetails), { operationId, onOperationId, dispatch });
+  }
+  guideSources(read: ReadOptions): Promise<Outcome<readonly GuideSource[]>> {
+    return this.run("docs.source.list", {}, outcomeDecoder(raw => {
+      const record = decodeRecord(raw);
+      const items = record.ok ? record.value.items : undefined;
+      if (!Array.isArray(items)) return { ok: false, reason: "invalid source list" };
+      const value: GuideSource[] = [];
+      for (const row of items) {
+        if (!row || typeof row.name !== "string" || typeof row.path !== "string" || !row.name || !row.path
+          || (row.read_only !== undefined && typeof row.read_only !== "boolean")
+          || (row.launch_provided !== undefined && typeof row.launch_provided !== "boolean")) return { ok: false, reason: "invalid source row" };
+        value.push({ name: row.name, path: row.path, readOnly: row.read_only === true || row.launch_provided === true });
+      }
+      return { ok: true, value };
+    }), undefined, read);
+  }
+  addGuideSource(name: string, path: string, dispatch: DispatchHooks): Promise<Outcome<Record<string, unknown>>> {
+    return this.run("docs.source.add", { name, path }, outcomeDecoder(decodeRecord), { dispatch });
+  }
+  removeGuideSource(source: GuideSource, dispatch: DispatchHooks): Promise<Outcome<Record<string, unknown>>> {
+    return this.run("docs.source.remove", { name: source.name, expected_path: source.path }, outcomeDecoder(decodeRecord), { dispatch });
   }
   /** `parent: ""` detaches. Needs an owner and bridge with the `thread.reparent` capability. */
   /** Needs an owner newer than v0.10.0; see `CAPABILITY_CONFIG`. */

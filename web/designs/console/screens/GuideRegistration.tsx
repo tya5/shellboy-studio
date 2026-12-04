@@ -1,16 +1,22 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
+import type { GuideSource } from "../../../data/src";
+import { errorMessage } from "../../../ui-core/src/model";
+import { CorePathPicker, pathPickerOwner } from "./CorePathPicker";
+import { Field } from "../system/components/Field";
+import { WorkSheet } from "../system/components/WorkSheet";
 import { settingSearch } from "./setting-search";
 import type { DesignContext } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { GuideCopy } from "../system/components/GuideCopy";
 import { Notice } from "../system/components/Notice";
-import { Section } from "../system/components/Section";
+import { Section, SectionRow } from "../system/components/Section";
 
 export function guideSearchRows(context: DesignContext) {
   const t = context.model.t.value;
   return [
     ...(context.model.guidePreference.value ? [settingSearch(t, "guide.registration", "guide.registration", ["guide.enable", "guide.disable"])] : []),
     ...(configuredInstructions(context).length ? [settingSearch(t, "guide.configured", "guide.configured", ["guide.configuredSource", "guide.configuredRemove"])] : []),
+    settingSearch(t, "guide.sources", "guide.sources", ["guide.addSource", "guide.removeSource"]),
     settingSearch(t, "guide.manual", "guide.title", ["guide.note"]),
   ];
 }
@@ -55,7 +61,100 @@ export function GuideRegistrationView({ context, collapsed = false }: { context:
       <ul class="steps-list">{paths.map((path, index) => <li key={index}><code style={{ overflowWrap: "anywhere" }}>{path}</code></li>)}</ul>
       <p class="muted caption">{t("guide.configuredRemove")}</p>
     </Section> : null}
+    {!collapsed && <Sources context={context} />}
     <div data-setting-id="guide.manual"><GuideCopy collapsed={collapsed} title={t("guide.title")} line={t("guide.line")} note={t("guide.note")} copy={t("code.copy")} copied={t("code.copied")} failed={t("guide.copyFailed")} /></div>
     {!collapsed && !context.teamSession?.confirmed && instance ? <AttachedServeLine key={`${instance}/${launcher?.phase}/${launcher?.instance_id}`} context={context} instance={instance} /> : null}
   </>;
+}
+
+function Sources({ context }: { context: DesignContext }) {
+  const { model } = context;
+  const t = model.t.value;
+  const instance = model.guideSources.owner();
+  const { rows, error: readError } = model.guideSources.value.value;
+  if (!instance) return null;
+  return <SourceEditor key={instance} context={context} instance={instance} rows={rows} readError={readError && errorMessage(readError)} />;
+}
+
+function SourceEditor({ context, instance, rows, readError }: { context: DesignContext; instance: string; rows?: readonly GuideSource[]; readError?: string }) {
+  const { model } = context;
+  const t = model.t.value;
+  const [editor, setEditor] = useState<{ kind: "add" } | { kind: "remove"; source: GuideSource }>();
+  const [name, setName] = useState("");
+  const [nameEdited, setNameEdited] = useState(false);
+  const [path, setPath] = useState("");
+  const [browse, showBrowse] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [confirmedPath, setConfirmedPath] = useState<string>();
+  const locked = useRef(false);
+  const [error, setError] = useState<string>();
+  const add = useRef<HTMLButtonElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const browseButton = useRef<HTMLButtonElement>(null);
+  const browseOwner = pathPickerOwner(model);
+  function updatePath(value: string) {
+    setPath(value);
+    if (!nameEdited) setName(value.trim().split(/[/\\]/).filter(Boolean).at(-1) ?? "");
+  }
+  function close() {
+    if (locked.current && confirmedPath === undefined) return;
+    locked.current = false; setPending(false);
+    setEditor(undefined); showBrowse(false); setError(undefined); setConfirmedPath(undefined);
+  }
+  const accepted = !!editor && !!rows && confirmedPath !== undefined && (editor.kind === "add"
+    ? rows.some(row => row.name === name.trim() && row.path === confirmedPath && !row.readOnly)
+    : !rows.some(row => row.name === editor.source.name && row.path === editor.source.path));
+  useEffect(() => {
+    if (!pending || !accepted) return;
+    locked.current = false;
+    setPending(false); close();
+  }, [pending, accepted]);
+  async function save() {
+    if (!editor || locked.current || model.guideSources.owner() !== instance) return;
+    locked.current = true;
+    setPending(true); setError(undefined);
+    const dispatch = { selectedInstance: instance, canSend: () => model.guideSources.owner() === instance, onSent() {} };
+    const result = editor.kind === "add" ? await model.ops.addGuideSource(name.trim(), path, dispatch)
+      : await model.ops.removeGuideSource(editor.source, dispatch);
+    if (model.guideSources.owner() !== instance || !locked.current) return;
+    if (!result.ok || result.value.written !== true) {
+      locked.current = false;
+      setPending(false);
+      if (!result.ok) setError(errorMessage(result.error));
+      else if (editor.kind === "remove") setError(t("guide.sourceChanged"));
+      else close(); // A no-op add has no owner change hint.
+      return;
+    }
+    const source = result.value.source as { path?: unknown } | undefined;
+    if (typeof source?.path === "string") setConfirmedPath(source.path);
+    else {
+      locked.current = false;
+      setPending(false);
+      setError(t("guide.sourceReceiptUnknown"));
+    }
+  }
+  return <Section settingId="guide.sources" title={t("guide.sources")} actions={<Button buttonRef={add} disabled={!rows} onClick={() => {
+    opener.current = add.current; setName(""); setNameEdited(false); setPath(""); setEditor({ kind: "add" });
+  }}>{t("guide.addSource")}</Button>}>
+    {readError && <Notice tone="bad">{readError}</Notice>}
+    {rows?.map(source => <SectionRow key={source.name}>
+      <div><strong>{source.name}</strong><div><code>{source.path}</code></div>{source.readOnly && <div class="muted caption">{t("guide.configOwned")}</div>}</div>
+      {!source.readOnly && <Button variant="outline" onClick={event => { opener.current = event.currentTarget; setEditor({ kind: "remove", source }); }}>{t("guide.removeSource")}</Button>}
+    </SectionRow>)}
+    {rows?.length === 0 && <p class="muted caption">{t("guide.noSources")}</p>}
+    {editor && <WorkSheet open title={t(editor.kind === "add" ? "guide.addSource" : "guide.removeSource")}
+      close={{ placement: "footer", label: t("threadSettings.cancel") }} onClose={close} role={editor.kind === "remove" ? "alertdialog" : "dialog"} dismissOnOutside={!pending}
+      getReturnFocusTarget={() => opener.current?.isConnected ? opener.current : add.current} committedReturn
+      footerActions={<Button variant={editor.kind === "remove" ? "stop-confirm" : "primary"}
+        disabled={pending || editor.kind === "add" && (!name.trim() || !path.trim())} onClick={() => void save()}>{t(editor.kind === "add" ? "threadSettings.save" : "guide.removeSource")}</Button>}>
+      {editor.kind === "add" ? <>
+        <Field label={t("guide.sourcePath")} value={path} disabled={pending} onInput={event => updatePath(event.currentTarget.value)} />
+        {browseOwner ? <Button buttonRef={browseButton} disabled={pending} onClick={() => showBrowse(true)}>{t("picker.browse")}</Button>
+          : <p class="muted caption">{t("guide.manualPath")}</p>}
+        <Field label={t("guide.sourceName")} value={name} disabled={pending} onInput={event => { setNameEdited(true); setName(event.currentTarget.value); }} />
+      </> : <p>{editor.source.name}: <code>{editor.source.path}</code></p>}
+      {error && <Notice tone="bad">{error}</Notice>}
+    </WorkSheet>}
+    {browse && <CorePathPicker model={model} kind="folder" initial={path} returnFocus={() => browseButton.current} onClose={() => showBrowse(false)} onChoose={updatePath} />}
+  </Section>;
 }

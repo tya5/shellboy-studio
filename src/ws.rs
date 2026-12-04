@@ -488,13 +488,18 @@ fn handle_frame<O: Owner>(
             selected_instance,
         } => {
             let picker_write = command == "attachment.add";
+            let docs = matches!(
+                command.as_str(),
+                "docs.source.list" | "docs.source.add" | "docs.source.remove"
+            );
             let attachment_maintenance =
                 matches!(command.as_str(), "attachment.remove" | "storage.collect");
             let selected_required =
-                picker_write || attachment_maintenance || selected_instance.is_some();
+                docs || picker_write || attachment_maintenance || selected_instance.is_some();
             if selected_required
                 && (selected_instance.as_deref().is_none_or(str::is_empty)
-                    || !(attachment_maintenance
+                    || !(docs
+                        || attachment_maintenance
                         || matches!(
                             command.as_str(),
                             "attachment.add" | "message.send" | "draft.submit"
@@ -970,6 +975,38 @@ mod tests {
             .is_err()
         );
         assert!(build_command("attachment.list", Some(json!({"limit":50}))).is_err());
+    }
+
+    #[test]
+    fn guide_source_admission_is_limited_to_list_add_and_guarded_remove() {
+        for (command, args, want) in [
+            ("docs.source.list", json!({}), Access::Read),
+            (
+                "docs.source.add",
+                json!({"name":"team","path":"/guides"}),
+                Access::Mutation,
+            ),
+            (
+                "docs.source.remove",
+                json!({"name":"team","expected_path":"/guides"}),
+                Access::Mutation,
+            ),
+        ] {
+            assert_eq!(access(&build_command(command, Some(args)).unwrap()), want);
+        }
+        for (command, args) in [
+            ("docs.source.remove", json!({"name":"team"})),
+            (
+                "docs.source.update",
+                json!({"name":"team","path":"/guides"}),
+            ),
+            ("docs.source.get", json!({"name":"team"})),
+        ] {
+            assert_eq!(
+                build_command(command, Some(args)).unwrap_err().code,
+                "not_allowed"
+            );
+        }
     }
 
     #[test]
