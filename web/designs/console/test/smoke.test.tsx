@@ -2272,29 +2272,44 @@ describe("Apps", () => {
     expect(loading()).toBe(false);
     expect(text(el)).toContain(model.t.value("apps.empty"));
   });
-  it("opens sandboxed in a tab, with no same-origin, and stays mounted while other views show", async () => {
-    const { el, model } = await open("board");
-    expect(frame(el).getAttribute("src")).toBe("/a/s1/index.html");
-    expect(frame(el).getAttribute("sandbox")).toContain("allow-scripts");
-    expect(frame(el).getAttribute("sandbox")).not.toContain("allow-same-origin");
-    expect([...el.querySelectorAll(".apptab a")].map(text)).toEqual(["Board"]);
-    expect(text(el.querySelector(".apptabs-all")!)).toBe("All apps");
-    expect([...el.querySelectorAll("button")].some(button => text(button) === "Reload")).toBe(true);
-    expect(el.querySelector(".apptabs")).not.toBeNull();
-    const before = frame(el);
-    await act(async () => {
-      model.applyRoute({ view: "inbox" });
-    });
-    expect(frame(el)).toBe(before);
-    expect(el.querySelector(".apps-host.off")).toBeTruthy();
-    expect(el.querySelector(".apptabs")).toBeNull();
-    await act(async () => {
-      model.applyRoute({ view: "apps", appName: "board" });
-    });
-    expect(frame(el)).toBe(before);
-    expect(el.querySelector(".apps-host.off")).toBeNull();
+  it("remembers different Apps and Settings disclosure choices through navigation", async () => {
+    const { el, model, t, db } = await open("board");
+    const copy = model.t.value;
+    const toggle = (key: "sections.expand" | "sections.collapse") => [...el.querySelectorAll("button")].find(button => buttonAccessibleName(button) === copy(key))!;
+    const visit = async (view: "apps" | "settings") => act(async () => { model.applyRoute({ view }); await settle(t, db); });
+    await act(async () => toggle("sections.collapse").click());
+    expect(toggle("sections.expand").getAttribute("aria-expanded")).toBe("false");
+    await visit("settings");
+    expect(toggle("sections.collapse").getAttribute("aria-expanded")).toBe("true");
+    await visit("apps");
+    expect(toggle("sections.expand").getAttribute("aria-expanded")).toBe("false");
+    await visit("settings");
+    expect(toggle("sections.collapse").getAttribute("aria-expanded")).toBe("true");
   });
-  it("opens another name inline and lists previously opened names on the card", async () => {
+  it("keeps the selected app session during navigation and replaces it on Reload", async () => {
+    const { el, model, t, db } = await open("board");
+    const original = frame(el);
+    const session = original.getAttribute("src");
+    expect(session).toBe("/a/s1/index.html");
+    expect(original.getAttribute("sandbox")).toContain("allow-scripts");
+    expect(original.getAttribute("sandbox")).not.toContain("allow-same-origin");
+    await act(async () => { model.applyRoute({ view: "settings" }); await settle(t, db); });
+    await act(async () => { model.applyRoute({ view: "apps", appName: "board" }); await settle(t, db); });
+    expect(frame(el)).toBe(original);
+    expect(frame(el).getAttribute("src")).toBe(session);
+
+    const isBoardOpen = (call: ReturnType<typeof t.calls>[number]) => (call.args as { name?: string }).name === "board";
+    const prior = new Set(t.calls("apps.open").filter(isBoardOpen).map(call => call.id));
+    const reload = [...el.querySelectorAll("button")].find(button => buttonAccessibleName(button) === model.t.value("apps.reloadTab"))!;
+    act(() => reload.click());
+    const held = await waitForCondition("Reload requests a session for Board", () => t.calls("apps.open").find(call => isBoardOpen(call) && !prior.has(call.id)));
+    expect(frame(el).getAttribute("src")).toBe(session);
+    const fresh = "/a/board-reloaded/index.html";
+    db.answered.add(held.id);
+    await act(async () => { t.ok(held.id, { name: "board", title: "Board", url: fresh, thread: "lead" }); await settle(t, db); });
+    await waitForCondition("Board renders the session from the Reload reply", () => frame(el)?.getAttribute("src") === fresh);
+  });
+  it("opens another name from the library and lists its open instance", async () => {
     const { el, model, t, db } = await open("board");
     const plain = db.answer;
     void model.apps.refresh("lead");
@@ -2306,18 +2321,22 @@ describe("Apps", () => {
       if (c.command === "apps.list" && created) return { ok: true, result: { apps: [{ name: "board", title: "Board", instances: ["alpha"] }] } };
       return plain(c);
     };
-    act(() => el.querySelector<HTMLButtonElement>('button[aria-label="Open with another name"]')!.click());
-    const input = [...el.querySelectorAll("input")].find(node => node.getAttribute("aria-label") === model.t.value("apps.nameLabel"))!;
+    await act(async () => { model.applyRoute({ view: "apps" }); await settle(t, db); });
+    act(() => [...el.querySelectorAll("summary")].find(summary => text(summary) === model.t.value("apps.openNamed"))!.click());
+    const input = el.querySelector<HTMLInputElement>(`input[aria-label="${model.t.value("apps.nameLabel")}"]`)!;
     act(() => { input.value = "bad/name"; input.dispatchEvent(new Event("input", { bubbles: true })); });
-    expect([...input.form!.querySelectorAll("button")].find(node => buttonAccessibleName(node) === model.t.value("apps.open"))!.getAttribute("aria-disabled")).toBe("true");
+    const open = input.form!.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    expect(open.disabled).toBe(false);
+    expect(open.getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById(open.getAttribute("aria-describedby")!)?.textContent).toBe(model.t.value("apps.invalidName"));
     act(() => { input.value = "alpha"; input.dispatchEvent(new Event("input", { bubbles: true })); });
-    await act(async () => { input.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await settle(t, db); });
+    await act(async () => { input.form!.querySelector("button")!.click(); await settle(t, db); });
     await act(async () => { t.ok(older.id, { apps: [{ name: "board", title: "Board", instances: [] }] }); await settle(t, db); });
     expect(model.route.value).toEqual({ view: "apps", appName: "board", appInstance: "alpha" });
     expect(text(el.querySelector(".apps-toolbar strong")!)).toBe("Board: alpha");
     expect(text(el)).not.toContain("Instance");
     await act(async () => { model.applyRoute({ view: "apps" }); await settle(t, db); });
-    expect(el.querySelector(".apptabs")).toBeNull();
+    expect([...el.querySelectorAll('nav[aria-label="Apps"] a')].map(text)).toContain("Board: alpha");
   });
   for (const changed of [false, true]) it(changed
     ? "shows a new saved name on a later page without paging again"
@@ -2418,19 +2437,6 @@ describe("Apps", () => {
     expect(link()).toBeTruthy();
     expect(more()?.disabled).toBe(false);
   });
-  it("manually reloads the open app with a fresh file session", async () => {
-    const { el, model, t, db } = await open("board");
-    const before = frame(el);
-    const plain = db.answer;
-    db.answer = (call) => call.command === "apps.open" ? { ok: true, result: { name: "board", title: "Board", url: "/a/s2/index.html", thread: "lead" } } : plain(call);
-    const button = [...el.querySelectorAll("button")].find(button => text(button) === "Reload")!;
-    await act(async () => { button.click(); await settle(t, db); });
-    expect(t.calls("apps.open")).toHaveLength(2);
-    expect(frame(el)).not.toBe(before);
-    expect(frame(el).getAttribute("src")).toBe("/a/s2/index.html");
-    expect(model.route.value).toEqual({ view: "apps", appName: "board" });
-    expect(t.calls("apps.call")).toHaveLength(0);
-  });
   it("closing a tab removes its page and returns to the list", async () => {
     const { el, model } = await open("board");
     await act(async () => {
@@ -2446,7 +2452,15 @@ describe("Apps", () => {
     });
     expect(text(el)).toContain("<b>boom</b>");
     expect(el.querySelector(".apps-alerts b")).toBeNull();
-    expect(el.querySelector(".apptab .st.bad")).toBeTruthy();
+    const copy = model.t.value;
+    const control = (name: string) => [...el.querySelectorAll("button")].find(button => buttonAccessibleName(button) === name);
+    expect(el.querySelector(`nav[aria-label="Apps"] [role="img"][aria-label="${copy("apps.errors", { n: 1 })}"]`)).toBeTruthy();
+    expect(control(`${copy("sections.collapse")}: ${copy("apps.openErrors")}`)).toBeUndefined();
+    await act(async () => control(copy("sections.collapse"))!.click());
+    const expand = `${copy("sections.expand")}: ${copy("apps.openErrors")}`;
+    expect(control(expand)?.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => control(expand)!.click());
+    expect(control(copy("sections.collapse"))?.getAttribute("aria-expanded")).toBe("true");
     const originalAnswer=db.answer.bind(db);
     db.answer=call=>call.command==="message.send"?{ok:true,result:{message_id:"app-report",thread_id:(call.args as {thread_id:string}).thread_id}}:originalAnswer(call);
     const send = [...el.querySelectorAll<HTMLButtonElement>(".apps-alerts button")].find((b) => text(b) === "Send to the bound Thread")!;

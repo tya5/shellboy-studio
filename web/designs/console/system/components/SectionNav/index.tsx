@@ -1,6 +1,10 @@
 import { isImeKeydown } from "../../../../../ui-core/src";
-import { useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon, type IconRole } from "../Icon";
+import { IconButton } from "../Button";
+import { ShellToggle } from "../ShellToggle";
+import { WorkSheet } from "../WorkSheet";
+import { visibleFocusTarget } from "../../focus";
 import { Field } from "../Field";
 
 export interface SectionNavItem {
@@ -10,12 +14,20 @@ export interface SectionNavItem {
   label: string;
   current: boolean;
   description?: string;
+  status?: string;
+  close?: { label: string; run: () => void };
   group?: string;
   searchTerms?: readonly string[];
   searchRows?: readonly { id: string; label: string; terms: readonly string[] }[];
 }
 
-export function SectionNav({ title, items, grouped = false, searchLabel, onResult }: { title: string; items: SectionNavItem[]; grouped?: boolean; searchLabel?: string; onResult?: (label: string | undefined) => void }) {
+export type SectionDisclosure = { narrow: boolean; collapsed: boolean; setCollapsed: (collapsed: boolean) => void; show: string; hide: string; close: string; errorLabel?: string };
+
+export function SectionNav({ title, items, grouped = false, searchLabel, onResult, disclosure }: { title: string; items: SectionNavItem[]; grouped?: boolean; searchLabel?: string; onResult?: (label: string | undefined) => void; disclosure?: SectionDisclosure }) {
+  const narrow = disclosure?.narrow ?? false;
+  const [sheet, setSheet] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (!narrow) setSheet(false); }, [narrow]);
   const [query, setQuery] = useState("");
   const normalized = query.trim().toLocaleLowerCase();
   const matches = items.flatMap<{ item: SectionNavItem; id?: string; label?: string }>((item) => {
@@ -23,17 +35,37 @@ export function SectionNav({ title, items, grouped = false, searchLabel, onResul
     if (rows.length) return rows.map(({ id, label }) => ({ item, id, label }));
     return [item.label, item.description, item.group, ...(item.searchTerms ?? [])].some((term) => term?.toLocaleLowerCase().includes(normalized)) ? [{ item }] : [];
   });
-  const openResult = (id?: string) => { onResult?.(id); setQuery(""); };
+  const openResult = (id?: string) => { onResult?.(id); setQuery(""); setSheet(false); };
+  const ordinaryActivation = (event: MouseEvent | KeyboardEvent) => !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && (!("button" in event) || event.button === 0);
   const groupOrder = [...new Set(items.map((item) => item.group).filter((group): group is string => Boolean(group)))];
-  return (
+  const row = (item: SectionNavItem) => {
+    const link = <a key={item.key} class="secnav-item" href={item.href} aria-current={item.current ? "page" : undefined} onClick={event => {
+      if (ordinaryActivation(event)) setSheet(false);
+    }}>{item.close ? <span class="secnav-status">{item.status ? <span class="st bad" role="img" aria-label={item.status}><span class="mark"><span class="dot" /></span></span> : null}</span> : <Icon role={item.role} />}<span data-icon-label="">{item.label}</span></a>;
+    return item.close ? <div class="secnav-row" key={item.key}>{link}<IconButton class="secnav-close" glyph="tab.close" label={item.close.label} onClick={() => {
+      item.close!.run();
+      if (narrow) setSheet(false);
+      else opener.current?.focus();
+    }} /></div> : link;
+  };
+  const nav = (
     <nav class="secnav" aria-label={title}>
       <p class="secnav-label">{title}</p>
       {searchLabel ? <div class="secnav-search"><Field leading={<Icon role="thread.search" size="small" />} ariaLabel={searchLabel} placeholder={searchLabel} value={query} onInput={(event) => setQuery(event.currentTarget.value)} onKeyDown={(event) => {
         const first = matches[0];
-        if (!isImeKeydown(event) && event.key === "Enter" && normalized && first) { event.preventDefault(); openResult(first.id); window.location.hash = first.item.href.slice(1); }
+        if (ordinaryActivation(event) && !isImeKeydown(event) && event.key === "Enter" && normalized && first) { event.preventDefault(); openResult(first.id); window.location.hash = first.item.href.slice(1); }
       }} /></div> : null}
-      {grouped && !normalized ? <div class="secnav-mobile-select"><Field as="select" ariaLabel={title} value={items.find((item) => item.current)?.href ?? ""} options={items.map((item) => ({ value: item.href, label: item.label }))} onSelectChange={(href) => { window.location.hash = href.slice(1); }} /></div> : null}
-      {normalized ? <div class="secnav-results secnav-list">{matches.map(({ item, id, label }, index) => <a key={`${item.key}/${id ?? ""}`} class="secnav-item" href={item.href} aria-current={index === 0 ? "true" : undefined} onClick={() => openResult(id)}><Icon role={item.role} /><span data-icon-label="">{label ? `${item.label} / ${label}` : item.label}</span></a>)}</div> : grouped ? groupOrder.map((group) => <section class="secnav-group" key={group} aria-label={group}><h3 class="group-label">{group}</h3><div class="secnav-list">{items.filter((item) => item.group === group).map((item) => <a key={item.key} class="secnav-item" href={item.href} aria-current={item.current ? "page" : undefined}><Icon role={item.role} /><span data-icon-label="">{item.label}</span></a>)}</div></section>) : <div class="secnav-list">{items.map((item) => <a key={item.key} class="secnav-item" href={item.href} aria-current={item.current ? "page" : undefined}><Icon role={item.role} /><span data-icon-label="">{item.label}</span></a>)}</div>}
+      {grouped && !normalized && !disclosure ? <div class="secnav-mobile-select"><Field as="select" ariaLabel={title} value={items.find((item) => item.current)?.href ?? ""} options={items.map((item) => ({ value: item.href, label: item.label }))} onSelectChange={(href) => { window.location.hash = href.slice(1); }} /></div> : null}
+      {normalized ? <div class="secnav-results secnav-list">{matches.map(({ item, id, label }, index) => <a key={`${item.key}/${id ?? ""}`} class="secnav-item" href={item.href} aria-current={index === 0 ? "true" : undefined} onClick={event => { if (ordinaryActivation(event)) openResult(id); }}><Icon role={item.role} /><span data-icon-label="">{label ? `${item.label} / ${label}` : item.label}</span></a>)}</div> : grouped ? groupOrder.map((group) => <section class="secnav-group" key={group} aria-label={group}><h3 class="group-label">{group}</h3><div class="secnav-list">{items.filter((item) => item.group === group).map(row)}</div></section>) : <div class="secnav-list">{items.map(row)}</div>}
     </nav>
   );
+  if (!disclosure) return nav;
+  const expanded = narrow ? sheet : !disclosure.collapsed;
+  const toggleLabel = expanded ? disclosure.hide : disclosure.show;
+  return <div class="secnav-disclosure" data-section-layout={narrow ? "phone" : expanded ? "expanded" : "collapsed"}>
+    <ShellToggle panel={false} expanded={expanded} label={!expanded && disclosure.errorLabel ? `${toggleLabel}: ${disclosure.errorLabel}` : toggleLabel}
+      errorLabel={!expanded ? disclosure.errorLabel : undefined} buttonRef={opener} dialog={narrow} onClick={() => narrow ? setSheet(!sheet) : disclosure.setCollapsed(expanded)} />
+    {narrow ? <WorkSheet open={sheet} title={title} close={{ label: disclosure.close }} onClose={() => setSheet(false)}
+      getReturnFocusTarget={() => visibleFocusTarget(opener.current)}><div class="secnav-sheet">{nav}</div></WorkSheet> : expanded ? nav : null}
+  </div>;
 }

@@ -55,3 +55,5 @@ Use an alert dialog with initial Cancel focus for removing an attachment referen
 Use the Picker-owned layout variant only for the shared Picker. WorkSheet retains modal hosting, dismissal, and focus return.
 
 Settings > Guides uses the existing form and confirmation variants (WAI-ARIA APG dialog / alert dialog patterns) to add or remove one source. Use the Picker sheet only to fill the path field; it does not commit the form. Return focus to the opener, or the section Add action when a removed row no longer exists.
+
+Only the native open dialog has a flex layout. A closed mounted sheet is hidden from layout, hit testing and focus; callers do not need a visibility rule.

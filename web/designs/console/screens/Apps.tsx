@@ -5,9 +5,11 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { APP_TEMPLATES, formatRoute, readAppMessage, validAppInstance, type AppModel, type DesignContext, type OpenApp } from "../../../ui-core/src";
 import { AppCard } from "../system/components/AppCard";
 import { AppFrame } from "../system/components/AppFrame";
-import { AppTabs } from "../system/components/AppTabs";
+import { SectionNav, type SectionNavItem } from "../system/components/SectionNav";
 import { AppRequest } from "../system/components/AppRequest";
 import { Button, IconButton } from "../system/components/Button";
+import { Disclosure } from "../system/components/Disclosure";
+import { Field } from "../system/components/Field";
 import { EmptyState } from "../system/components/EmptyState";
 import { LoadingRows } from "../system/components/LoadingRows";
 import { Notice } from "../system/components/Notice";
@@ -45,6 +47,18 @@ function Alerts({ model, tab }: { model: AppModel; tab: OpenApp }) {
 
 function AppNames({ name, names }: { name: string; names: readonly string[] }) {
   return names.length ? <div class="app-names">{names.map((value) => <a key={value} class="nav-link" href={formatRoute({ view: "apps", appName: name, appInstance: value })}>{value}</a>)}</div> : null;
+}
+
+function OpenNamed({ model, name }: { model: AppModel; name: string }) {
+  const t = model.t.value;
+  const [value, setValue] = useState("");
+  const valid = validAppInstance(value);
+  return <Disclosure><summary>{t("apps.openNamed")}</summary><form class="fieldrow" onSubmit={event => {
+    event.preventDefault();
+    if (valid) model.navigate({ view: "apps", appName: name, appInstance: value });
+  }}><Field ariaLabel={t("apps.nameLabel")} value={value} onInput={event => setValue(event.currentTarget.value)} />
+    <Button type="submit" disabled={!valid} disabledReason={t("apps.invalidName")} reasonSlot>{t("apps.open")}</Button>
+  </form></Disclosure>;
 }
 
 function AppList({ context }: { context: DesignContext }) {
@@ -87,7 +101,7 @@ function AppList({ context }: { context: DesignContext }) {
               note={list.thread === undefined
                 ? (a.threadTitle === undefined ? null : t("apps.bound", { title: a.threadTitle }))
                 : a.thread ? boundNote(a.thread) : t("apps.unbound")}
-            ><AppNames name={a.name} names={a.instances} /></AppCard>
+            ><AppNames name={a.name} names={a.instances} /><OpenNamed model={model} name={a.name} /></AppCard>
           ))}
         </div>
       ) : null}
@@ -101,7 +115,7 @@ function AppList({ context }: { context: DesignContext }) {
  * Stays mounted once anything is open, so apps keep running in any view. Only messages from an app's own
  * frame count; their text is shown as text. This is also the relay for the app API.
  */
-export function AppsHost({ context }: { context: DesignContext }) {
+export function AppsHost({ context, narrow }: { context: DesignContext; narrow: boolean }) {
   const model = context.model;
   const t = model.t.value;
   const apps = model.apps;
@@ -143,30 +157,29 @@ export function AppsHost({ context }: { context: DesignContext }) {
   if (!showing && tabs.length === 0) return null;
   const open = tabs.find((x) => x.name === current && x.instance === instance);
   const showLibrary = current === undefined || !open;
+  const sections: SectionNavItem[] = [{ key: "all", href: formatRoute({ view: "apps" }), role: "nav.apps", label: t("apps.all"), current: showLibrary }, ...tabs.map(tab => {
+    const selected = tab === open;
+    const title = tab.instance ? `${tab.title}: ${tab.instance}` : tab.title;
+    return {
+      key: appTabKey(tab.name, tab.instance), role: "nav.apps" as const, label: title, current: selected,
+      href: formatRoute({ view: "apps", appName: tab.name, appInstance: tab.instance }),
+      status: tab.errors.length ? t("apps.errors", { n: tab.errors.length }) : undefined,
+      close: { label: t("apps.close", { name: title }), run: () => {
+        apps.close(tab.name, tab.instance);
+        if (selected) model.navigate({ view: "apps" });
+      } },
+    };
+  })];
   return (
     <div class={showing ? "apps-host" : "apps-host off"}>
-      {showing && open ? <AppTabs
-        label={t("apps.tabs")}
-        allLabel={t("apps.all")}
-        allHref={formatRoute({ view: "apps" })}
-        addLabel={t("apps.openNamed")}
-        nameLabel={t("apps.nameLabel")} invalidNameReason={t("apps.invalidName")}
-        openLabel={t("apps.open")}
-        validName={validAppInstance}
-        tabs={tabs.map((tab) => ({
-            key: appTabKey(tab.name, tab.instance),
-            title: tab.instance ? `${tab.title}: ${tab.instance}` : tab.title,
-            href: formatRoute({ view: "apps", appName: tab.name, ...(tab.instance ? { appInstance: tab.instance } : {}) }),
-            current: tab.name === current && tab.instance === instance,
-            alert: tab.errors.length > 0,
-            closeLabel: t("apps.close", { name: tab.title }),
-            onOpenNamed: (name: string) => model.navigate({ view: "apps", appName: tab.name, appInstance: name }),
-            onClose: () => {
-              apps.close(tab.name, tab.instance);
-              if (tab.name === current && tab.instance === instance) model.navigate({ view: "apps" });
-            },
-          }))}
-      /> : null}
+      <div class="subview apps-section-layout">
+      {showing ? <div class="subview-nav"><SectionNav title={t("view.apps")} items={sections} disclosure={{ narrow,
+        collapsed: !!context.prefs.value.sectionNavCollapsed?.apps,
+        setCollapsed: apps => context.setPrefs({ sectionNavCollapsed: { ...context.prefs.value.sectionNavCollapsed, apps } }),
+        show: t("sections.expand"), hide: t("sections.collapse"), close: t("common.close"),
+        errorLabel: sections.some(item => item.status) ? t("apps.openErrors") : undefined,
+      }} /></div> : null}
+      <div class="apps-section-content">
       {open && apps.openError.value?.name === open.name ? <Notice tone="bad">{t("apps.openFailed", { name: open.name, message: apps.openError.value.message })}</Notice> : null}
       {open ? <div class="apps-toolbar"><strong>{open.instance ? `${open.title}: ${open.instance}` : open.title}</strong><Button variant="ghost" onClick={() => void apps.reload(open.name, open.instance)}>{t("apps.reloadTab")}</Button></div> : null}
       {open ? <Alerts model={model} tab={open} /> : null}
@@ -183,6 +196,8 @@ export function AppsHost({ context }: { context: DesignContext }) {
           }}
         />
       ))}
+      </div>
+      </div>
     </div>
   );
 }

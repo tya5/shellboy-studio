@@ -28,7 +28,7 @@ import { settingSearch, type SettingSearch } from "./setting-search";
 
 const ICONS: Record<SettingsSection, IconRole> = { general: "settings.general", connections: "settings.connections", appearance: "settings.appearance", compaction: "settings.compaction", storage: "settings.storage", index: "settings.index", agent: "settings.agent", studio: "settings.studio", core: "settings.core" };
 
-export function SettingsView({ context }: { context: DesignContext }) {
+export function SettingsView({ context, narrow }: { context: DesignContext; narrow: boolean }) {
   const model = context.model;
   const t = model.t.value;
   const addConnection = useRef<HTMLButtonElement>(null);
@@ -234,7 +234,9 @@ export function SettingsView({ context }: { context: DesignContext }) {
   };
   const bodies = new Map(SETTINGS_SECTIONS.map((key) => [key, body(key)]));
   const groupFor = (s: SettingsSection) => s === "general" || s === "connections" ? t("set.group.start") : s === "compaction" || s === "index" || s === "agent" ? t("set.group.agent") : s === "appearance" ? t("set.group.display") : s === "storage" ? t("set.group.data") : t("set.group.app");
-  return <SubView title={t("set.title")} close={{ href: formatRoute({ view: "conversation", threadId: model.selectedId.value }), label: t("common.close") }} groupedNav onSearchResult={id => {
+  return <SubView disclosure={{ narrow, collapsed: !!context.prefs.value.sectionNavCollapsed?.settings,
+    setCollapsed: settings => context.setPrefs({ sectionNavCollapsed: { ...context.prefs.value.sectionNavCollapsed, settings } }),
+    show: t("sections.expand"), hide: t("sections.collapse"), close: t("common.close") }} title={t("set.title")} close={{ href: formatRoute({ view: "conversation", threadId: model.selectedId.value }), label: t("common.close") }} groupedNav onSearchResult={id => {
     if (!settings.some(setting => setting.settingId === id) && id !== "connections.add" && id !== "connections.share") return false;
     model.navigateToSettingFocus({ view: "settings", section: "connections" }, id);
     return true;

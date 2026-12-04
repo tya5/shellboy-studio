@@ -13,3 +13,5 @@
   .shell-footer,.shell-footer .shell-toggle{height:var(--size-touch);min-height:var(--size-touch)}
   .shell-toggle{min-width:var(--size-touch);min-height:var(--size-touch)}
 }
+
+.shell-toggle-error{position:absolute;inset-block-start:var(--space-4);inset-inline-end:var(--space-4)}

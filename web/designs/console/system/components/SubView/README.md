@@ -22,3 +22,5 @@ When a search result belongs to a detail that is not yet mounted, the owning
 screen may handle it with `onSearchResult` and return `true` to bypass SubView's
 ordinary scroll/highlight. The owner opens and focuses that destination. This
 hook does not write settings or introduce another editor.
+
+Pass disclosure only for a section column that has a viewer-owned preference, such as Settings. SectionNav owns the disclosure and focus; SubView still keys the settings content by section. Do not use this keyed pane for retained Apps frames.

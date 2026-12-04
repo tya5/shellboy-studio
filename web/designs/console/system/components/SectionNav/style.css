@@ -18,3 +18,16 @@
 @container app (max-width:899px){.secnav-mobile-select{display:block}.secnav-group{display:none}.secnav-search{width:100%}.secnav{align-items:stretch}}
 
 .secnav-results .secnav-item[aria-current=true]{background:var(--accent-bg);color:var(--fg)}
+
+.secnav-disclosure{display:flex;flex-direction:column;gap:var(--space-8)}
+.secnav-disclosure>button{position:relative;align-self:start;min-width:var(--size-touch);min-height:var(--size-touch)}
+.secnav-row{display:flex;align-items:center;border-radius:var(--radius-s)}
+.secnav-row:has([aria-current=page]){background:var(--accent-bg)}
+.secnav-row .secnav-item{flex:1;min-inline-size:0;background:none}
+.secnav-status{display:grid;place-items:center;inline-size:var(--space-16);flex:none}
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)){
+  .secnav-row:not(:hover):not(:focus-within):not(:has([aria-current=page])) .secnav-close{opacity:0;pointer-events:none}
+}
+.secnav-sheet .secnav-list{flex-direction:column}
+.secnav-sheet .secnav-item{width:100%}
+.secnav-sheet .secnav-group{display:flex}

@@ -1,0 +1,5 @@
+@import '../../designs/console/system/tokens/console.css';
+body { margin:0; background:var(--bg); color:var(--fg); font:var(--type-label); }
+main { padding:var(--space-24); }
+h1 { margin:0 0 var(--space-16); font:var(--type-title); }
+label { display:flex; align-items:center; gap:var(--space-8); min-height:var(--size-touch); border-bottom:thin solid var(--line); }
