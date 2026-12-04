@@ -904,7 +904,7 @@ function PanelActivity({ model, visible }: { model: AppModel; visible: boolean }
       const showRunStop = section.key === "running";
       return <PanelSection key={section.key} label={t(section.label)} count={rows.length} resource={resource} disconnected={disconnected} partial={work.partial}
         loadingLabel={t("common.loading")} emptyLabel={t("schedule.none")}
-        unavailableLabel={section.key === "running" ? readError : undefined}
+        unavailableLabel={readError ?? t("activity.listReadFailed")}
         refreshFailedLabel={section.key === "running" ? t("activity.refreshFailed") : undefined}
         action={showRunStop ? <>{runStopMenu.trigger}{runStopMenu.menu}</> : undefined}>
         {rows.map(row => {
@@ -998,6 +998,7 @@ function ThreadAnalytics({ model, threadId }: { model: AppModel; threadId: strin
         { key: t("usage.output"), value: tokenTotal(t, summary.parts.output, summary.incomplete, model.lang.value), mono: true },
         { key: t("usage.requests"), value: summary.requests === undefined ? t("analytics.noValue") : summary.incomplete ? t("usage.minimum", { value: summary.requests }) : summary.requests, mono: true },
       ]} /> : <p class="muted caption">{usageUnavailable}</p>}
+      {status?.usageFailed && status.usageLoaded ? <p role="status" class="muted caption">{t("activity.refreshFailed")}</p> : null}
     </Section>
     <Section title={t("usage.recentCompaction")} source={<code>compact.list</code>}>
       {compactions?.length ? <DataTable caption={t("ana.section.compaction")} flat columns={[{ label: t("compact.at") }, { label: t("compact.kind") }, { label: t("threadSettings.inputBeforeAfter") }]}

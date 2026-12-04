@@ -77,6 +77,7 @@ Activity sections appear in this order: Running, pending deliveries, Services,
 Schedules, then Context commands. Each section remains visible when empty;
 Possessions is a separate panel tab. Run stop is in Running when the selected
 Thread exposes a Run ID. The Activity tab is available in the phone sheet. The Activity badge counts the same Running and Pending deliveries rows; a partial cut shows a lower bound, including `0+`.
+Pending deliveries explains an unavailable initial read. The Info tab explains a failed Summary usage refresh without hiding previously accepted values.
 
 ## Sidebar filters
 
@@ -86,6 +87,8 @@ chips. Awaiting you flattens the list and hides Pinned and Archived bands while 
 is active. Pinned and All start expanded; Archived starts collapsed.
 
 ### PanelSection read states (#202)
+
+Pending deliveries reports an unavailable initial read; Summary usage reports a refresh failure beside retained values.
 
 Use `PanelSection` for a titled Activity list. Pass the read resource (`value`,
 `loading`, `error`) and the actual connection state. The section chooses the notice:
