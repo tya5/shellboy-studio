@@ -21,6 +21,7 @@ pub enum Action {
 
 pub enum Request {
     Open { startup_facts: String },
+    Storage { action: StorageAction },
     Close { session: String },
     List,
     Delete { kind: Kind },
@@ -28,7 +29,31 @@ pub enum Request {
 
 pub struct Admission {
     pub request: Request,
-    pub reply: oneshot::Sender<Result<(), String>>,
+    pub reply: oneshot::Sender<Result<Option<StorageTotals>, String>>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub enum StorageAction {
+    List,
+    Delete { group: StorageGroup },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StorageGroup {
+    Reports,
+    Rescue,
+    Logs,
+    Guides,
+}
+
+#[derive(Debug, Default, Serialize)]
+pub struct StorageTotals {
+    pub reports: Total,
+    pub rescue: Total,
+    pub logs: Total,
+    pub guides: Total,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize)]
@@ -42,6 +67,8 @@ pub enum Kind {
 pub struct Total {
     pub count: u64,
     pub bytes: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]

@@ -14,6 +14,28 @@ use std::{
 /// Each log keeps at most this many bytes, plus one older copy (`<name>.1`).
 pub const LOG_CAP: u64 = 8 * 1024 * 1024;
 
+// Keep rotated leftovers stable across a Storage operation, even as the live writers continue.
+static ROTATED_LOGS: Mutex<()> = Mutex::new(());
+
+#[cfg(any(
+    target_os = "macos",
+    windows,
+    all(target_os = "linux", feature = "linux-desktop")
+))]
+pub(crate) fn with_rotated_logs<T>(dir: &Path, visit: impl FnOnce([PathBuf; 2]) -> T) -> T {
+    let _guard = ROTATED_LOGS.lock().unwrap_or_else(|p| p.into_inner());
+    visit([
+        rotated(&dir.join("studio.log")),
+        rotated(&dir.join("owner.log")),
+    ])
+}
+
+fn rotated(path: &Path) -> PathBuf {
+    let mut older = path.as_os_str().to_owned();
+    older.push(".1");
+    older.into()
+}
+
 /// An append-only log that keeps at most `LOG_CAP` bytes: a write that would pass the cap first moves the
 /// file to `<name>.1`, replacing the older copy, and starts a new one. Only its owner writes the file.
 pub struct LogWriter {
@@ -82,18 +104,17 @@ impl LogWriter {
 
 /// `<name>` becomes `<name>.1`, replacing the older copy.
 pub fn rotate_log(path: &Path) -> std::io::Result<()> {
-    let mut older = path.as_os_str().to_owned();
-    older.push(".1");
-    std::fs::rename(path, older)
+    let _guard = ROTATED_LOGS.lock().unwrap_or_else(|p| p.into_inner());
+    std::fs::rename(path, rotated(path))
 }
 
 /// `<name>.1` becomes the last `LOG_CAP` bytes of `<name>`, which is then removed. The copy is opened
 /// with `open`, so it gets the same protection as the log.
 fn keep_tail(path: &Path, open: fn(&Path) -> std::io::Result<File>) -> std::io::Result<()> {
     use std::io::{Seek, SeekFrom};
-    let mut older = path.as_os_str().to_owned();
-    older.push(".1");
-    let mut partial = older.clone();
+    let _guard = ROTATED_LOGS.lock().unwrap_or_else(|p| p.into_inner());
+    let older = rotated(path);
+    let mut partial = older.as_os_str().to_owned();
     partial.push(".tmp");
     let mut source = File::open(path)?;
     source.seek(SeekFrom::End(-(LOG_CAP as i64)))?;

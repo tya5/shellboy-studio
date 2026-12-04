@@ -244,6 +244,12 @@ pub async fn session<O: Owner>(
                     if !send(&mut socket, &reply).await { break; }
                     continue;
                 }
+                if let ClientFrame::Call { id, command, .. } = &frame
+                    && command == "bridge.studio_storage" && !has_origin
+                {
+                    if !send(&mut socket, &result_error(*id, BridgeError::new("not_allowed", "Studio storage requires a trusted origin"))).await { break; }
+                    continue;
+                }
                 let reply = handle_frame(
                     frame, &state, &guard, &in_flight, &outstanding,
                     &results_tx, &mut tasks, &mut handles,
@@ -480,7 +486,7 @@ fn handle_frame<O: Owner>(
                     BridgeError::new("invalid_call", "call id already in flight"),
                 ));
             }
-            if command == "rescue.action" {
+            if command == "rescue.action" || command == "bridge.studio_storage" {
                 let error = |code, text| Some(result_error(id, BridgeError::new(code, text)));
                 let Some((control, rescue)) = state
                     .launcher
@@ -492,46 +498,58 @@ fn handle_frame<O: Owner>(
                 };
                 use crate::launcher::{
                     Phase,
-                    rescue::{Action, Admission, Request},
+                    rescue::{Action, Admission, Request, StorageAction},
                 };
-                let Ok(action) = serde_json::from_value::<Action>(args.unwrap_or(Value::Null))
-                else {
-                    return error("invalid_call", "invalid rescue action");
-                };
-                if matches!(action, Action::Open)
-                    && (!matches!(
-                        control.state.borrow().phase,
-                        Phase::Starting | Phase::Failed | Phase::Exited
-                    ) || matches!(state.hub.owner_state(), OwnerState::Connected { .. }))
-                {
-                    return error(
-                        "invalid_state",
-                        "Ask for help is available during startup or troubleshooting",
-                    );
-                }
                 if outstanding.load(Ordering::SeqCst) >= SESSION_IN_FLIGHT + SESSION_QUEUE {
                     return error("busy", "too many calls in flight; retry on user action");
                 }
-                let request = match action {
-                    Action::Open => {
-                        let snapshot = state.hub.startup_stages();
-                        let (stage, progress) = &*snapshot.borrow();
-                        Request::Open {
-                            startup_facts: crate::launcher::rescue::startup_facts(
-                                &control.state.borrow(),
-                                *stage,
-                                progress.as_ref(),
-                                &state.config.data_dir,
-                                control.studio_log.as_deref(),
-                                control.core_log.as_deref(),
-                            ),
-                        }
+                let request = if command == "bridge.studio_storage" {
+                    let Ok(action) =
+                        serde_json::from_value::<StorageAction>(args.unwrap_or(Value::Null))
+                    else {
+                        return error("invalid_call", "invalid Studio storage action");
+                    };
+                    Request::Storage { action }
+                } else {
+                    let Ok(action) = serde_json::from_value::<Action>(args.unwrap_or(Value::Null))
+                    else {
+                        return error("invalid_call", "invalid rescue action");
+                    };
+                    if matches!(action, Action::Open)
+                        && (!matches!(
+                            control.state.borrow().phase,
+                            Phase::Starting | Phase::Failed | Phase::Exited
+                        ) || matches!(state.hub.owner_state(), OwnerState::Connected { .. }))
+                    {
+                        return error(
+                            "invalid_state",
+                            "Ask for help is available during startup or troubleshooting",
+                        );
                     }
-                    Action::Close { session } => Request::Close { session },
-                    Action::List => Request::List,
-                    Action::Delete { kind } => Request::Delete { kind },
+                    match action {
+                        Action::Open => {
+                            let snapshot = state.hub.startup_stages();
+                            let (stage, progress) = &*snapshot.borrow();
+                            Request::Open {
+                                startup_facts: crate::launcher::rescue::startup_facts(
+                                    &control.state.borrow(),
+                                    *stage,
+                                    progress.as_ref(),
+                                    &state.config.data_dir,
+                                    control.studio_log.as_deref(),
+                                    control.core_log.as_deref(),
+                                ),
+                            }
+                        }
+                        Action::Close { session } => Request::Close { session },
+                        Action::List => Request::List,
+                        Action::Delete { kind } => Request::Delete { kind },
+                    }
                 };
-                let inventory = matches!(request, Request::List | Request::Delete { .. });
+                let inventory = matches!(
+                    request,
+                    Request::List | Request::Delete { .. } | Request::Storage { .. }
+                );
                 let (reply, receipt) = tokio::sync::oneshot::channel();
                 if rescue
                     .requests
@@ -546,7 +564,8 @@ fn handle_frame<O: Owner>(
                 let handle = tasks.spawn(async move {
                     let _slot = slot;
                     let frame = match receipt.await {
-                        Ok(Ok(())) => ServerFrame::Result { id, response: Some(json!({"ok": true, "operation_id": "gateway", "protocol_version": 0, "result": {"accepted": true, "completed": inventory}})), error: None },
+                        Ok(Ok(Some(totals))) => ServerFrame::Result { id, response: Some(json!({"ok": true, "operation_id": "gateway", "protocol_version": 0, "result": totals})), error: None },
+                        Ok(Ok(None)) => ServerFrame::Result { id, response: Some(json!({"ok": true, "operation_id": "gateway", "protocol_version": 0, "result": {"accepted": true, "completed": inventory}})), error: None },
                         Ok(Err(reason)) => result_error(id, BridgeError::new(if inventory { "inventory_failed" } else { "invalid_state" }, reason)),
                         Err(_) => result_error(id, BridgeError::new("unconfirmed", "The launcher did not confirm the rescue action result")),
                     };
