@@ -124,14 +124,21 @@ impl Owner for IpcOwner {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct ProtocolRefusal {
+    pub message: String,
+    pub client_protocol_version: u32,
+    pub owner_protocol_version: u32,
+    pub owner_version: Option<String>,
+    pub hint: Option<String>,
+}
+
 /// IPC uses the same error code for retired endpoint metadata and actual version skew.
-pub fn is_protocol_version_refusal(error: &ApiError) -> bool {
+pub fn protocol_version_refusal(error: &ApiError) -> Option<ProtocolRefusal> {
     if error.code != shellboy::protocol::ErrorCode::ProtocolMismatch {
-        return false;
+        return None;
     }
-    let Some(details) = error.details.as_ref() else {
-        return false;
-    };
+    let details = error.details.as_ref()?;
     let protocol = |key: &str| {
         details
             .get(key)
@@ -139,8 +146,18 @@ pub fn is_protocol_version_refusal(error: &ApiError) -> bool {
             .and_then(|n| u32::try_from(n).ok())
     };
     let expected = shellboy::protocol::PROTOCOL_VERSION;
-    matches!((protocol("client_protocol_version"), protocol("owner_protocol_version")),
-        (Some(client), Some(owner)) if client == expected && owner != client)
+    let client = protocol("client_protocol_version")?;
+    let owner = protocol("owner_protocol_version")?;
+    (client == expected && owner != client).then(|| ProtocolRefusal {
+        message: error.message.clone(),
+        client_protocol_version: client,
+        owner_protocol_version: owner,
+        owner_version: details
+            .get("owner_version")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        hint: error.hint.clone(),
+    })
 }
 
 /// Explicit startup discovery, shared by CLI, bundle startup and manual Restart.

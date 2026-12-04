@@ -1737,20 +1737,39 @@ describe("Settings controls previously colocated with Threads", () => {
     try {
       const el = draw(model);
       const footer = () => el.querySelector("footer.status")!.textContent ?? "";
-      const refused = (message: string, details?: unknown) => t.push({ t: "owner", event: "unreachable", owner: {
-        state: "protocol_refused", error: { code: "protocol_mismatch", message, details },
+      const refused = (message: string) => t.push({ t: "owner", event: "unreachable", owner: {
+        state: "protocol_refused", refusal: { message, client_protocol_version: 85, owner_protocol_version: 88, owner_version: null, hint: "Core guidance" },
       } });
-      await act(async () => refused("Use the Core release matching your client.", { client_protocol_version: 85, owner_protocol_version: 88 }));
+      await act(async () => refused("Use the Core release matching your client."));
       const clientLabel = model.t.value("conn.clientProtocol");
       const coreLabel = model.t.value("conn.ownerProtocol");
       expect(footer()).toContain(`${clientLabel}: 85`);
       expect(footer()).toContain(`${coreLabel}: 88`);
       expect(footer()).toContain("Use the Core release matching your client.");
-      await act(async () => refused("Core refused the handshake."));
-      expect(footer()).toContain("Core refused the handshake.");
-      expect(footer()).not.toContain(coreLabel);
+      expect(footer()).toContain("Core guidance");
       await act(async () => t.push({ t: "owner", event: "unreachable", owner: { state: "unreachable" } }));
-      expect(footer()).not.toContain("Core refused the handshake.");
+      expect(footer()).not.toContain("Core guidance");
+    } finally { model.dispose(); data.stop(); }
+  });
+
+  it("keeps launcher refusal facts when the observer reports a different refusal", async () => {
+    const { model, t, data } = await fixtureModel({ route: "inbox", desktop: true });
+    try {
+      const el = draw(model);
+      const facts = { message: "Launcher refused", client_protocol_version: 85, owner_protocol_version: 88, owner_version: null, hint: "Launcher guidance" };
+      await act(async () => {
+        t.push({ t: "hello", desktop: true, bridge_version: "0.0.1", core_management: true, owner: { state: "unreachable" } });
+        t.push({ t: "launcher_state", state: { phase: "failed", instance_id: null, ready_at_ms: null,
+          automatic_restart_available: true, restarted_after: null, failure: { kind: "protocol_mismatch", message: facts } } });
+        t.push({ t: "owner", event: "unreachable", owner: { state: "protocol_refused", refusal: { ...facts,
+          message: "Observer refused", owner_protocol_version: 90, hint: "Observer guidance" } } });
+      });
+      const main = el.querySelector("main.startup-troubleshooting");
+      expect(main?.textContent).toContain("Launcher refused");
+      expect(main?.textContent).toContain("Launcher guidance");
+      expect(main?.textContent).toContain(`${model.t.value("conn.ownerProtocol")}: 88`);
+      expect(main?.textContent).not.toContain("Observer refused");
+      expect(main?.textContent).not.toContain("Observer guidance");
     } finally { model.dispose(); data.stop(); }
   });
 
@@ -1760,7 +1779,7 @@ describe("Settings controls previously colocated with Threads", () => {
       const el = draw(model);
       await act(async () => {
         t.push({ t: "hello", bridge_version: "0.0.1", core_management: true,
-          owner: { state: "protocol_refused", error: { code: "protocol_mismatch", message: "Core refused the protocol." } } });
+          owner: { state: "protocol_refused", refusal: { message: "Core refused the protocol.", client_protocol_version: 85, owner_protocol_version: 88, owner_version: null, hint: null } } });
         t.push({ t: "launcher_state", state: { phase: "external", instance_id: null, ready_at_ms: null,
           automatic_restart_available: true, restarted_after: null, failure: null } });
       });
@@ -1790,7 +1809,7 @@ describe("Settings controls previously colocated with Threads", () => {
       await act(async () => { t.push({t:"launcher_diagnostic",message:"Version mismatch"}); });
       expect(footer().textContent).not.toContain("Version mismatch");
       await act(async () => {
-        t.push({t:"launcher_state",state:{phase:"failed",instance_id:null,ready_at_ms:null,automatic_restart_available:true,restarted_after:null,failure:{kind:"protocol_mismatch",message:"Refused"}}});
+        t.push({t:"launcher_state",state:{phase:"failed",instance_id:null,ready_at_ms:null,automatic_restart_available:true,restarted_after:null,failure:{kind:"protocol_mismatch",message:{message:"Refused",client_protocol_version:85,owner_protocol_version:88,owner_version:null,hint:null}}}});
       });
       expect(footer().textContent).toContain("Version mismatch");
       expect(footer().querySelector("a")?.textContent).toBe("Release notes");

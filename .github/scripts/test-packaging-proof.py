@@ -16,6 +16,29 @@ PASS = {"status": "completed", "conclusion": "success"}
 REPO = "tya5/shellboy-studio"
 
 
+class DraftReleaseTests(unittest.TestCase):
+    def test_missing_bundle_tag_prevents_draft_command(self):
+        workflow = Path(__file__).resolve().parents[1] / "workflows" / "release.yml"
+        draft = workflow.read_text().split("      - name: Create a draft release", 1)[1]
+        script = "\n".join(line[10:] for line in draft.split("        run: |\n", 1)[1].splitlines())
+        stub = 'gh() { printf "%s\\n" "$@"; cat; }\n'
+        for core, services in [("", "v0.5.1"), ("v0.23.0", ""), ("v0.23.0", "v0.5.1")]:
+            with self.subTest(core=core, services=services):
+                env = dict(os.environ, CORE_TAG=core, SERVICES_TAG=services,
+                           RELEASE_TAG="v0.9.1", GITHUB_REPOSITORY=REPO)
+                result = subprocess.run(["bash", "-e", "-c", stub + script], env=env,
+                                        capture_output=True, text=True)
+                if core and services:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout.splitlines().count("create"), 1)
+                    self.assertIn("Shellboy Studio v0.9.1", result.stdout)
+                    self.assertIn(f"Shellboy Core {core} and Shellboy Services {services}", result.stdout)
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(result.stdout, "")
+                    self.assertIn("Missing verified " + ("Services" if core else "Core") + " tag", result.stderr)
+
+
 class ProofTests(unittest.TestCase):
     def setUp(self):
         self.run_record = dict(PASS, id=5, head_sha=SHA, event="workflow_dispatch", run_attempt=1, head_repository={"id": 2})

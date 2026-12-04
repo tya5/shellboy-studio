@@ -32,14 +32,6 @@ fn main() {
         .get("version")
         .and_then(toml::Value::as_str)
         .expect("read desktop Services tag");
-    let parts: Vec<_> = version.strip_prefix('v').unwrap_or("").split('.').collect();
-    assert!(
-        parts.len() == 3
-            && parts
-                .iter()
-                .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit())),
-        "invalid desktop Services pin"
-    );
     println!("cargo:rustc-env=STUDIO_SERVICES_PIN={version}");
     let icon = root.join("web/app/public/brand/studio-teal.ico");
     println!("cargo:rerun-if-changed={}", icon.display());

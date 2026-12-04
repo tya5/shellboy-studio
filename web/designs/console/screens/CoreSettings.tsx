@@ -13,6 +13,8 @@ import { StatusMark } from "../system/components/StatusMark";
 import { visibleFocusTarget } from "../system/focus";
 import { WorkSheet } from "../system/components/WorkSheet";
 
+import { protocolRefusalText } from "./StartupTroubleshooting";
+
 const coreHref = formatRoute({ view: "settings", section: "core" });
 const knownStages = new Set<StartupStage>(["database", "database_pragmas", "database_migration", "database_validate", "database_foreign_keys", "database_quick_check"]);
 
@@ -121,7 +123,7 @@ export function CoreSettings({ model }: { model: AppModel }) {
     <PageHeader title={t("set.section.core")} description={t("set.sub.core")} actions={buttons} />
     <Section headingRef={heading} title={label} sub={stageLabel}>
       {instance ? <KeyValue rows={[{ key: t("core.instance"), value: instance, mono: true }, { key: t("core.source"), value: t(managed ? "core.managed" : "core.external") }, ...(managed && lifecycle?.ready_at_ms ? [{ key: t("core.readyAt"), value: new Date(lifecycle.ready_at_ms).toLocaleString(model.lang.value) }] : [])]} /> : null}
-      {lifecycle?.failure ? <Notice tone="bad">{lifecycle.failure.message}</Notice> : lifecycle?.restarted_after ? <Notice tone="wait">{t("core.restarted", { reason: lifecycle.restarted_after })}</Notice> : null}
+      {lifecycle?.failure ? <Notice tone="bad">{lifecycle.failure.kind === "protocol_mismatch" ? protocolRefusalText(lifecycle.failure.message, t) : lifecycle.failure.message}</Notice> : lifecycle?.restarted_after ? <Notice tone="wait">{t("core.restarted", { reason: lifecycle.restarted_after })}</Notice> : null}
       {refused ? <Notice tone="wait" title={t("core.refused")}>{refused.message}</Notice> : null}
       {feedback ? <Notice tone="bad">{feedback}</Notice> : null}
       <div>{t("core.rule")}</div>

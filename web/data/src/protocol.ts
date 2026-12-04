@@ -22,7 +22,15 @@ export interface OwnerInfo {
   capabilities: string[];
 }
 
-export type OwnerState = { state: "connected"; info: OwnerInfo } | { state: "unreachable" } | { state: "protocol_refused"; error: ApiError };
+export interface ProtocolRefusal {
+  message: string;
+  client_protocol_version: number;
+  owner_protocol_version: number;
+  owner_version: string | null;
+  hint: string | null;
+}
+
+export type OwnerState = { state: "connected"; info: OwnerInfo } | { state: "unreachable" } | { state: "protocol_refused"; refusal: ProtocolRefusal };
 
 export type OwnerEvent = "connected" | "unreachable" | "restarted";
 
@@ -64,7 +72,8 @@ export interface LauncherState {
   studio_log?: string | null;
   core_log?: string | null;
   setup_warning?: string | null;
-  failure: { kind: typeof launcherFailures[number]; message: string } | null;
+  failure: { kind: Exclude<typeof launcherFailures[number], "protocol_mismatch">; message: string }
+    | { kind: "protocol_mismatch"; message: ProtocolRefusal } | null;
 }
 export type LauncherAction = "start" | "stop" | "restart" | "exit";
 
@@ -109,11 +118,19 @@ const isObject = (v: unknown): v is Record<string, unknown> =>
 const isStrings = (v: unknown): v is string[] =>
   Array.isArray(v) && v.every((x) => typeof x === "string");
 
+function validProtocolRefusal(v: unknown): v is ProtocolRefusal {
+  const version = (n: unknown) => typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= 0xffffffff;
+  return isObject(v) && typeof v.message === "string"
+    && version(v.client_protocol_version) && version(v.owner_protocol_version)
+    && v.client_protocol_version !== v.owner_protocol_version
+    && (v.owner_version === null || typeof v.owner_version === "string")
+    && (v.hint === null || typeof v.hint === "string");
+}
+
 function validOwnerState(v: unknown): v is OwnerState {
   if (!isObject(v)) return false;
   if (v.state === "unreachable") return true;
-  if (v.state === "protocol_refused") return isObject(v.error) && v.error.code === "protocol_mismatch"
-    && typeof v.error.message === "string" && (v.error.hint === undefined || typeof v.error.hint === "string");
+  if (v.state === "protocol_refused") return validProtocolRefusal(v.refusal);
   return v.state === "connected" && isObject(v.info) && typeof v.info.protocol_version === "number"
     && (v.info.owner_version === undefined || typeof v.info.owner_version === "string");
 }
@@ -214,7 +231,7 @@ export function parseServerFrame(text: string): ParsedFrame {
         || !(state.ready_at_ms === null || Number.isSafeInteger(state.ready_at_ms))
         || !(state.failure === null || (isObject(state.failure)
           && launcherFailures.some(kind => isObject(state.failure) && kind === state.failure.kind)
-          && typeof state.failure.message === "string"))
+          && (state.failure.kind === "protocol_mismatch" ? validProtocolRefusal(state.failure.message) : typeof state.failure.message === "string")))
         || ![state.startup_diagnostic, state.studio_log, state.core_log, state.setup_warning].every(x => x == null || typeof x === "string")
         || (state.stop_outcome != null && !stopOutcomes.some(outcome => outcome === state.stop_outcome))
         || (state.startup_stage != null && !STARTUP_STAGES.some(stage => stage === state.startup_stage))
