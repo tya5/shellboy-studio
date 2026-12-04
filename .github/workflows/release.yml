@@ -288,7 +288,7 @@ jobs:
       - name: Create a draft release (the owner publishes it by hand)
         run: |
           gh release create "$RELEASE_TAG" dist/* --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
-            --title "$RELEASE_TAG" --notes-file - <<NOTES
+            --title "Shellboy Studio $RELEASE_TAG" --notes-file - <<NOTES
           Desktop first launch (Core is included, no separate install):
 
           - [macOS desktop ZIP](https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/shellboy-studio-desktop-$RELEASE_TAG-aarch64-apple-darwin.zip) (Apple silicon, macOS 14+): extract and open **Shellboy Studio.app**.
