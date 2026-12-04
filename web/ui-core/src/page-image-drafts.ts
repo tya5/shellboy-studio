@@ -1,0 +1,91 @@
+import { signal } from "@preact/signals";
+import type { Operations } from "../../data/src/operations";
+import type { OpError } from "../../data/src/errors";
+
+export const COMPOSER_IMAGE_TYPES = ["image/png"] as const; // Core v0.23.0; extend only when #571 is pinned.
+export const isComposerImage = (file: File) => COMPOSER_IMAGE_TYPES.some(type => type === file.type.toLowerCase());
+export interface DraftTarget { instance: string; thread: string }
+type State = "ready" | "uploading" | "accepted" | "refused" | "unconfirmed" | "notProcessed";
+type Managed = { id: string; path: string };
+interface DraftImage { id: number; file: File; name: string; state: State; reason?: string; managed?: Managed }
+interface ImageDraft { id?: string; images: readonly DraftImage[]; busy?: boolean; submission?: { unconfirmed: boolean; reason: string } }
+const empty: ImageDraft = { images: [] };
+const key = ({ instance, thread }: DraftTarget) => JSON.stringify([instance, thread]);
+// Core DRAFT_IMAGE_CHUNK_BYTES (decoded bytes, not base64 length).
+const chunkBytes = 1024 * 1024;
+const uncertain = (error: OpError) => error.kind === "unconfirmed" || error.kind === "invalid_response" || error.kind === "connection_lost" || (error.kind === "owner" && error.code === "io_failed");
+
+export class PageImageDrafts {
+  private readonly entries = signal<ReadonlyMap<string, ImageDraft>>(new Map());
+  private serial = 0;
+  get(target?: DraftTarget): ImageDraft { return target ? this.entries.value.get(key(target)) ?? empty : empty; }
+  private change(target: DraftTarget, reduce: (draft: ImageDraft) => ImageDraft) {
+    const next = new Map(this.entries.peek());
+    const id = key(target), draft = reduce(next.get(id) ?? empty);
+    if (!draft.images.length && !draft.busy) next.delete(id);
+    else next.set(id, draft);
+    this.entries.value = next;
+  }
+  remove(target: DraftTarget, id: number) {
+    this.change(target, draft => draft.busy || draft.submission?.unconfirmed ? draft : ({ ...draft, images: draft.images.filter(row => row.id !== id || row.state === "accepted" || row.state === "unconfirmed") }));
+  }
+  pick(target: DraftTarget, files: readonly File[]) {
+    const images = files.filter(isComposerImage);
+    if (!images.length) return;
+    this.change(target, draft => draft.busy || draft.submission?.unconfirmed ? draft : ({ ...draft, images: [...draft.images, ...images.map(file => ({ id: ++this.serial, file, name: file.name, state: "ready" as const }))] }));
+  }
+  async send(target: DraftTarget, text: string, current: () => boolean, ops: Operations): Promise<boolean> {
+    const draft = this.get(target);
+    if (draft.busy || draft.submission?.unconfirmed || draft.images.some(row => row.state === "unconfirmed") || !current()) return false;
+    const id = draft.id ?? ops.localMutationKey();
+    this.change(target, prior => ({ ...prior, id, busy: true, submission: undefined }));
+    const update = (image: DraftImage, state: State, reason?: string, managed?: Managed) => this.change(target, prior => ({ ...prior,
+      images: prior.images.map(row => row.id === image.id ? { ...row, state, reason, managed } : row.state === "ready" || row.state === "refused" ? { ...row, state: "notProcessed", reason: undefined } : row),
+    }));
+    try {
+      for (const image of draft.images) {
+        if (!current()) break;
+        if (image.managed) continue;
+        update(image, "uploading");
+        const call = (action: Record<string, unknown>) => ops.draftImage(target.instance, id, action);
+        const begin = await call({ type: "begin", encoded_bytes: image.file.size });
+        if (!begin.ok || begin.value.type !== "begun" || typeof begin.value.upload_id !== "string") {
+          update(image, "refused", begin.ok ? "Core did not confirm an upload ID" : begin.error.message); break;
+        }
+        const upload_id = begin.value.upload_id;
+        let issue: string | undefined;
+        for (let offset = 0; offset < image.file.size;) {
+          if (!current()) { issue = "Image transfer stopped after leaving the conversation"; break; }
+          try {
+            const bytes = new Uint8Array(await image.file.slice(offset, offset + chunkBytes).arrayBuffer());
+            if (!current()) { issue = "Image transfer stopped after leaving the conversation"; break; }
+            let binary = "";
+            for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+            const append = await call({ type: "append", upload_id, offset, base64: btoa(binary) });
+            offset += bytes.length;
+            if (!append.ok || append.value.type !== "appended" || append.value.received_bytes !== offset) {
+              issue = append.ok ? "Core did not confirm the image chunk" : append.error.message; break;
+            }
+          } catch { issue = "Could not read the selected image"; break; }
+        }
+        if (issue || !current()) { update(image, "refused", issue ?? "Image transfer stopped after leaving the conversation"); break; }
+        const commit = await call({ type: "commit", upload_id });
+        if (!commit.ok) { update(image, uncertain(commit.error) ? "unconfirmed" : "refused", commit.error.message); break; }
+        const managed = commit.value.attachment as Partial<Managed> | undefined;
+        if (commit.value.type !== "committed" || typeof managed?.id !== "string" || typeof managed.path !== "string") {
+          update(image, "unconfirmed", "Core did not confirm the committed image"); break;
+        }
+        update(image, "accepted", undefined, { id: managed.id, path: managed.path });
+      }
+      const images = this.get(target).images;
+      if (!current() || !images.length || images.some(row => !row.managed)) return false;
+      const start = new TextEncoder().encode(text).length;
+      const snapshot = { draft_id: id, revision: 0, text: text + "\ufffc".repeat(images.length), cursor: start + 3 * images.length,
+        attachments: images.map((row, index) => ({ ...row.managed!, position: start + 3 * index, kind: "image", state: "ready" })), folds: [], literal_paste: false };
+      const result = await ops.submitImageDraft(target.thread, target.instance, snapshot, current);
+      if (result.ok) { this.change(target, () => empty); return true; }
+      this.change(target, prior => ({ ...prior, submission: { unconfirmed: uncertain(result.error), reason: result.error.message } }));
+      return false;
+    } finally { this.change(target, prior => ({ ...prior, busy: false })); }
+  }
+}

@@ -12,5 +12,5 @@
 .image-thumbnail{position:relative;flex:none;inline-size:var(--composer-image-size);aspect-ratio:1;isolation:isolate}
 .image-thumbnail img,.image-thumbnail-empty{display:grid;place-items:center;inline-size:100%;block-size:100%;border-radius:var(--radius);object-fit:cover}
 .image-thumbnail-empty{background:var(--inset);color:var(--muted);font:var(--type-caption);text-align:center}
-.image-thumbnail .image-thumbnail-remove{position:absolute;inset-block-start:0;inset-inline-end:0;background:var(--panel)}
+.image-thumbnail .image-thumbnail-remove{position:absolute;inset-block-start:0;inset-inline-end:0}
 .image-thumbnail-status{position:absolute;inset-block-end:0;inset-inline:0;padding:var(--space-4);border-radius:0 0 var(--radius) var(--radius);color:var(--fg);background:var(--panel);font:var(--type-caption);text-align:center}

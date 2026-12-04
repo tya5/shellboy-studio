@@ -1,5 +1,4 @@
 use super::*;
-use crate::composer_images::ImageStorage;
 use crate::launcher::rescue::{
     ActionFailure, Admission, Control, Kind, Outcome, Request, Scope, SeedProblem, State,
     StorageAction, StorageGroup, StorageTotals, Total,
@@ -19,7 +18,6 @@ pub(super) struct Worker {
     cwd: PathBuf,
     requests: mpsc::Receiver<Admission>,
     state: watch::Sender<State>,
-    images: Arc<ImageStorage>,
 }
 
 struct Session {
@@ -31,33 +29,20 @@ struct Session {
 
 impl Worker {
     pub(super) fn new(root: &Path, owner: &ManagedOwner) -> (Self, Control) {
-        Self::with_paths(root, &owner.bundled, &owner.config, &owner.data, &owner.cwd)
-    }
-
-    pub(super) fn with_paths(
-        root: &Path,
-        bundled: &Path,
-        config: &Path,
-        main_data: &Path,
-        cwd: &Path,
-    ) -> (Self, Control) {
         let (send, requests) = mpsc::channel(1);
         let (state, receive) = watch::channel(State::default());
-        let images = Arc::new(ImageStorage::new(root));
         (
             Self {
                 root: root.into(),
-                bundled: bundled.into(),
-                config: config.into(),
-                main_data: main_data.into(),
-                cwd: cwd.into(),
+                bundled: owner.bundled.clone(),
+                config: owner.config.clone(),
+                main_data: owner.data.clone(),
+                cwd: owner.cwd.clone(),
                 requests,
                 state,
-                images: images.clone(),
             },
             Control {
                 requests: send,
-                images,
                 state: receive,
             },
         )
@@ -69,13 +54,6 @@ impl Worker {
             let Admission { request, reply } = tokio::select! {
                 biased;
                 _ = cancel.cancelled() => break,
-                _ = self.images.changed() => {
-                    let root = self.root.clone();
-                    if let Ok(total) = tokio::task::spawn_blocking(move || super::storage::measure(&root, StorageGroup::Images)).await {
-                        self.publish_group(StorageGroup::Images, total);
-                    }
-                    continue;
-                }
                 request = self.requests.recv() => match request { Some(r) => r, None => break },
             };
             let refusal = match &request {
@@ -275,7 +253,6 @@ impl Worker {
                 StorageGroup::Reports => &mut totals.reports,
                 StorageGroup::Rescue => &mut totals.rescue,
                 StorageGroup::Logs => &mut totals.logs,
-                StorageGroup::Images => &mut totals.images,
             } = Some(total);
         });
     }
@@ -301,7 +278,6 @@ impl Worker {
                 reports: Some(storage::measure(&root, StorageGroup::Reports)),
                 logs: Some(storage::measure(&root, StorageGroup::Logs)),
                 guides: Some(storage::measure_guides(&protected[0])),
-                images: Some(storage::measure(&root, StorageGroup::Images)),
             })
             .await
             .map_err(|e| ActionFailure::nothing(io(e)))?;
@@ -309,14 +285,12 @@ impl Worker {
                 .send_modify(|state| state.totals = Some(measured));
             return Ok(());
         };
-        let images = self.images.clone();
         let (total, removal) = tokio::task::spawn_blocking(move || {
             let removal = match group {
                 StorageGroup::Rescue if active.is_some() => Err(ActionFailure::nothing(
                     "A rescue folder is in use. Close the rescue and try again.",
                 )),
                 StorageGroup::Rescue => delete_rescue(&root, &protected),
-                StorageGroup::Images => crate::composer_images::remove(&images),
                 _ => storage::remove(&root, group),
             };
             let total = if group == StorageGroup::Rescue {
@@ -615,7 +589,6 @@ fn remove(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::composer_images::ImageStorage;
     use crate::launcher::desktop::tests::Temp;
 
     #[tokio::test]
@@ -641,7 +614,6 @@ mod tests {
             cwd: root.clone(),
             requests,
             state,
-            images: Arc::new(ImageStorage::new(root)),
         };
         let cancel = CancellationToken::new();
         let task = tokio::spawn(worker.run(cancel.clone()));
@@ -760,7 +732,6 @@ read -r shutdown <&3
                 cwd: dir.0.clone(),
                 requests,
                 state,
-                images: Arc::new(ImageStorage::new(&dir.0)),
             };
             let cancel = CancellationToken::new();
             let task = tokio::spawn(worker.run(cancel.clone()));
@@ -881,7 +852,6 @@ read -r shutdown <&3
             cwd: root.into(),
             requests,
             state,
-            images: Arc::new(ImageStorage::new(root)),
         };
         let cancel = CancellationToken::new();
         let mut previous = None;

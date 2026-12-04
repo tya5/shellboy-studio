@@ -115,16 +115,8 @@ pub fn router<O: Owner>(state: AppState<O>) -> Router {
             get(login_startup_get::<O>).post(login_startup_set::<O>),
         )
         .route(
-            "/composer-image-limits/{instance}",
-            post(crate::composer_images::limits::<O>),
-        )
-        .route(
-            "/composer-image-preview/{instance}/{name}",
+            "/composer-image-preview/{instance}/{thread}/{attachment}",
             get(crate::composer_images::preview::<O>),
-        )
-        .route(
-            "/composer-images/{instance}/{thread}",
-            post(crate::composer_images::upload::<O>),
         )
         .route("/ws", get(ws_upgrade::<O>))
         .route("/rescue-ws/{session}", get(rescue_ws::<O>));

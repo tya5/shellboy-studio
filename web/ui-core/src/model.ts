@@ -1,4 +1,4 @@
-import { ConversationDrafts, type DraftTarget } from "./composer-drafts";
+import { PageImageDrafts, type DraftTarget } from "./page-image-drafts";
 import type { DefinitionAction, DefinitionKind, ShellDefinition } from "../../data/src/schedules";
 import { PageRun } from "../../data/src/page-run";
 import type { ContextCommand, MessageProvenance, ReceivedAsk } from "../../data/src/protocol";
@@ -95,7 +95,6 @@ export interface PendingOwnMessage {
   readonly heldAtAcceptance?: { hint?: string; operationId?: string };
   readonly plainMessageSend?: true;
   readonly resumeRecovery?: true;
-  readonly selectedInstance?: string;
   readonly clientOrdinal: number;
 }
 
@@ -167,7 +166,8 @@ function retainedReceivedAskBytes(key: string, row: RetainedReceivedAsk): number
 }
 
 export class AppModel {
-  readonly composerDrafts = new ConversationDrafts();
+  // Browser page memory only; cases scoped by exact Core instance and Thread.
+  readonly pageImages = new PageImageDrafts();
   composerTarget(): DraftTarget | undefined {
     const owner = this.data.owner.value, thread = this.handle.value?.threadId;
     return thread && owner.state === "connected" && owner.info.instance_id ? { thread, instance: owner.info.instance_id } : undefined;
@@ -1637,12 +1637,6 @@ export class AppModel {
     return this.deliver(threadId, text, undefined, onReserved);
   }
 
-  sendAfterImageAdds(threadId: string, instance: string, text: string, onReserved?: () => void): Promise<boolean> {
-    const owner = this.data.owner.peek();
-    if (threadId !== this.selectedId.peek() || owner.state !== "connected" || owner.info.instance_id !== instance) return Promise.resolve(false);
-    return this.deliver(threadId, text, undefined, onReserved, instance);
-  }
-
   /** Read a known operation's receipt; inconclusive checks never write or retire the draft. */
   async checkSendReceipt(original?: PendingOwnMessage): Promise<boolean> {
     const pending = this.pendingOwnMessage.peek();
@@ -1662,7 +1656,7 @@ export class AppModel {
     if (!pending || (original && original !== pending) || !this.ownSendCurrent?.() || threadId !== pending.threadId || !["failed", "unconfirmed"].includes(pending.phase)) return false;
     if (pending.phase === "unconfirmed" && pending.receiptId) return false;
     // A local pending key is not sent to Core; Send again gets a fresh Core ID.
-    return this.deliver(threadId, pending.text, pending.operationId, undefined, pending.selectedInstance);
+    return this.deliver(threadId, pending.text, pending.operationId);
   }
 
   discardUnconfirmed(): boolean {
@@ -1748,7 +1742,7 @@ export class AppModel {
     });
   }
 
-  private async deliver(threadId: string, text: string, operationId = this.ops.localMutationKey(), onReserved?: () => void, selectedInstance?: string): Promise<boolean> {
+  private async deliver(threadId: string, text: string, operationId = this.ops.localMutationKey(), onReserved?: () => void): Promise<boolean> {
     const handle = this.handle.peek(), route = this.route.peek();
     if (!handle || handle.threadId !== threadId) return false;
     const old = this.pendingOwnMessage.peek();
@@ -1760,7 +1754,7 @@ export class AppModel {
     }
     this.ownSendCapacityReason.value=false;
     const owner = this.data.owner.peek(), scope = "history";
-    if (owner.state !== "connected" || (selectedInstance && owner.info.instance_id !== selectedInstance)) return false;
+    if (owner.state !== "connected") return false;
     if (!old) {
       const release = this.ownSendHolds.pin(operationId);
       if (!this.ownSendHolds.set(operationId, release, 512 + retainedStringBytes(threadId) + retainedStringBytes(operationId) + retainedStringBytes(text))) {
@@ -1776,7 +1770,7 @@ export class AppModel {
     };
     this.ownSendCurrent = current;
     const resumeRecovery = old ? old.resumeRecovery : route.view === "conversation" && this.recovery.peek() ? true : undefined;
-    this.pendingOwnMessage.value = {threadId,scope,operationId,text,resumeRecovery,selectedInstance,receiptId:old?.phase === "failed" ? old.receiptId : undefined,phase:"sending",plainMessageSend:true,clientOrdinal:old?.clientOrdinal ?? this.nextTailOrdinal()};
+    this.pendingOwnMessage.value = {threadId,scope,operationId,text,resumeRecovery,receiptId:old?.phase === "failed" ? old.receiptId : undefined,phase:"sending",plainMessageSend:true,clientOrdinal:old?.clientOrdinal ?? this.nextTailOrdinal()};
     this.sendState.value = { kind: "sending" };
     let originalPlainOperation=this.pendingOwnMessage.peek();
     if(current()&&originalPlainOperation?.operationId===operationId){
@@ -1794,7 +1788,7 @@ export class AppModel {
       if (this.pendingOwnMessage.peek() !== originalPlainOperation) return;
       originalPlainOperation = { ...originalPlainOperation!, receiptId: announced };
       this.pendingOwnMessage.value = originalPlainOperation;
-    }, selectedInstance && !old?.receiptId ? { selectedInstance, canSend: current, onSent() {} } : undefined);
+    });
     if (!originalPlainOperation || this.pendingOwnMessage.peek() !== originalPlainOperation) return false;
     if (out.ok && current()) {
       this.publishOwnSend(originalPlainOperation, out.value, out.ownerOperationId);

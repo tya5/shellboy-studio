@@ -139,6 +139,11 @@ pub fn access(command: &Command) -> Access {
         | Command::LayerRemove(..)
         | Command::LayerUpdate(..) => Access::Denied,
         #[cfg(feature = "next-shellboy")]
+        Command::DraftImage(args) if crate::composer_images::uuid(&args.draft_id)
+            && !matches!(args.action, shellboy::protocol::DraftImageAction::Release { .. }) => Access::Mutation,
+        #[cfg(feature = "next-shellboy")]
+        Command::DraftSubmit(args) if args.deliver == Deliver::Next && crate::composer_images::submit_scope(args) => Access::Mutation,
+        #[cfg(feature = "next-shellboy")]
         Command::DraftImage(..)
         | Command::DraftSave(..)
         | Command::DraftGet(..)

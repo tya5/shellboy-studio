@@ -1,3 +1,4 @@
+import { useSavedImages } from "./useSavedImages";
 import { ImageThumbnail, ImageThumbnailStrip } from "../system/components/Composer";
 import { ConversationComposer, UnconfirmedSendNotice } from "./ConversationComposer";
 import { readWorkSummaryEdges, workSummaryCounts, workSummaryEdges, type WorkSummaryCounts } from "../../../ui-core/src/work-summary-counts";
@@ -146,13 +147,7 @@ export function SavedConversationItems({ model, projection: suppliedProjection, 
   const membership = useMemo(() => new Map(projection.items.map(item => { const body = planByKey.get(item.key)?.body; return [item.key, !planCurrent || body?.kind === "unavailable" ? "content-unavailable" : assistantTextMembership(item)] as const; })), [projection.items, planByKey, planCurrent]);
   const t = model.t.value;
   const owner = model.data.owner.value;
-  const thread = model.handle.value?.threadId;
-  const images = model.data.desktop.value && owner.state === "connected" && owner.info.instance_id
-    ? model.attachmentSection.state.value.items.filter(row => row.thread_id === thread && row.kind === "image" && /(?:^|[\\/])composer-images[\\/][0-9a-f]{32}\.(?:png|jpg|gif|webp)$/.test(row.path)) : [];
-  const imageStorage = model.data.rescue.value?.totals?.images;
-  const imageVersion = `${imageStorage?.count ?? ""}:${imageStorage?.bytes ?? ""}`;
-  const imageNode = new Map<string, typeof images>();
-  for (const row of images) imageNode.set(row.source_node_id, [...(imageNode.get(row.source_node_id) ?? []), row]);
+  const imageNode = useSavedImages(model, nodes);
   const shells = model.shells.value;
   const savedSteps = useMemo(() => collectExecutionSteps(nodes ?? [], shells), [nodes, shells]);
   const savedExecutionIds = useMemo(() => new Set(savedSteps.map(step => step.executionId)), [savedSteps]);
@@ -279,15 +274,6 @@ export function SavedConversationItems({ model, projection: suppliedProjection, 
       const displayEntry = planByKey.get(item.key);
       const displayText = item.source.kind === "text" && "domain" in item.source && item.source.namespace === "handoff" ? item.source.text : displayEntry?.body.kind === "preview" || displayEntry?.body.kind === "typed-canonical" || displayEntry?.body.kind === "typed-partial" ? displayEntry.body.text : undefined;
       const sharedNode = item.source.nodeId ? nodes?.find(node => node.node_id === item.source.nodeId) : undefined;
-      const savedImages = sharedNode?.kind === "event" && sharedNode.node_id ? imageNode.get(sharedNode.node_id) : undefined;
-      if (savedImages?.length && owner.state === "connected" && owner.info.instance_id) {
-        const instance = owner.info.instance_id;
-        return <ImageThumbnailStrip>{savedImages.map(image => {
-          const name = image.path.split(/[\\/]/).at(-1)!;
-          const src = `/composer-image-preview/${encodeURIComponent(instance)}/${encodeURIComponent(name)}?v=${encodeURIComponent(imageVersion)}`;
-          return <ImageThumbnail key={`${image.attachment_id}:${imageVersion}`} src={src} name={t("composer.images.saved")} unavailable={t("composer.images.unavailable")} />;
-        })}</ImageThumbnailStrip>;
-      }
       if (item.source.kind === "text" || item.source.kind === "user" || item.source.kind === "summary") {
         const node = item.source.nodeId ? nodes?.find(node => node.node_id === item.source.nodeId) : undefined;
         if(membership.get(item.key)==="content-unavailable" && node)return <BodyReadMessage model={model} node={node} displayText={displayText} />;
@@ -309,9 +295,15 @@ export function SavedConversationItems({ model, projection: suppliedProjection, 
           : undefined;
         const body = nodeAuthoritative ? model.bodyState(node.node_id!) : undefined;
         if (nodeAuthoritative && body?.text !== undefined && !primaryProse) return null;
+        const threadId = model.handle.value?.threadId;
+        const images = node.kind === "user" && item.source.itemIdentity === firstProseItem && node.node_id ? imageNode.get(node.node_id) : undefined;
+        const previews = images?.length && owner.state === "connected" && owner.info.instance_id && threadId ? <ImageThumbnailStrip>{images.map(image => {
+          const src = `/composer-image-preview/${encodeURIComponent(owner.info.instance_id!)}/${encodeURIComponent(threadId)}/${encodeURIComponent(image.attachment_id)}`;
+          return <ImageThumbnail key={image.attachment_id} src={src} name={t("composer.images.saved")} unavailable={t("composer.images.unavailable")} />;
+        })}</ImageThumbnailStrip> : null;
         const speaker = speakerOf(node);
         const savedLimit = item.source.kind === "text" ? outputLimitNoticeFacts(undefined, workDisplayMetadata(item)?.outputLimit) : undefined;
-        return <><ProjectedMessage model={model} relationship={messageRelationship(model.receivedAsk(node.node_id!, node.provenance?.message),node.node_id)} authorizedText={displayText ?? ""} wholeMessage={wholeMessage} bodyPartial={item.source.kind === "text" && item.source.textComplete === false} bodyUnavailable={!nodeAuthoritative && item.source.kind === "text" && item.source.textComplete === false} nodeAuthoritative={nodeAuthoritative} row={{ type: "message", id: node.node_id!, itemIdentity: nodeAuthoritative ? undefined : item.source.kind === "text" ? item.source.itemIdentity : undefined, speaker, text: displayText ?? "", truncated: false, at: node.provenance?.created_at }} />{savedLimit ? <OutputLimitNotice model={model} fact={savedLimit} openThreadSettings={openThreadSettings} /> : null}{(item.source.kind === "text" || item.source.kind === "user" || item.source.kind === "summary") && (displayEntry?.body.kind === "preview" || displayEntry?.body.kind === "typed-partial") && body?.text === undefined ? <div class="caption muted" data-item-partial="">{t("history.partialMessage")}</div> : null}</>;
+        return <><ProjectedMessage model={model} relationship={messageRelationship(model.receivedAsk(node.node_id!, node.provenance?.message),node.node_id)} authorizedText={displayText ?? ""} wholeMessage={wholeMessage} bodyPartial={item.source.kind === "text" && item.source.textComplete === false} bodyUnavailable={!nodeAuthoritative && item.source.kind === "text" && item.source.textComplete === false} nodeAuthoritative={nodeAuthoritative} row={{ type: "message", id: node.node_id!, itemIdentity: nodeAuthoritative ? undefined : item.source.kind === "text" ? item.source.itemIdentity : undefined, speaker, text: displayText ?? "", truncated: false, at: node.provenance?.created_at }} />{previews}{savedLimit ? <OutputLimitNotice model={model} fact={savedLimit} openThreadSettings={openThreadSettings} /> : null}{(item.source.kind === "text" || item.source.kind === "user" || item.source.kind === "summary") && (displayEntry?.body.kind === "preview" || displayEntry?.body.kind === "typed-partial") && body?.text === undefined ? <div class="caption muted" data-item-partial="">{t("history.partialMessage")}</div> : null}</>;
       }
       if (item.source.kind === "tool") {
         const ids = item.source.executionIds ?? (item.source.executionId ? [item.source.executionId] : []);
@@ -1106,7 +1098,7 @@ function RightPanel({ model, panelCollapsed = false, phone, destination, clearDe
   const supportsArtifacts = caps.includes(CAPABILITY_ARTIFACTS);
   const owner = model.data.owner.value;
   const threadId = model.handle.value?.threadId;
-  const activeAttachments = supportsAttachments && (model.data.desktop.value || (!panelCollapsed && model.panelTab.value === "possessions"));
+  const activeAttachments = supportsAttachments && !panelCollapsed && model.panelTab.value === "possessions";
   useEffect(() => activeAttachments && owner.state === "connected" && threadId
     ? model.attachmentSection.observe(threadId) : undefined, [model, activeAttachments, owner, threadId]);
   const selectedTab = !(supportsAttachments || supportsArtifacts) && model.panelTab.value === "possessions" ? "work" : model.panelTab.value;

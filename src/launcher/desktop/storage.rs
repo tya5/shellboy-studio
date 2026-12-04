@@ -131,7 +131,6 @@ fn visit(
                 }
             }
         }
-        StorageGroup::Images => crate::composer_images::visit(root, each)?,
         StorageGroup::Logs => crate::diagnostics::with_rotated_logs(root, |paths| {
             paths.iter().try_for_each(|path| file(path))
         })?,
@@ -153,10 +152,6 @@ pub(super) fn measure(root: &Path, group: StorageGroup) -> Total {
 }
 
 pub(super) fn remove(root: &Path, group: StorageGroup) -> super::super::rescue::Outcome {
-    assert!(
-        group != StorageGroup::Images,
-        "image removal is owned by the image store"
-    );
     let mut removed = false;
     visit(root, group, |path, _| {
         fs::remove_file(path)?;
