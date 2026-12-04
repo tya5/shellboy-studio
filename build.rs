@@ -30,8 +30,13 @@ fn main() {
     let pin: toml::Table = pin.parse().expect("parse desktop Services pin");
     let version = pin
         .get("version")
+        .or_else(|| pin.get("revision"))
         .and_then(toml::Value::as_str)
-        .expect("read desktop Services tag");
+        .expect("read desktop Services display value");
+    assert!(
+        !version.contains(['\r', '\n']),
+        "desktop Services display value must fit on one Cargo directive line"
+    );
     println!("cargo:rustc-env=STUDIO_SERVICES_PIN={version}");
     let icon = root.join("web/app/public/brand/studio-teal.ico");
     println!("cargo:rerun-if-changed={}", icon.display());
