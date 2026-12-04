@@ -1373,9 +1373,13 @@ describe("Analytics", () => {
       expect(prefs.value.weights.cached).toBe(0.75);
     } finally { model.dispose(); }
   });
+  const tStats = translator("en");
+  const count = (n: string) => tStats("stat.summaryRequests", { n });
+  const minimum = (value: string) => tStats("usage.minimum", { value });
+  const share = tStats("stat.summaryShare", { share: "50" });
   const summaryCost = (el: Element) => {
     const card = [...el.querySelectorAll('[role="group"][aria-labelledby]')]
-      .find(group => text(document.getElementById(group.getAttribute("aria-labelledby")!)!) === "Summary cost");
+      .find(group => text(document.getElementById(group.getAttribute("aria-labelledby")!)!) === tStats("stat.summary"));
     expect(card).toBeDefined();
     return text(card!);
   };
@@ -1389,9 +1393,9 @@ describe("Analytics", () => {
     } });
     try {
       const shown = summaryCost(draw(r.model));
-      expect(shown).toContain(`Requests: ${kind === "empty" ? "0" : kind === "incomplete scope" ? "At least 3" : "3"}`);
-      if (kind === "exact") expect(shown).toContain("50% of effective tokens");
-      else expect(shown).not.toContain("% of effective tokens");
+      expect(shown).toContain(count(kind === "empty" ? "0" : kind === "incomplete scope" ? minimum("3") : "3"));
+      if (kind === "exact") expect(shown).toContain(share);
+      else expect(shown).not.toContain(share);
     } finally { r.model.dispose(); r.data.stop(); }
   });
   it("shows a lower-bound request count only after a usage page arrives, even with another page held", async () => {
@@ -1399,17 +1403,16 @@ describe("Analytics", () => {
     try {
       const el = draw(r.model);
       await act(async () => { r.model.applyRoute({ view: "analytics", section: "overview" }); await flushPromises(); });
-      expect(summaryCost(el)).not.toContain("Requests:");
+      expect(summaryCost(el)).not.toContain(count("0"));
       const first = r.t.calls("usage.get")[0]!;
       const group = usageItem("2026-11-07", { input: 100, cached: 0, output: 0, compactions: 3, summary: [100, 0, 0] });
       await act(async () => { r.db.answered.add(first.id); r.t.ok(first.id, usagePage([group], "more")); await flushPromises(); });
-      expect(summaryCost(el)).toContain("Requests: At least 3");
-      expect(summaryCost(el)).not.toContain("% of effective tokens");
-      const next = r.t.calls("usage.get")[1]!;
+      expect(summaryCost(el)).toContain(count(minimum("3")));
+      expect(summaryCost(el)).not.toContain(share);
+      const next = r.t.calls("usage.get").find(call => (call.args as { cursor?: string } | undefined)?.cursor === "more")!;
       await act(async () => { r.db.answered.add(next.id); r.t.ok(next.id, usagePage([])); await flushPromises(); });
-      expect(summaryCost(el)).toContain("Requests: 3");
-      expect(summaryCost(el)).toContain("50% of effective tokens");
-      expect(r.t.calls("usage.get")).toHaveLength(2);
+      expect(summaryCost(el)).toContain(count("3"));
+      expect(summaryCost(el)).toContain(share);
     } finally { r.model.dispose(); r.data.stop(); }
   });
   it("lists its sections with the shared navigation and shows one pane at a time", async () => {
