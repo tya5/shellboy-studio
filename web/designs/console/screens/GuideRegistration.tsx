@@ -1,3 +1,4 @@
+import { useSignal } from "@preact/signals";
 import { useRef, useState } from "preact/hooks";
 import type { GuideSource } from "../../../data/src";
 import { errorMessage } from "../../../ui-core/src/model";
@@ -86,8 +87,8 @@ function SourceEditor({ context, instance, rows, readError }: { context: DesignC
   const [nameEdited, setNameEdited] = useState(false);
   const [path, setPath] = useState("");
   const [browse, showBrowse] = useState(false);
-  const [pending, setPending] = useState(false);
-  const locked = useRef(false);
+  const attempt = useSignal<{ kind: "add"; name: string; path: string } | { kind: "remove"; source: GuideSource }>();
+  const pending = attempt.value !== undefined;
   const [error, setError] = useState<string>();
   const add = useRef<HTMLButtonElement>(null);
   const opener = useRef<HTMLElement | null>(null);
@@ -98,22 +99,21 @@ function SourceEditor({ context, instance, rows, readError }: { context: DesignC
     if (!nameEdited) setName(value.trim().split(/[/\\]/).filter(Boolean).at(-1) ?? "");
   }
   function close() {
-    if (locked.current) return;
-    locked.current = false; setPending(false);
+    if (attempt.peek()) return;
     setEditor(undefined); showBrowse(false); setError(undefined);
   }
   async function save() {
-    if (!editor || locked.current || model.guideSources.owner() !== instance) return;
-    locked.current = true;
-    setPending(true); setError(undefined);
-    const dispatch = { selectedInstance: instance, canSend: () => model.guideSources.owner() === instance, onSent() {} };
-    const result = editor.kind === "add" ? await model.ops.addGuideSource(name.trim(), path, dispatch)
-      : await model.ops.removeGuideSource(editor.source, dispatch);
-    if (model.guideSources.owner() !== instance || !locked.current) return;
-    locked.current = false;
-    setPending(false);
+    if (!editor || attempt.peek() || model.guideSources.owner() !== instance) return;
+    const submitted = editor.kind === "add" ? { kind: "add" as const, name: name.trim(), path } : editor;
+    attempt.value = submitted;
+    setError(undefined);
+    const dispatch = { selectedInstance: instance, canSend: () => model.guideSources.owner() === instance && attempt.peek() === submitted, onSent() {} };
+    const result = submitted.kind === "add" ? await model.ops.addGuideSource(submitted.name, submitted.path, dispatch)
+      : await model.ops.removeGuideSource(submitted.source, dispatch);
+    if (model.guideSources.owner() !== instance || attempt.peek() !== submitted) return;
+    attempt.value = undefined;
     if (!result.ok) setError(errorMessage(result.error));
-    else if ("removed" in result.value && !result.value.removed) setError(t("guide.sourceChanged"));
+    else if (result.value.kind === "changed") setError(t("guide.sourceChanged"));
     else close();
   }
   return <Section settingId="guide.sources" title={t("guide.sources")} source={t("guide.registryOwner")} actions={<Button buttonRef={add} disabled={!rows} onClick={() => {

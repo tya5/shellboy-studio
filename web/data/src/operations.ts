@@ -501,6 +501,11 @@ export const ownerReadKey = (command: string, args: unknown) => JSON.stringify([
 
 export interface GuideSource { name: string; path: string; readOnly: boolean }
 
+function guideReceiptSource(raw: unknown, name: string): { name: string; path: string } | undefined {
+  if (!isObject(raw) || raw.name !== name || typeof raw.path !== "string" || !raw.path) return;
+  return { name, path: raw.path };
+}
+
 export interface ReadOptions {
   selectedInstance?: string;
   retain?: { scope: ReadScope; lease: ReadLease };
@@ -882,20 +887,19 @@ export class Operations {
       return { ok: true, value };
     }), undefined, read);
   }
-  addGuideSource(name: string, path: string, dispatch: DispatchHooks): Promise<Outcome<{ written: boolean }>> {
-    return this.run("docs.source.add", { name, path }, outcomeDecoder(raw => {
-      if (!isObject(raw) || typeof raw.written !== "boolean" || !isObject(raw.source)
-        || raw.source.name !== name || typeof raw.source.path !== "string" || !raw.source.path)
+  addGuideSource(name: string, path: string, dispatch: DispatchHooks): Promise<Outcome<{ kind: "accepted" }>> {
+    return this.run("docs.source.add", { name, path }, outcomeDecoder<{ kind: "accepted" }>(raw => {
+      if (!isObject(raw) || typeof raw.written !== "boolean" || !guideReceiptSource(raw.source, name))
         return { ok: false, reason: "invalid guide source add receipt" };
-      return { ok: true, value: { written: raw.written } };
+      return { ok: true, value: { kind: "accepted" } };
     }), { dispatch });
   }
-  removeGuideSource(source: GuideSource, dispatch: DispatchHooks): Promise<Outcome<{ removed: boolean }>> {
-    return this.run("docs.source.remove", { name: source.name, expected_path: source.path }, outcomeDecoder(raw => {
-      if (!isObject(raw) || typeof raw.removed !== "boolean" || raw.written !== raw.removed || !isObject(raw.source)
-        || raw.source.name !== source.name || typeof raw.source.path !== "string" || !raw.source.path
-        || (raw.removed && raw.source.path !== source.path)) return { ok: false, reason: "invalid guide source remove receipt" };
-      return { ok: true, value: { removed: raw.removed } };
+  removeGuideSource(source: GuideSource, dispatch: DispatchHooks): Promise<Outcome<{ kind: "removed" | "changed" }>> {
+    return this.run("docs.source.remove", { name: source.name, expected_path: source.path }, outcomeDecoder<{ kind: "removed" | "changed" }>(raw => {
+      const identity = isObject(raw) && guideReceiptSource(raw.source, source.name);
+      if (!identity || !isObject(raw) || typeof raw.removed !== "boolean" || raw.written !== raw.removed
+        || (raw.removed && identity.path !== source.path)) return { ok: false, reason: "invalid guide source remove receipt" };
+      return { ok: true, value: { kind: raw.removed ? "removed" : "changed" } };
     }), { dispatch });
   }
   /** `parent: ""` detaches. Needs an owner and bridge with the `thread.reparent` capability. */
