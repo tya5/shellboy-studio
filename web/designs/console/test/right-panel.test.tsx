@@ -747,6 +747,30 @@ describe('right panel purpose',()=>{
   } finally {f.model.dispose();f.data.stop();}
  });
 
+ it('shows a single refusal when a Pending cancellation loses its admitted row', async () => {
+  const id = 'pending-race';
+  const f = await setup(undefined, false, { configure(db) {
+   db.work.lead = [{ kind: 'message', id, message_id: id, thread_id: 'lead', state: 'held', excerpt: 'Pending test' }];
+  } });
+  const refresh = async () => { await act(async () => {
+   f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false});
+   await settle(f.t,f.db);
+  }); };
+  const detail = () => f.host.querySelector('[data-panel-detail]');
+  try {
+   await act(async () => {
+    f.host.querySelector<HTMLButtonElement>(`[data-panel-row-id="${id}"] .panel-list-main`)!.click();
+   });
+   f.db.work.lead = [];
+   await refresh();
+   // Invoke the model boundary as if a previously delivered activation arrived after readback.
+   await act(async () => { await f.model.runPanelOperation(id, { kind: 'cancel', target: 'pending' }); });
+   const reason = f.model.t.value('activity.actionRefused');
+   await waitForCondition('the plain local refusal in Pending detail', () => detail()?.querySelector('[role="alert"]')?.textContent === reason);
+   expect(f.t.calls('message.cancel')).toEqual([]);
+  } finally { f.model.dispose(); f.data.stop(); }
+ });
+
  it('retains pending Activity rows and the tab count while status refreshes', async () => {
   const f=await setup();
   const hint=()=>f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false});

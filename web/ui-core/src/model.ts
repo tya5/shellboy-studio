@@ -70,7 +70,7 @@ export type RightPanelTarget = Readonly<{ kind: "step" | "message" | "reply" | "
 export type RightPanelDetail = RightPanelTarget & Readonly<{ opener?: () => boolean; activityRowOnPhone?: boolean }>;
 type PanelAction = { kind: "cancel"; target: "pending" | "reply" } | { kind: "answer"; side?: ReplySide };
 type PanelOperation = Readonly<{ kind: "cancel" | "answer" } & (
-  { disposition: "pending"; source: "pending" | ReplySide; state: string } | { disposition: "failed" | "unconfirmed"; error: string; field?: string | undefined }
+  { disposition: "pending"; source: "pending" | ReplySide; state: string } | { disposition: "failed" | "unconfirmed"; error: string | { key: "activity.actionRefused" }; field?: string | undefined }
 )>;
 type PanelFailure = { disposition: "failed" | "unconfirmed"; error: string; field?: string | undefined };
 type PanelPreference = Readonly<{ visible: () => boolean; collapsed: () => boolean; write: (collapsed: boolean) => void }>;
@@ -2120,7 +2120,7 @@ export class AppModel {
     const next = new Map(this.panelOperations.peek());
     if (evict !== undefined) next.delete(evict);
     if (decision.kind === "refused") {
-      next.set(id, { kind: action.kind, disposition: "failed", error: this.t.peek()(decision.reason) });
+      next.set(id, { kind: action.kind, disposition: "failed", error: { key: decision.reason } });
       this.panelOperations.value = next;
       return;
     }

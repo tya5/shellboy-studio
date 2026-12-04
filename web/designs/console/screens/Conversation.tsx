@@ -864,7 +864,9 @@ function panelCancel(model: AppModel, id: string, target: "pending" | "reply" = 
 
 function panelOperationError(model: AppModel, id: string): string | undefined {
   const state = model.panelOperations.value.get(id);
-  return state && state.disposition !== "pending" ? model.t.value(state.kind === "answer" ? "inbox.answerFailed" : "work.cancelFailed", { message: state.error }) : undefined;
+  if (!state || state.disposition === "pending") return undefined;
+  const t = model.t.value;
+  return typeof state.error === "string" ? t(state.kind === "answer" ? "inbox.answerFailed" : "work.cancelFailed", { message: state.error }) : t(state.error.key);
 }
 
 function ContextCommands({ model }: { model: AppModel }) {
