@@ -34,6 +34,12 @@ enum Outcome {
     Unconfirmed { reason: String },
 }
 
+fn unconfirmed() -> Outcome {
+    Outcome::Unconfirmed {
+        reason: "Core did not confirm whether it attached this image".into(),
+    }
+}
+
 fn refused(status: StatusCode, reason: impl Into<String>) -> Response {
     (
         status,
@@ -62,12 +68,17 @@ pub(crate) async fn upload<O: Owner>(
             "An authenticated Studio origin is required",
         );
     }
-    if state.launcher.is_none() || !state.owner.is_local_ipc() {
+    let Some(storage) = state
+        .launcher
+        .as_ref()
+        .and_then(|control| control.rescue.as_ref())
+        .filter(|_| state.owner.is_local_ipc())
+    else {
         return refused(
             StatusCode::FORBIDDEN,
             "Image upload requires the desktop Studio bridge",
         );
-    }
+    };
     if instance.is_empty()
         || thread.is_empty()
         || !matches!(state.hub.owner_state(), OwnerState::Connected { info } if info.instance_id.as_deref() == Some(instance.as_str()))
@@ -138,7 +149,11 @@ pub(crate) async fn upload<O: Owner>(
         }
         Err(_) => return refused(StatusCode::REQUEST_TIMEOUT, "Image upload did not complete"),
     };
-    let Some(path) = path.to_str() else {
+    let _publish = PublishOnDrop {
+        guard: Some(_files),
+        notify: &storage.images_changed,
+    };
+    let Some(path) = path.to_str().filter(|_| path.is_absolute()) else {
         return refused(
             StatusCode::BAD_REQUEST,
             "The Studio image path is not valid UTF-8",
@@ -149,7 +164,12 @@ pub(crate) async fn upload<O: Owner>(
         paths: vec![path.to_owned()],
         kind: AttachmentKind::Image,
     });
-    debug_assert!(crate::allowlist::allows_studio_image_add(&command));
+    if !crate::allowlist::allows_studio_image_add(&command) {
+        return refused(
+            StatusCode::FORBIDDEN,
+            "This attachment is outside the composer image scope",
+        );
+    }
     let mut admitted = false;
     let reply = state
         .owner
@@ -157,21 +177,83 @@ pub(crate) async fn upload<O: Owner>(
         .await;
     let outcome = match reply {
         Ok(reply) if reply.protocol_version == PROTOCOL_VERSION && reply.ok => Outcome::Accepted,
-        Ok(reply)
-            if reply.protocol_version == PROTOCOL_VERSION && !reply.ok && reply.error.is_some() =>
-        {
-            Outcome::Refused {
-                reason: reply.error.expect("checked owner refusal").message,
+        Ok(reply) if reply.protocol_version == PROTOCOL_VERSION && !reply.ok => match reply.error {
+            Some(error)
+                if error
+                    .details
+                    .as_ref()
+                    .and_then(|details| details.get("request_may_have_been_applied"))
+                    .and_then(serde_json::Value::as_bool)
+                    == Some(true) =>
+            {
+                Outcome::Unconfirmed {
+                    reason: error.message,
+                }
             }
-        }
+            Some(error) => Outcome::Refused {
+                reason: error.message,
+            },
+            None => unconfirmed(),
+        },
         Err(error) if !admitted => Outcome::Refused {
             reason: error.message,
         },
-        _ => Outcome::Unconfirmed {
-            reason: "Core did not confirm whether it attached this image".into(),
-        },
+        _ => unconfirmed(),
     };
     Json(outcome).into_response()
+}
+
+struct PublishOnDrop<'a> {
+    guard: Option<tokio::sync::MutexGuard<'static, ()>>,
+    notify: &'a tokio::sync::Notify,
+}
+
+impl Drop for PublishOnDrop<'_> {
+    fn drop(&mut self) {
+        drop(self.guard.take());
+        self.notify.notify_one();
+    }
+}
+
+#[cfg(any(
+    test,
+    target_os = "macos",
+    windows,
+    all(target_os = "linux", feature = "linux-desktop")
+))]
+pub(crate) fn visit(
+    config: &Path,
+    mut each: impl FnMut(&Path, u64) -> io::Result<()>,
+) -> io::Result<()> {
+    directory(config)?;
+    let root = root(config);
+    match directory(&root) {
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+        result => result?,
+    }
+    for entry in fs::read_dir(root)? {
+        let entry = entry?;
+        if !entry
+            .file_name()
+            .to_str()
+            .and_then(|name| name.split_once('.'))
+            .is_some_and(|(id, ext)| {
+                id.len() == 32
+                    && id
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                    && matches!(ext, "png" | "jpg" | "gif" | "webp")
+            })
+        {
+            continue;
+        }
+        let path = entry.path();
+        let meta = fs::symlink_metadata(&path)?;
+        if ordinary(&meta) && meta.is_file() {
+            each(&path, meta.len())?;
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn root(config: &Path) -> PathBuf {
@@ -289,4 +371,239 @@ async fn stage(root: &Path, body: Body, limit: u64) -> Result<PathBuf, StageErro
     fs::rename(temporary, &path)?;
     staging.0 = None;
     Ok(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        auth::{self, Auth},
+        envelope::OwnerEvent,
+        hub::{self, Hub},
+        launcher,
+        server::{self, ServerConfig, Shared},
+    };
+    use axum::{body::to_bytes, http::Request};
+    use futures_util::FutureExt;
+    use serde_json::{Value, json};
+    use shellboy::protocol::{ApiError, ErrorCode, Origin, Response as CoreResponse};
+    use std::sync::Mutex as SyncMutex;
+    use tower::ServiceExt;
+
+    struct Temp(PathBuf);
+    impl Drop for Temp {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    struct Mock(SyncMutex<Vec<Command>>);
+    impl Owner for Mock {
+        fn is_local_ipc(&self) -> bool {
+            true
+        }
+        async fn call(
+            &self,
+            _: Command,
+            _: Option<String>,
+            _: Option<Origin>,
+        ) -> Result<CoreResponse<Value>, ApiError> {
+            panic!("unselected owner call")
+        }
+        async fn call_selected(
+            &self,
+            instance: &str,
+            command: Command,
+            announce: Option<&mut (dyn FnMut(&str) + Send)>,
+        ) -> Result<CoreResponse<Value>, ApiError> {
+            assert_eq!(instance, "selected");
+            let reply = match &command {
+                Command::ConfigGet(_) => Ok(CoreResponse::success(
+                    "read",
+                    json!({"loaded":{"values":{"limits":{"attachment_file_bytes":16}}}}),
+                )),
+                Command::AttachmentAdd(args) => {
+                    let thread = args.thread_id.as_deref().unwrap();
+                    let announce = announce.unwrap();
+                    announce("add");
+                    match thread {
+                        "refused" => Ok(CoreResponse::failure(
+                            "add",
+                            ApiError::new(ErrorCode::InputLimit, "Core protected total exceeded"),
+                        )),
+                        "lost" => Err(ApiError::new(ErrorCode::IoFailed, "connection lost")),
+                        "thread" => Ok(CoreResponse::success("add", json!([]))),
+                        _ => panic!("unexpected target"),
+                    }
+                }
+                _ => panic!("unexpected command"),
+            };
+            self.0.lock().unwrap().push(command);
+            reply
+        }
+    }
+
+    #[tokio::test]
+    async fn browser_upload_authenticates_streams_original_bytes_and_reports_exact_add_outcomes() {
+        let temp = Temp(std::env::temp_dir().join(Uuid::new_v4().to_string()));
+        fs::create_dir(&temp.0).unwrap();
+        let hub = Hub::new();
+        hub.apply_events(
+            Some((
+                hub::connected(Some("selected".into())),
+                OwnerEvent::Connected,
+            )),
+            [],
+            None,
+            vec![],
+            hub::EventUpdate::default(),
+        );
+        let owner = std::sync::Arc::new(Mock(SyncMutex::new(Vec::new())));
+        let auth = Auth::new("t".repeat(64));
+        let listen = "127.0.0.1:18753".parse().unwrap();
+        let cookie = format!(
+            "{}={}",
+            auth::cookie_name(18753),
+            auth.issue_session().unwrap()
+        );
+        let mut state = Shared::new(
+            owner.clone(),
+            hub,
+            auth,
+            ServerConfig {
+                listen,
+                extra_hosts: vec!["owner.example".into()],
+                debug: false,
+                data_dir: temp.0.join("core"),
+                config_dir: temp.0.clone(),
+            },
+        );
+        let notice = std::sync::Arc::new(tokio::sync::Notify::new());
+        let (requests, _read) = tokio::sync::mpsc::channel(1);
+        let (rescue_requests, _rescue_read) = tokio::sync::mpsc::channel(1);
+        std::sync::Arc::get_mut(&mut state).unwrap().launcher = Some(launcher::Control {
+            rescue: Some(launcher::rescue::Control {
+                requests: rescue_requests,
+                state: tokio::sync::watch::channel(launcher::rescue::State::default()).1,
+                images_changed: notice.clone(),
+            }),
+            exit_requested: Default::default(),
+            diagnostic: tokio::sync::watch::channel(None).1,
+            requests,
+            startup_attempt: None,
+            state: tokio::sync::watch::channel(launcher::State::starting()).1,
+            marker: "test".into(),
+            setup_warning: tokio::sync::watch::channel(None).1,
+            studio_log: None,
+            core_log: None,
+        });
+        let app = server::router(state);
+        let png = b"\x89PNG\r\n\x1a\noriginal";
+        let send = |target: &str, origin: &str, cookie: &str, body: Body| {
+            app.clone().oneshot(
+                Request::post(target)
+                    .header("host", "owner.example:18753")
+                    .header("origin", origin)
+                    .header("cookie", cookie)
+                    .header("content-type", "text/plain")
+                    .body(body)
+                    .unwrap(),
+            )
+        };
+        let origin = "https://owner.example:18753";
+        let target = "/composer-images/selected/thread";
+        for (url, from, session) in [
+            (target, "https://wrong.example", cookie.as_str()),
+            (target, origin, "wrong"),
+        ] {
+            assert_eq!(
+                send(url, from, session, Body::from(png.as_slice()))
+                    .await
+                    .unwrap()
+                    .status(),
+                StatusCode::FORBIDDEN
+            );
+        }
+        assert_eq!(
+            send(
+                "/composer-images/stale/thread",
+                origin,
+                &cookie,
+                Body::from(png.as_slice())
+            )
+            .await
+            .unwrap()
+            .status(),
+            StatusCode::CONFLICT
+        );
+        assert!(!root(&temp.0).exists());
+        assert!(owner.0.lock().unwrap().is_empty());
+        assert_eq!(
+            send(
+                target,
+                origin,
+                &cookie,
+                Body::from([png.as_slice(), b"!"].concat())
+            )
+            .await
+            .unwrap()
+            .status(),
+            StatusCode::PAYLOAD_TOO_LARGE
+        );
+        assert_eq!(
+            send(target, origin, &cookie, Body::from("<svg>not image"))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::UNSUPPORTED_MEDIA_TYPE
+        );
+        assert_eq!(fs::read_dir(root(&temp.0)).unwrap().count(), 0);
+        for (thread, outcome) in [
+            ("thread", "accepted"),
+            ("refused", "refused"),
+            ("lost", "unconfirmed"),
+        ] {
+            let stream = futures_util::stream::iter(
+                png.chunks(2)
+                    .map(|chunk| Ok::<_, io::Error>(axum::body::Bytes::copy_from_slice(chunk))),
+            );
+            let reply = send(
+                &format!("/composer-images/selected/{thread}"),
+                origin,
+                &cookie,
+                Body::from_stream(stream),
+            )
+            .await
+            .unwrap();
+            let result: Value =
+                serde_json::from_slice(&to_bytes(reply.into_body(), 1024).await.unwrap()).unwrap();
+            assert_eq!(result["status"], outcome);
+            if thread == "refused" {
+                assert_eq!(result["reason"], "Core protected total exceeded");
+            }
+            assert!(notice.notified().now_or_never().is_some());
+        }
+        let calls = owner.0.lock().unwrap();
+        let adds: Vec<_> = calls
+            .iter()
+            .filter_map(|command| match command {
+                Command::AttachmentAdd(args) => Some(args),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(adds.len(), 3);
+        for args in adds {
+            assert_eq!(args.kind, AttachmentKind::Image);
+            let path = Path::new(&args.paths[0]);
+            assert_eq!(path.parent().unwrap(), root(&temp.0));
+            assert_eq!(fs::read(path).unwrap(), png);
+        }
+        fs::write(root(&temp.0).join("foreign.png"), b"keep").unwrap();
+        let mut sizes = vec![];
+        visit(&temp.0, |_, bytes| {
+            sizes.push(bytes);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(sizes, vec![png.len() as u64; 3]);
+    }
 }

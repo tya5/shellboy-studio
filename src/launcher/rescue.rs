@@ -7,6 +7,7 @@ use tokio_util::sync::CancellationToken;
 #[derive(Clone)]
 pub struct Control {
     pub requests: mpsc::Sender<Admission>,
+    pub(crate) images_changed: Arc<tokio::sync::Notify>,
     pub state: watch::Receiver<State>,
 }
 
@@ -88,6 +89,7 @@ pub enum StorageGroup {
     Reports,
     Rescue,
     Logs,
+    Images,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -96,6 +98,7 @@ pub struct StorageTotals {
     pub rescue: Option<Total>,
     pub logs: Option<Total>,
     pub guides: Option<Total>,
+    pub images: Option<Total>,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize)]

@@ -65,7 +65,7 @@ export interface LauncherState {
 }
 export type LauncherAction = "start" | "stop" | "restart" | "exit";
 
-export const studioStorageGroups = ["reports", "rescue", "logs", "guides"] as const;
+export const studioStorageGroups = ["reports", "rescue", "logs", "guides", "images"] as const;
 export type StudioStorageGroup = typeof studioStorageGroups[number];
 export type StudioStorageTotal = { count: number; bytes: number; reason?: string };
 export type StudioStorageTotals = Record<StudioStorageGroup, StudioStorageTotal | null>;

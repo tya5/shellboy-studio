@@ -73,6 +73,6 @@ export function StudioStorage({ model }: { model: AppModel }) {
     close={{ label: t(failure ? "common.close" : "core.cancel"), placement: "compact-footer", focus: { transition: failure ? "failure" : "confirm" } }}
     onClose={() => { if (!pending) select(undefined); }} getReturnFocusTarget={() => opener.current?.disabled ? heading.current : opener.current ?? null}
     footerActions={<Button variant={failure ? "warn" : "stop-confirm"} disabled={pending} onClick={() => void remove()}>{t(failure ? "studioStorage.retry" : "studioStorage.delete")}</Button>}>
-    {failure ? <Notice tone="bad">{failure.reason}</Notice> : <p>{t("studioStorage.confirmBody", { amount: amount(selection.total) })}</p>}
+    {failure ? <Notice tone="bad">{failure.reason}</Notice> : <p>{t("studioStorage.confirmBody", { amount: amount(selection.total) })}{selection.group === "images" && <> {t("studioStorage.images.warning")}</>}</p>}
   </WorkSheet>}</>;
 }
