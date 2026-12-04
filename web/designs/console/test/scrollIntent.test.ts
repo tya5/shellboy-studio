@@ -101,20 +101,30 @@ it("does not write scrollTop when geometry and the requested position are unchan
 });
 
 
-it("observes a Home scroll before a layout pass can pin the tail again", () => {
+it.each(["layout", "event"])("keeps following a resize clamp observed by %s first, then detaches on Home movement", (first) => {
   const intent = new ScrollIntent(), el = box();
-  intent.program(el, 950);
-  intent.key("Home");
-  expect(intent.detachBeforeLayout(el)).toBe(false);
-  el.scrollTop = 0; // The browser has moved, but has not delivered scroll yet.
-  expect(intent.detachBeforeLayout(el)).toBe(true);
-  expect(intent.scroll(el)).toBe(false);
-});
-
-it("does not mistake a resize clamp for motion during an upward key gesture", () => {
-  const intent = new ScrollIntent(), el = box();
+  const userMoves: number[] = [];
+  const event = () => intent.scroll(el, () => userMoves.push(el.scrollTop));
+  const layout = () => {
+    if (!intent.detachBeforeLayout(el, () => userMoves.push(el.scrollTop)) && intent.following) intent.program(el, el.scrollHeight);
+    return intent.following;
+  };
+  const ordered = first === "layout" ? [layout, event] : [event, layout];
   intent.program(el, 950);
   intent.key("Home");
   Object.assign(el, { clientHeight: 200, scrollTop: 850 });
-  expect(intent.detachBeforeLayout(el)).toBe(false);
+  for (const observe of ordered) expect(observe()).toBe(true);
+  expect(userMoves).toEqual([]);
+  el.scrollTop = 0;
+  for (const observe of ordered) expect(observe()).toBe(false);
+  expect(el.scrollTop).toBe(0);
+  expect(userMoves).toEqual([0]);
+});
+
+it("recognizes Home movement below the clamped offset in the first resized observation", () => {
+  const intent = new ScrollIntent(), el = box();
+  intent.program(el, 950);
+  intent.key("Home");
+  Object.assign(el, { clientHeight: 200, scrollTop: 0 });
+  expect(intent.scroll(el)).toBe(false);
 });
