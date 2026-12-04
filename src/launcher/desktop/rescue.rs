@@ -18,7 +18,6 @@ pub(super) struct Worker {
     cwd: PathBuf,
     requests: mpsc::Receiver<Admission>,
     state: watch::Sender<State>,
-    launcher: mpsc::Sender<super::super::Request>,
 }
 
 struct Session {
@@ -29,11 +28,7 @@ struct Session {
 }
 
 impl Worker {
-    pub(super) fn new(
-        root: &Path,
-        owner: &ManagedOwner,
-        launcher: mpsc::Sender<super::super::Request>,
-    ) -> (Self, Control) {
+    pub(super) fn new(root: &Path, owner: &ManagedOwner) -> (Self, Control) {
         let (send, requests) = mpsc::channel(1);
         let (state, receive) = watch::channel(State::default());
         (
@@ -45,7 +40,6 @@ impl Worker {
                 cwd: owner.cwd.clone(),
                 requests,
                 state,
-                launcher,
             },
             Control {
                 requests: send,
@@ -127,7 +121,7 @@ impl Worker {
                     }
                 }
                 Request::Storage { action } => {
-                    let result = self.storage(active.as_ref(), action, &cancel).await;
+                    let result = self.storage(active.as_ref(), action).await;
                     let _ = reply.expect("storage reply").send(result);
                 }
             }
@@ -259,7 +253,6 @@ impl Worker {
                 StorageGroup::Reports => &mut totals.reports,
                 StorageGroup::Rescue => &mut totals.rescue,
                 StorageGroup::Logs => &mut totals.logs,
-                StorageGroup::Guides => &mut totals.guides,
             } = Some(total);
         });
     }
@@ -274,12 +267,7 @@ impl Worker {
         Ok(())
     }
 
-    async fn storage(
-        &self,
-        active: Option<&Session>,
-        action: StorageAction,
-        cancel: &CancellationToken,
-    ) -> Outcome {
+    async fn storage(&self, active: Option<&Session>, action: StorageAction) -> Outcome {
         use super::storage;
         let root = self.root.clone();
         let active = active.map(|s| s.name.clone());
@@ -287,13 +275,9 @@ impl Worker {
         let StorageAction::Delete { group } = action else {
             let measured = tokio::task::spawn_blocking(move || StorageTotals {
                 rescue: Some(measure_rescue(&root, active.as_deref())),
-                reports: Some(storage::measure(
-                    &root,
-                    &protected[0],
-                    StorageGroup::Reports,
-                )),
-                logs: Some(storage::measure(&root, &protected[0], StorageGroup::Logs)),
-                guides: Some(storage::measure(&root, &protected[0], StorageGroup::Guides)),
+                reports: Some(storage::measure(&root, StorageGroup::Reports)),
+                logs: Some(storage::measure(&root, StorageGroup::Logs)),
+                guides: Some(storage::measure_guides(&protected[0])),
             })
             .await
             .map_err(|e| ActionFailure::nothing(io(e)))?;
@@ -301,34 +285,18 @@ impl Worker {
                 .send_modify(|state| state.totals = Some(measured));
             return Ok(());
         };
-        if group == StorageGroup::Guides {
-            let (reply, receipt) = tokio::sync::oneshot::channel();
-            self.launcher
-                .try_send(super::super::Request::DeleteGuides { reply })
-                .map_err(|_| {
-                    ActionFailure::nothing("The launcher is busy or unavailable. Try again.")
-                })?;
-            let (total, outcome) = tokio::select! {
-                _ = cancel.cancelled() => return Err(ActionFailure::unconfirmed("The launcher stopped before confirming guide removal.")),
-                result = receipt => result.map_err(|_| ActionFailure::unconfirmed("The launcher did not confirm guide removal."))?,
-            };
-            if let Some(total) = total {
-                self.publish_group(group, total);
-            }
-            return outcome;
-        }
         let (total, removal) = tokio::task::spawn_blocking(move || {
             let removal = match group {
                 StorageGroup::Rescue if active.is_some() => Err(ActionFailure::nothing(
                     "A rescue folder is in use. Close the rescue and try again.",
                 )),
                 StorageGroup::Rescue => delete_rescue(&root, &protected),
-                _ => storage::remove(&root, &protected[0], group),
+                _ => storage::remove(&root, group),
             };
             let total = if group == StorageGroup::Rescue {
                 measure_rescue(&root, active.as_deref())
             } else {
-                storage::measure(&root, &protected[0], group)
+                storage::measure(&root, group)
             };
             (total, removal)
         })
@@ -656,7 +624,6 @@ mod tests {
             cwd: root.clone(),
             requests,
             state,
-            launcher: mpsc::channel(1).0,
         };
         let cancel = CancellationToken::new();
         let task = tokio::spawn(worker.run(cancel.clone()));
@@ -767,7 +734,6 @@ read -r shutdown <&3
                 cwd: dir.0.clone(),
                 requests,
                 state,
-                launcher: mpsc::channel(1).0,
             };
             let cancel = CancellationToken::new();
             let task = tokio::spawn(worker.run(cancel.clone()));
@@ -888,7 +854,6 @@ read -r shutdown <&3
             cwd: root.into(),
             requests,
             state,
-            launcher: mpsc::channel(1).0,
         };
         let cancel = CancellationToken::new();
         let mut previous = None;

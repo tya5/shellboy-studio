@@ -9,15 +9,10 @@ pub enum Action {
     Stop,
     Exit,
 }
-#[derive(Debug)]
-pub enum Request {
-    Lifecycle {
-        action: Action,
-        instance_id: Option<String>,
-    },
-    DeleteGuides {
-        reply: tokio::sync::oneshot::Sender<(Option<rescue::Total>, rescue::Outcome)>,
-    },
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Request {
+    pub action: Action,
+    pub instance_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]

@@ -83,7 +83,6 @@ pub enum StorageGroup {
     Reports,
     Rescue,
     Logs,
-    Guides,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]

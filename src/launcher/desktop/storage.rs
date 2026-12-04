@@ -98,19 +98,13 @@ fn optional<T>(result: Result<T>) -> Result<Option<T>> {
 
 fn visit(
     root: &Path,
-    data: &Path,
     group: StorageGroup,
     mut each: impl FnMut(&Path, u64) -> Result<()>,
 ) -> Result<()> {
     directory(root)?;
-    let mut file = |path: &Path| {
-        if let Some(meta) = optional(fs::symlink_metadata(path))? {
-            if !ordinary(&meta) || !meta.is_file() {
-                return Err(Error::other(
-                    "A Studio storage entry is redirected or is not a regular file",
-                ));
-            }
-            each(path, meta.len())?;
+    let mut file = |path: &Path| -> Result<()> {
+        if let Some(bytes) = regular_file_size(path)? {
+            each(path, bytes)?;
         }
         Ok(())
     };
@@ -140,30 +134,14 @@ fn visit(
         StorageGroup::Logs => crate::diagnostics::with_rotated_logs(root, |paths| {
             paths.iter().try_for_each(|path| file(path))
         })?,
-        StorageGroup::Guides => {
-            let studio = data.join("studio");
-            for dir in [data, &studio] {
-                if optional(directory(dir))?.is_none() {
-                    return Ok(());
-                }
-            }
-            // Only the two Docs copies are covered by the owner's public source list.
-            // Instructions and the editable pointer are not part of this inventory.
-            let docs = studio.join("docs");
-            if optional(directory(&docs))?.is_some() {
-                for name in crate::docs_source::COPY_NAMES {
-                    file(&docs.join(name))?;
-                }
-            }
-        }
         StorageGroup::Rescue => unreachable!("rescue inventory is owned by the rescue worker"),
     }
     Ok(())
 }
 
-pub(super) fn measure(root: &Path, data: &Path, group: StorageGroup) -> Total {
+pub(super) fn measure(root: &Path, group: StorageGroup) -> Total {
     let mut total = Total::default();
-    total.reason = visit(root, data, group, |_, bytes| {
+    total.reason = visit(root, group, |_, bytes| {
         total.count += 1;
         total.bytes = total.bytes.saturating_add(bytes);
         Ok(())
@@ -173,14 +151,9 @@ pub(super) fn measure(root: &Path, data: &Path, group: StorageGroup) -> Total {
     total
 }
 
-pub(super) fn remove(
-    root: &Path,
-    data: &Path,
-    group: StorageGroup,
-) -> super::super::rescue::Outcome {
-    debug_assert_ne!(group, StorageGroup::Guides);
+pub(super) fn remove(root: &Path, group: StorageGroup) -> super::super::rescue::Outcome {
     let mut removed = false;
-    visit(root, data, group, |path, _| {
+    visit(root, group, |path, _| {
         fs::remove_file(path)?;
         removed = true;
         Ok(())
@@ -188,77 +161,40 @@ pub(super) fn remove(
     .map_err(|e| super::super::rescue::ActionFailure::removal(io(e), removed))
 }
 
-pub(super) async fn registered_guides(
-    owner: &impl Owner,
-) -> std::result::Result<Vec<PathBuf>, String> {
-    use shellboy::protocol::{Command, DocsSourceListArgs, DocsSourceListResult, ErrorCode};
-    let refusal = |error: shellboy::protocol::ApiError| {
-        if error.code == ErrorCode::AppNotRunning {
-            "Owner not connected".to_owned()
-        } else {
-            format!("Could not verify registered guide paths: {}", error.message)
-        }
-    };
-    let response = owner
-        .call(Command::DocsSourceList(DocsSourceListArgs {}), None, None)
-        .await
-        .map_err(refusal)?;
-    if let Some(error) = response.error {
-        return Err(refusal(error));
-    }
-    if !response.ok {
-        return Err("Could not verify registered guide paths".into());
-    }
-    let result: DocsSourceListResult = serde_json::from_value(response.result.unwrap_or_default())
-        .map_err(|_| "Could not verify registered guide paths".to_owned())?;
-    Ok(result.items.into_iter().map(|entry| entry.path).collect())
-}
-
-pub(super) fn remove_guides(
-    root: &Path,
-    data: &Path,
-    registered: &[PathBuf],
-) -> super::super::rescue::Outcome {
-    use super::super::rescue::ActionFailure;
-    let copies = guide_deletion_candidates(root, data, registered)
-        .map_err(|e| ActionFailure::nothing(io(e)))?;
-    for (index, path) in copies.into_iter().enumerate() {
-        fs::remove_file(path).map_err(|e| ActionFailure::removal(io(e), index > 0))?;
-    }
-    Ok(())
-}
-
-fn guide_deletion_candidates(
-    root: &Path,
-    data: &Path,
-    registered: &[PathBuf],
-) -> Result<Vec<PathBuf>> {
-    let mut copies = Vec::new();
-    visit(root, data, StorageGroup::Guides, |path, _| {
-        copies.push((path.to_owned(), fs::canonicalize(path)?));
-        Ok(())
-    })?;
-    if copies.is_empty() {
-        return Ok(Vec::new());
-    }
-    for path in registered {
-        // Canonicalize aliases before relating a source directory to its copies.
-        let registered = match fs::canonicalize(path) {
-            Ok(path) => path,
-            Err(error) if error.kind() == ErrorKind::NotFound => continue,
-            Err(error) => {
-                return Err(Error::other(format!(
-                    "Could not verify a registered guide path: {error}"
-                )));
+pub(super) fn measure_guides(data: &Path) -> Total {
+    let mut total = Total::default();
+    let mut measure = || -> Result<()> {
+        let studio = data.join("studio");
+        let docs = studio.join("docs");
+        for dir in [data, &studio, &docs] {
+            if optional(directory(dir))?.is_none() {
+                return Ok(());
             }
-        };
-        if copies.iter().any(|(_, copy)| copy.starts_with(&registered)) {
-            return Err(Error::other(
-                "A generated guide copy is registered to the connected owner. Remove the registration before trying again.",
-            ));
         }
-    }
-    Ok(copies.into_iter().map(|(path, _)| path).collect())
+        for name in crate::docs_source::COPY_NAMES {
+            if let Some(bytes) = regular_file_size(&docs.join(name))? {
+                total.count += 1;
+                total.bytes = total.bytes.saturating_add(bytes);
+            }
+        }
+        Ok(())
+    };
+    total.reason = measure().err().map(io);
+    total
+}
+
+fn regular_file_size(path: &Path) -> Result<Option<u64>> {
+    optional(fs::symlink_metadata(path))?
+        .map(|meta| {
+            if ordinary(&meta) && meta.is_file() {
+                Ok(meta.len())
+            } else {
+                Err(Error::other(
+                    "A Studio storage entry is redirected or is not a regular file",
+                ))
+            }
+        })
+        .transpose()
 }
 
 #[cfg(test)]
@@ -275,30 +211,25 @@ mod tests {
         fs::write(&staging, b"another writer").unwrap();
         let legacy = root.join("shellboy-studio-legacy.html");
         fs::write(&legacy, b"left alone").unwrap();
-        let total = measure(root, root, StorageGroup::Reports);
+        let total = measure(root, StorageGroup::Reports);
         assert_eq!((total.count, total.bytes, total.reason), (1, 11, None));
-        remove(root, root, StorageGroup::Reports).unwrap();
+        remove(root, StorageGroup::Reports).unwrap();
         assert!(!published.exists());
         assert!(staging.is_file());
         assert!(legacy.is_file());
     }
 
     #[test]
-    fn registered_guide_folder_refuses_deletion_without_touching_copies() {
+    fn guide_inventory_only_counts_the_installer_copies() {
         let dir = Temp::new();
-        let root = &dir.0;
-        let docs = crate::docs_source::install(root, "test guide").unwrap();
-        let kept = docs.join("personal.md");
-        fs::write(&kept, "personal").unwrap();
-        let total = measure(root, root, StorageGroup::Guides);
-        assert_eq!(total.count, 2);
-        assert!(remove_guides(root, root, std::slice::from_ref(&docs)).is_err());
-        assert_eq!(measure(root, root, StorageGroup::Guides).count, 2);
-        remove_guides(root, root, &[root.join("missing-unrelated-source")]).unwrap();
-        assert_eq!(measure(root, root, StorageGroup::Guides).count, 0);
-        assert_eq!(fs::read_to_string(&kept).unwrap(), "personal");
-        crate::docs_source::install(root, "test guide").unwrap();
-        assert_eq!(measure(root, root, StorageGroup::Guides).count, 2);
+        let docs = crate::docs_source::install(&dir.0, "user guide fixture").unwrap();
+        fs::write(docs.join("personal.md"), "not a Studio copy").unwrap();
+        let total = measure_guides(&dir.0);
+        let bytes = crate::docs_source::COPY_NAMES
+            .into_iter()
+            .map(|name| fs::metadata(docs.join(name)).unwrap().len())
+            .sum::<u64>();
+        assert_eq!((total.count, total.bytes), (2, bytes));
     }
 
     #[test]
@@ -307,9 +238,9 @@ mod tests {
         let root = &dir.0;
         fs::write(root.join("studio.log"), b"live").unwrap();
         fs::write(root.join("owner.log.1"), b"rotated").unwrap();
-        let total = measure(root, root, StorageGroup::Logs);
+        let total = measure(root, StorageGroup::Logs);
         assert_eq!((total.count, total.bytes, total.reason), (1, 7, None));
-        remove(root, root, StorageGroup::Logs).unwrap();
+        remove(root, StorageGroup::Logs).unwrap();
         assert!(!root.join("owner.log.1").exists());
         assert_eq!(fs::read(root.join("studio.log")).unwrap(), b"live");
     }

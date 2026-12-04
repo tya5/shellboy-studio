@@ -7,18 +7,20 @@ import { Section } from "../system/components/Section";
 import { SettingRow } from "../system/components/SettingRow";
 import { WorkSheet } from "../system/components/WorkSheet";
 
+type DeletableGroup = Exclude<Group, "guides">;
+
 export function StudioStorage({ model }: { model: AppModel }) {
   const t = model.t.value;
   const connection = model.data.connection.value;
   const totals = model.data.rescue.value?.totals;
   const [feedback, setFeedback] = useState("");
-  const [selection, select] = useState<{ group: Group; total: Total }>();
+  const [selection, select] = useState<{ group: DeletableGroup; total: Total }>();
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<{ title: "studioStorage.failed" | "studioStorage.partial" | "studioStorage.unconfirmed"; reason: string }>();
   const epoch = useRef(0);
   const opener = useRef<HTMLButtonElement>();
   const heading = useRef<HTMLDivElement>(null);
-  const request = (group?: Group) => model.data.link.call("bridge.studio_storage", group
+  const request = (group?: DeletableGroup) => model.data.link.call("bridge.studio_storage", group
     ? { action: "delete", group } : { action: "list" }, { mutation: group !== undefined }).promise;
   const load = async (current: number) => {
     setFeedback("");
@@ -58,7 +60,7 @@ export function StudioStorage({ model }: { model: AppModel }) {
       const total = totals?.[group];
       const label = t(`studioStorage.${group}`);
       return <SettingRow key={group} label={label} description={<>{total && !total.reason ? amount(total) : total?.reason ?? t("studioStorage.unavailable")}<br />{t(`studioStorage.${group}.note`)}</>}
-        control={<Button variant="ghost" disabled={!total || !!total.reason || !total.count} aria-label={t("studioStorage.deleteGroup", { group: label })} onClick={event => {
+        control={group === "guides" ? null : <Button variant="ghost" disabled={!total || !!total.reason || !total.count} aria-label={t("studioStorage.deleteGroup", { group: label })} onClick={event => {
           if (!total) return;
           opener.current = event.currentTarget;
           setFailure(undefined);
