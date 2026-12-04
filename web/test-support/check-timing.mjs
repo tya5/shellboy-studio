@@ -26,6 +26,7 @@ export function timingProblems(file, text) {
     bindings.get(scope).set(name, value);
   };
   function collect(node) {
+    if (ts.isFunctionDeclaration(node) && node.name) bind(node, node.name.text, { expression: node });
     if (ts.isImportSpecifier(node)) bind(node, node.name.text, { property: (node.propertyName ?? node.name).text });
     if (ts.isVariableDeclaration(node) || ts.isParameter(node)) {
       if (ts.isIdentifier(node.name)) bind(node, node.name.text, node.initializer ? { expression: node.initializer } : {});
@@ -39,16 +40,19 @@ export function timingProblems(file, text) {
     ts.forEachChild(node, collect);
   }
   collect(source);
+  function bindingFor(node) {
+    if (!ts.isIdentifier(node)) return;
+    for (let scope = node.parent; scope; scope = scope.parent) {
+      const binding = bindings.get(scope)?.get(node.text);
+      if (binding) return binding;
+    }
+  }
   function tracks(node, matches, throughReceiver, seen = new Set()) {
     if (!node || seen.has(node)) return false;
     seen.add(node);
-    if (ts.isIdentifier(node)) {
-      for (let scope = node.parent; scope; scope = scope.parent) {
-        const binding = bindings.get(scope)?.get(node.text);
-        if (binding) return matches(binding.property ?? '') || tracks(binding.expression, matches, throughReceiver, seen)
-          || tracks(binding.fallback, matches, throughReceiver, seen);
-      }
-    }
+    const binding = bindingFor(node);
+    if (binding) return matches(binding.property ?? '') || tracks(binding.expression, matches, throughReceiver, seen)
+      || tracks(binding.fallback, matches, throughReceiver, seen);
     if (matches(nameOf(node))) return true;
     if (ts.isParenthesizedExpression(node) || ts.isNonNullExpression(node) || ts.isAsExpression(node)) {
       return tracks(node.expression, matches, throughReceiver, seen);
@@ -62,6 +66,17 @@ export function timingProblems(file, text) {
     if (ts.isCallExpression(node) && nameOf(node.expression) === 'expect') return node.arguments[0];
     return ts.isPropertyAccessExpression(node) ? expectedValue(node.expression) : undefined;
   };
+  const scannedPredicates = new Set();
+  function scanPredicate(node) {
+    if (!node || scannedPredicates.has(node)) return;
+    scannedPredicates.add(node);
+    if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node)) return scanPredicate(node.expression);
+    const binding = bindingFor(node);
+    if (binding) {
+      if (!binding.property) scanPredicate(binding.expression);
+      scanPredicate(binding.fallback);
+    } else if (ts.isFunctionLike(node) && node.body) scan(node.body, true);
+  }
   function scan(node, waiting = false) {
     if (ts.isNewExpression(node) && nameOf(node.expression) === "Promise" && node.arguments?.some(isTimer)) {
       report(node, "wait for an observable condition instead of a timer or frame");
@@ -77,7 +92,10 @@ export function timingProblems(file, text) {
         report(node, 'observe a specific state or receipt, not a traffic inventory');
       }
       if (waiters.has(name)) {
-        for (const arg of node.arguments) scan(arg, true);
+        for (const arg of node.arguments) {
+          if (ts.isIdentifier(arg) || ts.isFunctionLike(arg) || ts.isParenthesizedExpression(arg) || ts.isAsExpression(arg)) scanPredicate(arg);
+          else scan(arg, true);
+        }
         return;
       }
     }
@@ -93,7 +111,7 @@ export function timingProblems(file, text) {
     ts.forEachChild(node, child => scan(child, waiting));
   }
   scan(source);
-  return problems;
+  return [...new Set(problems)];
 }
 
 function* files(dir) {

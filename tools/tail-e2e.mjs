@@ -127,11 +127,6 @@ try {
     await call('Page.reload');
     await waitFor('new document', () => evaluate(start => performance.timeOrigin !== start, leaving));
   };
-  const jumpNewest = click => evaluate(activate => {
-    const button = [...document.querySelectorAll('button')].find(el => el.innerText.trim() === 'Jump to the newest' && el.getClientRects().length);
-    if (activate) button?.click();
-    return !!button;
-  }, click);
   // Require both exact History nodes in one Conversation publication. The
   // sequence comparison below still includes messages without saved identity.
   const waitPublished = (scenario, user, answer) => waitFor(`${scenario}: published saved send and answer in order`, async () => {
@@ -206,7 +201,7 @@ try {
           await evaluate(() => document.querySelector('.convo .scroll').focus());
           await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 });
           await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 });
-          await waitFor('reader scrolled away from the newest messages', async () => await jumpNewest(false) && evaluate(() => {
+          await waitFor('reader scrolled away from the newest messages', async () => await target('Jump to the newest') && evaluate(() => {
             const view = document.querySelector('.convo .scroll');
             return view.scrollHeight - view.clientHeight - view.scrollTop > view.clientHeight;
           }));
@@ -229,7 +224,10 @@ try {
       const response = path.find(item => item.excerpt === answer);
       return user?.node_id && response?.node_id && { user: user.node_id, answer: response.node_id, path };
     });
-    if (scenario === 'scroll') assert(await jumpNewest(true), 'the reader must still be away after the send is saved');
+    if (scenario === 'scroll') {
+      const jump = await waitFor('hit-testable Jump to the newest after the send is saved', () => target('Jump to the newest'));
+      await click(jump);
+    }
     if (trimmed) assert(!saved.path.some(item => item.node_id === trimmed), 'compaction must remove the selected prefix');
     const published = () => waitPublished(scenario, { node: saved.user, text: message }, { node: saved.answer, text: answer });
     let live;
