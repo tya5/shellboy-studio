@@ -97,8 +97,8 @@ export function Inbox({ model }: { model: AppModel }) {
       </div>
       <div class="qdetail">
         {held.map(item => <Notice key={`held-${item.id}`} tone="wait" actions={<>
-          {item.choice && model.pending.recover ? <Button variant="warn" disabled={busy !== undefined} disabledReason={t("inbox.recovering")} onClick={() => void actOn(item.id, () => model.pending.recover!(item.id), item.text === undefined ? "work.cancelFailed" : "inbox.answerFailed")}>{item.choice === "check" ? t("composer.checkReceipt") : t("branches.tryAgain")}</Button> : null}
-          {item.discardable && model.pending.discard ? <Button variant="ghost" onClick={() => { model.pending.discard?.(item.id); setFailure(undefined); }}>{t("composer.discard")}</Button> : null}
+          {item.choice && model.pending.recover ? <Button variant="warn" disabled={busy !== undefined} onClick={() => void actOn(item.id, () => model.pending.recover!(item.id), item.text === undefined ? "work.cancelFailed" : "inbox.answerFailed")}>{item.choice === "check" ? t("composer.checkReceipt") : t("branches.tryAgain")}</Button> : null}
+          <Button variant="outline" disabled={!item.discardable} onClick={() => { model.pending.discard?.(item.id); setFailure(undefined); }}>{t("composer.discard")}</Button>
         </>}>
           <div>{item.question}</div>
           <div>{item.text === undefined ? t("work.cancel") : t("inbox.answer")}</div>

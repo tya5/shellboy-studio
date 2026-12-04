@@ -1736,6 +1736,9 @@ describe("Settings controls previously colocated with Threads", () => {
     expect(configured).toBeDefined();
     expect(text(configured!)).toContain(path);
     expect(text(configured!)).toContain("extra_instructions");
+    const guidance = [...configured!.querySelectorAll("p")].find(note => /\bremove\b/i.test(text(note)));
+    expect(guidance?.checkVisibility()).toBe(true);
+    expect(text(guidance!)).toMatch(/restart Core/i);
     const controls = configured!.querySelectorAll("button, [role=button], a[href]");
     expect([...controls].some(action => /delete/i.test(action.getAttribute("aria-label") ?? text(action)))).toBe(false);
     const actions = () => [...el.querySelectorAll("button")];
