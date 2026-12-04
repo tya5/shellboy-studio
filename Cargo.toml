@@ -44,6 +44,7 @@ next-cwds = ["next-tags"]
 [dependencies]
 # Core main (IPC 89), paired with the Services main revision in tools/services-pin.toml.
 shellboy = { git = "https://github.com/tya5/shellboy", rev = "29dd7cf87066dbba114eaf14c9810160fec2c562" }
+shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "29dd7cf87066dbba114eaf14c9810160fec2c562" }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "signal", "process", "fs", "io-util"] }
 tokio-util = { version = "=0.7.20", features = ["rt", "io"] }
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio", "ws", "json"] }

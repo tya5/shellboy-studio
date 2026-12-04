@@ -142,11 +142,11 @@ pub enum ServerFrame {
     },
     AttemptEnd {
         #[serde(flatten)]
-        fact: shellboy::protocol::EventAttemptEnd,
+        fact: shellboy_protocol::event_reply::EventAttemptEnd,
     },
     ShellPlacement {
         #[serde(flatten)]
-        fact: shellboy::protocol::EventShellPlacementChange,
+        fact: shellboy_protocol::event_reply::EventShellPlacementChange,
     },
     Resync,
     Owner {
