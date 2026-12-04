@@ -1,9 +1,15 @@
 //! Bounded metadata-only directory browsing on the bridge machine.
+//! The single listing budget is 200 directory entries examined per request, including skipped
+//! entries, so at most 200 rows can be returned. A lookahead only marks the slice partial.
+//! Exact typed paths resolve independently of the listing budget.
+
 use serde::{Deserialize, Serialize};
 use std::{
     fs, io,
     path::{Path, PathBuf},
 };
+
+const LISTING_BUDGET: usize = 200;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -71,7 +77,7 @@ pub(crate) fn browse(args: Browse) -> io::Result<serde_json::Value> {
     let mut entries = Vec::new();
     let mut truncated = false;
     for (index, item) in fs::read_dir(dir)?.enumerate() {
-        if index >= 1024 || entries.len() >= 200 {
+        if index >= LISTING_BUDGET {
             truncated = true;
             break;
         }
@@ -152,6 +158,34 @@ mod tests {
             ancestors.last().unwrap()["path"],
             display(canonical.parent().unwrap().parent().unwrap()).unwrap()
         );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn partial_listing_keeps_exact_file_resolution() {
+        let dir = std::env::temp_dir().join(format!("studio-picker-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&dir).unwrap();
+        for index in 0..=LISTING_BUDGET {
+            fs::write(dir.join(format!("entry-{index:03}.md")), "fixture").unwrap();
+        }
+        let query = |path: &Path| {
+            browse(Browse {
+                instance_id: "fixture".into(),
+                path: Some(display(path).unwrap()),
+                hidden: false,
+            })
+            .unwrap()
+        };
+        let listing = query(&dir);
+        assert_eq!(listing["truncated"], true);
+        let rows = listing["entries"].as_array().unwrap();
+        assert_eq!(rows.len(), LISTING_BUDGET);
+        let canonical = dir.canonicalize().unwrap();
+        let unlisted = (0..=LISTING_BUDGET)
+            .map(|index| canonical.join(format!("entry-{index:03}.md")))
+            .find(|path| !rows.iter().any(|row| row["path"] == display(path).unwrap()))
+            .unwrap();
+        assert_eq!(query(&unlisted)["file"], display(&unlisted).unwrap());
         fs::remove_dir_all(dir).unwrap();
     }
 }

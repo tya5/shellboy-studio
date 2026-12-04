@@ -1,3 +1,4 @@
+import { focusByPrefix } from "../system/typeahead";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { PathListing } from "../../../data/src";
 import { errorMessage } from "../../../ui-core/src/model";
@@ -62,7 +63,7 @@ export function CorePathPicker({ model, kind, initial, onClose, onChoose, return
     Number(b.folder) - Number(a.folder) || (sort.descending ? -1 : 1) * (sort.key === "name" ? a.name.localeCompare(b.name, locale)
       : sort.key === "modified" ? (a.modified ?? 0) - (b.modified ?? 0) : (a.bytes ?? 0) - (b.bytes ?? 0)));
   const choice = typed === undefined && !busy && !error && decision.kind === "stage" ? decision.path : undefined;
-  const suggestions = typed ? results.filter(row => row.path.startsWith(typed) && row.path !== typed).slice(0, 8) : [];
+  const suggestions = typed ? results.filter(row => row.path.startsWith(typed) && row.path !== typed) : [];
   const columns = (["name", "modified", "size"] as const).map(key => ({ label: t(`picker.${key}`), track: key, numeric: key === "size",
     sort: sort.key === key ? (sort.descending ? "descending" as const : "ascending" as const) : undefined,
     onSort: () => setSort({ key, descending: sort.key === key && !sort.descending }) }));
@@ -81,14 +82,13 @@ export function CorePathPicker({ model, kind, initial, onClose, onChoose, return
       onInput={event => { const typed = event.currentTarget.value; ++sequence.current; update(state => ({ ...state, typed, busy: false, error: undefined, decision: navigate })); }} onKeyDown={event => {
         if (event.key !== "Enter" || isImeKeydown(event)) return;
         event.preventDefault(); event.stopPropagation();
-        const exact = results.some(row => row.path === typed);
-        void load(!exact && suggestions.length === 1 ? suggestions[0]!.path : typed ?? listing?.directory);
-      }} />
-      {suggestions.length ? <div data-picker-completions>{suggestions.map(row => <Button key={row.path} variant="ghost" onClick={() => void load(row.path)}>{row.path}</Button>)}</div> : null}</>}
+        void load(typed ?? listing?.directory);
+      }} /></>}
     places={<Disclosure touchTarget open={typeof matchMedia !== "undefined" && matchMedia("(min-width: 601px)").matches}><summary>{t("picker.places")}</summary>
       {places.flatMap(([title, path]) => path ? [<ListRow key={title} id={title} title={title} wrapTitle icon="thread.directory" onSelect={() => void load(path)} />] : [])}
     </Disclosure>}
     results={<>
+      {suggestions.length ? <div data-picker-completions>{suggestions.map(row => <Button key={row.path} variant="ghost" onClick={() => void load(row.path)}>{row.path}</Button>)}</div> : null}
       <div data-picker-controls>
         {kind === "file" && <Field as="select" label={t("picker.filter")} value={filter} onSelectChange={value => update(state => ({ ...state, filter: value, decision: navigate }))}
           options={[{ value: "all", label: t("picker.all") }, { value: "md", label: "Markdown" }, { value: "png", label: "PNG" }]} />}
@@ -104,11 +104,7 @@ export function CorePathPicker({ model, kind, initial, onClose, onChoose, return
         const to = event.key === "ArrowUp" ? index - 1 : event.key === "ArrowDown" ? index + 1 : event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : undefined;
         if (to !== undefined) { event.preventDefault(); buttons[Math.max(0, Math.min(buttons.length - 1, to))]?.focus(); return; }
         if (event.key.length !== 1 || event.key === " " || event.ctrlKey || event.metaKey || event.altKey) return;
-        const now = performance.now(), char = event.key.toLocaleLowerCase();
-        const previous = now - typeAhead.current.at < 500 ? typeAhead.current.value : "";
-        const prefix = [...previous].every(value => value === char) ? char : previous + char;
-        typeAhead.current = { value: prefix, at: now };
-        [...buttons.slice(index + 1), ...buttons.slice(0, index + 1)].find(button => button.textContent?.trim().toLocaleLowerCase().startsWith(prefix))?.focus();
+        focusByPrefix(typeAhead.current, event.key, buttons, index);
       }}><DataTable flat centerRows caption={t("picker.contents")} columns={columns} rows={results.map(row => ({ key: row.path, cells: [
         <ListRow id={row.path} title={row.name} icon={row.folder ? "thread.directory" : "artifact.text"} selected={row.path === choice} disabled={busy}
           onSelect={() => { if (row.folder) void load(row.path); else update(state => ({ ...state, typed: undefined, decision: stage(row.path) })); }}

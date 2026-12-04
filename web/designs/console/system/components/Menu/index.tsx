@@ -1,3 +1,4 @@
+import { focusByPrefix } from "../../typeahead";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { Popover } from "../Popover";
@@ -14,16 +15,10 @@ function isSeparator(entry: MenuEntry): entry is { key: string; separator: true 
 
 export function Menu({ open, anchor, returnFocusTo, entries, onClose, tabExit, id, labelledBy, openMethod = "pointer", pointerPosition }: { open: boolean; anchor: HTMLElement | null; returnFocusTo?: HTMLElement | null; entries: MenuEntry[]; onClose: () => void; tabExit?: (backward: boolean) => HTMLElement | undefined; id: string; labelledBy: string; openMethod?: "pointer" | "keyboard"; pointerPosition?: { x: number; y: number } | null; children?: ComponentChildren }) {
   const menu = useRef<HTMLDivElement>(null);
-  const typeahead = useRef("");
-  const typeaheadTimer = useRef<ReturnType<typeof setTimeout>>();
+  const typeahead = useRef({ value: "", at: 0 });
   useEffect(() => {
-    if (!open) { typeahead.current = ""; return; }
-    queueMicrotask(() => (openMethod === "keyboard" ? items()[0] : menu.current)?.focus());
-    return () => {
-      if (typeaheadTimer.current) clearTimeout(typeaheadTimer.current);
-      typeaheadTimer.current = undefined;
-      typeahead.current = "";
-    };
+    typeahead.current = { value: "", at: 0 };
+    if (open) queueMicrotask(() => (openMethod === "keyboard" ? items()[0] : menu.current)?.focus());
   }, [open, openMethod]);
   const items = () => [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"],[role="menuitemcheckbox"]') ?? [])];
   const focused = useRef<{ node: HTMLElement; index: number }>();
@@ -39,15 +34,8 @@ export function Menu({ open, anchor, returnFocusTo, entries, onClose, tabExit, i
   });
   const move = (delta: number) => { const list = items(); const index = list.indexOf(document.activeElement as HTMLElement); const target = index < 0 ? (delta < 0 ? list.length - 1 : 0) : Math.max(0, Math.min(list.length - 1, index + delta)); list[target]?.focus(); };
   const typeTo = (key: string) => {
-    const character = key.toLocaleLowerCase();
-    const repeatedInitial = typeahead.current.length > 0 && [...typeahead.current].every((value) => value === character);
-    typeahead.current = repeatedInitial ? character : typeahead.current + character;
-    if (typeaheadTimer.current) clearTimeout(typeaheadTimer.current);
-    typeaheadTimer.current = setTimeout(() => { typeahead.current = ""; }, 500);
     const list = items();
-    const start = list.indexOf(document.activeElement as HTMLElement);
-    const ordered = [...list.slice(start + 1), ...list.slice(0, start + 1)];
-    ordered.find((item) => item.textContent?.trim().toLocaleLowerCase().startsWith(typeahead.current))?.focus();
+    focusByPrefix(typeahead.current, key, list, list.indexOf(document.activeElement as HTMLElement));
   };
   const available = entries.filter((entry) => isSeparator(entry) || !entry.disabled);
   const lead = (entry: MenuItem) => <span class="menu-item-icon">{entry.checked === undefined ? <Icon role={entry.icon} size="menu" /> : entry.checked ? <Icon role="menu.checked" size="menu" /> : null}</span>;

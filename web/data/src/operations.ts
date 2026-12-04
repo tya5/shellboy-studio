@@ -809,7 +809,7 @@ export class Operations {
     return this.run("bridge.path_browse", { instance_id, path, hidden }, outcomeDecoder(raw => {
       if (!isObject(raw) || typeof raw.directory !== "string" || typeof raw.home !== "string" || typeof raw.truncated !== "boolean"
         || !Array.isArray(raw.ancestors) || !raw.ancestors.every(item => isObject(item) && typeof item.name === "string" && typeof item.path === "string") || (raw.file !== null && typeof raw.file !== "string")
-        || !Array.isArray(raw.entries) || raw.entries.length > 200 || !raw.entries.every(entry => isObject(entry)
+        || !Array.isArray(raw.entries) || !raw.entries.every(entry => isObject(entry)
           && typeof entry.name === "string" && typeof entry.path === "string" && typeof entry.folder === "boolean"
           && (entry.bytes === null || typeof entry.bytes === "number") && (entry.modified === null || typeof entry.modified === "number"))) {
         return { ok: false, reason: "Invalid path listing" };
