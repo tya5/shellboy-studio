@@ -14,3 +14,5 @@
 .image-thumbnail-empty{background:var(--inset);color:var(--muted);font:var(--type-caption);text-align:center}
 .image-thumbnail .image-thumbnail-remove{position:absolute;inset-block-start:0;inset-inline-end:0}
 .image-thumbnail-status{position:absolute;inset-block-end:0;inset-inline:0;padding:var(--space-4);border-radius:0 0 var(--radius) var(--radius);color:var(--fg);background:var(--panel);font:var(--type-caption);text-align:center}
+.draft-file-chip{display:flex;align-items:center;gap:var(--space-8);padding:var(--space-8);border-radius:var(--radius);background:var(--inset);max-inline-size:100%;overflow-wrap:anywhere}
+.draft-file-chip>span{display:grid;min-inline-size:0}

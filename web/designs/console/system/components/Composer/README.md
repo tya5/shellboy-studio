@@ -19,12 +19,12 @@ the Thread's initial message, never prefixed to the person's draft.
 
 Use the thumbnail strip inside the existing composer, above the text field, for a local image draft. Only an image-enabled Conversation uses the controlled draft; Rescue and other text-only surfaces keep the original Thread-scoped text draft. The controlled draft owns text and images together; the Composer does not store a second copy. Do not use this variant for generic files, document previews, names, or as a substitute for the Activity attachment list. The square image is the surface: no chip or decorative frame. File names are accessible and in tooltips, not captions; upload outcomes are shown on the thumbnail. The native picker follows [ChatGPT image inputs](https://help.openai.com/en/articles/8400551-chatgpt-image-inputs-faq) and [Claude attachments](https://support.claude.com/en/articles/8241126-uploading-files-to-claude); removal uses the shared ghost button (no custom fill or outline). Restore focus to the next removable thumbnail, the previous removable thumbnail, or the picker, in that order. Read-only accepted and unconfirmed images offer no remove action.
 
-The image picker can offer a shared source menu without replacing its native device input. Core-machine paths are removable draft chips before Send. They are registered by path before the normal message and never passed to the device image transfer.
-
-For Core-machine drafts, the attachment and message outcomes determine editability. A confirmed attachment is not registered again when the message is corrected. A plain message with an uncertain outcome can check its receipt or replay the same request; a managed PNG submit remains receipt-only.
-
 ### Saved History thumbnails (#293)
 
 Reuse `ImageThumbnail` in the Conversation History at the exact accepted `attachment` item. Conversation supplies the existing owner-instance, Thread, and single-ID preview URL from that item. History does not use draft controls, upload status, or removal, and does not look up attachments through Activity. When a preview cannot be requested or the image fails to load, Conversation shows the localized unavailable label in place of the thumbnail.
 
 Place a disabled Send or image-picker reason in the shared icon Button tooltip; it replaces the enabled shortcut or action hint and keeps the trigger focusable. Use the current draft or admission blocker, not this tooltip for message delivery errors or recovery guidance.
+
+### Browser draft files (#293)
+
+The From this device entry of the Attach menu stages PNG, JPEG, GIF, WebP, and files through the same draft transfer. The Core-machine entry keeps its existing availability reason and registers the chosen path without copying it. At selection, device files use their browser media type (clipboard admission is image-only); Core-machine paths carry the bridge's Core extension hint. Core validates the uploaded bytes and owns the commit. A selected Core-machine image uses the unavailable thumbnail without reading it before Send. Both sources use the same file chip showing only the name and the size when known. Existing removal, focus return, and settlement still belong to the shared draft. There is no file preview or second draft.

@@ -24,8 +24,28 @@ struct Entry {
     name: String,
     path: String,
     folder: bool,
+    kind: Option<shellboy::protocol::AttachmentKind>,
     bytes: Option<u64>,
     modified: Option<u64>,
+}
+
+impl Entry {
+    fn from_metadata(path: &Path, name: String, metadata: &fs::Metadata) -> io::Result<Self> {
+        Ok(Self {
+            name,
+            path: display(path)?,
+            folder: metadata.is_dir(),
+            kind: metadata
+                .is_file()
+                .then(|| shellboy::attachments::infer_kind(path)),
+            bytes: metadata.is_file().then_some(metadata.len()),
+            modified: metadata
+                .modified()
+                .ok()
+                .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|time| time.as_secs()),
+        })
+    }
 }
 
 fn display(path: &Path) -> io::Result<String> {
@@ -78,7 +98,11 @@ fn browse_with(
         (
             path.parent()
                 .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "No parent folder"))?,
-            Some(display(&path)?),
+            Some(Entry::from_metadata(
+                &path,
+                display(path.file_name().map(Path::new).unwrap_or(&path))?,
+                &metadata,
+            )?),
         )
     } else {
         return Err(io::Error::new(
@@ -121,17 +145,7 @@ fn list_directory(items: fs::ReadDir, hidden: bool) -> io::Result<(Vec<Entry>, b
         if !metadata.is_file() && !metadata.is_dir() {
             continue;
         }
-        entries.push(Entry {
-            name,
-            path: display(&item.path())?,
-            folder: metadata.is_dir(),
-            bytes: metadata.is_file().then_some(metadata.len()),
-            modified: metadata
-                .modified()
-                .ok()
-                .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-                .map(|time| time.as_secs()),
-        });
+        entries.push(Entry::from_metadata(&item.path(), name, &metadata)?);
     }
     Ok((entries, truncated))
 }
@@ -173,7 +187,8 @@ mod tests {
         let expected = display(&file.canonicalize().unwrap()).unwrap();
         fs::remove_dir_all(dir).unwrap();
         let result = result.unwrap();
-        assert_eq!(result["file"], expected);
+        assert_eq!(result["file"]["path"], expected);
+        assert_eq!(result["file"]["kind"], "file");
         assert!(result["home"].is_null());
         assert_eq!(result["entries"], serde_json::json!([]));
         assert_eq!(result["listing_status"], "unavailable");
@@ -195,13 +210,13 @@ mod tests {
         assert_eq!(read(false).unwrap_err().kind(), io::ErrorKind::NotFound);
         let shown = read(true).unwrap();
         let canonical = file.canonicalize().unwrap();
-        assert_eq!(shown["file"], display(&canonical).unwrap());
+        assert_eq!(shown["file"]["path"], display(&canonical).unwrap());
         assert!(
             shown["entries"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|entry| entry["path"] == shown["file"])
+                .any(|entry| entry["path"] == shown["file"]["path"])
         );
         let ancestors = shown["ancestors"].as_array().unwrap();
         assert_eq!(
@@ -235,7 +250,10 @@ mod tests {
             .map(|index| canonical.join(format!("entry-{index:03}.md")))
             .find(|path| !rows.iter().any(|row| row["path"] == display(path).unwrap()))
             .unwrap();
-        assert_eq!(query(&unlisted)["file"], display(&unlisted).unwrap());
+        let exact = query(&unlisted);
+        assert_eq!(exact["file"]["path"], display(&unlisted).unwrap());
+        assert_eq!(exact["file"]["bytes"], 7);
+        assert_eq!(exact["file"]["kind"], "file");
         fs::remove_dir_all(dir).unwrap();
     }
 }

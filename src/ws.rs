@@ -692,7 +692,7 @@ fn handle_frame<O: Owner>(
                         id,
                         BridgeError::new(
                             "not_allowed",
-                            "draft image transfer requires the selected desktop owner",
+                            "draft attachment transfer requires the selected desktop owner",
                         ),
                     ));
                 }
@@ -708,7 +708,7 @@ fn handle_frame<O: Owner>(
                         id,
                         BridgeError::new(
                             "not_allowed",
-                            "draft submission requires managed images on the selected desktop owner",
+                            "draft submission requires managed attachments on the selected desktop owner",
                         ),
                     ));
                 }
