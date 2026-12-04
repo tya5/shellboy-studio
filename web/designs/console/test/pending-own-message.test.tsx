@@ -970,7 +970,7 @@ it.each(["idle", "run-only", "turn-running", "shell-waiting", "both"] as const)(
   const stopModel = dock.querySelector<HTMLButtonElement>('button[aria-label="Stop model"]');
   expect(stopModel).not.toBeNull();
   expect(stopModel?.getAttribute('aria-disabled')).toBe(turnRunning ? null : 'true');
-  if (!turnRunning) expect(document.getElementById(stopModel!.getAttribute('aria-describedby')!)?.textContent).toBe('Nothing is running.');
+  if (!turnRunning) expect(document.getElementById(stopModel!.getAttribute('aria-describedby')!)?.textContent).toBe(f.model.t.value("composer.stopIdle"));
   expect(dock.querySelector('button[aria-label="Interrupt Turn"]')).toBeNull();
   if (turnRunning) {
    await act(async()=>{stopModel!.click();await flush(8);});
