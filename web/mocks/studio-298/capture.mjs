@@ -22,13 +22,18 @@ async function run(fn, ...args) {
   return result.value;
 }
 const watchdog = { timeout: 7000, interval: 100 };
-const findControl = `(selector, text) => [...document.querySelectorAll(selector)].find(el =>
-  !el.disabled && el.getClientRects().length && (text === null || el.textContent.trim() === text))`;
-const inspect = (fn, selector, text) => run((source, find, selector, text) => {
-  const el = (0, eval)(find)(selector, text);
-  return el ? (0, eval)(source)(el) : false;
-}, String(fn), findControl, selector, text ?? null);
+function inspect(fn, selector, text) {
+  return run(`(selector, text) => {
+    const el = [...document.querySelectorAll(selector)].find(el =>
+      !el.disabled && el.getClientRects().length && (text === null || el.textContent.trim() === text));
+    return el ? (${fn})(el) : false;
+  }`, selector, text ?? null);
+}
 async function click(selector, text) {
+  await waitForCondition(`available ${text ?? selector}`, () => {
+    browser.check();
+    return inspect(() => true, selector, text);
+  }, watchdog);
   await inspect(el => el.scrollIntoView({ block: 'nearest' }), selector, text);
   const point = await waitForCondition(`hit-testable ${text ?? selector}`, () => {
     browser.check();
@@ -41,6 +46,10 @@ async function click(selector, text) {
   for (const type of ['mousePressed', 'mouseReleased']) await cdp('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
 }
 async function enter(selector, text) {
+  await waitForCondition(`available ${text ?? selector}`, () => {
+    browser.check();
+    return inspect(() => true, selector, text);
+  }, watchdog);
   await inspect(el => el.focus(), selector, text);
   await waitForCondition(`focused ${text ?? selector}`, () => {
     browser.check();
