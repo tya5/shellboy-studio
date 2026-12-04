@@ -458,7 +458,8 @@ it("settles a held mixed device and Core-machine draft after switching Threads",
   const leadMessage = "Original Thread history";
   const childMessage = "Child Thread history";
   const { model, data, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true, configure(db) {
-    const first = db.history.lead[0];
+    const first = db.history.lead?.[0];
+    if (!first) throw new Error("Missing lead History fixture");
     db.history.lead = [{ ...first, excerpt: leadMessage }];
     db.history.child = [{ ...first, node_id: "child-history", excerpt: childMessage }];
   } });
@@ -540,10 +541,10 @@ it("settles a held mixed device and Core-machine draft after switching Threads",
     act(() => enter(host, "Other draft"));
     await act(async () => t.ok(sent.id, { thread_id: "lead", message_id: "saved-mixed" }));
     await waitForCondition("the mounted child composer retains its edit after the lead receipt", () =>
-      host.textContent?.includes(childMessage) && host.querySelector(".composer-root textarea")?.value === "Other draft");
+      host.textContent?.includes(childMessage) && host.querySelector<HTMLTextAreaElement>(".composer-root textarea")?.value === "Other draft");
     await act(async () => { model.route.value = { view: "conversation", threadId: "lead" }; await settle(t, db); });
     await waitForCondition("original Thread with its cleared composer", () =>
-      host.textContent?.includes(leadMessage) && host.querySelector(".composer-root textarea")?.value === ""
+      host.textContent?.includes(leadMessage) && host.querySelector<HTMLTextAreaElement>(".composer-root textarea")?.value === ""
       && !host.querySelector(".composer-root .draft-file-chip, .composer-root .image-thumbnail"));
     expect(registrations().map(call => call.id)).toEqual([registered.id]);
     expect(t.calls("draft.image").filter(call => {
