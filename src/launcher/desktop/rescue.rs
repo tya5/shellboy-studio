@@ -349,13 +349,13 @@ async fn shutdown(data: &Path, instance: &str) {
 }
 
 fn private_directory(path: &Path) -> stdio::Result<()> {
-    let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
     {
         use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
+        fs::DirBuilder::new().mode(0o700).create(path)
     }
-    builder.create(path)
+    #[cfg(not(unix))]
+    fs::create_dir(path)
 }
 
 fn plain(meta: &fs::Metadata) -> bool {
