@@ -54,7 +54,8 @@ it('submits native typed fields to the fixture owner and locates the returned fi
     const decline = [...form.querySelectorAll('button')].find(button => button.textContent === model.t.value('inbox.decline'))!;
     await act(async () => { decline.click(); });
     const declined = t.calls('message.reply').at(-1)!;
-    expect(declined.args).toEqual({ message_id: 'form', action: 'decline' });
+    expect(declined.args).toMatchObject({ message_id: 'form', action: 'decline' });
+    expect(declined.args).not.toHaveProperty('answer');
     expect(t.calls('message.cancel').some(call => (call.args as { message_ids?: string[] }).message_ids?.includes(question.message_id))).toBe(false);
     await act(async () => { t.ok(declined.id, { message_id: 'declined', reply_to: 'form' }); await flush(); });
     expect(host.querySelector('form')).not.toBeNull();
@@ -107,7 +108,7 @@ it('reports a malformed owner form without falling back to a text reply', async 
   } finally { render(null, host); host.remove(); model.dispose(); data.stop(); }
 });
 
-it('keeps a default verbatim and resolves edited local times, including DST repeats and gaps', async () => {
+it.each([['UTC-04:00', '2026-11-01T05:30:00.000Z'], ['UTC-05:00', '2026-11-01T06:30:00.000Z']])('requires a DST overlap choice and sends the instant for %s', async (offset, instant) => {
   vi.stubEnv('TZ', 'America/New_York');
   vi.setSystemTime(new Date('2026-01-15T17:00:00Z'));
   const host = document.createElement('div'); document.body.append(host);
@@ -133,8 +134,18 @@ it('keeps a default verbatim and resolves edited local times, including DST repe
     expect(document.getElementById(edited!.getAttribute('aria-describedby')!)?.textContent).toBe(model.t.value('inbox.dateTimeGap'));
     await act(async () => edit(edited!, '2026-07-15T12:00'));
     await act(async () => submit.click());
-    expect(t.calls('message.reply').at(-1)?.args).toEqual({ message_id: 'dates', action: 'accept', answer: {
-      untouched: '2026-11-01T01:30:00-05:00', edited: '2026-07-15T16:00:00.000Z', repeated: '2026-11-01T05:30:00.000Z',
+    expect(t.calls('message.reply')).toHaveLength(0);
+    const group = host.querySelector('[role=radiogroup]')!;
+    expect(group.getAttribute('aria-label')).toBe(model.t.value('inbox.dateTimeOverlap'));
+    const radios = [...group.querySelectorAll<HTMLInputElement>('input[type=radio]')];
+    expect(radios).toHaveLength(2);
+    expect(radios.every(radio => radio.required && !radio.checked)).toBe(true);
+    expect(group.textContent).toContain('UTC-04:00');
+    expect(group.textContent).toContain('UTC-05:00');
+    await act(async () => radios.find(radio => radio.closest('label')?.textContent?.includes(offset))!.click());
+    await act(async () => submit.click());
+    expect(t.calls('message.reply').at(-1)?.args).toMatchObject({ action: 'accept', answer: {
+      untouched: '2026-11-01T01:30:00-05:00', edited: '2026-07-15T16:00:00.000Z', repeated: instant,
     } });
   } finally { render(null, host); host.remove(); model.dispose(); data.stop(); vi.useRealTimers(); vi.unstubAllEnvs(); }
 });

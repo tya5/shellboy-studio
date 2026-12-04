@@ -18,6 +18,8 @@ export function QuestionCard(props: { id: string; label?: string | undefined; wa
       <div class="question-card-text">{props.question}</div>
       {props.readOnlyNote ? <p class="muted caption">{props.readOnlyNote}</p> : typed ? <TypedAnswer key={props.id} schema={typed.schema} error={props.error} pointer={typed.field} busy={props.busy} labels={{
         submit: props.submitLabel, decline: typed.t("inbox.decline"), number: typed.t("inbox.numberRepresentation"), dateTimeGap: typed.t("inbox.dateTimeGap"),
+        dateTimeOverlap: typed.t("inbox.dateTimeOverlap"),
+        occurrence: (order, offset) => typed.t(order === "first" ? "inbox.dateTimeFirst" : "inbox.dateTimeSecond", { offset }),
         guidance: (required, min, max) => [required ? typed.t("inbox.requiredField") : "", min !== undefined ? typed.t("inbox.minChoices", { count: min }) : "", max !== undefined ? typed.t("inbox.maxChoices", { count: max }) : ""].filter(Boolean).join(" "),
       }} onReply={props.onAnswer} extra={props.extra} /> : <>
       <label for={`answer-${props.id}`}>{props.answerLabel}</label>

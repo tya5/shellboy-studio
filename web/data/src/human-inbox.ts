@@ -73,7 +73,7 @@ export class HumanInbox implements PendingAdapter {
   // At most the retained questions' duties. Keep only unconfirmed outcomes
   // across rereads; never replace their receipt with a fresh mutation identity.
   private readonly recoveryRevision = signal(0);
-  private attempts = new Map<string, { question: string; input: ReplyInput | undefined; owner: string; uncertain?: true; operationId?: string; result?: Promise<Outcome<unknown>>; settled?: boolean; outcomeShown?: boolean }>();
+  private attempts = new Map<string, { question: string; action: HeldInboxAction["action"]; input: ReplyInput | undefined; owner: string; uncertain?: true; operationId?: string; result?: Promise<Outcome<unknown>>; settled?: boolean; outcomeShown?: boolean }>();
   constructor(private readonly data: ShellboyData) {
     this.pages = new PageRun(data, row => row.message_id, "Invalid human inbox continuation");
     const state = this.pages.state;
@@ -158,7 +158,7 @@ export class HumanInbox implements PendingAdapter {
     const displayed = new Set(this.items.value.map(item => item.id));
     const owner = this.currentScope()?.info.instance_id;
     return [...this.attempts].flatMap(([id, attempt]) => attempt.uncertain ? [{
-      id, question: attempt.question, action: attempt.input === undefined ? "withdraw" : typeof attempt.input === "object" && attempt.input.action === "decline" ? "decline" : "answer",
+      id, question: attempt.question, action: attempt.action,
       text: typeof attempt.input === "string" ? attempt.input : undefined, discardable: attempt.settled === true,
       choice: attempt.operationId ? "check" : owner === attempt.owner && displayed.has(id) ? "restart" : undefined,
     }] : []);
@@ -188,7 +188,7 @@ export class HumanInbox implements PendingAdapter {
     if (!check && attempt && attempt.owner !== owner) return fail("inspect the original owner reply outcome before retrying");
     if (attempt?.result) {
       // Legacy text/cancel callers can share the already admitted result; typed values never identify an attempt.
-      return !explicit && typeof input !== "object" && attempt.input === input ? attempt.result : fail("resolve the previous question action before changing it");
+      return !explicit && !attempt.operationId && typeof input !== "object" && attempt.input === input && (input !== undefined || attempt.action === "withdraw") ? attempt.result : fail("resolve the previous question action before changing it");
     }
     if (explicit && !attempt?.uncertain) return fail("no uncertain action to recover");
     if (attempt?.uncertain && !check && !explicit) return fail("choose a new attempt or discard the previous action");
@@ -197,20 +197,22 @@ export class HumanInbox implements PendingAdapter {
       if (!authorized()) return fail("human inbox scope changed");
       const item = this.items.peek().find(row => row.id === id);
       if (!item || !owner) return fail("question is no longer in the displayed human inbox");
-      attempt = { question: item.question, input: typeof input === "object" ? structuredClone(input) : input, owner }; this.attempts.set(id, attempt);
+      attempt = { question: item.question, action: input === undefined ? "withdraw" : typeof input === "object" && input.action === "decline" ? "decline" : "answer", input: typeof input === "object" ? structuredClone(input) : input, owner }; this.attempts.set(id, attempt);
     }
     const entry = attempt;
     if (!check && !authorized()) return fail("human inbox scope changed");
     entry.settled = false;
+    const withdrawal = entry.action === "withdraw";
     const operation = check
-      ? input === undefined ? this.data.operations.cancelReceipt(check, id) : this.data.operations.replyReceipt(check, id)
-      : input === undefined ? this.data.operations.messageCancel(id) : this.data.operations.messageReply(id, entry.input!);
+      ? withdrawal ? this.data.operations.cancelReceipt(check, id) : this.data.operations.replyReceipt(check, id)
+      : withdrawal ? this.data.operations.messageCancel(id) : this.data.operations.messageReply(id, entry.input!);
     entry.result = operation.then(out => {
       if (this.attempts.get(id) !== entry) return out;
       entry.settled = true;
       if (!check) {
         entry.uncertain = !out.ok && (out.error.kind === "unconfirmed" || out.error.kind === "invalid_response") ? true : undefined;
         entry.operationId = entry.uncertain ? out.operationId : undefined;
+        if (typeof entry.input === "object" && (entry.operationId || !entry.uncertain)) entry.input = undefined;
       } else if (out.ok) entry.uncertain = undefined;
       this.recoveryRevision.value++;
       if (!out.ok) {
@@ -219,7 +221,7 @@ export class HumanInbox implements PendingAdapter {
       }
       entry.outcomeShown = true;
       if (check && out.ok && !this.items.peek().some(item => item.id === id)) this.attempts.delete(id);
-      if (out.ok && input === undefined) {
+      if (out.ok && withdrawal) {
         const failure = messageCancelFailure(out.value, id, "reply");
         if (failure !== undefined) {
           entry.result = undefined;

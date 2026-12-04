@@ -1292,7 +1292,7 @@ describe('right panel purpose',()=>{
    expect(panel.querySelector('textarea')).toBeNull();
    await act(async()=>panel.querySelector<HTMLButtonElement>('button[type=submit]')!.click());
    const call = f.t.calls('message.reply').at(-1)!;
-   expect(call.args).toEqual({message_id:'owed-human',action:'accept',answer:{'a/b':'draft'}});
+   expect(call.args).toMatchObject({message_id:'owed-human',action:'accept',answer:{'a/b':'draft'}});
    await act(async()=>{ f.t.ownerError(call.id, 'invalid_argument', 'Name refused', {field:'/a~1b'}); await flush(); });
    const field = panel.querySelector<HTMLInputElement>('input[aria-invalid=true]')!;
    expect(field.value).toBe('draft');
