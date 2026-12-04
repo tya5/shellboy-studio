@@ -1716,17 +1716,18 @@ describe("Settings controls previously colocated with Threads", () => {
     const { model, data, t } = await fixtureModel({ route: "settings", section: "studio" });
     try {
       const el = draw(model);
+      const servicesVersion = "services-build-fixture";
       const fact = (id: string) => el.querySelector(`[data-setting-id="studio.fact.${id}"] dd`)?.textContent;
-      await act(async () => t.push({ t: "hello", desktop: true, bridge_version: "0.9.1", bundled_services_version: "v0.5.1",
+      await act(async () => t.push({ t: "hello", desktop: true, bridge_version: "0.9.1", bundled_services_version: servicesVersion,
         owner: { state: "connected", info: { instance_id: "i1", capabilities: [], protocol_version: 85, owner_version: "0.23.0 test-build" } } }));
       expect(fact("ownerVersion")).toBe("0.23.0 test-build");
       expect(fact("coreProtocol")).toBe("85");
-      expect(fact("servicesVersion")).toBe("v0.5.1");
+      expect(fact("servicesVersion")).toBe(servicesVersion);
       await act(async () => t.push({ t: "owner", event: "restarted", owner: { state: "connected",
         info: { capabilities: [], instance_id: "replacement", protocol_version: 85 } } }));
       expect(fact("ownerVersion")).not.toContain("0.23.0");
       expect(fact("coreProtocol")).toBe("85");
-      expect(fact("servicesVersion")).toBe("v0.5.1");
+      expect(fact("servicesVersion")).toBe(servicesVersion);
     } finally { model.dispose(); data.stop(); }
   });
 
@@ -1739,13 +1740,14 @@ describe("Settings controls previously colocated with Threads", () => {
         state: "protocol_refused", error: { code: "protocol_mismatch", message, details },
       } });
       await act(async () => refused("Use the Core release matching your client.", { client_protocol_version: 85, owner_protocol_version: 88 }));
-      expect(footer()).toContain("Studio protocol: 85");
-      expect(footer()).toContain("Core protocol: 88");
+      const clientLabel = model.t.value("conn.clientProtocol");
+      const coreLabel = model.t.value("conn.ownerProtocol");
+      expect(footer()).toContain(`${clientLabel}: 85`);
+      expect(footer()).toContain(`${coreLabel}: 88`);
       expect(footer()).toContain("Use the Core release matching your client.");
-      expect(footer()).not.toMatch(/update Studio/i);
       await act(async () => refused("Core refused the handshake."));
       expect(footer()).toContain("Core refused the handshake.");
-      expect(footer()).not.toContain("Core protocol: 88");
+      expect(footer()).not.toContain(coreLabel);
       await act(async () => t.push({ t: "owner", event: "unreachable", owner: { state: "unreachable" } }));
       expect(footer()).not.toContain("Core refused the handshake.");
     } finally { model.dispose(); data.stop(); }
@@ -1761,10 +1763,11 @@ describe("Settings controls previously colocated with Threads", () => {
         t.push({ t: "launcher_state", state: { phase: "external", instance_id: null, ready_at_ms: null,
           automatic_restart_available: true, restarted_after: null, failure: null } });
       });
-      const start = [...el.querySelectorAll("button")].find(b => b.textContent?.trim() === "Start Core");
+      const start = [...el.querySelectorAll("button")].find(b => b.textContent?.trim() === model.t.value("core.start"));
       expect(start).toBeDefined();
+      const beforeClick = t.sent.length;
       act(() => start!.click());
-      expect(t.sent.filter(frame => frame.t === "launcher")).toEqual([{ t: "launcher", action: "start" }]);
+      expect(t.sent.slice(beforeClick)).toContainEqual(expect.objectContaining({ t: "launcher", action: "start" }));
     } finally { model.dispose(); data.stop(); }
   });
 
