@@ -357,7 +357,7 @@ export function App({ context }: { context: DesignContext }) {
     {connectionState === "connected" && desktop && model.data.coreManagement.value ? <CoreStatusLink model={model} /> : <StatusMark feedback
       status={connectionState === "connected" ? "completed" : connectionState === "disconnected" || connectionState === "mismatch" ? "recovery" : "waiting"}
       label={t(`conn.${connectionState}`)} />}
-    {connectionState === "connected" ? null : <span>{refusal ? protocolRefusalText(refusal, t) : t(`conn.guidance.${connectionState}`)}</span>}
+    {connectionState === "connected" ? null : <span>{connectionState === "mismatch" ? refusal && protocolRefusalText(refusal, t) : t(`conn.guidance.${connectionState}`)}</span>}
     {connectionState === "mismatch" ? <a class="nav-link" href="https://github.com/tya5/shellboy-studio/releases">{t("conn.releaseNotes")}</a>
       : connectionState === "disconnected" ? <a class="nav-link" href={formatRoute({ view: "setup" })}>{t("setup.openConnection")}</a> : null}
     <div class="right">
