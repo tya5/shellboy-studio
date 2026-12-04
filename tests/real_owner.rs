@@ -3554,8 +3554,8 @@ async fn intervention_provider(
                     let command = if cfg!(windows) {
                         "Start-Sleep -Seconds 300"
                     } else {
-                        // Ignore TERM so Stop must escalate. The marker is fixture-local.
-                        "trap '' TERM; touch .stop-fixture-ready; exec sleep 300"
+                        // Signal readiness only after installing the TERM trap.
+                        "trap '' TERM; printf R > .stop-fixture-ready; exec sleep 300"
                     };
                     let args = json!({"command":command,"description":"intervention fixture"});
                     let call = json!({"type":"function_call","id":"intervention-shell","call_id":"intervention-shell","name":"shell","arguments":args.to_string()});
@@ -3588,6 +3588,30 @@ async fn intervention_commands_reach_the_pinned_owner() {
     );
     let root = temp_root();
     let data = root.join("data");
+    #[cfg(unix)]
+    let ready = {
+        use std::os::unix::fs::OpenOptionsExt;
+        let fifo = root.join(".stop-fixture-ready");
+        assert!(
+            Command::new("/usr/bin/mkfifo")
+                .arg(&fifo)
+                .status()
+                .unwrap()
+                .success()
+        );
+        // Hold both ends open so readiness is driven by the byte, not EOF.
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(fifo)
+            .unwrap();
+        // SAFETY: File owns a stable, nonblocking descriptor until it is deregistered.
+        unsafe {
+            tokio::io::unix::AsyncFd::register_with_interest(file, tokio::io::Interest::READABLE)
+        }
+        .unwrap()
+    };
     let gate = Arc::new(tokio::sync::Notify::new());
     let (continued_tx, mut continued_rx) = tokio::sync::mpsc::unbounded_channel();
     let url = intervention_provider(gate.clone(), continued_tx).await;
@@ -3624,14 +3648,21 @@ async fn intervention_commands_reach_the_pinned_owner() {
             sent["message_id"].as_str().unwrap(),
         )
         .await;
-    if cfg!(unix) {
-        tokio::time::timeout(Duration::from_secs(5), async {
-            while !root.join(".stop-fixture-ready").is_file() {
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-        })
+    #[cfg(unix)]
+    {
+        use std::io::Read;
+        let mut byte = [0];
+        tokio::time::timeout(
+            Duration::from_secs(30),
+            ready.async_io(tokio::io::Interest::READABLE, |file| {
+                let mut file = file;
+                file.read_exact(&mut byte)
+            }),
+        )
         .await
-        .expect("Unix Stop fixture did not install its TERM trap");
+        .expect("Unix Stop fixture never signaled TERM-trap readiness")
+        .expect("read Unix Stop fixture readiness");
+        assert_eq!(byte, *b"R");
     }
     let execution = started["execution_id"].as_str().unwrap().to_owned();
     let tail = owner
