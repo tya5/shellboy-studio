@@ -23,7 +23,7 @@ Icon-only buttons pass `icon` and `label`; `label` becomes the accessible name. 
 focus (for example, the Cancel action of an alert dialog) without replacing Button's
 styles and semantics with a raw button.
 
-Use `disabledReason` when an applicable but disabled action has no visible explanation. Button keeps the reason directly below the action in one layout item and associates the two with `aria-describedby`. If the row or panel already explains the restriction, use that explanation instead of duplicating it; omit actions that do not apply.
+Use `disabledReason` when an applicable but disabled action needs an explanation. Text buttons keep a visible caption directly below the action; icon-only buttons show the reason on pointer hover or keyboard focus instead of their usual tooltip. Both associate the reason with `aria-describedby` and use `aria-disabled` to keep the button focusable while blocking activation. Without a reason, `disabled` keeps native semantics. If the row or panel already explains the restriction, use that explanation instead of duplicating it; omit actions that do not apply.
 
 Styles: style.css in this directory
 

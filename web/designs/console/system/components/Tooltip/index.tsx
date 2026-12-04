@@ -2,7 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 
 /** The trigger supplies its own accessible name; the floating text can also supply a description. */
-export function Tooltip({ label, descriptionId, className, children }: { label: string; descriptionId?: string; className?: string; children: ComponentChildren }) {
+export function Tooltip({ label, descriptionId, className, children }: { label?: string; descriptionId?: string; className?: string; children: ComponentChildren }) {
   const anchor = useRef<HTMLSpanElement>(null);
   const tip = useRef<HTMLSpanElement>(null);
   const hover = useRef(false);
@@ -14,7 +14,7 @@ export function Tooltip({ label, descriptionId, className, children }: { label: 
   };
   const update = () => {
     const node = tip.current;
-    if (dismissed.current || !(hover.current || focus.current) || !anchor.current || !node?.showPopover) { hide(); return; }
+    if (!label || dismissed.current || !(hover.current || focus.current) || !anchor.current || !node?.showPopover) { hide(); return; }
     if (!node.matches(":popover-open")) node.showPopover();
     const rect = anchor.current.getBoundingClientRect();
     const size = node.getBoundingClientRect();
