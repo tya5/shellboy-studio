@@ -158,7 +158,7 @@ function ByThread({ model, weights }: { model: AppModel; weights: Weights }) {
     return { key: group.key, title: nameOf(group.key), parts, sum: hasUsage && Number.isSafeInteger(sum) ? sum : undefined, values, excluded };
   }).sort((a, b) => (b.sum ?? -1) - (a.sum ?? -1) || a.key.localeCompare(b.key));
   const total = rows.reduce((n, row) => n + (row.sum ?? 0), 0);
-  const complete = walkComplete(walk) && !walk.capped && Number.isSafeInteger(total);
+  const complete = walkComplete(walk) && Number.isSafeInteger(total);
   const top = Math.max(1, rows[0]?.sum ?? 0);
   const detail = rows.find(row => row.key === selected);
   const number = (value: number) => formatNumber(value, model.lang.value);
