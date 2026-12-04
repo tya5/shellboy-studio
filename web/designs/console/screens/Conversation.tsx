@@ -990,7 +990,8 @@ function ThreadAnalytics({ model, threadId }: { model: AppModel; threadId: strin
     { key: t("usage.attempts"), value: usage.attempts, mono: true },
   ] : [];
   const summary = usage?.summary;
-  const compactions = observation?.compactions.value;
+  const compactionCut = observation?.compactions.value;
+  const compactions = compactionCut?.rows;
   const status = observation?.status.value;
   const unavailable = (failed: boolean | undefined) => !status || status.loading ? t("common.loading") : t(failed ? "threadSettings.infoReadFailed" : "common.notReadable");
   const usageUnavailable = unavailable(status?.usageFailed && !status.usageLoaded);
@@ -1006,7 +1007,7 @@ function ThreadAnalytics({ model, threadId }: { model: AppModel; threadId: strin
       {compactions?.length ? <DataTable caption={t("ana.section.compaction")} flat columns={[{ label: t("compact.at") }, { label: t("compact.kind") }, { label: t("threadSettings.inputBeforeAfter") }]}
         rows={compactions.map(event => ({ key: event.id, cells: [event.at ? <ClockTime dateKey={model.localDate} at={event.at} language={model.lang.value} seconds /> : unreadable, event.kind,
           t("threadSettings.inputRange", { before: event.triggerInput === undefined ? unreadable : formatTokens(event.triggerInput), after: event.afterInput === undefined ? unreadable : formatTokens(event.afterInput) })] }))} />
-        : compactions ? <EmptyState compact role="empty.panelCompactions" title={t("panel.empty.compactions")} body={t("panel.empty.compactionsBody")} /> : <p class="muted caption">{unavailable(status?.compactionsFailed)}</p>}
+        : compactionCut?.complete ? <EmptyState compact role="empty.panelCompactions" title={t("panel.empty.compactions")} body={t("panel.empty.compactionsBody")} /> : <p class="muted caption">{unavailable(status?.compactionsFailed)}</p>}
       {status?.compactionsFailed && compactions !== undefined ? <p role="status" class="muted caption">{t("activity.refreshFailed")}</p> : null}
     </Section>
   </div>;

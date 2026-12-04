@@ -682,6 +682,52 @@ describe('right panel purpose',()=>{
   } finally {f.model.dispose();f.data.stop();}
  });
 
+ it('retains a compaction on malformed refresh and requires proof before showing empty', async () => {
+  let compact: 'bounded' | 'rows' | 'empty' | 'malformed' = 'bounded';
+  const f = await setupExposedPanel({ configure(db) {
+   const answer = db.answer.bind(db);
+   db.answer = call => {
+    if (call.command === 'compact.list') return { ok: true, result: {
+     more: false, coverage: { candidate_limit_reached: false, ...(compact === 'bounded' && { latest_complete: false }) },
+     items: compact === 'malformed' ? [{ kind: 'automatic' }] : compact === 'rows'
+      ? [{ event_id: 'fixture-compaction', kind: 'automatic', trigger: { input_tokens: 321 } }] : [],
+    } };
+    return answer(call);
+   };
+  } });
+  const t = f.model.t.value;
+  const section = (title: string) => [...f.host.querySelectorAll('[data-panel-info] h3')].find(node => node.textContent === title)!.closest('section')!;
+  const refresh = async () => { await act(async () => {
+   f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false});
+   await settle(f.t,f.db);
+  }); };
+  try {
+   await act(async () => {
+    f.host.querySelector<HTMLButtonElement>('[data-panel-tab="info"]')!.click();
+   });
+   await waitForCondition('Info starts both owner reads', () => f.t.calls('usage.get').some(call => !f.db.answered.has(call.id))
+    && f.t.calls('compact.list').some(call => !f.db.answered.has(call.id)));
+   await act(async () => { await settle(f.t,f.db); });
+   const recent = () => section(t('usage.recentCompaction'));
+   await waitForCondition('incomplete compaction coverage', () => recent().textContent?.includes(t('common.notReadable')));
+   expect(recent().textContent).toContain(t('common.notReadable'));
+   expect(recent().textContent).not.toContain(t('panel.empty.compactions'));
+   compact = 'rows';
+   await refresh();
+   const compactionRow = () => [...recent().querySelectorAll('tbody tr')].find(row => row.textContent?.includes('321'));
+   await waitForCondition('accepted compaction row', compactionRow);
+   const acceptedText = compactionRow()?.textContent;
+   compact = 'malformed';
+   await refresh();
+   expect(recent().textContent).not.toContain(t('panel.empty.compactions'));
+   await waitForCondition('retained compaction row beside its refresh failure', () =>
+    compactionRow()?.textContent === acceptedText && recent().querySelector('[role="status"]')?.textContent === t('activity.refreshFailed'));
+   compact = 'empty';
+   await refresh();
+   expect(recent().textContent).toContain(t('panel.empty.compactions'));
+  } finally { f.model.dispose(); f.data.stop(); }
+ });
+
  it('captures the Run ID and opener through Activity confirmation when thread details change', async () => {
   const f=await setup();
   const hint=()=>f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false});
