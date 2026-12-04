@@ -151,13 +151,29 @@ try {
     await shot(lang, width, 'composer-picker');
     await click('dialog[open] button', 'palette.png');
     await click('dialog[open] button', choose);
-    await wait(() => document.body.innerText.includes('/home/demo/palette.png') && !document.querySelector('dialog[open]'));
+    const staged = '/home/demo/palette.png';
+    const thumbnail = `.image-thumbnail-strip [role=img][aria-label=${JSON.stringify(staged)}]`;
+    await wait(selector => !!document.querySelector(selector) && !document.querySelector('dialog[open]'), thumbnail);
     await shot(lang, width, 'composer-chosen');
+    await click(`.image-thumbnail-strip button[aria-label*=${JSON.stringify(staged)}]`);
+    await wait((thumbnail, trigger) => !document.querySelector(thumbnail) && document.activeElement.matches(trigger), thumbnail, trigger);
     await go('composer', lang, width, true, true);
     await click(trigger);
-    await click('[role=menuitem]', core);
-    await wait(() => /another machine|別のマシン/.test(document.querySelector('dialog[open]')?.innerText ?? ''));
-    assert(await run(() => !document.querySelector('dialog[open] [role=group]')));
+    const unavailable = '[role=menuitem][aria-disabled=true]';
+    await wait((selector, core, device) => {
+      const item = document.querySelector(selector);
+      return item?.innerText.includes(core) && /another machine|別のマシン/.test(item.innerText)
+        && [...document.querySelectorAll('[role=menuitem]:not([aria-disabled=true])')].some(el => el.textContent.trim() === device);
+    }, unavailable, core, device);
+    await click(unavailable);
+    await run(selector => document.querySelector(selector).focus(), unavailable);
+    await key('Enter');
+    assert(await run(selector => !!document.querySelector(selector) && !document.querySelector('dialog[open]'), unavailable));
     await shot(lang, width, 'composer-remote');
+    await run(() => document.querySelector('input[type=file]').addEventListener('click', event => {
+      event.preventDefault(); document.documentElement.dataset.devicePicker = 'opened';
+    }, { once: true }));
+    await click('[role=menuitem]', device);
+    await wait(() => document.documentElement.dataset.devicePicker === 'opened');
   }
 } finally { socket.close(); }
