@@ -1,30 +1,19 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { launchChrome } from '../../../tools/chrome-pipe.mjs';
+import { waitForCondition } from '../../test-support/wait-for-condition.mjs';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
 
 const out = process.argv[2];
 if (!out) throw new Error('Usage: node capture.mjs OUTPUT_DIRECTORY');
 mkdirSync(out, { recursive: true });
-const base = process.env.MOCK_URL ?? 'http://127.0.0.1:4398/';
-const targets = await (await fetch(`http://127.0.0.1:${process.env.CDP_PORT ?? '9397'}/json/list`)).json();
-const socket = new WebSocket(targets.find(target => target.type === 'page').webSocketDebuggerUrl);
-await new Promise(resolve => socket.addEventListener('open', resolve, { once: true }));
-let id = 0;
-const pending = new Map();
-socket.onmessage = ({ data }) => {
-  const response = JSON.parse(data);
-  pending.get(response.id)?.(response);
-  pending.delete(response.id);
-};
-async function cdp(method, params = {}) {
-  const request = ++id;
-  const response = await new Promise(resolve => {
-    pending.set(request, resolve);
-    socket.send(JSON.stringify({ id: request, method, params }));
-  });
-  if (response.error) throw Error(JSON.stringify(response.error));
-  return response.result;
-}
+const base = process.env.MOCK_URL;
+const chrome = process.env.CHROME_BIN;
+assert(base && chrome, 'Set MOCK_URL and CHROME_BIN');
+const profile = mkdtempSync(join(tmpdir(), 'studio-picker-'));
+let browser, sessionId;
+const cdp = (method, params = {}) => browser.call(method, params, sessionId);
 async function run(fn, ...args) {
   const { result, exceptionDetails } = await cdp('Runtime.evaluate', {
     expression: `(${fn})(...${JSON.stringify(args)})`, returnByValue: true, awaitPromise: true,
@@ -32,41 +21,45 @@ async function run(fn, ...args) {
   if (exceptionDetails) throw Error(result.description ?? JSON.stringify(exceptionDetails));
   return result.value;
 }
-async function wait(fn, ...args) {
-  for (let i = 0; i < 70; ++i) {
-    if (await run(fn, ...args).catch(() => false)) return;
-    await new Promise(resolve => setTimeout(resolve, 100));
-  }
-  throw Error(`Missing state: ${fn} ${args}\n${await run(() => document.body.innerText.slice(0, 800))}`);
-}
-async function control(selector, text, focus = false) {
-  await wait((selector, text) => [...document.querySelectorAll(selector)].some(el => el.getClientRects().length && (text === null || el.textContent.trim() === text)), selector, text ?? null);
-  return run((selector, text, focus) => {
-    const el = [...document.querySelectorAll(selector)].find(el => el.getClientRects().length && (text === null || el.textContent.trim() === text));
-    el.scrollIntoView({ block: 'nearest' });
-    if (focus) el.focus();
-    const rect = el.getBoundingClientRect();
-    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
-  }, selector, text ?? null, focus);
-}
+const watchdog = { timeout: 7000, interval: 100 };
+const findControl = `(selector, text) => [...document.querySelectorAll(selector)].find(el =>
+  !el.disabled && el.getClientRects().length && (text === null || el.textContent.trim() === text))`;
+const inspect = (fn, selector, text) => run((source, find, selector, text) => {
+  const el = (0, eval)(find)(selector, text);
+  return el ? (0, eval)(source)(el) : false;
+}, String(fn), findControl, selector, text ?? null);
 async function click(selector, text) {
-  const point = await control(selector, text);
+  await inspect(el => el.scrollIntoView({ block: 'nearest' }), selector, text);
+  const point = await waitForCondition(`hit-testable ${text ?? selector}`, () => {
+    browser.check();
+    return inspect(el => {
+      const rect = el.getBoundingClientRect();
+      const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+      return el.contains(document.elementFromPoint(x, y)) && { x, y };
+    }, selector, text);
+  }, watchdog);
   for (const type of ['mousePressed', 'mouseReleased']) await cdp('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
 }
 async function enter(selector, text) {
-  await control(selector, text, true);
+  await inspect(el => el.focus(), selector, text);
+  await waitForCondition(`focused ${text ?? selector}`, () => {
+    browser.check();
+    return inspect(el => document.activeElement === el, selector, text);
+  }, watchdog);
   for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
 }
 async function go(screen, lang, width, after, remote = false) {
   const url = `${base}?screen=${screen}&lang=${lang}&width=${width}${after ? '&after' : ''}${remote ? '&remote' : ''}`;
   await cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 500 });
   await cdp('Page.navigate', { url });
-  await wait(url => location.href === url && !!document.querySelector('.view'), url);
+  await waitForCondition('Picker page mounted', () => {
+    browser.check();
+    return run(url => location.href === url && !!document.querySelector('.view'), url);
+  }, watchdog);
   await run(async () => { await document.fonts.ready; });
   assert.equal(await run(() => innerWidth), width);
 }
 async function shot(lang, width, tag) {
-  await run(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const { data } = await cdp('Page.captureScreenshot', { format: 'png', fromSurface: true });
   writeFileSync(join(out, `${lang}-${width}-${tag}.png`), Buffer.from(data, 'base64'));
   console.log(lang, width, tag);
@@ -76,6 +69,8 @@ const sheet = 'dialog[data-picker-sheet][open]';
 const fileOrder = () => [...document.querySelectorAll('dialog[open] [data-picker-result]')]
   .filter(node => node.getClientRects().length && node.textContent.trim().endsWith('.md')).map(node => node.textContent.trim());
 try {
+  browser = launchChrome(chrome, profile);
+  ({ sessionId } = await browser.attachStartupPage());
   for (const lang of ['en', 'ja']) for (const width of [1440, 390]) {
     let browse, change;
     async function open(after, remote = false) {
@@ -89,14 +84,23 @@ try {
     await shot(lang, width, 'instruction-before');
     await open(true);
     await click(`${row} button`, browse);
-    await wait(() => [...document.querySelectorAll('dialog[open] [data-picker-result]')].some(node => node.textContent.trim() === 'AGENTS.md'));
+    await waitForCondition('instruction file visible', () => {
+      browser.check();
+      return run(() => [...document.querySelectorAll('dialog[open] [data-picker-result]')].some(node => node.textContent.trim() === 'AGENTS.md'));
+    }, watchdog);
     const ascending = await run(fileOrder);
     assert(ascending.length > 1);
     await click(`${sheet} th[aria-sort=ascending] button`);
-    await wait(() => !!document.querySelector('dialog[open] th[aria-sort=descending]'));
+    await waitForCondition('descending sort selected', () => {
+      browser.check();
+      return run(() => !!document.querySelector('dialog[open] th[aria-sort=descending]'));
+    }, watchdog);
     assert.deepEqual(await run(fileOrder), [...ascending].reverse());
     await click(`${sheet} th[aria-sort=descending] button`);
-    await wait(() => !!document.querySelector('dialog[open] th[aria-sort=ascending]'));
+    await waitForCondition('ascending sort selected', () => {
+      browser.check();
+      return run(() => !!document.querySelector('dialog[open] th[aria-sort=ascending]'));
+    }, watchdog);
     assert.deepEqual(await run(fileOrder), ascending);
     const geometry = await run(() => {
       const dialog = document.querySelector('dialog[data-picker-sheet][open]');
@@ -111,10 +115,19 @@ try {
     assert(geometry.aligned && Math.abs(geometry.width - width * ratio) < 1 && Math.abs(geometry.height - geometry.viewport[1] * ratio) < 1, JSON.stringify(geometry));
     await shot(lang, width, 'instruction-picker');
     await enter(`${sheet} button[data-picker-result]`, 'guides');
-    await wait(() => document.querySelector('dialog [aria-current=location]')?.textContent === '/home/demo/guides');
+    await waitForCondition('guides folder opened', () => {
+      browser.check();
+      return run(() => document.querySelector('dialog [aria-current=location]')?.textContent === '/home/demo/guides');
+    }, watchdog);
     await enter(`${sheet} button[data-picker-result]`, 'REFERENCE.md');
-    await wait(row => document.querySelector(`${row} input`)?.value === '/home/demo/guides/REFERENCE.md', row);
-    await wait((row, browse) => document.activeElement?.closest(row) && document.activeElement.textContent.trim() === browse, row, browse);
+    await waitForCondition('selected path filled', () => {
+      browser.check();
+      return run(row => document.querySelector(`${row} input`)?.value === '/home/demo/guides/REFERENCE.md', row);
+    }, watchdog);
+    await waitForCondition('Browse focus restored', () => {
+      browser.check();
+      return run((row, browse) => document.activeElement?.closest(row) && document.activeElement.textContent.trim() === browse, row, browse);
+    }, watchdog);
     await shot(lang, width, 'instruction-chosen');
     await open(true, true);
     assert.equal(await run(row => document.querySelector(`${row} input:not([readonly]):not([disabled])`)?.value, row), '/home/demo/AGENTS.md');
@@ -122,6 +135,5 @@ try {
     await shot(lang, width, 'instruction-remote');
   }
 } finally {
-  await cdp('Emulation.clearDeviceMetricsOverride');
-  socket.close();
+  try { await browser?.close(); } finally { rmSync(profile, { recursive: true, force: true }); }
 }

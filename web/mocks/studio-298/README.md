@@ -6,8 +6,8 @@ paths, saves settings, or rewrites product source. Use `?after` for local browsi
 `?after&remote` for the editable remote field, and `?lang=ja` for Japanese.
 
 From `web/`, run `npm exec -- vite --config mocks/studio-298/vite.config.mjs --host 127.0.0.1 --port 4398 --strictPort`.
-With disposable Chrome CDP on port 9397 (launch with `--use-mock-keychain --password-store=basic`),
-run `node mocks/studio-298/capture.mjs OUTPUT_DIRECTORY`. The script checks visible row order
+With the mock server running, set `MOCK_URL` and `CHROME_BIN`, then run
+`node mocks/studio-298/capture.mjs OUTPUT_DIRECTORY`. The shared Chrome pipe launches a disposable profile and owns the exact page. The script checks visible row order
 in both sort directions and track alignment in EN/JA at 1440/390 px. It is synthetic evidence,
 not installed-application or physical-device evidence.
 
