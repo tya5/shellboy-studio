@@ -12,6 +12,7 @@ pub mod apps;
 mod artifact_content;
 pub mod assets;
 pub mod auth;
+mod composer_images;
 pub mod diagnostics;
 pub mod docs_source;
 pub mod envelope;

@@ -6,7 +6,7 @@ import { Icon } from "../Icon";
 import { Button } from "../Button";
 import { Tooltip } from "../Tooltip";
 
-export function Composer(props: { label: string; placeholder: string; feedback?: string; shortcutHint?: string; sendLabel: string; canSend: boolean; busy: boolean; draftStatus?: (text: string) => { blocked: boolean; feedback?: string }; draftScope?: string; start?: ComponentChildren; context?: ComponentChildren; stop?: { label: string; run: () => void }; onSend: (text: string, onReserved?: () => void) => Promise<boolean> }) {
+export function Composer(props: { label: string; placeholder: string; feedback?: string; shortcutHint?: string; sendLabel: string; canSend: boolean; busy: boolean; draftStatus?: (text: string) => { blocked: boolean; feedback?: string }; draftScope?: string; start?: ComponentChildren; context?: ComponentChildren; stop?: { label: string; run: () => void }; onPaste?: (event: ClipboardEvent) => void; onDrop?: (event: DragEvent) => void; onDragOver?: (event: DragEvent) => void; onSend: (text: string, onReserved?: () => void) => Promise<boolean> }) {
   const [, renderDraft] = useState(0);
   const drafts = useRef(new Map<string | undefined, string>());
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -61,7 +61,7 @@ export function Composer(props: { label: string; placeholder: string; feedback?:
     <Icon role="composer.send" />
   </Button>;
   return (
-    <div class="composer-root">
+    <div class="composer-root" onDrop={props.onDrop} onDragOver={props.onDragOver}>
       <textarea
         ref={textarea}
         id="composer"
@@ -69,6 +69,7 @@ export function Composer(props: { label: string; placeholder: string; feedback?:
         placeholder={props.placeholder}
         rows={2}
         value={text}
+        onPaste={props.onPaste}
         onInput={(e) => updateDraft(e.currentTarget.value)}
         onKeyDown={(e) => {
           if (composerAction(e) === "send") {

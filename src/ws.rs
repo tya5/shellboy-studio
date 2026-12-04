@@ -479,7 +479,22 @@ fn handle_frame<O: Owner>(
             command,
             args,
             operation_id,
+            selected_instance,
         } => {
+            if selected_instance.is_some()
+                && (command != "message.send"
+                    || operation_id.is_some()
+                    || state.rescue_thread.is_some()
+                    || state.auth.is_disabled())
+            {
+                return Some(result_error(
+                    id,
+                    BridgeError::new(
+                        "not_allowed",
+                        "selected instance is only available for a fresh main conversation Send",
+                    ),
+                ));
+            }
             if handles.contains_key(&id) {
                 return Some(result_error(
                     id,
@@ -665,7 +680,13 @@ fn handle_frame<O: Owner>(
                             });
                         }
                     };
-                    owner.call_announcing(command, None, &mut announce).await
+                    if let Some(instance) = selected_instance {
+                        owner
+                            .call_selected(&instance, command, Some(&mut announce))
+                            .await
+                    } else {
+                        owner.call_announcing(command, None, &mut announce).await
+                    }
                 } else {
                     owner.call(command, operation_id, None).await
                 };

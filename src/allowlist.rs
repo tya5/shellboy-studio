@@ -213,3 +213,10 @@ fn only_title(args: &shellboy::protocol::ThreadSetArgs) -> bool {
     let title = rest.title.take().is_some();
     title && rest == Default::default()
 }
+
+/// `attachment.add` remains denied for arbitrary browser calls. Only the bridge
+/// after publishing its own image can admit this narrow operation.
+pub(crate) fn allows_studio_image_add(command: &Command) -> bool {
+    matches!(command, Command::AttachmentAdd(args) if args.kind == shellboy::protocol::AttachmentKind::Image
+        && args.paths.len() == 1 && args.thread_id.as_ref().is_some_and(|id| !id.is_empty()))
+}
