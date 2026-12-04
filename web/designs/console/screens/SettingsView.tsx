@@ -15,6 +15,7 @@ import { Section } from "../system/components/Section";
 import { SubView } from "../system/components/SubView";
 import { type IconRole } from "../system/components/Icon";
 import { AppearanceChoices, appearanceSearchRows } from "./Appearance";
+import { ManagedAttachmentStorage } from "./ManagedAttachmentStorage";
 import { StudioStorage } from "./StudioStorage";
 import { StudioUpdates } from "./StudioUpdates";
 import { LoginStartup } from "./LoginStartup";
@@ -103,7 +104,7 @@ export function SettingsView({ context }: { context: DesignContext }) {
           fileFact("set.compact.maxChars", "compaction.summary_max_chars"),
         ]} /></Section></ConfigPanel>;
       case "storage":
-        return <>{model.data.desktop.value && model.data.coreManagement.value && model.data.rescue.value !== null && <StudioStorage model={model} />}<Section title={t("set.store.file")} sub={t("set.store.see")} actions={<a class="nav-link" href={formatRoute({ view: "analytics", section: "storage" })}>{t("set.store.open")}</a>}><ConfigPanel model={model}><FactList missing={missing} unavailable={t("config.cardUnavailable")} facts={[
+        return <><ManagedAttachmentStorage model={model} />{model.data.desktop.value && model.data.coreManagement.value && model.data.rescue.value !== null && <StudioStorage model={model} />}<Section title={t("set.store.file")} sub={t("set.store.see")} actions={<a class="nav-link" href={formatRoute({ view: "analytics", section: "storage" })}>{t("set.store.open")}</a>}><ConfigPanel model={model}><FactList missing={missing} unavailable={t("config.cardUnavailable")} facts={[
           fileFact("set.store.warnBytes", "limits.data_warning_bytes"),
           fileFact("set.store.maxBytes", "limits.data_max_bytes"),
           fileFact("set.store.freeBytes", "limits.disk_free_min_bytes"),

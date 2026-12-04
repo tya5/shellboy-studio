@@ -49,3 +49,5 @@ without reopening the modal or depending on its label.
 In Settings > Core, use the existing alert-dialog confirmation before deleting
 one aggregate group of rescue exports or leftover folders (#273). Show file operation results in
 the Settings section, not as confirmation that a rescue process stopped.
+
+Use an alert dialog with initial Cancel focus for removing an attachment reference or asking Core to reclaim stored bytes. The confirmation describes the affected scope; the owner decides whether to perform the operation.
