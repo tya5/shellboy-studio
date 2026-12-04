@@ -169,7 +169,9 @@ class GuardEntryPointTests(unittest.TestCase):
                 output.unlink()
                 with patch.object(sys, "argv", ["packaging-proof.py", "--source", tmp]):
                     P["main"]()
-                self.assertEqual(dict(line.split("=", 1) for line in output.read_text().splitlines()).get("core_tag"), "v1.2.3")
+                tags = dict(line.split("=", 1) for line in output.read_text().splitlines())
+                self.assertEqual(tags.get("core_tag"), "v1.2.3")
+                self.assertEqual(tags.get("services_tag"), "v0.5.1")
 
 
 
