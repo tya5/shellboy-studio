@@ -1,7 +1,7 @@
 import type { OpError } from "./errors";
 
 export type AnswerValue = string | number | boolean | string[];
-export type TypedReply = { action: "accept"; answer: Record<string, AnswerValue | NumericToken> } | { action: "decline" };
+export type TypedReply = { action: "accept"; answer: Record<string, AnswerValue> } | { action: "decline" };
 export type ReplyInput = string | TypedReply;
 type Choice = { const: string; title: string };
 export type AnswerProperty = {
@@ -25,9 +25,6 @@ export function answerErrorPointer(error: OpError): string | undefined {
   const field = (error.details as { field?: unknown }).field;
   return typeof field === "string" && field.startsWith("/") ? field : undefined;
 }
-
-export type NumericToken = Readonly<{ numberToken: string }>;
-export const isJsonNumber = (text: string): boolean => /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(text) && text.trim() === text;
 
 const object = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
 const optional = (v: unknown, check: (v: unknown) => boolean) => v === undefined || check(v);

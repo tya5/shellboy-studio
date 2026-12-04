@@ -5,7 +5,6 @@ import { act } from 'preact/test-utils';
 import { expect, it } from 'vitest';
 import { fixtureModel } from '../../../ui-core/test/fixture';
 import { flush, pendingReply, settle } from '../../../data/test/harness';
-import { encodeClientFrame } from '../../../data/src/transport';
 import { Inbox } from '../screens/Inbox';
 
 it('submits native typed fields to the fixture owner and locates the returned field error', async () => {
@@ -14,6 +13,9 @@ it('submits native typed fields to the fixture owner and locates the returned fi
     'a/b': { type: 'string', title: 'Name', default: 'draft' },
     count: { type: 'integer', title: 'Count', minimum: 1, default: 2 },
     amount: { type: 'number', title: 'Amount' },
+    when: { type: 'string', format: 'date-time' },
+    day: { type: 'string', format: 'date' },
+    email: { type: 'string', format: 'email' },
     notify: { type: 'boolean', title: 'Notify', default: false },
     pick: { type: 'string', oneOf: [{ const: 'keep', title: 'Keep' }], default: 'keep' },
     options: { type: 'array', items: { anyOf: [{ const: 'one', title: 'One' }, { const: 'two', title: 'Two' }] }, default: ['one'], minItems: 2, maxItems: 2 },
@@ -37,14 +39,14 @@ it('submits native typed fields to the fixture owner and locates the returned fi
       edit(form.querySelector<HTMLInputElement>('input[type=text]')!, 'edited');
       edit(count!, '1.00000000000000001');
       edit(amount!, '1e20');
+      edit(form.querySelector<HTMLInputElement>('input[type=datetime-local]')!, '2026-12-04T17:00');
+      edit(form.querySelector<HTMLInputElement>('input[type=date]')!, '2026-12-04');
+      edit(form.querySelector<HTMLInputElement>('input[type=email]')!, 'person@example');
       group.querySelectorAll<HTMLInputElement>('input[type=checkbox]')[1]!.click();
     });
     await act(async () => { form.querySelector<HTMLButtonElement>('button[type=submit]')!.click(); });
     const submitted = t.calls('message.reply').at(-1)!;
-    const wire = encodeClientFrame(submitted);
-    expect(wire).toContain('"count":1.00000000000000001');
-    expect(wire).toContain('"amount":1e20');
-    expect(JSON.parse(wire).args).toMatchObject({ message_id: question.message_id, action: 'accept', answer: { 'a/b': 'edited', options: ['one', 'two'] } });
+    expect(submitted.args).toMatchObject({ message_id: question.message_id, action: 'accept', answer: { 'a/b': 'edited', count: 1, amount: 1e20, when: expect.stringMatching(/^2026-12-04T17:00:00[+-]\d\d:\d\d$/), day: '2026-12-04', email: 'person@example', options: ['one', 'two'] } });
     await act(async () => { t.ownerError(submitted.id, 'invalid_argument', 'Owner rejected this name', { field: '/a~1b', keyword: 'minLength' }); await flush(); });
     const input = form.querySelector<HTMLInputElement>('input[aria-invalid=true]')!;
     expect(input.value).toBe('edited');
@@ -86,7 +88,7 @@ it('blocks native bad input without treating it as an omitted optional number', 
     await act(async () => { badInput = false; number.dispatchEvent(new Event('input', { bubbles: true })); submit.click(); });
     expect(number.hasAttribute('aria-invalid')).toBe(false);
     expect(replies()).toHaveLength(1);
-    const result = JSON.parse(encodeClientFrame(replies()[0]!)).args;
+    const result = replies()[0]!.args as { action: string; answer: unknown };
     expect(result.action).toBe('accept');
     expect(result.answer).not.toHaveProperty('amount');
   } finally { render(null, host); host.remove(); model.dispose(); data.stop(); }

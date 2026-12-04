@@ -1,23 +1,6 @@
-import { isJsonNumber } from "./typed-answer";
 // Transport adapter: the only module that knows about WebSocket. The Tauri IPC adapter
 // of the desktop app implements the same `Transport` interface.
 import { parseServerFrame, type ClientFrame, type ServerFrame } from "./protocol";
-
-export function encodeClientFrame(frame: ClientFrame): string {
-  if (frame.t !== "call" || frame.command !== "message.reply" || !frame.args || typeof frame.args !== "object") return JSON.stringify(frame);
-  const { action, answer, ...args } = frame.args as Record<string, unknown>;
-  if (action !== "accept" || !answer || typeof answer !== "object" || Array.isArray(answer)) return JSON.stringify(frame);
-  const fields = Object.entries(answer).map(([key, value]) => {
-    if (value && typeof value === "object" && "numberToken" in value) {
-      const token = value.numberToken;
-      if (typeof token !== "string" || !isJsonNumber(token)) throw new TypeError("Invalid JSON numeric token");
-      return `${JSON.stringify(key)}:${token}`;
-    }
-    return `${JSON.stringify(key)}:${JSON.stringify(value)}`;
-  });
-  const { args: _args, ...envelope } = frame;
-  return `${JSON.stringify(envelope).slice(0, -1)},"args":${JSON.stringify({ ...args, action }).slice(0, -1)},"answer":{${fields.join(",")}}}}`;
-}
 
 export interface TransportHandlers {
   onOpen(): void;
@@ -98,7 +81,7 @@ export class WebSocketTransport implements Transport {
 
   send(frame: ClientFrame): boolean {
     if (!this.socket || this.socket.readyState !== OPEN) return false;
-    this.socket.send(encodeClientFrame(frame));
+    this.socket.send(JSON.stringify(frame));
     return true;
   }
 
