@@ -69,7 +69,13 @@ export function SettingsView({ context }: { context: DesignContext }) {
       const disclosure = targetSetting?.field.placement === "advanced" && row?.closest("details");
       if (disclosure) disclosure.open = true;
       const control = actionTarget?.current ?? row?.querySelector<HTMLElement>("input:not(:disabled), select:not(:disabled), button:not(:disabled)");
-      if (!control) return;
+      if (!control) {
+        if (row && !editable) {
+          row.scrollIntoView?.({ block: "nearest" });
+          model.pendingSettingFocus.value = undefined;
+        }
+        return;
+      }
       control.scrollIntoView?.({ block: "nearest" });
       control.focus({ preventScroll: true });
       if (document.activeElement === control) model.pendingSettingFocus.value = undefined;

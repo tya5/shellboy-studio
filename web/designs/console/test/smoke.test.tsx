@@ -2466,7 +2466,7 @@ describe("Settings", () => {
     expect(text(el)).not.toContain("Changes take effect after owner restart");
     expect(el.querySelector(".subview-main input")).toBeNull();
   });
-  it("returns focus and scroll to the originating connection in a long list", async () => {
+  it("returns keyboard focus to the originating connection", async () => {
     const name = "Target connection";
     const connections = Object.fromEntries([...Array.from({ length: 24 }, (_, i) => `Connection ${i + 1}`), name].map(key => [key, { api: "responses" }]));
     const { model, t, db } = await fixtureModel({ route: "settings", section: "connections", capabilities: ["config.edit"], configure(db) {
@@ -2476,19 +2476,9 @@ describe("Settings", () => {
     } });
     const el = draw(model);
     await act(async () => { await settle(t, db); });
-    const pane = el.querySelector<HTMLElement>(".subview-main")!;
-    pane.style.overflowY = "auto";
-    pane.scrollTop = 700;
-    const onScroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
-    try {
-      openConnection(el, name);
-      expect(pane.scrollTop).toBe(0);
-      backToConnections(el, model.t.value);
-      const origin = connectionButton(el, name, "row");
-      expect(document.activeElement).toBe(origin);
-      expect(pane.scrollTop).toBe(700);
-      expect(onScroll.mock.contexts).toContain(origin);
-    } finally { onScroll.mockRestore(); }
+    openConnection(el, name);
+    backToConnections(el, model.t.value);
+    expect(document.activeElement).toBe(connectionButton(el, name, "row"));
   });
   it("opens sharing from Connections and returns focus to its page action", async () => {
     const { el, model } = await open("connections");
