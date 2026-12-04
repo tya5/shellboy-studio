@@ -194,6 +194,4 @@ export type ConfigKey =
   | "retention.tool_raw_days"
   | "retention.tool_raw_bytes"
   | "retention.clipboard_days"
-  | "retention.clipboard_bytes"
-  | "compaction.summary_max_chars"
-  | "compaction.auto_at_tokens";
+  | "retention.clipboard_bytes";

@@ -5,8 +5,8 @@ import { exportableSettings, parseSharedSettings, SETTINGS_FILE_LIMIT, settingsP
 const source = readConfigFacts({
   file: { present: true, valid: true, content_hash: "source", values: {
     default_connection: "proxy", default_model: "model-a", data_dir: "/alice/data", extra_instructions: ["/alice/AGENTS.md"],
-    compaction: { summary_max_chars: 5000 }, shell: { kind: "bash", executable: "/alice/bin/sh" },
-    connections: { proxy: { api: "responses", base_url: "https://example.test/v1", api_key_env: "TEAM_KEY", headers: "[redacted]", default_effort: "high", models: { include: ["model-*"], exclude: ["model-old"] } } },
+    compaction: { summary_max_chars: 5000, auto_at_tokens: 200000 }, shell: { kind: "bash", executable: "/alice/bin/sh" },
+    connections: { proxy: { api: "responses", base_url: "https://example.test/v1", api_key_env: "TEAM_KEY", headers: "[redacted]", default_effort: "high", auto_at_tokens: 180000, models: { include: ["model-*"], exclude: ["model-old"] } } },
   } },
 });
 const empty = readConfigFacts({ file: { valid: true, content_hash: "target", values: {} } });
@@ -22,13 +22,12 @@ describe("settings sharing", () => {
   it("keeps exports portable while restoring their settings into another directory", async () => {
     const { text, omitted } = exportableSettings(source);
     expect(omitted).toEqual([]);
-    expect(text).not.toMatch(/alice|redacted|headers/);
+    expect(text).not.toMatch(/alice|redacted|headers|compaction/);
     const preview = settingsPreview(await imported(text), empty);
     expect(preview).toMatchObject({ hash: "target", added: ["proxy"], warnings: [] });
     expect(preview.operations.map(({ change }) => change)).toEqual(expect.arrayContaining([
       { field: "default_connection", value: "proxy" },
-      { field: "compaction.summary_max_chars", value: 5000 },
-      { field: "connections.proxy", value: expect.objectContaining({ api_key_env: "TEAM_KEY", models: { include: ["model-*"], exclude: ["model-old"] } }) },
+      { field: "connections.proxy", value: expect.objectContaining({ api_key_env: "TEAM_KEY", auto_at_tokens: 180000, models: { include: ["model-*"], exclude: ["model-old"] } }) },
     ]));
   });
 

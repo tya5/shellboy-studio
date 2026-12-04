@@ -47,8 +47,6 @@ export const CONFIG_FIELDS: Partial<Record<ConfigKey, ConfigFieldSpec>> = {
   "retention.tool_raw_bytes": { kind: "int" },
   "retention.clipboard_days": { kind: "int" },
   "retention.clipboard_bytes": { kind: "int" },
-  "compaction.summary_max_chars": { kind: "int" },
-  "compaction.auto_at_tokens": { kind: "int" },
 };
 
 /** The rows of one connection. `labelKey` ends an i18n key under `config.conn.`. */
