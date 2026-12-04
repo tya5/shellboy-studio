@@ -141,6 +141,6 @@ function SourceEditor({ context, instance, rows, readError }: { context: DesignC
       </> : <FactList missing={t("config.cardUnavailable")} facts={[{ label: editor.source.name, value: editor.source.path, mono: true }]} />}
       {error && <Notice tone="bad">{error}</Notice>}
     </WorkSheet>}
-    {browse && <CorePathPicker model={model} kind="folder" initial={path} returnFocus={() => browseButton.current} onClose={() => showBrowse(false)} onChoose={updatePath} />}
+    {browse && <CorePathPicker model={model} kind="folder" initial={path} returnFocus={() => browseButton.current} onClose={() => showBrowse(false)} onChoose={selected => updatePath(selected.path)} />}
   </Section>;
 }
