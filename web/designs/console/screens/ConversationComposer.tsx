@@ -15,7 +15,7 @@ export function ConversationComposer({ model, start, context, stop, recovery, co
   const send = model.sendState.value;
   const pending = model.pendingOwnMessage.value;
   const enabled = allowImages && model.data.desktop.value;
-  const target = model.composerTarget();
+  const target = enabled ? model.composerTarget() : undefined;
   const draft = model.pageDrafts.get(target);
   const picker = useRef<HTMLButtonElement>(null);
   const removers = useRef(new Map<number, HTMLButtonElement>());
@@ -43,7 +43,8 @@ export function ConversationComposer({ model, start, context, stop, recovery, co
           return { blocked: admission !== "ready", feedback: admission === "slotsfull" ? t("composer.pending.slotsfull") : admission === "bytesfull" ? t("composer.pending.bytesfull") : undefined };
         }} start={<>{enabled && <ComposerImagePicker label={t("composer.images.attach")} buttonRef={picker} disabled={!target || model.connection.value !== "connected" || !!draft.busy || lost} onPick={pick} />}{start}</>} context={context} stop={stop} sendLabel={t("composer.send")}
         canSend={model.connection.value === "connected" && !model.ownSendBlocked() && !lost && (!enabled || !!target)} busy={send.kind === "sending" || !!draft.busy}
-        controlledDraft={{ readonly: !target, text: draft.text, read: () => model.pageDrafts.get(target).text, update: text => { if (target) model.pageDrafts.text(target, text); } }}
+        draftScope={enabled ? undefined : model.handle.value?.threadId}
+        controlledDraft={enabled ? { readonly: !target, text: draft.text, read: () => model.pageDrafts.get(target).text, update: text => { if (target) model.pageDrafts.text(target, text); } } : undefined}
         attachments={enabled && target && draft.images.length ? <ImageThumbnailStrip>{draft.images.map((image, index) => <ImageThumbnail key={image.id} file={image.file} name={image.name}
           status={image.state === "ready" ? undefined : t(`composer.images.${image.state}`)} remove={!draft.busy && removable(image) ? {
             label: t("composer.images.remove", { name: image.name }), ref: node => { if (node) removers.current.set(image.id, node); else removers.current.delete(image.id); },

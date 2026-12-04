@@ -250,25 +250,187 @@ fn preview_path<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use crate::{
+        auth::Auth,
+        envelope::OwnerEvent,
+        hub::{self, EventUpdate, Hub},
+        launcher::{Control, State},
+        server::{ServerConfig, Shared, router},
+    };
+    use axum::http::Request;
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use serde_json::{Value, json};
+    use shellboy::protocol::{ApiError, ErrorCode, Origin, Response as OwnerResponse};
+    use std::sync::{Arc, Mutex};
+    use tokio::sync::{mpsc, watch};
+    use tokio_util::sync::CancellationToken;
+    use tower::ServiceExt;
 
-    #[test]
-    fn exact_preview_separates_owner_absence_unavailability_and_bad_replies() {
-        assert_eq!(
-            preview_path(Some(&json!({"items":[]})), "t", "a"),
-            Err(StatusCode::NOT_FOUND)
+    const INSTANCE: &str = "selected-core";
+    const THREAD: &str = "selected-thread";
+    const ATTACHMENT: &str = "8dffbb55-2235-4dc5-a218-a74662208f35";
+    const HOST: &str = "127.0.0.1:8751";
+
+    struct PreviewOwner(Mutex<Result<Value, ApiError>>);
+
+    struct TestDirectory(PathBuf);
+
+    impl Drop for TestDirectory {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    impl Owner for PreviewOwner {
+        fn is_local_ipc(&self) -> bool {
+            true
+        }
+
+        async fn call_selected(
+            &self,
+            instance: &str,
+            command: Command,
+            announce: Option<&mut (dyn FnMut(&str) + Send)>,
+        ) -> Result<OwnerResponse<Value>, ApiError> {
+            assert_eq!(instance, INSTANCE);
+            assert!(announce.is_none());
+            let Command::AttachmentList(args) = command else {
+                panic!("preview must use an exact attachment lookup");
+            };
+            assert_eq!(args.thread_id.as_deref(), Some(THREAD));
+            assert_eq!(args.attachment_ids, Some(vec![ATTACHMENT.into()]));
+            assert_eq!(args.limit, 1);
+            assert!(args.cursor.is_none());
+            self.0
+                .lock()
+                .unwrap()
+                .clone()
+                .map(|result| OwnerResponse::success("preview", result))
+        }
+
+        async fn call(
+            &self,
+            _: Command,
+            _: Option<String>,
+            _: Option<Origin>,
+        ) -> Result<OwnerResponse<Value>, ApiError> {
+            panic!("preview must call the selected owner");
+        }
+    }
+
+    #[tokio::test]
+    async fn authenticated_preview_serves_bytes_and_separates_absence_from_retry() {
+        let root = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("studio-preview-{}", Uuid::new_v4()));
+        fs::create_dir(&root).unwrap();
+        let _directory = TestDirectory(root.clone());
+        let path = managed_path(&root, ATTACHMENT).unwrap();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let png = STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP476DwHwAGAAJfNM1AwAAAAABJRU5ErkJggg==").unwrap();
+        fs::write(&path, &png).unwrap();
+        let ready = json!({"items":[{"attachment_id":ATTACHMENT,"thread_id":THREAD,"kind":"image","managed":true,"path":path}]});
+        let owner = Arc::new(PreviewOwner(Mutex::new(Ok(ready.clone()))));
+        let hub = Hub::new();
+        hub.apply_events(
+            Some((hub::connected(Some(INSTANCE.into())), OwnerEvent::Connected)),
+            [],
+            None,
+            vec![],
+            EventUpdate::default(),
         );
-        assert_eq!(preview_path(None, "t", "a"), Err(StatusCode::BAD_GATEWAY));
-        let mut reply = json!({"items":[{"attachment_id":"a","thread_id":"t","kind":"image","managed":true,"path":"managed.png"}]});
-        assert_eq!(
-            preview_path(Some(&reply), "t", "a"),
-            Ok(Path::new("managed.png"))
+        let mut state = Shared::new(
+            owner.clone(),
+            hub,
+            Auth::new("fixture-token".into()),
+            ServerConfig {
+                listen: HOST.parse().unwrap(),
+                extra_hosts: Vec::new(),
+                debug: false,
+                data_dir: root.clone(),
+                config_dir: root,
+            },
         );
+        let (_lifecycle, lifecycle) = watch::channel(State::starting());
+        let (_diagnostic, diagnostic) = watch::channel(None);
+        let (_warning, setup_warning) = watch::channel(None);
+        let (requests, _requests) = mpsc::channel(1);
+        Arc::get_mut(&mut state).unwrap().launcher = Some(Control {
+            state: lifecycle,
+            diagnostic,
+            setup_warning,
+            requests,
+            rescue: None,
+            exit_requested: CancellationToken::new(),
+            marker: "test-preview".into(),
+            startup_attempt: None,
+            studio_log: None,
+            core_log: None,
+        });
+        let cancel = state.cancel.clone();
+        let app = router(state);
+        let login = app
+            .clone()
+            .oneshot(
+                Request::post("/auth")
+                    .header(header::HOST, HOST)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(r#"{"token":"fixture-token"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(login.status(), StatusCode::NO_CONTENT);
+        let cookie = login.headers()[header::SET_COOKIE]
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap();
+        let preview = |authenticated| {
+            let mut request = Request::get(format!(
+                "/composer-image-preview/{INSTANCE}/{THREAD}/{ATTACHMENT}"
+            ))
+            .header(header::HOST, HOST);
+            if authenticated {
+                request = request.header(header::COOKIE, cookie);
+            }
+            app.clone().oneshot(request.body(Body::empty()).unwrap())
+        };
         assert_eq!(
-            preview_path(Some(&reply), "other", "a"),
-            Err(StatusCode::BAD_GATEWAY)
+            preview(false).await.unwrap().status(),
+            StatusCode::FORBIDDEN
         );
-        reply["items"][0]["unavailable_reason"] = json!("Core reclaimed this image");
-        assert_eq!(preview_path(Some(&reply), "t", "a"), Err(StatusCode::GONE));
+        let assert_bytes = |response: Response| async {
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(response.headers()[header::CONTENT_TYPE], "image/png");
+            assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+            assert_eq!(
+                axum::body::to_bytes(response.into_body(), 4096)
+                    .await
+                    .unwrap()
+                    .as_ref(),
+                png.as_slice()
+            );
+        };
+        assert_bytes(preview(true).await.unwrap()).await;
+        *owner.0.lock().unwrap() = Ok(json!({"items":[]}));
+        assert_eq!(preview(true).await.unwrap().status(), StatusCode::NOT_FOUND);
+        let mut unavailable = ready.clone();
+        unavailable["items"][0]["unavailable_reason"] = json!("Core reclaimed this image");
+        *owner.0.lock().unwrap() = Ok(unavailable);
+        assert_eq!(preview(true).await.unwrap().status(), StatusCode::GONE);
+        *owner.0.lock().unwrap() = Err(ApiError::new(
+            ErrorCode::IoFailed,
+            "temporary preview read failure",
+        ));
+        assert_eq!(
+            preview(true).await.unwrap().status(),
+            StatusCode::BAD_GATEWAY
+        );
+        *owner.0.lock().unwrap() = Ok(ready);
+        assert_bytes(preview(true).await.unwrap()).await;
+        cancel.cancel();
     }
 }
