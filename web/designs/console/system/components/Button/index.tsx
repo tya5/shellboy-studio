@@ -1,3 +1,4 @@
+import { useId } from "preact/hooks";
 import { Icon, type IconRole } from "../Icon";
 import { Tooltip } from "../Tooltip";
 import type { ComponentChildren, JSX, Ref } from "preact";
@@ -19,6 +20,7 @@ type ActionProps = SharedProps & Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement
   /** Same-screen inspector navigation, with no URL destination. */
   panelLink?: boolean;
   buttonRef?: Ref<HTMLButtonElement>;
+  disabledReason?: string;
 };
 
 type LinkProps = SharedProps & Omit<JSX.AnchorHTMLAttributes<HTMLAnchorElement>, "href" | "icon" | "label"> & {
@@ -33,17 +35,20 @@ function buttonClass(variant: Variant, icon: boolean | undefined, panelLink: boo
 }
 
 export function Button(props: ActionProps | LinkProps) {
+  const reasonId = useId();
   if (props.href !== undefined) {
     const { variant = "outline", icon, label, children, class: customClass, ...rest } = props;
     return <a class={buttonClass(variant, icon, false, customClass)} aria-label={label} {...rest}>{children}</a>;
   }
-  const { variant = "outline", panelLink, icon, compactIcon, label, children, buttonRef, class: customClass, ...rest } = props;
-  return (
-    <button ref={buttonRef} type="button" class={buttonClass(panelLink ? "ghost" : variant, icon, panelLink, customClass, compactIcon)} aria-label={label} {...rest}>
+  const { variant = "outline", panelLink, icon, compactIcon, label, children, buttonRef, disabledReason, disabled, "aria-describedby": describedBy, class: customClass, ...rest } = props;
+  const reason = disabled || rest["aria-disabled"] === true ? disabledReason : undefined;
+  return (<>
+    <button ref={buttonRef} type="button" class={buttonClass(panelLink ? "ghost" : variant, icon, panelLink, customClass, compactIcon)} aria-label={label} disabled={disabled} aria-describedby={[describedBy, reason && reasonId].filter(Boolean).join(" ") || undefined} {...rest}>
       {variant === "list-action" ? <span class="btn-list-action-mark" aria-hidden="true">{"\u2026"}</span> : null}
       {children}
     </button>
-  );
+    {reason ? <span class="muted caption" id={reasonId}>{reason}</span> : null}
+  </>);
 }
 
 export function IconButton({ glyph, label, tooltip = label, ...props }: Omit<ActionProps, "children" | "icon" | "label"> & { glyph: IconRole; label: string; tooltip?: string }) {
