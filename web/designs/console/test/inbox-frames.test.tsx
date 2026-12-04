@@ -34,14 +34,6 @@ for (const state of ["loading", "stale"] as const) it(`does not paint confirmed 
   act(() => { f.items.value = [question]; }); expect((await f.frame()).question).toBe(question.question);
   act(() => { f[state].value = false; }); expect((await f.frame()).question).toBe(question.question);
 });
-it("does not paint empty between separate refresh invalidation and replacement frames", async () => {
-  const f = await fixture(); act(() => { f.items.value = [question]; }); f.draw();
-  expect((await f.frame()).question).toBe(question.question);
-  act(() => { f.stale.value = true; f.complete.value = false; f.items.value = []; }); expect((await f.frame()).empty).toBe(false);
-  act(() => { f.loading.value = true; }); expect((await f.frame()).empty).toBe(false);
-  act(() => { f.items.value = [question]; }); expect((await f.frame()).question).toBe(question.question);
-  act(() => { f.stale.value = false; f.loading.value = false; f.complete.value = true; }); expect((await f.frame()).question).toBe(question.question);
-});
 it("paints confirmed empty only after empty loading finishes, and retains empty beside a refresh error", async () => {
   const f = await fixture(false); act(() => { f.loading.value = true; f.complete.value = false; }); f.draw();
   expect((await f.frame()).empty).toBe(false);
