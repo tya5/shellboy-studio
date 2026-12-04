@@ -3816,6 +3816,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.1",
  "shellboy",
+ "shellboy-protocol",
  "tokio",
  "tokio-tungstenite 0.28.0",
  "tokio-util",

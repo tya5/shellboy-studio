@@ -31,8 +31,9 @@ pub struct Pending {
     pub list: bool,
     pub config_changed: bool,
     pub retention_changed: bool,
-    pub attempt_ends: Vec<shellboy::protocol::EventAttemptEnd>,
-    pub shell_placements: BTreeMap<(String, String), shellboy::protocol::EventShellPlacementChange>,
+    pub attempt_ends: Vec<shellboy_protocol::event_reply::EventAttemptEnd>,
+    pub shell_placements:
+        BTreeMap<(String, String), shellboy_protocol::event_reply::EventShellPlacementChange>,
 }
 
 impl Pending {
@@ -43,7 +44,7 @@ impl Pending {
 
 #[derive(Default)]
 pub struct EventUpdate {
-    pub shell_placements: Vec<shellboy::protocol::EventShellPlacementChange>,
+    pub shell_placements: Vec<shellboy_protocol::event_reply::EventShellPlacementChange>,
     pub reset: bool,
     pub resync: bool,
     pub config_changed: bool,
@@ -333,7 +334,7 @@ impl Hub {
         owner: Option<(OwnerState, OwnerEvent)>,
         thread_ids: impl IntoIterator<Item = &'a str> + Clone,
         text: Option<Vec<live::Entry>>,
-        ends: Vec<shellboy::protocol::EventAttemptEnd>,
+        ends: Vec<shellboy_protocol::event_reply::EventAttemptEnd>,
         EventUpdate {
             reset,
             resync,
@@ -631,7 +632,7 @@ mod tests {
     #[test]
     fn end_overflow_cannot_replay_the_attempt_ended_in_the_same_reply() {
         use crate::live::{Delta, Entry, Out};
-        use shellboy::protocol::{EventAttemptEnd, EventAttemptOutcome};
+        use shellboy_protocol::event_reply::{EventAttemptEnd, EventAttemptOutcome};
         let hub = Hub::new();
         let (tab, _) = hub.register().unwrap();
         hub.watch(&tab, vec!["t1".into()], false).unwrap();

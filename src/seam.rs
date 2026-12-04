@@ -1,7 +1,8 @@
 //! Typed seams for the pinned Core/Studio pair.
 use crate::live::Entry;
 use serde_json::Value;
-use shellboy::protocol::{EventsWaitArgs, EventsWaitResult};
+use shellboy::protocol::EventsWaitArgs;
+use shellboy_protocol::event_reply::EventsWaitResult;
 
 pub fn owner_capabilities() -> Vec<String> {
     // Bridge-side operation support; owner handshake capabilities remain authoritative.

@@ -2014,13 +2014,13 @@ impl Client {
                 .unwrap();
             let value = serde_json::to_value(response).unwrap();
             assert_eq!(value["ok"], true, "{value}");
-            let result: shellboy::protocol::EventsWaitResult =
+            let result: shellboy_protocol::event_reply::EventsWaitResult =
                 serde_json::from_value(value["result"].clone()).unwrap();
             *cursor = result.change_cursor;
             match result.status {
-                shellboy::protocol::EventsWaitStatus::Timeout => continue,
-                shellboy::protocol::EventsWaitStatus::Changed
-                | shellboy::protocol::EventsWaitStatus::ResyncRequired => return,
+                shellboy_protocol::event_reply::EventsWaitStatus::Timeout => continue,
+                shellboy_protocol::event_reply::EventsWaitStatus::Changed
+                | shellboy_protocol::event_reply::EventsWaitStatus::ResyncRequired => return,
                 status => panic!("unexpected owner event status: {status:?}"),
             }
         }

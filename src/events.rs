@@ -14,7 +14,8 @@ use crate::{
     owner::Owner,
     seam,
 };
-use shellboy::protocol::{ApiError, Command, ErrorCode, EventsWaitStatus};
+use shellboy::protocol::{ApiError, Command, ErrorCode};
+use shellboy_protocol::event_reply::EventsWaitStatus;
 use std::{path::PathBuf, sync::Arc, time::Duration};
 use tokio_util::sync::CancellationToken;
 

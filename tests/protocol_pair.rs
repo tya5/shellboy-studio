@@ -2,10 +2,9 @@
 #![cfg(feature = "next-shellboy")]
 use serde_json::json;
 use shellboy::protocol::Validate;
-use shellboy::protocol::{
-    Command, ErrorCode, IdKind, IdResolveArgs, RunDetails, ThreadDetails, ThreadSummary,
-    ThreadTarget,
-};
+use shellboy::protocol::{Command, ErrorCode, IdKind, IdResolveArgs, RunDetails, ThreadTarget};
+use shellboy_protocol::history_reply::MessageHeldBy;
+use shellboy_protocol::thread_reply::{ThreadDetails, ThreadSummary};
 use shellboy_studio::{
     allowlist::{Access, access},
     seam,
@@ -141,7 +140,7 @@ fn directional_exact_flags_distinguish_exact_counts_and_lower_bounds() {
     let lower: ThreadSummary = serde_json::from_value(value).unwrap();
     assert!(!lower.awaiting_named_count_exact);
     assert_eq!(lower.awaiting_named_count, 17);
-    let history: shellboy::protocol::HistorySnippet = serde_json::from_value(json!({
+    let history: shellboy_protocol::history_reply::HistorySnippet = serde_json::from_value(json!({
         "node_id":"n", "kind":"assistant_response", "excerpt":"excerpt", "provenance":{"kind":"assistant_response","created_at":"2026-01-01T00:00:00Z","source_revision":1},
         "context":{"state":"completed"}, "selection":{"thread_id":"t","ordinal":0,"current_cwd":"/"},
         "execution_count":4,"execution_count_exact":false,"executions_truncated":true
@@ -190,9 +189,7 @@ fn old_run_ownership_and_create_inputs_are_not_wire_aliases() {
 
 #[test]
 fn pinned_core_exposes_operation_evidence_held_messages_delivery_wait_and_shell_tail() {
-    use shellboy::protocol::{
-        MessageDetails, MessageHeldBy, OperationReceiptDetails, WaitCondition,
-    };
+    use shellboy::protocol::{MessageDetails, OperationReceiptDetails, WaitCondition};
 
     let receipt: OperationReceiptDetails = serde_json::from_value(json!({
         "operation_id":"instance:op","instance_id":"instance","created_at":"2026-11-25T00:00:00Z",
