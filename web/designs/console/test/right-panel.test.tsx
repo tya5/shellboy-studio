@@ -666,6 +666,30 @@ describe('right panel purpose',()=>{
   } finally {f.model.dispose();f.data.stop();}
  });
 
+ it('keeps the Received badge and body on the same accepted directional cut', async () => {
+  const f = await setup(undefined, false, { configure(db) { db.replies = []; } });
+  const tab = () => f.host.querySelector<HTMLButtonElement>('[data-panel-tab="reply-needed"]')!;
+  const panel = () => f.host.querySelector('[data-panel-list="reply-needed"]')!;
+  const heading = f.model.t.value('panel.heading.reply_needed');
+  const empty = f.model.t.value('panel.empty.owed');
+  const hint = () => f.t.push({ t: 'changed', config_changed: false, thread_ids: ['lead'], list: false });
+  try {
+   await act(async () => tab().click());
+   expect(tab().getAttribute('aria-label')).toBe(heading);
+   expect(panel().textContent).toContain(empty);
+   f.db.replies = [pendingReply('replacement', 'child', { kind: 'thread', thread_id: 'lead' }, 'Replacement request')];
+   const prior = f.t.calls('message.list').length;
+   await act(async () => { hint(); await flush(16); });
+   expect(f.t.calls('message.list').slice(prior).some(call => (call.args as { owed_by_thread_id?: string }).owed_by_thread_id === 'lead')).toBe(true);
+   expect(tab().getAttribute('aria-label')).toBe(heading);
+   expect(panel().textContent).toContain(empty);
+   await act(async () => { await settle(f.t, f.db); });
+   expect(tab().getAttribute('aria-label')).toBe(`${heading} 1`);
+   expect(panel().textContent).toContain('Replacement request');
+   expect(panel().textContent).not.toContain(empty);
+  } finally { f.model.dispose(); f.data.stop(); }
+ });
+
  it('uses the canonical unknown sender label in the reply list', async () => {
   const f=await setup();
   try {

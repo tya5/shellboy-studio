@@ -30,6 +30,12 @@ export class ReplyPages {
     return () => { stopOwed(); stopAsked(); };
   }
 
+  /** Badge and section use the same accepted cut; pending reads publish no count. */
+  presentation(side: ReplySide) {
+    const page = this[side].value;
+    return { page, count: page.loaded ? { count: page.items.length, exact: page.complete === true } : undefined };
+  }
+
   close(): void { this.runs.owed_by.close(); this.runs.asked_by.close(); }
 
   more(side: ReplySide): void { this.runs[side].more(); }
