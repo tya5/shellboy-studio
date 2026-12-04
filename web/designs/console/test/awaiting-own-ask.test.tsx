@@ -80,7 +80,7 @@ describe('Core protocol 43 awaiting_own_ask reply state', () => {
     expect(r.host.textContent).toContain(r.model.t.value('convo.relation.cancelled'));
     expect(r.host.querySelector('[data-message-relation="request"] summary')).toBeNull();
     r.db.messages.duty = { ...receipt, reply: { state: 'replied', node_id: 'saved-reply' } };
-    r.db.history.lead = r.db.history.lead!.map(row => row.node_id === 'duty' ? { ...row, provenance: { message: { expect_reply: true } } } : row);
+    r.db.history.lead = r.db.history.lead!.map(row => row.node_id === 'duty' ? { ...row, excerpt: 'Please review the revised draft', provenance: { message: { expect_reply: true } } } : row);
     r.db.historyRevisions.lead = (r.db.historyRevisions.lead ?? 1) + 1;
     await hint('unrelated');
     expect(gets()).toEqual([exact]);
@@ -91,8 +91,9 @@ describe('Core protocol 43 awaiting_own_ask reply state', () => {
     };
     await hint('lead');
     expect(gets()).toEqual([exact, exact]);
-    expect(r.model.longReader.value?.acceptedView.peek().rows.find(row => row.node_id === 'duty')?.provenance?.message).toEqual({ expect_reply: true });
-    expect(r.host.querySelector('[data-node="duty"] [data-message-relation="request"]')?.textContent).toContain(r.model.t.value('convo.relation.pending'));
+    const refreshed = r.host.querySelector('[data-node="duty"]');
+    expect(refreshed?.textContent).toContain('Please review the revised draft');
+    expect(refreshed?.querySelector('[data-message-relation="request"]')?.textContent).toContain(r.model.t.value('convo.relation.pending'));
     await hint('lead');
     expect(gets()).toEqual([exact, exact]);
     const held = r.t.calls('message.get')[1]!;
