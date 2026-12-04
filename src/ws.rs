@@ -167,8 +167,12 @@ pub async fn session<O: Owner>(
                 Some(rx) => { rx.changed().await.ok()?; Some(rx.borrow_and_update().clone()) },
                 None => std::future::pending().await,
             } } => {
-                let Some(state) = change else { break };
-                if !send(&mut socket, &ServerFrame::RescueState { state }).await { break; }
+                if let Some(state) = change {
+                    if !send(&mut socket, &ServerFrame::RescueState { state }).await { break; }
+                } else {
+                    // The rescue worker can stop before the main owner finishes draining.
+                    rescue = None;
+                }
             }
             status = async { match &mut launcher {
                 Some(rx) => { rx.changed().await.ok()?; Some(rx.borrow_and_update().clone()) },
