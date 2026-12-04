@@ -98,6 +98,24 @@ Use `PanelSection` for a titled Activity list. Pass the read resource (`value`,
 - Refresh failed or disconnected: show the failure beside the kept result,
   including a kept empty line. Without a prior result, show only the read failure.
 
+Read-backed empty lines (#303):
+
+- Inbox (human, recipient directory, named requests), Apps catalogue, and
+  Activity attachments, artifacts, replies, and context commands use PageRun's
+  `displayComplete`, written only with an accepted page cut. A refresh cannot
+  switch Inbox from its empty line back to the provisional You section.
+- Activity work, services and schedules use the accepted published resource in
+  `PanelSection`; Core Settings uses its instance-matched Core work cut. None
+  gates a previously published empty result on refresh flags.
+- Sidebar picks the accepted Thread list and continuation; conversation uses
+  the scoped ready history window. No selected Thread is an input state,
+  not a read-backed empty result.
+- Analytics uses bounded walk results, not inferred row absence. Rolling
+  replacement publishes only a completed walk; period changes are new scopes.
+  Capped or incomplete usage walks do not establish an empty result.
+- Model pickers are scoped to their open catalogue and local search; a
+  no-match line is not evidence of an empty owner-wide model list.
+
 An explicit Show more operation has its own pending state. Read identity, mutation
 fences, and continuation validity are not display states.
 

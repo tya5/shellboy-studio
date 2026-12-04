@@ -8,7 +8,7 @@ import type { Outcome, OpError } from "./errors";
 type Load<T, H> = (cursor: string | undefined, cancel: Cancel, lease: ReadLease, refresh: boolean) => Promise<Outcome<{ page: Page<T>; header?: H }>>;
 type Intent = "more" | "refresh" | "reconcile";
 type Session<T, H> = { load: Load<T, H>; owner: ReturnType<ShellboyData["owner"]["peek"]>; watch?: Handle; read?: Cancel; displayed: ReadLease[]; pages: number; cursors: Set<string>; queued: boolean; explicit?: { intent: Intent; done: () => void } };
-type Section<T, H> = { items: readonly T[]; header?: H; cursor?: string; loading: boolean; loadingMore?: boolean; refreshing?: boolean; error?: OpError; complete?: boolean; loaded?: boolean };
+type Section<T, H> = { items: readonly T[]; header?: H; cursor?: string; loading: boolean; loadingMore?: boolean; refreshing?: boolean; error?: OpError; complete?: boolean; displayComplete?: boolean; loaded?: boolean };
 /** A Thread ID (its hints), or a caller-owned hint source for a list that spans Threads. */
 export type HintSource = string | ((notify: () => void) => Handle);
 
@@ -129,7 +129,7 @@ export class PageRun<T, H = never> {
       session.pages = appendCursor === undefined ? readPages : session.pages + readPages;
       const replaced = appendCursor === undefined ? session.displayed.splice(0) : [];
       session.displayed.push(lease);
-      this.stateSignal.value = { items, header, loading: false, loadingMore: false, refreshing: false, loaded: true, cursor, complete: cursor === undefined };
+      this.stateSignal.value = { items, header, loading: false, loadingMore: false, refreshing: false, loaded: true, cursor, complete: cursor === undefined, displayComplete: cursor === undefined };
       for (const old of replaced) old.close();
     } finally {
       off();

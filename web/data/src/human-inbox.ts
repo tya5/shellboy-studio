@@ -34,6 +34,8 @@ export interface PendingAdapter {
   readonly hasMore?: ReadonlySignal<boolean>;
   /** True only when the last read reached the end of Core's list within the retention bound. */
   readonly complete?: ReadonlySignal<boolean>;
+  /** Completeness of the displayed cut, unaffected by refresh activity or failure. */
+  readonly displayComplete?: ReadonlySignal<boolean>;
   /** The accepted cut reached its end and the read is idle and successful. */
   readonly settledComplete?: ReadonlySignal<boolean>;
   /** The retention bound stopped Show more. */
@@ -58,6 +60,7 @@ export class HumanInbox implements PendingAdapter {
   readonly loaded: ReadonlySignal<boolean>;
   readonly stale: ReadonlySignal<boolean>;
   readonly complete: ReadonlySignal<boolean>;
+  readonly displayComplete: ReadonlySignal<boolean>;
   readonly settledComplete: ReadonlySignal<boolean>;
   /** The owner the retained pages belong to; any new owner value is a new scope. */
   private scope: Connected | undefined;
@@ -88,6 +91,7 @@ export class HumanInbox implements PendingAdapter {
     this.loadingMore = computed(() => state.value.loadingMore === true);
     this.loaded = computed(() => state.value.loaded === true);
     this.stale = computed(() => { const s = state.value; return s.error !== undefined || !s.loaded; });
+    this.displayComplete = computed(() => state.value.displayComplete === true);
     this.settledComplete = this.pages.settledComplete;
     this.complete = computed(() => state.value.complete === true);
     // Observe disconnects even if reactive subscribers coalesce an unknown -> same-owner ABA.

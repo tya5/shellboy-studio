@@ -81,8 +81,6 @@
 .qlist{border-right:1px solid var(--line);overflow:auto;padding:var(--space-16) var(--space-24);display:flex;flex-direction:column;gap:var(--space-8)}
 .qlist h2{margin:0}
 .qdetail{overflow:auto;padding:var(--space-16) var(--space-24);display:flex;flex-direction:column;gap:var(--space-12);min-width:0}
-.other{display:flex;flex-direction:column;gap:var(--space-8);padding-top:var(--space-8);border-top:1px solid var(--line)}
-.other div{display:flex;justify-content:space-between;align-items:center;font:var(--type-label)}
 
 .subview{flex:1;min-width:0;display:grid;grid-template-columns:var(--size-section-nav) minmax(0,1fr);min-height:0}
 .subview-nav{border-right:1px solid var(--line);background:var(--panel);overflow:auto;padding:var(--space-16) var(--space-8)}

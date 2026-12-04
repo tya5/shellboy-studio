@@ -50,11 +50,3 @@ export function threadTree(items: ThreadSummary[], pending: ReadonlyMap<string, 
   for (const row of items) walk(row, 0);
   return out;
 }
-
-export type StatusCounts = Partial<Record<StatusKey, number>>;
-
-export function countByStatus(rows: ThreadRow[]): StatusCounts {
-  const counts: StatusCounts = {};
-  for (const r of rows) if (r.status) counts[r.status] = (counts[r.status] ?? 0) + 1;
-  return counts;
-}

@@ -7,6 +7,40 @@ import { ShellboyData } from "../src/store";
 import { FakeTransport, flush } from "./harness";
 
 describe("PageRun continuation", () => {
+  it("keeps the last accepted rows, header and completeness across refresh and failure", async () => {
+    const pages = new PageRun<number, number>(new ShellboyData({ retainedBudget: new RetainedBudget(), transport: new FakeTransport() }), n => n, "bad cursor");
+    type Result = Outcome<{ page: Page<number>; header?: number }>;
+    const pending: ((result: Result) => void)[] = [];
+    pages.observe(() => ({ close() {} }), () => new Promise(resolve => pending.push(resolve)));
+    const accept = async (items: number[], next_cursor?: string) => {
+      pending.shift()!({ ok: true, value: { page: { items, next_cursor }, header: items.length } });
+      await flush();
+    };
+    try {
+      expect(pages.state.value.displayComplete).not.toBe(true);
+      await accept([], "partial");
+      expect(pages.state.value.displayComplete).toBe(false);
+      const refresh = pages.refresh();
+      expect(pages.state.value.displayComplete).toBe(false);
+      await accept([]);
+      await refresh;
+      for (const rows of [[], [1]]) {
+        const before = pages.state.value;
+        expect(before.items).toEqual(rows);
+        expect(before.displayComplete).toBe(true);
+        const reread = pages.refresh();
+        expect(pages.state.value).toMatchObject({ items: rows, header: rows.length, displayComplete: true, loading: true });
+        expect(pages.settledComplete.value).toBe(false);
+        pending.shift()!({ ok: false, error: { kind: "owner", code: "busy", message: "busy" } });
+        await reread;
+        expect(pages.state.value).toMatchObject({ items: rows, header: rows.length, displayComplete: true, error: { code: "busy" } });
+        void pages.refresh();
+        await accept([1]);
+      }
+    } finally { pages.close(); }
+    expect(pages.state.value.displayComplete).not.toBe(true);
+  });
+
   it("serves a pending continuation on a successful read even with more hints queued", async () => {
     const pages = new PageRun<number>(new ShellboyData({ retainedBudget: new RetainedBudget(), transport: new FakeTransport() }), n => n, "bad cursor");
     let hint = () => {};

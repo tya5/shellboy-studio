@@ -78,7 +78,7 @@ function Weighting({ context }: { context: DesignContext }) {
 
 function walkComplete(walk: WalkState): boolean {
   const c = walk.coverage;
-  return walk.status === "done" && !c.scopeIncomplete && c.excludedTime === 0 && c.unknownTimeCompactions === 0 && c.malformedCompactions === 0;
+  return walk.status === "done" && !walk.capped && !c.scopeIncomplete && c.excludedTime === 0 && c.unknownTimeCompactions === 0 && c.malformedCompactions === 0;
 }
 
 function periodPlaceholder(t: Translate, walk: WalkState, complete: boolean): string {
@@ -113,7 +113,7 @@ function ModelUsage({ model, threadId, title, onClose, nested = false }: { model
     {state.capped ? <Notice tone="wait">{t("usage.unfinished")}</Notice> : null}
     {state.groups.size ? <DataTable caption={label} columns={[{ label: t("usage.model") }, ...usageColumns(t)]}
       rows={[...state.groups.values()].map(g => ({ key: g.key, cells: [g.key, ...usageCells(t, model.lang.value, g.conversation, !walkComplete(state))] }))} />
-      : state.status === "done" ? <Notice>{t("analytics.empty")}</Notice> : null}
+      : walkComplete(state) ? <Notice>{t("analytics.empty")}</Notice> : null}
   </>;
   return nested ? <><div class="band"><h4 class="subhead">{label}</h4><IconButton glyph="settings.close" label={t("usage.closeModels")} onClick={onClose} /></div>
     <div class="muted caption">{t("usage.modelScope")}</div>{content}</>
@@ -241,7 +241,7 @@ function ThreadUsageDetails({ model, weights }: { model: AppModel; weights: Weig
             <><Button variant="ghost" aria-pressed={selected === g.key} aria-label={`${t("usage.showModels")}: ${nameOf(g.key)}`} onClick={() => select(selected === g.key ? undefined : g.key)}>{t("usage.showModels")}</Button>
               {compactionLink(model, g.key)}</>,
           ] };
-        })} /> : walk.status === "done" ? <div class="muted">{t("threads.none")}</div> : null}
+        })} />  : complete ? <div class="muted">{t("threads.none")}</div> : null}
       {walk.groups.size > limit ? <Button variant="ghost" onClick={() => setLimit(limit + 25)}>{t("usage.moreRows")}</Button> : null}
     </Section>
     {selected ? <ModelUsage model={model} threadId={selected} title={nameOf(selected)} onClose={() => select(undefined)} /> : null}
@@ -424,7 +424,7 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
       <PeriodHead model={model} section={section} />
       <WalkNotice t={t} state={walk} onStop={() => i.daily.stop()} onContinue={() => void i.daily.continue()} onRetry={() => i.daily.start()} retryLabel={t("analytics.retry")} />
       <Coverage language={model.lang.value} t={t} walk={walk} source={<>usage.get group_by={bucket}{section === "overview" ? `, ${t("chart.effectiveLocal")}` : section === "compaction" ? "; compact.list" : ""}</>} />
-      {walk.status === "done" && !hasSomething ? <Notice>{t("analytics.empty")}</Notice> : null}
+      {complete && !hasSomething ? <Notice>{t("analytics.empty")}</Notice> : null}
 
       {section === "overview" ? (
         <>
