@@ -294,7 +294,7 @@ export function SavedConversationItems({ model, projection: suppliedProjection, 
         if (nodeAuthoritative && body?.text !== undefined && !primaryProse) return null;
         const speaker = speakerOf(node);
         const savedLimit = item.source.kind === "text" ? outputLimitNoticeFacts(undefined, workDisplayMetadata(item)?.outputLimit) : undefined;
-        return <><ProjectedMessage model={model} relationship={messageRelationship(model.receivedAsk(node.node_id!, node.provenance?.message),node.node_id)} authorizedText={displayText ?? ""} wholeMessage={wholeMessage} bodyPartial={item.source.kind === "text" && item.source.textComplete === false} bodyUnavailable={!nodeAuthoritative && item.source.kind === "text" && item.source.textComplete === false} nodeAuthoritative={nodeAuthoritative} row={{ type: "message", id: node.node_id!, itemIdentity: nodeAuthoritative ? undefined : item.source.kind === "text" ? item.source.itemIdentity : undefined, speaker, text: displayText ?? "", truncated: false, at: node.provenance?.created_at }} />{savedLimit ? <OutputLimitNotice model={model} fact={savedLimit} openThreadSettings={openThreadSettings} /> : null}{(item.source.kind === "text" || item.source.kind === "user" || item.source.kind === "summary") && (displayEntry?.body.kind === "preview" || displayEntry?.body.kind === "typed-partial") && body?.text === undefined ? <div class="caption muted" data-item-partial="">{t("history.partialMessage")}</div> : null}</>;
+        return <><ProjectedMessage model={model} provenance={node.provenance?.message} authorizedText={displayText ?? ""} wholeMessage={wholeMessage} bodyPartial={item.source.kind === "text" && item.source.textComplete === false} bodyUnavailable={!nodeAuthoritative && item.source.kind === "text" && item.source.textComplete === false} nodeAuthoritative={nodeAuthoritative} row={{ type: "message", id: node.node_id!, itemIdentity: nodeAuthoritative ? undefined : item.source.kind === "text" ? item.source.itemIdentity : undefined, speaker, text: displayText ?? "", truncated: false, at: node.provenance?.created_at }} />{savedLimit ? <OutputLimitNotice model={model} fact={savedLimit} openThreadSettings={openThreadSettings} /> : null}{(item.source.kind === "text" || item.source.kind === "user" || item.source.kind === "summary") && (displayEntry?.body.kind === "preview" || displayEntry?.body.kind === "typed-partial") && body?.text === undefined ? <div class="caption muted" data-item-partial="">{t("history.partialMessage")}</div> : null}</>;
       }
       if (item.source.kind === "tool") {
         const ids = item.source.executionIds ?? (item.source.executionId ? [item.source.executionId] : []);
@@ -651,7 +651,7 @@ function BodyReadMessage({model,node,displayText}:{model:AppModel;node:HistoryIt
   const speaker = speakerOf(node);
   const sender = speakerDisplay(speaker, model);
   return <Message bot={speaker.kind === "shellboy"} who={sender.header ? { ...sender.header, role: t("convo.modelSender") } : sender.label} at={at} text={body?.text ?? displayText ?? ""} copyMessage={(node.items === null || nodeAuthoritative) && completeBody(body) ? t("convo.copyMessage") : undefined} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")}>
-    <MessageRelation model={model} relationship={messageRelationship(model.receivedAsk(node.node_id!, node.provenance?.message), node.node_id)} />
+    <MessageRelation model={model} id={node.node_id!} provenance={node.provenance?.message} />
     {sender.claim ? <div class="caption">{sender.claim}</div> : null}
     <BodyReadButton model={model} nodeId={node.node_id!} itemIdentity={itemIdentity} typedNode={nodeAuthoritative} unavailable={!nodeAuthoritative && node.items !== null} />
   </Message>;
@@ -673,12 +673,19 @@ function speakerDisplay(speaker: Speaker, model: AppModel) {
   });
 }
 
-function MessageRelation({ relationship, model }: { relationship: ReturnType<typeof messageRelationship>; model: AppModel }) {
+type CaptionProvenance = NonNullable<HistoryItem["provenance"]>["message"];
+
+function MessageRelation({ model, id, provenance }: { model: AppModel; id: string; provenance?: CaptionProvenance }) {
+  const handle = model.handle.value;
+  const request = provenance?.expect_reply === true;
+  // Demand follows the measured window, not the scroll port’s initial layout pass.
+  useEffect(() => handle && request ? model.watchRequestCaption(handle, id) : undefined, [model, handle, id, request]);
+  const relationship = messageRelationship(model.receivedAsk(id, provenance), id);
   const t = model.t.value;
   if (relationship.kind === "reply") return <div class="caption" data-message-relation="reply">{t("convo.relationReply")} <code>{relationship.requestId}</code></div>;
   if (relationship.kind !== "request") return null;
   return <div class="caption" data-message-relation="request">
-    {relationship.state === "awaiting_own_ask" ? t("convo.relation.awaiting_own_ask") : <>{t("convo.relationRequest")}{relationship.state !== undefined ? <> · {t(`convo.relation.${relationship.state}`)}</> : null}</>}
+    {t("convo.relationRequest")}{relationship.state !== undefined ? <> · {t(`convo.relation.${relationship.state}`)}</> : null}
     {relationship.replyId ? <ReplyBody key={relationship.replyId} model={model} id={relationship.replyId} /> : null}
   </div>;
 }
@@ -710,7 +717,7 @@ function ReplyBody({ model, id }: { model: AppModel; id: string }) {
   </Disclosure>;
 }
 
-function ProjectedMessage({ model, row, authorizedText, wholeMessage, relationship, bodyPartial, bodyUnavailable, nodeAuthoritative }: { relationship:ReturnType<typeof messageRelationship>; model: AppModel; row: Extract<ConversationRow, {type:"message"}>; authorizedText: string; wholeMessage?: "inline" | "read"; bodyPartial?: boolean; bodyUnavailable?: boolean; nodeAuthoritative?: boolean }) {
+function ProjectedMessage({ model, row, authorizedText, wholeMessage, provenance, bodyPartial, bodyUnavailable, nodeAuthoritative }: { provenance?: CaptionProvenance; model: AppModel; row: Extract<ConversationRow, {type:"message"}>; authorizedText: string; wholeMessage?: "inline" | "read"; bodyPartial?: boolean; bodyUnavailable?: boolean; nodeAuthoritative?: boolean }) {
   const t = model.t.value;
   const at = useClockText(model.localDate, date => formatClock(row.at, false, date, model.lang.value), [row.at, model.lang.value]);
   const threadId = model.handle.value?.threadId;
@@ -729,7 +736,7 @@ function ProjectedMessage({ model, row, authorizedText, wholeMessage, relationsh
       {mark}
       {point ? <a class="quiet" href={point}>{t("branches.fromHere")}</a> : null}
     </>} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")}>
-      <MessageRelation model={model} relationship={relationship} />
+      <MessageRelation model={model} id={row.id} provenance={provenance} />
       {row.speaker.kind === "model" ? <div class="caption sender-fact">
         {senderDisplay.claim ? <div>{senderDisplay.claim}</div> : null}
       </div> : senderDisplay.claim ? <div class="caption">{senderDisplay.claim}</div> : null}

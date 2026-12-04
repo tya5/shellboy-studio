@@ -209,7 +209,7 @@ async fn standalone_reply_has_no_delivery_against_the_pinned_owner() {
     let (reply_command, scripted_reply) = tokio::sync::watch::channel(String::new());
     let url = mock_provider_scripted(vec![("studio-standalone-source", scripted_reply)]).await;
     let _serve = start_owner_with(&bin, &root, &data, &url);
-    let owner = IpcOwner::new(data.clone());
+    let owner = Arc::new(IpcOwner::new(data.clone()));
     let created = owner
         .call(
             CoreCommand::ThreadCreate(ThreadCreateArgs {
@@ -256,15 +256,33 @@ async fn standalone_reply_has_no_delivery_against_the_pinned_owner() {
         .as_str()
         .expect("Ask run assignment")
         .to_owned();
+    let (addr, state, cancel) = start(owner.clone(), true).await;
+    let cookie = login(addr, &state).await;
+    let mut request = format!("ws://{addr}/ws").into_client_request().unwrap();
+    request
+        .headers_mut()
+        .insert("origin", format!("http://{addr}").parse().unwrap());
+    request
+        .headers_mut()
+        .insert("cookie", cookie.parse().unwrap());
+    let (ws, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+    let mut client = Client { ws, next: 0 };
+    next_t(&mut client.ws, "hello").await;
+    let target = json!({"message_id":ask_id});
+    let pending = client.ok("message.get", target.clone()).await;
+    assert_eq!(pending["message_id"], ask_id, "{pending}");
+    assert_eq!(pending["thread_id"], thread, "{pending}");
+    assert_eq!(pending["reply"]["state"], "pending", "{pending}");
+
     // The mock holds the recipient's first model request until this exact ID is known.
     reply_command
         .send(format!(
             "shellboy message reply --message {ask_id} --text ok"
         ))
         .unwrap();
-    wait_run_ended(&owner, &thread, &run_id).await;
+    wait_run_ended(owner.as_ref(), &thread, &run_id).await;
 
-    let replied = saved_shell_result(&owner, &thread, "shellboy message reply").await;
+    let replied = saved_shell_result(owner.as_ref(), &thread, "shellboy message reply").await;
     let reply = &replied["result"];
     assert_eq!(reply["reply_to"], ask_id.as_str(), "model Reply: {replied}");
     assert!(
@@ -279,6 +297,30 @@ async fn standalone_reply_has_no_delivery_against_the_pinned_owner() {
             .is_some_and(|reply| !reply.contains_key("delivery")),
         "a Reply to a person's Ask omits delivery: {replied}"
     );
+    let window = client
+        .ok(
+            "history.window",
+            json!({"thread_id":thread,"items":true,"before":20,"after":0,"excerpt_chars":160}),
+        )
+        .await;
+    let request = window["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["node_id"] == ask_id)
+        .expect("request in recipient History");
+    assert_eq!(
+        request["provenance"]["message"],
+        json!({"expect_reply":true})
+    );
+    let exact = client.ok("message.get", target).await;
+    assert_eq!(exact["message_id"], ask_id, "{exact}");
+    assert_eq!(exact["thread_id"], thread, "{exact}");
+    assert_eq!(exact["expect_reply"], true, "{exact}");
+    assert_eq!(exact["reply"]["state"], "replied", "{exact}");
+    assert_eq!(exact["reply"]["node_id"], reply["message_id"], "{exact}");
+    drop(client);
+    cancel.cancel();
 }
 
 #[tokio::test]

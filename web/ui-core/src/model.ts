@@ -837,6 +837,19 @@ export class AppModel {
 
   private readonly receivedAsks: RetainedMap<string, RetainedReceivedAsk>;
 
+  private readonly requestCaptions = signal<ReadonlyMap<symbol, { handle: ThreadHandle; id: string }>>(new Map());
+
+  /** Demand follows committed caption rows, not the loaded History range. */
+  watchRequestCaption(handle: ThreadHandle, id: string): () => void {
+    const token = Symbol();
+    this.requestCaptions.value = new Map(this.requestCaptions.peek()).set(token, { handle, id });
+    return () => {
+      const next = new Map(this.requestCaptions.peek());
+      next.delete(token);
+      this.requestCaptions.value = next;
+    };
+  }
+
   receivedAsk(id: string, history: MessageProvenance | undefined): MessageProvenance | undefined {
     const handle = this.handle.value;
     const owner = this.data.owner.value;
@@ -872,18 +885,19 @@ export class AppModel {
         settled.value;
         const connected = this.data.connection.value === "open";
         if (!reader.acceptedView.isCurrent(snapshot)) return;
+        const demanded = new Set([...this.requestCaptions.value.values()].flatMap(row => row.handle === handle ? [row.id] : []));
         const inWindow = new Set<string>();
         const eligible = new Map<string, string>();
         const updates: [string, ReceivedAsk][] = [];
         for (const row of snapshot.rows) {
           const id = row.node_id;
-          if (!id || row.kind !== "user") continue;
+          if (!id || !demanded.has(id) || row.provenance?.message?.expect_reply !== true) continue;
           const key = keyOf(id);
           const cached = rows.peek(key);
           const accepted = acceptedReceivedAsk(row.provenance?.message, cached);
-          if (!accepted) continue;
           inWindow.add(key);
-          if (!isTerminalAsk(accepted)) eligible.set(key, id);
+          if (!accepted || !isTerminalAsk(accepted)) eligible.set(key, id);
+          if (!accepted) continue;
           if (accepted !== cached?.fact && accepted.reply_state !== cached?.fact.reply_state) updates.push([key, accepted]);
         }
         rows.select(inWindow);

@@ -10,3 +10,8 @@ One saved message: who, when, and the text rendered from Markdown. Raw HTML in t
 Styles are colocated in `system/components/Message/style.css`.
 
 Styles: style.css in this directory
+
+A saved request caption starts with the History-provided Request marker. Append
+an admitted reply state when the exact receipt supplies it; a failed or unknown
+receipt does not imply a state. Bind receipt demand to the rendered window, not
+to nearby or unloaded messages. The caption does not change the message body.
