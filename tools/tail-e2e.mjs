@@ -10,10 +10,7 @@ import { launchChrome } from './chrome-pipe.mjs';
 const runFile = promisify(execFile);
 const [profile, control, chromeBin, core, scratch] = process.argv.slice(2);
 const origin = await readFile('/dev/stdin', 'utf8');
-const waitFor = (label, observe) => waitForCondition(label, () => {
-  browser.check();
-  return observe();
-}, { timeout: 15_000, interval: 50 });
+const watchdog = { timeout: 15_000, interval: 50 };
 
 let admission;
 let replacing;
@@ -91,17 +88,29 @@ try {
     admission = selected;
     try {
       await action();
-      const reply = await waitFor(`${command} exact owner reply`, () => selected.reply);
+      const reply = await waitForCondition(`${command} exact owner reply`, () => {
+        browser.check();
+        return selected.reply;
+      }, watchdog);
       return { call: selected.call, reply };
     } finally {
       admission = undefined;
     }
   };
   const send = async text => {
-    await click(await waitFor('empty hit-testable composer', () => target('composer')));
-    await waitFor('composer focused', () => evaluate(() => document.activeElement?.id === 'composer'));
+    await click(await waitForCondition('empty hit-testable composer', () => {
+      browser.check();
+      return target('composer');
+    }, watchdog));
+    await waitForCondition('composer focused', () => {
+      browser.check();
+      return evaluate(() => document.activeElement?.id === 'composer');
+    }, watchdog);
     await call('Input.insertText', { text });
-    const point = await waitFor('composer text and hit-testable Send', () => target('Send', text));
+    const point = await waitForCondition('composer text and hit-testable Send', () => {
+      browser.check();
+      return target('Send', text);
+    }, watchdog);
     return observeAction('message.send', args => args?.text === text && args.thread_id === thread, () => click(point));
   };
   const fixture = async (path, method = 'GET') => {
@@ -125,16 +134,20 @@ try {
   const reloadPage = async () => {
     const leaving = await evaluate(() => performance.timeOrigin);
     await call('Page.reload');
-    await waitFor('new document', () => evaluate(start => performance.timeOrigin !== start, leaving));
+    await waitForCondition('new document', () => {
+      browser.check();
+      return evaluate(start => performance.timeOrigin !== start, leaving);
+    }, watchdog);
   };
   // Require both exact History nodes in one Conversation publication. The
   // sequence comparison below still includes messages without saved identity.
-  const waitPublished = (scenario, user, answer) => waitFor(`${scenario}: published saved send and answer in order`, async () => {
+  const waitPublished = (scenario, user, answer) => waitForCondition(`${scenario}: published saved send and answer in order`, async () => {
+    browser.check();
     const view = await state();
     const first = view.findIndex(row => row.node === user.node && row.text === user.text);
     const last = view.findIndex(row => row.node === answer.node && row.text === answer.text);
     return first >= 0 && first < last && view;
-  });
+  }, watchdog);
   const rendered = view => view.map(({ header, text }) => ({ header, text }));
   await call('Page.enable');
   await call('Network.enable');
@@ -148,15 +161,21 @@ try {
     };
   ` });
   await call('Page.navigate', { url: origin });
-  const newThread = await waitFor('hit-testable New Thread control', () => ownerReady && target('New thread'));
+  const newThread = await waitForCondition('hit-testable New Thread control', () => {
+    browser.check();
+    return ownerReady && target('New thread');
+  }, watchdog);
   const created = await observeAction('thread.create', () => true, () => click(newThread));
   assert.equal(created.reply.response?.ok, true, 'Core must acknowledge New Thread');
   thread = created.reply.response?.result?.thread_id;
   assert(thread, 'New Thread receipt must identify the Thread');
   const failures = [];
   try {
-    await waitFor('created Thread composer opened', () => evaluate(id =>
-      location.hash === `#/conversation/${encodeURIComponent(id)}` && !!document.querySelector('#composer'), thread));
+    await waitForCondition('created Thread composer opened', () => {
+      browser.check();
+      return evaluate(id =>
+        location.hash === `#/conversation/${encodeURIComponent(id)}` && !!document.querySelector('#composer'), thread);
+    }, watchdog);
   } catch (e) { console.error(await evaluate(() => document.body.innerText.slice(0, 1600))); throw e; }
   for (const scenario of ['idle', 'queued', 'shell', 'reconnect', 'compact', 'scroll', 'stream']) {
     const message = `e2e ${scenario} send`;
@@ -166,14 +185,23 @@ try {
     if (scenario === 'scroll') {
       const seed = await send('e2e scroll seed');
       assert.equal(seed.reply.response?.ok, true, 'Core must acknowledge the scroll seed');
-      await waitFor('scroll seed saved by Core', async () => (await history()).items.some(item => item.excerpt?.includes('Scroll fixture paragraph')));
+      await waitForCondition('scroll seed saved by Core', async () => {
+        browser.check();
+        return (await history()).items.some(item => item.excerpt?.includes('Scroll fixture paragraph'));
+      }, watchdog);
       await reloadPage();
-      await waitFor('scroll seed visible', async () => (await state()).some(row => row.text.startsWith('e2e scroll seed\n')));
+      await waitForCondition('scroll seed visible', async () => {
+        browser.check();
+        return (await state()).some(row => row.text.startsWith('e2e scroll seed\n'));
+      }, watchdog);
     }
     if (busy) {
       const start = await send(`e2e ${scenario} start`);
       assert.equal(start.reply.response?.ok, true, `${scenario}: Core must acknowledge the fixture start`);
-      await waitFor(`${scenario} gate entered`, async () => (await fixture(`/entered/${scenario}`)).entered);
+      await waitForCondition(`${scenario} gate entered`, async () => {
+        browser.check();
+        return (await fixture(`/entered/${scenario}`)).entered;
+      }, watchdog);
     }
     try {
       const { call: sent, reply } = await send(message);
@@ -188,8 +216,11 @@ try {
           replacing = { previous: sent.requestId };
           const documentStart = await evaluate(() => performance.timeOrigin);
           await evaluate(() => window.closeTailWitnessSocket());
-          await waitFor('same tab reconnects to Studio on a new socket', async () => replacing.closed && replacing.hello && evaluate(start =>
-            performance.timeOrigin === start, documentStart));
+          await waitForCondition('same tab reconnects to Studio on a new socket', async () => {
+            browser.check();
+            return replacing.closed && replacing.hello && evaluate(start =>
+              performance.timeOrigin === start, documentStart);
+          }, watchdog);
           replacing = undefined;
         } else if (scenario === 'compact') {
           const old = (await history()).items.find(item => item.excerpt === 'e2e idle answer');
@@ -201,15 +232,20 @@ try {
           await evaluate(() => document.querySelector('.convo .scroll').focus());
           await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 });
           await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 });
-          await waitFor('reader scrolled away from the newest messages', async () => await target('Jump to the newest') && evaluate(() => {
-            const view = document.querySelector('.convo .scroll');
-            return view.scrollHeight - view.clientHeight - view.scrollTop > view.clientHeight;
-          }));
+          await waitForCondition('reader scrolled away from the newest messages', async () => {
+            browser.check();
+            return await target('Jump to the newest') && evaluate(() => {
+              const view = document.querySelector('.convo .scroll');
+              return view.scrollHeight - view.clientHeight - view.scrollTop > view.clientHeight;
+            });
+          }, watchdog);
         }
         assert.deepEqual(await fixture(`/entered/${scenario}`), { entered: true, released: false });
       } else if (scenario === 'stream') {
-        await waitFor('partial answer visible before completion', async () =>
-          (await state()).some(row => row.text === 'e2e stream' && !row.node));
+        await waitForCondition('partial answer visible before completion', async () => {
+          browser.check();
+          return (await state()).some(row => row.text === 'e2e stream' && !row.node);
+        }, watchdog);
         assert.deepEqual(await fixture('/entered/stream'), { entered: true, released: false });
         assert(!(await history()).items.some(item => ['e2e stream', answer].includes(item.excerpt)),
           'the visible preview must not be a saved answer');
@@ -218,14 +254,18 @@ try {
     } finally {
       if (scenario !== 'idle') await fixture(`/release/${scenario}`, 'POST');
     }
-    const saved = await waitFor(`${scenario}: Core saved the send and answer`, async () => {
+    const saved = await waitForCondition(`${scenario}: Core saved the send and answer`, async () => {
+      browser.check();
       const path = (await history()).items;
       const user = path.find(item => item.excerpt === message);
       const response = path.find(item => item.excerpt === answer);
       return user?.node_id && response?.node_id && { user: user.node_id, answer: response.node_id, path };
-    });
+    }, watchdog);
     if (scenario === 'scroll') {
-      const jump = await waitFor('hit-testable Jump to the newest after the send is saved', () => target('Jump to the newest'));
+      const jump = await waitForCondition('hit-testable Jump to the newest after the send is saved', () => {
+        browser.check();
+        return target('Jump to the newest');
+      }, watchdog);
       await click(jump);
     }
     if (trimmed) assert(!saved.path.some(item => item.node_id === trimmed), 'compaction must remove the selected prefix');

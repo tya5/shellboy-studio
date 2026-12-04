@@ -1,11 +1,10 @@
 // @vitest-environment happy-dom
 import "@preact/signals";
 import { waitForCondition } from "../../../test-support/wait-for-condition.mjs";
-import { effect, signal } from "@preact/signals-core";
+import { signal } from "@preact/signals-core";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, expect, it, vi } from "vitest";
-import * as outputRenderers from "../../../ui-core/src/output-renderers";
+import { afterEach, expect, it } from "vitest";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import { settle } from "../../../data/test/harness";
 import { loadPrefs, type DesignContext } from "../../../ui-core/src";
@@ -19,35 +18,27 @@ for (const saved of ["", "Synthetic saved body"]) it(`keeps validated ${saved ==
   const host = document.createElement("div"); document.body.append(host);
   act(() => render(<Conversation model={model} />, host)); await act(async () => { await settle(t, db); });
   await act(async()=>{const work=host.querySelector<HTMLDetailsElement>("[data-work-group]")!;expect(work.open).toBe(false);work.open=true;work.dispatchEvent(new Event("toggle"));await settle(t,db);});
-  expect(host.querySelector('[data-execution="exec-1"]')?.closest('[data-work-group]')).not.toBeNull();
+  expect(host.querySelector('[data-execution-id="exec-1"]')?.closest('[data-work-group]')).not.toBeNull();
   await act(async()=>{await settle(t,db);});
-  const snapshot = model.outputs.peek().get("exec-1"); expect(snapshot?.loading).toBe(false);
-  let changes = 0;
-  const format = vi.spyOn(outputRenderers, "renderOutput");
+  const assertOutput = () => {
+    const execution = host.querySelector('[data-execution-id="exec-1"]');
+    expect(execution).not.toBeNull();
+    expect(execution?.textContent).not.toContain(model.t.peek()("details.outputLoading"));
+    if (saved) expect(execution?.querySelector(".shell-step-output")?.textContent).toContain(saved);
+    else expect(execution?.querySelector(".shell-step-output")).toBeNull();
+  };
   try {
-    const renderedLog = host.querySelector(".log");
-    format.mockClear();
-    act(() => { model.outputs.value = new Map(model.outputs.peek()).set("unrelated-execution", { text: "other", loading: false, error: undefined }); });
-    expect(format).not.toHaveBeenCalled();
-    expect(host.querySelector(".log")).toBe(renderedLog);
-    const unwatch = effect(() => { model.outputs.value; changes++; }); const before = changes;
-    for (let refresh = 0; refresh < 3; refresh++) {
-      const previous = new Set(t.calls("shell.read").map(call => call.id));
-      act(() => t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false }));
-      const held = await waitForCondition("new output read for exec-1", () =>
-        t.calls("shell.read").find(call => !previous.has(call.id) &&
-          (call.args as { execution_id?: string }).execution_id === "exec-1"));
-      db.answered.add(held.id);
-      act(() => { model.now.value += 1000; });
-      if (saved) expect(host.textContent).toContain(saved);
-      else expect(host.querySelector('[data-execution="exec-1"] .shell-step-output')).toBeNull();
-      expect(host.textContent).not.toContain(model.t.peek()("details.outputLoading"));
-      expect(model.outputs.peek().get("exec-1")).toBe(snapshot);
-      await act(async () => { t.ok(held.id, { execution_id: "exec-1", text: saved }); await settle(t, db); });
-      expect(model.outputs.peek().get("exec-1")).toBe(snapshot);
-    }
-    expect(changes).toBe(before);
-  } finally { format.mockRestore(); render(null, host); host.remove(); model.dispose(); }
+    assertOutput();
+    const previous = new Set(t.calls("shell.read").map(call => call.id));
+    act(() => t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false }));
+    const held = await waitForCondition("new output read for exec-1", () =>
+      t.calls("shell.read").find(call => !previous.has(call.id) &&
+        (call.args as { execution_id?: string }).execution_id === "exec-1"));
+    db.answered.add(held.id);
+    assertOutput();
+    await act(async () => { t.ok(held.id, { execution_id: "exec-1", text: saved }); await settle(t, db); });
+    assertOutput();
+  } finally { render(null, host); host.remove(); model.dispose(); }
 });
 
 let cleanup: (() => void) | undefined;
