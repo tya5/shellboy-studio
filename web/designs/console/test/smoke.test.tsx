@@ -41,7 +41,7 @@ function imeEscape(target: EventTarget) {
   expect(event.defaultPrevented).toBe(false);
 }
 
-function draw(model: AppModel, prefs: Partial<Prefs> = {}, teamSession?: DesignContext["teamSession"], setGuideEnabled?: DesignContext["setGuideEnabled"]) {
+function draw(model: AppModel, prefs: Partial<Prefs> = {}, teamSession?: DesignContext["teamSession"], setGuideEnabled?: DesignContext["setGuideEnabled"], readGuideServeLine?: DesignContext["readGuideServeLine"]) {
   const value = signal<Prefs>({ design: "console", theme: "console", lang: "en", weights: { cached: 0.1, output: 5 }, ...prefs });
   const context: DesignContext = {
     model,
@@ -49,6 +49,7 @@ function draw(model: AppModel, prefs: Partial<Prefs> = {}, teamSession?: DesignC
     prefs: value,
     ...(teamSession ? { teamSession } : {}),
     ...(setGuideEnabled ? { setGuideEnabled } : {}),
+    ...(readGuideServeLine ? { readGuideServeLine } : {}),
     setPrefs(change) {
       value.value = { ...value.value, ...change };
       model.lang.value = value.value.lang;
@@ -1762,6 +1763,23 @@ describe("Settings controls previously colocated with Threads", () => {
     expect(effort.querySelector("input")).toBeNull();
     expect(made.model.config.read.value.value?.file.contentHash).toBe("effort-saved");
     expect(text(el)).toContain("Applies after the owner restarts");
+  });
+
+  it("offers the instance-bound serve command only for an attached owner", async () => {
+    const { model, t, db } = await fixtureModel({ route: "settings", section: "agent" });
+    const instance = model.data.owner.value;
+    if (instance.state !== "connected" || !instance.info.instance_id) throw new Error("expected attached fixture owner");
+    const line = "shellboy serve --instructions '/fixture/space path/studio/agent-pointer.md'";
+    const el = draw(model, {}, undefined, undefined, async () => ({ instance: instance.info.instance_id!, line }));
+    await act(async () => { await settle(t, db); });
+    const copy = () => el.querySelector('button[aria-label="Copy Core serve command"]');
+    const code = () => [...el.querySelectorAll("code")].some(node => text(node) === line);
+    expect(code()).toBe(true);
+    expect(copy()).not.toBeNull();
+    act(() => t.push({ t: "launcher_state", state: { phase: "running", instance_id: instance.info.instance_id,
+      ready_at_ms: null, automatic_restart_available: false, restarted_after: null, failure: null } }));
+    expect(copy()).toBeNull();
+    expect(code()).toBe(false);
   });
 
   it("offers manual guide setup without reading or writing owner settings", async () => {

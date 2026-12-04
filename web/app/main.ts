@@ -97,6 +97,12 @@ async function main(): Promise<void> {
     prefs,
     teamSession: { confirmed: teamOidc, signOut },
     setGuideEnabled: guide.setEnabled,
+    async readGuideServeLine(signal) {
+      const response = await fetch("/guide-serve-line", { credentials: "same-origin", signal });
+      if (response.status !== 200) return;
+      const value = await response.json();
+      if (typeof value?.instance === "string" && typeof value?.line === "string") return value;
+    },
     setPrefs(change) {
       const next = { ...prefs.value, ...change };
       prefs.value = next;

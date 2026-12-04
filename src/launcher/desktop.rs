@@ -632,12 +632,22 @@ struct ManagedOwner {
     startup_attempt: Option<crate::startup_attempt::Input>,
 }
 
+fn bundle_resources(bundled: &Path) -> &Path {
+    let resources = bundled.parent().expect("bundled Core has a parent");
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    let resources = resources.parent().expect("Core bin is in Resources");
+    resources
+}
+
+pub(crate) fn bundled_recipes() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let core = platform::bundled_core(&exe).ok()?;
+    Some(bundle_resources(&core).join("recipes"))
+}
+
 impl ManagedOwner {
     fn resources(&self) -> &Path {
-        let resources = self.bundled.parent().expect("bundled Core has a parent");
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
-        let resources = resources.parent().expect("Core bin is in Resources");
-        resources
+        bundle_resources(&self.bundled)
     }
 
     // Former registrations used <data>/studio/agent-pointer.md and Docs names
@@ -647,25 +657,10 @@ impl ManagedOwner {
         if !crate::guide_preference::enabled(&self.studio_config)? {
             return Ok(Vec::new());
         }
-        let resources = self.resources();
-        let studio = self.data.join("studio");
-        let pointer = studio.join("agent-pointer.md");
-        let mut args = Vec::new();
-        if pointer.is_file() {
-            args.extend(["--instructions".into(), pointer.into_os_string()]);
-        }
-        for (name, path) in [
-            ("studio-guide", studio.join("docs")),
-            ("studio-recipes", resources.join("recipes")),
-        ] {
-            if path.is_dir() {
-                let mut source = OsString::from(name);
-                source.push("=");
-                source.push(path);
-                args.extend(["--docs-source".into(), source]);
-            }
-        }
-        Ok(args)
+        Ok(crate::docs_source::guide_args(
+            &self.data,
+            Some(&self.resources().join("recipes")),
+        ))
     }
 
     async fn startup_event(&mut self, event: crate::startup_attempt::Event) {
