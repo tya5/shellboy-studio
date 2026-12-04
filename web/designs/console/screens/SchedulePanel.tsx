@@ -15,7 +15,7 @@ import { WorkSheet } from "../system/components/WorkSheet";
 import { ScheduleLayout, ScheduleRow, ScheduleControl, ScheduleDetailLayout, ScheduleActions } from "../system/components/ScheduleLayout";
 
 
-const nameOf = (row: ShellDefinition) => row.description?.trim() || row.command;
+const nameOf = (row: ShellDefinition) => row.name || row.description?.trim() || row.command;
 const shellStatus = (row: ShellDefinition) => {
   switch (row.latest?.state) {
     case "starting": case "running": case "stopping": return "running";
@@ -107,8 +107,12 @@ export function SchedulePanel({ model, kind, open, detailId }: {
       <KeyValue rows={[
         { key: t("schedule.kind"), value: t(kind === "service" ? "service.heading" : detail.cron ? "schedule.cron" : "schedule.once") },
         ...(kind === "schedule" ? [{ key: t("schedule.when"), value: detail.cron ? <code>{detail.cron} · {t("schedule.zone")}</code> : time(detail.at) }] : []),
+        ...(detail.name && detail.description?.trim() ? [{ key: t("schedule.description"), value: detail.description }] : []),
         { key: t("schedule.next"), value: kind === "service" ? t("schedule.serviceNoNext") : time(detail.next) },
+        ...(detail.lastSkippedAt ? [{ key: t("schedule.lastSkipped"), value: time(detail.lastSkippedAt) }] : []),
+        ...(detail.notifySkipped !== undefined ? [{ key: t("schedule.notifySkipped"), value: t(detail.notifySkipped ? "schedule.on" : "schedule.off") }] : []),
         { key: t("schedule.result"), value: detail.latest ? <>{status(detail, true)} {time(detail.latest.ended ?? detail.latest.started)} {detail.latest.exit === undefined ? null : t("schedule.exit", { code: detail.latest.exit })}</> : t("schedule.none") },
+        ...(detail.latest?.endReason ? [{ key: t("schedule.endReason"), value: <code>{detail.latest.endReason}</code> }] : []),
         { key: t("schedule.cwd"), value: <code>{detail.cwd}</code> },
         { key: t("schedule.command"), value: <code>{detail.command}</code> },
       ]} />
