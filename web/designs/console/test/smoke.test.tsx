@@ -2878,7 +2878,7 @@ it("publishes remaining storage to both views after a partial failure without a 
   const el = document.createElement("div");
   document.body.appendChild(el);
   const empty = { count: 0, bytes: 0 };
-  const totals = { reports: empty, rescue: { count: 2, bytes: 96 }, logs: empty, guides: empty };
+  const totals = { reports: empty, rescue: { count: 2, bytes: 96 }, logs: empty, guides: { count: 2, bytes: 256 } };
   const watch = (count: number, bytes: number) => t.push({ t: "rescue_state", state: {
     starting: false, closing: false, session: null, thread: null, problem: null, seed_problem: null,
     totals: { ...totals, rescue: { count, bytes } },
@@ -2897,6 +2897,12 @@ it("publishes remaining storage to both views after a partial failure without a 
     const name = () => document.getElementById(dialog().getAttribute("aria-labelledby")!)?.textContent;
     for (const call of calls()) await act(async () => t.ok(call.id, { accepted: true }));
     await act(async () => watch(2, 96));
+    for (const view of [first, second]) {
+      const guides = [...view.querySelectorAll(".setting-row-label")].find(row => row.textContent === text("studioStorage.guides"))!.closest(".setting-row")!;
+      expect(guides.textContent).toMatch(/\b2\b/);
+      expect(guides.textContent).toContain("256 B");
+      expect(guides.querySelector("button")).toBeNull();
+    }
     const before = calls().length;
     act(() => button(first, label).click());
     expect(document.activeElement).toBe(button(dialog(), text("core.cancel")));

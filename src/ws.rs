@@ -452,7 +452,7 @@ fn handle_frame<O: Owner>(
                 }
                 if control
                     .requests
-                    .try_send(crate::launcher::Request::Lifecycle {
+                    .try_send(crate::launcher::Request {
                         action,
                         instance_id,
                     })
