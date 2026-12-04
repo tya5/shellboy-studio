@@ -127,7 +127,7 @@ export function DraftFileChip({ name, size, status, remove }: {
   name: string; size?: string; status?: string;
   remove?: { label: string; run: () => void; ref?: import("preact").Ref<HTMLButtonElement> };
 }) {
-  return <div class="draft-file-chip">
+  return <div class={remove ? "draft-file-chip draft-file-token" : "draft-file-chip"}>
     <span><bdi>{name}</bdi><span class="caption muted">{size}</span>{status && <span role="status" class="caption">{status}</span>}</span>
     {remove && <Button variant="ghost" buttonRef={remove.ref} icon compactIcon label={remove.label} title={remove.label} onClick={remove.run}><Icon role="composer.removeAttachment" size="small" /></Button>}
   </div>;
