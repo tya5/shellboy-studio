@@ -31,11 +31,11 @@ it("resets legacy band preferences once and keeps visible folds on reload", asyn
   const host = document.createElement("div"); document.body.append(host);
   let saved = JSON.stringify({ sidebarClosedGroups: ["pins", "all"], sidebarOpenGroups: ["archive"] });
   const store = { read: () => saved, write(value: string) { saved = value; } };
-  const mount = async () => {
+  const mount = () => {
     const prefs = signal(loadPrefs(store, DESIGNS));
     const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false,
       setPrefs(change) { prefs.value = { ...prefs.peek(), ...change }; savePrefs(store, prefs.peek()); } };
-    await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
+    act(() => render(<App context={context} />, host));
   };
   const links = (name: string, id: string) => host.querySelector(`section[aria-label="${name}"] a[href="#/conversation/${id}"]`);
   const toggle = (label: string) => {
@@ -43,19 +43,20 @@ it("resets legacy band preferences once and keeps visible folds on reload", asyn
     expect(button, label).not.toBeNull();
     button!.click();
   };
-  const reload = async () => { await act(async () => render(null, host)); await mount(); };
+  const reload = () => { act(() => render(null, host)); mount(); };
   try {
-    await mount();
+    mount();
+    await act(async () => settle(f.t, f.db));
     expect(links("Pinned", "pin")).not.toBeNull();
     expect(links("All", "live")).not.toBeNull();
     expect(links("Archived", "archived")).toBeNull();
     await act(async () => { toggle("Collapse Pinned"); toggle("Collapse All"); toggle("Expand Archived"); });
-    await reload();
+    reload();
     expect(links("Pinned", "pin")).toBeNull();
     expect(links("All", "live")).toBeNull();
     expect(links("Archived", "archived")).not.toBeNull();
     await act(async () => { toggle("Expand Pinned"); toggle("Expand All"); });
-    await reload();
+    reload();
     expect(links("Pinned", "pin")).not.toBeNull();
     expect(links("All", "live")).not.toBeNull();
     expect(links("Archived", "archived")).not.toBeNull();
