@@ -39,13 +39,23 @@ async function wait(fn, ...args) {
   }
   throw Error(`Missing state: ${fn} ${args}\n${await run(() => document.body.innerText.slice(0, 800))}`);
 }
-async function click(selector, text) {
+async function control(selector, text, focus = false) {
   await wait((selector, text) => [...document.querySelectorAll(selector)].some(el => el.getClientRects().length && (text === null || el.textContent.trim() === text)), selector, text ?? null);
-  await run((selector, text) => {
+  return run((selector, text, focus) => {
     const el = [...document.querySelectorAll(selector)].find(el => el.getClientRects().length && (text === null || el.textContent.trim() === text));
     el.scrollIntoView({ block: 'nearest' });
-    el.click();
-  }, selector, text ?? null);
+    if (focus) el.focus();
+    const rect = el.getBoundingClientRect();
+    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+  }, selector, text ?? null, focus);
+}
+async function click(selector, text) {
+  const point = await control(selector, text);
+  for (const type of ['mousePressed', 'mouseReleased']) await cdp('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
+}
+async function enter(selector, text) {
+  await control(selector, text, true);
+  for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
 }
 async function go(screen, lang, width, after, remote = false) {
   const url = `${base}?screen=${screen}&lang=${lang}&width=${width}${after ? '&after' : ''}${remote ? '&remote' : ''}`;
@@ -67,12 +77,10 @@ const fileOrder = () => [...document.querySelectorAll('dialog[open] [data-picker
   .filter(node => node.getClientRects().length && node.textContent.trim().endsWith('.md')).map(node => node.textContent.trim());
 try {
   for (const lang of ['en', 'ja']) for (const width of [1440, 390]) {
-    const ja = lang === 'ja';
-    const browse = ja ? 'Core のパソコンを参照' : 'Browse the Core computer';
-    const change = ja ? '変更' : 'Change';
-    const use = ja ? '使う' : 'Use';
+    let browse, change;
     async function open(after, remote = false) {
       await go('instruction', lang, width, after, remote);
+      [browse, change] = await run(() => ['picker.browse', 'threadSettings.change'].map(key => window.pickerFixtureText(key)));
       if (width === 390) await click('.phone-panel-footer .shell-toggle-panel');
       await click(`${row} button`, change);
     }
@@ -102,9 +110,11 @@ try {
     const ratio = width > 600 ? .7 : 1;
     assert(geometry.aligned && Math.abs(geometry.width - width * ratio) < 1 && Math.abs(geometry.height - geometry.viewport[1] * ratio) < 1, JSON.stringify(geometry));
     await shot(lang, width, 'instruction-picker');
-    await click(`${sheet} button`, 'CHANGELOG.md');
-    await click(`${sheet} button`, use);
-    await wait(row => document.querySelector(`${row} input`)?.value === '/home/demo/CHANGELOG.md', row);
+    await enter(`${sheet} button[data-picker-result]`, 'guides');
+    await wait(() => document.querySelector('dialog [aria-current=location]')?.textContent === '/home/demo/guides');
+    await enter(`${sheet} button[data-picker-result]`, 'REFERENCE.md');
+    await wait(row => document.querySelector(`${row} input`)?.value === '/home/demo/guides/REFERENCE.md', row);
+    await wait((row, browse) => document.activeElement?.closest(row) && document.activeElement.textContent.trim() === browse, row, browse);
     await shot(lang, width, 'instruction-chosen');
     await open(true, true);
     assert.equal(await run(row => document.querySelector(`${row} input:not([readonly]):not([disabled])`)?.value, row), '/home/demo/AGENTS.md');
