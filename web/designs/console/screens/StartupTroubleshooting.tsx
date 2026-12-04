@@ -54,7 +54,7 @@ export function StartupTroubleshooting({ model, state, t }: { model: AppModel; s
   const title = t(`desktop.failure.${cause}`);
   const guidance = state.startup_stage === "owner_lock" ? "ownerLock"
     : cause === "configuration" || state.startup_stage === "configuration" ? "checkConfig"
-    : cause === "protocol_mismatch" ? "checkVersion" : "logs";
+    : cause === "protocol_mismatch" ? undefined : "logs";
   const owner = model.data.owner.value;
   const refusal = cause === "protocol_mismatch" && owner.state === "protocol_refused" ? owner.error : undefined;
   const rows = [
@@ -64,7 +64,7 @@ export function StartupTroubleshooting({ model, state, t }: { model: AppModel; s
   ];
   return <main class="startup-troubleshooting">
     <PageHeader title={t("desktop.failure.title")} />
-    <EmptyState role="status.error" title={title} body={t(`desktop.failure.${guidance}`)}>
+    <EmptyState role="status.error" title={title} body={guidance ? t(`desktop.failure.${guidance}`) : undefined}>
       <Button variant="primary" onClick={() => {
         if (!model.data.link.launcherAction("start")) setFeedback(t("core.notSent"));
       }}>{t("desktop.failure.retry")}</Button>

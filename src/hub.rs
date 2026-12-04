@@ -307,11 +307,21 @@ impl Hub {
     pub(crate) fn owner_unreachable(
         &self,
         stage: Option<shellboy::shared::startup::StartupStage>,
+        refusal: Option<shellboy::protocol::ApiError>,
         announce: bool,
     ) {
         let mut inner = self.lock();
-        let announce = announce || matches!(inner.owner, OwnerState::ProtocolRefused { .. });
-        inner.owner = OwnerState::Unreachable;
+        let next = refusal.map_or(OwnerState::Unreachable, |error| {
+            OwnerState::ProtocolRefused {
+                error: Box::new(error),
+            }
+        });
+        let announce = announce || inner.owner != next;
+        inner.owner = next;
+        #[cfg(unix)]
+        {
+            inner.owner_observed = true;
+        }
         self.startup_stage.send_if_modified(|previous| {
             if previous.0 == stage {
                 return false;
@@ -319,30 +329,11 @@ impl Hub {
             previous.0 = stage;
             true
         });
-        Self::publish_unreachable(&mut inner, announce);
-    }
-
-    fn publish_unreachable(inner: &mut Inner, announce: bool) {
-        #[cfg(unix)]
-        {
-            inner.owner_observed = true;
-        }
         if announce {
             for session in inner.sessions.values_mut() {
                 session.pending.owner = Some(OwnerEvent::Unreachable);
                 session.wake.notify_one();
             }
-        }
-    }
-
-    pub(crate) fn owner_protocol_refused(&self, error: shellboy::protocol::ApiError) {
-        let mut inner = self.lock();
-        let next = OwnerState::ProtocolRefused {
-            error: Box::new(error),
-        };
-        if inner.owner != next {
-            inner.owner = next;
-            Self::publish_unreachable(&mut inner, true);
         }
     }
 
@@ -639,7 +630,7 @@ mod tests {
             vec![],
             EventUpdate::default(),
         );
-        hub.owner_unreachable(None, true);
+        hub.owner_unreachable(None, None, true);
         hub.apply_events(
             None,
             [],
@@ -795,7 +786,7 @@ mod desktop_readiness_tests {
     fn readiness_follows_published_owner() {
         let hub = Hub::new();
         let mut ready = hub.desktop_ready();
-        hub.owner_unreachable(None, true);
+        hub.owner_unreachable(None, None, true);
         assert_eq!(ready.try_recv(), Err(TryRecvError::Empty));
         hub.apply_events(
             Some((

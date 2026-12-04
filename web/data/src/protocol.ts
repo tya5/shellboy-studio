@@ -148,7 +148,7 @@ export function parseServerFrame(text: string): ParsedFrame {
   switch (v.t) {
     case "hello":
       if (typeof v.bridge_version !== "string" || !validOwnerState(v.owner)
-        || (v.bundled_services_version !== undefined && !decodeReleaseTag(v.bundled_services_version))) return bad("bad fields");
+        || (v.bundled_services_version !== undefined && (typeof v.bundled_services_version !== "string" || !/^v[0-9]+\.[0-9]+\.[0-9]+$/.test(v.bundled_services_version)))) return bad("bad fields");
       return { ok: true, frame: v as unknown as ServerFrame };
     case "operation_id":
       if (typeof v.id !== "number" || typeof v.operation_id !== "string" || !v.operation_id) return bad("bad fields");

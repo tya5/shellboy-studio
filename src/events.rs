@@ -115,7 +115,7 @@ async fn observe<O, F, Read>(
             continue;
         }
         let protocol_refusal = refusal
-            .filter(|error| error.code == shellboy::protocol::ErrorCode::ProtocolMismatch)
+            .filter(|error| crate::owner::is_protocol_version_refusal(error))
             .cloned();
         let decoded = match outcome {
             Ok((welcome, response)) if response.ok => response
@@ -147,11 +147,7 @@ async fn observe<O, F, Read>(
                 hub.live_clear(); // the owner is gone, and with it the text it held
                 cursor = None;
                 more = false;
-                if let Some(error) = protocol_refusal {
-                    hub.owner_protocol_refused(error);
-                } else {
-                    hub.owner_unreachable(stage, !announced_unreachable);
-                }
+                hub.owner_unreachable(stage, protocol_refusal, !announced_unreachable);
                 announced_unreachable = true;
                 let _ = sample.try_join_next();
                 if sample.is_empty()
@@ -271,12 +267,32 @@ mod tests {
 
     #[tokio::test]
     async fn observer_publishes_handshake_refusal_and_replaces_it_with_welcome_facts() {
+        let data = crate::startup_attempt::ProgressTestDir::new();
+        let stage_path = data.path().join("startup-stage.json");
         let hub = Hub::new();
         let (tab, _) = hub.register().unwrap();
         let cancel = CancellationToken::new();
         let (replies, script) = mpsc::unbounded_channel();
         let exercise = async {
-            let error = ApiError::new(ErrorCode::ProtocolMismatch, "Core says update the client");
+            std::fs::write(&stage_path, "\"database\"").unwrap();
+            replies
+                .send(Err(ApiError::new(
+                    ErrorCode::ProtocolMismatch,
+                    "endpoint metadata changed",
+                )))
+                .unwrap();
+            tab.wake.notified().await;
+            assert_eq!(hub.take(&tab).1, OwnerState::Unreachable);
+            assert_eq!(
+                hub.startup_stages().borrow().0,
+                Some(shellboy::shared::startup::StartupStage::Database)
+            );
+            std::fs::remove_file(&stage_path).unwrap();
+            let client = shellboy::protocol::PROTOCOL_VERSION;
+            let error = ApiError::new(ErrorCode::ProtocolMismatch, "Core says update the client")
+                .details(json!({
+                    "client_protocol_version": client, "owner_protocol_version": client + 1,
+                }));
             replies.send(Err(error.clone())).unwrap();
             tab.wake.notified().await;
             let (pending, owner) = hub.take(&tab);
@@ -287,6 +303,7 @@ mod tests {
                     error: Box::new(error)
                 }
             );
+            assert_eq!(hub.startup_stages().borrow().0, None);
             replies.send(Ok((Welcome {
                 protocol_version: shellboy::protocol::PROTOCOL_VERSION,
                 instance_id: "replacement".into(),
@@ -305,11 +322,13 @@ mod tests {
                     && info.protocol_version == shellboy::protocol::PROTOCOL_VERSION));
             cancel.cancel();
         };
-        let observer = run(
+        let observer = run_with_data_dir(
             Arc::new(ScriptedOwner(Mutex::new(script))),
             hub.clone(),
             PollConfig::default(),
             cancel.clone(),
+            Some(data.path().to_owned()),
+            None,
         );
         tokio::time::timeout(Duration::from_secs(5), async {
             tokio::join!(observer, exercise);

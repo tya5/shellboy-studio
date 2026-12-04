@@ -97,6 +97,7 @@ class GuardEntryPointTests(unittest.TestCase):
             services_pin.parent.mkdir()
             services_pin.write_text('version = "v0.5.1"\n')
             release_lookups = []
+            published = False
 
             def run(argv, *, text=False):
                 if argv == ["git", "-C", tmp, "rev-parse", "HEAD"]:
@@ -106,7 +107,11 @@ class GuardEntryPointTests(unittest.TestCase):
                     if "tya5/shellboy-services" in argv:
                         return json.dumps(dict(isDraft=False, isPrerelease=False, tagName="v0.5.1"))
                     self.assertIn("tya5/shellboy", argv)
-                    raise subprocess.CalledProcessError(1, argv)
+                    if not published:
+                        raise subprocess.CalledProcessError(1, argv)
+                    return json.dumps(dict(tagName="v1.2.3", isDraft=False, isPrerelease=False, publishedAt="2026-12-04"))
+                if argv[:3] == ["git", "ls-remote", "--exit-code"]:
+                    return f"{pin}\trefs/tags/v1.2.3\n"
                 if argv == ["gh", "api", "--paginate", "--slurp",
                             f"{proof_path}/workflows/ci.yml/runs?head_sha={source_sha}&status=success&per_page=100"]:
                     run_record = dict(PASS, id=5, head_sha=source_sha, event="workflow_dispatch",
@@ -136,6 +141,13 @@ class GuardEntryPointTests(unittest.TestCase):
                 with patch.object(sys, "argv", ["packaging-proof.py", "--source", tmp, "--candidate"]):
                     P["main"]()
                 self.assertEqual(release_lookups, [])
+
+                published = True
+                output.unlink()
+                with patch.object(sys, "argv", ["packaging-proof.py", "--source", tmp]):
+                    P["main"]()
+                self.assertIn("core_tag=v1.2.3", output.read_text().splitlines())
+
 
 
 class CoreReleaseTests(unittest.TestCase):

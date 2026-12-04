@@ -106,8 +106,10 @@ def main():
         raise ValueError("Packaging version differs from exact source")
     pin = core_pin(args.source)
     if not args.candidate:
-        print(f"Published Services tag: {release_services_tag(args.source)}")
-        print(f"Published Core tag: {release_core_tag(args.source, pin)}")
+        services_tag = release_services_tag(args.source)
+        core_tag = release_core_tag(args.source, pin)
+        print(f"Published Services tag: {services_tag}")
+        print(f"Published Core tag: {core_tag}")
     repo = os.environ["GITHUB_REPOSITORY"]
     run_id = proof(api, repo, int(os.environ["REPOSITORY_ID"]), sha, dispatch_only=args.candidate)
     receipt = f"Reused Checks https://github.com/{repo}/actions/runs/{run_id} attempt 1; Studio {sha}; Core {pin}"
@@ -116,6 +118,8 @@ def main():
         print(receipt, file=summary)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
         print(f"source_sha={sha}\ncore_pin={pin}", file=out)
+        if not args.candidate:
+            print(f"core_tag={core_tag}\nservices_tag={services_tag}", file=out)
 
 
 if __name__ == "__main__":

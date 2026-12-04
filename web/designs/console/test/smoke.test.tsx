@@ -1752,6 +1752,23 @@ describe("Settings controls previously colocated with Threads", () => {
     } finally { model.dispose(); data.stop(); }
   });
 
+  it("keeps the existing Start eligibility after a Core version refusal", async () => {
+    const { model, t, data } = await fixtureModel({ route: "settings", section: "core" });
+    try {
+      const el = draw(model);
+      await act(async () => {
+        t.push({ t: "hello", bridge_version: "0.0.1", core_management: true,
+          owner: { state: "protocol_refused", error: { code: "protocol_mismatch", message: "Core refused the protocol." } } });
+        t.push({ t: "launcher_state", state: { phase: "external", instance_id: null, ready_at_ms: null,
+          automatic_restart_available: true, restarted_after: null, failure: null } });
+      });
+      const start = [...el.querySelectorAll("button")].find(b => b.textContent?.trim() === "Start Core");
+      expect(start).toBeDefined();
+      act(() => start!.click());
+      expect(t.sent.filter(frame => frame.t === "launcher")).toEqual([{ t: "launcher", action: "start" }]);
+    } finally { model.dispose(); data.stop(); }
+  });
+
   it("shows reconnect, disconnect, and a version mismatch only after a typed launcher result", async () => {
     const { model, t, data } = await fixtureModel({ route: "inbox" });
     try {
