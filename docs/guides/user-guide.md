@@ -193,7 +193,7 @@ Studio counts and deletes only published startup failure reports. It leaves unfi
 
 Use **Settings > Agent** to enable or disable bundled guides. This applies the next time Studio starts its own Core; disabling it passes neither the pointer nor the Docs sources.
 
-If you start Core yourself, use `shellboy serve --instructions /absolute/data/studio/agent-pointer.md --docs-source 'studio-guide=/absolute/data/studio/docs' --docs-source 'studio-recipes=/absolute/bundle/recipes'`, substituting absolute UTF-8 paths of at most 4,096 bytes each. Quote each complete `NAME=PATH` value as one shell argument if it contains spaces. These flags apply only to that owner process; restart it with different flags to change them. Omit the recipes option if the bundle does not have that folder. On an owner you already run, add the pointer with `shellboy layer add --global --id studio-guide --file /absolute/data/studio/agent-pointer.md` and the folders with `shellboy docs source add --name NAME --path PATH`. For one project, you can instead copy the line under **Guide your agent** into `AGENTS.md`. Studio does not register guides on an owner it did not start.
+If you start Core yourself, connect Studio and open **Settings > Agent**. Next to **Guide your agent**, copy the `shellboy serve` line with your actual paths. On Windows, use PowerShell. If you already pass other startup flags, keep them and add the guide flags to that command. These flags apply only to that owner process; they do not modify the running owner or its settings. Studio shows the line only when attached to a Core it did not start. If no guide files are available, use the existing **Guide your agent** line for your project instead.
 
 When the selected owner has the source named `studio-recipes` (as on a managed launch with bundled guides enabled and recipes available), ask a Thread to search it or run `shellboy docs search --source studio-recipes --query team`. If you set it up manually, use the name you registered.
 
@@ -440,7 +440,7 @@ Studio は公開済みの起動失敗レポートだけを集計・削除しま�
 
 **設定 > エージェント**で同梱ガイドを有効または無効にできます。次回 Studio が Core を起動するときに適用され、無効の場合は案内ファイルも Docs ソースも渡しません。
 
-自分で Core を起動する場合は、`shellboy serve --instructions /absolute/data/studio/agent-pointer.md --docs-source 'studio-guide=/absolute/data/studio/docs' --docs-source 'studio-recipes=/absolute/bundle/recipes'` のパスを実際の UTF-8 の絶対パス（各 4,096 バイト以内）に置き換えます。空白がある場合は `NAME=PATH` 全体を引用符で囲み、シェルに 1 つの引数として渡します。フラグはそのオーナープロセスにだけ適用されます。変更するには別のフラグで起動し直してください。レシピのフォルダがなければ、そのオプションは省けます。稼働中のオーナーには `shellboy layer add --global --id studio-guide --file /absolute/data/studio/agent-pointer.md` で案内を、`shellboy docs source add --name NAME --path PATH` でフォルダを追加できます。単一のプロジェクトでは、**エージェントへの案内**の一行を `AGENTS.md` に貼り付ける方法もあります。Studio は自分で起動していないオーナーにガイドを登録しません。
+自分で Core を起動する場合は、Studio を接続して **設定 > エージェント** を開きます。**エージェントへの案内**の隣にある、実際のパスを含む `shellboy serve` の一行をコピーします。Windows では PowerShell を使います。既存の起動フラグがあればそのまま残し、案内用のフラグを加えてください。フラグは起動したオーナープロセスにだけ適用され、稼働中のオーナーや設定は変更されません。この一行は、Studio が起動していない Core に接続した場合にのみ表示されます。案内用のファイルがない場合は、プロジェクト用の **エージェントへの案内** の一行を使えます。
 
 選択中のオーナーに `studio-recipes` ソースがある場合（レシピが同梱され、ガイドを有効にして Studio が Core を起動した場合など）、スレッドにそのソースを検索するよう頼むか、`shellboy docs search --source studio-recipes --query team` を実行します。手動で設定した場合は、登録したソース名を使います。
 

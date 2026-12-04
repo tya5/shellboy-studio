@@ -1,3 +1,4 @@
+import { useEffect, useState } from "preact/hooks";
 import { settingSearch } from "./setting-search";
 import type { DesignContext } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
@@ -20,11 +21,34 @@ function configuredInstructions(context: DesignContext): string[] {
   return Array.isArray(paths) ? paths.filter((path): path is string => typeof path === "string") : [];
 }
 
+function AttachedServeLine({ context }: { context: DesignContext }) {
+  const { model, readGuideServeLine } = context;
+  const owner = model.data.owner.value;
+  const phase = model.data.launcher.value?.phase;
+  const instance = owner.state === "connected" && model.data.connection.value === "open"
+    && (!phase || phase === "external" || phase === "stopped" || phase === "failed" || phase === "exited")
+    ? owner.info.instance_id : undefined;
+  const [line, setLine] = useState<string>();
+  useEffect(() => {
+    if (!instance || !readGuideServeLine) return;
+    const request = new AbortController();
+    void readGuideServeLine(request.signal).then(value => {
+      if (!request.signal.aborted && value?.instance === instance) setLine(value.line);
+    }).catch(() => { /* The optional copy line is unavailable. */ });
+    return () => request.abort();
+  }, [instance, readGuideServeLine]);
+  if (!line) return null;
+  const t = model.t.value;
+  return <GuideCopy title={t("guide.serveTitle")} line={line} note={t("guide.serveNote")} copy={t("guide.serveCopy")} copied={t("code.copied")} failed={t("guide.copyFailed")} />;
+}
+
 export function GuideRegistrationView({ context, collapsed = false }: { context: DesignContext; collapsed?: boolean }) {
   const { model, setGuideEnabled } = context;
   const t = model.t.value;
   const preference = model.guidePreference.value;
   const paths = collapsed ? [] : configuredInstructions(context);
+  const owner = model.data.owner.value;
+  const phase = model.data.launcher.value?.phase;
   return <>
     {preference && !collapsed ? <Section settingId="guide.registration" title={t("guide.registration")}>
       <Button variant="ghost" aria-pressed={preference.enabled} disabled={preference.busy || !setGuideEnabled} disabledReason={t(preference.busy ? "guide.saving" : "guide.unavailable")} onClick={() => setGuideEnabled?.(!preference.enabled)}>{t(preference.enabled ? "guide.disable" : "guide.enable")}</Button>
@@ -36,5 +60,6 @@ export function GuideRegistrationView({ context, collapsed = false }: { context:
       <p class="muted caption">{t("guide.configuredRemove")}</p>
     </Section> : null}
     <div data-setting-id="guide.manual"><GuideCopy collapsed={collapsed} title={t("guide.title")} line={t("guide.line")} note={t("guide.note")} copy={t("code.copy")} copied={t("code.copied")} failed={t("guide.copyFailed")} /></div>
+    {!collapsed && !context.teamSession?.confirmed && owner.state === "connected" ? <AttachedServeLine key={`${owner.info.instance_id}/${phase}/${model.data.connection.value}`} context={context} /> : null}
   </>;
 }
