@@ -1264,7 +1264,7 @@ export function Conversation({ model, panelCollapsed = false, rightPanelWidth, o
             <Button variant="primary" onClick={() => void model.createThread()}>{t("action.new")}</Button>
           </EmptyState>}
         <ConversationStatus key="permanent-conversation-status" model={model} />
-        {handle ? <><UnconfirmedSendNotice model={model} /><div class="dock"><ConversationComposer model={model}
+        {handle ? <><UnconfirmedSendNotice model={model} /><div class="dock"><ConversationComposer model={model} allowImages
           configurationRecovery={<ConnectionRecovery model={model} />}
           recovery={<RecoveryNotice key={handle.threadId} model={model} />}
           start={details ? <ModelPicker model={model} details={details} onThreadSettings={() => openThreadPanel("settings")} /> : undefined}

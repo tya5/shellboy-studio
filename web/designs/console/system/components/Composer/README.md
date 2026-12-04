@@ -14,3 +14,5 @@ Styles: style.css in this directory.
 #273 uses the same Conversation composer and receipt controls in the startup
 rescue panel without the Console dock spacing. The startup facts are sent as
 the Thread's initial message, never prefixed to the person's draft.
+
+The main desktop Conversation may supply image picker, paste and drop intents (Studio #292; [ChatGPT Image Inputs](https://help.openai.com/en/articles/8400551-chatgpt-image-inputs-faq) and [MDN File Drag and Drop](https://developer.mozilla.org/en-US/docs/Web/API/HTML_Drag_and_Drop_API/File_drag_and_drop)). Images belong to a local, separately scoped draft; the Composer retains text behavior and does not admit, persist or upload images itself. Rescue does not supply these intents. The temporary image presentation is pending mock approval in #292.

@@ -114,6 +114,10 @@ pub fn router<O: Owner>(state: AppState<O>) -> Router {
             "/login-startup",
             get(login_startup_get::<O>).post(login_startup_set::<O>),
         )
+        .route(
+            "/composer-images/{instance}/{thread}",
+            post(crate::composer_images::upload::<O>),
+        )
         .route("/ws", get(ws_upgrade::<O>))
         .route("/rescue-ws/{session}", get(rescue_ws::<O>));
     if state.config.debug {

@@ -1622,6 +1622,12 @@ export class AppModel {
     return this.deliver(threadId, text, undefined, onReserved);
   }
 
+  sendAfterImageAdds(threadId: string, instance: string, text: string, onReserved?: () => void): Promise<boolean> {
+    const owner = this.data.owner.peek();
+    if (threadId !== this.selectedId.peek() || owner.state !== "connected" || owner.info.instance_id !== instance) return Promise.resolve(false);
+    return this.deliver(threadId, text, undefined, onReserved, instance);
+  }
+
   /** Read a known operation's receipt; inconclusive checks never write or retire the draft. */
   async checkSendReceipt(original?: PendingOwnMessage): Promise<boolean> {
     const pending = this.pendingOwnMessage.peek();
@@ -1727,7 +1733,7 @@ export class AppModel {
     });
   }
 
-  private async deliver(threadId: string, text: string, operationId = this.ops.localMutationKey(), onReserved?: () => void): Promise<boolean> {
+  private async deliver(threadId: string, text: string, operationId = this.ops.localMutationKey(), onReserved?: () => void, selectedInstance?: string): Promise<boolean> {
     const handle = this.handle.peek(), route = this.route.peek();
     if (!handle || handle.threadId !== threadId) return false;
     const old = this.pendingOwnMessage.peek();
@@ -1773,7 +1779,7 @@ export class AppModel {
       if (this.pendingOwnMessage.peek() !== originalPlainOperation) return;
       originalPlainOperation = { ...originalPlainOperation!, receiptId: announced };
       this.pendingOwnMessage.value = originalPlainOperation;
-    });
+    }, selectedInstance ? { selectedInstance, canSend: current, onSent() {} } : undefined);
     if (!originalPlainOperation || this.pendingOwnMessage.peek() !== originalPlainOperation) return false;
     if (out.ok && current()) {
       this.publishOwnSend(originalPlainOperation, out.value, out.ownerOperationId);
