@@ -51,8 +51,23 @@ describe("the long-thread reader in the model", () => {
       reader.setVisibleRequestNodes(after, [second]);
       await settle(t, db);
       expect(callsFor(second)).toHaveLength(1);
+      const retiredReceipt = callsFor(first).length;
+      reader.setVisibleRequestNodes(reader.acceptedView.peek(), [first]);
+      expect(callsFor(first)).toHaveLength(retiredReceipt + 1);
+      const retiredCall = callsFor(first).at(-1)!;
+      const retiredMeasurement = reader.acceptedView.peek();
       model.showView("inbox");
-      expect(reader.measuredRequestNodes).toBeUndefined();
+      await settle(t, db);
+      model.openThread("lead");
+      await settle(t, db);
+      const replacement = model.longReader.peek()!;
+      const readsBeforeLateInputs = callsFor(first).length;
+      reader.setVisibleRequestNodes(retiredMeasurement, [first]);
+      t.ok(retiredCall.id, db.messages[first]);
+      await settle(t, db);
+      expect(callsFor(first)).toHaveLength(readsBeforeLateInputs);
+      replacement.setVisibleRequestNodes(replacement.acceptedView.peek(), [first]);
+      expect(callsFor(first)).toHaveLength(readsBeforeLateInputs + 1);
     } finally {
       model.dispose();
       data.stop();

@@ -127,7 +127,9 @@ describe('Core protocol 43 awaiting_own_ask reply state', () => {
       };
       db.bodies['saved-reply'] = 'Exact saved reply body';
     });
-    const gets = () => r.t.calls('message.get').map(c => c.args);
+    const requests = new Set(['duty', 'ordinary', 'withdrawn']);
+    const receiptCalls = () => r.t.calls('message.get').filter(call => requests.has((call.args as { message_id: string }).message_id));
+    const gets = () => receiptCalls().map(call => call.args);
     const hint = async (thread: string) => act(async () => {
       r.t.push({ t: 'changed', config_changed: false, thread_ids: [thread], list: false });
       await settle(r.t, r.db);
@@ -153,7 +155,10 @@ describe('Core protocol 43 awaiting_own_ask reply state', () => {
     await hint('lead');
     expect(r.host.querySelector('[data-node="duty"] .message-markdown')?.textContent).toContain('Please review the revised draft');
     expect(gets()).toEqual([exact, exact]);
-    const held = r.t.calls('message.get')[1]!;
+    const t = r.model.t.value;
+    expect(r.host.querySelector('[data-node="duty"] [data-message-relation="request"]')?.textContent)
+      .toBe(`${t('convo.relationRequest')} · ${t('convo.relation.pending')}`);
+    const held = receiptCalls()[1]!;
     r.t.onCall = onCall;
     await act(async () => { r.t.ok(held.id, r.db.messages.duty); await settle(r.t, r.db); });
     const relation = r.host.querySelector('[data-message-relation="request"]')!;
