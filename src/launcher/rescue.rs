@@ -109,12 +109,6 @@ pub struct Total {
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
-pub struct Totals {
-    pub exports: Total,
-    pub folders: Total,
-}
-
-#[derive(Debug, Clone, Default, Serialize)]
 pub struct State {
     pub starting: bool,
     pub closing: bool,

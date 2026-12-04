@@ -17,7 +17,7 @@ import { WindowOwner } from "../../../ui-core/test/window-owner";
 import { fixtureCompaction, fixtureDb, fixtureModel, fixturePendingAdapter, usageItem, usagePage } from "../../../ui-core/test/fixture";
 import { ShellboyData, type ServerFrame } from "../../../data/src";
 import { connected, details, FakeTransport, settle, summary } from "../../../data/test/harness";
-import { AppModel, noPending, parseRoute, translator, type AnalyticsSection, type DesignContext, type Prefs } from "../../../ui-core/src";
+import { AppModel, formatBytes, noPending, parseRoute, translator, type AnalyticsSection, type DesignContext, type Prefs } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
 import { App } from "../screens/App";
 import { Conversation } from "../screens/Conversation";
@@ -2875,65 +2875,75 @@ it("shows the same saved first rescue row in two views without either sending it
 
 it("publishes remaining storage to both views after a partial failure without a reread", async () => {
   const { model, data, t } = await fixtureModel({ lang: "en" });
-  const el = document.createElement("div");
-  document.body.appendChild(el);
-  const empty = { count: 0, bytes: 0 };
-  const totals = { reports: empty, rescue: { count: 2, bytes: 96 }, logs: empty, guides: { count: 2, bytes: 256 } };
-  const watch = (count: number, bytes: number) => t.push({ t: "rescue_state", state: {
+  const first = document.createElement("div");
+  const second = document.createElement("div");
+  document.body.append(first, second);
+  const total = (sizes: number[]) => ({ count: sizes.length, bytes: sizes.reduce((sum, size) => sum + size, 0) });
+  const empty = total([]);
+  const guides = total([128, 128]);
+  const remaining = total([40]);
+  const initial = total([remaining.bytes, 56]);
+  const watch = (rescue: typeof empty) => t.push({ t: "rescue_state", state: {
     starting: false, closing: false, session: null, thread: null, problem: null, seed_problem: null,
-    totals: { ...totals, rescue: { count, bytes } },
+    totals: { reports: empty, rescue, logs: empty, guides },
   } });
   const button = (root: ParentNode, label: string) => [...root.querySelectorAll("button")]
-    .find(b => b.getAttribute("aria-label") === label || b.textContent?.trim() === label)!;
+    .find(b => buttonAccessibleName(b) === label);
   const calls = () => t.calls("bridge.studio_storage");
-  const latest = () => calls().at(-1)!;
-  const dialog = () => el.querySelector('[role="alertdialog"]')!;
+  const dialog = () => first.querySelector('[role="alertdialog"]');
   try {
-    act(() => render(<><div id="storage-first"><StudioStorage model={model} /></div><div id="storage-second"><StudioStorage model={model} /></div></>, el));
-    const first = el.querySelector("#storage-first")!;
-    const second = el.querySelector("#storage-second")!;
+    act(() => {
+      render(<StudioStorage model={model} />, first);
+      render(<StudioStorage model={model} />, second);
+    });
     const text = model.t.value;
-    const label = text("studioStorage.deleteGroup", { group: text("studioStorage.rescue") });
-    const name = () => document.getElementById(dialog().getAttribute("aria-labelledby")!)?.textContent;
+    const label = (group: string) => text("studioStorage.deleteGroup", { group });
+    const rescueDelete = label(text("studioStorage.rescue"));
+    const guideDelete = label(text("studioStorage.guides"));
+    const amount = ({ count, bytes }: typeof empty) => text("studioStorage.amount", { count, size: formatBytes(bytes) });
+    const name = () => document.getElementById(dialog()!.getAttribute("aria-labelledby")!)?.textContent;
+    const lists = calls().map(call => call.id);
     for (const call of calls()) await act(async () => t.ok(call.id, { accepted: true }));
-    await act(async () => watch(2, 96));
+    await act(async () => watch(initial));
     for (const view of [first, second]) {
-      const guides = [...view.querySelectorAll(".setting-row-label")].find(row => row.textContent === text("studioStorage.guides"))!.closest(".setting-row")!;
-      const description = guides.querySelector(".caption")!;
-      expect(description.textContent).toMatch(/\b2\b/);
-      expect(description.textContent).toContain("256 B");
-      expect(guides.querySelector("button")).toBeNull();
+      expect(view.textContent).toContain(amount(guides));
+      expect(button(view, guideDelete)).toBeUndefined();
     }
-    const before = calls().length;
-    act(() => button(first, label).click());
-    expect(document.activeElement).toBe(button(dialog(), text("core.cancel")));
-    act(() => button(dialog(), text("studioStorage.delete")).click());
-    expect(latest().args).toEqual({ action: "delete", group: "rescue" });
-    await act(async () => watch(1, 40));
-    await act(async () => t.push({ t: "result", id: latest().id, error: { code: "inventory_partially_removed", message: "fixture" } }));
-    expect(dialog().querySelector('[role="alert"]')).not.toBeNull();
+    const deletes: number[] = [];
+    const submit = (action: string) => {
+      act(() => button(dialog()!, action)!.click());
+      const latest = calls().at(-1)!;
+      expect(latest.args).toEqual({ action: "delete", group: "rescue" });
+      deletes.push(latest.id);
+      return latest.id;
+    };
+    act(() => button(first, rescueDelete)!.click());
+    expect(document.activeElement).toBe(button(dialog()!, text("core.cancel")));
+    const remove = submit(text("studioStorage.delete"));
+    await act(async () => watch(remaining));
+    await act(async () => t.push({ t: "result", id: remove, error: { code: "inventory_partially_removed", message: "fixture" } }));
+    expect(dialog()?.querySelector('[role="alert"]')).not.toBeNull();
     const partialName = name();
     expect(partialName).toBeTruthy();
     for (const view of [first, second]) {
-      const description = button(view, label).closest(".setting-row")!.querySelector(".caption")!;
-      expect(description.textContent).toMatch(/\b1\b/);
-      expect(description.textContent).toContain("40 B");
-      expect(description.textContent).not.toContain("96 B");
+      expect(view.textContent).toContain(amount(remaining));
+      expect(view.textContent).not.toContain(amount(initial));
     }
-    expect(calls()).toHaveLength(before + 1);
-    act(() => button(dialog(), text("studioStorage.retry")).click());
-    await act(async () => t.push({ t: "result", id: latest().id, error: { code: "inventory_failed", message: "fixture" } }));
+    const retry = submit(text("studioStorage.retry"));
+    await act(async () => t.push({ t: "result", id: retry, error: { code: "inventory_failed", message: "fixture" } }));
     expect(name()).toBeTruthy();
     expect(name()).not.toBe(partialName);
-    act(() => button(dialog(), text("studioStorage.retry")).click());
-    await act(async () => t.ok(latest().id, { accepted: true }));
-    expect(second.textContent).toContain("40 B");
-    await act(async () => watch(0, 0));
+    const final = submit(text("studioStorage.retry"));
+    await act(async () => t.ok(final, { accepted: true }));
+    expect(second.textContent).toContain(amount(remaining));
+    await act(async () => watch(empty));
     expect(dialog()).toBeNull();
-    expect(button(first, label).disabled).toBe(true);
-    expect(button(second, label).disabled).toBe(true);
-    expect(calls()).toHaveLength(before + 3);
-  } finally { act(() => render(null, el)); el.remove(); model.dispose(); data.stop(); }
+    for (const view of [first, second]) expect(button(view, rescueDelete)?.disabled).toBe(true);
+    expect(calls().map(call => call.id)).toEqual([...lists, ...deletes]);
+  } finally {
+    act(() => { render(null, first); render(null, second); });
+    first.remove(); second.remove(); model.dispose(); data.stop();
+  }
 });
 
 it.each([

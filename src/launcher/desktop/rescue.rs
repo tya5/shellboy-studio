@@ -1,7 +1,7 @@
 use super::*;
 use crate::launcher::rescue::{
     ActionFailure, Admission, Control, Kind, Outcome, Request, Scope, SeedProblem, State,
-    StorageAction, StorageGroup, StorageTotals, Total, Totals,
+    StorageAction, StorageGroup, StorageTotals, Total,
 };
 use shellboy::{
     ipc,
@@ -506,28 +506,18 @@ fn visit(
     first
 }
 
-fn totals(root: &Path, active: Option<&str>) -> (Totals, Option<String>) {
-    let mut out = Totals::default();
-    let export_error = visit(root, Kind::Export, active, |_, path| {
-        out.exports.count += 1;
-        out.exports.bytes = out.exports.bytes.saturating_add(size(path)?);
-        Ok(())
-    });
-    let folder_error = visit(root, Kind::Folder, active, |_, path| {
-        out.folders.count += 1;
-        out.folders.bytes = out.folders.bytes.saturating_add(size(path)?);
-        Ok(())
-    });
-    (out, export_error.or(folder_error))
-}
-
 fn measure_rescue(root: &Path, active: Option<&str>) -> Total {
-    let (rescue, reason) = totals(root, active);
-    Total {
-        count: rescue.exports.count.saturating_add(rescue.folders.count),
-        bytes: rescue.exports.bytes.saturating_add(rescue.folders.bytes),
-        reason,
+    let mut total = Total::default();
+    for kind in [Kind::Export, Kind::Folder] {
+        if let Some(reason) = visit(root, kind, active, |_, path| {
+            total.count = total.count.saturating_add(1);
+            total.bytes = total.bytes.saturating_add(size(path)?);
+            Ok(())
+        }) {
+            total.reason.get_or_insert(reason);
+        }
     }
+    total
 }
 
 fn delete_rescue(root: &Path, protected: &[PathBuf]) -> Outcome {
@@ -661,13 +651,21 @@ mod tests {
         for name in [a, b] {
             private_directory(&folders.join(name)).unwrap();
         }
-        fs::write(folders.join(b).join("data"), b"abc").unwrap();
+        fs::write(folders.join(a).join("live"), b"active data").unwrap();
+        let folder_data = folders.join(b).join("data");
+        fs::write(&folder_data, b"abc").unwrap();
         fs::write(history.join(format!("{a}.jsonl")), b"export").unwrap();
         fs::write(history.join("unknown.jsonl"), b"untouched").unwrap();
-        let (counts, problem) = totals(root, Some(a));
-        assert!(problem.is_none());
-        assert_eq!((counts.folders.count, counts.folders.bytes), (1, 3));
-        assert_eq!((counts.exports.count, counts.exports.bytes), (1, 6));
+        let measured = measure_rescue(root, Some(a));
+        let eligible = [folder_data, history.join(format!("{a}.jsonl"))];
+        let bytes = eligible
+            .iter()
+            .map(|path| fs::metadata(path).unwrap().len())
+            .sum::<u64>();
+        assert_eq!(
+            (measured.count, measured.bytes, measured.reason),
+            (eligible.len() as u64, bytes, None)
+        );
         assert!(delete_rescue(root, &[folders.join(b).join("main")]).is_err());
         assert!(folders.join(b).is_dir());
         delete_rescue(root, &[]).unwrap();
@@ -833,7 +831,7 @@ read -r shutdown <&3
         let name = "1700000000.000000000";
         fs::write(outside.0.join("kept"), b"untouched").unwrap();
         std::os::unix::fs::symlink(&outside.0, folders.join(name)).unwrap();
-        assert_eq!(totals(&dir.0, None).0.folders.count, 0);
+        assert_eq!(measure_rescue(&dir.0, None).bytes, 0);
         assert!(remove(&dir.0, Kind::Folder, name, &[], &mut false).is_err());
         assert!(outside.0.join("kept").exists());
     }
@@ -978,9 +976,14 @@ read -r shutdown <&3
             .clone();
             assert_eq!(exact.as_deref(), Some(instance.as_str()));
             drop(child);
-            let (counts, problem) = totals(root, None);
-            assert_eq!(counts.folders.count, if fail { 2 } else { 1 });
-            assert_eq!(problem.is_some(), fail);
+            if let Some(earlier) = &previous {
+                assert!(root.join("rescue").join(earlier).is_dir());
+                assert!(
+                    root.join("first-export")
+                        .join(format!("{earlier}.jsonl"))
+                        .is_file()
+                );
+            }
             previous = Some(name);
         }
     }
