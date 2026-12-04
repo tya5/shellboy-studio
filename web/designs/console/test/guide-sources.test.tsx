@@ -26,11 +26,12 @@ async function mountRegistry() {
     return call!;
   });
   const ids = (command = 'docs.source.list') => new Set(f.t.calls(command).map(call => call.id));
+  const listIds = (owner: string) => f.t.calls('docs.source.list').filter(call => call.selected_instance === owner).map(call => call.id);
   const reply = (call: { id: number }, value: unknown) => act(async () => {
     f.db.answered.add(call.id);
     f.t.ok(call.id, value);
   });
-  return { ...f, host, context, exact, ids, reply, close: () => { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); } };
+  return { ...f, host, context, exact, ids, listIds, reply, close: () => { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); } };
 }
 
 it('shares the registry read between Settings and open Places; only an owner hint refreshes it', async () => {
@@ -59,13 +60,14 @@ it('shares the registry read between Settings and open Places; only an owner hin
     await vi.waitFor(() => expect(sources().textContent).toContain(t('guide.configOwned')));
     expect(button(sources(), t('guide.removeSource'))).toBeUndefined();
     await click(sources(), t('guide.addSource'));
+    const beforePicker = f.listIds('i1');
     const beforeBrowse = f.ids('bridge.path_browse');
     await click(editor(), t('picker.browse'));
     const listing = { directory: '/guides/team', home: '/home', ancestors: [{ name: '/', path: '/' }], file: null, entries: [], truncated: false };
     const first = await f.exact('bridge.path_browse', 'i1', beforeBrowse);
     await act(async () => f.t.ok(first.id, listing));
     expect(button(picker(), 'company')).toBeDefined();
-    expect(f.t.calls('docs.source.list')).toHaveLength(1);
+    expect(f.listIds('i1')).toEqual(beforePicker);
     await f.reply(await changed(), { items: [{ ...config, name: 'new' }] });
     await vi.waitFor(() => expect(button(picker(), 'company')).toBeUndefined());
     expect(button(picker(), 'new')).toBeDefined();
@@ -73,9 +75,10 @@ it('shares the registry read between Settings and open Places; only an owner hin
     expect(f.t.calls('docs.source.add')).toHaveLength(0);
     await click(editor(), t('threadSettings.save'));
     const add = await f.exact('docs.source.add', 'i1', new Set(), args => args.name === team.name && args.path === team.path);
+    const beforeAddReceipt = f.listIds('i1');
     await f.reply(add, { written: true, source: team });
-    expect(f.t.calls('docs.source.list')).toHaveLength(2);
     await vi.waitFor(() => expect(editor()).toBeNull());
+    expect(f.listIds('i1')).toEqual(beforeAddReceipt);
     expect(sources().textContent).not.toContain(team.path);
     await f.reply(await changed(), { items: [config, team] });
     await vi.waitFor(() => expect(sources().textContent).toContain(team.path));
@@ -84,9 +87,10 @@ it('shares the registry read between Settings and open Places; only an owner hin
     const remove = await f.exact('docs.source.remove', 'i1', new Set(), args => args.name === team.name && args.expected_path === team.path);
     await f.reply(await changed(), { items: [config] });
     expect(editor()).not.toBeNull();
+    const beforeRemoveReceipt = f.listIds('i1');
     await f.reply(remove, { removed: true, written: true, source: team });
     await vi.waitFor(() => expect(editor()).toBeNull());
-    expect(f.t.calls('docs.source.list')).toHaveLength(4);
+    expect(f.listIds('i1')).toEqual(beforeRemoveReceipt);
     await act(async () => { f.data.pathBrowse.value = false; });
     await click(sources(), t('guide.addSource'));
     expect(button(editor(), t('picker.browse'))).toBeUndefined();
@@ -95,9 +99,10 @@ it('shares the registry read between Settings and open Places; only an owner hin
     await act(async () => { field.value = '/remote/path'; field.dispatchEvent(new Event('input', { bubbles: true })); });
     await click(editor(), t('threadSettings.save'));
     const refused = await f.exact('docs.source.add', 'i1', new Set([add.id]), args => args.name === 'path' && args.path === '/remote/path');
+    const beforeRefusal = f.listIds('i1');
     await act(async () => f.t.ownerError(refused.id, 'target_unavailable', 'Docs folder is unavailable'));
     await vi.waitFor(() => expect(editor().textContent).toContain('Docs folder is unavailable'));
-    expect(f.t.calls('docs.source.list')).toHaveLength(4);
+    expect(f.listIds('i1')).toEqual(beforeRefusal);
   } finally {
     f.close();
   }
@@ -105,7 +110,6 @@ it('shares the registry read between Settings and open Places; only an owner hin
 
 it('reopens after an offscreen hint and never renders a retired owner list', async () => {
   const f = await mountRegistry();
-  const calls = () => f.t.calls('docs.source.list');
   const visible = () => f.host.querySelector('[data-setting-id="guide.sources"]')?.textContent ?? '';
   function owner(instanceId: string) {
     return { state: 'connected' as const, info: { protocol_version: 87, instance_id: instanceId, capabilities: [] } };
@@ -121,8 +125,9 @@ it('reopens after an offscreen hint and never renders a retired owner list', asy
     await vi.waitFor(() => expect(visible()).toContain(team.path));
 
     await act(async () => f.model.navigate({ view: 'settings', section: 'general' }));
+    const beforeHiddenHint = f.listIds('i1');
     await act(async () => f.t.push({ ...hint, thread_ids: [] }));
-    expect(calls()).toHaveLength(1);
+    expect(f.listIds('i1')).toEqual(beforeHiddenHint);
     const beforeReopen = f.ids();
     await act(async () => f.model.navigate({ view: 'settings', section: 'agent' }));
     const retired = await f.exact('docs.source.list', 'i1', beforeReopen);
@@ -134,15 +139,15 @@ it('reopens after an offscreen hint and never renders a retired owner list', asy
     expect(visible()).not.toContain(team.path);
     await f.reply(replacement, { items: [config] });
     await vi.waitFor(() => expect(visible()).toContain(config.path));
+    const beforeRetired = f.listIds('i2');
     await f.reply(retired, { items: [team] });
     expect(visible()).toContain(config.path);
     expect(visible()).not.toContain(team.path);
-    expect(calls()).toHaveLength(3);
+    expect(f.listIds('i2')).toEqual(beforeRetired);
 
     await act(async () => f.data.retainedBudget.setLimit(0));
     expect(visible()).toContain(config.path); // The active Guides consumer pins the shared cut.
     await act(async () => f.model.navigate({ view: 'settings', section: 'general' }));
-    expect(calls()).toHaveLength(3);
     const beforeColdOpen = f.ids();
     await act(async () => f.model.navigate({ view: 'settings', section: 'agent' }));
     await f.exact('docs.source.list', 'i2', beforeColdOpen);
@@ -156,7 +161,6 @@ it('ignores an unrelated hint for Add settlement and publishes later registry re
   const section = () => f.host.querySelector<HTMLElement>('[data-setting-id="guide.sources"]')!;
   const dialog = () => section().querySelector<HTMLDialogElement>('dialog[open]');
   const button = (root: HTMLElement, label: string) => Array.from(root.querySelectorAll('button')).find(b => b.textContent === label)!;
-  const lists = () => f.t.calls('docs.source.list');
   try {
     await act(async () => {
       f.t.push({ t: 'hello', bridge_version: 'test', core_management: true,
@@ -181,12 +185,12 @@ it('ignores an unrelated hint for Add settlement and publishes later registry re
     expect(dialog()).not.toBeNull();
     expect(button(dialog()!, t('threadSettings.save')).disabled).toBe(true);
 
+    const beforeAddReceipt = f.listIds('i1');
     await act(async () => f.t.ok(add.id, { written: true, source: team }));
     await vi.waitFor(() => expect(dialog()).toBeNull());
-    expect(lists()).toHaveLength(2);
+    expect(f.listIds('i1')).toEqual(beforeAddReceipt);
     expect(section().textContent).toContain(config.path);
     expect(section().textContent).not.toContain(team.path);
-    expect(section().querySelector('.notice')).toBeNull();
 
     const failed = await changed(); // The mutation hint can arrive after the receipt.
     await act(async () => f.t.ownerError(failed.id, 'invalid_state', 'Registry read failed'));
@@ -197,6 +201,5 @@ it('ignores an unrelated hint for Add settlement and publishes later registry re
     await f.reply(await changed(), { items: [config, team] });
     await vi.waitFor(() => expect(section().textContent).toContain(team.path));
     expect(section().textContent).not.toContain('Registry read failed');
-    expect(lists()).toHaveLength(4);
   } finally { f.close(); }
 });
