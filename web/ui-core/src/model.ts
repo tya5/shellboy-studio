@@ -1998,7 +1998,7 @@ export class AppModel {
     const cancel = new Cancel();
     let reading = false, again = false;
     const usage = signal<UsageFacts | undefined>(undefined);
-    const compactions = signal<readonly CompactionEvent[] | undefined>(undefined);
+    const compactions = signal<{ rows: readonly CompactionEvent[]; complete: boolean } | undefined>(undefined);
     const status = signal({ loading: true, usageLoaded: false, usageFailed: false, compactionsFailed: false });
     const refresh = async () => {
       if (reading) { again = true; return; }
@@ -2012,9 +2012,17 @@ export class AppModel {
         if (cancel.cancelled) return;
         batch(() => {
           const validTotals = totals.ok && totals.value.thread_id === threadId;
-          const validRecent = recent.ok && Array.isArray(recent.value.items);
+          const rows = recent.ok ? recent.value.items.map(readCompactionEvent) : undefined;
+          const validRecent = recent.ok && rows !== undefined && rows.every(row => row !== undefined);
           if (validTotals) usage.value = usageFacts(totals.value);
-          if (validRecent) compactions.value = recent.value.items.slice(0, 3).flatMap(item => readCompactionEvent(item) ?? []);
+          if (validRecent) {
+            const coverage = recent.value.coverage as { candidate_limit_reached?: unknown; latest_complete?: unknown };
+            compactions.value = {
+              rows: rows.slice(0, 3),
+              complete: !recent.value.more && coverage.candidate_limit_reached === false
+                && (coverage.latest_complete === undefined || coverage.latest_complete === true),
+            };
+          }
           status.value = { loading: false, usageLoaded: status.peek().usageLoaded || validTotals, usageFailed: !validTotals, compactionsFailed: !validRecent };
         });
       } while (again);

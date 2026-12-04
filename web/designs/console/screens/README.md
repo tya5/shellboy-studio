@@ -78,6 +78,7 @@ Schedules, then Context commands. Each section remains visible when empty;
 Possessions is a separate panel tab. Run stop is in Running when the selected
 Thread exposes a Run ID. The Activity tab is available in the phone sheet. The Activity badge counts the same Running and Pending deliveries rows; a partial cut shows a lower bound, including `0+`.
 Pending deliveries explains an unavailable initial read. The Info tab explains a failed Summary usage refresh without hiding previously accepted values.
+The Info tab only shows an empty Recent compactions state when the accepted owner result proves it.
 
 ## Sidebar filters
 
@@ -102,6 +103,8 @@ Use `PanelSection` for a titled Activity list. Pass the read resource (`value`,
   including a kept empty line. Without a prior result, show only the read failure.
 
 Read-backed empty lines (#303):
+
+Recent compactions only shows empty when the accepted owner result proves it.
 
 - Inbox (human, recipient directory, named requests), Apps catalogue, and
   Activity attachments, artifacts, replies, and context commands use PageRun's
