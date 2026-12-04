@@ -641,6 +641,7 @@ describe('right panel purpose',()=>{
    await act(async()=>{hint();await settle(f.t,f.db);});
    expect(emptyLines()).toEqual(quiet);
    expect(activityHeadings(f.host).map(heading => heading.textContent)).toContain(`${t("work.running")}0+`);
+   expect(f.host.querySelector('[data-panel-tab="work"]')?.getAttribute('aria-label')).toBe(`${t("panel.tab.work")} 0+`);
    expect(activity()).not.toContain("More work may exist; counts are lower bounds.");
    expect(activity()).not.toContain(t('work.stale'));
   } finally {f.model.dispose();f.data.stop();}
