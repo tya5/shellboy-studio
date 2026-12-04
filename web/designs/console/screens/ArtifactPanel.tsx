@@ -107,7 +107,7 @@ export function ArtifactList(props: ArtifactListProps) {
   const page = model.artifacts.list.state.value;
   return <PanelSection label={t("artifact.band")} count={page.loaded ? page.items.length : undefined}
     resource={{ value: page.loaded ? page.items : undefined, loading: page.loading, error: page.error }} disconnected={model.connection.value !== "connected"}
-    partial={page.cursor !== undefined} loadingLabel={t("artifact.loading")} unavailableLabel={t("artifact.failed")} refreshFailedLabel={t("activity.refreshFailed")} emptyLabel={t("artifact.empty")}>
+    partial={page.loaded && !page.displayComplete} loadingLabel={t("artifact.loading")} unavailableLabel={t("artifact.failed")} refreshFailedLabel={t("activity.refreshFailed")} emptyLabel={t("artifact.empty")}>
     {page.items.map(row => <SectionRow key={row.artifact_id}><ArtifactRow {...props} row={row} /></SectionRow>)}
     {page.loadingMore ? <p role="status">{t("artifact.loading")}</p> : null}
     {page.cursor !== undefined ? <Button variant="ghost" disabled={page.loadingMore} onClick={() => model.artifacts.list.more()}>{t("panel.attachmentsMore")}</Button> : null}

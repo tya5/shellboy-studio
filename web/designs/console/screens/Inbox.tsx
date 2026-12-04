@@ -1,6 +1,6 @@
 import { clockAge } from "./clock-display";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { errorMessage, formatCount, statusLabel, STATUS_KEYS, type AppModel } from "../../../ui-core/src";
+import { errorMessage, formatCount, statusLabel, type AppModel } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { EmptyState } from "../system/components/EmptyState";
 import { NamedInbox } from "../../../data/src/named-inbox";
@@ -10,12 +10,10 @@ import { PageHeader } from "../system/components/PageHeader";
 import { QuestionCard } from "../system/components/QuestionCard";
 import { RequestParties } from "../system/components/RequestParties";
 import { QuestionItem } from "../system/components/QuestionItem";
-import { StatusMark } from "../system/components/StatusMark";
 
 export function Inbox({ model }: { model: AppModel }) {
   const t = model.t.value;
   const items = model.pending.items.value;
-  const counts = model.counts.value;
   const inbox = useMemo(() => new NamedInbox(model.data), [model]);
   useEffect(() => inbox.observe(), [inbox]);
   const directory = inbox.names.state.value;
@@ -55,10 +53,9 @@ export function Inbox({ model }: { model: AppModel }) {
     const title = (threadTitle(p.threadId, p.sender) || t("inbox.titleUnavailable")) + (count === undefined ? "" : ` (${formatCount({ count, exact: summary?.awaiting_named_count_exact !== false })})`);
     return <QuestionItem key={p.id} title={title} age={clockAge(model.now, p.askedAt)} question={p.question} current={p.id === current?.id} onClick={() => setPicked(p.id)} />;
   };
-  const others = STATUS_KEYS.filter((k) => k !== "awaiting" && (counts[k] ?? 0) > 0);
-  const directoryComplete = inbox.names.settledComplete.value;
-  const namedGroupsEmpty = groups.every(({ page, items }) => page?.settledComplete.value === true && items.length === 0);
-  const pendingComplete = model.pending.settledComplete?.value === true;
+  const directoryComplete = directory.displayComplete === true;
+  const namedGroupsEmpty = groups.every(({ state, items }) => state?.displayComplete === true && items.length === 0);
+  const pendingComplete = model.pending.displayComplete?.value === true;
   const humanEmpty = pendingComplete && items.length === 0;
   const showHumanSection = items.length > 0 || !pendingComplete;
   const showEmpty = humanEmpty && held.length === 0 && directoryComplete && namedGroupsEmpty;
@@ -83,17 +80,6 @@ export function Inbox({ model }: { model: AppModel }) {
           {state?.cursor !== undefined ? <Button variant="ghost" disabled={state.loadingMore} onClick={() => void page?.more()}>{t("inbox.more")}</Button> : null}
         </Section>) : null}
         {directory.cursor !== undefined ? <Button variant="ghost" disabled={directory.loadingMore} onClick={() => void inbox.names.more()}>{t("inbox.moreRecipients")}</Button> : null}
-        {others.length > 0 ? (
-          <div class="other">
-            <h2 class="group-label">{t("inbox.other")}</h2>
-            {others.map((k) => (
-              <div key={k}>
-                <StatusMark status={k} label={statusLabel(t, k)} idleWord />
-                <span class="mono">{counts[k]}</span>
-              </div>
-            ))}
-          </div>
-        ) : null}
       </div>
       <div class="qdetail">
         {held.map(item => <Notice key={`held-${item.id}`} tone="wait" actions={<>

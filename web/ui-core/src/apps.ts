@@ -11,6 +11,7 @@ import type { AppInfo, AppPage } from "../../data/src/app-catalogue";
 export interface AppListState {
   loading: boolean;
   loaded: boolean;
+  displayComplete: boolean;
   /** The Thread these apps were read for. */
   thread: string | undefined;
   apps: AppInfo[];
@@ -84,7 +85,7 @@ export class AppsModel {
     const thread = this.scope.value?.thread;
     const busy = page.refreshing || page.loadingMore || (page.loading && !page.loaded);
     return {
-      thread, loaded: !!page.loaded, loading: !!page.refreshing || (page.loading && !page.loaded),
+      thread, loaded: !!page.loaded, displayComplete: page.displayComplete === true, loading: !!page.refreshing || (page.loading && !page.loaded),
       get apps() {
         const apps = new Map<string, AppInfo>();
         for (const part of page.items) for (const app of part.apps) if (!apps.has(app.name)) apps.set(app.name, app);

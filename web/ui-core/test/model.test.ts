@@ -34,7 +34,6 @@ describe("AppModel over the fake transport", () => {
       expect(t.calls("status").some(call => (call.args as { limit?: number }).limit === 200)).toBe(true);
       expect(model.rows.value.map(row => row.summary.thread_id)).toContain("cold");
       expect(model.rows.value.find(row => row.summary.thread_id === "cold")?.summary.activity).toBe("tools");
-      expect(model.counts.value.running).toBe(2);
       const inboxRead = data.readActiveRows(["inbox"]);
       await settle(t, db); await inboxRead;
       expect(model.rows.value.map(row => row.summary.thread_id)).toContain("inbox");
@@ -42,7 +41,6 @@ describe("AppModel over the fake transport", () => {
       t.push({ t: "changed", thread_ids: ["changed"], list: true, config_changed: false });
       await settle(t, db);
       expect(model.rows.value.map(row => row.summary.thread_id)).toContain("changed");
-      expect(model.counts.value.running).toBe(3);
       expect(data.activeThreadIds.value).toContain("changed");
       db.threads.waiting = summary("waiting", { activity: "waiting" });
       t.push({ t: "changed", thread_ids: ["waiting"], list: true, config_changed: false });
@@ -53,8 +51,6 @@ describe("AppModel over the fake transport", () => {
       t.push({ t: "changed", thread_ids: ["changed"], list: true, config_changed: false });
       await settle(t, db);
       expect(data.activeThreadIds.value).not.toContain("changed");
-      expect(model.counts.value.running).toBe(2);
-      expect(model.counts.value.waiting).toBe(1);
       expect(data.activeThreadIds.value).not.toContain("completed");
       expect(data.activeThreadIds.value).not.toContain("stopped");
       t.push({ t: "resync" }); await settle(t, db);
@@ -787,10 +783,8 @@ describe("AppModel over the fake transport", () => {
   it("pending items come only from the adapter and mark their Thread", async () => {
     const empty = await fixtureModel();
     expect(empty.model.pendingCount.value).toEqual({ count: 0, exact: true });
-    expect(empty.model.counts.value.awaiting).toBeUndefined();
     const { model } = await fixtureModel({ pending: fixturePendingAdapter() });
     expect(model.pendingCount.value).toEqual({ count: 2, exact: true });
-    expect(model.counts.value.awaiting).toBe(2);
   });
 
   it("the live preview signal stays connected to the data layer's live frames", async () => {

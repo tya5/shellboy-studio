@@ -39,7 +39,7 @@ import { type PendingAdapter } from "./pending";
 import { HumanInbox } from "../../data/src";
 import { analyticsSection, formatRoute, settingsSection, START_ROUTE, type Route, type ViewName } from "./route";
 import { isThreadRecovery, statusOfShell } from "./status"
-import { countByStatus, threadTree, type StatusCounts, type ThreadRow } from "./threads"
+import { threadTree, type ThreadRow } from "./threads"
 import { contextFacts, needsConnectionSetup, recoveryFacts, usageFacts, type ContextFacts, type RecoveryFacts, type UsageFacts } from "./usage";
 
 interface ModelPickerSession {
@@ -313,7 +313,6 @@ export class AppModel {
   readonly t: ReadonlySignal<Translate>;
 
   readonly rows: ReadonlySignal<ThreadRow[]>;
-  readonly counts: ReadonlySignal<StatusCounts>;
   /** Retained awaiting-you questions; inexact while Core has more than the loaded pages. */
   readonly pendingCount: ReadonlySignal<ReplyCount>;
   readonly connection: ReadonlySignal<ConnectionView>;
@@ -552,7 +551,6 @@ export class AppModel {
       for (const [id, summary] of exact) if (!rows.has(id)) rows.set(id, threadTree([summary], pendingByThread.value)[0]!);
       return rows;
     });
-    this.counts = computed(() => countByStatus(this.rows.value));
     this.pendingCount = computed(() => ({ count: this.pending.items.value.length, exact: this.pending.complete?.value ?? !this.pending.hasMore?.value }));
     this.connection = computed(() => {
       const conn = this.data.connection.value;
