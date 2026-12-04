@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { DocsSource, PathListing } from "../../../data/src";
+import type { PathListing } from "../../../data/src";
 import { errorMessage } from "../../../ui-core/src/model";
 import { isImeKeydown, type AppModel } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
@@ -17,6 +17,10 @@ export function pathPickerOwner(model: AppModel) {
     ? owner.info.instance_id ?? undefined : undefined;
 }
 
+type Decision = { kind: "navigate" } | { kind: "stage"; path: string };
+const navigate: Decision = { kind: "navigate" };
+const stage = (path: string): Decision => ({ kind: "stage", path });
+
 export function CorePathPicker({ model, kind, initial, onClose, onChoose, returnFocus, chooseLabel, choiceNote }: {
   model: AppModel; kind: "file" | "folder"; initial?: string; onClose(): void; onChoose(path: string): void;
   returnFocus(): HTMLElement | null; chooseLabel?: string; choiceNote?: string;
@@ -27,53 +31,54 @@ export function CorePathPicker({ model, kind, initial, onClose, onChoose, return
   const original = useRef(instance);
   const sequence = useRef(0);
   const typeAhead = useRef({ value: "", at: 0 });
-  const [session, update] = useState<{ listing?: PathListing; typed?: string; selected?: string; hidden: boolean; filter: string; busy: boolean; error?: string }>({ hidden: false, filter: "all", busy: false });
-  const { listing, typed, selected, hidden, filter, busy, error } = session;
-  const [sources, setSources] = useState<DocsSource[]>([]);
+  const [session, update] = useState<{ listing?: PathListing; typed?: string; decision: Decision; hidden: boolean; filter: string; busy: boolean; error?: string }>({ hidden: false, filter: "all", busy: false, decision: navigate });
+  const { listing, typed, decision, hidden, filter, busy, error } = session;
   const [sort, setSort] = useState<{ key: "name" | "modified" | "size"; descending: boolean }>({ key: "name", descending: false });
-  async function load(path?: string, showHidden = hidden) {
+  async function load(path?: string, showHidden = hidden, resolveChoice = true) {
     if (!instance || instance !== original.current) return;
     const request = ++sequence.current;
-    update(state => ({ ...state, hidden: showHidden, busy: true, error: undefined, selected: undefined }));
+    update(state => ({ ...state, hidden: showHidden, busy: true, error: undefined, decision: navigate }));
     const result = await model.ops.browsePath(instance, path, showHidden);
     if (request !== sequence.current || instance !== pathPickerOwner(model)) return;
     update(state => !result.ok ? { ...state, busy: false, error: errorMessage(result.error) } : {
       ...state, busy: false, listing: result.value, typed: undefined,
-      selected: kind === "file" && result.value.file && matches(result.value.file, state.filter) ? result.value.file : undefined,
+      decision: !resolveChoice ? navigate : kind === "folder"
+        ? result.value.file === null ? stage(result.value.directory) : navigate
+        : result.value.file && matches(result.value.file, state.filter) ? stage(result.value.file) : navigate,
     });
   }
   useEffect(() => { if (instance !== original.current) onClose(); }, [instance]);
   useEffect(() => {
-    let active = true;
     void load(initial || undefined);
-    if (instance) void model.ops.docsSources().then(out => { if (active && instance === pathPickerOwner(model) && out.ok) setSources(out.value); });
-    return () => { active = false; ++sequence.current; };
+    return () => { ++sequence.current; };
   }, []);
   const matches = (name: string, by = filter) => by === "all" || name.toLowerCase().endsWith(`.${by}`);
-  const accept = (path: string) => {
-    if (instance && instance === pathPickerOwner(model) && !busy && !error && (typed === undefined || results.some(row => row.path === path)) && (kind === "folder" ? path === listing?.directory
-      : matches(path) && (path === listing?.file || results.some(row => !row.folder && row.path === path)))) {
-      onChoose(path); onClose();
+  const accept = (resolved: Decision) => {
+    if (resolved.kind === "stage" && instance && instance === pathPickerOwner(model) && !busy && !error) {
+      onChoose(resolved.path); onClose();
     }
   };
   const results = (listing?.entries ?? []).filter(row => (hidden || !row.name.startsWith(".")) && (row.folder || kind === "file" && matches(row.name))).sort((a, b) =>
     Number(b.folder) - Number(a.folder) || (sort.descending ? -1 : 1) * (sort.key === "name" ? a.name.localeCompare(b.name, locale)
       : sort.key === "modified" ? (a.modified ?? 0) - (b.modified ?? 0) : (a.bytes ?? 0) - (b.bytes ?? 0)));
-  const choice = typed !== undefined || busy || error ? undefined : kind === "folder" ? listing?.directory : selected;
+  const choice = typed === undefined && !busy && !error && decision.kind === "stage" ? decision.path : undefined;
   const suggestions = typed ? results.filter(row => row.path.startsWith(typed) && row.path !== typed).slice(0, 8) : [];
   const columns = (["name", "modified", "size"] as const).map(key => ({ label: t(`picker.${key}`), track: key, numeric: key === "size",
     sort: sort.key === key ? (sort.descending ? "descending" as const : "ascending" as const) : undefined,
     onSort: () => setSort({ key, descending: sort.key === key && !sort.descending }) }));
-  const places = [[t("picker.home"), listing?.home], [t("picker.threadFolder"), model.details.value?.cwd], ...sources.map(row => [row.name, row.path] as const)] as const;
+  const places = [[t("picker.home"), listing?.home], [t("picker.threadFolder"), model.details.value?.cwd], [t("picker.root"), listing?.ancestors[0]?.path ?? listing?.directory]] as const;
   return <Picker title={t(kind === "folder" ? "picker.folder" : "picker.file")} chooseLabel={chooseLabel ?? t("picker.use")} cancelLabel={t("threadSettings.cancel")}
-    onClose={onClose} returnFocus={returnFocus} chooseDisabled={!choice} onChoose={() => { if (choice) accept(choice); }}
+    onClose={onClose} returnFocus={returnFocus} chooseDisabled={!choice} onChoose={() => { if (choice) accept(decision); }}
     choice={<div role="status">{choice ?? t("picker.emptyChoice")}{choice && choiceNote && <div>{choiceNote}</div>}</div>}
     navigation={<nav aria-label={t("picker.path")}>
       {listing?.ancestors.map(ancestor => <Button key={ancestor.path} variant="ghost" onClick={() => void load(ancestor.path)}>{ancestor.name}</Button>)}
-      {listing && <span aria-current="location">{listing.directory}</span>}
+      {listing && (kind === "folder" && decision.kind === "navigate"
+        ? <Button aria-current="location" variant="ghost" disabled={busy || !!error || typed !== undefined}
+            onClick={() => update(state => ({ ...state, decision: stage(listing.directory) }))}>{listing.directory}</Button>
+        : <span aria-current="location">{listing.directory}</span>)}
     </nav>}
     input={<><Field ariaLabel={t("picker.typePath")} value={typed ?? listing?.directory ?? initial ?? ""}
-      onInput={event => { const typed = event.currentTarget.value; ++sequence.current; update(state => ({ ...state, typed, busy: false, error: undefined, selected: undefined })); }} onKeyDown={event => {
+      onInput={event => { const typed = event.currentTarget.value; ++sequence.current; update(state => ({ ...state, typed, busy: false, error: undefined, decision: navigate })); }} onKeyDown={event => {
         if (event.key !== "Enter" || isImeKeydown(event)) return;
         event.preventDefault(); event.stopPropagation();
         const exact = results.some(row => row.path === typed);
@@ -85,9 +90,9 @@ export function CorePathPicker({ model, kind, initial, onClose, onChoose, return
     </Disclosure>}
     results={<>
       <div data-picker-controls>
-        {kind === "file" && <Field as="select" label={t("picker.filter")} value={filter} onSelectChange={value => update(state => ({ ...state, filter: value, selected: undefined }))}
+        {kind === "file" && <Field as="select" label={t("picker.filter")} value={filter} onSelectChange={value => update(state => ({ ...state, filter: value, decision: navigate }))}
           options={[{ value: "all", label: t("picker.all") }, { value: "md", label: "Markdown" }, { value: "png", label: "PNG" }]} />}
-        <Switch label={t("picker.hidden")} stateLabel={t("picker.hidden")} checked={hidden} onChange={value => void load(typed || listing?.directory || initial || undefined, value)} />
+        <Switch label={t("picker.hidden")} stateLabel={t("picker.hidden")} checked={hidden} onChange={value => void load(typed || choice || listing?.directory || initial || undefined, value, typed !== undefined || !!choice || !listing)} />
       </div>
       {busy && <Notice tone="wait">{t("common.loading")}</Notice>}
       {error && <Notice tone="bad">{error}</Notice>}
@@ -105,9 +110,9 @@ export function CorePathPicker({ model, kind, initial, onClose, onChoose, return
         typeAhead.current = { value: prefix, at: now };
         [...buttons.slice(index + 1), ...buttons.slice(0, index + 1)].find(button => button.textContent?.trim().toLocaleLowerCase().startsWith(prefix))?.focus();
       }}><DataTable flat centerRows caption={t("picker.contents")} columns={columns} rows={results.map(row => ({ key: row.path, cells: [
-        <ListRow id={row.path} title={row.name} icon={row.folder ? "thread.directory" : "artifact.text"} selected={row.path === selected} disabled={busy}
-          onSelect={() => { if (row.folder) void load(row.path); else update(state => ({ ...state, typed: undefined, selected: row.path })); }}
-          onActivate={() => { if (row.folder) void load(row.path); else accept(row.path); }} />,
+        <ListRow id={row.path} title={row.name} icon={row.folder ? "thread.directory" : "artifact.text"} selected={row.path === choice} disabled={busy}
+          onSelect={() => { if (row.folder) void load(row.path); else update(state => ({ ...state, typed: undefined, decision: stage(row.path) })); }}
+          onActivate={() => { if (row.folder) void load(row.path); else accept(stage(row.path)); }} />,
         row.modified === null ? "—" : new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" }).format(row.modified * 1000),
         row.bytes === null ? "—" : `${(row.bytes / 1024).toFixed(1)} KB`,
       ] }))} /></div>
