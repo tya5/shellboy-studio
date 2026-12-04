@@ -2899,8 +2899,9 @@ it("publishes remaining storage to both views after a partial failure without a 
     await act(async () => watch(2, 96));
     for (const view of [first, second]) {
       const guides = [...view.querySelectorAll(".setting-row-label")].find(row => row.textContent === text("studioStorage.guides"))!.closest(".setting-row")!;
-      expect(guides.textContent).toMatch(/\b2\b/);
-      expect(guides.textContent).toContain("256 B");
+      const description = guides.querySelector(".caption")!;
+      expect(description.textContent).toMatch(/\b2\b/);
+      expect(description.textContent).toContain("256 B");
       expect(guides.querySelector("button")).toBeNull();
     }
     const before = calls().length;
