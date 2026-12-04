@@ -8,7 +8,8 @@ export interface DraftTarget { instance: string; thread: string }
 type State = "ready" | "uploading" | "accepted" | "refused" | "unconfirmed" | "notProcessed";
 type Managed = { id: string; path: string };
 interface DraftImage { id: number; file?: File; name: string; state: State; reason?: string; managed?: Managed }
-interface PageDraft { text: string; id?: string; images: readonly DraftImage[]; busy?: boolean }
+type PathAttachment = { path: string; refused?: boolean; attachmentOperation?: string; messageOperation?: string; localOperation: string };
+interface PageDraft { pathAttachment?: PathAttachment; text: string; id?: string; images: readonly DraftImage[]; busy?: boolean }
 const empty: PageDraft = { text: "", images: [] };
 const key = ({ instance, thread }: DraftTarget) => JSON.stringify([instance, thread]);
 // Core DRAFT_IMAGE_CHUNK_BYTES (decoded bytes, not base64 length).
@@ -20,24 +21,39 @@ export class PageDrafts {
   private serial = 0;
   private generation = 0;
   reset() { this.generation++; this.entries.value = new Map(); }
-  text(target: DraftTarget, text: string) { this.change(target, draft => draft.busy ? draft : { ...draft, text }); }
+  text(target: DraftTarget, text: string) { this.change(target, draft => draft.busy || draft.pathAttachment?.messageOperation ? draft : { ...draft, text }); }
   clear(target: DraftTarget) { this.change(target, () => empty); }
+  lock(target: DraftTarget) { this.change(target, draft => ({ ...draft, busy: true })); }
   unlock(target: DraftTarget) { this.change(target, draft => ({ ...draft, busy: false })); }
   get(target?: DraftTarget): PageDraft { return target ? this.entries.value.get(key(target)) ?? empty : empty; }
   private change(target: DraftTarget, reduce: (draft: PageDraft) => PageDraft) {
     const next = new Map(this.entries.peek());
     const id = key(target), draft = reduce(next.get(id) ?? empty);
-    if (!draft.text && !draft.images.length && !draft.busy) next.delete(id);
+    if (!draft.text && !draft.images.length && !draft.pathAttachment && !draft.busy) next.delete(id);
     else next.set(id, draft);
     this.entries.value = next;
   }
   remove(target: DraftTarget, id: number) {
-    this.change(target, draft => draft.busy ? draft : ({ ...draft, images: draft.images.filter(row => row.id !== id || row.state === "accepted" || row.state === "unconfirmed") }));
+    this.change(target, draft => draft.busy || draft.pathAttachment?.messageOperation ? draft : ({ ...draft, images: draft.images.filter(row => row.id !== id || row.state === "accepted" || row.state === "unconfirmed") }));
   }
   pick(target: DraftTarget, files: readonly File[]) {
     const images = files.filter(isComposerImage);
     if (!images.length) return;
-    this.change(target, draft => draft.busy ? draft : ({ ...draft, images: [...draft.images, ...images.map(file => ({ id: ++this.serial, file, name: file.name, state: "ready" as const }))] }));
+    this.change(target, draft => draft.busy || draft.pathAttachment?.messageOperation ? draft : ({ ...draft, images: [...draft.images, ...images.map(file => ({ id: ++this.serial, file, name: file.name, state: "ready" as const }))] }));
+  }
+  selectPath(target: DraftTarget, path: string, localOperation: string) {
+    this.change(target, draft => draft.busy || (draft.pathAttachment?.attachmentOperation && !draft.pathAttachment.refused) ? draft : { ...draft, pathAttachment: { path, localOperation } });
+  }
+  removePath(target: DraftTarget) {
+    this.change(target, draft => draft.busy || (draft.pathAttachment?.attachmentOperation && !draft.pathAttachment.refused) ? draft : { ...draft, pathAttachment: undefined });
+  }
+  pathRefused(target: DraftTarget, localOperation: string, refused: boolean) {
+    this.change(target, draft => draft.pathAttachment?.localOperation === localOperation
+      ? { ...draft, pathAttachment: { ...draft.pathAttachment, refused } } : draft);
+  }
+  pathOperation(target: DraftTarget, localOperation: string, step: "attachmentOperation" | "messageOperation", id: string) {
+    this.change(target, draft => draft.pathAttachment?.localOperation === localOperation
+      ? { ...draft, pathAttachment: { ...draft.pathAttachment, [step]: id } } : draft);
   }
   async prepare(target: DraftTarget, current: () => boolean, ops: Operations): Promise<Record<string, unknown> | undefined> {
     const draft = this.get(target);

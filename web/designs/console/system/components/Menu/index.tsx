@@ -4,7 +4,7 @@ import type { ComponentChildren } from "preact";
 import { Popover } from "../Popover";
 import { Icon, type IconRole } from "../Icon";
 
-type Item = { key: string; label: string; onSelect?: (focusReturn: HTMLElement | null, placementAnchor: HTMLElement | null) => void; destructive?: boolean; disabled?: boolean; keepOpen?: boolean };
+type Item = { key: string; label: string; onSelect?: (focusReturn: HTMLElement | null, placementAnchor: HTMLElement | null) => void; destructive?: boolean; disabled?: boolean; unavailableReason?: string; keepOpen?: boolean };
 export type ActionMenuItem = Item & { icon: IconRole; checked?: never; href?: string };
 export type MenuItem = ActionMenuItem | (Item & { checked: boolean; icon?: never; href?: never });
 export type MenuEntry = MenuItem | { key: string; separator: true };
@@ -61,7 +61,7 @@ export function Menu({ open, anchor, returnFocusTo, entries, onClose, tabExit, i
       else if (event.key === "Enter" || event.key === " ") { event.preventDefault(); (document.activeElement as HTMLElement)?.click(); }
       else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) typeTo(event.key);
     }}>
-      {available.map((entry) => isSeparator(entry) ? <div key={entry.key} class="menu-separator" role="separator" /> : entry.href ? <a key={entry.key} role="menuitem" tabIndex={-1} class={entry.destructive ? "menu-item menu-item-destructive" : "menu-item"} href={entry.href} onClick={() => { onClose(); document.getElementById(labelledBy)?.focus(); }}>{lead(entry)}<span data-icon-label="">{entry.label}</span></a> : <button key={entry.key} type="button" role={entry.checked === undefined ? "menuitem" : "menuitemcheckbox"} aria-checked={entry.checked} tabIndex={-1} class={entry.destructive ? "menu-item menu-item-destructive" : "menu-item"} onClick={() => { entry.onSelect?.(returnFocusTo ?? anchor, anchor); if (!entry.keepOpen) { onClose(); document.getElementById(labelledBy)?.focus(); } }}>{lead(entry)}<span data-icon-label="">{entry.label}</span></button>)}
+      {available.map((entry) => isSeparator(entry) ? <div key={entry.key} class="menu-separator" role="separator" /> : entry.href ? <a key={entry.key} role="menuitem" tabIndex={-1} class={entry.destructive ? "menu-item menu-item-destructive" : "menu-item"} href={entry.href} onClick={() => { onClose(); document.getElementById(labelledBy)?.focus(); }}>{lead(entry)}<span data-icon-label="">{entry.label}</span></a> : <button key={entry.key} type="button" role={entry.checked === undefined ? "menuitem" : "menuitemcheckbox"} aria-checked={entry.checked} aria-disabled={entry.unavailableReason ? true : undefined} tabIndex={-1} class={entry.destructive ? "menu-item menu-item-destructive" : "menu-item"} onClick={() => { if (entry.unavailableReason) return; entry.onSelect?.(returnFocusTo ?? anchor, anchor); if (!entry.keepOpen) { onClose(); document.getElementById(labelledBy)?.focus(); } }}>{lead(entry)}<span data-icon-label="">{entry.label}{entry.unavailableReason && <><br /><small>{entry.unavailableReason}</small></>}</span></button>)}
     </div>
   </Popover>;
 }

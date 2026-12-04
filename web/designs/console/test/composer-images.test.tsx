@@ -212,3 +212,63 @@ it.each([{ desktop: true, allowImages: false }, { desktop: false, allowImages: t
     expect(t.calls("draft.submit")).toHaveLength(0);
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
 });
+
+it("stages a visible Picker choice, separates refusal from replay, and settles off-Thread", async () => {
+  const { model, data, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true });
+  const host = document.createElement("div"); document.body.append(host);
+  const path = "/fixture/readme.md";
+  const label = model.t.value;
+  const click = async (find: () => HTMLElement | null | undefined) => {
+    let node: HTMLElement | null | undefined;
+    await vi.waitFor(() => { node = find(); expect(node, [...host.querySelectorAll("button")].map(b => `${b.getAttribute("aria-label")}:${b.textContent}:${b.disabled}`).join(" | ")).toBeTruthy(); });
+    await act(async () => node!.click());
+  };
+  const named = (name: string) => [...document.querySelectorAll<HTMLElement>("button,[role=menuitem]")].find(node => node.textContent?.trim() === name || node.getAttribute("aria-label") === name);
+  let listings = 0;
+  const open = async () => {
+    await click(() => named(label("composer.images.attach")));
+    await click(() => named(label("picker.browse")));
+    const call = await vi.waitFor(() => { const call = t.calls("bridge.path_browse")[listings]; expect(call).toBeDefined(); return call!; });
+    ++listings;
+    await act(async () => t.ok(call.id, { directory:"/fixture", home:"/fixture", ancestors:[], file:null, truncated:false, entries:[{path,name:"readme.md",folder:false,bytes:100,modified:null}] }));
+  };
+  const choose = async () => { await open(); await click(() => named("readme.md")); await click(() => named(label("picker.use"))); };
+  const send = () => click(() => named(label("composer.send")));
+  try {
+    t.push({ t:"hello", desktop:true, path_browse:true, bridge_version:"test", owner:{ state:"connected", info:{ protocol_version:85, instance_id:"i1", operation_epoch:"test.0", capabilities:["history.window"] } } });
+    await settle(t, db);
+    await act(async () => render(<ConversationComposer model={model} allowImages />, host));
+    await open(); await click(() => named(label("threadSettings.cancel")));
+    expect(host.textContent).not.toContain(label("picker.pathDraft"));
+    await choose(); expect(host.textContent).toContain(label("picker.pathDraft"));
+    expect(t.calls("attachment.add")).toHaveLength(0);
+    await act(async () => enter(host, "Read the attached file"));
+    await send();
+    const refused = await vi.waitFor(() => { expect(t.calls("attachment.add")).toHaveLength(1); return t.calls("attachment.add")[0]!; });
+    expect(t.calls("message.send")).toHaveLength(0);
+    await act(async () => t.ownerError(refused.id, "invalid_argument", "Core refused the file"));
+    await vi.waitFor(() => expect(host.textContent).toContain("Core refused the file"));
+    expect(t.calls("message.send")).toHaveLength(0);
+    await click(() => named(label("composer.images.remove", { name:path })));
+    await choose(); await send();
+    const attached = await vi.waitFor(() => { expect(t.calls("attachment.add")).toHaveLength(2); return t.calls("attachment.add")[1]!; });
+    expect(attached).toMatchObject({ selected_instance:"i1", args:{ thread_id:"lead", paths:[path], kind:"file" } });
+    expect(attached.operation_id).not.toBe(refused.operation_id);
+    expect(t.calls("message.send")).toHaveLength(0);
+    await act(async () => t.ownerError(attached.id, "delivery_unconfirmed", "Receipt lost", { request_may_have_been_applied:true }));
+    await vi.waitFor(() => expect(host.textContent).toContain("Receipt lost"));
+    await send();
+    const replay = await vi.waitFor(() => { expect(t.calls("attachment.add")).toHaveLength(3); return t.calls("attachment.add")[2]!; });
+    expect(replay).toMatchObject({ operation_id:attached.operation_id, args:attached.args });
+    await act(async () => t.ok(replay.id, [{ attachment_id:"registered" }]));
+    const message = await vi.waitFor(() => { expect(t.calls("message.send")).toHaveLength(1); return t.calls("message.send")[0]!; });
+    expect(message).toMatchObject({ selected_instance:"i1", args:{ thread_id:"lead", text:"Read the attached file" } });
+    expect(message.operation_id).not.toBe(attached.operation_id);
+    db.answered.add(message.id); // Keep the accepted receipt pending while navigating.
+
+    await act(async () => { model.route.value = { view:"conversation", threadId:"child" }; await settle(t, db); });
+    await act(async () => t.ok(message.id, { thread_id:"lead", message_id:"saved" }));
+    await act(async () => { model.route.value = { view:"conversation", threadId:"lead" }; await settle(t, db); });
+    await vi.waitFor(() => { expect(host.textContent).not.toContain(label("picker.pathDraft")); expect(host.querySelector("textarea")?.value).toBe(""); });
+  } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
+});

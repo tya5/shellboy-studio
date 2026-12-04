@@ -92,13 +92,13 @@ export function Composer(props: { label: string; placeholder: string; feedback?:
   );
 }
 
-export function ComposerImagePicker({ label, disabled, buttonRef, onPick }: {
-  label: string; disabled: boolean; buttonRef: import("preact").Ref<HTMLButtonElement>; onPick: (files: readonly File[]) => void;
+export function ComposerImagePicker({ label, disabled, buttonRef, onPick, source }: {
+  label: string; disabled: boolean; buttonRef: import("preact").Ref<HTMLButtonElement>; onPick: (files: readonly File[]) => void; source?: (openDevice: () => void) => ComponentChildren;
 }) {
   const input = useRef<HTMLInputElement>(null);
   return <><input ref={input} hidden type="file" multiple accept={COMPOSER_IMAGE_TYPES.join(",")} onChange={event => {
     onPick(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = "";
-  }} /><Tooltip label={label}><Button icon buttonRef={buttonRef} label={label} variant="ghost" disabled={disabled} onClick={() => input.current?.click()}><Icon role="composer.addAttachment" /></Button></Tooltip></>;
+  }} />{source ? source(() => input.current?.click()) : <Tooltip label={label}><Button icon buttonRef={buttonRef} label={label} variant="ghost" disabled={disabled} onClick={() => input.current?.click()}><Icon role="composer.addAttachment" /></Button></Tooltip>}</>;
 }
 
 export function ImageThumbnail({ src, file, name, status, remove }: {

@@ -1918,9 +1918,25 @@ impl Client {
         command: &str,
         args: Value,
     ) -> (Value, Option<String>) {
+        self.call_for_owner(command, args, None, None).await
+    }
+
+    async fn call_for_owner(
+        &mut self,
+        command: &str,
+        args: Value,
+        instance: Option<&str>,
+        operation: Option<&str>,
+    ) -> (Value, Option<String>) {
         self.next += 1;
         let id = self.next;
-        let frame = json!({"t":"call","id":id,"command":command,"args":args});
+        let mut frame = json!({"t":"call","id":id,"command":command,"args":args});
+        if let Some(instance) = instance {
+            frame["selected_instance"] = json!(instance);
+        }
+        if let Some(operation) = operation {
+            frame["operation_id"] = json!(operation);
+        }
         self.ws
             .send(Message::Text(frame.to_string().into()))
             .await
@@ -4495,4 +4511,102 @@ async fn managed_png_composer_commands_reach_the_pinned_owner() {
     assert_eq!(saved["path"], image["path"]);
     stop_owner(&bin, &data, serve).await;
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn core_machine_picker_registers_a_real_file_without_copying() {
+    use shellboy_studio::envelope::OwnerState;
+    let bin = PathBuf::from(std::env::var_os("SHELLBOY_BIN").expect("SHELLBOY_BIN"));
+    let root = temp_root();
+    let data = root.join("data");
+    let file = root.join("picker-witness.md");
+    std::fs::write(&file, "owned by the fixture").unwrap();
+    let provider = mock_provider().await;
+    let serve = start_owner_with(&bin, &root, &data, &provider);
+    let (addr, state, cancel) = start(Arc::new(IpcOwner::new(data)), true).await;
+    let cookie = login(addr, &state).await;
+    let mut request = format!("ws://{addr}/ws").into_client_request().unwrap();
+    request
+        .headers_mut()
+        .insert("origin", format!("http://{addr}").parse().unwrap());
+    request
+        .headers_mut()
+        .insert("cookie", cookie.parse().unwrap());
+    let (ws, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+    let mut client = Client { ws, next: 0 };
+    assert_eq!(next_t(&mut client.ws, "hello").await["path_browse"], true);
+    until("picker owner connected", || {
+        matches!(state.hub.owner_state(), OwnerState::Connected { .. })
+    })
+    .await;
+    let OwnerState::Connected { info } = state.hub.owner_state() else {
+        unreachable!()
+    };
+    let instance = info.instance_id.unwrap();
+    let thread = client.ok("thread.create", json!({"cwd": root})).await["thread_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let denied = client
+        .call(
+            "bridge.path_browse",
+            json!({"instance_id":"retired", "path":root, "hidden":false}),
+        )
+        .await;
+    assert_eq!(denied["error"]["code"], "not_allowed");
+    let listing = client
+        .ok(
+            "bridge.path_browse",
+            json!({"instance_id":instance, "path":root, "hidden":false}),
+        )
+        .await;
+    let choice = listing["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["name"] == "picker-witness.md")
+        .unwrap();
+    assert_eq!(choice["folder"], false);
+    assert_eq!(choice["path"], file.to_str().unwrap());
+    let args = json!({"thread_id":thread, "paths":[choice["path"]], "kind":"file"});
+    let operation = format!(
+        "{}:{}",
+        info.operation_epoch.as_deref().unwrap(),
+        uuid::Uuid::new_v4()
+    );
+    let (receipt, _) = client
+        .call_for_owner(
+            "attachment.add",
+            args.clone(),
+            Some(&instance),
+            Some(&operation),
+        )
+        .await;
+    assert_eq!(receipt["response"]["ok"], true, "{receipt}");
+    let (replayed, _) = client
+        .call_for_owner("attachment.add", args, Some(&instance), Some(&operation))
+        .await;
+    assert_eq!(
+        replayed["response"]["result"], receipt["response"]["result"],
+        "{replayed}"
+    );
+    let id = receipt["response"]["result"][0]["attachment_id"]
+        .as_str()
+        .unwrap();
+    let listed = client
+        .ok(
+            "attachment.list",
+            json!({"thread_id":thread,"attachment_ids":[id],"limit":1}),
+        )
+        .await;
+    assert_eq!(listed["items"][0]["path"], choice["path"], "{listed}");
+    assert_eq!(listed["items"][0]["managed"], false, "{listed}");
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        "owned by the fixture"
+    );
+    drop(client);
+    cancel.cancel();
+    drop(serve);
+    let _ = std::fs::remove_dir_all(root);
 }

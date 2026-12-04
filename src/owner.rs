@@ -59,6 +59,21 @@ pub trait Owner: Send + Sync + 'static {
         }
     }
 
+    fn replay_selected(
+        &self,
+        instance: &str,
+        command: Command,
+        operation_id: String,
+    ) -> impl Future<Output = Result<Response<Value>, ApiError>> + Send {
+        async move {
+            let _ = (instance, command, operation_id);
+            Err(ApiError::new(
+                shellboy::protocol::ErrorCode::InvalidState,
+                "owner does not support selected replay",
+            ))
+        }
+    }
+
     /// One request on one owner connection. Dropping the future closes the connection,
     /// which cancels a read on the owner side.
     fn call(
@@ -110,6 +125,15 @@ impl Owner for IpcOwner {
         announce: Option<&mut (dyn FnMut(&str) + Send)>,
     ) -> Result<Response<Value>, ApiError> {
         ipc::call_selected(&self.data_dir, instance, command, None, announce).await
+    }
+
+    async fn replay_selected(
+        &self,
+        instance: &str,
+        command: Command,
+        operation_id: String,
+    ) -> Result<Response<Value>, ApiError> {
+        ipc::call_selected(&self.data_dir, instance, command, Some(operation_id), None).await
     }
 
     async fn call_announcing(
