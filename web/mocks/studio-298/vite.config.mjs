@@ -7,9 +7,32 @@ const once = (source, anchor, next) => {
 };
 const enabled = "new URLSearchParams(location.search).has('after')";
 export default { ...product, root, plugins: [...product.plugins, { name: 'studio-298-mock-only', enforce: 'pre', transform(source, id) {
+  if (id.endsWith('/components/Menu/index.tsx')) {
+    // The shared Menu normally omits disabled items. This mock keeps a reason-bearing item focusable but inert.
+    source = once(source, 'disabled?: boolean; keepOpen?', 'disabled?: boolean; unavailableReason?: string; keepOpen?');
+    source = once(source, 'aria-checked={entry.checked} tabIndex', 'aria-checked={entry.checked} aria-disabled={entry.unavailableReason ? true : undefined} tabIndex');
+    source = once(source, 'onClick={() => { entry.onSelect?.', 'onClick={() => { if (entry.unavailableReason) return; entry.onSelect?.');
+    return once(source, '{entry.label}</span></button>', '{entry.label}{entry.unavailableReason ? <><br /><small>{entry.unavailableReason}</small></> : null}</span></button>');
+  }
+  if (id.endsWith('/screens/ConversationComposer.tsx')) {
+    source = once(source, 'useLayoutEffect, useRef', 'useLayoutEffect, useRef, useState');
+    source = once(source, '  const draft = model.pageDrafts.get(target);', `  const draft = model.pageDrafts.get(target);
+  const key = target ? JSON.stringify([target.instance, target.thread]) : undefined;
+  const [fixturePath, setFixturePath] = useState<{ key: string; path: string }>();
+  const path = key && fixturePath?.key === key ? fixturePath.path : undefined;
+  const pathStatus = document.documentElement.lang === 'ja' ? '下書き・コピーなし' : 'Draft · no copy';`);
+    source = once(source, 'onPick={pick} />', 'onPick={pick} onPath={path => { if (key) setFixturePath({ key, path }); }} />');
+    source = once(source, 'canSend={model.connection.value', 'canSend={!path && model.connection.value');
+    source = once(source, 'target && draft.images.length ? <ImageThumbnailStrip>', 'target && (draft.images.length || path) ? <ImageThumbnailStrip>');
+    return once(source, ' />)}</ImageThumbnailStrip>', ` />)}{path ? <ImageThumbnail name={path} status={pathStatus} remove={{
+          label: t('composer.images.remove', { name: path }), run: () => { setFixturePath(undefined); picker.current?.focus(); },
+        }} /> : null}</ImageThumbnailStrip>`);
+  }
   if (id.endsWith('/components/Composer/index.tsx')) {
     source = `import { AttachmentSources } from '../../../../../mocks/studio-298/AttachmentSources';\n${source}`;
-    return once(source, '  }} /><Tooltip label={label}><Button icon buttonRef={buttonRef} label={label} variant="ghost" disabled={disabled} onClick={() => input.current?.click()}><Icon role="composer.addAttachment" /></Button></Tooltip></>;', `  }} />{${enabled} ? <AttachmentSources label={label} buttonRef={buttonRef} disabled={disabled} openDevice={() => input.current?.click()} /> : <Tooltip label={label}><Button icon buttonRef={buttonRef} label={label} variant="ghost" disabled={disabled} onClick={() => input.current?.click()}><Icon role="composer.addAttachment" /></Button></Tooltip>}</>;`);
+    source = once(source, 'buttonRef, onPick }:','buttonRef, onPick, onPath }:');
+    source = once(source, 'onPick: (files: readonly File[]) => void;', 'onPick: (files: readonly File[]) => void; onPath?: (path: string) => void;');
+    return once(source, '  }} /><Tooltip label={label}><Button icon buttonRef={buttonRef} label={label} variant="ghost" disabled={disabled} onClick={() => input.current?.click()}><Icon role="composer.addAttachment" /></Button></Tooltip></>;', `  }} />{${enabled} ? <AttachmentSources label={label} buttonRef={buttonRef} disabled={disabled} openDevice={() => input.current?.click()} onPath={path => onPath?.(path)} /> : <Tooltip label={label}><Button icon buttonRef={buttonRef} label={label} variant="ghost" disabled={disabled} onClick={() => input.current?.click()}><Icon role="composer.addAttachment" /></Button></Tooltip>}</>;`);
   }
   if (id.endsWith('/screens/ArtifactPanel.tsx')) return once(source, 'function Preview(', 'export function Preview(');
   if (id.endsWith('/screens/GuideRegistration.tsx')) {

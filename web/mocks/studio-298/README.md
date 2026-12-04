@@ -15,8 +15,11 @@ placement **Proposed**; evaluate the placements separately from the picker itsel
   not submit or create a Thread.
 - The composer image-attach button opens the shared `Menu` with **From this device**
   (the existing browser input, unchanged) and **From the Core machine** (the same
-  `PathPicker`). The latter shows path-only attachment with no copy, or explains
-  why it is unavailable for a remote owner. The mock does not upload or attach bytes.
+  `PathPicker`). A chosen path appears as a removable draft tile in the existing
+  composer strip, with the exact path as its accessible name and tooltip. For a
+  remote owner the source choice itself gives the reason and cannot activate; the
+  device choice still opens the browser input. The draft path cannot be sent in
+  the mock: no files are read, copied, or attached.
 - One mock `PathPicker` uses shared Console Button, KeyValue, ListRow and WorkSheet.
   The settings and New Thread placements reuse it through `PathField`. It starts at the current folder (or the current file's parent)
   when known, otherwise the fixture home. Navigate down with a folder row and up
