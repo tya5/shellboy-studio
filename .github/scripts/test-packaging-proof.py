@@ -165,6 +165,7 @@ class GuardEntryPointTests(unittest.TestCase):
                 self.assertNotIn("core_tag", dict(line.split("=", 1) for line in output.read_text().splitlines()))
 
                 published = True
+                services_pin.write_text('version = "v0.5.1"\n')
                 output.unlink()
                 with patch.object(sys, "argv", ["packaging-proof.py", "--source", tmp]):
                     P["main"]()
