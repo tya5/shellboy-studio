@@ -656,8 +656,8 @@ export class AppModel {
       if (owner.state === "connected" && owner.info.instance_id && this.draftOwner !== owner.info.instance_id) {
         const switched = this.draftOwner !== undefined;
         this.draftOwner = owner.info.instance_id;
-        if (switched) {
-          this.pageDrafts.reset();
+        if (switched) this.pageDrafts.reset();
+        if (switched && this.imageSend) {
           this.imageSend = undefined;
           this.releaseOwnSends();
           this.pendingOwnMessage.value = undefined;

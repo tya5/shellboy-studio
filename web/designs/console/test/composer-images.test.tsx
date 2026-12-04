@@ -80,14 +80,17 @@ it.each(["refused", "lost"] as const)("keeps the page draft scoped during a held
     act(() => button(host, "Send").click());
     await vi.waitFor(async () => { await drain(); expect(core.commits).toHaveLength(2); });
     expect([...host.querySelectorAll('[role="status"]')].some(el => el.textContent === "Uploading…")).toBe(true);
-    act(() => model.applyRoute({ view: "conversation", threadId: "child" }));
-    await act(async () => { await settle(t, db); });
+    act(() => { render(null, host); model.applyRoute({ view: "conversation", threadId: "child" }); });
+    await act(async () => { await settle(t, db); render(<ConversationComposer model={model} allowImages />, host); });
     expect(host.querySelector("textarea")!.value).toBe("");
     expect(host.querySelector('img[alt="third.png"]')).toBeNull();
+    act(() => enter(host, "Child draft"));
+    expect(host.querySelector("textarea")!.value).toBe("Child draft");
     await act(async () => { core.release(); });
+    expect(host.querySelector("textarea")!.value).toBe("Child draft");
     expect(t.calls("draft.submit")).toHaveLength(0);
-    act(() => model.applyRoute({ view: "conversation", threadId: "lead" }));
-    await act(async () => { await settle(t, db); });
+    act(() => { render(null, host); model.applyRoute({ view: "conversation", threadId: "lead" }); });
+    await act(async () => { await settle(t, db); render(<ConversationComposer model={model} allowImages />, host); });
     expect(host.querySelector("textarea")!.value).toBe("画像を見て");
     expect(host.textContent).toContain("Attached");
     expect(host.textContent).toContain("Not processed");
@@ -131,13 +134,22 @@ it("settles a lost submit from its receipt and leaves the opaque saved row unsca
       t.announce(submit.id, receipt);
       t.push({ t: "result", id: submit.id, error: { code: "owner_error", message: "Reply lost", owner_error: { code: "io_failed", message: "Reply lost" } } });
     });
-    expect(model.pendingOwnMessage.value).toMatchObject({ phase: "unconfirmed", receiptId: receipt });
+    expect(button(host, "Send").disabled).toBe(true);
     expect(host.querySelector("textarea")!.value).toBe("Sent with image");
     db.answer = call => call.command === "operation.get" ? { ok: true, result: {
       operation_id: receipt, instance_id: "i1", created_at: "2026-12-04T00:00:00Z", current_instance: true,
       state: "completed", replay_policy: "return_saved_outcome", targets: {}, result_uncertain: false, result_expired: false, outcome: { result: accept },
     } } : answer(call);
-    await act(async () => { const checked = model.checkSendReceipt(); await settle(t, db); expect(await checked).toBe(true); });
+    const check = await vi.waitFor(() => {
+      const buttons = [...host.querySelectorAll("button")];
+      const action = buttons.find(el => el.textContent?.trim() === "Check outcome");
+      expect(buttons.map(el => el.textContent?.trim())).toContain("Check outcome");
+      return action!;
+    });
+    expect(check.disabled).toBe(false);
+    act(() => check.click());
+    await vi.waitFor(async () => { await drain(); expect(host.querySelector("textarea")!.value).toBe(""); });
+    expect(t.calls("operation.get")).toMatchObject([{ args: { operation_id: receipt } }]);
     expect(host.querySelector("textarea")!.value).toBe("");
     expect(host.querySelector('img[alt="image.png"]')).toBeNull();
     await act(async () => {
@@ -156,7 +168,7 @@ it("settles a lost submit from its receipt and leaves the opaque saved row unsca
     await vi.waitFor(() => expect(host.querySelector('[data-items-unavailable-reason="opaque"]')).not.toBeNull());
     expect(host.querySelector('img[alt="Conversation image"]')).toBeNull();
     expect(t.calls("attachment.list")).toHaveLength(0);
-    expect(model.acceptedOwnMessages.value).toHaveLength(0);
+    expect(host.textContent?.match(/Sent with image/g)).toHaveLength(1);
     expect(t.calls("draft.submit")).toHaveLength(1);
     expect(t.calls("message.send")).toHaveLength(0);
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
@@ -169,15 +181,39 @@ it("clears text and image drafts together on a Core instance change", async () =
   try {
     act(() => render(<ConversationComposer model={model} allowImages />, host));
     act(() => { pick(host, [png("old.png")]); enter(host, "Old owner draft"); });
-    const first = model.composerTarget()!;
-    expect(model.pageDrafts.get(first).images).toHaveLength(1);
+    expect(host.querySelector('img[alt="old.png"]')).not.toBeNull();
+    expect(host.querySelector("textarea")!.value).toBe("Old owner draft");
     await act(async () => {
       t.push({ t: "hello", bridge_version: "0.0.1", desktop: true, owner: { state: "connected", info: { protocol_version: 5, instance_id: "i2", capabilities: ["history.window"] } } });
       await settle(t, db);
     });
-    expect(model.composerTarget()?.instance).toBe("i2");
-    expect(model.pageDrafts.get(first)).toEqual({ text: "", images: [] });
+
     expect(host.querySelector("textarea")!.value).toBe("");
     expect(button(host, "Remove old.png")).toBeNull();
+  } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
+});
+
+it.each([{ desktop: true, allowImages: false }, { desktop: false, allowImages: true }])("keeps the text-only draft local to the mounted composer (%o)", async ({ desktop, allowImages }) => {
+  const { model, data, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", desktop });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const mount = () => render(<ConversationComposer model={model} allowImages={allowImages} />, host);
+  try {
+    act(mount);
+    expect(host.querySelector('input[type="file"]')).toBeNull();
+    act(() => enter(host, "Original text-only draft"));
+    act(() => model.applyRoute({ view: "conversation", threadId: "child" }));
+    await act(async () => { await settle(t, db); });
+    expect(host.querySelector("textarea")!.value).toBe("");
+    act(() => model.applyRoute({ view: "conversation", threadId: "lead" }));
+    await act(async () => { await settle(t, db); });
+    expect(host.querySelector("textarea")!.value).toBe("Original text-only draft");
+    act(() => render(null, host));
+    act(mount);
+    expect(host.querySelector("textarea")!.value).toBe("");
+    act(() => enter(host, "Plain send"));
+    await act(async () => { button(host, "Send").click(); await settle(t, db); });
+    expect(t.calls("message.send")).toMatchObject([{ args: { thread_id: "lead", text: "Plain send", deliver: "next" } }]);
+    expect(t.calls("draft.submit")).toHaveLength(0);
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
 });
