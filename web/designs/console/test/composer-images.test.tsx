@@ -213,24 +213,39 @@ it.each([{ desktop: true, allowImages: false }, { desktop: false, allowImages: t
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
 });
 
-it.each(["off-Thread acceptance", "message refusal", "not-applied receipt", "message replay"] as const)("stages a visible Picker choice and handles %s", async (scenario) => {
+it.each(["attachment refusal and replay", "off-Thread acceptance", "message refusal", "not-applied receipt", "message replay"] as const)("stages a visible Picker choice and handles %s", async (scenario) => {
   const { model, data, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true });
   const host = document.createElement("div"); document.body.append(host);
   const path = "/fixture/readme.md";
   const label = model.t.value;
   const click = async (find: () => HTMLElement | null | undefined) => {
-    let node: HTMLElement | null | undefined;
-    await vi.waitFor(() => { node = find(); expect(node, [...host.querySelectorAll("button")].map(b => `${b.getAttribute("aria-label")}:${b.textContent}:${b.disabled}`).join(" | ")).toBeTruthy(); });
-    await act(async () => node!.click());
+    const node = await waitForCondition("available composer control", find);
+    await act(async () => node.click());
   };
   const named = (name: string) => [...document.querySelectorAll<HTMLElement>("button,[role=menuitem]")].find(node => node.textContent?.trim() === name || node.getAttribute("aria-label") === name);
-  let listings = 0;
+  const pendingBrowse = new Set<number>();
+  const exactCall = (command: string, matches: (call: ReturnType<typeof t.calls>[number]) => boolean) => waitForCondition(`${command} matching dispatch`, () => t.calls(command).find(matches));
+  const attachments = () => t.calls("attachment.add").filter(call => {
+    const args = call.args as { thread_id?: string; paths?: string[]; kind?: string };
+    return call.selected_instance === "i1" && args.thread_id === "lead" && args.kind === "file" &&
+      args.paths?.length === 1 && args.paths[0] === path;
+  });
+  const attachment = (match: (call: ReturnType<typeof t.calls>[number]) => boolean) =>
+    exactCall("attachment.add", call => attachments().includes(call) && match(call));
+  const sent = (text: string, match: (call: ReturnType<typeof t.calls>[number]) => boolean = () => true) =>
+    exactCall("message.send", call => {
+      const args = call.args as { thread_id?: string; text?: string };
+      return call.selected_instance === "i1" && args.thread_id === "lead" && args.text === text && match(call);
+    });
+  const messageText = "Read the attached file";
+  const correctedText = "Corrected attachment message";
   const open = async () => {
     await click(() => named(label("composer.images.attach")));
     await click(() => named(label("picker.browse")));
-    const call = await vi.waitFor(() => { const call = t.calls("bridge.path_browse")[listings]; expect(call).toBeDefined(); return call!; });
-    ++listings;
-    await act(async () => t.ok(call.id, { directory:"/fixture", home:"/fixture", ancestors:[], file:null, truncated:false, entries:[{path,name:"readme.md",folder:false,bytes:100,modified:null}] }));
+    const call = await exactCall("bridge.path_browse", call =>
+      !pendingBrowse.has(call.id) && (call.args as { instance_id?: string }).instance_id === "i1");
+    pendingBrowse.add(call.id);
+    await act(async () => t.ok(call.id, { directory:"/fixture", home:"/fixture", ancestors:[], file:null, listing_status:"complete", entries:[{path,name:"readme.md",folder:false,bytes:100,modified:null}] }));
   };
   const choose = async () => { await open(); await click(() => named("readme.md")); await click(() => named(label("picker.use"))); };
   const send = () => click(() => named(label("composer.send")));
@@ -242,62 +257,78 @@ it.each(["off-Thread acceptance", "message refusal", "not-applied receipt", "mes
     expect(host.textContent).not.toContain(label("picker.pathDraft"));
     await choose(); expect(host.textContent).toContain(label("picker.pathDraft"));
     expect(t.calls("attachment.add")).toHaveLength(0);
-    await act(async () => enter(host, "Read the attached file"));
+    await act(async () => enter(host, messageText));
     await send();
-    const refused = await vi.waitFor(() => { expect(t.calls("attachment.add")).toHaveLength(1); return t.calls("attachment.add")[0]!; });
-    expect(t.calls("message.send")).toHaveLength(0);
-    await act(async () => t.ownerError(refused.id, "invalid_argument", "Core refused the file"));
-    await vi.waitFor(() => expect(host.textContent).toContain("Core refused the file"));
-    expect(t.calls("message.send")).toHaveLength(0);
-    await click(() => named(label("composer.images.remove", { name:path })));
-    await choose(); await send();
-    const attached = await vi.waitFor(() => { expect(t.calls("attachment.add")).toHaveLength(2); return t.calls("attachment.add")[1]!; });
-    expect(attached).toMatchObject({ selected_instance:"i1", args:{ thread_id:"lead", paths:[path], kind:"file" } });
-    expect(attached.operation_id).not.toBe(refused.operation_id);
-    expect(t.calls("message.send")).toHaveLength(0);
-    await act(async () => t.ownerError(attached.id, "delivery_unconfirmed", "Receipt lost", { request_may_have_been_applied:true }));
-    await vi.waitFor(() => expect(host.textContent).toContain("Receipt lost"));
-    await send();
-    const replay = await vi.waitFor(() => { expect(t.calls("attachment.add")).toHaveLength(3); return t.calls("attachment.add")[2]!; });
-    expect(replay).toMatchObject({ operation_id:attached.operation_id, args:attached.args });
-    await act(async () => t.ok(replay.id, [{ attachment_id:"registered" }]));
-    const message = await vi.waitFor(() => { expect(t.calls("message.send")).toHaveLength(1); return t.calls("message.send")[0]!; });
+    let registrationIds: number[];
+    if (scenario === "attachment refusal and replay") {
+      const refused = await attachment(call => !!call.operation_id);
+      expect(t.calls("message.send")).toHaveLength(0);
+      await act(async () => t.ownerError(refused.id, "invalid_argument", "Core refused the file"));
+      await waitForCondition("Core attachment refusal shown", () => host.textContent?.includes("Core refused the file"));
+      expect(t.calls("message.send")).toHaveLength(0);
+      await click(() => named(label("composer.images.remove", { name:path })));
+      await choose(); await send();
+      const attached = await attachment(call => call.id !== refused.id && !!call.operation_id && call.operation_id !== refused.operation_id);
+      expect(attached).toMatchObject({ selected_instance:"i1", args:{ thread_id:"lead", paths:[path], kind:"file" } });
+      expect(attached.operation_id).not.toBe(refused.operation_id);
+      expect(t.calls("message.send")).toHaveLength(0);
+      await act(async () => t.ownerError(attached.id, "delivery_unconfirmed", "Receipt lost", { request_may_have_been_applied:true }));
+      await waitForCondition("lost attachment receipt shown", () => host.textContent?.includes("Receipt lost"));
+      await send();
+      const replay = await attachment(call => call.id !== attached.id && call.operation_id === attached.operation_id);
+      expect(replay).toMatchObject({ operation_id:attached.operation_id, args:attached.args });
+      await act(async () => t.ok(replay.id, [{ attachment_id:"registered" }]));
+      registrationIds = [refused.id, attached.id, replay.id];
+    } else {
+      const registered = await attachment(call => !!call.operation_id);
+      await act(async () => t.ok(registered.id, [{ attachment_id: "registered" }]));
+      registrationIds = [registered.id];
+    }
+    const message = await sent(messageText, call => !!call.operation_id);
     expect(message).toMatchObject({ selected_instance:"i1", args:{ thread_id:"lead", text:"Read the attached file" } });
-    expect(message.operation_id).not.toBe(attached.operation_id);
+    expect(attachments().some(call => call.operation_id === message.operation_id)).toBe(false);
+    if (scenario === "attachment refusal and replay") {
+      await act(async () => t.ok(message.id, { thread_id: "lead", message_id: "saved" }));
+      await waitForCondition("applied message clears its attachment draft", () => !host.textContent?.includes(label("picker.pathDraft")));
+      expect(attachments().map(call => call.id)).toEqual(registrationIds);
+      return;
+    }
     if (scenario !== "off-Thread acceptance") {
       const field = () => host.querySelector("textarea")!;
       if (scenario === "message refusal") {
         await act(async () => t.ownerError(message.id, "invalid_argument", "Correct the message"));
-        await vi.waitFor(() => expect(host.textContent).toContain("Correct the message"));
+        await waitForCondition("message refusal shown", () => host.textContent?.includes("Correct the message"));
       } else {
         await act(async () => t.ownerError(message.id, "delivery_unconfirmed", "Message receipt lost", { request_may_have_been_applied:true }));
-        await vi.waitFor(() => expect(field().readOnly).toBe(true));
+        await waitForCondition("uncertain message freezes editing", () => field().readOnly);
         if (scenario === "message replay") {
           await click(() => named(label("composer.retry")));
         } else {
           await click(() => named(label("composer.checkReceipt")));
-          const check = await vi.waitFor(() => { const check = t.calls("operation.get").find(call => (call.args as { operation_id?: string }).operation_id === message.operation_id); expect(check).toBeDefined(); return check!; });
+          const check = await exactCall("operation.get", call => (call.args as { operation_id?: string }).operation_id === message.operation_id);
           await act(async () => t.ok(check.id, { operation_id: message.operation_id, instance_id:"i1", created_at:"2026-12-04T00:00:00Z", current_instance:true,
             state:"failed", replay_policy:"return_saved_outcome", targets:{}, result_uncertain:false, result_expired:false,
             outcome:{ error:{ code:"invalid_argument", message:"Receipt proves no send" } } }));
-          await vi.waitFor(() => expect(host.textContent).toContain("Receipt proves no send"));
+          await waitForCondition("proven refusal shown", () => host.textContent?.includes("Receipt proves no send"));
         }
       }
       if (scenario !== "message replay") {
-        await vi.waitFor(() => expect(field().readOnly).toBe(false));
+        await waitForCondition("definite refusal permits correction", () => !field().readOnly);
         expect(host.textContent).toContain(label("picker.pathDraft"));
-        await act(async () => enter(host, "Corrected attachment message"));
+        await act(async () => enter(host, correctedText));
         await send();
       }
-      const next = await vi.waitFor(() => { expect(t.calls("message.send")).toHaveLength(2); return t.calls("message.send")[1]!; });
+      const replaying = scenario === "message replay";
+      const next = await sent(replaying ? messageText : correctedText, call => call.id !== message.id &&
+        (replaying ? call.operation_id === message.operation_id : !!call.operation_id && call.operation_id !== message.operation_id));
       if (scenario === "message replay") expect(next).toMatchObject({ operation_id: message.operation_id, args: message.args });
       else {
         expect(next.operation_id).not.toBe(message.operation_id);
         expect(next.args).toMatchObject({ thread_id:"lead", text:"Corrected attachment message" });
       }
-      expect(t.calls("attachment.add")).toHaveLength(3);
       await act(async () => t.ok(next.id, { thread_id:"lead", message_id:"saved" }));
-      await vi.waitFor(() => expect(host.textContent).not.toContain(label("picker.pathDraft")));
+      await waitForCondition("applied message clears its attachment draft", () => !host.textContent?.includes(label("picker.pathDraft")));
+      expect(attachments().map(call => call.id)).toEqual(registrationIds);
       return;
     }
     db.answered.add(message.id); // Keep the accepted receipt pending while navigating.
@@ -305,6 +336,7 @@ it.each(["off-Thread acceptance", "message refusal", "not-applied receipt", "mes
     await act(async () => { model.route.value = { view:"conversation", threadId:"child" }; await settle(t, db); });
     await act(async () => t.ok(message.id, { thread_id:"lead", message_id:"saved" }));
     await act(async () => { model.route.value = { view:"conversation", threadId:"lead" }; await settle(t, db); });
-    await vi.waitFor(() => { expect(host.textContent).not.toContain(label("picker.pathDraft")); expect(host.querySelector("textarea")?.value).toBe(""); });
+    await waitForCondition("return to cleared attachment draft", () => !host.textContent?.includes(label("picker.pathDraft")) && host.querySelector("textarea")?.value === "");
+    expect(attachments().map(call => call.id)).toEqual(registrationIds);
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
 });
