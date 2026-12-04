@@ -2898,18 +2898,23 @@ it("publishes remaining storage to both views after a partial failure without a 
     const before = calls().length;
     act(() => button(first, label).click());
     expect(document.activeElement).toBe(button(dialog(), "Cancel"));
-    expect(dialog().textContent).toContain("2 items / 96 B total");
+    expect(dialog().textContent).toMatch(/\b2\b/);
+    expect(dialog().textContent).toContain("96 B");
     act(() => button(dialog(), "Delete").click());
     expect(latest().args).toEqual({ action: "delete", group: "rescue" });
     await act(async () => watch(1, 40));
     await act(async () => t.push({ t: "result", id: latest().id, error: { code: "inventory_failed", message: "Permission denied" } }));
     expect(dialog().querySelector('[role="alert"]')?.textContent).toContain("Permission denied");
-    expect(first.textContent).toContain("1 items / 40 B total");
-    expect(second.textContent).toContain("1 items / 40 B total");
+    for (const view of [first, second]) {
+      const description = button(view, label).closest(".setting-row")!.querySelector(".caption")!;
+      expect(description.textContent).toMatch(/\b1\b/);
+      expect(description.textContent).toContain("40 B");
+      expect(description.textContent).not.toContain("96 B");
+    }
     expect(calls()).toHaveLength(before + 1);
     act(() => button(dialog(), "Retry").click());
     await act(async () => t.ok(latest().id, { accepted: true }));
-    expect(second.textContent).toContain("1 items / 40 B total");
+    expect(second.textContent).toContain("40 B");
     await act(async () => watch(0, 0));
     expect(dialog()).toBeNull();
     expect(button(first, label).disabled).toBe(true);

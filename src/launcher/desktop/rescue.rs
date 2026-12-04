@@ -159,6 +159,7 @@ impl Worker {
             data: data.clone(),
             env: None,
             child: None,
+            guide_access: None,
             starting: None,
             ready: watch::channel(None).1,
             stopped: watch::channel(None).1,
