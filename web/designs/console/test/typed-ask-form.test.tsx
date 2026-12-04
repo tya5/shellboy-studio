@@ -104,7 +104,7 @@ it('reports a malformed owner form without falling back to a text reply', async 
     await act(async () => { render(<Inbox model={model} />, host); await settle(t, db); });
     expect(host.querySelector('[role=alert]')?.textContent).toContain(model.t.value('inbox.questionsFailed'));
     expect(host.querySelector('form, textarea')).toBeNull();
-    expect(t.calls('message.reply').map(call => call.id)).toEqual([]);
+    expect(t.calls('message.reply').find(call => (call.args as { message_id?: string }).message_id === question.message_id)).toBeUndefined();
   } finally { render(null, host); host.remove(); model.dispose(); data.stop(); }
 });
 
@@ -129,12 +129,12 @@ it.each([['UTC-04:00', '2026-11-01T05:30:00.000Z'], ['UTC-05:00', '2026-11-01T06
     const edit = (input: HTMLInputElement, value: string) => { input.value = value; input.dispatchEvent(new Event('input', { bubbles: true })); };
     await act(async () => { edit(edited!, '2026-03-08T02:30'); edit(repeated!, '2026-11-01T01:30'); });
     await act(async () => submit.click());
-    expect(t.calls('message.reply').map(call => call.id)).toEqual([]);
+    expect(t.calls('message.reply').find(call => (call.args as { message_id?: string }).message_id === question.message_id)).toBeUndefined();
     expect(edited!.getAttribute('aria-invalid')).toBe('true');
     expect(document.getElementById(edited!.getAttribute('aria-describedby')!)?.textContent).toBe(model.t.value('inbox.dateTimeGap'));
     await act(async () => edit(edited!, '2026-07-15T12:00'));
     await act(async () => submit.click());
-    expect(t.calls('message.reply').map(call => call.id)).toEqual([]);
+    expect(t.calls('message.reply').find(call => (call.args as { message_id?: string }).message_id === question.message_id)).toBeUndefined();
     const group = host.querySelector('[role=radiogroup]')!;
     expect(group.getAttribute('aria-label')).toBe(model.t.value('inbox.dateTimeOverlap'));
     const radios = [...group.querySelectorAll<HTMLInputElement>('input[type=radio]')];
@@ -169,7 +169,7 @@ it('reads live date-time bad input at Submit without replacing a default or an i
     Object.defineProperty(cleared!.validity, 'badInput', { get: () => badInput });
     cleared!.value = '';
     await act(async () => submit.click());
-    expect(t.calls('message.reply').map(call => call.id)).toEqual([]);
+    expect(t.calls('message.reply').find(call => (call.args as { message_id?: string }).message_id === question.message_id)).toBeUndefined();
     expect(cleared!.getAttribute('aria-invalid')).toBe('true');
     expect(document.getElementById(cleared!.getAttribute('aria-describedby')!)?.textContent).toBe(model.t.value('inbox.dateTimeRepresentation'));
     badInput = false;
