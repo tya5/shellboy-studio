@@ -94,7 +94,7 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - name: Run exact-pair conversation tail in headless Chrome
+      - name: Run Studio browser witnesses in headless Chrome
         if: runner.os == 'Linux'
         env:
           SHELLBOY_BIN: ${{ runner.temp }}/exact-owner-bin/shellboy
@@ -102,6 +102,8 @@ jobs:
           CHROME_BIN=$(command -v google-chrome)
           google-chrome --version
           npm --prefix web ci
+          node web/designs/console/test/browser/thread-settings-check.mjs "$CHROME_BIN"
+          node web/designs/console/test/browser/button-reason-check.mjs "$CHROME_BIN"
           npm --prefix web run build
           cargo +"$OWNER_RUST" build --locked --bin shellboy-studio
           python3 tools/tail-e2e.py --core "$SHELLBOY_BIN" --studio target/debug/shellboy-studio --chrome "$CHROME_BIN"
