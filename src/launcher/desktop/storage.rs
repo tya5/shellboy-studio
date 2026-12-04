@@ -32,12 +32,14 @@ fn report_directory(root: &Path) -> PathBuf {
 pub(super) fn write_report(root: &Path, bytes: &[u8]) -> std::result::Result<PathBuf, String> {
     directory(root).map_err(io)?;
     let dir = report_directory(root);
-    let mut builder = fs::DirBuilder::new();
+    let builder = fs::DirBuilder::new();
     #[cfg(unix)]
-    {
+    let builder = {
         use std::os::unix::fs::DirBuilderExt;
+        let mut builder = builder;
         builder.mode(0o700);
-    }
+        builder
+    };
     match builder.create(&dir) {
         Ok(()) => (),
         Err(error) if error.kind() == ErrorKind::AlreadyExists => (),
@@ -122,12 +124,13 @@ fn visit(
                     return Ok(());
                 }
             }
-            file(&studio.join("agent-guide.md"))?;
-            file(&studio.join("agent-pointer.md"))?;
+            // Only the two Docs copies are covered by the owner's public source list.
+            // Instructions and the editable pointer are not part of this inventory.
             let docs = studio.join("docs");
             if optional(directory(&docs))?.is_some() {
-                file(&docs.join("user-guide.md"))?;
-                file(&docs.join("app-guide.md"))?;
+                for name in crate::docs_source::COPY_NAMES {
+                    file(&docs.join(name))?;
+                }
             }
         }
         StorageGroup::Rescue => unreachable!("rescue inventory is owned by the rescue worker"),
@@ -148,13 +151,70 @@ pub(super) fn measure(root: &Path, data: &Path, group: StorageGroup) -> Total {
 }
 
 pub(super) fn remove(root: &Path, data: &Path, group: StorageGroup) -> Result<()> {
-    // A path match cannot establish what an independently started owner registered.
-    if group == StorageGroup::Guides {
-        return Err(Error::other(
-            "Studio cannot confirm that the generated guide copies are not in use by Core",
-        ));
-    }
+    debug_assert_ne!(group, StorageGroup::Guides);
     visit(root, data, group, |path, _| fs::remove_file(path))
+}
+
+pub(super) async fn registered_guides(
+    owner: &impl Owner,
+) -> std::result::Result<Vec<PathBuf>, String> {
+    use shellboy::protocol::{Command, DocsSourceListArgs, DocsSourceListResult, ErrorCode};
+    let refusal = |error: shellboy::protocol::ApiError| {
+        if error.code == ErrorCode::AppNotRunning {
+            "Owner not connected".to_owned()
+        } else {
+            format!("Could not verify registered guide paths: {}", error.message)
+        }
+    };
+    let response = owner
+        .call(Command::DocsSourceList(DocsSourceListArgs {}), None, None)
+        .await
+        .map_err(refusal)?;
+    if let Some(error) = response.error {
+        return Err(refusal(error));
+    }
+    if !response.ok {
+        return Err("Could not verify registered guide paths".into());
+    }
+    let result: DocsSourceListResult = serde_json::from_value(response.result.unwrap_or_default())
+        .map_err(|_| "Could not verify registered guide paths".to_owned())?;
+    Ok(result
+        .items
+        .into_iter()
+        .map(|entry| PathBuf::from(entry.path))
+        .collect())
+}
+
+pub(super) fn remove_guides(root: &Path, data: &Path, registered: &[PathBuf]) -> Result<()> {
+    let mut copies = Vec::new();
+    visit(root, data, StorageGroup::Guides, |path, _| {
+        copies.push((path.to_owned(), fs::canonicalize(path)?));
+        Ok(())
+    })?;
+    if copies.is_empty() {
+        return Ok(());
+    }
+    for path in registered {
+        // Canonicalize aliases before relating a source directory to its copies.
+        let registered = match fs::canonicalize(path) {
+            Ok(path) => path,
+            Err(error) if error.kind() == ErrorKind::NotFound => continue,
+            Err(error) => {
+                return Err(Error::other(format!(
+                    "Could not verify a registered guide path: {error}"
+                )));
+            }
+        };
+        if copies.iter().any(|(_, copy)| copy.starts_with(&registered)) {
+            return Err(Error::other(
+                "A generated guide copy is registered to the connected owner. Remove the registration before trying again.",
+            ));
+        }
+    }
+    for (path, _) in copies {
+        fs::remove_file(path)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -177,6 +237,39 @@ mod tests {
         assert!(!published.exists());
         assert!(staging.is_file());
         assert!(legacy.is_file());
+    }
+
+    #[tokio::test]
+    async fn guide_removal_admission_refuses_when_owner_is_not_connected() {
+        let dir = Temp::new();
+        let owner = IpcOwner::new(dir.0.join("no-owner"));
+        assert_eq!(
+            registered_guides(&owner).await.unwrap_err(),
+            "Owner not connected"
+        );
+    }
+
+    #[test]
+    fn registered_guide_folder_refuses_deletion_without_touching_copies() {
+        let dir = Temp::new();
+        let root = &dir.0;
+        let docs = crate::docs_source::install(root, "test guide").unwrap();
+        let kept = docs.join("personal.md");
+        fs::write(&kept, "personal").unwrap();
+        let total = measure(root, root, StorageGroup::Guides);
+        assert_eq!(total.count, 2);
+        let refused = remove_guides(root, root, std::slice::from_ref(&docs)).unwrap_err();
+        assert!(
+            refused
+                .to_string()
+                .contains("registered to the connected owner")
+        );
+        assert_eq!(measure(root, root, StorageGroup::Guides).count, 2);
+        remove_guides(root, root, &[root.join("missing-unrelated-source")]).unwrap();
+        assert_eq!(measure(root, root, StorageGroup::Guides).count, 0);
+        assert_eq!(fs::read_to_string(&kept).unwrap(), "personal");
+        crate::docs_source::install(root, "test guide").unwrap();
+        assert_eq!(measure(root, root, StorageGroup::Guides).count, 2);
     }
 
     #[test]

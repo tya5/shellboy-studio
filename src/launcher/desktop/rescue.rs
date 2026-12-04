@@ -262,6 +262,16 @@ impl Worker {
         let root = self.root.clone();
         let active = active.map(|s| s.name.clone());
         let protected = [self.main_data.clone(), self.config.clone()];
+        let guide_paths = if matches!(
+            action,
+            StorageAction::Delete {
+                group: StorageGroup::Guides
+            }
+        ) {
+            Some(super::storage::registered_guides(&IpcOwner::new(protected[0].clone())).await?)
+        } else {
+            None
+        };
         tokio::task::spawn_blocking(move || {
             use super::storage;
             if let StorageAction::Delete { group } = action {
@@ -278,6 +288,12 @@ impl Worker {
                             }
                         }
                     }
+                    StorageGroup::Guides => storage::remove_guides(
+                        &root,
+                        &protected[0],
+                        guide_paths.as_deref().expect("guide admission"),
+                    )
+                    .map_err(io)?,
                     _ => storage::remove(&root, &protected[0], group).map_err(io)?,
                 }
             }
