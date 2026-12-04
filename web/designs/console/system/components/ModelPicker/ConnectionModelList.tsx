@@ -9,12 +9,13 @@ export type ConnectionModel = { connection: string; model: string };
 export const modelLabel = ({ connection, model }: ConnectionModel) => `${connection} / ${model}`;
 
 /** A filtered list of complete choices, independent of the operation that uses them. */
-export function ConnectionModelList({ choices, selected, searchLabel, emptyLabel, disabled, onSelect, query: suppliedQuery, onQuery, onCommitId }: {
+export function ConnectionModelList({ choices, selected, searchLabel, emptyLabel, disabled, disabledReason, onSelect, query: suppliedQuery, onQuery, onCommitId }: {
   choices: readonly ConnectionModel[];
   selected: ConnectionModel;
   searchLabel: string;
   emptyLabel: string;
   disabled?: boolean;
+  disabledReason?: string;
   onSelect: (choice: ConnectionModel) => void;
   query?: string;
   onQuery?: (query: string) => void;
@@ -33,7 +34,7 @@ export function ConnectionModelList({ choices, selected, searchLabel, emptyLabel
       onCommitId(id, connections.length === 1 ? connections[0] : undefined);
     }} />
     <div class="model-picker-list" role="group" aria-label={searchLabel}>
-      {shown.length ? shown.map((choice) => <Button key={JSON.stringify(choice)} variant="ghost" disabled={disabled} aria-pressed={choice.connection === selected.connection && choice.model === selected.model} onClick={() => onSelect(choice)}>{modelLabel(choice)}</Button>) : <span role="status">{emptyLabel}</span>}
+      {shown.length ? shown.map((choice) => <Button key={JSON.stringify(choice)} variant="ghost" disabled={disabled} disabledReason={disabledReason} aria-pressed={choice.connection === selected.connection && choice.model === selected.model} onClick={() => onSelect(choice)}>{modelLabel(choice)}</Button>) : <span role="status">{emptyLabel}</span>}
     </div>
   </>;
 }
@@ -54,10 +55,10 @@ export function useConnectionModels(connections: readonly string[], load: (conne
   return catalog;
 }
 
-export function ModelChooser({ label, trigger, open, disabled, onToggle, onClose, children }: {
-  label: string; trigger: string; open: boolean; disabled?: boolean; onToggle: () => void; onClose: () => void; children: ComponentChildren;
+export function ModelChooser({ label, trigger, open, disabled, disabledReason, onToggle, onClose, children }: {
+  label: string; trigger: string; open: boolean; disabled?: boolean; disabledReason?: string; onToggle: () => void; onClose: () => void; children: ComponentChildren;
 }) {
-  return <MonitorPopover label={trigger} className="model-picker-anchor" ghost disabled={disabled}
+  return <MonitorPopover label={trigger} className="model-picker-anchor" ghost disabled={disabled} disabledReason={disabledReason}
     controlled={{ open, toggle: onToggle, close: onClose, panelClass: "model-picker", panelLabel: label, focusSearch: true }}>
     {children}
   </MonitorPopover>;

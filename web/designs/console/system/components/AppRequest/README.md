@@ -12,3 +12,5 @@ Design system v2: Review and Create are the form's one primary action at each st
 Styles are colocated in `system/components/AppRequest/style.css`.
 
 Styles: style.css in this directory
+
+Place the blocked reason under the app request or review action, not by the form title. A blocked Button remains focusable. Explain the current missing prerequisite or pending request, not general form instructions.

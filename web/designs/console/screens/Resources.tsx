@@ -35,7 +35,7 @@ function Head({ model, title, sub, loading, readAt, retry }: { model: AppModel; 
   const description = time ? `${sub} ${t("analytics.asOf", { time })}` : sub;
   return <PageHeader title={title} description={description} actions={loading && !time
     ? <span class="muted caption" role="status">{t("common.loading")}</span>
-    : retry && <Button variant="ghost" disabled={loading} onClick={retry}>{t("convo.retryLoad")}</Button>} />;
+    : retry && <Button variant="ghost" disabled={loading} disabledReason={t("common.loadingRows")} onClick={retry}>{t("convo.retryLoad")}</Button>} />;
 }
 
 export function StoragePane({ model }: { model: AppModel }) {

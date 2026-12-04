@@ -25,6 +25,7 @@ type ActionProps = SharedProps & Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement
   reasonSlot?: boolean;
   /** Enabled tooltip for icon actions with a disabled reason. */
   actionTooltip?: string;
+  describeActionTooltip?: boolean;
 };
 
 type LinkProps = SharedProps & Omit<JSX.AnchorHTMLAttributes<HTMLAnchorElement>, "href" | "icon" | "label"> & {
@@ -44,18 +45,19 @@ export function Button(props: ActionProps | LinkProps) {
     const { variant = "outline", icon, label, children, class: customClass, ...rest } = props;
     return <a class={buttonClass(variant, icon, false, customClass)} aria-label={label} {...rest}>{children}</a>;
   }
-  const { variant = "outline", panelLink, icon, compactIcon, label, children, buttonRef, disabledReason, reasonSlot, actionTooltip, disabled, "aria-disabled": ariaDisabled, "aria-describedby": describedBy, onClick, class: customClass, ...rest } = props;
+  const { variant = "outline", panelLink, icon, compactIcon, label, children, buttonRef, disabledReason, reasonSlot, actionTooltip, describeActionTooltip, disabled, "aria-disabled": ariaDisabled, "aria-describedby": describedBy, onClick, class: customClass, ...rest } = props;
   const reason = disabled || ariaDisabled === true || ariaDisabled === "true" ? disabledReason : undefined;
+  const tooltipDescription = icon && !disabled && !ariaDisabled && describeActionTooltip && actionTooltip;
   const action = (
     <button ref={buttonRef} type="button" class={buttonClass(panelLink ? "ghost" : variant, icon, panelLink, customClass, compactIcon)} aria-label={label} disabled={disabled && !reason} aria-disabled={reason ? true : ariaDisabled} onClick={reason ? event => {
       event.preventDefault();
       event.stopPropagation();
-    } : onClick} aria-describedby={[describedBy, reason && reasonId].filter(Boolean).join(" ") || undefined} {...rest}>
+    } : onClick} aria-describedby={[describedBy, (reason || tooltipDescription) && reasonId].filter(Boolean).join(" ") || undefined} {...rest}>
       {variant === "list-action" ? <span class="btn-list-action-mark" aria-hidden="true">{"\u2026"}</span> : null}
       {children}
     </button>
   );
-  if (icon && (actionTooltip !== undefined || disabledReason !== undefined)) return <Tooltip label={reason ?? actionTooltip ?? label} descriptionId={reason ? reasonId : undefined}>{action}</Tooltip>;
+  if (icon && (actionTooltip !== undefined || disabledReason !== undefined)) return <Tooltip label={reason ?? actionTooltip ?? label} descriptionId={reason || tooltipDescription ? reasonId : undefined}>{action}</Tooltip>;
   return reasonSlot || disabledReason !== undefined ? <span class="btn-with-reason">{action}{reason ? <span class="muted caption" id={reasonId}>{reason}</span> : null}</span> : action;
 }
 

@@ -1,4 +1,3 @@
-import { useId } from "preact/hooks";
 import { useClockPane, useClockText } from "./clock-display";
 // Branches (#138): a Thread's lines of work as coloured vertical lanes, where each split off, the two picked lines
 // compared from their split, and New branch / Rewind on a selected message. Approved mock:
@@ -6,7 +5,7 @@ import { useClockPane, useClockText } from "./clock-display";
 // their Core-ID keys across re-reads, loading shows only on the first read and on Show more, and the selection,
 // its open actions and the scroll position survive event refreshes.
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { CAPABILITY_HISTORY_WINDOW, type HistoryItem } from "../../../data/src";
 import { formatNumber, anchorCandidate, branchTitle, headNeed, formatAge, formatRoute, leavingRows, plainExcerpt, type AppModel, type BranchFamily, type BranchItem, type BranchTarget, type CompareSide, type Lane, type LaneGraph, type LaneNeed, type LaneRow, type NodeExcerpt, type RewindFacts, type Translate } from "../../../ui-core/src";
 import { BranchLanes, LaneName, LaneTinted, type LaneMark, type LaneRowView } from "../system/components/BranchLanes";
@@ -84,16 +83,16 @@ function PointActions({ model, target, lane, ordinal, at }: { model: AppModel; t
       {rewind.kind === "failed" ? <Notice tone="bad">{t("branches.rewindFailed", { message: rewind.error.message })}</Notice> : null}
       {rewindPrompt && <Field label={t("branches.forkRequest")} value={rewindPrompt} onInput={e => b.setRequestDraft("rewind", target, e.currentTarget.value)} />}
       <div class="branch-buttons">
-        <Button variant="warn" disabled={rewind.kind === "rewinding"} onClick={() => void b.confirmRewind()}>{t("branches.rewindConfirm", { lane })}</Button>
-        <Button variant="ghost" disabled={rewind.kind === "rewinding"} onClick={() => b.clearActions()}>{t("branches.cancel")}</Button>
+        <Button variant="warn" disabled={rewind.kind === "rewinding"} disabledReason={t("activity.actionPending")} onClick={() => void b.confirmRewind()}>{t("branches.rewindConfirm", { lane })}</Button>
+        <Button variant="ghost" disabled={rewind.kind === "rewinding"} disabledReason={t("activity.actionPending")} onClick={() => b.clearActions()}>{t("branches.cancel")}</Button>
       </div>
     </>;
   }
   return <>
     {fork.kind !== "forking" && <Field label={t("branches.forkRequest")} value={prompt} onInput={(e) => b.setRequestDraft("fork", target, e.currentTarget.value)} />}
     <div class="branch-buttons">
-      <Button variant="primary" disabled={fork.kind === "forking"} onClick={() => void b.forkAt(target)}><Icon role="branch.mark" size="small" /><span data-icon-label="">{t("branches.forkHere")}</span></Button>
-      <Button variant="ghost" disabled={rewind.kind === "previewing"} aria-busy={rewind.kind === "previewing" || undefined} onClick={() => void b.previewRewind(target)}>{t("branches.rewindHere", { lane })}</Button>
+      <Button variant="primary" disabled={fork.kind === "forking"} disabledReason={t("activity.actionPending")} onClick={() => void b.forkAt(target)}><Icon role="branch.mark" size="small" /><span data-icon-label="">{t("branches.forkHere")}</span></Button>
+      <Button variant="ghost" disabled={rewind.kind === "previewing"} disabledReason={t("common.loadingRows")} aria-busy={rewind.kind === "previewing" || undefined} onClick={() => void b.previewRewind(target)}>{t("branches.rewindHere", { lane })}</Button>
     </div>
     <p class="caption muted">{t("branches.forkNote", { n: ordinal !== undefined ? ordinal + 1 : "?", lane })}</p>
     {fork.kind === "failed" ? <Notice tone="bad">{t("branches.forkFailed", { message: fork.error.message })}</Notice> : null}
@@ -158,7 +157,6 @@ function Compare({ model, family, graph, name, held, visible }: { model: AppMode
 }
 
 export function Branches({ model }: { model: AppModel }) {
-  const compareHint = useId();
   const t = model.t.value;
   const b = model.branches;
   const c = model.branchCompare;
@@ -242,7 +240,6 @@ export function Branches({ model }: { model: AppModel }) {
     const box = scroller.current;
     if (box && phoneView === "family") box.scrollTop = savedScroll.current;
   }, [phoneView]);
-  const openCompare = () => { savedScroll.current = scroller.current?.scrollTop ?? 0; setPhoneView("compare"); if (scroller.current) scroller.current.scrollTop = 0; };
 
   const heldActions = b.heldActions().map(action => {
     const destination = action.destination ?? action.target.threadId;
@@ -291,6 +288,7 @@ export function Branches({ model }: { model: AppModel }) {
         action: admission === "unavailable" ? undefined : busy ? t("common.loading") : admission === "limit" ? t("branches.openedMax") : openFailed.has(row.key) ? t("branches.showFailed") : t("branches.showMore"),
         busy,
         disabled: admission === "blocked",
+        disabledReason: t(busy ? "common.loadingRows" : "branches.expansionBlocked"),
         label: t("branches.showMoreAria", { from: from + 1, to: to + 1 }),
         ...(button ? { onOpen: () => void b.open(row.key) } : {}),
       }, leavingNote: targetOrdinal !== undefined ? t("branches.leavingNote", { lane: laneName, n: targetOrdinal + 1 }) : undefined };
@@ -313,6 +311,13 @@ export function Branches({ model }: { model: AppModel }) {
   }) : [];
   const selectedKey = targetRow?.key;
   const pickedLanes = compare.selected.map((id) => graph?.byId.get(id)).filter((l): l is Lane => !!l);
+  const canCompare = pickedLanes.length === 2;
+  const openCompare = () => {
+    if (!canCompare) return;
+    savedScroll.current = scroller.current?.scrollTop ?? 0;
+    setPhoneView("compare");
+    if (scroller.current) scroller.current.scrollTop = 0;
+  };
   const pick = (id: string) => {
     const chosen = compare.selected;
     if (!chosen.includes(id) && chosen.length >= 2) c.choose(chosen[0]!);
@@ -325,6 +330,7 @@ export function Branches({ model }: { model: AppModel }) {
     b.choose(key === selectedKey ? undefined : { threadId: row.lane, nodeId: row.nodeId });
   };
 
+  const compareInstruction = useId();
   return <div class="branches" data-phone-view={phoneView}>
     <div class="branches-main" ref={scroller}>
       {heldActions}
@@ -359,8 +365,8 @@ export function Branches({ model }: { model: AppModel }) {
       </div> : null}
     </div>
     {graph && lanes.length > 1 ? <div class="branches-bar branches-phone-only">
-      <span class="caption branches-bar-text" id={compareHint}>{pickedLanes.length === 2 ? <><LaneName mark={markOf(pickedLanes[0]!)} name={name(pickedLanes[0]!.item)} /> {t("branches.and")} <LaneName mark={markOf(pickedLanes[1]!)} name={name(pickedLanes[1]!.item)} /></> : t("branches.compareCount")}</span>
-      <Button variant="primary" disabled={pickedLanes.length !== 2} aria-describedby={pickedLanes.length !== 2 ? compareHint : undefined} onClick={openCompare}>{t("branches.compare")}</Button>
+      <span class="caption branches-bar-text" id={compareInstruction}>{canCompare ? <><LaneName mark={markOf(pickedLanes[0]!)} name={name(pickedLanes[0]!.item)} /> {t("branches.and")} <LaneName mark={markOf(pickedLanes[1]!)} name={name(pickedLanes[1]!.item)} /></> : t("branches.compareCount")}</span>
+      <Button variant="primary" aria-disabled={!canCompare || undefined} aria-describedby={canCompare ? undefined : compareInstruction} onClick={openCompare}>{t("branches.compare")}</Button>
     </div> : null}
   </div>;
 }

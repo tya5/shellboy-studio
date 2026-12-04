@@ -109,11 +109,20 @@ function ShareForm({ model, firstRun = false, settingId }: ShareProps) {
       } finally { URL.revokeObjectURL(url); }
     } catch { setError(["share.failed"]); }
   };
-  const applicable = () => ready && !locked && !pending.current && !hash && !refusal?.removal
-    && plan?.canApply && !plan.limit && !needsConfirmation ? plan : undefined;
+  const decideApply = () => {
+    if (locked || pending.current) return { block: "activity.actionPending" } as const;
+    if (model.connection.value !== "connected") return { block: "activity.actionDisconnected" } as const;
+    if (!ready) return { block: "config.fileUnavailable" } as const;
+    if (hash) return { block: "share.alreadyApplied" } as const;
+    if (needsConfirmation) return { block: "share.confirmRoutingNeeded" } as const;
+    if (refusal?.removal || !plan?.canApply || plan.limit) return { block: "share.resolvePreview" } as const;
+    return { plan } as const;
+  };
+  const decision = decideApply();
   const apply = () => {
-    const candidate = applicable();
-    if (!candidate) return;
+    const next = decideApply();
+    if (!next.plan) return;
+    const candidate = next.plan;
     void run(async () => {
       setRefusal(undefined);
       const changes = candidate.operations.map(({ change }) => change);
@@ -163,13 +172,13 @@ function ShareForm({ model, firstRun = false, settingId }: ShareProps) {
   }));
   return <Section title={t("share.title")} sub={file && !hash ? t("share.preview", { name: file.name }) : t("share.intro")} {...(settingId ? { settingId } : {})}>
     {!firstRun ? <>
-      <SettingRow label={t("share.export")} read={t("share.portable")} control={<Button variant="ghost" disabled={!ready || locked} onClick={download}>{t("share.export")}</Button>} />
-      <SettingRow label={t("share.importAction")} read={file?.name ?? t("share.noFile")} control={<Button variant="ghost" aria-expanded={open} disabled={locked} onClick={() => { if (open) reset(); setOpen(!open); }}>{t("threadSettings.change")}</Button>} />
+      <SettingRow label={t("share.export")} read={t("share.portable")} control={<Button variant="ghost" disabled={!ready || locked} disabledReason={t(locked ? "activity.actionPending" : model.connection.value !== "connected" ? "activity.actionDisconnected" : "config.fileUnavailable")} onClick={download}>{t("share.export")}</Button>} />
+      <SettingRow label={t("share.importAction")} read={file?.name ?? t("share.noFile")} control={<Button variant="ghost" aria-expanded={open} disabled={locked} disabledReason={t("activity.actionPending")} onClick={() => { if (open) reset(); setOpen(!open); }}>{t("threadSettings.change")}</Button>} />
     </> : null}
     {!supported ? <Notice tone="wait">{t("config.readonlyError")}</Notice> : null}
     {error ? <Notice tone="bad">{t(...error)}</Notice> : null}
     {omitted.length ? <Notice tone="wait">{t("share.omitted", { names: omitted.join(", ") })}</Notice> : null}
-    {open && refusal ? <Notice tone="bad" actions={refusal.removal ? <Button disabled={locked} onClick={() => {
+    {open && refusal ? <Notice tone="bad" actions={refusal.removal ? <Button disabled={locked} disabledReason={t("activity.actionPending")} onClick={() => {
       const removal = refusal.removal;
       if (!removal) return;
       setRemoved([...removed, removal]); setAck(undefined); setRefusal(undefined);
@@ -190,7 +199,7 @@ function ShareForm({ model, firstRun = false, settingId }: ShareProps) {
           <FactList missing={t("share.unset")} facts={transitions(warning.routing.map(row => ({ ...row, field: `${warning.name}.${row.field}` })))} />
         </div>)}
         {warningIdentity ? <Check checked={!needsConfirmation} onChange={checked => setAck(checked ? warningIdentity : undefined)}>{t("share.confirmRouting")}</Check> : null}
-        <div class="setup-actions"><Button variant="primary" disabled={!applicable()} onClick={apply}>{t("share.apply")}</Button><Button variant="ghost" disabled={locked} onClick={reset}>{t("share.cancel")}</Button></div>
+        <div class="setup-actions"><Button variant="primary" disabled={!!decision.block} disabledReason={decision.block ? t(decision.block) : ""} onClick={apply}>{t("share.apply")}</Button><Button variant="ghost" disabled={locked} disabledReason={t("activity.actionPending")} onClick={reset}>{t("share.cancel")}</Button></div>
       </> : null}
       {hash && !confirmed ? invalidated ? <Notice tone="wait">{t("share.changed")}</Notice> : <Notice>{t("share.applying")}</Notice> : null}
       {restart && confirmed && !next ? <RestartAfterSetup model={model} /> : null}
@@ -199,14 +208,14 @@ function ShareForm({ model, firstRun = false, settingId }: ShareProps) {
         saveKey(event.currentTarget.querySelector('input[type="password"]'));
       }}>
         <Field label={t("share.keyLabel", { name: next })} help={t("share.keyNote")} type="password" autoComplete="new-password" required disabled={locked} />
-        <div class="setup-actions"><Button type="submit" variant="primary" disabled={locked}>{t("share.saveKey")}</Button><Button variant="ghost" disabled={locked} onClick={() => setSkipped([...skipped, next])}>{t("share.skipKey")}</Button></div>
+        <div class="setup-actions"><Button type="submit" variant="primary" disabled={locked} disabledReason={t("activity.actionPending")}>{t("share.saveKey")}</Button><Button variant="ghost" disabled={locked} disabledReason={t("activity.actionPending")} onClick={() => setSkipped([...skipped, next])}>{t("share.skipKey")}</Button></div>
       </form> : null}
       {confirmed && !next ? <><Notice actions={defaultConnection && skipped.includes(defaultConnection) ? <Button onClick={() => setSkipped(skipped.filter(name => name !== defaultConnection))}>{t("share.enterKey")}</Button> : undefined}>
         {t("share.done")}
         {firstRun ? <div>{t("share.firstDefault", { connection: defaultConnection ?? t("share.unset"), model: defaultModel ?? t("share.unset") })}</div> : null}
         {firstRun && defaultConnection ? <div>{t(defaultSource === "env" || defaultSource === "stored" ? "share.keyAvailable" : skipped.includes(defaultConnection) ? "share.keySkipped" : "share.keyUnconfirmed")}</div> : null}
       </Notice>{firstRun ? <a class="nav-link" href={formatRoute({ view: "conversation" })} onClick={() => model.setup.takeAutoShow()}>{t("share.start")}</a> : null}</> : null}
-      {hash && (invalidated || (confirmed && !next)) ? <Button variant="ghost" disabled={locked} onClick={reset}>{t("share.cancel")}</Button> : null}
+      {hash && (invalidated || (confirmed && !next)) ? <Button variant="ghost" disabled={locked} disabledReason={t("activity.actionPending")} onClick={reset}>{t("share.cancel")}</Button> : null}
     </> : null}
   </Section>;
 }

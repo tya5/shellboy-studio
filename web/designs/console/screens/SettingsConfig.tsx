@@ -25,8 +25,8 @@ export function configRowValue(t: T, facts: ConfigFacts, path: readonly string[]
   return showConfigValue(v);
 }
 
-export function SettingFeedbackLine({ text, undoLabel, onUndo, busy }: { text: ComponentChildren; undoLabel: string; onUndo?: (() => void) | undefined; busy: boolean }) {
-  return <div class="muted caption" role="status">{text}{onUndo ? <Button variant="ghost" disabled={busy} onClick={onUndo}>{undoLabel}</Button> : null}</div>;
+export function SettingFeedbackLine({ text, undoLabel, onUndo, busy, disabledReason }: { text: ComponentChildren; undoLabel: string; onUndo?: (() => void) | undefined; busy: boolean; disabledReason: string }) {
+  return <div class="muted caption" role="status">{text}{onUndo ? <Button variant="ghost" disabled={busy} disabledReason={disabledReason} onClick={onUndo}>{undoLabel}</Button> : null}</div>;
 }
 
 /** What the running owner has, when the file says something else. */
@@ -41,7 +41,7 @@ export function SettingFeedback({ model, paths }: { model: AppModel; paths: read
   const restart = saved?.restartRequired ?? (differs === true ? true : undefined);
   const errorText = error === "number" ? t("config.badNumber") : error === "json" ? t("config.badJson") : error === "placeholder" ? t("config.badPlaceholder") : error;
   const text = config.pendingField.value === field ? t("common.loading") : errorText ?? (config.changedElsewhere.value === field ? t("config.changedElsewhere") : restart === undefined ? null : t(restart ? "config.restartOwner" : "config.applyNow"));
-  return <SettingFeedbackLine text={text} undoLabel={t("config.undo")} busy={config.fieldSaving.value} onUndo={saved?.undo.length && !errorText ? () => void config.undoLast() : undefined} />;
+  return <SettingFeedbackLine text={text} undoLabel={t("config.undo")} disabledReason={t("activity.actionPending")} busy={config.fieldSaving.value} onUndo={saved?.undo.length && !errorText ? () => void config.undoLast() : undefined} />;
 }
 
 function HiddenControl({ model, path, label, json, t, name, onRemove }: { model: AppModel; path: readonly string[]; label: string; json: boolean; t: T; name?: string; onRemove?: () => void }) {
@@ -56,7 +56,7 @@ function HiddenControl({ model, path, label, json, t, name, onRemove }: { model:
     void config.saveField(path, raw, json ? "secret-json" : "secret");
     setRaw(""); setReplacing(false);
   };
-  return <div class="stack"><div class="band">{name ? <code>{name}</code> : null}<span>{t("config.hiddenValue")}</span>{!replacing ? <Button variant="ghost" onClick={() => setReplacing(true)}>{t("config.replace")}</Button> : null}{onRemove ? <Button variant="ghost" disabled={busy} onClick={onRemove}>{t("config.remove")}</Button> : null}</div>{replacing ? <Field ariaLabel={t("config.newValue") + ": " + label} type="password" autoComplete="new-password" placeholder={json ? t("config.enterJson") : t("config.newValue")} value={raw} disabled={busy} onInput={(e) => setRaw(e.currentTarget.value)} onKeyDown={(e) => { if (!isImeKeydown(e) && e.key === "Enter") save(); }} onBlur={save} /> : null}{error ? <Notice tone="bad">{error}</Notice> : null}</div>;
+  return <div class="stack"><div class="band">{name ? <code>{name}</code> : null}<span>{t("config.hiddenValue")}</span>{!replacing ? <Button variant="ghost" onClick={() => setReplacing(true)}>{t("config.replace")}</Button> : null}{onRemove ? <Button variant="ghost" disabled={busy} disabledReason={t("activity.actionPending")} onClick={onRemove}>{t("config.remove")}</Button> : null}</div>{replacing ? <Field ariaLabel={t("config.newValue") + ": " + label} type="password" autoComplete="new-password" placeholder={json ? t("config.enterJson") : t("config.newValue")} value={raw} disabled={busy} onInput={(e) => setRaw(e.currentTarget.value)} onKeyDown={(e) => { if (!isImeKeydown(e) && e.key === "Enter") save(); }} onBlur={save} /> : null}{error ? <Notice tone="bad">{error}</Notice> : null}</div>;
 }
 
 function RejectedTextField({ rejection, ...props }: Parameters<typeof Field>[0] & { rejection?: object }) {
@@ -76,11 +76,12 @@ export function ConfigControl({ model, path, label, spec, describedBy }: { model
   const error = config.fieldError.value?.field === field ? config.fieldError.value : undefined;
   const commit = (raw: string) => { if (!saving) void config.saveField(path, raw, spec.kind); };
   const disabled = saving || !facts?.file.valid;
+  const disabledReason = t(saving ? "activity.actionPending" : "config.fileUnavailable");
   let control;
-  if (spec.kind === "bool") control = <ButtonGroup label={label}><Button disabled={disabled} aria-pressed={current === true} onClick={() => commit("true")}>{t("config.on")}</Button><Button disabled={disabled} aria-pressed={current === false} onClick={() => commit("false")}>{t("config.off")}</Button>{spec.inherit ? <Button disabled={disabled || current === undefined} aria-pressed={current === undefined} onClick={() => void config.removeField(path)}>{t("config.inherit")}</Button> : null}</ButtonGroup>;
+  if (spec.kind === "bool") control = <ButtonGroup label={label}><Button disabled={disabled} disabledReason={disabledReason} aria-pressed={current === true} onClick={() => commit("true")}>{t("config.on")}</Button><Button disabled={disabled} disabledReason={disabledReason} aria-pressed={current === false} onClick={() => commit("false")}>{t("config.off")}</Button>{spec.inherit ? <Button disabled={disabled || current === undefined} disabledReason={disabled ? disabledReason : t("config.alreadyInherited")} aria-pressed={current === undefined} onClick={() => void config.removeField(path)}>{t("config.inherit")}</Button> : null}</ButtonGroup>;
   else if (spec.kind === "choice") {
     const options = spec.options ?? Object.keys((facts?.file.values?.connections as Record<string, unknown> | undefined) ?? {});
-    control = <ButtonGroup label={label}>{options.map((option) => <Button key={option} disabled={disabled} aria-pressed={current === option} onClick={() => commit(option)}>{option}</Button>)}</ButtonGroup>;
+    control = <ButtonGroup label={label}>{options.map((option) => <Button key={option} disabled={disabled} disabledReason={disabledReason} aria-pressed={current === option} onClick={() => commit(option)}>{option}</Button>)}</ButtonGroup>;
   } else if (spec.kind === "kinds") {
     const kinds = ["user", "summary", "assistant_response", "tool_result", "spill", "event"] as const;
     const selected = Array.isArray(current) ? current.filter((v): v is string => typeof v === "string") : [];
@@ -131,7 +132,7 @@ export function ConnectionModelRow({ model, path, modelPath, label }: { model: A
     return result.ok ? { choices: result.value.models } : { choices: [], error: result.error.message };
   }, [model]);
   return <div class="stack">
-    <ModelChooser label={label} trigger={choice.connection && choice.model ? modelLabel(choice) : t("model.change")} open={open} disabled={config.fieldSaving.value || !names.length} onToggle={() => setOpen(!open)} onClose={() => setOpen(false)}>
+    <ModelChooser label={label} trigger={choice.connection && choice.model ? modelLabel(choice) : t("model.change")} open={open} disabled={config.fieldSaving.value || !names.length} disabledReason={t(config.fieldSaving.value ? "activity.actionPending" : "model.empty")} onToggle={() => setOpen(!open)} onClose={() => setOpen(false)}>
       <ModelCatalog connections={names} load={load} current={choice} t={t} onSelect={(next) => { setOpen(false); void config.saveModelPair(path, modelPath, next.connection, next.model); }} />
       <Button variant="ghost" onClick={() => setOpen(false)}>{t("model.close")}</Button>
     </ModelChooser>
@@ -202,12 +203,12 @@ function ConnectionActions({ model, name, editable, onRemove }: { model: AppMode
   return <>
     <div class="band">
       <span>{t("config.keyState")}: {state ?? t("config.notSet")}</span>
-      <Button variant="ghost" disabled={busy} onClick={() => void model.config.testConnection(name)}>{t("config.testConnection")}</Button>
+      <Button variant="ghost" disabled={busy} disabledReason={t("activity.actionPending")} onClick={() => void model.config.testConnection(name)}>{t("config.testConnection")}</Button>
       {confirm ? <>
-        <Button variant="ghost" disabled={busy} onClick={() => { setConfirm(false); void model.config.clearCredential(name); }}>{t("config.confirmClear")}</Button>
-        <Button variant="ghost" disabled={busy} onClick={() => setConfirm(false)}>{t("common.close")}</Button>
-      </> : <Button variant="ghost" disabled={busy} onClick={() => setConfirm(true)}>{t("config.clearKey")}</Button>}
-      {editable ? <Button variant="ghost" disabled={busy || model.config.fieldSaving.value} onClick={event => onRemove(name, event.currentTarget)}>{t("config.removeConnection")}</Button> : null}
+        <Button variant="ghost" disabled={busy} disabledReason={t("activity.actionPending")} onClick={() => { setConfirm(false); void model.config.clearCredential(name); }}>{t("config.confirmClear")}</Button>
+        <Button variant="ghost" disabled={busy} disabledReason={t("activity.actionPending")} onClick={() => setConfirm(false)}>{t("common.close")}</Button>
+      </> : <Button variant="ghost" disabled={busy} disabledReason={t("activity.actionPending")} onClick={() => setConfirm(true)}>{t("config.clearKey")}</Button>}
+      {editable ? <Button variant="ghost" disabled={busy || model.config.fieldSaving.value} disabledReason={t("activity.actionPending")} onClick={event => onRemove(name, event.currentTarget)}>{t("config.removeConnection")}</Button> : null}
     </div>
     {confirm ? <Notice tone="wait">{t("config.clearKeyWarning")}</Notice> : null}
     {action?.name === name ? <Notice tone={action.state === "failed" || action.state === "testUnavailable" ? "bad" : undefined}>
@@ -236,8 +237,8 @@ export function ConnectionRemovalDialog({ model, name, opener, onClose, getSurvi
   return <WorkSheet open role="alertdialog" dismissOnOutside={false} committedReturn
     close={{ label: t(phase === "confirm" ? "core.cancel" : "common.close"), placement: "compact-footer", focus: { transition: phase } }}
     title={t(phase === "unconfirmed" ? "config.connectionRemovalUnconfirmed" : problem ? "config.connectionNotRemoved" : "config.confirmRemoveConnection", { name })}
-    onClose={onClose} getReturnFocusTarget={() => (removed.current ? null : visibleFocusTarget(opener)) ?? getSurvivingFocusTarget()}
-    footerActions={!problem ? <Button variant="stop-confirm" disabled={pending} onClick={() => void remove()}>{t("config.removeConnection")}</Button> : null}>
+    onClose={onClose} getReturnFocusTarget={() => (pending || removed.current ? null : visibleFocusTarget(opener)) ?? getSurvivingFocusTarget()}
+    footerActions={!problem ? <Button variant="stop-confirm" disabled={pending} disabledReason={t("activity.actionPending")} onClick={() => void remove()}>{t("config.removeConnection")}</Button> : null}>
     {problem ? <Notice tone="bad">{t(problem, { name })}</Notice>
       : <div>{t("config.removeConnectionBody", { name })}</div>}
   </WorkSheet>;

@@ -23,6 +23,10 @@ export function SetupEmbedding({ context }: { context: DesignContext }) {
   const save = e.saveState.value;
   const current = e.current.value;
   const unsupported = e.unsupported.value;
+  const saveBlock = e.saveBlock.value;
+  const saveReason = saveBlock === "unsupported" ? t("setup.embed.noApi", { name: chosen ?? "" }) : saveBlock ? t(({
+    saving: "activity.actionPending", saved: "setup.embed.alreadySaved", connection: "setup.embed.model.wait", model: "setup.save.chooseModel",
+  } as const)[saveBlock]) : undefined;
   const needle = filter.trim().toLowerCase();
   const matching = e.models.value.filter((m) => m.toLowerCase().includes(needle));
   const shown = matching.slice(0, MODELS_SHOWN);
@@ -94,7 +98,7 @@ export function SetupEmbedding({ context }: { context: DesignContext }) {
               </Notice>
               {save.kind === "failed" ? <Notice tone="bad">{t("setup.embed.failed", { message: save.message })}</Notice> : null}
               <div class="setup-actions">
-                <Button variant="primary" disabled={!e.canSave.value} onClick={() => void e.save()}>{save.kind === "saving" ? t("setup.embed.saving") : t("setup.embed.on")}</Button>
+                <Button variant="primary" disabled={!e.canSave.value} disabledReason={saveReason} onClick={() => void e.save()}>{save.kind === "saving" ? t("setup.embed.saving") : t("setup.embed.on")}</Button>
                 <a class="nav-link" href={formatRoute({ view: "conversation" })}>{t("setup.embed.skip")}</a>
               </div>
             </Section>
@@ -102,7 +106,7 @@ export function SetupEmbedding({ context }: { context: DesignContext }) {
             {current ? (
               <Section title={t("setup.embed.off")} sub={<Rich text={t("setup.embed.offNote")} />}>
                 <div class="setup-actions">
-                  <Button variant="ghost" disabled={save.kind === "saving"} onClick={() => void e.turnOff()}>{t("setup.embed.off")}</Button>
+                  <Button variant="ghost" disabled={save.kind === "saving"} disabledReason={t("activity.actionPending")} onClick={() => void e.turnOff()}>{t("setup.embed.off")}</Button>
                 </div>
               </Section>
             ) : null}

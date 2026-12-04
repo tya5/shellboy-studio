@@ -641,7 +641,8 @@ describe("Conversation", () => {
     expect(el.querySelector('button[aria-label="Running actions"]')).toBeTruthy();
     act(() => t.drop());
     const send = el.querySelector<HTMLButtonElement>(".composer-root .btn-primary")!;
-    expect(send.disabled).toBe(true);
+    expect(send.getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById(send.getAttribute("aria-describedby")!)?.textContent).toBe(model.t.value("activity.actionDisconnected"));
   });
   it("shows recovery with the owner's words and a Retry", async () => {
     const { model, t, db } = await fixtureModel();
@@ -2228,11 +2229,11 @@ describe("Apps", () => {
       return plain(c);
     };
     act(() => el.querySelector<HTMLButtonElement>('button[aria-label="Open with another name"]')!.click());
-    const input = el.querySelector<HTMLInputElement>(".apptab-name input")!;
+    const input = [...el.querySelectorAll("input")].find(node => node.getAttribute("aria-label") === model.t.value("apps.nameLabel"))!;
     act(() => { input.value = "bad/name"; input.dispatchEvent(new Event("input", { bubbles: true })); });
-    expect(el.querySelector<HTMLButtonElement>(".apptab-name button")!.disabled).toBe(true);
+    expect([...input.form!.querySelectorAll("button")].find(node => buttonAccessibleName(node) === model.t.value("apps.open"))!.getAttribute("aria-disabled")).toBe("true");
     act(() => { input.value = "alpha"; input.dispatchEvent(new Event("input", { bubbles: true })); });
-    await act(async () => { el.querySelector<HTMLFormElement>(".apptab-name")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await settle(t, db); });
+    await act(async () => { input.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await settle(t, db); });
     await act(async () => { t.ok(older.id, { apps: [{ name: "board", title: "Board", instances: [] }] }); await settle(t, db); });
     expect(model.route.value).toEqual({ view: "apps", appName: "board", appInstance: "alpha" });
     expect(text(el.querySelector(".apps-toolbar strong")!)).toBe("Board: alpha");
@@ -2333,7 +2334,8 @@ describe("Apps", () => {
     saved = true;
     await act(async () => { t.ok(write.id, { changed: true, thread: "other" }); await created; });
     expect(link()).toBeNull();
-    expect(more()?.disabled).toBe(true);
+    expect(more()?.getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById(more()!.getAttribute("aria-describedby")!)?.textContent).toBe(model.t.value("common.loadingRows"));
     await act(async () => { await settle(t, db); });
     expect(link()).toBeTruthy();
     expect(more()?.disabled).toBe(false);
@@ -2745,7 +2747,7 @@ describe("Setup", () => {
         name.dispatchEvent(new Event("input", { bubbles: true }));
       });
       expect(text(el)).toContain("already exists");
-      expect([...el.querySelectorAll("button")].find((b) => b.textContent?.includes("Save"))?.hasAttribute("disabled")).toBe(true);
+      expect([...el.querySelectorAll("button")].find((b) => b.textContent?.includes("Save"))?.getAttribute("aria-disabled")).toBe("true");
     });
 
     it("shows the Anthropic case, the plain warning and no embeddings request", async () => {
@@ -3174,7 +3176,7 @@ it.each(["watch first", "outcome first"])("publishes remaining storage without a
   }
 });
 
-it("returns Storage focus to the heading when Delete survives but cannot receive focus", async () => {
+it("returns Storage focus to the heading when Delete is no longer a valid return target", async () => {
   const { model, data, t } = await fixtureModel({ lang: "en" });
   const el = document.createElement("div");
   document.body.append(el);
@@ -3201,7 +3203,8 @@ it("returns Storage focus to the heading when Delete survives but cannot receive
     expect(el.querySelector('[role="alertdialog"]')).toBeNull();
     const unavailable = button(el, text("studioStorage.deleteGroup", { group: text("studioStorage.rescue") }));
     expect(unavailable.isConnected).toBe(true);
-    expect(unavailable.disabled).toBe(true);
+    expect(unavailable.getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById(unavailable.getAttribute("aria-describedby")!)?.textContent).toBe(text("studioStorage.deleteUnavailable"));
     expect(document.activeElement).toBe(heading);
     expect(focusReturns).toEqual([heading]);
   } finally {

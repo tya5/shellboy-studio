@@ -9,7 +9,7 @@ import { Icon } from "../system/components/Icon";
 import { KeyValue } from "../system/components/KeyValue";
 import { PanelSection } from "./PanelSection";
 import { ListRow } from "../system/components/ListRow";
-import { Tooltip } from "../system/components/Tooltip";
+import { IconButton } from "../system/components/Button";
 import type { IconRole } from "../system/components/Icon";
 
 import { Markdown } from "../system/components/Message";
@@ -78,7 +78,7 @@ function useRevealAction(model: AppModel, target: ArtifactContentTarget, platfor
     setStatus(error ?? "revealed");
     if (!error) timer.current = setTimeout(() => setStatus(undefined), 1500);
   };
-  const action = <Tooltip label={label}><Button variant="ghost" icon label={label} disabled={status === "busy_request"} onClick={() => void reveal()}><Icon role="artifact.reveal" size="small" /></Button></Tooltip>;
+  const action = <IconButton glyph="artifact.reveal" label={label} disabled={status === "busy_request"} disabledReason={t("activity.actionPending")} onClick={() => void reveal()} />;
   const feedback = <><span role="status" data-artifact-reveal-status="" class={status === "revealed" ? "artifact-reveal-message" : undefined}>{status === "revealed" ? t("artifact.reveal.revealed") : null}</span>
     {status && status !== "busy_request" && status !== "revealed" ? <span role="alert" class="artifact-reveal-message">{t(`artifact.reveal.${status}`)}</span> : null}</>;
   return { action, feedback };
@@ -110,7 +110,7 @@ export function ArtifactList(props: ArtifactListProps) {
     partial={page.loaded && !page.complete} loadingLabel={t("artifact.loading")} unavailableLabel={t("artifact.failed")} refreshFailedLabel={t("activity.refreshFailed")} emptyLabel={t("artifact.empty")}>
     {page.items.map(row => <SectionRow key={row.artifact_id}><ArtifactRow {...props} row={row} /></SectionRow>)}
     {page.loadingMore ? <p role="status">{t("artifact.loading")}</p> : null}
-    {page.cursor !== undefined ? <Button variant="ghost" disabled={page.loadingMore} onClick={() => model.artifacts.list.more()}>{t("panel.attachmentsMore")}</Button> : null}
+    {page.cursor !== undefined ? <Button variant="ghost" disabled={page.loadingMore} disabledReason={t("common.loadingRows")} onClick={() => model.artifacts.list.more()}>{t("panel.attachmentsMore")}</Button> : null}
   </PanelSection>;
 }
 
@@ -225,7 +225,7 @@ export function ArtifactDetail({ model, platform }: { model: AppModel; platform:
         title={`v${item.version}`} subtitle={time(item.created_at, lang)} selected={selection === item.version}
         onSelect={() => { if (selection !== item.version) { setLoaded(undefined); setSelection(item.version); } }} />)}
       {cut.error ? <p role="alert">{t("artifact.failed")}</p> : null}
-      {cut.cursor !== undefined ? <Button variant="ghost" disabled={cut.loadingMore} onClick={() => model.artifacts.history.more()}>{t("panel.attachmentsMore")}</Button> : null}
+      {cut.cursor !== undefined ? <Button variant="ghost" disabled={cut.loadingMore} disabledReason={t("common.loadingRows")} onClick={() => model.artifacts.history.more()}>{t("panel.attachmentsMore")}</Button> : null}
     </Disclosure> : null}
   </>;
 }

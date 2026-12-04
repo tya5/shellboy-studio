@@ -13,14 +13,14 @@ const { entryState, identity, gateway, authMode } = document.body.dataset;
 const oidc = authMode === 'oidc';
 const ja = navigator.language.startsWith('ja');
 const copy = ja ? ({
-  oidc: ['Studio にサインイン', 'チームのアカウントでサインインしてください。'], signIn: 'サインイン', signOut: 'サインアウト', retrySignOut: 'サインアウトを再試行',
+  oidc: ['Studio にサインイン', 'チームのアカウントでサインインしてください。'], signIn: 'サインイン', signOut: 'サインアウト', retrySignOut: 'サインアウトを再試行', signingOut: 'サインアウトしています。',
   signed_out: ['チームゲートウェイでサインイン', 'チームゲートウェイでサインインしてから、このページに戻ってください。'],
   not_ready: ['オーナーの準備ができていません', 'サインイン済みです。オーナーの設定をチーム管理者に依頼してください。'],
   unreachable: ['オーナーに接続できません', 'サインインは維持されています。再接続しても解決しない場合は、チーム管理者にお問い合わせください。'],
   gateway: 'チームゲートウェイを開く', retry: '再接続', account: 'サインイン中:',
   gatewayAccount: (name: string) => `チームゲートウェイ経由でサインイン中: ${name}`, manageGateway: 'ゲートウェイのセッションを管理',
 } as const) : ({
-  oidc: ['Sign in to Studio', 'Use your team account to sign in.'], signIn: 'Sign in', signOut: 'Sign out', retrySignOut: 'Retry sign-out',
+  oidc: ['Sign in to Studio', 'Use your team account to sign in.'], signIn: 'Sign in', signOut: 'Sign out', retrySignOut: 'Retry sign-out', signingOut: 'Waiting for sign-out to finish.',
   signed_out: ['Sign in at your team gateway', 'Studio uses the account from your team gateway. Sign in there, then return to this page.'],
   not_ready: ['Your owner is not ready', 'You are signed in, but your Shellboy owner is not set up yet. Ask your team admin to finish setting it up.'],
   unreachable: ['Your owner is unreachable', 'You are still signed in. Retry the connection. If it still fails, contact your team admin.'],
@@ -38,7 +38,7 @@ render(<main class="team-entry">
     <p>{description}</p>
     {(state === 'unreachable' || (state === 'not_ready' && gateway)) && <div class="team-entry-actions">
       {state === 'unreachable' && <Button variant="primary" onClick={() => location.reload()}>{copy.retry}</Button>}
-      {oidc ? <SignOut onSignOut={signOut} label={copy.signOut} retry={copy.retrySignOut} /> : gateway && <a class="nav-link" href={gateway}>{copy.manageGateway}</a>}
+      {oidc ? <SignOut onSignOut={signOut} label={copy.signOut} retry={copy.retrySignOut} pendingReason={copy.signingOut} /> : gateway && <a class="nav-link" href={gateway}>{copy.manageGateway}</a>}
     </div>}
     {state === 'signed_out' && gateway && <div><Button variant="primary" href={gateway}>{oidc ? copy.signIn : copy.gateway}</Button></div>}
   </div>

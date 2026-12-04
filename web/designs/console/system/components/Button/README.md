@@ -27,6 +27,8 @@ Use `disabledReason` when an applicable but disabled action needs an explanation
 
 A text action may opt into `reasonSlot` to keep its wrapper and button mounted as a real inline reason appears or disappears. Pass `disabledReason` only when there is a reason to show. Ordinary actions do not need `reasonSlot`.
 
+Set `actionTooltip` for an enabled icon action's hint. Set `describeActionTooltip` only when that hint adds information (for example, a keyboard shortcut); a hint that repeats the accessible label does not need a description. A blocked reason replaces the enabled hint in the same Tooltip and becomes the description, without replacing the trigger or moving focus. Any separate caller-supplied `aria-describedby` remains associated with the action.
+
 Styles: style.css in this directory
 
 Use `IconButton` for familiar secondary actions with a required accessible label, one stable hover/keyboard Tooltip, and a direct touch target. Adding or removing a disabled reason swaps the tooltip text and description without replacing the focused button. Keep text for primary actions, recovery, or when the scope is not conveyed by an icon.

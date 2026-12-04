@@ -1,4 +1,3 @@
-import { useId } from "preact/hooks";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { coreWorkKey } from "../../../data/src/store";
 import type { StartupStage, WorkItem } from "../../../data/src/protocol";
@@ -11,6 +10,7 @@ import { Notice } from "../system/components/Notice";
 import { PageHeader } from "../system/components/PageHeader";
 import { Section } from "../system/components/Section";
 import { StatusMark } from "../system/components/StatusMark";
+import { visibleFocusTarget } from "../system/focus";
 import { WorkSheet } from "../system/components/WorkSheet";
 
 const coreHref = formatRoute({ view: "settings", section: "core" });
@@ -50,13 +50,12 @@ const workStamp = (snapshot: Snapshot) => JSON.stringify([snapshot.instance, sna
 type Manual = "restart" | "stop";
 
 export function CoreSettings({ model }: { model: AppModel }) {
-  const workHint = useId();
-  const restartHint = useId();
   const t = model.t.value;
   const { instance, managed, lifecycle, phase, label, stageLabel } = coreState(model);
   const allowed = model.data.coreManagement.value;
   const desktop = model.data.desktop.value;
   const [confirmExit, setConfirmExit] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
   const exitOpener = useRef<HTMLButtonElement>(null);
   const [restartStamp, setRestartStamp] = useState<string>();
   const [feedback, setFeedback] = useState<string>();
@@ -71,8 +70,11 @@ export function CoreSettings({ model }: { model: AppModel }) {
   const confirmationChanged = !!restartStamp && (!!error || !current || restartStamp !== workStamp(current));
   const canStart = allowed && model.data.owner.value.state === "unreachable" && !!lifecycle && ["stopped", "exited", "failed", "external"].includes(lifecycle.phase);
   const canStop = allowed && !refused && (phase === "starting" ? lifecycle?.phase === "starting" && !instance : phase === "running" && !!instance && (!lifecycle || managed || ["external", "exited", "stopped", "failed"].includes(lifecycle.phase)));
-  const restartRefusal = confirmationChanged ? t("core.changed")
-    : busy ? t("core.actionPending") : !canStop || !managed ? t("core.restartOwnerChanged") : undefined;
+
+  const pageBlock = busy ? t("core.actionPending") : available ? undefined
+    : t(error ? "core.restartWorkUnavailable" : !current ? "core.reading" : "core.partial");
+  const showWorkStatus = !managed || busy || available;
+  const confirmationBlock = confirmationChanged ? t("core.changed") : !canStop || !managed ? t("core.restartOwnerChanged") : busy ? t("core.actionPending") : undefined;
 
   useEffect(() => {
     const handle = model.data.watchCoreStatus();
@@ -92,15 +94,14 @@ export function CoreSettings({ model }: { model: AppModel }) {
       setBusy(false);
     }
   };
-  const requestRestart = (button: HTMLButtonElement) => {
+  const requestRestart = () => {
     if (!available || !current) return;
     if (!current.rows.length && current.complete) { void execute("restart"); return; }
-    opener.current = button;
     setRestartStamp(workStamp(current));
   };
   const buttons = <>{canStart ? <Button variant="primary" onClick={() => { if (!model.data.link.launcherAction("start")) setFeedback(t("core.notSent")); }}><Icon role="core.start" size="small" /><span data-icon-label="">{t("core.start")}</span></Button> : null}
-    {managed ? <Button variant="primary" disabled={!available || busy} aria-describedby={!available ? workHint : undefined} onClick={event => requestRestart(event.currentTarget)}><Icon role="action.retry" size="small" /><span data-icon-label="">{t("launcher.restart")}</span></Button> : null}
-    {canStop ? <Button variant="warn" disabled={busy} onClick={() => void execute("stop")}>{t("core.stop")}</Button> : null}
+    {managed ? <Button variant="primary" disabled={!!pageBlock} disabledReason={pageBlock ?? ""} buttonRef={opener} onClick={requestRestart}><Icon role="action.retry" size="small" /><span data-icon-label="">{t("launcher.restart")}</span></Button> : null}
+    {canStop ? <Button variant="warn" disabled={busy} disabledReason={t("core.actionPending")} onClick={() => void execute("stop")}>{t("core.stop")}</Button> : null}
     {desktop ? <Button buttonRef={exitOpener} onClick={() => setConfirmExit(true)}>{t("launcher.exit")}</Button> : null}</>;
   const work = (items: readonly WorkItem[], links: boolean) => <ul class="steps-list">{items.map(row => {
     const href = formatRoute({ view: "conversation", threadId: row.thread_id });
@@ -117,7 +118,7 @@ export function CoreSettings({ model }: { model: AppModel }) {
 
   return <>
     <PageHeader title={t("set.section.core")} description={t("set.sub.core")} actions={buttons} />
-    <Section title={label} sub={stageLabel}>
+    <Section headingRef={heading} title={label} sub={stageLabel}>
       {instance ? <KeyValue rows={[{ key: t("core.instance"), value: instance, mono: true }, { key: t("core.source"), value: t(managed ? "core.managed" : "core.external") }, ...(managed && lifecycle?.ready_at_ms ? [{ key: t("core.readyAt"), value: new Date(lifecycle.ready_at_ms).toLocaleString(model.lang.value) }] : [])]} /> : null}
       {lifecycle?.failure ? <Notice tone="bad">{lifecycle.failure.message}</Notice> : lifecycle?.restarted_after ? <Notice tone="wait">{t("core.restarted", { reason: lifecycle.restarted_after })}</Notice> : null}
       {refused ? <Notice tone="wait" title={t("core.refused")}>{refused.message}</Notice> : null}
@@ -127,9 +128,9 @@ export function CoreSettings({ model }: { model: AppModel }) {
     </Section>
     {pending.length ? <Section title={t("core.pendingShort")} sub={t("core.pendingScope")}><ul class="steps-list">{pending.map(field => <li key={field}><code>{field}</code></li>)}</ul>{!managed ? <div>{t("setup.restartExternal")}</div> : null}</Section> : null}
     {allowed && instance ? <Section title={t("core.work")}>
-      {error ? <Notice tone="bad"><span id={workHint}>{error}</span></Notice> : null}
-      {rows.length ? work(rows, true) : current?.complete ? <div>{t("core.empty")}</div> : !current && !error ? <div id={workHint}>{t("core.reading")}</div> : null}
-      {current && !current.complete && !error ? <div id={workHint}>{t("core.partial")}</div> : null}
+      {error ? <Notice tone="bad">{error}</Notice> : null}
+      {rows.length ? work(rows, true) : current?.complete ? <div>{t("core.empty")}</div> : null}
+      {!error && showWorkStatus && (!current || !current.complete) ? <div>{t(current ? "core.partial" : "core.reading")}</div> : null}
     </Section> : null}
     {desktop && confirmExit ? <WorkSheet open role="alertdialog" dismissOnOutside={false} title={t("launcher.exit")} close={{ label: t("core.cancel"), placement: "footer", focus: "initial" }} onClose={() => setConfirmExit(false)} getReturnFocusTarget={() => exitOpener.current} footerActions={<Button variant="warn" onClick={() => {
       setConfirmExit(false);
@@ -137,11 +138,10 @@ export function CoreSettings({ model }: { model: AppModel }) {
     }}>{t("launcher.exit")}</Button>}>
       <p>{t("launcher.exitScope")}</p>
     </WorkSheet> : null}
-    {restartStamp ? <WorkSheet open role="alertdialog" dismissOnOutside={false} title={t("launcher.restart")} close={{ label: t("core.cancel"), focus: "initial" }} onClose={() => setRestartStamp(undefined)} getReturnFocusTarget={() => opener.current}>
+    {restartStamp ? <WorkSheet open role="alertdialog" dismissOnOutside={false} title={t("launcher.restart")} close={{ label: t("core.cancel"), focus: "initial" }} onClose={() => setRestartStamp(undefined)} committedReturn getReturnFocusTarget={() => visibleFocusTarget(opener.current) ?? heading.current}>
       <div>{t("core.interrupted")}</div><div>{t("core.rule")}</div>{work(current?.rows ?? [], false)}
       {current && !current.complete ? <div>{t("core.partial")}</div> : null}
-      {restartRefusal ? <div id={restartHint}>{restartRefusal}</div> : null}
-      <Button variant="primary" disabled={restartRefusal !== undefined} aria-describedby={restartRefusal ? restartHint : undefined} onClick={() => { setRestartStamp(undefined); void execute("restart"); }}>{t("launcher.restart")}</Button>
+      <Button variant="primary" disabled={!!confirmationBlock} disabledReason={confirmationBlock ?? ""} onClick={() => { setRestartStamp(undefined); void execute("restart"); }}>{t("launcher.restart")}</Button>
     </WorkSheet> : null}
   </>;
 }

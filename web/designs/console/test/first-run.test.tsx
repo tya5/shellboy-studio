@@ -68,7 +68,7 @@ it('tests a masked key on the same screen and writes only after Save', async () 
     expect(card).not.toBeNull();
     const provider = [...card.querySelectorAll('select')].find(select => [...select.labels].some(label => label.textContent === 'Provider'))!;
     expect([...provider.options].find(option => option.value === '')?.disabled).toBe(true);
-    expect(button(card, 'Test connection')?.disabled).toBe(true);
+    expect(button(card, 'Test connection')?.getAttribute("aria-disabled")).toBe("true");
     expect(namedInput(card, 'Or type a model ID')).toBeNull();
     await step(() => selectProvider(card, 'other'));
     const format = [...card.querySelectorAll('select')].find(el => [...el.labels].some(label => label.textContent === 'Format'));
@@ -91,7 +91,7 @@ it('tests a masked key on the same screen and writes only after Save', async () 
     expect(f.t.calls('message.send')).toEqual([]);
     expect(namedInput(card, 'Address')?.value).toBe('https://models.example.test/v1');
     expect(namedInput(card, 'API key')).toBeNull();
-    expect(button(card, 'Save and use this connection').disabled).toBe(true);
+    expect(button(card, 'Save and use this connection').getAttribute("aria-disabled")).toBe("true");
     await step(() => input(namedInput(card, 'Or type a model ID')!, 'fixture/model'));
     expect(writes).toEqual([]);
     let writeId: number | undefined;
@@ -156,7 +156,7 @@ it.each([404, 405, 200, 401, 204])('catalog HTTP %s only permits manual model sa
       expect(f.t.calls('config.set')[0]?.args).not.toMatchObject({ changes: expect.arrayContaining([{ field: 'default_model' }]) });
       return;
     }
-    expect(button(host, 'Save and use this connection').disabled).toBe(true);
+    expect(button(host, 'Save and use this connection').getAttribute("aria-disabled")).toBe("true");
     await step(() => input(model!, 'company/chat'));
     await step(() => button(host, 'Save and use this connection').click());
     expect(f.t.calls('config.set')[0]?.args).toMatchObject({ changes: expect.arrayContaining([{ field: 'default_model', value: 'company/chat' }]) });

@@ -12,3 +12,5 @@ commit it tries the visible invoking control, then the closed drawer's opener
 or the collapsed rail's expand button, otherwise the visible list heading.
 Callers supply the resolver and do not add a second return handler; already
 moved focus is left alone.
+
+Place loading and pending reasons with the affected candidate or confirmation action. The affected Button remains focusable. Do not present a move refusal as mere pending; retain the existing refusal feedback.

@@ -1,10 +1,12 @@
-export function Switch({ label, stateLabel, checked, disabled, describedBy, onChange }: {
-  label: string; stateLabel: string; checked: boolean; disabled?: boolean; describedBy?: string;
+import { Button } from "../Button";
+
+export function Switch({ label, stateLabel, checked, disabled, disabledReason, describedBy, onChange }: {
+  label: string; stateLabel: string; checked: boolean; disabled?: boolean; disabledReason?: string; describedBy?: string;
   onChange: (checked: boolean) => void;
 }) {
-  return <button type="button" class="setting-switch" role="switch" aria-label={label} aria-checked={checked}
-    aria-describedby={describedBy} disabled={disabled} onClick={() => onChange(!checked)}>
+  return <Button type="button" class="setting-switch" role="switch" aria-label={label} aria-checked={checked}
+    aria-describedby={describedBy} disabled={disabled} disabledReason={disabledReason ?? ""} onClick={() => onChange(!checked)}>
     <span class="setting-switch-track" aria-hidden="true" />
     <span aria-hidden="true">{stateLabel}</span>
-  </button>;
+  </Button>;
 }

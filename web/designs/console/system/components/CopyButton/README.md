@@ -3,3 +3,5 @@
 Pass the exact text to copy and a target-specific accessible action label. Success is marked with a check icon and a polite announcement after clipboard completion, for 1.5 seconds. No successful copy is announced when the clipboard rejects the write.
 
 Styles: style.css in this directory
+
+Use `emptyReason` for a retained Copy action whose source text is unavailable. The shared icon tooltip replaces the ordinary hint and the control remains focusable without writing to the clipboard. Do not use it for clipboard failures; those belong to the live status.

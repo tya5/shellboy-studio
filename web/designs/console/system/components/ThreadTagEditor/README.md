@@ -12,3 +12,5 @@ Callers supply the resolver and do not add a second return handler; already
 moved focus is left alone.
 
 Enter in the tag field does not add a tag while confirming an IME conversion.
+
+Place the existing pending or no-change reason with the blocked tag action or Apply button, keeping it focusable. Do not use disabled reasons to display an owner refusal or to explain available tag choices.

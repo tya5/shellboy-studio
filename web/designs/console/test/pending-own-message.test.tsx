@@ -612,7 +612,7 @@ it('recomputes local byte hint from the edited draft without reservation or clea
   await act(async()=>show());const input=host.querySelector('textarea')!;
   for(const [text,reason,blocked] of [['あx','bytesfull',true],['あ','ready',false],['xx','ready',false]] as const){
    await act(async()=>{input.value=text;input.dispatchEvent(new Event('input',{bubbles:true}));});
-   expect(host.querySelector('[role="status"]')?.textContent).toBe(reason);expect(host.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.disabled).toBe(blocked);expect(input.value).toBe(text);
+   expect(host.querySelector('[role="status"]')?.textContent).toBe(reason);expect(host.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.getAttribute('aria-disabled')).toBe(blocked ? 'true' : null);expect(input.value).toBe(text);
   }
   expect(f.t.calls('message.send')).toHaveLength(0);expect(f.model.pendingOwnMessage.peek()).toBeUndefined();
  }finally{render(null,host);host.remove();f.model.dispose();f.data.stop();}

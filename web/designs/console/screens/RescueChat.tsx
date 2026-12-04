@@ -29,7 +29,7 @@ export function RescueChat({ model, state, mainReady, transport }: { model: AppM
       {state.starting && <p role="status">{t("rescue.starting")}</p>}
       {state.seed_problem && <p role="status">{t(`rescue.seed.${state.seed_problem.kind}`, { reason: state.seed_problem.reason })}</p>}
       {state.session && state.thread && <Conversation key={state.session} main={model} session={state.session} thread={state.thread} transport={transport} />}
-      {state.session && <div><Button disabled={pending} onClick={() => void action(false)}>{t("rescue.close")}</Button></div>}
+      {state.session && <div><Button disabled={pending} disabledReason={t("activity.actionPending")} onClick={() => void action(false)}>{t("rescue.close")}</Button></div>}
     </HelpChat>}
     {state.closing && <p role="status">{t("rescue.exporting")}</p>}
     {state.problem && state.problem !== dismissed && <Notice tone="bad" actions={

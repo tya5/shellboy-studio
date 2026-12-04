@@ -24,7 +24,7 @@ export function ThreadMovePicker({ model, actions: org, opener, fallback }: { mo
     return <div ref={panel} style={{ display: "contents" }}><Section title={t("org.moveTitle", { title })} actions={close}>
       <Field ariaLabel={t("org.moveFilter")} placeholder={t("org.moveFilter")} value={filter} onInput={e => setFilter(e.currentTarget.value)} />
       <div class="thread-move-list"><div class="band"><Button onClick={() => org.previewMove(move, "")}>{t("org.noParent")}</Button>
-        {shown.map(r => <Button key={r.thread_id} disabled={move.kind === "picking" && move.parentId === r.thread_id} aria-pressed={self?.parent_thread_id === r.thread_id} onClick={() => org.previewMove(move, r.thread_id)}>{r.title}</Button>)}
+        {shown.map(r => <Button key={r.thread_id} disabled={move.kind === "picking" && move.parentId === r.thread_id} disabledReason={t("common.loadingRows")} aria-pressed={self?.parent_thread_id === r.thread_id} onClick={() => org.previewMove(move, r.thread_id)}>{r.title}</Button>)}
       </div></div>
     </Section></div>;
   }
@@ -32,6 +32,6 @@ export function ThreadMovePicker({ model, actions: org, opener, fallback }: { mo
   if (move.kind === "moved") return <div ref={panel} style={{ display: "contents" }}><Notice actions={close}>{t("org.moved", { title })}</Notice></div>;
   return <div ref={panel} style={{ display: "contents" }}><Section title={text} sub={t("org.previewNote")} actions={close}>
     {move.kind === "refused" ? <Notice tone="bad">{t("org.moveRefused", { message: move.message })}</Notice> : null}
-    {move.kind !== "refused" ? <div class="band"><Button variant="warn" disabled={move.kind === "moving"} onClick={() => void org.confirmMove(move)}>{t("org.confirmMove")}</Button></div> : null}
+    {move.kind !== "refused" ? <div class="band"><Button variant="warn" disabled={move.kind === "moving"} disabledReason={t("activity.actionPending")} onClick={() => void org.confirmMove(move)}>{t("org.confirmMove")}</Button></div> : null}
   </Section></div>;
 }

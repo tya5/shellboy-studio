@@ -90,6 +90,23 @@ it("shows only Stop for an external owner, then hides it after the typed TUI ref
   expect(button(host, "Stop Core")).toBeUndefined();
 }));
 
+it("explains an externally managed Stop while its reply is held", () => mount(async (f, host, step) => {
+  const t = f.model.t.value;
+  const stop = button(host, t("core.stop"))!;
+  await act(async () => stop.click());
+  const shutdowns = () => f.t.calls("owner.shutdown").filter(call => (call.args as { instance_id?: string }).instance_id === "i1");
+  const request = shutdowns().find(call => call.command === "owner.shutdown");
+  expect(request).toBeDefined();
+  expect(stop.getAttribute("aria-disabled")).toBe("true");
+  stop.focus();
+  expect(document.activeElement).toBe(stop);
+  expect(document.getElementById(stop.getAttribute("aria-describedby")!)?.textContent).toBe(t("core.actionPending"));
+  await act(async () => stop.click());
+  expect(shutdowns().map(call => call.id)).toEqual([request?.id]);
+  await step(() => {});
+  expect(button(host, t("core.stop"))).toBeUndefined();
+}));
+
 it("does not prompt for a managed Restart with no live work and shows pending keys for this instance", () => mount(async (f, host, step) => {
   await step(() => {
     void f.model.ops.configSet("hash", [{ field: "ui.language", value: "ja" }, { field: "ui.motion", value: "off" }]);
@@ -122,8 +139,33 @@ it("keeps actions and confirmation enabled on unchanged hints, but rejects chang
     expect(dialog.textContent).not.toContain("Running work changed");
     items.pop();
     await step(hint);
-    expect(confirm.disabled).toBe(true);
-    expect(dialog.textContent).toContain("Running work changed");
+    const t = f.model.t.value;
+    confirm.focus();
+    expect(document.activeElement).toBe(confirm);
+    expect(confirm.getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById(confirm.getAttribute("aria-describedby")!)?.textContent).toBe(t("core.changed"));
+    await step(() => confirm.click());
+    expect(dialog.hasAttribute("open")).toBe(true);
+    let pendingStatus: number | undefined;
+    f.t.onCall = call => {
+      if (call.command === "status" && !(call.args as { thread_id?: string }).thread_id) {
+        f.db.answered.add(call.id);
+        pendingStatus = call.id;
+      }
+    };
+    await step(() => {
+      f.t.push({ t: "owner", event: "restarted", owner: connected("i2") });
+      f.t.push({ t: "launcher_state", state: launcher("running", { instance_id: "i2" }) });
+    });
+    expect(pendingStatus).toBeDefined();
+    const restart = button(host, t("launcher.restart"))!;
+    expect(restart.getAttribute("aria-disabled")).toBe("true");
+    const reason = document.getElementById(restart.getAttribute("aria-describedby")!)!;
+    expect(reason.textContent).toBe(t("core.reading"));
+    await step(() => button(dialog, t("core.cancel"))!.click());
+    expect(document.activeElement).toBe(restart);
+    await step(() => restart.click());
+    expect(host.querySelector("dialog[open]")).toBeNull();
     expect(f.t.sent.some(frame => frame.t === "launcher")).toBe(false);
   }, items);
 });
@@ -170,7 +212,10 @@ it("coalesces owner hints without mixing Conversation Work or resetting the acce
     expect(host.textContent).not.toContain("Run Thread");
     expect(host.textContent).toContain("Shell Thread");
     await step(() => f.t.ownerError(first, "unavailable", "Owner work unavailable"));
-    expect(host.textContent).toContain("Owner work unavailable");
+    const t = f.model.t.value;
+    expect(host.querySelector("section [role=alert]")?.textContent).toContain("Owner work unavailable");
+    const restart = button(host, t("launcher.restart"))!;
+    expect(document.getElementById(restart.getAttribute("aria-describedby")!)?.textContent).toBe(t("core.restartWorkUnavailable"));
     expect(host.textContent).toContain("Shell Thread");
     expect(button(host, "Refresh")).toBeUndefined();
     expect(calls()).toHaveLength(count + 3);

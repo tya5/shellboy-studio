@@ -85,7 +85,7 @@ export function Inbox({ model }: { model: AppModel }) {
       <div class="qdetail">
         {held.map(item => <Notice key={`held-${item.id}`} tone="wait" actions={<>
           {item.choice && model.pending.recover ? <Button variant="warn" disabled={busy !== undefined} disabledReason={t("inbox.recovering")} onClick={() => void actOn(item.id, () => model.pending.recover!(item.id), item.action === "withdraw" ? "work.cancelFailed" : "inbox.answerFailed")}>{item.choice === "check" ? t("composer.checkReceipt") : t("branches.tryAgain")}</Button> : null}
-          {item.discardable && model.pending.discard ? <Button variant="ghost" onClick={() => { model.pending.discard?.(item.id); setFailure(undefined); }}>{t("composer.discard")}</Button> : null}
+          {item.discardable && model.pending.discard ? <Button variant="ghost" disabled={busy !== undefined} disabledReason={t("inbox.recovering")} onClick={() => { model.pending.discard?.(item.id); setFailure(undefined); }}>{t("composer.discard")}</Button> : null}
         </>}>
           <div>{item.question}</div>
           <div>{item.action === "withdraw" ? t("work.cancel") : item.action === "decline" ? t("inbox.decline") : t("inbox.answer")}</div>
@@ -105,9 +105,9 @@ export function Inbox({ model }: { model: AppModel }) {
             answerLabel={t("inbox.answer")}
             submitLabel={t("inbox.answerResume")}
             error={failure?.id === current.id ? failure.message : undefined}
-            busy={busy !== undefined}
+            busy={busy !== undefined} disabledReason={busy !== undefined ? t("activity.actionPending") : undefined} emptyReason={t("inbox.answerEmpty")}
             onAnswer={(text) => { void actOn(current.id, () => model.pending.answer(current.id, text), "inbox.answerFailed"); }}
-            extra={!readOnly && model.pending.cancel ? <Button variant="ghost" disabled={busy !== undefined} onClick={() => void actOn(current.id, () => model.pending.cancel!(current.id), "work.cancelFailed")}>{t("work.cancel")}</Button> : undefined}
+            extra={!readOnly && model.pending.cancel ? <Button variant="ghost" disabled={busy !== undefined} disabledReason={t("activity.actionPending")} onClick={() => void actOn(current.id, () => model.pending.cancel!(current.id), "work.cancelFailed")}>{t("work.cancel")}</Button> : undefined}
           />
         ) : null}
       </div>

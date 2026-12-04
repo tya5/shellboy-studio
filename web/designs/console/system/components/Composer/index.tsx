@@ -1,13 +1,12 @@
 import type { ComponentChildren } from "preact";
 
-import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { composerAction } from "../../../../../ui-core/src";
 import { COMPOSER_IMAGE_TYPES } from "../../../../../ui-core/src/page-drafts";
 import { Icon } from "../Icon";
 import { Button } from "../Button";
-import { Tooltip } from "../Tooltip";
 
-export function Composer(props: { label: string; placeholder: string; feedback?: string; shortcutHint?: string; sendLabel: string; canSend: boolean; busy: boolean; draftStatus?: (text: string) => { blocked: boolean; feedback?: string }; draftScope?: string; controlledDraft?: { readonly?: boolean; text: string; read(): string; update(text: string): void }; attachments?: ComponentChildren; onPaste?: (event: ClipboardEvent) => void; onDrop?: (event: DragEvent) => void; onDragOver?: (event: DragEvent) => void; start?: ComponentChildren; context?: ComponentChildren; stop: { label: string; disabledReason: string; run?: () => void }; onSend: (text: string, onReserved?: () => void) => Promise<boolean> }) {
+export function Composer(props: { label: string; placeholder: string; feedback?: string; shortcutHint?: string; sendLabel: string; sendBlockReason?: string; emptyReason?: string; busyReason?: string; canSend: boolean; busy: boolean; draftStatus?: (text: string) => { blocked: boolean; feedback?: string }; draftScope?: string; controlledDraft?: { readonly?: boolean; text: string; read(): string; update(text: string): void }; attachments?: ComponentChildren; onPaste?: (event: ClipboardEvent) => void; onDrop?: (event: DragEvent) => void; onDragOver?: (event: DragEvent) => void; start?: ComponentChildren; context?: ComponentChildren; stop: { label: string; disabledReason: string; run?: () => void }; onSend: (text: string, onReserved?: () => void) => Promise<boolean> }) {
   const [, renderDraft] = useState(0);
   const drafts = useRef(new Map<string | undefined, string>());
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -26,13 +25,16 @@ export function Composer(props: { label: string; placeholder: string; feedback?:
   };
   const status = props.draftStatus?.(text);
   const feedback = status?.feedback ?? props.feedback;
-  const shortcutId = useId();
-  const hasContent = text.trim() !== "";
+
+  const decideSend = (text: string, draft = props.draftStatus?.(text)) => !props.canSend
+    ? { reason: props.sendBlockReason } : props.busy ? { reason: props.busyReason }
+      : draft?.blocked ? { reason: draft.feedback } : !text.trim() ? { reason: props.emptyReason } : undefined;
+  const blocked = decideSend(text, status);
   const submitting = useRef(false);
   const submit = async () => {
     const submittedScope = props.draftScope;
     const submittedText = props.controlledDraft?.read() ?? drafts.current.get(submittedScope) ?? "";
-    if (submitting.current || !props.canSend || props.draftStatus?.(submittedText).blocked || props.busy || submittedText.trim() === "") return;
+    if (submitting.current || decideSend(submittedText)) return;
     const clearOriginal = () => {
       if (props.controlledDraft) return;
       if (drafts.current.get(submittedScope) !== submittedText) return;
@@ -53,7 +55,8 @@ export function Composer(props: { label: string; placeholder: string; feedback?:
     }
     finally { notifying = false; submitting.current = false; }
   };
-  const send = <Button icon label={props.sendLabel} aria-describedby={props.shortcutHint ? shortcutId : undefined} variant="primary" disabled={!props.canSend || status?.blocked || props.busy || !hasContent} onClick={() => void submit()}>
+  const send = <Button icon label={props.sendLabel} actionTooltip={props.shortcutHint ?? props.sendLabel} describeActionTooltip={!!props.shortcutHint}
+    disabledReason={blocked?.reason} variant="primary" disabled={!!blocked} onClick={() => void submit()}>
     <Icon role="composer.send" />
   </Button>;
   return (
@@ -72,7 +75,6 @@ export function Composer(props: { label: string; placeholder: string; feedback?:
         onKeyDown={(e) => {
           if (composerAction(e) === "send") {
             e.preventDefault();
-            if (!props.canSend || props.busy || submitting.current) return;
             void submit();
           }
         }}
@@ -85,20 +87,20 @@ export function Composer(props: { label: string; placeholder: string; feedback?:
           <Button icon label={props.stop.label} variant="stop" disabled={!props.stop.run} disabledReason={props.stop.disabledReason} onClick={props.stop.run}>
             <Icon role="action.stop" size="small" />
           </Button>
-          {props.shortcutHint ? <Tooltip label={props.shortcutHint} descriptionId={shortcutId}>{send}</Tooltip> : send}
+          {send}
         </div>
       </div>
     </div>
   );
 }
 
-export function ComposerImagePicker({ label, disabled, buttonRef, onPick, source }: {
-  label: string; disabled: boolean; buttonRef: import("preact").Ref<HTMLButtonElement>; onPick: (files: readonly File[]) => void; source?: (openDevice: () => void) => ComponentChildren;
+export function ComposerImagePicker({ label, disabled, disabledReason, buttonRef, onPick, source }: {
+  label: string; disabled: boolean; disabledReason: string; buttonRef: import("preact").Ref<HTMLButtonElement>; onPick: (files: readonly File[]) => void; source?: (openDevice: () => void) => ComponentChildren;
 }) {
   const input = useRef<HTMLInputElement>(null);
   return <><input ref={input} hidden type="file" multiple accept={COMPOSER_IMAGE_TYPES.join(",")} onChange={event => {
     onPick(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = "";
-  }} />{source ? source(() => input.current?.click()) : <Tooltip label={label}><Button icon buttonRef={buttonRef} label={label} variant="ghost" disabled={disabled} onClick={() => input.current?.click()}><Icon role="composer.addAttachment" /></Button></Tooltip>}</>;
+  }} />{source ? source(() => input.current?.click()) : <Button icon buttonRef={buttonRef} label={label} actionTooltip={label} variant="ghost" disabled={disabled} disabledReason={disabledReason} onClick={() => input.current?.click()}><Icon role="composer.addAttachment" /></Button>}</>;
 }
 
 export function ImageThumbnail({ src, file, name, status, remove, onError }: {

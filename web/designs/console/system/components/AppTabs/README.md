@@ -14,3 +14,5 @@ Close and add use shared `IconButton` for ghost styling and same-name tooltips. 
 Styles are colocated in `system/components/AppTabs/style.css`.
 
 Styles: style.css in this directory
+
+Place the name-validation reason with the Open action in the named-app form. The blocked action stays focusable. Do not attach this reason to navigation tabs or use it as the field label.
