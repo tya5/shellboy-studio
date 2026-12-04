@@ -5,6 +5,8 @@ const [url, origin, cookie] = process.argv.slice(2);
 const socket = new WebSocket(url, { headers: { Origin: origin, Cookie: cookie } });
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
 let reportedState = false;
+let launcher;
+let owner;
 let quitSent = false;
 input.on('line', line => {
   if (line === 'config') {
@@ -31,13 +33,18 @@ socket.on('error', error => {
 socket.on('message', data => {
   let frame;
   try { frame = JSON.parse(data.toString()); } catch { return; }
-  if (!reportedState && frame.t === 'launcher_state' &&
-      (frame.state.phase === 'running' || ['failed', 'exited', 'stopped'].includes(frame.state.phase))) {
+  if (frame.t === 'hello' || frame.t === 'owner') owner = frame.owner;
+  if (frame.t === 'launcher_state') launcher = frame.state;
+  if (!reportedState && launcher &&
+      ((launcher.phase === 'running' && owner?.state === 'connected') ||
+       ['failed', 'exited', 'stopped'].includes(launcher.phase))) {
     reportedState = true;
-    console.log(JSON.stringify(frame.state));
+    console.log(JSON.stringify(launcher));
   }
   if (frame.t === 'result' && frame.id === 1) {
-    console.log(JSON.stringify({ config_path: frame.response?.result?.config_path ?? null }));
+    console.log(JSON.stringify({ config_path: frame.response?.result?.config_path ?? null,
+      owner_instance: owner?.state === 'connected' ? owner.info.instance_id : null,
+      launcher_instance: launcher?.phase === 'running' ? launcher.instance_id : null }));
   }
 });
 socket.on('close', () => {

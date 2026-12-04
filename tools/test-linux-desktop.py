@@ -145,8 +145,7 @@ with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
         sentinel_config.write_bytes(b'# Do not write this profile\n')
         inherited = dict(os.environ, SHELLBOY_DATA_DIR=str(sentinel),
                          SHELLBOY_SOCKET=str(sentinel / "owner.sock"),
-                         SHELLBOY_INSTANCE_ID="7f3b6d06-f090-4058-a85a-9bcab555f681",
-                         SHELLBOY_CONFIG=str(sentinel_config))
+                         SHELLBOY_INSTANCE_ID="7f3b6d06-f090-4058-a85a-9bcab555f681")
         env = fixture_environment(inherited, home, config, data, fakebin, handoff)
         launch = [str(appimage), "--config", str(core_config), "--data-dir", str(data)]
         fifo = os.open(handoff, os.O_RDWR | os.O_NONBLOCK)
@@ -191,7 +190,8 @@ with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
             facts = read_record(ws_client.stdout.fileno(), "selected Core config", bytearray())
             endpoint = data / "endpoint.json"
             if (facts.get("config_path") != str(core_config) or endpoint.is_symlink()
-                    or json.loads(endpoint.read_bytes()).get("instance_id") != state["instance_id"]):
+                    or not (facts.get("owner_instance") == facts.get("launcher_instance")
+                            == json.loads(endpoint.read_bytes()).get("instance_id") == state["instance_id"])):
                 raise RuntimeError("bridge selected a Core outside the fixture config or data directory")
 
             # A second launch must reuse the running Studio, hand it off, and return.
@@ -209,10 +209,6 @@ with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
             if not all(path.is_file() and os.access(path, os.X_OK) for path in (acp, core)):
                 raise RuntimeError("AppImage ACP or Core executable unavailable after browser handoff")
             check_acp(acp, core, data, env)
-            if (list(sentinel.iterdir()) != [sentinel_config]
-                    or sentinel_config.read_bytes() != b'# Do not write this profile\n'
-                    or core_config.read_bytes() != fixture_config):
-                raise RuntimeError("packaged smoke altered fixture or sentinel configuration")
         finally:
             original = sys.exc_info()[1]
             cleanup_failed = []
@@ -254,6 +250,10 @@ with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
                     original.add_note(f"cleanup failures: {detail}")
                 else:
                     raise RuntimeError(f"cleanup failures: {detail}")
+        if (list(sentinel.iterdir()) != [sentinel_config]
+                or sentinel_config.read_bytes() != b'# Do not write this profile\n'
+                or core_config.read_bytes() != fixture_config):
+            raise RuntimeError("packaged smoke altered fixture or sentinel configuration")
         print("AppImage handoff fetched the UI, authenticated with its URL token, confirmed managed Core running, exercised bundled ACP after opener return, then Quit through Studio")
 
 

@@ -1732,10 +1732,13 @@ describe("Settings controls previously colocated with Threads", () => {
     await guide.read();
     const el = draw(model, {}, undefined, guide.setEnabled);
     await act(async () => { await settle(t, db); });
-    expect(text(el)).toContain(path);
-    expect(text(el)).toContain("extra_instructions");
+    const configured = [...el.querySelectorAll("section")].find(region => region.getAttribute("aria-label") === model.t.value("guide.configured"));
+    expect(configured).toBeDefined();
+    expect(text(configured!)).toContain(path);
+    expect(text(configured!)).toContain("extra_instructions");
+    const controls = configured!.querySelectorAll("button, [role=button], a[href]");
+    expect([...controls].some(action => /delete/i.test(action.getAttribute("aria-label") ?? text(action)))).toBe(false);
     const actions = () => [...el.querySelectorAll("button")];
-    expect(actions().some(action => /delete/i.test(action.getAttribute("aria-label") ?? text(action)))).toBe(false);
     const button = actions().find(action => text(action) === model.t.value("guide.disable"))!;
     act(() => button.click());
     expect(changes).toEqual([{ enabled: false }]);
