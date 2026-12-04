@@ -13,39 +13,60 @@ const prefs = signal<Prefs>({ design:'console', theme:'console', lang, weights:{
 mount(document.getElementById('app')!, { model:f.model, designs:DESIGNS, prefs, setPrefs:change=>{prefs.value={...prefs.value,...change};}, submitToken:async()=>true });
 void settle(f.t,f.db);
 const t = f.model.t.value;
-Object.assign(window, { overlay299(action: 'rename' | 'tags' | 'parent', after: boolean) {
-  const top = document.querySelector('.main > .top')!;
-  const opener = [...top.querySelectorAll('button')].find(node=>node.getAttribute('aria-label')===t('thread.rowMenu'))!;
-  opener.click();
-  requestAnimationFrame(() => {
-    const label = t(action==='rename'?'header.rename':action==='tags'?'sidebar.editTags':'org.move');
-    const entries = [...document.querySelectorAll<HTMLElement>('[role=menuitem]')];
-    document.body.dataset.entries = entries.map(x=>x.innerText).join('|');
-    const item = entries.find(x=>x.innerText.trim()===label) ?? entries.find(x=>action==='tags'? /edit tags|タグを編集/i.test(x.innerText):action==='parent'? /set parent|親.*設定/i.test(x.innerText):false);
-    if (!item) throw Error(`No ${action}: ${document.body.dataset.entries}`);
-    item.click();
-    requestAnimationFrame(() => {
-      if (after && action !== 'rename') {
-        const alerts = document.querySelector('.main > .alerts')!;
-        const editor = alerts.lastElementChild!;
-        const heading = editor.querySelector('h2,h3')!;
-        const title = heading.textContent!;
-        const holder = document.createElement('div');
-        document.body.append(holder);
-        render(<WorkSheet open title={title} close={{label:t('common.close')}} onClose={()=>render(null,holder)} getReturnFocusTarget={()=>opener}><div data-editor-mock/></WorkSheet>, holder);
-        const section = editor.querySelector('section')!;
-        const body = document.querySelector('[data-editor-mock]')!;
-        body.classList.add('stack');
-        const hint = section.querySelector('.sect-title .caption');
-        if (hint) body.append(hint);
-        for (const child of [...section.children]) {
-          if (!child.matches('.sect-head')) body.append(child);
-        }
-        editor.remove();
-        document.querySelector<HTMLElement>('dialog:modal input')?.focus();
-      }
-      document.body.dataset.capture = `${action}-${after?'after':'before'}`;
-    });
+function whenVisible<T extends HTMLElement>(find: () => T | undefined): Promise<T> {
+  return new Promise(resolve => {
+    const check = () => {
+      const node = find();
+      if (!node) return;
+      observer.disconnect();
+      resolve(node);
+    };
+    const observer = new MutationObserver(check);
+    observer.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+    check();
   });
+}
+
+function visible(node: HTMLElement) {
+  const { width, height, left, right, top, bottom } = node.getBoundingClientRect();
+  return node.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
+    width > 0 && height > 0 && right > 0 && bottom > 0 && left < innerWidth && top < innerHeight;
+}
+
+Object.assign(window, { async overlay299(action: 'rename' | 'tags' | 'parent', after: boolean) {
+  delete document.body.dataset.capture;
+  const opener = await whenVisible(() => [...document.querySelectorAll<HTMLButtonElement>('.main > .top button')]
+    .find(node => node.getAttribute('aria-label') === t('thread.rowMenu') && visible(node)));
+  opener.click();
+  const menuLabel = t(action === 'rename' ? 'header.rename' : action === 'tags' ? 'sidebar.editTags' : 'org.move');
+  const item = await whenVisible(() => [...document.querySelectorAll<HTMLElement>('[role=menuitem]')]
+    .find(node => node.innerText.trim() === menuLabel && visible(node)));
+  item.click();
+
+  const title = action === 'rename' ? menuLabel : action === 'tags' ? t('org.tag.title', { n: 1 }) :
+    t('org.moveTitle', { title: f.model.selectedRow.peek()?.summary.title ?? '' });
+  const fieldLabel = action === 'rename' ? title : t(action === 'tags' ? 'org.tag.add' : 'org.moveFilter');
+  const findEditor = (modal: boolean) => [...document.querySelectorAll<HTMLElement>(modal ? 'dialog:modal' : '.main > .alerts section')]
+    .find(node => {
+      const name = modal ? document.getElementById(node.getAttribute('aria-labelledby') ?? '')?.textContent : node.getAttribute('aria-label');
+      const field = node.querySelector<HTMLInputElement>(`input[aria-label="${CSS.escape(fieldLabel)}"]`);
+      return name === title && visible(node) && !!field && visible(field);
+    });
+  if (after && action !== 'rename') {
+    const section = await whenVisible(() => findEditor(false));
+    const holder = document.createElement('div');
+    document.body.append(holder);
+    render(<WorkSheet open title={title} close={{label:t('common.close')}} onClose={()=>render(null,holder)} getReturnFocusTarget={()=>opener}><div class="stack" data-editor-mock/></WorkSheet>, holder);
+    const body = holder.querySelector('[data-editor-mock]')!;
+    const hint = section.querySelector('.sect-title .caption');
+    if (hint) body.append(hint);
+    for (const child of [...section.children]) {
+      if (!child.matches('.sect-head')) body.append(child);
+    }
+    section.remove();
+  }
+  const editor = await whenVisible(() => findEditor(after || action === 'rename'));
+  if (after && action !== 'rename') editor.querySelector('input')?.focus();
+  document.body.dataset.capture = `${action}-${after?'after':'before'}`;
 } });
 document.body.dataset.ready = 'true';
