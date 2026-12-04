@@ -4,9 +4,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-#[doc(hidden)]
-pub static ACCESS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
 pub(crate) const COPY_NAMES: [&str; 2] = ["user-guide.md", "app-guide.md"];
 
 pub fn install(data_dir: &Path, guide: &str) -> io::Result<PathBuf> {

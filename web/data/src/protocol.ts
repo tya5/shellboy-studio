@@ -68,7 +68,7 @@ export type LauncherAction = "start" | "stop" | "restart" | "exit";
 export const studioStorageGroups = ["reports", "rescue", "logs", "guides"] as const;
 export type StudioStorageGroup = typeof studioStorageGroups[number];
 export type StudioStorageTotal = { count: number; bytes: number; reason?: string };
-export type StudioStorageTotals = Record<StudioStorageGroup, StudioStorageTotal>;
+export type StudioStorageTotals = Record<StudioStorageGroup, StudioStorageTotal | null>;
 export type RescueRequest = { action: "open" } | { action: "close"; session: string };
 export type RescueState = {
   starting: boolean; closing: boolean; session: string | null; thread: string | null;
@@ -194,7 +194,10 @@ export function parseServerFrame(text: string): ParsedFrame {
       if (!isObject(s) || typeof s.starting !== "boolean" || typeof s.closing !== "boolean"
         || ![s.session, s.thread, s.problem].every(value => value === null || typeof value === "string")
         || !(s.seed_problem === null || (isObject(s.seed_problem) && (s.seed_problem.kind === "refused" || s.seed_problem.kind === "unconfirmed") && typeof s.seed_problem.reason === "string"))
-        || !(s.totals === null || (isObject(s.totals) && studioStorageGroups.every(group => total((s.totals as Record<string, unknown>)[group]))))) return bad("bad rescue state");
+        || !(s.totals === null || (isObject(s.totals) && studioStorageGroups.every(group => {
+          const entry = (s.totals as Record<string, unknown>)[group];
+          return entry === null || total(entry);
+        })))) return bad("bad rescue state");
       return { ok: true, frame: v as unknown as ServerFrame };
     }
     case "launcher_state": {

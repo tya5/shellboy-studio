@@ -46,10 +46,10 @@ pub enum StorageGroup {
 
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct StorageTotals {
-    pub reports: Total,
-    pub rescue: Total,
-    pub logs: Total,
-    pub guides: Total,
+    pub reports: Option<Total>,
+    pub rescue: Option<Total>,
+    pub logs: Option<Total>,
+    pub guides: Option<Total>,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize)]

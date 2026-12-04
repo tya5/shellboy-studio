@@ -290,7 +290,6 @@ impl Launch {
             data: data_dir.clone(),
             env: None,
             child: None,
-            guide_access: None,
             starting: None,
             ready: watch::channel(None).1,
             stopped: watch::channel(None).1,
@@ -300,7 +299,7 @@ impl Launch {
             start_log_offset: Arc::default(),
             startup_attempt: None,
         };
-        let (rescue, rescue_control) = rescue::Worker::new(dir, &owner);
+        let (rescue, rescue_control) = rescue::Worker::new(dir, &owner, state_rx.clone());
         Ok(Self {
             rescue: Some(rescue),
             listener: Some(listener),
@@ -342,10 +341,11 @@ impl Launch {
 
     pub async fn supervise(&mut self, cancel: CancellationToken) {
         let rescue_cancel = cancel.child_token();
+        let guide_owner = IpcOwner::new(self.owner.data.clone());
         let rescue = self
             .rescue
             .take()
-            .map(|worker| tokio::spawn(worker.run(rescue_cancel.clone())));
+            .map(|worker| tokio::spawn(worker.run(rescue_cancel.clone(), guide_owner)));
         self.supervise_main(cancel).await;
         rescue_cancel.cancel();
         if let Some(rescue) = rescue {
@@ -397,7 +397,6 @@ impl Launch {
                     },
                     result = async { match child { Some(p) => p.wait().await, None => std::future::pending().await } } => {
                         self.owner.startup_event(crate::startup_attempt::Event::Exited).await;
-                        if result.is_ok() { self.owner.guide_access.take(); }
                         self.owner.child = None;
                         break Some(result);
                     },
@@ -405,7 +404,6 @@ impl Launch {
                         if changed.is_ok() {
                             let instance = ready_signal.borrow_and_update().clone();
                             if let Some(instance_id) = instance {
-                                self.owner.guide_access.take();
                                 self.owner.startup_event(crate::startup_attempt::Event::Ready).await;
                                 ready = true;
                                 self.state.send_modify(|state| {
@@ -536,7 +534,6 @@ impl Launch {
         // Leave startup alone. The ready watch retains the report even if the child exits immediately.
         let reaped_successfully = match wait_for_ready(&mut child, &mut self.owner.ready).await {
             Ok(instance) => {
-                self.owner.guide_access.take();
                 self.owner
                     .startup_event(crate::startup_attempt::Event::Ready)
                     .await;
@@ -550,10 +547,7 @@ impl Launch {
                 )
                 .await
             }
-            Err(status) => status.is_ok_and(|status| {
-                self.owner.guide_access.take();
-                status.success()
-            }),
+            Err(status) => status.is_ok_and(|status| status.success()),
         };
         self.owner
             .startup_event(crate::startup_attempt::Event::Exited)
@@ -628,8 +622,6 @@ struct ManagedOwner {
     data: PathBuf,
     env: Option<OwnerEnvironment>,
     child: Option<Child>,
-    // The managed attempt, not its log task, owns guide admission through Ready or reap.
-    guide_access: Option<tokio::sync::MutexGuard<'static, ()>>,
     starting: Option<tokio::sync::oneshot::Receiver<uuid::Uuid>>,
     ready: watch::Receiver<Option<String>>,
     stopped: watch::Receiver<Option<String>>,
@@ -723,7 +715,6 @@ impl ManagedOwner {
             self.startup_event(crate::startup_attempt::Event::Exited)
                 .await;
             self.child = None;
-            self.guide_access.take();
         }
         self.spawn_owned(spawn, false).await
     }
@@ -790,14 +781,6 @@ impl ManagedOwner {
             .arg(&self.data)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        if self.guide_access.is_some() {
-            return Err("The previous managed launch has no confirmed outcome".into());
-        }
-        let guide_access = if rescue {
-            None
-        } else {
-            Some(crate::docs_source::ACCESS.lock().await)
-        };
         match if rescue {
             Ok(Vec::new())
         } else {
@@ -843,7 +826,6 @@ impl ManagedOwner {
             })
         });
         self.child = Some(child);
-        self.guide_access = guide_access;
         Ok(env.warning.clone())
     }
 }
@@ -1510,7 +1492,6 @@ mod tests {
             .await
             .unwrap();
         let status = owner.child.as_mut().unwrap().wait().await.unwrap();
-        owner.guide_access.take();
         if let Some(output) = owner.output.take() {
             output.await.unwrap();
         }
@@ -1653,7 +1634,6 @@ mod tests {
                 warning: None,
             }),
             child: None,
-            guide_access: None,
             starting: None,
             ready: watch::channel(None).1,
             stopped: watch::channel(None).1,
@@ -1730,7 +1710,6 @@ mod tests {
                 .unwrap();
             if !enabled {
                 owner.child.take().unwrap().kill().await.unwrap();
-                owner.guide_access.take();
             }
         }
         let pid = owner.child.as_ref().unwrap().id().unwrap();
@@ -1773,7 +1752,6 @@ mod tests {
                 warning: None,
             }),
             child: None,
-            guide_access: None,
             starting: None,
             ready: watch::channel(None).1,
             stopped: watch::channel(None).1,
@@ -1913,97 +1891,6 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn failed_log_copy_keeps_guide_reservation_until_child_exits() {
-        use tokio::io::AsyncWriteExt;
-
-        let dir = Temp::new();
-        let root = &dir.0;
-        let data = root.join("data");
-        let log = root.join("owner.log");
-        fs::File::create(&log)
-            .unwrap()
-            .set_len(crate::diagnostics::LOG_CAP)
-            .unwrap();
-        // The next log line must rotate; a directory at the rotation target makes it fail.
-        fs::create_dir(root.join("owner.log.1")).unwrap();
-        let mut owner = ManagedOwner {
-            studio_config: root.clone(),
-            bundled: root.join("bin/core"),
-            config: root.join("config.toml"),
-            cwd: root.clone(),
-            log,
-            data: data.clone(),
-            env: Some(OwnerEnvironment {
-                vars: vec![],
-                warning: None,
-            }),
-            child: None,
-            guide_access: None,
-            starting: None,
-            ready: watch::channel(None).1,
-            stopped: watch::channel(None).1,
-            stop_budget: None,
-            instance_id: None,
-            output: None,
-            start_log_offset: Arc::default(),
-            startup_attempt: None,
-        };
-        owner
-            .spawn_owned(
-                |_| {
-                    Process::new("/bin/sh")
-                        .args(["-c", "printf 'log line\\n'; read -r release"])
-                        .stdin(Stdio::piped())
-                        .stdout(Stdio::piped())
-                        .stderr(Stdio::piped())
-                        .kill_on_drop(true)
-                        .spawn()
-                        .map_err(io)
-                },
-                false,
-            )
-            .await
-            .unwrap();
-        timeout(Duration::from_secs(5), owner.output.take().unwrap())
-            .await
-            .unwrap()
-            .unwrap();
-        assert!(owner.ready.borrow().is_none());
-        let child = owner.child.as_mut().unwrap();
-        assert!(
-            child.try_wait().unwrap().is_none(),
-            "log copy must end before the child"
-        );
-        assert!(
-            crate::docs_source::ACCESS.try_lock().is_err(),
-            "guide deletion must still be refused"
-        );
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(b"exit\n")
-            .await
-            .unwrap();
-        assert!(
-            timeout(Duration::from_secs(5), child.wait())
-                .await
-                .unwrap()
-                .unwrap()
-                .success()
-        );
-        let refused = owner
-            .start_with(&IpcOwner::new(data), |_| {
-                Err("fixture does not spawn again".into())
-            })
-            .await
-            .unwrap_err();
-        assert_eq!(refused.reason, "fixture does not spawn again");
-        assert!(owner.guide_access.is_none());
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
     async fn deferred_exit_allows_verified_reattachment_and_publishes_clean() {
         use crate::launcher::{Phase, State, StopOutcome};
         use tokio::io::AsyncWriteExt;
@@ -2029,7 +1916,6 @@ mod tests {
                 warning: None,
             }),
             child: None,
-            guide_access: None,
             starting: None,
             ready: watch::channel(None).1,
             stopped: watch::channel(None).1,
