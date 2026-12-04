@@ -542,14 +542,9 @@ fn handle_frame<O: Owner>(
                             }
                         }
                         Action::Close { session } => Request::Close { session },
-                        Action::List => Request::List,
-                        Action::Delete { kind } => Request::Delete { kind },
                     }
                 };
-                let inventory = matches!(
-                    request,
-                    Request::List | Request::Delete { .. } | Request::Storage { .. }
-                );
+                let inventory = matches!(request, Request::Storage { .. });
                 let (reply, receipt) = tokio::sync::oneshot::channel();
                 if rescue
                     .requests
@@ -564,8 +559,7 @@ fn handle_frame<O: Owner>(
                 let handle = tasks.spawn(async move {
                     let _slot = slot;
                     let frame = match receipt.await {
-                        Ok(Ok(Some(totals))) => ServerFrame::Result { id, response: Some(json!({"ok": true, "operation_id": "gateway", "protocol_version": 0, "result": totals})), error: None },
-                        Ok(Ok(None)) => ServerFrame::Result { id, response: Some(json!({"ok": true, "operation_id": "gateway", "protocol_version": 0, "result": {"accepted": true, "completed": inventory}})), error: None },
+                        Ok(Ok(())) => ServerFrame::Result { id, response: Some(json!({"ok": true, "operation_id": "gateway", "protocol_version": 0, "result": {"accepted": true, "completed": inventory}})), error: None },
                         Ok(Err(reason)) => result_error(id, BridgeError::new(if inventory { "inventory_failed" } else { "invalid_state" }, reason)),
                         Err(_) => result_error(id, BridgeError::new("unconfirmed", "The launcher did not confirm the rescue action result")),
                     };

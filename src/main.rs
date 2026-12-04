@@ -286,7 +286,7 @@ async fn run_bundle_server(
         .expect("new server state")
         .release_notice = release.clone();
     let setup_warning = launch.setup_warning.clone();
-    let install_failures = install_guides(&state.config.data_dir);
+    let install_failures = install_guides(&state.config.data_dir).await;
     setup_warning.send_replace((!install_failures.is_empty()).then(|| install_failures.join("\n")));
     let ready = state.hub.desktop_ready();
     let ((), (), result, (), ()) = tokio::join!(
@@ -336,7 +336,8 @@ fn bridge_state(
     state
 }
 
-fn install_guides(data_dir: &std::path::Path) -> Vec<String> {
+async fn install_guides(data_dir: &std::path::Path) -> Vec<String> {
+    let _access = shellboy_studio::docs_source::ACCESS.lock().await;
     let mut failures = Vec::new();
     let agent = install_agent_guide(data_dir);
     if let Err(error) = &agent {
@@ -436,7 +437,7 @@ async fn run(args: Args) -> Result<(), String> {
             debug: false,
         };
         let state = bridge_state(config, Auth::disabled(), cancel.clone(), None);
-        install_guides(&state.config.data_dir);
+        install_guides(&state.config.data_dir).await;
         let signals = cancel_on_signal(cancel.clone());
         let result = shellboy_studio::server::serve_team_backend(
             &path,
@@ -475,7 +476,7 @@ async fn run(args: Args) -> Result<(), String> {
         debug: args.debug,
     };
     let state = bridge_state(config, auth, cancel.clone(), None);
-    install_guides(&state.config.data_dir);
+    install_guides(&state.config.data_dir).await;
     if let Err(error) = startup_probe(state.owner.as_ref()).await {
         eprintln!("{}", owner_problem(&state.config.data_dir, &error));
     }

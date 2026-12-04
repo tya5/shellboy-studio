@@ -1,6 +1,5 @@
 import { StudioStorage } from "../screens/StudioStorage";
 import { Conversation as RescueConversation, RescueChat } from "../screens/RescueChat";
-import { RescueStorage } from "../screens/RescueStorage";
 import { parseServerFrame } from "../../../data/src/protocol";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
 import { ANALYTICS_NOW, analyticsPeriodFixture } from "../../../ui-core/test/analytics-period-fixture";
@@ -2874,67 +2873,50 @@ it("shows the same saved first rescue row in two views without either sending it
   }
 });
 
-it("keeps measured Studio storage after a refused deletion and retries explicitly", async () => {
+it("publishes remaining storage to both views after a partial failure without a reread", async () => {
   const { model, data, t } = await fixtureModel({ lang: "en" });
   const el = document.createElement("div");
   document.body.appendChild(el);
   const empty = { count: 0, bytes: 0 };
-  const totals = { reports: { count: 2, bytes: 96 }, rescue: empty, logs: empty, guides: empty };
+  const totals = { reports: empty, rescue: { count: 2, bytes: 96 }, logs: empty, guides: empty };
+  const watch = (count: number, bytes: number) => t.push({ t: "rescue_state", state: {
+    starting: false, closing: false, session: null, thread: null, problem: null, seed_problem: null,
+    totals: { ...totals, rescue: { count, bytes } },
+  } });
   const button = (root: ParentNode, label: string) => [...root.querySelectorAll("button")]
     .find(b => b.getAttribute("aria-label") === label || b.textContent?.trim() === label)!;
-  const latest = () => t.calls("bridge.studio_storage").at(-1)!;
+  const calls = () => t.calls("bridge.studio_storage");
+  const latest = () => calls().at(-1)!;
   const dialog = () => el.querySelector('[role="alertdialog"]')!;
   try {
-    act(() => render(<StudioStorage model={model} />, el));
-    expect(latest().args).toEqual({ action: "list" });
-    await act(async () => t.ok(latest().id, totals));
-    act(() => button(el, "Delete: Startup failure reports").click());
+    act(() => render(<><div id="storage-first"><StudioStorage model={model} /></div><div id="storage-second"><StudioStorage model={model} /></div></>, el));
+    const first = el.querySelector("#storage-first")!;
+    const second = el.querySelector("#storage-second")!;
+    const label = "Delete: Rescue history and leftover folders";
+    for (const call of calls()) await act(async () => t.ok(call.id, { accepted: true }));
+    await act(async () => watch(2, 96));
+    const before = calls().length;
+    act(() => button(first, label).click());
     expect(document.activeElement).toBe(button(dialog(), "Cancel"));
     expect(dialog().textContent).toContain("2 items / 96 B total");
     act(() => button(dialog(), "Delete").click());
-    expect(latest().args).toEqual({ action: "delete", group: "reports" });
+    expect(latest().args).toEqual({ action: "delete", group: "rescue" });
+    await act(async () => watch(1, 40));
     await act(async () => t.push({ t: "result", id: latest().id, error: { code: "inventory_failed", message: "Permission denied" } }));
     expect(dialog().querySelector('[role="alert"]')?.textContent).toContain("Permission denied");
-    expect(el.textContent).toContain("2 items / 96 B total");
+    expect(first.textContent).toContain("1 items / 40 B total");
+    expect(second.textContent).toContain("1 items / 40 B total");
+    expect(calls()).toHaveLength(before + 1);
     act(() => button(dialog(), "Retry").click());
-    await act(async () => t.ok(latest().id, { ...totals, reports: empty }));
+    await act(async () => t.ok(latest().id, { accepted: true }));
+    expect(second.textContent).toContain("1 items / 40 B total");
+    await act(async () => watch(0, 0));
     expect(dialog()).toBeNull();
-    expect(button(el, "Delete: Startup failure reports").disabled).toBe(true);
+    expect(button(first, label).disabled).toBe(true);
+    expect(button(second, label).disabled).toBe(true);
+    expect(calls()).toHaveLength(before + 2);
   } finally { act(() => render(null, el)); el.remove(); model.dispose(); data.stop(); }
 });
-
-it("settles two rescue deletions from their own results while inventory publication is held", async () => {
-  const { model, data, t } = await fixtureModel({ lang: "en" });
-  const el = document.createElement("div");
-  document.body.appendChild(el);
-  const state = { starting: false, closing: false, session: null, thread: null, problem: null, seed_problem: null,
-    totals: { exports: { count: 1, bytes: 99 }, folders: { count: 1, bytes: 17 } } };
-  const button = (root: ParentNode, label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label)!;
-  const submit = (label: string) => {
-    act(() => button(el, label).click());
-    act(() => button(document.querySelector('[role="alertdialog"]')!, label).click());
-    expect(button(el, label).disabled).toBe(true);
-    return t.calls("rescue.action").at(-1)!;
-  };
-  try {
-    t.push({ t: "rescue_state", state });
-    act(() => render(<RescueStorage model={model} />, el));
-    const history = "Delete all history", folders = "Delete leftover folders";
-    const first = submit(history);
-    expect(first.args).toEqual({ action: "delete", kind: "export" });
-    await act(async () => t.ok(first.id, { accepted: true, completed: true }));
-    expect(button(el, folders).disabled).toBe(false);
-    const second = submit(folders);
-    expect(second.args).toEqual({ action: "delete", kind: "folder" });
-    await act(async () => t.push({ t: "result", id: second.id, error: { code: "inventory_failed", message: "File is busy" } }));
-    expect(button(el, folders).disabled).toBe(false);
-    expect(el.querySelector('[role="alert"]')?.textContent).toContain("File is busy");
-    await act(async () => t.push({ t: "rescue_state", state: { ...state, totals: { ...state.totals, exports: { count: 0, bytes: 0 } } } }));
-    expect(button(el, history).disabled).toBe(true);
-    expect(button(el, folders).disabled).toBe(false);
-  } finally { act(() => render(null, el)); el.remove(); model.dispose(); data.stop(); }
-});
-
 
 it.each([
   { kind: "refused", reason: "message exceeds configured input limit" },

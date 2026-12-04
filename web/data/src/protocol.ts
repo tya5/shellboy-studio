@@ -65,12 +65,14 @@ export interface LauncherState {
 }
 export type LauncherAction = "start" | "stop" | "restart" | "exit";
 
-export type RescueKind = "export" | "folder";
-export type RescueTotal = { count: number; bytes: number };
-export type RescueRequest = { action: "open" | "list" } | { action: "close"; session: string } | { action: "delete"; kind: RescueKind };
+export const studioStorageGroups = ["reports", "rescue", "logs", "guides"] as const;
+export type StudioStorageGroup = typeof studioStorageGroups[number];
+export type StudioStorageTotal = { count: number; bytes: number; reason?: string };
+export type StudioStorageTotals = Record<StudioStorageGroup, StudioStorageTotal>;
+export type RescueRequest = { action: "open" } | { action: "close"; session: string };
 export type RescueState = {
   starting: boolean; closing: boolean; session: string | null; thread: string | null;
-  problem: string | null; seed_problem: { kind: "refused" | "unconfirmed"; reason: string } | null; totals: { exports: RescueTotal; folders: RescueTotal } | null;
+  problem: string | null; seed_problem: { kind: "refused" | "unconfirmed"; reason: string } | null; totals: StudioStorageTotals | null;
 };
 
 export type ClientFrame =
@@ -187,11 +189,12 @@ export function parseServerFrame(text: string): ParsedFrame {
     }
     case "rescue_state": {
       const s = v.state;
-      const total = (v: unknown) => isObject(v) && [v.count, v.bytes].every(n => typeof n === "number" && Number.isSafeInteger(n) && n >= 0);
+      const total = (v: unknown) => isObject(v) && [v.count, v.bytes].every(n => typeof n === "number" && Number.isSafeInteger(n) && n >= 0)
+        && (v.reason === undefined || typeof v.reason === "string");
       if (!isObject(s) || typeof s.starting !== "boolean" || typeof s.closing !== "boolean"
         || ![s.session, s.thread, s.problem].every(value => value === null || typeof value === "string")
         || !(s.seed_problem === null || (isObject(s.seed_problem) && (s.seed_problem.kind === "refused" || s.seed_problem.kind === "unconfirmed") && typeof s.seed_problem.reason === "string"))
-        || !(s.totals === null || (isObject(s.totals) && total(s.totals.exports) && total(s.totals.folders)))) return bad("bad rescue state");
+        || !(s.totals === null || (isObject(s.totals) && studioStorageGroups.every(group => total((s.totals as Record<string, unknown>)[group]))))) return bad("bad rescue state");
       return { ok: true, frame: v as unknown as ServerFrame };
     }
     case "launcher_state": {

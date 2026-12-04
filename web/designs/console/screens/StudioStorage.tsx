@@ -1,3 +1,4 @@
+import { studioStorageGroups, type StudioStorageGroup as Group, type StudioStorageTotal as Total } from "../../../data/src";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { formatBytes, type AppModel } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
@@ -6,28 +7,10 @@ import { Section } from "../system/components/Section";
 import { SettingRow } from "../system/components/SettingRow";
 import { WorkSheet } from "../system/components/WorkSheet";
 
-const groups = ["reports", "rescue", "logs", "guides"] as const;
-type Group = typeof groups[number];
-type Total = { count: number; bytes: number; reason?: string };
-type Totals = Record<Group, Total>;
-
-function isTotal(value: unknown): value is Total {
-  if (!value || typeof value !== "object") return false;
-  const total = value as Partial<Total>;
-  return [total.count, total.bytes].every(n => typeof n === "number" && Number.isSafeInteger(n) && n >= 0)
-    && (total.reason === undefined || typeof total.reason === "string");
-}
-
-function readTotals(value: unknown): Totals | undefined {
-  if (!value || typeof value !== "object") return;
-  const totals = value as Partial<Totals>;
-  if (groups.every(group => isTotal(totals[group]))) return totals as Totals;
-}
-
 export function StudioStorage({ model }: { model: AppModel }) {
   const t = model.t.value;
   const connection = model.data.connection.value;
-  const [totals, setTotals] = useState<Totals>();
+  const totals = model.data.rescue.value?.totals;
   const [feedback, setFeedback] = useState("");
   const [selection, select] = useState<{ group: Group; total: Total }>();
   const [pending, setPending] = useState(false);
@@ -41,13 +24,10 @@ export function StudioStorage({ model }: { model: AppModel }) {
     setFeedback("");
     const reply = await request();
     if (epoch.current !== current) return;
-    const measured = reply.ok ? readTotals(reply.response.result) : undefined;
-    if (measured) setTotals(measured);
-    else setFeedback(reply.ok ? t("studioStorage.unavailable") : reply.error.message);
+    if (!reply.ok) setFeedback(reply.error.message);
   };
   useEffect(() => {
     const current = ++epoch.current;
-    setTotals(undefined);
     setPending(false);
     select(undefined);
     if (connection === "open") void load(current);
@@ -64,15 +44,12 @@ export function StudioStorage({ model }: { model: AppModel }) {
       setFailure(reply.error.message);
       return;
     }
-    const measured = readTotals(reply.response.result);
-    if (!measured) { setFailure(t("studioStorage.unavailable")); return; }
-    setTotals(measured);
     select(undefined);
   };
   const amount = (total: Total) => t("studioStorage.amount", { count: total.count, size: formatBytes(total.bytes) });
   return <><div ref={heading} tabIndex={-1}><Section title={t("studioStorage.title")} sub={t("studioStorage.scope")}>
     {feedback && <Notice tone="bad" actions={<Button variant="ghost" onClick={() => void load(epoch.current)}>{t("studioStorage.retry")}</Button>}>{feedback}</Notice>}
-    {groups.map(group => {
+    {studioStorageGroups.map(group => {
       const total = totals?.[group];
       const label = t(`studioStorage.${group}`);
       return <SettingRow key={group} label={label} description={<>{total && !total.reason ? amount(total) : total?.reason ?? t("studioStorage.unavailable")}<br />{t(`studioStorage.${group}.note`)}</>}

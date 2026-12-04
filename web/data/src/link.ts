@@ -124,7 +124,7 @@ export class Link {
   }
 
   rescueAction(request: import("./protocol").RescueRequest): Promise<CallReply> {
-    return this.call("rescue.action", request, { mutation: request.action !== "list" }).promise;
+    return this.call("rescue.action", request, { mutation: true }).promise;
   }
 
   launcherAction(action: import("./protocol").LauncherAction, instance?: string): boolean {
