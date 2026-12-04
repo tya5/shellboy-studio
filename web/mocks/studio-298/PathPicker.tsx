@@ -6,14 +6,16 @@ import { Field } from '../../designs/console/system/components/Field';
 import { Icon } from '../../designs/console/system/components/Icon';
 import { ListRow } from '../../designs/console/system/components/ListRow';
 import { isImeKeydown } from '../../ui-core/src/commands';
+import { Switch } from '../../designs/console/system/components/Switch';
 import { Picker } from './Picker';
 
 const home = '/home/demo';
 const tree: Readonly<Record<string, readonly string[]>> = {
   '/': ['home/'], '/home': ['demo/'],
-  [home]: ['guides/', 'projects/', 'AGENTS.md', 'palette.png', '.studio/'],
+  [home]: ['guides/', 'projects/', 'AGENTS.md', 'palette.png', '.studio/', ...['CONTRIBUTING', 'CHANGELOG', 'LICENSE', 'OVERVIEW', 'SETUP', 'RELEASES', 'TESTING', 'FAQ', 'NOTES', 'ROADMAP'].map(name => `${name}.md`)],
+  ...Object.fromEntries(['archives', 'examples', 'notes', 'reference', 'skills', 'templates', 'workshops'].map(name => [`${home}/guides/${name}`, []])),
   [`${home}/.studio`]: [],
-  [`${home}/guides`]: ['REFERENCE.md', 'STUDIO.md'],
+  [`${home}/guides`]: ['REFERENCE.md', 'STUDIO.md', ...['archives', 'examples', 'notes', 'reference', 'skills', 'templates', 'workshops'].map(name => `${name}/`)],
   [`${home}/projects`]: ['atlas/', 'ember/', 'README.md'],
   [`${home}/projects/atlas`]: ['docs/', 'README.md'],
   [`${home}/projects/atlas/docs`]: ['SETUP.md'],
@@ -57,13 +59,18 @@ export function PathPicker({ kind, lang, initial, onChoose, onClose, returnFocus
   const [invalid, setInvalid] = useState(false);
   const [hidden, setHidden] = useState(false);
   const [filter, setFilter] = useState('all');
-  const [sort, setSort] = useState('name');
+  const [sort, setSort] = useState<{ key: 'name' | 'modified' | 'size'; descending: boolean }>({ key: 'name', descending: false });
   const typeAhead = useRef({ value: '', at: 0 });
   const visible = (name: string) => hidden || !name.startsWith('.');
   const eligible = (name: string) => name.endsWith('/') || (kind === 'file' && (filter === 'all' || name.endsWith(`.${filter}`)));
   const shown = entries(folder).map((name, i) => ({ name, day: i + 1, size: name.endsWith('/') ? 0 : 768 + i * 512 }))
     .filter(row => visible(row.name) && eligible(row.name))
-    .sort((a, b) => (sort === 'modified' ? b.day - a.day : sort === 'size' ? b.size - a.size : 0) || Number(b.name.endsWith('/')) - Number(a.name.endsWith('/')) || a.name.localeCompare(b.name));
+    .sort((a, b) => Number(b.name.endsWith('/')) - Number(a.name.endsWith('/')) || (sort.descending ? -1 : 1) * (sort.key === 'modified' ? a.day - b.day : sort.key === 'size' ? a.size - b.size : a.name.localeCompare(b.name)));
+  const columns = (['name', 'modified', 'size'] as const).map(key => ({
+    label: ui[key], numeric: key === 'size',
+    sort: sort.key === key ? (sort.descending ? 'descending' : 'ascending') : undefined,
+    onSort: () => setSort({ key, descending: sort.key === key && !sort.descending }),
+  }));
   const choice = kind === 'folder' ? folder : file;
   const segments = folder.split('/').filter(Boolean);
   const crumbs = [{ part: '/', path: '/' }, ...segments.map((part, index) => ({ part, path: '/' + segments.slice(0, index + 1).join('/') }))];
@@ -82,7 +89,7 @@ export function PathPicker({ kind, lang, initial, onChoose, onClose, returnFocus
         <Button variant="ghost" aria-current={path === folder ? 'location' : undefined} buttonRef={path === folder ? current : undefined} onClick={() => { if (path !== folder) go(path); }}>{part}</Button>
       </span>)}</nav>}
     input={<>
-      <Field label={ui.address} value={typed ?? folder} error={invalid ? ui.invalid : undefined}
+      <Field ariaLabel={ui.address} placeholder={ui.address} value={typed ?? folder} error={invalid ? ui.invalid : undefined}
         onInput={event => { type(event.currentTarget.value); setInvalid(false); }} onKeyDown={event => {
           if (event.key !== 'Enter' || isImeKeydown(event)) return;
           event.preventDefault();
@@ -101,9 +108,8 @@ export function PathPicker({ kind, lang, initial, onChoose, onClose, returnFocus
         </Disclosure>}
     results={<>
           <div data-picker-controls>
-            <Field as="select" label={ui.sort} value={sort} onSelectChange={setSort} options={[{ value: 'name', label: ui.name }, { value: 'modified', label: ui.modified }, { value: 'size', label: ui.size }]} />
             {kind === 'file' ? <Field as="select" label={ui.type} value={filter} onSelectChange={value => { setFilter(value); setFile(undefined); }} options={['all', 'md', 'png'].map(value => ({ value, label: ui[value as 'all' | 'md' | 'png'] }))} /> : null}
-            <Button variant="ghost" aria-pressed={hidden} onClick={() => { setHidden(!hidden); setFile(undefined); }}>{ui.hidden}</Button>
+            <Switch label={ui.hidden} stateLabel={ui.hidden} checked={hidden} onChange={value => { setHidden(value); setFile(undefined); }} />
           </div>
           <div ref={listing} aria-label={copy.items} role="group" onKeyDown={event => {
             const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button[data-picker-result]')];
@@ -120,7 +126,7 @@ export function PathPicker({ kind, lang, initial, onChoose, onClose, returnFocus
             typeAhead.current = { value: prefix, at: now };
             [...buttons.slice(from + 1), ...buttons.slice(0, from + 1)].find(button => button.textContent?.trim().toLocaleLowerCase().startsWith(prefix))?.focus();
           }}>
-            {shown.length ? <DataTable caption={copy.items} flat compact centerRows columns={[{ label: ui.name }, { label: ui.modified }, { label: ui.size, numeric: true }]} rows={shown.map(({ name, day, size }) => {
+            {shown.length ? <DataTable caption={copy.items} flat compact centerRows columns={columns} rows={shown.map(({ name, day, size }) => {
               const path = join(folder, name);
               const directory = name.endsWith('/');
               return { key: path, cells: [<ListRow id={path} title={directory ? name.slice(0, -1) : name} icon={directory ? 'thread.directory' : 'artifact.text'} selected={!directory && path === file}

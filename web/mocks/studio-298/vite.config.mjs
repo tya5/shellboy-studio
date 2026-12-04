@@ -21,6 +21,11 @@ export default { ...product, root, plugins: [...product.plugins, { name: 'studio
   </>;
   return <MonitorPopover`);
   }
+  if (id.endsWith('/components/DataTable/index.tsx')) {
+    source = `import { Button } from '../Button';\n${source}`;
+    source = once(source, '  numeric?: boolean;', '  numeric?: boolean; sort?: "ascending" | "descending"; onSort?: () => void;');
+    return once(source, '>{c.label}</th>', ' aria-sort={c.sort}>{c.onSort ? <Button variant="ghost" onClick={c.onSort}>{c.label}{c.sort ? <span aria-hidden="true">{c.sort === "ascending" ? " ↑" : " ↓"}</span> : null}</Button> : c.label}</th>');
+  }
   if (id.endsWith('/components/ListRow/index.tsx')) {
     source = once(source, 'readonly onSelect:', 'readonly disabled?: boolean; readonly onActivate?: () => void; readonly onSelect:');
     return once(source, 'onClick={event => panel.onSelect(event.currentTarget)}', 'onClick={event => panel.onSelect(event.currentTarget)} disabled={panel.disabled} data-picker-result={panel.onActivate ? true : undefined} onDblClick={panel.onActivate} onKeyDown={event => { if (panel.onActivate && event.key === "Enter" && !event.isComposing && event.keyCode !== 229) { event.preventDefault(); panel.onActivate(); } }}');

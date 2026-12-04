@@ -94,3 +94,9 @@ options. The adapter owns scope, input, results, tentative choice and commit.
 The fixture uses the existing native WorkSheet top layer; production mounting,
 Escape ownership and focus return across overlays belong to #299. Set parent
 still enters the existing preview; model selection demonstrates layout only.
+
+## Token redline
+
+The [proposed Picker contract](../../designs/console/system/README.md#picker-proposed-studio-298) defines the geometry.
+
+![Annotated desktop Picker](https://raw.githubusercontent.com/tya5/shellboy-studio/3a5fe5f90271651d9f35ac844a74bd89236cfadc/en-1440-picker-redline.png)

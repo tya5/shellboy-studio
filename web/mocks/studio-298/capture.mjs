@@ -112,7 +112,52 @@ try {
       const first = screen === 'thread' ? 'atlas' : 'guides';
       await wait(first => document.activeElement?.textContent.trim() === first, first);
       assert.equal(await run(() => document.activeElement.closest('dialog[open]').innerText.includes('AGENTS.md')), screen === 'instruction');
+      if (screen === 'instruction') {
+        const toggle = `dialog[open] [role=switch]`;
+        await click(toggle);
+        await wait(() => !!document.querySelector('dialog[open] [role=switch][aria-checked=true]') && [...document.querySelectorAll('[data-picker-result]')].some(row => row.textContent.trim() === '.studio'));
+        await click(toggle);
+        const header = `dialog[open] th[aria-sort] button`;
+        await click(header);
+        await wait(() => !!document.querySelector('dialog[open] th[aria-sort=descending]'));
+        await click(header);
+        await wait(() => !!document.querySelector('dialog[open] th[aria-sort=ascending]'));
+        await run(first => [...document.querySelectorAll('[data-picker-result]')].find(row => row.textContent.trim() === first).focus(), first);
+      }
       await shot(lang, width, `${screen}-picker`);
+      if (lang === 'en' && width === 1440 && screen === 'instruction') {
+        await run(() => {
+          const sheet = document.querySelector('dialog[data-picker-sheet][open]');
+          const box = selector => sheet.querySelector(selector).getBoundingClientRect();
+          const bounds = sheet.getBoundingClientRect();
+          const header = box('.work-sheet-head');
+          const places = box('[data-picker-layout] > details');
+          const results = box('[data-picker-layout] > div');
+          const row = box('[data-picker-result]');
+          const footer = box('footer');
+          const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+          svg.dataset.pickerRedline = '';
+          svg.setAttribute('viewBox', `0 0 ${innerWidth} ${innerHeight}`);
+          svg.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:1';
+          const line = (x1,y1,x2,y2) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#b5201e" stroke-dasharray="4 3"/>`;
+          const text = (x,y,label) => `<text x="${x}" y="${y}" fill="#a21b1b" stroke="white" stroke-width="4" paint-order="stroke" font-family="monospace" font-size="13">${label}</text>`;
+          svg.innerHTML = line(header.left, header.top, header.left, footer.bottom)
+            + text(header.left + 5, header.top - 5, 'space-24 inset / one left edge')
+            + text(bounds.right - 158, header.top - 5, '70vw × 70dvh')
+            + line(places.left, places.bottom - 14, places.right, places.bottom - 14)
+            + text(places.left + 5, places.bottom - 18, '5 × size-control')
+            + line(places.right, results.top, results.left, results.top)
+            + text(results.left + 5, results.top - 4, 'space-16 Places gutter')
+            + line(row.right - 2, row.top, row.right - 2, row.bottom)
+            + text(row.right - 112, row.bottom - 3, 'size-control')
+            + line(footer.left, footer.top, footer.right, footer.top)
+            + text(footer.left + 4, footer.top - 4, 'line + space-12 footer inset');
+          sheet.append(svg);
+        });
+        await shot(lang, width, 'picker-redline');
+        await run(() => document.querySelector('[data-picker-redline]').remove());
+      }
+
       if (screen !== 'thread') {
         const input = 'dialog[data-picker-sheet][open] input';
         const prefix = screen === 'guide' ? '/home/demo/gui' : '/home/demo/AG';
