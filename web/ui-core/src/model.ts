@@ -1933,7 +1933,12 @@ export class AppModel {
     }
     const uncertain = !out.ok && (out.error.kind === "unconfirmed" || out.error.kind === "invalid_response"
       || ((withImages || pathAttachment) && draftOutcomeUncertain(out.error)));
-    if (out.ok) return false;
+    if (out.ok) {
+      this.releaseOwnSends([operationId]);
+      this.pendingOwnMessage.value = undefined;
+      this.sendState.value = { kind: "idle" };
+      return false;
+    }
     const failure: SendState = { kind: "failed", message: errorMessage(out.error), diagnostic: { ...(out.error.kind === "owner" ? { code: out.error.code, hint: out.error.hint } : out.error.kind === "bridge" ? { code: out.error.code } : {}), operationId: out.ownerOperationId }, ...(out.error.kind === "owner" && needsConnectionSetup(out.error.code, out.error.details) ? { configuration: true } : {}) };
     if (!uncertain && (withImages || pathAttachment)) {
       this.refuseDraftMessage(originalPlainOperation, current() ? failure : { kind: "idle" });
