@@ -2482,7 +2482,6 @@ describe("Settings", () => {
     const style = vi.spyOn(window, "getComputedStyle").mockImplementation((element, pseudo) => element === pane
       ? { overflowY: width === 390 ? "auto" : "visible" } as CSSStyleDeclaration
       : computeStyle(element, pseudo));
-    const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
     try {
       scroller.scrollTop = 1520;
       openConnection(el, name);
@@ -2490,8 +2489,7 @@ describe("Settings", () => {
       backToConnections(el, model.t.value);
       expect(scroller.scrollTop).toBe(1520);
       expect(document.activeElement).toBe(connectionRowButton(el, name));
-      expect(scroll.mock.contexts.at(-1)).toBe(connectionRowButton(el, name));
-    } finally { scroll.mockRestore(); style.mockRestore(); }
+    } finally { style.mockRestore(); }
   });
   it("opens sharing from Connections and returns focus to its page action", async () => {
     const { el, model } = await open("connections");

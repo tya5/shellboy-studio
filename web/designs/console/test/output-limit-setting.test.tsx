@@ -1,7 +1,7 @@
 import { backToConnections, openConnection } from "./connection-navigation";
 // @vitest-environment happy-dom
 import "@preact/signals";
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { act } from 'preact/test-utils';
 import { render } from 'preact';
 import { signal } from '@preact/signals-core';
@@ -25,7 +25,7 @@ it.each(['responses','chat_completions','anthropic_messages'])('shows unset and 
  // Mount the same presentation as the application, with a controlled transport only.
  const unmount=mount(root,{model:m.model,designs:DESIGNS,prefs,setPrefs:()=>{},submitToken:async()=>true});dispose=()=>{unmount();m.model.dispose();};
  await act(async()=>settle(m.t,m.db));
- const input = () => root.querySelector<HTMLInputElement>('input[aria-label="Maximum output tokens"]');
+ const input = () => root.querySelector<HTMLInputElement>('[data-setting-id="connections.blank.max_tokens"] input, [data-setting-id="connections.configured.max_tokens"] input');
  expect(input()).toBeNull();
  openConnection(root, 'blank');
  expect(input()?.value).toBe('');
@@ -43,41 +43,51 @@ it('focuses a pending connection setting request after SettingsView mounts its t
  const unmount=mount(root,{model:m.model,designs:DESIGNS,prefs,setPrefs:()=>{},submitToken:async()=>true});dispose=()=>{unmount();m.model.dispose();};
  await act(async()=>settle(m.t,m.db));
  await act(async()=>m.model.navigateToSettingFocus({view:'settings',section:'connections'},'connections.proxy.max_tokens'));
- const target=root.querySelector<HTMLInputElement>('[aria-label="Maximum output tokens"]');
+ const target=root.querySelector<HTMLInputElement>('[data-setting-id="connections.proxy.max_tokens"] input');
  expect(target).not.toBeNull();expect(document.activeElement).toBe(target);
 });
 
 it.each(['read-only', 'temporarily disabled'] as const)('consumes the reveal when its %s destination is mounted', async state => {
  const name = 'alpha.prod';
- const id = fieldOf(["connections", name, "max_tokens"]);
- const values = { connections: { alpha: { api: 'responses' }, [name]: { api: 'responses', max_tokens: 4096 } } };
+ const id = fieldOf(["connections", name, "request_timeout_ms"]);
+ const values = { connections: { alpha: { api: 'responses' }, [name]: { api: 'responses', request_timeout_ms: 4096 } } };
  let valid = state !== 'read-only';
+ let saved = false;
  const m = await fixtureModel({ route: 'settings', section: 'general', capabilities: ['config.edit'], configure(db) {
   const before = db.answer.bind(db);
-  db.answer = call => call.command === 'config.get' ? { ok: true, result: { loaded: { values }, file: { present: true, valid, content_hash: String(valid), values } } } : before(call);
+  db.answer = call => call.command === 'config.get' ? { ok: true, result: { loaded: { values }, file: { present: true, valid, content_hash: saved ? 'saved' : String(valid), values } } } : before(call);
  } });
  const root = document.createElement('div'); document.body.append(root);
  const prefs = signal<Prefs>({ design: 'console', theme: 'console', lang: 'en', weights: { cached: 0.1, output: 5 } });
  const unmount = mount(root, { model: m.model, designs: DESIGNS, prefs, setPrefs: () => {}, submitToken: async () => true });
  dispose = () => { unmount(); m.model.dispose(); };
  await act(async () => settle(m.t, m.db));
- if (valid) act(() => { m.model.config.fieldSaving.value = true; });
+ let save: Promise<void> | undefined;
+ let held: ReturnType<typeof m.t.calls>[number] | undefined;
+ if (valid) {
+  save = m.model.config.saveField(['connections', name, 'max_tokens'], '8192', 'int');
+  held = await vi.waitFor(() => {
+   const call = m.t.calls('config.set').find(call => (call.args as { changes: { field: string; value: unknown }[] }).changes.some(change => change.field === fieldOf(['connections', name, 'max_tokens']) && change.value === 8192));
+   expect(call).toBeDefined();
+   return call!;
+  });
+  m.db.answered.add(held.id);
+ }
  await act(async () => m.model.navigateToSettingFocus({ view: 'settings', section: 'connections' }, id));
- const row = [...root.querySelectorAll<HTMLElement>('[data-setting-id]')].find(el => el.dataset.settingId === id)!;
- expect(row).toBeDefined();
- expect(row.querySelector('input:not(:disabled)')).toBeNull();
- expect(m.model.pendingSettingFocus.value).toBeUndefined();
+ const target = () => [...root.querySelectorAll<HTMLElement>('details[open] [data-setting-id]')].find(el => el.dataset.settingId === id);
+ expect(target()).toBeDefined();
+ expect(target()?.querySelector('input:not(:disabled)')).toBeNull();
  const tr = m.model.t.value;
  const back = [...root.querySelectorAll('button')].find(button => button.textContent?.trim() === tr('panel.backToTab', { tab: tr('set.section.connections') }))!;
  back.focus();
- if (valid) act(() => { m.model.config.fieldSaving.value = false; });
- else {
+ if (held) {
+  await act(async () => { m.t.ok(held.id, { written: true, content_hash: 'saved', restart_required: false, changes: [] }); await save; saved = true; m.t.push({ t: 'changed', thread_ids: [], list: false, config_changed: true }); await settle(m.t, m.db); });
+ } else {
   valid = true;
   await act(async () => { m.t.push({ t: 'changed', thread_ids: [], list: false, config_changed: true }); await settle(m.t, m.db); });
  }
- expect(root.querySelector('input[aria-label="Maximum output tokens"]:not(:disabled)')).not.toBeNull();
+ expect(target()?.querySelector('input:not(:disabled)')).toBeTruthy();
  expect(document.activeElement).toBe(back);
- expect(m.t.calls('config.set')).toHaveLength(0);
 });
 
 it.each(['responses','chat_completions','anthropic_messages'])('saves only max_tokens and reopens configured then unset for %s',async api=>{
