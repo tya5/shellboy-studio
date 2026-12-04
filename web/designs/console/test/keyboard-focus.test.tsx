@@ -58,19 +58,24 @@ it("keeps the base outline for a focused collapsed Work row", () => {
   }
 });
 
-it("moves focus back to the composer only when its focused Stop disappears", () => {
-  const draw = (running: boolean) => show(<><Composer label="Draft" placeholder="" sendLabel="Send" canSend busy={false}
-    stop={running ? { label: "Stop", run() {} } : undefined} onSend={async () => false} /><button id="other">Other</button></>);
-  const stop = () => host.querySelector<HTMLButtonElement>('[aria-label="Stop"]');
+it("keeps focus on Stop when the Turn ends without admitting another Stop", () => {
+  let calls = 0;
+  const draw = (running: boolean) => show(<Composer label="Draft" placeholder="" sendLabel="Send" canSend busy={false}
+    stop={{ label: "Stop", disabledReason: "Nothing is running.", run: running ? () => { calls++; } : undefined }}
+    onSend={async () => false} />);
   draw(true);
-  stop()!.focus();
-  expect(document.activeElement).toBe(stop());
+  const stop = host.querySelector<HTMLButtonElement>('[aria-label="Stop"]')!;
+  stop.focus();
+  stop.click();
+  expect(calls).toBe(1);
+  expect(document.activeElement).toBe(stop);
   draw(false);
-  expect(stop()).toBeNull();
-  expect(document.activeElement).toBe(host.querySelector("textarea"));
-  draw(true);
-  const other = host.querySelector<HTMLButtonElement>("#other")!;
-  other.focus();
-  draw(false);
-  expect(document.activeElement).toBe(other);
+  expect(host.querySelector('[aria-label="Stop"]')).toBe(stop);
+  expect(document.activeElement).toBe(stop);
+  expect(stop.getAttribute("aria-disabled")).toBe("true");
+  const reason = document.getElementById(stop.getAttribute("aria-describedby")!);
+  expect(reason?.getAttribute("role")).toBe("tooltip");
+  expect(reason?.textContent).toBe("Nothing is running.");
+  stop.click();
+  expect(calls).toBe(1);
 });

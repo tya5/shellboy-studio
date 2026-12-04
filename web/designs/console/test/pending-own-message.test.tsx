@@ -369,10 +369,10 @@ it.each(['accepted', 'failed', 'scope ended'] as const)('settles an off-screen s
 it('an old acknowledgement never clears a newer draft generation',async()=>{
  const host=document.createElement('div');document.body.append(host);let finish!:(ok:boolean)=>void;
  try{
-  await act(async()=>render(<Composer label="Message" placeholder="" sendLabel="Send" canSend busy={false} onSend={()=>new Promise(resolve=>{finish=resolve;})}/>,host));
+  await act(async()=>render(<Composer stop={{ label: "Stop", disabledReason: "Nothing is running." }} label="Message" placeholder="" sendLabel="Send" canSend busy={false} onSend={()=>new Promise(resolve=>{finish=resolve;})}/>,host));
   const input=host.querySelector('textarea')!;
   await act(async()=>{input.value='Submitted original';input.dispatchEvent(new Event('input',{bubbles:true}));});
-  await act(async()=>{host.querySelector('button')!.click();});
+  await act(async()=>{host.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.click();});
   await act(async()=>{input.value='New draft';input.dispatchEvent(new Event('input',{bubbles:true}));finish(true);await flush(4);});
   expect(input.value).toBe('New draft');
  }finally{render(null,host);host.remove();}
@@ -396,7 +396,7 @@ it('failed acceptance retries the original operation, while navigation invalidat
 it('actual Composer Enter preserves an unconfirmed draft and does not double-submit a held request',async()=>{
  const host=document.createElement('div');document.body.append(host);let calls=0,finish!:(ok:boolean)=>void;
  const feedback = 'Acceptance unconfirmed';
- const show=(canSend:boolean)=>render(<Composer label="Message" placeholder="" shortcutHint={feedback} feedback={canSend?undefined:feedback} sendLabel="Send" canSend={canSend} busy={false} onSend={()=>{calls++;return new Promise<boolean>(resolve=>{finish=resolve;});}}/>,host);
+ const show=(canSend:boolean)=>render(<Composer stop={{ label: "Stop", disabledReason: "Nothing is running." }} label="Message" placeholder="" shortcutHint={feedback} feedback={canSend?undefined:feedback} sendLabel="Send" canSend={canSend} busy={false} onSend={()=>{calls++;return new Promise<boolean>(resolve=>{finish=resolve;});}}/>,host);
  try{
   await act(async()=>show(true));const input=host.querySelector('textarea')!;
   await act(async()=>{input.value='Original uncertain message';input.dispatchEvent(new Event('input',{bubbles:true}));});
@@ -427,7 +427,7 @@ it('reserves eight entries and UTF-8 bytes before dispatch without evicting ackn
 });
 it('rapid native input and Enter capture the current draft before a reactive render, then clear on same-generation ack',async()=>{
  const host=document.createElement('div');document.body.append(host);let finish!:(ok:boolean)=>void;const sent:string[]=[];
- const show=()=>render(<Composer label="Message" placeholder="" sendLabel="Send" canSend busy={false} onSend={text=>{sent.push(text);return new Promise(resolve=>{finish=resolve;});}}/>,host);
+ const show=()=>render(<Composer stop={{ label: "Stop", disabledReason: "Nothing is running." }} label="Message" placeholder="" sendLabel="Send" canSend busy={false} onSend={text=>{sent.push(text);return new Promise(resolve=>{finish=resolve;});}}/>,host);
  try{
   await act(async()=>show());const input=host.querySelector('textarea')!;
   await act(async()=>{input.value='Rapid original';input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));});
@@ -438,7 +438,7 @@ it('rapid native input and Enter capture the current draft before a reactive ren
 it('an unchanged native input notification does not become a new draft generation during acknowledgement',async()=>{
  const host=document.createElement('div');document.body.append(host);let finish!:(ok:boolean)=>void;
  try{
-  await act(async()=>render(<Composer label="Message" placeholder="" sendLabel="Send" canSend busy={false} onSend={()=>new Promise(resolve=>{finish=resolve;})}/>,host));
+  await act(async()=>render(<Composer stop={{ label: "Stop", disabledReason: "Nothing is running." }} label="Message" placeholder="" sendLabel="Send" canSend busy={false} onSend={()=>new Promise(resolve=>{finish=resolve;})}/>,host));
   const input=host.querySelector('textarea')!;
   await act(async()=>{input.value='Original';input.dispatchEvent(new Event('input',{bubbles:true}));});
   await act(async()=>{input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));});
@@ -448,7 +448,7 @@ it('an unchanged native input notification does not become a new draft generatio
 it('real edits, even restored text, remain a different generation; composing Enter never submits',async()=>{
  const host=document.createElement('div');document.body.append(host);let finish!:(ok:boolean)=>void,calls=0;
  try{
-  await act(async()=>render(<Composer label="Message" placeholder="" sendLabel="Send" canSend busy={false} onSend={()=>{calls++;return new Promise(resolve=>{finish=resolve;});}}/>,host));
+  await act(async()=>render(<Composer stop={{ label: "Stop", disabledReason: "Nothing is running." }} label="Message" placeholder="" sendLabel="Send" canSend busy={false} onSend={()=>{calls++;return new Promise(resolve=>{finish=resolve;});}}/>,host));
   const input=host.querySelector('textarea')!;
   await act(async()=>{input.value='Original';input.dispatchEvent(new Event('input',{bubbles:true}));});
   await act(async()=>{input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',isComposing:true,bubbles:true,cancelable:true}));});expect(calls).toBe(0);
@@ -464,7 +464,7 @@ it('does not send when Safari confirms an IME conversion, but sends on the next 
   const sent: string[] = [];
   const converted = '\u65e5\u672c\u8a9e';
   try {
-    await act(async () => render(<Composer label="Message" placeholder="" sendLabel="Send" canSend busy={false}
+    await act(async () => render(<Composer stop={{ label: "Stop", disabledReason: "Nothing is running." }} label="Message" placeholder="" sendLabel="Send" canSend busy={false}
       onSend={async text => { sent.push(text); return true; }} />, host));
     const input = host.querySelector('textarea')!;
     await act(async () => {
@@ -553,7 +553,7 @@ for(const withPrefix of [false,true])for(const ids of [['2'],['2','3','4','5']])
 it('Composer clears the reserved original immediately while ACK is held and preserves the next draft',async()=>{
  const host=document.createElement('div');document.body.append(host);let finish!:(ok:boolean)=>void,reserve:(()=>void)|undefined,calls=0;
  try{
- await act(async()=>render(<Composer label="Message" placeholder="" sendLabel="Send" canSend busy={false} onSend={(_text,onReserved)=>{calls++;reserve=onReserved;onReserved?.();return new Promise(resolve=>{finish=resolve;});}}/>,host));
+ await act(async()=>render(<Composer stop={{ label: "Stop", disabledReason: "Nothing is running." }} label="Message" placeholder="" sendLabel="Send" canSend busy={false} onSend={(_text,onReserved)=>{calls++;reserve=onReserved;onReserved?.();return new Promise(resolve=>{finish=resolve;});}}/>,host));
  const area=host.querySelector('textarea')!;
  await act(async()=>{area.value='Original';area.dispatchEvent(new Event('input',{bubbles:true}));area.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));});
  expect(reserve).toBeTypeOf('function');await act(async()=>{reserve!();});expect(area.value).toBe('');
@@ -566,10 +566,10 @@ for(const outcome of [false,true])it(`Composer old reservation and ACK cannot er
  const props={label:'Message',placeholder:'',hint:'',sendLabel:'Send',canSend:true,busy:false};
  const onSend=(_text:string,onReserved?:()=>void)=>{reserve=onReserved;return new Promise<boolean>(resolve=>{finish=resolve;});};
  try{
- await act(async()=>render(<Composer {...props} draftScope="owner/thread/A" onSend={onSend}/>,host));const area=host.querySelector('textarea')!;
+ await act(async()=>render(<Composer stop={{ label: "Stop", disabledReason: "Nothing is running." }} {...props} draftScope="owner/thread/A" onSend={onSend}/>,host));const area=host.querySelector('textarea')!;
  await act(async()=>{area.value='Original';area.dispatchEvent(new Event('input',{bubbles:true}));area.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));});
  expect(area.value).toBe('Original');
- await act(async()=>{render(<Composer {...props} draftScope="owner/thread/B" onSend={onSend}/>,host);});
+ await act(async()=>{render(<Composer stop={{ label: "Stop", disabledReason: "Nothing is running." }} {...props} draftScope="owner/thread/B" onSend={onSend}/>,host);});
  expect(area.value).toBe('');
  await act(async()=>{area.value='Other draft';area.dispatchEvent(new Event('input',{bubbles:true}));reserve!();finish(outcome);await flush();});expect(area.value).toBe('Other draft');
  }finally{render(null,host);host.remove();}
@@ -577,7 +577,7 @@ for(const outcome of [false,true])it(`Composer old reservation and ACK cannot er
 it('Composer failed reserved send preserves the next draft without automatic restoration',async()=>{
  const host=document.createElement('div');document.body.append(host);let finish!:(ok:boolean)=>void;
  try{
- await act(async()=>render(<Composer label="Message" placeholder="" sendLabel="Send" canSend busy={false} onSend={(_text,reserve)=>{reserve?.();return new Promise(resolve=>{finish=resolve;});}}/>,host));const area=host.querySelector('textarea')!;
+ await act(async()=>render(<Composer stop={{ label: "Stop", disabledReason: "Nothing is running." }} label="Message" placeholder="" sendLabel="Send" canSend busy={false} onSend={(_text,reserve)=>{reserve?.();return new Promise(resolve=>{finish=resolve;});}}/>,host));const area=host.querySelector('textarea')!;
  await act(async()=>{area.value='Owned original';area.dispatchEvent(new Event('input',{bubbles:true}));area.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));});expect(area.value).toBe('');
  await act(async()=>{area.value='Next';area.dispatchEvent(new Event('input',{bubbles:true}));finish(false);await flush();});expect(area.value).toBe('Next');
  }finally{render(null,host);host.remove();}
@@ -587,7 +587,7 @@ it('keeps the next draft across held ACK and same-stack submit guard, then accep
  let calls=0,reservations=0,finish!:(ok:boolean)=>void;
  const observed:{stage:string;draft:string;calls:number;reservations:number}[]=[];
  const send=()=>{calls++;return new Promise<boolean>(resolve=>{finish=resolve;});};
- const show=()=>render(<Composer label="Draft" placeholder="" sendLabel="Send" canSend busy={false} onSend={(_text,notify)=>{reservations++;notify?.();return send();}}/>,host);
+ const show=()=>render(<Composer stop={{ label: "Stop", disabledReason: "Nothing is running." }} label="Draft" placeholder="" sendLabel="Send" canSend busy={false} onSend={(_text,notify)=>{reservations++;notify?.();return send();}}/>,host);
  try{
   await act(async()=>show());const input=host.querySelector('textarea')!;
   const enter=()=>input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
@@ -607,12 +607,12 @@ it('recomputes local byte hint from the edited draft without reservation or clea
  const f=await fixtureModel(),host=document.createElement('div');document.body.append(host);
  const scope=f.model.ownMutationScope();
  f.model.acceptedOwnMessages.value=[{threadId:'lead',scope,operationId:'retained',text:'x'.repeat(4194301),phase:'accepted',plainMessageSend:true,clientOrdinal:1}];
- const show=()=>render(<Composer label="Draft" placeholder="" sendLabel="Send" canSend={true} busy={false} draftScope={scope} draftStatus={text=>{const reason=f.model.localSendAdmission(text);return {blocked:reason!=='ready',feedback:reason};}} onSend={(text,notify)=>f.model.send(text,notify)}/>,host);
+ const show=()=>render(<Composer stop={{ label: "Stop", disabledReason: "Nothing is running." }} label="Draft" placeholder="" sendLabel="Send" canSend={true} busy={false} draftScope={scope} draftStatus={text=>{const reason=f.model.localSendAdmission(text);return {blocked:reason!=='ready',feedback:reason};}} onSend={(text,notify)=>f.model.send(text,notify)}/>,host);
  try{
   await act(async()=>show());const input=host.querySelector('textarea')!;
   for(const [text,reason,blocked] of [['あx','bytesfull',true],['あ','ready',false],['xx','ready',false]] as const){
    await act(async()=>{input.value=text;input.dispatchEvent(new Event('input',{bubbles:true}));});
-   expect(host.querySelector('[role="status"]')?.textContent).toBe(reason);expect(host.querySelector('button')!.disabled).toBe(blocked);expect(input.value).toBe(text);
+   expect(host.querySelector('[role="status"]')?.textContent).toBe(reason);expect(host.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.disabled).toBe(blocked);expect(input.value).toBe(text);
   }
   expect(f.t.calls('message.send')).toHaveLength(0);expect(f.model.pendingOwnMessage.peek()).toBeUndefined();
  }finally{render(null,host);host.remove();f.model.dispose();f.data.stop();}
@@ -968,10 +968,11 @@ it.each(["idle", "turn-running", "shell-waiting", "both"] as const)("Studio #158
   expect(dock.querySelector('button[aria-label^="Send EOF"]')).toBeNull();
   expect(dock.querySelector("textarea")?.placeholder).not.toMatch(/shell|stdin|input to/i);
   const stopModel = dock.querySelector<HTMLButtonElement>('button[aria-label="Stop model"]');
-  expect(!!stopModel).toBe(turnRunning);
+  expect(stopModel).not.toBeNull();
+  expect(stopModel?.getAttribute('aria-disabled')).toBe(turnRunning ? null : 'true');
   expect(dock.querySelector('button[aria-label="Interrupt Turn"]')).toBeNull();
-  if (stopModel) {
-   await act(async()=>{stopModel.click();await flush(8);});
+  if (turnRunning) {
+   await act(async()=>{stopModel!.click();await flush(8);});
    const interrupt=f.t.calls("turn.interrupt").at(-1)!;
    expect(interrupt.args).toEqual({turn_id:"turn-1"});
    expect(f.t.calls("run.stop")).toHaveLength(0);
