@@ -805,14 +805,6 @@ export class Operations {
   messageGet(messageId: string, sourceThreadId: string, read?: ReadOptions): Promise<Outcome<MessageDetails>> {
     return this.run("message.get", { message_id: messageId, source_thread_id: sourceThreadId }, outcomeDecoder(decodeMessageDetailsFor(messageId)), undefined, read);
   }
-  docsSources(): Promise<Outcome<DocsSource[]>> {
-    return this.run("docs.source.list", {}, outcomeDecoder(raw => {
-      const items = isObject(raw) ? raw.items : undefined;
-      if (!Array.isArray(items) || !items.every(item => isObject(item) && typeof item.name === "string" && typeof item.path === "string"))
-        return { ok: false, reason: "Invalid docs source list" };
-      return { ok: true, value: items.map(item => ({ name: item.name, path: item.path })) };
-    }), {});
-  }
   browsePath(instance_id: string, path: string | undefined, hidden: boolean): Promise<Outcome<PathListing>> {
     return this.run("bridge.path_browse", { instance_id, path, hidden }, outcomeDecoder(raw => {
       if (!isObject(raw) || typeof raw.directory !== "string" || typeof raw.home !== "string" || typeof raw.truncated !== "boolean"
@@ -938,5 +930,3 @@ export class Operations {
 
 export type PathListing = { directory: string; home: string; ancestors: { name: string; path: string }[]; file: string | null; truncated: boolean;
   entries: { name: string; path: string; folder: boolean; bytes: number | null; modified: number | null }[] };
-
-export type DocsSource = { name: string; path: string };
