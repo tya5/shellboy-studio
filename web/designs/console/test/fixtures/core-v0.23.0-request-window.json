@@ -1,0 +1,170 @@
+{
+  "items": [
+    {
+      "context": {
+        "created_at": "2026-12-04T14:15:22.302509+00:00",
+        "node_id": "f1234ea8-1182-47d6-bceb-0f7191798506",
+        "run_id": "02e6a4a2-be54-48dd-b3f8-17431151a4b8",
+        "state": "present",
+        "thread_id": "b041542a-a983-4755-bbcf-e73a86e6121d",
+        "turn_id": "c779e0f8-412c-44cd-9505-c07a18217822"
+      },
+      "excerpt": "Synthetic request caption witness.",
+      "execution_count": 0,
+      "execution_count_exact": true,
+      "executions_truncated": false,
+      "items": [
+        {
+          "item_identity": "[\"f1234ea8-1182-47d6-bceb-0f7191798506\",\"/content/0\"]",
+          "kind": "text",
+          "text": "Synthetic request caption witness.",
+          "text_complete": true
+        }
+      ],
+      "kind": "user",
+      "node_id": "f1234ea8-1182-47d6-bceb-0f7191798506",
+      "payload_chars": 93,
+      "provenance": {
+        "client_operation_id": "ad644f5f-9efc-4be6-bea1-149978239eee.0:df457eed-8d2e-485e-ac20-dd926607cd41",
+        "created_at": "2026-12-04T14:15:22.302509+00:00",
+        "kind": "user",
+        "message": {
+          "expect_reply": true
+        },
+        "origin_thread_id": "b041542a-a983-4755-bbcf-e73a86e6121d",
+        "run_id": "02e6a4a2-be54-48dd-b3f8-17431151a4b8",
+        "sender": {
+          "kind": "external_cli"
+        },
+        "source_revision": 0,
+        "turn_id": "c779e0f8-412c-44cd-9505-c07a18217822"
+      },
+      "selection": {
+        "current_cwd": "/tmp/s309.swnk3d39",
+        "ordinal": 0,
+        "thread_id": "b041542a-a983-4755-bbcf-e73a86e6121d"
+      }
+    },
+    {
+      "context": {
+        "created_at": "2026-12-04T14:15:22.306666+00:00",
+        "node_id": "event-89fa2a08-2bd9-41bf-9b5e-e2cdae53e2ad",
+        "run_id": "02e6a4a2-be54-48dd-b3f8-17431151a4b8",
+        "state": "present",
+        "thread_id": "b041542a-a983-4755-bbcf-e73a86e6121d",
+        "turn_id": "c779e0f8-412c-44cd-9505-c07a18217822"
+      },
+      "excerpt": "Shellboy event v1: {\"at\":\"2026-12-04T14:15:22.302509+00:00\",\"change\":{\"run_id\":\"02e6a4a2-be54-48dd-b3f8-17431151a4b8\"},\"event_id\":\"89fa2a08-2bd9-41bf-9b5e-e2cdae53e2ad\",\"kind\":\"run_started\",\"timezone\":\"+09:00\"}",
+      "execution_count": 0,
+      "execution_count_exact": true,
+      "executions_truncated": false,
+      "items": [
+        {
+          "item_identity": "[\"event-89fa2a08-2bd9-41bf-9b5e-e2cdae53e2ad\",\"/content/0\"]",
+          "kind": "text",
+          "text": "Shellboy event v1: {\"at\":\"2026-12-04T14:15:22.302509+00:00\",\"change\":{\"run_id\":\"02e6a4a2-be54-48dd-b3f8-17431151a4b8\"},\"event_id\":\"89fa2a08-2bd9-41bf-9b5e-e2cdae53e2ad\",\"kind\":\"run_started\",\"timezone\":\"+09:00\"}",
+          "text_complete": true
+        }
+      ],
+      "kind": "event",
+      "node_id": "event-89fa2a08-2bd9-41bf-9b5e-e2cdae53e2ad",
+      "payload_chars": 346,
+      "provenance": {
+        "created_at": "2026-12-04T14:15:22.306666+00:00",
+        "kind": "event",
+        "origin_thread_id": "b041542a-a983-4755-bbcf-e73a86e6121d",
+        "run_id": "02e6a4a2-be54-48dd-b3f8-17431151a4b8",
+        "source_revision": 0,
+        "turn_id": "c779e0f8-412c-44cd-9505-c07a18217822"
+      },
+      "selection": {
+        "current_cwd": "/tmp/s309.swnk3d39",
+        "ordinal": 1,
+        "thread_id": "b041542a-a983-4755-bbcf-e73a86e6121d"
+      }
+    },
+    {
+      "context": {
+        "created_at": "2026-12-04T14:15:22.307197+00:00",
+        "node_id": "event-c779e0f8-412c-44cd-9505-c07a18217822",
+        "run_id": "02e6a4a2-be54-48dd-b3f8-17431151a4b8",
+        "state": "present",
+        "thread_id": "b041542a-a983-4755-bbcf-e73a86e6121d",
+        "turn_id": "c779e0f8-412c-44cd-9505-c07a18217822"
+      },
+      "excerpt": "Shellboy event v1: {\"at\":\"2026-12-04T14:15:22.302509+00:00\",\"change\":{\"input_operation_id\":\"ad644f5f-9efc-4be6-bea1-149978239eee.0:df457eed-8d2e-485e-ac20-dd926607cd41\",\"previous_turn_ended_at\":null,\"run_id\":\"02e6a4a2-be54-48dd-b3f8-17431151a4b8\",\"turn_id\":\"c779e0f8-412c-44cd-9505-c07a18217822\"},\"event_id\":\"c779e0f8-412c-44cd-9505-c07a18217822\",\"kind\":\"turn_started\",\"timezone\":\"+09:00\"}",
+      "execution_count": 0,
+      "execution_count_exact": true,
+      "executions_truncated": false,
+      "items": [
+        {
+          "item_identity": "[\"event-c779e0f8-412c-44cd-9505-c07a18217822\",\"/content/0\"]",
+          "kind": "text",
+          "text": "Shellboy event v1: {\"at\":\"2026-12-04T14:15:22.302509+00:00\",\"change\":{\"input_operation_id\":\"ad644f5f-9efc-4be6-bea1-149978239eee.0:df457eed-8d2e-485e-ac20-dd926607cd41\",\"previous_turn_ended_at\":null,\"run_id\":\"02e6a4a2-be54-48dd-b3f8-17431151a4b8\",\"turn_id\":\"c779e0f8-412c-44cd-9505-c07a18217822\"},\"event_id\":\"c779e0f8-412c-44cd-9505-c07a18217822\",\"kind\":\"turn_started\",\"timezone\":\"+09:00\"}",
+          "text_complete": true
+        }
+      ],
+      "kind": "event",
+      "node_id": "event-c779e0f8-412c-44cd-9505-c07a18217822",
+      "payload_chars": 535,
+      "provenance": {
+        "created_at": "2026-12-04T14:15:22.307197+00:00",
+        "kind": "event",
+        "notification": {
+          "input_operation_id": "ad644f5f-9efc-4be6-bea1-149978239eee.0:df457eed-8d2e-485e-ac20-dd926607cd41",
+          "kind": "turn_started"
+        },
+        "origin_thread_id": "b041542a-a983-4755-bbcf-e73a86e6121d",
+        "run_id": "02e6a4a2-be54-48dd-b3f8-17431151a4b8",
+        "source_revision": 0,
+        "turn_id": "c779e0f8-412c-44cd-9505-c07a18217822"
+      },
+      "selection": {
+        "current_cwd": "/tmp/s309.swnk3d39",
+        "ordinal": 2,
+        "thread_id": "b041542a-a983-4755-bbcf-e73a86e6121d"
+      }
+    },
+    {
+      "context": {
+        "created_at": "2026-12-04T14:15:22.307642+00:00",
+        "node_id": "event-496e1e1a-5ff9-44d7-85c6-272125cad0a3",
+        "run_id": "02e6a4a2-be54-48dd-b3f8-17431151a4b8",
+        "state": "present",
+        "thread_id": "b041542a-a983-4755-bbcf-e73a86e6121d",
+        "turn_id": "c779e0f8-412c-44cd-9505-c07a18217822"
+      },
+      "excerpt": "Shellboy event v1: {\"event_id\":\"496e1e1a-5ff9-44d7-85c6-272125cad0a3\",\"kind\":\"context_changed\",\"payload\":{\"actor\":{\"kind\":\"shellboy\"},\"change\":{\"after\":{\"active_space\":null,\"active_state\":null,\"dimension\":null,\"model\":\"embed\",\"pause_id\":null,\"pause_kind\":null,\"paused\":false,\"paused_at\":null,\"profile\":\"fixture\"},\"before\":null},\"kind\":\"index_state\",\"observed_at\":\"2026-12-04T14:15:22.305718+00:00\",\"timezone\":\"+09:00\"}}",
+      "execution_count": 0,
+      "execution_count_exact": true,
+      "executions_truncated": false,
+      "items": [
+        {
+          "item_identity": "[\"event-496e1e1a-5ff9-44d7-85c6-272125cad0a3\",\"/content/0\"]",
+          "kind": "text",
+          "text": "Shellboy event v1: {\"event_id\":\"496e1e1a-5ff9-44d7-85c6-272125cad0a3\",\"kind\":\"context_changed\",\"payload\":{\"actor\":{\"kind\":\"shellboy\"},\"change\":{\"after\":{\"active_space\":null,\"active_state\":null,\"dimension\":null,\"model\":\"embed\",\"pause_id\":null,\"pause_kind\":null,\"paused\":false,\"paused_at\":null,\"profile\":\"fixture\"},\"before\":null},\"kind\":\"index_state\",\"observed_at\":\"2026-12-04T14:15:22.305718+00:00\",\"timezone\":\"+09:00\"}}",
+          "text_complete": true
+        }
+      ],
+      "kind": "event",
+      "node_id": "event-496e1e1a-5ff9-44d7-85c6-272125cad0a3",
+      "payload_chars": 589,
+      "provenance": {
+        "created_at": "2026-12-04T14:15:22.307642+00:00",
+        "kind": "event",
+        "origin_thread_id": "b041542a-a983-4755-bbcf-e73a86e6121d",
+        "run_id": "02e6a4a2-be54-48dd-b3f8-17431151a4b8",
+        "source_revision": 0,
+        "turn_id": "c779e0f8-412c-44cd-9505-c07a18217822"
+      },
+      "selection": {
+        "current_cwd": "/tmp/s309.swnk3d39",
+        "ordinal": 3,
+        "thread_id": "b041542a-a983-4755-bbcf-e73a86e6121d"
+      }
+    }
+  ],
+  "revision": 4,
+  "thread_id": "b041542a-a983-4755-bbcf-e73a86e6121d",
+  "total": 4
+}
