@@ -1409,7 +1409,7 @@ it('does not route global shortcuts from Japanese IME, editors, or handled event
  } finally { f.model.dispose(); f.data.stop(); }
 });
 
-it('confirms exact attachment removal and keeps the row until the owner hint', async () => {
+it.each([false, true])('returns focus to the retained attachment when hint arrives first: %s', async (hintFirst) => {
  const f = await setup(['attachment.list.page']);
  const row = { attachment_id:'managed', source_node_id:'source', thread_id:'lead', path:'/fixture/photo.png', kind:'image', delivery_status:'applied', selected:true, managed:true };
  const answer = f.db.answer.bind(f.db);
@@ -1428,14 +1428,21 @@ it('confirms exact attachment removal and keeps the row until the owner hint', a
   const dialog = f.host.querySelector('dialog[role="alertdialog"]')!;
   expect(dialog.textContent).toContain(t('attachment.removeImage'));
   expect(f.t.calls('attachment.remove')).toHaveLength(0);
-  await act(async () => [...dialog.querySelectorAll('button')].find(b => b.textContent === t('attachment.remove'))!.click());
+  await act(async () => {
+   const confirm = [...dialog.querySelectorAll('button')].find(b => b.textContent === t('attachment.remove'))!;
+   confirm.focus(); confirm.click();
+  });
   const call = f.t.calls('attachment.remove')[0]!;
   expect(call).toMatchObject({selected_instance:'i1', args:{thread_id:'lead', attachment_id:'managed'}});
-  await act(async () => f.t.ok(call.id, {attachment_id:'managed', removed:true}));
-  expect(button.isConnected).toBe(true);
-  row.selected = false;
-  await act(async () => { f.t.push({t:'changed', config_changed:false, thread_ids:['lead'], list:false}); await settle(f.t, f.db); });
+  const hint = async () => {
+   row.selected = false;
+   await act(async () => { f.t.push({t:'changed', config_changed:false, thread_ids:['lead'], list:false}); await settle(f.t, f.db); });
+  };
+  const receipt = async () => await act(async () => f.t.ok(call.id, {attachment_id:'managed', removed:true}));
+  if (hintFirst) { f.db.answered.add(call.id); await hint(); await receipt(); }
+  else { await receipt(); expect(button.isConnected).toBe(true); await hint(); }
   expect(f.host.querySelector('[data-panel-row-id="managed"]')?.textContent).toContain('photo.png');
   expect(button.isConnected).toBe(false);
+  await vi.waitFor(() => expect(document.activeElement?.matches('[data-panel-row-id="managed"] [data-panel-row-trigger]')).toBe(true));
  } finally { f.model.dispose(); f.data.stop(); }
 });

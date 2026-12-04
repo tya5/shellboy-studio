@@ -485,6 +485,13 @@ export class AppModel {
       nowMs: this.nowMs,
       offsetMinutes: options.offsetMinutes ?? (() => -new Date(this.nowMs()).getTimezoneOffset()),
     });
+    let retention = this.data.retentionChanged.peek();
+    this.disposers.push(effect(() => {
+      const next = this.data.retentionChanged.value;
+      if (next === retention) return;
+      retention = next;
+      untracked(() => this.insights.retentionChanged());
+    }));
     this.t = computed(() => translator(this.lang.value));
     this.branches = new Branches(this.ops, this.data.retainedBudget, () => { const owner = this.data.owner.peek(); return owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined; }, () => this.selectedId.peek(), () => this.data.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW));
     this.marks = computed(() => {

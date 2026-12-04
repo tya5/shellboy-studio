@@ -442,6 +442,7 @@ export class ShellboyData {
   readonly deletePreviewHint: ReadonlySignal<{ ids?: readonly string[] }> = this.deletionHint;
   readonly listHint = signal(0);
   readonly configChanged = signal(0);
+  readonly retentionChanged = signal(0);
   private readonly hintWatchers = new Map<string, Map<() => void, boolean>>();
   private readonly schedule: Schedule;
   private readonly refresher: Refresher;
@@ -1007,6 +1008,7 @@ export class ShellboyData {
         this.refreshCoreWork();
         this.invalidateDeletePreviews();
         this.configChanged.value++;
+        this.retentionChanged.value++;
         this.discardAllPreviews("resync");
         this.listHint.value++;
         this.notifyHints();
@@ -1028,6 +1030,7 @@ export class ShellboyData {
         if (f.thread_ids.length) this.deletionHint.value = { ids: f.thread_ids };
         // Hints are not data: re-read the saved facts. Untracked Threads are ignored.
         if (f.config_changed) this.configChanged.value++;
+        if (f.retention_changed) this.retentionChanged.value++;
         let replaceMain = false, replaceArchive = false;
         if (f.list) {
           this.listCacheWatch?.();

@@ -756,6 +756,8 @@ const activitySections = [
 function PanelPossessions({ model, platform }: { model: AppModel; platform: ReturnType<typeof useArtifactReveal> }) {
   const t = model.t.value;
   const state = model.attachmentSection.state.value;
+  const attachmentHeading = useRef<HTMLHeadingElement>(null);
+  const committedRemoval = useRef<string>();
   const owner = model.data.owner.value;
   const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
   const thread = model.handle.value?.threadId;
@@ -771,15 +773,17 @@ function PanelPossessions({ model, platform }: { model: AppModel; platform: Retu
       const owner = model.data.owner.peek();
       return owner.state === "connected" && owner.info.instance_id === target.instance && model.handle.peek()?.threadId === target.thread;
     };
+    committedRemoval.current = target.id;
     setPending(true); setRefusal(undefined);
     const out = await model.ops.attachmentRemove(target.thread, target.id, { selectedInstance: target.instance, canSend: current, onSent() {} });
+    if (!out.ok) committedRemoval.current = undefined;
     setPending(false); select(undefined);
     if (!out.ok && current()) setRefusal({ instance: target.instance, thread: target.thread, error: out.error });
     // The existing Thread watch publishes the updated attachment selection.
   }
   return <div class="panel-list" data-panel-list="possessions">
     {model.data.capabilities.value.includes(CAPABILITY_ARTIFACTS) ? <ArtifactList model={model} platform={platform} onSelect={(id, opener) => model.openInPanel({ kind: "artifact", id }, panelFocusReturn(opener), true)} /> : null}
-    {model.data.capabilities.value.includes(CAPABILITY_ATTACHMENT_PAGE) ? <PanelSection label={t("panel.attachments")} count={state.loaded ? state.items.length : undefined}
+    {model.data.capabilities.value.includes(CAPABILITY_ATTACHMENT_PAGE) ? <PanelSection headingRef={attachmentHeading} label={t("panel.attachments")} count={state.loaded ? state.items.length : undefined}
       resource={{ value: state.loaded ? state.items : undefined, loading: state.loading, error: state.error }} disconnected={model.connection.value !== "connected"}
       partial={state.cursor !== undefined} loadingLabel={t("panel.attachmentsLoading")} unavailableLabel={t("panel.attachmentsFailed")} refreshFailedLabel={t("activity.refreshFailed")}
       emptyLabel={<EmptyState compact role="empty.panelAttachments" title={t("panel.empty.attachments")} body={t("panel.empty.attachmentsBody")} />}>
@@ -790,14 +794,17 @@ function PanelPossessions({ model, platform }: { model: AppModel; platform: Retu
         return <SectionRow key={row.attachment_id}><ListRow card id={row.attachment_id}
         title={name} icon="panel.attachment"
         afterActions={allowed && row.selected && instance && thread && row.thread_id === thread ? <Button variant="ghost" label={t("attachment.removeNamed", { name })}
-          disabled={pending} onClick={event => select({ id: row.attachment_id, name, image: row.kind === "image", managed: row.managed, thread, instance, opener: event.currentTarget })}>{t("attachment.remove")}</Button> : undefined}
+          disabled={pending} onClick={event => { committedRemoval.current = undefined; select({ id: row.attachment_id, name, image: row.kind === "image", managed: row.managed, thread, instance, opener: event.currentTarget }); }}>{t("attachment.remove")}</Button> : undefined}
         subtitle={t(row.kind === "image" ? "panel.attachmentImage" : "panel.attachmentFile")}
         selected={model.panelOpener.value.possessions?.id === row.attachment_id}
         onSelect={opener => model.openInPanel({ kind: "attachment", id: row.attachment_id }, panelFocusReturn(opener), true)} /></SectionRow>;
       })}
       {target && <WorkSheet open committedReturn role="alertdialog" title={t("attachment.removeNamed", { name: target.name })}
         dismissOnOutside={false} describedBy={description} close={{ label: t("thread.deleteCancel"), placement: "compact-footer", focus: "initial" }}
-        onClose={() => { if (!pending) select(undefined); }} getReturnFocusTarget={() => target.opener.isConnected ? target.opener : null}
+        onClose={() => { if (!pending) select(undefined); }} getReturnFocusTarget={() => {
+          if (committedRemoval.current !== target.id && target.opener.isConnected) return target.opener;
+          return attachmentHeading.current?.closest("section")?.querySelector<HTMLElement>(`[data-panel-row-id="${CSS.escape(target.id)}"] [data-panel-row-trigger]`) ?? attachmentHeading.current;
+        }}
         footerActions={<Button variant="stop-confirm" disabled={pending} onClick={() => void remove()}>{t("attachment.remove")}</Button>}>
         <p id={description}>{t(target.image ? "attachment.removeImage" : "attachment.removeFile")}{!target.managed && <> {t("attachment.pathKept")}</>}</p>
       </WorkSheet>}

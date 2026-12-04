@@ -38,8 +38,6 @@ export function ManagedAttachmentStorage({ model }: { model: AppModel }) {
       Array.isArray(row) && typeof row[0] === "string" && typeof row[1] === "string" ? [`${row[0]}: ${row[1]}`] : []) : [];
     setFeedback({ instance: selected, refusals, count: typeof value.managed_failure_count === "number" ? value.managed_failure_count : undefined,
       deferred: value.deferred === true, truncated: value.managed_details_truncated === true });
-    // The collection receipt does not include bytes. Reuse the existing Storage status read.
-    if (model.route.peek().view === "settings" && model.route.peek().section === "storage") model.insights.refreshRead("storage");
   }
 
   const label = t("storage.managedAttachments");
