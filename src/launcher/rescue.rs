@@ -7,7 +7,7 @@ use tokio_util::sync::CancellationToken;
 #[derive(Clone)]
 pub struct Control {
     pub requests: mpsc::Sender<Admission>,
-    pub(crate) images_changed: Arc<tokio::sync::Notify>,
+    pub(crate) images: Arc<crate::composer_images::ImageStorage>,
     pub state: watch::Receiver<State>,
 }
 

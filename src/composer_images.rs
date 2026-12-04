@@ -13,36 +13,51 @@ use shellboy::protocol::{
     AttachmentAddArgs, AttachmentKind, Command, ConfigGetArgs, PROTOCOL_VERSION,
 };
 use std::{
-    collections::BTreeSet,
     fs,
     io::{self, ErrorKind},
     path::{Path, PathBuf},
-    sync::Mutex as SyncMutex,
+    sync::atomic::{AtomicUsize, Ordering},
     time::Duration,
 };
 use tokio::{io::AsyncWriteExt, sync::Mutex};
 use uuid::Uuid;
 
-// Publication and confirmed removal share one admission gate. The per-file
-// reservation survives that gate for the bounded selected-owner Add only.
-static IMAGES: ImageStorage = ImageStorage {
-    files: Mutex::const_new(()),
-    adding: SyncMutex::new(BTreeSet::new()),
-};
-
-struct ImageStorage {
+/// One admission and reservation owner for the launcher's image root.
+pub(crate) struct ImageStorage {
+    root: PathBuf,
     files: Mutex<()>,
-    adding: SyncMutex<BTreeSet<PathBuf>>,
+    adding: AtomicUsize,
+    changed: tokio::sync::Notify,
+}
+
+#[cfg(any(
+    target_os = "macos",
+    windows,
+    all(target_os = "linux", feature = "linux-desktop")
+))]
+impl ImageStorage {
+    pub(crate) fn new(config: &Path) -> Self {
+        Self {
+            root: root(config),
+            files: Mutex::new(()),
+            adding: AtomicUsize::new(0),
+            changed: tokio::sync::Notify::new(),
+        }
+    }
+
+    pub(crate) async fn changed(&self) {
+        self.changed.notified().await;
+    }
 }
 
 struct PendingAdd<'a> {
     storage: &'a ImageStorage,
-    path: PathBuf,
+    path: String,
 }
 
 impl Drop for PendingAdd<'_> {
     fn drop(&mut self) {
-        self.storage.adding.lock().unwrap().remove(&self.path);
+        self.storage.adding.fetch_sub(1, Ordering::AcqRel);
     }
 }
 
@@ -153,18 +168,18 @@ pub(crate) async fn upload<O: Owner>(
             "Core did not report its attachment limit",
         );
     };
-    let root = root(&state.config.config_dir);
+    let images = &storage.images;
     let stored = {
-        let Ok(_files) = IMAGES.files.try_lock() else {
+        let Ok(_files) = images.files.try_lock() else {
             return busy();
         };
         tokio::select! {
             biased;
             _ = state.cancel.cancelled() => return refused(StatusCode::SERVICE_UNAVAILABLE, "Studio is closing"),
-            result = tokio::time::timeout(UPLOAD_TIME, stage(&root, body, limit)) => {
+            result = tokio::time::timeout(UPLOAD_TIME, stage(&images.root, body, limit)) => {
                 result.map(|staged| staged.map(|path| {
-                    IMAGES.adding.lock().unwrap().insert(path.clone());
-                    PendingAdd { storage: &IMAGES, path }
+                    images.adding.fetch_add(1, Ordering::AcqRel);
+                    PendingAdd { storage: images, path }
                 }))
             }
         }
@@ -183,6 +198,12 @@ pub(crate) async fn upload<O: Owner>(
                 "Choose a PNG, JPEG, GIF or WebP image",
             );
         }
+        Ok(Err(StageError::Path)) => {
+            return refused(
+                StatusCode::BAD_REQUEST,
+                "The Studio image path must be absolute and valid UTF-8",
+            );
+        }
         Ok(Err(StageError::Io)) => {
             return refused(
                 StatusCode::BAD_REQUEST,
@@ -191,24 +212,12 @@ pub(crate) async fn upload<O: Owner>(
         }
         Err(_) => return refused(StatusCode::REQUEST_TIMEOUT, "Image upload did not complete"),
     };
-    storage.images_changed.notify_one();
-    let Some(path) = pending.path.to_str().filter(|_| pending.path.is_absolute()) else {
-        return refused(
-            StatusCode::BAD_REQUEST,
-            "The Studio image path is not valid UTF-8",
-        );
-    };
+    images.changed.notify_one();
     let command = Command::AttachmentAdd(AttachmentAddArgs {
         thread_id: Some(thread),
-        paths: vec![path.to_owned()],
+        paths: vec![pending.path.clone()],
         kind: AttachmentKind::Image,
     });
-    if !crate::allowlist::allows_studio_image_add(&command) {
-        return refused(
-            StatusCode::FORBIDDEN,
-            "This attachment is outside the composer image scope",
-        );
-    }
     let mut admitted = false;
     let reply = {
         let Ok(_permit) = state.global.try_acquire() else {
@@ -277,18 +286,25 @@ async fn awaiting_core<T>(
 }
 
 #[cfg(any(
-    test,
     target_os = "macos",
     windows,
     all(target_os = "linux", feature = "linux-desktop")
 ))]
 pub(crate) fn visit(
     config: &Path,
-    mut each: impl FnMut(&Path, u64) -> io::Result<()>,
+    each: impl FnMut(&Path, u64) -> io::Result<()>,
 ) -> io::Result<()> {
-    directory(config)?;
-    let root = root(config);
-    match directory(&root) {
+    visit_root(&root(config), each)
+}
+
+#[cfg(any(
+    target_os = "macos",
+    windows,
+    all(target_os = "linux", feature = "linux-desktop")
+))]
+fn visit_root(root: &Path, mut each: impl FnMut(&Path, u64) -> io::Result<()>) -> io::Result<()> {
+    directory(root.parent().expect("image root has a parent"))?;
+    match directory(root) {
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
         result => result?,
     }
@@ -318,30 +334,22 @@ pub(crate) fn visit(
 }
 
 #[cfg(any(
-    test,
     target_os = "macos",
     windows,
     all(target_os = "linux", feature = "linux-desktop")
 ))]
-pub(crate) fn remove(config: &Path) -> crate::launcher::rescue::Outcome {
+pub(crate) fn remove(images: &ImageStorage) -> crate::launcher::rescue::Outcome {
     use crate::launcher::rescue::ActionFailure;
-    let _files = IMAGES.files.try_lock().map_err(|_| {
+    let _files = images.files.try_lock().map_err(|_| {
         ActionFailure::nothing("An image upload is in progress. Try again after it ends.")
     })?;
-    let dir = root(config);
-    if IMAGES
-        .adding
-        .lock()
-        .unwrap()
-        .iter()
-        .any(|path| path.parent() == Some(dir.as_path()))
-    {
+    if images.adding.load(Ordering::Acquire) != 0 {
         return Err(ActionFailure::nothing(
             "An image is still being attached. Confirm Delete again after it ends.",
         ));
     }
     let mut removed = false;
-    visit(config, |path, _| {
+    visit_root(&images.root, |path, _| {
         fs::remove_file(path)?;
         removed = true;
         Ok(())
@@ -349,7 +357,12 @@ pub(crate) fn remove(config: &Path) -> crate::launcher::rescue::Outcome {
     .map_err(|error| ActionFailure::removal(error.to_string(), removed))
 }
 
-pub(crate) fn root(config: &Path) -> PathBuf {
+#[cfg(any(
+    target_os = "macos",
+    windows,
+    all(target_os = "linux", feature = "linux-desktop")
+))]
+fn root(config: &Path) -> PathBuf {
     config.join("composer-images")
 }
 
@@ -397,6 +410,7 @@ enum StageError {
     Io,
     Limit,
     Format,
+    Path,
 }
 impl From<io::Error> for StageError {
     fn from(_: io::Error) -> Self {
@@ -427,7 +441,7 @@ impl Drop for Staging {
     }
 }
 
-async fn stage(root: &Path, body: Body, limit: u64) -> Result<PathBuf, StageError> {
+async fn stage(root: &Path, body: Body, limit: u64) -> Result<String, StageError> {
     // Count the actual stream, not browser MIME, filename or Content-Length.
     ensure_root(root)?;
     let id = Uuid::new_v4().simple().to_string();
@@ -461,12 +475,24 @@ async fn stage(root: &Path, body: Body, limit: u64) -> Result<PathBuf, StageErro
     file.flush().await?;
     drop(file);
     let path = root.join(format!("{id}.{ext}"));
+    let core_path = path
+        .to_str()
+        .filter(|_| path.is_absolute())
+        .ok_or(StageError::Path)?
+        .to_owned();
     fs::rename(temporary, &path)?;
     staging.0 = None;
-    Ok(path)
+    Ok(core_path)
 }
 
-#[cfg(test)]
+#[cfg(all(
+    test,
+    any(
+        target_os = "macos",
+        windows,
+        all(target_os = "linux", feature = "linux-desktop")
+    )
+))]
 mod tests {
     use super::*;
     use crate::{
@@ -477,11 +503,50 @@ mod tests {
         server::{self, ServerConfig, Shared},
     };
     use axum::{body::to_bytes, http::Request};
-    use futures_util::FutureExt;
+    use launcher::rescue::{
+        Admission, Control, FailureKind, Request as StorageRequest, State as StorageState,
+        StorageAction, StorageGroup,
+    };
     use serde_json::{Value, json};
     use shellboy::protocol::{ApiError, ErrorCode, Origin, Response as CoreResponse};
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::AtomicBool;
+    use tokio::sync::{mpsc, oneshot, watch};
     use tower::ServiceExt;
+
+    async fn delete(storage: &Control) -> launcher::rescue::Outcome {
+        let (reply, result) = oneshot::channel();
+        storage
+            .requests
+            .send(Admission {
+                request: StorageRequest::Storage {
+                    action: StorageAction::Delete {
+                        group: StorageGroup::Images,
+                    },
+                },
+                reply,
+            })
+            .await
+            .unwrap();
+        result.await.unwrap()
+    }
+
+    async fn expect_total(watch: &mut watch::Receiver<StorageState>, count: u64, bytes: u64) {
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            watch.wait_for(|state| {
+                state
+                    .totals
+                    .as_ref()
+                    .and_then(|totals| totals.images.as_ref())
+                    .is_some_and(|total| {
+                        total.count == count && total.bytes == bytes && total.reason.is_none()
+                    })
+            }),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    }
 
     struct Temp(PathBuf);
     impl Drop for Temp {
@@ -489,8 +554,10 @@ mod tests {
             let _ = fs::remove_dir_all(&self.0);
         }
     }
-    #[derive(Default)]
-    struct Mock(SyncMutex<Vec<Command>>, AtomicBool, tokio::sync::Notify);
+    struct Mock {
+        events: mpsc::UnboundedSender<Command>,
+        hold_preflight: AtomicBool,
+    }
     impl Owner for Mock {
         fn is_local_ipc(&self) -> bool {
             true
@@ -510,9 +577,9 @@ mod tests {
             announce: Option<&mut (dyn FnMut(&str) + Send)>,
         ) -> Result<CoreResponse<Value>, ApiError> {
             assert_eq!(instance, "selected");
-            let reply = match &command {
-                Command::ConfigGet(_) if self.1.load(Ordering::Relaxed) => {
-                    self.2.notify_one();
+            self.events.send(command.clone()).unwrap();
+            match &command {
+                Command::ConfigGet(_) if self.hold_preflight.load(Ordering::Relaxed) => {
                     std::future::pending().await
                 }
                 Command::ConfigGet(_) => Ok(CoreResponse::success(
@@ -523,12 +590,10 @@ mod tests {
                     let thread = args.thread_id.as_deref().unwrap();
                     let announce = announce.unwrap();
                     if thread == "before-dispatch" {
-                        self.2.notify_one();
                         return std::future::pending().await;
                     }
                     announce("add");
                     if thread == "after-dispatch" {
-                        self.2.notify_one();
                         return std::future::pending().await;
                     }
                     match thread {
@@ -542,9 +607,7 @@ mod tests {
                     }
                 }
                 _ => panic!("unexpected command"),
-            };
-            self.0.lock().unwrap().push(command);
-            reply
+            }
         }
     }
 
@@ -563,7 +626,11 @@ mod tests {
             vec![],
             hub::EventUpdate::default(),
         );
-        let owner = std::sync::Arc::new(Mock::default());
+        let (events, mut observed) = mpsc::unbounded_channel();
+        let owner = std::sync::Arc::new(Mock {
+            events,
+            hold_preflight: AtomicBool::new(false),
+        });
         let auth = Auth::new("t".repeat(64));
         let listen = "127.0.0.1:18753".parse().unwrap();
         let cookie = format!(
@@ -583,15 +650,12 @@ mod tests {
                 config_dir: temp.0.clone(),
             },
         );
-        let notice = std::sync::Arc::new(tokio::sync::Notify::new());
-        let (requests, _read) = tokio::sync::mpsc::channel(1);
-        let (rescue_requests, _rescue_read) = tokio::sync::mpsc::channel(1);
+        let cancel = state.cancel.clone();
+        let (storage, worker) = launcher::desktop::run_storage_fixture(&temp.0, cancel.clone());
+        let mut totals = storage.state.clone();
+        let (requests, _read) = mpsc::channel(1);
         std::sync::Arc::get_mut(&mut state).unwrap().launcher = Some(launcher::Control {
-            rescue: Some(launcher::rescue::Control {
-                requests: rescue_requests,
-                state: tokio::sync::watch::channel(launcher::rescue::State::default()).1,
-                images_changed: notice.clone(),
-            }),
+            rescue: Some(storage.clone()),
             exit_requested: Default::default(),
             diagnostic: tokio::sync::watch::channel(None).1,
             requests,
@@ -642,7 +706,7 @@ mod tests {
             StatusCode::CONFLICT
         );
         assert!(!root(&temp.0).exists());
-        assert!(owner.0.lock().unwrap().is_empty());
+        assert!(observed.try_recv().is_err());
         assert_eq!(
             send(
                 target,
@@ -662,7 +726,15 @@ mod tests {
                 .status(),
             StatusCode::UNSUPPORTED_MEDIA_TYPE
         );
-        assert_eq!(fs::read_dir(root(&temp.0)).unwrap().count(), 0);
+        for _ in 0..2 {
+            assert!(matches!(
+                observed.try_recv().unwrap(),
+                Command::ConfigGet(_)
+            ));
+        }
+        assert!(observed.try_recv().is_err());
+        assert!(totals.borrow().totals.is_none());
+        let mut originals = Vec::new();
         for (thread, outcome) in [
             ("thread", "accepted"),
             ("refused", "refused"),
@@ -686,65 +758,81 @@ mod tests {
             if thread == "refused" {
                 assert_eq!(result["reason"], "Core protected total exceeded");
             }
-            assert!(notice.notified().now_or_never().is_some());
+            assert!(matches!(
+                observed.try_recv().unwrap(),
+                Command::ConfigGet(_)
+            ));
+            let Command::AttachmentAdd(args) = observed.try_recv().unwrap() else {
+                panic!("expected one Add");
+            };
+            assert_eq!(args.kind, AttachmentKind::Image);
+            assert_eq!(args.thread_id.as_deref(), Some(thread));
+            let [path] = args.paths.as_slice() else {
+                panic!("expected one path");
+            };
+            let path = PathBuf::from(path);
+            assert_eq!(path.parent().unwrap(), root(&temp.0));
+            assert_eq!(fs::read(&path).unwrap(), png);
+            originals.push(path);
+            expect_total(
+                &mut totals,
+                originals.len() as u64,
+                originals.len() as u64 * png.len() as u64,
+            )
+            .await;
         }
-        {
-            let calls = owner.0.lock().unwrap();
-            let adds: Vec<_> = calls
-                .iter()
-                .filter_map(|command| match command {
-                    Command::AttachmentAdd(args) => Some(args),
-                    _ => None,
-                })
-                .collect();
-            assert_eq!(adds.len(), 3);
-            for args in adds {
-                assert_eq!(args.kind, AttachmentKind::Image);
-                let path = Path::new(&args.paths[0]);
-                assert_eq!(path.parent().unwrap(), root(&temp.0));
-                assert_eq!(fs::read(path).unwrap(), png);
-            }
-            fs::write(root(&temp.0).join("foreign.png"), b"keep").unwrap();
-            let mut sizes = vec![];
-            visit(&temp.0, |_, bytes| {
-                sizes.push(bytes);
-                Ok(())
-            })
-            .unwrap();
-            assert_eq!(sizes, vec![png.len() as u64; 3]);
-        }
+        let unrelated = root(&temp.0).join("foreign.png");
+        fs::write(&unrelated, b"keep").unwrap();
         for (thread, hold_preflight, expected) in [
             ("thread", true, "refused"),
             ("before-dispatch", false, "refused"),
             ("after-dispatch", false, "unconfirmed"),
         ] {
-            owner.1.store(hold_preflight, Ordering::Relaxed);
+            owner
+                .hold_preflight
+                .store(hold_preflight, Ordering::Relaxed);
             let url = format!("/composer-images/selected/{thread}");
             let request = send(&url, origin, &cookie, Body::from(png.as_slice()));
             tokio::pin!(request);
-            tokio::select! {
+            let event = async {
+                assert!(matches!(
+                    observed.recv().await.unwrap(),
+                    Command::ConfigGet(_)
+                ));
+                if hold_preflight {
+                    return None;
+                }
+                let Command::AttachmentAdd(args) = observed.recv().await.unwrap() else {
+                    panic!("expected held Add");
+                };
+                assert_eq!(args.thread_id.as_deref(), Some(thread));
+                let [path] = args.paths.as_slice() else {
+                    panic!("expected one path");
+                };
+                Some(PathBuf::from(path))
+            };
+            let pending = tokio::select! {
                 biased;
                 result = &mut request => panic!("owner did not hold reply: {result:?}"),
-                _ = owner.2.notified() => {}
-            }
-            assert!(
-                IMAGES.files.try_lock().is_ok(),
-                "IPC must not hold storage admission"
-            );
-            if hold_preflight {
-                remove(&temp.0).unwrap();
-                assert_eq!(fs::read_dir(root(&temp.0)).unwrap().count(), 1);
+                path = event => path,
+            };
+            if let Some(path) = &pending {
+                expect_total(&mut totals, 1, png.len() as u64).await;
+                assert_eq!(
+                    delete(&storage).await.unwrap_err().kind,
+                    FailureKind::NothingRemoved
+                );
+                assert_eq!(fs::read(path).unwrap(), png);
+                expect_total(&mut totals, 1, png.len() as u64).await;
             } else {
-                let failure = remove(&temp.0).unwrap_err();
-                assert_eq!(failure.kind, launcher::rescue::FailureKind::NothingRemoved);
-                let mut protected = vec![];
-                visit(&temp.0, |path, _| {
-                    protected.push(path.to_owned());
-                    Ok(())
-                })
-                .unwrap();
-                assert_eq!(protected.len(), 1);
-                assert_eq!(fs::read(&protected[0]).unwrap(), png);
+                delete(&storage).await.unwrap();
+                for path in &originals {
+                    assert_eq!(
+                        fs::symlink_metadata(path).unwrap_err().kind(),
+                        ErrorKind::NotFound
+                    );
+                }
+                expect_total(&mut totals, 0, 0).await;
             }
             tokio::time::pause();
             tokio::time::advance(CORE_REPLY_TIME).await;
@@ -753,12 +841,18 @@ mod tests {
             let result: Value =
                 serde_json::from_slice(&to_bytes(reply.into_body(), 1024).await.unwrap()).unwrap();
             assert_eq!(result["status"], expected);
-            remove(&temp.0).unwrap();
-            assert_eq!(fs::read_dir(root(&temp.0)).unwrap().count(), 1);
+            if let Some(path) = pending {
+                assert_eq!(fs::read(&path).unwrap(), png);
+                delete(&storage).await.unwrap();
+                assert_eq!(
+                    fs::symlink_metadata(path).unwrap_err().kind(),
+                    ErrorKind::NotFound
+                );
+                expect_total(&mut totals, 0, 0).await;
+            }
+            assert_eq!(fs::read(&unrelated).unwrap(), b"keep");
         }
-        assert_eq!(
-            fs::read(root(&temp.0).join("foreign.png")).unwrap(),
-            b"keep"
-        );
+        cancel.cancel();
+        worker.await.unwrap();
     }
 }
