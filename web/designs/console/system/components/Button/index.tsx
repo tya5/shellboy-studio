@@ -21,6 +21,8 @@ type ActionProps = SharedProps & Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement
   panelLink?: boolean;
   buttonRef?: Ref<HTMLButtonElement>;
   disabledReason?: string;
+  /** Keep the text action mounted as an inline explanation appears or disappears. */
+  reasonSlot?: boolean;
   /** Enabled tooltip for icon actions with a disabled reason. */
   actionTooltip?: string;
 };
@@ -42,7 +44,7 @@ export function Button(props: ActionProps | LinkProps) {
     const { variant = "outline", icon, label, children, class: customClass, ...rest } = props;
     return <a class={buttonClass(variant, icon, false, customClass)} aria-label={label} {...rest}>{children}</a>;
   }
-  const { variant = "outline", panelLink, icon, compactIcon, label, children, buttonRef, disabledReason, actionTooltip, disabled, "aria-disabled": ariaDisabled, "aria-describedby": describedBy, onClick, class: customClass, ...rest } = props;
+  const { variant = "outline", panelLink, icon, compactIcon, label, children, buttonRef, disabledReason, reasonSlot, actionTooltip, disabled, "aria-disabled": ariaDisabled, "aria-describedby": describedBy, onClick, class: customClass, ...rest } = props;
   const reason = disabled || ariaDisabled === true || ariaDisabled === "true" ? disabledReason : undefined;
   const action = (
     <button ref={buttonRef} type="button" class={buttonClass(panelLink ? "ghost" : variant, icon, panelLink, customClass, compactIcon)} aria-label={label} disabled={disabled && !reason} aria-disabled={reason ? true : ariaDisabled} onClick={reason ? event => {
@@ -53,11 +55,10 @@ export function Button(props: ActionProps | LinkProps) {
       {children}
     </button>
   );
-  if (icon && disabledReason !== undefined) return <Tooltip label={reason ?? actionTooltip ?? label} descriptionId={reason ? reasonId : undefined}>{action}</Tooltip>;
-  return disabledReason !== undefined ? <span class="btn-with-reason">{action}{reason ? <span class="muted caption" id={reasonId}>{reason}</span> : null}</span> : action;
+  if (icon && (actionTooltip !== undefined || disabledReason !== undefined)) return <Tooltip label={reason ?? actionTooltip ?? label} descriptionId={reason ? reasonId : undefined}>{action}</Tooltip>;
+  return reasonSlot || disabledReason !== undefined ? <span class="btn-with-reason">{action}{reason ? <span class="muted caption" id={reasonId}>{reason}</span> : null}</span> : action;
 }
 
 export function IconButton({ glyph, label, tooltip = label, ...props }: Omit<ActionProps, "children" | "icon" | "label"> & { glyph: IconRole; label: string; tooltip?: string }) {
-  const action = <Button variant="ghost" {...props} icon label={label} actionTooltip={tooltip}><Icon role={glyph} size="small" /></Button>;
-  return props.disabledReason !== undefined ? action : <Tooltip label={tooltip}>{action}</Tooltip>;
+  return <Button variant="ghost" {...props} icon label={label} actionTooltip={tooltip}><Icon role={glyph} size="small" /></Button>;
 }
