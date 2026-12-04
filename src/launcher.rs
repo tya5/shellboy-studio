@@ -184,7 +184,7 @@ mod startup {
 
     impl Refusal {
         fn from_probe(error: ApiError) -> Self {
-            let failure = if error.code == ErrorCode::ProtocolMismatch {
+            let failure = if crate::owner::is_protocol_version_refusal(&error) {
                 Failure::ProtocolMismatch(error.message.clone())
             } else {
                 Failure::OwnerFailure(OWNER_FAILURE.into())
@@ -226,12 +226,15 @@ mod startup {
         }
 
         #[tokio::test]
-        async fn attach_protocol_refusal_preserves_core_text_even_without_details() {
+        async fn attach_protocol_refusal_preserves_core_text_with_version_facts() {
             let message = "fixture mismatch";
-            let refusal = probe(&FakeOwner(ApiError::new(
-                ErrorCode::ProtocolMismatch,
-                message,
-            )))
+            let client = shellboy::protocol::PROTOCOL_VERSION;
+            let refusal = probe(&FakeOwner(
+                ApiError::new(ErrorCode::ProtocolMismatch, message).details(serde_json::json!({
+                    "client_protocol_version": client,
+                    "owner_protocol_version": client + 1,
+                })),
+            ))
             .await
             .expect_err("attach must be refused");
             assert_eq!(refusal.failure, Failure::ProtocolMismatch(message.into()));

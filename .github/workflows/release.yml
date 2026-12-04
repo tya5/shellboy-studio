@@ -25,6 +25,8 @@ jobs:
     outputs:
       source_sha: ${{ steps.proof.outputs.source_sha }}
       core_pin: ${{ steps.proof.outputs.core_pin }}
+      core_tag: ${{ steps.proof.outputs.core_tag }}
+      services_tag: ${{ steps.proof.outputs.services_tag }}
       matrix: ${{ steps.matrix.outputs.build }}
       desktops: ${{ steps.matrix.outputs.desktops }}
     steps:
@@ -286,9 +288,15 @@ jobs:
           sha256sum --check SHA256SUMS
           cat SHA256SUMS
       - name: Create a draft release (the owner publishes it by hand)
+        env:
+          CORE_TAG: ${{ needs.guard.outputs.core_tag }}
+          SERVICES_TAG: ${{ needs.guard.outputs.services_tag }}
         run: |
+          test -n "$CORE_TAG" && test -n "$SERVICES_TAG"
           gh release create "$RELEASE_TAG" dist/* --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
             --title "Shellboy Studio $RELEASE_TAG" --notes-file - <<NOTES
+          Desktop bundles include Shellboy Core $CORE_TAG and Shellboy Services $SERVICES_TAG.
+
           Desktop first launch (Core is included, no separate install):
 
           - [macOS desktop ZIP](https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/shellboy-studio-desktop-$RELEASE_TAG-aarch64-apple-darwin.zip) (Apple silicon, macOS 14+): extract and open **Shellboy Studio.app**.

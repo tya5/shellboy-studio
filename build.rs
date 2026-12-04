@@ -27,11 +27,11 @@ fn main() {
     let services = root.join("tools/services-pin.toml");
     println!("cargo:rerun-if-changed={}", services.display());
     let pin = fs::read_to_string(services).expect("read desktop Services pin");
+    let pin: toml::Table = pin.parse().expect("parse desktop Services pin");
     let version = pin
-        .trim()
-        .strip_prefix("version = \"")
-        .and_then(|value| value.strip_suffix('"'))
-        .expect("expected one version in desktop Services pin");
+        .get("version")
+        .and_then(toml::Value::as_str)
+        .expect("read desktop Services tag");
     let parts: Vec<_> = version.strip_prefix('v').unwrap_or("").split('.').collect();
     assert!(
         parts.len() == 3

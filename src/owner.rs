@@ -124,6 +124,25 @@ impl Owner for IpcOwner {
     }
 }
 
+/// IPC uses the same error code for retired endpoint metadata and actual version skew.
+pub fn is_protocol_version_refusal(error: &ApiError) -> bool {
+    if error.code != shellboy::protocol::ErrorCode::ProtocolMismatch {
+        return false;
+    }
+    let Some(details) = error.details.as_ref() else {
+        return false;
+    };
+    let protocol = |key: &str| {
+        details
+            .get(key)
+            .and_then(Value::as_u64)
+            .and_then(|n| u32::try_from(n).ok())
+    };
+    let expected = shellboy::protocol::PROTOCOL_VERSION;
+    matches!((protocol("client_protocol_version"), protocol("owner_protocol_version")),
+        (Some(client), Some(owner)) if client == expected && owner != client)
+}
+
 /// Explicit startup discovery, shared by CLI, bundle startup and manual Restart.
 pub async fn startup_probe(owner: &impl Owner) -> Result<(), ApiError> {
     owner

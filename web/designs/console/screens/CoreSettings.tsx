@@ -69,7 +69,8 @@ export function CoreSettings({ model }: { model: AppModel }) {
   const rows = current?.rows ?? [];
   const available = !error && current !== undefined && (current.complete || current.rows.length > 0);
   const confirmationChanged = !!restartStamp && (!!error || !current || restartStamp !== workStamp(current));
-  const canStart = allowed && model.data.owner.value.state === "unreachable" && !!lifecycle && ["stopped", "exited", "failed", "external"].includes(lifecycle.phase);
+  const ownerState = model.data.owner.value.state;
+  const canStart = allowed && (ownerState === "unreachable" || ownerState === "protocol_refused") && !!lifecycle && ["stopped", "exited", "failed", "external"].includes(lifecycle.phase);
   const canStop = allowed && !refused && (phase === "starting" ? lifecycle?.phase === "starting" && !instance : phase === "running" && !!instance && (!lifecycle || managed || ["external", "exited", "stopped", "failed"].includes(lifecycle.phase)));
   const restartRefusal = confirmationChanged ? t("core.changed")
     : busy ? t("core.actionPending") : !canStop || !managed ? t("core.restartOwnerChanged") : undefined;
