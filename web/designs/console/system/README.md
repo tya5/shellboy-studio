@@ -208,8 +208,23 @@ see the comparison in `web/mocks/studio-298/README.md`.
 | Edge and gaps | One inline start for title, path, typed input and the results region. Shell inset `space-24` desktop / `space-16` phone; section gap `space-12`; control gap `space-8`. |
 | Header | `type-heading`, then a `line` divider and `space-12` inset. Breadcrumb before input; one accessible input label, not a second visual heading. |
 | Results | Optional Places column `size-control × 5` and `space-16` gutter; collapse Places above results at phone width. The results region fills the remainder and scrolls. |
-| Rows | Shared ListRow: `size-control` minimum on desktop, `size-touch` on phone. Icon and name centered on the same row with `space-8` gap. Name flexible, date `size-touch × 2`, size `size-touch × 1.5`; metadata uses tabular figures, sizes right-aligned. Sort only in the headers. |
+| Rows | Shared ListRow owns the minimum in both Places and results: `size-control` on fine-pointer desktop, `size-touch` on coarse pointers at any width and in narrow Console containers. The Picker sets insets, not minimum heights. Icon and name centered on the same row with `space-8` gap. Use the same column tracks for headers and cells (see below). |
 | Footer | `line` divider and `space-12` inset. Choice at inline start (`type-caption`), Cancel and Choose at inline end (`type-label`), baseline-aligned with `space-8` gaps. Long paths wrap rather than displacing actions. |
+
+File/folder details use a flat, fixed-layout table without the DataTable compact preset: `<colgroup>` owns the tracks,
+so the header cannot resize them independently of the body. Only the results
+scroll; the sheet header, inputs, and footer stay in place.
+
+| Column role | Track | Header and cell alignment |
+| --- | --- | --- |
+| Name | Remaining width | Inline start; folder/file icon beside the name in the row. |
+| Modified | `size-touch × 2` | Inline start; tabular figures for dates. |
+| Size | `size-touch × 1.5` | Inline end; tabular figures. |
+
+One sort button per header, aligned with its cells. The sorted column alone
+exposes `aria-sort`; no separate Sort control. Use the shared Switch for the
+Show hidden toggle. Set parent and model use the same sheet and scroll region
+but do not render empty metadata tracks.
 
 This is a design contract for the synthetic mock only. No production component
 is exported or used by the product on this branch.

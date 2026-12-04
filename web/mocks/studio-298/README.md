@@ -99,4 +99,4 @@ still enters the existing preview; model selection demonstrates layout only.
 
 The [proposed Picker contract](../../designs/console/system/README.md#picker-proposed-studio-298) defines the geometry.
 
-![Annotated desktop Picker](https://raw.githubusercontent.com/tya5/shellboy-studio/3a5fe5f90271651d9f35ac844a74bd89236cfadc/en-1440-picker-redline.png)
+![Annotated desktop Picker](https://raw.githubusercontent.com/tya5/shellboy-studio/6287086222f21d4737b401da769409140913fe95/en-1440-picker-redline.png)

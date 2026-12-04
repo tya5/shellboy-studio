@@ -125,7 +125,39 @@ try {
         await run(first => [...document.querySelectorAll('[data-picker-result]')].find(row => row.textContent.trim() === first).focus(), first);
       }
       await shot(lang, width, `${screen}-picker`);
+      if (screen === 'instruction') {
+        const geometry = await run(() => {
+          const sheet = document.querySelector('dialog[data-picker-sheet][open]');
+          const rect = node => node.getBoundingClientRect();
+          const near = (a,b) => Math.abs(a-b)<1;
+          const results = sheet.querySelector('[data-picker-layout] > div');
+          const headers = [...results.querySelectorAll('th')].map(rect);
+          const cells = [...results.querySelectorAll('tbody tr:first-child td')].map(rect);
+          const touch = parseFloat(getComputedStyle(sheet).getPropertyValue('--size-touch'));
+          return {
+            sheet: near(rect(sheet).width,innerWidth*(innerWidth>600?.7:1)) && near(rect(sheet).height,innerHeight*(innerWidth>600?.7:1)),
+            aligned: headers.length===3 && headers.every((header,i)=>near(header.x,cells[i].x)&&near(header.width,cells[i].width)),
+            tracks: near(headers[1].width,touch*2) && near(headers[2].width,touch*1.5),
+            scroll: results.scrollHeight>results.clientHeight && rect(results).bottom<rect(sheet.querySelector('footer')).top,
+          };
+        });
+        assert(Object.values(geometry).every(Boolean), JSON.stringify(geometry));
+      }
       if (lang === 'en' && width === 1440 && screen === 'instruction') {
+        await cdp('Emulation.setTouchEmulationEnabled', {enabled:true,maxTouchPoints:1});
+        try {
+          await wait(() => matchMedia('(any-pointer:coarse)').matches);
+          const tallEnough = await run(() => {
+            const sheet = document.querySelector('dialog[data-picker-sheet][open]');
+            const touch = parseFloat(getComputedStyle(sheet).getPropertyValue('--size-touch'));
+            const rows = [...sheet.querySelectorAll('[data-picker-layout] .panel-list-main')];
+            return innerWidth===1440 && rows.some(row=>row.closest('details')) && rows.some(row=>row.matches('[data-picker-result]'))
+              && rows.every(row=>row.getBoundingClientRect().height>=touch);
+          });
+          assert(tallEnough, 'Wide coarse-pointer Places and result rows must retain the shared touch minimum');
+        } finally {
+          await cdp('Emulation.setTouchEmulationEnabled', {enabled:false});
+        }
         await run(() => {
           const sheet = document.querySelector('dialog[data-picker-sheet][open]');
           const box = selector => sheet.querySelector(selector).getBoundingClientRect();
@@ -134,6 +166,7 @@ try {
           const places = box('[data-picker-layout] > details');
           const results = box('[data-picker-layout] > div');
           const row = box('[data-picker-result]');
+          const columns = [...sheet.querySelectorAll('th')].map(th => th.getBoundingClientRect());
           const footer = box('footer');
           const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
           svg.dataset.pickerRedline = '';
@@ -150,6 +183,8 @@ try {
             + text(results.left + 5, results.top - 4, 'space-16 Places gutter')
             + line(row.right - 2, row.top, row.right - 2, row.bottom)
             + text(row.right - 112, row.bottom - 3, 'size-control')
+            + columns.map((col,i) => line(col.left,col.top,col.left,results.bottom)
+              + text(col.left+4,col.bottom+14,['Name: flexible','2 × touch','1.5 × touch'][i])).join('')
             + line(footer.left, footer.top, footer.right, footer.top)
             + text(footer.left + 4, footer.top - 4, 'line + space-12 footer inset');
           sheet.append(svg);
