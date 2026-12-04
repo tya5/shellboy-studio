@@ -882,11 +882,21 @@ export class Operations {
       return { ok: true, value };
     }), undefined, read);
   }
-  addGuideSource(name: string, path: string, dispatch: DispatchHooks): Promise<Outcome<Record<string, unknown>>> {
-    return this.run("docs.source.add", { name, path }, outcomeDecoder(decodeRecord), { dispatch });
+  addGuideSource(name: string, path: string, dispatch: DispatchHooks): Promise<Outcome<{ written: boolean }>> {
+    return this.run("docs.source.add", { name, path }, outcomeDecoder(raw => {
+      if (!isObject(raw) || typeof raw.written !== "boolean" || !isObject(raw.source)
+        || raw.source.name !== name || typeof raw.source.path !== "string" || !raw.source.path)
+        return { ok: false, reason: "invalid guide source add receipt" };
+      return { ok: true, value: { written: raw.written } };
+    }), { dispatch });
   }
-  removeGuideSource(source: GuideSource, dispatch: DispatchHooks): Promise<Outcome<Record<string, unknown>>> {
-    return this.run("docs.source.remove", { name: source.name, expected_path: source.path }, outcomeDecoder(decodeRecord), { dispatch });
+  removeGuideSource(source: GuideSource, dispatch: DispatchHooks): Promise<Outcome<{ removed: boolean }>> {
+    return this.run("docs.source.remove", { name: source.name, expected_path: source.path }, outcomeDecoder(raw => {
+      if (!isObject(raw) || typeof raw.removed !== "boolean" || raw.written !== raw.removed || !isObject(raw.source)
+        || raw.source.name !== source.name || typeof raw.source.path !== "string" || !raw.source.path
+        || (raw.removed && raw.source.path !== source.path)) return { ok: false, reason: "invalid guide source remove receipt" };
+      return { ok: true, value: { removed: raw.removed } };
+    }), { dispatch });
   }
   /** `parent: ""` detaches. Needs an owner and bridge with the `thread.reparent` capability. */
   /** Needs an owner newer than v0.10.0; see `CAPABILITY_CONFIG`. */

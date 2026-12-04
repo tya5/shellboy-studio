@@ -3,14 +3,13 @@ import { Cancel, type GuideSource, type OpError, type ShellboyData } from "../..
 import { RetainedMap, retainedStringBytes } from "../../data/src/retained-budget";
 import type { Route } from "./route";
 
-type RegistryCut = { rows: readonly GuideSource[]; hint: number };
 const registry = "guide-registry";
 const visible = new Set([registry]);
 const hidden = new Set<string>();
 
 /** One owner read for the Guides page and every open path picker. */
 export class GuideSources {
-  private readonly cut: RetainedMap<string, RegistryCut>;
+  private readonly cut: RetainedMap<string, readonly GuideSource[]>;
   private readonly error = signal<OpError>();
   private readonly pickers = signal(0);
   private instance?: string;
@@ -42,16 +41,13 @@ export class GuideSources {
   }
 
   get value() {
-    const cut = this.cut.get(registry);
-    return { rows: cut?.rows, acceptedHint: cut?.hint, error: this.error.value };
+    return { rows: this.cut.get(registry), error: this.error.value };
   }
 
   owner() {
     const owner = this.data.owner.value;
     return this.data.connection.value === "open" && this.data.coreManagement.value && owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined;
   }
-
-  hintAtDispatch() { return this.data.configChanged.peek(); }
 
   watchPicker() {
     this.pickers.value++;
@@ -68,7 +64,7 @@ export class GuideSources {
     batch(() => {
       if (!result.ok) { this.error.value = result.error; return; }
       const bytes = result.value.reduce((size, row) => size + 64 + retainedStringBytes(row.name) + retainedStringBytes(row.path), 32);
-      if (!this.cut.set(registry, { rows: result.value, hint }, bytes)) this.hint = undefined;
+      if (!this.cut.set(registry, result.value, bytes)) this.hint = undefined;
       this.error.value = undefined;
     });
   }

@@ -64,10 +64,11 @@ it('shares the registry read between Settings and open Places; only an owner hin
     expect(f.t.calls('docs.source.add')[0]?.args).toEqual(team);
     await reply('docs.source.add', 0, { written: true, source: team });
     expect(f.t.calls('docs.source.list')).toHaveLength(2);
-    expect(editor()).not.toBeNull();
+    await vi.waitFor(() => expect(editor()).toBeNull());
+    expect(sources().textContent).not.toContain(team.path);
     await changed();
     await reply('docs.source.list', 2, { items: [config, team] });
-    await vi.waitFor(() => expect(editor()).toBeNull());
+    await vi.waitFor(() => expect(sources().textContent).toContain(team.path));
     await click(sources(), t('guide.removeSource'));
     await click(editor(), t('guide.removeSource'));
     expect(f.t.calls('docs.source.remove')[0]?.args).toEqual({ name: team.name, expected_path: team.path });
@@ -140,7 +141,7 @@ it('reopens after an offscreen hint and never renders a retired owner list', asy
   } finally { f.close(); }
 });
 
-it.each(['hint first', 'receipt first'])('settles a committed Add superseded in the accepted list (%s)', async order => {
+it('ignores an unrelated hint for Add settlement and publishes later registry reads independently', async () => {
   const f = await mountRegistry();
   const t = f.model.t.value;
   const section = () => f.host.querySelector<HTMLElement>('[data-setting-id="guide.sources"]')!;
@@ -161,23 +162,30 @@ it.each(['hint first', 'receipt first'])('settles a committed Add superseded in 
     await act(async () => { const input = dialog()!.querySelector('input')!; input.value = team.path; input.dispatchEvent(new Event('input', { bubbles: true })); });
     await act(async () => button(dialog()!, t('threadSettings.save')).click());
     const add = f.t.calls('docs.source.add')[0]!;
-    const receipt = () => act(async () => f.t.ok(add.id, { written: true, source: team }));
-    if (order === 'receipt first') {
-      await receipt();
-      expect(lists()).toHaveLength(1);
-      expect(dialog()).not.toBeNull();
-    }
-    await act(async () => f.t.push({ ...hint, thread_ids: [] }));
-    const changed = { ...team, path: '/guides/replacement' };
-    await act(async () => f.t.ok(lists()[1]!.id, { items: [changed] }));
-    await vi.waitFor(() => expect(section().textContent).toContain(changed.path));
-    if (order === 'hint first') {
-      expect(dialog()).not.toBeNull();
-      await receipt();
-    }
+    const changed = () => act(async () => f.t.push({ ...hint, thread_ids: [] }));
+    await changed(); // An unrelated config change before Core commits the Add.
+    await act(async () => f.t.ok(lists()[1]!.id, { items: [config] }));
+    await vi.waitFor(() => expect(section().textContent).toContain(config.path));
+    expect(dialog()).not.toBeNull();
+    expect(button(dialog()!, t('threadSettings.save')).disabled).toBe(true);
+
+    await act(async () => f.t.ok(add.id, { written: true, source: team }));
     await vi.waitFor(() => expect(dialog()).toBeNull());
-    expect(section().textContent).toContain(t('guide.sourceNotInList'));
-    expect(section().textContent).not.toContain(team.path);
     expect(lists()).toHaveLength(2);
+    expect(section().textContent).toContain(config.path);
+    expect(section().textContent).not.toContain(team.path);
+    expect(section().querySelector('.notice')).toBeNull();
+
+    await changed(); // The actual mutation hint can arrive after the receipt.
+    await act(async () => f.t.ownerError(lists()[2]!.id, 'invalid_state', 'Registry read failed'));
+    await vi.waitFor(() => expect(section().textContent).toContain('Registry read failed'));
+    expect(section().textContent).toContain(config.path);
+    expect(dialog()).toBeNull();
+
+    await changed();
+    await act(async () => f.t.ok(lists()[3]!.id, { items: [config, team] }));
+    await vi.waitFor(() => expect(section().textContent).toContain(team.path));
+    expect(section().textContent).not.toContain('Registry read failed');
+    expect(lists()).toHaveLength(4);
   } finally { f.close(); }
 });
