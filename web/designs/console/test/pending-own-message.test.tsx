@@ -948,11 +948,11 @@ it('places a live row after the preceding emitted item when its input emitted no
  } finally { render(null,host);host.remove();f.model.dispose();f.data.stop(); }
 });
 
-it.each(["idle", "turn-running", "shell-waiting", "both"] as const)("Studio #158 composer has no routing controls in %s", async state => {
+it.each(["idle", "run-only", "turn-running", "shell-waiting", "both"] as const)("Studio #158 composer has no routing controls in %s", async state => {
  const turnRunning=state === "turn-running" || state === "both";
  const shellWaiting=state === "shell-waiting" || state === "both";
  const f=await fixtureModel({route:"conversation",threadId:"lead",capabilities:["history.window"],configure(db){
-  db.details.lead=details("lead",turnRunning?{run_id:"run-1",turn_id:"turn-1"}:{});
+  db.details.lead=details("lead",turnRunning?{run_id:"run-1",turn_id:"turn-1"}:state === "run-only" ? {run_id:"run-1"} : {});
   db.work.lead=shellWaiting?[{kind:"shell",id:"waiting-shell",thread_id:"lead",run_id:"run-shell",execution_id:"waiting-shell",state:"running",started_at:"2026-11-07T10:20:00Z"}]:[];
   db.shells.lead=shellWaiting?[{execution_id:"waiting-shell",thread_id:"lead",run_id:"run-shell",state:"running",started_at:"2026-11-07T10:20:00Z",command_excerpt:"python worker.py"}]:[];
  }});
@@ -970,6 +970,7 @@ it.each(["idle", "turn-running", "shell-waiting", "both"] as const)("Studio #158
   const stopModel = dock.querySelector<HTMLButtonElement>('button[aria-label="Stop model"]');
   expect(stopModel).not.toBeNull();
   expect(stopModel?.getAttribute('aria-disabled')).toBe(turnRunning ? null : 'true');
+  if (!turnRunning) expect(document.getElementById(stopModel!.getAttribute('aria-describedby')!)?.textContent).toBe('Nothing is running.');
   expect(dock.querySelector('button[aria-label="Interrupt Turn"]')).toBeNull();
   if (turnRunning) {
    await act(async()=>{stopModel!.click();await flush(8);});

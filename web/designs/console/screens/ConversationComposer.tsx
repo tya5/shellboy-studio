@@ -7,11 +7,17 @@ import { Composer, ComposerImagePicker, ImageThumbnail, ImageThumbnailStrip } fr
 import { Notice } from "../system/components/Notice";
 import { OwnerDiagnostic } from "./OwnerDiagnostic";
 
-export function ConversationComposer({ model, start, context, stop, recovery, configurationRecovery, allowImages = false }: {
+export function ConversationComposer({ model, start, context, allowStop = false, recovery, configurationRecovery, allowImages = false }: {
   model: AppModel; allowImages?: boolean; start?: ComponentChildren; context?: ComponentChildren;
-  stop?: () => void; recovery?: ComponentChildren; configurationRecovery?: ComponentChildren;
+  allowStop?: boolean; recovery?: ComponentChildren; configurationRecovery?: ComponentChildren;
 }) {
   const t = model.t.value;
+  const turn = model.details.value?.turn_id;
+  const stop = {
+    label: t("composer.stop"),
+    disabledReason: t(turn ? "composer.stopUnavailable" : "composer.stopIdle"),
+    run: turn && allowStop && model.canStop.value ? () => void model.stopModel(turn) : undefined,
+  };
   const send = model.sendState.value;
   const pending = model.pendingOwnMessage.value;
   const enabled = allowImages && model.data.desktop.value;
@@ -41,7 +47,7 @@ export function ConversationComposer({ model, start, context, stop, recovery, co
         draftStatus={text => {
           const admission = model.localSendAdmission(text);
           return { blocked: admission !== "ready", feedback: admission === "slotsfull" ? t("composer.pending.slotsfull") : admission === "bytesfull" ? t("composer.pending.bytesfull") : undefined };
-        }} start={<>{enabled && <ComposerImagePicker label={t("composer.images.attach")} buttonRef={picker} disabled={!target || model.connection.value !== "connected" || !!draft.busy || lost} onPick={pick} />}{start}</>} context={context} stop={{ label: t("composer.stop"), disabledReason: t(model.canStop.value ? "composer.stopUnavailable" : "composer.stopIdle"), run: stop }} sendLabel={t("composer.send")}
+        }} start={<>{enabled && <ComposerImagePicker label={t("composer.images.attach")} buttonRef={picker} disabled={!target || model.connection.value !== "connected" || !!draft.busy || lost} onPick={pick} />}{start}</>} context={context} stop={stop} sendLabel={t("composer.send")}
         canSend={model.connection.value === "connected" && !model.ownSendBlocked() && !lost && (!enabled || !!target)} busy={send.kind === "sending" || !!draft.busy}
         draftScope={enabled ? undefined : model.handle.value?.threadId}
         controlledDraft={enabled ? { readonly: !target, text: draft.text, read: () => model.pageDrafts.get(target).text, update: text => { if (target) model.pageDrafts.text(target, text); } } : undefined}
