@@ -837,22 +837,6 @@ export class AppModel {
 
   private readonly receivedAsks: RetainedMap<string, RetainedReceivedAsk>;
 
-  private readonly visibleRequestNodes = signal<{ reader: ConversationWindow; snapshot: WindowAcceptedSnapshot; ids: ReadonlySet<string> }>();
-
-  setVisibleRequestNodes(reader: ConversationWindow, measured: { snapshot: WindowAcceptedSnapshot; ids: readonly string[] } | undefined): void {
-    if (reader !== this.longReader.peek()) return;
-    if (!measured) {
-      this.visibleRequestNodes.value = undefined;
-      return;
-    }
-    const { snapshot, ids } = measured;
-    if (!reader.acceptedView.isCurrent(snapshot)) return;
-    const next = new Set(ids);
-    const previous = this.visibleRequestNodes.peek();
-    if (previous?.reader === reader && previous.snapshot === snapshot && previous.ids.size === next.size && ids.every(id => previous.ids.has(id))) return;
-    this.visibleRequestNodes.value = { reader, snapshot, ids: next };
-  }
-
   receivedAsk(id: string, history: MessageProvenance | undefined): MessageProvenance | undefined {
     const handle = this.handle.value;
     const owner = this.data.owner.value;
@@ -881,47 +865,42 @@ export class AppModel {
       let dirty = false;
       let remaining: string[] = [];
       let pending: { key: string; cancel: Cancel } | undefined;
+      const cancelPending = () => {
+        pending?.cancel.cancel();
+        pending = undefined;
+      };
       const stop = effect(() => {
         const snapshot = reader.acceptedView.current;
         const tick = handle.historyTick.value;
         if (tick !== lastTick) { lastTick = tick; dirty = true; }
         settled.value;
         const connected = this.data.connection.value === "open";
-        const visible = this.visibleRequestNodes.value;
-        const measured = visible?.reader === reader ? visible : undefined;
-        if (!reader.acceptedView.isCurrent(snapshot) || (measured && measured.snapshot !== snapshot)) {
-          // Keep the pass parked until this cut has been measured. Its exact in-flight
-          // receipt may settle, but neither settlement nor a hint can launch another.
-          if (!connected && pending) {
-            pending.cancel.cancel();
-            pending = undefined;
+        const measured = reader.measuredRequestNodes;
+        const visibleIds = reader.acceptedView.isCurrent(snapshot) && measured?.generation === snapshot.generation
+          ? measured.ids : undefined;
+        const eligible = visibleIds ? new Map<string, string>() : undefined;
+        if (snapshot.disposed) rows.select(new Set());
+        if (visibleIds && eligible) {
+          const pins = new Set<string>();
+          const updates: [string, ReceivedAsk][] = [];
+          for (const row of snapshot.rows) {
+            const id = row.node_id;
+            if (!id || !visibleIds.has(id) || row.provenance?.message?.expect_reply !== true) continue;
+            const key = keyOf(id);
+            const cached = rows.peek(key);
+            const accepted = acceptedReceivedAsk(row.provenance.message, cached);
+            pins.add(key);
+            if (!accepted || !isTerminalAsk(accepted)) eligible.set(key, id);
+            if (accepted && accepted.reply_state !== cached?.fact.reply_state) updates.push([key, accepted]);
           }
-          return;
+          rows.select(pins);
+          for (const [key, fact] of updates) save(key, { fact });
+          for (const key of visited) if (!pins.has(key)) visited.delete(key);
+          remaining = remaining.filter(key => eligible.has(key));
         }
-        const demanded = measured?.ids;
-        const inWindow = new Set<string>();
-        const eligible = new Map<string, string>();
-        const updates: [string, ReceivedAsk][] = [];
-        for (const row of snapshot.rows) {
-          const id = row.node_id;
-          if (!id || !demanded?.has(id) || row.provenance?.message?.expect_reply !== true) continue;
-          const key = keyOf(id);
-          const cached = rows.peek(key);
-          const accepted = acceptedReceivedAsk(row.provenance?.message, cached);
-          inWindow.add(key);
-          if (!accepted || !isTerminalAsk(accepted)) eligible.set(key, id);
-          if (!accepted) continue;
-          if (accepted !== cached?.fact && accepted.reply_state !== cached?.fact.reply_state) updates.push([key, accepted]);
-        }
-        rows.select(inWindow);
-        for (const [key, fact] of updates) save(key, { fact });
-        for (const key of visited) if (!inWindow.has(key)) visited.delete(key);
-        remaining = remaining.filter(key => eligible.has(key));
-        if (pending && (!eligible.has(pending.key) || !connected)) {
-          pending.cancel.cancel();
-          pending = undefined;
-        }
-        if (pending || !connected) return;
+        if (snapshot.disposed || !connected || (pending && eligible && !eligible.has(pending.key))) cancelPending();
+        // No current measurement: keep the accepted captions, but do not start a read.
+        if (!eligible || pending || !connected) return;
         if (!remaining.length) {
           // A hint during a pass requests one follow-up, never a rewind.
           if (dirty) { dirty = false; visited.clear(); }
@@ -948,7 +927,7 @@ export class AppModel {
       });
       return () => {
         stop();
-        pending?.cancel.cancel();
+        cancelPending();
         rows.select(new Set());
       };
     }));
