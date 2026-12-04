@@ -3,7 +3,7 @@ import '@preact/signals';
 import { signal } from '@preact/signals-core';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtureModel, settle } from '../../../ui-core/test/fixture';
 import { details, pendingReply, summary, type FakeOwnerDb } from '../../../data/test/harness';
 import type { Prefs } from '../../../ui-core/src';
@@ -19,6 +19,7 @@ async function mount(configure: (db: FakeOwnerDb) => void, threadId = 'lead') {
   host = document.createElement('div'); document.body.append(host); cleanup = () => { r.model.dispose(); r.data.stop(); };
   const prefs = signal<Prefs>({ design: 'console', theme: 'console', lang: 'en', weights: { cached: .1, output: 5 } });
   await act(async () => { render(<App context={{ model: r.model, prefs, designs: DESIGNS, setPrefs() {}, submitToken: async () => true }} />, host!); await settle(r.t, r.db); });
+  await act(async () => { await settle(r.t, r.db); });
   return { ...r, host: host! };
 }
 
@@ -37,7 +38,51 @@ it('shows only Request for a state-less ask from the Core v0.23.0 owner window',
   const message = r.host.querySelector(`[data-node="${request.node_id}"]`);
   expect(message?.textContent).toContain('Synthetic request caption witness.');
   expect(message?.querySelector('[data-message-relation="request"]')?.textContent).toBe(r.model.t.value('convo.relationRequest'));
-  expect(r.t.calls('message.get').some(({ args }) => (args as { message_id?: string }).message_id === request.node_id)).toBe(false);
+  expect(r.t.calls('message.get').map(call => call.args)).toEqual([{ message_id: request.node_id }]);
+});
+
+it.each(['pending', 'replied', 'ignored', 'cancelled', 'awaiting_own_ask'] as const)(
+  'appends %s from the exact receipt to a state-less History request', async state => {
+    const id = 'duty';
+    const r = await mount(db => {
+      db.history.lead = [{ node_id: id, kind: 'user', excerpt: 'Please review', provenance: { message: { expect_reply: true } } }];
+      db.messages[id] = { message_id: id, thread_id: 'lead', delivery_status: 'applied', expect_reply: true,
+        reply: { state, ...(state === 'replied' ? { node_id: 'reply' } : {}) } };
+    });
+    const t = r.model.t.value;
+    const caption = r.host.querySelector('[data-message-relation="request"]');
+    expect(caption?.firstChild?.textContent).toBe(t('convo.relationRequest'));
+    expect(caption?.textContent).toContain(` · ${t(`convo.relation.${state}`)}`);
+  },
+);
+
+it('does not look up accepted requests beyond the rendered window', async () => {
+  const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
+    return this.classList.contains('scroll') ? 240 : 0;
+  });
+  const bounds = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    return new DOMRect(0, 0, 400, this.classList.contains('conversation-height-token') ? 72 : 0);
+  });
+  try {
+    const r = await mount(db => {
+      db.history.lead = Array.from({ length: 32 }, (_, i) => ({ node_id: `duty-${i}`, kind: 'user', excerpt: `Request ${i}`,
+        provenance: { message: { expect_reply: true } } }));
+      const answer = db.answer.bind(db);
+      db.answer = call => call.command === 'message.get'
+        ? { ok: false, code: 'target_unavailable' }
+        : answer(call);
+    });
+    const rendered = new Set([...r.host.querySelectorAll('[data-node]')]
+      .filter(row => row.querySelector('[data-message-relation="request"]')).map(row => row.getAttribute('data-node')));
+    expect(rendered.size).toBeGreaterThan(0);
+    expect(rendered.size).toBeLessThan(32);
+    const reads = r.t.calls('message.get').map(call => (call.args as { message_id: string }).message_id);
+    expect(reads.length).toBeGreaterThan(0);
+    for (const id of reads) expect(rendered.has(id), id).toBe(true);
+  } finally {
+    bounds.mockRestore();
+    height.mockRestore();
+  }
 });
 
 describe('Core protocol 43 awaiting_own_ask reply state', () => {
@@ -47,7 +92,7 @@ describe('Core protocol 43 awaiting_own_ask reply state', () => {
         provenance: { sender: { kind: 'model', thread_id: 'child' }, message: { expect_reply: true, reply_state: 'awaiting_own_ask' } } }];
     });
     const relation = r.host.querySelector('[data-message-relation="request"]');
-    expect(relation?.textContent).toBe(r.model.t.value('convo.relation.awaiting_own_ask'));
+    expect(relation?.textContent).toBe(`${r.model.t.value('convo.relationRequest')} · ${r.model.t.value('convo.relation.awaiting_own_ask')}`);
   });
 
   it('opens the exact cross-Thread reply after a hint without probing ordinary or terminal rows', async () => {
@@ -114,6 +159,7 @@ describe('Core protocol 43 awaiting_own_ask reply state', () => {
 
     await act(async () => { r.model.showView('inbox'); await settle(r.t, r.db); });
     await act(async () => { r.model.openThread('lead'); await settle(r.t, r.db); });
+    await act(async () => { await settle(r.t, r.db); });
     const reopened = r.host.querySelector('[data-message-relation="request"]');
     expect(reopened?.textContent).toContain(r.model.t.value('convo.relation.replied'));
     expect(reopened?.querySelector('summary')?.textContent).toBe(r.model.t.value('convo.viewReply'));
