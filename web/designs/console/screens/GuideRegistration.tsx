@@ -9,7 +9,9 @@ import type { DesignContext } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { GuideCopy } from "../system/components/GuideCopy";
 import { Notice } from "../system/components/Notice";
-import { Section, SectionRow } from "../system/components/Section";
+import { Section } from "../system/components/Section";
+import { FactList } from "../system/components/FactList";
+import { SettingRow } from "../system/components/SettingRow";
 
 export function guideSearchRows(context: DesignContext) {
   const t = context.model.t.value;
@@ -133,14 +135,17 @@ function SourceEditor({ context, instance, rows, readError }: { context: DesignC
       setError(t("guide.sourceReceiptUnknown"));
     }
   }
-  return <Section settingId="guide.sources" title={t("guide.sources")} actions={<Button buttonRef={add} disabled={!rows} onClick={() => {
+  return <Section settingId="guide.sources" title={t("guide.sources")} source={t("guide.registryOwner")} actions={<Button buttonRef={add} disabled={!rows} onClick={() => {
     opener.current = add.current; setName(""); setNameEdited(false); setPath(""); setEditor({ kind: "add" });
   }}>{t("guide.addSource")}</Button>}>
     {readError && <Notice tone="bad">{readError}</Notice>}
-    {rows?.map(source => <SectionRow key={source.name}>
-      <div><strong>{source.name}</strong><div><code>{source.path}</code></div>{source.readOnly && <div class="muted caption">{t("guide.configOwned")}</div>}</div>
-      {!source.readOnly && <Button variant="outline" onClick={event => { opener.current = event.currentTarget; setEditor({ kind: "remove", source }); }}>{t("guide.removeSource")}</Button>}
-    </SectionRow>)}
+    {!rows && !readError && <p role="status" class="muted caption">{t("common.loadingRows")}</p>}
+    {rows?.map(source => <SettingRow key={source.name} label={source.name} read={<>
+      <code>{source.path}</code>
+      {source.readOnly && <div class="muted caption">{t("guide.configOwned")}</div>}
+    </>} control={source.readOnly ? null : <Button variant="outline" onClick={event => {
+      opener.current = event.currentTarget; setEditor({ kind: "remove", source });
+    }}>{t("guide.removeSource")}</Button>} />)}
     {rows?.length === 0 && <p class="muted caption">{t("guide.noSources")}</p>}
     {editor && <WorkSheet open title={t(editor.kind === "add" ? "guide.addSource" : "guide.removeSource")}
       close={{ placement: "footer", label: t("threadSettings.cancel") }} onClose={close} role={editor.kind === "remove" ? "alertdialog" : "dialog"} dismissOnOutside={!pending}
@@ -152,7 +157,7 @@ function SourceEditor({ context, instance, rows, readError }: { context: DesignC
         {browseOwner ? <Button buttonRef={browseButton} disabled={pending} onClick={() => showBrowse(true)}>{t("picker.browse")}</Button>
           : <p class="muted caption">{t("guide.manualPath")}</p>}
         <Field label={t("guide.sourceName")} value={name} disabled={pending} onInput={event => { setNameEdited(true); setName(event.currentTarget.value); }} />
-      </> : <p>{editor.source.name}: <code>{editor.source.path}</code></p>}
+      </> : <FactList missing={t("config.cardUnavailable")} facts={[{ label: editor.source.name, value: editor.source.path, mono: true }]} />}
       {error && <Notice tone="bad">{error}</Notice>}
     </WorkSheet>}
     {browse && <CorePathPicker model={model} kind="folder" initial={path} returnFocus={() => browseButton.current} onClose={() => showBrowse(false)} onChoose={updatePath} />}
