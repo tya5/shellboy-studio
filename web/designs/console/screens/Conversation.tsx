@@ -1230,12 +1230,12 @@ export function OrderedHistory({ model, handle, win, t, openThreadSettings }: { 
       setBoundary(next === undefined ? undefined : { attempt: next, ordinal: win?.total ?? 0 });
     });
   }, [handle, win]);
-  useLayoutEffect(() => () => { if (win) model.setVisibleRequestNodes(win, []); }, [model, win]);
+  useLayoutEffect(() => () => { if (win) model.setVisibleRequestNodes(win, undefined); }, [model, win]);
   if (!model.historySupported) return <Notice tone="bad" title={t("convo.unsupportedOwner")} />;
   if (!win) return <LoadingRows label={t("convo.loading")} rows={5} />;
   return <><ReplyAnnouncement handle={handle} win={win} t={t} /><WindowedScroll model={model} win={win} live={null} renderRow={() => <></>}
     renderAcceptedView={snapshot => <SavedWindowContent model={model} snapshot={snapshot} openThreadSettings={openThreadSettings} />}
-    onVisibleNodes={ids => model.setVisibleRequestNodes(win, ids)} liveBoundary={boundary?.ordinal} /></>;
+    onVisibleNodes={(snapshot, ids) => model.setVisibleRequestNodes(win, { snapshot, ids })} liveBoundary={boundary?.ordinal} /></>;
 }
 
 export function Conversation({ model, panelCollapsed = false, rightPanelWidth, onPanelWidth, phonePanel, onTogglePhonePanel, onClosePhonePanel, onOpenPhonePanel, onRenameThread }: { model: AppModel; panelCollapsed?: boolean; rightPanelWidth?: number; onPanelWidth?: (width: number) => void; phonePanel?: boolean; onTogglePhonePanel?: () => void; onClosePhonePanel?: () => void; onOpenPhonePanel?: () => void; onRenameThread?: () => void }) {

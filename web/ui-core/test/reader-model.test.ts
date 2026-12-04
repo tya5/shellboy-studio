@@ -10,6 +10,53 @@ describe("the long-thread reader in the model", () => {
     expect(t.calls("history.list")).toHaveLength(0);
   });
 
+  it("waits for the new viewport measurement before starting the next receipt", async () => {
+    const first = "first-request";
+    const second = "second-request";
+    const { model, data, t, db } = await fixtureModel({
+      route: "conversation", threadId: "lead", configure(db) {
+        db.history.lead = [first, second].map(node_id => ({ node_id, kind: "user", excerpt: node_id,
+          provenance: { message: { expect_reply: true } } }));
+        for (const message_id of [first, second]) db.messages[message_id] = {
+          message_id, thread_id: "lead", delivery_status: "applied", expect_reply: true, reply: { state: message_id === first ? "pending" : "ignored" },
+        };
+      },
+    });
+    try {
+      const reader = model.longReader.peek()!;
+      const before = reader.acceptedView.peek();
+      const callsFor = (id: string) => t.calls("message.get").filter(call => (call.args as { message_id?: string }).message_id === id);
+      const onCall = t.onCall;
+      t.onCall = call => {
+        onCall?.(call);
+        if (call.command === "message.get" && (call.args as { message_id: string }).message_id === first) db.answered.add(call.id);
+      };
+      model.setVisibleRequestNodes(reader, { snapshot: before, ids: [first, second] });
+      expect(callsFor(first)).toHaveLength(1);
+      expect(callsFor(second)).toHaveLength(0);
+
+      db.history.lead = db.history.lead!.map(row => row.node_id === first ? { ...row, excerpt: "updated" } : row);
+      db.historyRevisions.lead = (before.revision ?? 0) + 1;
+      t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
+      await settle(t, db);
+      const after = reader.acceptedView.peek();
+      expect(after).not.toBe(before);
+      expect(after.rows.some(row => row.node_id === second)).toBe(true);
+
+      t.ok(callsFor(first)[0]!.id, db.messages[first]);
+      await settle(t, db);
+      expect(callsFor(second)).toHaveLength(0);
+      model.setVisibleRequestNodes(reader, { snapshot: before, ids: [second] });
+      expect(callsFor(second)).toHaveLength(0);
+      model.setVisibleRequestNodes(reader, { snapshot: after, ids: [second] });
+      await settle(t, db);
+      expect(callsFor(second)).toHaveLength(1);
+    } finally {
+      model.dispose();
+      data.stop();
+    }
+  });
+
   it("without it the reader stays off and history is unavailable without a legacy RPC", async () => {
     const { model, t } = await fixtureModel({ capabilities: [] });
     expect(model.longReader.value).toBeUndefined();
