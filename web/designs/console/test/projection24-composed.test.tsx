@@ -83,7 +83,7 @@ it('S bounded staging rejects excessive input, superseded handles and getter ree
  const staged=view.stage(reentrant);expect(view.commit(staged)).toBe(false);expect(view.current).toBe(current);
 });
 it.each([390, 1280])('#13 real FakeTransport Output wraps by default only at phone width %ipx and Copy stays raw',async(width)=>{
- const {fixtureModel,settle}=await import('../../../ui-core/test/fixture');const {flush}=await import('../../../data/test/harness');
+ const {fixtureModel,settle}=await import('../../../ui-core/test/fixture');
  const {Output}=await import('../screens/Conversation');
  const r=await fixtureModel({configure(db){db.outputs['transport-empty']='';db.shells.lead=[{execution_id:'transport-empty',state:'running',command_excerpt:'synthetic'}];}});
  let stop:undefined|(()=>void);
@@ -93,10 +93,14 @@ it.each([390, 1280])('#13 real FakeTransport Output wraps by default only at pho
   const draw=()=>render(<Output model={r.model} id="transport-empty" command="synthetic" complete={false}/>,host);
   draw();const first=r.model.outputs.value.get('transport-empty');const original=host.querySelector('.log');
   expect(original?.textContent).toBe('No output.');
-  r.t.push({t:'changed', config_changed: false,thread_ids:['lead'],list:false});await flush();
-  for(let n=0;n<8;n++){for(const call of r.t.calls().filter(c=>!r.db.answered.has(c.id)&&c.command!=='shell.read')){r.db.answered.add(call.id);const answer=r.db.answer(call);if(answer.ok)r.t.ok(call.id,answer.result);else r.t.ownerError(call.id,answer.code);}await flush();}
-  const held=r.t.calls('shell.read').filter(c=>!r.db.answered.has(c.id));expect(held.length).toBeGreaterThan(0);
+  const prior = new Set(r.t.calls('shell.read').map(call => call.id));
+  r.t.push({t:'changed', config_changed: false,thread_ids:['lead'],list:false});
+  const held = await waitForCondition('new read for the empty execution output', () =>
+    r.t.calls('shell.read').find(call => !prior.has(call.id) &&
+      (call.args as { execution_id?: string }).execution_id === 'transport-empty'));
+  r.db.answered.add(held.id);
   draw();expect(r.model.outputs.value.get('transport-empty')).toBe(first);expect(host.querySelector('.log')).toBe(original);expect(host.textContent).not.toContain('Reading output');
+  r.t.ok(held.id, { execution_id: 'transport-empty', text: '', output_complete: false });
   await settle(r.t,r.db);draw();expect(r.model.outputs.value.get('transport-empty')).toBe(first);expect(host.querySelector('.log')).toBe(original);
   r.db.outputs['transport-empty']='SYNTHETIC_CHANGED_OUTPUT';r.t.push({t:'changed', config_changed: false,thread_ids:['lead'],list:false});await settle(r.t,r.db);
   expect(r.model.outputs.value.get('transport-empty')?.text).toBe('SYNTHETIC_CHANGED_OUTPUT');

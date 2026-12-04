@@ -1,17 +1,18 @@
 // @vitest-environment happy-dom
 import "@preact/signals";
+import { waitForCondition } from "../../../test-support/wait-for-condition.mjs";
 import { effect, signal } from "@preact/signals-core";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import * as outputRenderers from "../../../ui-core/src/output-renderers";
 import { fixtureModel } from "../../../ui-core/test/fixture";
-import { flush, settle } from "../../../data/test/harness";
+import { settle } from "../../../data/test/harness";
 import { loadPrefs, type DesignContext } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
 import { App } from "../screens/App";
 import { Conversation } from "../screens/Conversation";
-for (const saved of ["", "Synthetic saved body"]) it(`keeps validated ${saved === "" ? "empty" : "body"} output across held refresh frames and unchanged results`, async () => {
+for (const saved of ["", "Synthetic saved body"]) it(`keeps validated ${saved === "" ? "empty" : "body"} output during held refreshes and unchanged results`, async () => {
   const { model, t, db } = await fixtureModel({ configure(db) { db.outputs["exec-1"] = saved; db.history.lead=[{node_id:"actual-tool",kind:"assistant_response",items:[{kind:"tool_call",item_identity:"call",execution_ids:["exec-1"]}],executions:[{execution_id:"exec-1",kind:"shell",state:"running",started_at:"2026-01-01T00:00:00Z"}]}]; db.shells.lead = [{ execution_id: "exec-1", state: "running", started_at: "2026-01-01T00:00:00Z" }]; } });
   model.openToolGroups.value = new Set(["step:exec-1"]);
   model.toolStepChoices.value = new Map([["exec-1", true]]);
@@ -31,16 +32,18 @@ for (const saved of ["", "Synthetic saved body"]) it(`keeps validated ${saved ==
     expect(host.querySelector(".log")).toBe(renderedLog);
     const unwatch = effect(() => { model.outputs.value; changes++; }); const before = changes;
     for (let refresh = 0; refresh < 3; refresh++) {
-      await act(async () => { t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false }); await flush(); });
-      const held = t.calls("shell.read").at(-1)!; db.answered.add(held.id);
-      await act(async () => { model.now.value += 1000; await flush(); });
-      {
-        if (saved) expect(host.textContent).toContain(saved);
-        else expect(host.querySelector('[data-execution="exec-1"] .shell-step-output')).toBeNull();
-        expect(host.textContent).not.toContain(model.t.peek()("details.outputLoading"));
-        expect(model.outputs.peek().get("exec-1")).toBe(snapshot);
-      }
-      act(() => t.ok(held.id, { execution_id: "exec-1", text: saved })); await act(async () => { await flush(); });
+      const previous = new Set(t.calls("shell.read").map(call => call.id));
+      act(() => t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false }));
+      const held = await waitForCondition("new output read for exec-1", () =>
+        t.calls("shell.read").find(call => !previous.has(call.id) &&
+          (call.args as { execution_id?: string }).execution_id === "exec-1"));
+      db.answered.add(held.id);
+      act(() => { model.now.value += 1000; });
+      if (saved) expect(host.textContent).toContain(saved);
+      else expect(host.querySelector('[data-execution="exec-1"] .shell-step-output')).toBeNull();
+      expect(host.textContent).not.toContain(model.t.peek()("details.outputLoading"));
+      expect(model.outputs.peek().get("exec-1")).toBe(snapshot);
+      await act(async () => { t.ok(held.id, { execution_id: "exec-1", text: saved }); await settle(t, db); });
       expect(model.outputs.peek().get("exec-1")).toBe(snapshot);
     }
     expect(changes).toBe(before);

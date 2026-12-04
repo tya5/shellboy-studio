@@ -1,3 +1,4 @@
+import { waitForCondition } from "../../../test-support/wait-for-condition.mjs";
 import { RetainedBudget } from "../../../data/src/retained-budget";
 // @vitest-environment happy-dom
 import "@preact/signals";
@@ -103,18 +104,20 @@ it("keeps the published empty Inbox while hint-driven reads are held", async () 
   const directory = () => t.calls("message.recipients").at(-1)!;
   const before = [humanPage().id, directory().id];
   const hint = { t: "changed", thread_ids: [], list: true, config_changed: false } as const;
-  await act(async () => { transport.push({ ...hint, thread_ids: [] }); t.push({ ...hint, thread_ids: [] }); await flush(); });
-  expect(humanPage().id).not.toBe(before[0]);
-  expect(directory().id).not.toBe(before[1]);
+  act(() => { transport.push({ ...hint, thread_ids: [] }); t.push({ ...hint, thread_ids: [] }); });
+  const refreshed = await waitForCondition("new Inbox page and recipient reads held", () => {
+    const page = transport.calls("message.list").find(call => call.id !== before[0]);
+    return page && t.calls("message.recipients").find(call => call.id !== before[1]) && page;
+  });
   expect(empty()).toBe(true);
   expect(you()).toBe(false);
   const duty = pendingReply(question.id, "lead", { kind: "name", name: "human" }, question.question);
   await act(async () => {
-    transport.ok(humanPage().id, { items: [duty] });
+    transport.ok(refreshed.id, { items: [duty] });
     db.replies = [duty];
     await settle(t, db);
-    await flush();
   });
+  await waitForCondition("Inbox publishes the new question", () => you() && host!.textContent?.includes(question.question));
   expect(empty()).toBe(false);
   expect(you()).toBe(true);
   expect(host!.textContent).toContain(question.question);
