@@ -672,35 +672,37 @@ describe('right panel purpose',()=>{
  ] as const)('keeps the $id badge and rows on the same accepted directional cut', async ({ id, headingKey, filter, received }) => {
   const row = (id: string, text: string) => pendingReply(id, received ? 'child' : 'lead',
    { kind: 'thread', thread_id: received ? 'lead' : 'child' }, text);
+  const partialPage = { items: [row('original', 'Original request')], next_cursor: 'more-requests' };
+  const replacementPage = { items: [row('replacement', 'Replacement request')] };
+  const matchesDirection = (call: { command: string; args?: unknown }) =>
+   call.command === 'message.list' && (call.args as Record<string, unknown>)[filter] === 'lead';
   const f = await setup(undefined, false, { configure(db) {
    db.details.lead!.pending_replies = { owed_by: { count: 41, exact: true }, asked_by: { count: 42, exact: true } };
-   db.replies = Array.from({ length: 17 }, (_, i) => row(`original-${i}`, `Original request ${i + 1}`));
+   const answer = db.answer;
+   db.answer = call => matchesDirection(call) ? { ok: true, result: partialPage } : answer(call);
   } });
   const tab = () => f.host.querySelector<HTMLButtonElement>(`[data-panel-tab="${id}"]`)!;
   const panel = () => f.host.querySelector(`[data-panel-list="${id}"]`)!;
   const heading = f.model.t.value(headingKey);
   const retained = () => {
-   expect(tab().getAttribute('aria-label')).toBe(`${heading} 16+`);
-   expect(panel().textContent).toContain('Original request 1');
+   expect(tab().getAttribute('aria-label')).toBe(`${heading} ${partialPage.items.length}+`);
+   expect(panel().textContent).toContain('Original request');
    expect(panel().textContent).not.toContain('Replacement request');
   };
   try {
    await act(async () => { tab().click(); await settle(f.t, f.db); });
    retained();
-   f.db.replies = [row('replacement', 'Replacement request')];
    const prior = new Set(f.t.calls('message.list').map(call => call.id));
    await act(async () => f.t.push({ t: 'changed', config_changed: false, thread_ids: ['lead'], list: false }));
    const request = await vi.waitFor(() => {
-    const call = f.t.calls('message.list').find(call => !prior.has(call.id) && (call.args as Record<string, unknown>)[filter] === 'lead');
+    const call = f.t.calls('message.list').find(call => !prior.has(call.id) && matchesDirection(call));
     expect(call).toBeDefined();
     return call!;
    });
    retained();
-   const response = f.db.answer(request);
-   if (!response.ok) throw new Error('Expected a directional page');
-   await act(async () => { f.db.answered.add(request.id); f.t.ok(request.id, response.result); });
+   await act(async () => { f.db.answered.add(request.id); f.t.ok(request.id, replacementPage); });
    await vi.waitFor(() => {
-    expect(tab().getAttribute('aria-label')).toBe(`${heading} 1`);
+    expect(tab().getAttribute('aria-label')).toBe(`${heading} ${replacementPage.items.length}`);
     expect(panel().textContent).toContain('Replacement request');
     expect(panel().textContent).not.toContain('Original request');
    });
