@@ -16,31 +16,59 @@ export function timingProblems(file, text) {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
   const problems = [];
   const report = (node, message) => problems.push(`${file}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${message}`);
-  const references = new Set(timers);
-  function aliases(node) {
-    if (ts.isImportSpecifier(node) && timers.has((node.propertyName ?? node.name).text)) references.add(node.name.text);
-    if (ts.isBindingElement(node) && node.propertyName && timers.has(nameOf(node.propertyName))) references.add(nameOf(node.name));
-    ts.forEachChild(node, aliases);
-  }
-  aliases(source);
-  const isTraffic = node => {
-    if (traffic.test(nameOf(node))) return true;
-    if (ts.isCallExpression(node)) return isTraffic(node.expression);
-    if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) return isTraffic(node.expression);
-    if (ts.isParenthesizedExpression(node) || ts.isNonNullExpression(node)) return isTraffic(node.expression);
-    return false;
+  const bindings = new Map();
+  const isScope = node => ts.isSourceFile(node) || ts.isBlock(node) || ts.isFunctionLike(node)
+    || ts.isForStatement(node) || ts.isForOfStatement(node) || ts.isForInStatement(node) || ts.isCatchClause(node);
+  const bind = (node, name, value) => {
+    let scope = node.parent;
+    while (!isScope(scope)) scope = scope.parent;
+    if (!bindings.has(scope)) bindings.set(scope, new Map());
+    bindings.get(scope).set(name, value);
   };
+  function collect(node) {
+    if (ts.isImportSpecifier(node)) bind(node, node.name.text, { property: (node.propertyName ?? node.name).text });
+    if (ts.isVariableDeclaration(node) || ts.isParameter(node)) {
+      if (ts.isIdentifier(node.name)) bind(node, node.name.text, node.initializer ? { expression: node.initializer } : {});
+      else if (ts.isObjectBindingPattern(node.name)) {
+        for (const field of node.name.elements) if (ts.isIdentifier(field.name)) {
+          bind(field, field.name.text, { property: nameOf(field.propertyName ?? field.name),
+            expression: node.initializer, fallback: field.initializer });
+        }
+      }
+    }
+    ts.forEachChild(node, collect);
+  }
+  collect(source);
+  function tracks(node, matches, throughReceiver, seen = new Set()) {
+    if (!node || seen.has(node)) return false;
+    seen.add(node);
+    if (ts.isIdentifier(node)) {
+      for (let scope = node.parent; scope; scope = scope.parent) {
+        const binding = bindings.get(scope)?.get(node.text);
+        if (binding) return matches(binding.property ?? '') || tracks(binding.expression, matches, throughReceiver, seen)
+          || tracks(binding.fallback, matches, throughReceiver, seen);
+      }
+    }
+    if (matches(nameOf(node))) return true;
+    if (ts.isParenthesizedExpression(node) || ts.isNonNullExpression(node) || ts.isAsExpression(node)) {
+      return tracks(node.expression, matches, throughReceiver, seen);
+    }
+    return throughReceiver && (ts.isCallExpression(node) || ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node))
+      && tracks(node.expression, matches, throughReceiver, seen);
+  }
+  const isTimer = node => tracks(node, name => timers.has(name), false);
+  const isTraffic = node => tracks(node, name => traffic.test(name), true);
   const expectedValue = node => {
     if (ts.isCallExpression(node) && nameOf(node.expression) === 'expect') return node.arguments[0];
     return ts.isPropertyAccessExpression(node) ? expectedValue(node.expression) : undefined;
   };
   function scan(node, waiting = false) {
-    if (ts.isNewExpression(node) && nameOf(node.expression) === "Promise" && node.arguments?.some(arg => references.has(nameOf(arg)))) {
+    if (ts.isNewExpression(node) && nameOf(node.expression) === "Promise" && node.arguments?.some(isTimer)) {
       report(node, "wait for an observable condition instead of a timer or frame");
     }
     if (ts.isCallExpression(node)) {
       const name = nameOf(node.expression);
-      if (references.has(name)) report(node, 'wait for an observable condition instead of a timer or frame');
+      if (isTimer(node.expression)) report(node, 'wait for an observable condition instead of a timer or frame');
       if (ts.isPropertyAccessExpression(node.expression) && ['vi', 'expect'].includes(nameOf(node.expression.expression)) && waiters.has(name)) {
         report(node, 'use waitForCondition for readiness');
       }

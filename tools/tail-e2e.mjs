@@ -31,12 +31,13 @@ const browser = launchChrome(chromeBin, profile, response => {
   const message = JSON.parse(frame.payloadData);
   if (response.method === 'Network.webSocketFrameReceived') {
     if (message.t === 'hello' || message.t === 'owner') ownerReady = message.owner?.state === 'connected';
-    if (replacing?.closed && requestId !== replacing.previous && message.t === 'hello') replacing.hello = true;
+    if (replacing && requestId !== replacing.previous && message.t === 'hello') replacing.hello = requestId;
   }
   if (!admission) return;
   if (response.method === 'Network.webSocketFrameSent' && message.t === 'call'
-      && message.command === 'message.send' && message.args?.text === admission.text) {
-    admission.call = { requestId, id: message.id, thread: message.args.thread_id };
+      && message.command === admission.command && admission.matches(message.args)) {
+    assert(!admission.call, `Duplicate ${admission.command} dispatch`);
+    admission.call = { requestId, id: message.id, thread: message.args?.thread_id };
   } else if (response.method === 'Network.webSocketFrameReceived' && message.t === 'result'
       && admission.call?.requestId === requestId && admission.call.id === message.id) {
     admission.reply = message;
@@ -66,20 +67,42 @@ try {
       return { header, text, node };
     });
   });
+  // CDP sends a real pointer click at a point currently owned by the target.
+  const target = (kind, text) => evaluate((kind, text) => {
+    const composer = document.querySelector('#composer');
+    const scope = kind === 'Send' ? composer?.closest('.composer-root') : document;
+    const element = kind === 'composer' ? composer : [...(scope?.querySelectorAll('button') ?? [])].find(button =>
+      (button.getAttribute('aria-label') ?? button.innerText.trim()) === kind);
+    if (!element || element.matches(':disabled, [aria-disabled="true"]')) return false;
+    if (kind === 'composer' && (composer.readOnly || composer.value !== '')) return false;
+    if (kind === 'Send' && (document.activeElement !== composer || composer?.value !== text)) return false;
+    const rect = element.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return false;
+    const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+    const hit = document.elementFromPoint(x, y);
+    return hit && element.contains(hit) ? { x, y } : false;
+  }, kind, text);
+  const click = async point => {
+    await call('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
+    await call('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
+  };
+  const observeAction = async (command, matches, action) => {
+    const selected = { command, matches };
+    admission = selected;
+    try {
+      await action();
+      const reply = await waitFor(`${command} exact owner reply`, () => selected.reply);
+      return { call: selected.call, reply };
+    } finally {
+      admission = undefined;
+    }
+  };
   const send = async text => {
-    await waitFor('composer available', () => evaluate(() => {
-      const input = document.querySelector('#composer');
-      if (!input || input.disabled) return false;
-      input.focus();
-      return true;
-    }));
+    await click(await waitFor('empty hit-testable composer', () => target('composer')));
+    await waitFor('composer focused', () => evaluate(() => document.activeElement?.id === 'composer'));
     await call('Input.insertText', { text });
-    await waitFor('Send button enabled', () => evaluate(() => {
-      const button = document.querySelector('button[aria-label="Send"]');
-      if (!button || button.disabled) return false;
-      button.click();
-      return true;
-    }));
+    const point = await waitFor('composer text and hit-testable Send', () => target('Send', text));
+    return observeAction('message.send', args => args?.text === text && args.thread_id === thread, () => click(point));
   };
   const fixture = async (path, method = 'GET') => {
     const response = await fetch(`${control}${path}`, { method, signal: AbortSignal.timeout(5000) });
@@ -130,47 +153,47 @@ try {
     };
   ` });
   await call('Page.navigate', { url: origin });
-  await waitFor('new Thread control', () => ownerReady && evaluate(() => {
-    const button = [...document.querySelectorAll('button')].find(button =>
-      (button.getAttribute('aria-label') ?? button.innerText.trim()) === 'New thread' && button.getClientRects().length && !button.disabled);
-    if (!button) return false;
-    button.click();
-    return true;
-  }));
+  const newThread = await waitFor('hit-testable New Thread control', () => ownerReady && target('New thread'));
+  const created = await observeAction('thread.create', () => true, () => click(newThread));
+  assert.equal(created.reply.response?.ok, true, 'Core must acknowledge New Thread');
+  thread = created.reply.response?.result?.thread_id;
+  assert(thread, 'New Thread receipt must identify the Thread');
   const failures = [];
-  try { await waitFor('Thread opened', () => evaluate(() => !!document.querySelector('#composer'))); } catch (e) { console.error(await evaluate(() => document.body.innerText.slice(0, 1600))); throw e; }
+  try {
+    await waitFor('created Thread composer opened', () => evaluate(id =>
+      location.hash === `#/conversation/${encodeURIComponent(id)}` && !!document.querySelector('#composer'), thread));
+  } catch (e) { console.error(await evaluate(() => document.body.innerText.slice(0, 1600))); throw e; }
   for (const scenario of ['idle', 'queued', 'shell', 'reconnect', 'compact', 'scroll', 'stream']) {
     const message = `e2e ${scenario} send`;
     const answer = `e2e ${scenario} answer`;
     const busy = scenario !== 'idle' && scenario !== 'stream';
     let trimmed;
     if (scenario === 'scroll') {
-      await send('e2e scroll seed');
+      const seed = await send('e2e scroll seed');
+      assert.equal(seed.reply.response?.ok, true, 'Core must acknowledge the scroll seed');
       await waitFor('scroll seed saved by Core', async () => (await history()).items.some(item => item.excerpt?.includes('Scroll fixture paragraph')));
       await reloadPage();
       await waitFor('scroll seed visible', async () => (await state()).some(row => row.text.startsWith('e2e scroll seed\n')));
     }
     if (busy) {
-      await send(`e2e ${scenario} start`);
+      const start = await send(`e2e ${scenario} start`);
+      assert.equal(start.reply.response?.ok, true, `${scenario}: Core must acknowledge the fixture start`);
       await waitFor(`${scenario} gate entered`, async () => (await fixture(`/entered/${scenario}`)).entered);
     }
-    admission = { text: message };
-    await send(message);
     try {
-      const reply = await waitFor(`${scenario} send owner reply`, () => admission.reply);
+      const { call: sent, reply } = await send(message);
       const accepted = reply.response?.result;
       assert.equal(reply.response?.ok, true, `${scenario}: owner must acknowledge this send`);
       assert.equal(accepted?.delivery_status, 'accepted');
-      thread = admission.call.thread;
       if (busy) {
         assert.equal(accepted?.assignment, 'existing_turn');
-        assert.equal(accepted?.thread_id, admission.call.thread);
+        assert.equal(accepted?.thread_id, sent.thread);
         assert(accepted?.message_id && accepted.run_id && accepted.turn_id, `${scenario}: missing exact admission IDs`);
         if (scenario === 'reconnect') {
-          replacing = { previous: admission.call.requestId };
+          replacing = { previous: sent.requestId };
           const documentStart = await evaluate(() => performance.timeOrigin);
           await evaluate(() => window.closeTailWitnessSocket());
-          await waitFor('same tab reconnects to Studio on a new socket', async () => replacing.hello && evaluate(start =>
+          await waitFor('same tab reconnects to Studio on a new socket', async () => replacing.closed && replacing.hello && evaluate(start =>
             performance.timeOrigin === start, documentStart));
           replacing = undefined;
         } else if (scenario === 'compact') {
@@ -198,7 +221,6 @@ try {
         console.log('stream: provisional answer visible while completion held');
       }
     } finally {
-      admission = undefined;
       if (scenario !== 'idle') await fixture(`/release/${scenario}`, 'POST');
     }
     const saved = await waitFor(`${scenario}: Core saved the send and answer`, async () => {
