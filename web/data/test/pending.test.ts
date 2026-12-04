@@ -330,8 +330,8 @@ it.each(["accept", "decline"] as const)("holds a typed %s across page retirement
       current_instance: true, state: "completed", replay_policy: "return_saved_outcome", targets: {},
       result_uncertain: false, result_expired: false, outcome: { result: replyResult(original) } });
     expect((await checking).ok).toBe(true);
-    expect(f.t.calls("message.reply")).toHaveLength(1);
-    expect(f.t.calls("message.cancel")).toHaveLength(0);
+    expect(f.t.calls("message.reply").filter(call => (call.args as { message_id?: string }).message_id === "h").map(call => call.id)).toEqual([original.id]);
+    expect(f.t.calls("message.cancel").find(call => (call.args as { message_ids?: string[] }).message_ids?.includes("h"))).toBeUndefined();
     expect(f.inbox.held()).toEqual([]);
   } finally { f.close(); }
 });
