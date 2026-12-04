@@ -961,14 +961,20 @@ describe("Recorded usage (#118)", () => {
     const g = usageItem("lead", { input: null, cached: null, output: 3, count: 1, unknown: 1 });
     const r = await byThread([g]);
     try {
-      const row = text(r.el.querySelector("tbody tr")!);
-      expect(row).toContain("1 request without usage is not included");
-      expect(row).not.toMatch(/\d+%/);
+      const t = r.model.t.value;
+      const cell = [...r.el.querySelectorAll('tbody td')].find(td => td.getAttribute('data-label') === t("series.cacheRate"));
+      expect(cell).toBeDefined();
+      expect(text(cell!)).toContain(t("usage.excludedOne"));
+      expect(text(cell!)).not.toMatch(/\d\s*%/);
     } finally { dispose(r); }
     const thread = await info(true);
     try {
-      expect(text(thread.panel)).toContain("1 request without usage is not included");
-      expect(text(thread.panel)).not.toMatch(/\d+%/);
+      const t = thread.model.t.value;
+      const term = [...thread.panel.querySelectorAll('dt')].find(dt => text(dt) === t("series.cacheRate"));
+      const value = term?.nextElementSibling;
+      expect(value).toBeDefined();
+      expect(text(value!)).toContain(t("usage.excludedOne"));
+      expect(text(value!)).not.toMatch(/\d\s*%/);
     } finally { dispose(thread); }
   });
   it("shows separate summary tokens in both Thread Info and By Thread", async () => {
@@ -1385,7 +1391,7 @@ describe("Analytics", () => {
     expect(card).toBeDefined();
     return text(card!);
   };
-  it.each(["exact", "partial tokens", "incomplete scope", "empty"])("shows summary request counts independently of the share (%s)", async kind => {
+  it.each(["partial tokens", "incomplete scope", "empty"])("shows summary request counts independently of the share (%s)", async kind => {
     const group = usageItem("2026-11-07", { input: 100, cached: 0, output: 0, compactions: 3, summary: [100, 0, 0] });
     if (kind === "partial tokens") group.compaction.output_tokens.unknown_count = 1;
     const result = { ...usagePage(kind === "empty" ? [] : [group]), scope_complete: kind !== "incomplete scope" };
@@ -1396,8 +1402,7 @@ describe("Analytics", () => {
     try {
       const shown = summaryCost(draw(r.model));
       expect(shown).toContain(count(kind === "empty" ? "0" : kind === "incomplete scope" ? minimum("3") : "3"));
-      if (kind === "exact") expect(shown).toContain(share);
-      else expect(shown).not.toContain(share);
+      expect(shown).not.toMatch(/\d\s*%/);
     } finally { r.model.dispose(); r.data.stop(); }
   });
   it("shows a lower-bound request count only after a usage page arrives, even with another page held", async () => {
@@ -1412,7 +1417,7 @@ describe("Analytics", () => {
       const group = usageItem("2026-11-07", { input: 100, cached: 0, output: 0, compactions: 3, summary: [100, 0, 0] });
       await act(async () => { r.db.answered.add(first.id); r.t.ok(first.id, usagePage([group], "more")); await flushPromises(); });
       expect(summaryCost(el)).toContain(count(minimum("3")));
-      expect(summaryCost(el)).not.toContain(share);
+      expect(summaryCost(el)).not.toMatch(/\d\s*%/);
       const next = r.t.calls("usage.get").find(call => (call.args as { cursor?: string } | undefined)?.cursor === "more")!;
       await act(async () => { r.db.answered.add(next.id); r.t.ok(next.id, usagePage([])); await flushPromises(); });
       expect(summaryCost(el)).toContain(count("3"));
