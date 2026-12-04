@@ -1,4 +1,5 @@
 mod rescue;
+mod storage;
 
 #[cfg(target_os = "linux")]
 use super::linux as platform;
@@ -1325,7 +1326,7 @@ async fn endpoint_matches(marker: &Marker) -> bool {
     .is_ok_and(|result| result.unwrap_or(false))
 }
 
-/// A failed launch creates one private report in the user's temporary location.
+/// A failed launch publishes one private report in Studio's report directory.
 /// Leave it available after the launcher exits so the browser can load it.
 async fn open_local_report<F: std::future::Future<Output = Result<(), String>>>(
     failure: &super::startup_report::Failure,
@@ -1333,27 +1334,10 @@ async fn open_local_report<F: std::future::Future<Output = Result<(), String>>>(
     root: &Path,
     open: impl FnOnce(String) -> F,
 ) -> Result<(), String> {
-    let path = (|| -> Result<PathBuf, String> {
-        let dir = root.join(format!("shellboy-studio-{}", random_hex()?));
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            fs::DirBuilder::new().mode(0o700).create(&dir).map_err(io)?;
-        }
-        #[cfg(windows)]
-        fs::create_dir(&dir).map_err(io)?;
-        let path = dir.join("startup.html");
-        let written = open_file(&path, OpenOptions::new().write(true).create_new(true), true)
-            .and_then(|mut file| {
-                file.write_all(super::startup_report::page(failure, settings).as_bytes())
-            });
-        if let Err(error) = written {
-            let _ = fs::remove_file(&path);
-            let _ = fs::remove_dir(&dir);
-            return Err(io(error));
-        }
-        Ok(path)
-    })()
+    let path = storage::write_report(
+        root,
+        super::startup_report::page(failure, settings).as_bytes(),
+    )
     .map_err(|error| {
         format!(
             "Studio could not write a troubleshooting page: {error}. {}",
@@ -1378,7 +1362,7 @@ pub async fn recover_startup(
     recover_startup_with(
         outcome,
         settings,
-        &std::env::temp_dir(),
+        settings,
         |url| async move { platform::open_browser(&url).await },
         |message| async move { show_manual_error(&message, settings).await },
     )
@@ -1388,7 +1372,7 @@ pub async fn recover_startup(
 async fn recover_startup_with<F, G>(
     outcome: Result<(), super::startup_report::Failure>,
     settings: Option<&Path>,
-    root: &Path,
+    root: Option<&Path>,
     open: impl FnOnce(String) -> F,
     manual: impl FnOnce(String) -> G,
 ) -> Result<(), String>
@@ -1399,8 +1383,13 @@ where
     let Err(failure) = outcome else {
         return Ok(());
     };
-    if let Err(message) = open_local_report(&failure, settings, root, open).await {
-        manual(message).await;
+    match root {
+        Some(root) => {
+            if let Err(message) = open_local_report(&failure, settings, root, open).await {
+                manual(message).await;
+            }
+        }
+        None => manual(failure.detail.clone()).await,
     }
     Err(failure.detail)
 }
@@ -2237,7 +2226,7 @@ exit 92
             recover_startup_with(
                 failure,
                 Some(&dir.0),
-                &dir.0,
+                Some(&dir.0),
                 |url| async move {
                     let path = url::Url::parse(&url).unwrap().to_file_path().unwrap();
                     let page = fs::read_to_string(path).unwrap();

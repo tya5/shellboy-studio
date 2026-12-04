@@ -1,6 +1,7 @@
 use super::*;
 use crate::launcher::rescue::{
-    Admission, Control, Kind, Request, Scope, SeedProblem, State, Totals,
+    Admission, Control, Kind, Request, Scope, SeedProblem, State, StorageAction, StorageGroup,
+    StorageTotals, Total, Totals,
 };
 use shellboy::{
     ipc,
@@ -69,7 +70,7 @@ impl Worker {
                 continue;
             }
             let reply = if matches!(request, Request::Open { .. } | Request::Close { .. }) {
-                let _ = reply.send(Ok(()));
+                let _ = reply.send(Ok(None));
                 None
             } else {
                 Some(reply)
@@ -119,13 +120,17 @@ impl Worker {
                         let _ = self.inventory(None, None).await;
                     }
                 }
+                Request::Storage { action } => {
+                    let result = self.storage(active.as_ref(), action).await;
+                    let _ = reply.expect("storage reply").send(result.map(Some));
+                }
                 Request::List | Request::Delete { .. } => {
                     let kind = match request {
                         Request::Delete { kind } => Some(kind),
                         _ => None,
                     };
                     let result = self.inventory(active.as_ref(), kind).await;
-                    let _ = reply.expect("inventory reply").send(result);
+                    let _ = reply.expect("inventory reply").send(result.map(|()| None));
                 }
             }
         }
@@ -247,6 +252,49 @@ impl Worker {
         .await
         .map(|_| ())
         .map_err(|e| e.message)
+    }
+
+    async fn storage(
+        &self,
+        active: Option<&Session>,
+        action: StorageAction,
+    ) -> Result<StorageTotals, String> {
+        let root = self.root.clone();
+        let active = active.map(|s| s.name.clone());
+        let protected = [self.main_data.clone(), self.config.clone()];
+        tokio::task::spawn_blocking(move || {
+            use super::storage;
+            if let StorageAction::Delete { group } = action {
+                match group {
+                    StorageGroup::Rescue => {
+                        if active.is_some() {
+                            return Err(
+                                "A rescue folder is in use. Close the rescue and try again.".into(),
+                            );
+                        }
+                        for kind in [Kind::Export, Kind::Folder] {
+                            if let Some(reason) = delete_group(&root, kind, None, &protected) {
+                                return Err(reason);
+                            }
+                        }
+                    }
+                    _ => storage::remove(&root, &protected[0], group).map_err(io)?,
+                }
+            }
+            let (rescue, reason) = totals(&root, active.as_deref());
+            Ok(StorageTotals {
+                rescue: Total {
+                    count: rescue.exports.count + rescue.folders.count,
+                    bytes: rescue.exports.bytes.saturating_add(rescue.folders.bytes),
+                    reason,
+                },
+                reports: storage::measure(&root, &protected[0], StorageGroup::Reports),
+                logs: storage::measure(&root, &protected[0], StorageGroup::Logs),
+                guides: storage::measure(&root, &protected[0], StorageGroup::Guides),
+            })
+        })
+        .await
+        .map_err(io)?
     }
 
     async fn inventory(

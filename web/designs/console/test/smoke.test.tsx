@@ -1,3 +1,4 @@
+import { StudioStorage } from "../screens/StudioStorage";
 import { Conversation as RescueConversation, RescueChat } from "../screens/RescueChat";
 import { RescueStorage } from "../screens/RescueStorage";
 import { parseServerFrame } from "../../../data/src/protocol";
@@ -2871,6 +2872,35 @@ it("shows the same saved first rescue row in two views without either sending it
     for (const { el } of views) { act(() => render(null, el)); el.remove(); }
     model.dispose(); data.stop();
   }
+});
+
+it("keeps measured Studio storage after a refused deletion and retries explicitly", async () => {
+  const { model, data, t } = await fixtureModel({ lang: "en" });
+  const el = document.createElement("div");
+  document.body.appendChild(el);
+  const empty = { count: 0, bytes: 0 };
+  const totals = { reports: { count: 2, bytes: 96 }, rescue: empty, logs: empty, guides: empty };
+  const button = (root: ParentNode, label: string) => [...root.querySelectorAll("button")]
+    .find(b => b.getAttribute("aria-label") === label || b.textContent?.trim() === label)!;
+  const latest = () => t.calls("bridge.studio_storage").at(-1)!;
+  const dialog = () => el.querySelector('[role="alertdialog"]')!;
+  try {
+    act(() => render(<StudioStorage model={model} />, el));
+    expect(latest().args).toEqual({ action: "list" });
+    await act(async () => t.ok(latest().id, totals));
+    act(() => button(el, "Delete: Startup failure reports").click());
+    expect(document.activeElement).toBe(button(dialog(), "Cancel"));
+    expect(dialog().textContent).toContain("2 items / 96 B total");
+    act(() => button(dialog(), "Delete").click());
+    expect(latest().args).toEqual({ action: "delete", group: "reports" });
+    await act(async () => t.push({ t: "result", id: latest().id, error: { code: "inventory_failed", message: "Permission denied" } }));
+    expect(dialog().querySelector('[role="alert"]')?.textContent).toContain("Permission denied");
+    expect(el.textContent).toContain("2 items / 96 B total");
+    act(() => button(dialog(), "Retry").click());
+    await act(async () => t.ok(latest().id, { ...totals, reports: empty }));
+    expect(dialog()).toBeNull();
+    expect(button(el, "Delete: Startup failure reports").disabled).toBe(true);
+  } finally { act(() => render(null, el)); el.remove(); model.dispose(); data.stop(); }
 });
 
 it("settles two rescue deletions from their own results while inventory publication is held", async () => {
