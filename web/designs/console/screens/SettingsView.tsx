@@ -59,35 +59,33 @@ export function SettingsView({ context }: { context: DesignContext }) {
   const targetSetting = settings.find(setting => setting.settingId === pendingSettingFocus);
   const activeConnection = connectionNames.includes(selectedConnection ?? "") ? selectedConnection : undefined;
   const actionTarget = pendingSettingFocus === "connections.add" ? addConnection : pendingSettingFocus === "connections.share" ? shareConnection : undefined;
+  const lastConnectionLayout = useRef<{ section: SettingsSection; name?: string }>();
   useLayoutEffect(() => {
+    const previous = lastConnectionLayout.current;
+    lastConnectionLayout.current = { section, name: activeConnection };
     if (section !== "connections") return;
+    const pane = connectionsHost.current?.closest<HTMLElement>(".subview-main");
+    if (!pane) return;
+    const scroller = settingsScroller(pane);
+    const changed = previous?.section !== section || previous.name !== activeConnection;
+    if (activeConnection && changed) scroller.scrollTop = 0;
     if (targetSetting || actionTarget) {
       const name = targetSetting?.name;
       if (name !== activeConnection) { selectConnection(name); return; }
       const row = targetSetting && [...(connectionsHost.current?.querySelectorAll<HTMLElement>("[data-setting-id]") ?? [])]
         .find(element => element.dataset.settingId === targetSetting.settingId);
+      const destination = actionTarget?.current ?? row;
+      if (!destination) return;
       const disclosure = targetSetting?.field.placement === "advanced" && row?.closest("details");
       if (disclosure) disclosure.open = true;
+      destination.scrollIntoView?.({ block: "nearest" });
       const control = actionTarget?.current ?? row?.querySelector<HTMLElement>("input:not(:disabled), select:not(:disabled), button:not(:disabled)");
-      if (!control) {
-        if (row && !editable) {
-          row.scrollIntoView?.({ block: "nearest" });
-          model.pendingSettingFocus.value = undefined;
-        }
-        return;
-      }
-      control.scrollIntoView?.({ block: "nearest" });
-      control.focus({ preventScroll: true });
-      if (document.activeElement === control) model.pendingSettingFocus.value = undefined;
+      control?.focus({ preventScroll: true });
+      model.pendingSettingFocus.value = undefined;
+      return;
     }
-  });
-  useLayoutEffect(() => {
-    if (section !== "connections" || pendingSettingFocus) return;
-    const pane = connectionsHost.current?.closest<HTMLElement>(".subview-main");
-    if (!pane) return;
-    const scroller = settingsScroller(pane);
+    if (!changed) return;
     if (activeConnection) {
-      scroller.scrollTop = 0;
       backToConnections.current?.focus({ preventScroll: true });
       return;
     }
@@ -99,7 +97,7 @@ export function SettingsView({ context }: { context: DesignContext }) {
     const row = connectionRows.current.get(target.name) ?? addConnection.current;
     row?.scrollIntoView?.({ block: "nearest" });
     row?.focus({ preventScroll: true });
-  }, [section, activeConnection]);
+  });
   const rows = new Map<SettingsSection, SettingSearch[]>();
   const body = (section: SettingsSection) => {
     const search = (settingId: string, key: MessageKey, notes: readonly MessageKey[] = [], scope?: string) => {

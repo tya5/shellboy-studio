@@ -1,5 +1,5 @@
 import { createGuidePreference } from "../../../app/guide-preference";
-import { backToConnections, connectionButton, openConnection } from "./connection-navigation";
+import { backToConnections, connectionButton, connectionRowButton, openConnection } from "./connection-navigation";
 import { StudioStorage } from "../screens/StudioStorage";
 import { animationClock } from "../../../test-support/animation-clock";
 import { waitForCondition } from "../../../test-support/wait-for-condition.mjs";
@@ -2466,9 +2466,9 @@ describe("Settings", () => {
     expect(text(el)).not.toContain("Changes take effect after owner restart");
     expect(el.querySelector(".subview-main input")).toBeNull();
   });
-  it("returns keyboard focus to the originating connection", async () => {
-    const name = "Target connection";
-    const connections = Object.fromEntries([...Array.from({ length: 24 }, (_, i) => `Connection ${i + 1}`), name].map(key => [key, { api: "responses" }]));
+  it.each([1440, 390])("restores the originating Connections row and scrollport at %i px", async width => {
+    const name = "alpha";
+    const connections = Object.fromEntries([...Array.from({ length: 24 }, (_, i) => `Connection ${i + 1}`), "alpha.prod", name].map(key => [key, { api: "responses" }]));
     const { model, t, db } = await fixtureModel({ route: "settings", section: "connections", capabilities: ["config.edit"], configure(db) {
       const answer = db.answer;
       const file = { values: { connections }, valid: true, present: true, content_hash: "list" };
@@ -2476,9 +2476,22 @@ describe("Settings", () => {
     } });
     const el = draw(model);
     await act(async () => { await settle(t, db); });
-    openConnection(el, name);
-    backToConnections(el, model.t.value);
-    expect(document.activeElement).toBe(connectionButton(el, name, "row"));
+    const pane = el.querySelector<HTMLElement>(".subview-main")!;
+    const scroller = width === 390 ? pane : pane.closest<HTMLElement>(".subview")!;
+    const computeStyle = window.getComputedStyle.bind(window);
+    const style = vi.spyOn(window, "getComputedStyle").mockImplementation((element, pseudo) => element === pane
+      ? { overflowY: width === 390 ? "auto" : "visible" } as CSSStyleDeclaration
+      : computeStyle(element, pseudo));
+    const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+    try {
+      scroller.scrollTop = 1520;
+      openConnection(el, name);
+      expect(scroller.scrollTop).toBe(0);
+      backToConnections(el, model.t.value);
+      expect(scroller.scrollTop).toBe(1520);
+      expect(document.activeElement).toBe(connectionRowButton(el, name));
+      expect(scroll.mock.contexts.at(-1)).toBe(connectionRowButton(el, name));
+    } finally { scroll.mockRestore(); style.mockRestore(); }
   });
   it("opens sharing from Connections and returns focus to its page action", async () => {
     const { el, model } = await open("connections");
