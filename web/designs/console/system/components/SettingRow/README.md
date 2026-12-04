@@ -8,3 +8,5 @@
 A search jump can apply a static highlight. Use a Core key or namespaced preference ID as `settingId`, not a translated label.
 
 Styles: style.css in this directory
+
+For Guide registrations (#318), use the saved source name as the label and the path in the wrapping read slot. A Core-configured source has a read-only note and no action; a saved registration has a separate Remove action that opens confirmation.

@@ -87,3 +87,39 @@ it('shares the registry read between Settings and open Places; only an owner hin
     render(null, host); host.remove(); f.model.dispose(); f.data.stop();
   }
 });
+
+it('reopens after an offscreen hint and never accepts a retired owner list', async () => {
+  const f = await fixtureModel();
+  const calls = () => f.t.calls('docs.source.list');
+  function owner(instanceId: string) {
+    return { state: 'connected' as const, info: { protocol_version: 87, instance_id: instanceId, capabilities: [] } };
+  }
+  const read = f.model.guideSources.value;
+  try {
+    f.t.push({ t: 'hello', bridge_version: 'test', core_management: true, owner: owner('i1') });
+    await settle(f.t, f.db);
+    f.model.navigate({ view: 'settings', section: 'agent' });
+    await vi.waitFor(() => expect(calls()).toHaveLength(1));
+    f.t.ok(calls()[0]!.id, { items: [team] });
+    await vi.waitFor(() => expect(read.peek().rows?.[0]?.name).toBe('team'));
+
+    f.model.navigate({ view: 'settings', section: 'general' });
+    f.t.push({ ...hint, thread_ids: [] });
+    expect(calls()).toHaveLength(1);
+    f.model.navigate({ view: 'settings', section: 'agent' });
+    await vi.waitFor(() => expect(calls()).toHaveLength(2));
+    expect(read.peek().rows?.[0]?.name).toBe('team');
+
+    f.t.push({ t: 'owner', event: 'restarted', owner: owner('i2') });
+    await vi.waitFor(() => expect(calls()).toHaveLength(3));
+    expect(read.peek().rows).toBeUndefined();
+    expect(calls()[2]?.selected_instance).toBe('i2');
+    f.t.ok(calls()[2]!.id, { items: [config] });
+    await vi.waitFor(() => expect(read.peek().rows?.[0]?.name).toBe('company'));
+    await act(async () => f.t.ok(calls()[1]!.id, { items: [team] }));
+    expect(read.peek().rows?.[0]?.name).toBe('company');
+    expect(calls()).toHaveLength(3);
+  } finally {
+    f.model.dispose(); f.data.stop();
+  }
+});
