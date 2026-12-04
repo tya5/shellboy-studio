@@ -176,7 +176,11 @@ async fn observe<O, F, Read>(
                 } else {
                     OwnerEvent::Connected
                 };
-                let mut next = connected(instance.clone(), welcome.protocol_version, welcome.owner_version);
+                let mut next = connected(
+                    instance.clone(),
+                    welcome.protocol_version,
+                    welcome.owner_version,
+                );
                 if let crate::envelope::OwnerState::Connected { info } = &mut next {
                     info.operation_epoch = Some(welcome.operation_epoch.clone());
                 }
