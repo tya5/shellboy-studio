@@ -13,10 +13,16 @@ const config = { name: 'company', path: '/guides/company', launch_provided: true
 const team = { name: 'team', path: '/guides/team' };
 const hint = { t: 'changed', list: false, thread_ids: [], config_changed: true } as const;
 
-it('shares the registry read between Settings and open Places; only an owner hint refreshes it', async () => {
+async function mountRegistry() {
   const f = await fixtureModel();
   const host = document.body.appendChild(document.createElement('div'));
   const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: 'console', themes: [{ name: 'light' }] }])), setPrefs: () => {}, designs: [], submitToken: async () => false };
+  return { ...f, host, context, close: () => { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); } };
+}
+
+it('shares the registry read between Settings and open Places; only an owner hint refreshes it', async () => {
+  const f = await mountRegistry();
+  const { host, context } = f;
   const t = f.model.t.value;
   const sources = () => host.querySelector<HTMLElement>('[data-setting-id="guide.sources"]')!;
   const editor = () => sources().querySelector<HTMLDialogElement>('dialog[open]:not([data-picker-sheet])')!;
@@ -84,42 +90,94 @@ it('shares the registry read between Settings and open Places; only an owner hin
     await vi.waitFor(() => expect(editor().textContent).toContain('Docs folder is unavailable'));
     expect(f.t.calls('docs.source.list')).toHaveLength(4);
   } finally {
-    render(null, host); host.remove(); f.model.dispose(); f.data.stop();
+    f.close();
   }
 });
 
-it('reopens after an offscreen hint and never accepts a retired owner list', async () => {
-  const f = await fixtureModel();
+it('reopens after an offscreen hint and never renders a retired owner list', async () => {
+  const f = await mountRegistry();
   const calls = () => f.t.calls('docs.source.list');
+  const visible = () => f.host.querySelector('[data-setting-id="guide.sources"]')?.textContent ?? '';
   function owner(instanceId: string) {
     return { state: 'connected' as const, info: { protocol_version: 87, instance_id: instanceId, capabilities: [] } };
   }
-  const read = f.model.guideSources.value;
   try {
-    f.t.push({ t: 'hello', bridge_version: 'test', core_management: true, owner: owner('i1') });
-    await settle(f.t, f.db);
-    f.model.navigate({ view: 'settings', section: 'agent' });
+    await act(async () => {
+      f.t.push({ t: 'hello', bridge_version: 'test', core_management: true, owner: owner('i1') });
+      render(<App context={f.context} />, f.host);
+      await settle(f.t, f.db);
+      f.model.navigate({ view: 'settings', section: 'agent' });
+    });
     await vi.waitFor(() => expect(calls()).toHaveLength(1));
-    f.t.ok(calls()[0]!.id, { items: [team] });
-    await vi.waitFor(() => expect(read.peek().rows?.[0]?.name).toBe('team'));
+    await act(async () => f.t.ok(calls()[0]!.id, { items: [team] }));
+    await vi.waitFor(() => expect(visible()).toContain(team.path));
 
-    f.model.navigate({ view: 'settings', section: 'general' });
-    f.t.push({ ...hint, thread_ids: [] });
+    await act(async () => f.model.navigate({ view: 'settings', section: 'general' }));
+    await act(async () => f.t.push({ ...hint, thread_ids: [] }));
     expect(calls()).toHaveLength(1);
-    f.model.navigate({ view: 'settings', section: 'agent' });
+    await act(async () => f.model.navigate({ view: 'settings', section: 'agent' }));
     await vi.waitFor(() => expect(calls()).toHaveLength(2));
-    expect(read.peek().rows?.[0]?.name).toBe('team');
+    expect(visible()).toContain(team.path);
 
-    f.t.push({ t: 'owner', event: 'restarted', owner: owner('i2') });
+    await act(async () => f.t.push({ t: 'owner', event: 'restarted', owner: owner('i2') }));
     await vi.waitFor(() => expect(calls()).toHaveLength(3));
-    expect(read.peek().rows).toBeUndefined();
+    expect(visible()).not.toContain(team.path);
     expect(calls()[2]?.selected_instance).toBe('i2');
-    f.t.ok(calls()[2]!.id, { items: [config] });
-    await vi.waitFor(() => expect(read.peek().rows?.[0]?.name).toBe('company'));
+    await act(async () => f.t.ok(calls()[2]!.id, { items: [config] }));
+    await vi.waitFor(() => expect(visible()).toContain(config.path));
     await act(async () => f.t.ok(calls()[1]!.id, { items: [team] }));
-    expect(read.peek().rows?.[0]?.name).toBe('company');
+    expect(visible()).toContain(config.path);
+    expect(visible()).not.toContain(team.path);
     expect(calls()).toHaveLength(3);
-  } finally {
-    f.model.dispose(); f.data.stop();
-  }
+
+    await act(async () => f.data.retainedBudget.setLimit(0));
+    expect(visible()).toContain(config.path); // The active Guides consumer pins the shared cut.
+    await act(async () => f.model.navigate({ view: 'settings', section: 'general' }));
+    expect(calls()).toHaveLength(3);
+    await act(async () => f.model.navigate({ view: 'settings', section: 'agent' }));
+    await vi.waitFor(() => expect(calls()).toHaveLength(4));
+    expect(visible()).not.toContain(config.path); // The cold cut was evicted under pressure.
+  } finally { f.close(); }
+});
+
+it.each(['hint first', 'receipt first'])('settles a committed Add superseded in the accepted list (%s)', async order => {
+  const f = await mountRegistry();
+  const t = f.model.t.value;
+  const section = () => f.host.querySelector<HTMLElement>('[data-setting-id="guide.sources"]')!;
+  const dialog = () => section().querySelector<HTMLDialogElement>('dialog[open]');
+  const button = (root: HTMLElement, label: string) => Array.from(root.querySelectorAll('button')).find(b => b.textContent === label)!;
+  const lists = () => f.t.calls('docs.source.list');
+  try {
+    await act(async () => {
+      f.t.push({ t: 'hello', bridge_version: 'test', core_management: true,
+        owner: { state: 'connected', info: { protocol_version: 87, instance_id: 'i1', capabilities: [] } } });
+      render(<App context={f.context} />, f.host);
+      await settle(f.t, f.db);
+      f.model.navigate({ view: 'settings', section: 'agent' });
+    });
+    await act(async () => f.t.ok(lists()[0]!.id, { items: [] }));
+    await vi.waitFor(() => expect(button(section(), t('guide.addSource')).disabled).toBe(false));
+    await act(async () => button(section(), t('guide.addSource')).click());
+    await act(async () => { const input = dialog()!.querySelector('input')!; input.value = team.path; input.dispatchEvent(new Event('input', { bubbles: true })); });
+    await act(async () => button(dialog()!, t('threadSettings.save')).click());
+    const add = f.t.calls('docs.source.add')[0]!;
+    const receipt = () => act(async () => f.t.ok(add.id, { written: true, source: team }));
+    if (order === 'receipt first') {
+      await receipt();
+      expect(lists()).toHaveLength(1);
+      expect(dialog()).not.toBeNull();
+    }
+    await act(async () => f.t.push({ ...hint, thread_ids: [] }));
+    const changed = { ...team, path: '/guides/replacement' };
+    await act(async () => f.t.ok(lists()[1]!.id, { items: [changed] }));
+    await vi.waitFor(() => expect(section().textContent).toContain(changed.path));
+    if (order === 'hint first') {
+      expect(dialog()).not.toBeNull();
+      await receipt();
+    }
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+    expect(section().textContent).toContain(t('guide.sourceNotInList'));
+    expect(section().textContent).not.toContain(team.path);
+    expect(lists()).toHaveLength(2);
+  } finally { f.close(); }
 });

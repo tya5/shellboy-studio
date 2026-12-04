@@ -36,3 +36,5 @@ Use `IconButton` for familiar secondary actions with a required accessible label
 Use [Icon alignment](../Icon/README.md) for a visible label in an icon-and-label button, not for an icon-only button.
 `stop-confirm` is the filled destructive confirmation button. It uses the
 `--bad` / `--on-bad` pair. Use it for the final named action, not its trigger.
+
+Guide source Settings (#318): use ghost Browse for the optional path helper, and ghost Remove for the row action that opens confirmation. Only the action that commits removal inside the confirmation sheet uses destructive styling.
