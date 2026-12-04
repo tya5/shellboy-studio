@@ -17,3 +17,8 @@ The optional close destination adds a breadcrumb and an Escape action to a dedic
 Search highlights the destination with a matching `data-setting-id` instead of matching translated text.
 
 Escape during IME composition does not dismiss the view.
+
+When search targets a field that only mounts in a detail view, `onSearchResult`
+opens that containing view before the existing highlight. A matching field inside
+an Advanced disclosure is revealed before scrolling. Do not use the callback to
+write settings or to add another editor.

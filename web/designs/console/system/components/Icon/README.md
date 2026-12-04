@@ -50,6 +50,8 @@ The module-private glyph registry stores factories, not SVG VNodes. Invoke a fac
 | `artifact.text` | Identify an artifact with a stored text MIME. | Lucide `fileText` (`icons/file-text.svg`) |
 | `artifact.pdf` | Identify an artifact with a stored PDF MIME. | Lucide `fileText` (`icons/file-text.svg`) |
 | `artifact.unknown` | Identify an artifact without a recognized stored MIME. | Lucide `file` (`icons/file.svg`) |
+| `list.openDetail` | Indicates that activating the whole list row opens its detail view. | Lucide `chevronRight` (`icons/chevron-right.svg`) |
+| `connection.item` | Identifies a configured connection in a list. | Lucide `plug` (`icons/plug.svg`) |
 | `artifact.detail` | Open artifact details in the current panel. | Lucide `chevronRight` (`icons/chevron-right.svg`) |
 | `artifact.reveal` | Reveal the artifact in its local parent folder. | Lucide `folderOpen` (`icons/folder-open.svg`) |
 | `settings.appearance` | Identify Appearance settings. | Lucide `palette` (`icons/palette.svg`) |

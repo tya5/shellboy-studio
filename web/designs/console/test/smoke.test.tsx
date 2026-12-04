@@ -1980,6 +1980,7 @@ describe("Settings controls previously colocated with Threads", () => {
     } });
     const el = draw(model);
     await act(async () => { await settle(t, db); });
+    act(() => [...el.querySelectorAll("button")].find(b => text(b).startsWith("proxy"))!.click());
     const commit = async (input: HTMLInputElement, value: string) => {
       act(() => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); });
       act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
@@ -2462,6 +2463,18 @@ describe("Settings", () => {
     expect(text(el)).not.toContain("Changes take effect after owner restart");
     expect(el.querySelector(".subview-main input")).toBeNull();
   });
+  it("opens sharing from Connections and returns focus to its page action", async () => {
+    const { el, model } = await open("connections");
+    const t = model.t.value;
+    const share = [...el.querySelectorAll("button")].find(b => text(b) === t("share.title"))!;
+    act(() => share.click());
+    const dialog = el.querySelector("dialog[open]");
+    expect(dialog).not.toBeNull();
+    expect(text(dialog!)).toContain(t("share.intro"));
+    act(() => [...dialog!.querySelectorAll("button")].find(b => text(b) === t("common.close"))!.click());
+    expect(el.querySelector("dialog[open]")).toBeNull();
+    expect(document.activeElement).toBe(share);
+  });
   it.each(["responses", "chat_completions", "anthropic_messages"])("edits an optional maximum output token count in %s", async (api) => {
     let maxTokens: number | undefined;
     let hash = "before";
@@ -2483,6 +2496,8 @@ describe("Settings", () => {
       };
     } });
     const el = draw(model);
+    const openProxy = () => act(() => [...el.querySelectorAll("button")].find(b => text(b).startsWith("proxy"))!.click());
+    openProxy();
     const input = () => el.querySelector<HTMLInputElement>('input[aria-label="Maximum output tokens"]')!;
     const mark = () => t.push({ t: "changed", thread_ids: [], list: false, config_changed: true });
     const reads = t.calls("config.get").length;
@@ -2499,6 +2514,7 @@ describe("Settings", () => {
     act(() => model.applyRoute({ view: "settings", section: "general" }));
     act(() => model.applyRoute({ view: "settings", section: "connections" }));
     await act(async () => { await settle(t, db); });
+    openProxy();
     expect(input().value).toBe("4096");
     expect(t.calls("config.get")).toHaveLength(reads + 1);
     act(() => { input().value = ""; input().dispatchEvent(new FocusEvent("focusout", { bubbles: true })); });
@@ -2597,7 +2613,7 @@ describe("Setup", () => {
       });
     };
     await pump();
-    expect(el.querySelector('a[href="#/setup"]')).toBeTruthy();
+    expect(el.querySelector('button[data-setting-id="connections.add"]')).toBeTruthy();
     await pump(() => model.applyRoute({ view: "setup" }));
     await pump(() => selectProvider(el, "openai"));
     const field = el.querySelector<HTMLInputElement>('input[type="password"]')!;
@@ -2624,6 +2640,7 @@ describe("Setup", () => {
     expect(JSON.stringify(Object.entries(localStorage))).not.toContain(KEY);
     expect(t.calls("credentials.set")).toHaveLength(1);
     await pump(() => model.applyRoute({ view: "settings", section: "connections" }));
+    await pump(() => [...el.querySelectorAll("button")].find(b => text(b).startsWith("openai"))!.click());
     await pump(() => click(button(el, "Remove stored key")));
     expect(t.calls("credentials.clear")).toHaveLength(0);
     await pump(() => click(button(el, "Confirm removal")));
@@ -2730,7 +2747,7 @@ describe("Setup", () => {
       const el = draw(model);
       await pumpOf(t as never, db as never)();
       expect(text(el)).toContain("Add a connection");
-      expect(el.querySelector('a[href="#/setup"]')).toBeTruthy();
+      expect(el.querySelector('button[data-setting-id="connections.add"]')).toBeTruthy();
       model.applyRoute({ view: "settings", section: "index" });
       await pumpOf(t as never, db as never)();
       expect(text(el)).toContain("Embedding settings");

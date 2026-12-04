@@ -38,6 +38,7 @@ it.each(["refused", "error", "lost receipt", "removed", "close while pending", "
     [...parent.querySelectorAll("button")].find(b => b.textContent?.trim() === tr(key));
   try {
     await act(async () => { render(<App context={{ model, designs: DESIGNS, prefs: signal<Prefs>({ design: "console", theme: "console", lang: "en", weights: { cached: 0.1, output: 5 } }), setPrefs: () => {}, submitToken: async () => true }} />, root); await settle(t, db); });
+    act(() => [...root.querySelectorAll("button")].find(b => b.textContent?.trim().startsWith(name))!.click());
     const trigger = button(root, "config.removeConnection")!;
     act(() => trigger.click());
     expect(t.calls("config.set").at(0)).toBeUndefined();
@@ -53,7 +54,7 @@ it.each(["refused", "error", "lost receipt", "removed", "close while pending", "
     await act(async () => { button(opened!, "config.removeConnection")!.click(); });
     const write = t.calls("config.set").at(-1)!;
     expect(t.calls("config.set").map(call => call.args)).toEqual([{ expected_hash: "before", changes: [{ field: 'connections."my.proxy"' }] }]);
-    const survivingControl = root.querySelector('[data-setting-id="connections.add"] a');
+    const survivingControl = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === tr("panel.backToTab", { tab: tr("set.section.connections") }));
     expect(survivingControl).not.toBeNull();
 
     if (outcome === "close while pending" || outcome === "escape while pending") {
@@ -93,7 +94,7 @@ it.each(["refused", "error", "lost receipt", "removed", "close while pending", "
         expect(document.activeElement).toBe(close);
         await act(async () => { close.click(); });
         expect(dialog()).toBeNull();
-        expect(document.activeElement).toBe(outcome === "lost receipt" ? survivingControl : trigger);
+        expect(document.activeElement).toBe(outcome === "lost receipt" ? root.querySelector('button[data-setting-id="connections.add"]') : trigger);
       }
     }
     if (outcome !== "lost receipt") expect(root.contains(trigger)).toBe(true);
@@ -103,7 +104,7 @@ it.each(["refused", "error", "lost receipt", "removed", "close while pending", "
       t.push(hint());
       await act(async () => { await settle(t, db); });
       expect(root.contains(trigger)).toBe(false);
-      expect(document.activeElement).toBe(survivingControl);
+      expect(document.activeElement).toBe(root.querySelector('button[data-setting-id="connections.add"]'));
     }
   } finally {
     render(null, root);

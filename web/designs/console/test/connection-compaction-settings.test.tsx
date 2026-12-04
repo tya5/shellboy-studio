@@ -68,6 +68,8 @@ it("shows all connection summary overrides and removes numeric and spill keys wh
   await act(async () => { render(<App context={context} />, root); await settle(m.t, m.db); });
   dispose = () => { render(null, root); m.model.dispose(); };
 
+  act(() => [...root.querySelectorAll("button")].find(b => b.textContent?.trim().startsWith("proxy"))!.click());
+  act(() => { root.querySelector("details")!.open = true; });
   const threshold = root.querySelector<HTMLInputElement>('input[aria-label="Auto-summary threshold (tokens)"]')!;
   const summaryChars = root.querySelector<HTMLInputElement>('input[aria-label="Maximum summary characters"]')!;
   const targetPercent = root.querySelector<HTMLInputElement>('input[aria-label="Context remaining after summary (%)"]')!;

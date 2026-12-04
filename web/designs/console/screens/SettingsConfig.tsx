@@ -8,7 +8,7 @@ import { Check } from "../system/components/Check";
 import { FactList, type Fact } from "../system/components/FactList";
 import { Field } from "../system/components/Field";
 import { Notice } from "../system/components/Notice";
-import { Section } from "../system/components/Section";
+import { Disclosure } from "../system/components/Disclosure";
 import { ConnectionModelList, ModelChooser, modelLabel, useConnectionModels } from "../system/components/ModelPicker/ConnectionModelList";
 import { visibleFocusTarget } from "../system/focus";
 import { WorkSheet } from "../system/components/WorkSheet";
@@ -152,14 +152,14 @@ function ModelCatalog({ connections, load, current, t, onSelect }: {
   </>;
 }
 
-/** One section per connection in the file. */
-export function connectionCards(model: AppModel, search: RegisterSetting, onRemove: (name: string, opener: HTMLButtonElement) => void) {
+/** Register settings for all connections, but render the editor only for the selected one. */
+export function connectionCards(model: AppModel, search: RegisterSetting, onRemove: (name: string, opener: HTMLButtonElement) => void, selected: string | undefined) {
   const t = model.t.value;
   const facts = model.config.read.value.value;
   if (!facts) return null;
   const values = facts.file.values ?? facts.loaded.values;
   const names = Object.keys((values?.connections as Record<string, unknown> | undefined) ?? {});
-  if (names.length === 0) return <Notice>{t("config.noConnections")}</Notice>;
+
   const editable = facts.file.valid;
   return (
     <>
@@ -181,12 +181,17 @@ export function connectionCards(model: AppModel, search: RegisterSetting, onRemo
             const { settingId, label } = search(fieldOf(["connections", name, key]), `config.conn.${key}`, [], name);
             rows.push({ settingId, label, control: <SecretEntries model={model} path={["connections", name, key]} label={label} json={json} /> });
           }
-        return (
-          <Section key={name} title={t("config.connection", { name })}>
-            <ConnectionActions model={model} name={name} editable={editable} onRemove={onRemove} />
-            <FactList missing={t("common.notReadable")} facts={rows} />
-          </Section>
-        );
+        if (name !== selected) return null;
+        const primary = new Set(["api", "base_url", "api_key_env", "default_effort", "max_tokens"]);
+        const frequent = rows.filter((_, index) => primary.has(CONNECTION_FIELDS[index]?.key ?? ""));
+        const advanced = rows.filter(row => !frequent.includes(row));
+        return <div key={name}>
+          <ConnectionActions model={model} name={name} editable={editable} onRemove={onRemove} />
+          <FactList missing={t("common.notReadable")} facts={frequent} />
+          <Disclosure touchTarget><summary>{t("config.connectionsAdvanced")}</summary>
+            <FactList missing={t("common.notReadable")} facts={advanced} />
+          </Disclosure>
+        </div>;
       })}
     </>
   );
