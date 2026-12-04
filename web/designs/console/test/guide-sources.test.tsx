@@ -63,7 +63,7 @@ it('shares the registry read between Settings and open Places; only an owner hin
     const beforePicker = f.listIds('i1');
     const beforeBrowse = f.ids('bridge.path_browse');
     await click(editor(), t('picker.browse'));
-    const listing = { directory: '/guides/team', home: '/home', ancestors: [{ name: '/', path: '/' }], file: null, entries: [], truncated: false };
+    const listing = { directory: '/guides/team', home: '/home', ancestors: [{ name: '/', path: '/' }], file: null, entries: [], listing_status: 'complete' };
     const first = await f.exact('bridge.path_browse', 'i1', beforeBrowse);
     await act(async () => f.t.ok(first.id, listing));
     expect(button(picker(), 'company')).toBeDefined();
