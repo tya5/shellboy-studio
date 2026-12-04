@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { timingProblems } from './check-timing.mjs';
+import { waitForCondition } from './wait-for-condition.mjs';
+
+for (const [name, code] of Object.entries({
+  'timer': 'await new Promise(resolve => setTimeout(resolve, 10));',
+  'timer import alias': "import { setTimeout as delay } from 'node:timers/promises'; await delay(10);",
+  'sleep': 'await sleep(10);',
+  'Playwright timeout': 'await page.waitForTimeout(10);',
+  'frame loop': 'for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);',
+  'frame call': 'await new Promise(resolve => window.requestAnimationFrame(resolve));',
+  'full inventory': "await waitForCondition('ready', () => expect(t.sent).toEqual(frames));",
+  'call count': "await waitForCondition('ready', () => t.calls('status').length === 2);",
+  'mock count': 'await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));',
+  'count in readiness loop': 'while (t.sent.length < 2) await flush();',
+})) test(`refuses ${name}`, () => assert.match(timingProblems('example.test.ts', code).join('\n'), /example\.test\.ts:1:/));
+
+test('allows visible state, exact receipt, causal assertions, and controlled frame delivery', () => {
+  const code = `
+    await waitForCondition('ready', () => target.getClientRects().length > 0);
+    await waitForCondition('receipt', () => t.calls('status').find(call => call.id === id));
+    expect(t.calls('status')).toHaveLength(1);
+    clock.deliver();
+    expect(clock.pending).toBe(0);
+  `;
+  assert.deepEqual(timingProblems('example.test.ts', code), []);
+});
+
+test('returns an observable value and fails rather than treating the deadline as readiness', async () => {
+  const receipt = { id: 42 };
+  assert.equal(await waitForCondition('owner receipt', () => receipt), receipt);
+  await assert.rejects(waitForCondition('missing receipt', () => false, { timeout: 0 }), /missing receipt/);
+});

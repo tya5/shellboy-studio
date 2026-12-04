@@ -1,5 +1,7 @@
 import { createGuidePreference } from "../../../app/guide-preference";
 import { StudioStorage } from "../screens/StudioStorage";
+import { animationClock } from "../../../test-support/animation-clock";
+import { waitForCondition } from "../../../test-support/wait-for-condition.mjs";
 import { Conversation as RescueConversation, RescueChat } from "../screens/RescueChat";
 import { parseServerFrame } from "../../../data/src/protocol";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
@@ -509,11 +511,8 @@ describe("Conversation live text", () => {
   it("shows at the end of the windowed reader too, and keeps following as it grows", async () => {
     const owner = new WindowOwner(0);
     const callbacks: ResizeObserverCallback[] = [];
-    const frames = new Map<number, FrameRequestCallback>();
-    let nextFrame = 0;
     vi.stubGlobal("ResizeObserver", class { constructor(callback: ResizeObserverCallback) { callbacks.push(callback); } observe() {} unobserve() {} disconnect() {} });
-    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { const id = ++nextFrame; frames.set(id, callback); return id; });
-    vi.stubGlobal("cancelAnimationFrame", (id: number) => { frames.delete(id); });
+    const clock = animationClock();
     const { model, t } = await fixtureModel({ capabilities: ["live.text", "history.window"], route: "conversation", threadId: "lead", configure: db => {
       // An empty but supported positional snapshot isolates scroll-follow from synthetic saved-row sizing.
       db.history.lead = [];
@@ -532,8 +531,7 @@ describe("Conversation live text", () => {
       await act(async () => {
         t.push(liveFrame("word ", i * 5));
         callbacks[0]!([], {} as ResizeObserver);
-        const pending = [...frames.values()]; frames.clear();
-        for (const callback of pending) callback(0);
+        clock.deliver();
         await flushPromises();
       });
       expect(box.scrollTop, "following").toBe(height);
@@ -2863,7 +2861,7 @@ it("only offers team sign-out in the application panel while auth mode confirms 
   fetcher.mockResolvedValue({ ok: false, status: 503 });
   await act(async () => { button.click(); });
   expect(fetcher).toHaveBeenLastCalledWith("/_team/sign-out", expect.objectContaining({ method: "POST" }));
-  await vi.waitFor(() => expect(action()?.disabled).toBe(false));
+  await waitForCondition("action enabled", () => action()?.disabled === false);
   fetcher.mockResolvedValue({ ok: false, status: 401 });
   await act(async () => { await showAuthMode(); });
   expect(action()).toBeUndefined();
@@ -2993,7 +2991,7 @@ it("starts rescue from startup, keeps one panel at Ready, and returns on Close e
       t.push({ t: "result", id: call.id, response: { protocol_version: 0, operation_id: "gateway", ok: true, result: { accepted: true } } });
     };
     await act(async () => t.push({ t: "result", id: rescueCall()!.id, error: { code: "busy", message: "Rescue action refused" } }));
-    await vi.waitFor(() => expect(el.querySelector('[role="alert"]')?.textContent ?? "").toContain("Rescue action refused"));
+    await waitForCondition("Rescue refusal is displayed", () => el.querySelector('[role="alert"]')?.textContent?.includes("Rescue action refused"));
     act(() => el.querySelector<HTMLElement>(".help-chat summary")!.click());
     await act(async () => admit());
     await act(async () => t.push({ t: "rescue_state", state: { ...closed, starting: true } }));
@@ -3034,12 +3032,8 @@ it("shows the same saved first rescue row in two views without either sending it
         await settle(transport, db);
       });
     }
-    await vi.waitFor(() => {
-      for (const { el, transport } of views) {
-        expect(el.textContent).toContain(startupRecord);
-        expect(transport.calls("message.send")).toHaveLength(0);
-      }
-    });
+    await waitForCondition("each Rescue view shows the saved startup record", () => views.every(({ el }) => el.textContent?.includes(startupRecord)));
+    for (const { transport } of views) expect(transport.calls("message.send")).toHaveLength(0);
   } finally {
     for (const { el } of views) { act(() => render(null, el)); el.remove(); }
     model.dispose(); data.stop();

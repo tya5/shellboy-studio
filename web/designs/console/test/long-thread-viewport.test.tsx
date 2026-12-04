@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { animationClock } from "../../../test-support/animation-clock";
 import '@preact/signals';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
@@ -304,15 +305,13 @@ it('updates the mounted suffix after a measured compaction cut at the same scrol
   const f = await publicConversationFixture({nodes: [user('trimmed'), ...suffix]});
   const win = f.model.longReader.peek()!;
   let notifyResize!: ResizeObserverCallback;
-  let frame: FrameRequestCallback | undefined;
   let tall = true;
   const changesHeight = (row: HTMLElement) => ['saved-10', 'saved-11'].includes(row.dataset.node ?? '');
   vi.stubGlobal('ResizeObserver', class {
     constructor(callback: ResizeObserverCallback) { notifyResize = callback; }
     observe() {} unobserve() {} disconnect() {}
   });
-  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { frame = callback; return 1; });
-  vi.stubGlobal('cancelAnimationFrame', () => { frame = undefined; });
+  const clock = animationClock();
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(160);
   vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(800);
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
@@ -338,9 +337,7 @@ it('updates the mounted suffix after a measured compaction cut at the same scrol
     await act(async () => {
       notifyResize(resized.map(target => ({target, contentRect: target.getBoundingClientRect(),
         borderBoxSize: [], contentBoxSize: [], devicePixelContentBoxSize: []})), {} as ResizeObserver);
-      const callback = frame;
-      frame = undefined;
-      callback?.(0);
+      clock.deliver();
     });
     expect(box.scrollTop).toBe(top);
     expect(f.t.calls('history.window')).toHaveLength(reads);

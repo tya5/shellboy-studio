@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
+import { waitForCondition } from "../../../test-support/wait-for-condition.mjs";
 import "@preact/signals";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import { Conversation } from "../screens/Conversation";
 import { ConversationComposer } from "../screens/ConversationComposer";
 import { fixtureModel, settle } from "../../../ui-core/test/fixture";
@@ -43,10 +44,10 @@ function transfers({ t, db }: Fixture, options?: { failure: "refused" | "lost" }
     }
     expect(action.type).toBe("commit");
     commits.push(action.upload_id!);
-    if (options && commits.length === 2) { held = call.id; return { ok: false, code: "held" }; }
+    if (options && action.upload_id === "transfer-2") { held = call.id; return { ok: false, code: "held" }; }
     return { ok: true, result: { type: "committed", attachment: { id: `managed-${serial}`, path: `/core/managed/clipboard/managed-${serial}.png` } } };
   };
-  return { commits, release() {
+  return { commits, heldCommit: () => held, release() {
     if (held === undefined) throw new Error("Commit was not held");
     db.answered.add(held);
     t.push({ t: "result", id: held, error: options?.failure === "lost" ? { code: "owner_error", message: "Commit reply lost", owner_error: { code: "io_failed", message: "Commit reply lost" } } : { code: "invalid_argument", message: "Core refused this image" } });
@@ -78,7 +79,7 @@ it.each(["refused", "lost"] as const)("keeps the page draft scoped during a held
     expect(document.activeElement).toBe(button(host, "Remove third.png"));
     expect(host.textContent).not.toContain("first.png");
     act(() => button(host, "Send").click());
-    await vi.waitFor(async () => { await drain(); expect(core.commits).toHaveLength(2); });
+    await waitForCondition("second transfer Commit held by Core fixture", async () => { await drain(); return core.heldCommit(); });
     expect([...host.querySelectorAll('[role="status"]')].some(el => el.textContent === "Uploading…")).toBe(true);
     act(() => { render(null, host); model.applyRoute({ view: "conversation", threadId: "child" }); });
     await act(async () => { await settle(t, db); render(<ConversationComposer model={model} allowImages />, host); });
@@ -102,9 +103,9 @@ it.each(["refused", "lost"] as const)("keeps the page draft scoped during a held
       expect(core.commits).toEqual(["transfer-1", "transfer-2"]);
     } else {
       act(() => button(host, "Send").click());
-      await vi.waitFor(async () => { await drain(); expect(t.calls("draft.submit")).toHaveLength(1); });
+      const submit = await waitForCondition("selected owner receives image draft submit", async () => { await drain(); return t.calls("draft.submit").find(call => call.selected_instance === "i1" && (call.args as { thread_id?: string }).thread_id === "lead"); });
       expect(core.commits).toEqual(["transfer-1", "transfer-2", "transfer-3", "transfer-4"]);
-      expect(t.calls("draft.submit")[0]).toMatchObject({ selected_instance: "i1", args: { thread_id: "lead", deliver: "next", draft: {
+      expect(submit).toMatchObject({ selected_instance: "i1", args: { thread_id: "lead", deliver: "next", draft: {
         text: "画像を見て\ufffc\ufffc\ufffc", attachments: [{ id: "managed-1", position: 15 }, { id: "managed-3", position: 18 }, { id: "managed-4", position: 21 }],
       } } });
     }
@@ -127,8 +128,7 @@ it("settles a lost submit from its receipt and leaves the opaque saved row unsca
     await act(async () => { render(<Conversation model={model} panelCollapsed />, host); await settle(t, db); });
     act(() => { pick(host, [png("image.png")]); enter(host, "Sent with image"); });
     act(() => button(host, "Send").click());
-    await vi.waitFor(async () => { await drain(); expect(t.calls("draft.submit")).toHaveLength(1); });
-    const submit = t.calls("draft.submit")[0]!;
+    const submit = await waitForCondition("selected owner receives image draft submit", async () => { await drain(); return t.calls("draft.submit").find(call => call.selected_instance === "i1" && (call.args as { thread_id?: string }).thread_id === "lead"); });
     db.answered.add(submit.id);
     await act(async () => {
       t.announce(submit.id, receipt);
@@ -140,15 +140,10 @@ it("settles a lost submit from its receipt and leaves the opaque saved row unsca
       operation_id: receipt, instance_id: "i1", created_at: "2026-12-04T00:00:00Z", current_instance: true,
       state: "completed", replay_policy: "return_saved_outcome", targets: {}, result_uncertain: false, result_expired: false, outcome: { result: accept },
     } } : answer(call);
-    const check = await vi.waitFor(() => {
-      const buttons = [...host.querySelectorAll("button")];
-      const action = buttons.find(el => el.textContent?.trim() === "Check outcome");
-      expect(buttons.map(el => el.textContent?.trim())).toContain("Check outcome");
-      return action!;
-    });
+    const check = await waitForCondition("receipt check is available", () => [...host.querySelectorAll("button")].find(el => el.textContent?.trim() === model.t.value("composer.checkReceipt")));
     expect(check.disabled).toBe(false);
     act(() => check.click());
-    await vi.waitFor(async () => { await drain(); expect(host.querySelector("textarea")!.value).toBe(""); });
+    await waitForCondition("receipt clears the draft", async () => { await drain(); return host.querySelector("textarea")?.value === ""; });
     expect(t.calls("operation.get")).toMatchObject([{ args: { operation_id: receipt } }]);
     expect(host.querySelector("textarea")!.value).toBe("");
     expect(host.querySelector('img[alt="image.png"]')).toBeNull();
@@ -158,14 +153,14 @@ it("settles a lost submit from its receipt and leaves the opaque saved row unsca
       t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false });
       await settle(t, db);
     });
-    await vi.waitFor(async () => { await drain(); expect(host.querySelector(`[data-node="${node}"]`)).not.toBeNull(); });
+    await waitForCondition("owner history publishes the saved message", async () => { await drain(); return host.querySelector(`[data-node="${node}"]`); });
     await act(async () => {
       for (const group of host.querySelectorAll<HTMLDetailsElement>("[data-work-group]")) {
         group.open = true;
         group.dispatchEvent(new Event("toggle"));
       }
     });
-    await vi.waitFor(() => expect(host.querySelector('[data-items-unavailable-reason="opaque"]')).not.toBeNull());
+    await waitForCondition("opaque attachment marker", () => host.querySelector('[data-items-unavailable-reason="opaque"]'));
     expect(host.querySelector('img[alt="Conversation image"]')).toBeNull();
     expect(t.calls("attachment.list")).toHaveLength(0);
     expect(host.textContent?.match(/Sent with image/g)).toHaveLength(1);

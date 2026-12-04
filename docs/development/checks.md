@@ -70,3 +70,27 @@ Both runs used Studio `d32de25bc072fb71505acc1fe9d9e2cd9d6c8df7`.
 The new DAG removes the measured duplicate gate, not the compile jobs.
 Those runs predate this workflow change: they do not measure wall-clock
 savings or warm-cache performance on the new cache keys.
+
+## Web test readiness (#322)
+
+`npm run check` rejects sleeps, `waitForTimeout`, raw animation-frame waits, and
+traffic inventories or call counts used inside readiness predicates. It covers
+web test files and fixtures and the production browser witness in `tools/tail-e2e.mjs`.
+The syntax check catches common forms; review still checks what each test uses
+as proof. Exact counts after a causal boundary remain valid when the count is
+itself the contract (for example, a bounded read or no duplicate send).
+
+Use `web/test-support/wait-for-condition.mjs` to name the state you need: a
+rendered DOM state, a specific owner request or receipt, or a hit-testable
+control. The helper returns the observed value and fails at the deadline. Issue
+the action once, outside the predicate. Prefer direct completion or explicit
+fixture delivery if available. A failure watchdog may reject a hung event
+wait; its expiry must never count as readiness.
+
+When frame scheduling is the behavior under test, use
+`web/test-support/animation-clock.ts` to deliver the queued callbacks exactly at
+the fixture's simulated boundary. Do not use its frame count to infer that a
+screen is ready. Standalone Console browser scripts unreferenced by an automated
+entry point were removed; historical validation reports may name their old paths.
+The exact-pair browser witness still uses a disposable profile and the shared
+Chrome keychain flags; local synthetic and installed-device evidence remain distinct.

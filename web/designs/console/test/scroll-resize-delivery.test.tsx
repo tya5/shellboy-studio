@@ -1,4 +1,5 @@
 import {publishControlledAttempt} from '../../../ui-core/test/controlled-window';
+import { animationClock } from "../../../test-support/animation-clock";
 import {scrollModel} from './scroll-model';
 // @vitest-environment happy-dom
 import '@preact/signals';
@@ -12,13 +13,12 @@ import { WindowedScroll } from '../screens/WindowedScroll';
 import { HeadingAnchor, ReadingAnchor, ScrollIntent } from '../screens/scrollIntent';
 let host:HTMLDivElement|undefined,r:Rig|undefined;
 const callbacks:ResizeObserverCallback[]=[];
-const pending=new Map<number,FrameRequestCallback>();let next=0;
+let clock: ReturnType<typeof animationClock>;
 const disconnect=vi.fn(),observe=vi.fn(),unobserve=vi.fn();
-afterEach(()=>{if(host)render(null,host);host?.remove();r?.w.dispose();r?.data.stop();host=undefined;r=undefined;callbacks.length=0;pending.clear();vi.restoreAllMocks();vi.unstubAllGlobals();disconnect.mockClear();observe.mockClear();unobserve.mockClear();});
+afterEach(()=>{if(host)render(null,host);host?.remove();r?.w.dispose();r?.data.stop();host=undefined;r=undefined;callbacks.length=0;vi.restoreAllMocks();vi.unstubAllGlobals();disconnect.mockClear();observe.mockClear();unobserve.mockClear();});
 async function setup(){
   vi.stubGlobal('ResizeObserver',class {constructor(cb:ResizeObserverCallback){callbacks.push(cb);}observe=observe;unobserve=unobserve;disconnect=disconnect;});
-  vi.stubGlobal('requestAnimationFrame',(cb:FrameRequestCallback)=>{pending.set(++next,cb);return next;});
-  vi.stubGlobal('cancelAnimationFrame',(id:number)=>pending.delete(id));
+  clock = animationClock();
   r=await rig(3);await r.settle();host=document.createElement('div');document.body.append(host);
   const model=scrollModel(r.handle);
   const mount=()=>render(<WindowedScroll model={model} win={r!.w} renderRow={row=><div>{row.id}</div>} live={null}/>,host!);
@@ -27,7 +27,7 @@ async function setup(){
   const rawMeasure=w.measure.bind(w);
   const effects={measure:vi.spyOn(w,'measure'),consume:vi.spyOn(w,'consumeScroll'),heading:vi.spyOn(HeadingAnchor.prototype,'consume'),program:vi.spyOn(ScrollIntent.prototype,'program'),capture:vi.spyOn(ReadingAnchor.prototype,'capture'),gesture:vi.spyOn(ScrollIntent.prototype,'scroll')};
   const deliver=()=>callbacks[0]!([],{} as ResizeObserver);
-  const drain=()=>{const tasks=[...pending.values()];pending.clear();for(const cb of tasks)cb(0);};
+  const drain=()=>clock.deliver();
   return {w,model,mount,effects,deliver,drain,rawMeasure};
 }
 it('RO delivery only invalidates, coalesces one RAF, and unchanged drains neither publish nor consume input intent',async()=>{
@@ -37,16 +37,16 @@ it('RO delivery only invalidates, coalesces one RAF, and unchanged drains neithe
   Object.defineProperty(box,'scrollTop',{configurable:true,get:()=>top,set:(value:number)=>{top=value;writes++;}});
   x.deliver();x.deliver();x.deliver();
   for(const spy of Object.values(x.effects))expect(spy).not.toHaveBeenCalled();
-  expect(notify).not.toHaveBeenCalled();expect(pending.size).toBe(1);
+  expect(notify).not.toHaveBeenCalled();expect(clock.pending).toBe(1);
   await act(async()=>x.drain());
   expect(x.effects.measure).toHaveBeenCalledTimes(1);
   expect(x.effects.gesture).not.toHaveBeenCalled();
-  expect(x.w.acceptedView.peek()).toBe(ref);expect(notify).not.toHaveBeenCalled();expect(pending.size).toBe(0);expect(writes).toBe(0);
+  expect(x.w.acceptedView.peek()).toBe(ref);expect(notify).not.toHaveBeenCalled();expect(clock.pending).toBe(0);expect(writes).toBe(0);
   x.deliver();await act(async()=>x.drain());
-  expect(notify).not.toHaveBeenCalled();expect(pending.size).toBe(0);
+  expect(notify).not.toHaveBeenCalled();expect(clock.pending).toBe(0);
 });
 it.each(['revoke','replace','dispose','unmount'] as const)('pending RO work is canceled by %s before any measurement/consumption',async boundary=>{
-  const x=await setup();x.deliver();expect(pending.size).toBe(1);
+  const x=await setup();x.deliver();expect(clock.pending).toBe(1);
   if(boundary==='revoke')x.w.acceptedView.revoke();
   if(boundary==='replace'){const old=x.w.acceptedView.peek();publishControlledAttempt(x.w,'resize-successor');expect(x.w.acceptedView.isCurrent(old)).toBe(false);}
   if(boundary==='dispose')x.w.dispose();
@@ -55,7 +55,7 @@ it.each(['revoke','replace','dispose','unmount'] as const)('pending RO work is c
   // Drain the obsolete callback alone; a later render may legitimately sync the new view.
   x.drain();
   for(const spy of Object.values(x.effects))expect(spy).not.toHaveBeenCalled();
-  expect(pending.size).toBe(0);
+  expect(clock.pending).toBe(0);
 });
 it('keeps one observer across rerenders and still classifies actual user scroll input',async()=>{
   const x=await setup();await act(async()=>x.mount());
@@ -66,13 +66,13 @@ it('keeps one observer across rerenders and still classifies actual user scroll 
 
 it('ignores a late delivery after unmount without recreating pending work',async()=>{
   const x=await setup();render(null,host!);x.deliver();
-  expect(pending.size).toBe(0);expect(disconnect).toHaveBeenCalledTimes(1);
+  expect(clock.pending).toBe(0);expect(disconnect).toHaveBeenCalledTimes(1);
 });
 it('delivery reentry during measurement still leaves at most one pending frame',async()=>{
   const x=await setup(),measure=x.rawMeasure;
   x.effects.measure.mockImplementation(changes=>{x.deliver();x.deliver();measure(changes);});
   x.deliver();await act(async()=>x.drain());
-  expect(pending.size).toBe(1);expect(x.effects.measure).toHaveBeenCalledTimes(1);
+  expect(clock.pending).toBe(1);expect(x.effects.measure).toHaveBeenCalledTimes(1);
 });
 it('preserves an upward gesture across layout reconciliation until actual resized movement',async()=>{
   const x=await setup(),box=host!.querySelector<HTMLElement>('.scroll')!;

@@ -1,5 +1,6 @@
 import "@preact/signals";
 
+import { waitForCondition } from "../../../test-support/wait-for-condition.mjs";
 import {publicConversationFixture,CurrentSavedView} from './conversation-fixture';
 import {settle,flush} from '../../../data/test/harness';
 // @vitest-environment happy-dom
@@ -99,7 +100,7 @@ it.each([390, 1280])('#13 real FakeTransport Output wraps by default only at pho
   await settle(r.t,r.db);draw();expect(r.model.outputs.value.get('transport-empty')).toBe(first);expect(host.querySelector('.log')).toBe(original);
   r.db.outputs['transport-empty']='SYNTHETIC_CHANGED_OUTPUT';r.t.push({t:'changed', config_changed: false,thread_ids:['lead'],list:false});await settle(r.t,r.db);
   expect(r.model.outputs.value.get('transport-empty')?.text).toBe('SYNTHETIC_CHANGED_OUTPUT');
-  await act(async()=>{await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));});
+  await waitForCondition("mounted output publishes changed text", () => host.textContent?.includes("SYNTHETIC_CHANGED_OUTPUT"));
   expect(host.textContent).toContain('SYNTHETIC_CHANGED_OUTPUT');
   const initiallyWrapped = width <= 899;
   const wrap = host.querySelector<HTMLButtonElement>(`button[aria-pressed="${initiallyWrapped}"]`)!;
