@@ -9,21 +9,21 @@ const enabled = "new URLSearchParams(location.search).has('after')";
 export default { ...product, root, plugins: [...product.plugins, { name: 'studio-298-mock-only', enforce: 'pre', transform(source, id) {
   if (id.endsWith('/components/ThreadMovePicker/index.tsx')) {
     source = `import { ChoiceExample } from '../../../../../mocks/studio-298/ChoiceExamples';\n${source}`;
-    return once(source, '    return <div ref={panel}', `    if (new URLSearchParams(location.search).get('screen') === 'parent' && ${enabled}) return <ChoiceExample kind="parent" title={t('org.moveTitle', { title })} choices={[{ id: '', label: t('org.noParent') }, ...shown.map(row => ({id: row.thread_id, label: row.title}))]} onClose={() => org.cancelMove(move)} onChoose={id => org.previewMove(move, id)} returnFocus={() => opener() ?? fallback()} />;
-    return <div ref={panel}`);
+    return once(source, '    const shown = rows.filter', `    if (new URLSearchParams(location.search).get('screen') === 'parent' && ${enabled}) return <ChoiceExample kind="parent" limit={50} title={t('org.moveTitle', { title })} choices={[{ id: '', label: t('org.noParent'), fixed: true }, ...rows.filter(row => row.thread_id !== move.threadId).map(row => ({id: row.thread_id, label: row.title, disabled: move.parentId === row.thread_id})), ...Array.from({ length: 51 }, (_, i) => ({ id: 'mock-parent-' + i, label: i === 50 ? 'Late fixture result' : 'Fixture thread ' + (i + 1) }))]} onClose={() => org.cancelMove(move)} onChoose={id => org.previewMove(move, id)} returnFocus={() => opener() ?? fallback()} />;
+    const shown = rows.filter`);
   }
   if (id.endsWith('/components/ModelPicker/index.tsx')) {
     source = `import { ChoiceExample } from '../../../../../mocks/studio-298/ChoiceExamples';\nimport { useRef } from 'preact/hooks';\n${source}`;
     return once(source, '  return <MonitorPopover', `  const trigger = useRef<HTMLButtonElement>(null);
   if (new URLSearchParams(location.search).get('screen') === 'model' && ${enabled}) return <>
     <Button data-mock-model-trigger variant="ghost" buttonRef={trigger} onClick={() => model.openModelPicker()}>{modelLabel(details)} · {effortText}</Button>
-    {picker.open ? <ChoiceExample kind="model" title={t('model.change')} choices={[details, { connection: 'local', model: 'mock-large' }, { connection: 'local', model: 'mock-small' }].map((row, index) => ({ id: String(index), label: modelLabel(row) }))} onClose={() => model.closeModelPicker()} onChoose={() => model.closeModelPicker()} returnFocus={() => trigger.current} /> : null}
+    {picker.open ? <ChoiceExample kind="model" title={t('model.change')} choices={[details, { connection: 'local', model: 'mock-large' }, { connection: 'local', model: 'mock-small' }].map((row, index) => ({ id: String(index), label: modelLabel(row) }))} onClose={() => model.closeModelPicker()} onChoose={id => { trigger.current?.dispatchEvent(new CustomEvent('mock-model-chosen', { detail: id })); model.closeModelPicker(); }} returnFocus={() => trigger.current} /> : null}
   </>;
   return <MonitorPopover`);
   }
   if (id.endsWith('/components/ListRow/index.tsx')) {
-    source = once(source, 'readonly onSelect:', 'readonly onDoubleClick?: () => void; readonly onSelect:');
-    return once(source, 'onClick={event => panel.onSelect(event.currentTarget)}', 'onClick={event => panel.onSelect(event.currentTarget)} onDblClick={panel.onDoubleClick}');
+    source = once(source, 'readonly onSelect:', 'readonly disabled?: boolean; readonly onActivate?: () => void; readonly onSelect:');
+    return once(source, 'onClick={event => panel.onSelect(event.currentTarget)}', 'onClick={event => panel.onSelect(event.currentTarget)} disabled={panel.disabled} data-picker-result={panel.onActivate ? true : undefined} onDblClick={panel.onActivate} onKeyDown={event => { if (panel.onActivate && event.key === "Enter" && !event.isComposing && event.keyCode !== 229) { event.preventDefault(); panel.onActivate(); } }}');
   }
   if (id.endsWith('/components/WorkSheet/index.tsx')) {
     source = once(source, 'footerActions, getReturnFocusTarget', 'footerActions, footerNote, pickerLayout, getReturnFocusTarget');
