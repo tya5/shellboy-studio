@@ -307,14 +307,12 @@ impl Hub {
     pub(crate) fn owner_unreachable(
         &self,
         stage: Option<shellboy::shared::startup::StartupStage>,
-        refusal: Option<shellboy::protocol::ApiError>,
+        refusal: Option<crate::owner::ProtocolRefusal>,
         announce: bool,
     ) {
         let mut inner = self.lock();
-        let next = refusal.map_or(OwnerState::Unreachable, |error| {
-            OwnerState::ProtocolRefused {
-                error: Box::new(error),
-            }
+        let next = refusal.map_or(OwnerState::Unreachable, |refusal| {
+            OwnerState::ProtocolRefused { refusal }
         });
         let announce = announce || inner.owner != next;
         inner.owner = next;

@@ -48,9 +48,13 @@ pub struct OwnerInfo {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum OwnerState {
-    Connected { info: OwnerInfo },
+    Connected {
+        info: OwnerInfo,
+    },
     Unreachable,
-    ProtocolRefused { error: Box<ApiError> },
+    ProtocolRefused {
+        refusal: crate::owner::ProtocolRefusal,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

@@ -54,7 +54,7 @@ pub struct State {
 #[serde(tag = "kind", content = "message", rename_all = "snake_case")]
 pub enum Failure {
     OwnerFailure(String),
-    ProtocolMismatch(String),
+    ProtocolMismatch(crate::owner::ProtocolRefusal),
     ExitedBeforeReady(String),
     Configuration(String),
 }
@@ -68,9 +68,9 @@ impl Failure {
     fn message(&self) -> &str {
         match self {
             Self::OwnerFailure(message)
-            | Self::ProtocolMismatch(message)
             | Self::ExitedBeforeReady(message)
             | Self::Configuration(message) => message,
+            Self::ProtocolMismatch(refusal) => &refusal.message,
         }
     }
 }
@@ -183,8 +183,8 @@ mod startup {
 
     impl Refusal {
         fn from_probe(error: ApiError) -> Self {
-            let failure = if crate::owner::is_protocol_version_refusal(&error) {
-                Failure::ProtocolMismatch(error.message.clone())
+            let failure = if let Some(refusal) = crate::owner::protocol_version_refusal(&error) {
+                Failure::ProtocolMismatch(refusal)
             } else {
                 Failure::OwnerFailure(OWNER_FAILURE.into())
             };
@@ -236,7 +236,12 @@ mod startup {
             ))
             .await
             .expect_err("attach must be refused");
-            assert_eq!(refusal.failure, Failure::ProtocolMismatch(message.into()));
+            let Failure::ProtocolMismatch(facts) = refusal.failure else {
+                panic!("expected typed refusal");
+            };
+            assert_eq!(facts.message, message);
+            assert_eq!(facts.client_protocol_version, client);
+            assert_eq!(facts.owner_protocol_version, client + 1);
             assert_eq!(refusal.reason, message);
         }
 

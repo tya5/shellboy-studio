@@ -292,7 +292,8 @@ jobs:
           CORE_TAG: ${{ needs.guard.outputs.core_tag }}
           SERVICES_TAG: ${{ needs.guard.outputs.services_tag }}
         run: |
-          test -n "$CORE_TAG" && test -n "$SERVICES_TAG"
+          : "${CORE_TAG:?Missing verified Core tag}"
+          : "${SERVICES_TAG:?Missing verified Services tag}"
           gh release create "$RELEASE_TAG" dist/* --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
             --title "Shellboy Studio $RELEASE_TAG" --notes-file - <<NOTES
           Desktop bundles include Shellboy Core $CORE_TAG and Shellboy Services $SERVICES_TAG.

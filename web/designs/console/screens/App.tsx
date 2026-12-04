@@ -348,14 +348,16 @@ export function App({ context }: { context: DesignContext }) {
   useEffect(() => { if (conn === "connected") setWasConnected(true); }, [conn]);
   const launcher = model.data.launcher.value;
   const owner = model.data.owner.value;
-  const refusal = owner.state === "protocol_refused" ? owner.error : undefined;
-  const connectionState = conn === "connected" ? "connected" : refusal || (launcher?.phase === "failed" && launcher.failure?.kind === "protocol_mismatch") ? "mismatch"
+  const failure = launcher?.phase === "failed" ? launcher.failure : undefined;
+  const refusal = failure ? (failure.kind === "protocol_mismatch" ? failure.message : undefined)
+    : owner.state === "protocol_refused" ? owner.refusal : undefined;
+  const connectionState = conn === "connected" ? "connected" : refusal ? "mismatch"
     : conn === "ownerDown" || conn === "authNeeded" ? "disconnected" : wasConnected ? "reconnecting" : "connecting";
   const statusFooter = <footer class={`status${connectionState === "connected" ? "" : " status-attention"}`}>
     {connectionState === "connected" && desktop && model.data.coreManagement.value ? <CoreStatusLink model={model} /> : <StatusMark feedback
       status={connectionState === "connected" ? "completed" : connectionState === "disconnected" || connectionState === "mismatch" ? "recovery" : "waiting"}
       label={t(`conn.${connectionState}`)} />}
-    {connectionState === "connected" ? null : <span>{connectionState === "mismatch" ? (refusal ? protocolRefusalText(refusal, t) : launcher?.failure?.message) : t(`conn.guidance.${connectionState}`)}</span>}
+    {connectionState === "connected" ? null : <span>{refusal ? protocolRefusalText(refusal, t) : t(`conn.guidance.${connectionState}`)}</span>}
     {connectionState === "mismatch" ? <a class="nav-link" href="https://github.com/tya5/shellboy-studio/releases">{t("conn.releaseNotes")}</a>
       : connectionState === "disconnected" ? <a class="nav-link" href={formatRoute({ view: "setup" })}>{t("setup.openConnection")}</a> : null}
     <div class="right">

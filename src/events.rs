@@ -114,9 +114,7 @@ async fn observe<O, F, Read>(
             backoff = (backoff * 2).min(config.backoff_max);
             continue;
         }
-        let protocol_refusal = refusal
-            .filter(|error| crate::owner::is_protocol_version_refusal(error))
-            .cloned();
+        let protocol_refusal = refusal.and_then(crate::owner::protocol_version_refusal);
         let decoded = match outcome {
             Ok((welcome, response)) if response.ok => response
                 .result
@@ -300,7 +298,7 @@ mod tests {
             assert_eq!(
                 owner,
                 OwnerState::ProtocolRefused {
-                    error: Box::new(error)
+                    refusal: crate::owner::protocol_version_refusal(&error).unwrap()
                 }
             );
             assert_eq!(hub.startup_stages().borrow().0, None);
