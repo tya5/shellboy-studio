@@ -1747,6 +1747,9 @@ describe("Settings controls previously colocated with Threads", () => {
     expect(changes).toEqual([{ enabled: false }]);
     const pending = actions().find(action => text(action) === model.t.value("guide.disable"))!;
     expect(pending.getAttribute("aria-disabled")).toBe("true");
+    expect(pending).toBe(button);
+    pending.focus();
+    expect(document.activeElement).toBe(pending);
     act(() => pending.click());
     expect(changes).toEqual([{ enabled: false }]);
     const reason = document.getElementById(pending.getAttribute("aria-describedby")!);
