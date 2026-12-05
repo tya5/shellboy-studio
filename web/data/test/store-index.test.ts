@@ -6,7 +6,7 @@ import type { ThreadSummary } from "../src/protocol";
 const row = (thread_id: string, title = thread_id): ThreadSummary => ({ thread_id, title, activity: "idle", updated_at: "2026-01-01T00:00:00Z", cwd: "/fixture", state: "open", excerpt: "", has_children: false, awaiting_named_count_exact: true, awaiting_replies_count_exact: true, awaiting_thread_count_exact: true });
 const filter = { query: "selected" };
 const shown: ThreadListState = { filter, items: ["a", "b"], shape: [rowShape(row("a")), rowShape(row("b"))], nextCursor: "old-tail", loaded: true, loading: false, loadingMore: false, stale: false, error: undefined };
-const receipt = { request: 1, epoch: 2, filter };
+const receipt = { request: 1, epoch: 2, hint: 3, filter };
 const scope = { ...receipt, leased: true };
 const refusal: OpError = { kind: "owner", code: "invalid_cursor", message: "refused" };
 
@@ -14,9 +14,10 @@ describe("Index value transitions", () => {
   it("rejects late success and refusal when request, owner epoch, filter or child lease changed", () => {
     const success = { ok: true as const, value: { items: [row("new")] } };
     for (const changed of [{ ...scope, request: 3 }, { ...scope, epoch: 3 }, { ...scope, filter: { query: "elsewhere" } }, { ...scope, leased: false }]) {
-      expect(nextListPage(receipt, changed, new Set(), success)).toEqual({ kind: "obsolete" });
-      expect(nextListPage(receipt, changed, new Set(), { ok: false, error: refusal })).toEqual({ kind: "obsolete" });
+      expect(nextListPage(receipt, { ...changed, hint: 4 }, new Set(), success)).toEqual({ kind: "obsolete" });
+      expect(nextListPage(receipt, { ...changed, hint: 4 }, new Set(), { ok: false, error: refusal })).toEqual({ kind: "obsolete" });
     }
+    expect(nextListPage(receipt, { ...scope, hint: 4 }, new Set(), success)).toEqual({ kind: "superseded" });
     expect(nextListPage(receipt, scope, new Set(), success)).toMatchObject({ kind: "page", rows: [row("new")] });
     expect(nextListPage(receipt, scope, new Set(["repeat"]), { ok: true, value: { items: [], next_cursor: "repeat" } }))
       .toMatchObject({ kind: "refused", error: { code: "invalid_cursor" } });

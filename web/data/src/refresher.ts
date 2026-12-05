@@ -46,6 +46,8 @@ export class Refresher {
     return this.request(key);
   }
 
+  has(key: string): boolean { return this.jobs.has(key); }
+
   /** Keys with a read queued or running (for tests and diagnostics). */
   get active(): number {
     return this.jobs.size;

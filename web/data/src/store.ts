@@ -55,6 +55,7 @@ interface ListPages {
   depth: number;
   request?: number;
   moreFor?: Readonly<ListFilter>;
+  append?: string;
   finishChildMore?: (rows?: readonly string[]) => void;
   displayed: ReadLease[];
   readonly state: Signal<ThreadListState>;
@@ -571,8 +572,8 @@ export class ShellboyData {
     pages.moreFor = state.loaded ? state.filter ?? {} : undefined;
     return new Promise(resolve => {
       pages.finishChildMore = resolve;
-      const cursor = state.error || state.stale ? undefined : state.nextCursor;
-      void this.readList(pages, undefined, false, cursor);
+      pages.append = state.error || state.stale ? undefined : state.nextCursor;
+      void this.refresher.requestFresh(this.indexKey(pages));
     });
   }
 
@@ -601,6 +602,7 @@ export class ShellboyData {
   private retireList(target: ListPages): void {
     target.depth = 1;
     target.moreFor = undefined;
+    target.append = undefined;
     this.finishChildMore(target);
     target.cancel?.cancel();
     this.publishIndexCut(target.state, { ...emptyPaged(), filter: target.state.peek().filter });
@@ -631,24 +633,38 @@ export class ShellboyData {
   refreshThreadList(): Promise<void> {
     this.reads.invalidate(LIST_READ_SCOPE);
     for (const pages of this.childPages.values()) void this.refresher.requestFresh(`children:${pages.key}`);
-    this.replaceBandReads(false);
+    this.refreshBands();
     this.listPages.cancel?.cancel();
     return this.requestList();
   }
 
-  private replaceBandReads(all: boolean, hinted = false): boolean {
-    if (!this.bandFilter()) return false;
-    const archive = this.archivePages.state.peek();
-    const replaceArchive = all || archive.loading || archive.loadingMore;
-    if (replaceArchive && (!hinted || !archive.loading && !archive.loadingMore)) {
+  private indexKey(target: ListPages): string {
+    return target.parentId ? `children:${target.key}` : target === this.listPages ? "list" : "archive";
+  }
+
+  /** A held cut already has the hint generation it started with. Only its qualified
+   * settlement may request the follow-up; idle slots can start at the hint itself. */
+  private requestHintedIndex(key: string, event: "hint" | "superseded", refreshIdle = true): boolean {
+    if (!this.listRefs || !this.canRead()) return false;
+    if (event === "hint") {
+      if (this.refresher.has(key)) return true;
+      if (!refreshIdle) return false;
+    }
+    if (key === "list") void this.requestList();
+    else void this.refresher.requestFresh(key);
+    return true;
+  }
+
+  private refreshBands(): void {
+    if (!this.bandFilter()) return;
+    if (this.refresher.has("archive")) {
       this.archivePages.cancel?.cancel();
       void this.refresher.requestFresh("archive");
     }
-    if (this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS) && (!hinted || !this.pinnedCancel)) {
+    if (this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS)) {
       this.pinnedCancel?.cancel();
       void this.refresher.requestFresh("pinned");
     }
-    return replaceArchive;
   }
 
   /** Whether "show more" can do anything: more exist, and the bound isn't reached. */
@@ -672,7 +688,8 @@ export class ShellboyData {
     const state = target.state.peek();
     if (!state.filter || !state.nextCursor || state.loading || state.loadingMore) return Promise.resolve();
     target.moreFor = state.filter;
-    return this.readList(target, undefined, false, state.stale ? undefined : state.nextCursor);
+    target.append = state.stale ? undefined : state.nextCursor;
+    return this.refresher.requestFresh(this.indexKey(target));
   }
 
   /** Track one Thread (detail, history, live preview). */
@@ -896,14 +913,12 @@ export class ShellboyData {
           this.listHint.value++;
           if (!this.listRefs) this.markListsStale();
           else {
-            const list = this.listPages.state.peek();
-            replaceMain = listOnly || !list.loaded || list.loading || list.loadingMore;
-            if (replaceMain && !list.loading && !list.loadingMore) void this.requestList();
-            replaceArchive = this.replaceBandReads(listOnly, true);
-          }
-          if (this.listRefs > 0) for (const pages of this.childPages.values()) {
-            const state = pages.state.peek();
-            if (!state.loading && !state.loadingMore) void this.refresher.requestFresh(`children:${pages.key}`);
+            replaceMain = this.requestHintedIndex("list", "hint", listOnly || !this.listPages.state.peek().loaded);
+            if (this.bandFilter()) {
+              replaceArchive = this.requestHintedIndex("archive", "hint", listOnly);
+              if (this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS)) this.requestHintedIndex("pinned", "hint");
+            }
+            for (const pages of this.childPages.values()) this.requestHintedIndex(this.indexKey(pages), "hint");
           }
         }
         { const inboxIds = this.inboxThreadIdsSig.peek();
@@ -1432,12 +1447,10 @@ export class ShellboyData {
     if (!filter || !this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS)) return;
     this.pinnedCancel?.cancel();
     const cancel = this.pinnedCancel = new Cancel(), lease = new ReadLease(true);
-    const hint = this.listHint.peek();
-    let superseded = false;
     const off = cancel.add(() => lease.close());
     const args = listArgs({ ...filter, archived: "include", tags: [...(filter.tags ?? []), "pin"] });
     const generation = this.listFactGeneration;
-    const receipt = { request: this.pinnedRequest = ++this.indexReadSequence, epoch, filter };
+    const receipt = { request: this.pinnedRequest = ++this.indexReadSequence, epoch, filter, hint: this.listHint.peek() };
     const pending = this.beginIndexCut(epoch, generation, cancel);
     let cursor: string | undefined;
     const seen = new Set<string>();
@@ -1446,12 +1459,9 @@ export class ShellboyData {
         if (cursor !== undefined) seen.add(cursor);
         const out = await this.operations.threadList({ ...args, ...(cursor ? { cursor } : {}) }, { onSent, cancel, retain: { scope: LIST_READ_SCOPE, lease } });
 
-        if (!cancel.cancelled && epoch === this.readQualificationEpoch && hint !== this.listHint.peek()) {
-          superseded = true;
-          return;
-        }
         const page = nextListPage(receipt, { request: this.pinnedRequest, epoch: this.readQualificationEpoch,
-          filter: this.bandFilter(), leased: !cancel.cancelled }, seen, out);
+          hint: this.listHint.peek(), filter: this.bandFilter(), leased: !cancel.cancelled }, seen, out);
+        if (page.kind === "superseded") { this.requestHintedIndex("pinned", "superseded"); return; }
         if (page.kind !== "page") {
           if (page.kind === "refused") this.pinnedErrorSig.value = page.error;
           return;
@@ -1471,16 +1481,12 @@ export class ShellboyData {
         this.admitRows([...qualified.rows.values()].filter(row => !qualified.exactRows.has(row.thread_id)), generation);
         prior?.close();
       });
-    } finally {
-      pending.close(); off(); if (this.pinnedDisplay !== lease) lease.close();
-      if (this.pinnedCancel === cancel) {
-        this.pinnedCancel = undefined;
-        if (superseded) void this.refresher.requestFresh("pinned");
-      }
-    }
+    } finally { pending.close(); off(); if (this.pinnedDisplay !== lease) lease.close(); }
   }
 
-  private async readList(target: ListPages, onSent?: () => void, shapeOnly = false, append?: string): Promise<void> {
+  private async readList(target: ListPages, onSent: () => void, shapeOnly = false): Promise<void> {
+    const append = target.append;
+    target.append = undefined;
     const main = target === this.listPages;
     const applied = () => target.parentId ? {} : main ? this.filterSig.peek() : this.bandFilter();
     const filter = applied(), epoch = this.readQualificationEpoch, generation = this.listFactGeneration;
@@ -1490,9 +1496,7 @@ export class ShellboyData {
     const { sameScope, moreFor, shape, limit, pending } = startList(previous, filter, target.depth, target.moreFor, shapeOnly, append);
     target.moreFor = moreFor;
     const cancel = target.cancel = new Cancel();
-    const receipt = { request: target.request = ++this.indexReadSequence, epoch, filter };
-    const hint = this.listHint.peek();
-    let superseded = false;
+    const receipt = { request: target.request = ++this.indexReadSequence, epoch, filter, hint: this.listHint.peek() };
     const pages: ReadLease[] = [];
     const off = cancel.add(() => { for (const page of pages) page.close(); });
     target.state.value = pending;
@@ -1509,14 +1513,11 @@ export class ShellboyData {
         const out = await this.operations.threadList({ ...args, ...(cursor ? { cursor } : {}) }, { onSent, cancel, retain: { scope: LIST_READ_SCOPE, lease } });
 
         const attached = !target.parentId || this.childPages.get(target.key!) === target;
-        if (attached && !cancel.cancelled && epoch === this.readQualificationEpoch && hint !== this.listHint.peek()) {
-          superseded = true;
-          return;
-        }
         const page = nextListPage(receipt, { request: target.request, epoch: this.readQualificationEpoch,
-          filter: applied(), leased: this.listRefs > 0 && attached && !cancel.cancelled,
+          hint: this.listHint.peek(), filter: applied(), leased: this.listRefs > 0 && attached && !cancel.cancelled,
           child: target.parentId ? { key: target.key!, attached, cancelled: cancel.cancelled, readable: this.canRead(),
             state: target.state.peek(), previousLoaded: previous.loaded } : undefined }, seen, out);
+        if (page.kind === "superseded") { this.requestHintedIndex(this.indexKey(target), "superseded"); return; }
         if (page.kind === "obsolete") return;
         if (page.kind === "requalifyChild") {
           target.state.value = page.state;
@@ -1564,14 +1565,7 @@ export class ShellboyData {
         void this.refresher.requestFresh("archive");
         if (this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS)) void this.refresher.requestFresh("pinned");
       }
-    } finally {
-      observation.close(); off(); for (const page of pages) page.close();
-      // The hint retires this cut, not its wire call. Preserve accepted pagination demand.
-      if (superseded && target.cancel === cancel) {
-        if (main) void this.requestList();
-        else void this.refresher.requestFresh(target.parentId ? `children:${target.key}` : "archive");
-      }
-    }
+    } finally { observation.close(); off(); for (const page of pages) page.close(); }
   }
 
   private entryScope(entry: ThreadEntry): EntryScope {
