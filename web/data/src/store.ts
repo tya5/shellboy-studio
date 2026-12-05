@@ -1406,8 +1406,9 @@ export class ShellboyData {
     }
   }
 
-  private reserveCutPayload(row: ThreadSummary): RetainedReservation | undefined {
-    const hold = this.retainedBudget.reserve(rowBytes(row), () => {});
+  private retainCutCharge(bytes: number, previous?: RetainedReservation): RetainedReservation | undefined {
+    if (previous) return previous.resize(bytes) ? previous : undefined;
+    const hold = this.retainedBudget.reserve(bytes, () => {});
     hold?.pin(); // The cut owns this charge until replacement or retirement.
     return hold;
   }
@@ -1417,17 +1418,16 @@ export class ShellboyData {
     if (!admitsRow(receipt.generation, prior?.exact, receipt)) return;
     const oldHold = cut.holds.get(id);
     const usesPage = !!row && sameRow(prior?.row, row);
-    const hold = row ? usesPage ? undefined : this.reserveCutPayload(row) : !prior?.row
-      ? this.retainedBudget.reserve(64 + retainedStringBytes(id), () => {}) : undefined;
+    const hold = row ? usesPage ? undefined : this.retainCutCharge(rowBytes(row), oldHold) : !prior?.row
+      ? this.retainCutCharge(64 + retainedStringBytes(id), oldHold) : undefined;
     if (!row && !prior?.row && !hold) { this.disqualifyIndexCut(cut); return; }
-    if (!row) hold?.pin();
     const observation = row ? usesPage ? { kind: "page" } as const : hold ? { kind: "present", fact: { receipt, row } } as const : { kind: "refused" } as const
       : { kind: "absent" } as const;
     // A refusal for an unseen ID still needs a charged receipt, or we cannot settle this cut.
     if (observation.kind === "refused" && !prior?.row && !oldHold) { this.disqualifyIndexCut(cut); return; }
     if (hold) cut.holds.set(id, hold);
     if (hold || usesPage || observation.kind === "absent" && prior?.row) {
-      oldHold?.release();
+      if (oldHold !== hold) oldHold?.release();
       if (!hold) cut.holds.delete(id);
     }
     const decision = observeCut(cut.members, id, receipt, observation);
@@ -1441,7 +1441,10 @@ export class ShellboyData {
   private publishIndexCut(state: Signal<ThreadListState>, next: ThreadListState, incoming?: Map<string, RetainedReservation>): void {
     const old = state.peek().exactRows;
     const holds = this.cutPayloads.get(state) ?? new Map<string, RetainedReservation>();
-    for (const [id, hold] of holds) if (old?.get(id) !== next.exactRows?.get(id)) { hold.release(); holds.delete(id); }
+    for (const [id, hold] of holds) if (old?.get(id) !== next.exactRows?.get(id) && incoming?.get(id) !== hold) {
+      hold.release();
+      holds.delete(id);
+    }
     for (const [id, fact] of next.exactRows ?? []) if (old?.get(id) !== fact) {
       const hold = incoming?.get(id);
       if (hold) { holds.set(id, hold); incoming!.delete(id); }
@@ -1465,7 +1468,7 @@ export class ShellboyData {
         if (!prior.items.includes(id)) continue;
         const current = prior.exactRows?.get(id)?.row ?? this.threadRowsSig.peek().get(id) ?? prior.leasedRows?.get(id);
         if (row && sameRow(current, row)) continue;
-        const hold = row ? this.reserveCutPayload(row) : undefined;
+        const hold = row ? this.retainCutCharge(rowBytes(row), this.cutPayloads.get(state)?.get(id)) : undefined;
         const observation: CutObservation = row ? hold ? { kind: "present", fact: { receipt, row } } : { kind: "refused" }
           : { kind: "absent" };
         this.publishIndexCut(state, settleDisplayedObservation(prior, id, observation), hold ? new Map([[id, hold]]) : undefined);
