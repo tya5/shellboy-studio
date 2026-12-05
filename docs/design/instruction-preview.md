@@ -11,9 +11,8 @@ Studio's preview route. No Apps API or rescue access is added.
 
 The data operation retains only the accepted response pages for the open sheet,
 bounded by Core's loader contract. It validates byte offsets, total length and
-hash continuity, and publishes only the full body. If Core refuses a cursor
-with a conflict, Studio discards the partial result and restarts once using the
-same declaration and owner. A second refusal is displayed. Closing, replacing
-the shown declaration or changing owner discards the sheet's data and cancels
-its active read. The exact owner message is displayed on refusal; Studio does
-not add a size cap or infer truncation.
+hash continuity, and publishes only the full body. If Core refuses a page,
+Studio discards the partial result and displays Core's message verbatim.
+Reopening starts a new exact read. Closing, replacing the shown declaration,
+or changing owner discards the sheet's data and cancels its active read.
+Studio does not add a size cap or infer truncation.
