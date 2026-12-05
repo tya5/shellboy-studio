@@ -1,5 +1,5 @@
 export function waitForCondition<T>(
   label: string,
   observe: () => T | false | null | undefined | Promise<T | false | null | undefined>,
-  options?: { timeout?: number; interval?: number },
+  options?: { signal?: AbortSignal; interval?: number },
 ): Promise<Exclude<T, false | null | undefined>>;

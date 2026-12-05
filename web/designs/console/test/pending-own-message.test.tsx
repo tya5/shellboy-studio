@@ -89,10 +89,7 @@ it("auto-loads one authoritative body for ordered prose leaves", async () => {
   { kind: "text", item_identity: "first", text: "FIRST FULL", text_complete: true },
   { kind: "text", item_identity: "second", text: "second provisional", text_complete: false }
  ]}];
- const f=await fixtureModel({capabilities:["history.window"],route:"conversation",threadId:"t",settle:false,configureData(data) {
-  // No Sidebar is mounted; leave its list watcher out of the owner's read queue.
-  data.trackThreadList = () => ({ close() {} });
- },configure(db){
+ const f=await fixtureModel({capabilities:["history.window"],route:"conversation",threadId:"t",ownerResponds: call => call.command !== 'history.read' || requestedHistoryNode(call) !== 'two-prose', configure(db){
   db.threads={t:summary("t")};db.details.t=details("t");db.history.t=rows;
   const base=db.answer.bind(db);db.answer=call=>call.command==='history.read'
    ? {ok:true,result:{node_id:requestedHistoryNode(call),kind:'assistant_response',text:'FIRST FULL\nSECOND FULL',provenance:{sender:{kind:'assistant'}}}}
@@ -102,28 +99,12 @@ it("auto-loads one authoritative body for ordered prose leaves", async () => {
  try {
   const { model, t, db } = f;
   const pending = (id: number) => !db.answered.has(id) && !t.cancels().includes(id);
-  const reply = async (call: ReturnType<typeof t.calls>[number]) => {
-   const result = db.answer(call);
-   if (!result.ok) throw new Error(result.code);
-   expect(pending(call.id)).toBe(true);
-   db.answered.add(call.id);
-   await act(async () => { t.ok(call.id, result.result); });
-  };
   const { handle, reader } = await waitForCondition('selected History reader for t', () => {
    const handle = model.handle.value;
    const reader = model.longReader.value;
    return handle?.threadId === 't' && reader?.isCurrentThread(handle) ? { handle, reader } : undefined;
   });
-  const detail = await waitForCondition('pending detail for t', () => t.calls('thread.get').find(call =>
-   pending(call.id) && (call.args as { thread_id?: string }).thread_id === 't'));
-  await reply(detail);
   act(() => render(<OrderedHistory model={model} handle={handle} win={reader} t={model.t.value} />, host));
-
-  const window = await waitForCondition('pending tail History window for t', () => t.calls('history.window').find(call => {
-   const args = call.args as { thread_id?: string; ordinal?: number; node_id?: string; include_observation?: boolean };
-   return pending(call.id) && args.thread_id === 't' && args.ordinal === undefined && args.node_id === undefined && args.include_observation === true;
-  }));
-  await reply(window);
 
   const matchesNode = (call: HistoryReadCall) => requestedHistoryNode(call) === 'two-prose';
   const read = await waitForCondition('held authoritative History read for two-prose', () =>
@@ -132,7 +113,11 @@ it("auto-loads one authoritative body for ordered prose leaves", async () => {
    .map(node => node.textContent).join(' ').replace(/\s+/g, ' ').trim();
   await waitForCondition('target prose row committed while body is held', () => prose().includes('FIRST FULL'));
   expect(prose()).not.toContain('SECOND FULL');
-  await reply(read);
+  const result = db.answer(read);
+  if (!result.ok) throw new Error(result.code);
+  expect(pending(read.id)).toBe(true);
+  db.answered.add(read.id);
+  await act(async () => { t.ok(read.id, result.result); });
   await waitForCondition('authoritative prose committed in order', () => prose() === 'FIRST FULL SECOND FULL');
   expect(t.calls('history.read').filter(matchesNode).map(call => call.id)).toEqual([read.id]);
  }finally{render(null,host);host.remove();f.model.dispose();f.data.stop();}

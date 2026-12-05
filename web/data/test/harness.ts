@@ -263,6 +263,22 @@ export class FakeOwnerDb {
 }
 
 /** Answer every unanswered call from the db until none are left. */
+/** Respond to eligible owner requests as they arrive, leaving held calls to the test. */
+export function respondAsOwner(t: FakeTransport, db: FakeOwnerDb, accepts: (call: CallFrame) => boolean = () => true): void {
+  const previous = t.onCall;
+  t.onCall = call => {
+    previous?.(call);
+    if (!accepts(call)) return;
+    queueMicrotask(() => {
+      if (!t.isOpen || db.answered.has(call.id) || t.cancels().includes(call.id)) return;
+      db.answered.add(call.id);
+      const result = db.answer(call);
+      if (result.ok) t.ok(call.id, result.result);
+      else t.ownerError(call.id, result.code, result.message ?? result.code, result.details);
+    });
+  };
+}
+
 export async function settle(t: FakeTransport, db: FakeOwnerDb): Promise<void> {
   for (let i = 0; i < 50; i++) {
     const todo = t.calls().filter((c) => !db.answered.has(c.id));

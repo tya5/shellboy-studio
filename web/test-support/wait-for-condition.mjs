@@ -1,11 +1,9 @@
-/** Poll a read-only observation (or advance a synthetic fixture), not the action under test. */
-export async function waitForCondition(label, observe, { timeout = 1000, interval = 10 } = {}) {
-  const deadline = performance.now() + timeout;
+/** Poll an observation; the enclosing test or script owns hang detection. */
+export async function waitForCondition(label, observe, { signal, interval = 10 } = {}) {
   for (;;) {
+    if (signal?.aborted) throw new Error(`Stopped waiting for ${label}`, { cause: signal.reason });
     const value = await observe();
     if (value) return value;
-    const remaining = deadline - performance.now();
-    if (remaining <= 0) throw new Error(`Timed out waiting for ${label}`);
-    await new Promise(resolve => setTimeout(resolve, Math.min(interval, remaining)));
+    await new Promise(resolve => setTimeout(resolve, interval));
   }
 }
