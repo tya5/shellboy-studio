@@ -22,7 +22,7 @@ in place. This branch changes no production files and uses no running owner.
 
 - [Apple: See used and available storage space on your Mac](https://support.apple.com/guide/mac-help/see-used-and-available-storage-space-mchlp1548/mac): show how a whole is allocated with a bar and named categories.
 - [Carbon Charts: horizontal stacked bar](https://charts.carbondesignsystem.com/?path=/story/bar-stacked--stacked-bar-horizontal) and [Carbon: axes and labels](https://www.carbondesignsystem.com/data-visualization/axes-and-labels/): use a shared baseline for proportional marks and pair the marks with human-readable labels.
-- [Studio console design system](../../../web/designs/console/system/README.md): reuse App, Section/SectionBody, FactList and Button. The only new visual primitive is the preview-only containment chart without a second scale on the bar. The labelled facts, not the decorative SVG, carry the values for assistive technology.
+- [Studio console design system](https://github.com/tya5/shellboy-studio/blob/8e25e77436e24dde7b6f97d47e86da689d2e78aa/web/designs/console/system/README.md): reuse App, Section/SectionBody, FactList and Button. The only new visual primitive is the preview-only containment chart without a second scale on the bar. The labelled facts, not the decorative SVG, carry the values for assistive technology.
 
 ## Reproduce the historical pair
 
