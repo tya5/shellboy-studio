@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo } from "preact/hooks";
-import { errorMessage, formatAge, formatCount, statusLabel, type AppModel } from "../../../ui-core/src";
+import { errorMessage, formatCount, statusLabel, type AppModel } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { EmptyState } from "../system/components/EmptyState";
 import { NamedInbox } from "../../../data/src/named-inbox";
@@ -11,7 +11,7 @@ import { RequestParties } from "../system/components/RequestParties";
 import { QuestionItem } from "../system/components/QuestionItem";
 
 import { computed, useSignal } from "@preact/signals";
-import { dispatchInboxAction, transitionInbox, type InboxIntent, type InboxState } from "./inbox-state";
+import { dispatchInboxAction, inboxAges, transitionInbox, type InboxIntent, type InboxState } from "./inbox-state";
 
 function inboxFacts(model: AppModel, inbox: NamedInbox) {
   const pending = model.pending;
@@ -68,7 +68,7 @@ export function Inbox({ model }: { model: AppModel }) {
     let published = new Map<string, string>();
     return computed(() => {
       const now = model.now.value;
-      const next = new Map(visible.map(item => [item.id, formatAge(item.askedAt, now) ?? ""]));
+      const next = inboxAges(visible, now);
       if (next.size !== published.size || [...next].some(([id, age]) => published.get(id) !== age)) published = next;
       return published;
     });
