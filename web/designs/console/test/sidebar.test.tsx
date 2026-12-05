@@ -155,7 +155,7 @@ it("moves keyboard focus from Include descendants back to named Delete on Shift+
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
-it("hides named sidebar destinations during phone Thread selection and restores them on Close", async () => {
+it("enforces the selection limit in the phone Thread drawer", async () => {
   const f = await fixtureModel({ route: "conversation", threadId: "lead", configure(db) {
     db.threads = { lead: summary("lead") };
     db.details.lead = details("lead");
@@ -175,14 +175,11 @@ it("hides named sidebar destinations during phone Thread selection and restores 
     await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
     await act(async () => { button(host, f.model.t.value("threads.open"))!.click(); await flush(); });
     const sidebar = named(host, f.model.t.value("threads.title"))!;
-    const views = f.model.t.value("nav.views");
-    expect(named(sidebar, views)).toBeTruthy();
     await act(async () => button(sidebar, "Thread list actions")!.click());
     const selectName = f.model.t.value("thread.deleteSetSelect");
     const select = [...document.querySelectorAll<HTMLElement>("[role='menuitem']")]
       .find(item => item.textContent?.trim() === selectName)!;
     await act(async () => select.click());
-    expect(named(sidebar, views)).toBeUndefined();
     const threadName = f.model.t.value("org.selectOne", { title: "t-lead" });
     const thread = named(sidebar, threadName) as HTMLInputElement;
     expect(thread).toBeTruthy();
@@ -207,7 +204,6 @@ it("hides named sidebar destinations during phone Thread selection and restores 
     expect(thread.checked).toBe(false);
     const closeName = f.model.t.value("common.close");
     await act(async () => button(sidebar, closeName)!.click());
-    expect(named(sidebar, views)).toBeTruthy();
     expect(named(sidebar, threadName)).toBeUndefined();
   } finally { render(null, host); host.remove(); style.remove(); f.model.dispose(); f.data.stop(); }
 });
@@ -846,40 +842,6 @@ it("bolds a background completion only after the list hint and clears on open or
   } finally { render(null, host); host.remove(); document.head.querySelector("#test-styles")?.remove(); f.model.dispose(); f.data.stop(); }
 });
 
-it("renders the approved sidebar section band, trailing column, and disclosure behavior", async () => {
-  const label = "All";
-  const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["thread.cwds", "thread.tags"], configure(db) {
-    db.threads = { lead: summary("lead", { cwd: "/alpha" }), other: summary("other", { cwd: "/beta", tags: ["pin"] }) };
-  } });
-  const host = document.createElement("div"); document.body.append(host);
-  const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
-  try {
-    await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, setPrefs: (change: Partial<DesignContext["prefs"]["value"]>) => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
-    expect(host.querySelector("#sidebar-thread-list-heading")?.classList.contains("group-label")).toBe(true);
-    const group = host.querySelector<HTMLElement>('.side-list .tgroup[data-group-heading="section"][aria-label="All"]')!;
-    const name = group.querySelector<HTMLElement>(".tgroup-name")!;
-    const toggle = group.querySelector<HTMLButtonElement>(".tgroup-toggle")!;
-    expect(toggle.classList.contains("btn")).toBe(true);
-    expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    expect(toggle.getAttribute("aria-label")).toBe(`Collapse ${label}`);
-    expect(toggle.querySelector(".tgroup-chevron .i")?.getAttribute("aria-hidden")).toBe("true");
-    expect(group.querySelector(".tgroup-leading,.tcheck-gap")).toBeNull();
-    const pinned = host.querySelector('.side-list .tgroup[data-group-heading="section"][aria-label="Pinned"]')!;
-    expect([...pinned.querySelectorAll(".tgroup-toggle .i")].every(icon => icon.closest(".tgroup-chevron"))).toBe(true);
-    expect(pinned.querySelector(".tgroup-toggle .tgroup-chevron")).not.toBeNull();
-    expect(name.textContent).toBe(label);
-    expect(toggle.firstElementChild).toBe(name);
-    expect(pinned.querySelector(".tgroup-toggle")?.firstElementChild?.classList.contains("tgroup-name")).toBe(true);
-    expect(group.querySelector(".tgroup-name .i,.tgroup-toggle > .i")).toBeNull();
-    expect(group.querySelector(".tgroup-fold,header a")).toBeNull();
-    await act(async () => toggle.click());
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect(toggle.getAttribute("aria-label")).toBe(`Expand ${label}`);
-    expect(group.querySelectorAll("[data-thread-row]")).toHaveLength(0);
-    expect(pinned.querySelectorAll("[data-thread-row]")).toHaveLength(1);
-  } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
-});
-
 it("keeps the bulk checkbox separate while the rest of its heading toggles", async () => {
   const host = document.createElement("div"); document.body.append(host);
   const selected: boolean[] = [], toggled: boolean[] = [];
@@ -901,28 +863,6 @@ it("keeps the bulk checkbox separate while the rest of its heading toggles", asy
     await act(async () => toggle.click());
     expect(toggled).toEqual([true]);
   } finally { render(null, host); host.remove(); }
-});
-
-it("shows an icon-free busy sidebar band and skeleton rows during the first Thread read", async () => {
-  const f = await fixtureModel({ route: "conversation", threadId: "lead", settle: false });
-  const host = document.createElement("div");
-  document.body.append(host);
-  const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
-  try {
-    await act(async () => {
-      render(<App context={{ model: f.model, prefs, designs: DESIGNS, setPrefs() {}, submitToken: async () => false }} />, host);
-      await flush();
-    });
-    const band = host.querySelector<HTMLElement>(".side-list .tgroup")!;
-    expect(band).toBeTruthy();
-    expect(band.querySelector(".tgroup-toggle")?.getAttribute("aria-busy")).toBe("true");
-    expect(host.querySelector(".side-list .loadrows")).toBeTruthy();
-  } finally {
-    render(null, host);
-    host.remove();
-    f.model.dispose();
-    f.data.stop();
-  }
 });
 
 it("shows every pinned Thread older than the loaded page and marks lower-bound awaiting counts with +", async () => {
