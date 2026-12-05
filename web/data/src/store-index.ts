@@ -22,23 +22,13 @@ export type ListFilter = Pick<ThreadListArgs, "query" | "archived" | "awaiting" 
 export type RowShape = Pick<ThreadSummary, "thread_id" | "has_children" | "parent_thread_id" | "archived_at">;
 export function rowShape({ thread_id, has_children, parent_thread_id, archived_at }: ThreadSummary): RowShape { return { thread_id, has_children, parent_thread_id, archived_at }; }
 
-type CanonicalFact = { row?: ThreadSummary; exact?: ExactReceipt };
-
 export function projectRows(ids: readonly string[], shape: readonly RowShape[] | undefined, canonical: ReadonlyMap<string, ThreadSummary>,
-  leased?: ReadonlyMap<string, ThreadSummary>, exactFact?: (id: string) => CanonicalFact | undefined): ThreadSummary[] {
+  leased?: ReadonlyMap<string, ThreadSummary>): ThreadSummary[] {
   const occurrences = new Map(shape?.map(row => [row.thread_id, row]));
   return ids.flatMap(id => {
-    const fact = exactFact?.(id);
-    if (fact?.exact && !fact.row) return []; // An exact absence is not a cache miss.
     const row = canonical.get(id) ?? leased?.get(id);
     return row ? [{ ...row, has_children: false, ...occurrences.get(id) }] : [];
   });
-}
-
-/** A successful cut transfers existing page leases, never another reservation for its rows. */
-export function settleLeasedCut(fresh: ReadonlyMap<string, ThreadSummary>, appendTo?: ReadonlyMap<string, ThreadSummary>) {
-  const rows = new Map([...appendTo ?? [], ...fresh]);
-  return { rows, items: [...rows.keys()], shape: [...rows.values()].map(rowShape) };
 }
 
 export interface ThreadListState extends Omit<PagedState<string>, "acceptedRows"> {
@@ -92,8 +82,8 @@ export function failList(previous: ThreadListState, error?: OpError): ThreadList
   return { ...previous, loading: false, loadingMore: false, stale: previous.loaded, error };
 }
 
-export function acceptList(previous: ThreadListState, filter: Readonly<ListFilter>, freshRows: ReadonlyMap<string, ThreadSummary>,
-  mode: "append" | "shape" | "replace", cursor: string | undefined): ThreadListState {
+export function settleCut(previous: ThreadListState, filter: Readonly<ListFilter>, freshRows: ReadonlyMap<string, ThreadSummary>,
+  mode: "append" | "shape" | "replace", cursor: string | undefined, leased = false) {
   const fresh = [...freshRows.keys()];
   const items = mode === "append" ? [...new Set([...previous.items, ...fresh])] : mode === "shape" ? [...new Set([...fresh, ...previous.items])] : fresh;
   const prior = new Map(mode === "replace" ? [] : (previous.shape ?? []).map(row => [row.thread_id, row]));
@@ -102,8 +92,38 @@ export function acceptList(previous: ThreadListState, filter: Readonly<ListFilte
     const row = fresh ? rowShape(fresh) : prior.get(id);
     return row ? [row] : [];
   });
-  return { filter, items, nextCursor: mode === "shape" ? previous.nextCursor : cursor, loaded: true,
-    loading: false, loadingMore: false, stale: false, error: undefined, shape };
+  const leasedRows = leased ? new Map([...(mode === "append" ? previous.leasedRows ?? [] : []), ...freshRows]) : undefined;
+  const state: ThreadListState = { filter, items, nextCursor: mode === "shape" ? previous.nextCursor : cursor, loaded: true,
+    loading: false, loadingMore: false, stale: false, error: undefined, shape, leasedRows };
+  return { state, release: mode === "append" ? "none" : mode === "shape" ? "first" : "all" } as const;
+}
+
+export function removeOccurrences(cut: ThreadListState, absent: ReadonlySet<string>): ThreadListState {
+  if (!cut.items.some(id => absent.has(id))) return cut;
+  return { ...cut, items: cut.items.filter(id => !absent.has(id)), shape: cut.shape?.filter(row => !absent.has(row.thread_id)),
+    leasedRows: cut.leasedRows && new Map([...cut.leasedRows].filter(([id]) => !absent.has(id))) };
+}
+
+export type PendingMember = { row?: ThreadSummary; exact?: ExactReceipt; present?: boolean };
+export type PendingCut = ReadonlyMap<string, PendingMember>;
+
+export function observeCut(members: PendingCut, id: string, exact: ExactReceipt, row: ThreadSummary | undefined) {
+  const prior = members.get(id);
+  if (!admitsRow(exact.generation, prior?.exact, exact)) return undefined;
+  return { member: { ...prior, exact, present: row !== undefined }, needsReservation: prior === undefined };
+}
+
+export function qualifiedRows(members: PendingCut, canonical: (id: string) => { row?: ThreadSummary; exact?: ExactReceipt } | undefined, generation: number) {
+  const rows = new Map<string, ThreadSummary>();
+  for (const [id, member] of members) {
+    if (!member.row || member.present === false) continue;
+    // A refused exact present observation cannot justify publishing an older page payload.
+    const fact = canonical(id);
+    if (fact?.exact?.generation === generation && !fact.row) continue;
+    if (member.exact && (!fact?.row || fact.exact?.generation !== generation || fact.exact.sequence < member.exact.sequence)) return undefined;
+    rows.set(id, member.row);
+  }
+  return rows;
 }
 
 export function bandsChanged(previous: Readonly<ListFilter> | undefined, filter: Readonly<ListFilter>) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { acceptList, admitsRow, exactFacts, failList, nextActivePage, nextListPage, rowShape, startList, type ThreadListState } from "../src/store-index";
+import { settleCut, observeCut, projectRows, qualifiedRows, admitsRow, exactFacts, failList, nextActivePage, nextListPage, rowShape, startList, type ThreadListState } from "../src/store-index";
 import type { OpError } from "../src/errors";
 import type { ThreadSummary } from "../src/protocol";
 
@@ -40,10 +40,24 @@ describe("Index value transitions", () => {
     expect(startList(shown, filter, 3, undefined, true)).toMatchObject({ limit: 1, shape: true });
     expect(startList(shown, filter, 3, filter, true)).toMatchObject({ limit: 4, shape: false });
     expect(startList(shown, filter, 3, filter, false, "old-tail").pending).toMatchObject({ loading: false, loadingMore: true });
-    expect(acceptList(shown, filter, fresh, "append", "new-tail")).toMatchObject({ items: ["a", "b", "c"], nextCursor: "new-tail" });
-    expect(acceptList(shown, filter, fresh, "shape", "new-tail")).toMatchObject({ items: ["c", "a", "b"], nextCursor: "old-tail", shape: [rowShape(row("c")), rowShape(row("a")), rowShape(row("b"))] });
-    expect(acceptList(shown, filter, fresh, "replace", undefined)).toMatchObject({ items: ["c", "a"], nextCursor: undefined });
+    expect(settleCut(shown, filter, fresh, "append", "new-tail").state).toMatchObject({ items: ["a", "b", "c"], nextCursor: "new-tail" });
+    expect(settleCut(shown, filter, fresh, "shape", "new-tail").state).toMatchObject({ items: ["c", "a", "b"], nextCursor: "old-tail", shape: [rowShape(row("c")), rowShape(row("a")), rowShape(row("b"))] });
+    expect(settleCut(shown, filter, fresh, "replace", undefined).state).toMatchObject({ items: ["c", "a"], nextCursor: undefined });
     expect(failList(shown, refusal)).toMatchObject({ items: ["a", "b"], nextCursor: "old-tail", stale: true, error: refusal });
+  });
+
+  it("settles leased membership separately from optional summaries and keeps unseen absence across continuations", () => {
+    const first = row("first"), hidden = row("hidden"), tail = row("tail");
+    const exact = { generation: 3, sequence: 5 };
+    const members = new Map([["first", { row: first }]]);
+    const note = observeCut(members, "hidden", exact, undefined)!;
+    expect(note.needsReservation).toBe(true);
+    expect(observeCut(new Map([["hidden", note.member]]), "hidden", { ...exact, sequence: 4 }, hidden)).toBeUndefined();
+    const rows = qualifiedRows(new Map([...members, ["hidden", { ...note.member, row: hidden }], ["tail", { row: tail }]]), () => undefined, 3)!;
+    const cut = settleCut(shown, filter, rows, "replace", undefined, true);
+    expect(cut.release).toBe("all");
+    expect(cut.state.items).toEqual(["first", "tail"]);
+    expect(projectRows(cut.state.items, cut.state.shape, new Map(), cut.state.leasedRows)).toEqual([first, tail]);
   });
 
   it("keeps newer exact rows and tombstones from being revived by older cuts", () => {
