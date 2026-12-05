@@ -400,6 +400,7 @@ export class AppModel {
     this.onNavigate = options.onNavigate;
     this.insights = new Insights(this.ops, {
       nowMs: this.nowMs,
+      retentionGeneration: () => this.data.retentionChanged.peek(),
       offsetMinutes: options.offsetMinutes ?? (() => -new Date(this.nowMs()).getTimezoneOffset()),
     });
     let retention = this.data.retentionChanged.peek();
