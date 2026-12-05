@@ -1324,6 +1324,48 @@ describe("pinned set", () => {
     sidebar.close(); data.stop();
   });
 
+  it.each(["newer title", "tombstone"])("does not let a held Pinned page override a %s", async observation => {
+    const { t, data } = await setup({ capabilities: ["thread.tags"] });
+    const sidebar = data.trackThreadList();
+    const main = t.calls("thread.list").find(call => (call.args as { order?: string }).order === "created")!;
+    const pinnedSent = new Promise<number>(resolve => {
+      t.onCall = call => {
+        const args = call.args as { tags?: string[] };
+        if (call.command === "thread.list" && args.tags?.includes("pin")) resolve(call.id);
+      };
+    });
+    t.ok(main.id, { items: [] });
+    const pinned = await pinnedSent;
+    const fresh = summary("p", { title: "newer title", tags: ["pin"] });
+    const refresh = data.readActiveRows(["p"]);
+    const exact = t.calls("thread.list").find(call => (call.args as { thread_ids?: string[] }).thread_ids?.includes("p"))!;
+    t.ok(exact.id, { items: observation === "tombstone" ? [] : [fresh] });
+    await refresh;
+    const seen: ThreadSummary[][] = [];
+    const stop = effect(() => { seen.push([...data.pinnedThreads.value]); });
+    try {
+      t.ok(pinned, { items: [summary("p", { title: "old title", tags: ["pin"] })], next_cursor: "tail" });
+      // Observing the exact continuation proves the first response was consumed; it must not publish a partial cut.
+      const tail = await new Promise<number>(resolve => {
+        t.onCall = call => { if (call.command === "thread.list" && (call.args as { cursor?: string }).cursor === "tail") resolve(call.id); };
+      });
+      let publishedCleanup: (() => void) | undefined;
+      const published = new Promise<void>(resolve => {
+        let initial = true;
+        const off = effect(() => { data.pinnedThreads.value; if (!initial) { resolve(); } });
+        initial = false;
+        t.ok(tail, { items: [] });
+        seen.length = 0;
+        publishedCleanup = off;
+      });
+      await published;
+      publishedCleanup?.();
+      expect(data.pinnedThreads.value.map(row => row.title)).toEqual(observation === "tombstone" ? [] : ["newer title"]);
+      expect(data.pinnedThreadIds.value).toEqual(observation === "tombstone" ? [] : ["p"]);
+      expect(seen.flat().some(row => row.title === "old title")).toBe(false);
+    } finally { stop(); sidebar.close(); data.stop(); }
+  });
+
   it("replaces held Archive and Pinned reads on a list-only hint", async () => {
     const { t, data, db } = await setup({ capabilities: ["thread.tags"] });
     const sidebar = data.trackThreadList();
