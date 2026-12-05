@@ -56,11 +56,11 @@ def verify(studio, owner, binary_version=None):
         source_version = manifest.get("workspace", {}).get("package", {}).get("version")
     require(source_version == version, "locked owner package version differs from source")
     if binary_version is not None:
-        protocol_source = (owner / "src/protocol.rs").read_text(encoding="utf-8")
-        protocols = re.findall(r"^pub const PROTOCOL_VERSION: u32 = ([1-9][0-9]*);$",
-                               protocol_source, re.MULTILINE)
-        require(len(protocols) == 1, "missing or ambiguous source protocol version")
-        expected = f"shellboy {version} (protocol {protocols[0]})"
+        schema = json.loads((owner / "docs/reference/protocol.schema.json").read_text(encoding="utf-8"))
+        protocol = schema.get("protocol_version") if isinstance(schema, dict) else None
+        require(type(protocol) is int and 0 < protocol <= 0xffffffff,
+                "missing or invalid public schema protocol version")
+        expected = f"shellboy {version} (protocol {protocol})"
         require(binary_version.read_text(encoding="utf-8").strip() == expected,
                 "wrong binary version or protocol")
     return {"official_repository": OFFICIAL, "manifest_revision": manifest_rev, "lock_commit": source.fragment, "owner_commit": commit,
@@ -76,7 +76,7 @@ def main():
     args = parser.parse_args()
     try:
         print(json.dumps(verify(args.studio, args.owner, args.binary_version), sort_keys=True))
-    except (ValueError, KeyError, OSError, tomllib.TOMLDecodeError) as error:
+    except (ValueError, KeyError, OSError) as error:
         # Do not leak fixture paths, Git diagnostics, or supplied version text.
         print("Exact-owner verification failed:", str(error) if type(error) is ValueError else "missing or malformed identity input")
         raise SystemExit(1)
