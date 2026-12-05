@@ -1,4 +1,4 @@
-import { compactionInputLabel, compactionKindLabel } from "./compaction-cells";
+import { CompactionInputCell, compactionKindLabel } from "./compaction-cells";
 import { CompactValue } from "../system/components/CompactValue";
 import { acceptedHistoryItems, assistantTextMembership } from "./accepted-history-items";
 import { SavedMessageView, AcceptedHistoryNotes, ConversationHistoryView, ConversationSurfaceView, type ConversationPanel } from "./ConversationSurfaceView";
@@ -41,7 +41,7 @@ import { computed, effect } from "@preact/signals-core";
 import { memo } from "preact/compat";
 import { flushSync } from "preact/compat";
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
-import { collectExecutionSteps, toolLabel, activityStatusLabel, renderOutput, projectStderrLines, type OutputLine, formatClock, formatDuration, formatRoute, exactTokens, formatTokens, type UsageFacts, formatCount, errorMessage, parseTime, type AppModel, type ConversationRow, type StepRow as Step } from "../../../ui-core/src";
+import { collectExecutionSteps, toolLabel, activityStatusLabel, renderOutput, projectStderrLines, type OutputLine, formatClock, formatDuration, formatRoute, formatNumber, formatTokens, type UsageFacts, formatCount, errorMessage, parseTime, type AppModel, type ConversationRow, type StepRow as Step } from "../../../ui-core/src";
 import { ThreadSettingsPanel, type RoutedThreadSetting, type SettingsDestination } from "./ThreadSettingsPanel";
 import { WindowedScroll } from "./WindowedScroll";
 import { BranchMark } from "../system/components/BranchMark";
@@ -328,7 +328,7 @@ export function OutputLimitNotice({ model, fact, openThreadSettings }: { model: 
   const limit = fact.sent_max_tokens;
   const limitText = (value: string) => t("convo.outputLimitNotice", { limit: value });
   return <OutputLimitNoticeRow actions={<>{target ? <Button variant="ghost" onClick={target}>{t("convo.outputLimitAction")}</Button> : null}<Button variant="ghost" onClick={() => void model.send(t("convo.continue"))}>{t("convo.continue")}</Button></>}>
-    <Icon role="conversation.outputLimit" size="small" /><span>{limit == null ? t("convo.outputLimitNoticeUnknown") : <CompactValue exact={limitText(exactTokens(limit, model.lang.value))} compact={limitText(formatTokens(limit))} />}</span>
+    <Icon role="conversation.outputLimit" size="small" /><span>{limit == null ? t("convo.outputLimitNoticeUnknown") : <CompactValue exact={limitText(formatNumber(limit, model.lang.value))} compact={limitText(formatTokens(limit))} />}</span>
   </OutputLimitNoticeRow>;
 }
 
@@ -942,7 +942,7 @@ export function RecentCompactions({ t, read, loading, dateKey, language }: {
   return <Section title={t("usage.recentCompaction")} source={<code>compact.list</code>}>
       {compactions?.length ? <DataTable caption={t("ana.section.compaction")} flat columns={[{ label: t("compact.at") }, { label: t("compact.kind") }, { label: t("threadSettings.inputBeforeAfter") }]}
         rows={compactions.map(event => ({ key: event.id, cells: [event.at ? <ClockTime dateKey={dateKey} at={event.at} language={language} seconds /> : unreadable, compactionKindLabel(t, event.kind) ?? event.kind,
-          compactionInputLabel(t, event)] }))} />
+          <CompactionInputCell t={t} event={event} language={language} />] }))} />
         : compactionCut?.complete ? <EmptyState compact role="empty.panelCompactions" title={t("panel.empty.compactions")} body={t("panel.empty.compactionsBody")} /> : <p class="muted caption">{t(loading ? "common.loading" : read?.failed ? "threadSettings.infoReadFailed" : "common.notReadable")}</p>}
       {read?.failed && compactions !== undefined ? <p role="status" class="muted caption">{t("activity.refreshFailed")}</p> : null}
     </Section>;

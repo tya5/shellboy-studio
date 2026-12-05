@@ -73,10 +73,6 @@ export function formatNumber(value: number, language: string, options?: Intl.Num
   return new Intl.NumberFormat(language, options).format(value);
 }
 
-export function exactTokens(value: number, language: string): string {
-  return formatNumber(value, language, { maximumSignificantDigits: 21 });
-}
-
 export function formatDate(value: number | Date, language: string, options: Intl.DateTimeFormatOptions): string {
   return new Intl.DateTimeFormat(language, options).format(value);
 }
