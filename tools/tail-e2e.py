@@ -19,7 +19,10 @@ spec.loader.exec_module(isolated_owner)
 
 
 @contextmanager
-def provider():
+def provider(deadline):
+    def await_gate(event):
+        return monotonic() < deadline and event.wait(max(0, deadline - monotonic()))
+
     entered = {name: Event() for name in ('queued', 'shell', 'reconnect', 'compact', 'scroll', 'stream')}
     release = {name: Event() for name in entered}
     shell_called = Event()
@@ -41,7 +44,8 @@ def provider():
                 self.wfile.write(preview)
                 self.wfile.flush()
                 entered['stream'].set()
-                release['stream'].wait()
+                if not await_gate(release['stream']):
+                    return  # Abort the partial response; never report a release on expiry.
             self.wfile.write(body)
 
         def do_GET(self):
@@ -50,12 +54,16 @@ def provider():
                 return
             if self.path == '/fixture-shell':
                 entered['shell'].set()
-                release['shell'].wait()
+                if not await_gate(release['shell']):
+                    self.send_error(504, 'Tail run watchdog expired')
+                    return
                 self.send(b'shell gate released\n', 'text/plain')
                 return
             for name, event in entered.items():
                 if self.path == f'/wait-entered/{name}':
-                    event.wait()
+                    if not await_gate(event):
+                        self.send_error(504, 'Tail run watchdog expired')
+                        return
                     self.send(b'{}')
                     return
                 if self.path == f'/entered/{name}':
@@ -98,7 +106,9 @@ def provider():
             name, stage = marker.split()
             if name in entered and name != 'shell' and stage == 'start' and not entered[name].is_set():
                 entered[name].set()
-                release[name].wait()
+                if not await_gate(release[name]):
+                    self.send_error(504, 'Tail run watchdog expired')
+                    return
             if marker == 'shell start' and not shell_called.is_set():
                 shell_called.set()
                 output = dict(type='function_call', status='completed', call_id='tail-e2e-shell', name='shell',
@@ -165,7 +175,7 @@ def main():
     args = parser.parse_args()
     core, studio, chrome = (path.resolve(strict=True) for path in (args.core, args.studio, args.chrome))
     deadline = monotonic() + 180
-    with provider() as (fixture, release_gates), isolated_owner.isolated_pair(
+    with provider(deadline) as (fixture, release_gates), isolated_owner.isolated_pair(
         core, studio, fixture + '/v1', model='mock', deadline=deadline,
     ) as (_, _, url, root, _):
         # No live profile/API keys or proxy config: only the disposable pair and fixture URLs.

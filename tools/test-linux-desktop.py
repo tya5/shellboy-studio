@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import select
+import signal
 import subprocess
 import sys
 import tempfile
@@ -14,7 +15,8 @@ from urllib.request import Request, urlopen
 ROOT = Path(__file__).resolve().parents[1]
 
 
-WAIT = 30
+RUN_SECONDS = 30
+RETIRE_SECONDS = 30
 MAX_RECORD = 64 * 1024
 
 
@@ -23,6 +25,14 @@ def remaining(deadline):
     if budget <= 0:
         raise TimeoutError("AppImage witness watchdog expired")
     return budget
+
+
+def watchdog_expired(*_):
+    raise TimeoutError("AppImage witness watchdog expired")
+
+
+def disarm_watchdog():
+    signal.setitimer(signal.ITIMER_REAL, 0)
 
 
 def read_record(fd, label, received, deadline):
@@ -59,13 +69,29 @@ def retire_appimage(process, ws_client=None):
             if ws_client is None:
                 process.terminate()
             else:
-                ws_client.stdin.write("quit\n")
-                ws_client.stdin.flush()
+                send_quit(ws_client)
     finally:
         try:
-            process.wait(timeout=WAIT)
+            process.wait(timeout=RETIRE_SECONDS)
         except subprocess.TimeoutExpired as error:
             raise TimeoutError("AppImage wrapper did not exit after retirement request") from error
+
+
+def send_quit(client):
+    client.stdin.write(b"quit\n")
+    client.stdin.flush()
+
+
+def check_quit(app, client, deadline):
+    remaining(deadline)
+    if app.poll() is not None or client.poll() is not None:
+        raise RuntimeError("AppImage or authenticated Quit client exited before Quit")
+    send_quit(client)
+    if app.wait(timeout=remaining(deadline)) != 0:
+        raise RuntimeError(f"owning AppImage exit status: {app.returncode}")
+    if client.wait(timeout=remaining(deadline)) != 0:
+        raise RuntimeError(f"authenticated Quit client exit: {client.returncode}")
+    remaining(deadline)
 
 
 def log_tail(stream):
@@ -96,6 +122,7 @@ def check_acp(acp, core, data, env, deadline):
             if process.wait(timeout=remaining(deadline)) != 0:
                 raise RuntimeError("ACP failed after stdin closed")
         except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
+            disarm_watchdog()  # Only retirement and diagnostics remain on this failure path.
             observed_exit = process.poll()
             stop(process)
             fd = process.stdout.fileno()
@@ -119,7 +146,7 @@ def fixture_environment(parent, home, config, data, fakebin, handoff):
 
 
 def main():
-    deadline = time.monotonic() + WAIT
+    deadline = time.monotonic() + RUN_SECONDS
     appimage = Path(sys.argv[1]).resolve()
     with tempfile.TemporaryDirectory(prefix="studio-appimage-smoke-") as tmp:
         root = Path(tmp)
@@ -127,26 +154,11 @@ def main():
         config = home / ".config"
         (config / "shellboy-studio").mkdir(parents=True)
         data = root / "data"
-        fakebin = root / "fakebin"
+        fakebin = ROOT / "tools/fixtures"
         home.mkdir(exist_ok=True)
         data.mkdir()
-        fakebin.mkdir()
         handoff = root / "browser-handoff"
         os.mkfifo(handoff)
-        opener = fakebin / "xdg-open"
-        opener.write_text('''#!/usr/bin/env python3
-import json, os, sys, time, urllib.request
-url = sys.argv[1]
-remaining = float(os.environ["STUDIO_HANDOFF_DEADLINE"]) - time.monotonic()
-if remaining <= 0:
-    sys.exit("AppImage witness watchdog expired before handoff")
-with urllib.request.urlopen(url, timeout=min(10, remaining)) as response:
-    page = response.read()
-    assert response.status == 200 and b"<html" in page.lower()
-with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
-    pipe.write(json.dumps({"url": url, "appdir": os.environ["APPDIR"]}) + "\\n")
-''', encoding="utf-8")
-        opener.chmod(0o755)
         core_config = root / "core.toml"
         fixture_config = b'# Studio Linux smoke fixture\n'
         core_config.write_bytes(fixture_config)
@@ -164,9 +176,12 @@ with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
         app = None
         ws_client = None
         ws_authenticated = False
+        quit_started = False
         reused = None
         ws_stderr = tempfile.TemporaryFile()
+        previous_alarm = signal.signal(signal.SIGALRM, watchdog_expired)
         try:
+            signal.setitimer(signal.ITIMER_REAL, remaining(deadline))
             app = subprocess.Popen(launch, env=env, stdout=subprocess.DEVNULL,
                                    stderr=subprocess.DEVNULL)
             handoff_data = read_record(fifo, "default-browser handoff", bytearray(), deadline)
@@ -191,13 +206,13 @@ with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
                 ["node", str(ROOT / "tools/linux-ws-client.mjs"),
                  f"ws://{parts.netloc}/ws", base, cookie],
                 cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                stderr=ws_stderr, text=True)
+                stderr=ws_stderr, bufsize=0)
             state = read_record(ws_client.stdout.fileno(), "launcher state", bytearray(), deadline)
             ws_authenticated = True
             if state.get("phase") != "running" or not state.get("instance_id"):
                 raise RuntimeError(f"managed Core did not reach running state: {state}")
 
-            ws_client.stdin.write("config\n")
+            ws_client.stdin.write(b"config\n")
             ws_client.stdin.flush()
             facts = read_record(ws_client.stdout.fileno(), "selected Core config", bytearray(), deadline)
             endpoint = data / "endpoint.json"
@@ -221,7 +236,16 @@ with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
             if not all(path.is_file() and os.access(path, os.X_OK) for path in (acp, core)):
                 raise RuntimeError("AppImage ACP or Core executable unavailable after browser handoff")
             check_acp(acp, core, data, env, deadline)
+            quit_started = True
+            check_quit(app, ws_client, deadline)
+            if (list(sentinel.iterdir()) != [sentinel_config]
+                    or sentinel_config.read_bytes() != b'# Do not write this profile\n'
+                    or core_config.read_bytes() != fixture_config):
+                raise RuntimeError("packaged smoke altered fixture or sentinel configuration")
+            remaining(deadline)
         finally:
+            disarm_watchdog()
+            signal.signal(signal.SIGALRM, previous_alarm)
             original = sys.exc_info()[1]
             cleanup_failed = []
             if original is not None:
@@ -230,42 +254,30 @@ with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
                       f"ws-client={ws_client.poll() if ws_client else None}; "
                       f"ws stderr={log_tail(ws_stderr)!r}", file=sys.stderr)
 
-            def attempt(label, action):
-                try:
-                    action()
-                except Exception as error:
-                    cleanup_failed.append(f"{label}: {error}")
+                def attempt(label, action):
+                    try:
+                        action()
+                    except Exception as error:
+                        cleanup_failed.append(f"{label}: {error}")
 
-            quit_client = ws_client if ws_authenticated and ws_client.poll() is None else None
-            if app is not None:
-                attempt("retire owning AppImage", lambda: retire_appimage(app, quit_client))
-            if original is None:
-                # The success path still requires authenticated Quit and both clean exits.
-                if quit_client is None:
-                    cleanup_failed.append("authenticated Quit client was unavailable")
-                if app.returncode != 0:
-                    cleanup_failed.append(f"owning AppImage exit status: {app.returncode}")
-                if quit_client is not None:
-                    attempt("wait for authenticated Quit client", lambda: quit_client.wait(timeout=WAIT))
-                    if quit_client.returncode != 0:
-                        cleanup_failed.append(f"authenticated Quit client exit: {quit_client.returncode}; "
-                                              f"stderr={log_tail(ws_stderr)!r}")
+                if app is not None:
+                    if quit_started:
+                        # A Quit may already have been sent. Do not duplicate it or kill the wrapper.
+                        attempt("retire owning AppImage", lambda: app.wait(timeout=RETIRE_SECONDS))
+                    else:
+                        quit_client = ws_client if ws_authenticated and ws_client.poll() is None else None
+                        attempt("retire owning AppImage", lambda: retire_appimage(app, quit_client))
+                if ws_client is not None:
+                    attempt("retire WebSocket client", lambda: stop(ws_client))
+                if reused is not None:
+                    attempt("retire reused AppImage", lambda: retire_appimage(reused))
+            os.close(fifo)
             if ws_client is not None:
-                attempt("retire WebSocket client", lambda: stop(ws_client))
-            if reused is not None:
-                attempt("retire reused AppImage", lambda: retire_appimage(reused))
-            attempt("close handoff FIFO", lambda: os.close(fifo))
+                ws_client.stdin.close()
+                ws_client.stdout.close()
             ws_stderr.close()
             if cleanup_failed:
-                detail = "; ".join(cleanup_failed)
-                if original is not None:
-                    original.add_note(f"cleanup failures: {detail}")
-                else:
-                    raise RuntimeError(f"cleanup failures: {detail}")
-        if (list(sentinel.iterdir()) != [sentinel_config]
-                or sentinel_config.read_bytes() != b'# Do not write this profile\n'
-                or core_config.read_bytes() != fixture_config):
-            raise RuntimeError("packaged smoke altered fixture or sentinel configuration")
+                original.add_note(f"cleanup failures: {'; '.join(cleanup_failed)}")
         print("AppImage handoff fetched the UI, authenticated with its URL token, confirmed managed Core running, exercised bundled ACP after opener return, then Quit through Studio")
 
 
