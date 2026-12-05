@@ -19,6 +19,8 @@ type ActionProps = SharedProps & Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement
   compactIcon?: boolean;
   /** Same-screen inspector navigation, with no URL destination. */
   panelLink?: boolean;
+  /** Frame-free current value that opens a picker. */
+  pickerValue?: boolean;
   buttonRef?: Ref<HTMLButtonElement>;
   disabledReason?: string;
   /** Keep the text action mounted as an inline explanation appears or disappears. */
@@ -32,6 +34,7 @@ type LinkProps = SharedProps & Omit<JSX.AnchorHTMLAttributes<HTMLAnchorElement>,
   href: string;
   variant?: Exclude<Variant, "list-action">;
   panelLink?: never;
+  pickerValue?: never;
   buttonRef?: never;
 };
 
@@ -45,16 +48,16 @@ export function Button(props: ActionProps | LinkProps) {
     const { variant = "outline", icon, label, children, class: customClass, ...rest } = props;
     return <a class={buttonClass(variant, icon, false, customClass)} aria-label={label} {...rest}>{children}</a>;
   }
-  const { variant = "outline", panelLink, icon, compactIcon, label, children, buttonRef, disabledReason, reasonSlot, actionTooltip, describeActionTooltip, disabled, "aria-disabled": ariaDisabled, "aria-describedby": describedBy, onClick, class: customClass, ...rest } = props;
+  const { variant = "outline", panelLink, pickerValue, icon, compactIcon, label, children, buttonRef, disabledReason, reasonSlot, actionTooltip, describeActionTooltip, disabled, "aria-disabled": ariaDisabled, "aria-describedby": describedBy, onClick, class: customClass, ...rest } = props;
   const reason = disabled || ariaDisabled === true || ariaDisabled === "true" ? disabledReason : undefined;
   const tooltipDescription = icon && !disabled && !ariaDisabled && describeActionTooltip && actionTooltip;
   const action = (
-    <button ref={buttonRef} type="button" class={buttonClass(panelLink ? "ghost" : variant, icon, panelLink, customClass, compactIcon)} aria-label={label} disabled={disabled && !reason} aria-disabled={reason ? true : ariaDisabled} onClick={reason ? event => {
+    <button ref={buttonRef} type="button" class={buttonClass(panelLink || pickerValue ? "ghost" : variant, icon, panelLink, pickerValue ? ["btn-picker-value", customClass].filter(Boolean).join(" ") : customClass, compactIcon)} aria-label={label} disabled={disabled && !reason} aria-disabled={reason ? true : ariaDisabled} onClick={reason ? event => {
       event.preventDefault();
       event.stopPropagation();
     } : onClick} aria-describedby={[describedBy, (reason || tooltipDescription) && reasonId].filter(Boolean).join(" ") || undefined} {...rest}>
       {variant === "list-action" ? <span class="btn-list-action-mark" aria-hidden="true">{"\u2026"}</span> : null}
-      {children}
+      {pickerValue ? <><span class="btn-picker-value-text">{children}</span><Icon role="settings.picker" size="small" /></> : children}
     </button>
   );
   if (icon && (actionTooltip !== undefined || disabledReason !== undefined)) return <Tooltip label={reason ?? actionTooltip ?? label} descriptionId={reason || tooltipDescription ? reasonId : undefined}>{action}</Tooltip>;

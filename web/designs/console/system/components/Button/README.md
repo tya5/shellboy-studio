@@ -38,3 +38,5 @@ Use [Icon alignment](../Icon/README.md) for a visible label in an icon-and-label
 `--bad` / `--on-bad` pair. Use it for the final named action, not its trigger.
 
 Guide source Settings (#318): use ghost Browse for the optional path helper, and ghost Remove for the row action that opens confirmation. Only the action that commits removal inside the confirmation sheet uses destructive styling.
+
+Use `pickerValue` on a native action button when its visible value opens a picker. It adds the persistent, decorative down chevron and shares the ghost hover and focus treatment and full touch target. The picker still supplies its own state, dialog semantics, and behavior. Do not use this on links, icon-only actions, or read-only values.
