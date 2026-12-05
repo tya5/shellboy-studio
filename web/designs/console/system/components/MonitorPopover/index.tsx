@@ -4,6 +4,7 @@ import { isImeKeydown } from "../../../../../ui-core/src";
 import { Button } from "../Button";
 
 export function MonitorPopover({ label, children, className = "", preview = false, triggerVariant, disabled, disabledReason, content, controlled }: { label: string; children: ComponentChildren; className?: string; preview?: boolean; triggerVariant?: "ghost" | "picker-value"; disabled?: boolean; disabledReason?: string; /** Trigger content when it is richer than `label`. */ content?: ComponentChildren; controlled?: { open: boolean; toggle: () => void; close: () => void; panelClass: string; panelLabel: string; focusSearch?: boolean } }) {
+  const treatment = triggerVariant === "picker-value" ? { variant: triggerVariant } as const : { variant: triggerVariant };
   const [localOpen, setOpen] = useState(false);
   const [hover, setHover] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -28,5 +29,5 @@ export function MonitorPopover({ label, children, className = "", preview = fals
     setHover(false);
     controlled.close();
     root.current?.querySelector("button")?.focus();
-  }} onMouseEnter={() => { if (preview) setHover(true); }} onMouseLeave={() => setHover(false)} onFocusIn={() => { if (preview) setHover(true); }} onFocusOut={(e) => { if (!root.current?.contains(e.relatedTarget as Node)) setHover(false); }}><Button disabled={disabled} disabledReason={disabledReason} variant={triggerVariant} aria-expanded={open || hover} aria-haspopup={controlled ? "dialog" : undefined} onClick={() => controlled ? controlled.toggle() : setOpen(!open)}>{content ?? <span>{label}</span>}</Button>{open || hover ? <div class={controlled?.panelClass ?? "monitor-popover-panel"} role={controlled ? "dialog" : "group"} aria-label={controlled?.panelLabel ?? label}>{children}</div> : null}</div>;
+  }} onMouseEnter={() => { if (preview) setHover(true); }} onMouseLeave={() => setHover(false)} onFocusIn={() => { if (preview) setHover(true); }} onFocusOut={(e) => { if (!root.current?.contains(e.relatedTarget as Node)) setHover(false); }}><Button disabled={disabled} disabledReason={disabledReason} {...treatment} aria-expanded={open || hover} aria-haspopup={controlled ? "dialog" : undefined} onClick={() => controlled ? controlled.toggle() : setOpen(!open)}>{content ?? <span>{label}</span>}</Button>{open || hover ? <div class={controlled?.panelClass ?? "monitor-popover-panel"} role={controlled ? "dialog" : "group"} aria-label={controlled?.panelLabel ?? label}>{children}</div> : null}</div>;
 }
