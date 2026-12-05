@@ -28,5 +28,5 @@
   .secnav-row:not(:hover):not(:focus-within):not(:has([aria-current=page])) .secnav-close{opacity:0;pointer-events:none}
 }
 .secnav-sheet .secnav-list{flex-direction:column}
-.secnav-sheet .secnav-item{width:100%}
+.secnav-sheet .secnav-item{width:100%;min-height:var(--size-touch)}
 .secnav-sheet .secnav-group{display:flex}

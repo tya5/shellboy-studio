@@ -1,4 +1,4 @@
-import type { SectionView } from "../../../../../ui-core/src";
+import type { ViewName } from "../../../../../ui-core/src";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { SectionNav, type SectionNavItem } from "../SectionNav";
@@ -7,7 +7,7 @@ import { SectionNav, type SectionNavItem } from "../SectionNav";
  * A view with a second-level menu: section list beside one pane. The pane is keyed by section,
  * so switching starts it at the top; state that must survive a switch belongs in ui-core.
  */
-export function SubView({ view, title, items, children, groupedNav, searchLabel, onSearchResult }: { view: SectionView; title: string; items: SectionNavItem[]; children: ComponentChildren; groupedNav?: boolean; searchLabel?: string; onSearchResult?: (id: string) => boolean }) {
+export function SubView({ view, title, items, children, groupedNav, searchLabel, onSearchResult }: { view: ViewName; title: string; items: SectionNavItem[]; children: ComponentChildren; groupedNav?: boolean; searchLabel?: string; onSearchResult?: (id: string) => boolean }) {
   const pane = useRef<HTMLDivElement>(null);
   const [result, setResult] = useState<{ id: string }>();
   const section = items.find((item) => item.current)?.key;

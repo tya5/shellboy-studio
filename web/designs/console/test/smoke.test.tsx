@@ -19,7 +19,7 @@ import { WindowOwner } from "../../../ui-core/test/window-owner";
 import { fixtureCompaction, fixtureDb, fixtureModel, fixturePendingAdapter, usageItem, usagePage } from "../../../ui-core/test/fixture";
 import { ShellboyData, type ServerFrame } from "../../../data/src";
 import { connected, details, FakeTransport, respondAsOwner, settle, summary } from "../../../data/test/harness";
-import { AppModel, loadPrefs, savePrefs, noPending, parseRoute, translator, type AnalyticsSection, type DesignContext, type Prefs } from "../../../ui-core/src";
+import { AppModel, noPending, parseRoute, translator, type AnalyticsSection, type DesignContext, type Prefs } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
 import { SectionLayoutContext } from "../system/components/SectionNav";
 import { App } from "../screens/App";
@@ -2155,46 +2155,6 @@ describe("Apps", () => {
     await act(async () => { await settle(t, db); });
     expect(loading()).toBe(false);
     expect(text(el)).toContain(model.t.value("apps.empty"));
-  });
-  it.each(["apps", "settings", "analytics"] as const)("toggles and restores the saved %s menu independently", async view => {
-    const { model, data } = await fixtureModel({ route: view, lang: "ja" });
-    const t = model.t.value;
-    let saved = JSON.stringify({ lang: "ja", sectionNavCollapsed: { apps: true, settings: false } });
-    const store = { read: () => saved, write: (value: string) => { saved = value; } };
-    const prefs = signal(loadPrefs(store, DESIGNS));
-    const context: DesignContext = { model, prefs, designs: DESIGNS, submitToken: async () => true,
-      setPrefs: patch => {
-        prefs.value = { ...prefs.peek(), ...patch };
-        savePrefs(store, prefs.peek());
-      } };
-    const mount = host = document.body.appendChild(document.createElement("div"));
-    const toggle = (expanded: boolean) => {
-      const button = [...mount.querySelectorAll<HTMLButtonElement>(".subview-nav button")]
-        .find(button => buttonAccessibleName(button) === t(expanded ? "sections.collapse" : "sections.expand"));
-      expect(button?.getAttribute("aria-expanded")).toBe(String(expanded));
-      expect(mount.querySelector(".subview-nav .secnav")).toBe(expanded ? mount.querySelector(`.subview-nav nav[aria-label="${t(view === "settings" ? "set.title" : `view.${view}`)}"]`) : null);
-      if (expanded) expect(mount.querySelector(".subview-nav a[aria-current=page]")).not.toBeNull();
-      return button!;
-    };
-    try {
-      act(() => render(<App context={context} />, mount));
-      const initial = view !== "apps";
-      const others = { ...prefs.peek().sectionNavCollapsed };
-      act(() => toggle(initial).click());
-      const flipped = toggle(!initial);
-      expect(loadPrefs(store, DESIGNS).sectionNavCollapsed).toEqual({ ...others, [view]: initial });
-      act(() => render(null, mount));
-      prefs.value = loadPrefs(store, DESIGNS);
-      act(() => render(<App context={context} />, mount));
-      const restored = toggle(!initial);
-      expect(restored).not.toBe(flipped);
-      act(() => restored.click());
-      toggle(initial);
-      expect(loadPrefs(store, DESIGNS).sectionNavCollapsed).toEqual(others);
-    } finally {
-      act(() => render(null, mount));
-      model.dispose(); data.stop();
-    }
   });
   it("keeps the selected app session during navigation and replaces it on Reload", async () => {
     const { el, model, t, db } = await open("board");

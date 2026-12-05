@@ -1,5 +1,5 @@
 import { createContext } from "preact";
-import { isImeKeydown, type DesignContext, type SectionView } from "../../../../../ui-core/src";
+import { isImeKeydown, type DesignContext, type ViewName } from "../../../../../ui-core/src";
 import { useContext, useEffect, useRef, useState } from "preact/hooks";
 import { Icon, type IconRole } from "../Icon";
 import { IconButton } from "../Button";
@@ -25,7 +25,7 @@ export interface SectionNavItem {
 type SectionLayout = Pick<DesignContext, "prefs" | "setPrefs"> & { narrow: boolean; t: DesignContext["model"]["t"]["value"] };
 export const SectionLayoutContext = createContext<SectionLayout | null>(null);
 
-export function SectionNav({ view, title, items, grouped = false, searchLabel, onResult, errorLabel }: { view: SectionView; title: string; items: SectionNavItem[]; grouped?: boolean; searchLabel?: string; onResult?: (label: string | undefined) => void; errorLabel?: string | undefined }) {
+export function SectionNav({ view, title, items, grouped = false, searchLabel, onResult, errorLabel }: { view: ViewName; title: string; items: SectionNavItem[]; grouped?: boolean; searchLabel?: string; onResult?: (label: string | undefined) => void; errorLabel?: string | undefined }) {
   const layout = useContext(SectionLayoutContext);
   if (!layout) throw new Error("SectionNav requires SectionLayoutContext");
   const { narrow, prefs, setPrefs, t } = layout;
