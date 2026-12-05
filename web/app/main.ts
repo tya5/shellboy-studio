@@ -59,16 +59,17 @@ async function main(): Promise<void> {
     document.documentElement.lang = prefs.value.lang;
   });
 
+  const scheduler = browserScheduler;
   // Live text is shown once per animation frame, however many frames arrived in between.
   const data = new ShellboyData({
     retainedBudget: new RetainedBudget(),
     transport: new WebSocketTransport({ url: defaultBridgeUrl }),
-    schedule: (callback) => void requestAnimationFrame(() => callback()),
+    schedule: callback => void scheduler.frame(callback),
   });
   effect(() => data.retainedBudget.setLimit(prefs.value.retainedDataBudgetBytes ?? DEFAULT_RETAINED_BYTES));
   effect(() => { if (data.connection.value === "open") void showAuthMode(); });
   const model = new AppModel({
-    scheduler: browserScheduler,
+    scheduler,
     data,
     lang: prefs.value.lang,
     unreadPreferences: {
@@ -93,7 +94,7 @@ async function main(): Promise<void> {
 
   const updates = createUpdatePreference(data);
   const context: DesignContext = {
-    scheduler: browserScheduler,
+    scheduler: model.scheduler,
     updates,
     model,
     designs: DESIGNS,

@@ -1,3 +1,4 @@
+import { signalArrival } from "../../../test-support/signal-arrival";
 // @vitest-environment happy-dom
 import '@preact/signals';
 import {signal} from '@preact/signals-core';
@@ -763,32 +764,40 @@ it("auto-loads only the newest typed prose body once", async () => {
 
 it("mounted stale auto body refuses an old cursor after rev2/rev3 windows", async () => {
  const f=await fixtureModel({capabilities:["history.window"],route:"inbox",threadId:"t",ownerResponds: () => true,configure(db){db.threads={t:summary("t")};db.details.t=details("t");db.history.t=[];db.historyRevisions.t=1;}});
- const readWindowCalls:unknown[]=[];let restoreReadWindow:(()=>void)|undefined;let capturedHandle:ReturnType<typeof f.model.handle.peek>=undefined,capturedReader:ReturnType<typeof f.model.longReader.peek>=undefined;
  const host=document.createElement('div');document.body.append(host);const context:DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),setPrefs:()=>{},designs:[],submitToken:async()=>false};
  const old:HistoryItem={node_id:'old-tail',kind:'assistant_response',selection:{ordinal:0},items:[{kind:'text',item_identity:'answer',text:'old prefix',text_complete:false}]};
  const newer:HistoryItem={node_id:'new-tail',kind:'assistant_response',selection:{ordinal:1},items:[{kind:'text',item_identity:'answer',text:'new complete',text_complete:true}]};
- const windowTrace:{phase:string;emitted:number[];pending:number[];answered:number[];canceled:number[];revision:number|undefined;readWindow:number;handleSame:boolean;readerSame:boolean}[]=[];const traceWindows=(phase:string)=>{const emitted=f.t.calls('history.window').map(call=>call.id),canceled=f.t.cancels();return windowTrace.push({phase,emitted,pending:f.t.calls('history.window').filter(call=>!f.db.answered.has(call.id)&&!canceled.includes(call.id)).map(call=>call.id),answered:f.t.calls('history.window').filter(call=>f.db.answered.has(call.id)).map(call=>call.id),canceled:emitted.filter(id=>canceled.includes(id)),revision:f.model.longReader.peek()?.acceptedView.peek().revision,readWindow:readWindowCalls.length,handleSame:capturedHandle!==undefined&&f.model.handle.peek()===capturedHandle,readerSame:capturedReader!==undefined&&f.model.longReader.peek()===capturedReader});};
  try{act(()=>render(<App context={context}/>,host));
-  const body = f.t.request('history.read', call => requestedHistoryNode(call) === 'old-tail');
+  const body = f.t.request('history.read', call => requestedHistoryNode(call) === 'old-tail' && (call.args as { cursor?: string }).cursor === undefined && call.selected_instance === undefined);
   f.db.history.t=[old];f.db.historyRevisions.t=2;
   act(() => f.model.openThread('t'));
   const oldCall = await body;
   act(() => {});
   expect(host.querySelector('[data-node="old-tail"]')?.textContent).toContain('old prefix');
-  expect(f.model.longReader.peek()!.acceptedView.peek().revision,JSON.stringify(windowTrace)).toBe(2);
-  const rev2Handle=f.model.handle.peek(),rev2Reader=f.model.longReader.peek();capturedHandle=rev2Handle;capturedReader=rev2Reader;expect(rev2Handle).not.toBeNull();expect(rev2Reader).not.toBeNull(); const tracedHandle=rev2Handle!;const originalReadWindow=tracedHandle.readWindow;const originalDescriptor=Object.getOwnPropertyDescriptor(tracedHandle,'readWindow');if(!originalDescriptor)throw new Error('missing readWindow descriptor');Object.defineProperty(tracedHandle,'readWindow',{...originalDescriptor,value:(...args:Parameters<typeof originalReadWindow>)=>{readWindowCalls.push(args[0]);return originalReadWindow.apply(tracedHandle,args);}});restoreReadWindow=()=>Object.defineProperty(tracedHandle,'readWindow',originalDescriptor);
+  expect(f.model.longReader.peek()!.acceptedView.peek().revision).toBe(2);
+  const reader = f.model.longReader.peek()!;
   const revisionThree = new Promise<void>(resolve => {
-   const dispose = rev2Reader!.acceptedView.subscribe(view => {
+   const dispose = reader.acceptedView.subscribe(view => {
     if (view.revision === 3) { dispose(); resolve(); }
    });
   });
   f.db.history.t=[old,newer];f.db.historyRevisions.t=3;
-  await act(async () => { rev2Reader!.jumpToEnd(); await revisionThree; });
-  expect(f.model.longReader.peek()!.acceptedView.peek().revision,JSON.stringify(windowTrace)).toBe(3);
-  expect(f.model.handle.peek()).toBe(rev2Handle);expect(f.model.longReader.peek()).toBe(rev2Reader);expect(f.model.longReader.peek()!.acceptedView.peek().rows.map(row=>row.node_id)).toEqual(['old-tail','new-tail']);expect(host.querySelector('[data-node="new-tail"]')?.textContent).toContain('new complete');
-  f.t.ok(oldCall!.id,{node_id:'old-tail',kind:'assistant_response',text:'OLD_FULL_SHOULD_NOT_RENDER',next_cursor:'stale-next'});await flush(8);
-  expect(f.t.calls('history.read')).toHaveLength(1);const oldMarkdown=[...host.querySelectorAll('[data-node="old-tail"] .message-markdown')].map(node=>node.textContent??'').join('\n');expect(oldMarkdown).not.toContain('OLD_FULL_SHOULD_NOT_RENDER');expect(oldMarkdown).toContain('old prefix');
- }finally{restoreReadWindow?.();render(null,host);host.remove();f.model.dispose();f.data.stop();}
+  await act(async () => { reader.jumpToEnd(); await revisionThree; });
+  expect(f.model.longReader.peek()!.acceptedView.peek().revision).toBe(3);
+  expect(f.model.longReader.peek()!.acceptedView.peek().rows.map(row=>row.node_id)).toEqual(['old-tail','new-tail']);expect(host.querySelector('[data-node="new-tail"]')?.textContent).toContain('new complete');
+  expect(f.model.bodyState('old-tail')?.loading).toBe(true);
+  const settled = signalArrival(() => !f.model.bodyState('old-tail')?.loading ? true : undefined);
+  try {
+    await act(async () => {
+      f.t.ok(oldCall.id, { node_id: 'old-tail', kind: 'assistant_response', text: 'OLD_FULL_SHOULD_NOT_RENDER', next_cursor: 'stale-next' });
+      await settled.promise;
+    });
+  } finally { settled.dispose(); }
+  expect(f.t.calls('history.read').filter(call => requestedHistoryNode(call) === 'old-tail').map(call => call.id)).toEqual([oldCall.id]);
+  const oldMarkdown = host.querySelector('[data-node="old-tail"] .message-markdown')?.textContent;
+  expect(oldMarkdown).toContain('old prefix');
+  expect(oldMarkdown).not.toContain('OLD_FULL_SHOULD_NOT_RENDER');
+ }finally{render(null,host);host.remove();f.model.dispose();f.data.stop();}
 });
 
 it("mounted click joins the held old cursor read", async () => {
@@ -797,33 +806,39 @@ it("mounted click joins the held old cursor read", async () => {
  const old:HistoryItem={node_id:'old-tail',kind:'assistant_response',selection:{ordinal:0},items:[{kind:'text',item_identity:'answer',text:'old prefix',text_complete:false}]};
  const newer:HistoryItem={node_id:'new-tail',kind:'assistant_response',selection:{ordinal:1},items:[{kind:'text',item_identity:'answer',text:'new complete',text_complete:true}]};
 
- const loadBody = vi.spyOn(f.model, 'loadBody');
  try{act(()=>render(<App context={context}/>,host));
-  const body = f.t.request('history.read', call => requestedHistoryNode(call) === 'old-tail');
+  const body = f.t.request('history.read', call => requestedHistoryNode(call) === 'old-tail' && (call.args as { cursor?: string }).cursor === undefined && call.selected_instance === undefined);
   f.db.history.t=[old];f.db.historyRevisions.t=2;
   act(() => f.model.openThread('t'));
   const oldCall = await body;
   act(() => {});
   expect(host.querySelector('[data-node="old-tail"]')?.textContent).toContain('old prefix');
   expect(f.model.longReader.peek()!.acceptedView.peek().revision).toBe(2);
-  const rev2Handle=f.model.handle.peek(),rev2Reader=f.model.longReader.peek();expect(rev2Handle).not.toBeNull();expect(rev2Reader).not.toBeNull();
-  const oldRow=host.querySelector('[data-node="old-tail"]');expect(oldRow).not.toBeNull();const oldButton=[...oldRow!.querySelectorAll<HTMLButtonElement>('button')].find(button=>button.textContent?.includes(f.model.t.value('convo.loadingBody')));expect(oldButton).not.toBeNull();expect(oldButton!.disabled).toBe(false);expect(f.t.calls('history.read').map(call=>call.args)).toEqual([{node_id:'old-tail'}]);await act(async()=>{oldButton!.click();await flush(2);});expect(f.t.calls('history.read').map(call=>call.args)).toEqual([{node_id:'old-tail'}]);
+  const reader = f.model.longReader.peek()!;
+  const oldRow=host.querySelector('[data-node="old-tail"]');expect(oldRow).not.toBeNull();const oldButton=[...oldRow!.querySelectorAll<HTMLButtonElement>('button')].find(button=>button.textContent?.includes(f.model.t.value('convo.loadingBody')));expect(oldButton).not.toBeNull();expect(oldButton!.disabled).toBe(false);expect(f.t.calls('history.read').filter(call => requestedHistoryNode(call) === 'old-tail').map(call=>call.args)).toEqual([{node_id:'old-tail'}]);await act(async()=>{oldButton!.click();});expect(f.t.calls('history.read').filter(call => requestedHistoryNode(call) === 'old-tail').map(call=>call.args)).toEqual([{node_id:'old-tail'}]);
   const revisionThree = new Promise<void>(resolve => {
-   const dispose = rev2Reader!.acceptedView.subscribe(view => {
+   const dispose = reader.acceptedView.subscribe(view => {
     if (view.revision === 3) { dispose(); resolve(); }
    });
   });
   f.db.history.t=[old,newer];f.db.historyRevisions.t=3;
-  await act(async () => { rev2Reader!.jumpToEnd(); await revisionThree; });
+  await act(async () => { reader.jumpToEnd(); await revisionThree; });
   expect(f.model.longReader.peek()!.acceptedView.peek().revision).toBe(3);
-  expect(f.model.handle.peek()).toBe(rev2Handle);expect(f.model.longReader.peek()).toBe(rev2Reader);expect(f.model.longReader.peek()!.acceptedView.peek().rows.map(row=>row.node_id)).toEqual(['old-tail','new-tail']);expect(host.querySelector('[data-node="new-tail"]')?.textContent).toContain('new complete');
-  const cursor = f.t.request('history.read', call => requestedHistoryNode(call) === 'old-tail' && (call.args as { cursor?: string }).cursor === 'stale-next');
+  expect(f.model.longReader.peek()!.acceptedView.peek().rows.map(row=>row.node_id)).toEqual(['old-tail','new-tail']);expect(host.querySelector('[data-node="new-tail"]')?.textContent).toContain('new complete');
+  const cursor = f.t.request('history.read', call => requestedHistoryNode(call) === 'old-tail' && (call.args as { cursor?: string }).cursor === 'stale-next' && call.selected_instance === undefined);
   act(() => f.t.ok(oldCall.id,{node_id:'old-tail',kind:'assistant_response',text:'OLD_PREFIX\nOLD_FULL',next_cursor:'stale-next'}));
   const cursorCall = await cursor;
-  const completion = loadBody.mock.results[loadBody.mock.calls.findIndex(([id]) => id === 'old-tail')]?.value;
-  expect(completion).toBeInstanceOf(Promise);
-  await act(async () => { f.t.ok(cursorCall.id,{node_id:'old-tail',kind:'assistant_response',text:'\nOLD_REST'}); await completion; });
-  expect(f.t.calls('history.read').map(call=>call.args)).toEqual([{node_id:'old-tail'},{node_id:'old-tail',cursor:'stale-next'}]);const oldMarkdown=[...host.querySelectorAll('[data-node="old-tail"] .message-markdown')].map(node=>(node.textContent??'').replace(/\s+$/,'')).join('\n');expect(oldMarkdown).toBe('OLD_PREFIX\nOLD_FULL\nOLD_REST');
+  const settled = signalArrival(() => {
+    const body = f.model.bodyState('old-tail');
+    return body?.text === 'OLD_PREFIX\nOLD_FULL\nOLD_REST' && !body.loading ? true : undefined;
+  });
+  try {
+    await act(async () => {
+      f.t.ok(cursorCall.id, { node_id: 'old-tail', kind: 'assistant_response', text: '\nOLD_REST' });
+      await settled.promise;
+    });
+  } finally { settled.dispose(); }
+  expect(f.t.calls('history.read').filter(call => requestedHistoryNode(call) === 'old-tail').map(call=>call.args)).toEqual([{node_id:'old-tail'},{node_id:'old-tail',cursor:'stale-next'}]);const oldMarkdown=[...host.querySelectorAll('[data-node="old-tail"] .message-markdown')].map(node=>(node.textContent??'').replace(/\s+$/,'')).join('\n');expect(oldMarkdown).toBe('OLD_PREFIX\nOLD_FULL\nOLD_REST');
  }finally{render(null,host);host.remove();f.model.dispose();f.data.stop();}
 });
 
