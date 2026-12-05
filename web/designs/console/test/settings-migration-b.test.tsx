@@ -92,14 +92,15 @@ it("retires saved-key confirmation and returns focus to the surviving menu", () 
 
 it("treats failed and unavailable Check results as errors in the Check row", () => mount((host, draw) => withDisconnectedModel("en", model => {
   draw(<ConnectionDetail model={model} facts={readConfigFacts({})} name="proxy" settings={[]} onRemove={nothing} />);
-  const check = button(host, t("config.check")).closest('[class="setting-row"]')!;
+  const alert = () => host.querySelector('[role="alert"]');
+  const status = () => [...host.querySelectorAll('[role="status"]')].find(node => node.getAttribute("aria-label") === t("config.connectionCheck"));
   act(() => { model.config.connectionAction.value = { name: "proxy", state: "testUnavailable" }; });
-  expect(check.querySelector('[role="alert"]')?.textContent).toBe(t("config.action.testUnavailable"));
+  expect(alert()?.textContent).toBe(t("config.action.testUnavailable"));
   act(() => { model.config.connectionAction.value = { name: "proxy", state: "failed", failure: "other", status: 500 }; });
-  expect(check.querySelector('[role="alert"]')?.textContent).toContain(t("setup.status", { n: 500 }));
+  expect(alert()?.textContent).toContain(t("setup.test.fail.other", { status: t("setup.status", { n: 500 }) }));
   act(() => { model.config.connectionAction.value = { name: "proxy", state: "ok" }; });
-  expect(check.querySelector('[role="alert"]')).toBeNull();
-  expect(check.querySelector('[role="status"]')?.textContent).toBe(t("config.action.ok"));
+  expect(alert()).toBeNull();
+  expect(status()?.textContent).toBe(t("config.action.ok"));
 })));
 
 const current = { connection: "first", model: "saved" };
