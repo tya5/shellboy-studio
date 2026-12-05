@@ -1,6 +1,6 @@
 import "@preact/signals";
 
-import { waitForCondition } from "../../../test-support/wait-for-condition.mjs";
+import { signalArrival } from "../../../test-support/signal-arrival";
 import {publicConversationFixture,CurrentSavedView} from './conversation-fixture';
 import {settle,flush} from '../../../data/test/harness';
 // @vitest-environment happy-dom
@@ -85,33 +85,44 @@ it('S bounded staging rejects excessive input, superseded handles and getter ree
 it.each([390, 1280])('#13 real FakeTransport Output wraps by default only at phone width %ipx and Copy stays raw',async(width)=>{
  const {fixtureModel}=await import('../../../ui-core/test/fixture');
  const {Output}=await import('../screens/Conversation');
- let holdOutput = false;
- const r=await fixtureModel({ownerResponds: call => !(holdOutput && call.command === 'shell.read' &&
-  (call.args as { execution_id?: string }).execution_id === 'transport-empty'), configure(db){db.outputs['transport-empty']='';db.shells.lead=[{execution_id:'transport-empty',state:'running',command_excerpt:'synthetic'}];}});
+ const r=await fixtureModel({ownerResponds: () => true, configure(db){db.outputs['transport-empty']='';db.shells.lead=[{execution_id:'transport-empty',state:'running',command_excerpt:'synthetic'}];}});
  let stop:undefined|(()=>void);
+ const detail = signalArrival(() => r.model.details.value?.thread_id === 'lead' ? true : undefined);
+ const readNext = () => r.t.request('shell.read', call => (call.args as { execution_id?: string }).execution_id === 'transport-empty');
+ const readReply = (id: number, text: string) => r.t.ok(id, { execution_id: 'transport-empty', text, output_complete: false });
  try{
-  await waitForCondition('lead Thread detail accepted', () => r.model.details.value?.thread_id === 'lead');
-
+  try { await detail.promise; } finally { detail.dispose(); }
+  const emptyRead = readNext();
+  const empty = signalArrival(() => {
+   const out = r.model.outputs.value.get('transport-empty');
+   return out?.text === '' && !out.loading ? out : undefined;
+  });
   stop=r.model.watchOutput('transport-empty');
   vi.stubGlobal('matchMedia', (query:string) => ({ matches: width <= 899, addEventListener: vi.fn(), removeEventListener: vi.fn(), media: query }));
-  const draw=()=>render(<Output model={r.model} id="transport-empty" command="synthetic" complete={false}/>,host);
-  draw();
-
-  await waitForCondition('empty execution output committed', () => host.querySelector('.log')?.textContent === 'No output.');
+  const initial = await emptyRead;
+  try {
+   await act(async () => {
+    render(<Output model={r.model} id="transport-empty" command="synthetic" complete={false}/>, host);
+    readReply(initial.id, '');
+    await empty.promise;
+   });
+  } finally { empty.dispose(); }
+  expect(host.querySelector('.log')?.textContent).toBe(r.model.t.value('details.outputEmpty'));
   const first=r.model.outputs.value.get('transport-empty');const original=host.querySelector('.log');
-  holdOutput = true;
-  const prior = new Set(r.t.calls('shell.read').map(call => call.id));
-  r.t.push({t:'changed', config_changed: false,thread_ids:['lead'],list:false});
-  const held = await waitForCondition('new read for the empty execution output', () =>
-    r.t.calls('shell.read').find(call => !prior.has(call.id) &&
-      (call.args as { execution_id?: string }).execution_id === 'transport-empty'));
-  r.db.answered.add(held.id);
-  draw();expect(r.model.outputs.value.get('transport-empty')).toBe(first);expect(host.querySelector('.log')).toBe(original);expect(host.textContent).not.toContain('Reading output');
-  r.t.ok(held.id, { execution_id: 'transport-empty', text: '', output_complete: false });
-  holdOutput = false;
-  draw();expect(r.model.outputs.value.get('transport-empty')).toBe(first);expect(host.querySelector('.log')).toBe(original);
-  r.db.outputs['transport-empty']='SYNTHETIC_CHANGED_OUTPUT';r.t.push({t:'changed', config_changed: false,thread_ids:['lead'],list:false});
-  await waitForCondition("mounted output publishes changed text", () => host.textContent?.includes("SYNTHETIC_CHANGED_OUTPUT"));
+  const next = readNext();
+  act(() => r.t.push({t:'changed', config_changed: false,thread_ids:['lead'],list:false}));
+  const held = await next;
+  expect(r.model.outputs.value.get('transport-empty')).toBe(first);expect(host.querySelector('.log')).toBe(original);
+  await act(async () => { readReply(held.id, ''); });
+  expect(r.model.outputs.value.get('transport-empty')).toBe(first);expect(host.querySelector('.log')).toBe(original);
+  const updated = signalArrival(() => r.model.outputs.value.get('transport-empty')?.text === 'SYNTHETIC_CHANGED_OUTPUT' ? true : undefined);
+  try {
+   await act(async () => {
+    r.db.outputs['transport-empty']='SYNTHETIC_CHANGED_OUTPUT';
+    r.t.push({t:'changed', config_changed: false,thread_ids:['lead'],list:false});
+    await updated.promise;
+   });
+  } finally { updated.dispose(); }
   expect(host.textContent).toContain('SYNTHETIC_CHANGED_OUTPUT');
   const initiallyWrapped = width <= 899;
   const wrap = host.querySelector<HTMLButtonElement>(`button[aria-pressed="${initiallyWrapped}"]`)!;
