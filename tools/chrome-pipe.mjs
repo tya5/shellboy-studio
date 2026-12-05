@@ -5,7 +5,7 @@ import { finished } from 'node:stream/promises';
 // The witness carries fixture WebSocket JSON and rendered text, not binary CDP payloads.
 const MAX_FRAME_CODE_UNITS = 8 * 1024 * 1024;
 
-export function launchChrome(chromeBin, profile, onEvent, watchdog) {
+export function launchChrome(chromeBin, profile, onEvent, watchdog, onFailure) {
   const browser = spawn(chromeBin, [
     '--headless', '--window-size=1440,960', '--lang=en-US', '--no-first-run', '--no-default-browser-check',
     '--use-mock-keychain', '--password-store=basic', '--disable-background-networking', '--disable-extensions', '--no-proxy-server',
@@ -19,8 +19,10 @@ export function launchChrome(chromeBin, profile, onEvent, watchdog) {
   let frame = '';
   const status = () => browser.pid ? (browser.exitCode ?? browser.signalCode ?? 'running') : 'not started';
   const fail = error => {
-    failure ??= error;
+    if (failure) return;
+    failure = error;
     for (const { reject } of pending.values()) reject(failure);
+    onFailure?.(failure);
   };
   let signalError;
   const signal = name => {

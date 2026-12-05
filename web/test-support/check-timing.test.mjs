@@ -1,9 +1,10 @@
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { designCaptures, scriptTimingProblems, timingProblems } from './check-timing.mjs';
+import { designCaptures, scriptTimingProblems, timingProblems, witnessTimingProblems } from './check-timing.mjs';
 import { waitForCondition } from './wait-for-condition.mjs';
 
 for (const [name, code] of Object.entries({
@@ -54,9 +55,9 @@ test('returns an observable value and fails rather than treating the deadline as
 
 
 test('rejects timed polling in Python and shell tool paths', () => {
-  assert.equal(scriptTimingProblems('tools/owner.py', 'while owner.poll() is None:\n    time.sleep(0.25)').length, 2);
-  assert.equal(scriptTimingProblems('tools/smoke.sh', 'until received; do\n  sleep 1\ndone').length, 1);
-  assert.deepEqual(scriptTimingProblems('tools/owner.py', 'event = queue.get(timeout=remaining(deadline))'), []);
+  assert.equal(scriptTimingProblems('tools/owner.py', 'while owner.poll() is None:\n    time.sleep(0.25)', 'python').length, 2);
+  assert.equal(scriptTimingProblems('tools/smoke.sh', 'until received; do\n  sleep 1\ndone', 'shell').length, 1);
+  assert.deepEqual(scriptTimingProblems('tools/owner.py', 'event = queue.get(timeout=remaining(deadline))', 'python'), []);
 });
 
 
@@ -69,7 +70,7 @@ test('real browser tools reject even exact-state polling', () => {
 
 test('shell lint checks command positions and ignores quoted prose', () => {
   const code = "if ready; then sleep 1; fi\nwhile ready; do command /bin/sleep 1; done\necho 'then sleep 1' # sleep 2";
-  assert.deepEqual(scriptTimingProblems('capture.sh', code).map(problem => problem.split(':')[1]), ['1', '2']);
+  assert.deepEqual(scriptTimingProblems('capture.sh', code, 'shell').map(problem => problem.split(':')[1]), ['1', '2']);
 });
 
 test('finds the nested docs/design capture class across languages', () => {
@@ -81,4 +82,15 @@ test('finds the nested docs/design capture class across languages', () => {
     for (const name of [...names, 'README.md', 'preview.mjs']) writeFileSync(join(nested, name), '');
     assert.deepEqual([...designCaptures(root)].sort(), names.map(name => join(nested, name)).sort());
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+
+test('the witness scan dispatches the checked-in extensionless opener as Python', () => {
+  const web = fileURLToPath(new URL('../', import.meta.url));
+  const opener = join(web, '../tools/fixtures/xdg-open');
+  const check = code => witnessTimingProblems(web, file => file === opener ? code : '');
+  assert.deepEqual(check('#!/usr/bin/env python3\ntime.sleep(1)'), [
+    `${join('..', 'tools', 'fixtures', 'xdg-open')}:2: wait for an exact event, not a timed poll or sleep`,
+  ]);
+  assert.deepEqual(check('#!/usr/bin/env python3\nevent.wait(timeout=remaining(deadline))'), []);
 });

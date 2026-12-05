@@ -126,8 +126,8 @@ def pair(core, studio, check):
                     if budget <= 0:
                         raise TimeoutError('scratch pair startup watchdog expired before health check')
                     opener = build_opener(ProxyHandler({}))
-                    with opener.open(url.split('/#')[0] + '/healthz', timeout=min(10, budget)) as response:
-                        if response.read() != b'ok':
+                    with opener.open(url.split('/#')[0] + '/healthz', timeout=budget) as response:
+                        if response.read(3) != b'ok':
                             raise RuntimeError('scratch Studio returned unexpected health response')
                 except Exception as error:
                     result.put(error)
