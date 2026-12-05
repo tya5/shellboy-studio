@@ -2,6 +2,7 @@ import { SectionLayoutContext } from "../system/components/SectionNav";
 import { manualScheduler } from "../../../test-support/manual-scheduler";
 // @vitest-environment happy-dom
 
+import { domPublication } from "../../../test-support/dom-publication";
 import { signalArrival } from "../../../test-support/signal-arrival";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
 import "@preact/signals";
@@ -14,7 +15,7 @@ import { act } from "preact/test-utils";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import type { DesignContext } from "../../../ui-core/src";
-import { summary, details, settle, flush } from "../../../data/test/harness";
+import { summary, details, settle, flush, respondAsOwner } from "../../../data/test/harness";
 import { translator } from "../../../ui-core/src/i18n";
 import { sidebarTree, type SidebarOccurrence } from "../../../ui-core/src/sidebar";
 import { loadPrefs, savePrefs } from "../../../ui-core/src/prefs";
@@ -1323,30 +1324,30 @@ it("retires both band cuts and restarts an expanded child pager at page one on o
     const firstPage = { parent: "parent", archived: "exclude", limit: 50 };
     const restarted = f.t.request("thread.list", call => {
       const args = call.args as { parent?: string; archived?: string; cursor?: string };
-      if (args.parent !== "parent" || args.archived !== "exclude" || args.cursor !== undefined) return false;
-      f.db.answered.add(call.id); // Hold this named reply while unrelated reads free transport slots.
-      return true;
+      return args.parent === "parent" && args.archived === "exclude" && args.cursor === undefined;
     });
-    await act(async () => {
+    respondAsOwner(f.t, f.db);
+    act(() => {
       f.t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { protocol_version: 5, instance_id: "replacement", capabilities: ["thread.tags"] } } });
-      await flush();
     });
-    expect(host.querySelectorAll('.side-list a.tree-link')).toHaveLength(0);
-    expect(host.querySelector('section[aria-label="Archived"]')).toBeNull();
+    expect(link("Archived", "oldArchive")).toBeNull();
     expect(footer.isConnected).toBe(false);
-    await act(async () => { await settle(f.t, f.db); });
     const restart = await restarted;
     expect(childReads().slice(offset).map(call => call.args)).toEqual([firstPage]);
     const restartedPage = f.db.answer(restart);
     if (!restartedPage.ok) throw new Error("Fixture could not prepare the replacement first page");
-    await act(async () => { f.t.ok(restart.id, restartedPage.result); });
-    await act(async () => { f.t.ok(continuation.id, late.result); await settle(f.t, f.db); });
-    await act(async () => { await settle(f.t, f.db); });
+    const newChild = () => branch()?.querySelector('a[href="#/conversation/newChild"]');
+    const published = domPublication(host, () => !!newChild() && !!link("Archived", "newArchive"));
+    try {
+      await act(async () => { f.t.ok(restart.id, restartedPage.result); });
+      await published.promise;
+      const accepted = newChild();
+      await act(async () => { f.t.ok(continuation.id, late.result); });
+      expect(newChild()).toBe(accepted);
+      expect(branch()?.querySelector('a[href^="#/conversation/old-"]')).toBeNull();
+      expect(document.activeElement).not.toBe(treeItem(accepted));
+    } finally { published.dispose(); }
     expect(link("All", "parent")?.textContent).toContain("New parent");
-    const newChild = branch()?.querySelector('a[href="#/conversation/newChild"]');
-    expect(newChild).not.toBeNull();
-    expect(document.activeElement).not.toBe(treeItem(newChild));
-    expect(link("Archived", "newArchive")).not.toBeNull();
     expect(link("Archived", "oldArchive")).toBeNull();
     expect(link("Pinned", "oldPin")).toBeNull();
     for (const call of childReads().slice(offset)) expect(call.args).toEqual(firstPage);

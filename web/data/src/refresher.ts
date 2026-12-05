@@ -46,7 +46,17 @@ export class Refresher {
     return this.request(key);
   }
 
-  has(key: string): boolean { return this.jobs.has(key); }
+  /** A hint can land during publication, after the reply's freshness was checked. */
+  hint(key: string, startIdle: boolean): boolean {
+    const job = this.jobs.get(key);
+    if (job) {
+      job.rerun = true;
+      return true;
+    }
+    if (!startIdle) return false;
+    void this.request(key);
+    return true;
+  }
 
   /** Keys with a read queued or running (for tests and diagnostics). */
   get active(): number {
