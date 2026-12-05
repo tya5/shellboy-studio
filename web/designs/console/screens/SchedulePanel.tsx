@@ -127,7 +127,7 @@ export function SchedulePanel({ model, kind, open, detailId }: {
       ]} />
       {detail.latest?.output ? <><h4>{t("schedule.output")}</h4><LogBlock text={detail.latest.output} boxed /></> : null}
       <ScheduleActions>{controls(detail)}{kind === "schedule" && <DetailActionMenu label={t("schedule.actions", { name: nameOf(detail) })} entries={[{
-        key: "remove", label: t("schedule.remove"), icon: "action.delete", destructive: true, modalHandoff: true,
+        key: "remove", label: t("schedule.remove"), icon: "action.delete", destructive: true, selectionFocus: "transfer" as const,
         disabled: !!reasonFor(detail), disabledReason: reasonFor(detail) ? t(reasonFor(detail)!) : undefined,
         onSelect: opener => confirmRemoval(detail, opener),
       }]} />}</ScheduleActions>

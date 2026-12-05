@@ -19,7 +19,7 @@ it("owns the root and modal menu slots and dismisses only the active layer", asy
     const element = (id: string) => document.getElementById(id);
     return <OverlayHost><button id="outer-trigger" onClick={() => setOuterMenu(true)}>Commands</button>
       <Menu open={outerMenu} anchor={element("outer-trigger")} id="outer-menu" labelledBy="outer-trigger" onClose={() => setOuterMenu(false)} entries={[
-        { key: "edit", icon: "thread.rename", label: "Edit", modalHandoff: true, onSelect: () => setOpen(true) },
+        { key: "edit", icon: "thread.rename", label: "Edit", selectionFocus: "transfer" as const, onSelect: () => setOpen(true) },
       ]} />
       {open ? <WorkSheet open title="Outer editor" close={{ label: "Close" }} getReturnFocusTarget={() => element("outer-trigger")} onClose={() => setOpen(false)}>
         <button id="inner-trigger" onClick={() => setInnerMenu(true)}>Child commands</button>
@@ -88,7 +88,7 @@ it("does not let a root menu consume Escape from a modal without a child", async
     return <OverlayHost>
       <button id="commands" onClick={() => setMenu(true)}>Commands</button>
       <Menu open={menu} anchor={opener()} id="commands-menu" labelledBy="commands" onClose={() => setMenu(false)} entries={[
-        { key: "open", label: "Open sheet", icon: "thread.rename", keepOpen: true, onSelect: () => setModal(true) },
+        { key: "open", label: "Open sheet", icon: "thread.rename", selectionFocus: "stay" as const, onSelect: () => setModal(true) },
       ]} />
       {modal && <WorkSheet open title="Sheet" close={{ label: "Close" }} onClose={() => setModal(false)} getReturnFocusTarget={opener}>
         <input aria-label="Name" />

@@ -1,5 +1,5 @@
 .schedule-section{min-inline-size:0}
-.schedule-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:var(--space-4)}
+.schedule-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--space-4)}
 .schedule-control{display:flex;justify-content:center;min-inline-size:var(--size-control)}
 .schedule-detail{display:flex;flex-direction:column;min-inline-size:0}
 .schedule-detail > :where(h4){margin:0;font:var(--type-label);font-weight:600}

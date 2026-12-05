@@ -1,3 +1,4 @@
+import { buttonAccessibleName } from "./fixtures/accessible-name";
 import { openConnection } from "./connection-navigation";
 // @vitest-environment happy-dom
 import "@preact/signals";
@@ -40,7 +41,7 @@ it.each(["refused", "error", "lost receipt", "removed", "close while pending", "
   try {
     await act(async () => { render(<App context={{ model, designs: DESIGNS, prefs: signal<Prefs>({ design: "console", theme: "console", lang: "en", weights: { cached: 0.1, output: 5 } }), setPrefs: () => {}, submitToken: async () => true }} />, root); await settle(t, db); });
     openConnection(root, name);
-    const trigger = root.querySelector<HTMLButtonElement>('[data-detail-action-menu] button')!;
+    const trigger = [...root.querySelectorAll("button")].find(button => buttonAccessibleName(button) === tr("config.connectionActions", { name }))!;
     const openRemove = () => { act(() => trigger.click()); act(() => button(root, "config.removeConnection")!.click()); };
     openRemove();
     expect(t.calls("config.set").at(0)).toBeUndefined();

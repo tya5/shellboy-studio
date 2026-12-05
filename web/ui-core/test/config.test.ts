@@ -13,7 +13,7 @@ const values = {
 };
 const got = (over: Record<string, unknown> = {}) => ({
   config_path: "/temp/config.toml",
-  loaded: { present: true, content_hash: HASH, values, redacted_fields: [], credential_env_set: { PROXY_KEY: true } },
+  loaded: { present: true, content_hash: HASH, values, redacted_fields: [], credential_env_set: { PROXY_KEY: true }, credential_source: { proxy: "stored" } },
   file: { present: true, content_hash: HASH, valid: true, error: null, values, redacted_fields: [] },
   differs: false,
   differing_fields: [],
@@ -21,8 +21,8 @@ const got = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-async function open(answer?: (args: Record<string, unknown>) => unknown) {
-  const made = await fixtureModel({ route: "settings", section: "general", capabilities: ["config.edit"] });
+async function open(answer?: (args: Record<string, unknown>) => unknown, setup = false) {
+  const made = await fixtureModel({ route: "settings", section: "general", capabilities: ["config.edit", ...(setup ? ["connection.setup"] : [])] });
   const before = made.db.answer;
   let read = got();
   made.db.answer = (c) => {
@@ -182,7 +182,7 @@ describe("config editing", () => {
   });
 
   it("tests and clears a saved connection without sending a credential", async () => {
-    const made = await open();
+    const made = await open(undefined, true);
     const before = made.db.answer;
     made.db.answer = (c) => c.command === "connection.test" ? { ok: true, result: { ok: true, models: [] } }
       : c.command === "credentials.clear" ? { ok: true, result: { connection: "proxy", cleared: true, key_source: "none", credentials_path: "/temp/cfg/credentials.toml", changed_by: null } } : before(c);
@@ -202,7 +202,7 @@ describe("config editing", () => {
     void made.model.config.testConnection("my.other");
     await settle(made.t, made.db);
     expect(made.model.config.connectionCheck("my.other")).toEqual({ state: "ok" });
-    made.model.config.observeConnectionOwner("different-owner");
+    made.model.config.observeConnectionOwner("different-owner", true, true);
     expect(made.model.config.connectionCheck("my.other")).toBeUndefined();
     await made.model.config.testConnection("my.other");
     expect(made.t.calls("connection.test")).toHaveLength(2);
