@@ -19,11 +19,7 @@ export function CompositionBar({ total, parts, subtotal }: { total: number; part
       })}
 
     </svg></div>
-    {subtotal > 0 ? <svg class="composition-bar-bracket" width="100%">
-      <line x1="0.5" x2="0.5" y1="0" y2="90%" />
-      <line x1={at(subtotal)} x2={at(subtotal)} y1="0" y2="90%" />
-      <line x1="0.5" x2={at(subtotal)} y1="90%" y2="90%" />
-    </svg> : null}
+    {subtotal > 0 ? <div class="composition-bar-bracket" style={{ inlineSize: at(subtotal) }} /> : null}
   </div>;
 }
 
