@@ -229,7 +229,7 @@ export function ConnectionDetail({ model, facts, name, settings, onRemove }: { m
       : { mono: true, value: typeof tokenLimit === "number" ? tokenAmount(t, tokenLimit, model.lang.value) : configRowValue(t, facts, path) }) });
   }
   return <>
-    <ConnectionActions model={model} name={name} editable={editable} onRemove={onRemove} />
+    <ConnectionActions model={model} name={name} key={facts.loaded.credentialSource?.[name] === "stored" ? "stored" : "not-stored"} source={facts.loaded.credentialSource?.[name]} editable={editable} onRemove={onRemove} />
     <FactList missing={t("common.notReadable")} facts={rows.main} />
     <Disclosure touchTarget><summary>{t("config.connectionsAdvanced")}</summary>
       <FactList missing={t("common.notReadable")} facts={rows.advanced} />
@@ -237,21 +237,20 @@ export function ConnectionDetail({ model, facts, name, settings, onRemove }: { m
   </>;
 }
 
-function ConnectionActions({ model, name, editable, onRemove }: { model: AppModel; name: string; editable: boolean; onRemove: (name: string, opener: HTMLButtonElement) => void }) {
+function ConnectionActions({ model, name, source, editable, onRemove }: { model: AppModel; name: string; source: unknown; editable: boolean; onRemove: (name: string, opener: HTMLButtonElement) => void }) {
   const t = model.t.value;
   const [confirm, setConfirm] = useState(false);
   const action = model.config.connectionAction.value;
   const busy = action?.state === "testing" || action?.state === "clearing";
-  const source = model.config.read.value.value?.loaded.credentialSource?.[name];
-  const state = source === "env" || source === "stored" || source === "none" ? source : undefined;
+  const credential = source === "env" || source === "stored" || source === "none" ? source : "unknown";
   return <>
     <div class="band">
-      <span>{t("config.keyState")}: {state ?? t("config.notSet")}</span>
+      <span>{t(`config.connectionCredential.${credential}`)}</span>
       <Button variant="ghost" disabled={busy} disabledReason={t("activity.actionPending")} onClick={() => void model.config.testConnection(name)}>{t("config.testConnection")}</Button>
-      {confirm ? <>
+      {credential === "stored" ? (confirm ? <>
         <Button variant="ghost" disabled={busy} disabledReason={t("activity.actionPending")} onClick={() => { setConfirm(false); void model.config.clearCredential(name); }}>{t("config.confirmClear")}</Button>
         <Button variant="ghost" disabled={busy} disabledReason={t("activity.actionPending")} onClick={() => setConfirm(false)}>{t("common.close")}</Button>
-      </> : <Button variant="ghost" disabled={busy} disabledReason={t("activity.actionPending")} onClick={() => setConfirm(true)}>{t("config.clearKey")}</Button>}
+      </> : <Button variant="ghost" disabled={busy} disabledReason={t("activity.actionPending")} onClick={() => setConfirm(true)}>{t("config.clearKey")}</Button>) : null}
       {editable ? <Button variant="ghost" disabled={busy || model.config.fieldSaving.value} disabledReason={t("activity.actionPending")} onClick={event => onRemove(name, event.currentTarget)}>{t("config.removeConnection")}</Button> : null}
     </div>
     {confirm ? <Notice tone="wait">{t("config.clearKeyWarning")}</Notice> : null}

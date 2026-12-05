@@ -2681,7 +2681,7 @@ describe("Setup", () => {
     expect(t.calls("credentials.set")).toHaveLength(1);
     await pump(() => model.applyRoute({ view: "settings", section: "connections" }));
     openConnection(el, "openai");
-    await pump(() => click(button(el, "Remove stored key")));
+    await pump(() => click(button(el, "Remove saved key")));
     expect(t.calls("credentials.clear")).toHaveLength(0);
     await pump(() => click(button(el, "Confirm removal")));
     expect(t.calls("credentials.clear").map(call => call.args)).toEqual([{ connection: "openai" }]);
