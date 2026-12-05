@@ -1,3 +1,4 @@
+import { initialFrame, projectFrame, rememberSidebarLink, sidebarFocusLink, transitionFrame, type SidebarPosition } from "./app-frame-state";
 import { ModalOverlaySlot, OverlayHost } from "../system/components/OverlayHost";
 import { AppRescue, AppRescueConversation, AppRescuePlacement } from "./app-rescue";
 import { useSignal } from "@preact/signals";
@@ -16,7 +17,7 @@ import { DEFAULT_CLOSED_SIDEBAR_BANDS } from "../../../ui-core/src/prefs";
 import { sidebarTree, type SidebarOccurrence } from "../../../ui-core/src/sidebar";
 import { BrandLogo } from "../system/components/BrandLogo";
 import { threadMenuEntries } from "../system/components/thread-menu";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { isImeKeydown, CAPABILITY_TAGS, CAPABILITY_CWDS, CAPABILITY_REPARENT, formatRoute, readSidebarWidth, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN, statusLabel, statusOfActivity, viewShortcut, navShortcut, panelShortcut, type DesignContext, type ViewName } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { Tooltip } from "../system/components/Tooltip";
@@ -134,30 +135,26 @@ function AppSurface({ context }: { context: DesignContext }) {
   }, [sidebarPane.ref]);
   const lastSidebarFocus = useRef<string>();
   // Where the last focused link is, so focus can land on whatever takes its place. One entry.
-  const sidebarPosition = useRef<{ id: string; index: number; next?: string; previous?: string }>();
+  const sidebarPosition = useRef<SidebarPosition>();
 
   const sidebarLinks = () => [...(sidebarListRef.current?.querySelectorAll<HTMLAnchorElement>('a[id^="thread-link-sidebar-"]') ?? [])];
   const rememberSidebarPosition = (id: string, links = sidebarLinks()) => {
-    const index = links.findIndex(link => link.id === id);
-    if (index >= 0) sidebarPosition.current = { id, index, next: links[index + 1]?.id, previous: links[index - 1]?.id };
+    sidebarPosition.current = rememberSidebarLink(sidebarPosition.current, id, links.map(link => link.id));
   };
   const resolveSidebarLink = (linkId: string, threadId?: string) => {
     const links = sidebarLinks();
     const href = threadId === undefined ? undefined : formatRoute({ view: "conversation", threadId });
-    const direct = links.find(link => link.id === linkId) ?? (href && links.find(link => link.getAttribute("href") === href));
-    if (direct) return sidebarItem(direct) ?? direct;
-    const position = sidebarPosition.current?.id === linkId ? sidebarPosition.current : undefined;
-    return sidebarItem(position ? links.find(link => link.id === position.next)
-      ?? links.find(link => link.id === position.previous) ?? links[Math.min(position.index, links.length - 1)] : undefined)
-      ?? document.getElementById("sidebar-thread-list-heading");
+    const target = sidebarFocusLink(links.map(link => ({ id: link.id, href: link.getAttribute("href") })), linkId, href, sidebarPosition.current);
+    const link = target && links.find(link => link.id === target.id);
+    return sidebarItem(link) ?? (target?.direct ? link : undefined) ?? document.getElementById("sidebar-thread-list-heading");
   };
   const t = model.t.value;
   const route = model.route.value;
   useEffect(() => { model.actionError.value = undefined; }, [model, route]);
-  const [drawer, setDrawer] = useState(false);
+  const [frame, frameIntent] = useReducer(transitionFrame, initialFrame);
+  const { settings, query, filters } = frame;
+  const setDrawer = (open: boolean) => frameIntent({ type: "drawer", open });
   const shellRef = useRef<HTMLDivElement>(null);
-  const [narrow, setNarrow] = useState(false);
-  const [responsiveReady, setResponsiveReady] = useState(false);
   const drawerOpener = useRef<HTMLButtonElement>(null);
   const drawerClose = useRef<HTMLButtonElement>(null);
   const fallback = () => {
@@ -170,29 +167,25 @@ function AppSurface({ context }: { context: DesignContext }) {
     shellRef.current?.classList.contains("nav-collapsed") && target?.closest('#thread-sidebar') ? null : visibleFocusTarget(target);
   const threadSelection = useSidebarThreadSelection(model, actions, fallback);
   const closeDrawer = () => setDrawer(false);
+  const { narrow, drawerOpen, sidebarVisible, showDestinations } = projectFrame(frame, !!context.prefs.value.navCollapsed, threadSelection.selecting);
   useLayoutEffect(() => {
     const app = appRef.current;
     const shell = shellRef.current;
     if (!app || !shell) return;
     const fit = () => {
       const narrow = getComputedStyle(shell).getPropertyValue("--thread-sidebar-mode").trim() === "drawer";
-      setNarrow(narrow);
-      setResponsiveReady(true);
-      if (!narrow) setDrawer(false);
+      frameIntent({ type: "measure", narrow });
     };
     fit();
     const observer = new ResizeObserver(fit);
     observer.observe(app);
     return () => observer.disconnect();
   }, []);
-  const dialog = useWorkSheetDialog({ open: narrow === true && drawer, onClose: closeDrawer,
+  const dialog = useWorkSheetDialog({ open: drawerOpen, onClose: closeDrawer,
     getReturnFocusTarget: () => drawerOpener.current,
     focusOnOpen: () => drawerClose.current?.focus() });
   const Sidebar = narrow ? "dialog" : "aside";
   const sidebarClock = sidebarPane.visible ? model.coarseNow : undefined;
-  const [settings, setSettings] = useState(false);
-  const [query, setQuery] = useState("");
-  const [filters, setFilters] = useState<ListFilter>({});
   const picker = model.modelPicker.value;
   useEffect(() => { if (picker.open && picker.thread !== model.selectedId.value) model.closeModelPicker(); }, [picker.open, picker.thread, model.selectedId.value]);
 
@@ -251,7 +244,6 @@ function AppSurface({ context }: { context: DesignContext }) {
   const archive = model.data.archivedList.value;
   const listed = list.acceptedRows;
   const archived = archive.acceptedRows;
-  const sidebarVisible = !responsiveReady ? false : narrow ? drawer : !context.prefs.value.navCollapsed;
   const closedBands = context.prefs.value.sidebarClosedBands ?? DEFAULT_CLOSED_SIDEBAR_BANDS;
   const openParents = context.prefs.value.sidebarOpenParents;
   const childPages = model.data.childLists.value;
@@ -321,7 +313,7 @@ function AppSurface({ context }: { context: DesignContext }) {
   };
   const canTag = model.data.capabilities.value.includes(CAPABILITY_TAGS);
   const canCwd = model.data.capabilities.value.includes(CAPABILITY_CWDS);
-  const changeFilters = (change: ListFilter) => setFilters(current => ({ ...current, ...change }));
+  const changeFilters = (change: ListFilter) => frameIntent({ type: "filter", change });
   const activeFilters = [
     ...(filters.awaiting ? [{ key: "awaiting", icon: "panel.reply_needed" as const, label: t("sidebar.needsYou"), remove: () => changeFilters({ awaiting: undefined }) }] : []),
     ...(filters.cwd ? [{ key: "cwd", label: filters.cwd, remove: () => changeFilters({ cwd: undefined }) }] : []),
@@ -382,7 +374,7 @@ function AppSurface({ context }: { context: DesignContext }) {
             </div>
           </div>
           <div class="side-middle">
-            {!(narrow && threadSelection.selecting) ? <nav class="nav" aria-label={t("nav.views")}>
+            {showDestinations ? <nav class="nav" aria-label={t("nav.views")}>
               {conversationNav}
               {inboxNav}
               {moreItems.map((i) => <NavItem key={i.key} href={i.href} role={i.role} label={i.label} current={i.current} />)}
@@ -393,11 +385,11 @@ function AppSurface({ context }: { context: DesignContext }) {
           </div>
           <div class="side-search">
             <div class="side-controls">
-              <Field ariaLabel={t("threads.search")} placeholder={t("threads.search")} leading={<Icon role="thread.search" size="small" />} value={query} onInput={e => setQuery(e.currentTarget.value)} />
+              <Field ariaLabel={t("threads.search")} placeholder={t("threads.search")} leading={<Icon role="thread.search" size="small" />} value={query} onInput={e => frameIntent({ type: "query", value: e.currentTarget.value })} />
               <FilterMenu key={formatRoute(route)} label={t("sidebar.filters")} count={activeFilters.length} entries={filterEntries} data={model.data} canTag={canTag} canCwd={canCwd} />
               <Button variant="ghost" icon label={t("threads.new")} title={t("threads.new")} onClick={() => { setDrawer(false); void model.createThread(); }}><Icon role="thread.create" size="small" /></Button>
             </div>
-            <FilterChips items={activeFilters.map(item => ({ ...item, removeLabel: t("sidebar.remove", { name: item.label }) }))} clearLabel={t("sidebar.clear")} onClear={() => { setFilters({}); setQuery(""); }} />
+            <FilterChips items={activeFilters.map(item => ({ ...item, removeLabel: t("sidebar.remove", { name: item.label }) }))} clearLabel={t("sidebar.clear")} onClear={() => frameIntent({ type: "clear" })} />
           </div>
           {threadSelection.bar()}
           <div class="side-list" ref={setSidebarPane} onFocusIn={(event) => {
@@ -461,12 +453,12 @@ function AppSurface({ context }: { context: DesignContext }) {
           {narrow ? <ModalOverlaySlot /> : null}
         </Sidebar>
         <div class="main">
-          {route.view === "conversation" ? <ThreadHeader renameRef={renameThread} key={selected} fallback={fallback} model={model} actions={actions} settings={settings} onSettings={() => setSettings(!settings)} listButtonRef={drawerOpener} onList={() => setDrawer(true)} onDelete={(threadId, opener) => { actions.deletion.value = { threadId, opener }; }} onEditTags={editThreadTags} onMove={moveThread} /> : <header class="top">
+          {route.view === "conversation" ? <ThreadHeader renameRef={renameThread} key={selected} fallback={fallback} model={model} actions={actions} settings={settings} onSettings={() => frameIntent({ type: "settings", action: "toggle" })} listButtonRef={drawerOpener} onList={() => setDrawer(true)} onDelete={(threadId, opener) => { actions.deletion.value = { threadId, opener }; }} onEditTags={editThreadTags} onMove={moveThread} /> : <header class="top">
             <span class="menu"><Button variant="ghost" icon label={t("threads.open")} buttonRef={drawerOpener} onClick={() => setDrawer(true)}><Icon role="nav.openThreadList" /></Button></span>
             <div class="crumb"><b>{title ?? ""}</b></div>
-            <div class="right"><Button variant="ghost" icon label={settings ? t("settings.close") : t("settings.open")} aria-expanded={settings} data-settings-toggle onClick={() => setSettings(!settings)}><Icon role="settings.applicationPanel" /></Button></div>
+            <div class="right"><Button variant="ghost" icon label={settings ? t("settings.close") : t("settings.open")} aria-expanded={settings} data-settings-toggle onClick={() => frameIntent({ type: "settings", action: "toggle" })}><Icon role="settings.applicationPanel" /></Button></div>
           </header>}
-          {settings ? <Settings context={context} onClose={() => setSettings(false)} /> : null}
+          {settings ? <Settings context={context} onClose={() => frameIntent({ type: "settings", action: "close" })} /> : null}
           <div class="alerts">
             <ReleaseNotice context={context} t={t} />
             {conn === "authNeeded" ? <AuthPrompt context={context} /> : null}
