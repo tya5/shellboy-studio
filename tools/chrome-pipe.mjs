@@ -117,8 +117,9 @@ export function launchChrome(chromeBin, profile, onEvent, watchdog) {
       if (!stderrComplete) stderr.destroy();
       if (status() === 'running') {
         signal('SIGKILL');
-        // A false kill result without an error can mean exit is already queued.
-        if (!signalError) await exited;
+        // The enclosing runner retires the entire group at expiry. Do not
+        // wait again after the budget has expired.
+        browser.unref();
       }
       const outcome = signalError && status() === 'running'
         ? `SIGKILL delivery failed (${signalError.code ?? signalError.message}); exit not observed`

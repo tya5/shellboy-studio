@@ -95,7 +95,8 @@ Use Node 22 and Chrome. The witness uses fresh scratch data, config, and browser
 profile. Chrome receives an inherited DevTools pipe, creates one fixture tab,
 and attaches to it before any Studio navigation. There is no listening debug
 port or `DevToolsActivePort` file. One enclosing 180-second hang budget covers
-scratch startup, the browser witness, and Chrome exit and stderr drain. A hang
+scratch startup, the browser witness, and Chrome exit and stderr drain. The
+runner retires the driver process group at expiry even if Node or Chrome hangs. A hang
 is a failure, not evidence of readiness. Failures name the pending observation
 and include Chrome's exit status or signal and up to 8,192 characters of stderr;
 a tail cut short is marked incomplete. The witness listens for the matching

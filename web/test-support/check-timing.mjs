@@ -124,17 +124,41 @@ function* files(dir) {
   }
 }
 
-// The tool entry points use blocking I/O and a run-owned deadline. Do not
-// reintroduce sleeping or polling-based readiness in Python or shell wrappers.
+// Follow shell command positions, not line prefixes. Quotes are single
+// tokens, so incidental text such as `echo 'then sleep 1'` is not a command.
+function shellSleeps(text) {
+  const tokens = /\\\r?\n|#[^\n]*|"(?:\\.|[^"\\])*"|'[^']*'|\r?\n|[;&|()]|[^\s;&|()"']+/g;
+  const introducers = new Set(['if', 'then', 'elif', 'else', 'while', 'until', 'do', '!', '{', 'command', 'exec', 'env']);
+  const lines = [];
+  let command = true;
+  let line = 1;
+  for (const [word] of text.matchAll(tokens)) {
+    if (word !== '\\\n' && word !== '\\\r\n' && !word.startsWith('#')) {
+      if (/^[\r\n;&|()]$/.test(word) || word === '\r\n') command = true;
+      else if (command && !introducers.has(word) && !/^[A-Za-z_][A-Za-z0-9_]*=/.test(word)) {
+        if (/(?:^|\/)sleep$/.test(word.replace(/^(['"])(.*)\1$/, '$2'))) lines.push(line);
+        command = false;
+      }
+    }
+    line += word.split('\n').length - 1;
+  }
+  return lines;
+}
+
 export function scriptTimingProblems(file, text) {
-  const python = file.endsWith('.py');
-  return text.split(/\r?\n/).flatMap((line, index) => {
-    if (/^\s*#/.test(line)) return [];
-    const timedPoll = python
-      ? /\b(?:sleep|poll_until|wait_until)\s*\(|\bwhile\b[^:]*\.poll\s*\(/.test(line)
-      : /(?:^|[;&|]\s*|^\s*)(?:command\s+)?sleep\s+/.test(line);
-    return timedPoll ? [`${file}:${index + 1}: wait for an exact event, not a timed poll or sleep`] : [];
-  });
+  const lines = file.endsWith('.py')
+    ? text.split(/\r?\n/).flatMap((line, index) => !/^\s*#/.test(line)
+      && /\b(?:sleep|poll_until|wait_until)\s*\(|\bwhile\b[^:]*\.poll\s*\(/.test(line) ? [index + 1] : [])
+    : shellSleeps(text);
+  return lines.map(line => `${file}:${line}: wait for an exact event, not a timed poll or sleep`);
+}
+
+export function* designCaptures(dir) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) yield* designCaptures(path);
+    else if (/^capture.*\.(?:[cm]?[jt]s|[jt]sx|py|sh)$/.test(entry.name)) yield path;
+  }
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
@@ -143,13 +167,12 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const eventTools = ['tail-e2e.mjs', 'chrome-pipe.mjs', 'linux-ws-client.mjs'];
   const wrappers = ['tail-e2e.py', 'isolated-owner.py', 'test-linux-desktop.py', 'build-linux-appimage.sh'];
   const problems = targets.flatMap(file => timingProblems(relative(web, file), readFileSync(file, 'utf8')));
-  for (const file of eventTools) {
-    const path = `../tools/${file}`;
-    problems.push(...timingProblems(path, readFileSync(join(web, path), 'utf8'), { eventsOnly: true }));
-  }
-  for (const file of wrappers) {
-    const path = `../tools/${file}`;
-    problems.push(...scriptTimingProblems(path, readFileSync(join(web, path), 'utf8')));
+  const realTools = [...eventTools, ...wrappers].map(file => join(web, '../tools', file));
+  for (const file of [...realTools, ...designCaptures(join(web, '../docs/design'))]) {
+    const path = relative(web, file);
+    const source = readFileSync(file, 'utf8');
+    problems.push(...(/\.(?:py|sh)$/.test(file) ? scriptTimingProblems(path, source)
+      : timingProblems(path, source, { eventsOnly: true })));
   }
   if (problems.length) { console.error(problems.join('\n')); process.exitCode = 1; }
 }

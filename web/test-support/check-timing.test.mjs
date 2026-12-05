@@ -1,6 +1,9 @@
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { scriptTimingProblems, timingProblems } from './check-timing.mjs';
+import { designCaptures, scriptTimingProblems, timingProblems } from './check-timing.mjs';
 import { waitForCondition } from './wait-for-condition.mjs';
 
 for (const [name, code] of Object.entries({
@@ -61,4 +64,21 @@ test('real browser tools reject even exact-state polling', () => {
   const code = "await waitForCondition('visible editor', () => document.querySelector('#composer'));";
   assert.match(timingProblems('tools/tail-e2e.mjs', code, { eventsOnly: true }).join('\n'), /exact event/);
   assert.deepEqual(timingProblems('tools/tail-e2e.mjs', "await once(events, 'change', { signal: watchdog });", { eventsOnly: true }), []);
+});
+
+
+test('shell lint checks command positions and ignores quoted prose', () => {
+  const code = "if ready; then sleep 1; fi\nwhile ready; do command /bin/sleep 1; done\necho 'then sleep 1' # sleep 2";
+  assert.deepEqual(scriptTimingProblems('capture.sh', code).map(problem => problem.split(':')[1]), ['1', '2']);
+});
+
+test('finds the nested docs/design capture class across languages', () => {
+  const root = mkdtempSync(join(tmpdir(), 'studio-timing-'));
+  try {
+    const nested = join(root, 'feature');
+    mkdirSync(nested);
+    const names = ['capture.mjs', 'capture-pair.sh', 'capture2.py'];
+    for (const name of [...names, 'README.md', 'preview.mjs']) writeFileSync(join(nested, name), '');
+    assert.deepEqual([...designCaptures(root)].sort(), names.map(name => join(nested, name)).sort());
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
