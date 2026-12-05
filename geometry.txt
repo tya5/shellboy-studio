@@ -1,0 +1,8 @@
+picker-en-1440-before {"head":[347,-153],"switch":[303,-197],"scroll":500}
+picker-en-1440-after {"head":[347,347],"switch":[303,303],"scroll":500}
+picker-ja-1440-before {"head":[347,-153],"switch":[303,-197],"scroll":500}
+picker-ja-1440-after {"head":[347,347],"switch":[303,303],"scroll":500}
+picker-en-390-before {"head":[316.6875,-183.3125],"switch":[272.6875,-227.3125],"scroll":500}
+picker-en-390-after {"head":[287,287],"switch":[243,243],"scroll":500}
+picker-ja-390-before {"head":[316.6875,-183.3125],"switch":[272.6875,-227.3125],"scroll":500}
+picker-ja-390-after {"head":[287,287],"switch":[243,243],"scroll":500}

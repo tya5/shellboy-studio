@@ -1,0 +1,3 @@
+# #378 long-list browser witness
+
+Unmodified main `ebfa1c227c341c3179f62fc20d1c5866cf981727` versus the shared picker fix, with the same production picker adapter and a synthetic 230-folder reply. This fixture gives the browser over 200 rows without changing or claiming a larger Core/bridge limit. Mac Chrome, EN/JA, 1440x900 and 390x844 CSS px. Phone is browser emulation. Raw PNGs at start and after 500 CSS px of vertical scroll; the after also includes phone menu captures. See geometry.txt for before/after header and switch positions in CSS px. The after additionally checked fixed breadcrumb/address/Places/footer, End/Up/Home visibility, phone menu and exact parent browse. Not installed or physical-device evidence.
