@@ -1,5 +1,5 @@
 import { answerErrorPointer } from "../../../data/src/typed-answer";
-import type { OwnerState } from "../../../data/src";
+import type { OwnerView } from "../../../data/src";
 import type { PendingAdapter } from "../../../ui-core/src/pending";
 
 type Answer = Awaited<ReturnType<PendingAdapter["answer"]>>;
@@ -11,7 +11,7 @@ export type InboxIntent = InboxAction | { type: "pick" | "discard"; id: string }
   | { type: "moreHuman" | "moreRecipients" } | { type: "moreGroup"; name: string };
 type Request = { action: InboxAction };
 export type InboxState = {
-  owner?: OwnerState;
+  owner?: OwnerView;
   picked?: string | undefined;
   current?: string | undefined;
   request?: Request | undefined;
@@ -21,7 +21,7 @@ type Event = { type: "visible"; ids: readonly string[] } | { type: "pick"; id: s
   | { type: "start"; action: InboxAction } | { type: "result"; request: Request; result: Answer | undefined }
   | { type: "discard" };
 
-export function transitionInbox(previous: InboxState, owner: OwnerState, event: Event): InboxState {
+export function transitionInbox(previous: InboxState, owner: OwnerView, event: Event): InboxState {
   const state = previous.owner === owner ? previous : { owner };
   switch (event.type) {
     case "visible": {
