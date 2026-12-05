@@ -2429,9 +2429,10 @@ describe("Phone tabs", () => {
     act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
     expect(el.querySelector(".more-panel")).toBeNull();
   });
-  it.each([["en", "Inbox"], ["ja", "受信箱"]] as const)("uses the Inbox label in the %s nav and page title", async (lang, inbox) => {
-    const { model } = await fixtureModel({ lang, route: "inbox" });
-    const el = draw(model);
+  it.each([["en", "Inbox"], ["ja", "受信箱"]] as const)("uses the Inbox label in the %s nav and page title", (lang, inbox) => {
+    const model = new AppModel({ data: new ShellboyData({ retainedBudget: new RetainedBudget(), transport: { start() {}, stop() {}, send: () => false } }), scheduler: idleScheduler, lang });
+    model.applyRoute({ view: "inbox" });
+    const el = draw(model, { lang });
     const action = [...el.querySelectorAll(".tabbar a")].find(link => link.getAttribute("aria-label") === inbox);
     expect(action?.getAttribute("href")).toBe("#/inbox");
     expect([...el.querySelectorAll("h1")].map(text)).toContain(inbox);
