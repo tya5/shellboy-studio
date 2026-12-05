@@ -1,6 +1,7 @@
+import { SchedulerContext } from "../system/scheduler-context";
 import type { ComponentChildren } from "preact";
 import { useSignal } from "@preact/signals";
-import { useEffect, useLayoutEffect, useState } from "preact/hooks";
+import { useContext, useEffect, useLayoutEffect, useState } from "preact/hooks";
 import { defaultBridgeUrl, ShellboyData, WebSocketTransport, type CallReply, type RescueRequest, type RescueState, type Transport } from "../../../data/src";
 import { AppModel } from "../../../ui-core/src";
 import { OrderedHistory } from "./Conversation";
@@ -45,19 +46,20 @@ export function AppRescue({ t, state, mainReady, readRescue, send, scope, childr
 }
 
 export function AppRescueConversation({ main, session, thread, transport }: { main: AppModel; session: string; thread: string; transport?: Transport }) {
+  const scheduler = useContext(SchedulerContext);
   const [conversation, setConversation] = useState<AppModel>();
   useEffect(() => {
     const data = new ShellboyData({
       retainedBudget: main.data.retainedBudget,
       transport: transport ?? new WebSocketTransport({ url: () => defaultBridgeUrl().replace(/\/ws$/, `/rescue-ws/${encodeURIComponent(session)}`) }),
-      schedule: callback => void requestAnimationFrame(callback),
+      schedule: callback => void scheduler.frame(callback),
     });
-    const model = new AppModel({ data });
+    const model = new AppModel({ data, scheduler });
     model.applyRoute({ view: "conversation", threadId: thread });
     model.start();
     setConversation(model);
     return () => { model.dispose(); data.stop(); };
-  }, [main, session, thread, transport]);
+  }, [main, session, thread, transport, scheduler]);
   if (!conversation) return null;
   const handle = conversation.handle.value;
   return <>

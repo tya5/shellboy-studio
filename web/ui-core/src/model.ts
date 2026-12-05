@@ -118,7 +118,7 @@ interface UnreadPreferences {
 }
 
 export interface AppModelOptions {
-  scheduler?: Pick<DesignScheduler, "timeout">;
+  scheduler?: DesignScheduler;
   unreadPreferences?: UnreadPreferences;
   data: ShellboyData;
   pending?: PendingAdapter;
@@ -367,7 +367,7 @@ export class AppModel {
     }));
   }
 
-  private readonly scheduler: AppModelOptions["scheduler"];
+  readonly scheduler: AppModelOptions["scheduler"];
 
   constructor(options: AppModelOptions) {
     this.scheduler = options.scheduler;

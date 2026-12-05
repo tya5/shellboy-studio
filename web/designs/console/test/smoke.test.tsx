@@ -2909,23 +2909,31 @@ it("publishes the decoded startup record through the App owner binding", async (
 it("shows the same saved first rescue row in two views without either sending it", async () => {
   const { model, data } = await fixtureModel({ lang: "en" });
   const startupRecord = JSON.stringify({ version: 1, stage: "database", interruption: "reopen_database" });
+  const clock = animationClock();
   const views = [new FakeTransport(), new FakeTransport()].map(transport => ({ transport, el: document.createElement("div") }));
   try {
     for (const { transport, el } of views) {
       document.body.appendChild(el);
-      act(() => render(<AppRescueConversation main={model} session="rescue" thread="lead" transport={transport} />, el));
+      act(() => render(<AppRescueConversation main={model} session="rescue" thread="lead" transport={transport} />, el, clock.scheduler));
       const db = fixtureDb();
       db.history.lead = [{ node_id: "seed", kind: "user", excerpt: startupRecord, provenance: { sender: { kind: "human" } } }];
       await act(async () => {
         transport.open();
-        transport.push({ t: "hello", bridge_version: "0.9.1", owner: { state: "connected", info: { protocol_version: 85, instance_id: "i1", capabilities: ["history.window"] } } });
+        transport.push({ t: "hello", bridge_version: "0.9.1", owner: { state: "connected", info: { protocol_version: 85, instance_id: "i1", capabilities: ["history.window", "live.text"] } } });
         await settle(transport, db);
       });
     }
     await act(() => vi.dynamicImportSettled());
     for (const { el } of views) expect(el.querySelector('[data-node="seed"]')?.textContent).toContain(startupRecord);
-    for (const { transport } of views) expect(transport.calls("message.send")).toHaveLength(0);
     const first = views[0]!;
+    await act(async () => first.transport.push({ t: "live", thread_id: "lead", attempt_id: "a1", gap: false,
+      deltas: [{ offset: 0, reasoning: false, text: "Rescue live frame" }] }));
+    expect(first.el.textContent).not.toContain("Rescue live frame");
+    expect(clock.pending).toBe(1);
+    await act(async () => clock.deliver());
+    expect(first.el.textContent).toContain("Rescue live frame");
+    expect(views[1]!.el.textContent).not.toContain("Rescue live frame");
+    for (const { transport } of views) expect(transport.calls("message.send")).toHaveLength(0);
     const box = first.el.querySelector("textarea")!;
     act(() => { box.value = "My own question"; box.dispatchEvent(new Event("input", { bubbles: true })); });
     act(() => first.el.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.click());
