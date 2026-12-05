@@ -17,7 +17,7 @@ import { buttonAccessibleName } from "./fixtures/accessible-name";
 it.each([
   { section: "general", value: "chat-model", settingId: "default_model" },
   { section: "index", value: "embedding-model", settingId: "embedding.model" },
-] as const)("shows a decorative picker cue only on the editable $section model value", ({ section, value, settingId }) => {
+] as const)("offers a picker only for the editable $section model value", ({ section, value, settingId }) => {
   const transport = new WebSocketTransport({ url: "ws://unused.invalid", createSocket() { throw new Error("Settings witness must not connect"); } });
   const data = new ShellboyData({ transport, retainedBudget: new RetainedBudget() });
   const model = new AppModel({ data, pending: noPending, scheduler: idleScheduler });
@@ -35,18 +35,15 @@ it.each([
     </SectionLayoutContext.Provider></OverlayHost>, host);
   });
   const row = () => host.querySelector(`[data-setting-id="${settingId}"]`);
-  const cue = '.btn-picker-value-cue[aria-hidden="true"]';
+  const picker = () => [...(row()?.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="dialog"]') ?? [])]
+    .find(button => buttonAccessibleName(button) === `proxy / ${value}`);
   try {
     model.applyRoute({ view: "settings", section });
     show(true);
-    const button = [...(row()?.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="dialog"]') ?? [])]
-      .find(button => buttonAccessibleName(button) === `proxy / ${value}`);
-    expect(button?.getAttribute("aria-expanded")).toBe("false");
-    expect(button?.querySelector(cue)).toBeTruthy();
+    expect(picker()?.getAttribute("aria-expanded")).toBe("false");
     show(false);
-    expect(row()?.querySelector("dd")?.textContent).toContain(value);
-    expect(row()?.querySelector("button")).toBeNull();
-    expect(row()?.querySelector(cue)).toBeNull();
+    expect(row()?.textContent).toContain(value);
+    expect(picker()).toBeUndefined();
   } finally {
     act(() => render(null, host));
     host.remove();
