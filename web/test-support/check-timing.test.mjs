@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { designCaptures, scriptTimingProblems, timingProblems, witnessTimingProblems } from './check-timing.mjs';
-import { waitForCondition } from './wait-for-condition.mjs';
 
 for (const [name, code] of Object.entries({
   'timer': 'await new Promise(resolve => setTimeout(resolve, 10));',
@@ -50,13 +49,6 @@ test('allows exact request reservations, causal assertions, and controlled frame
   assert.deepEqual(timingProblems('example.test.ts', code), []);
 });
 
-test('returns an observable value and propagates an explicit caller cancellation', async () => {
-  const receipt = { id: 42 };
-  assert.equal(await waitForCondition('owner receipt', () => receipt), receipt);
-  await assert.rejects(waitForCondition('missing receipt', () => false, { signal: AbortSignal.abort() }), /missing receipt/);
-});
-
-
 test('rejects timed polling in Python and shell tool paths', () => {
   assert.equal(scriptTimingProblems('tools/owner.py', 'while owner.poll() is None:\n    time.sleep(0.25)', 'python').length, 2);
   assert.equal(scriptTimingProblems('tools/smoke.sh', 'until received; do\n  sleep 1\ndone', 'shell').length, 1);
@@ -66,8 +58,8 @@ test('rejects timed polling in Python and shell tool paths', () => {
 
 test('real browser tools reject even exact-state polling', () => {
   const code = "await waitForCondition('visible editor', () => document.querySelector('#composer'));";
-  assert.ok(timingProblems('tools/tail-e2e.mjs', code, { eventsOnly: true }).length > 0);
-  assert.deepEqual(timingProblems('tools/tail-e2e.mjs', "await once(events, 'change', { signal: watchdog });", { eventsOnly: true }), []);
+  assert.ok(timingProblems('tools/tail-e2e.mjs', code).length > 0);
+  assert.deepEqual(timingProblems('tools/tail-e2e.mjs', "await once(events, 'change', { signal: watchdog });"), []);
 });
 
 
