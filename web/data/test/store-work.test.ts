@@ -30,11 +30,11 @@ describe("Work transitions", () => {
     const released = workDemand(held.state, false, true);
     const reattached = workDemand(released.state, true, true);
     expect(reattached.request).toBe(true);
-    const next = beginThreadWork(reattached.state, scope)!;
     const success = { ok: true as const, value: { items: [message("next")] } };
     for (const outcome of [success, refused]) {
-      expect(settleThreadWork(next.state, held.receipt, scope, outcome)).toEqual({ kind: "obsolete" });
+      expect(settleThreadWork(reattached.state, held.receipt, scope, outcome)).toEqual({ kind: "obsolete" });
     }
+    const next = beginThreadWork(reattached.state, scope)!;
     expect(settleThreadWork(next.state, next.receipt, scope, success)).toMatchObject({ kind: "accepted", ids: ["next"] });
   });
 
