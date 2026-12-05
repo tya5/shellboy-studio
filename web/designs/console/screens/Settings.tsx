@@ -30,7 +30,7 @@ export function Settings({ context, onClose }: { context: DesignContext; onClose
   const version = model.data.bridgeVersion.value;
   return (
     <aside ref={root} class="panel" aria-label={t("settings.title")}>
-      <AppearanceChoices context={context} />
+      <AppearanceChoices context={context} showTheme={false} />
       <a class="btn link" href={formatRoute({ view: "settings", section: "general" })} onClick={onClose}>
         {t("settings.all")}
       </a>

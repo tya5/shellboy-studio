@@ -14,21 +14,23 @@ export function appearanceSearchRows(context: DesignContext) {
   return [APPEARANCE.theme, ...(context.designs.length > 1 ? [APPEARANCE.design] : []), APPEARANCE.language].map(({ id, label }) => settingSearch(t, id, label));
 }
 
-/** Theme, design and language: per-browser choices, shown in the popover and in Settings. */
-export function AppearanceChoices({ context, showLanguage = true, searchable }: { context: DesignContext; showLanguage?: boolean; searchable?: boolean }) {
+/** Theme is available in full Settings only; design and language also appear in quick settings. */
+export function AppearanceChoices({ context, showLanguage = true, showTheme = true, searchable }: { context: DesignContext; showLanguage?: boolean; showTheme?: boolean; searchable?: boolean }) {
   const { model, prefs, designs, setPrefs } = context;
   const t = model.t.value;
   const current = designs.find((d) => d.name === prefs.value.design);
   return (
     <>
-      <h4 class="card-subheading" data-setting-id={searchable ? APPEARANCE.theme.id : undefined}>{t(APPEARANCE.theme.label)}</h4>
-      <ButtonGroup label={t(APPEARANCE.theme.label)}>
-        {current?.themes.map((theme) => (
-          <Button key={theme.name} aria-pressed={prefs.value.theme === theme.name} onClick={() => setPrefs({ theme: theme.name })}>
-            {theme.name === "auto" ? t("settings.themeAuto") : theme.title}
-          </Button>
-        ))}
-      </ButtonGroup>
+      {showTheme ? <>
+        <h4 class="card-subheading" data-setting-id={searchable ? APPEARANCE.theme.id : undefined}>{t(APPEARANCE.theme.label)}</h4>
+        <ButtonGroup label={t(APPEARANCE.theme.label)}>
+          {current?.themes.map((theme) => (
+            <Button key={theme.name} aria-pressed={prefs.value.theme === theme.name} onClick={() => setPrefs({ theme: theme.name })}>
+              {theme.name === "auto" ? t("settings.themeAuto") : theme.title}
+            </Button>
+          ))}
+        </ButtonGroup>
+      </> : null}
       {designs.length > 1 ? (
         <>
           <h4 class="card-subheading" data-setting-id={searchable ? APPEARANCE.design.id : undefined}>{t(APPEARANCE.design.label)}</h4>

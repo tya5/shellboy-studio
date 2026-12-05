@@ -13,4 +13,4 @@ select Threads, mark them read, or persist folds. The binding passes the existin
 reveals, commands, and selection/menu slots. `AppSidebarListStatus` uses the
 existing LoadingRows pattern only for the first list load.
 
-The header opens application Settings; it has no theme shortcut. Theme selection lives in Settings > Appearance.
+The header opens application Settings; neither the header nor its quick settings popover offers a theme shortcut. Theme selection lives in Settings > Appearance.
