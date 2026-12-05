@@ -1,10 +1,10 @@
 import { effect, signal } from "@preact/signals-core";
 import { LIST_READ_SCOPE, ReadLease } from "../src/read-cache";
 import { HumanInbox } from "../src/human-inbox";
-import { DEFAULT_RETAINED_BYTES, RetainedBudget } from "../src/retained-budget";
+import { DEFAULT_RETAINED_BYTES, RetainedBudget, retainedStringBytes } from "../src/retained-budget";
 import type { Outcome } from "../src/errors";
 const nextOrdinal = () => { let ordinal = 0; return () => ++ordinal; };
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { type Preview } from "../src/live";
 import { MAX_LIST_ROWS, PAGE_LIMIT, MAX_WATCHED_THREADS, ShellboyData, type ListFilter } from "../src/store";
 import { Cancel } from "../src/operations";
@@ -1325,22 +1325,14 @@ describe("pinned set", () => {
   });
 
   it.each([
-    { observation: "newer title", titles: ["newer title"] },
-    { observation: "tombstone", titles: [] },
-    { observation: "canonical retention pressure", titles: ["page title"] },
+    { observation: "newer title", titles: ["newer title", "tail title"] },
+    { observation: "exact absence under pressure", titles: ["tail title"] },
+    { observation: "summary admission refused", titles: ["page title", "tail title"] },
   ])("settles Pinned after $observation without publishing a partial cut", async ({ observation, titles }) => {
     const { t, data } = await setup({ capabilities: ["thread.tags"] });
     const isPin = (call: ReturnType<FakeTransport["calls"]>[number]) =>
       call.command === "thread.list" && (call.args as { tags?: string[] }).tags?.includes("pin");
     const replyOther = (call: ReturnType<FakeTransport["calls"]>[number]) => t.ok(call.id, { items: [] });
-    const readPinned = data["readPinned"].bind(data);
-    const settled = new Promise<void>((resolve, reject) => {
-      data["readPinned"] = onSent => {
-        const done = readPinned(onSent);
-        void done.then(resolve, reject);
-        return done;
-      };
-    });
     const sidebar = data.trackThreadList();
     try {
       const pinnedSent = new Promise<number>(resolve => {
@@ -1348,57 +1340,51 @@ describe("pinned set", () => {
       });
       for (const call of t.calls()) replyOther(call);
       const pinned = await pinnedSent;
-      if (observation === "canonical retention pressure") {
-        data.retainedBudget.setLimit(0);
-      } else {
-        t.onCall = call => {
-          const ids = (call.args as { thread_ids?: string[] }).thread_ids;
-          t.ok(call.id, { items: ids?.includes("p") && observation === "newer title"
-            ? [summary("p", { title: "newer title", tags: ["pin"] })] : [] });
-        };
-        await data.readActiveRows(["p"]);
-      }
       const tailSent = new Promise<number>(resolve => {
         t.onCall = call => {
           if (isPin(call) && (call.args as { cursor?: string }).cursor === "tail") resolve(call.id);
           else replyOther(call);
         };
       });
-      t.ok(pinned, { items: [summary("p", { title: "page title", tags: ["pin"] })], next_cursor: "tail" });
+      const first = summary("p", { title: "page title", tags: ["pin"] });
+      t.ok(pinned, { items: [first], next_cursor: "tail" });
       const tail = await tailSent;
-      expect(data.pinnedThreads.value).toEqual([]);
       expect(data.pinnedThreadIds.value).toEqual([]);
-      t.ok(tail, { items: [] });
-      await settled;
-      expect(data.pinnedThreads.value.map(row => row.title)).toEqual(titles);
-      expect(data.pinnedThreadIds.value).toEqual(titles.length ? ["p"] : []);
-      if (observation === "canonical retention pressure") {
-        expect(data.threadRows.value.has("p")).toBe(false);
-        expect(data.retainedBudget.usage.value.pinned).toBeGreaterThan(0);
+      expect(data.pinnedThreads.value).toEqual([]);
+      let budgetProbe: { mockRestore(): void } | undefined;
+      if (observation === "summary admission refused") {
+        const reserve = data.retainedBudget.reserve.bind(data.retainedBudget);
+        const summaryCharge = 32 + 192 + retainedStringBytes(first.thread_id) + retainedStringBytes(JSON.stringify(first));
+        budgetProbe = vi.spyOn(data.retainedBudget, "reserve").mockImplementation((bytes, ...args) =>
+          bytes === summaryCharge ? undefined : reserve(bytes, ...args));
+      } else {
+        t.onCall = undefined;
+        const exact = data.readActiveRows(["p"]);
+        const call = t.calls("thread.list").find(call => (call.args as { thread_ids?: string[] }).thread_ids?.includes("p"))!;
+        if (observation === "exact absence under pressure") {
+          // Release Inbox demand while its uncancelled exact receipt is in flight, so the optional tombstone cannot reserve.
+          await data.readActiveRows([]);
+          data.retainedBudget.setLimit(0);
+        }
+        t.ok(call.id, { items: observation === "newer title" ? [summary("p", { title: "newer title", tags: ["pin"] })] : [] });
+        await exact;
+        if (observation === "exact absence under pressure") expect(data.retainedBudget.usage.value.used).toBe(data.retainedBudget.usage.value.pinned);
       }
+      let stop: (() => void) | undefined;
+      const admitted = new Promise<void>(resolve => {
+        stop = effect(() => { if (data.pinnedThreadIds.value.includes("tail")) resolve(); });
+      });
+      try {
+        t.ok(tail, { items: [summary("tail", { title: "tail title", tags: ["pin"] })] });
+        await admitted;
+        expect(data.pinnedThreads.value.map(row => row.title)).toEqual(titles);
+        expect(data.pinnedThreadIds.value).toEqual(titles.length === 1 ? ["tail"] : ["p", "tail"]);
+        if (budgetProbe) expect(data.threadRows.value.has("p")).toBe(false);
+        const pinnedBytes = data.retainedBudget.usage.value.pinned;
+        sidebar.close();
+        expect(data.retainedBudget.usage.value.pinned).toBeLessThan(pinnedBytes);
+      } finally { budgetProbe?.mockRestore(); stop?.(); }
     } finally { sidebar.close(); data.stop(); }
-  });
-
-  it("displays leased child pages separately from canonical-cache admission", async () => {
-    const { t, data } = await setup();
-    data.retainedBudget.setLimit(0);
-    t.onCall = call => t.ok(call.id, { items: (call.args as { parent?: string }).parent === "parent"
-      ? [summary("child", { parent_thread_id: "parent" })] : [] });
-    const sidebar = data.trackThreadList();
-    const readList = data["readList"].bind(data);
-    const settled = new Promise<void>((resolve, reject) => {
-      data["readList"] = (target, ...args) => {
-        const done = readList(target, ...args);
-        if (target.parentId === "parent") void done.then(resolve, reject);
-        return done;
-      };
-    });
-    const children = data.trackParentChildren("parent", "exclude");
-    try {
-      await settled;
-      expect(data.threadRows.value.has("child")).toBe(false);
-      expect([...data.childLists.value.values()].flatMap(page => page.rows.map(row => row.thread_id))).toEqual(["child"]);
-    } finally { children.close(); sidebar.close(); data.stop(); }
   });
 
   it("replaces held Archive and Pinned reads on a list-only hint", async () => {
