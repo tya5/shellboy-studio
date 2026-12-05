@@ -5,8 +5,10 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.util import module_from_spec, spec_from_file_location
 import json
+import os
 from pathlib import Path
 import shlex
+import signal
 import subprocess
 from threading import Event, Thread
 from time import monotonic
@@ -124,13 +126,36 @@ def provider():
         origin = f'http://127.0.0.1:{server.server_port}'
         thread = Thread(target=server.serve_forever)
         thread.start()
-        try:
-            yield origin
-        finally:
+        def release_gates():
             for event in (*entered.values(), *release.values()):
                 event.set()
+
+        try:
+            yield origin, release_gates
+        finally:
+            release_gates()
             server.shutdown()
             thread.join()
+
+
+def run_driver(command, url, deadline):
+    # Node, Chrome, and the driver's other children share a private process group.
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        raise TimeoutError('Tail run watchdog expired before driver startup')
+    with subprocess.Popen([*command, str(int(remaining * 1000))], stdin=subprocess.PIPE,
+                          text=True, start_new_session=True) as process:
+        try:
+            process.communicate(input=url, timeout=max(0, deadline - monotonic()))
+        except subprocess.TimeoutExpired as error:
+            raise TimeoutError('Tail run watchdog expired; retiring the driver group') from error
+        finally:
+            # Also retire Chrome if Node exited without closing it.
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        return process.returncode
 
 
 def main():
@@ -140,16 +165,18 @@ def main():
     args = parser.parse_args()
     core, studio, chrome = (path.resolve(strict=True) for path in (args.core, args.studio, args.chrome))
     deadline = monotonic() + 180
-    with provider() as fixture, isolated_owner.isolated_pair(
+    with provider() as (fixture, release_gates), isolated_owner.isolated_pair(
         core, studio, fixture + '/v1', model='mock', deadline=deadline,
     ) as (_, _, url, root, _):
         # No live profile/API keys or proxy config: only the disposable pair and fixture URLs.
         driver = Path(__file__).with_suffix('.mjs').resolve()
 
-        result = subprocess.run(['node', driver, root / 'chrome', fixture, chrome, core, root,
-                                 str(max(0, int((deadline - monotonic()) * 1000)))], input=url, text=True)
-        if result.returncode:
-            raise SystemExit(result.returncode)
+        try:
+            status = run_driver(['node', driver, root / 'chrome', fixture, chrome, core, root], url, deadline)
+        finally:
+            release_gates()
+        if status:
+            raise SystemExit(status if status > 0 else 128 - status)
 
 
 if __name__ == '__main__':

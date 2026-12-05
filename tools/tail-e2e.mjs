@@ -21,7 +21,7 @@ async function eventValue(read) {
   }
 }
 const historyCalls = new Set();
-let latestHistory;
+let savedReceipt;
 let documentLoader;
 const loaded = new Set();
 const documentStatuses = new Map();
@@ -41,7 +41,7 @@ const browser = launchChrome(chromeBin, profile, response => {
     if (response.method === 'Page.frameNavigated' && !response.params.frame.parentId) {
       documentLoader = response.params.frame.loaderId;
       ownerReady = false;
-      latestHistory = undefined;
+      savedReceipt = undefined;
       historyCalls.clear();
     }
     if (replacing && response.method === 'Network.webSocketClosed' && response.params.requestId === replacing.previous) {
@@ -57,7 +57,20 @@ const browser = launchChrome(chromeBin, profile, response => {
     }
     const key = `${requestId}:${message.id}`;
     if (response.method === 'Network.webSocketFrameSent' && message.t === 'call' && message.command === 'history.window' && message.args?.thread_id === thread) historyCalls.add(key);
-    if (response.method === 'Network.webSocketFrameReceived' && message.t === 'result' && historyCalls.delete(key) && message.response?.ok) latestHistory = message.response.result.items;
+    if (response.method === 'Network.webSocketFrameReceived' && message.t === 'result'
+        && historyCalls.delete(key) && message.response?.ok && savedReceipt?.loader === documentLoader) {
+      const receipt = savedReceipt;
+      if (receipt && !receipt.saved) {
+        const path = message.response.result.items;
+        const first = path.findIndex(node => receipt.userId ? node.node_id === receipt.userId : node.excerpt === receipt.text);
+        const answer = first < 0 ? undefined : path.slice(first + 1).find(receipt.isAnswer);
+        if (answer?.node_id && path[first].node_id) {
+          const candidate = { user: path[first].node_id, answer: answer.node_id, path };
+          if (receipt.userId) receipt.saved = candidate;
+          else receipt.beforeAck ??= candidate; // The fixture text is unique; verify its ID on acknowledgement.
+        }
+      }
+    }
     if (!admission) return;
     if (response.method === 'Network.webSocketFrameSent' && message.t === 'call'
         && message.command === admission.command && admission.matches(message.args)) {
@@ -66,6 +79,12 @@ const browser = launchChrome(chromeBin, profile, response => {
     } else if (response.method === 'Network.webSocketFrameReceived' && message.t === 'result'
         && admission.call?.requestId === requestId && admission.call.id === message.id) {
       admission.reply = message;
+      if (admission.receipt && admission.receipt === savedReceipt) {
+        const receipt = admission.receipt;
+        receipt.userId = message.response?.result?.message_id;
+        if (receipt.userId && receipt.beforeAck?.user === receipt.userId) receipt.saved = receipt.beforeAck;
+        delete receipt.beforeAck;
+      }
     }
   } finally { events.emit('change'); }
 }, watchdog);
@@ -133,8 +152,8 @@ try {
     await call('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
     await call('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
   };
-  const observeAction = async (command, matches, action) => {
-    const selected = { command, matches };
+  const observeAction = async (command, matches, action, receipt) => {
+    const selected = { command, matches, receipt };
     admission = selected;
     try {
       await action();
@@ -144,12 +163,15 @@ try {
       admission = undefined;
     }
   };
-  const send = async text => {
+  const send = async (text, isAnswer) => {
     await click(await waitTarget('composer'));
     await dom(() => document.activeElement?.id === 'composer');
     await call('Input.insertText', { text });
     const point = await waitTarget('Send', text);
-    return observeAction('message.send', args => args?.text === text && args.thread_id === thread, () => click(point));
+    const receipt = isAnswer ? { loader: documentLoader, text, isAnswer } : undefined;
+    if (receipt) savedReceipt = receipt;
+    const admitted = await observeAction('message.send', args => args?.text === text && args.thread_id === thread, () => click(point), receipt);
+    return { ...admitted, receipt };
   };
   const fixture = async (path, method = 'GET') => {
     const response = await fetch(`${control}${path}`, { method, signal: watchdog });
@@ -176,14 +198,16 @@ try {
   };
   // Observe the product's existing selected-Thread reads. The send receipt
   // identifies the exact user node; the fixture answer is unique per scenario.
-  async function savedPath(userId, answer, seed = false) {
-    assert(userId, 'send receipt must name the saved user node');
-    const isAnswer = node => seed ? node.excerpt?.includes(answer) : node.excerpt === answer;
-    return eventValue(() => {
-      const first = latestHistory?.findIndex(node => node.node_id === userId) ?? -1;
-      const reply = first < 0 ? undefined : latestHistory.slice(first + 1).find(isAnswer);
-      return reply?.node_id && { user: userId, answer: reply.node_id, path: latestHistory };
-    });
+  async function savedPath(receipt) {
+    assert(receipt.userId, 'send receipt must name the saved user node');
+    try {
+      return await eventValue(() => {
+        assert.equal(savedReceipt, receipt, 'selected document changed before the saved History receipt');
+        return receipt.saved;
+      });
+    } finally {
+      if (savedReceipt === receipt) savedReceipt = undefined;
+    }
   }
   const waitPublished = (user, answer) => browserValue(`(${observeDom})(() => {
     const view = (${readState})();
@@ -229,11 +253,13 @@ try {
     const answer = `e2e ${scenario} answer`;
     const busy = scenario !== 'idle' && scenario !== 'stream';
     let trimmed;
-    let userId;
+    let selectedReceipt;
     if (scenario === 'scroll') {
-      const seed = await send('e2e scroll seed');
+      const seed = await send('e2e scroll seed', node => node.excerpt?.includes('Scroll fixture paragraph'));
       assert.equal(seed.reply.response?.ok, true, 'Core must acknowledge the scroll seed');
-      await savedPath(seed.reply.response.result.message_id, 'Scroll fixture paragraph', true);
+      phase = 'scroll: receive saved seed History';
+      await savedPath(seed.receipt);
+      phase = 'scroll: load the saved seed and render it';
       await reloadPage();
       await browserValue(`(${observeDom})(() => (${readState})().some(row => row.text.startsWith('e2e scroll seed\\n')))`, true);
     }
@@ -243,11 +269,11 @@ try {
       await fixture(`/wait-entered/${scenario}`);
     }
     try {
-      const { call: sent, reply } = await send(message);
+      const { call: sent, reply, receipt } = await send(message, node => node.excerpt === answer);
+      selectedReceipt = receipt;
       const accepted = reply.response?.result;
       assert.equal(reply.response?.ok, true, `${scenario}: owner must acknowledge this send`);
       assert.equal(accepted?.delivery_status, 'accepted');
-      userId = accepted.message_id;
       if (busy) {
         assert.equal(accepted?.assignment, 'existing_turn');
         assert.equal(accepted?.thread_id, sent.thread);
@@ -266,9 +292,15 @@ try {
           const request = await owner('compact', '--thread', thread, '--trim', '--to', trimmed);
           assert.equal(request.status, 'queued', 'Core must queue the trim while the send is held');
         } else if (scenario === 'scroll') {
-          await evaluate(() => document.querySelector('.convo .scroll').focus());
-          await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 });
-          await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 });
+          const wheel = await dom(() => {
+            const view = document.querySelector('.convo .scroll');
+            if (!view || view.scrollTop <= view.clientHeight) return false;
+            const box = view.getBoundingClientRect();
+            const x = box.left + box.width / 2, y = box.top + box.height / 2;
+            return view.contains(document.elementFromPoint(x, y)) && { x, y, deltaX: 0, deltaY: -view.scrollTop };
+          });
+          await call('Input.dispatchMouseEvent', { type: 'mouseWheel', ...wheel });
+          phase = 'scroll: see the Jump control and exact scroll position';
           await waitTarget('Jump to the newest');
           await dom(() => {
             const view = document.querySelector('.convo .scroll');
@@ -288,8 +320,11 @@ try {
       if (scenario !== 'idle') await fixture(`/release/${scenario}`, 'POST');
     }
     phase = `${scenario}: receive saved History`;
-    const saved = await savedPath(userId, answer);
-    if (scenario === 'scroll') await click(await waitTarget('Jump to the newest'));
+    const saved = await savedPath(selectedReceipt);
+    if (scenario === 'scroll') {
+      phase = 'scroll: activate Jump to the newest';
+      await click(await waitTarget('Jump to the newest'));
+    }
     if (trimmed) assert(!saved.path.some(item => item.node_id === trimmed), 'compaction must remove the selected prefix');
     const published = () => waitPublished({ node: saved.user, text: message }, { node: saved.answer, text: answer });
     phase = `${scenario}: render exact saved nodes live`;
