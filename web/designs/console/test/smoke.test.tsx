@@ -1509,13 +1509,13 @@ describe("Analytics", () => {
     expect(text(el)).toContain("Recreating an index costs money");
     expect(text(el)).toContain("mock-embed");
   });
-  it("Memory shows cache limits and localized missing values when a value is unavailable", async () => {
+  it("Memory shows owner cache limits and bridge process facts", async () => {
     const { el, t, db } = await open("memory");
     await act(async () => {
       await settle(t, db);
     });
-    expect(text(el)).toContain("Not reported");
-    expect(el.querySelector('[role="meter"]')).toBeTruthy();
+    const cacheMeters = [...el.querySelectorAll('[data-memory-cache-cards] [role="meter"]')];
+    expect(cacheMeters.map(meter => meter.getAttribute("aria-valuemax"))).toEqual(["67108864", "33554432"]);
     const facts = [...el.querySelectorAll(".subview-main section .fact-list-root")];
     expect(facts).toHaveLength(2);
     expect(text(facts[1]!)).toContain("Bridge resident memory");
