@@ -10,15 +10,14 @@ mod backend;
 pub mod catalog;
 mod host;
 
-use crate::{hub::Hub, owner::Owner};
+use crate::{artifact_content, hub::Hub, owner::Owner};
 use axum::{
     http::{Method, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use base64::Engine;
 use catalog::{Kind, Latest};
 use serde_json::{Value, json};
-use shellboy::protocol::{ArtifactReadArgs, Command};
+use shellboy::protocol::Command;
 use std::{
     collections::{HashMap, VecDeque},
     sync::{Arc, Mutex},
@@ -79,9 +78,16 @@ fn owner_fail(error: Value) -> Fail {
     }
 }
 
-/// Why a file could not be read through the owner.
+fn content_unreachable() -> Fail {
+    (
+        "content_unreachable",
+        "Content not reachable from here".to_owned(),
+    )
+}
+
+/// Why an opened artifact file could not be read.
 pub(crate) enum ReadFail {
-    /// The owner has no such file.
+    /// The registered file does not exist.
     Missing,
     Status(StatusCode),
 }
@@ -161,8 +167,12 @@ impl<O: Owner> Apps<O> {
         )
         .await
         .map_err(owner_fail)?;
-        for app in &mut apps {
-            app.instances = Self::read_instances(&app.folder).await?;
+        if self.owner.is_local_ipc() {
+            for app in &mut apps {
+                if let Some(folder) = artifact_content::local_path(&app.folder.to_string_lossy()) {
+                    app.instances = Self::read_instances(&folder).await?;
+                }
+            }
         }
         Ok(json!({"apps": apps, "next_cursor": next_cursor}))
     }
@@ -177,6 +187,9 @@ impl<O: Owner> Apps<O> {
                 format!("{name} is not a shellboy-app: artifact"),
             ));
         };
+        let folder = artifact_content::local_path(&folder.to_string_lossy())
+            .filter(|_| self.owner.is_local_ipc())
+            .ok_or_else(content_unreachable)?;
         let mut hosts = self.hosts.lock().await;
         if let Some(h) = hosts.get(name)
             && h.dir == folder
@@ -253,12 +266,16 @@ impl<O: Owner> Apps<O> {
     /// gets a host (and the API); a `text/html` artifact of any other kind is one static page.
     pub async fn open(self: &Arc<Self>, name: &str) -> Result<Value, Fail> {
         let latest = self.latest(name).await?;
+        if !self.owner.is_local_ipc() {
+            return Err(content_unreachable());
+        }
         let page = match latest.kind() {
             Some(Kind::App(_)) => {
                 self.host(name).await?;
                 false
             }
-            Some(Kind::Page) => true,
+            Some(Kind::Page) if artifact_content::local_path(&latest.uri).is_some() => true,
+            Some(Kind::Page) => return Err(content_unreachable()),
             None => {
                 return Err((
                     "not_an_app",
@@ -307,7 +324,7 @@ impl<O: Owner> Apps<O> {
         }
     }
 
-    /// One file of an opened version, read through the owner.
+    /// One local file of an opened artifact version.
     pub async fn file(self: &Arc<Self>, session: &str, path: &str, method: &Method) -> Response {
         let opened = {
             let sessions = self.sessions.lock().unwrap_or_else(|p| p.into_inner());
@@ -322,28 +339,60 @@ impl<O: Owner> Apps<O> {
         host::serve_file(self, &opened, method, path).await
     }
 
-    /// The bytes of one file of the opened version. Only the owner's `target_unavailable` means the file
-    /// is missing; a refusal is a plain 404, and anything else is the gateway's failure.
-    async fn read_file(&self, opened: &Opened, path: Option<&str>) -> Result<Vec<u8>, ReadFail> {
-        let read = Command::ArtifactRead(ArtifactReadArgs {
-            thread_id: opened.thread.clone(),
-            artifact_id: opened.artifact.clone(),
-            version: opened.version,
-            path: path.map(str::to_owned),
-        });
-        match self.owner_value(read).await {
-            Ok(content) => content["base64"]
-                .as_str()
-                .and_then(|text| base64::engine::general_purpose::STANDARD.decode(text).ok())
-                .ok_or(ReadFail::Status(StatusCode::BAD_GATEWAY)),
-            Err(error) => Err(match error["code"].as_str() {
-                Some("target_unavailable") => ReadFail::Missing,
-                Some("input_limit") => ReadFail::Status(StatusCode::PAYLOAD_TOO_LARGE),
-                Some("invalid_argument") => ReadFail::Status(StatusCode::NOT_FOUND),
-                Some("shutting_down") => ReadFail::Status(StatusCode::SERVICE_UNAVAILABLE),
-                _ => ReadFail::Status(StatusCode::BAD_GATEWAY),
-            }),
+    async fn read_file(
+        &self,
+        opened: &Opened,
+        relative: Option<&std::path::Path>,
+    ) -> Result<Vec<u8>, ReadFail> {
+        use artifact_content::ReadFileError;
+        let refused = ReadFail::Status(StatusCode::NOT_FOUND);
+        if !self.owner.is_local_ipc() {
+            return Err(refused);
         }
+        let _permit = self
+            .global
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| ReadFail::Status(StatusCode::SERVICE_UNAVAILABLE))?;
+        let selected = artifact_content::resolve(
+            self.owner.as_ref(),
+            &opened.thread,
+            &opened.artifact,
+            opened.version,
+        )
+        .await
+        .ok_or(ReadFail::Status(StatusCode::NOT_FOUND))?;
+        let uri = selected.version.uri;
+        let (path, root) = if let Some(relative) = relative {
+            let folder =
+                catalog::app_folder(&uri).ok_or(ReadFail::Status(StatusCode::NOT_FOUND))?;
+            let folder = artifact_content::local_path(folder.to_str().unwrap_or_default())
+                .ok_or(ReadFail::Status(StatusCode::NOT_FOUND))?;
+            let root =
+                tokio::fs::canonicalize(folder)
+                    .await
+                    .map_err(|error| match error.kind() {
+                        std::io::ErrorKind::NotFound => ReadFail::Missing,
+                        _ => ReadFail::Status(StatusCode::NOT_FOUND),
+                    })?;
+            (root.join(relative), Some(root))
+        } else {
+            (
+                artifact_content::local_path(&uri)
+                    .ok_or(ReadFail::Status(StatusCode::NOT_FOUND))?,
+                None,
+            )
+        };
+        let limit = artifact_content::artifact_limit(self.owner.as_ref())
+            .await
+            .ok_or(ReadFail::Status(StatusCode::BAD_GATEWAY))?;
+        artifact_content::regular_file(&path, root.as_deref(), limit)
+            .await
+            .map_err(|error| match error {
+                ReadFileError::Missing => ReadFail::Missing,
+                ReadFileError::Refused => ReadFail::Status(StatusCode::NOT_FOUND),
+                ReadFileError::TooLarge => ReadFail::Status(StatusCode::PAYLOAD_TOO_LARGE),
+            })
     }
 
     /// The guide a model reads, served beside `api.js`, so it always matches this gateway's API.

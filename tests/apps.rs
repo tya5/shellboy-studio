@@ -1,7 +1,6 @@
 //! The gateway's app hosting over real listeners, with a scripted owner. Every app here is a throwaway
 //! written into a temp folder by the test; the product ships none.
 mod common;
-use base64::Engine;
 use common::*;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
@@ -13,7 +12,7 @@ use shellboy_studio::{
 };
 use std::{
     collections::BTreeMap,
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -79,6 +78,7 @@ struct Registered {
     created: u64,
     updated: u64,
     archived: bool,
+    history: BTreeMap<i64, Value>,
 }
 
 #[derive(Clone)]
@@ -95,8 +95,6 @@ struct Fixture {
     /// Where the apps' folders are: anywhere the Thread put them.
     apps: PathBuf,
     registry: Registry,
-    /// When set, the fake owner refuses every `artifact.read` with this code.
-    read_fault: Arc<Mutex<Option<ErrorCode>>>,
     title_fault: Arc<Mutex<bool>>,
     services: Arc<Mutex<BTreeMap<String, TestService>>>,
     addr: std::net::SocketAddr,
@@ -118,6 +116,11 @@ impl Fixture {
         let version = registry.get(id).map_or(1, |known| known.version + 1);
         let updated = APP_UPDATED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let created = registry.get(id).map_or(updated, |known| known.created);
+        let mut history = BTreeMap::new();
+        if let Some(previous) = registry.get_mut(id) {
+            history = std::mem::take(&mut previous.history);
+            history.insert(previous.version, summary(id, previous)["latest"].clone());
+        }
         registry.insert(
             id.to_owned(),
             Registered {
@@ -129,6 +132,7 @@ impl Fixture {
                 created,
                 updated,
                 archived: thread == "archived-owner",
+                history,
             },
         );
     }
@@ -181,48 +185,20 @@ fn refused(code: ErrorCode, message: &str) -> Option<common::Reply> {
     Some(Err(ApiError::new(code, message)))
 }
 
-/// What Core does with `artifact.read`, as far as these tests need it: a `shellboy-app:` folder serves
-/// regular files by relative path and refuses paths and links that leave it; any other URI is one file.
-fn read_artifact(known: &Registered, path: Option<&str>) -> Option<common::Reply> {
-    let source = if let Some(folder) = known.uri.strip_prefix("shellboy-app:") {
-        let Some(path) = path else {
-            return refused(ErrorCode::InvalidArgument, "path_required");
-        };
-        let root = match Path::new(folder).canonicalize() {
-            Ok(root) => root,
-            Err(_) => return refused(ErrorCode::TargetUnavailable, "file_unavailable"),
-        };
-        match root.join(path).canonicalize() {
-            Ok(full) if full.starts_with(&root) => full,
-            Ok(_) => return refused(ErrorCode::InvalidArgument, "path_outside_folder"),
-            Err(_) => return refused(ErrorCode::TargetUnavailable, "file_unavailable"),
-        }
-    } else if path.is_some() {
-        return refused(ErrorCode::InvalidArgument, "path_not_allowed");
-    } else {
-        PathBuf::from(&known.uri)
-    };
-    match std::fs::read(source) {
-        Ok(bytes) => common::ok_reply(json!({
-            "artifact_id": "x", "version": known.version, "raw_bytes": bytes.len(),
-            "base64": base64::engine::general_purpose::STANDARD.encode(bytes),
-        })),
-        Err(_) => refused(ErrorCode::TargetUnavailable, "file_unavailable"),
-    }
+async fn fixture() -> Fixture {
+    fixture_with_transport(true).await
 }
 
-async fn fixture() -> Fixture {
+async fn fixture_with_transport(local_ipc: bool) -> Fixture {
     let root = std::env::temp_dir().join(format!("shellboy-studio-apps-{}", uuid::Uuid::new_v4()));
     let apps = root.join("anywhere");
     let registry: Registry = Arc::new(Mutex::new(BTreeMap::new()));
     let known = registry.clone();
-    let read_fault: Arc<Mutex<Option<ErrorCode>>> = Arc::new(Mutex::new(None));
-    let fault = read_fault.clone();
     let title_fault = Arc::new(Mutex::new(false));
     let title_unavailable = title_fault.clone();
     let services: Arc<Mutex<BTreeMap<String, TestService>>> = Arc::new(Mutex::new(BTreeMap::new()));
     let known_services = services.clone();
-    let (owner, _events) = mock_replies(move |command| match command {
+    let (owner, _events) = common::mock_transport(local_ipc, move |command| match command {
         Command::MessageSend(_) => common::ok_reply(json!({"message_id": "m1"})),
         Command::ThreadGet(args) => common::ok_reply(
             json!({"thread_id": args.thread_id, "title": format!("Thread {}", args.thread_id.as_deref().unwrap_or_default())}),
@@ -271,7 +247,22 @@ async fn fixture() -> Fixture {
             }
         }
         Command::ArtifactGet(args) => match known.lock().unwrap().get(&args.artifact_id) {
-            Some(found) => common::ok_reply(summary(&args.artifact_id, found)),
+            Some(found) => {
+                let Some(version) = args.version else {
+                    return common::ok_reply(summary(&args.artifact_id, found));
+                };
+                let selected = if version == found.version {
+                    summary(&args.artifact_id, found)["latest"].clone()
+                } else if let Some(saved) = found.history.get(&version) {
+                    saved.clone()
+                } else {
+                    return refused(ErrorCode::TargetUnavailable, "no such version");
+                };
+                common::ok_reply(json!({
+                    "artifact_id": args.artifact_id, "thread_id": found.thread,
+                    "created_at": "now", "updated_at": "now", "version": selected,
+                }))
+            }
             None => refused(ErrorCode::TargetUnavailable, "no such artifact"),
         },
         Command::ArtifactList(args) => {
@@ -327,16 +318,9 @@ async fn fixture() -> Fixture {
             }
             common::ok_reply(reply)
         }
-        Command::ArtifactRead(_) if fault.lock().unwrap().is_some() => {
-            let code = fault.lock().unwrap().unwrap();
-            refused(code, "refused")
-        }
-        Command::ArtifactRead(args) => match known.lock().unwrap().get(&args.artifact_id) {
-            Some(found) if found.version == args.version && found.thread == args.thread_id => {
-                read_artifact(found, args.path.as_deref())
-            }
-            _ => refused(ErrorCode::TargetUnavailable, "no such version"),
-        },
+        Command::ConfigGet(_) => common::ok_reply(json!({
+            "loaded":{"values":{"limits":{"attachment_file_bytes":1024}}}
+        })),
         _ => common::ok_reply(json!({})),
     });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -361,7 +345,6 @@ async fn fixture() -> Fixture {
         root,
         apps,
         registry,
-        read_fault,
         title_fault,
         services,
         addr,
@@ -659,7 +642,7 @@ async fn apps_beyond_the_first_owner_page_are_reached_by_its_cursor() {
 async fn a_new_version_is_shown_by_reopening_and_a_removed_artifact_is_gone() {
     let f = fixture().await;
     write_app(&f, "one", "t1", &[PAGE]);
-    open(&f, "one").await;
+    let before = open(&f, "one").await;
     // The Thread publishes the same app from another folder: a new version of the artifact.
     let moved = f.apps.join("moved");
     std::fs::create_dir_all(moved.join("data")).unwrap();
@@ -677,6 +660,9 @@ async fn a_new_version_is_shown_by_reopening_and_a_removed_artifact_is_gone() {
     );
     let web = f.addr.to_string();
     let after = open(&f, "one").await;
+    let previous = http(&web, "GET", &before, &[], "").await;
+    assert_eq!(previous.status, 200);
+    assert!(!previous.body.contains("new folder"));
     assert!(
         http(&web, "GET", &after, &[], "")
             .await
@@ -700,27 +686,58 @@ async fn a_new_version_is_shown_by_reopening_and_a_removed_artifact_is_gone() {
 }
 
 #[tokio::test]
-async fn an_owner_error_is_not_shown_as_a_missing_file() {
+async fn app_entry_distinguishes_oversized_and_missing_files() {
     let f = fixture().await;
     write_app(&f, "one", "t1", &[PAGE]);
-    let url = open(&f, "one").await;
+    let entry = open(&f, "one").await;
     let web = f.addr.to_string();
-    let entry = url;
-    let ok = http(&web, "GET", &entry, &[], "").await;
-    assert_eq!(ok.status, 200);
-    *f.read_fault.lock().unwrap() = Some(ErrorCode::IoFailed);
-    let down = http(&web, "GET", &entry, &[], "").await;
-    assert_eq!(down.status, 502);
-    assert!(!down.body.contains("missing"), "{}", down.body);
-    *f.read_fault.lock().unwrap() = Some(ErrorCode::InvalidArgument);
-    let refused = http(&web, "GET", &entry, &[], "").await;
-    assert_eq!(refused.status, 404);
-    assert!(!refused.body.contains("missing"), "{}", refused.body);
-    *f.read_fault.lock().unwrap() = None;
-    std::fs::remove_file(f.apps.join("one/index.html")).unwrap();
-    let gone = http(&web, "GET", &entry, &[], "").await;
-    assert_eq!(gone.status, 404);
-    assert!(gone.body.contains("missing"), "{}", gone.body);
+    let file = f.apps.join("one/index.html");
+    std::fs::write(&file, vec![b'x'; 1025]).unwrap();
+    let oversized = http(&web, "GET", &entry, &[], "").await;
+    assert_eq!(oversized.status, 413);
+    std::fs::remove_file(file).unwrap();
+    let missing = http(&web, "GET", &entry, &[], "").await;
+    assert_eq!(missing.status, 404);
+    assert!(missing.body.contains("missing"), "{}", missing.body);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn an_app_file_symlink_cannot_escape_the_registered_folder() {
+    let f = fixture().await;
+    write_app(&f, "one", "t1", &[PAGE]);
+    let folder = f.apps.join("one");
+    let outside = f.root.join("outside.txt");
+    std::fs::write(&outside, "outside").unwrap();
+    std::os::unix::fs::symlink(outside, folder.join("outside.txt")).unwrap();
+    std::os::unix::fs::symlink("index.html", folder.join("inside.html")).unwrap();
+    let entry = open(&f, "one").await;
+    let web = f.addr.to_string();
+    let (session, _) = entry.rsplit_once('/').unwrap();
+    assert_eq!(
+        http(&web, "GET", &format!("{session}/outside.txt"), &[], "")
+            .await
+            .status,
+        404
+    );
+    assert_eq!(
+        http(&web, "GET", &format!("{session}/inside.html"), &[], "")
+            .await
+            .status,
+        200
+    );
+}
+
+#[tokio::test]
+async fn remote_app_keeps_metadata_but_cannot_open_local_content() {
+    let f = fixture_with_transport(false).await;
+    write_app(&f, "one", "t1", &[PAGE]);
+    let page = f.state.apps.list(Some("t1"), None).await.unwrap();
+    assert_eq!(page["apps"][0]["name"], "one");
+    assert_eq!(
+        f.state.apps.open("one").await.unwrap_err().0,
+        "content_unreachable"
+    );
 }
 
 #[tokio::test]

@@ -115,7 +115,7 @@ export function ArtifactList(props: ArtifactListProps) {
 }
 
 function artifactAction(version: ArtifactVersion, desktop: boolean) {
-  // An app folder opens in the Apps frame whatever its MIME; the owner reads its files.
+  // An app folder opens in the Apps frame whatever its MIME.
   if (/^shellboy-app:/i.test(version.uri)) return { kind: "app" } as const;
   const mime = media(version.mime);
   if (!mime) return;
@@ -126,7 +126,7 @@ function artifactAction(version: ArtifactVersion, desktop: boolean) {
   const local = /^(?:file:|\/|[a-z]:[\\/])/i.test(version.uri);
   if (!local) return;
   if (mime.startsWith("image/") || mime.startsWith("text/") && mime !== "text/html") return { kind: "preview", mime } as const;
-  // One HTML file is shown as a static page in the same frame, read through the owner like a preview.
+  // One HTML file is shown as a static page in the same frame.
   if (mime === "text/html") return { kind: "page" } as const;
   if (desktop && mime === "application/pdf") return { kind: "open" } as const;
 }

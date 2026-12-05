@@ -96,6 +96,7 @@ pub fn unreachable_owner() -> EventReply {
 type Handler = dyn Fn(&Command) -> Option<Reply> + Send + Sync;
 
 pub struct MockOwner {
+    local_ipc: bool,
     events_rx: tokio::sync::Mutex<mpsc::UnboundedReceiver<EventReply>>,
     pub event_args: Mutex<Vec<EventsWaitArgs>>,
     pub other_calls: Mutex<Vec<Command>>,
@@ -113,9 +114,17 @@ pub fn mock(
 pub fn mock_replies(
     handler: impl Fn(&Command) -> Option<Reply> + Send + Sync + 'static,
 ) -> (Arc<MockOwner>, mpsc::UnboundedSender<EventReply>) {
+    mock_transport(false, handler)
+}
+
+pub fn mock_transport(
+    local_ipc: bool,
+    handler: impl Fn(&Command) -> Option<Reply> + Send + Sync + 'static,
+) -> (Arc<MockOwner>, mpsc::UnboundedSender<EventReply>) {
     let (tx, rx) = mpsc::unbounded_channel();
     (
         Arc::new(MockOwner {
+            local_ipc,
             events_rx: tokio::sync::Mutex::new(rx),
             event_args: Mutex::new(Vec::new()),
             other_calls: Mutex::new(Vec::new()),
@@ -147,6 +156,10 @@ async fn native_request(
 }
 
 impl Owner for MockOwner {
+    fn is_local_ipc(&self) -> bool {
+        self.local_ipc
+    }
+
     async fn call_with_welcome(
         &self,
         command: Command,

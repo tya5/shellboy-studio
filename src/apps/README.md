@@ -35,7 +35,7 @@ shellboy artifact add --thread "$SHELLBOY_THREAD_ID" --uri shellboy-app:./kanban
 
 The CLI turns `./kanban` into an absolute folder. The entry is always `index.html`. The Thread that owns the artifact is the app's bound Thread; forks and rewinds carry the app as Core copies artifacts. After a change, `shellboy artifact update --artifact A --uri shellboy-app:./kanban` publishes a new version reference; the person reloads the tab to see it.
 
-Studio gets the folder's files through the owner (`artifact.read`), which serves only regular files inside the folder. `data/` is read and written by Studio on the local disk, so an app works where Studio and the folder are on the same machine.
+Studio reads regular files inside the folder directly, only when its server runs on the owner machine. Registering a folder does not start or select a service. `data/` is read and written by Studio on the local disk, so an app works where Studio and the folder are on the same machine.
 
 A single HTML file is shared with `shellboy artifact add --uri PATH --mime text/html` instead. Studio shows it as one static page, without `shellboy.*` and without its neighbouring files. Core does not inherit the MIME type on update, so pass `--mime text/html` on every `shellboy artifact update` of that page too; a version without it is no longer opened as a page.
 

@@ -733,7 +733,7 @@ pub(super) async fn serve_file<O: Owner>(
     let missing = || {
         if is_entry {
             let page = format!(
-                "<!doctype html><meta charset=\"utf-8\"><title>Missing</title><script src=\"/_shellboy/api.js\"></script><script>throw new Error({:?})</script><p>This app's entry file is missing.</p>",
+                "<!doctype html><meta charset=\"utf-8\"><title>Missing</title><script src=\"/_shellboy/api.js\"></script><script>throw new Error({:?})</script><p>Content not reachable from here. This app's entry file is missing.</p>",
                 format!("The entry file {relative} is missing")
             );
             app_headers(
@@ -772,7 +772,7 @@ pub(super) async fn serve_file<O: Owner>(
         );
     }
     let read = apps
-        .read_file(opened, (!opened.page).then_some(normal.as_str()))
+        .read_file(opened, (!opened.page).then_some(rel.as_path()))
         .await;
     let bytes = match read {
         Ok(bytes) => bytes,
@@ -816,6 +816,9 @@ mod tests {
     /// Knows one artifact, `one`, an app in `dir`; every other call is refused.
     struct OneApp(PathBuf);
     impl Owner for OneApp {
+        fn is_local_ipc(&self) -> bool {
+            true
+        }
         async fn call(
             &self,
             command: Command,

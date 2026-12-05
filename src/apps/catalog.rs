@@ -34,8 +34,7 @@ pub struct Latest {
     pub mime: Option<String>,
 }
 
-/// What a version URI means to Studio. The owner decides what may be read; this only decides which
-/// door the Web UI opens it by.
+/// What kind of local content a version asks Studio to open.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Kind {
     /// A `shellboy-app:` folder: `index.html` and the files it loads, with the app API.
@@ -56,7 +55,7 @@ impl Latest {
                 .trim()
                 .eq_ignore_ascii_case("text/html")
         });
-        // The owner reads only local files; anything else it would refuse is not offered as a page.
+        // An HTML page is a single local file, not a remote URL.
         let local = Path::new(&self.uri).is_absolute() || has_scheme(&self.uri, "file");
         (html && local).then_some(Kind::Page)
     }
@@ -88,7 +87,7 @@ fn latest_of(value: &Value) -> Option<Latest> {
     })
 }
 
-/// A path inside an app: relative, with no way out of it. Core refuses the rest when it reads.
+/// Lexically validate a relative path before Studio checks its resolved target.
 pub fn safe_relative(path: &str) -> Option<PathBuf> {
     if path.is_empty() || path.contains('\0') || path.contains('\\') {
         return None;
