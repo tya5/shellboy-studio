@@ -1,3 +1,6 @@
+import { activityTab } from "../screens/Conversation";
+import { PanelTabs } from "../system/components/PanelTabs";
+import { translator } from "../../../ui-core/src/i18n";
 import { waitForCondition } from "../../../test-support/wait-for-condition.mjs";
 import { pendingReply } from "../../../data/test/harness";
 // @vitest-environment happy-dom
@@ -82,6 +85,19 @@ async function setupExposedPanel(configure?: Parameters<typeof fixtureModel>[0])
   return setup(undefined, false, configure).finally(() => vi.unstubAllGlobals());
 }
 
+
+it('exposes the Activity lower bound at zero in its accessible tab name', () => {
+ const t = translator('en');
+ const host = document.createElement('div');
+ const draw = (partial: boolean) => act(() => render(<PanelTabs label={t('panel.title')} rail selected="work"
+  items={[activityTab(t, { running: [], pending: [], partial })]} onSelect={() => {}} />, host));
+ try {
+  draw(true);
+  expect(host.querySelector('[role="tab"]')?.getAttribute('aria-label')).toBe(`${t('panel.tab.work')} 0+`);
+  draw(false);
+  expect(host.querySelector('[role="tab"]')?.getAttribute('aria-label')).toBe(t('panel.tab.work'));
+ } finally { act(() => render(null, host)); }
+});
 
 describe('right panel purpose',()=>{
  it('does not refresh hidden Work labels on a clock tick and catches up when opened', async () => {
@@ -641,7 +657,6 @@ describe('right panel purpose',()=>{
    await act(async()=>{hint();await settle(f.t,f.db);});
    expect(emptyLines()).toEqual(quiet);
    expect(activityHeadings(f.host).map(heading => heading.textContent)).toContain(`${t("work.running")}0+`);
-   expect(f.host.querySelector('[data-panel-tab="work"]')?.getAttribute('aria-label')).toBe(`${t("panel.tab.work")} 0+`);
    expect(activity()).not.toContain("More work may exist; counts are lower bounds.");
    expect(activity()).not.toContain(t('work.stale'));
   } finally {f.model.dispose();f.data.stop();}
