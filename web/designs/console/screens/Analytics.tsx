@@ -1,3 +1,4 @@
+import { compactionInputLabel, compactionKindLabel } from "./compaction-cells";
 import { Disclosure } from "../system/components/Disclosure";
 import { Fragment, type ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -248,19 +249,18 @@ function ThreadUsageDetails({ model, weights }: { model: AppModel; weights: Weig
   </>;
 }
 
-const KIND: Record<string, Parameters<Translate>[0]> = { automatic_reduction: "compact.automatic", summary: "compact.summaryKind", spill: "compact.spill", restore: "compact.restore", compact: "compact.compactKind" };
 const REASON: Record<string, Parameters<Translate>[0]> = { proactive_threshold: "compact.proactive", failure: "compact.failure" };
 
 function Effect({ t, e, max, shared }: { t: Translate; e: CompactionEvent; max: number; shared: boolean }) {
-  if (!e.afterApplies) return <span class="muted">{t("compact.na")}</span>;
+  const input = compactionInputLabel(t, e);
+  if (!e.triggerApplies && !e.afterApplies) return <span class="muted">{input}</span>;
   return (
     <>
       <div class="mono">
-        {e.triggerInput !== undefined ? formatTokens(e.triggerInput) : t("analytics.noValue")} {t("compact.to")} {e.afterInput !== undefined ? formatTokens(e.afterInput) : t("analytics.noValue")}
+        {input}
       </div>
       {e.triggerInput !== undefined && e.afterInput !== undefined ? <RangeBar from={e.triggerInput} to={e.afterInput} max={max} aria={t("compact.aria", { from: e.triggerInput, to: e.afterInput })} /> : null}
-      {e.afterInput === undefined ? <div class="muted caption">{t("compact.notYet")}</div> : null}
-      {e.triggerInput === undefined ? <div class="muted caption">{t("compact.manual")}</div> : null}
+      {!e.triggerApplies ? <div class="muted caption">{t("compact.manual")}</div> : null}
       {shared ? <div class="muted caption">{t("compact.shared")}</div> : null}
     </>
   );
@@ -287,14 +287,14 @@ function CompactionEffect({ model, weights }: { model: AppModel; weights: Weight
           rows={c.events.map((e) => {
             const split = e.summary ? splitParts(e.summary) : undefined;
             const effective = e.summary ? effectiveTokens(e.summary, weights) : undefined;
-            const kind = KIND[e.kind];
+            const kind = compactionKindLabel(t, e.kind);
             const reason = e.reason ? REASON[e.reason] : undefined;
             return {
               key: e.id,
               cells: [
                 <span class="mono">{e.at ? <ClockTime dateKey={model.localDate} at={e.at} language={model.lang.value} /> : t("analytics.noValue")}</span>,
                 <>
-                  {kind ? t(kind) : <span class="mono">{e.kind}</span>}
+                  {kind ?? <span class="mono">{e.kind}</span>}
                   {reason ? <div class="muted caption">{t(reason)}</div> : null}
                   {e.state ? <div class="muted caption mono">{e.state}</div> : null}
                 </>,

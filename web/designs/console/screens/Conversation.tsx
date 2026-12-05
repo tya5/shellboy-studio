@@ -1,3 +1,4 @@
+import { compactionInputLabel, compactionKindLabel } from "./compaction-cells";
 import { acceptedHistoryItems, assistantTextMembership } from "./accepted-history-items";
 import { SavedMessageView, AcceptedHistoryNotes, ConversationHistoryView, ConversationSurfaceView, type ConversationPanel } from "./ConversationSurfaceView";
 import { qualifiedSettingsDestination, transitionConversationSurface, type ShellStopTarget } from "./conversation-surface-state";
@@ -39,7 +40,7 @@ import { computed, effect } from "@preact/signals-core";
 import { memo } from "preact/compat";
 import { flushSync } from "preact/compat";
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
-import { collectExecutionSteps, toolLabel, activityStatusLabel, renderOutput, projectStderrLines, type OutputLine, formatClock, formatDuration, formatRoute, formatTokens, formatCount, errorMessage, parseTime, type AppModel, type ConversationRow, type StepRow as Step } from "../../../ui-core/src";
+import { collectExecutionSteps, toolLabel, activityStatusLabel, renderOutput, projectStderrLines, type OutputLine, formatClock, formatDuration, formatRoute, formatCount, errorMessage, parseTime, type AppModel, type ConversationRow, type StepRow as Step } from "../../../ui-core/src";
 import { ThreadSettingsPanel, type RoutedThreadSetting, type SettingsDestination } from "./ThreadSettingsPanel";
 import { WindowedScroll } from "./WindowedScroll";
 import { BranchMark } from "../system/components/BranchMark";
@@ -916,8 +917,8 @@ export function RecentCompactions({ t, read, loading, dateKey, language }: {
   const unreadable = t("common.notReadable");
   return <Section title={t("usage.recentCompaction")} source={<code>compact.list</code>}>
       {compactions?.length ? <DataTable caption={t("ana.section.compaction")} flat columns={[{ label: t("compact.at") }, { label: t("compact.kind") }, { label: t("threadSettings.inputBeforeAfter") }]}
-        rows={compactions.map(event => ({ key: event.id, cells: [event.at ? <ClockTime dateKey={dateKey} at={event.at} language={language} seconds /> : unreadable, event.kind,
-          t("threadSettings.inputRange", { before: event.triggerInput === undefined ? unreadable : formatTokens(event.triggerInput), after: event.afterInput === undefined ? unreadable : formatTokens(event.afterInput) })] }))} />
+        rows={compactions.map(event => ({ key: event.id, cells: [event.at ? <ClockTime dateKey={dateKey} at={event.at} language={language} seconds /> : unreadable, compactionKindLabel(t, event.kind) ?? event.kind,
+          compactionInputLabel(t, event)] }))} />
         : compactionCut?.complete ? <EmptyState compact role="empty.panelCompactions" title={t("panel.empty.compactions")} body={t("panel.empty.compactionsBody")} /> : <p class="muted caption">{t(loading ? "common.loading" : read?.failed ? "threadSettings.infoReadFailed" : "common.notReadable")}</p>}
       {read?.failed && compactions !== undefined ? <p role="status" class="muted caption">{t("activity.refreshFailed")}</p> : null}
     </Section>;
