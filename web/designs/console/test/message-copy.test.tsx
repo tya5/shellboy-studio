@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { waitForCondition } from "../../../test-support/wait-for-condition.mjs";
+import { signalArrival } from "../../../test-support/signal-arrival";
 import "@preact/signals";
 import { signal } from "@preact/signals-core";
 import { render } from "preact";
@@ -24,14 +24,16 @@ const buttonsNamed = (surface: HTMLElement, name: string) => [...surface.querySe
   .filter(button => (button.getAttribute("aria-label") ?? button.textContent?.trim()) === name);
 
 it("copies exact saved Markdown and fence contents, and uses the full read for multipart replies", async () => {
-  const { model, db } = await fixtureConversation({ nodes: [...copyNodes, multiNode], lang: "ja", ownerResponds: () => true });
-  db.bodies.multipart = full;
+  const { model, t } = await fixtureConversation({ nodes: [...copyNodes, multiNode], lang: "ja", ownerResponds: () => true });
   const prefs = signal<Prefs>({ design: "console", theme: "console", lang: "ja", weights: { cached: 0.1, output: 5 } });
   const context: DesignContext = { model, prefs, designs: DESIGNS, setPrefs() {}, submitToken: async () => true };
   const host = document.body.appendChild(document.createElement("div"));
   const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  const published = signalArrival(() => model.longReader.value?.acceptedView.current.rows.some(row => row.node_id === 'multipart') ? true : undefined);
   try {
     act(() => render(<App context={context} />, host));
+    await act(async () => { await published.promise; });
+    await act(() => vi.dynamicImportSettled());
     const message = (contents: string) => [...host.querySelectorAll<HTMLElement>(".msg")].find(row => row.textContent?.includes(contents))!;
     const translate = model.t.value;
     const messageCopy = translate("convo.copyMessage");
@@ -41,10 +43,8 @@ it("copies exact saved Markdown and fence contents, and uses the full read for m
       await act(async () => { button!.click(); });
       expect(write.mock.calls).toEqual([[text]]);
     };
-    const savedReply = await waitForCondition("saved reply displays its code", () => {
-      const row = message("That is the complete example.");
-      return row?.querySelector("pre code")?.textContent === code ? row : undefined;
-    });
+    const savedReply = message("That is the complete example.");
+    expect(savedReply?.querySelector("pre code")?.textContent).toBe(code);
     await copy(buttonsNamed(savedReply, messageCopy)[0], reply);
     await copy(buttonsNamed(savedReply, translate("code.copy"))[0], code);
     await copy(buttonsNamed(message("Verify the query plan."), messageCopy)[0], instruction);
@@ -56,15 +56,23 @@ it("copies exact saved Markdown and fence contents, and uses the full read for m
     expect(buttonsNamed(second, messageCopy)).toHaveLength(0);
     const [show] = buttonsNamed(first, translate("convo.fullMessage"));
     expect(show).toBeDefined();
+    const loadBody = vi.spyOn(model, 'loadBody');
+    const body = t.request('history.read', call => (call.args as { node_id: string }).node_id === 'multipart');
     act(() => show!.click());
-    const combined = await waitForCondition("full multipart reply committed", () => {
-      const row = message("First saved part.");
-      return row?.textContent?.includes("Second saved part.") ? row : undefined;
+    const read = await body;
+    const completion = loadBody.mock.results[0]?.value;
+    expect(completion).toBeInstanceOf(Promise);
+    await act(async () => {
+      t.ok(read.id, { node_id: 'multipart', kind: 'assistant_response', text: full });
+      await completion;
     });
+    const combined = message("First saved part.");
+    expect(combined.textContent).toContain("Second saved part.");
     const copies = buttonsNamed(combined, messageCopy);
     expect(copies).toHaveLength(1);
     await copy(copies[0], full);
   } finally {
+    published.dispose();
     write.mockRestore();
     act(() => render(null, host));
     host.remove();

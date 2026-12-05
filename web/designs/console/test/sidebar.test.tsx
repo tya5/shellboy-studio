@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { waitForCondition } from "../../../test-support/wait-for-condition.mjs";
+import { signalArrival } from "../../../test-support/signal-arrival";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
 import "@preact/signals";
 import { DELETE_SET_LIMIT } from "../../../data/src";
@@ -45,9 +45,12 @@ it("resets legacy band preferences once and keeps visible folds on reload", asyn
     button!.click();
   };
   const reload = () => { act(() => render(null, host)); mount(); };
+  const rows = signalArrival(() =>
+    f.data.pinnedThreads.value.some(row => row.thread_id === "pin") &&
+    f.data.threadList.value.items.some(row => row.thread_id === "live") ? true : undefined);
   try {
     mount();
-    await waitForCondition("pinned and active Thread links on first mount", () => links("Pinned", "pin") && links("All", "live"));
+    await act(async () => { await rows.promise; });
     expect(links("Pinned", "pin")).not.toBeNull();
     expect(links("All", "live")).not.toBeNull();
     expect(links("Archived", "archived")).toBeNull();
@@ -61,7 +64,7 @@ it("resets legacy band preferences once and keeps visible folds on reload", asyn
     expect(links("Pinned", "pin")).not.toBeNull();
     expect(links("All", "live")).not.toBeNull();
     expect(links("Archived", "archived")).not.toBeNull();
-  } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
+  } finally { rows.dispose(); render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
 it("archives selected Threads in one press while Delete retains its preview", async () => {
