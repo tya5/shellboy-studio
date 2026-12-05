@@ -31,8 +31,9 @@ export function projectRows(ids: readonly string[], shape: readonly RowShape[] |
   });
 }
 
-export interface ThreadListState extends Omit<PagedState<string>, "acceptedRows"> {
+export interface ThreadListState extends Omit<PagedState<string>, "acceptedRows" | "nextCursor"> {
   /** Only membership and query-specific shape are retained by a cut. */
+  continuation?: { cursor: string; receipt: CutReceipt };
   shape?: readonly RowShape[];
   leasedRows?: ReadonlyMap<string, ThreadSummary>;
   exactRows?: ReadonlyMap<string, CutExact>;
@@ -53,10 +54,12 @@ function currentCut(receipt: CutReceipt, scope: CutScope): boolean {
 }
 
 export function startList(previous: ThreadListState, filter: Readonly<ListFilter>, depth: number,
-  moreFor: Readonly<ListFilter> | undefined, shapeOnly: boolean, acceptedHint: number | undefined, hint: number) {
+  moreFor: Readonly<ListFilter> | undefined, shapeOnly: boolean, now: Pick<CutReceipt, "epoch" | "hint">) {
   const sameScope = sameListFilter(previous.filter, filter);
   const more = sameListFilter(moreFor, filter);
-  const append = more && sameScope && acceptedHint === hint && !previous.stale && !previous.error ? previous.nextCursor : undefined;
+  const boundary = previous.continuation;
+  const append = more && sameScope && boundary && boundary.receipt.epoch === now.epoch && boundary.receipt.hint === now.hint
+    && sameListFilter(boundary.receipt.filter, filter) && !previous.stale && !previous.error ? boundary.cursor : undefined;
   const shape = shapeOnly && sameScope && previous.loaded && !more;
   return { sameScope, moreFor: more ? moreFor : undefined, shape, append,
     limit: append || shape || !sameScope ? 1 : depth + Number(more),
@@ -85,7 +88,7 @@ export function failList(previous: ThreadListState, error?: OpError): ThreadList
   return { ...previous, loading: false, loadingMore: false, stale: previous.loaded, error };
 }
 
-export function settleCut(previous: ThreadListState, filter: Readonly<ListFilter>, freshRows: ReadonlyMap<string, ThreadSummary>,
+export function settleCut(previous: ThreadListState, receipt: CutReceipt, freshRows: ReadonlyMap<string, ThreadSummary>,
   mode: "append" | "shape" | "replace", cursor: string | undefined, leased = false, exact = new Map<string, CutExact>()) {
   const fresh = [...freshRows.keys()];
   const items = mode === "append" ? [...new Set([...previous.items, ...fresh])] : mode === "shape" ? [...new Set([...fresh, ...previous.items])] : fresh;
@@ -99,7 +102,8 @@ export function settleCut(previous: ThreadListState, filter: Readonly<ListFilter
   const exactRows = new Map(mode === "replace" ? [] : previous.exactRows);
   for (const id of fresh) exactRows.delete(id);
   for (const [id, fact] of exact) exactRows.set(id, fact);
-  const state: ThreadListState = { filter, items, nextCursor: mode === "shape" ? previous.nextCursor : cursor, loaded: true,
+  const continuation = mode === "shape" ? previous.continuation : cursor === undefined ? undefined : { cursor, receipt };
+  const state: ThreadListState = { filter: receipt.filter, items, continuation, loaded: true,
     loading: false, loadingMore: false, stale: false, error: undefined, shape, leasedRows, exactRows };
   return { state, release: mode === "append" ? "none" : mode === "shape" ? "first" : "all" } as const;
 }

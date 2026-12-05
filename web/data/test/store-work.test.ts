@@ -3,7 +3,7 @@ import { beginThreadWork, coreDemand, corePage, initThreadWork, markThreadWork, 
   retireLabels, selectCoreScope, settleLabels, settleThreadWork, workDemand } from "../src/store-work";
 import type { WorkItem } from "../src/protocol";
 
-const scope = { owner: {}, live: 0, cancellation: {}, readable: true };
+const scope = { hint: 0, owner: {}, live: 0, cancellation: {}, readable: true };
 const message = (id: string, state = "held"): WorkItem => ({ kind: "message", id, message_id: id, thread_id: "t", state });
 const refused = { ok: false, error: { kind: "owner", code: "unavailable", message: "unavailable" } } as const;
 

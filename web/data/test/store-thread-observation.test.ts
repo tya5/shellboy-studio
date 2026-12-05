@@ -4,7 +4,7 @@ import { advancesLiveEpoch, beginDefinition, beginDetail, currentDetail, definit
   settleDefinition, settleDetail, settleWindow, threadRefresh, transitionObservation, windowRefusal } from "../src/store-thread-observation";
 import { details } from "./harness";
 
-const scope = { ownerEpoch: 2, cancellation: {}, attached: true, cancelled: false, readable: true };
+const scope = { hint: 0, ownerEpoch: 2, cancellation: {}, attached: true, cancelled: false, readable: true };
 const detail = { ok: true, value: details("a") } as const;
 const refusal = { ok: false, error: { kind: "owner", code: "not_found", message: "not found" } } as const;
 const opened = () => transitionObservation(initObservation(), "attach");

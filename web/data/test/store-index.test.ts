@@ -5,8 +5,9 @@ import type { ThreadSummary } from "../src/protocol";
 
 const row = (thread_id: string, title = thread_id): ThreadSummary => ({ thread_id, title, activity: "idle", updated_at: "2026-01-01T00:00:00Z", cwd: "/fixture", state: "open", excerpt: "", has_children: false, awaiting_named_count_exact: true, awaiting_replies_count_exact: true, awaiting_thread_count_exact: true });
 const filter = { query: "selected" };
-const shown: ThreadListState = { filter, items: ["a", "b"], shape: [rowShape(row("a")), rowShape(row("b"))], nextCursor: "old-tail", loaded: true, loading: false, loadingMore: false, stale: false, error: undefined };
 const receipt = { request: 1, epoch: 2, hint: 3, filter };
+const oldBoundary = { cursor: "old-tail", receipt };
+const shown: ThreadListState = { filter, items: ["a", "b"], shape: [rowShape(row("a")), rowShape(row("b"))], continuation: oldBoundary, loaded: true, loading: false, loadingMore: false, stale: false, error: undefined };
 const scope = { ...receipt, leased: true };
 const refusal: OpError = { kind: "owner", code: "invalid_cursor", message: "refused" };
 
@@ -38,15 +39,15 @@ describe("Index value transitions", () => {
 
   it("keeps displayed order and cursor rules distinct for append, shape and replacement", () => {
     const fresh = new Map([["c", row("c")], ["a", row("a", "updated")]]);
-    expect(startList(shown, filter, 3, undefined, true, 3, 3)).toMatchObject({ limit: 1, shape: true });
-    expect(startList(shown, filter, 3, filter, true, 2, 3)).toMatchObject({ limit: 4, shape: false });
-    expect(startList(shown, filter, 3, filter, false, 3, 3).pending).toMatchObject({ loading: false, loadingMore: true });
-    expect(startList(shown, { query: "new" }, 3, filter, false, 3, 3)).toMatchObject({ append: undefined, limit: 1 });
-    expect(startList(shown, filter, 3, filter, false, 3, 4)).toMatchObject({ append: undefined, limit: 4 });
-    expect(settleCut(shown, filter, fresh, "append", "new-tail").state).toMatchObject({ items: ["a", "b", "c"], nextCursor: "new-tail" });
-    expect(settleCut(shown, filter, fresh, "shape", "new-tail").state).toMatchObject({ items: ["c", "a", "b"], nextCursor: "old-tail", shape: [rowShape(row("c")), rowShape(row("a")), rowShape(row("b"))] });
-    expect(settleCut(shown, filter, fresh, "replace", undefined).state).toMatchObject({ items: ["c", "a"], nextCursor: undefined });
-    expect(failList(shown, refusal)).toMatchObject({ items: ["a", "b"], nextCursor: "old-tail", stale: true, error: refusal });
+    expect(startList(shown, filter, 3, undefined, true, receipt)).toMatchObject({ limit: 1, shape: true });
+    expect(startList(shown, filter, 3, filter, true, { ...receipt, hint: 4 })).toMatchObject({ limit: 4, shape: false });
+    expect(startList(shown, filter, 3, filter, false, receipt).pending).toMatchObject({ loading: false, loadingMore: true });
+    expect(startList(shown, { query: "new" }, 3, filter, false, receipt)).toMatchObject({ append: undefined, limit: 1 });
+    expect(startList(shown, filter, 3, filter, false, { ...receipt, hint: 4 })).toMatchObject({ append: undefined, limit: 4 });
+    expect(settleCut(shown, receipt, fresh, "append", "new-tail").state).toMatchObject({ items: ["a", "b", "c"], continuation: { cursor: "new-tail", receipt } });
+    expect(settleCut(shown, receipt, fresh, "shape", "new-tail").state).toMatchObject({ items: ["c", "a", "b"], continuation: oldBoundary, shape: [rowShape(row("c")), rowShape(row("a")), rowShape(row("b"))] });
+    expect(settleCut(shown, receipt, fresh, "replace", undefined).state).toMatchObject({ items: ["c", "a"], continuation: undefined });
+    expect(failList(shown, refusal)).toMatchObject({ items: ["a", "b"], continuation: oldBoundary, stale: true, error: refusal });
   });
 
   it("settles leased membership separately from optional summaries and keeps unseen absence across continuations", () => {
