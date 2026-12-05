@@ -67,6 +67,19 @@ it("retires saved-key confirmation and returns focus to the surviving menu", () 
   click(opener);
   click(button(host, t("config.clearKey")));
   expect(document.activeElement).toBe(button(host, t("config.confirmClear")));
+  const clear = vi.spyOn(model.config, "clearCredential").mockResolvedValue(undefined);
+  const confirm = button(host, t("config.confirmClear"));
+  click(opener);
+  expect(button(host, t("config.clearKey"))).toBeUndefined();
+  expect(button(host, t("config.removeConnection"))).toBeDefined();
+  expect(button(host, t("config.confirmClear"))).toBe(confirm);
+  click(opener);
+  click(button(host, t("common.close")));
+  expect(document.activeElement).toBe(opener);
+  expect(clear).not.toHaveBeenCalled();
+  click(opener);
+  click(button(host, t("config.clearKey")));
+  expect(document.activeElement).toBe(button(host, t("config.confirmClear")));
   show("env");
   expect(host.textContent).toContain(t("config.keyValue.env"));
   expect(button(host, t("config.confirmClear"))).toBeUndefined();
@@ -75,6 +88,18 @@ it("retires saved-key confirmation and returns focus to the surviving menu", () 
   expect(document.activeElement).toBe(opener);
   show("stored");
   expect(button(host, t("config.confirmClear"))).toBeUndefined();
+})));
+
+it("treats failed and unavailable Check results as errors in the Check row", () => mount((host, draw) => withDisconnectedModel("en", model => {
+  draw(<ConnectionDetail model={model} facts={readConfigFacts({})} name="proxy" settings={[]} onRemove={nothing} />);
+  const check = button(host, t("config.check")).closest('[class="setting-row"]')!;
+  act(() => { model.config.connectionAction.value = { name: "proxy", state: "testUnavailable" }; });
+  expect(check.querySelector('[role="alert"]')?.textContent).toBe(t("config.action.testUnavailable"));
+  act(() => { model.config.connectionAction.value = { name: "proxy", state: "failed", failure: "other", status: 500 }; });
+  expect(check.querySelector('[role="alert"]')?.textContent).toContain(t("setup.status", { n: 500 }));
+  act(() => { model.config.connectionAction.value = { name: "proxy", state: "ok" }; });
+  expect(check.querySelector('[role="alert"]')).toBeNull();
+  expect(check.querySelector('[role="status"]')?.textContent).toBe(t("config.action.ok"));
 })));
 
 const current = { connection: "first", model: "saved" };
