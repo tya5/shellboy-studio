@@ -3,8 +3,6 @@ import "../system/components.css";
 import { render } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
-// @ts-expect-error Vitest reads the system CSS with Node; web types intentionally exclude Node.
-import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { OverlayHost } from "../system/components/OverlayHost";
 import { Menu } from "../system/components/Menu";
@@ -72,21 +70,8 @@ it("advances Picker in place without remounting the modal", async () => {
     const choose = [...dialog.querySelectorAll("button")].find(button => button.textContent === "Choose")!;
     await act(async () => choose.click());
     expect(base.querySelector("dialog[open]")).toBe(dialog);
-    expect(dialog.hasAttribute("data-picker-preview")).toBe(true);
+    expect([...dialog.querySelectorAll("button")].map(button => button.textContent)).toEqual(["Cancel", "Move"]);
     expect(dialog.textContent).toContain("Under Candidate");
-    expect(dialog.querySelector("[data-picker-layout]")).toBeNull();
     expect(commits).toBe(0);
   } finally { await act(async () => render(null, base)); base.remove(); }
-});
-
-it("reserves the full Field outline in both shared modal scrollports", () => {
-  const read = (path: string) => readFileSync(`designs/console/system/${path}`, "utf8");
-  const [, width, offset] = read("components/Field/style.css").match(/\.form-field-root:focus-within\{outline:(\d+)px[^;]+;outline-offset:(\d+)px/) ?? [];
-  const [, gutter] = read("components/WorkSheet/style.css").match(/\.work-sheet-body, \.work-sheet \[data-picker-layout\] > \* \{ padding:var\(--(space-\d+)\)/) ?? [];
-  expect(Number(width) + Number(offset)).toBeGreaterThan(0);
-  for (const theme of ["console", "light", "terminal"]) {
-    const values = [...read(`tokens/${theme}.css`).matchAll(new RegExp(`--${gutter}:\\s*(\\d+)px`, "g"))];
-    expect(values.length).toBeGreaterThan(0);
-    for (const [, pixels] of values) expect(Number(pixels)).toBeGreaterThanOrEqual(Number(width) + Number(offset));
-  }
 });

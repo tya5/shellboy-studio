@@ -3,7 +3,9 @@
 // owner foreground fact, and the row menu acts on the exact shell execution.
 import "@preact/signals";
 import { useState } from "preact/hooks";
-import { render } from "preact";
+import { render as drawFixture, type ComponentChildren } from "preact";
+import { OverlayHost } from "../system/components/OverlayHost";
+const render = (node: ComponentChildren, host: HTMLElement) => drawFixture(node == null ? null : <OverlayHost>{node}</OverlayHost>, host);
 import { act } from "preact/test-utils";
 import { afterEach, expect, it } from "vitest";
 import { fixtureModel } from "../../../ui-core/test/fixture";

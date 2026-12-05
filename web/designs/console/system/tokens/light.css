@@ -126,6 +126,10 @@
   --size-section-heading-basis: 200px;
   /* Sidebar width. */
   --size-sidebar: 260px;
+  /* Stroke of the shared outward keyboard focus outline. */
+  --focus-stroke: 2px;
+  /* Offset of the shared outward keyboard focus outline. */
+  --focus-offset: 2px;
   /* Portal popover layer above application panes. */
   --z-popover: 35;
   /* Conversation panel width and splitter boundary; can be overridden by the browser preference. */
@@ -313,6 +317,10 @@
   --size-section-heading-basis: 200px;
   /* Sidebar width. */
   --size-sidebar: 260px;
+  /* Stroke of the shared outward keyboard focus outline. */
+  --focus-stroke: 2px;
+  /* Offset of the shared outward keyboard focus outline. */
+  --focus-offset: 2px;
   /* Portal popover layer above application panes. */
   --z-popover: 35;
   /* Conversation panel width and splitter boundary; can be overridden by the browser preference. */

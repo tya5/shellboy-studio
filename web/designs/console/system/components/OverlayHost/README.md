@@ -7,3 +7,5 @@ Escape dismisses the active child in its own scope before the dialog gets a canc
 Do not use for in-flow disclosures, the existing Model chooser, or noninteractive native hints. More and quick Settings retain their own placement unless a user-visible defect requires migration (#299).
 
 Styles: style.css in this directory.
+
+Each App owns its registration and dismissals. Standalone component tests must mount an explicit host; an unhosted floating surface or WorkSheet does not mount.

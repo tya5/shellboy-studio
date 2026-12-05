@@ -15,3 +15,5 @@ The wrapper owns the only border and background (`inset`, `line-strong`); the in
 Field also renders a tokenized native select when given `as="select"` and options; Use it for an approved single-choice form or compact phone-width navigation where a menu would obscure the view. A form with no initial selection can use an empty-value option with `disabled: true` as a non-selectable prompt. Keep the visible field label; the prompt does not replace it.
 
 Styles: style.css in this directory
+
+An outward Field outline uses the common focus stroke and offset. Scrollports containing Fields reserve the sum of both values; do not substitute ordinary layout spacing.
