@@ -23,16 +23,16 @@ describe.each(["en", "ja"] as const)("compaction input cells (%s)", language => 
   const unreadable = t("common.notReadable");
   it.each([
     { name: "spill has no applicable counts", row: { event_id: "spill", thread_id: "lead", kind: "spill", at, metrics: {} },
-      kind: t("compact.spill"), input: "\u2014", measured: false },
+      kind: t("compact.spill"), input: "\u2014", exact: undefined, measured: false },
     { name: "adopted reduction awaits a later measurement", row: { ...reduction, post_compaction_attempt_id: null, post_compaction_input_tokens: null },
-      kind: t("compact.automatic"), input: range("60k", t("compact.notYet")), measured: false },
+      kind: t("compact.automatic"), input: range("60k", t("compact.notYet")), exact: range("60,000", t("compact.notYet")), measured: false },
     { name: "adopted reduction has both measurements", row: reduction,
-      kind: t("compact.automatic"), input: range("60k", "3.3k"), measured: true },
+      kind: t("compact.automatic"), input: range("60k", "3.3k"), exact: range("60,000", "3,300"), measured: true },
     { name: "negative trigger and fractional after are unreadable", row: { ...reduction, trigger: { input_tokens: -1 }, post_compaction_input_tokens: 3.5 },
-      kind: t("compact.automatic"), input: range(unreadable, unreadable), measured: false },
+      kind: t("compact.automatic"), input: range(unreadable, unreadable), exact: undefined, measured: false },
     { name: "fractional trigger and negative after are unreadable", row: { ...reduction, trigger: { input_tokens: 2.5 }, post_compaction_input_tokens: -1 },
-      kind: t("compact.automatic"), input: range(unreadable, unreadable), measured: false },
-  ])("$name in both tables", ({ row, kind, input, measured }) => {
+      kind: t("compact.automatic"), input: range(unreadable, unreadable), exact: undefined, measured: false },
+  ])("$name in both tables", ({ row, kind, input, exact, measured }) => {
     const read = settleCompactions({ failed: false }, { ok: true, value: {
       items: [row], limit: 3, filters: { thread_id: "lead" }, more: false, period: null,
       coverage: { candidate_limit_reached: false },
@@ -42,14 +42,16 @@ describe.each(["en", "ja"] as const)("compaction input cells (%s)", language => 
     const check = (inputColumn: string) => {
       expect(host.querySelector(`tbody td[data-label="${t("compact.kind")}"]`)?.textContent).toContain(kind);
       const cell = host.querySelector(`tbody td[data-label="${inputColumn}"]`);
-      const visuallyCompact = cell?.querySelector('[aria-hidden="true"][title]');
-      expect((visuallyCompact ?? cell)?.textContent).toBe(input);
-      if (visuallyCompact) {
-        const exactText = [...cell!.querySelectorAll('span:not([aria-hidden])')].map(node => node.textContent).join('');
-        expect(exactText).toBe(range('60,000', measured ? '3,300' : t('compact.notYet')));
-        expect(visuallyCompact.getAttribute('title')).toBe(exactText);
+      expect(cell).not.toBeNull();
+      const exposed = cell!.cloneNode(true) as Element;
+      exposed.querySelectorAll('[aria-hidden="true"]').forEach(node => node.remove());
+      expect(exposed.textContent).toBe(exact ?? input);
+      if (exact !== undefined) {
+        const hover = Array.from(cell!.querySelectorAll("[title]")).find(node => node.textContent === input);
+        expect(hover?.getAttribute("title")).toBe(exact);
+      } else {
+        expect(cell!.textContent).toBe(input);
       }
-      expect(Boolean(visuallyCompact)).toBe(input.startsWith('60k'));
       return cell;
     };
     try {
