@@ -25,6 +25,7 @@ let savedReceipt;
 let documentLoader;
 let documentFrame;
 let reload;
+let reloadSequence = 0;
 const documentStatuses = new Map();
 
 let admission;
@@ -42,14 +43,21 @@ const browser = launchChrome(chromeBin, profile, response => {
       const { frameId, loaderId } = response.params;
       if (frameId === reload.frame && loaderId !== reload.leaving) reload.loaded.add(loaderId);
     }
+    if (reload && response.method === 'Runtime.executionContextCreated') {
+      const { context } = response.params;
+      if (context.name === reload.world && context.auxData?.frameId === reload.frame) reload.context = context;
+    }
+    if (reload?.context && (response.method === 'Runtime.executionContextsCleared'
+        || response.method === 'Runtime.executionContextDestroyed'
+        && response.params.executionContextUniqueId === reload.context.uniqueId)) {
+      throw new Error('reload document context was retired before its rendered History observation settled');
+    }
     if (response.method === 'Page.frameNavigated' && !response.params.frame.parentId) {
       const { id, loaderId } = response.params.frame;
       if (reload) {
         assert.equal(id, reload.frame, 'main frame changed during reload');
-        if (loaderId !== reload.leaving) {
-          assert(!reload.loader || reload.loader === loaderId, 'reload document was replaced before observation');
-          reload.loader = loaderId;
-        }
+        assert(!reload.loader || reload.loader === loaderId, 'reload document was replaced before observation');
+        if (loaderId !== reload.leaving) reload.loader = loaderId;
       }
       documentFrame = id;
       documentLoader = loaderId;
@@ -108,9 +116,9 @@ try {
   // Use the creation receipt, never discovery of an arbitrary browser tab.
   ({ sessionId } = await browser.attachStartupPage());
   const call = (method, params = {}) => browser.call(method, params, sessionId);
-  async function browserValue(expression, awaitPromise = false) {
+  async function browserValue(expression, awaitPromise = false, uniqueContextId) {
     const response = await call('Runtime.evaluate', {
-      expression, awaitPromise, returnByValue: true,
+      expression, awaitPromise, returnByValue: true, uniqueContextId,
     });
     if (response.exceptionDetails) throw new Error(response.exceptionDetails.exception?.description ?? response.exceptionDetails.text);
     return response.result.value;
@@ -204,15 +212,23 @@ try {
     return response.result;
   };
   const history = () => owner('history', 'window', '--thread', thread, '--before', '64', '--after', '0');
-  const reloadPage = async () => {
+  const observeReload = async observe => {
     assert(documentFrame && documentLoader, 'reload must start from an observed main document');
-    const ticket = { frame: documentFrame, leaving: documentLoader, loaded: new Set(), loader: undefined };
+    const ticket = { frame: documentFrame, leaving: documentLoader, loaded: new Set(), world: `tail-reload-${++reloadSequence}` };
     reload = ticket;
     try {
       // CDP checks the old loader at dispatch. The ticket latches the new
       // main-frame commit and load even if either precedes the command reply.
       await call('Page.reload', { loaderId: ticket.leaving });
       await eventValue(() => ticket.loader && ticket.loaded.has(ticket.loader));
+      // Bind evaluation to this document's world, never the ambient default
+      // context or a numeric context ID that a new renderer can reuse.
+      const { executionContextId } = await call('Page.createIsolatedWorld', { frameId: ticket.frame, worldName: ticket.world });
+      const context = await eventValue(() => ticket.context?.id === executionContextId && ticket.context);
+      assert(context.uniqueId, 'reload world must have a unique execution context ID');
+      const result = await observe(context.uniqueId);
+      browser.check();
+      return result;
     } finally {
       reload = undefined;
     }
@@ -230,15 +246,16 @@ try {
       if (savedReceipt === receipt) savedReceipt = undefined;
     }
   }
-  const waitPublished = (user, answer) => browserValue(`(${observeDom})(() => {
+  const waitPublished = (user, answer, uniqueContextId) => browserValue(`(${observeDom})(() => {
     const view = (${readState})();
     const [user, answer] = ${JSON.stringify([user, answer])};
     const first = view.findIndex(row => row.node === user.node && row.text === user.text);
     const last = view.findIndex(row => row.node === answer.node && row.text === answer.text);
     return first >= 0 && first < last && view;
-  })`, true);
+  })`, true, uniqueContextId);
   const rendered = view => view.map(({ header, text }) => ({ header, text }));
   await call('Page.enable');
+  await call('Runtime.enable');
   await call('Network.enable');
   await call('Page.setLifecycleEventsEnabled', { enabled: true });
   // Keep the native socket and protocol; only close it when the reconnect scenario asks.
@@ -280,13 +297,11 @@ try {
       assert.equal(seed.reply.response?.ok, true, 'Core must acknowledge the scroll seed');
       phase = 'scroll: receive saved seed History';
       const saved = await savedPath(seed.receipt);
-      phase = 'scroll: reload the document for the saved seed';
-      await reloadPage();
-      phase = 'scroll: render the exact saved seed in the reloaded document';
-      await browserValue(`(${observeDom})(() => {
+      phase = 'scroll: reload and render the exact saved seed';
+      await observeReload(uniqueContextId => browserValue(`(${observeDom})(() => {
         const answer = ${JSON.stringify(saved.answer)};
         return (${readState})().some(row => row.node === answer && row.text.includes('Scroll fixture paragraph'));
-      })`, true);
+      })`, true, uniqueContextId));
     }
     if (busy) {
       const start = await send(`e2e ${scenario} start`);
@@ -347,13 +362,12 @@ try {
       await click(await waitTarget('Jump to the newest'));
     }
     if (trimmed) assert(!saved.path.some(item => item.node_id === trimmed), 'compaction must remove the selected prefix');
-    const published = () => waitPublished({ node: saved.user, text: message }, { node: saved.answer, text: answer });
+    const published = uniqueContextId => waitPublished({ node: saved.user, text: message }, { node: saved.answer, text: answer }, uniqueContextId);
     phase = `${scenario}: render exact saved nodes live`;
     const live = await published();
     phase = `${scenario}: reload and render the same saved nodes`;
-    await reloadPage();
-    const reload = await published();
-    assert.deepEqual(rendered(live), rendered(reload), 'visible live conversation sequence differs from fresh reload');
+    const reloaded = await observeReload(published);
+    assert.deepEqual(rendered(live), rendered(reloaded), 'visible live conversation sequence differs from fresh reload');
     console.log(`${scenario}: fresh reload contains the saved send and answer; live matches`);
   }
 } catch (error) {
