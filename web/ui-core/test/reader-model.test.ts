@@ -85,6 +85,21 @@ describe("the long-thread reader in the model", () => {
   it("resumes positional History on the parked handle after an away hint", async () => {
     const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", settle: false });
     const handle = model.handle.peek()!;
+    type Call = ReturnType<typeof t.calls>[number];
+    const positional = () => new Promise<Call>(resolve => {
+      t.onCall = call => {
+        if (call.command === "history.window" && (call.args as { thread_id?: string }).thread_id === "lead") resolve(call);
+      };
+    });
+    const answer = (call: Call) => {
+      const reply = db.answer(call);
+      if (!reply.ok) throw new Error(reply.code);
+      t.ok(call.id, reply.result);
+    };
+    const initial = positional();
+    // Free the initial read slots explicitly; do not settle unrelated successors.
+    for (const command of ["thread.branches", "thread.list", "status", "thread.get"]) answer(t.calls(command)[0]!);
+    answer(await initial);
     try {
       model.showView("inbox");
       expect(model.longReader.value).toBeUndefined();
@@ -93,11 +108,10 @@ describe("the long-thread reader in the model", () => {
       db.historyRevisions.lead = 2;
       t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
       expect(t.calls("history.window")).toHaveLength(away);
+      const dispatched = positional();
       model.openThread("lead");
       expect(model.handle.value).toBe(handle); // Distinguish resuming from admitting another handle.
-      const next = t.calls("history.window").slice(away).find(call =>
-        (call.args as { thread_id?: string }).thread_id === "lead")!;
-      expect(next).toBeDefined();
+      const next = await dispatched;
       const reply = db.answer(next);
       if (!reply.ok) throw new Error(reply.code);
       let stop: (() => void) | undefined;
