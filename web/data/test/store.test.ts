@@ -1,3 +1,4 @@
+import { signalArrival } from "../../test-support/signal-arrival";
 import { effect, signal } from "@preact/signals-core";
 import { LIST_READ_SCOPE, ReadLease } from "../src/read-cache";
 import { HumanInbox } from "../src/human-inbox";
@@ -27,36 +28,43 @@ async function setup(opts: { owner?: boolean; capabilities?: string[] } = {}) {
 
 it("coalesces a hint burst behind held Thread detail and Running Work replies", async () => {
   const { data, t, db } = await setup();
+  respondAsOwner(t, db);
+  const forLead = (call: ReturnType<typeof t.calls>[number]) => (call.args as { thread_id?: string }).thread_id === "lead";
+  const detailRequest = () => t.request("thread.get", forLead);
+  const workRequest = () => t.request("status", forLead);
+  const firstDetail = detailRequest(), firstWork = workRequest();
   const opened = data.openThread("lead", nextOrdinal());
   if (!opened.ok) throw new Error(opened.error.message);
   const thread = opened.value;
+  const detailTitles = new Set<string>(), workIds = new Set<string>();
+  const observe = effect(() => {
+    const title = thread.detail.value.value?.title;
+    if (title) detailTitles.add(title);
+    for (const item of thread.work.value.value?.items ?? []) workIds.add(item.id);
+  });
+  const current = signalArrival(() => thread.detail.value.value?.title === "Current detail"
+    && thread.work.value.value?.items.some(item => item.id === "current") ? true : undefined);
+  const counts = () => [t.calls("thread.get").filter(forLead).length, t.calls("status").filter(forLead).length];
   try {
     thread.setWorkActive(true);
-    const detail = () => t.calls("thread.get");
-    const work = () => t.calls("status").filter(call => (call.args as { thread_id?: string }).thread_id === "lead");
-    const firstDetail = detail()[0]!;
-    const firstWork = work()[0]!;
-    for (const first of [firstDetail, firstWork]) db.answered.add(first.id);
+    const [detail, work] = await Promise.all([firstDetail, firstWork]);
+    const nextDetail = detailRequest(), nextWork = workRequest();
     const run = (id: string) => ({ kind: "run" as const, id, state: "running", thread_id: "lead" });
-    db.details.lead = details("lead", { title: "Current detail" });
-    db.work.lead = [run("current")];
     for (let i = 0; i < 3; i++) t.push({ t: "changed", list: false, config_changed: false, thread_ids: ["lead"] });
-    await settle(t, db);
-    expect(detail()).toHaveLength(1);
-    expect(work()).toHaveLength(1);
-    expect(t.cancels()).not.toContain(firstDetail.id);
-    expect(t.cancels()).not.toContain(firstWork.id);
-    t.ok(firstDetail.id, details("lead", { title: "Superseded detail" }));
-    t.ok(firstWork.id, { items: [run("obsolete")] });
-    await flush();
-    expect(thread.detail.value.value).toBeUndefined();
-    expect(thread.work.value.value).toBeUndefined();
-    await settle(t, db);
-    expect(detail()).toHaveLength(2);
-    expect(work()).toHaveLength(2);
+    expect(counts()).toEqual([1, 1]);
+    t.ok(detail.id, details("lead", { title: "Superseded detail" }));
+    t.ok(work.id, { items: [run("obsolete")] });
+    const [detailFollowUp, workFollowUp] = await Promise.all([nextDetail, nextWork]);
+    t.ok(detailFollowUp.id, details("lead", { title: "Current detail" }));
+    t.ok(workFollowUp.id, { items: [run("current")] });
+    await current.promise;
+    expect(counts()).toEqual([2, 2]);
+    expect(t.cancels()).not.toContain(detail.id);
+    expect(t.cancels()).not.toContain(work.id);
     expect(thread.captureDetail()?.value.title).toBe("Current detail");
-    expect(thread.work.value.value?.items.map(item => item.id)).toEqual(["current"]);
-  } finally { thread.close(); data.stop(); }
+    expect(detailTitles).toEqual(new Set(["Current detail"]));
+    expect(workIds).toEqual(new Set(["current"]));
+  } finally { current.dispose(); observe(); thread.close(); data.stop(); }
 });
 
 describe("deferred Inbox row refresh IDs", () => {
@@ -1158,28 +1166,29 @@ describe("the Thread list stays bounded however many Threads exist", () => {
   };
   it("settles a held initial Sidebar read before refreshing once after a hint burst", async () => {
     const { data, t, db } = await setup();
-    db.threads.old = summary("old");
-    const sidebar = data.trackThreadList();
-    await flush();
-    const mainReads = () => t.calls("thread.list").filter(call => {
+    respondAsOwner(t, db);
+    const main = (call: ReturnType<typeof t.calls>[number]) => {
       const args = call.args as { archived?: string; state?: string; cursor?: string; thread_ids?: string[] };
       return !args.archived && !args.state && !args.cursor && !args.thread_ids;
-    });
-    const first = mainReads()[0]!;
-    db.answered.add(first.id);
-    delete db.threads.old;
-    db.threads.fresh = summary("fresh");
-    for (let i = 0; i < 3; i++) t.push({ t: "changed", list: true, config_changed: false, thread_ids: [] });
-    await flush();
-    expect(mainReads()).toHaveLength(1);
-    expect(t.cancels()).not.toContain(first.id);
-    t.ok(first.id, { items: [summary("old")] });
-    await flush();
-    expect(data.threadList.value.items).toEqual([]);
-    await settle(t, db);
-    expect(mainReads()).toHaveLength(2);
-    expect(data.threadList.value.items.map(row => row.thread_id)).toEqual(["fresh"]);
-    sidebar.close();
+    };
+    const first = t.request("thread.list", main);
+    const accepted = new Set<string>();
+    const observe = effect(() => { for (const row of data.threadList.value.items) accepted.add(row.thread_id); });
+    const current = signalArrival(() => data.threadList.value.items.some(row => row.thread_id === "fresh") ? true : undefined);
+    const sidebar = data.trackThreadList();
+    try {
+      const held = await first;
+      const next = t.request("thread.list", main);
+      for (let i = 0; i < 3; i++) t.push({ t: "changed", list: true, config_changed: false, thread_ids: [] });
+      expect(t.calls("thread.list").filter(main)).toHaveLength(1);
+      t.ok(held.id, { items: [summary("obsolete")] });
+      const followUp = await next;
+      t.ok(followUp.id, { items: [summary("fresh")] });
+      await current.promise;
+      expect(t.calls("thread.list").filter(main)).toHaveLength(2);
+      expect(t.cancels()).not.toContain(held.id);
+      expect(accepted).toEqual(new Set(["fresh"]));
+    } finally { current.dispose(); observe(); sidebar.close(); data.stop(); }
   });
   it.each(["Main", "Archive"])("keeps accepted %s Show more across a list-only hint", async band => {
     const { data, t, db } = await setup();
@@ -1212,8 +1221,8 @@ describe("the Thread list stays bounded however many Threads exist", () => {
     expect(state.value.items.map(row => row.thread_id)).toEqual(["first"]);
     expect(t.cancels()).not.toContain(held.id);
     t.ok(held.id, { items: [summary("obsolete")] });
-    await more;
     await settle(t, db);
+    await more;
     expect(state.value.items.map(row => row.thread_id)).toEqual(["first", "second"]);
     sidebar.close();
   });

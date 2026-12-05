@@ -44,8 +44,8 @@ export function sameListFilter(a: Readonly<ListFilter> | undefined, b: Readonly<
     && a.awaiting === b.awaiting && (a.tags ?? []).length === (b.tags ?? []).length && (a.tags ?? []).every((tag, index) => tag === b.tags?.[index]);
 }
 
-export type CutReceipt = { request: number; epoch: number; filter: Readonly<ListFilter> };
-type CutScope = { request: number | undefined; epoch: number; filter: Readonly<ListFilter> | undefined; leased: boolean;
+export type CutReceipt = { request: number; epoch: number; hint: number; filter: Readonly<ListFilter> };
+type CutScope = { request: number | undefined; epoch: number; hint: number; filter: Readonly<ListFilter> | undefined; leased: boolean;
   child?: { key: string; attached: boolean; cancelled: boolean; readable: boolean; state: ThreadListState; previousLoaded: boolean } };
 
 function currentCut(receipt: CutReceipt, scope: CutScope): boolean {
@@ -71,6 +71,7 @@ export function nextListPage(receipt: CutReceipt, scope: CutScope, seen: Readonl
     }
     return { kind: "obsolete" } as const;
   }
+  if (receipt.hint !== scope.hint) return { kind: "superseded" } as const;
   if (!out.ok) return out.error.kind === "cancelled" ? { kind: "cancelled" } as const : { kind: "refused", error: out.error } as const;
   const cursor = out.value.next_cursor;
   if (cursor !== undefined && seen.has(cursor)) return {
