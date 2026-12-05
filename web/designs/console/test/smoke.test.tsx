@@ -1,7 +1,6 @@
 import { createGuidePreference } from "../../../app/guide-preference";
 import { backToConnections, connectionButton, connectionRowButton, openConnection } from "./connection-navigation";
 import { animationClock } from "../../../test-support/animation-clock";
-import { waitForCondition } from "../../../test-support/wait-for-condition.mjs";
 import { AppRescueConversation } from "../screens/app-rescue";
 import { parseServerFrame } from "../../../data/src/protocol";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
