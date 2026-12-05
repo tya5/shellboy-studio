@@ -353,7 +353,13 @@ impl<O: Owner> Apps<O> {
         &self,
         opened: &Opened,
         relative: Option<&std::path::Path>,
-    ) -> Result<(tokio::fs::File, tokio::sync::OwnedSemaphorePermit), ReadFail> {
+    ) -> Result<
+        (
+            artifact_content::OpenFile,
+            tokio::sync::OwnedSemaphorePermit,
+        ),
+        ReadFail,
+    > {
         let refused = ReadFail::Status(StatusCode::NOT_FOUND);
         if !self.owner.is_local_ipc() {
             return Err(refused);

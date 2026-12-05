@@ -761,14 +761,11 @@ pub(super) async fn serve_file<O: Owner>(
             .open_file(opened, (!opened.page).then_some(rel.as_path()))
             .await?;
         if kind.starts_with("text/html") && !opened.page {
-            let limit = crate::artifact_content::artifact_limit(apps.owner.as_ref())
-                .await
-                .ok_or(ReadFail::Status(StatusCode::BAD_GATEWAY))?;
-            let bytes = crate::artifact_content::read_bounded(file, limit).await?;
+            let bytes = file.read_buffered().await?;
             Ok(Body::from(inject_api(&String::from_utf8_lossy(&bytes))))
         } else {
             use futures_util::StreamExt;
-            let stream = tokio_util::io::ReaderStream::new(file).map(move |chunk| {
+            let stream = file.stream().map(move |chunk| {
                 let _permit = &permit;
                 chunk
             });
