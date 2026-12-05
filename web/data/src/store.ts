@@ -1,3 +1,4 @@
+import { advancesLiveEpoch, beginDefinition, beginDetail, canObserve, canReadDefinition, currentDetail, definitionsNeeded, initObservation, retireObservation, settleDefinition, settleDetail, settleWindow, threadRefresh, transitionObservation, windowRefusal, type EntryScope } from "./store-thread-observation";
 import { ACTIVE_SOURCES, INDEX_RETENTION_REFUSAL, admitsRow, bandsChanged, exactFacts, failList, nextActivePage, nextListPage, observeCut, projectRows, qualifiedRows, settleDisplayedObservation, sameListFilter, settleCut, startList, type ActivePosition, type ChildPageState, type CutObservation, type ListFilter, type ExactReceipt, type PagedState, type PendingMember, type ThreadListState } from "./store-index";
 import { ThreadActionScope } from "./thread-action-scope";
 import { admitSessionWatch, deliverWatch, initSession, MAX_WATCHED_THREADS, sessionLifecycle, shouldRequalifyRead, transitionSession, type Lifecycle, type OwnerView, type SessionEvent, type WatchDemand } from "./store-session";
@@ -168,33 +169,32 @@ const isCoreWork = (row: WorkItem) => row.kind === "run" || row.kind === "shell"
 
 class ThreadEntry {
   readonly retained: RetainedMap<string, true>;
-  refs = 0;
-  closed = false;
-  detailOwnerEpoch = -1;
-  historyHint = 0;
+  readonly observation = signal(initObservation());
+  transition(event: Parameters<typeof transitionObservation>[1]): void {
+    this.observation.value = transitionObservation(this.observation.peek(), event);
+  }
+  get closed(): boolean { return this.observation.peek().lifetime === "closed"; }
+  get paused(): boolean { return this.observation.peek().lifetime === "paused"; }
+  readonly detail = computed(() => this.observation.value.detail);
+  readonly definitions = {
+    schedule: computed(() => this.observation.value.definitions.schedule),
+    service: computed(() => this.observation.value.definitions.service),
+  };
+  readonly historyTick = computed(() => this.observation.value.historyTick);
   readonly displayed = new Map<string, ReadLease>();
   display(key: string, lease: ReadLease): void {
     this.displayed.get(key)?.close();
     this.displayed.set(key, lease);
   }
-  detail = signal<Resource<ThreadDetails>>({ value: undefined, loading: false, stale: false, error: undefined });
   work = signal<Resource<Page<WorkItem>>>({ value: undefined, loading: false, stale: false, error: undefined });
   workLabel = signal<WorkLabelObservation | undefined>(undefined);
   workBodies = computed(() => this.workLabel.value?.bodies.value ?? EMPTY_WORK_BODIES);
   workRefs = 0;
-  definitionRefs = 0;
-  definitions = {
-    schedule: signal<Resource<ReadonlyMap<string, ShellDefinition>>>({ value: undefined, loading: false, stale: true, error: undefined }),
-    service: signal<Resource<ReadonlyMap<string, ShellDefinition>>>({ value: undefined, loading: false, stale: true, error: undefined }),
-  };
   workGen = 0;
   /** Unsaved model text; its signal is the handle's `preview`. */
   live: Handoff;
-  historyTick = signal(0);
   /** Cancels this Thread's reads: dropped if queued, a `cancel` frame if sent. Replaced on resume. */
   cancel = new Cancel();
-  /** Nobody is looking: no reads, and no hints from the bridge. */
-  paused = false;
   constructor(readonly id: string, schedule: Schedule, nextOrdinal: () => number, budget: RetainedBudget) {
     this.live = new Handoff(schedule, nextOrdinal, budget);
     this.retained = new RetainedMap(budget, undefined, true);
@@ -546,7 +546,7 @@ export class ShellboyData {
   private invalidateThreadReads(id: string): void {
     this.reads.invalidate(id);
     const entry = this.entries.get(id);
-    if (entry) entry.historyHint++;
+    entry?.transition("invalidateReads");
     for (const notify of [...this.hintWatchers.get(id)?.keys() ?? []]) notify();
   }
 
@@ -731,19 +731,16 @@ export class ShellboyData {
           const lease = new ReadLease();
           lease.hold(ref, ref.pin);
           entry.display("detail", lease);
-          entry.detailOwnerEpoch = this.readQualificationEpoch;
-          entry.detail.value = { value, loading: false, stale: false, error: undefined };
+          const scope = this.entryScope(entry);
+          entry.observation.value = settleDetail(entry.observation.peek(), scope, scope, { ok: true, value })!.state;
         } else void this.requestThread(threadId, false);
         void this.refreshThreadRows([threadId], false);
       }
-      else batch(() => {
-        entry!.detail.value = { ...entry!.detail.value, stale: true };
-      });
+      else entry.transition("initiallyUnavailable");
     }
-    entry.refs++;
+    entry.transition("attach");
     const e = entry;
     let closed = false;
-    const handleClosed = signal(false);
     let watchingWork = false;
     const setWorkActive = (active: boolean) => {
       if (closed || watchingWork === active) return;
@@ -751,13 +748,11 @@ export class ShellboyData {
       e.workRefs += active ? 1 : -1;
       if (active && e.workRefs === 1 && (!e.work.peek().value || e.work.peek().stale) && !e.paused && this.canRead()) void this.refresher.request(`work:${threadId}`);
     };
-    const readable = () => !closed && !e.closed && !e.paused && !e.cancel.cancelled && this.entries.get(threadId) === e && this.canRead();
+    const readable = () => canObserve(e.observation.peek(), this.entryScope(e), !closed);
     const handle: ThreadHandle = {
       captureDetail: () => {
-        const epoch = this.readQualificationEpoch;
-        const cancel = e.cancel;
-        const valid = () => readable() && epoch === this.readQualificationEpoch && cancel === e.cancel
-          && e.detailOwnerEpoch === epoch && !e.detail.peek().stale && !e.detail.peek().error;
+        const receipt = this.entryScope(e);
+        const valid = () => currentDetail(e.observation.peek(), receipt, this.entryScope(e), !closed);
         const value = e.detail.peek().value;
         return value && valid() ? { value, isCurrent: valid } : undefined;
       },
@@ -769,16 +764,15 @@ export class ShellboyData {
       definitions: e.definitions,
       observeDefinitions: () => {
         if (closed) return () => {};
-        if (++e.definitionRefs === 1 && readable()) for (const kind of ["schedule", "service"] as const) {
-          const state = e.definitions[kind].peek();
-          if (!state.value || state.stale) void this.refresher.request(`${kind}:${threadId}`);
+        e.transition("observeDefinitions");
+        if (e.observation.peek().definitionRefs === 1 && readable()) for (const kind of definitionsNeeded(e.observation.peek())) {
+          void this.refresher.request(`${kind}:${threadId}`);
         }
         let observing = true;
         return () => {
           if (!observing) return;
           observing = false;
-          if (--e.definitionRefs === 0) for (const rows of Object.values(e.definitions))
-            rows.value = { ...rows.peek(), loading: false };
+          e.transition("releaseDefinitions");
         };
       },
       preview: e.preview,
@@ -792,15 +786,15 @@ export class ShellboyData {
       historyTick: e.historyTick,
       readCache: this.reads,
       readWindow: async (args, cancel) => {
-        if (e.closed || e.paused) return Promise.resolve({ ok: false, error: { kind: "cancelled", message: "thread is not being read" } });
-        if (!this.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW)) return Promise.resolve({ ok: false, error: { kind: "invalid_response", message: "owner does not advertise history.window" } });
-        const epoch = e.live.epoch, readEpoch = this.readQualificationEpoch, hint = e.historyHint;
+        const observation = e.observation.peek();
+        const refused = windowRefusal(observation, !closed, this.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW));
+        if (refused) return refused;
+        const receipt = { thread: threadId, ownerEpoch: this.readQualificationEpoch, liveEpoch: e.live.epoch, hint: observation.historyHint };
         const out = await this.operations.historyWindow({ thread_id: threadId, ...args }, { cancel });
-        if (hint !== e.historyHint || closed || e.closed || e.paused || cancel.cancelled || epoch !== e.live.epoch || readEpoch !== this.readQualificationEpoch || !this.canRead()) {
-          return { ok: false, error: { kind: "cancelled", message: "window owner changed" } };
-        }
-        if (out.ok && out.value.thread_id !== threadId) return { ok: false, error: { kind: "cancelled", message: "window Thread mismatch" } };
-        return out;
+        return settleWindow(e.observation.peek(), receipt, {
+          handleOpen: !closed, attached: this.entries.get(threadId) === e, cancelled: cancel.cancelled,
+          readable: this.canRead(), ownerEpoch: this.readQualificationEpoch, liveEpoch: e.live.epoch,
+        }, out);
       },
       cancelReads: () => batch(() => { e.live.advanceEpoch(); e.cancel.cancel(); }),
       refresh: () => { this.invalidateThreadReads(threadId); return this.requestThread(threadId); },
@@ -809,11 +803,10 @@ export class ShellboyData {
       close: () => {
         if (closed) return;
         closed = true;
-        handleClosed.value = true;
         // setWorkActive normally rejects a closed handle; release its ownership directly.
         if (watchingWork) { watchingWork = false; e.workRefs--; }
-        if (--e.refs === 0) {
-          e.closed = true;
+        e.transition("release");
+        if (e.closed) {
           e.live.discard("connection_closed");
           e.cancel.cancel();
           this.entries.delete(threadId);
@@ -821,10 +814,9 @@ export class ShellboyData {
           e.displayed.clear();
           this.pinRows();
           e.retained.clear();
-          e.detail.value = { value: undefined, loading: false, stale: true, error: undefined };
+          e.observation.value = retireObservation(e.observation.peek());
           e.work.value = { value: undefined, loading: false, stale: true, error: undefined };
           this.retireWorkLabels(e);
-          for (const resource of Object.values(e.definitions)) resource.value = { value: undefined, loading: false, stale: true, error: undefined };
           this.scheduleWatch();
         }
       },
@@ -836,9 +828,8 @@ export class ShellboyData {
   private pauseEntry(entry: ThreadEntry): void {
     if (entry.paused || entry.closed) return;
     batch(() => {
-      entry.paused = true;
+      entry.transition("pause");
       entry.work.value = { ...entry.work.peek(), stale: true, loading: false };
-      for (const rows of Object.values(entry.definitions)) rows.value = { ...rows.peek(), stale: true, loading: false };
       entry.live.advanceEpoch();
       entry.cancel.cancel();
       this.scheduleWatch();
@@ -849,7 +840,7 @@ export class ShellboyData {
   private resumeEntry(entry: ThreadEntry): void {
     if (!entry.paused || entry.closed) return;
     batch(() => {
-      entry.paused = false;
+      entry.transition("resume");
       entry.cancel = new Cancel();
       entry.live.advanceEpoch();
       this.scheduleWatch();
@@ -956,9 +947,8 @@ export class ShellboyData {
           this.invalidateThreadReads(id);
           const entry = this.entries.get(id);
           if (entry) {
-            entry.detailOwnerEpoch = -1;
+            entry.transition("changed");
             if (!entry.workRefs) entry.work.value = { ...entry.work.peek(), stale: true };
-            if (!entry.definitionRefs) for (const rows of Object.values(entry.definitions)) rows.value = { ...rows.peek(), stale: true };
           }
           if (this.entries.has(id)) void this.requestThread(id);
         }
@@ -977,7 +967,7 @@ export class ShellboyData {
         entry.live.finish();
         if (entry.live.overflow.peek()) {
           this.invalidateThreadReads(f.thread_id);
-          entry.historyTick.value++;
+          entry.transition("historyNotification");
         }
         void this.requestThread(f.thread_id, false); // history ownership is reconciled separately
         break;
@@ -1062,7 +1052,7 @@ export class ShellboyData {
   private discardSessionPreviews(reason: PreviewDiscardReason): void {
     this.clearSessionReads();
     for (const entry of this.entries.values()) {
-      if (reason !== "resync") entry.live.advanceEpoch();
+      if (advancesLiveEpoch(reason)) entry.live.advanceEpoch();
       entry.live.discard(reason);
     }
   }
@@ -1124,9 +1114,7 @@ export class ShellboyData {
   private markAllStale(): void {
     this.markListsStale();
     for (const e of this.entries.values()) {
-      const d = e.detail.value;
-      if (d.value !== undefined) e.detail.value = { ...d, stale: true };
-      for (const rows of Object.values(e.definitions)) rows.value = { ...rows.peek(), stale: true, loading: false };
+      e.transition("disconnected");
       const w = e.work.value;
       if (w.value !== undefined) e.work.value = { ...w, stale: true };
     }
@@ -1165,16 +1153,11 @@ export class ShellboyData {
     return this.link.connection.value === "open" && this.owner.value.state === "connected";
   }
 
-  private requestDefinitions(id: string): Promise<void>[] {
-    return [this.refresher.request(`schedule:${id}`), this.refresher.request(`service:${id}`)];
-  }
-
   private requestThread(id: string, history = true): Promise<void> {
-    if (this.entries.get(id)?.paused) return Promise.resolve();
-    const readWindow = history && this.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW);
-    return Promise.all([this.refresher.request(`thread:${id}`), ...(readWindow ? [this.refresher.request(`history:${id}`)] : []), ...(this.entries.get(id)?.workRefs ? [this.refresher.request(`work:${id}`)] : []), ...(this.entries.get(id)?.definitionRefs ? this.requestDefinitions(id) : [])]).then(
-      () => undefined,
-    );
+    const entry = this.entries.get(id);
+    const kinds = threadRefresh(entry?.observation.peek(), history && this.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW), !!entry?.workRefs);
+    if (!kinds.length) return Promise.resolve();
+    return Promise.all(kinds.map(kind => this.refresher.request(`${kind}:${id}`))).then(() => undefined);
   }
 
   private async read(key: string, onSent: () => void): Promise<void> {
@@ -1207,27 +1190,23 @@ export class ShellboyData {
     if (!entry) return; // closed since the request
     if (kind === "thread") return this.readDetail(entry, onSent);
     if (kind === "schedule" || kind === "service") {
-      const epoch = this.readQualificationEpoch;
+      const receipt = this.entryScope(entry);
+      if (!canReadDefinition(entry.observation.peek(), receipt, receipt)) return;
       const cancel = entry.cancel;
-      const valid = () => entry.definitionRefs > 0 && !entry.closed && !entry.paused && !cancel.cancelled && entry.cancel === cancel && epoch === this.readQualificationEpoch && this.canRead();
-      if (!valid()) return;
-      const rows = entry.definitions[kind];
-      rows.value = { ...rows.peek(), loading: true };
+      entry.observation.value = beginDefinition(entry.observation.peek(), kind);
       const lease = new ReadLease();
       const off = cancel.add(() => lease.close());
       const out = await this.operations.definitions(kind, entry.id, { onSent, cancel, retain: { scope: entry.id, lease } });
       off();
-      if (!valid() || !out.ok) lease.close();
-      if (!valid()) return;
-      if (out.ok) entry.display(kind, lease);
-      rows.value = out.ok
-        ? { value: out.value, loading: false, stale: false, error: undefined }
-        : { ...rows.peek(), loading: false, stale: true, error: out.error };
+      const settled = settleDefinition(entry.observation.peek(), kind, receipt, this.entryScope(entry), out);
+      if (settled?.display) entry.display(kind, lease);
+      else lease.close();
+      if (settled) entry.observation.value = settled.state;
       return;
     }
     if (kind === "work") return this.readWork(entry, onSent);
     if (kind !== "history" || !this.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW)) return;
-    entry.historyTick.value++; // notification only; positional reads own history admission
+    entry.transition("historyNotification"); // notification only; positional reads own history admission
   }
 
   refreshActiveStatus(): Promise<void> { return this.refresher.requestFresh("active"); }
@@ -1600,27 +1579,23 @@ export class ShellboyData {
     } finally { observation.close(); off(); for (const page of pages) page.close(); }
   }
 
+  private entryScope(entry: ThreadEntry): EntryScope {
+    return { ownerEpoch: this.readQualificationEpoch, cancellation: entry.cancel, cancelled: entry.cancel.cancelled,
+      readable: this.canRead(), attached: this.entries.get(entry.id) === entry };
+  }
+
   private async readDetail(entry: ThreadEntry, onSent: () => void): Promise<void> {
-    const epoch = this.readQualificationEpoch;
+    const receipt = this.entryScope(entry);
     const cancel = entry.cancel;
-    entry.detail.value = { ...entry.detail.value, loading: true };
+    entry.observation.value = beginDetail(entry.observation.peek());
     const lease = new ReadLease();
     const off = cancel.add(() => lease.close());
     const out = await this.operations.threadGet(entry.id, { onSent, cancel, retain: { scope: entry.id, lease } });
     off();
-    const current = !entry.closed && epoch === this.readQualificationEpoch && cancel === entry.cancel && !cancel.cancelled;
-    if (!current || !out.ok) lease.close();
-    if (!current) return;
-    const cur = entry.detail.peek();
-    if (!out.ok && out.error.kind === "cancelled") {
-      entry.detail.value = { ...cur, loading: false };
-      return;
-    }
-    if (out.ok) entry.display("detail", lease);
-    if (out.ok) entry.detailOwnerEpoch = epoch;
-    entry.detail.value = out.ok
-      ? { value: out.value, loading: false, stale: false, error: undefined }
-      : { ...cur, loading: false, stale: cur.value !== undefined, error: out.error };
+    const settled = settleDetail(entry.observation.peek(), receipt, this.entryScope(entry), out);
+    if (settled?.display) entry.display("detail", lease);
+    else lease.close();
+    if (settled) entry.observation.value = settled.state;
   }
 
   private async refreshThreadRows(ids: readonly string[], listChanged: boolean, mainReplaced = false, archiveReplaced = false): Promise<boolean> {

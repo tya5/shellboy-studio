@@ -649,23 +649,49 @@ describe("resync, restart and loss", () => {
     expect(h.detail.value.value).toMatchObject({ thread_id: "a" });
   });
 
-  it("closing a Thread drops its late read results and queued reads", async () => {
-    const { t, data, db } = await setup({ capabilities: ["history.window", "thread.tags"] });
-    db.details.a = details("a");
-    db.history.a = [];
-    const h = mustOpen(data.openThread("a", nextOrdinal()));
-    const pending = t.calls("thread.get")[0]!;
-    const window = h.readWindow({ before: 0, after: 0 }, new Cancel());
-    await flush();
-    expect(t.calls("thread.get")).toHaveLength(1);
-    expect(t.calls("history.window")).toHaveLength(1);
-    h.close();
-    t.ok(pending.id, details("a"));
-    const windowCall = t.calls("history.window")[0]!;
-    t.ok(windowCall.id, { thread_id: "a", revision: "empty", total: 0, items: [] });
-    await flush();
-    await window;
-    expect(h.detail.value.value).toBeUndefined();
+  it("rejects a held History window after switching handles and accepts the replacement", async () => {
+    const { t, data } = await setup({ capabilities: ["history.window"] });
+    const old = mustOpen(data.openThread("a", nextOrdinal()));
+    const detail = t.calls("thread.get")[0]!;
+    const reads = () => t.calls("history.window");
+    const oldWindow = old.readWindow({ before: 0, after: 0 }, new Cancel());
+    const sent = reads()[0]!;
+    expect(sent.args).toMatchObject({ thread_id: "a", before: 0, after: 0 });
+    old.close();
+    expect(t.cancels()).toContain(detail.id);
+    expect(t.cancels()).not.toContain(sent.id);
+    const replacement = mustOpen(data.openThread("b", nextOrdinal()));
+    try {
+      const nextSent = new Promise<number>(resolve => {
+        t.onCall = call => { if (call.command === "history.window") resolve(call.id); };
+      });
+      const newWindow = replacement.readWindow({ before: 0, after: 0 }, new Cancel());
+      t.ok(detail.id, details("a"));
+      t.ok(sent.id, { thread_id: "a", revision: 1, total: 0, items: [] });
+      expect(await oldWindow).toMatchObject({ ok: false, error: { kind: "cancelled" } });
+      const id = await nextSent;
+      expect(reads()[1]).toMatchObject({ id, args: { thread_id: "b", before: 0, after: 0 } });
+      t.ok(id, { thread_id: "b", revision: 2, total: 0, items: [] });
+      expect(await newWindow).toMatchObject({ ok: true, value: { thread_id: "b", revision: 2 } });
+      expect(old.detail.value.value).toBeUndefined();
+      expect(reads()).toHaveLength(2);
+    } finally { replacement.close(); data.stop(); }
+  });
+
+  it("sends no History window for a closed handle even when a sibling keeps its entry open", async () => {
+    const { t, data } = await setup({ capabilities: ["history.window"] });
+    const old = mustOpen(data.openThread("a", nextOrdinal()));
+    const sibling = mustOpen(data.openThread("a", nextOrdinal()));
+    old.close();
+    try {
+      expect(await old.readWindow({ before: 0, after: 0 }, new Cancel())).toMatchObject({ ok: false, error: { kind: "cancelled" } });
+      expect(t.calls("history.window")).toEqual([]);
+      const live = sibling.readWindow({ before: 0, after: 0 }, new Cancel());
+      const [call] = t.calls("history.window");
+      expect(call?.args).toMatchObject({ thread_id: "a" });
+      t.ok(call!.id, { thread_id: "a", revision: 1, total: 0, items: [] });
+      expect(await live).toMatchObject({ ok: true });
+    } finally { sibling.close(); data.stop(); }
   });
 });
 

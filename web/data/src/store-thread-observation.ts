@@ -1,0 +1,129 @@
+import type { Outcome } from "./errors";
+import type { PreviewDiscardReason } from "./live";
+import type { HistoryWindowInput } from "./history-input";
+import type { ThreadDetails } from "./protocol";
+import type { DefinitionKind, ShellDefinition } from "./schedules";
+import type { Resource } from "./store";
+
+export const DEFINITION_KINDS = ["schedule", "service"] as const;
+type DefinitionRows = ReadonlyMap<string, ShellDefinition>;
+const empty = <T>(stale: boolean): Resource<T> => ({ value: undefined, loading: false, stale, error: undefined });
+const staleDefinitions = (state: ObservationState, stopLoading: boolean) => ({
+  schedule: { ...state.definitions.schedule, stale: true, loading: stopLoading ? false : state.definitions.schedule.loading },
+  service: { ...state.definitions.service, stale: true, loading: stopLoading ? false : state.definitions.service.loading },
+});
+
+export interface ObservationState {
+  refs: number;
+  lifetime: "reading" | "paused" | "closed";
+  detail: Resource<ThreadDetails>;
+  detailEpoch?: number;
+  definitionRefs: number;
+  definitions: Record<DefinitionKind, Resource<DefinitionRows>>;
+  historyHint: number;
+  historyTick: number;
+}
+
+export function initObservation(): ObservationState {
+  return { refs: 0, lifetime: "reading", detail: empty(false), definitionRefs: 0,
+    definitions: { schedule: empty(true), service: empty(true) }, historyHint: 0, historyTick: 0 };
+}
+
+type ObservationEvent = "attach" | "release" | "pause" | "resume" | "observeDefinitions" | "releaseDefinitions"
+  | "invalidateReads" | "historyNotification" | "changed" | "disconnected" | "initiallyUnavailable";
+
+export function transitionObservation(s: ObservationState, event: ObservationEvent): ObservationState {
+  switch (event) {
+    case "attach": return { ...s, refs: s.refs + 1 };
+    case "release": return s.refs > 1 ? { ...s, refs: s.refs - 1 } : { ...s, refs: 0, lifetime: "closed" };
+    case "pause": return s.lifetime === "reading" ? { ...s, lifetime: "paused", definitions: staleDefinitions(s, true) } : s;
+    case "resume": return s.lifetime === "paused" ? { ...s, lifetime: "reading" } : s;
+    case "observeDefinitions": return { ...s, definitionRefs: s.definitionRefs + 1 };
+    case "releaseDefinitions": return { ...s, definitionRefs: s.definitionRefs - 1,
+      definitions: s.definitionRefs === 1 ? {
+        schedule: { ...s.definitions.schedule, loading: false }, service: { ...s.definitions.service, loading: false },
+      } : s.definitions };
+    case "invalidateReads": return { ...s, historyHint: s.historyHint + 1 };
+    case "historyNotification": return { ...s, historyTick: s.historyTick + 1 };
+    case "changed": return { ...s, detailEpoch: undefined, definitions: s.definitionRefs ? s.definitions : staleDefinitions(s, false) };
+    case "disconnected": return { ...s, detail: s.detail.value === undefined ? s.detail : { ...s.detail, stale: true },
+      definitions: staleDefinitions(s, true) };
+    case "initiallyUnavailable": return { ...s, detail: { ...s.detail, stale: true } };
+  }
+}
+
+export function retireObservation(s: ObservationState): ObservationState {
+  return { ...s, detail: empty(true), detailEpoch: undefined, definitions: { schedule: empty(true), service: empty(true) } };
+}
+
+export function beginDetail(s: ObservationState): ObservationState {
+  return { ...s, detail: { ...s.detail, loading: true } };
+}
+
+export function beginDefinition(s: ObservationState, kind: DefinitionKind): ObservationState {
+  return { ...s, definitions: { ...s.definitions, [kind]: { ...s.definitions[kind], loading: true } } };
+}
+
+export type EntryReceipt = { ownerEpoch: number; cancellation: object };
+export type EntryScope = EntryReceipt & { cancelled: boolean; readable: boolean; attached: boolean };
+
+function sameScope(receipt: EntryReceipt, now: EntryScope): boolean {
+  return now.attached && !now.cancelled && receipt.ownerEpoch === now.ownerEpoch && receipt.cancellation === now.cancellation;
+}
+
+export function canObserve(s: ObservationState, now: EntryScope, handleOpen: boolean): boolean {
+  return handleOpen && s.lifetime === "reading" && now.attached && !now.cancelled && now.readable;
+}
+
+export function currentDetail(s: ObservationState, receipt: EntryReceipt, now: EntryScope, handleOpen: boolean) {
+  return canObserve(s, now, handleOpen) && sameScope(receipt, now) && s.detailEpoch === now.ownerEpoch && !s.detail.stale && !s.detail.error;
+}
+
+export function settleDetail(s: ObservationState, receipt: EntryReceipt, now: EntryScope, out: Outcome<ThreadDetails>) {
+  if (s.lifetime === "closed" || !sameScope(receipt, now)) return undefined;
+  const detail = out.ok ? accepted(out.value) : out.error.kind === "cancelled" ? { ...s.detail, loading: false }
+    : { ...s.detail, loading: false, stale: s.detail.value !== undefined, error: out.error };
+  return { state: { ...s, detail, detailEpoch: out.ok ? receipt.ownerEpoch : s.detailEpoch }, display: out.ok };
+}
+
+const accepted = <T>(value: T): Resource<T> => ({ value, loading: false, stale: false, error: undefined });
+
+export function canReadDefinition(s: ObservationState, receipt: EntryReceipt, now: EntryScope): boolean {
+  return s.definitionRefs > 0 && canObserve(s, now, true) && sameScope(receipt, now);
+}
+
+export function settleDefinition(s: ObservationState, kind: DefinitionKind, receipt: EntryReceipt, now: EntryScope, out: Outcome<DefinitionRows>) {
+  if (!canReadDefinition(s, receipt, now)) return undefined;
+  const rows = out.ok ? accepted(out.value) : { ...s.definitions[kind], loading: false, stale: true, error: out.error };
+  return { state: { ...s, definitions: { ...s.definitions, [kind]: rows } }, display: out.ok };
+}
+
+export function definitionsNeeded(s: ObservationState): DefinitionKind[] {
+  return DEFINITION_KINDS.filter(kind => !s.definitions[kind].value || s.definitions[kind].stale);
+}
+
+export function threadRefresh(s: ObservationState | undefined, history: boolean, work: boolean) {
+  if (s?.lifetime === "paused") return [];
+  return ["thread", ...(history ? ["history"] : []), ...(work ? ["work"] : []),
+    ...(s?.definitionRefs ? DEFINITION_KINDS : [])];
+}
+
+export const advancesLiveEpoch = (reason: PreviewDiscardReason): boolean => reason !== "resync";
+
+export type WindowReceipt = { thread: string; ownerEpoch: number; liveEpoch: number; hint: number };
+export function windowRefusal(s: ObservationState, handleOpen: boolean, supported: boolean): Outcome<never> | undefined {
+  if (!handleOpen || s.lifetime !== "reading") return { ok: false, error: { kind: "cancelled", message: "thread is not being read" } };
+  if (!supported) return { ok: false, error: { kind: "invalid_response", message: "owner does not advertise history.window" } };
+  return undefined;
+}
+
+export function settleWindow(s: ObservationState, receipt: WindowReceipt, now: Pick<WindowReceipt, "ownerEpoch" | "liveEpoch"> & {
+  handleOpen: boolean; attached: boolean; cancelled: boolean; readable: boolean;
+}, out: Outcome<HistoryWindowInput>): Outcome<HistoryWindowInput> {
+  if (!now.handleOpen || !now.attached || s.lifetime !== "reading" || now.cancelled || !now.readable
+    || receipt.hint !== s.historyHint || receipt.ownerEpoch !== now.ownerEpoch || receipt.liveEpoch !== now.liveEpoch) {
+    return { ok: false, error: { kind: "cancelled", message: "window owner changed" } };
+  }
+  if (out.ok && out.value.thread_id !== receipt.thread) return { ok: false, error: { kind: "cancelled", message: "window Thread mismatch" } };
+  return out;
+}
