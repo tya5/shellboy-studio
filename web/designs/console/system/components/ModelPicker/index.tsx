@@ -18,7 +18,7 @@ export function ModelPicker({ model, details, onThreadSettings }: { model: AppMo
   const choices = picker.models.some(row => row.connection === details.connection && row.model === details.model)
     ? picker.models : [details, ...picker.models];
   const effortText = details.effort || t("model.effort.default");
-  return <MonitorPopover className="model-picker-anchor" ghost label={`${modelLabel(details)} · ${effortText}`}
+  return <MonitorPopover className="model-picker-anchor" triggerVariant="ghost" label={`${modelLabel(details)} · ${effortText}`}
     content={<><span class="model-picker-name" data-icon-label="">{modelLabel(details)}</span><span class="model-picker-effort" data-icon-label="">{effortText}</span><Icon role="composer.modelMenu" size="small" /></>}
     controlled={{ open: picker.open, toggle: () => picker.open ? model.closeModelPicker() : model.openModelPicker(), close: () => model.closeModelPicker(), panelClass: "model-picker", panelLabel: t("model.change"), focusSearch: true }}>
       <p class="caption muted">{t("model.note")}</p>
