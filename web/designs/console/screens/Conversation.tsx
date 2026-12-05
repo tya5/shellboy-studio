@@ -1172,7 +1172,7 @@ export function OrderedHistory({ model, handle, win, t, openThreadSettings }: { 
   }} />;
 }
 
-export function Conversation({ model, phoneLayout = false, panelCollapsed = false, rightPanelWidth, onPanelWidth, panelView: suppliedPanel, onRenameThread, instructionRequest, consumeInstructions }: { instructionRequest?: { thread: string }; consumeInstructions?: () => void; model: AppModel; phoneLayout?: boolean; panelCollapsed?: boolean; rightPanelWidth?: number; onPanelWidth?: (width: number) => void; panelView?: ConversationPanel; onRenameThread?: () => void }) {
+export function Conversation({ model, phoneLayout = false, panelCollapsed = false, rightPanelWidth, onPanelWidth, panelView: suppliedPanel, onRenameThread, instructionRequest, consumeInstructions, onExpandDockedPanel }: { instructionRequest?: { instance: string; thread: string; field: "instructions" }; onExpandDockedPanel?: () => void; consumeInstructions?: () => void; model: AppModel; phoneLayout?: boolean; panelCollapsed?: boolean; rightPanelWidth?: number; onPanelWidth?: (width: number) => void; panelView?: ConversationPanel; onRenameThread?: () => void }) {
   const [{ sheetLabel, shellStop, destination: requestedDestination }, dispatch] = useReducer(transitionConversationSurface, {});
   const t = model.t.value;
   const handle = model.handle.value;
@@ -1231,10 +1231,14 @@ export function Conversation({ model, phoneLayout = false, panelCollapsed = fals
     } else clearDestination();
     model.setPanelTab(tab);
     openPhonePanelIfHidden();
+    if (panelView.kind === "docked" && panelCollapsed) onExpandDockedPanel?.();
   };
   useLayoutEffect(() => {
     if (!instructionRequest) return;
-    if (instructionRequest.thread === thread) openThreadPanel("settings", "instructions");
+    const owner = model.data.owner.peek();
+    if (instructionRequest.thread === thread && owner.state === "connected" && owner.info.instance_id === instructionRequest.instance) {
+      openThreadPanel("settings", instructionRequest.field);
+    }
     consumeInstructions?.();
   }, [instructionRequest, thread]);
   const changeSettingOwner = (field: RoutedThreadSetting) => {

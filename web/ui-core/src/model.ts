@@ -4,6 +4,7 @@ import { applySelectionRoute, deleteSelection, initialSelection, observeSelectio
 import { RightPanel, type PanelPreference, type RightPanelTab, type RightPanelTarget } from "./right-panel";
 import type { DesignScheduler } from "./design";
 import { answerErrorPointer, type ReplyInput } from "../../data/src/typed-answer";
+import { InstructionLayers } from "./instruction-layers";
 import { GuideSources } from "./guide-sources";
 import { PageDrafts, draftOutcomeUncertain, type DraftMessagePayload, type DraftTarget } from "./page-drafts";
 import type { DefinitionAction, DefinitionKind, ShellDefinition } from "../../data/src/schedules";
@@ -212,7 +213,7 @@ export class AppModel {
   readonly branchCompare: BranchCompare;
   readonly config: ConfigEditor;
   readonly guideSources: GuideSources;
-  readonly guidePreference = signal<{ enabled: boolean; busy: boolean; error?: string } | null>(null);
+  readonly instructionLayers: InstructionLayers;
   readonly setup: ConnectionSetup;
   readonly embedding: EmbeddingSetup;
   readonly apps: AppsModel;
@@ -387,6 +388,8 @@ export class AppModel {
     this.contextCommands = new PageRun(this.data, row => row.name, "Invalid Context commands continuation");
     this.artifacts = new ArtifactObservation(this.data);
     this.ops = options.data.operations;
+    this.instructionLayers = new InstructionLayers(this.ops, this.data.retainedBudget);
+    this.disposers.push(() => this.instructionLayers.dispose());
     this.guideSources = new GuideSources(this.data, this.route);
     this.disposers.push(() => this.guideSources.dispose());
     this.pending = options.pending ?? new HumanInbox(options.data);
