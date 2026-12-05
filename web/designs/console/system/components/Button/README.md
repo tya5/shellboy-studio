@@ -38,3 +38,5 @@ Use [Icon alignment](../Icon/README.md) for a visible label in an icon-and-label
 `--bad` / `--on-bad` pair. Use it for the final named action, not its trigger.
 
 Guide source Settings (#318): use ghost Browse for the optional path helper, and ghost Remove for the row action that opens confirmation. Only the action that commits removal inside the confirmation sheet uses destructive styling.
+
+Secondary text actions use text and hover treatment without a decorative border; keep the primary and explicit stop-confirm treatments for their respective roles. See Studio #299.
