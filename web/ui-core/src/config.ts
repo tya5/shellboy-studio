@@ -1,7 +1,7 @@
 // Settings editing: `config.get` and `config.set` (#266). Needs an owner newer than v0.10.0, so it
 // sits behind a capability. Only fields the person changed are sent. Nothing the owner hid is ever
 // sent back: a value containing the placeholder never becomes a change, here or on the owner.
-import { signal, type Signal } from "@preact/signals-core";
+import { batch, signal, type Signal } from "@preact/signals-core";
 import { Cancel, type OpError, type Operations, type TestFailureClass } from "../../data/src";
 import type { ConfigKey } from "./resources";
 import type { MessageKey } from "./i18n";
@@ -176,6 +176,10 @@ type ConfigWriteOutcome = { kind: "admitted"; hash: string } | { kind: "refused"
 type ConfigWrite = { field: string; value?: unknown };
 const configWrite = (field: string, value: unknown): ConfigWrite => value === undefined ? { field } : { field, value };
 
+type ConnectionCheckState = {
+  readonly results: ReadonlyMap<string, ConnectionCheck>;
+  readonly flight?: { readonly lease: object; readonly name: string; readonly scope: string | undefined };
+};
 type ConnectionCheck = { state: "testing" | "ok" | "failed" | "testUnavailable"; failure?: TestFailureClass; status?: number | undefined };
 
 function checkScope(facts: ConfigFacts | undefined, name: string): string | undefined {
@@ -188,8 +192,7 @@ function checkScope(facts: ConfigFacts | undefined, name: string): string | unde
 export class ConfigEditor {
   readonly read: Signal<ConfigRead> = signal({ loading: false, value: undefined, error: undefined });
   readonly connectionAction: Signal<{ name: string; state: "clearing" | "cleared" | "clearFailed" | "unconfirmed" | "setting" | "setSubmitted" | "setUnconfirmed" | "setFailed" } | undefined> = signal(undefined);
-  private readonly checks = signal<ReadonlyMap<string, ConnectionCheck>>(new Map());
-  private readonly checking = signal<{ name: string; scope: string; stale: boolean }>();
+  private readonly checkState = signal<ConnectionCheckState>({ results: new Map() });
   private connectionOwner?: string;
   private acceptedConnectionOwner?: string;
   readonly lastSaved: Signal<SavedSetting | undefined> = signal(undefined);
@@ -247,43 +250,46 @@ export class ConfigEditor {
     if (instance === this.connectionOwner) return;
     this.connectionOwner = instance;
     this.acceptedConnectionOwner = undefined;
-    this.checks.value = new Map();
-    this.checking.value = undefined;
+    this.checkState.value = { results: new Map() };
     this.connectionAction.value = undefined;
   }
 
   connectionCheck(name: string): ConnectionCheck | undefined {
-    const flight = this.checking.value;
-    return flight?.name === name && !flight.stale ? { state: "testing" } : this.checks.value.get(name);
+    const { flight, results } = this.checkState.value;
+    return flight?.name === name && flight.scope !== undefined ? { state: "testing" } : results.get(name);
   }
 
   get connectionBusy(): boolean {
     const state = this.connectionAction.value?.state;
-    return !!this.checking.value || state === "clearing" || state === "setting";
+    return !!this.checkState.value.flight || state === "clearing" || state === "setting";
   }
 
   async testConnection(name: string): Promise<void> {
     const scope = checkScope(this.read.peek().value, name);
     if (!this.connectionOwner || this.acceptedConnectionOwner !== this.connectionOwner || scope === undefined || this.connectionBusy) return;
-    const flight = { name, scope, stale: false };
-    this.checking.value = flight;
+    const lease = {};
+    this.checkState.value = { ...this.checkState.peek(), flight: { name, scope, lease } };
     const result = await this.ops.connectionTest({ connection: name });
-    if (this.checking.peek() !== flight) return;
-    if (!flight.stale) {
-      const check: ConnectionCheck = !result.ok ? { state: "testUnavailable" }
-        : result.value.ok === true ? { state: "ok" }
-        : { state: "failed", failure: result.value.failure?.kind ?? "other", status: result.value.httpStatus };
-      this.checks.value = new Map(this.checks.peek()).set(name, check);
+    const { flight, results } = this.checkState.peek();
+    if (flight?.lease !== lease) return;
+    if (flight.scope === undefined) {
+      this.checkState.value = { results };
+      return;
     }
-    this.checking.value = undefined;
+    const check: ConnectionCheck = !result.ok ? { state: "testUnavailable" }
+      : result.value.ok === true ? { state: "ok" }
+      : { state: "failed", failure: result.value.failure?.kind ?? "other", status: result.value.httpStatus };
+    this.checkState.value = { results: new Map(results).set(name, check) };
   }
 
   private pruneConnectionChecks(previous: ConfigFacts | undefined, next: ConfigFacts): void {
-    const checks = this.checks.peek();
-    const retained = new Map([...checks].filter(([name]) => checkScope(previous, name) === checkScope(next, name)));
-    if (retained.size !== checks.size) this.checks.value = retained;
-    const flight = this.checking.peek();
-    if (flight && checkScope(next, flight.name) !== flight.scope) flight.stale = true;
+    const { flight, results } = this.checkState.peek();
+    const retained = new Map([...results].filter(([name]) => checkScope(previous, name) === checkScope(next, name)));
+    // A changed definition loses result eligibility, but still owns the request until it settles.
+    const eligible = flight?.scope !== undefined && checkScope(next, flight.name) !== flight.scope ? { ...flight, scope: undefined } : flight;
+    if (retained.size !== results.size || eligible !== flight) {
+      this.checkState.value = { results: retained, ...(eligible ? { flight: eligible } : {}) };
+    }
   }
 
   async clearCredential(name: string): Promise<void> {
@@ -348,11 +354,13 @@ export class ConfigEditor {
       if (out.ok) {
         const value = readConfigFacts(out.value);
         const hash = value.file.contentHash;
-        if (this.connectionOwner === connectionOwner) {
-          this.acceptedConnectionOwner = connectionOwner;
-          this.pruneConnectionChecks(this.read.peek().value, value);
-        }
-        this.read.value = { loading: false, value, error: undefined };
+        batch(() => {
+          if (this.connectionOwner === connectionOwner) {
+            this.acceptedConnectionOwner = connectionOwner;
+            this.pruneConnectionChecks(this.read.peek().value, value);
+          }
+          this.read.value = { loading: false, value, error: undefined };
+        });
         const saved = this.lastSaved.peek();
         if (saved && hash !== saved.hash) this.lastSaved.value = undefined;
         const pending = this.confirmation;
