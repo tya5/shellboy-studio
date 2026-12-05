@@ -45,6 +45,6 @@ export function PathBreadcrumb({ label, overflowLabel, ancestors, current, onNav
   </ol>
     <Menu open={!!method && hidden.length > 0} anchor={anchor.current} openMethod={method} onClose={() => setMethod(undefined)}
       id={`path-menu-${id}`} labelledBy={`path-overflow-${id}`} entries={hidden.map(segment => ({ key: segment.path, label: segment.name,
-        icon: "thread.directory", modalHandoff: true, onSelect: () => { focusAddress(); onNavigate(segment.path); } }))} />
+        icon: "thread.directory", focusAfterSelect: focusAddress, onSelect: () => onNavigate(segment.path) }))} />
   </nav>;
 }
