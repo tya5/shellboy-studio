@@ -10,7 +10,7 @@ import { PanelTabs } from "../system/components/PanelTabs";
 import { translator } from "../../../ui-core/src/i18n";
 import { usageFacts } from "../../../ui-core/src/usage";
 import { settleCompactions, type CompactionRead } from "../../../ui-core/src/thread-compactions";
-import { waitForCondition } from "../../../test-support/wait-for-condition.mjs";
+import { signalArrival } from "../../../test-support/signal-arrival";
 import { pendingReply } from "../../../data/test/harness";
 // @vitest-environment happy-dom
 import '@preact/signals';
@@ -759,15 +759,16 @@ describe('right panel purpose',()=>{
   try {
    await act(async () => { tab().click(); await settle(f.t, f.db); });
    retained();
-   const prior = new Set(f.t.calls('message.list').map(call => call.id));
-   await act(async () => f.t.push({ t: 'changed', config_changed: false, thread_ids: ['lead'], list: false }));
-   const request = await waitForCondition('directional request refresh is held', () =>
-    f.t.calls('message.list').find(call => !prior.has(call.id) && matchesDirection(call)));
+   const pending = f.t.request('message.list', call => call.selected_instance === undefined && matchesDirection(call));
+   act(() => f.t.push({ t: 'changed', config_changed: false, thread_ids: ['lead'], list: false }));
+   const request = await pending;
    retained();
-   await act(async () => { f.db.answered.add(request.id); f.t.ok(request.id, replacementPage); });
-   await waitForCondition('replacement request and exact count rendered', () =>
-    tab().getAttribute('aria-label') === `${heading} ${replacementPage.items.length}` &&
-    panel().textContent?.includes('Replacement request') && !panel().textContent?.includes('Original request'));
+   const page = signalArrival(() => f.model.replyPages.presentation(received ? 'owed_by' : 'asked_by').page.items.some(row => row.message_id === 'replacement') ? true : undefined);
+   try { await act(async () => { f.t.ok(request.id, replacementPage); await page.promise; }); }
+   finally { page.dispose(); }
+   expect(tab().getAttribute('aria-label')).toBe(`${heading} ${replacementPage.items.length}`);
+   expect(panel().textContent).toContain('Replacement request');
+   expect(panel().textContent).not.toContain('Original request');
   } finally { f.model.dispose(); f.data.stop(); }
  });
 
@@ -1277,21 +1278,21 @@ describe('right panel purpose',()=>{
    await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-panel-row-id="owed-human"] button')!.click());
    const panel = f.host.querySelector('[data-panel-detail]')!;
    expect(panel.querySelector('textarea')).toBeNull();
-   await act(async()=>panel.querySelector<HTMLButtonElement>('button[type=submit]')!.click());
-
+   const run = vi.spyOn(f.model, 'runPanelOperation');
+   const request = f.t.request('message.reply', call => {
+    const args = call.args as {message_id?: string; action?: string; answer?: Record<string, unknown>};
+    return args.message_id === 'owed-human' && args.action === 'accept' && args.answer?.['a/b'] === 'draft';
+   });
+   act(() => panel.querySelector<HTMLButtonElement>('button[type=submit]')!.click());
+   const call = await request;
    const replies = () => f.t.calls('message.reply').filter(call =>
     (call.args as {message_id?: string}).message_id === 'owed-human');
-   const call = await waitForCondition('exact typed Accept for the displayed Ask', () => replies().find(call =>
-    (call.args as {action?: string}).action === 'accept'));
-   expect(call.args).toMatchObject({message_id:'owed-human',action:'accept',answer:{'a/b':'draft'}});
-   const buttons = await waitForCondition('both typed actions expose the held reason', () => {
-    const form = panel.querySelector('form');
-    const accept = form?.querySelector<HTMLButtonElement>('button[type=submit]');
-    const decline = [...form?.querySelectorAll('button') ?? []].find(button => button.textContent === f.model.t.value('inbox.decline'));
-    return accept?.getAttribute('aria-disabled') === 'true' && decline?.getAttribute('aria-disabled') === 'true' ? [accept, decline] : undefined;
-   });
+   const form = panel.querySelector('form')!;
+   const buttons = [form.querySelector<HTMLButtonElement>('button[type=submit]')!,
+    [...form.querySelectorAll('button')].find(button => button.textContent === f.model.t.value('inbox.decline'))!];
    for (const button of buttons) {
     expect(button.disabled).toBe(false);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
     expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent).toBe(f.model.t.value('activity.actionPending'));
     button.focus();
     expect(document.activeElement).toBe(button);
@@ -1299,7 +1300,7 @@ describe('right panel purpose',()=>{
    }
    await act(async () => { panel.querySelector('form')!.dispatchEvent(new Event('submit', {bubbles:true,cancelable:true})); });
    expect(replies().map(reply => reply.id)).toEqual([call.id]);
-   await act(async()=>{ f.t.ownerError(call.id, 'invalid_argument', 'Name refused', {field:'/a~1b'}); await flush(); });
+   await act(async()=>{ f.t.ownerError(call.id, 'invalid_argument', 'Name refused', {field:'/a~1b'}); await run.mock.results[0]!.value; });
    const field = panel.querySelector<HTMLInputElement>('input[aria-invalid=true]')!;
    expect(field.value).toBe('draft');
    expect(document.getElementById(field.getAttribute('aria-describedby')!)?.textContent).toContain('Name refused');
@@ -1550,21 +1551,28 @@ it.each([false, true])('returns focus to the retained attachment when hint arriv
   const dialog = f.host.querySelector('dialog[role="alertdialog"]')!;
   expect(dialog.textContent).toContain(t('attachment.removeImage'));
   expect(f.t.calls('attachment.remove')).toHaveLength(0);
+  const remove = vi.spyOn(f.model.ops, 'attachmentRemove');
+  const removal = f.t.request('attachment.remove', call => call.selected_instance === 'i1' &&
+   (call.args as { thread_id?: string }).thread_id === 'lead' && (call.args as { attachment_id?: string }).attachment_id === 'managed');
+  const focused = new Promise<void>(resolve => {
+   f.host.querySelector('[data-panel-row-id="managed"] [data-panel-row-trigger]')!.addEventListener('focus', () => resolve(), { once: true });
+  });
   await act(async () => {
    const confirm = [...dialog.querySelectorAll('button')].find(b => b.textContent === t('attachment.remove'))!;
    confirm.focus(); confirm.click();
   });
-  const call = f.t.calls('attachment.remove')[0]!;
+  const call = await removal;
   expect(call).toMatchObject({selected_instance:'i1', args:{thread_id:'lead', attachment_id:'managed'}});
   const hint = async () => {
    row.selected = false;
    await act(async () => { f.t.push({t:'changed', config_changed:false, thread_ids:['lead'], list:false}); await settle(f.t, f.db); });
   };
-  const receipt = async () => await act(async () => f.t.ok(call.id, {attachment_id:'managed', removed:true}));
+  const receipt = async () => await act(async () => { f.t.ok(call.id, {attachment_id:'managed', removed:true}); await remove.mock.results[0]!.value; });
   if (hintFirst) { f.db.answered.add(call.id); await hint(); await receipt(); }
   else { await receipt(); expect(button.isConnected).toBe(true); await hint(); }
   expect(f.host.querySelector('[data-panel-row-id="managed"]')?.textContent).toContain('photo.png');
   expect(button.isConnected).toBe(false);
-  await waitForCondition("focus returns to retained attachment", () => document.activeElement?.matches('[data-panel-row-id="managed"] [data-panel-row-trigger]'));
+  await focused;
+  expect(document.activeElement?.matches('[data-panel-row-id="managed"] [data-panel-row-trigger]')).toBe(true);
  } finally { f.model.dispose(); f.data.stop(); }
 });
