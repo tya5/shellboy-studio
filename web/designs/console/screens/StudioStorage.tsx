@@ -5,7 +5,11 @@ import { visibleFocusTarget } from "../system/focus";
 import { StudioStorageView } from "./StudioStorageView";
 import { initStudioStorage, studioStorageReturnToOpener, transitionStudioStorage, type StudioStorageEvent } from "./studio-storage-state";
 
-export function StudioStorage({ model }: { model: AppModel }) {
+type StudioStorageInput = Pick<AppModel, "t"> & {
+  data: Pick<AppModel["data"], "connection" | "rescue"> & { link: Pick<AppModel["data"]["link"], "call"> };
+};
+
+export function StudioStorage({ model }: { model: StudioStorageInput }) {
   const connection = model.data.connection.value;
   const totals = () => model.data.rescue.value?.totals;
   const state = useSignal(initStudioStorage());
