@@ -71,12 +71,12 @@ it("opens the same-period model view and restores the row on Back", async () => 
   } finally { f.done(); }
 });
 
-it("shows the exact Thread and token value in the compact phone ranking", async () => {
+it("shows the Thread and compact token amount with its exact value in the phone ranking", async () => {
   const title = "Improve history search and verify the ranking across all retained Threads";
   const f = await mounted(false, true, title);
   try {
     expect(f.host.textContent).toContain(title);
-    expect(f.host.textContent).toContain((10_000_160).toLocaleString());
+    expect(f.host.querySelector('[title="10,000,160"]')?.textContent).toBe("10M");
     expect([...f.host.querySelectorAll<HTMLButtonElement>("button")].some(button =>
       button.getAttribute("aria-label") === `Open breakdown for ${title}`)).toBe(true);
   } finally { f.done(); }

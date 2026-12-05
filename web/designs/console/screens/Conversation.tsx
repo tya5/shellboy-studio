@@ -14,7 +14,7 @@ import { SchedulePanel } from "./SchedulePanel";
 import { OwnerDiagnostic } from "./OwnerDiagnostic";
 import { ReplyAnnouncement } from "./ReplyAnnouncement";
 import { External, FIRST_SETUP_GUIDE } from "./SetupParts";
-import { excludedUsageLabel, tokenTotal } from "./usage-label";
+import { exactTokens, excludedUsageLabel, tokenTotal } from "./usage-label";
 import { ArtifactDetail, ArtifactList, useArtifactReveal } from "./ArtifactPanel";
 import { CAPABILITY_ARTIFACTS, CAPABILITY_ATTACHMENT_PAGE } from "../../../data/src";
 import {messageRelationship} from "../../../ui-core/src/sender-display";
@@ -324,8 +324,11 @@ export function OutputLimitNotice({ model, fact, openThreadSettings }: { model: 
     : fact.source === "connection" && connection && model.data.capabilities.value.includes("config.edit")
       ? () => model.navigateToSettingFocus({ view: "settings", section: "connections" }, `connections.${connection}.max_tokens`)
       : undefined;
+  const limit = fact.sent_max_tokens;
+  const notice = (value: string) => t("convo.outputLimitNotice", { limit: value });
+  const exact = limit == null ? undefined : notice(exactTokens(limit, model.lang.value));
   return <OutputLimitNoticeRow actions={<>{target ? <Button variant="ghost" onClick={target}>{t("convo.outputLimitAction")}</Button> : null}<Button variant="ghost" onClick={() => void model.send(t("convo.continue"))}>{t("convo.continue")}</Button></>}>
-    <Icon role="conversation.outputLimit" size="small" /><span>{t(fact.sent_max_tokens == null ? "convo.outputLimitNoticeUnknown" : "convo.outputLimitNotice", { limit: fact.sent_max_tokens == null ? "" : String(fact.sent_max_tokens) })}</span>
+    <Icon role="conversation.outputLimit" size="small" /><span title={exact} aria-label={exact}>{limit == null ? t("convo.outputLimitNoticeUnknown") : notice(formatTokens(limit))}</span>
   </OutputLimitNoticeRow>;
 }
 

@@ -227,16 +227,16 @@ it('keeps one output-limit notice across adoption into saved history and on relo
    await flush();render(<CurrentSavedView fixture={f}/>,host);
   });
   expect(host.querySelectorAll('[role="status"].output-limit-notice')).toHaveLength(1);
-  expect(host.textContent).toContain('4096');
+  expect(host.textContent).toContain('4.1k');
   await act(async()=>{await f.publish({nodes:[saved]});});
   expect(host.querySelectorAll('[role="status"].output-limit-notice')).toHaveLength(1);
-  expect(host.textContent).toContain('4096');
+  expect(host.textContent).toContain('4.1k');
  } finally {render(null,host);f.model.dispose();f.data.stop();}
  const reloaded=await publicConversationFixture({nodes:[saved]});
  try {
   await act(async()=>render(<CurrentSavedView fixture={reloaded}/>,host));
   expect(host.querySelectorAll('[role="status"].output-limit-notice')).toHaveLength(1);
-  expect(host.textContent).toContain('4096');
+  expect(host.textContent).toContain('4.1k');
   expect(host.textContent).not.toContain('Text unavailable');
  } finally {render(null,host);reloaded.model.dispose();reloaded.data.stop();}
 });
