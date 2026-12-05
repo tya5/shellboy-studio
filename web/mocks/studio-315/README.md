@@ -1,6 +1,6 @@
 # Studio #315: Apps section-navigation mock
 
-This is historical comparison evidence. Run it at `f94af0346bf4adbd0fb50faeefa04e0523329cf3`; its fail-fast transforms target the pre-implementation Console.
+This is historical comparison evidence. Run it at `f94af0346bf4adbd0fb50faeefa04e0523329cf3`; its fail-fast transforms target the pre-implementation Console. For the current Settings chrome, use the [#353 mock](../studio-353/README.md).
 
 The new direction replaces both previous options. The current product remains the
 before comparison; the after mock places All apps and open apps in a secondary
