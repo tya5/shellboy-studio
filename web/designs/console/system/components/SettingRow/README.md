@@ -17,4 +17,4 @@ When the current value is itself the control that opens a choice picker, use the
 
 Read-only values have no chevron or interactive styling. Keep the explicit Change action for read-mode Thread Settings; inputs, switches, segmented choices, and named actions already signal their operation and do not get the value-button chevron. Do not add a decorative frame or depend on hover, focus, or color alone to signal that the value can be changed.
 
-Connection detail uses one list: the Default model link (default connection only), API key source and write-only action, and Connection check. Put check progress, refusal, and outcome in that row's feedback slot, never in a detached notice. Keep destructive entry points out of the rows; use the detail title menu.
+Connection detail uses one list for the Default model link (default connection only), the API key source reported by Core, and the Connection check. Keep Check progress and results in that row, with error treatment for failed or unavailable checks. Put destructive entry points in the detail title menu; saved-key confirmation stays in the API key row.
