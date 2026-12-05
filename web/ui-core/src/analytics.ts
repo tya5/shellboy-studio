@@ -330,12 +330,14 @@ export interface CompactionEvent {
   state: string | undefined;
   /** Input tokens that triggered it; only automatic events report this. */
   triggerInput: number | undefined;
+  triggerApplies: boolean;
   autoAt: number | undefined;
   /** Input tokens of the first request after adoption. */
   afterInput: number | undefined;
   afterAttempt: string | undefined;
   /** True when the owner carries the key: an adopted summary, not inherited by a fork. */
   afterApplies: boolean;
+  afterPending: boolean;
   summary: TokenParts | undefined;
   summaryRequests: number | undefined;
   sourceCharacters: number | undefined;
@@ -347,7 +349,7 @@ export function readCompactionEvent(item: unknown): CompactionEvent | undefined 
   const id = str(it?.event_id) ?? str(it?.attempt_id) ?? str(it?.operation_id);
   if (!it || !id) return undefined;
   const metrics = obj(it.metrics) ?? {};
-  const trigger = obj(it.trigger) ?? {};
+  const trigger = obj(it.trigger);
   const usage = obj(metrics.summary_usage);
   return {
     id,
@@ -355,11 +357,13 @@ export function readCompactionEvent(item: unknown): CompactionEvent | undefined 
     kind: str(it.kind) ?? "unknown",
     reason: str(it.reason) ?? undefined,
     state: str(it.state),
-    triggerInput: num(trigger.input_tokens),
-    autoAt: num(trigger.auto_at_tokens),
+    triggerInput: num(trigger?.input_tokens),
+    triggerApplies: trigger ? Object.hasOwn(trigger, "input_tokens") : Object.hasOwn(it, "trigger"),
+    autoAt: num(trigger?.auto_at_tokens),
     afterInput: num(it.post_compaction_input_tokens),
     afterAttempt: str(it.post_compaction_attempt_id),
-    afterApplies: "post_compaction_input_tokens" in it,
+    afterApplies: Object.hasOwn(it, "post_compaction_input_tokens"),
+    afterPending: it.post_compaction_input_tokens === null,
     summary: usage ? { input: readSum(usage.input_tokens), cached: readSum(usage.cached_tokens), output: readSum(usage.output_tokens) } : undefined,
     summaryRequests: num(usage?.requests),
     sourceCharacters: num(metrics.source_characters),
