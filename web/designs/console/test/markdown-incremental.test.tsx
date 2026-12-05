@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { expect, it, vi } from "vitest";
-import { render } from "preact";
+import { render } from "../../../test/mounted-render";
 import { act } from "preact/test-utils";
 import { Markdown, splitStableMarkdown } from "../system/components/Message";
 import { createRenderer } from "../system/components/Message/markdown";
