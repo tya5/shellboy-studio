@@ -1,4 +1,4 @@
-import { ACTIVE_SOURCES, acceptList, admitsRow, bandsChanged, exactFacts, failList, nextActivePage, nextListPage, projectRows, rowShape, sameListFilter, startList, type ActivePosition, type ChildPageState, type ListFilter, type PagedState, type RowShape, type ThreadListState } from "./store-index";
+import { ACTIVE_SOURCES, acceptList, admitsRow, bandsChanged, exactFacts, failList, nextActivePage, nextListPage, projectRows, sameListFilter, settleLeasedCut, startList, type ActivePosition, type ChildPageState, type ListFilter, type PagedState, type ThreadListState } from "./store-index";
 import { ThreadActionScope } from "./thread-action-scope";
 import { admitSessionWatch, deliverWatch, initSession, MAX_WATCHED_THREADS, sessionLifecycle, shouldRequalifyRead, transitionSession, type Lifecycle, type OwnerView, type SessionEvent, type WatchDemand } from "./store-session";
 export { MAX_WATCHED_THREADS, type OwnerView } from "./store-session";
@@ -359,7 +359,8 @@ export class ShellboyData {
   readonly childLists = computed<ReadonlyMap<string, ChildPageState>>(() => {
     const cuts = this.childCuts.value;
     const canonical = this.threadRowsSig.value;
-    return new Map([...cuts].map(([key, { shape, ...state }]) => [key, { ...state, rows: projectRows(state.items, shape, canonical) }]));
+    return new Map([...cuts].map(([key, { shape, leasedRows, ...state }]) => [key, { ...state,
+      rows: projectRows(state.items, shape, canonical, leasedRows, id => this.retainedRows.get(id)) }]));
   });
   private readonly listPages: ListPages = { state: this.listSig, depth: 1, displayed: [], cancel: undefined, args: listArgs };
   /** The Archive band: the same filter with `archived: "only"`, in pages like the list. */
@@ -371,7 +372,7 @@ export class ShellboyData {
   private pinnedDisplay?: ReadLease;
   private pinnedCancel?: Cancel;
   private readonly pinnedThreadIdsSig = signal<readonly string[]>([]);
-  private readonly pinnedShape = signal<readonly RowShape[]>([]);
+  private readonly pinnedCut = signal(settleLeasedCut(new Map()));
   private readonly pinnedErrorSig = signal<OpError | undefined>(undefined);
   private activeWalk?: {
     epoch: number;
@@ -484,7 +485,7 @@ export class ShellboyData {
     this.listen = computed(() => this.session.value.listen);
     this.invalidFrames = computed(() => this.session.value.invalidFrames);
     this.bridgeError = computed(() => this.session.value.bridgeError);
-    const rowsOf = ({ shape, ...state }: ThreadListState) => {
+    const rowsOf = ({ shape, leasedRows: _leasedRows, ...state }: ThreadListState) => {
       const items = projectRows(state.items, shape, this.threadRowsSig.value);
       return { ...state, items, acceptedRows: shape === undefined ? undefined : items };
     };
@@ -492,7 +493,10 @@ export class ShellboyData {
     this.archivedList = computed(() => rowsOf(this.archivePages.state.value));
     this.archivedThreadIds = computed(() => this.archivePages.state.value.items);
     this.threadRows = this.threadRowsSig;
-    this.pinnedThreads = computed(() => projectRows(this.pinnedThreadIdsSig.value, this.pinnedShape.value, this.threadRowsSig.value));
+    this.pinnedThreads = computed(() => {
+      const { items, shape, rows } = this.pinnedCut.value;
+      return projectRows(items, shape, this.threadRowsSig.value, rows, id => this.retainedRows.get(id));
+    });
     this.listThreadIds = computed(() => this.listSig.value.items);
     this.threadListMeta = computed(() => { const { items: _ids, ...meta } = this.listSig.value; return meta; });
     this.pinnedThreadIds = computed(() => this.pinnedThreads.value.map(row => row.thread_id));
@@ -647,7 +651,7 @@ export class ShellboyData {
     this.retireList(this.archivePages);
     this.pinnedCancel?.cancel();
     this.pinnedThreadIdsSig.value = [];
-    this.pinnedShape.value = [];
+    this.pinnedCut.value = settleLeasedCut(new Map());
     this.pinnedErrorSig.value = undefined;
     this.pinnedDisplay?.close();
     this.pinnedDisplay = undefined;
@@ -1398,12 +1402,13 @@ export class ShellboyData {
       batch(() => {
         const prior = this.pinnedDisplay;
         this.pinnedDisplay = lease;
-        const ids = [...accepted.keys()];
+        const cut = settleLeasedCut(accepted);
+        this.admitRows([...accepted.values()], generation);
+        const ids = cut.items;
         if (!sameIds(ids, this.pinnedThreadIdsSig.peek())) this.pinnedThreadIdsSig.value = ids;
-        this.pinnedShape.value = [...accepted.values()].map(rowShape);
+        this.pinnedCut.value = cut;
         this.pinnedErrorSig.value = undefined;
         this.pinRows();
-        this.admitRows([...accepted.values()], generation);
         prior?.close();
       });
     } finally { off(); if (this.pinnedDisplay !== lease) lease.close(); }
@@ -1468,14 +1473,19 @@ export class ShellboyData {
         if (!shape) target.depth = append ? target.depth + depth : depth;
         if (main && bandsChanged(previous.filter, filter)) this.retireBands();
         const accepted = acceptList(previous, filter, freshRows, append ? "append" : shape ? "shape" : "replace", cursor);
-        target.state.value = accepted;
+        if (target.parentId) {
+          // Child append keeps the previous display leases. Replacement does not.
+          const cut = settleLeasedCut(freshRows, append ? previous.leasedRows : undefined);
+          this.admitRows([...freshRows.values()], generation);
+          target.state.value = { ...accepted, leasedRows: cut.rows };
+        } else target.state.value = accepted;
         if (target.finishChildMore) {
           const prior = new Set(previous.items);
           this.finishChildMore(target, accepted.items.filter(id => !prior.has(id)));
         }
         this.pinRows();
-        this.admitRows([...freshRows.values()], generation);
         if (target.parentId) this.publishChildLists();
+        else this.admitRows([...freshRows.values()], generation);
         for (const old of replaced) old.close();
       });
       if (main && (!sameScope || !previous.loaded)) {
