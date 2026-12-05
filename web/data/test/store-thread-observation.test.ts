@@ -59,6 +59,22 @@ describe("Thread observation transitions", () => {
     expect(definitionsNeeded(settled.state)).toEqual(["service"]);
   });
 
+  it("publishes a hinted definition reply as stale, but does not report local cancellation as failure", () => {
+    const observing = transitionObservation(opened(), "observeDefinitions");
+    const issued = beginDefinition(observing, "service", scope)!;
+    const hinted = transitionObservation(issued.state, "invalidateReads");
+    const value = new Map();
+    const interim = settleDefinition(hinted, issued.receipt, scope, { ok: true, value })!.state;
+    expect(interim.definitions.service).toEqual({ value, loading: false, stale: true, error: undefined });
+    const followup = beginDefinition(interim, "service", scope)!;
+    const cancelled = settleDefinition(followup.state, followup.receipt, scope,
+      { ok: false, error: { kind: "cancelled", message: "Read retired" } })!;
+    expect(cancelled.display).toBe(false);
+    expect(cancelled.state.definitions.service).toEqual(interim.definitions.service);
+    const refused = settleDefinition(followup.state, followup.receipt, scope, refusal)!;
+    expect(refused.state.definitions.service.error).toEqual(refusal.error);
+  });
+
   it("preserves refresh order and distinguishes resync from live epoch retirement", () => {
     const observing = transitionObservation(opened(), "observeDefinitions");
     expect(threadRefresh(observing, true, true)).toEqual(["thread", "history", "work", "schedule", "service"]);
@@ -70,7 +86,7 @@ describe("Thread observation transitions", () => {
 
   it("qualifies an owned History window by handle, owner, live epoch, hint and returned Thread", () => {
     const state = opened();
-    const receipt = { thread: "a", ownerEpoch: 2, liveEpoch: 4, hint: state.historyHint };
+    const receipt = { thread: "a", ownerEpoch: 2, liveEpoch: 4, hint: state.readHint };
     const now = { ownerEpoch: 2, liveEpoch: 4, handleOpen: true, attached: true, cancelled: false, readable: true };
     const response = HistoryWindowInput.decode({ thread_id: "a", revision: 1, total: 0, items: [] });
     expect(response.ok).toBe(true);

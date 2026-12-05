@@ -21,6 +21,8 @@ only browser API, behind the `Transport` interface (`transport.ts`).
 
 The Activity panel observes the open Thread through `store.ts`. One coalesced reader per list (`schedule.list`, `service.list`) reads the complete response on observation and existing Thread change/resync hints. Core caps schedules and services at 64 combined per Thread; there is no client paging or polling. Mutations use `operations.ts` and the existing receipt path.
 
+A Thread change unindexes an in-flight definition read without discarding its same-owner reply. The reply can fill the display, but is stale for actions until the coalesced follow-up settles. Ending demand or changing owner still retires the reply, and local cancellation is not a refresh failure.
+
 ## Rules
 
 - **One shared subscription.** The store sends one `watch` frame (union of open Threads, list

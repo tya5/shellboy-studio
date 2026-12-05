@@ -21,13 +21,13 @@ export interface ObservationState {
   definitionRefs: number;
   definitionGeneration: number;
   definitions: Record<DefinitionKind, Resource<DefinitionRows>>;
-  historyHint: number;
+  readHint: number;
   historyTick: number;
 }
 
 export function initObservation(): ObservationState {
   return { refs: 0, lifetime: "reading", detail: empty(false), definitionRefs: 0, definitionGeneration: 0,
-    definitions: { schedule: empty(true), service: empty(true) }, historyHint: 0, historyTick: 0 };
+    definitions: { schedule: empty(true), service: empty(true) }, readHint: 0, historyTick: 0 };
 }
 
 type ObservationEvent = "attach" | "release" | "pause" | "resume" | "observeDefinitions" | "releaseDefinitions"
@@ -45,7 +45,7 @@ export function transitionObservation(s: ObservationState, event: ObservationEve
       definitions: s.definitionRefs === 1 ? {
         schedule: { ...s.definitions.schedule, loading: false }, service: { ...s.definitions.service, loading: false },
       } : s.definitions };
-    case "invalidateReads": return { ...s, historyHint: s.historyHint + 1 };
+    case "invalidateReads": return { ...s, readHint: s.readHint + 1 };
     case "historyNotification": return { ...s, historyTick: s.historyTick + 1 };
     case "changed": return { ...s, detailEpoch: undefined, definitions: s.definitionRefs ? s.definitions : staleDefinitions(s, false) };
     case "disconnected": return { ...s, detail: s.detail.value === undefined ? s.detail : { ...s.detail, stale: true },
@@ -86,18 +86,20 @@ export function settleDetail(s: ObservationState, receipt: EntryReceipt, now: En
 
 const accepted = <T>(value: T): Resource<T> => ({ value, loading: false, stale: false, error: undefined });
 
-type DefinitionReceipt = EntryReceipt & { demand: number; kind: DefinitionKind };
+type DefinitionReceipt = EntryReceipt & { demand: number; hint: number; kind: DefinitionKind };
 
 export function beginDefinition(s: ObservationState, kind: DefinitionKind, scope: EntryScope) {
   if (!s.definitionRefs || !canObserve(s, scope, true)) return undefined;
-  const receipt: DefinitionReceipt = { ownerEpoch: scope.ownerEpoch, cancellation: scope.cancellation, demand: s.definitionGeneration, kind };
+  const receipt: DefinitionReceipt = { ownerEpoch: scope.ownerEpoch, cancellation: scope.cancellation, demand: s.definitionGeneration, hint: s.readHint, kind };
   return { receipt, state: { ...s, definitions: { ...s.definitions, [kind]: { ...s.definitions[kind], loading: true } } } };
 }
 
 export function settleDefinition(s: ObservationState, receipt: DefinitionReceipt, now: EntryScope, out: Outcome<DefinitionRows>) {
   if (!s.definitionRefs || s.definitionGeneration !== receipt.demand || !canObserve(s, now, true) || !sameScope(receipt, now)) return undefined;
   const { kind } = receipt;
-  const rows = out.ok ? accepted(out.value) : { ...s.definitions[kind], loading: false, stale: true, error: out.error };
+  const previous = s.definitions[kind];
+  const rows = out.ok ? { ...accepted(out.value), stale: receipt.hint !== s.readHint }
+    : { ...previous, loading: false, stale: true, error: out.error.kind === "cancelled" ? previous.error : out.error };
   return { state: { ...s, definitions: { ...s.definitions, [kind]: rows } }, display: out.ok };
 }
 
@@ -124,7 +126,7 @@ export function settleWindow(s: ObservationState, receipt: WindowReceipt, now: P
   handleOpen: boolean; attached: boolean; cancelled: boolean; readable: boolean;
 }, out: Outcome<HistoryWindowInput>): Outcome<HistoryWindowInput> {
   if (!now.handleOpen || !now.attached || s.lifetime !== "reading" || now.cancelled || !now.readable
-    || receipt.hint !== s.historyHint || receipt.ownerEpoch !== now.ownerEpoch || receipt.liveEpoch !== now.liveEpoch) {
+    || receipt.hint !== s.readHint || receipt.ownerEpoch !== now.ownerEpoch || receipt.liveEpoch !== now.liveEpoch) {
     return { ok: false, error: { kind: "cancelled", message: "window owner changed" } };
   }
   if (out.ok && out.value.thread_id !== receipt.thread) return { ok: false, error: { kind: "cancelled", message: "window Thread mismatch" } };

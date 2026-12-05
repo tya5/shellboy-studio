@@ -757,7 +757,7 @@ export class ShellboyData {
         const observation = e.observation.peek();
         const refused = windowRefusal(observation, !closed, this.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW));
         if (refused) return refused;
-        const receipt = { thread: threadId, ownerEpoch: this.readQualificationEpoch, liveEpoch: e.live.epoch, hint: observation.historyHint };
+        const receipt = { thread: threadId, ownerEpoch: this.readQualificationEpoch, liveEpoch: e.live.epoch, hint: observation.readHint };
         const out = await this.operations.historyWindow({ thread_id: threadId, ...args }, { cancel });
         return settleWindow(e.observation.peek(), receipt, {
           handleOpen: !closed, attached: this.entries.get(threadId) === e, cancelled: cancel.cancelled,
@@ -1160,7 +1160,8 @@ export class ShellboyData {
       const issued = beginDefinition(entry.observation.peek(), kind, this.entryScope(entry));
       if (!issued) return;
       const cancel = entry.cancel;
-      const lease = new ReadLease();
+      // A Thread hint unindexes the slot, but Refresher already queues a successor.
+      const lease = new ReadLease(true);
       const off = cancel.add(() => lease.close());
       // Retire unfinished cache writes with the demand even if the wire call is still running.
       const offDemand = entry.definitionLeases.add(() => lease.close());
