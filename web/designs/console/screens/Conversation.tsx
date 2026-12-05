@@ -1,3 +1,4 @@
+import { renderSpeakerFacts, SidePanelReplyRow, SidePanelReplySection, SidePanelWorkRow, SidePanelWorkSection, workListSections } from "./SidePanelLists";
 import { canRestorePanelFocus, panelPage, transitionSidePanel, type PanelFocusTarget, type SidePanelIntent } from "./side-panel-state";
 import { ImageThumbnail } from "../system/components/Composer";
 import { ConversationComposer, UnconfirmedSendNotice } from "./ConversationComposer";
@@ -18,7 +19,7 @@ import { capturedWorkElementDisplay, capturedWorkExecutionDisplay, type WorkElem
 import { WorkElementRow, formatWorkElementDisplay } from "../system/components/WorkElementRow";
 import { Disclosure } from "../system/components/Disclosure";
 import type { HandoffRecord } from "../../../data/src/handoff";
-import { speakerOf, speakerDisplay as projectSpeakerDisplay, type Speaker } from "../../../ui-core/src/conversation";
+import { speakerOf, type Speaker } from "../../../ui-core/src/conversation";
 import { CANONICAL_CASES, scopeIssuedWorkFacts, type CanonicalCase, projectHistoryWindowItems, projectSavedItems, withPresentationContainers, normalizeLiveWorkFacts, projectOwnedHandoffFacts, workDisplayMetadata, type NormalizedSavedItem } from "../../../ui-core/src/conversation-items";
 import type { HistoryItem, AttemptOutputLimit } from "../../../data/src/protocol";
 import { Markdown } from "../system/components/Message";
@@ -684,11 +685,7 @@ function BodyReadButton({model,nodeId,itemIdentity,typedNode,unavailable}:{model
 function speakerDisplay(speaker: Speaker, model: AppModel) {
   const t = model.t.value;
   const title = speaker.kind === "model" ? model.senderTitles.values.value.get(speaker.threadId) : undefined;
-  return projectSpeakerDisplay(speaker, title, {
-    you: t("convo.you"), shellboy: t("convo.shellboy"), cli: t("convo.cli"), model: t("convo.modelSender"),
-    unknownModel: t("convo.unknownModelSender"), unknown: t("convo.unknownSender"),
-    claimed: label => t("convo.senderClaimedLabel", { label }),
-  });
+  return renderSpeakerFacts(speaker, title, t);
 }
 
 type CaptionProvenance = NonNullable<HistoryItem["provenance"]>["message"];
@@ -768,8 +765,7 @@ function ProjectedMessage({ model, row, authorizedText, wholeMessage, provenance
 
 /** The one place that fixes the Activity section order: running, pending, services, schedules. Every section is always shown, with an empty line when it has no rows. Attachments are their own tab after it. */
 const activitySections = [
-  { key: "running", label: "work.running", kind: "step", icon: "work.command" },
-  { key: "pending", label: "panel.pending", kind: "message", icon: "panel.awaiting_reply" },
+  ...workListSections,
   { key: "service", kind: "service" },
   { key: "schedule", kind: "schedule" },
   { key: "context-command" },
@@ -889,19 +885,6 @@ function ContextCommands({ model }: { model: AppModel }) {
   </PanelSection>;
 }
 
-export function ActivityWorkSection({ t, kind, work, resource, disconnected, action, children }: {
-  t: AppModel["t"]["value"]; kind: "running" | "pending"; work: AppModel["work"]["value"];
-  resource?: NonNullable<AppModel["handle"]["value"]>["work"]["value"]; disconnected: boolean;
-  action?: ComponentChildren; children?: ComponentChildren;
-}) {
-  const readError = resource?.error ? t("common.readError", { message: resource.error.message }) : kind === "pending" ? t("activity.listReadFailed") : undefined;
-  const section = activitySections.find((section): section is Extract<typeof section, { key: "running" | "pending" }> => section.key === kind)!;
-  return <PanelSection label={t(section.label)} count={work[kind].length}
-    resource={resource} disconnected={disconnected} partial={work.partial} action={action}
-    loadingLabel={t("common.loading")} emptyLabel={t("schedule.none")} unavailableLabel={readError}
-    refreshFailedLabel={kind === "running" ? t("activity.refreshFailed") : undefined}>{children}</PanelSection>;
-}
-
 function PanelActivity({ model, visible }: { model: AppModel; visible: boolean }) {
   const t = model.t.value;
   const [runStopConfirm, setRunStopConfirm] = useState<{ runId: string; opener: HTMLButtonElement }>();
@@ -921,25 +904,20 @@ function PanelActivity({ model, visible }: { model: AppModel; visible: boolean }
       }
       const rows = work[section.key];
       const showRunStop = section.key === "running";
-      return <ActivityWorkSection key={section.key} kind={section.key} t={t} work={work} resource={resource} disconnected={disconnected}
+      return <SidePanelWorkSection key={section.key} section={section} rows={rows} resource={resource} disconnected={disconnected} partial={work.partial} t={t}
         action={showRunStop ? <>{runStopMenu.trigger}{runStopMenu.menu}</> : undefined}>
         {rows.map(row => {
-        const state = row.state === "accepted" ? t("work.accepted") : t("work.held");
-        const command = section.kind === "step" ? row.command : undefined;
-        // The Work projection already uses toolLabel for the owner description.
-        const label = toolLabel(row.label, command, t("work.textUnavailable"));
-        const shell = section.kind === "step" ? model.shells.value.get(row.id) : undefined;
-        const shellRunning = section.kind === "step" && row.state === "running";
-        // Only Core's typed foreground fact on a running shell; absent or null shows no word.
-        const placement = shellRunning && typeof shell?.foreground === "boolean" ? shell.foreground ? "foreground" : "background" : undefined;
-        return <SectionRow key={row.id}><ListRow card id={row.id} title={label} stacked={shellRunning} command={command?.trim() !== label ? command : undefined}
-          subtitle={panelSubtitle(model, section.kind === "step" ? [] : [state], visible ? row.startedAt : undefined)} icon={section.icon}
-          selected={selected?.kind === section.kind && selected.id === row.id}
-          onSelect={opener => model.openInPanel({ kind: section.kind, id: row.id }, panelFocusReturn(opener), true)} menuLabel={t("panel.rowActions")}
-          actions={section.kind === "message" ? [panelCancel(model, row.id)] : section.kind === "step" && model.canActOnShell(row.id) ? shellActionEntries(model, row.id, command ?? row.label, requestStop) : undefined} error={panelOperationError(model, row.id)}>
-          {placement ? <StatusMark shell status="running" label={t(`work.${placement}`)} /> : null}
-        </ListRow></SectionRow>;
-      })}</ActivityWorkSection>;
+          const state = row.state === "accepted" ? t("work.accepted") : t("work.held");
+          const command = section.kind === "step" ? row.command : undefined;
+          const shell = section.kind === "step" ? model.shells.value.get(row.id) : undefined;
+          return <SectionRow key={row.id}><SidePanelWorkRow row={row} section={section} t={t} foreground={shell?.foreground}
+            subtitle={panelSubtitle(model, section.kind === "step" ? [] : [state], visible ? row.startedAt : undefined)}
+            selected={selected?.kind === section.kind && selected.id === row.id}
+            onSelect={opener => model.openInPanel({ kind: section.kind, id: row.id }, panelFocusReturn(opener), true)}
+            actions={section.kind === "message" ? [panelCancel(model, row.id)] : section.kind === "step" && model.canActOnShell(row.id) ? shellActionEntries(model, row.id, command ?? row.label, requestStop) : undefined} error={panelOperationError(model, row.id)} />
+          </SectionRow>;
+        })}
+      </SidePanelWorkSection>;
     })}
     {runStopConfirm ? <RunStopConfirmation model={model} target={runStopConfirm} close={() => setRunStopConfirm(undefined)} confirm={id => void model.stopRun(id)} /> : null}
   </div>;
@@ -952,31 +930,20 @@ function PanelReplies({ model, side, visible }: { model: AppModel; visible: bool
   // Core's typed list of owed duties held open by this Thread's own ask; never derived here.
   const askedBack = side === "owed_by" ? model.details.value?.pending_replies?.awaiting_own_ask : undefined;
   return <div class="panel-list" data-panel-list={tab}>
-    <PanelSection label={t(side === "owed_by" ? "panel.heading.reply_needed" : "panel.heading.awaiting_reply")} count={count?.count}
-      resource={{ value: page.loaded ? page.items : undefined, loading: page.loading, error: page.error }} disconnected={model.connection.value !== "connected"}
-      partial={count?.exact === false} loadingLabel={t("common.loading")} unavailableLabel={page.error ? errorMessage(page.error) : t("activity.listReadFailed")} refreshFailedLabel={t("activity.refreshFailed")}
-      emptyLabel={<EmptyState compact role={side === "owed_by" ? "empty.panelReplies" : "empty.panelAwaiting"} title={t(side === "owed_by" ? "panel.empty.owed" : "panel.empty.asked")} body={t(side === "owed_by" ? "panel.empty.owedBody" : "panel.empty.askedBody")} />}>
+    <SidePanelReplySection side={side} count={count} resource={{ value: page.loaded ? page.items : undefined, loading: page.loading, error: page.error }}
+      disconnected={model.connection.value !== "connected"} readError={page.error ? errorMessage(page.error) : undefined} t={t}>
     {page.items.map(reply => {
-      const human = reply.recipient.kind === "name" && reply.recipient.name === "human";
-      const peer = side === "owed_by" ? reply.sender.thread_id : reply.recipient.kind === "thread" ? reply.recipient.thread_id : undefined;
-      const title = peer ? model.rowById.value.get(peer)?.summary.title || peer : undefined;
-      const senderSpeaker = speakerOf({ kind: "message", provenance: { sender: reply.sender } });
-      const senderDisplay = speakerDisplay(senderSpeaker, model);
-      const senderLabel = senderDisplay.header
-        ? `${senderDisplay.header.label}${senderDisplay.header.fallbackId ? ` ${senderDisplay.header.fallbackId}` : ""}${senderDisplay.claim ? ` · ${senderDisplay.claim}` : ""}`
-        : [senderDisplay.label, senderDisplay.claim].filter(Boolean).join(" · ");
-      const party = side === "owed_by" ? senderLabel
-        : human ? t("convo.you") : title ?? (reply.recipient.kind === "name" ? reply.recipient.name : undefined);
-      const target = peer && peer !== model.selectedId.value ? formatRoute({ view: "conversation", threadId: peer }) : undefined;
-      const actions = [...(target ? [{ key: "open", icon: "nav.conversation" as const, label: t("panel.openThread"), href: target }] : []),
-        ...(side === "asked_by" ? [panelCancel(model, reply.message_id, "reply")] : [])];
-      return <SectionRow key={reply.message_id}><ListRow card id={reply.message_id} title={reply.excerpt || t("work.textUnavailable")} stacked={{ label: party }}
-        subtitle={panelSubtitle(model, [], visible ? reply.created_at : undefined, [askedBack?.some(duty => duty.message_id === reply.message_id) ? t("convo.relation.awaiting_own_ask") : undefined])} waiting={side === "asked_by" && human} selected={model.panelOpener.value[tab]?.id === reply.message_id}
-        menuLabel={t("panel.rowActions")} actions={actions} error={panelOperationError(model, reply.message_id)} onSelect={opener => model.openInPanel({ kind: "reply", id: reply.message_id, replySide: side }, panelFocusReturn(opener), true)} /></SectionRow>;
+      const peer = side === "asked_by" && reply.recipient.kind === "thread" ? reply.recipient.thread_id : undefined;
+      const sender = speakerOf({ kind: "message", provenance: { sender: reply.sender } });
+      const senderTitle = sender.kind === "model" ? model.senderTitles.values.value.get(sender.threadId) : undefined;
+      return <SectionRow key={reply.message_id}><SidePanelReplyRow reply={reply} side={side} t={t}
+        speaker={sender} senderTitle={senderTitle} peerTitle={peer ? model.rowById.value.get(peer)?.summary.title : undefined} selectedThread={model.selectedId.value}
+        subtitle={panelSubtitle(model, [], visible ? reply.created_at : undefined, [askedBack?.some(duty => duty.message_id === reply.message_id) ? t("convo.relation.awaiting_own_ask") : undefined])} selected={model.panelOpener.value[tab]?.id === reply.message_id}
+        actions={side === "asked_by" ? [panelCancel(model, reply.message_id, "reply")] : undefined} error={panelOperationError(model, reply.message_id)} onSelect={opener => model.openInPanel({ kind: "reply", id: reply.message_id, replySide: side }, panelFocusReturn(opener), true)} /></SectionRow>;
     })}
     {page.loadingMore ? <p role="status">{t("common.loading")}</p> : null}
     {page.cursor ? <Button disabled={page.loadingMore} disabledReason={t("common.loadingRows")} onClick={() => model.replyPages.more(side)}>{t("panel.attachmentsMore")}</Button> : null}
-    </PanelSection>
+    </SidePanelReplySection>
   </div>;
 }
 
