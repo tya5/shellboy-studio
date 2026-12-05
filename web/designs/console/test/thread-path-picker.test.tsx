@@ -140,14 +140,14 @@ it('commits only a ready choice or eligible direct activation for the original o
 
 
 it('browses once per folder gesture, stages Choose locally, and writes only on settings Save', async () => {
-  const prior = '/workspace/OLD.md';
-  const details: ThreadDetails = { thread_id: 'lead', title: 'Lead', cwd: '/workspace', connection: 'local', model: 'default', shells_count: 0, agents_path: prior };
+  const prior = '/workspace';
+  const details: ThreadDetails = { thread_id: 'lead', title: 'Lead', cwd: prior, connection: 'local', model: 'default', shells_count: 0 };
   const t = translator('en');
   const reads: { path: string | undefined; deliver: (outcome: Outcome<PathListing>) => void }[] = [];
   const browsePath = vi.fn((_owner: string, path: string | undefined, _hidden: boolean) => new Promise<Outcome<PathListing>>(deliver => {
     reads.push({ path, deliver });
   }));
-  const setThreadSetting = vi.fn(async (_thread: string, _field: string, value: string): Promise<Outcome<ThreadDetails>> => ({ ok: true, value: { ...details, agents_path: value } }));
+  const setThreadSetting = vi.fn(async (_thread: string, _field: string, value: string): Promise<Outcome<ThreadDetails>> => ({ ok: true, value: { ...details, cwd: value } }));
   const handle = { threadId: details.thread_id };
   const pathBrowse = signal<import('../../../data/src/protocol').PathBrowse>('available');
   const model: Parameters<typeof ThreadSettingsPanel>[0]['model'] = {
@@ -169,7 +169,7 @@ it('browses once per folder gesture, stages Choose locally, and writes only on s
   };
   try {
     act(() => render(<OverlayHost><ThreadSettingsPanel model={model} details={details} /></OverlayHost>, host));
-    const row = host.querySelector('[data-setting-id="thread.agents"]')!;
+    const row = host.querySelector('[data-setting-id="thread.cwd"]')!;
     const draft = () => row.querySelector('input')?.value;
     click(row, t('threadSettings.change'));
     click(row, t('picker.browse'));
@@ -199,12 +199,11 @@ it('browses once per folder gesture, stages Choose locally, and writes only on s
     });
     expect(browsePath.mock.calls.filter(([, path]) => path === folder.path)).toEqual([[owner, folder.path, false]]);
     await deliver(folder.path, { ...listing(), directory: folder.path });
-    click(dialog(), 'AGENTS.md');
     click(dialog(), t('picker.use'));
-    expect(draft()).toBe(chosen);
+    expect(draft()).toBe(folder.path);
     expect(setThreadSetting).not.toHaveBeenCalled();
     await act(async () => { button(row, t('threadSettings.save'))!.click(); });
-    expect(setThreadSetting.mock.calls).toEqual([['lead', 'agents', chosen]]);
+    expect(setThreadSetting.mock.calls).toEqual([['lead', 'cwd', folder.path]]);
   } finally { act(() => render(null, host)); host.remove(); }
 });
 

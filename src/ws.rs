@@ -505,17 +505,22 @@ fn handle_frame<O: Owner>(
             let attachment_maintenance =
                 matches!(command.as_str(), "attachment.remove" | "storage.collect");
             let index_maintenance = matches!(command.as_str(), "index.remove" | "index.shrink");
-            let instruction_read = command == "layer.read";
+            let instruction_read = matches!(command.as_str(), "layer.list" | "layer.read");
+            let instruction = instruction_read
+                || matches!(
+                    command.as_str(),
+                    "layer.add" | "layer.update" | "layer.remove"
+                );
             let selected_required = docs
                 || picker_write
                 || attachment_maintenance
                 || index_maintenance
-                || instruction_read
+                || instruction
                 || selected_instance.is_some();
             if selected_required
                 && (selected_instance.as_deref().is_none_or(str::is_empty)
                     || !(docs
-                        || instruction_read
+                        || instruction
                         || attachment_maintenance
                         || index_maintenance
                         || matches!(
@@ -532,6 +537,19 @@ fn handle_frame<O: Owner>(
                     BridgeError::new(
                         "not_allowed",
                         "This call requires an eligible command and exact selected Core instance",
+                    ),
+                ));
+            }
+            if instruction
+                && !matches!(state.hub.owner_state(), OwnerState::Connected { info }
+                if info.instance_id.as_deref() == selected_instance.as_deref()
+                    && info.capabilities.iter().any(|cap| cap == "config.edit"))
+            {
+                return Some(result_error(
+                    id,
+                    BridgeError::new(
+                        "not_allowed",
+                        "Instructions require the selected Core with config.edit",
                     ),
                 ));
             }
@@ -1029,26 +1047,74 @@ mod tests {
     }
 
     #[test]
-    fn instruction_preview_only_allows_the_thread_project_layer() {
+    fn instructions_only_allow_declared_reads_and_requested_mutations() {
         let path = "/workspace/AGENTS.md";
-        let command = "layer.read";
-        assert_eq!(
-            access(
-                &build_command(
-                    command,
-                    Some(json!({"thread_id":"t","id":"agents","expected_path":path}))
-                )
-                .unwrap()
+        for (name, args, expected) in [
+            (
+                "layer.list",
+                json!({"thread_id":"t","limit":50}),
+                Access::Read,
             ),
-            Access::Read
-        );
-        for args in [
-            json!({"id":"agents","expected_path":path, "registration_id":"saved"}),
-            json!({"thread_id":"t", "owner":"policy", "id":"agents","expected_path":path, "registration_id":"saved"}),
-            json!({"id":"agents","expected_path":path, "launch_provided":true}),
+            (
+                "layer.read",
+                json!({"thread_id":"t","id":"agents","expected_path":path}),
+                Access::Read,
+            ),
+            (
+                "layer.read",
+                json!({"owner":"user","id":"team","registration_id":"saved","expected_path":path}),
+                Access::Read,
+            ),
+            (
+                "layer.read",
+                json!({"owner":"launch","id":"team","launch_provided":true,"expected_path":path}),
+                Access::Read,
+            ),
+            (
+                "layer.add",
+                json!({"id":"team","file":path}),
+                Access::Mutation,
+            ),
+            (
+                "layer.update",
+                json!({"id":"team","owner":"user","text":"Rules"}),
+                Access::Mutation,
+            ),
+            (
+                "layer.update",
+                json!({"thread_id":"t","id":"agents","owner":"user","enabled":false}),
+                Access::Mutation,
+            ),
+            (
+                "layer.remove",
+                json!({"id":"team","owner":"user","registration_id":"saved"}),
+                Access::Mutation,
+            ),
+        ] {
+            assert_eq!(access(&build_command(name, Some(args)).unwrap()), expected);
+        }
+        for (name, args) in [
+            ("layer.read", json!({"id":"team","expected_path":path})),
+            (
+                "layer.read",
+                json!({"thread_id":"t","id":"agents","owner":"policy","expected_path":path}),
+            ),
+            (
+                "layer.add",
+                json!({"thread_id":"t","id":"team","file":path}),
+            ),
+            (
+                "layer.update",
+                json!({"thread_id":"t","id":"team","owner":"user","text":"Rules"}),
+            ),
+            (
+                "layer.update",
+                json!({"id":"team","owner":"user","enabled":false,"order":1}),
+            ),
+            ("layer.remove", json!({"id":"team","owner":"user"})),
         ] {
             assert_eq!(
-                build_command(command, Some(args)).unwrap_err().code,
+                build_command(name, Some(args)).unwrap_err().code,
                 "not_allowed"
             );
         }

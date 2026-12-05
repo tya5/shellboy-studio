@@ -1,6 +1,7 @@
+import { Instructions } from "./Instructions";
 import { CoreSettings } from "./CoreSettings";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { GuideRegistrationView, guideSearchRows } from "./GuideRegistration";
+import { GuideSourcesSettings, guideSearchRows } from "./GuideRegistration";
 import { isImeKeydown, CAPABILITY_CONFIG, DEFAULT_RETAINED_BYTES, RETAINED_MIB, parseRetainedBudgetMiB, CONFIG_FIELDS, fieldOf, formatRoute, settingsSection, SETTINGS_SECTIONS, valueAt, translator, type ConfigKey, type MessageKey, type DesignContext, type SettingsSection } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { CopyButton } from "../system/components/CopyButton";
@@ -24,7 +25,7 @@ import { connectionSettings, ConnectionDetail, ConnectionRemovalDialog, Connecti
 
 import { settingSearch, type SettingSearch } from "./setting-search";
 
-const ICONS: Record<SettingsSection, IconRole> = { general: "settings.general", connections: "settings.connections", appearance: "settings.appearance", storage: "settings.storage", index: "settings.index", agent: "settings.agent", studio: "settings.studio", core: "settings.core" };
+const ICONS: Record<SettingsSection, IconRole> = { general: "settings.general", connections: "settings.connections", appearance: "settings.appearance", storage: "settings.storage", index: "settings.index", instructions: "settings.agent", docs: "settings.agent", studio: "settings.studio", core: "settings.core" };
 
 export function SettingsView({ context }: { context: DesignContext }) {
   return <SettingsScreen context={context} canEdit={context.model.data.capabilities.value.includes(CAPABILITY_CONFIG)} />;
@@ -196,9 +197,11 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
           fileFact("set.store.clipDays", "retention.clipboard_days"),
           fileFact("set.store.clipBytes", "retention.clipboard_bytes"),
         ]} /></ConfigPanel></Section>;
-      case "agent":
+      case "instructions":
+        return <Instructions model={model} focus={model.route.value.instruction} />;
+      case "docs":
         rows.set(section, guideSearchRows(context));
-        return <GuideRegistrationView context={context} />;
+        return <GuideSourcesSettings context={context} />;
       case "appearance":
         rows.set(section, appearanceSearchRows(context));
         return <Section title={t("set.section.appearance")}><AppearanceChoices context={context} searchable /></Section>;
@@ -238,13 +241,13 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
     }
   };
   const bodies = new Map(SETTINGS_SECTIONS.map((key) => [key, body(key)]));
-  const groupFor = (s: SettingsSection) => s === "general" || s === "connections" ? t("set.group.start") : s === "index" || s === "agent" ? t("set.group.agent") : s === "appearance" ? t("set.group.display") : s === "storage" ? t("set.group.data") : t("set.group.app");
+  const groupFor = (s: SettingsSection) => s === "general" || s === "connections" ? t("set.group.start") : s === "index" || s === "instructions" || s === "docs" ? t("set.group.agent") : s === "appearance" ? t("set.group.display") : s === "storage" ? t("set.group.data") : t("set.group.app");
   return <SubView view="settings" title={t("set.title")} groupedNav onSearchResult={id => {
     if (!settings.some(setting => setting.settingId === id) && id !== "connections.add" && id !== "connections.share") return false;
     model.navigateToSettingFocus({ view: "settings", section: "connections" }, id);
     return true;
   }} searchLabel={t("set.search")} items={SETTINGS_SECTIONS.map((s) => ({ key: s, href: formatRoute({ view: "settings", section: s }), role: ICONS[s], label: t(`set.section.${s}`), description: t(`set.sub.${s}`), searchTerms: (["en", "ja"] as const).flatMap((lang) => { const translate = translator(lang); return [translate(`set.section.${s}`), translate(`set.sub.${s}`)]; }), searchRows: rows.get(s), group: groupFor(s), current: s === section }))}>
-    {section !== "core" && section !== "connections" ? <PageHeader title={t(`set.section.${section}`)} description={t(`set.sub.${section}`)} /> : null}
+    {section !== "core" && section !== "connections" && section !== "instructions" ? <PageHeader title={t(`set.section.${section}`)} description={t(`set.sub.${section}`)} /> : null}
     {bodies.get(section)}
   </SubView>;
 }

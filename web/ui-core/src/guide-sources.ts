@@ -25,7 +25,7 @@ export class GuideSources {
       const instance = this.owner();
       const hint = data.configChanged.value;
       const current = route.value;
-      const active = this.pickers.value > 0 || current.view === "settings" && current.section === "agent";
+      const active = this.pickers.value > 0 || current.view === "settings" && current.section === "docs";
       this.read.value;
       this.cut.get(registry);
       untracked(() => batch(() => {

@@ -1,5 +1,6 @@
 import { tokenAmount } from "./usage-label";
 import { CorePathPicker, pathPickerOwner, pathPickerUnavailable, type PathPickerModel } from "./CorePathPicker";
+import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ThreadDetails } from "../../../data/src";
 import { isImeKeydown, readThreadSettings, type AppModel, type MessageKey } from "../../../ui-core/src";
@@ -17,9 +18,9 @@ const hasOtherEditor = (field: FieldName): field is RoutedThreadSetting => field
 type FieldName = Parameters<AppModel["ops"]["setThreadSetting"]>[1];
 const unreadable = Symbol("unreadable override");
 type Value = string | number | boolean | typeof unreadable | undefined;
-export type SettingsDestination = { thread: string; field: FieldName; consume(): void };
+export type SettingsDestination = { thread: string; field: FieldName | "instructions"; consume(): void };
 type Row = { field: FieldName; label: MessageKey; own: Value; inherited?: Value; defaultable?: boolean };
-const settingId = (field: FieldName) => `thread.${field}`;
+const settingId = (field: FieldName | "instructions") => `thread.${field}`;
 
 function rows(details: ThreadDetails): { section: MessageKey; entries: Row[] }[] {
   const d = readThreadSettings(details);
@@ -27,7 +28,6 @@ function rows(details: ThreadDetails): { section: MessageKey; entries: Row[] }[]
     { section: "set.section.general", entries: [
       { field: "title", label: "threadSettings.title", own: details.title },
       { field: "cwd", label: "threadSettings.cwd", own: d.cwd },
-      { field: "agents", label: "threadSettings.agents", own: d.agentsPath },
     ] },
     { section: "set.section.connections", entries: [
       { field: "connection", label: "model.connection", own: d.connection },
@@ -54,21 +54,22 @@ type ThreadSettingsModel = PathPickerModel & {
   handle: { peek(): { threadId: string } | undefined };
 };
 
-export function ThreadSettingsPanel({ model, details, destination, onChangeOwner }: { model: ThreadSettingsModel; details: ThreadDetails; destination?: SettingsDestination | undefined; onChangeOwner?: (field: RoutedThreadSetting) => void }) {
+export function ThreadSettingsPanel({ model, details, destination, onChangeOwner, instructions }: { model: ThreadSettingsModel; instructions?: ComponentChildren; details: ThreadDetails; destination?: SettingsDestination | undefined; onChangeOwner?: (field: RoutedThreadSetting) => void }) {
   const t = model.t.value;
   const root = useRef<HTMLDivElement>(null);
-  const [highlight, setHighlight] = useState<FieldName>();
+  const [highlight, setHighlight] = useState<FieldName | "instructions">();
   useLayoutEffect(() => {
     if (!destination) return;
     const row = root.current?.querySelector<HTMLElement>(`[data-setting-id="${settingId(destination.field)}"]`);
     if (!row) return;
     setHighlight(destination.field);
     row.scrollIntoView?.({ block: "nearest" });
-    row.querySelector("button")?.focus({ preventScroll: true });
+    (destination.field === "instructions" ? row : row.querySelector("button"))?.focus({ preventScroll: true });
     destination.consume();
   }, [destination]);
   const enabled = model.data.capabilities.value.includes("thread.settings") && model.data.owner.value.state === "connected";
   return <div class="stack" ref={root}>
+    {instructions}
     {rows(details).map(({ section, entries }) => <Section key={section} title={t(section)}>
       {entries.map(row => {
         const field = row.field;

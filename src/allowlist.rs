@@ -1,12 +1,26 @@
 //! Operation allowlist (M1). One exhaustive `match`, not a registry: a new Shellboy
 //! `Command` variant does not compile until someone decides whether the UI offers it.
-use shellboy::protocol::{Command, Deliver, StorageCategory};
+use shellboy::protocol::{Command, Deliver, LayerArgs, StorageCategory};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Access {
     Read,
     Mutation,
     Denied,
+}
+
+fn nonempty(text: &str) -> bool {
+    !text.trim().is_empty()
+}
+
+fn named_layer(args: &LayerArgs) -> bool {
+    args.thread_id.as_deref().is_none_or(nonempty) && args.owner.as_deref().is_some_and(nonempty)
+}
+
+fn layer_source_write(args: &LayerArgs) -> bool {
+    args.id.as_deref().is_some_and(nonempty)
+        && args.order.is_none()
+        && matches!((&args.file, &args.text), (Some(value), None) | (None, Some(value)) if nonempty(value))
 }
 
 pub fn access(command: &Command) -> Access {
@@ -42,11 +56,21 @@ pub fn access(command: &Command) -> Access {
         | Command::StorageStatus(..)
         // Branches view.
         | Command::ThreadBranches(..) => Access::Read,
-        // Only the existing Thread Settings project-file row uses this read.
-        Command::LayerRead(args) if args.thread_id.as_ref().is_some_and(|id| !id.trim().is_empty())
-            && args.id == "agents" && args.owner.as_deref().is_none_or(|owner| owner == "user")
-            && args.registration_id.is_none() && !args.launch_provided => Access::Read,
-        Command::LayerRead(..) => Access::Denied,
+        Command::LayerList(args) if args.thread_id.as_deref().is_none_or(nonempty) && (1..=50).contains(&args.limit) => Access::Read,
+        Command::LayerRead(args) if nonempty(&args.expected_path) && nonempty(&args.id)
+            && args.thread_id.as_deref().is_none_or(nonempty)
+            && (if args.launch_provided { args.thread_id.is_none() && args.owner.as_deref() == Some("launch") && args.registration_id.is_none() }
+            else if args.registration_id.is_some() { args.owner.as_deref().is_some_and(nonempty) }
+            else { args.thread_id.is_some() && args.id == "agents" && args.owner.as_deref().is_none_or(|owner| owner == "user") }) => Access::Read,
+        Command::LayerAdd(args) if args.thread_id.is_none() && args.owner.is_none() && args.registration_id.is_none()
+            && args.enabled.is_none() && layer_source_write(args) => Access::Mutation,
+        Command::LayerUpdate(args) if named_layer(args) && args.registration_id.is_none()
+            && args.id.as_deref().is_some_and(nonempty) && args.order.is_none()
+            && (if args.enabled.is_some() { args.file.is_none() && args.text.is_none() }
+                else { args.thread_id.is_none() && args.owner.as_deref() != Some("launch") && layer_source_write(args) }) => Access::Mutation,
+        Command::LayerRemove(args) if args.thread_id.is_none() && named_layer(args)
+            && args.registration_id.as_deref().is_some_and(nonempty) && args.id.as_deref().is_some_and(nonempty)
+            && args.file.is_none() && args.text.is_none() && args.order.is_none() && args.enabled.is_none() => Access::Mutation,
         Command::DocsSourceList(..) => Access::Read,
         Command::DocsSourceAdd(..) => Access::Mutation,
         Command::DocsSourceRemove(args) if args.expected_path.as_ref().is_some_and(|path| !path.is_empty()) => Access::Mutation,
@@ -153,6 +177,7 @@ pub fn access(command: &Command) -> Access {
         | Command::StorageCollect(..)
         | Command::IndexRemove(..)
         | Command::ConfigAdopt(..)
+        | Command::LayerRead(..)
         | Command::LayerAdd(..)
         | Command::LayerGet(..)
         | Command::LayerList(..)

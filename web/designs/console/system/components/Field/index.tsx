@@ -26,3 +26,8 @@ export function Field({ ariaLabel, label, help, error, leading, as = "input", op
     </div>
   );
 }
+
+/** A labelled multiline field for editing prose without submit-on-Enter. */
+export function MultilineField({ label, ...props }: { label: string } & JSX.TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  return <label class="form-field-stack"><span class="form-field-label">{label}</span><textarea {...props} /></label>;
+}
