@@ -1,3 +1,4 @@
+import { effect } from "@preact/signals-core";
 import { describe, expect, it } from "vitest";
 import { flush, settle } from "../../data/test/harness";
 import { fixtureModel } from "./fixture";
@@ -81,14 +82,33 @@ describe("the long-thread reader in the model", () => {
     expect(t.calls("history.list")).toHaveLength(0);
   });
 
-  it("leaving the Conversation ends the reader and its reads", async () => {
-    const { model, t, db } = await fixtureModel({ capabilities: ["history.window"] });
-    model.showView("inbox");
-    await settle(t, db);
-    expect(model.longReader.value).toBeUndefined();
-    const sent = t.sent.length;
-    t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
-    await flush();
-    expect(t.sent.slice(sent).filter((f) => f.t === "call" && f.command === "history.window")).toHaveLength(0);
+  it("resumes positional History on the parked handle after an away hint", async () => {
+    const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", settle: false });
+    const handle = model.handle.peek()!;
+    try {
+      model.showView("inbox");
+      expect(model.longReader.value).toBeUndefined();
+      const away = t.calls("history.window").length;
+      db.history.lead!.push({ node_id: "after-away", kind: "user_message", excerpt: "after away" });
+      db.historyRevisions.lead = 2;
+      t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
+      expect(t.calls("history.window")).toHaveLength(away);
+      model.openThread("lead");
+      expect(model.handle.value).toBe(handle); // Distinguish resuming from admitting another handle.
+      const next = t.calls("history.window").slice(away).find(call =>
+        (call.args as { thread_id?: string }).thread_id === "lead")!;
+      expect(next).toBeDefined();
+      const reply = db.answer(next);
+      if (!reply.ok) throw new Error(reply.code);
+      let stop: (() => void) | undefined;
+      const accepted = new Promise<void>(resolve => {
+        stop = effect(() => {
+          if (model.longReader.value?.acceptedView.value.rows.some(row => row.node_id === "after-away")) resolve();
+        });
+      });
+      try { t.ok(next.id, reply.result); await accepted; }
+      finally { stop?.(); }
+      expect(t.calls("history.list")).toHaveLength(0);
+    } finally { model.dispose(); }
   });
 });
