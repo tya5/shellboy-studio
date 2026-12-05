@@ -36,6 +36,12 @@ export class FakeTransport implements Transport {
   sent: ClientFrame[] = [];
   announcedIds = new Map<number, string>();
   onCall?: (call: CallFrame) => void;
+  private readonly requests: { command: string; match: (call: CallFrame) => boolean; receive: (call: CallFrame) => void }[] = [];
+
+  /** Reserve the next exact request before the action that emits it. The test owns its reply. */
+  request(command: string, match: (call: CallFrame) => boolean): Promise<CallFrame> {
+    return new Promise(receive => { this.requests.push({ command, match, receive }); });
+  }
 
   start(handlers: TransportHandlers): void {
     this.handlers = handlers;
@@ -53,12 +59,17 @@ export class FakeTransport implements Transport {
       }
     }
     this.sent.push(frame);
-    if (frame.t === "call") this.onCall?.(frame);
+    if (frame.t === "call") {
+      const index = this.requests.findIndex(request => request.command === frame.command && request.match(frame));
+      if (index < 0) this.onCall?.(frame);
+      else this.requests.splice(index, 1)[0]!.receive(frame);
+    }
     return true;
   }
   stop(): void {
     this.isOpen = false;
     this.handlers = undefined;
+    this.requests.length = 0;
   }
 
   open(): void {
@@ -262,7 +273,6 @@ export class FakeOwnerDb {
   }
 }
 
-/** Answer every unanswered call from the db until none are left. */
 /** Respond to eligible owner requests as they arrive, leaving held calls to the test. */
 export function respondAsOwner(t: FakeTransport, db: FakeOwnerDb, accepts: (call: CallFrame) => boolean = () => true): void {
   const previous = t.onCall;
@@ -279,6 +289,7 @@ export function respondAsOwner(t: FakeTransport, db: FakeOwnerDb, accepts: (call
   };
 }
 
+/** Answer every unanswered call from the db until none are left. */
 export async function settle(t: FakeTransport, db: FakeOwnerDb): Promise<void> {
   for (let i = 0; i < 50; i++) {
     const todo = t.calls().filter((c) => !db.answered.has(c.id));
