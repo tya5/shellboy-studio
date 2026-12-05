@@ -1,0 +1,15 @@
+/* Preview-only chart primitive. Screen layout and rows use shared components. */
+.mock-302-file { display: grid; gap: var(--space-8); margin-block-end: var(--space-12); }
+.mock-302-chart { display: block; height: var(--size-control); border: 1px solid var(--line); }
+.mock-302-thresholds { margin-block-start: var(--space-12); }
+.mock-302-scale { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-12); }
+.mock-302-parts .fact-list-row:nth-child(1) dt { --swatch: var(--chart-1); }
+.mock-302-parts .fact-list-row:nth-child(2) dt { --swatch: var(--chart-2); }
+.mock-302-parts .fact-list-row:nth-child(3) dt { --swatch: var(--chart-3); }
+.mock-302-parts .fact-list-row:nth-child(4) dt { --swatch: var(--fg); }
+.mock-302-parts .fact-list-row:nth-child(5) dt { --swatch: var(--inset); }
+.mock-302-parts .fact-list-row:nth-child(-n+5) dt::before {
+  content: ""; display: inline-block; box-sizing: border-box;
+  inline-size: var(--size-chart-swatch); block-size: var(--size-chart-swatch);
+  margin-inline-end: var(--space-8); background: var(--swatch); border: 1px solid var(--line);
+}
