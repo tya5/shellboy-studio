@@ -2636,7 +2636,7 @@ describe("Setup", () => {
             const loaded = { ...config.loaded, present: true, values: { connections: { openai: { base_url: "https://example.invalid" } } }, credential_source: { openai: keySource } };
             return { ok: true, result: { ...config, loaded, file: { ...config.file, ...loaded } } };
           }
-          if (c.command === "connection.test") return { ok: true, result: { http_status: 200, models: ["model-a", "model-b"], api_key_env: { name: "OPENAI_API_KEY", set: false } } };
+          if (c.command === "connection.test") return { ok: true, result: { ok: true, http_status: 200, models: ["model-a", "model-b"], api_key_env: { name: "OPENAI_API_KEY", set: false } } };
           if (c.command === "credentials.set") {
             keySource = "stored";
             return { ok: true, result: { connection: "openai", stored: true, replaced: false, key_source: "stored", credentials_path: "/owner-reported/credentials.toml", permissions_tightened: false, changed_by: null } };
