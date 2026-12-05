@@ -39,12 +39,12 @@ export function PathBreadcrumb({ label, overflowLabel, ancestors, current, onNav
   return <nav class="path-breadcrumb" aria-label={label}><ol>
     {ancestors.map((segment, index) => <Fragment key={segment.path}>{index === 1 && overflow}<li key={segment.path} data-path-middle={index > 0 && index < ancestors.length - 1 || undefined}>
       {index > 0 && <Divider />}
-      <Button variant="ghost" title={segment.path} onClick={() => { focusAddress(); onNavigate(segment.path); return true; }}>{segment.name}</Button>
+      <Button variant="ghost" title={segment.path} onClick={() => { focusAddress(); onNavigate(segment.path); }}>{segment.name}</Button>
     </li></Fragment>)}
     <li>{ancestors.length > 0 && <Divider />}<span aria-current="location" title={current.path}>{current.name}</span></li>
   </ol>
     <Menu open={!!method && hidden.length > 0} anchor={anchor.current} openMethod={method} onClose={() => setMethod(undefined)}
       id={`path-menu-${id}`} labelledBy={`path-overflow-${id}`} entries={hidden.map(segment => ({ key: segment.path, label: segment.name,
-        icon: "thread.directory", selectionFocus: "transfer", onSelect: () => { focusAddress(); onNavigate(segment.path); return true; } }))} />
+        icon: "thread.directory", focusAfterSelect: focusAddress, onSelect: () => onNavigate(segment.path) }))} />
   </nav>;
 }

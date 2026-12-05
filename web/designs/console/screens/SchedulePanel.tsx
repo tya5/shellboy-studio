@@ -5,7 +5,7 @@ import type { DefinitionAction, DefinitionKind, ShellDefinition } from "../../..
 import type { AppModel } from "../../../ui-core/src/model";
 import { activityStatusLabel } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
-import { DetailActionMenu } from "../system/components/DetailActionMenu";
+import { Icon } from "../system/components/Icon";
 import { KeyValue } from "../system/components/KeyValue";
 import { PanelSection, panelReadStatus } from "./PanelSection";
 import { ListRow } from "../system/components/ListRow";
@@ -58,9 +58,7 @@ export function SchedulePanel({ model, kind, open, detailId }: {
   };
   const actOnRow = (row: ShellDefinition, action: DefinitionAction) => handle && act(handle.threadId, row, action);
   const confirmRemoval = (row: ShellDefinition, opener: HTMLElement | null) => {
-    if (!handle || reasonFor(row)) return false;
-    setConfirm({ threadId: handle.threadId, id: row.id, opener });
-    return true;
+    if (handle && !reasonFor(row)) setConfirm({ threadId: handle.threadId, id: row.id, opener });
   };
   const status = (row: ShellDefinition, word: boolean) => {
     const value = shellStatus(row);
@@ -74,7 +72,7 @@ export function SchedulePanel({ model, kind, open, detailId }: {
       <ScheduleControl>{kind === "service"
         ? <Button variant="ghost" disabled={!!reason} disabledReason={reason ? t(reason) : ""} aria-label={t(row.enabled ? "service.stopNamed" : "service.startNamed", { name: nameOf(row) })} onClick={() => void actOnRow(row, row.enabled ? "stop" : "start")}>{t(row.enabled ? "service.stop" : "service.start")}</Button>
         : <Switch label={t("schedule.enabledNamed", { name: nameOf(row) })} stateLabel={t(row.enabled ? "schedule.on" : "schedule.off")} checked={row.enabled} disabled={!!reason} disabledReason={reason ? t(reason) : ""} onChange={checked => void actOnRow(row, checked ? "enable" : "disable")} />}</ScheduleControl>
-
+      {kind === "schedule" ? <ScheduleControl remove><Button variant="ghost" label={t("schedule.removeNamed", { name: nameOf(row) })} disabled={!!reason} disabledReason={reason ? t(reason) : ""} onClick={event => confirmRemoval(row, event.currentTarget)}><Icon role="action.delete" size="small" /><span data-icon-label="">{t("schedule.remove")}</span></Button></ScheduleControl> : null}
     </>;
   };
   const rowActions = (row: ShellDefinition) => {
@@ -128,11 +126,7 @@ export function SchedulePanel({ model, kind, open, detailId }: {
         { key: t("schedule.command"), value: <code>{detail.command}</code> },
       ]} />
       {detail.latest?.output ? <><h4>{t("schedule.output")}</h4><LogBlock text={detail.latest.output} boxed /></> : null}
-      <ScheduleActions>{controls(detail)}{kind === "schedule" && <DetailActionMenu label={t("schedule.actions", { name: nameOf(detail) })} entries={[{
-        key: "remove", label: t("schedule.remove"), icon: "action.delete", destructive: true, selectionFocus: "transfer" as const,
-        disabled: !!reasonFor(detail), disabledReason: reasonFor(detail) ? t(reasonFor(detail)!) : undefined,
-        onSelect: opener => confirmRemoval(detail, opener),
-      }]} />}</ScheduleActions>
+      <ScheduleActions>{controls(detail)}</ScheduleActions>
     </ScheduleDetailLayout> : !load ? <p class="muted caption">{t("schedule.gone")}</p> : null}
     {confirmation}
   </ScheduleLayout>;

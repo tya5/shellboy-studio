@@ -34,21 +34,17 @@ export function ThreadHeader({ model, actions, fallback, settings, onSettings, o
     return () => mq.removeEventListener("change", update);
   }, []);
   const open = (kind: EditorKind, from?: HTMLElement | null) => {
-    let established = false;
     actions.scope.admit(() => {
-      if (!id || !editor.current) return;
-      editor.current.open(kind, id, kind === "title" ? title : "", from ?? titleButton.current);
-      established = true;
+      if (id) editor.current?.open(kind, id, kind === "title" ? title : "", from ?? titleButton.current);
     });
-    return established;
   };
   useImperativeHandle(renameRef ?? null, () => () => open("title"));
   const entries: MenuEntry[] = id ? [
-    { key: "rename", selectionFocus: "transfer" as const, icon: "thread.rename", label: t("header.rename"), onSelect: (focus) => open("title", focus) },
+    { key: "rename", modalHandoff: true, icon: "thread.rename", label: t("header.rename"), onSelect: (focus) => open("title", focus) },
     ...(row ? threadMenuEntries(model, row, (target, opener) => onDelete(target.thread_id, opener), actions, { ...(model.data.capabilities.value.includes(CAPABILITY_TAGS) ? { onEditTags: opener => onEditTags(row.thread_id, opener) } : {}), ...(model.data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: opener => onMove(row.thread_id, row.title, row.parent_thread_id, opener) } : {}) }) : []),
   ] : [];
   if (phone) entries.push(
-    ...(cwd ? [{ key: "cwd", selectionFocus: "transfer" as const, icon: "thread.directory" as const, label: t("header.directory"), onSelect: (focus: HTMLElement | null) => open("cwd", focus) }] : []),
+    ...(cwd ? [{ key: "cwd", modalHandoff: true, icon: "thread.directory" as const, label: t("header.directory"), onSelect: (focus: HTMLElement | null) => open("cwd", focus) }] : []),
     { key: "settings", icon: "settings.applicationPanel", label: t("settings.open"), onSelect: onSettings },
   );
   return <>

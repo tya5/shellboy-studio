@@ -2694,7 +2694,14 @@ describe("Setup", () => {
     });
     await row.promise;
     openConnection(el, "openai");
-    click([...el.querySelectorAll("button")].find(b => buttonAccessibleName(b) === model.t.value("config.connectionActions", { name: "openai" })));
+    const tr = model.t.value;
+    const status = () => [...el.querySelectorAll('[role="status"]')].find(node => node.getAttribute("aria-label") === tr("config.connectionCheck"));
+    expect(status()?.textContent).toBe(tr("config.checkIdle"));
+    const checked = domPublication(el, () => status()?.textContent === tr("config.action.ok"));
+    click(button(el, tr("config.check")));
+    await checked.promise;
+    expect(t.calls("connection.test").at(-1)?.args).toEqual({ connection: "openai" });
+    click([...el.querySelectorAll("button")].find(b => buttonAccessibleName(b) === tr("config.connectionActions", { name: "openai" })));
     click(button(el, "Remove saved key"));
     expect(t.calls("credentials.clear")).toHaveLength(0);
     const cleared = domPublication(el, () => text(el).includes("Stored key removed."));

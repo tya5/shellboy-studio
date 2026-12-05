@@ -2,7 +2,7 @@ import { tokenAmount } from "./usage-label";
 import { useSignal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { isImeKeydown, CAPABILITY_CONFIG, formatRoute, CONNECTION_FIELDS, CONNECTION_SECRETS, fieldOf, isHidden, isHiddenName, showConfigValue, valueAt, type AppModel, type ConfigFacts, type ConnectionIntent, type ConfigFieldSpec, type MessageKey } from "../../../ui-core/src";
+import { isImeKeydown, CAPABILITY_CONFIG, formatRoute, CONNECTION_FIELDS, CONNECTION_SECRETS, fieldOf, isHidden, isHiddenName, showConfigValue, valueAt, type AppModel, type ConfigFacts, type ConfigFieldSpec, type MessageKey } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { ButtonGroup } from "../system/components/ButtonGroup";
 import { Check } from "../system/components/Check";
@@ -211,7 +211,7 @@ export function connectionSettings(names: string[], editable: boolean) {
 
 type ConnectionSetting = ReturnType<typeof connectionSettings>[number];
 
-export function ConnectionDetail({ model, facts, name, settings, onRemove, toolbar }: { model: AppModel; facts: ConfigFacts; name: string; settings: ConnectionSetting[]; onRemove: (intent: ConnectionIntent, opener: HTMLElement) => void; toolbar?: ComponentChildren }) {
+export function ConnectionDetail({ model, facts, name, settings, onRemove, toolbar }: { model: AppModel; facts: ConfigFacts; name: string; settings: ConnectionSetting[]; onRemove: (name: string, opener: HTMLElement) => void; toolbar?: ComponentChildren }) {
   const t = model.t.value;
   const editable = facts.file.valid;
   const values = facts.file.values ?? facts.loaded.values;
@@ -237,66 +237,39 @@ export function ConnectionDetail({ model, facts, name, settings, onRemove, toolb
 
 function ConnectionDetailRows({ model, name, facts, rows, toolbar, onRemove }: {
   model: AppModel; name: string; facts: ConfigFacts; rows: {main: Fact[]; advanced: Fact[]}; toolbar?: ComponentChildren;
-  onRemove(intent: ConnectionIntent, opener: HTMLElement): void;
+  onRemove(name: string, opener: HTMLElement): void;
 }) {
   const t = model.t.value;
-  const [keyIntent, setKeyIntent] = useState<{ kind: "edit" | "clear"; intent: ConnectionIntent; opener: HTMLElement }>();
-  const [refusal, setRefusal] = useState<{ name: string; action: ConnectionIntent["action"]; reason: MessageKey; opener?: HTMLElement }>();
+  const [confirmation, setConfirmation] = useState<HTMLElement>();
   const actionBody = useRef<HTMLDivElement>(null);
-  const keyButton = useRef<HTMLButtonElement>(null);
   const checkButton = useRef<HTMLButtonElement>(null);
   const focusConfirm = useCallback((button: HTMLButtonElement | null) => button?.focus(), []);
-  const editor = model.config;
-  const check = editor.connectionAdmission(name, "check");
-  const writeKey = editor.connectionAdmission(name, "setKey");
-  const clearKey = editor.connectionAdmission(name, "clearKey");
-  const removeConnection = editor.connectionAdmission(name, "remove");
-  const credential = writeKey.source;
-  const currentIntent = keyIntent && (keyIntent.kind === "edit" ? writeKey.intent.scope : clearKey.intent.scope) === keyIntent.intent.scope ? keyIntent : undefined;
-  const reasonText = (reason: MessageKey | undefined) => reason ? t(reason) : "";
-  const confirming = currentIntent?.kind === "clear";
-  const keyEditor = currentIntent?.kind === "edit";
-  const active = model.config.connectionAction.value;
-  const keyAction = active?.name === name ? active : undefined;
+  const action = model.config.connectionAction.value;
+  const busy = action?.state === "testing" || action?.state === "clearing";
+  const source = facts.loaded.credentialSource?.[name];
+  const credential = source === "env" || source === "stored" || source === "none" ? source : "unknown";
+  const confirming = credential === "stored" && !!confirmation;
   const hadActionFocus = !!actionBody.current?.contains(document.activeElement);
-  function returnKeyFocus(opener: HTMLElement | undefined) {
-    (visibleFocusTarget(opener) ?? visibleFocusTarget(keyButton.current) ?? visibleFocusTarget(checkButton.current))?.focus();
-  }
+  const returnFocus = () => (visibleFocusTarget(confirmation) ?? visibleFocusTarget(checkButton.current))?.focus();
+  const closeClear = () => { returnFocus(); setConfirmation(undefined); };
   useLayoutEffect(() => {
-    if (!keyIntent || currentIntent) return;
-    setKeyIntent(undefined);
-    if (hadActionFocus && document.activeElement === document.body) returnKeyFocus(keyIntent.opener);
-  }, [keyIntent, currentIntent, hadActionFocus]);
-  const closeKey = () => { returnKeyFocus(currentIntent?.opener); setKeyIntent(undefined); };
-  function report(intent: ConnectionIntent, reason: MessageKey | undefined, opener?: HTMLElement) {
-    setRefusal(reason ? { name: intent.name, action: intent.action, reason, ...(opener ? { opener } : {}) } : undefined);
-  }
-  useLayoutEffect(() => {
-    if (refusal?.name === name && refusal.opener && !visibleFocusTarget(refusal.opener) && document.activeElement === document.body) {
-      returnKeyFocus(undefined);
-    }
-  }, [refusal, name]);
-  function openIntent(intent: ConnectionIntent, opener: HTMLElement | null, establish: (opener: HTMLElement) => void): boolean {
-    if (!opener) return false;
-    const reason = editor.establishConnectionIntent(intent);
-    report(intent, reason, opener);
-    if (reason) return false;
-    establish(opener);
-    return true;
-  }
-  const refusalFor = (check: boolean) => refusal?.name === name && (refusal.action === "check") === check
-    ? <Notice tone="wait">{t(refusal.reason)}</Notice> : null;
+    if (!confirmation || confirming) return;
+    setConfirmation(undefined);
+    if (hadActionFocus && document.activeElement === document.body) returnFocus();
+  }, [confirmation, confirming, hadActionFocus]);
+  const disabledReason = t("activity.actionPending");
   const menu: MenuEntry[] = [
-    ...(clearKey.visible ? [{ key: "key", label: t("config.clearKey"), icon: "action.delete" as const, destructive: true,
-      disabled: !!clearKey.reason, disabledReason: reasonText(clearKey.reason), selectionFocus: "transfer" as const,
-      onSelect: (opener: HTMLElement | null) => openIntent(clearKey.intent, opener, from => setKeyIntent({ kind: "clear", intent: clearKey.intent, opener: from })) }] : []),
-    ...(removeConnection.visible ? [{ key: "connection", label: t("config.removeConnection"), icon: "action.delete" as const, destructive: true,
-      disabled: !!removeConnection.reason, disabledReason: reasonText(removeConnection.reason), selectionFocus: "transfer" as const,
-      onSelect: (opener: HTMLElement | null) => openIntent(removeConnection.intent, opener, from => onRemove(removeConnection.intent, from)) }] : []),
+    ...(credential === "stored" ? [{ key: "key", label: t("config.clearKey"), icon: "action.delete" as const, destructive: true,
+      disabled: busy, disabledReason, focusAfterSelect: (opener: HTMLElement | null) => { if (opener) setConfirmation(opener); } }] : []),
+    ...(facts.file.valid ? [{ key: "connection", label: t("config.removeConnection"), icon: "action.delete" as const, destructive: true,
+      disabled: busy || model.config.fieldSaving.value, disabledReason, modalHandoff: true,
+      onSelect: (opener: HTMLElement | null) => { if (opener) onRemove(name, opener); } }] : []),
   ];
   const values = facts.file.values ?? facts.loaded.values;
   const defaultModel = valueAt(values, ["default_model"]);
-  const checkAction = model.config.connectionCheck(name);
+  const feedback = action?.name === name ? action : undefined;
+  const check = feedback && (feedback.state === "testing" || feedback.state === "ok" || feedback.state === "failed" || feedback.state === "testUnavailable") ? feedback : undefined;
+  const keyAction = check ? undefined : feedback;
   return <>
     <PageHeader title={name} toolbar={toolbar} titleAction={menu.length ? <DetailActionMenu label={t("config.connectionActions", { name })} entries={menu} /> : undefined} />
     <div>
@@ -305,36 +278,16 @@ function ConnectionDetailRows({ model, name, facts, rows, toolbar, onRemove }: {
       {valueAt(values, ["default_connection"]) === name && <SettingRow label={t("set.models.defaultModel")} description={t("set.models.defaults")}
         read={typeof defaultModel === "string" ? <code>{defaultModel}</code> : t("config.noDefaultModel")}
         control={<Button variant="ghost" href={formatRoute({ view: "settings", section: "general" })}>{t("set.section.general")}</Button>} />}
-      <SettingRow label={t("config.apiKey")} read={t(`config.keyValue.${credential}`)}
-        control={writeKey.visible ? <Button variant="ghost" buttonRef={keyButton} aria-expanded={keyEditor} disabled={!!writeKey.reason || confirming}
-          disabledReason={reasonText(writeKey.reason)} onClick={event => {
-            if (keyEditor) { closeKey(); return; }
-            openIntent(writeKey.intent, event.currentTarget, opener => setKeyIntent({ kind: "edit", intent: writeKey.intent, opener }));
-          }}>{t(credential === "stored" ? "config.replace" : "config.setKey")}</Button> : null}
-        feedback={<><div ref={actionBody}>
-          {keyEditor && !confirming && <form class="stack" onSubmit={event => {
-            event.preventDefault();
-            const input = event.currentTarget.querySelector<HTMLInputElement>('input[type="password"]');
-            if (!input?.value) return;
-            const started = editor.setCredential(currentIntent.intent, input.value);
-            report(currentIntent.intent, "reason" in started ? started.reason : undefined);
-            if ("reason" in started) return;
-            input.value = "";
-            closeKey();
-          }}><Field label={t("share.keyLabel", { name })} help={t("share.keyNote")} type="password" autoComplete="new-password" autoFocus required />
-            <Button type="submit" variant="primary" disabled={!!writeKey.reason} disabledReason={reasonText(writeKey.reason)}>{t("share.saveKey")}</Button>
-            <Button variant="ghost" onClick={closeKey}>{t("common.close")}</Button>
-          </form>}
-          {confirming && <><Notice tone="wait">{t("config.clearKeyWarning")}</Notice><Button buttonRef={focusConfirm} variant="ghost" disabled={!!clearKey.reason} disabledReason={reasonText(clearKey.reason)} onClick={() => { const started = editor.clearCredential(currentIntent.intent); report(currentIntent.intent, "reason" in started ? started.reason : undefined); if (!("reason" in started)) closeKey(); }}>{t("config.confirmClear")}</Button>
-            <Button variant="ghost" onClick={closeKey}>{t("common.close")}</Button></>}
-          </div>
-          {refusalFor(false)}
-          {keyAction && <SettingFeedbackLine text={t(`config.action.${keyAction.state}`)} undoLabel="" busy={false} disabledReason="" />}
+      <SettingRow label={t("config.apiKey")} control={<span>{t(`config.keyValue.${credential}`)}</span>}
+        feedback={<><div ref={actionBody}>{confirming && <><Notice tone="wait">{t("config.clearKeyWarning")}</Notice>
+          <Button buttonRef={focusConfirm} variant="ghost" disabled={busy} disabledReason={disabledReason} onClick={() => { closeClear(); void model.config.clearCredential(name); }}>{t("config.confirmClear")}</Button>
+          <Button variant="ghost" disabled={busy} disabledReason={disabledReason} onClick={closeClear}>{t("common.close")}</Button></>}</div>
+          {keyAction && <SettingFeedbackLine text={t(`config.action.${keyAction.state}`)} undoLabel="" busy={busy} disabledReason="" />}
         </>} />
       <SettingRow label={t("config.connectionCheck")}
-        control={<Button variant="ghost" buttonRef={checkButton} disabled={!!check.reason} disabledReason={reasonText(check.reason)} onClick={() => { const started = editor.testConnection(check.intent); report(check.intent, "reason" in started ? started.reason : undefined); }}>{t("config.check")}</Button>}
-        feedback={<>{refusalFor(true)}<span role="status" aria-label={t("config.connectionCheck")}>{checkAction?.failure ? <Rich text={t(`setup.test.fail.${checkAction.failure}`, { status: checkAction.status === undefined ? t("setup.status.none") : t("setup.status", { n: checkAction.status }) })} />
-          : t(checkAction ? `config.action.${checkAction.state}` : "config.checkIdle")}</span></>} />
+        control={<Button variant="ghost" buttonRef={checkButton} disabled={busy} disabledReason={disabledReason} onClick={() => void model.config.testConnection(name)}>{t("config.check")}</Button>}
+        feedback={<span role="status" aria-label={t("config.connectionCheck")}>{check?.failure ? <Rich text={t(`setup.test.fail.${check.failure}`, { status: check.status === undefined ? t("setup.status.none") : t("setup.status", { n: check.status }) })} />
+          : t(check ? `config.action.${check.state}` : "config.checkIdle")}</span>} />
     </div>
     <Disclosure touchTarget><summary>{t("config.connectionsAdvanced")}</summary>
       <FactList missing={t("common.notReadable")} facts={rows.advanced} />
@@ -343,23 +296,17 @@ function ConnectionDetailRows({ model, name, facts, rows, toolbar, onRemove }: {
 }
 
 /** The modal has its own lifetime, independent of the owner-driven row. */
-export function ConnectionRemovalDialog({ model, intent, opener, onClose, getSurvivingFocusTarget }: { model: AppModel; intent: ConnectionIntent; opener: HTMLElement; onClose: () => void; getSurvivingFocusTarget: () => HTMLElement | null }) {
+export function ConnectionRemovalDialog({ model, name, opener, onClose, getSurvivingFocusTarget }: { model: AppModel; name: string; opener: HTMLElement; onClose: () => void; getSurvivingFocusTarget: () => HTMLElement | null }) {
   const t = model.t.value;
   const [phase, setPhase] = useState<"confirm" | "pending" | "required" | "failed" | "unconfirmed">("confirm");
-  const [refusal, setRefusal] = useState<MessageKey>();
-  const { name, scope } = intent;
   const removed = useRef(false);
   const pending = phase === "pending";
   const problem = phase === "required" ? "config.connectionRequired"
     : phase === "failed" ? "config.removeConnectionFailed"
     : phase === "unconfirmed" ? "config.removeConnectionUnconfirmed" : undefined;
-  const admission = model.config.connectionAdmission(name, "remove", scope);
   const remove = async () => {
-    const started = model.config.removeConnection(intent);
-    if ("reason" in started) { setRefusal(started.reason); return; }
-    setRefusal(undefined);
     setPhase("pending");
-    const result = await started.settled;
+    const result = await model.config.removeConnection(name);
     if (result === "removed") {
       removed.current = true;
       onClose();
@@ -369,8 +316,7 @@ export function ConnectionRemovalDialog({ model, intent, opener, onClose, getSur
     close={{ label: t(phase === "confirm" ? "core.cancel" : "common.close"), placement: "compact-footer", focus: { transition: phase } }}
     title={t(phase === "unconfirmed" ? "config.connectionRemovalUnconfirmed" : problem ? "config.connectionNotRemoved" : "config.confirmRemoveConnection", { name })}
     onClose={onClose} getReturnFocusTarget={() => (pending || removed.current ? null : visibleFocusTarget(opener)) ?? getSurvivingFocusTarget()}
-    footerActions={!problem ? <Button variant="stop-confirm" disabled={pending || !!admission.reason} disabledReason={pending ? t("activity.actionPending") : admission.reason ? t(admission.reason) : ""} onClick={() => void remove()}>{t("config.removeConnection")}</Button> : null}>
-    {refusal && <Notice tone="wait">{t(refusal)}</Notice>}
+    footerActions={!problem ? <Button variant="stop-confirm" disabled={pending} disabledReason={t("activity.actionPending")} onClick={() => void remove()}>{t("config.removeConnection")}</Button> : null}>
     {problem ? <Notice tone="bad">{t(problem, { name })}</Notice>
       : <div>{t("config.removeConnectionBody", { name })}</div>}
   </WorkSheet>;

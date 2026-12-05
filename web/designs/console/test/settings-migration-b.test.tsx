@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { effect, signal } from "@preact/signals";
+import { signal } from "@preact/signals";
 import { render, type ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
@@ -8,7 +8,7 @@ import { RetainedBudget } from "../../../data/src/retained-budget";
 import { idleScheduler } from "../../../test-support/manual-scheduler";
 import type { LauncherState, Outcome, OwnerView, WorkItem } from "../../../data/src";
 import { AppModel, noPending, translator } from "../../../ui-core/src";
-import { readConfigFacts, valueAt } from "../../../ui-core/src/config";
+import { readConfigFacts } from "../../../ui-core/src/config";
 import { CoreSettings } from "../screens/CoreSettings";
 import { ConnectionDetail, ConnectionModelBinding, ModelCatalogView } from "../screens/SettingsConfig";
 import { SettingsShareBinding, SettingsShareView } from "../screens/SettingsShare";
@@ -33,210 +33,53 @@ function mount(test: (host: HTMLElement, draw: (node: ComponentChildren) => void
   cleanup();
 }
 
-function withDisconnectedModel(lang: "en" | "ja", test: (model: AppModel) => void | Promise<void>) {
+function withDisconnectedModel(lang: "en" | "ja", test: (model: AppModel) => void) {
   const transport = new WebSocketTransport({ url: "ws://unused.invalid", createSocket() { throw new Error("Connection detail must not connect"); } });
   const data = new ShellboyData({ transport, retainedBudget: new RetainedBudget() });
   const model = new AppModel({ data, lang, pending: noPending, scheduler: idleScheduler });
-  const dispose = () => { model.dispose(); data.stop(); };
-  try { const result = test(model); if (result) return result.finally(dispose); }
-  catch (error) { dispose(); throw error; }
-  dispose();
+  try { test(model); } finally { model.dispose(); data.stop(); }
 }
 
-function publishedConfig(model: AppModel, matches: (facts: NonNullable<typeof model.config.read.value.value>) => boolean) {
-  let stop = () => {};
-  const published = new Promise<void>(resolve => {
-    stop = effect(() => {
-      const read = model.config.read.value;
-      if (!read.loading && read.value && matches(read.value)) resolve();
-    });
-  });
-  return published.finally(() => stop());
-}
-
-function publishedCheck(model: AppModel, name: string, state: string) {
-  let stop = () => {};
-  return new Promise<void>(resolve => {
-    stop = effect(() => { if (model.config.connectionCheck(name)?.state === state) resolve(); });
-  }).finally(() => stop());
-}
-
-async function acceptConnections(model: AppModel, source: string, values = { connections: { proxy: {}, other: {} }, default_connection: "proxy", default_model: "configured-model" }) {
-  const read = vi.isMockFunction(model.ops.configGet) ? vi.mocked(model.ops.configGet) : vi.spyOn(model.ops, "configGet");
-  read.mockResolvedValue({ ok: true, value: { loaded: { values, credential_source: { proxy: source } }, file: { valid: true, values } } });
-  const published = publishedConfig(model, facts => facts.loaded.credentialSource?.proxy === source);
-  if (model.config.read.value.value) model.config.configChanged(); else model.config.ensure();
-  await published;
-}
-
-it.each(["en", "ja"] as const)("puts accepted credential facts and check feedback in separate rows (%s)", language => mount((host, draw) => withDisconnectedModel(language, async model => {
-  const tr = translator(language);
-  model.config.observeConnectionOwner("fixture", true, true);
-  const check = vi.spyOn(model.ops, "connectionTest").mockImplementation(async target => ({
-    ok: true, value: { ok: "connection" in target && target.connection === "proxy", models: [], env: undefined, failure: undefined, httpStatus: undefined },
-  }));
-  for (const source of ["stored", "env", "none", "unknown"] as const) {
-    await acceptConnections(model, source);
-    draw(<ConnectionDetail model={model} facts={model.config.read.value.value!} name="proxy" settings={[]} onRemove={nothing} />);
-    const key = [...host.querySelectorAll(".setting-row")].find(n => n.textContent?.includes(tr("config.apiKey")))!;
-    expect(key.textContent).toContain(tr(`config.keyValue.${source}`));
-    expect(host.querySelector('a[href="#/settings/general"]')?.closest('.setting-row')?.textContent).toContain('configured-model');
-    click(button(host, tr("config.connectionActions", { name: "proxy" })));
-    expect(Boolean(button(host, tr("config.clearKey")))).toBe(source === "stored");
-    click(button(host, tr("config.connectionActions", { name: "proxy" })));
-  }
-  const control = button(host, tr("config.check"));
-  const feedback = () => [...host.querySelectorAll('[role="status"]')].find(node =>
-    node.getAttribute("aria-label") === tr("config.connectionCheck"))?.textContent;
-  expect(feedback()).toBe(tr("config.checkIdle"));
-  const complete = publishedCheck(model, "proxy", "ok");
-  click(control);
-  await complete;
-  draw(<ConnectionDetail model={model} facts={model.config.read.value.value!} name="proxy" settings={[]} onRemove={nothing} />);
-  expect(check).toHaveBeenCalledExactlyOnceWith({ connection: "proxy" });
-  expect(feedback()).toBe(tr("config.action.ok"));
-  const other = model.config.testConnection(model.config.connectionAdmission("other", "check").intent);
-  if ("reason" in other) throw new Error(other.reason);
-  await other.settled;
-  draw(<ConnectionDetail model={model} facts={model.config.read.value.value!} name="proxy" settings={[]} onRemove={nothing} />);
-  expect(feedback()).toBe(tr("config.action.ok"));
+it.each([
+  ["en", "stored", "API key: saved", "Remove saved key", "Test connection"],
+  ["en", "env", "API key: from environment variable", "Remove saved key", "Test connection"],
+  ["en", "none", "API key: not set", "Remove saved key", "Test connection"],
+  ["ja", "stored", "APIキー: 保存済み", "保存したキーを削除", "接続確認"],
+  ["ja", "env", "APIキー: 環境変数から", "保存したキーを削除", "接続確認"],
+  ["ja", "none", "APIキー: 未設定", "保存したキーを削除", "接続確認"],
+] as const)("renders %s credential presence for %s", (language, source, label, remove, test) => mount((host, draw) => withDisconnectedModel(language, model => {
+  const facts = readConfigFacts({ loaded: { credential_source: { proxy: source } } });
+  const testConnection = vi.spyOn(model.config, "testConnection").mockResolvedValue(undefined);
+  draw(<ConnectionDetail model={model} facts={facts} name="proxy" settings={[]} onRemove={nothing} />);
+  expect(host.textContent).toContain(label);
+  expect(Boolean(button(host, remove))).toBe(source === "stored");
+  click(button(host, test));
+  expect(testConnection).toHaveBeenCalledWith("proxy");
 })));
 
-it("blocks retained connection actions until the replacement owner's config publishes", () => mount((host, draw) => withDisconnectedModel("en", async model => {
-  const editor = model.config;
-  editor.observeConnectionOwner("first", true, true);
-  await acceptConnections(model, "stored");
-  const show = () => draw(<ConnectionDetail model={model} name="proxy" settings={[]} onRemove={nothing} facts={editor.read.value.value!} />);
-  const check = vi.spyOn(model.ops, "connectionTest").mockResolvedValue({ ok: true, value: { ok: true, models: [], env: undefined, failure: undefined, httpStatus: undefined } });
-  const set = vi.spyOn(model.ops, "credentialsSet");
-  const clear = vi.spyOn(model.ops, "credentialsClear");
-  const remove = vi.spyOn(model.ops, "configSet");
-  const old = { check: editor.connectionAdmission("proxy", "check").intent,
-    set: editor.connectionAdmission("proxy", "setKey").intent, clear: editor.connectionAdmission("proxy", "clearKey").intent,
-    remove: editor.connectionAdmission("proxy", "remove").intent };
-  show();
-  const opener = button(host, t("config.connectionActions", { name: "proxy" }));
-  act(() => { opener.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
-  const staleItem = button(host, t("config.clearKey"));
-  const menuFocus = new Promise<void>(resolve => staleItem.addEventListener("focus", () => resolve(), { once: true }));
-  if (document.activeElement !== staleItem) await menuFocus;
-  const configRead = vi.mocked(model.ops.configGet);
-  let reply!: (outcome: Awaited<ReturnType<typeof model.ops.configGet>>) => void;
-  const held = new Promise<Awaited<ReturnType<typeof model.ops.configGet>>>(resolve => { reply = resolve; });
-  configRead.mockReturnValueOnce(held);
-  act(() => {
-    editor.observeConnectionOwner("replacement", true, true);
-    editor.configChanged();
-    staleItem.click();
-  });
-  expect(document.activeElement).toBe(opener);
-  expect(button(host, t("config.confirmClear"))).toBeUndefined();
-  expect(host.textContent).toContain(t("config.connectionActionWaiting"));
-  show();
-  const control = () => button(host, t("config.check"));
-  expect(control().getAttribute("aria-disabled")).toBe("true");
-  const reason = control().getAttribute("aria-describedby");
-  expect(document.getElementById(reason!)?.textContent).toBe(t("config.connectionActionWaiting"));
-  click(control());
-  const waiting = { reason: "config.connectionActionWaiting" };
-  expect(editor.testConnection(old.check)).toEqual(waiting);
-  expect(editor.setCredential(old.set, "fixture")).toEqual(waiting);
-  expect(editor.clearCredential(old.clear)).toEqual(waiting);
-  expect(editor.removeConnection(old.remove)).toEqual(waiting);
-  expect(check).not.toHaveBeenCalled();
-  expect(set).not.toHaveBeenCalled();
-  expect(clear).not.toHaveBeenCalled();
-  expect(remove).not.toHaveBeenCalled();
-  const accepted = publishedConfig(model, facts => facts.file.contentHash === "replacement");
-  const values = { connections: { proxy: {} } };
-  reply({ ok: true, value: { loaded: { values, credential_source: { proxy: "stored" } }, file: { valid: true, values, content_hash: "replacement" } } });
-  await accepted;
-  expect(editor.removeConnection(old.remove)).toEqual({ reason: "config.connectionActionChanged" });
-  expect(remove).not.toHaveBeenCalled();
-  editor.observeConnectionOwner("replacement", true, false);
-  show();
-  expect(document.getElementById(control().getAttribute("aria-describedby")!)?.textContent).toBe(t("config.connectionActionUnsupported"));
-  expect(editor.testConnection(old.check)).toEqual({ reason: "config.connectionActionUnsupported" });
-  expect(check).not.toHaveBeenCalled();
-  editor.observeConnectionOwner("replacement", true, true);
-  show();
-  expect(control().hasAttribute("aria-disabled")).toBe(false);
-  const complete = publishedCheck(model, "proxy", "ok");
-  click(control());
-  await complete;
-  expect(check).toHaveBeenCalledExactlyOnceWith({ connection: "proxy" });
-})));
-
-it("publishes Check retirement to a Check-only observer while retaining the request lease", () => withDisconnectedModel("en", async model => {
-  const facts = (url: string) => ({ connections: { proxy: { base_url: url } } });
-  const read = vi.spyOn(model.ops, "configGet");
-  function replyConfig(url: string) {
-    const values = facts(url);
-    read.mockResolvedValue({ ok: true, value: { loaded: { values }, file: { valid: true, values } } });
-  }
-  const original = "https://original.invalid";
-  replyConfig(original);
-  model.config.observeConnectionOwner("fixture", true, true);
-  const accepted = (url: string) => publishedConfig(model, facts => valueAt(facts.loaded.values, ["connections", "proxy", "base_url"]) === url);
-  const initialized = accepted(original);
-  model.config.ensure();
-  await initialized;
-  const observed = signal<string | undefined>();
-  const unsubscribe = effect(() => { observed.value = model.config.connectionCheck("proxy")?.state; });
-  let replyCheck!: (outcome: Awaited<ReturnType<typeof model.ops.connectionTest>>) => void;
-  const check = vi.spyOn(model.ops, "connectionTest").mockImplementation(() => new Promise(resolve => { replyCheck = resolve; }));
-  try {
-    const pending = model.config.testConnection(model.config.connectionAdmission("proxy", "check").intent);
-    if ("reason" in pending) throw new Error(pending.reason);
-    expect(observed.value).toBe("testing");
-    replyConfig("https://changed.invalid");
-    const changed = accepted("https://changed.invalid");
-    model.config.configChanged();
-    await changed;
-    expect(observed.value).toBeUndefined();
-    expect(model.config.connectionBusy).toBe(true);
-    replyConfig(original);
-    const restored = accepted(original);
-    model.config.configChanged();
-    await restored;
-    expect(model.config.testConnection(model.config.connectionAdmission("proxy", "check").intent)).toEqual({ reason: "activity.actionPending" });
-    expect(check).toHaveBeenCalledExactlyOnceWith({ connection: "proxy" });
-    replyCheck({ ok: true, value: { ok: true, models: [], env: undefined, failure: undefined, httpStatus: undefined } });
-    await pending.settled;
-    expect(model.config.connectionBusy).toBe(false);
-    expect(observed.value).toBeUndefined();
-  } finally { unsubscribe(); }
-}));
-
-it("retires saved-key confirmation without replacing the surviving connection controls", () => mount((host, draw) => withDisconnectedModel("en", async model => {
-  model.config.observeConnectionOwner("fixture", true, true);
-  const show = async (source: "stored" | "env") => {
-    await acceptConnections(model, source);
-    draw(<ConnectionDetail model={model} facts={model.config.read.value.value!} name="proxy" settings={[]} onRemove={nothing} />);
-  };
-  const trigger = () => button(host, t("config.connectionActions", { name: "proxy" }));
-  await show("stored");
-  const check = button(host, t("config.check"));
-  const menu = trigger();
-  click(menu);
-  click(button(host, t("config.clearKey")));
+it("retires saved-key confirmation without replacing the surviving connection controls", () => mount((host, draw) => withDisconnectedModel("en", model => {
+  const show = (source: "stored" | "env") => draw(<ConnectionDetail model={model}
+    facts={readConfigFacts({ loaded: { credential_source: { proxy: source } }, file: { valid: true } })}
+    name="proxy" settings={[]} onRemove={nothing} />);
+  const control = (key: "config.testConnection" | "config.removeConnection" | "config.clearKey" | "config.confirmClear") => button(host, t(key));
+  show("stored");
+  const test = control("config.testConnection");
+  const remove = control("config.removeConnection");
+  expect(test).toBeTruthy();
+  click(control("config.clearKey"));
+  expect(control("config.confirmClear")).toBeTruthy();
   expect(host.textContent).toContain(t("config.clearKeyWarning"));
-  click(button(host, t("common.close")));
-  expect(document.activeElement).toBe(menu);
-  click(menu);
-  click(button(host, t("config.clearKey")));
-  expect(document.activeElement).toBe(button(host, t("config.confirmClear")));
-  await show("env");
-  expect(host.textContent).toContain(t("config.keyValue.env"));
+  remove.focus();
+  show("env");
+  expect(host.textContent).toContain("API key: from environment variable");
   expect(host.textContent).not.toContain(t("config.clearKeyWarning"));
-  expect(button(host, t("config.confirmClear"))).toBeUndefined();
-  expect(button(host, t("config.check"))).toBe(check);
-  expect(trigger()).toBe(menu);
-  expect(document.activeElement).toBe(menu);
-  await show("stored");
-  click(menu);
-  expect(button(host, t("config.clearKey"))).toBeTruthy();
-  expect(button(host, t("config.confirmClear"))).toBeUndefined();
+  expect(control("config.confirmClear")).toBeUndefined();
+  expect(control("config.testConnection")).toBe(test);
+  expect(control("config.removeConnection")).toBe(remove);
+  expect(document.activeElement).toBe(remove);
+  show("stored");
+  expect(control("config.clearKey")).toBeTruthy();
+  expect(control("config.confirmClear")).toBeUndefined();
 })));
 
 const current = { connection: "first", model: "saved" };
@@ -529,44 +372,4 @@ it("blocks Apply for an oversized batch and maps file refusals without opening a
   draw(<SettingsShareView state={failed} facts={facts} t={t} firstRun onIntent={nothing} />);
   expect(host.textContent).toContain(t("share.syntax", { line: 2, column: 3 }));
   expect(button(host, t("share.apply"))).toBeUndefined();
-}));
-
-it("submits a key once without projecting credential source from its receipt", async () => mount(async (host, draw) => {
-  const transport = new WebSocketTransport({ url: "ws://unused.invalid", createSocket() { throw new Error("unexpected connection"); } });
-  const data = new ShellboyData({ transport, retainedBudget: new RetainedBudget() });
-  Object.defineProperty(data, "owner", { value: signal(connected("fixture")) });
-  Object.defineProperty(data, "capabilities", { value: signal(["config.edit", "connection.setup"]) });
-  const model = new AppModel({ data, lang: "en", pending: noPending, scheduler: idleScheduler });
-  const store = vi.spyOn(model.ops, "credentialsSet").mockResolvedValue({ ok: true, value: { stored: true, replaced: false, permissions_tightened: false, connection: "proxy", key_source: "stored", credentials_path: "fixture", changed_by: null } });
-  const show = async (source: "none" | "stored" | "env") => {
-    await acceptConnections(model, source, { connections: { proxy: {}, other: {} }, default_connection: "other", default_model: "configured-model" });
-    draw(<ConnectionDetail model={model} name="proxy" settings={[]} onRemove={nothing} facts={model.config.read.value.value!} />);
-  };
-  try {
-    await show("none");
-    click(button(host, t("config.setKey")));
-    expect(host.querySelector('input[type="password"]')).not.toBeNull();
-    await show("env");
-    expect(host.querySelector('input[type="password"]')).toBeNull();
-    await show("none");
-    expect(host.querySelector('input[type="password"]')).toBeNull();
-    click(button(host, t("config.setKey")));
-    const input = host.querySelector<HTMLInputElement>('input[type="password"]')!;
-    input.value = "synthetic-key";
-    let stop = () => {};
-    const receipt = new Promise<void>(resolve => {
-      stop = effect(() => { if (model.config.connectionAction.value?.state === "setSubmitted") resolve(); });
-    });
-    act(() => { input.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
-    await receipt.finally(() => stop());
-    expect(input.value).toBe("");
-    expect(host.querySelector('input[type="password"]')).toBeNull();
-    expect(store).toHaveBeenCalledExactlyOnceWith("proxy", "synthetic-key");
-    expect(host.textContent).toContain(t("config.keyValue.none"));
-    expect(button(host, t("config.replace"))).toBeUndefined();
-    await show("stored");
-    expect(host.textContent).toContain(t("config.keyValue.stored"));
-    expect(button(host, t("config.replace"))).toBeDefined();
-    expect(host.textContent).not.toContain(t("set.models.defaultModel"));
-  } finally { model.dispose(); data.stop(); }
 }));
