@@ -13,7 +13,7 @@ const nameOf = node => ts.isIdentifier(node) ? node.text
   : ts.isPropertyAccessExpression(node) ? node.name.text
   : ts.isElementAccessExpression(node) && ts.isStringLiteral(node.argumentExpression) ? node.argumentExpression.text : '';
 
-export function timingProblems(file, text, { eventsOnly = false } = {}) {
+export function timingProblems(file, text) {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
   const problems = [];
   const report = (node, message) => problems.push(`${file}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${message}`);
@@ -175,7 +175,7 @@ export function witnessTimingProblems(web, readSource = file => readFileSync(fil
     switch (language) {
       case 'python':
       case 'shell': return scriptTimingProblems(path, source, language);
-      case 'javascript': return timingProblems(path, source, { eventsOnly: true });
+      case 'javascript': return timingProblems(path, source);
       default: throw new Error(`Unknown timing language for ${path}: ${language}`);
     }
   });
