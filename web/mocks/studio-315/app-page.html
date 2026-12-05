@@ -5,7 +5,4 @@ const titles = ja ? { board:'進行中の作業', calendar:'今週の予定', no
 const lines = ja ? ['画面の確認','資料の更新','次の作業を整理'] : ['Review the screens','Update the docs','Plan the next steps'];
 const heading = document.createElement('h1'); heading.textContent = titles[name]; content.append(heading);
 for (const item of lines) { const line = document.createElement('label'); const input = document.createElement('input'); input.type = 'checkbox'; line.append(input, item); content.append(line); }
-const first = content.querySelector('input');
-addEventListener('message', event => {
-});
 </script></body></html>
