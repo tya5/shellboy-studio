@@ -9,3 +9,5 @@ headings; the existing desktop Sidebar opens Conversation. At 390 CSS px,
 the existing section chooser and General heading stay in place; Conversation
 in the bottom navigation leaves Settings. Neither layout has a duplicate
 breadcrumb row or page Close button. No owner or installed Studio is used.
+Use this mock for browser viewport and touch checks. The mounted DOM test
+checks link activation and route/pane replacement, not responsive visibility.

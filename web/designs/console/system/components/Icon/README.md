@@ -118,7 +118,7 @@ Sidebar and shared state roles (Orca sidebar and Lucide semantics):
 - `thread.pinned`: the pin action.
 - `thread.children`: the child disclosure and count.
 - `sidebar.filter`: opens list filter controls.
-`settings.close` identifies the action to leave Settings; it is rendered as `cross`.
+- `settings.close`: dismisses a local control or surface; rendered as `cross`. It is not top-level Settings navigation.
 
 - `group.expand`: expand one sidebar band (Pinned, All or Archive); right-facing chevron.
 - `group.collapse`: collapse one sidebar band (Pinned, All or Archive); down-facing chevron.
