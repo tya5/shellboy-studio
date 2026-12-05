@@ -85,12 +85,12 @@ The syntax check catches common forms; review still checks what each test uses
 as proof. Exact counts after a causal boundary remain valid when the count is
 itself the contract (for example, a bounded read or no duplicate send).
 
-Use `web/test-support/wait-for-condition.mjs` to name the state you need: a
-rendered DOM state, a specific owner request or receipt, or a hit-testable
-control. The helper returns the observed value and fails at the deadline. Issue
-the action once, outside the predicate. Prefer direct completion or explicit
-fixture delivery if available. A failure watchdog may reject a hung event
-wait; its expiry must never count as readiness.
+Reserve the exact fixture request before triggering it, answer it explicitly,
+and let incidental owner calls receive their fixture replies independently.
+Flush the causal operation or signal publication with `act`, then assert the
+committed state once. Browser witnesses subscribe to lifecycle, socket, and DOM
+notifications instead of repeatedly reading state. The 15-second test watchdog
+reports hangs only; it never establishes readiness.
 
 When frame scheduling is the behavior under test, use
 `web/test-support/animation-clock.ts` to deliver the queued callbacks exactly at
