@@ -1,0 +1,49 @@
+import { describe, expect, it } from "vitest";
+import { beginThreadWork, coreDemand, corePage, initThreadWork, markThreadWork, projectCoreWork,
+  retireLabels, selectCoreScope, settleLabels, settleThreadWork, workDemand } from "../src/store-work";
+import type { WorkItem } from "../src/protocol";
+
+const scope = { owner: {}, live: 0, cancellation: {}, readable: true };
+const message = (id: string, state = "held"): WorkItem => ({ kind: "message", id, message_id: id, thread_id: "t", state });
+const refused = { ok: false, error: { kind: "owner", code: "unavailable", message: "unavailable" } } as const;
+
+describe("Work transitions", () => {
+  it("qualifies Core pages by the exact watcher scope and preserves incomplete and deduplicated output", () => {
+    const opened = coreDemand({ refs: 0 }, true);
+    expect(opened.start).toBe(true);
+    const state = selectCoreScope(opened.state, "core");
+    const receipt = state.scope!;
+    const shell: WorkItem = { kind: "shell", id: "s", thread_id: "t", state: "running" };
+    const first = { items: [message("m"), shell], next_cursor: "tail" };
+    const last = { items: [shell], next_cursor: "tail" };
+    expect(corePage(state, receipt, true, new Set(), 0, { ok: true, value: first })).toMatchObject({ kind: "page", next: "tail" });
+    expect(corePage(state, receipt, true, new Set(["tail"]), 1, { ok: true, value: last })).toMatchObject({ kind: "page", next: undefined });
+    expect(corePage(state, receipt, true, new Set(), 3, { ok: true, value: first })).toMatchObject({ kind: "page", next: undefined });
+    expect(projectCoreWork(state, { pages: [first, last] })).toMatchObject({ snapshot: { instance: "core", rows: [shell], complete: false } });
+    expect(coreDemand(state, false).stop).toBe(true);
+    expect(corePage(selectCoreScope(state, "core"), receipt, true, new Set(), 0, refused)).toEqual({ kind: "obsolete" });
+  });
+
+  it("settles labels for the accepted Work cut across refusal, but not for a successor with the same item ID", () => {
+    const demand = workDemand(initThreadWork(), true, true);
+    expect(demand.request).toBe(true);
+    const start = beginThreadWork(demand.state, scope)!;
+    const page = { ok: true as const, value: { items: [message("same"), message("ignored", "done")] } };
+    const first = settleThreadWork(start.state, start.receipt, scope, page);
+    if (first.kind !== "accepted") throw new Error("first cut refused");
+    expect(first.ids).toEqual(["same"]);
+    const pending = beginThreadWork(first.state, scope)!;
+    expect(settleThreadWork(pending.state, pending.receipt, { ...scope, live: 1 }, refused)).toEqual({ kind: "obsolete" });
+    const fail = settleThreadWork(pending.state, pending.receipt, scope, refused);
+    if (fail.kind !== "refused") throw new Error("refusal lost");
+    expect(fail.state.status).toMatchObject({ loading: false, stale: true, value: page.value });
+    const labelled = settleLabels(fail.state, start.receipt, scope.owner, true, [["same", "first excerpt"]])!;
+    expect(labelled.labels?.bodies?.get("same")).toBe("first excerpt");
+    expect(markThreadWork(labelled, "pause").labels?.bodies?.get("same")).toBe("first excerpt");
+    const replacement = settleThreadWork(pending.state, pending.receipt, scope, page);
+    if (replacement.kind !== "accepted") throw new Error("second cut refused");
+    expect(settleLabels(replacement.state, start.receipt, scope.owner, true, [["same", "old"]])).toBeUndefined();
+    expect(retireLabels(replacement.state, start.receipt).labels?.bodies).toBeUndefined();
+    expect(settleLabels(replacement.state, pending.receipt, scope.owner, true, [["same", "new"]])?.labels?.bodies?.get("same")).toBe("new");
+  });
+});
