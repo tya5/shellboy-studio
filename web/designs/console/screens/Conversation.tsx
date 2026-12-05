@@ -727,7 +727,7 @@ function PanelPossessions({ model, platform }: { model: AppModel; platform: Retu
     {model.data.capabilities.value.includes(CAPABILITY_ATTACHMENT_PAGE) ? <PanelSection headingRef={attachmentHeading} label={t("panel.attachments")} count={state.loaded ? state.items.length : undefined}
       resource={{ value: state.loaded ? state.items : undefined, loading: state.loading, error: state.error }} disconnected={model.connection.value !== "connected"}
       partial={state.loaded && !state.complete} loadingLabel={t("panel.attachmentsLoading")} unavailableLabel={t("panel.attachmentsFailed")} refreshFailedLabel={t("activity.refreshFailed")}
-      emptyLabel={<EmptyState compact role="empty.panelAttachments" title={t("panel.empty.attachments")} body={t("panel.empty.attachmentsBody")} />}>
+      empty={{ role: "empty.panelAttachments", title: t("panel.empty.attachments"), body: t("panel.empty.attachmentsBody") }}>
       {refusal && refusal.thread === thread && refusal.instance === instance && <Notice tone="bad"><OwnerDiagnostic t={t} message={refusal.error.message}
         code={"code" in refusal.error ? refusal.error.code : undefined} hint={refusal.error.kind === "owner" ? refusal.error.hint : undefined} /></Notice>}
       {state.items.map(row => {
@@ -791,7 +791,7 @@ function ContextCommands({ model }: { model: AppModel }) {
   return <PanelSection label={t("contextCommands.heading")} count={state.loaded ? state.items.length : undefined}
     resource={{ value: state.loaded ? state.items : undefined, loading: state.loading, error: state.error }} disconnected={disconnected}
     partial={state.loaded && !state.complete}
-    loadingLabel={t("common.loading")} emptyLabel={t("contextCommands.empty")} unavailableLabel={t(disconnected ? "contextCommands.listUnavailable" : "activity.listReadFailed")} refreshFailedLabel={t("activity.refreshFailed")}>
+    loadingLabel={t("common.loading")} empty={{ role: "empty.panelContextCommands", title: t("contextCommands.empty") }} unavailableLabel={t(disconnected ? "contextCommands.listUnavailable" : "activity.listReadFailed")} refreshFailedLabel={t("activity.refreshFailed")}>
     {state.items.map(row => <SectionRow key={row.name}><ListRow card id={row.name} title={row.name}
       onSelect={opener => model.openInPanel({ kind: "context-command", id: row.name }, panelFocusReturn(opener), true)} /></SectionRow>)}
     {state.loadingMore ? <p role="status">{t("common.loading")}</p> : null}

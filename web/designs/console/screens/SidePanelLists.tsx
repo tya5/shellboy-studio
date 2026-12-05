@@ -4,7 +4,6 @@ import { speakerDisplay, type Speaker } from "../../../ui-core/src/conversation"
 import { formatRoute } from "../../../ui-core/src";
 import type { Translate } from "../../../ui-core/src/i18n";
 import { toolLabel, type WorkRow } from "../../../ui-core/src/work";
-import { EmptyState } from "../system/components/EmptyState";
 import { ListRow } from "../system/components/ListRow";
 import { StatusMark } from "../system/components/StatusMark";
 import { PanelSection } from "./PanelSection";
@@ -21,7 +20,7 @@ export function SidePanelWorkSection({ section, rows, resource, partial, disconn
   action?: ComponentChildren; t: Translate; children?: ComponentChildren;
 }) {
   return <PanelSection label={t(section.label)} count={rows.length} resource={resource} disconnected={disconnected} partial={partial}
-    loadingLabel={t("common.loading")} emptyLabel={t("schedule.none")}
+    loadingLabel={t("common.loading")} empty={{ role: section.key === "running" ? "empty.panelRunning" : "empty.panelPending", title: t("schedule.none") }}
     unavailableLabel={resource?.error ? t("common.readError", { message: resource.error.message }) : section.key === "pending" ? t("activity.listReadFailed") : undefined}
     refreshFailedLabel={section.key === "running" ? t("activity.refreshFailed") : undefined} action={action}>{children}</PanelSection>;
 }
@@ -57,7 +56,7 @@ export function SidePanelReplySection({ side, count, resource, disconnected, rea
   return <PanelSection label={t(owed ? "panel.heading.reply_needed" : "panel.heading.awaiting_reply")} count={count?.count}
     resource={resource} disconnected={disconnected} partial={count?.exact === false} loadingLabel={t("common.loading")}
     unavailableLabel={readError ?? t("activity.listReadFailed")} refreshFailedLabel={t("activity.refreshFailed")}
-    emptyLabel={<EmptyState compact role={owed ? "empty.panelReplies" : "empty.panelAwaiting"} title={t(owed ? "panel.empty.owed" : "panel.empty.asked")} body={t(owed ? "panel.empty.owedBody" : "panel.empty.askedBody")} />}>
+    empty={{ role: owed ? "empty.panelReplies" : "empty.panelAwaiting", title: t(owed ? "panel.empty.owed" : "panel.empty.asked"), body: t(owed ? "panel.empty.owedBody" : "panel.empty.askedBody") }}>
     {children}
   </PanelSection>;
 }
