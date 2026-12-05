@@ -9,6 +9,7 @@
 mod backend;
 pub mod catalog;
 mod host;
+mod launch_params;
 
 use crate::{artifact_content, hub::Hub, owner::Owner};
 use axum::{
@@ -191,6 +192,15 @@ impl<O: Owner> Apps<O> {
     /// folder changed, and an unused one is dropped when the table is full.
     async fn host(self: &Arc<Self>, name: &str) -> Result<(Arc<AppHost<O>>, Latest), Fail> {
         let latest = self.latest(name).await?;
+        let host = self.host_at(name, &latest).await?;
+        Ok((host, latest))
+    }
+
+    async fn host_at(
+        self: &Arc<Self>,
+        name: &str,
+        latest: &Latest,
+    ) -> Result<Arc<AppHost<O>>, Fail> {
         let Some(Kind::App(folder)) = latest.kind() else {
             return Err((
                 "not_an_app",
@@ -204,7 +214,7 @@ impl<O: Owner> Apps<O> {
         if let Some(h) = hosts.get(name)
             && h.dir == folder
         {
-            return Ok((h.clone(), latest));
+            return Ok(h.clone());
         }
         if !hosts.contains_key(name) && hosts.len() >= MAX_HOSTED_APPS {
             hosts.retain(|_, host| Arc::strong_count(host) > 1);
@@ -214,7 +224,7 @@ impl<O: Owner> Apps<O> {
         }
         let host = AppHost::new(name.to_owned(), folder, self.clone());
         hosts.insert(name.to_owned(), host.clone());
-        Ok((host, latest))
+        Ok(host)
     }
 
     async fn read_instances(folder: &std::path::Path) -> Result<Vec<String>, Fail> {
@@ -272,16 +282,73 @@ impl<O: Owner> Apps<O> {
         Ok(json!({"changed": true, "thread": latest.thread}))
     }
 
+    /// Resolve the current declarations without opening a file session.
+    pub(crate) async fn launch_spec(&self, name: &str) -> Result<Value, Fail> {
+        let latest = self.latest(name).await?;
+        let params = self.launch_declarations(&latest).await?;
+        Ok(json!({ "name": name, "title": latest.title, "params": params }))
+    }
+
+    async fn launch_declarations(
+        &self,
+        latest: &Latest,
+    ) -> Result<Vec<launch_params::Param>, Fail> {
+        if !self.owner.is_local_ipc() {
+            return Err(content_unreachable());
+        }
+        match latest.kind() {
+            Some(Kind::App(folder)) => {
+                let folder = artifact_content::local_path(folder.to_str().unwrap_or_default())
+                    .ok_or_else(content_unreachable)?;
+                let _permit = self
+                    .global
+                    .acquire()
+                    .await
+                    .map_err(|_| content_unreachable())?;
+                launch_params::read(&folder).await
+            }
+            Some(Kind::Page) => Ok(Vec::new()),
+            None => Err((
+                "not_an_app",
+                "Artifact is not an app or an HTML page".into(),
+            )),
+        }
+    }
+
     /// A relative URL that serves the artifact's latest version: a fresh session in the path. An app
     /// gets a host (and the API); a `text/html` artifact of any other kind is one static page.
     pub async fn open(self: &Arc<Self>, name: &str) -> Result<Value, Fail> {
+        self.open_with_params(name, None).await
+    }
+
+    pub(crate) async fn open_with_params(
+        self: &Arc<Self>,
+        name: &str,
+        values: Option<&Value>,
+    ) -> Result<Value, Fail> {
         let latest = self.latest(name).await?;
         if !self.owner.is_local_ipc() {
             return Err(content_unreachable());
         }
+        // Legacy opens keep their behavior until the form and routes are switched over.
+        let params = if let Some(values) = values {
+            let values: launch_params::Values =
+                serde_json::from_value(values.clone()).map_err(|_| {
+                    (
+                        "invalid_params",
+                        "Launch parameters must be an object of strings".into(),
+                    )
+                })?;
+            let params = self.launch_declarations(&latest).await?;
+            launch_params::validate(&params, &values)
+                .map_err(|message| ("invalid_params", message.into()))?;
+            Some(values)
+        } else {
+            None
+        };
         let page = match latest.kind() {
             Some(Kind::App(_)) => {
-                self.host(name).await?;
+                self.host_at(name, &latest).await?;
                 false
             }
             Some(Kind::Page) if artifact_content::local_path(&latest.uri).is_some() => true,
@@ -309,9 +376,11 @@ impl<O: Owner> Apps<O> {
                 },
             ));
         }
-        Ok(
-            json!({"name": name, "url": app_url(&session, ENTRY), "thread": latest.thread, "title": latest.title, "page": page}),
-        )
+        let mut result = json!({"name": name, "url": app_url(&session, ENTRY), "thread": latest.thread, "title": latest.title, "page": page});
+        if let Some(params) = params {
+            result["params"] = json!(params);
+        }
+        Ok(result)
     }
 
     /// One API call, with the app named by the parent frame and never by the page.

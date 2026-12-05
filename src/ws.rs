@@ -876,7 +876,8 @@ fn apps_call<O: Owner>(
                     Some(_) => Err(("invalid_args", "App list Thread must be a string".into())),
                 }
             }
-            "open" => apps.open(&text("name")).await,
+            "launch.spec" => apps.launch_spec(&text("name")).await,
+            "open" => apps.open_with_params(&text("name"), args.as_ref().and_then(|a| a.get("params"))).await,
             "instance.create" => apps.add_instance(&text("name"), &text("instance")).await,
             "call" => {
                 let inner = args.as_ref().and_then(|a| a.get("args")).cloned().unwrap_or_else(|| json!({}));
