@@ -1,0 +1,65 @@
+import type { ComponentChildren, Ref } from "preact";
+import { readRightPanelWidth, RIGHT_PANEL_WIDTH_MIN, RIGHT_PANEL_WIDTH_MAX, type AppModel } from "../../../ui-core/src";
+import { Button } from "../system/components/Button";
+import { LoadingRows } from "../system/components/LoadingRows";
+import { Notice } from "../system/components/Notice";
+import { EmptyState } from "../system/components/EmptyState";
+import { LayoutSeparator } from "../system/components/LayoutSeparator";
+import { ShellFooter, ShellToggle } from "../system/components/ShellToggle";
+import { WorkSheet } from "../system/components/WorkSheet";
+import type { ShellStopTarget } from "./conversation-surface-state";
+
+type Reader = NonNullable<AppModel["longReader"]["value"]>;
+
+export function ConversationSurfaceView({ t, root, admitted, diagnostic, createThread, history, status, unconfirmed, composer,
+  panel, panelCollapsed, panelWidth, resizePanel, phonePanel, sheetLabel, focusSheetClose, togglePhonePanel, closePhonePanel,
+  returnPhoneFocus, shellStop, closeShellStop, returnShellFocus, confirmShellStop }: {
+  t: AppModel["t"]["value"]; root?: Ref<HTMLDivElement>; admitted: boolean; diagnostic?: Reader["diagnostic"]["value"];
+  createThread(): void; history?: ComponentChildren; status: ComponentChildren; unconfirmed?: ComponentChildren; composer?: ComponentChildren;
+  panel?: ComponentChildren; panelCollapsed: boolean; panelWidth?: number | undefined; resizePanel?: ((width: number) => void) | undefined;
+  phonePanel: boolean; sheetLabel?: string | undefined; focusSheetClose: boolean;
+  togglePhonePanel?: (() => void) | undefined; closePhonePanel?: (() => void) | undefined; returnPhoneFocus(): HTMLElement | null;
+  shellStop?: ShellStopTarget | undefined; closeShellStop(): void; returnShellFocus(): HTMLElement | null; confirmShellStop(executionId: string): void;
+}) {
+  return <>
+    <div ref={root} class="convo">
+      {diagnostic ? <output hidden data-window-diagnostic="true"
+        data-reason={diagnostic.reason} data-generation={diagnostic.generation}
+        data-revision={diagnostic.revision ?? ""} data-owner-epoch={diagnostic.ownerEpoch} /> : null}
+      {admitted ? history : <EmptyState role="empty.noThread" title={t("convo.noThread")} body={t("convo.noThreadBody")}>
+        <Button variant="primary" onClick={createThread}>{t("action.new")}</Button>
+      </EmptyState>}
+      {status}
+      {admitted ? <>{unconfirmed}<div class="dock">{composer}</div></> : null}
+      {admitted ? <div class="phone-panel-footer"><ShellFooter side="right"><ShellToggle panel expanded={phonePanel}
+        label={t(phonePanel ? "panel.collapse" : "panel.expand")} onClick={() => togglePhonePanel?.()} /></ShellFooter></div> : null}
+    </div>
+    {admitted && !phonePanel && resizePanel ? <LayoutSeparator side="right" label={t("panel.resize")} controls="conversation-right-panel"
+      width={readRightPanelWidth(panelWidth)} min={RIGHT_PANEL_WIDTH_MIN} max={RIGHT_PANEL_WIDTH_MAX}
+      disabled={panelCollapsed} onWidth={resizePanel} /> : null}
+    {admitted && !phonePanel ? panel : null}
+    {admitted && phonePanel ? <WorkSheet open title={sheetLabel ? `${t("panel.title")} · ${sheetLabel}` : t("panel.title")}
+      close={{ label: t("common.close"), focus: focusSheetClose ? "initial" : undefined }} onClose={() => closePhonePanel?.()}
+      getReturnFocusTarget={returnPhoneFocus}>{panel}</WorkSheet> : null}
+    {shellStop ? <WorkSheet open role="alertdialog" dismissOnOutside={false} title={t("action.shellStop")}
+      close={{ label: t("thread.deleteCancel"), focus: "initial" }} describedBy="shell-stop-description" onClose={closeShellStop} getReturnFocusTarget={returnShellFocus}>
+      <div class="shell-stop-confirmation"><p id="shell-stop-description">{t("action.shellStopConfirmCommand", { command: shellStop.command })}</p>
+        <Button variant="stop" onClick={() => confirmShellStop(shellStop.executionId)}>{t("action.shellStop")}</Button></div>
+    </WorkSheet> : null}
+  </>;
+}
+
+export function ConversationHistoryView({ t, state, children }: {
+  t: AppModel["t"]["value"]; state: "unsupported" | "loading" | "window"; children?: ComponentChildren;
+}) {
+  if (state === "unsupported") return <Notice tone="bad" title={t("convo.unsupportedOwner")} />;
+  if (state === "loading") return <LoadingRows label={t("convo.loading")} rows={5} />;
+  return <>{children}</>;
+}
+
+export function AcceptedHistoryNotes({ t, unavailable, overflow }: {
+  t: AppModel["t"]["value"]; unavailable: boolean; overflow: boolean;
+}) {
+  return <>{unavailable ? <div role="status" data-work-scope-rejected="" data-state-source="client" data-state-value="scope-qualification-rejected">CLIENT: {t("work.textUnavailable")} (scope-qualification-rejected)</div> : null}
+    {overflow ? <div class="caption muted" data-live-overflow="">{t("convo.handoffLimit")}</div> : null}</>;
+}

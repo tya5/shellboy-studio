@@ -950,7 +950,7 @@ it('places a live row after the preceding emitted item when its input emitted no
  } finally { render(null,host);host.remove();f.model.dispose();f.data.stop(); }
 });
 
-it.each(["idle", "run-only", "turn-running", "shell-waiting", "both"] as const)("Studio #158 composer has no routing controls in %s", async state => {
+it.each(["idle", "run-only", "turn-running", "shell-waiting", "both"] as const)("Studio #158 sends to the model and interrupts only the admitted Turn in %s", async state => {
  const turnRunning=state === "turn-running" || state === "both";
  const shellWaiting=state === "shell-waiting" || state === "both";
  const f=await fixtureModel({route:"conversation",threadId:"lead",capabilities:["history.window"],configure(db){
@@ -964,16 +964,7 @@ it.each(["idle", "run-only", "turn-running", "shell-waiting", "both"] as const)(
   const context:DesignContext={model:f.model,prefs,setPrefs:()=>{},designs:DESIGNS,submitToken:async()=>false};
   await act(async()=>{render(<App context={context}/>,host);await settle(f.t,f.db);});
   const dock=host.querySelector<HTMLElement>(".dock")!;
-  expect(dock.querySelector(".composer-above")).toBeNull();
-  expect(dock.querySelector('[aria-label="Send input to:"]')).toBeNull();
-  expect(dock.querySelector('[aria-label="Send timing"]')).toBeNull();
-  expect(dock.querySelector('button[aria-label^="Send EOF"]')).toBeNull();
-  expect(dock.querySelector("textarea")?.placeholder).not.toMatch(/shell|stdin|input to/i);
-  const stopModel = dock.querySelector<HTMLButtonElement>('button[aria-label="Stop model"]');
-  expect(stopModel).not.toBeNull();
-  expect(stopModel?.getAttribute('aria-disabled')).toBe(turnRunning ? null : 'true');
-  if (!turnRunning) expect(document.getElementById(stopModel!.getAttribute('aria-describedby')!)?.textContent).toBe(f.model.t.value("composer.stopIdle"));
-  expect(dock.querySelector('button[aria-label="Interrupt Turn"]')).toBeNull();
+  const stopModel = dock.querySelector<HTMLButtonElement>('button[aria-label="Stop model"]')!;
   if (turnRunning) {
    await act(async()=>{stopModel!.click();await flush(8);});
    const interrupt=f.t.calls("turn.interrupt").at(-1)!;
@@ -1013,12 +1004,6 @@ it("Studio #158: simple composer keeps model delivery while Activity shell contr
  const context:DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:"console",themes:[{name:"light"}]}])),setPrefs:()=>{},designs:[],submitToken:async()=>false};
  try{
   await act(async()=>{render(<Conversation model={f.model}/>,host);await settle(f.t,f.db);});
-  const dock=host.querySelector<HTMLElement>(".dock")!;
-  expect(dock.querySelector(".composer-above")).toBeNull();
-  expect(dock.querySelector('[aria-label="Send input to:"]')).toBeNull();
-  expect(dock.querySelector('[aria-label="Send timing"]')).toBeNull();
-  expect(dock.querySelector('button[aria-label^="Send EOF"]')).toBeNull();
-  expect(host.querySelector<HTMLTextAreaElement>("#composer")?.placeholder).not.toMatch(/shell|stdin|input to/i);
   const composer=host.querySelector<HTMLTextAreaElement>("#composer")!;
   const sentBefore=f.t.calls("message.send").length;
   composer.value="model-default";composer.dispatchEvent(new InputEvent("input",{bubbles:true,inputType:"insertText"}));

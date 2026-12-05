@@ -2,7 +2,7 @@ import { CorePathPicker, pathPickerOwner } from "./CorePathPicker";
 import { Icon } from "../system/components/Icon";
 import { Menu, isMenuOpenKey } from "../system/components/Menu";
 import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { ComponentChildren } from "preact";
+import type { ComponentChildren, ComponentProps } from "preact";
 import { draftControls, isComposerImage } from "../../../ui-core/src/page-drafts";
 import { formatBytes, type AppModel } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
@@ -14,24 +14,46 @@ export function ConversationComposer({ model, start, context, allowStop = false,
   model: AppModel; allowImages?: boolean; start?: ComponentChildren; context?: ComponentChildren;
   allowStop?: boolean; recovery?: ComponentChildren; configurationRecovery?: ComponentChildren;
 }) {
-  const t = model.t.value;
+  const enabled = allowImages && model.data.desktop.value;
+  const target = enabled ? model.composerTarget() : undefined;
+  const owner = model.data.owner.value;
+  const local = owner.state === "connected" && owner.info.operation_epoch ? pathPickerOwner(model) : undefined;
   const turn = model.details.value?.turn_id;
+  return <ConversationComposerView t={model.t.value} turn={turn} allowStop={allowStop} canStop={model.canStop.value}
+    stopModel={turnId => void model.stopModel(turnId)} send={model.sendState.value} pending={model.pendingOwnMessage.value}
+    connected={model.connection.value === "connected"} ownSendBlocked={model.connection.value === "connected" && model.ownSendBlocked()}
+    enabled={enabled} hasTarget={!!target} draft={model.pageDrafts.get(target)} local={!!local}
+    scope={enabled ? undefined : model.handle.value?.threadId}
+    corePicker={(close, returnFocus) => <CorePathPicker model={model} kind="file" {...(model.details.value?.cwd ? { initial: model.details.value.cwd } : {})}
+      onChoose={selected => { if (target && !selected.folder) model.pageDrafts.selectPath(target, selected, model.ops.localMutationKey()); }} onClose={close} returnFocus={returnFocus} />}
+    pick={files => { if (target) model.pageDrafts.pick(target, files); }}
+    remove={id => { if (target) model.pageDrafts.remove(target, id); }} removePath={() => { if (target) model.pageDrafts.removePath(target); }}
+    read={() => model.pageDrafts.get(target).text} update={text => { if (target) model.pageDrafts.text(target, text); }}
+    admission={text => model.localSendAdmission(text)} onSend={(text, onReserved) => target ? model.sendComposer(target, text) : model.send(text, onReserved)}
+    start={start} context={context} recovery={recovery} configurationRecovery={configurationRecovery} />;
+}
+
+export function ConversationComposerView({ t, turn, allowStop, canStop, stopModel, send, pending, enabled, hasTarget, draft, local,
+  connected, ownSendBlocked, scope, corePicker, pick, remove: removeImage, removePath, read, update, admission, onSend,
+  start, context, recovery, configurationRecovery }: {
+  t: AppModel["t"]["value"]; turn: string | null | undefined; allowStop: boolean; canStop: boolean; stopModel(turn: string): void;
+  send: AppModel["sendState"]["value"]; pending?: AppModel["pendingOwnMessage"]["value"];
+  enabled?: boolean; hasTarget?: boolean; draft: ReturnType<AppModel["pageDrafts"]["get"]>; local?: boolean;
+  connected: boolean; ownSendBlocked: boolean; scope?: string | undefined;
+  corePicker(close: () => void, returnFocus: () => HTMLButtonElement | null): ComponentChildren;
+  pick(files: readonly File[]): void; remove(id: number): void; removePath(): void; read(): string; update(text: string): void;
+  admission: AppModel["localSendAdmission"]; onSend: ComponentProps<typeof Composer>["onSend"];
+  start?: ComponentChildren; context?: ComponentChildren; recovery?: ComponentChildren; configurationRecovery?: ComponentChildren;
+}) {
   const stop = {
     label: t("composer.stop"),
     disabledReason: t(turn ? "composer.stopUnavailable" : "composer.stopIdle"),
-    run: turn && allowStop && model.canStop.value ? () => void model.stopModel(turn) : undefined,
+    run: turn && allowStop && canStop ? () => stopModel(turn) : undefined,
   };
-  const send = model.sendState.value;
-  const pending = model.pendingOwnMessage.value;
-  const enabled = allowImages && model.data.desktop.value;
-  const target = enabled ? model.composerTarget() : undefined;
-  const draft = model.pageDrafts.get(target);
   const controls = draftControls(draft);
   const picker = useRef<HTMLButtonElement>(null);
   const [sources, setSources] = useState<"pointer" | "keyboard">();
   const [picking, setPicking] = useState(false);
-  const owner = model.data.owner.value;
-  const local = owner.state === "connected" && owner.info.operation_epoch ? pathPickerOwner(model) : undefined;
   const menuId = useId();
   const removers = useRef(new Map<number, HTMLButtonElement>());
   const focusAfterRemoval = useRef<number | "picker">();
@@ -42,13 +64,12 @@ export function ConversationComposer({ model, start, context, allowStop = false,
     focusAfterRemoval.current = undefined;
     (next === "picker" ? picker.current : removers.current.get(next) ?? picker.current)?.focus();
   });
-  const pick = (files: readonly File[]) => { if (target) model.pageDrafts.pick(target, files); };
   const failure = draft.images.find(row => row.state === "refused" || row.state === "unconfirmed");
   const lost = draft.images.some(row => row.state === "unconfirmed");
-  const disconnected = model.connection.value !== "connected";
-  const sendBlock = disconnected ? "activity.actionDisconnected" : model.ownSendBlocked() ? "composer.pending.capacity"
-    : lost ? "composer.images.lost" : enabled && !target ? "composer.chooseThread" : enabled && !controls.canSend ? "activity.actionPending" : undefined;
-  const pickerBlock = disconnected ? "activity.actionDisconnected" : !target ? "composer.chooseThread"
+  const disconnected = !connected;
+  const sendBlock = disconnected ? "activity.actionDisconnected" : ownSendBlocked ? "composer.pending.capacity"
+    : lost ? "composer.images.lost" : enabled && !hasTarget ? "composer.chooseThread" : enabled && !controls.canSend ? "activity.actionPending" : undefined;
+  const pickerBlock = disconnected ? "activity.actionDisconnected" : !hasTarget ? "composer.chooseThread"
     : !controls.editable ? "activity.actionPending" : lost ? "composer.images.lost" : undefined;
   const corePickerBlock = pickerBlock ?? (!local ? "picker.remoteAttach" : draft.pathAttachment ? "picker.pathAlreadyStaged" : undefined);
   const toggleSources = (method: "pointer" | "keyboard") => {
@@ -60,14 +81,13 @@ export function ConversationComposer({ model, start, context, allowStop = false,
       {send.kind === "failed" ? <Notice tone="bad" actions={send.configuration ? configurationRecovery : undefined}><OwnerDiagnostic t={t} {...send.diagnostic} message={t("composer.failed", { message: send.message })} /></Notice> : null}
       {recovery}
       {draft.images.some(row => row.state === "uploading") && <Notice tone="wait">{t("composer.images.uploading")}</Notice>}
-      {picking && local && target && <CorePathPicker model={model} kind="file" {...(model.details.value?.cwd ? { initial: model.details.value.cwd } : {})}
-        onChoose={selected => { if (!selected.folder) model.pageDrafts.selectPath(target, selected, model.ops.localMutationKey()); }} onClose={() => setPicking(false)} returnFocus={() => picker.current} />}
+      {picking && local && hasTarget && corePicker(() => setPicking(false), () => picker.current)}
       {status && <Notice tone={lost ? "wait" : "bad"}>{status}</Notice>}
       <Composer label={t("composer.label")} placeholder={t("composer.placeholder")} shortcutHint={t("composer.hint")}
         feedback={pending ? t(`composer.pending.${pending.phase}`) : undefined}
         draftStatus={text => {
-          const admission = model.localSendAdmission(text);
-          return { blocked: admission !== "ready", feedback: admission === "slotsfull" ? t("composer.pending.slotsfull") : admission === "bytesfull" ? t("composer.pending.bytesfull") : undefined };
+          const readiness = admission(text);
+          return { blocked: readiness !== "ready", feedback: readiness === "slotsfull" ? t("composer.pending.slotsfull") : readiness === "bytesfull" ? t("composer.pending.bytesfull") : undefined };
         }} start={<>{enabled && <ComposerAttachmentPicker label={t("composer.images.attach")} buttonRef={picker} disabled={!!pickerBlock} disabledReason={pickerBlock ? t(pickerBlock) : ""} onPick={pick} source={openDevice => <>
           <Button icon buttonRef={picker} id={`${menuId}-trigger`} label={t("composer.images.attach")} variant="ghost" aria-haspopup="menu" aria-expanded={!!sources}
             disabled={!!pickerBlock} disabledReason={pickerBlock ? t(pickerBlock) : ""}
@@ -78,15 +98,15 @@ export function ConversationComposer({ model, start, context, allowStop = false,
           ]} />
         </>} />}{start}</>} context={context} stop={stop} sendLabel={t("composer.send")}
         canSend={!sendBlock} sendBlockReason={sendBlock ? t(sendBlock) : undefined} emptyReason={t("composer.enterMessage")} busyReason={t("activity.actionPending")} busy={send.kind === "sending" || !!draft.preparingImages}
-        draftScope={enabled ? undefined : model.handle.value?.threadId}
-        controlledDraft={enabled ? { readonly: !target || !controls.editable, text: draft.text, read: () => model.pageDrafts.get(target).text, update: text => { if (target) model.pageDrafts.text(target, text); } } : undefined}
-        attachments={enabled && target && (draft.images.length || draft.pathAttachment) ? <ImageThumbnailStrip>{draft.images.map((image, index) => {
+        draftScope={scope}
+        controlledDraft={enabled ? { readonly: !hasTarget || !controls.editable, text: draft.text, read, update } : undefined}
+        attachments={enabled && hasTarget && (draft.images.length || draft.pathAttachment) ? <ImageThumbnailStrip>{draft.images.map((image, index) => {
           const status = image.state === "ready" ? undefined : t(`composer.images.${image.state}`);
           const remove = controls.editable && removable(image) ? {
             label: t("composer.images.remove", { name: image.name }), ref: (node: HTMLButtonElement | null) => { if (node) removers.current.set(image.id, node); else removers.current.delete(image.id); },
             run: () => {
               focusAfterRemoval.current = draft.images.slice(index + 1).find(removable)?.id ?? draft.images.slice(0, index).reverse().find(removable)?.id ?? "picker";
-              model.pageDrafts.remove(target, image.id);
+              removeImage(image.id);
             },
           } : undefined;
           return image.kind === "image"
@@ -95,23 +115,23 @@ export function ConversationComposer({ model, start, context, allowStop = false,
         })}{draft.pathAttachment && (() => {
           const item = draft.pathAttachment;
           const remove = controls.removePath ? { label: t("composer.images.remove", { name: item.name }),
-            run: () => { model.pageDrafts.removePath(target); picker.current?.focus(); } } : undefined;
+            run: () => { removePath(); picker.current?.focus(); } } : undefined;
           return item.kind === "image"
             ? <ImageThumbnail name={item.name} status={t("composer.images.unavailable")} remove={remove} />
             : <DraftFileChip name={item.name} size={item.bytes === null ? undefined : formatBytes(item.bytes)} remove={remove} />;
         })()}</ImageThumbnailStrip> : undefined}
-        onPaste={enabled && target ? event => {
+        onPaste={enabled && hasTarget ? event => {
           const files = Array.from(event.clipboardData?.files ?? []).filter(isComposerImage);
           if (!files.length) return;
           if (!event.clipboardData?.getData("text/plain")) event.preventDefault();
           pick(files);
         } : undefined}
-        onDragOver={enabled && target ? event => { if (event.dataTransfer?.types.includes("Files")) event.preventDefault(); } : undefined}
-        onDrop={enabled && target ? event => {
+        onDragOver={enabled && hasTarget ? event => { if (event.dataTransfer?.types.includes("Files")) event.preventDefault(); } : undefined}
+        onDrop={enabled && hasTarget ? event => {
           if (!event.dataTransfer?.types.includes("Files")) return;
           event.preventDefault(); pick(Array.from(event.dataTransfer.files));
         } : undefined}
-        onSend={(text, onReserved) => target ? model.sendComposer(target, text) : model.send(text, onReserved)}
+        onSend={onSend}
       />
   </>;
 }
