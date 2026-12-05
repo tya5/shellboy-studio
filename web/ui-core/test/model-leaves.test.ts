@@ -1,5 +1,7 @@
 import { signal } from "@preact/signals-core";
-import type { Operations, OwnerView } from "../../data/src";
+import { Operations, type OwnerView } from "../../data/src";
+import { Link, MAX_IN_FLIGHT } from "../../data/src/link";
+import { FakeTransport } from "../../data/test/harness";
 import { expect, it, vi } from "vitest";
 import { AppRequests } from "../src/app-request";
 import type { ConfigEditor } from "../src/config";
@@ -72,8 +74,8 @@ it("creates a Thread before sending exact reviewed text and opens it only on acc
   }, () => owner, () => translator("en"), id => events.push(["open", id]));
   const text = "First review the guide.\nMake a board.";
   const pending = tool.create(text, " /work ");
-  expect(await tool.create("Duplicate", "/work")).toBe(false);
-  expect(await pending).toBe(true);
+  expect(await tool.create("Duplicate", "/work")).toEqual({ kind: "not_started" });
+  expect(await pending).toEqual({ kind: "accepted", thread: "new-thread" });
   expect(events).toEqual([["create", { cwd: "/work" }], ["send", { thread_id: "new-thread", text }], ["open", "new-thread"]]);
 });
 
@@ -137,8 +139,7 @@ it("does not send or navigate when an admitted Create completes after Core repla
   owner = connected("b");
   expect(dispatch?.canSend()).toBe(false);
   create.resolve({ ok: true, value: details });
-  expect(await pending).toBe(false);
-  expect(tool.view.value).toMatchObject({ kind: "failed", message: expect.stringContaining("lead") });
+  expect(await pending).toMatchObject({ kind: "partial", thread: "lead" });
   expect(messageSend).not.toHaveBeenCalled();
   expect(navigate).not.toHaveBeenCalled();
 });
@@ -159,37 +160,83 @@ it("does not navigate after an accepted Send from the previous Core", async () =
   owner = connected("b");
   expect(dispatch?.canSend()).toBe(false);
   sent.resolve({ ok: true, value: { message_id: "sent", thread_id: "lead" } });
-  expect(await pending).toBe(true);
-  expect(tool.view.value).toEqual({ kind: "accepted", thread: "lead" });
+  expect(await pending).toEqual({ kind: "accepted", thread: "lead" });
   expect(navigate).not.toHaveBeenCalled();
 });
 
-it("dispatches one analytics pair on owner publication plus lifecycle hint, dropping the older completion", async () => {
+it.each([false, true])("distinguishes a queued refusal from a lost dispatched Send (sent: %s)", async sent => {
+  let owner = connected("a");
+  const transport = new FakeTransport();
+  const link = new Link(transport);
+  link.start(); transport.open();
+  const operations = new Operations(link, () => "test-operation");
+  const queued = deferred<void>();
+  const threadCreate = vi.fn<Operations["threadCreate"]>(async () => ({ ok: true, value: details }));
+  const tool = new AppRequests({ threadCreate, messageSend: (...args) => {
+    const outcome = operations.messageSend(...args);
+    queued.resolve();
+    return outcome;
+  } }, () => owner, () => translator("en"), vi.fn());
+  try {
+    if (!sent) for (let i = 0; i < MAX_IN_FLIGHT; i++) link.call("thread.get", { thread_id: "lead" });
+    const pending = tool.create("Reviewed", "/work");
+    await queued.promise;
+    expect(transport.calls("message.send")).toHaveLength(sent ? 1 : 0);
+    owner = connected("b");
+    if (sent) transport.drop();
+    else transport.ok(transport.calls("thread.get")[0]!.id, details);
+    expect(await pending).toMatchObject(sent ? { kind: "unconfirmed", thread: "lead" }
+      : { kind: "partial", thread: "lead", message: expect.stringContaining("Write cancelled before dispatch") });
+    expect(transport.calls("message.send")).toHaveLength(sent ? 1 : 0);
+    expect(tool.view.value).toBe(sent ? "unconfirmed" : "ready");
+    expect(threadCreate).toHaveBeenCalledTimes(1);
+  } finally { link.stop(); }
+});
+
+it("rejects the older analytics cut while replacement reads are held, then refreshes once for data", async () => {
   const owner = signal<OwnerView>({ state: "unreachable" });
   let notify: ((kind: "owner" | "data") => void) | undefined;
-  const oldUsage = deferred<Awaited<ReturnType<Operations["usageGet"]>>>();
-  const newUsage = deferred<Awaited<ReturnType<Operations["usageGet"]>>>();
-  const oldCompact = deferred<Awaited<ReturnType<Operations["compactList"]>>>();
-  const newCompact = deferred<Awaited<ReturnType<Operations["compactList"]>>>();
-  const usageGet = vi.fn<Operations["usageGet"]>().mockReturnValueOnce(oldUsage.promise).mockReturnValueOnce(newUsage.promise);
-  const compactList = vi.fn<Operations["compactList"]>().mockReturnValueOnce(oldCompact.promise).mockReturnValueOnce(newCompact.promise);
+  const pairs = [7, 19, 27, 36].map(requests => {
+    const usage = deferred<Awaited<ReturnType<Operations["usageGet"]>>>();
+    const compact = deferred<Awaited<ReturnType<Operations["compactList"]>>>();
+    return { usage, compact, finish: async () => {
+      usage.resolve({ ok: true, value: { thread_id: "lead", model_attempts: { completed: { count: requests } } } });
+      compact.resolve({ ok: true, value: { items: [], limit: 3, filters: { thread_id: "lead" }, more: false, period: null, coverage: null } });
+      await Promise.all([usage.promise, compact.promise]);
+    } };
+  });
+  const usageGet = vi.fn<Operations["usageGet"]>();
+  const compactList = vi.fn<Operations["compactList"]>();
+  for (const pair of pairs) { usageGet.mockReturnValueOnce(pair.usage.promise); compactList.mockReturnValueOnce(pair.compact.promise); }
   const result = observeThreadAnalytics({ owner, connection: signal("open"), operations: { usageGet, compactList },
     watchHints: (id, receive) => { expect(id).toBe("lead"); notify = receive; return { cool() {}, close() {} }; } }, "lead");
   try {
     expect(usageGet).not.toHaveBeenCalled();
     owner.value = connected("a"); notify!("owner");
     owner.value = connected("b"); notify!("owner");
-    const error = { ok: false, error: { kind: "not_connected", message: "Old read" } } as const;
-    oldUsage.resolve(error); oldCompact.resolve(error);
-    const published = new Promise<void>(resolve => {
-      const stop = result.status.subscribe(value => { if (!value.loading) { stop(); resolve(); } });
-    });
-    newUsage.resolve(error); newCompact.resolve({ ok: true, value: { items: [], limit: 3, filters: { thread_id: "lead" }, more: false, period: null, coverage: null } });
-    await published;
+    expect(usageGet).toHaveBeenCalledTimes(2);
+    expect(compactList).toHaveBeenCalledTimes(2);
+    await pairs[0]!.finish();
+    expect(result.usage.value).toBeUndefined();
+    expect(result.compactions.value).toBeUndefined();
+    expect(result.status.value.loading).toBe(true);
+    await pairs[1]!.finish();
+    expect(result.usage.value?.attempts).toBe(19);
     expect(result.compactions.value).toEqual([]);
     expect(result.status.value.compactionsFailed).toBe(false);
-    expect(usageGet.mock.calls.map(call => call[0])).toEqual([{ thread_id: "lead" }, { thread_id: "lead" }]);
-    expect(compactList.mock.calls.map(call => call[0])).toEqual([{ thread_id: "lead", limit: 3 }, { thread_id: "lead", limit: 3 }]);
-    expect(usageGet.mock.calls[0]?.[1]?.cancel?.cancelled).toBe(true);
+    expect(usageGet).toHaveBeenCalledTimes(2);
+    expect(compactList).toHaveBeenCalledTimes(2);
+    notify!("data");
+    expect(usageGet).toHaveBeenCalledTimes(3);
+    notify!("data");
+    expect(usageGet).toHaveBeenCalledTimes(3);
+    await pairs[2]!.finish();
+    expect(result.usage.value?.attempts).toBe(27);
+    expect(usageGet.mock.calls.map(call => call[0])).toEqual(Array.from({ length: 4 }, () => ({ thread_id: "lead" })));
+    expect(compactList.mock.calls.map(call => call[0])).toEqual(Array.from({ length: 4 }, () => ({ thread_id: "lead", limit: 3 })));
+    await pairs[3]!.finish();
+    expect(result.usage.value?.attempts).toBe(36);
+    expect(usageGet).toHaveBeenCalledTimes(4);
+    expect(compactList).toHaveBeenCalledTimes(4);
   } finally { result.close(); }
 });

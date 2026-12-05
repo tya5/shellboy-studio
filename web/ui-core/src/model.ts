@@ -1801,7 +1801,7 @@ export class AppModel {
     return false;
   }
 
-  createAppRequest(text: string, cwd: string): Promise<boolean> { return this.appRequests.create(text, cwd); }
+  createAppRequest(text: string, cwd: string) { return this.appRequests.create(text, cwd); }
 
   bindPanelPreference(preference: PanelPreference): () => void { return this.panel.bind(preference); }
   togglePanel(): void { this.panel.toggle(); }
