@@ -4,7 +4,7 @@ import { summary } from "../../data/test/harness";
 import { childPageKey, type ChildPageState, type ShellboyData } from "../../data/src/store";
 import { sidebarTree } from "../src/sidebar";
 
-it("uses only the exact accepted child scope and shares demand across visible copies", () => {
+it("uses the exact accepted child scope without admitting the pinned parent in All", () => {
   const key = (...parts: string[]) => JSON.stringify(parts);
   const parent = summary("parent", { has_children: true });
   const nested = summary("nested", { has_children: true, parent_thread_id: "parent" });
@@ -15,9 +15,9 @@ it("uses only the exact accepted child scope and shares demand across visible co
   const options = { owner, pins: [parent], pinIds: ["parent"], listed: [parent, nested], archived: [], flat: false, visible: true, closed: [], allMore: false, archiveMore: true };
   const result = sidebarTree({ ...options, open: [key("pins", "parent"), key("all", "parent"), key("all", "parent", "nested")] });
   expect(result.groups.map(band => band.key)).toEqual(["pins", "all", "archive"]);
-  expect(result.groups[1]?.roots[0]?.children.map(node => node.row.thread_id)).toEqual(["nested"]);
+  expect(result.groups[1]?.roots.map(node => node.row.thread_id)).toEqual(["nested"]);
   expect(result.groups[0]?.roots[0]?.children.map(node => node.row.thread_id)).toEqual(["nested"]);
-  expect([...result.demand.keys()]).toEqual([childPageKey("parent", "exclude"), childPageKey("nested", "exclude")]);
+  expect([...result.demand.keys()]).toEqual([childPageKey("parent", "exclude")]);
   expect([...sidebarTree({ ...options, open: [key("all", "parent", "nested")] }).demand]).toEqual([]);
   const archived = summary("parent", { archived_at: "now" });
   const flat = sidebarTree({ ...options, pins: [archived], archived: [archived], flat: true, open: [key("all", "parent")] });
