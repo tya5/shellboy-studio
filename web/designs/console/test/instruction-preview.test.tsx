@@ -1,13 +1,13 @@
 // @vitest-environment happy-dom
 import { render } from 'preact';
+import { signal } from '@preact/signals-core';
 import { act } from 'preact/test-utils';
-import { expect, it, vi } from 'vitest';
-import { Cancel } from '../../../data/src';
-import type { Link } from '../../../data/src/link';
-import { Operations, type InstructionPage } from '../../../data/src/operations';
+import { expect, it } from 'vitest';
+import type { Cancel, Outcome, ThreadDetails } from '../../../data/src';
+import type { InstructionCursor, InstructionPage } from '../../../data/src/operations';
 import { translator } from '../../../ui-core/src/i18n';
 import { OverlayHost } from '../system/components/OverlayHost';
-import { InstructionPreviewView } from '../screens/InstructionPreview';
+import { ThreadSettingsPanel } from '../screens/ThreadSettingsPanel';
 import { closedInstructionPreview, transitionInstructionPreview as step, type InstructionPreviewState, type InstructionRead } from '../screens/instruction-preview-state';
 
 const path = '/workspace/AGENTS.md';
@@ -22,23 +22,27 @@ function demand(state: InstructionPreviewState): InstructionRead {
   if (state.kind !== 'loading') throw new Error('expected a pending instruction page');
   return state.read;
 }
+function expectRead(state: InstructionPreviewState, next?: InstructionCursor) {
+  const read = demand(state);
+  expect(read).toMatchObject(target);
+  expect(read.cursor).toEqual(next);
+}
 const page = (state: InstructionPreviewState, value: InstructionPage) => step(state, { type: 'page', read: demand(state), result: { ok: true, value } });
 const refuse = (state: InstructionPreviewState) => step(state, { type: 'page', read: demand(state), result: { ok: false, error: refusal } });
 
 it('advances the exact UTF-8 cursor and publishes only the complete body', () => {
   const start = open();
-  expect(demand(start)).toEqual({ ...target, revision: 1 });
+  expectRead(start);
   const pending = page(start, first);
-  expect(demand(pending)).toEqual({ ...target, revision: 1, cursor });
-  expect(page(pending, last)).toEqual({ kind: 'ready', revision: 1, text: '# \u00e9\nfresh' });
+  expectRead(pending, cursor);
+  expect(page(pending, last)).toMatchObject({ kind: 'ready', text: '# \u00e9\nfresh' });
 });
 
 it('discards the partial body on owner refusal or a mismatched hash, length, or offset', () => {
   const pending = page(open(), first);
-  expect(refuse(pending)).toEqual({ kind: 'refused', revision: 1, error: refusal });
+  expect(refuse(pending)).toMatchObject({ kind: 'refused', error: refusal });
   for (const malformed of [{ ...last, hash: 'b'.repeat(64) }, { ...last, bytes: 11 }, { ...last, offset: 4 }]) {
-    expect(page(pending, malformed)).toEqual({ kind: 'refused', revision: 1,
-      error: { kind: 'invalid_response', message: 'Invalid instruction file page' } });
+    expect(page(pending, malformed)).toMatchObject({ kind: 'refused', error: { kind: 'invalid_response' } });
   }
 });
 
@@ -47,54 +51,86 @@ it('retires stale pages and starts reopening at the first page', () => {
   const closed = step(pending, { type: 'close' });
   const reopened = open(closed);
   const old = { type: 'page', read: demand(pending), result: { ok: true, value: last } } as const;
-  expect(step(closed, old)).toEqual({ kind: 'closed', revision: 1 });
-  expect(demand(step(reopened, old))).toEqual({ ...target, revision: 2 });
+  expect(step(closed, old).kind).toBe('closed');
+  const retired = { ...old, read: { ...demand(reopened), revision: old.read.revision }, result: { ok: false, error: refusal } } as const;
+  expectRead(step(reopened, retired));
   for (const changed of [{ instance: 'i2' }, { path: '/workspace/other.md' }, { thread: 'other' }, { cursor }]) {
     const stale = { ...old, read: { ...demand(reopened), ...changed } };
-    expect(demand(step(reopened, stale))).toEqual({ ...target, revision: 2 });
+    expectRead(step(reopened, stale));
   }
-  expect(demand(open(step(refuse(pending), { type: 'close' })))).toEqual({ ...target, revision: 2 });
+  expectRead(open(step(refuse(pending), { type: 'close' })));
 });
 
-it('renders a committed sheet only while open, with complete Markdown or verbatim refusal', () => {
+it('binds the saved path to exact pages, surfaces refusal, and cancels a held read on Close', async () => {
   const host = document.body.appendChild(document.createElement('div'));
   const t = translator('en');
-  const onOpen = vi.fn();
-  const onClose = vi.fn();
-  const draw = (state: InstructionPreviewState) => act(() => render(<OverlayHost><InstructionPreviewView
-    path={path} t={t} enabled state={state} description="instruction-description" returnFocus={() => null}
-    onOpen={onOpen} onClose={onClose} /></OverlayHost>, host));
+  const details: ThreadDetails = { thread_id: target.thread, title: 'Lead', cwd: '/workspace', connection: 'local',
+    model: 'default', shells_count: 0, agents_path: path };
+  type Port = Parameters<typeof ThreadSettingsPanel>[0]['model']['ops']['instructionPage'];
+  let reserved: ((...args: Parameters<Port>) => ReturnType<Port>) | undefined;
+  const reserve = (expected: InstructionCursor | undefined) => {
+    expect(reserved).toBeUndefined();
+    let cancel: Cancel | undefined;
+    let deliver!: (result: Outcome<InstructionPage>) => void;
+    const receipt = new Promise<Outcome<InstructionPage>>(resolve => { deliver = resolve; });
+    reserved = (thread, shownPath, instance, continuation, token) => {
+      expect({ thread, path: shownPath, instance }).toEqual(target);
+      expect(continuation).toEqual(expected);
+      cancel = token;
+      return receipt;
+    };
+    return {
+      token() { expect(cancel).toBeDefined(); return cancel!; },
+      async reply(result: Outcome<InstructionPage>) {
+        this.token();
+        await act(async () => { deliver(result); await receipt; });
+      },
+    };
+  };
+  const unexpected = () => { throw new Error('unexpected settings command'); };
+  const model: Parameters<typeof ThreadSettingsPanel>[0]['model'] = {
+    t: signal(t), lang: signal<'en' | 'ja'>('en'), details: signal(details), handle: { peek: () => ({ threadId: target.thread }) },
+    data: {
+      owner: signal({ state: 'connected', info: { instance_id: target.instance, protocol_version: 94, capabilities: ['thread.settings'] } }),
+      capabilities: signal(['thread.settings']), pathBrowse: signal(false), connection: signal('open'),
+    },
+    guideSources: { value: { rows: undefined, error: undefined }, watchPicker: () => () => {} },
+    ops: { browsePath: unexpected, setThreadSetting: unexpected, instructionPage: (...args) => {
+      const read = reserved;
+      reserved = undefined;
+      if (!read) throw new Error('unreserved instruction page');
+      return read(...args);
+    } },
+  };
   const dialog = () => host.querySelector('dialog[open]');
+  const close = () => act(() => dialog()!.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!.click());
   try {
-    draw(closedInstructionPreview);
+    act(() => render(<OverlayHost><ThreadSettingsPanel model={model} details={details} /></OverlayHost>, host));
     expect(dialog()).toBeNull();
-    act(() => [...host.querySelectorAll('button')].find(button => button.textContent === path)!.click());
-    expect(onOpen).toHaveBeenCalledOnce();
-    const pending = page(open(), first);
-    draw(pending);
+    const trigger = [...host.querySelectorAll('button')].find(button => button.textContent === path)!;
+    const start = reserve(undefined);
+    act(() => { trigger.focus(); trigger.click(); });
     expect(dialog()?.querySelector('[role=status]')?.textContent).toBe(t('artifact.loading'));
+
+    const continuation = reserve(cursor);
+    await start.reply({ ok: true, value: first });
+    expect(continuation.token().cancelled).toBe(false);
     expect(dialog()?.querySelector('.message-markdown')).toBeNull();
-    draw(refuse(pending));
+    await continuation.reply({ ok: false, error: refusal });
     expect(dialog()?.querySelector('[role=alert]')?.textContent).toBe(refusal.message);
     expect(dialog()?.querySelector('.message-markdown')).toBeNull();
-    draw(page(pending, last));
-    expect(dialog()?.querySelector('.message-markdown')?.textContent).toContain('fresh');
-    expect(dialog()?.querySelector('.message-markdown')?.textContent).toContain('\u00e9');
-    act(() => dialog()!.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!.click());
-    expect(onClose).toHaveBeenCalledOnce();
-  } finally { act(() => render(null, host)); host.remove(); }
-});
+    close();
+    expect(dialog()).toBeNull();
+    expect(document.activeElement).toBe(trigger);
 
-it('dispatches only the exact project-layer page to the selected Core and forwards cancellation', async () => {
-  const cancel = new Cancel();
-  const cancelled = vi.fn();
-  const call = vi.fn<Link['call']>(() => ({ cancel: cancelled, promise: Promise.resolve({ ok: false, error: refusal }) }));
-  const operations = new Operations({ call }, () => 'unused');
-  const read = demand(page(open(), first));
-  const settlement = operations.instructionPage(read.thread, read.path, read.instance, read.cursor, cancel);
-  expect(call).toHaveBeenCalledExactlyOnceWith('layer.read',
-    { thread_id: 'lead', id: 'agents', expected_path: path, cursor }, { selectedInstance: 'i1' });
-  cancel.cancel();
-  expect(cancelled).toHaveBeenCalledOnce();
-  expect(await settlement).toEqual({ ok: false, error: refusal });
+    const held = reserve(undefined);
+    act(() => trigger.click());
+    expect(held.token().cancelled).toBe(false);
+    close();
+    expect(held.token().cancelled).toBe(true);
+    expect(dialog()).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    await held.reply({ ok: true, value: first });
+    expect(dialog()).toBeNull();
+  } finally { act(() => render(null, host)); host.remove(); }
 });

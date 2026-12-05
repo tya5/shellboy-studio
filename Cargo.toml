@@ -42,7 +42,7 @@ next-tags = ["next-shellboy"]
 next-cwds = ["next-tags"]
 
 [dependencies]
-# Core main (IPC 92), paired with the Services revision in tools/services-pin.toml.
+# Core main (IPC 94), paired with the Services revision in tools/services-pin.toml.
 shellboy = { git = "https://github.com/tya5/shellboy", rev = "7594b5b235b9b90c0f3950142c55bb55cd7ef8fa" }
 shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "7594b5b235b9b90c0f3950142c55bb55cd7ef8fa" }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "signal", "process", "fs", "io-util"] }

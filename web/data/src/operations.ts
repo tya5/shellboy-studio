@@ -558,7 +558,7 @@ export type InstructionPage = { text: string; offset: number; bytes: number; has
 
 export class Operations {
   constructor(
-    private readonly link: Pick<Link, "call">,
+    private readonly link: Link,
     private readonly newId: UuidFn,
     private readonly historyWindowSupported: () => boolean = () => false,
     private readonly cache?: ReadCache,
