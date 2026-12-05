@@ -13,6 +13,10 @@ export function settleCompactions(previous: CompactionRead, result: Outcome<Comp
   const rows = items.map(readCompactionEvent);
   if (!rows.every(row => row !== undefined)) return { ...previous, failed: true };
   const facts = coverage && typeof coverage === "object" ? coverage as Record<string, unknown> : undefined;
+  if (typeof facts?.candidate_limit_reached !== "boolean"
+    || (Object.hasOwn(facts, "latest_complete") && typeof facts.latest_complete !== "boolean")) {
+    return { ...previous, failed: true };
+  }
   return {
     cut: { rows: rows.slice(0, 3), complete: !more && facts?.candidate_limit_reached === false
       && (facts.latest_complete === undefined || facts.latest_complete === true) },

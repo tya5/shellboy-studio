@@ -126,13 +126,13 @@ it('shows bounded empty, retains the admitted compaction on malformed refresh, a
  const host = document.createElement('div');
  const t = translator('en');
  let read: CompactionRead = { failed: false };
- const draw = (items: unknown[], latest_complete?: boolean) => {
+ const draw = (items: unknown[], coverage: unknown = { candidate_limit_reached: false }) => {
   read = settleCompactions(read, { ok: true, value: { items, limit: 3, filters: { thread_id: 'lead' }, more: false, period: null,
-   coverage: { candidate_limit_reached: false, latest_complete } } });
+   coverage } });
   act(() => render(<RecentCompactions t={t} read={read} loading={false} dateKey={signal('')} language="en" />, host));
  };
  try {
-  draw([], false);
+  draw([], { candidate_limit_reached: false, latest_complete: false });
   expect(host.textContent).toContain(t('common.notReadable'));
   expect(host.textContent).not.toContain(t('panel.empty.compactions'));
   draw([{ event_id: 'fixture-compaction', kind: 'automatic', trigger: { input_tokens: 321 } }]);
@@ -141,6 +141,12 @@ it('shows bounded empty, retains the admitted compaction on malformed refresh, a
   expect(host.querySelector('tbody')?.textContent).toContain('321');
   expect(host.querySelector('tbody')?.textContent).not.toContain('999');
   expect(host.querySelector('[role="status"]')?.textContent).toBe(t('activity.refreshFailed'));
+  for (const coverage of [{}, { candidate_limit_reached: 'false' },
+   { candidate_limit_reached: false, latest_complete: 'false' }]) {
+   draw([], coverage);
+   expect(host.querySelector('tbody')?.textContent).toContain('321');
+   expect(host.querySelector('[role="status"]')?.textContent).toBe(t('activity.refreshFailed'));
+  }
   draw([]);
   expect(host.textContent).toContain(t('panel.empty.compactions'));
   expect(host.querySelector('tbody')).toBeNull();
