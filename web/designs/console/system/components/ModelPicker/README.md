@@ -16,7 +16,7 @@ current connection if the matches are empty or ambiguous. Effort
 presets apply immediately; press Enter to commit Other. The chip and selection
 mark follow the existing changed/resync Thread detail readback. The link opens Thread Settings for advanced values; the picker does not edit them.
 
-Settings also uses the shared model list and effort control. The Settings picker
+Settings also uses the shared model list and effort control. Its General default model and Index embedding model chooser triggers use Button’s `picker-value` variant via MonitorPopover. Button draws the persistent chevron; MonitorPopover still handles opening and dismissal. Do not apply this variant to read-only facts, Thread Settings’ separate Change action, or the Composer trigger, which already has its own cue. The Settings picker
 uses the shared popover with search focused on open and focus returned to the
 trigger on Escape. Settings supplies catalog choices only for the current owner
 publication and configured connection demand. The selected pair comes from the

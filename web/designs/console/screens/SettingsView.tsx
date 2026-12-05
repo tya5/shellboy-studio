@@ -29,6 +29,10 @@ import { settingSearch, type SettingSearch } from "./setting-search";
 const ICONS: Record<SettingsSection, IconRole> = { general: "settings.general", connections: "settings.connections", appearance: "settings.appearance", storage: "settings.storage", index: "settings.index", agent: "settings.agent", studio: "settings.studio", core: "settings.core" };
 
 export function SettingsView({ context }: { context: DesignContext }) {
+  return <SettingsScreen context={context} canEdit={context.model.data.capabilities.value.includes(CAPABILITY_CONFIG)} />;
+}
+
+export function SettingsScreen({ context, canEdit }: { context: DesignContext; canEdit: boolean }) {
   const model = context.model;
   const t = model.t.value;
   const addConnection = useRef<HTMLButtonElement>(null);
@@ -57,7 +61,6 @@ export function SettingsView({ context }: { context: DesignContext }) {
     setConnectionRemoval(undefined);
   }, [section]);
   useEffect(() => { if (section === "studio") void model.loadPairingHosts(); }, [section, model]);
-  const canEdit = model.data.capabilities.value.includes(CAPABILITY_CONFIG);
   const facts = model.config.read.value.value;
   const editable = canEdit && !model.config.read.value.error && facts?.file.valid === true;
   const pendingSettingFocus = model.pendingSettingFocus.value;
