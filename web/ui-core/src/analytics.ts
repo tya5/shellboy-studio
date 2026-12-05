@@ -321,6 +321,9 @@ export function niceMax(value: number): number {
 
 // ---- compaction events ----
 
+const compactionInputCount = (v: unknown): number | undefined =>
+  typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : undefined;
+
 export interface CompactionEvent {
   id: string;
   at: string | undefined;
@@ -357,10 +360,10 @@ export function readCompactionEvent(item: unknown): CompactionEvent | undefined 
     kind: str(it.kind) ?? "unknown",
     reason: str(it.reason) ?? undefined,
     state: str(it.state),
-    triggerInput: num(trigger?.input_tokens),
+    triggerInput: compactionInputCount(trigger?.input_tokens),
     triggerApplies: trigger ? Object.hasOwn(trigger, "input_tokens") : Object.hasOwn(it, "trigger"),
     autoAt: num(trigger?.auto_at_tokens),
-    afterInput: num(it.post_compaction_input_tokens),
+    afterInput: compactionInputCount(it.post_compaction_input_tokens),
     afterAttempt: str(it.post_compaction_attempt_id),
     afterApplies: Object.hasOwn(it, "post_compaction_input_tokens"),
     afterPending: it.post_compaction_input_tokens === null,
