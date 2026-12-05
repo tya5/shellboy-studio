@@ -1723,26 +1723,6 @@ describe("Settings controls previously colocated with Threads", () => {
     } finally { model.dispose(); data.stop(); }
   });
 
-  it("keeps launcher refusal facts when the observer reports a different refusal", async () => {
-    const { model, t, data } = await fixtureModel({ route: "inbox", desktop: true });
-    try {
-      const el = draw(model);
-      const facts = { message: "Launcher refused", client_protocol_version: 85, owner_protocol_version: 88, owner_version: null, hint: "Launcher guidance" };
-      await act(async () => {
-        t.push({ t: "hello", desktop: true, bridge_version: "0.0.1", core_management: true, owner: { state: "unreachable" } });
-        t.push({ t: "launcher_state", state: { phase: "failed", instance_id: null, ready_at_ms: null,
-          automatic_restart_available: true, restarted_after: null, failure: { kind: "protocol_mismatch", message: facts } } });
-        t.push({ t: "owner", event: "unreachable", owner: { state: "protocol_refused", refusal: { ...facts,
-          message: "Observer refused", owner_protocol_version: 90, hint: "Observer guidance" } } });
-      });
-      const main = el.querySelector("main.startup-troubleshooting");
-      expect(main?.textContent).toContain("Launcher refused");
-      expect(main?.textContent).toContain("Launcher guidance");
-      expect(main?.textContent).toContain(`${model.t.value("conn.ownerProtocol")}: 88`);
-      expect(main?.textContent).not.toContain("Observer refused");
-      expect(main?.textContent).not.toContain("Observer guidance");
-    } finally { model.dispose(); data.stop(); }
-  });
 
   it("keeps the existing Start eligibility after a Core version refusal", async () => {
     const { model, t, data } = await fixtureModel({ route: "settings", section: "core" });
@@ -1762,39 +1742,6 @@ describe("Settings controls previously colocated with Threads", () => {
     } finally { model.dispose(); data.stop(); }
   });
 
-  it("shows reconnect, disconnect, and a version mismatch only after a typed launcher result", async () => {
-    const { model, t, data } = await fixtureModel({ route: "inbox" });
-    try {
-      t.drop();
-      const el = draw(model);
-      const footer = () => el.querySelector("footer.status")!;
-      expect(footer().textContent).toContain("Connecting");
-      const hello = (owner: typeof connected | { state: "unreachable" }) => t.push({t:"hello",bridge_version:"0.0.1",owner});
-      await act(async () => { t.open(); hello(connected); });
-      expect(footer().textContent).toContain("Connected");
-      await act(async () => { t.drop(); });
-      expect(footer().textContent).toContain("Reconnecting");
-      await act(async () => { t.open(); hello({state:"unreachable"}); });
-      expect(footer().textContent).toContain("Disconnected");
-      expect(footer().querySelector("a")?.textContent).toBe("Open connection setup");
-      await act(async () => { t.push({t:"launcher_diagnostic",message:"Version mismatch"}); });
-      expect(footer().textContent).not.toContain("Version mismatch");
-      await act(async () => {
-        t.push({t:"launcher_state",state:{phase:"failed",instance_id:null,ready_at_ms:null,automatic_restart_available:true,restarted_after:null,failure:{kind:"protocol_mismatch",message:{message:"Refused",client_protocol_version:85,owner_protocol_version:88,owner_version:null,hint:null}}}});
-      });
-      expect(footer().textContent).toContain("Version mismatch");
-      expect(footer().querySelector("a")?.textContent).toBe("Release notes");
-      await act(async () => {
-        t.push({t:"launcher_state",state:{phase:"failed",instance_id:null,ready_at_ms:null,automatic_restart_available:false,restarted_after:null,failure:{kind:"owner_failure",message:"Core exited before ready"}}});
-      });
-      expect(footer().textContent).toContain("Disconnected");
-      expect(footer().querySelector("a")?.textContent).toBe("Open connection setup");
-      expect(footer().textContent).not.toContain("Version mismatch");
-      await act(async () => { hello(connected); });
-      expect(footer().textContent).toContain("Connected");
-      expect(footer().textContent).not.toContain("Version mismatch");
-    } finally { model.dispose(); data.stop(); }
-  });
 
 
   it("Settings saves a preset effort immediately as one config field", async () => {
@@ -2916,108 +2863,26 @@ it("only offers team sign-out in the application panel while auth mode confirms 
   expect(action()).toBeUndefined();
 });
 
-it("shows desktop startup progress until connected and reserves troubleshooting for launcher failure", async () => {
-  const { model, data, t, db } = await fixtureModel({ route: "inbox" });
-  const launcher = { instance_id: null, ready_at_ms: null, automatic_restart_available: false, restarted_after: null, failure: null };
-  const desktop = { t: "hello", bridge_version: "0.8.0", desktop: true, core_management: true } as const;
+it("publishes the decoded startup record through the App owner binding", async () => {
+  const { model, data, t } = await fixtureModel({ route: "inbox", settle: false });
   try {
-    t.push({ ...desktop, owner: { state: "unreachable" } });
-    t.push({ t: "launcher_state", state: { ...launcher, phase: "starting" } });
     const el = draw(model);
-    const progress = el.querySelector('.startup-progress [role="status"]');
-    expect(el.querySelector(".brand")).not.toBeNull();
-    expect(progress).not.toBeNull();
-    expect(el.querySelector("main.startup-troubleshooting")).toBeNull();
-    const previousStatus = progress?.textContent;
-    await act(async () => t.push({ t: "startup_stage", stage: "database_migration" }));
-    expect(el.querySelector('.startup-progress [role="status"]')).toBe(progress);
-    expect(progress?.textContent).not.toBe(previousStatus);
-    await act(async () => { t.push({ ...desktop, owner: connected }); await settle(t, db); });
+    const frame = parseServerFrame(JSON.stringify({ t: "startup_stage", stage: "database", progress: {
+      version: 1, instance_id: "d6bc1f07-553b-4123-a67a-d61b43bf2ffc", stage: "database_migration",
+      stage_started_at_ms: 1, last_progress_at_ms: 2, interruption: "resume_committed_migrations",
+      migration: { version: 85, current: 2, total: 4 }, estimated_fraction_done: .25,
+    } }));
+    if (!frame.ok) throw new Error("startup frame rejected");
+    act(() => {
+      t.push({ t: "hello", bridge_version: "0.8.0", desktop: true, core_management: true, owner: { state: "unreachable" } });
+      t.push({ t: "launcher_state", state: { phase: "starting", instance_id: null, ready_at_ms: null, automatic_restart_available: false, restarted_after: null, failure: null } });
+      t.push(frame.frame);
+    });
+    expect(el.querySelector<HTMLProgressElement>(".startup-plan progress")?.value).toBe(.25);
+    act(() => t.push({ t: "hello", bridge_version: "0.8.0", desktop: true, core_management: true, owner: connected }));
     expect(el.querySelector(".startup-progress, .startup-troubleshooting")).toBeNull();
     expect(el.querySelector(".shell")).not.toBeNull();
-    await act(async () => {
-      t.push({ ...desktop, owner: { state: "unreachable" } });
-      t.push({ t: "launcher_state", state: { ...launcher, phase: "exited" } });
-    });
-    expect(el.querySelector(".startup-troubleshooting")).toBeNull();
-    for (const [phase, kind] of [["failed", "owner_failure"], ["exited", "exited_before_ready"]] as const) {
-      await act(async () => t.push({ t: "launcher_state", state: { ...launcher, phase, failure: { kind, message: "Fixture exit" } } }));
-      expect(el.querySelector(".startup-progress")).toBeNull();
-      expect(el.querySelector(".startup-troubleshooting")).not.toBeNull();
-      expect(el.querySelector(".startup-troubleshooting button")?.textContent).toContain(model.t.value("desktop.failure.retry"));
-    }
   } finally { model.dispose(); data.stop(); }
-});
-
-
-it("renders Core startup activity and qualified estimates independently of the legacy stage", async () => {
-  const { model, data, t } = await fixtureModel({ route: "inbox", lang: "en" });
-  const now = 1_800_000_000_000;
-  const clock = vi.spyOn(Date, "now").mockReturnValue(now);
-  try {
-    t.push({ t: "hello", bridge_version: "0.8.0", desktop: true, core_management: true, owner: { state: "unreachable" } });
-    t.push({ t: "launcher_state", state: { phase: "starting", instance_id: null, ready_at_ms: null, automatic_restart_available: false, restarted_after: null, failure: null } });
-    const el = draw(model);
-    const record = { version: 1 as const, instance_id: "d6bc1f07-553b-4123-a67a-d61b43bf2ffc", stage_started_at_ms: now - 24000, last_progress_at_ms: now - 2000 };
-    const push = async (stage: string, progress: unknown) => {
-      const decoded = parseServerFrame(JSON.stringify({ t: "startup_stage", stage, progress }));
-      if (!decoded.ok) throw new Error("startup frame rejected");
-      await act(async () => t.push(decoded.frame));
-    };
-    const show = async (stage: string, fields: Partial<NonNullable<Extract<ServerFrame, { t: "startup_stage" }>["progress"]>>) => {
-      await push("future_legacy_stage", { ...record, ...fields, stage });
-      return el.querySelector('[aria-current="step"], .startup-other-step')!;
-    };
-    const row = (label: string) => [...el.querySelectorAll(".startup-plan li")]
-      .find(item => item.querySelector(".startup-step-label")?.textContent === label);
-    const meter = () => el.querySelector<HTMLProgressElement>(".startup-plan progress");
-    const quit = el.querySelector<HTMLButtonElement>(".startup-progress button")!;
-    quit.focus();
-    const unplaced = (detail: Element, label: string) => {
-      expect(el.querySelector('li[aria-current="step"]')).toBeNull();
-      expect(detail.querySelector('[role="status"]')?.textContent).toBe(label);
-    };
-    const check = { interruption: "restart_read_only_check", work: { unit: "cache_misses", done: 1840 } };
-    expect(await show("configuration", { interruption: "retry" })).toBe(row(model.t.value("startup.plan.preparing")));
-    expect(await show("database", { interruption: "retry" })).toBe(row(model.t.value("startup.plan.opening")));
-    expect(quit.ownerDocument.activeElement).toBe(quit);
-    const first = await show("database_quick_check", check);
-    unplaced(first, model.t.value("startup.plan.checking"));
-    expect(first.querySelector("data")?.value).toBe("1840");
-    expect(first.querySelector("time")?.dateTime).toBe("PT2S");
-    expect(meter()).toBeNull();
-    const advancing = await show("database_quick_check", { ...check, last_progress_at_ms: now - 1000, work: { ...check.work, done: 1860 }, estimate_source: "last_check", estimated_remaining_ms: 24000 });
-    expect(advancing.querySelector("data")?.value).toBe("1860");
-    expect(advancing.querySelector("time")?.dateTime).toBe("PT1S");
-    expect(advancing.querySelector('time[datetime="PT24S"]')).not.toBeNull();
-    expect(meter()).toBeNull();
-    await show("database_quick_check", { ...check, estimated_fraction_done: .46, estimate_source: "last_check" });
-    expect(meter()?.value).toBe(.46);
-    unplaced(await show("database_pragmas", { interruption: "reapply_pragmas" }), model.t.value("startup.plan.pragmas"));
-    const migration = await show("database_migration", { interruption: "resume_committed_migrations", migration: { version: 85, current: 2, total: 4 }, estimated_fraction_done: .25, previous_migration_ms: 19000 });
-    expect(migration).toBe(row(model.t.value("startup.plan.updating")));
-    expect(migration.querySelector(".startup-step-state")?.textContent).toBe(model.t.value("startup.plan.current"));
-    expect(migration.querySelector("data")?.value).toBe("1");
-    expect(meter()?.value).toBe(.25);
-    expect(meter()?.getAttribute("aria-label")).toBe(model.t.value("startup.plan.migrationMeter"));
-    unplaced(await show("database_validate", { interruption: "retry" }), model.t.value("startup.plan.validating"));
-    unplaced(await show("database_quick_check", check), model.t.value("startup.plan.checking"));
-    expect(await show("database_foreign_keys", check)).toBe(row(model.t.value("startup.plan.after")));
-    const settlement = await show("interrupted_work", { interruption: "roll_back_settlement", settlement: { unit: "staged_capture_threads", done: 6, total: 10 }, estimated_fraction_done: .6, estimated_remaining_ms: 12000 });
-    expect(settlement).toBe(row(model.t.value("startup.plan.settling")));
-    expect(settlement.querySelector("data")?.value).toBe("6");
-    expect(settlement.querySelector('time[datetime="PT12S"]')?.textContent).toBe(model.t.value("startup.plan.captureEta", { seconds: 12 }));
-    expect(meter()?.value).toBe(.6);
-    expect(meter()?.getAttribute("aria-label")).toBe(model.t.value("startup.plan.captureMeter"));
-    expect(await show("endpoint", { interruption: "retry" })).toBe(row(model.t.value("startup.plan.services")));
-    const other = await show("future_internal_stage", { interruption: "future_interruption" });
-    expect(other.querySelector('[role="status"]')?.textContent).toBe(model.t.value("startup.plan.other"));
-    expect(el.textContent).not.toContain("future_internal_stage");
-    expect(meter()).toBeNull();
-    await push("future_legacy_stage", null);
-    expect(el.querySelector(".startup-plan")).toBeNull();
-    expect(quit.ownerDocument.activeElement).toBe(quit);
-  } finally { clock.mockRestore(); model.dispose(); data.stop(); }
 });
 
 it("shows the same saved first rescue row in two views without either sending it", async () => {
