@@ -4,6 +4,7 @@ import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import type { LauncherState, StartupStage } from "../../../data/src/protocol";
 import type { StartupProgressRecord } from "../../../data/src/startup-progress";
+import { manualScheduler } from "../../../test-support/manual-scheduler";
 import { translator } from "../../../ui-core/src/i18n";
 import { AppConnectionFooter, AppStartupChrome, dispatchStartupExit } from "../screens/AppConnection";
 import { projectAppConnection, transitionAppConnection, type AppConnectionFacts, type AppConnectionState } from "../screens/app-connection-state";
@@ -14,10 +15,10 @@ const initial: AppConnectionState = { wasConnected: false };
 const desktop: AppConnectionFacts = { connection: "ownerDown", managedDesktop: true, launcher: null, owner: { state: "unreachable" } };
 const starting: LauncherState = { phase: "starting", instance_id: null, ready_at_ms: null, automatic_restart_available: false, restarted_after: null, failure: null };
 const el = document.createElement("div");
-function drawStartup(facts: AppConnectionFacts, stage?: StartupStage, record: StartupProgressRecord | null = null) {
+function drawStartup(facts: AppConnectionFacts, stage?: StartupStage, record: StartupProgressRecord | null = null, scheduler?: ReturnType<typeof manualScheduler>["scheduler"]) {
   const view = projectAppConnection(initial, facts);
   act(() => render(view.startup ? <AppStartupChrome view={view} t={t} stage={stage} record={record} onQuit={() => {}}
-    trouble={view.startup.kind === "trouble" ? <StartupTroubleshooting key={view.startup.launcher.phase} state={view.startup.launcher} t={t} onRetry={() => true} /> : undefined} /> : <main data-normal />, el));
+    trouble={view.startup.kind === "trouble" ? <StartupTroubleshooting key={view.startup.launcher.phase} state={view.startup.launcher} t={t} onRetry={() => true} /> : undefined} /> : <main data-normal />, el, scheduler));
 }
 afterEach(() => { act(() => render(null, el)); el.remove(); vi.restoreAllMocks(); });
 
@@ -92,6 +93,42 @@ it("shows failed Exit without detaching, then publishes detach before stopping L
   expect(effects).toEqual(["exit", "exit", "stop:detached"]);
   expect(el.textContent).toContain(t("launcher.exitDeferred"));
   expect(el.querySelector(".startup-progress")).toBeNull();
+});
+
+it("updates startup ages every second and cancels the next update when startup exits", () => {
+  const start = 1_800_000_000_000;
+  const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+  const manual = manualScheduler();
+  const facts = { ...desktop, launcher: starting };
+  const record: StartupProgressRecord = {
+    version: 1, instance_id: "d6bc1f07-553b-4123-a67a-d61b43bf2ffc",
+    stage: "database_quick_check", stage_started_at_ms: start - 24000, last_progress_at_ms: start - 2000,
+    interruption: "restart_read_only_check", work: { unit: "cache_misses", done: 1840 },
+  };
+  const ages = (elapsed: number, last: number) => {
+    expect(el.querySelector(".startup-plan time")?.textContent).toBe(t("startup.plan.fresh", { seconds: last }));
+    expect(el.textContent).toContain(t("startup.plan.elapsed", { seconds: elapsed }));
+  };
+
+  drawStartup(facts, "database", record, manual.scheduler);
+  ages(24, 2);
+  expect(manual.pendingTimeouts).toBe(1);
+  clock.mockReturnValue(start + 999);
+  act(() => manual.advance(999));
+  ages(24, 2);
+  clock.mockReturnValue(start + 1000);
+  act(() => manual.advance(1));
+  ages(25, 3);
+  expect(manual.pendingTimeouts).toBe(1);
+
+  drawStartup({ ...facts, connection: "connected" }, "database", record, manual.scheduler);
+  expect(el.querySelector("[data-normal]")).not.toBeNull();
+  expect(el.querySelector(".startup-plan")).toBeNull();
+  expect(manual.pendingTimeouts).toBe(0);
+  clock.mockClear().mockReturnValue(start + 2000);
+  act(() => manual.advance(1000));
+  expect(clock).not.toHaveBeenCalled();
+  expect(manual.pendingTimeouts).toBe(0);
 });
 
 it("renders Core startup activity and qualified estimates independently of the legacy stage", () => {
