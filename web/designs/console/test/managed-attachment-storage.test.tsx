@@ -13,7 +13,7 @@ import { expect, it } from "vitest";
 import { formatBytes } from "../../../ui-core/src";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 
-it("keeps accepted bytes while reopening Storage after an offscreen retention event", async () => {
+it("publishes a held Storage reply across retention hints and keeps those bytes during a later refresh", async () => {
   const f = await fixtureModel({ route: "settings", section: "general", ownerResponds: call => call.command !== "storage.status" });
   const host = document.createElement("div");
   document.body.append(host);
@@ -37,7 +37,23 @@ it("keeps accepted bytes while reopening Storage after an offscreen retention ev
       f.model.navigate({ view: "settings", section: "storage" });
 
     });
-    await publishBytes((await initial).id, 8192);
+    const first = await initial;
+    const row = () => [...host.querySelectorAll(".setting-row")].find(row =>
+      row.querySelector(".setting-row-label")?.textContent === f.model.t.value("storage.managedAttachments"));
+    expect(row()?.textContent).toContain(f.model.t.value("common.loading"));
+    // The owner is still doing the same slow read when retention notifications arrive.
+    for (let i = 0; i < 3; i++) {
+      await act(async () => {
+        f.t.push({ t: "changed", config_changed: false, thread_ids: [], list: false, retention_changed: true });
+      });
+    }
+    expect(f.t.calls("storage.status").map(call => call.id)).toEqual([first.id]);
+    expect(f.t.cancels()).not.toContain(first.id);
+    await publishBytes(first.id, 8192);
+    expect(row()?.textContent).toContain(formatBytes(8192));
+    expect(row()?.textContent).not.toContain(f.model.t.value("common.loading"));
+    expect(f.model.insights.storage.value.readAt).toBeUndefined();
+    expect(f.t.calls("storage.status").map(call => call.id)).toEqual([first.id]);
     expect(host.textContent).toContain(formatBytes(8192));
     await open("general");
     expect(host.textContent).not.toContain(formatBytes(8192));

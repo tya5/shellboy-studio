@@ -202,14 +202,14 @@ const nothing: ReadState<never> = { loading: false, value: undefined, error: und
 /** The newest read of each value: a reply to an older one, cancelled or not, is dropped. */
 const latestRead = new WeakMap<object, number>();
 
-async function readInto<T, Wire>(target: Signal<ReadState<T>>, read: () => Promise<Outcome<Wire>>, parse: (v: Wire) => T, readAt?: string): Promise<void> {
+async function readInto<T, Wire>(target: Signal<ReadState<T>>, read: () => Promise<Outcome<Wire>>, parse: (v: Wire) => T, readAt?: string | (() => string | undefined)): Promise<void> {
   const me = (latestRead.get(target) ?? 0) + 1;
   latestRead.set(target, me);
   target.value = { ...target.peek(), loading: true };
   const out = await read();
   if (latestRead.get(target) !== me || (!out.ok && out.error.kind === "cancelled")) return;
   // A failed read keeps the last value, marked with the error.
-  target.value = out.ok ? { loading: false, value: parse(out.value), error: undefined, readAt } : { ...target.peek(), loading: false, error: out.error, ownerOperationId: out.ownerOperationId };
+  target.value = out.ok ? { loading: false, value: parse(out.value), error: undefined, readAt: typeof readAt === "function" ? readAt() : readAt } : { ...target.peek(), loading: false, error: out.error, ownerOperationId: out.ownerOperationId };
 }
 
 interface CompactionRows {
@@ -563,9 +563,14 @@ export class Insights {
     }
   }
 
+  private storageRevision = 0;
+
   retentionChanged(): void {
-    this.storage.value = { ...this.storage.peek(), readAt: undefined };
-    if (this.shown === "settings:storage" || this.shown === "storage") this.refreshRead("storage");
+    this.storageRevision++;
+    const storage = this.storage.peek();
+    if (storage.readAt !== undefined) this.storage.value = { ...storage, readAt: undefined };
+    // A hint can stale an accepted sample, but must not outrun a slow read.
+    if (!storage.loading && (this.shown === "settings:storage" || this.shown === "storage")) this.refreshRead("storage");
   }
 
   /** A resource section opened or the owner came back. */
@@ -728,9 +733,12 @@ export class Insights {
       case "memory":
         void readInto(this.memory, () => this.ops.memoryStatus(read), value => value, at);
         return;
-      case "storage":
-        void readInto(this.storage, () => this.ops.storageStatus(read), readStorage, at);
+      case "storage": {
+        const revision = this.storageRevision;
+        void readInto(this.storage, () => this.ops.storageStatus(read), readStorage, () =>
+          revision === this.storageRevision ? at : undefined);
         return;
+      }
       case "index":
         void readInto(this.index, () => this.ops.indexStatus(read), readIndex, at);
         return;
