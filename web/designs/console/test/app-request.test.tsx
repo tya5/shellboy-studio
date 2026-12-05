@@ -2,25 +2,80 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
+import type { AppRequestSettlement } from "../../../ui-core/src/app-request";
 import { AppRequest } from "../system/components/AppRequest";
 
-it.each([true, false])("consumes the reviewed text only when submission is accepted (%s)", async accepted => {
+function mount() {
   const host = document.body.appendChild(document.createElement("div"));
-  const send = vi.fn(async () => accepted);
+  let settle!: (result: AppRequestSettlement) => void;
+  const send = vi.fn(() => new Promise<AppRequestSettlement>(done => { settle = done; }));
+  const show = () => act(() => render(<AppRequest title="Create" requestLabel="Request" cwdLabel="Folder" reviewLabel="Review"
+    previewLabel="Preview" sendLabel="Send" prompt="Instructions" busy={false} disabled={false}
+    blockedReason="Unavailable" requestReason="Enter request" folderReason="Choose folder"
+    formatAccepted={thread => `Accepted in ${thread}`} folders={["/other"]} defaultCwd="/work"
+    templates={[]} templatesLabel="Templates" filterLabel="Filter" listLabel="Folder list" manualLabel="Manual"
+    initialDraft="Make a board" onSend={send} />, host));
   const button = (label: string) => [...host.querySelectorAll("button")].find(node => node.textContent === label);
+  const input = () => host.querySelector("textarea")!;
+  const close = () => act(() => render(null, host));
+  const click = (label: string) => act(() => button(label)!.click());
+  const submit = () => { click("Review"); click("Send"); };
+  const accept = () => act(async () => settle({ kind: "accepted", thread: "original" }));
+  show();
+  return { host, send, show, close, input, click, submit, accept, button, settle: (value: AppRequestSettlement) => act(async () => settle(value)),
+    cleanup: () => { close(); host.remove(); } };
+}
+
+it.each(["folder", "text"])("keeps the newer reviewed revision after a held acceptance (%s edit)", async edit => {
+  const form = mount();
   try {
-    act(() => render(<AppRequest title="Create" requestLabel="Request" cwdLabel="Folder" reviewLabel="Review"
-      previewLabel="Preview" sendLabel="Send" prompt="Instructions" busy={false} disabled={false}
-      blockedReason="Unavailable" requestReason="Enter request" folderReason="Choose folder"
-      folders={[]} defaultCwd="/work" templates={[]} templatesLabel="Templates" filterLabel="Filter"
-      listLabel="Folder list" manualLabel="Manual" initialDraft="Make a board" onSend={send} />, host));
-    act(() => button("Review")!.click());
-    await act(async () => { button("Send")!.click(); });
-    expect(send.mock.calls).toEqual([["Instructions\n\nMake a board", "/work"]]);
-    expect(host.querySelector("textarea")?.value).toBe(accepted ? "" : "Make a board");
-    if (accepted) {
-      expect(button("Send")).toBeUndefined();
-      expect(button("Review")?.getAttribute("aria-disabled")).toBe("true");
-    } else expect(button("Send")).toBeDefined();
-  } finally { render(null, host); host.remove(); }
+    form.submit();
+    expect(form.send.mock.calls).toEqual([["Instructions\n\nMake a board", "/work"]]);
+    if (edit === "folder") act(() => {
+      const folder = form.host.querySelector("select")!;
+      folder.value = "/other";
+      folder.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    else for (const value of ["Edit", "Make a board"]) act(() => {
+      form.input().value = value;
+      form.input().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    form.click("Review");
+    await form.accept();
+    expect(form.input().value).toBe("Make a board");
+    expect(form.button("Send")).toBeDefined();
+    expect(form.host.querySelector('[role="status"]')?.textContent).toBe("Accepted in original");
+    if (edit === "folder") expect(form.host.querySelector("select")?.value).toBe("/other");
+  } finally { form.cleanup(); }
+});
+
+it("consumes an unchanged accepted revision and never replays it into a new form", async () => {
+  const form = mount();
+  try {
+    form.submit();
+    await form.accept();
+    expect(form.input().value).toBe("");
+    expect(form.button("Send")).toBeUndefined();
+    form.close(); form.show();
+    expect(form.input().value).toBe("Make a board");
+    expect(form.host.querySelector('[role="status"]')).toBeNull();
+    form.submit();
+    form.close(); form.show();
+    await form.accept();
+    expect(form.input().value).toBe("Make a board");
+    expect(form.host.querySelector('[role="status"]')).toBeNull();
+  } finally { form.cleanup(); }
+});
+
+it("keeps a partial submission and prevents repeating Create for the same review", async () => {
+  const form = mount();
+  try {
+    form.submit();
+    await form.settle({ kind: "partial", thread: "original", message: "Use the existing Thread original." });
+    expect(form.input().value).toBe("Make a board");
+    expect(form.host.querySelector('[role="alert"]')?.textContent).toBe("Use the existing Thread original.");
+    expect(form.button("Send")?.getAttribute("aria-disabled")).toBe("true");
+    form.click("Send");
+    expect(form.send).toHaveBeenCalledTimes(1);
+  } finally { form.cleanup(); }
 });
