@@ -5,6 +5,7 @@ import { signal } from '@preact/signals-core';
 import { expect, it, vi } from 'vitest';
 import type { Outcome, PathListing, ThreadDetails } from '../../../data/src';
 import { translator } from '../../../ui-core/src/i18n';
+import { OverlayHost } from '../system/components/OverlayHost';
 import { ThreadSettingsPanel } from '../screens/ThreadSettingsPanel';
 import { CorePathPickerView } from '../screens/CorePathPickerView';
 import { choosePath, initCorePathPicker, pathChoice, transitionCorePathPicker as step, type CorePathState } from '../screens/core-path-picker-state';
@@ -29,8 +30,8 @@ it('renders the file layout, returned slice, Places, and the staged choice from 
   const host = document.body.appendChild(document.createElement('div'));
   const t = translator('en');
   try {
-    render(<CorePathPickerView view={{ state, t, locale: 'en', placesOpen: true, workingFolder: '/start',
-      guidePlaces: [{ name: 'Guide sources', path: '/registry' }], choiceNote: 'Not saved' }} onIntent={() => {}} returnFocus={() => null} />, host);
+    act(() => render(<OverlayHost><CorePathPickerView view={{ state, t, locale: 'en', placesOpen: true, workingFolder: '/start',
+      guidePlaces: [{ name: 'Guide sources', path: '/registry' }], choiceNote: 'Not saved' }} onIntent={() => {}} returnFocus={() => null} /></OverlayHost>, host));
     const sheet = host.querySelector('dialog[open]')!;
     expect(sheet.querySelector('h2')?.textContent).toBe(t('picker.file'));
     expect(sheet.querySelector('input')?.value).toBe('/workspace');
@@ -42,7 +43,7 @@ it('renders the file layout, returned slice, Places, and the staged choice from 
     expect(status?.textContent).toContain(chosen);
     expect(status?.textContent).toContain('Not saved');
     expect(button(sheet, t('picker.use'))?.disabled).toBe(false);
-  } finally { render(null, host); host.remove(); }
+  } finally { act(() => render(null, host)); host.remove(); }
 });
 
 it('renders a navigable folder with an unavailable listing and no staged choice', () => {
@@ -50,7 +51,7 @@ it('renders a navigable folder with an unavailable listing and no staged choice'
   const host = document.body.appendChild(document.createElement('div'));
   const t = translator('en');
   try {
-    render(<CorePathPickerView view={{ state, t, locale: 'en', placesOpen: false }} onIntent={() => {}} returnFocus={() => null} />, host);
+    act(() => render(<OverlayHost><CorePathPickerView view={{ state, t, locale: 'en', placesOpen: false }} onIntent={() => {}} returnFocus={() => null} /></OverlayHost>, host));
     const sheet = host.querySelector('dialog[open]')!;
     expect(sheet.querySelector('h2')?.textContent).toBe(t('picker.folder'));
     expect(sheet.querySelector('button[aria-current="location"]')?.textContent).toBe('/workspace');
@@ -58,7 +59,7 @@ it('renders a navigable folder with an unavailable listing and no staged choice'
     expect(sheet.textContent).not.toContain(t('picker.truncated'));
     expect(sheet.querySelector('footer [role="status"]')?.textContent).toBe(t('picker.emptyChoice'));
     expect(button(sheet, t('picker.use'))?.disabled).toBe(true);
-  } finally { render(null, host); host.remove(); }
+  } finally { act(() => render(null, host)); host.remove(); }
 });
 
 it('stages only eligible outcomes, using the current filter and the request purpose', () => {
@@ -165,7 +166,7 @@ it('browses once per folder gesture, stages Choose locally, and writes only on s
     await act(async () => { request.deliver({ ok: true, value }); });
   };
   try {
-    act(() => render(<ThreadSettingsPanel model={model} details={details} />, host));
+    act(() => render(<OverlayHost><ThreadSettingsPanel model={model} details={details} /></OverlayHost>, host));
     const row = host.querySelector('[data-setting-id="thread.agents"]')!;
     const draft = () => row.querySelector('input')?.value;
     click(row, t('threadSettings.change'));
