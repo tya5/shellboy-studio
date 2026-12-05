@@ -1,17 +1,18 @@
 // @vitest-environment happy-dom
-import { render } from "preact";
+import { render } from "../../../test/mounted-render";
+import { manualScheduler } from "../../../test-support/manual-scheduler";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { CopyButton } from "../system/components/CopyButton";
 
 it("announces only successful clipboard completion and resets the check after 1.5 seconds", async () => {
-  vi.useFakeTimers();
+  const clock = manualScheduler();
   let finish!: () => void;
   const writeText = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
   vi.stubGlobal("navigator", { clipboard: { writeText } });
   const host = document.createElement("div");
   try {
-    act(() => render(<CopyButton text={"echo one\necho two"} label="Copy command" copiedLabel="Copied" failedLabel="Copy failed" />, host));
+    act(() => render(<CopyButton text={"echo one\necho two"} label="Copy command" copiedLabel="Copied" failedLabel="Copy failed" />, host, clock.scheduler));
     const button = host.querySelector("button")!;
     const status = host.querySelector('[role="status"]')!;
     const original = button.querySelector('svg')!.innerHTML;
@@ -24,9 +25,9 @@ it("announces only successful clipboard completion and resets the check after 1.
     expect(button.getAttribute("aria-label")).toBe("Copy command");
     expect(status.getAttribute("aria-live")).toBe("polite");
     expect(status.textContent).toBe("Copied");
-    act(() => { vi.advanceTimersByTime(1499); });
+    act(() => { clock.advance(1499); });
     expect(status.textContent).toBe("Copied");
-    act(() => { vi.advanceTimersByTime(1); });
+    act(() => { clock.advance(1); });
     expect(status.textContent).toBe("");
     expect(button.querySelector('svg')!.innerHTML).toBe(original);
     writeText.mockRejectedValueOnce(new Error("Clipboard blocked"));
@@ -35,7 +36,6 @@ it("announces only successful clipboard completion and resets the check after 1.
     expect(button.querySelector('svg')!.innerHTML).toBe(original);
   } finally {
     act(() => render(null, host));
-    vi.useRealTimers();
     vi.unstubAllGlobals();
   }
 });

@@ -14,7 +14,13 @@ export interface DesignManifest {
   themes: readonly ThemeManifest[];
 }
 
+export interface DesignScheduler {
+  timeout(callback: () => void, ms: number): () => void;
+  frame(callback: (timestamp: number) => void): () => void;
+}
+
 export interface DesignContext {
+  scheduler?: DesignScheduler;
   model: AppModel;
   designs: readonly DesignManifest[];
   prefs: ReadonlySignal<Prefs>;

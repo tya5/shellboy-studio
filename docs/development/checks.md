@@ -79,8 +79,9 @@ savings or warm-cache performance on the new cache keys.
 ## Web test readiness (#322)
 
 Vitest setup rejects real timers in unit and component tests, including calls
-from shared test helpers. Install a fake clock explicitly to exercise a product
-timer. `npm run check` also checks Python and shell sources in the owned tool and
+from shared test helpers. Mount fixtures provide an inert product scheduler
+without changing globals. For timer behavior, pass a manual scheduler and
+deliver the one timeout or frame boundary the test owns. `npm run check` also checks Python and shell sources in the owned tool and
 capture directories. Exact counts after a causal boundary remain valid when
 the count is the contract (for example, a bounded read or no duplicate send).
 
@@ -92,7 +93,7 @@ notifications instead of repeatedly reading state. The 15-second test watchdog
 reports hangs only; it never establishes readiness.
 
 When frame scheduling is the behavior under test, use
-`web/test-support/animation-clock.ts` to deliver the queued callbacks exactly at
+`web/test-support/manual-scheduler.ts` to deliver the queued callbacks exactly at
 the fixture's simulated boundary. Do not use its frame count to infer that a
 screen is ready. Standalone Console browser scripts unreferenced by an automated
 entry point were removed; historical validation reports may name their old paths.

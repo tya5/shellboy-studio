@@ -323,7 +323,7 @@ it('updates the mounted suffix after a measured compaction cut at the same scrol
   document.body.append(host);
   try {
     await act(async () => render(<WindowedScroll model={f.model} win={win} live={null} renderRow={() => <div/>}
-      renderAcceptedView={snapshot => <SavedWindowContent model={f.model} snapshot={snapshot}/>}/>, host));
+      renderAcceptedView={snapshot => <SavedWindowContent model={f.model} snapshot={snapshot}/>}/>, host, clock.scheduler));
     const summary = {node_id: 'summary', kind: 'summary' as const, items: [{kind: 'text' as const, item_identity: 'summary', text: 'Trimmed prefix', text_complete: true}]};
     await act(async () => f.publish({nodes: [summary, ...suffix]}));
     const box = host.querySelector<HTMLElement>('.scroll')!;

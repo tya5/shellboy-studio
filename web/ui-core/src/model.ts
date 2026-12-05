@@ -2,6 +2,7 @@ import { ShellActivity } from "./shell-activity";
 export type { OutputState } from "./shell-activity";
 import { applySelectionRoute, deleteSelection, initialSelection, observeSelectionRead, requestedOpen, selectedThread, settleOpen, syncSelection } from "./selection";
 import { RightPanel, type PanelPreference, type RightPanelTab, type RightPanelTarget } from "./right-panel";
+import type { DesignScheduler } from "./design";
 import { answerErrorPointer, type ReplyInput } from "../../data/src/typed-answer";
 import { GuideSources } from "./guide-sources";
 import { PageDrafts, draftOutcomeUncertain, type DraftMessagePayload, type DraftTarget } from "./page-drafts";
@@ -117,6 +118,7 @@ interface UnreadPreferences {
 }
 
 export interface AppModelOptions {
+  scheduler?: Pick<DesignScheduler, "timeout">;
   unreadPreferences?: UnreadPreferences;
   data: ShellboyData;
   pending?: PendingAdapter;
@@ -365,7 +367,10 @@ export class AppModel {
     }));
   }
 
+  private readonly scheduler: AppModelOptions["scheduler"];
+
   constructor(options: AppModelOptions) {
+    this.scheduler = options.scheduler;
     this.unreadPreferences = options.unreadPreferences;
     this.data = options.data;
     this.shellActivity = new ShellActivity({ data: this.data, handle: this.handle, route: this.route,
@@ -933,7 +938,11 @@ export class AppModel {
     if (!this.longReader.peek()) {
       this.readerThread = h.threadId;
       this.readerTick = h.historyTick.peek();
-      const reader = new ConversationWindow({ read: (args, cancel) => h.readWindow(args, cancel) }, { bodyStore: this.retainedBodies, budget: this.data.retainedBudget, cache: h.readCache, scope: h.threadId });
+      const scheduler = this.scheduler;
+      const reader = new ConversationWindow({ read: (args, cancel) => h.readWindow(args, cancel) }, {
+        bodyStore: this.retainedBodies, budget: this.data.retainedBudget, cache: h.readCache, scope: h.threadId,
+        setTimer: scheduler ? (callback, ms) => scheduler.timeout(callback, ms) : undefined,
+      });
       reader.bindCurrentThread(h);
       reader.bindConversationInput((snapshot, replacement, retiring) => this.captureWindowConversation(reader, h, snapshot, replacement, retiring),
         snapshot => this.applyCommittedOwnRegion(reader, h, snapshot));

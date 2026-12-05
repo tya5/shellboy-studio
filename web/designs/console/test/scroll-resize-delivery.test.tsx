@@ -4,7 +4,7 @@ import {scrollModel} from './scroll-model';
 // @vitest-environment happy-dom
 import '@preact/signals';
 import { signal } from '@preact/signals-core';
-import { render } from 'preact';
+import { render } from '../../../test/mounted-render';
 import { act } from 'preact/test-utils';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { AppModel } from '../../../ui-core/src';
@@ -21,7 +21,7 @@ async function setup(){
   clock = animationClock();
   r=await rig(3);await r.settle();host=document.createElement('div');document.body.append(host);
   const model=scrollModel(r.handle);
-  const mount=()=>render(<WindowedScroll model={model} win={r!.w} renderRow={row=><div>{row.id}</div>} live={null}/>,host!);
+  const mount=()=>render(<WindowedScroll model={model} win={r!.w} renderRow={row=><div>{row.id}</div>} live={null}/>,host!,clock.scheduler);
   await act(async()=>mount());
   const w=r.w;
   const rawMeasure=w.measure.bind(w);

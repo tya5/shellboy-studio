@@ -1,4 +1,3 @@
-import { installMountedClock } from "../../../test/mounted-clock";
 // @vitest-environment happy-dom
 import '@preact/signals';
 import { render } from '../../../test/mounted-render';
@@ -111,8 +110,7 @@ it('reports a malformed owner form without falling back to a text reply', async 
 
 it.each([['UTC-04:00', '2026-11-01T05:30:00.000Z'], ['UTC-05:00', '2026-11-01T06:30:00.000Z']])('requires a DST overlap choice and sends the instant for %s', async (offset, instant) => {
   vi.stubEnv('TZ', 'America/New_York');
-  installMountedClock();
-  vi.setSystemTime(new Date('2026-01-15T17:00:00Z'));
+  const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-01-15T17:00:00Z'));
   const host = document.createElement('div'); document.body.append(host);
   const question = pendingReply('dates', 'lead', { kind: 'name', name: 'human' }, 'Set times');
   question.answer_schema = { type: 'object', properties: {
@@ -149,7 +147,7 @@ it.each([['UTC-04:00', '2026-11-01T05:30:00.000Z'], ['UTC-05:00', '2026-11-01T06
     expect(t.calls('message.reply').at(-1)?.args).toMatchObject({ message_id: question.message_id, action: 'accept', answer: {
       untouched: '2026-11-01T01:30:00-05:00', edited: '2026-07-15T16:00:00.000Z', repeated: instant,
     } });
-  } finally { render(null, host); host.remove(); model.dispose(); data.stop(); vi.useRealTimers(); vi.unstubAllEnvs(); }
+  } finally { render(null, host); host.remove(); model.dispose(); data.stop(); now.mockRestore(); vi.unstubAllEnvs(); }
 });
 
 it('reads live date-time bad input at Submit without replacing a default or an intentional clear', async () => {

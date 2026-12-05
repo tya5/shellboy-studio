@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { fixtureModel } from "./window-fixture";
+import { fixtureModel } from "./fixture";
 import { settle } from "./fixture";
 
 it('keeps a held end when a parked conversation reopens before Work arrives', async () => {

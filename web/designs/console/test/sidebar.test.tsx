@@ -1,4 +1,4 @@
-import { installMountedClock } from "../../../test/mounted-clock";
+import { manualScheduler } from "../../../test-support/manual-scheduler";
 // @vitest-environment happy-dom
 
 import { signalArrival } from "../../../test-support/signal-arrival";
@@ -545,15 +545,15 @@ it("combines visible sidebar filters and continues the owner's filtered All page
     expect(option, name).toBeDefined();
     await act(async () => { option!.click(); });
   };
-  installMountedClock();
+  const clock = manualScheduler();
   try {
-    await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
+    await act(async () => { render(<App context={context} />, host, clock.scheduler); await settle(f.t, f.db); });
     const search = host.querySelector<HTMLInputElement>('input[aria-label="Search threads"]')!;
     await act(async () => { search.value = "needle"; search.dispatchEvent(new Event("input", { bubbles: true })); });
     await choose("Tag: project");
     await choose("Directory: /project");
     await choose("Awaiting you");
-    await act(async () => { await vi.advanceTimersByTimeAsync(200); await settle(f.t, f.db); });
+    await act(async () => { clock.advance(200); await settle(f.t, f.db); });
     expect(links("All")).toEqual(["lead"]);
     expect(links("Pinned")).toEqual(["lead"]);
     expect(links("Archived")).toEqual(["archived"]);
@@ -562,7 +562,7 @@ it("combines visible sidebar filters and continues the owner's filtered All page
       await settle(f.t, f.db);
     });
     expect(links("All")).toEqual(["lead", "later"]);
-  } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); vi.useRealTimers(); }
+  } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
 it("hides previous Pinned and Archive rows while new band reads are held or refused", async () => {
