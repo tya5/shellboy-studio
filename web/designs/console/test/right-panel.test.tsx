@@ -1,14 +1,15 @@
-import { activityTab, UsageSummarySection, RecentCompactions, PendingDetail } from "../screens/Conversation";
+import { activityTab, UsageSummarySection, RecentCompactions, PanelActivity, PendingDetail } from "../screens/Conversation";
 import { useRef } from "preact/hooks";
-import { panelFocusReturn, SidePanelBack, SidePanelBinding } from "../screens/SidePanelBinding";
-import { SidePanelWorkRow, SidePanelWorkSection, workListSections } from "../screens/SidePanelLists";
-import { SectionRow } from "../system/components/Section";
-import type { RightPanelDetail, RightPanelTab } from "../../../ui-core/src/model";
+import { SidePanelBack, SidePanelBinding } from "../screens/SidePanelBinding";
+import { ShellboyData } from "../../../data/src/store";
+import { RetainedBudget } from "../../../data/src/retained-budget";
+import { WebSocketTransport } from "../../../data/src/transport";
+import { admitPanelIntent, AppModel } from "../../../ui-core/src/model";
+import { noPending } from "../../../ui-core/src/pending";
 import { PanelTabs } from "../system/components/PanelTabs";
 import { translator } from "../../../ui-core/src/i18n";
 import { usageFacts } from "../../../ui-core/src/usage";
 import { settleCompactions, type CompactionRead } from "../../../ui-core/src/thread-compactions";
-import { admitPanelIntent } from "../../../ui-core/src/model";
 import { waitForCondition } from "../../../test-support/wait-for-condition.mjs";
 import { pendingReply } from "../../../data/test/harness";
 // @vitest-environment happy-dom
@@ -1214,27 +1215,19 @@ describe('right panel purpose',()=>{
   }finally{f.model.dispose();f.data.stop();}
  });
 
- it.each(['Back', 'Escape'] as const)('keeps the mounted Activity list, scroll, selection and opener focus on %s', async close => {
-  const t = translator('ja');
+ it.each(['Back', 'Escape'] as const)('keeps the mounted Activity list, scroll, selection and opener focus on %s', close => {
+  const transport = new WebSocketTransport({ url: 'ws://unused.invalid', createSocket() { throw new Error('Panel navigation must not connect'); } });
+  const data = new ShellboyData({ transport, retainedBudget: new RetainedBudget() });
+  const model = new AppModel({ data, lang: 'ja', pending: noPending });
   const row = { id: 'shell-running', label: 'npm test', state: 'running' };
-  const tab = signal<RightPanelTab>('work');
-  const detail = signal<RightPanelDetail | undefined>(undefined);
-  const selected = signal<string | undefined>(undefined);
-  const closeDetail = vi.fn(() => { detail.value = undefined; });
   const acceptedWork = { running: [row], pending: [], partial: false };
-  const section = workListSections[0];
   function Panel() {
    const root = useRef<HTMLElement>(null);
-   return <SidePanelBinding root={root} t={t} tabs={[activityTab(t, acceptedWork)]} selected={tab.value} tab={tab} detailInput={detail}
-    panelCollapsed={false} onSelect={id => { tab.value = id; }} onCloseDetail={closeDetail} onToggle={() => {}} renderSettings={() => null}
-    renderList={() => <div class="panel-list" data-panel-list="work">
-     <SidePanelWorkSection section={section} rows={acceptedWork.running} resource={{ value: acceptedWork, loading: false }} partial={false} disconnected={false} t={t}>
-      <SectionRow><SidePanelWorkRow row={row} section={section} t={t} selected={selected.value === row.id} onSelect={opener => {
-       selected.value = row.id;
-       detail.value = { kind: 'step', id: row.id, opener: panelFocusReturn(opener), activityRowOnPhone: true };
-      }} /></SectionRow>
-     </SidePanelWorkSection>
-    </div>}
+   const t = model.t.value;
+   return <SidePanelBinding root={root} t={t} tabs={[activityTab(t, acceptedWork)]} selected={model.panelTab.value} tab={model.panelTab} detailInput={model.panelDetail}
+    panelCollapsed={false} onSelect={id => model.setPanelTab(id)} onCloseDetail={() => model.closePanelDetail()} onToggle={() => {}} renderSettings={() => null}
+    renderList={(_id, visible) => <PanelActivity model={model} visible={visible} work={acceptedWork}
+     resource={{ value: acceptedWork, loading: false }} disconnected={false} />}
     renderDetail={(item, target, onBack) => <section key={target.id} data-panel-detail>
      <SidePanelBack t={t} tabLabel={item.label} onBack={onBack} />
      {target.id === row.id ? row.label : null}
@@ -1242,7 +1235,6 @@ describe('right panel purpose',()=>{
   }
   const host = document.createElement('div');
   document.body.append(host);
-  const observation = new AbortController();
   try {
    act(() => render(<Panel />, host));
    const list = host.querySelector<HTMLElement>('[data-panel-list="work"]')!;
@@ -1250,7 +1242,7 @@ describe('right panel purpose',()=>{
    const opener = rowElement.querySelector<HTMLButtonElement>('[data-panel-row-trigger]')!;
    list.scrollTop = 84;
    act(() => opener.click());
-   expect(detail.peek()?.id).toBe(row.id);
+   expect(model.panelDetail.peek()?.id).toBe(row.id);
    expect(host.querySelector('#panel-page-work:not([hidden]) [data-panel-detail]')?.textContent).toContain(row.label);
    expect(list.closest('.panel-list-frame')?.hasAttribute('hidden')).toBe(true);
    expect(host.querySelector('[data-panel-list="work"]')).toBe(list);
@@ -1258,15 +1250,11 @@ describe('right panel purpose',()=>{
    expect(back.textContent).toBe('動作');
    expect(back.getAttribute('aria-label')).toBe('動作に戻る');
    back.focus();
-   const focused = new Promise<void>(resolve => {
-    opener.addEventListener('focusin', () => resolve(), { once: true, signal: observation.signal });
-   });
    act(() => {
     if (close === 'Back') back.click();
     else back.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
    });
-   expect(closeDetail).toHaveBeenCalledTimes(1);
-   await focused;
+   expect(model.panelDetail.peek()).toBeUndefined();
    expect(host.querySelector('[data-panel-detail]')).toBeNull();
    expect(host.querySelector('[data-panel-list="work"]')).toBe(list);
    expect(list.closest('.panel-list-frame')?.hasAttribute('hidden')).toBe(false);
@@ -1274,9 +1262,9 @@ describe('right panel purpose',()=>{
    expect(list.querySelector('[data-panel-row-id="shell-running"][aria-current="true"]')).toBe(rowElement);
    expect(document.activeElement).toBe(opener);
   } finally {
-   observation.abort();
    act(() => render(null, host));
    host.remove();
+   model.dispose();
   }
  });
 

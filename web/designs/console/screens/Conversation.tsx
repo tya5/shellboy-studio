@@ -874,16 +874,16 @@ function ContextCommands({ model }: { model: AppModel }) {
   </PanelSection>;
 }
 
-function PanelActivity({ model, visible }: { model: AppModel; visible: boolean }) {
+export function PanelActivity({ model, visible, work, resource, disconnected }: {
+  model: AppModel; visible: boolean; work: AppModel["work"]["value"];
+  resource: Parameters<typeof SidePanelWorkSection>[0]["resource"]; disconnected: boolean;
+}) {
   const t = model.t.value;
   const [runStopConfirm, setRunStopConfirm] = useState<{ runId: string; opener: HTMLButtonElement }>();
   const requestStop = useContext(RequestShellStop);
-  const work = model.work.value;
   const selected = model.panelOpener.value.work;
   const runId = model.details.value?.run_id;
   const runStopMenu = useRowMenu(runId ? { label: t("activity.runningActions"), entries: [{ key: "stop-run", label: t("action.stopEverythingConfirm"), icon: "action.stop", destructive: true, onSelect: (_, opener) => { if (opener instanceof HTMLButtonElement) setRunStopConfirm({ runId, opener }); } }] } : undefined);
-  const resource = model.handle.value?.work.value;
-  const disconnected = model.connection.value !== "connected";
   return <div class="panel-list" data-panel-list="work">
     {activitySections.map(section => {
       if (section.key === "context-command") return <ContextCommands key={section.key} model={model} />;
@@ -1195,7 +1195,8 @@ function RightPanel({ model, panelCollapsed = false, phone, destination, clearDe
     panelCollapsed={panelCollapsed} phone={phone} onSheetActiveLabel={onSheetActiveLabel}
     onSelect={tab => { clearDestination(); model.setPanelTab(tab); }} onCloseDetail={() => model.closePanelDetail()}
     onToggle={() => model.togglePanel()}
-    renderList={(id, visible) => id === "work" ? <PanelActivity model={model} visible={(phone || panelVisible) && visible} />
+    renderList={(id, visible) => id === "work" ? <PanelActivity model={model} visible={(phone || panelVisible) && visible} work={model.work.value}
+        resource={model.handle.value?.work.value} disconnected={model.connection.value !== "connected"} />
       : id === "info" ? (usageThread ? <ThreadAnalytics key={usageKey} model={model} threadId={usageThread} /> : null)
       : id === "possessions" ? <PanelPossessions model={model} platform={artifactPlatform} />
       : <PanelReplies model={model} visible={(phone || panelVisible) && visible} side={id === "reply-needed" ? "owed_by" : "asked_by"} />}
