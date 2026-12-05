@@ -325,10 +325,10 @@ export function OutputLimitNotice({ model, fact, openThreadSettings }: { model: 
       ? () => model.navigateToSettingFocus({ view: "settings", section: "connections" }, `connections.${connection}.max_tokens`)
       : undefined;
   const limit = fact.sent_max_tokens;
-  const notice = (value: string) => t("convo.outputLimitNotice", { limit: value });
-  const exact = limit == null ? undefined : notice(exactTokens(limit, model.lang.value));
+  const limitText = (value: string) => t("convo.outputLimitNotice", { limit: value });
+  const exact = limit == null ? undefined : limitText(exactTokens(limit, model.lang.value));
   return <OutputLimitNoticeRow actions={<>{target ? <Button variant="ghost" onClick={target}>{t("convo.outputLimitAction")}</Button> : null}<Button variant="ghost" onClick={() => void model.send(t("convo.continue"))}>{t("convo.continue")}</Button></>}>
-    <Icon role="conversation.outputLimit" size="small" /><span title={exact} aria-label={exact}>{limit == null ? t("convo.outputLimitNoticeUnknown") : notice(formatTokens(limit))}</span>
+    <Icon role="conversation.outputLimit" size="small" /><span title={exact} aria-label={exact}>{limit == null ? t("convo.outputLimitNoticeUnknown") : limitText(formatTokens(limit))}</span>
   </OutputLimitNoticeRow>;
 }
 
