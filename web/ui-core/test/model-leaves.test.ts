@@ -3,7 +3,6 @@ import { Operations, type OwnerView } from "../../data/src";
 import { Link, MAX_IN_FLIGHT } from "../../data/src/link";
 import { FakeTransport } from "../../data/test/harness";
 import { expect, it, vi } from "vitest";
-import { readCompactionEvent } from "../src/analytics";
 import { AppRequests } from "../src/app-request";
 import type { ConfigEditor } from "../src/config";
 import { translator } from "../src/i18n";
@@ -200,17 +199,20 @@ it.each([false, true])("distinguishes a queued refusal from a lost dispatched Se
 
 const analyticsTotals = (count: number) => ({ thread_id: "lead", model_attempts: { completed: { count } } });
 
+const analyticsCompactions = (id: string) => ({ items: [{ event_id: id }], limit: 3,
+  filters: { thread_id: "lead" }, more: false, period: null, coverage: { candidate_limit_reached: false } });
+
 it("rejects an old analytics settlement while the replacement receipt is pending", () => {
   const oldOwner = connected("a"), currentOwner = connected("b");
   const old = transitionThreadAnalytics(initialThreadAnalytics, { type: "owner", owner: oldOwner });
   const current = transitionThreadAnalytics(old, { type: "owner", owner: currentOwner });
   const retired = transitionThreadAnalytics(current, { type: "completed", owner: currentOwner, receipt: old.pending!,
-    usage: usageFacts(analyticsTotals(7))!, compactions: [readCompactionEvent({ event_id: "retired" })!] });
+    usage: usageFacts(analyticsTotals(7))!, recent: { ok: true, value: analyticsCompactions("retired") } });
   expect(retired.usage).toBeUndefined();
-  expect(retired.compactions).toBeUndefined();
+  expect(retired.compactions.cut).toBeUndefined();
   expect(retired.status).toMatchObject({ loading: true, usageLoaded: false });
   const accepted = transitionThreadAnalytics(retired, { type: "completed", owner: currentOwner, receipt: current.pending!,
-    usage: usageFacts(analyticsTotals(19))! });
+    usage: usageFacts(analyticsTotals(19))!, recent: { ok: true, value: analyticsCompactions("replacement") } });
   expect(accepted.usage?.attempts).toBe(19);
 });
 
@@ -234,7 +236,7 @@ it("publishes exact analytics pairs without a lifecycle duplicate and admits one
   }
   const result = observeThreadAnalytics({ owner, connection: signal("open"), operations: { usageGet, compactList },
     watchHints: (id, receive) => { expect(id).toBe("lead"); notify = receive; return { cool() {}, close() {} }; } }, "lead");
-  const accepted = computed(() => ({ count: result.usage.value?.attempts, events: result.compactions.value?.map(row => row.id),
+  const accepted = computed(() => ({ count: result.usage.value?.attempts, events: result.compactions.value.cut?.rows.map(row => row.id),
     status: result.status.value }));
   async function expectDispatch(pair: typeof pairs[number], total: number) {
     expect(await pair.usageSent.promise).toEqual({ thread_id: "lead" });
@@ -245,8 +247,7 @@ it("publishes exact analytics pairs without a lifecycle duplicate and admits one
   function accept(pair: typeof pairs[number]) {
     return publication(accepted, value => value.count === pair.count && value.events?.join() === pair.event, () => {
       pair.usage.resolve({ ok: true, value: analyticsTotals(pair.count) });
-      pair.compact.resolve({ ok: true, value: { items: [{ event_id: pair.event }], limit: 3,
-        filters: { thread_id: "lead" }, more: false, period: null, coverage: null } });
+      pair.compact.resolve({ ok: true, value: analyticsCompactions(pair.event) });
     });
   }
   try {
@@ -256,7 +257,7 @@ it("publishes exact analytics pairs without a lifecycle duplicate and admits one
     owner.value = connected("b"); notify!("owner");
     await expectDispatch(pairs[1]!, 2);
     expect(usageGet.mock.calls[0]?.[1]?.cancel?.cancelled).toBe(true);
-    expect((await accept(pairs[1]!)).status).toMatchObject({ loading: false, usageLoaded: true, compactionsFailed: false });
+    expect((await accept(pairs[1]!)).status).toMatchObject({ loading: false, usageLoaded: true });
     expect(usageGet).toHaveBeenCalledTimes(2);
     expect(compactList).toHaveBeenCalledTimes(2);
     notify!("data");
