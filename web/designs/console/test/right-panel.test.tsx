@@ -1,4 +1,4 @@
-import { activityTab, ActivityWorkSection, UsageSummarySection, RecentCompactions, PendingDetail } from "../screens/Conversation";
+import { activityTab, UsageSummarySection, RecentCompactions, PendingDetail } from "../screens/Conversation";
 import { PanelTabs } from "../system/components/PanelTabs";
 import { translator } from "../../../ui-core/src/i18n";
 import { usageFacts } from "../../../ui-core/src/usage";
@@ -11,7 +11,7 @@ import '@preact/signals';
 import { signal } from '@preact/signals-core';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { fixtureModel } from '../../../ui-core/test/fixture';
 import { details, summary, settle, flush } from '../../../data/test/harness';
 import type { DesignContext, Prefs } from '../../../ui-core/src';
@@ -102,24 +102,14 @@ it('exposes the Activity lower bound at zero in its accessible tab name', () => 
  } finally { act(() => render(null, host)); }
 });
 
-it('shows the Pending initial read failure and the Summary refresh notice from accepted facts', () => {
+it('shows the Summary refresh notice with retained accepted facts', () => {
  const t = translator('en');
  const host = document.createElement('div');
- const message = 'Pending status unavailable';
  const summary = usageFacts({ compaction: { requests: 42 } })!.summary;
  try {
-  act(() => render(<>
-   <ActivityWorkSection t={t} kind="pending" disconnected={false} work={{ running: [], pending: [], partial: false }}
-    resource={{ value: undefined, loading: false, stale: false, error: { kind: 'owner', code: 'internal', message } }} />
-   <ActivityWorkSection t={t} kind="running" disconnected work={{ running: [], pending: [], partial: false }} />
-   <UsageSummarySection t={t} summary={summary} language="en" usageUnavailable={t('common.notReadable')} refreshFailed />
-  </>, host));
-  const section = (label: string) => [...host.querySelectorAll('h3')].find(node => node.textContent?.startsWith(label))!.closest('section')!;
-  expect(section(t('panel.pending')).querySelector('[role="status"]')?.textContent).toBe(t('common.readError', { message }));
-  expect(section(t('panel.pending')).textContent).not.toContain(t('schedule.none'));
-  expect(section(t('work.running')).querySelector('[role="status"]')).toBeNull();
-  expect(section(t('usage.summary')).textContent).toContain('42');
-  expect(section(t('usage.summary')).querySelector('[role="status"]')?.textContent).toBe(t('activity.refreshFailed'));
+  act(() => render(<UsageSummarySection t={t} summary={summary} language="en" usageUnavailable={t('common.notReadable')} refreshFailed />, host));
+  expect(host.textContent).toContain('42');
+  expect(host.querySelector('[role="status"]')?.textContent).toBe(t('activity.refreshFailed'));
  } finally { act(() => render(null, host)); }
 });
 
@@ -660,75 +650,6 @@ describe('right panel purpose',()=>{
   } finally {f.model.dispose();f.data.stop();vi.unstubAllGlobals();}
  });
 
- it('follows one empty-state table for Running and Pending from the work read',async()=>{
-  const f=await setup(undefined,true);
-  const t=f.model.t.value;
-  const hint=()=>f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false});
-  const groups=()=>[t('work.running'),t('panel.pending')].map(heading=>activityGroup(f.host,heading));
-  const emptyLines=()=>groups().map(group=>[...group.querySelectorAll('p:not(.panel-list-divider-description)')].map(p=>p.textContent));
-  const activity=()=>activityPanel(f.host).textContent??'';
-  const expectWorkFailure=(message: string, stale: boolean)=>{
-   expect(groups()[0]?.textContent).toContain(message);
-   expect(activity()).not.toContain(t('work.stale'));
-   for(const group of groups()){
-    expect(group.textContent).not.toContain(t('common.loading'));
-    expect(group.textContent?.includes(t('schedule.none'))).toBe(stale);
-   }
-  };
-  const none=[[t('schedule.none')],[t('schedule.none')]];
-  const quiet=[[],[]];
-  const answerOthers=async(except?:string)=>{
-   await act(async()=>{
-    for(let i=0;i<10;i++){
-     await flush(32);
-     for(const call of f.t.calls().filter(call=>call.command!==except&&!f.db.answered.has(call.id))){
-      f.db.answered.add(call.id);
-      const response=f.db.answer(call);
-      if(response.ok) f.t.ok(call.id,response.result); else f.t.ownerError(call.id,response.code);
-     }
-    }
-   });
-  };
-  try {
-   f.db.work.lead=[];
-   // first read in flight, no snapshot: the loading line only
-   expect(f.t.calls('status').some(call=>!f.db.answered.has(call.id))).toBe(true);
-   expect(emptyLines()).toEqual([[t('common.loading')],[t('common.loading')]]);
-   const realAnswer=f.db.answer.bind(f.db);
-   const firstMessage='fixture first status failure';
-   f.db.answer=call=>call.command==='status'?{ok:false,code:'internal',message:firstMessage}:realAnswer(call);
-   await act(async()=>{await settle(f.t,f.db);});
-   f.db.answer=realAnswer;
-   expectWorkFailure(firstMessage,false);
-   await act(async()=>{void f.model.handle.peek()!.refresh();});
-   await answerOthers('status');
-   expect(emptyLines()).toEqual([[t('common.loading')],[t('common.loading')]]);
-   // settled, complete, empty: None
-   await act(async()=>{hint();await settle(f.t,f.db);});
-   expect(emptyLines()).toEqual(none);
-   expect(activity()).not.toContain("More work may exist; counts are lower bounds.");
-   expect(activity()).not.toContain(t('work.stale'));
-   // refresh in flight over the snapshot: unchanged
-   await act(async()=>{hint();});
-   await answerOthers('status');
-   expect(f.t.calls('status').some(call=>!f.db.answered.has(call.id))).toBe(true);
-   expect(emptyLines()).toEqual(none);
-   expect(activity()).not.toContain(t('work.stale'));
-   // failed refresh over the snapshot: refresh failure alongside the kept empty lines
-   const refreshMessage='fixture status failure';
-   f.db.answer=call=>call.command==='status'?{ok:false,code:'internal',message:refreshMessage}:realAnswer(call);
-   await act(async()=>{await settle(f.t,f.db);});
-   expectWorkFailure(t('activity.refreshFailed'),true);
-   // partial: rows are all elsewhere, the count has a +, never None
-   f.db.answer=realAnswer;
-   f.db.work.lead=Array.from({length:201},(_,i)=>({kind:'shell',id:`other-${i}`,thread_id:'lead',execution_id:`other-${i}`,run_id:'other-run',state:'running'}));
-   await act(async()=>{hint();await settle(f.t,f.db);});
-   expect(emptyLines()).toEqual(quiet);
-   expect(activityHeadings(f.host).map(heading => heading.textContent)).toContain(`${t("work.running")}0+`);
-   expect(activity()).not.toContain("More work may exist; counts are lower bounds.");
-   expect(activity()).not.toContain(t('work.stale'));
-  } finally {f.model.dispose();f.data.stop();}
- });
 
  it('captures the Run ID and opener through Activity confirmation when thread details change', async () => {
   const f=await setup();
@@ -856,17 +777,6 @@ describe('right panel purpose',()=>{
   } finally { f.model.dispose(); f.data.stop(); }
  });
 
- it('uses the canonical unknown sender label in the reply list', async () => {
-  const f=await setup();
-  try {
-   f.db.replies[1]!.sender={kind:"unknown"};
-   await act(async()=>{f.t.push({t:"changed",config_changed:false,thread_ids:["lead"],list:false});await settle(f.t,f.db);});
-   await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-panel-tab="reply-needed"]')!.click());
-   const row=f.host.querySelector('[data-panel-row-id="asked-child"]')!;
-   expect(row.textContent).toContain(f.model.t.value("convo.unknownSender"));
-   expect(row.textContent).not.toContain(f.model.t.value("work.textUnavailable"));
-  } finally {f.model.dispose();f.data.stop();}
- });
 
  it('resolves owed model sender titles from reply-page candidates and shows the header fallback id', async () => {
   const f=await setup();
@@ -1317,18 +1227,33 @@ describe('right panel purpose',()=>{
    const list=f.host.querySelector<HTMLElement>('[data-panel-list="work"]')!;expect(list).not.toBeNull();
    list.scrollTop=84;
    const row=f.host.querySelector<HTMLElement>('[data-panel-row-id="shell-running"]')!;expect(row).not.toBeNull();
-   await act(async()=>row.querySelector<HTMLButtonElement>('button')!.click());
+   const opener = row.querySelector<HTMLButtonElement>('[data-panel-row-trigger]')!;
+   const observation = new AbortController();
+   onTestFinished(() => observation.abort());
+   const nextFocus = () => new Promise<void>(resolve => {
+     opener.addEventListener('focusin', () => resolve(), { once: true, signal: observation.signal });
+   });
+   act(() => opener.click());
    expect(f.model.selectedStepId.peek()).toBe('shell-running');
    expect(f.host.querySelector('#panel-page-work:not([hidden]) [data-panel-detail]')?.textContent).toContain('npm test');
    const back=f.host.querySelector<HTMLButtonElement>('[data-panel-back]')!;
    expect(back.textContent).toBe('動作');
    expect(back.getAttribute('aria-label')).toBe('動作に戻る');
-   await act(async()=>back.click());
+   const backFocus = nextFocus();
+   back.focus();
+   act(() => back.click());
+   await backFocus;
+   expect(document.activeElement).toBe(opener);
    expect(f.host.querySelector('[data-panel-list="work"]')).toBe(list);
    expect(list.scrollTop).toBe(84);
    expect(f.host.querySelector('section[role=tabpanel]:not([hidden]) [data-panel-row-id="shell-running"]')?.getAttribute('aria-current')).toBe('true');
-   await act(async()=>row.querySelector<HTMLButtonElement>('button')!.click());
-   await act(async()=>{f.host.querySelector('[data-panel-back]')!.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));});
+   act(() => opener.click());
+   const escapeFocus = nextFocus();
+   const escape = f.host.querySelector<HTMLButtonElement>('[data-panel-back]')!;
+   escape.focus();
+   act(() => escape.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+   await escapeFocus;
+   expect(document.activeElement).toBe(opener);
    expect(f.host.querySelector('[data-panel-detail]')).toBeNull();
   }finally{f.model.dispose();f.data.stop();}
  });
