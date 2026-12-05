@@ -3,7 +3,7 @@ import '@preact/signals';
 import { signal } from '@preact/signals-core';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import type { DesignContext } from '../../../ui-core/src';
 import { loadPrefs } from '../../../ui-core/src/prefs';
 import { fixtureModel, settle } from '../../../ui-core/test/fixture';
@@ -120,11 +120,11 @@ it('reopens after an offscreen hint and never renders a retired owner list', asy
   } finally { f.close(); }
 });
 
-it('keeps Guide registry refresh and recovery independent of Add acknowledgement', async () => {
+it('keeps Guide registry refresh and recovery independent of Add acknowledgement', async ({ onTestFinished }) => {
   const f = await mountRegistry({ route: 'settings', section: 'agent', settle: false });
   const t = f.model.t.value;
-  const list = vi.spyOn(f.model.ops, 'guideSources');
-  const add = vi.spyOn(f.model.ops, 'addGuideSource');
+  let observer: MutationObserver | undefined;
+  onTestFinished(() => { observer?.disconnect(); f.close(); });
   const section = () => f.host.querySelector<HTMLElement>('[data-setting-id="guide.sources"]')!;
   const dialog = () => f.host.querySelector<HTMLDialogElement>('dialog[open]');
   const click = (root: ParentNode, label: string) => [...root.querySelectorAll('button')].find(b => b.textContent === label)!.click();
@@ -138,55 +138,65 @@ it('keeps Guide registry refresh and recovery independent of Add acknowledgement
     await act(async () => f.t.push({ ...hint, thread_ids: [] }));
     return nextList(before);
   };
-  const completeList = (call: { id: number }, reply: () => void) => act(async () => {
-    const completion = list.mock.results.at(-1)!.value;
-    f.db.answered.add(call.id);
-    reply();
-    await completion;
+  const publication = (published: () => boolean) => new Promise<void>(resolve => {
+    observer = new MutationObserver(check);
+    function check() {
+      if (!published()) return;
+      observer?.disconnect();
+      observer = undefined;
+      resolve();
+    }
+    observer.observe(f.host, { childList: true, subtree: true, characterData: true });
+    check();
   });
-  const rows = (call: { id: number }, items: unknown[]) => completeList(call, () => f.t.ok(call.id, { items }));
-  try {
-    const beforeMount = f.ids();
-    await act(async () => {
-      f.t.push({ t: 'hello', bridge_version: 'test', core_management: true,
-        owner: { state: 'connected', info: { protocol_version: 87, instance_id: 'i1', capabilities: [] } } });
-      render(<App context={f.context} />, f.host);
-    });
-    await rows(nextList(beforeMount), []);
-    await act(async () => click(section(), t('guide.addSource')));
-    await act(async () => {
-      const input = dialog()!.querySelector('input')!;
-      input.value = team.path;
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    await act(async () => click(dialog()!, t('threadSettings.save')));
-    const adds = f.t.calls('docs.source.add');
-    expect(adds.map(call => [call.selected_instance, call.args])).toEqual([['i1', team]]);
+  const shows = (text: string) => section().textContent?.includes(text) === true;
+  const beforeMount = f.ids();
+  await act(async () => {
+    f.t.push({ t: 'hello', bridge_version: 'test', core_management: true,
+      owner: { state: 'connected', info: { protocol_version: 87, instance_id: 'i1', capabilities: [] } } });
+    render(<App context={f.context} />, f.host);
+  });
+  const ready = publication(() => shows(t('guide.noSources')));
+  await f.reply(nextList(beforeMount), { items: [] });
+  await ready;
+  await act(async () => click(section(), t('guide.addSource')));
+  await act(async () => {
+    const input = dialog()!.querySelector('input')!;
+    input.value = team.path;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const submitted = dialog()!;
+  await act(async () => click(submitted, t('threadSettings.save')));
+  const adds = f.t.calls('docs.source.add');
+  expect(adds.map(call => [call.selected_instance, call.args])).toEqual([['i1', team]]);
 
-    await rows(await refresh(), [config]);
-    expect(section().textContent).toContain(config.path);
-    expect(dialog()).not.toBeNull();
+  const priorList = await refresh();
+  const priorRows = publication(() => shows(config.path));
+  await f.reply(priorList, { items: [config] });
+  await priorRows;
+  expect(dialog()).toBe(submitted);
 
-    const beforeReceipt = f.ids();
-    await act(async () => {
-      f.t.ok(adds[0]!.id, { written: true, source: team });
-      await add.mock.results[0]!.value;
-    });
-    expect(dialog()).toBeNull();
-    expect(f.ids()).toEqual(beforeReceipt);
-    expect(section().textContent).toContain(config.path);
-    expect(section().textContent).not.toContain(team.path);
+  const beforeReceipt = f.ids();
+  const closed = publication(() => !submitted.isConnected);
+  await f.reply(adds[0]!, { written: true, source: team });
+  await closed;
+  expect(f.ids()).toEqual(beforeReceipt);
+  expect(section().textContent).toContain(config.path);
+  expect(section().textContent).not.toContain(team.path);
 
-    const failed = await refresh();
-    const problem = 'Registry read failed';
-    await completeList(failed, () => f.t.ownerError(failed.id, 'invalid_state', problem));
-    expect(section().textContent).toContain(problem);
-    expect(section().textContent).toContain(config.path);
-    expect(section().textContent).not.toContain(team.path);
+  const failed = await refresh();
+  const problem = 'Registry read failed';
+  const refused = publication(() => shows(problem));
+  await act(async () => f.t.ownerError(failed.id, 'invalid_state', problem));
+  await refused;
+  expect(section().textContent).toContain(config.path);
+  expect(section().textContent).not.toContain(team.path);
 
-    await rows(await refresh(), [config, team]);
-    expect(section().textContent).toContain(config.path);
-    expect(section().textContent).toContain(team.path);
-    expect(section().textContent).not.toContain(problem);
-  } finally { list.mockRestore(); add.mockRestore(); f.close(); }
+  const recovery = await refresh();
+  const recovered = publication(() => shows(team.path) && !shows(problem));
+  await f.reply(recovery, { items: [config, team] });
+  await recovered;
+  expect(section().textContent).toContain(config.path);
+  expect(section().textContent).toContain(team.path);
+  expect(section().textContent).not.toContain(problem);
 });
