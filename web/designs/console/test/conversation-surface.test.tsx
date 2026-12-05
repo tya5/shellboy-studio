@@ -4,6 +4,9 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { activityLabel, statusLabel, translator } from "../../../ui-core/src";
+import { fixtureConversation } from "../../../ui-core/test/fixture";
+import { SavedConversationItems } from "../screens/Conversation";
+import { conversationViewport } from "../screens/conversationViewport";
 import { ConversationComposerView } from "../screens/ConversationComposer";
 import { ConversationStatusView } from "../screens/ConversationStatusView";
 import { AcceptedHistoryNotes, ConversationHistoryView, ConversationSurfaceView, type ConversationHistoryInput } from "../screens/ConversationSurfaceView";
@@ -129,4 +132,38 @@ it("retires only the destination on scope change, and clears the captured confir
   expect(state.sheetLabel).toBe("Activity");
   expect(state.shellStop).toBe(target);
   expect(transitionConversationSurface(state, { type: "shell-stop", target: undefined }).shellStop).toBeUndefined();
+});
+
+it("keeps an unresolved Work member from opening the windowed group until the user opens it", async () => {
+  const { model, data } = await fixtureConversation({ nodes: [{ node_id: "work-node", kind: "assistant_response",
+    selection: { ordinal: 0 }, items: [{ kind: "tool_call", item_identity: "call", execution_ids: ["shell-1"] }] }] });
+  try {
+    const snapshot = model.longReader.value!.acceptedView.current;
+    const accepted = snapshot.displayPlan!;
+    const group = accepted.workGroups[0]!;
+    const plan = { ...accepted, workGroups: [{ ...group, memberKeys: [...group.memberKeys, "unresolved-member"] }] };
+    act(() => render(<conversationViewport.Provider value={{ top: 0, following: true, fallback: 40, focusedKey: undefined,
+      range: geometry => [0, geometry.keys.length], commit: noop, mount: noop }}>
+      <SavedConversationItems model={model} snapshot={snapshot} nodes={snapshot.rows} displayPlan={plan} />
+    </conversationViewport.Provider>, host));
+    const heading = () => host.querySelector<HTMLDetailsElement>("details[data-windowed-work]")!;
+    const rows = () => [...host.querySelectorAll("[data-work-item-key]")].map(row => row.getAttribute("data-work-item-key"));
+    expect(heading().open).toBe(false);
+    expect(rows()).toEqual([]);
+    const toggle = (open: boolean) => act(() => {
+      heading().open = open;
+      heading().dispatchEvent(new Event("toggle"));
+    });
+    toggle(true);
+    expect(heading().open).toBe(true);
+    expect(rows()).toEqual(group.memberKeys);
+    expect(heading().querySelector('[data-execution-unresolved]')).not.toBeNull();
+    toggle(false);
+    expect(heading().open).toBe(false);
+    expect(rows()).toEqual([]);
+  } finally {
+    render(null, host);
+    model.dispose();
+    data.stop();
+  }
 });
