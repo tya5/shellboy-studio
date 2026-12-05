@@ -185,45 +185,43 @@ describe("Desktop navigation", () => {
     } finally { model.dispose(); data.stop(); }
   });
 
-  it.each(["desktop", "phone"])("leaves top-level Settings through the existing %s navigation", async layout => {
-    const { model, t, db, data } = await fixtureModel({ route: "analytics" });
+  it.each([
+    ["sidebar Thread link", '#thread-sidebar a[id^="thread-link-sidebar-"][href="#/conversation/lead"]', "#/conversation/lead"],
+    ["bottom-nav Conversation link", '.tabbar a[href="#/conversation"]', "#/conversation"],
+  ])("leaves top-level Settings by activating the %s", async (_label, selector, destination) => {
+    const { model, data } = await fixtureModel({ route: "settings", section: "general", lang: "ja" });
     const previousUrl = location.href;
     history.replaceState(null, "", "#/settings/general");
     const applyHash = () => model.applyRoute(parseRoute(location.hash));
-    addEventListener("hashchange", applyHash);
+    const events = new AbortController();
+    addEventListener("hashchange", applyHash, { signal: events.signal });
     try {
-      const el = draw(model);
-      Object.defineProperty(el.querySelector(".app"), "clientWidth", { configurable: true, value: 1300 });
+      const el = draw(model, { lang: "ja" });
+      const t = model.t.value;
       const sidebar = el.querySelector("#thread-sidebar");
       expect(sidebar).not.toBeNull();
-      await act(async () => {
-        model.applyRoute({ view: "settings", section: "general" });
-        await settle(t, db);
-      });
-      expect(el.querySelector("#thread-sidebar")).toBe(sidebar);
-      expect(el.querySelector(".main > .top .crumb")?.textContent).toBe("Settings");
-      expect(el.querySelector('.main .view .subview-nav a[href="#/settings/general"]')).not.toBeNull();
       const pane = el.querySelector(".view .subview")!;
-      expect(pane.querySelector(".secnav-label")?.textContent).toBe("Settings");
-      expect(pane.querySelector(".subview-main h1")?.textContent).toBe("General");
-      expect(pane.querySelector(":scope > header, a[aria-label='Close']")).toBeNull();
-      const link = layout === "desktop"
-        ? sidebar!.querySelector<HTMLAnchorElement>('a[id^="thread-link-sidebar-"][href="#/conversation/lead"]')!
-        : el.querySelector<HTMLAnchorElement>('.tabbar a[href="#/conversation"]')!;
+      expect(el.querySelector(".main > .top .crumb")?.textContent).toBe(t("view.settings"));
+      expect(pane.querySelector('.subview-nav a[href="#/settings/general"]')).not.toBeNull();
+      expect(pane.querySelector(".secnav-label")?.textContent).toBe(t("set.title"));
+      expect(pane.querySelector(".subview-main h1")?.textContent).toBe(t("set.section.general"));
+      expect(pane.querySelector(":scope > header")).toBeNull();
+      expect([...pane.querySelectorAll("a[aria-label]")].some(a => a.getAttribute("aria-label") === t("common.close"))).toBe(false);
+      const link = el.querySelector<HTMLAnchorElement>(selector)!;
       expect(link).toBeTruthy();
       await act(async () => {
-        const changed = new Promise<void>(resolve => addEventListener("hashchange", () => resolve(), { once: true }));
+        const changed = new Promise<void>(resolve => addEventListener("hashchange", () => resolve(), { once: true, signal: events.signal }));
         link.click();
         await changed;
-        await settle(t, db);
       });
-      expect(location.hash).toBe(layout === "desktop" ? "#/conversation/lead" : "#/conversation");
-      expect(model.route.value.view).toBe("conversation");
-      if (layout === "desktop") expect(model.route.value.threadId).toBe("lead");
+      expect(location.hash).toBe(destination);
+      expect(model.route.value).toEqual(parseRoute(destination));
+      expect(pane.isConnected).toBe(false);
       expect(el.querySelector(".view .subview-nav")).toBeNull();
+      expect(el.querySelector(".view .convo")).not.toBeNull();
       expect(el.querySelector("#thread-sidebar")).toBe(sidebar);
     } finally {
-      removeEventListener("hashchange", applyHash);
+      events.abort();
       history.replaceState(null, "", previousUrl);
       model.dispose(); data.stop();
     }
