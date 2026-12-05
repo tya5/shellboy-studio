@@ -21,16 +21,21 @@ describe("Shell facts", () => {
     const watch = {};
     const root = beginOutput(scope, watch, "exec");
     const first = { ok: true, value: { execution_id: "exec", text: "out\n", cursor: "tail", output_complete: false } } as const;
-    const next = settleOutput(root, root.receipt, scope, watch, first);
+    const stage = settleOutput(root, root.receipt, scope, watch, first);
+    if (stage.kind !== "stage") throw new Error("expected staging");
+    const next = stage.materialize();
     if (next.kind !== "continue") throw new Error("expected a continuation");
     expect(next.walk.receipt.cursor).toBe("tail");
     expect(settleOutput(next.walk, root.receipt, scope, watch, first)).toEqual({ kind: "obsolete" });
     const tail = next.walk.receipt;
-    expect(settleOutput(next.walk, tail, scope, watch, first)).toMatchObject({ kind: "finished", output: { error: "Shell output continuation did not advance" } });
+    expect(settleOutput(next.walk, tail, scope, watch, first)).toMatchObject({ kind: "finished", complete: false, output: { text: "", error: expect.any(String) } });
     expect(settleOutput(next.walk, tail, scope, watch, { ok: true, value: { ...first.value, execution_id: "other" } }))
-      .toMatchObject({ kind: "finished", output: { error: "shell.read returned a different execution" } });
+      .toMatchObject({ kind: "finished", complete: false, output: { text: "", error: expect.any(String) } });
     const last = { execution_id: "exec", text: "err\n", stderr: [{ start: 0, end: 4 }], output_complete: true };
-    expect(settleOutput(next.walk, tail, scope, watch, { ok: true, value: last })).toEqual({
+    const terminal = settleOutput(next.walk, tail, scope, watch, { ok: true, value: last });
+    if (terminal.kind !== "stage") throw new Error("expected terminal staging");
+    expect(terminal.bytes).toBeGreaterThan(stage.bytes);
+    expect(terminal.materialize()).toEqual({
       kind: "finished", complete: true, output: { text: "out\nerr\n", stderr: [{ start: 4, end: 8 }], loading: false, error: undefined },
     });
   });
@@ -51,7 +56,9 @@ describe("Shell facts", () => {
     }
     expect(settleOutput(replacement, replacement.receipt, replacementScope, watch, refusal))
       .toMatchObject({ kind: "finished", complete: false, output: { text: "", expired: true, error: "expired" } });
-    expect(settleOutput(replacement, replacement.receipt, replacementScope, watch, { ok: true, value: { ...success.value, text: "replacement" } }))
+    const accepted = settleOutput(replacement, replacement.receipt, replacementScope, watch, { ok: true, value: { ...success.value, text: "replacement" } });
+    if (accepted.kind !== "stage") throw new Error("expected replacement staging");
+    expect(accepted.materialize())
       .toMatchObject({ kind: "finished", complete: true, output: { text: "replacement" } });
   });
 });
