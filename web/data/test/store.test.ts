@@ -249,7 +249,8 @@ describe("shared subscription", () => {
     const deferred: Array<() => void> = [];
     const data = new ShellboyData({ retainedBudget: new RetainedBudget(), transport: t,
       deferWatch: callback => deferred.push(callback) });
-    const frame = (thread_ids: string[], list: boolean) => ({ t: "watch", thread_ids, list });
+    const frame = (thread_ids: string[], list: boolean) => ({ thread_ids: new Set(thread_ids), list });
+    const watches = () => t.watches().map(watch => frame(watch.thread_ids, watch.list));
     const tick = () => {
       expect(deferred).toHaveLength(1);
       deferred.shift()!();
@@ -260,24 +261,24 @@ describe("shared subscription", () => {
     const a = mustOpen(data.openThread("a", nextOrdinal()));
     const b = mustOpen(data.openThread("b", nextOrdinal()));
     const a2 = mustOpen(data.openThread("a", nextOrdinal()));
-    expect(t.watches()).toEqual([frame([], false)]);
+    expect(watches()).toEqual([frame([], false)]);
     tick();
-    expect(t.watches()).toEqual([frame([], false), frame(["a", "b"], true)]);
+    expect(watches()).toEqual([frame([], false), frame(["a", "b"], true)]);
     a.close();
     expect(t.watches()).toHaveLength(2);
     t.drop();
     t.open();
-    expect(t.watches()).toEqual([frame([], false), frame(["a", "b"], true), frame(["a", "b"], true)]);
+    expect(watches()).toEqual([frame([], false), frame(["a", "b"], true), frame(["a", "b"], true)]);
     const retained = data.reads.store(LIST_READ_SCOPE, "shown list", [], 0);
     a2.close();
     b.close();
     list.close();
     tick();
-    expect(t.watches().at(-1)).toEqual(frame([], true)); // the retained list still needs hints
+    expect(watches().at(-1)).toEqual(frame([], true)); // the retained list still needs hints
     retained.release();
     data.reads.invalidate(LIST_READ_SCOPE);
     tick();
-    expect(t.watches().at(-1)).toEqual(frame([], false));
+    expect(watches().at(-1)).toEqual(frame([], false));
     data.stop();
   });
 

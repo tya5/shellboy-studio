@@ -56,11 +56,7 @@ export function initSession(): SessionState {
 
 export type SessionEvent =
   | { kind: "frame"; frame: Extract<Frame, { t: "hello" | "startup_stage" | "rescue_state" | "release_notice" | "launcher_state" | "launcher_diagnostic" | "error" }> }
-  | { kind: "owner"; owner: OwnerState }
-  | { kind: "sidebarOwner"; instance: string | null }
   | { kind: "invalidFrame"; reason: string }
-  | { kind: "revokeReads" }
-  | { kind: "close" }
   | { kind: "queueWatch" }
   | { kind: "flushWatch" | "open"; demand: WatchDemand };
 
@@ -68,13 +64,7 @@ type SessionCommand = { kind: "deferWatch" } | ({ kind: "watch" } & Watch);
 
 export function transitionSession(state: SessionState, event: SessionEvent): { state: SessionState; command?: SessionCommand } {
   switch (event.kind) {
-    case "owner": return { state: { ...state, owner: event.owner } };
-    case "sidebarOwner": return { state: { ...state, sidebarOwner: event.instance } };
     case "invalidFrame": return { state: { ...state, invalidFrames: { count: state.invalidFrames.count + 1, last: event.reason } } };
-    case "revokeReads": return { state: { ...state, readEpoch: state.readEpoch + 1 } };
-    case "close": return { state: { ...state, owner: { state: "unknown" }, desktop: false,
-      desktopDiagnostic: null, launcher: null, rescue: null, releaseNotice: null, startupStage: null,
-      startupProgress: null, coreManagement: false } };
     case "queueWatch": return state.watchQueued ? { state }
       : { state: { ...state, watchQueued: true }, command: { kind: "deferWatch" } };
     case "open":
@@ -122,52 +112,31 @@ export type Lifecycle = { kind: "open" | "closed" | "stop" | "resync" }
   | { kind: "hello"; frame: Extract<Frame, { t: "hello" }> }
   | { kind: "owner"; frame: Extract<Frame, { t: "owner" }> };
 
-type DiscardReason = "connection_closed" | "owner_restarted" | "owner_unreachable" | "resync";
-export type LifecycleStep =
-  | { kind: "retireReads"; retireActive?: boolean }
-  | { kind: "batch"; steps: LifecycleStep[] }
-  | { kind: "publish"; event: Extract<SessionEvent, { kind: "owner" | "sidebarOwner" | "close" | "frame" }> }
-  | { kind: "discard"; reason: DiscardReason }
-  | { kind: "prepareCoreWork"; instance: string | null }
-  | { kind: "stale"; children: boolean }
-  | { kind: "stopLink" | "replayWatch" | "invalidateDeletePreviews" | "newActionScope" | "resetActiveCoverage"
-    | "retireOwnerFacts" | "prepareResync" | "publishListHint" | "refreshTracked" };
-
-function discard(reason: DiscardReason): LifecycleStep {
-  return { kind: "batch", steps: [{ kind: "retireReads", retireActive: true }, { kind: "discard", reason }] };
-}
-
-/** Describe ordered publication and invalidation without touching a lease, signal, or Link. */
-export function sessionLifecycle(state: SessionState, event: Lifecycle): LifecycleStep[] {
+export function sessionLifecycle(state: SessionState, event: Lifecycle) {
+  const readEpoch = state.readEpoch + 1;
   switch (event.kind) {
-    case "open": return [{ kind: "retireReads" }, { kind: "replayWatch" }];
-    case "stop": return [{ kind: "retireReads", retireActive: true }, { kind: "stopLink" }];
-    case "closed": return [{ kind: "retireReads" }, { kind: "batch", steps: [
-      { kind: "publish", event: { kind: "close" } }, { kind: "stale", children: true }, discard("connection_closed"),
-    ] }];
-    case "resync": return [{ kind: "prepareResync" }, discard("resync"), { kind: "publishListHint" }, { kind: "refreshTracked" }];
+    case "open":
+    case "stop":
+    case "resync":
+      return { kind: event.kind, state: { ...state, readEpoch } } as const;
+    case "closed": {
+      const facts = { owner: { state: "unknown" } as const, desktop: false, desktopDiagnostic: null, launcher: null,
+        rescue: null, releaseNotice: null, startupStage: null, startupProgress: null, coreManagement: false };
+      return { kind: "closed", state: { ...state, ...facts, readEpoch: readEpoch + 1 }, facts, socketEpoch: readEpoch } as const;
+    }
     case "hello":
     case "owner": {
       const { frame } = event;
       const owner = frame.owner;
       const restarted = frame.t === "owner" && frame.event === "restarted";
-      const steps: LifecycleStep[] = [{ kind: "retireReads", retireActive: true }];
-      if (owner.state === "connected") {
-        const instance = owner.info.instance_id;
-        steps.push({ kind: "prepareCoreWork", instance });
-        const change = ownerIdentityChange(state, owner);
-        if (change) steps.push({ kind: "newActionScope" }, { kind: "publish", event: { kind: "sidebarOwner", instance } }, { kind: "resetActiveCoverage" });
-        if (change === "replaced") steps.push(discard("owner_restarted"), { kind: "retireOwnerFacts" });
-      }
-      steps.push({ kind: "publish", event: { kind: "owner", owner } });
-      if (owner.state !== "connected") steps.push({ kind: "stale", children: false }, discard("owner_unreachable"));
-      if (restarted) steps.push(discard("owner_restarted"));
-      return [
-        { kind: "invalidateDeletePreviews" },
-        ...(frame.t === "hello" ? [{ kind: "publish", event: { kind: "frame", frame } } as const] : []),
-        { kind: "batch", steps },
-        ...(restarted || frame.t === "hello" && owner.state === "connected" ? [{ kind: "refreshTracked" } as const] : []),
-      ];
+      const identity = ownerIdentityChange(state, owner);
+      const facts = { owner, sidebarOwner: identity && owner.state === "connected" ? owner.info.instance_id : state.sidebarOwner };
+      const replacementEpoch = identity === "replaced" ? readEpoch + 1 : undefined;
+      const unavailableEpoch = owner.state !== "connected" ? (replacementEpoch ?? readEpoch) + 1 : undefined;
+      const restartEpoch = restarted ? (unavailableEpoch ?? replacementEpoch ?? readEpoch) + 1 : undefined;
+      return { kind: "announcement", state: { ...state, ...facts, readEpoch: restartEpoch ?? unavailableEpoch ?? replacementEpoch ?? readEpoch },
+        facts, identity, announcementEpoch: readEpoch, replacementEpoch, unavailableEpoch, restartEpoch,
+        refreshTracked: restarted || frame.t === "hello" && owner.state === "connected" } as const;
     }
   }
 }
