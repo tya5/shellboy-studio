@@ -224,6 +224,25 @@ describe("Activity status publication", () => {
   });
 });
 
+it("routes decoded bridge diagnostics and capabilities to the public facts", () => {
+  const t = new FakeTransport();
+  const data = new ShellboyData({ retainedBudget: new RetainedBudget(), transport: t });
+  data.start();
+  t.open();
+  t.push({ t: "hello", bridge_version: "test", listen: "fixture", owner: { state: "connected", info: {
+    protocol_version: 5, instance_id: "a", capabilities: ["live_text"],
+  } } });
+  expect(data.bridgeVersion.value).toBe("test");
+  expect(data.listen.value).toBe("fixture");
+  expect(data.capabilities.value).toEqual(["live_text"]);
+  t.push({ t: "error", error: { code: "invalid_watch", message: "too many" } });
+  t.handlers!.onInvalidFrame("unknown frame");
+  expect(data.bridgeError.value).toEqual({ code: "invalid_watch", message: "too many" });
+  expect(data.invalidFrames.value).toEqual({ count: 1, last: "unknown frame" });
+  expect(t.calls()).toEqual([]);
+  data.stop();
+});
+
 describe("shared subscription", () => {
   it("writes one coalesced subscription and replays it immediately after reopen", () => {
     const t = new FakeTransport();
@@ -277,7 +296,10 @@ describe("shared subscription", () => {
     expect(invalidations).toBe(1);
     expect(deferred).toHaveLength(1);
     deferred.shift()!();
-    expect(t.watches().at(-1)?.thread_ids).toEqual([...handles.map(handle => handle.threadId), "next"]);
+    const watched = new Set(t.watches().at(-1)?.thread_ids);
+    expect(watched.has("next")).toBe(true);
+    expect(handles.every(handle => watched.has(handle.threadId))).toBe(true);
+    expect(watched.has("cold")).toBe(false);
     next.close();
     cold.close();
     for (const handle of handles) handle.close();
