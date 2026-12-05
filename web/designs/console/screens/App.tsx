@@ -3,10 +3,11 @@ import { AppRescue, AppRescueConversation, AppRescuePlacement } from "./app-resc
 import { useSignal } from "@preact/signals";
 import { type ComponentChildren, type ComponentType } from "preact";
 import { visibleFocusTarget } from "../system/focus";
-import { StartupProgress } from "./StartupPlan";
+import { AppConnectionFooter, AppStartupChrome, dispatchStartupExit } from "./AppConnection";
+import { projectAppConnection, transitionAppConnection, type AppConnectionState } from "./app-connection-state";
 import { useWorkSheetDialog } from "../system/components/WorkSheet";
 import { clockAge, useClockPane } from "./clock-display";
-import { protocolRefusalText, SetupWarning, StartupTroubleshooting } from "./StartupTroubleshooting";
+import { SetupWarning, StartupTroubleshooting } from "./StartupTroubleshooting";
 import { CoreBanner, CoreStatusLink } from "./CoreSettings";
 import { SidebarTree } from "./SidebarTree";
 import threadListLimits from "../../../data/src/core-thread-list-limits.json";
@@ -27,7 +28,6 @@ import { LoadingCount, LoadingRows } from "../system/components/LoadingRows";
 import { MoreMenu } from "../system/components/MoreMenu";
 import { NavItem } from "../system/components/NavItem";
 import { Notice } from "../system/components/Notice";
-import { StatusMark } from "../system/components/StatusMark";
 import { ThreadDeleteDialog } from "../system/components/ThreadDeleteDialog";
 import { ThreadGroup } from "../system/components/ThreadGroup";
 import { ThreadItem, ThreadItemContinuation } from "../system/components/ThreadItem";
@@ -348,27 +348,12 @@ function AppSurface({ context }: { context: DesignContext }) {
   const desktopDiagnostic = model.data.desktopDiagnostic.value;
   const title = route.view === "conversation" ? (details?.title ?? row?.summary.title) : t(`view.${route.view}`);
 
-  const [deferredExit, setDeferredExit] = useState<"detached" | "not-sent">();
-  const [wasConnected, setWasConnected] = useState(false);
-  useEffect(() => { if (conn === "connected") setWasConnected(true); }, [conn]);
+  const [connection, setConnection] = useState<AppConnectionState>({ wasConnected: false });
+  useEffect(() => { setConnection(state => transitionAppConnection(state, { type: "connection", connection: conn }).state); }, [conn]);
   const launcher = model.data.launcher.value;
-  const owner = model.data.owner.value;
-  const failure = launcher?.phase === "failed" ? launcher.failure : undefined;
-  const refusal = failure ? (failure.kind === "protocol_mismatch" ? failure.message : undefined)
-    : owner.state === "protocol_refused" ? owner.refusal : undefined;
-  const connectionState = conn === "connected" ? "connected" : refusal ? "mismatch"
-    : conn === "ownerDown" || conn === "authNeeded" ? "disconnected" : wasConnected ? "reconnecting" : "connecting";
-  const statusFooter = <footer class={`status${connectionState === "connected" ? "" : " status-attention"}`}>
-    {connectionState === "connected" && desktop && model.data.coreManagement.value ? <CoreStatusLink model={model} /> : <StatusMark feedback
-      status={connectionState === "connected" ? "completed" : connectionState === "disconnected" || connectionState === "mismatch" ? "recovery" : "waiting"}
-      label={t(`conn.${connectionState}`)} />}
-    {connectionState === "connected" ? null : <span>{connectionState === "mismatch" ? refusal && protocolRefusalText(refusal, t) : t(`conn.guidance.${connectionState}`)}</span>}
-    {connectionState === "mismatch" ? <a class="nav-link" href="https://github.com/tya5/shellboy-studio/releases">{t("conn.releaseNotes")}</a>
-      : connectionState === "disconnected" ? <a class="nav-link" href={formatRoute({ view: "setup" })}>{t("setup.openConnection")}</a> : null}
-    <div class="right">
-      {connectionState === "connected" ? <span>{t("conn.live")}</span> : null}
-    </div>
-  </footer>;
+  const managedDesktop = desktop && model.data.coreManagement.value;
+  const chrome = projectAppConnection(connection, { connection: conn, launcher, owner: model.data.owner.value, managedDesktop });
+  const statusFooter = <AppConnectionFooter view={chrome} t={t} coreStatus={managedDesktop ? <CoreStatusLink model={model} /> : undefined} />;
 
   const rescue = model.data.rescue.value;
   const rescueChat = rescue ? <AppRescue key="rescue" t={t} state={rescue} mainReady={conn === "connected"} scope={model}
@@ -376,28 +361,13 @@ function AppSurface({ context }: { context: DesignContext }) {
     {!rescue.closing && rescue.session && rescue.thread && <AppRescueConversation key={JSON.stringify([rescue.session, rescue.thread])}
       main={model} session={rescue.session} thread={rescue.thread} />}
   </AppRescue> : null;
-  if (deferredExit === "detached") return <div class="app" ref={appRef}>
-    <header class="brand"><BrandLogo /><span class="brand-label">{t("brand")}</span></header>
-    <main class="startup-troubleshooting"><div role="status">{t("launcher.exitDeferred")}</div></main>
-  </div>;
+  const startup = <AppStartupChrome view={chrome} t={t}
+    stage={chrome.startup?.kind === "progress" ? model.data.startupStage.value : undefined}
+    record={chrome.startup?.kind === "progress" ? model.data.startupProgress.value : null}
+    trouble={chrome.startup?.kind === "trouble" ? <StartupTroubleshooting key={chrome.startup.launcher.phase} model={model} state={chrome.startup.launcher} t={t} /> : undefined}
+    onQuit={() => dispatchStartupExit(model.data.link, connection, setConnection)} />;
+  if (chrome.detached) return <div class="app" ref={appRef}>{startup}</div>;
 
-  const startupTrouble = launcher?.phase === "failed" || launcher?.failure?.kind === "exited_before_ready";
-  const startupVisible = desktop && model.data.coreManagement.value && conn !== "connected" && launcher
-    && (launcher.phase === "starting" || startupTrouble);
-  const startup = <>
-      <header class="brand"><BrandLogo /><span class="brand-label">{t("brand")}</span></header>
-      {startupVisible && (startupTrouble
-        ? <StartupTroubleshooting key={launcher.phase} model={model} state={launcher} t={t} />
-        : (() => {
-          const onQuit = () => {
-            if (!model.data.link.launcherAction("exit")) { setDeferredExit("not-sent"); return; }
-            setDeferredExit("detached");
-            model.data.link.stop();
-          };
-          const quitNotSent = deferredExit === "not-sent";
-          return <StartupProgress stage={model.data.startupStage.value} record={model.data.startupProgress.value} t={t} quitNotSent={quitNotSent} onQuit={onQuit} />;
-        })())}
-  </>;
   const normal = () => (
       <div class={context.prefs.value.navCollapsed ? "shell nav-collapsed" : "shell"} style={layoutWidthStyle(context.prefs.value)} ref={shellRef}>
         <LayoutSeparator side="left" label={t("threads.resizeSidebar")} controls="thread-sidebar"
@@ -526,6 +496,6 @@ function AppSurface({ context }: { context: DesignContext }) {
       </div>
   );
   return <div class="app" ref={appRef}>
-    <AppRescuePlacement startupVisible={!!startupVisible} state={rescue} startup={startup} rescue={rescueChat} normal={normal} />
+    <AppRescuePlacement startupVisible={!!chrome.startup} state={rescue} startup={startup} rescue={rescueChat} normal={normal} />
   </div>;
 }
