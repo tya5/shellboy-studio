@@ -18,7 +18,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { WindowOwner } from "../../../ui-core/test/window-owner";
 import { fixtureCompaction, fixtureDb, fixtureModel, fixturePendingAdapter, usageItem, usagePage } from "../../../ui-core/test/fixture";
 import { ShellboyData, type ServerFrame } from "../../../data/src";
-import { connected, details, FakeTransport, settle, summary } from "../../../data/test/harness";
+import { connected, details, FakeTransport, respondAsOwner, settle, summary } from "../../../data/test/harness";
 import { AppModel, noPending, parseRoute, translator, type AnalyticsSection, type DesignContext, type Prefs } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
 import { App } from "../screens/App";
@@ -2192,26 +2192,28 @@ describe("Apps", () => {
   });
   it("keeps the selected app session during navigation and replaces it on Reload", async () => {
     const { el, model, t, db } = await open("board");
+    respondAsOwner(t, db, () => true);
     const original = frame(el);
     const session = original.getAttribute("src");
     expect(session).toBe("/a/s1/index.html");
     expect(original.getAttribute("sandbox")).toContain("allow-scripts");
     expect(original.getAttribute("sandbox")).not.toContain("allow-same-origin");
-    await act(async () => { model.applyRoute({ view: "settings" }); await settle(t, db); });
-    await act(async () => { model.applyRoute({ view: "apps", appName: "board" }); await settle(t, db); });
+    act(() => model.applyRoute({ view: "settings" }));
+    await act(async () => { model.applyRoute({ view: "apps", appName: "board" }); });
     expect(frame(el)).toBe(original);
     expect(frame(el).getAttribute("src")).toBe(session);
 
     const isBoardOpen = (call: ReturnType<typeof t.calls>[number]) => (call.args as { name?: string }).name === "board";
-    const prior = new Set(t.calls("apps.open").filter(isBoardOpen).map(call => call.id));
+    const opened = t.request("apps.open", call => call.selected_instance === undefined && isBoardOpen(call));
+    const reloadApp = vi.spyOn(model.apps, "reload");
     const reload = [...el.querySelectorAll("button")].find(button => buttonAccessibleName(button) === model.t.value("apps.reloadTab"))!;
     act(() => reload.click());
-    const held = await waitForCondition("Reload requests a session for Board", () => t.calls("apps.open").find(call => isBoardOpen(call) && !prior.has(call.id)));
+    expect(reload.disabled).toBe(false);
+    const held = await opened;
     expect(frame(el).getAttribute("src")).toBe(session);
     const fresh = "/a/board-reloaded/index.html";
-    db.answered.add(held.id);
-    await act(async () => { t.ok(held.id, { name: "board", title: "Board", url: fresh, thread: "lead" }); await settle(t, db); });
-    await waitForCondition("Board renders the session from the Reload reply", () => frame(el)?.getAttribute("src") === fresh);
+    await act(async () => { t.ok(held.id, { name: "board", title: "Board", url: fresh, thread: "lead" }); await reloadApp.mock.results[0]!.value; });
+    expect(frame(el)?.getAttribute("src")).toBe(fresh);
   });
   it("opens another name from the library and lists its open instance", async () => {
     const { el, model, t, db } = await open("board");
@@ -2874,7 +2876,8 @@ it("only offers team sign-out in the application panel while auth mode confirms 
   const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ authentication_required: true }) });
   vi.stubGlobal("fetch", fetcher);
   await showAuthMode();
-  const page = draw(model, {}, { confirmed: teamOidc, signOut });
+  const signOutAction = vi.fn(signOut);
+  const page = draw(model, {}, { confirmed: teamOidc, signOut: signOutAction });
   act(() => page.querySelector<HTMLButtonElement>("[data-settings-toggle]")!.click());
   const action = () => [...page.querySelectorAll<HTMLButtonElement>("aside button")]
     .find(button => [t("team.signOut"), t("team.retrySignOut")].includes(button.textContent ?? ""));
@@ -2884,9 +2887,9 @@ it("only offers team sign-out in the application panel while auth mode confirms 
   const button = action()!;
   expect(button.disabled).toBe(false);
   fetcher.mockResolvedValue({ ok: false, status: 503 });
-  await act(async () => { button.click(); });
+  await act(async () => { button.click(); await signOutAction.mock.results[0]!.value; });
   expect(fetcher).toHaveBeenLastCalledWith("/_team/sign-out", expect.objectContaining({ method: "POST" }));
-  await waitForCondition("action enabled", () => action()?.disabled === false);
+  expect(action()?.disabled).toBe(false);
   fetcher.mockResolvedValue({ ok: false, status: 401 });
   await act(async () => { await showAuthMode(); });
   expect(action()).toBeUndefined();
@@ -2930,7 +2933,8 @@ it("shows the same saved first rescue row in two views without either sending it
         await settle(transport, db);
       });
     }
-    await waitForCondition("each Rescue view shows the saved startup record", () => views.every(({ el }) => el.textContent?.includes(startupRecord)));
+    await act(() => vi.dynamicImportSettled());
+    for (const { el } of views) expect(el.querySelector('[data-node="seed"]')?.textContent).toContain(startupRecord);
     for (const { transport } of views) expect(transport.calls("message.send")).toHaveLength(0);
     const first = views[0]!;
     const box = first.el.querySelector("textarea")!;
