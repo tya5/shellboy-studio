@@ -1,7 +1,7 @@
 # ShellToggle
 
 - **Use for:** Show or hide a desktop shell panel from its shell footer, or open the right panel as a sheet from the compact desktop footer or phone Conversation header (`size-touch` at phone width), with `aria-expanded` and an action label.
-- **Do not use for:** Use LayoutSeparator to resize, and the phone menu button for the drawer. Do not use the Conversation header slot outside phone width.
+- **Do not use for:** Use LayoutSeparator to resize, and the phone menu button for the drawer. Set `placement="phone-header"` only in the phone Conversation header. It gives the button a `size-touch` hit target regardless of pointer type without resizing the glyph.
 - **Why:** A fixed edge anchor and filled/outline side strip communicate state without color or a moving target.
 - **Source:** [Studio shell panels (VS Code, Orca, GitHub)](../../README.md#shell-panels)
 
