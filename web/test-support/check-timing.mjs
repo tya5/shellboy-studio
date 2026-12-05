@@ -12,7 +12,7 @@ const nameOf = node => ts.isIdentifier(node) ? node.text
   : ts.isPropertyAccessExpression(node) ? node.name.text
   : ts.isElementAccessExpression(node) && ts.isStringLiteral(node.argumentExpression) ? node.argumentExpression.text : '';
 
-export function timingProblems(file, text) {
+export function timingProblems(file, text, { eventsOnly = false } = {}) {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
   const problems = [];
   const report = (node, message) => problems.push(`${file}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${message}`);
@@ -92,6 +92,7 @@ export function timingProblems(file, text) {
         report(node, 'observe a specific state or receipt, not a traffic inventory');
       }
       if (tracks(node.expression, candidate => waiters.has(candidate), false)) {
+        if (eventsOnly) report(node, 'wait for an exact event instead of polling readiness');
         for (const arg of node.arguments) {
           if (ts.isIdentifier(arg) || ts.isFunctionLike(arg) || ts.isParenthesizedExpression(arg) || ts.isAsExpression(arg)) scanPredicate(arg);
           else scan(arg, true);
@@ -123,9 +124,32 @@ function* files(dir) {
   }
 }
 
+// The tool entry points use blocking I/O and a run-owned deadline. Do not
+// reintroduce sleeping or polling-based readiness in Python or shell wrappers.
+export function scriptTimingProblems(file, text) {
+  const python = file.endsWith('.py');
+  return text.split(/\r?\n/).flatMap((line, index) => {
+    if (/^\s*#/.test(line)) return [];
+    const timedPoll = python
+      ? /\b(?:sleep|poll_until|wait_until)\s*\(|\bwhile\b[^:]*\.poll\s*\(/.test(line)
+      : /(?:^|[;&|]\s*|^\s*)(?:command\s+)?sleep\s+/.test(line);
+    return timedPoll ? [`${file}:${index + 1}: wait for an exact event, not a timed poll or sleep`] : [];
+  });
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const web = fileURLToPath(new URL('../', import.meta.url));
-  const targets = [...['app', 'data', 'designs', 'ui-core'].flatMap(root => [...files(join(web, root))]), join(web, '../tools/tail-e2e.mjs')];
+  const targets = ['app', 'data', 'designs', 'ui-core'].flatMap(root => [...files(join(web, root))]);
+  const eventTools = ['tail-e2e.mjs', 'chrome-pipe.mjs', 'linux-ws-client.mjs'];
+  const wrappers = ['tail-e2e.py', 'isolated-owner.py', 'test-linux-desktop.py', 'build-linux-appimage.sh'];
   const problems = targets.flatMap(file => timingProblems(relative(web, file), readFileSync(file, 'utf8')));
+  for (const file of eventTools) {
+    const path = `../tools/${file}`;
+    problems.push(...timingProblems(path, readFileSync(join(web, path), 'utf8'), { eventsOnly: true }));
+  }
+  for (const file of wrappers) {
+    const path = `../tools/${file}`;
+    problems.push(...scriptTimingProblems(path, readFileSync(join(web, path), 'utf8')));
+  }
   if (problems.length) { console.error(problems.join('\n')); process.exitCode = 1; }
 }

@@ -9,6 +9,7 @@ from pathlib import Path
 import shlex
 import subprocess
 from threading import Event, Thread
+from time import monotonic
 
 spec = spec_from_file_location("isolated_owner", Path(__file__).with_name("isolated-owner.py"))
 isolated_owner = module_from_spec(spec)
@@ -38,9 +39,7 @@ def provider():
                 self.wfile.write(preview)
                 self.wfile.flush()
                 entered['stream'].set()
-                if not release['stream'].wait(30):
-                    self.close_connection = True
-                    return
+                release['stream'].wait()
             self.wfile.write(body)
 
         def do_GET(self):
@@ -49,12 +48,14 @@ def provider():
                 return
             if self.path == '/fixture-shell':
                 entered['shell'].set()
-                if not release['shell'].wait(30):
-                    self.send_error(504)
-                    return
+                release['shell'].wait()
                 self.send(b'shell gate released\n', 'text/plain')
                 return
             for name, event in entered.items():
+                if self.path == f'/wait-entered/{name}':
+                    event.wait()
+                    self.send(b'{}')
+                    return
                 if self.path == f'/entered/{name}':
                     self.send(json.dumps({'entered': event.is_set(), 'released': release[name].is_set()}).encode())
                     return
@@ -95,9 +96,7 @@ def provider():
             name, stage = marker.split()
             if name in entered and name != 'shell' and stage == 'start' and not entered[name].is_set():
                 entered[name].set()
-                if not release[name].wait(30):
-                    self.send_error(504)
-                    return
+                release[name].wait()
             if marker == 'shell start' and not shell_called.is_set():
                 shell_called.set()
                 output = dict(type='function_call', status='completed', call_id='tail-e2e-shell', name='shell',
@@ -128,7 +127,7 @@ def provider():
         try:
             yield origin
         finally:
-            for event in release.values():
+            for event in (*entered.values(), *release.values()):
                 event.set()
             server.shutdown()
             thread.join()
@@ -140,12 +139,15 @@ def main():
         parser.add_argument(f'--{name}', required=True, type=Path)
     args = parser.parse_args()
     core, studio, chrome = (path.resolve(strict=True) for path in (args.core, args.studio, args.chrome))
-    with provider() as fixture, isolated_owner.isolated_pair(core, studio, fixture + '/v1', model='mock') as (_, _, url, root):
+    deadline = monotonic() + 180
+    with provider() as fixture, isolated_owner.isolated_pair(
+        core, studio, fixture + '/v1', model='mock', deadline=deadline,
+    ) as (_, _, url, root, _):
         # No live profile/API keys or proxy config: only the disposable pair and fixture URLs.
         driver = Path(__file__).with_suffix('.mjs').resolve()
 
-        result = subprocess.run(['node', driver, root / 'chrome', fixture, chrome, core, root],
-                                input=url, text=True, timeout=180)
+        result = subprocess.run(['node', driver, root / 'chrome', fixture, chrome, core, root,
+                                 str(max(0, int((deadline - monotonic()) * 1000)))], input=url, text=True)
         if result.returncode:
             raise SystemExit(result.returncode)
 

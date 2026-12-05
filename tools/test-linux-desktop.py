@@ -18,10 +18,16 @@ WAIT = 30
 MAX_RECORD = 64 * 1024
 
 
-def read_record(fd, label, received):
-    deadline = time.monotonic() + WAIT
+def remaining(deadline):
+    budget = deadline - time.monotonic()
+    if budget <= 0:
+        raise TimeoutError("AppImage witness watchdog expired")
+    return budget
+
+
+def read_record(fd, label, received, deadline):
     while len(received) < MAX_RECORD:
-        if not select.select([fd], [], [], max(0, deadline - time.monotonic()))[0]:
+        if not select.select([fd], [], [], remaining(deadline))[0]:
             raise TimeoutError(f"{label}: no complete record")
         chunk = os.read(fd, min(4096, MAX_RECORD - len(received)))
         if not chunk:
@@ -35,6 +41,7 @@ def read_record(fd, label, received):
     raise ValueError(f"{label}: oversized record")
 
 
+# Retirement uses bounded signal escalation, not time-based readiness.
 def stop(process):
     if process.poll() is None:
         process.terminate()
@@ -67,7 +74,7 @@ def log_tail(stream):
     return stream.read().decode(errors="replace")
 
 
-def check_acp(acp, core, data, env):
+def check_acp(acp, core, data, env, deadline):
     initialize = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
                   "params": {"protocolVersion": 1, "clientInfo": {"name": "appimage-smoke"},
                              "clientCapabilities": {}}}
@@ -80,13 +87,13 @@ def check_acp(acp, core, data, env):
             # ACP retires in-flight effects at stdin EOF; close only after the matching reply.
             process.stdin.write(json.dumps(initialize).encode() + b"\n")
             process.stdin.flush()
-            response = read_record(process.stdout.fileno(), "ACP initialize", received)
+            response = read_record(process.stdout.fileno(), "ACP initialize", received, deadline)
             result = response.get("result")
             if (response.get("jsonrpc") != "2.0" or response.get("id") != 1
                     or not isinstance(result, dict) or result.get("protocolVersion") != 1):
                 raise ValueError("expected the ACP initialize success response")
             process.stdin.close()
-            if process.wait(timeout=WAIT) != 0:
+            if process.wait(timeout=remaining(deadline)) != 0:
                 raise RuntimeError("ACP failed after stdin closed")
         except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
             observed_exit = process.poll()
@@ -112,6 +119,7 @@ def fixture_environment(parent, home, config, data, fakebin, handoff):
 
 
 def main():
+    deadline = time.monotonic() + WAIT
     appimage = Path(sys.argv[1]).resolve()
     with tempfile.TemporaryDirectory(prefix="studio-appimage-smoke-") as tmp:
         root = Path(tmp)
@@ -127,9 +135,12 @@ def main():
         os.mkfifo(handoff)
         opener = fakebin / "xdg-open"
         opener.write_text('''#!/usr/bin/env python3
-import json, os, sys, urllib.request
+import json, os, sys, time, urllib.request
 url = sys.argv[1]
-with urllib.request.urlopen(url, timeout=10) as response:
+remaining = float(os.environ["STUDIO_HANDOFF_DEADLINE"]) - time.monotonic()
+if remaining <= 0:
+    sys.exit("AppImage witness watchdog expired before handoff")
+with urllib.request.urlopen(url, timeout=min(10, remaining)) as response:
     page = response.read()
     assert response.status == 200 and b"<html" in page.lower()
 with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
@@ -147,6 +158,7 @@ with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
                          SHELLBOY_SOCKET=str(sentinel / "owner.sock"),
                          SHELLBOY_INSTANCE_ID="7f3b6d06-f090-4058-a85a-9bcab555f681")
         env = fixture_environment(inherited, home, config, data, fakebin, handoff)
+        env["STUDIO_HANDOFF_DEADLINE"] = str(deadline)
         launch = [str(appimage), "--config", str(core_config), "--data-dir", str(data)]
         fifo = os.open(handoff, os.O_RDWR | os.O_NONBLOCK)
         app = None
@@ -157,7 +169,7 @@ with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
         try:
             app = subprocess.Popen(launch, env=env, stdout=subprocess.DEVNULL,
                                    stderr=subprocess.DEVNULL)
-            handoff_data = read_record(fifo, "default-browser handoff", bytearray())
+            handoff_data = read_record(fifo, "default-browser handoff", bytearray(), deadline)
             url = handoff_data["url"]
             appdir = Path(handoff_data["appdir"])
             if not appdir.is_absolute():
@@ -169,7 +181,7 @@ with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
             base = f"{parts.scheme}://{parts.netloc}"
             request = Request(base + "/auth", data=json.dumps({"token": token}).encode(),
                               headers={"Content-Type": "application/json", "Origin": base})
-            with urlopen(request, timeout=WAIT) as response:
+            with urlopen(request, timeout=remaining(deadline)) as response:
                 if response.status != 204:
                     raise RuntimeError(f"auth exchange failed: HTTP {response.status}")
                 cookie = response.headers.get("Set-Cookie", "").split(";", 1)[0]
@@ -180,14 +192,14 @@ with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
                  f"ws://{parts.netloc}/ws", base, cookie],
                 cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 stderr=ws_stderr, text=True)
-            state = read_record(ws_client.stdout.fileno(), "launcher state", bytearray())
+            state = read_record(ws_client.stdout.fileno(), "launcher state", bytearray(), deadline)
             ws_authenticated = True
             if state.get("phase") != "running" or not state.get("instance_id"):
                 raise RuntimeError(f"managed Core did not reach running state: {state}")
 
             ws_client.stdin.write("config\n")
             ws_client.stdin.flush()
-            facts = read_record(ws_client.stdout.fileno(), "selected Core config", bytearray())
+            facts = read_record(ws_client.stdout.fileno(), "selected Core config", bytearray(), deadline)
             endpoint = data / "endpoint.json"
             if (facts.get("config_path") != str(core_config) or endpoint.is_symlink()
                     or not (facts.get("owner_instance") == facts.get("launcher_instance")
@@ -197,10 +209,10 @@ with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
             # A second launch must reuse the running Studio, hand it off, and return.
             reused = subprocess.Popen(launch, env=env, stdout=subprocess.DEVNULL,
                                       stderr=subprocess.DEVNULL)
-            reused_handoff = read_record(fifo, "reused browser handoff", bytearray())
+            reused_handoff = read_record(fifo, "reused browser handoff", bytearray(), deadline)
             if reused_handoff["url"] != url:
                 raise RuntimeError("second invocation did not reuse the running Studio URL")
-            if reused.wait(timeout=WAIT) != 0 or app.poll() is not None:
+            if reused.wait(timeout=remaining(deadline)) != 0 or app.poll() is not None:
                 raise RuntimeError("reused invocation did not return while Studio remained running")
 
             # The opener has returned. Resolve and exercise the exact executable in the live AppDir.
@@ -208,7 +220,7 @@ with open(os.environ["STUDIO_HANDOFF_FIFO"], "w") as pipe:
             core = appdir / "usr/bin/shellboy"
             if not all(path.is_file() and os.access(path, os.X_OK) for path in (acp, core)):
                 raise RuntimeError("AppImage ACP or Core executable unavailable after browser handoff")
-            check_acp(acp, core, data, env)
+            check_acp(acp, core, data, env, deadline)
         finally:
             original = sys.exc_info()[1]
             cleanup_failed = []

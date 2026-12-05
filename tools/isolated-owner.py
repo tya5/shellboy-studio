@@ -28,20 +28,21 @@ def scratch_environment(root):
 
 
 @contextmanager
-def child(args, root, env):
+def child(args, root, env, events):
     proc = subprocess.Popen(args, cwd=root, env=env, stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, text=True)
-    output = Queue()
 
     def read():
-        for line in proc.stdout:
-            output.put(line.rstrip())
-        output.put(None)
+        try:
+            for line in proc.stdout:
+                events.put((proc, line.rstrip()))
+        finally:
+            events.put((proc, None))
 
     reader = Thread(target=read, daemon=True)
     reader.start()
     try:
-        yield proc, output
+        yield proc
     finally:
         if proc.poll() is None:
             proc.terminate()
@@ -54,18 +55,24 @@ def child(args, root, env):
         proc.stdout.close()
 
 
-def ready(output, parse):
-    deadline = time.monotonic() + 15
-    while (remaining := deadline - time.monotonic()) > 0:
-        try:
-            line = output.get(timeout=remaining)
-        except Empty:
-            break
-        if line is None:
-            raise RuntimeError('child exited before readiness')
-        if (result := parse(line)) is not None:
+def next_event(events, deadline):
+    budget = None if deadline is None else deadline - time.monotonic()
+    if budget is not None and budget <= 0:
+        raise RuntimeError('scratch pair startup watchdog expired')
+    try:
+        proc, line = events.get(timeout=budget)
+    except Empty as error:
+        raise RuntimeError('scratch pair startup watchdog expired') from error
+    if line is None:
+        raise RuntimeError(f'scratch child {proc.pid} closed stdout; no fallback owner will be used')
+    return proc, line
+
+
+def ready(events, expected, parse, deadline):
+    while True:
+        proc, line = next_event(events, deadline)
+        if proc is expected and (result := parse(line)) is not None:
             return result
-    raise RuntimeError('child readiness timed out')
 
 
 def owner_ready(line):
@@ -77,7 +84,7 @@ def owner_ready(line):
 
 
 @contextmanager
-def isolated_pair(core, studio, base_url="http://127.0.0.1:9/v1", model="offline"):
+def isolated_pair(core, studio, base_url="http://127.0.0.1:9/v1", model="offline", *, deadline=None):
     with TemporaryDirectory(prefix='studio-isolated-') as scratch, ExitStack() as stack:
         root = Path(scratch).resolve(strict=True)
         env = scratch_environment(root)
@@ -87,34 +94,40 @@ def isolated_pair(core, studio, base_url="http://127.0.0.1:9/v1", model="offline
                           f'default_model = {json.dumps(model)}\n'
                           '[connections.fixture]\n'
                           f'base_url = {json.dumps(base_url)}\n', encoding='utf-8')
-        owner, output = stack.enter_context(child([core, 'serve', '--data-dir', data, '--config', config], root, env))
-        row = ready(output, owner_ready)
+        events = Queue()
+        if deadline is None:
+            deadline = time.monotonic() + 15
+        owner = stack.enter_context(child([core, 'serve', '--data-dir', data, '--config', config], root, env, events))
+        row = ready(events, owner, owner_ready, deadline)
         if row.get('data_dir') != str(data) or not row.get('instance_id') or owner.poll() is not None:
             raise RuntimeError('Core did not start in the owned scratch data directory')
         endpoint = data / 'endpoint.json'
         if endpoint.is_symlink() or json.loads(endpoint.read_text(encoding='utf-8')).get('instance_id') != row['instance_id']:
             raise RuntimeError('scratch endpoint does not belong to the started Core')
-        bridge, output = stack.enter_context(child([studio, '--listen', '127.0.0.1:0', '--data-dir', data,
-                                                    '--config-dir', auth], root, env))
-        opened = ready(output, lambda line: re.fullmatch(r'open (http://127\.0\.0\.1:\d+/)', line))
+        bridge = stack.enter_context(child([studio, '--listen', '127.0.0.1:0', '--data-dir', data,
+                                                    '--config-dir', auth], root, env, events))
+        opened = ready(events, bridge, lambda line: re.fullmatch(r'open (http://127\.0\.0\.1:\d+/)', line), deadline)
         if owner.poll() is not None or bridge.poll() is not None:
             raise RuntimeError('scratch pair exited during startup')
-        yield owner, bridge, opened[1] + "#token=" + (auth / "token").read_text(encoding="utf-8").strip(), root
+        yield owner, bridge, opened[1] + "#token=" + (auth / "token").read_text(encoding="utf-8").strip(), root, events
 
 
 def pair(core, studio, check):
-    with isolated_pair(core, studio) as (owner, bridge, url, _):
+    deadline = time.monotonic() + 15
+    with isolated_pair(core, studio, deadline=deadline) as (_, _, url, _, events):
         if check:
             opener = build_opener(ProxyHandler({}))
-            with opener.open(url.split('/#')[0] + '/healthz', timeout=10) as response:
+            budget = deadline - time.monotonic()
+            if budget <= 0:
+                raise RuntimeError('scratch pair startup watchdog expired before health check')
+            with opener.open(url.split('/#')[0] + '/healthz', timeout=min(10, budget)) as response:
                 if response.read() != b'ok':
                     raise RuntimeError('scratch Studio returned unexpected health response')
             print('Isolated Core and Studio started; scratch health check passed.')
             return
         print(url, flush=True)
-        while owner.poll() is None and bridge.poll() is None:
-            time.sleep(0.25)
-        raise RuntimeError('scratch pair exited; no fallback owner will be used')
+        while True:
+            next_event(events, None)
 
 
 def interrupt(_signal, _frame):

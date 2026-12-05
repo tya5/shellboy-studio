@@ -94,10 +94,13 @@ python3 tools/tail-e2e.py --core /path/to/exact/pinned/shellboy \
 Use Node 22 and Chrome. The witness uses fresh scratch data, config, and browser
 profile. Chrome receives an inherited DevTools pipe, creates one fixture tab,
 and attaches to it before any Studio navigation. There is no listening debug
-port or `DevToolsActivePort` file. Startup has one 15-second hang watchdog;
-failed runs report Chrome's exit status or signal and the last 8,192 characters
-of stderr. Chrome exit and stderr drain share one three-second teardown watchdog;
-a tail cut short is marked incomplete. Only the model is mocked; Studio sends through the real owner, which
+port or `DevToolsActivePort` file. One enclosing 180-second hang budget covers
+scratch startup, the browser witness, and Chrome exit and stderr drain. A hang
+is a failure, not evidence of readiness. Failures name the pending observation
+and include Chrome's exit status or signal and up to 8,192 characters of stderr;
+a tail cut short is marked incomplete. The witness listens for the matching
+socket receipts, fixture gate entries, and DOM/focus/scroll events rather than
+repeatedly reading History. Only the model is mocked; Studio sends through the real owner, which
 enforces the production History and observation limits. Before releasing each
 work gate, the driver requires the owner acknowledgement for that exact message
 and its assignment to a running Turn. It compares the visible message sequence,
