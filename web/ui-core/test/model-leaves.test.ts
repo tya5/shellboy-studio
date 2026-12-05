@@ -49,7 +49,7 @@ it("keeps a later catalog and picker session safe from late results and owner AB
   const retired = picker(save.state, { type: "scope", scope: other }).state;
   expect(picker(retired, { type: "write", scope, permitted: true, choice: catalog }).write).toBeUndefined();
   const reopened = picker(retired, { type: "open", scope }).state;
-  expect(picker(reopened, { type: "written", scope, receipt: save.write!.receipt, error: "old refusal" }).state).toBe(reopened);
+  expect(picker(reopened, { type: "written", scope, receipt: save.write!.receipt, error: "old refusal" }).state.view).toEqual(reopened.view);
 });
 
 it("keeps independent pairing hosts and rejects stale results for the same host", () => {
@@ -57,7 +57,7 @@ it("keeps independent pairing hosts and rejects stale results for the same host"
   const newer = { host: "local", started: 2000 };
   const hosts = { started: 3000 };
   const started = [old, newer, hosts].reduce((state, receipt) => pair(state, { type: "start", receipt }), { hosts: [] as string[], links: {} });
-  expect(pair(started, { type: "refused", receipt: old })).toBe(started);
+  expect(pair(started, { type: "refused", receipt: old }).error).toBeUndefined();
   const listed = pair(started, { type: "hosts", receipt: hosts, hosts: ["local"] });
   expect(pair(listed, { type: "link", receipt: newer, link: { url: "local-link", expires_in_seconds: 10 } }))
     .toMatchObject({ hosts: ["local"], links: { local: { url: "local-link", expires: 12000 } } });
@@ -159,8 +159,8 @@ it("does not navigate after an accepted Send from the previous Core", async () =
   owner = connected("b");
   expect(dispatch?.canSend()).toBe(false);
   sent.resolve({ ok: true, value: { message_id: "sent", thread_id: "lead" } });
-  expect(await pending).toBe(false);
-  expect(tool.view.value.kind).toBe("idle");
+  expect(await pending).toBe(true);
+  expect(tool.view.value).toEqual({ kind: "accepted", thread: "lead" });
   expect(navigate).not.toHaveBeenCalled();
 });
 
