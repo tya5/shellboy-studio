@@ -28,7 +28,7 @@ describe('Analytics selected-bucket screen path', () => {
       await act(async () => { render(<RollingOverview context={{ model, designs: [], prefs: signal({ design: 'console', theme: 'light', lang: 'en', weights: { cached: 0.1, output: 5 } }), setPrefs() {}, submitToken: async () => false }} />, host); });
       expect(model.insights.bucketDrilldown.peek()).toBeUndefined();
       expect(t.calls('usage.get').some(call => (call.args as {group_by?: string}).group_by === 'thread')).toBe(false);
-      expect(host.textContent).toContain('Owner-wide data');
+      expect(host.textContent).toContain('All data for this Core');
       const next = host.querySelector<HTMLButtonElement>('button[aria-label="Previous bucket"]');
       expect(next).not.toBeNull();
       await act(async () => { next!.click(); await settle(t, db); });

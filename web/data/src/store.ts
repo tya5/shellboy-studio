@@ -302,7 +302,7 @@ export class ShellboyData {
         cursors.add(cursor);
       }
       const accepted = this.coreWorkCache.set(scope.instance, { pages }, bytes + retainedStringBytes(scope.instance));
-      this.coreWorkState.value = { ...this.coreWorkState.peek(), error: accepted ? undefined : "Owner work snapshot could not be retained" };
+      this.coreWorkState.value = { ...this.coreWorkState.peek(), error: accepted ? undefined : "Could not retain the work snapshot from Core" };
     } finally {
       detach();
       lease.close();

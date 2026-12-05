@@ -2,11 +2,11 @@
 
 Status: implemented (2026-11-07), local only; apps became Thread artifacts in #169 slice A (2026-11-27). Code in `src/apps/`, `web/ui-core/src/apps.ts`, `web/designs/console/screens/Apps.tsx`.
 
-A person asks a Thread to make an app. The Thread writes a small web app, the gateway hosts it, and the Web UI shows it. Typical apps by theme: todo management, a mail viewer, monitoring a work task, data analysis and visualization.
+A person asks a Thread to make an app. The Thread writes a small web app, the bridge hosts it, and the Web UI shows it. Typical apps by theme: todo management, a mail viewer, monitoring a work task, data analysis and visualization.
 
 ## Decided with the user
 
-- Shellboy communication goes through the gateway. Apps get a separate origin and never see the Web UI token.
+- Shellboy communication goes through the bridge's app API. Apps get a separate origin and never see the Web UI token.
 - Navigation: Apps in the left navigation; the right pane has tabs on top to move between open apps.
 - Apps can send requests to Shellboy. Delivered from the app's own UI: buttons and message boxes are the author's choice.
 - No build step: HTML and JS as written. Dynamic languages such as Python are fine for server-side scripts. Ease of use comes first.
@@ -16,7 +16,7 @@ A person asks a Thread to make an app. The Thread writes a small web app, the ga
 
 ## Security stance (user, 2026-11-07)
 
-Personal use comes first: no permission declarations, approval prompts or per-app restrictions now. Only what is hard to add later is built in from the start: apps reach Shellboy only through the provided JS API, which the gateway serves, and on their own origin, so a stricter mode can be added later without rewriting apps.
+Personal use comes first: no permission declarations, approval prompts or per-app restrictions now. Only what is hard to add later is built in from the start: apps reach Shellboy only through the provided JS API, which the bridge serves, and on their own origin, so a stricter mode can be added later without rewriting apps.
 
 ## Uses the user wants (2026-11-07)
 
@@ -37,7 +37,7 @@ An app is a Thread artifact whose latest version URI is `shellboy-app:` plus an 
   named service  resolved by Core within the artifact's owning Thread
 ```
 
-Gateway API for an app. The bound Thread is the default target; an app may name another Thread.
+The bridge's app API. The bound Thread is the default target; an app may name another Thread.
 
 | API | Purpose |
 |---|---|
@@ -62,7 +62,7 @@ What an opaque origin costs, and how each is handled:
 |---|---|
 | No cookies are sent with the page's requests | Files are at `/a/<session>/<path>`. The session is 128 random bits in memory, minted by `apps.open` over the authenticated `/ws`, at most 256 of them, oldest dropped. A restart ends them, and reopening mints another |
 | Its own files are cross-origin to it | `Access-Control-Allow-Origin: *` on those files, so module scripts and `fetch` work; the path is the capability |
-| An uncaught error in a cross-origin script reads "Script error." | The gateway adds `crossorigin` to `<script>` tags with a local `src` in served HTML. Other hosts' tags stay as written |
+| An uncaught error in a cross-origin script reads "Script error." | The bridge adds `crossorigin` to `<script>` tags with a local `src` in served HTML. Other hosts' tags stay as written |
 | `localStorage`, IndexedDB and cookies don't work | Said in the guide, which points to `data.*` |
 | The page can't call a same-origin API | The API goes by `postMessage` to the parent frame, which forwards it |
 
@@ -70,7 +70,7 @@ What an opaque origin costs, and how each is handled:
 
 **API.** `/_shellboy/api.js`, added to every HTML page ahead of the app's scripts, talks to the parent by `postMessage`. The parent (`AppsHost`) finds the tab by the message's source window, ignoring anything the page says about who it is, and calls `apps.call {name, op, args}` (`name` is the artifact ID) over the Web UI's own `/ws`. So the Web UI's session authorizes the call, and a page can name neither an app nor a credential. In a desktop shell only the transport under `/ws` changes. Calls: `data.read/write/list` (8 MiB, temp and rename, SHA-256 `hash` compared under a per-app lock), `thread.send` (`human: false`, `sender_label: app:<name>`), `thread.get`, `thread.messages`, `threads.list`, `thread.onChange` and `data.onChange` (long polls that hold no owner connection), and `call`. The hub session behind `thread.onChange` is held while a page waits and 30 s after the last wait returned or was cancelled; the app's one lifecycle task (the same one that watches `data/`) then releases it, so it stops counting against the hub's 64 sessions. The first wait after a release reports a change, since hints were missed. An app whose pages wait only on hints gets no `data/` walks. At most 64 apps are hosted at once; a host nobody is using gives up its slot when a new app needs one (the slot is evicted by its reference count), and a host whose folder moved in a new version is replaced. Waiting calls don't take one of the Link's four call slots, or two apps would starve the Web UI; at most 64 calls per open app, 256 per tab at the bridge. Closing a tab cancels its calls. The incoming frame limit rises from 1 to 24 MiB to carry an 8 MiB write, escaped.
 
-**`data.onChange`.** One lifecycle task per app, in the gateway, however many pages are open. It runs while a page waits and 30 s after, then ends with nothing left behind. Native file events would add a dependency and platform differences, so it is a stat walk of `data/` every second, a fixed interval: at most 4096 entries per scan, on the blocking pool, not following links. Pages long-poll one call (`data.wait`), so a tab has no polling loop of its own, and a change made between two waits isn't lost, because the version moves. A file changed to the same size within the file system's time resolution would be missed. Measured in Chrome on the temp owner with the earlier 200 ms interval, from `writeFileSync` in another process to the page's callback, 10 samples: 16, 29, 36, 44, 75, 79, 85, 172, 175, 190 ms (macOS, debug build, a nearly empty `data/`). These are observations, and the interval is what drives them; they haven't been measured again at 1 s (#171).
+**`data.onChange`.** One lifecycle task per app, in the bridge, however many pages are open. It runs while a page waits and 30 s after, then ends with nothing left behind. Native file events would add a dependency and platform differences, so it is a stat walk of `data/` every second, a fixed interval: at most 4096 entries per scan, on the blocking pool, not following links. Pages long-poll one call (`data.wait`), so a tab has no polling loop of its own, and a change made between two waits isn't lost, because the version moves. A file changed to the same size within the file system's time resolution would be missed. Measured in Chrome on the temp owner with the earlier 200 ms interval, from `writeFileSync` in another process to the page's callback, 10 samples: 16, 29, 36, 44, 75, 79, 85, 172, 175, 190 ms (macOS, debug build, a nearly empty `data/`). These are observations, and the interval is what drives them; they haven't been measured again at 1 s (#171).
 
 **`call`.** `shellboy.call(serviceName, path, body)` resolves a named Core service only among the services owned by the artifact's Thread (there is no cross-Thread target), then forwards `POST path` to that service's current Core-published endpoint with its token. The endpoint is private runtime state supplied by Core through `SHELLBOY_SERVICE_ENDPOINT_FILE`, never stored in the artifact folder or exposed to the page. A service can serve multiple artifacts; one page may combine multiple services and the services remain unaware of each other. Calls return `{status, body}` (JSON parsed when the response has a JSON content type, otherwise text). Typed errors remain (`no_backend` for an unknown name, `backend_down`, `backend_refused`, `backend_timeout`, `backend_failed`, `too_large`, `invalid_path`); other HTTP statuses return as results. No retry and no polling. The existing file gate still rejects every hidden path component (`.env`, `.git`, and others).
 
@@ -150,7 +150,7 @@ listed, and the manual path remains available. The AGENTS.md guidance is
 collapsed at the bottom of the library.
 
 With no selected Thread (#176), Apps uses a Core `artifact.list` page with
-`scheme: shellboy-app` and no `thread_id`. After each nonempty scheme page the gateway asks Core once for `thread.list`
+`scheme: shellboy-app` and no `thread_id`. After each nonempty scheme page the bridge asks Core once for `thread.list`
 with the distinct owning Thread IDs. It adds titles when available, and keeps
 the artifact order and opaque Core cursor even if title retrieval fails.
 List hints reconcile exactly the number of displayed

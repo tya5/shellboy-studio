@@ -157,8 +157,7 @@ mod startup {
     use crate::owner::{Owner, startup_probe};
     use shellboy::protocol::{ApiError, ErrorCode};
 
-    pub(super) const OWNER_FAILURE: &str =
-        "The bundled owner failed. See studio.log and owner.log.";
+    pub(super) const OWNER_FAILURE: &str = "The bundled Core failed. See studio.log and owner.log.";
 
     #[derive(Debug)]
     pub(super) struct Refusal {

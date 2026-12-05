@@ -121,7 +121,7 @@ export const advancesLiveEpoch = (reason: PreviewDiscardReason): boolean => reas
 export type WindowReceipt = { thread: string; ownerEpoch: number; liveEpoch: number; hint: number };
 export function windowRefusal(s: ObservationState, handleOpen: boolean, supported: boolean): Outcome<never> | undefined {
   if (!handleOpen || s.lifetime !== "reading") return { ok: false, error: { kind: "cancelled", message: "thread is not being read" } };
-  if (!supported) return { ok: false, error: { kind: "invalid_response", message: "owner does not advertise history.window" } };
+  if (!supported) return { ok: false, error: { kind: "invalid_response", message: "Core does not support positional history" } };
   return undefined;
 }
 
@@ -130,7 +130,7 @@ export function settleWindow(s: ObservationState, receipt: WindowReceipt, now: P
 }, out: Outcome<HistoryWindowInput>): Outcome<HistoryWindowInput> {
   if (!now.handleOpen || !now.attached || s.lifetime !== "reading" || now.cancelled || !now.readable
     || receipt.hint !== s.readHint || receipt.ownerEpoch !== now.ownerEpoch || receipt.liveEpoch !== now.liveEpoch) {
-    return { ok: false, error: { kind: "cancelled", message: "window owner changed" } };
+    return { ok: false, error: { kind: "cancelled", message: "The selected Core changed" } };
   }
   if (out.ok && out.value.thread_id !== receipt.thread) return { ok: false, error: { kind: "cancelled", message: "window Thread mismatch" } };
   return out;

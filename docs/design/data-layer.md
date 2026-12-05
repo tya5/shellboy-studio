@@ -48,7 +48,7 @@ A Thread change unindexes an in-flight definition read without discarding its sa
   closed. `ThreadHandle.historyTick` signals owner changes without carrying History
   data. The conversation window consumes qualified buckets from the shared read cache.
 - **Mutations** have a client-local pending key solely to retain draft ownership. It is never sent
-  to Core. The gateway asks Core to mint a fresh ID and announces it for that call before the write;
+  to Core. The bridge asks Core to mint a fresh ID and announces it for that call before the write;
   Link owns the announced ID and never substitutes an ID from a response or error payload. A known-ID uncertain result allows
   only read-only `operation.get` checks decoded by the original command; an inconclusive lookup
   leaves the attempt unchanged. Send acceptance uses the same escrow publication and History

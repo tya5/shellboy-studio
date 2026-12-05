@@ -92,7 +92,7 @@ it("names a question's Thread that is outside the sidebar list, also during a se
 });
 
 const recipients = (el: HTMLElement) => [...el.querySelectorAll<HTMLElement>(
-  '[aria-label="Requests by recipient"] :is(section[aria-label], [role=region][aria-label])',
+  '[aria-label="Inbox"] :is(section[aria-label], [role=region][aria-label])',
 )];
 const region = (el: HTMLElement, label: string) => recipients(el).find(node => node.getAttribute("aria-label") === label);
 const countShown = (group: HTMLElement, count: string) => [...group.querySelectorAll("h1,h2,h3,h4,h5,h6,[role=heading]")]

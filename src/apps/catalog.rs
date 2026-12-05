@@ -119,7 +119,7 @@ where
     .await?;
     latest_of(&value)
         .filter(|found| found.artifact == artifact)
-        .ok_or_else(|| serde_json::json!({"code": "invalid_reply", "message": "The owner's artifact reply was not understood"}))
+        .ok_or_else(|| serde_json::json!({"code": "invalid_reply", "message": "Studio could not read the artifact reply from Core"}))
 }
 
 /// One Core page in its requested scope. All apps uses Core's owner-wide scheme filter and

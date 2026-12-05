@@ -34,7 +34,7 @@ export async function showAuthMode(): Promise<void> {
   warning.textContent = navigator.language.startsWith('ja') ? '認証なし' : 'Authentication off';
   warning.title = navigator.language.startsWith('ja')
     ? '到達できる全員が操作できます。インターネット公開は禁止です（Tailscale Funnel など）。VPN はユーザー認証の代わりにはなりません。'
-    : 'Anyone who can reach this bridge can operate it. Never expose it publicly (for example via Tailscale Funnel). A VPN is not user authentication.';
+    : 'Anyone who can reach Studio can operate it. Never expose it publicly (for example via Tailscale Funnel). A VPN is not user authentication.';
   document.body.classList.add('studio-no-auth-mode');
   document.body.prepend(warning);
 }

@@ -621,7 +621,7 @@ impl<O: Owner> AppHost<O> {
             .calls
             .acquire()
             .await
-            .map_err(|_| ("shutting_down", "The gateway is stopping".to_owned()))?;
+            .map_err(|_| ("shutting_down", "Studio is stopping".to_owned()))?;
         let prepared = super::backend::prepare(args)?;
 
         // Core accepts any Thread for this endpoint read; AppHost supplies only the artifact owner.

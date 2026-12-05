@@ -139,10 +139,10 @@ A fact of one run, not a bound. `ps -o rss=` sampled every 200 ms; debug build, 
 ## Needs from core
 
 The connected owner identity comes from the `Welcome` returned on the same connection as `events.wait`.
-Core mints mutation operation IDs and the gateway announces each fresh ID to the matching browser call
+Core mints mutation operation IDs and the bridge announces each fresh ID to the matching browser call
 before issuing the owner request. Queuing the ID frame is not browser delivery: if the connection drops,
 the write may already have happened. The browser keeps a separate local pending key for draft ownership only;
-it never sends that key as a replay ID. The gateway forwards the typed Core error unchanged; Link
+it never sends that key as a replay ID. The bridge forwards the typed Core error unchanged; Link
 classifies uncertainty for sent mutations and retains only the announced ID for receipt checks.
 `Welcome.capabilities` (A2) and a Shellboy tag that contains
 `events.wait` remain useful.

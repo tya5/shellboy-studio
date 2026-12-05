@@ -185,7 +185,7 @@ export class HumanInbox implements PendingAdapter {
     const check = explicit && attempt?.uncertain && attempt.operationId;
     const owner = scope?.info.instance_id;
     if (!check && (!authorized() || !owner)) return fail("question is no longer in the displayed human inbox");
-    if (!check && attempt && attempt.owner !== owner) return fail("inspect the original owner reply outcome before retrying");
+    if (!check && attempt && attempt.owner !== owner) return fail("check the original reply from Core before retrying");
     if (attempt?.result) {
       // Legacy text/cancel callers can share the already admitted result; typed values never identify an attempt.
       return !explicit && !attempt.operationId && typeof input !== "object" && attempt.input === input && (input !== undefined || attempt.action === "withdraw") ? attempt.result : fail("resolve the previous question action before changing it");
