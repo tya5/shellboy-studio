@@ -1,3 +1,4 @@
+import { formatAge } from "../../../ui-core/src/format";
 import { answerErrorPointer } from "../../../data/src/typed-answer";
 import type { OwnerView } from "../../../data/src";
 import type { PendingAdapter } from "../../../ui-core/src/pending";
@@ -20,6 +21,10 @@ export type InboxState = {
 type Event = { type: "visible"; ids: readonly string[] } | { type: "pick"; id: string }
   | { type: "start"; action: InboxAction } | { type: "result"; request: Request; result: Answer | undefined }
   | { type: "discard" };
+
+export function inboxAges(items: readonly { id: string; askedAt?: string | undefined }[], now: number) {
+  return new Map(items.map(item => [item.id, formatAge(item.askedAt, now) ?? ""]));
+}
 
 export function transitionInbox(previous: InboxState, owner: OwnerView, event: Event): InboxState {
   const state = previous.owner === owner ? previous : { owner };

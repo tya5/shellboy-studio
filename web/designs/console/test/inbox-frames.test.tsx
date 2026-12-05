@@ -3,10 +3,10 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { summary } from "../../../data/test/harness";
-import { formatAge } from "../../../ui-core/src/format";
+import { threadTree } from "../../../ui-core/src/threads";
 import { translator } from "../../../ui-core/src/i18n";
 import { InboxView, runInboxAction, type InboxViewState } from "../screens/Inbox";
-import { transitionInbox as transition, type InboxState } from "../screens/inbox-state";
+import { inboxAges, transitionInbox as transition, type InboxState } from "../screens/inbox-state";
 
 const owner = { state: "unknown" } as const;
 const step = (state: InboxState, event: Parameters<typeof transition>[2]) => transition(state, owner, event);
@@ -139,15 +139,16 @@ it("dispatches the selected Cancel from the real view to the pending command sin
 it("shows the legacy Thread's lower-bound count without inventing an age", () => {
   const legacy = { ...question, id: "legacy", question: "Synthetic legacy question" };
   const published = summary("lead", { awaiting_named_count: 17, awaiting_named_count_exact: false });
-  const age = formatAge(legacy.askedAt, 0);
-  expect(age).toBeUndefined();
-  const root = draw({ ...empty, human: { ...empty.human, items: [legacy] }, local: visible({}, legacy.id),
-    titles: new Map([["lead", { summary: published, status: undefined, depth: 0, childCount: 0, parentTitle: undefined, pending: 17, pendingExact: false }]]),
-    ages: new Map([[legacy.id, age ?? ""]]) });
-  const row = root.querySelector(".qitem")!;
-  expect(row.textContent).toContain(`${published.title} (17+)`);
-  expect(row.textContent).toContain(legacy.question);
-  expect(row.textContent).not.toMatch(/ago|minute|hour/);
+  const dated = { ...question, askedAt: "2026-12-05T00:00:00Z" };
+  const items = [legacy, dated];
+  const root = draw({ ...empty, human: { ...empty.human, items }, local: visible({}, legacy.id, dated.id),
+    titles: new Map(threadTree([published]).map(row => [row.summary.thread_id, row])),
+    ages: inboxAges(items, Date.parse("2026-12-05T00:12:00Z")) });
+  const [legacyRow, datedRow] = root.querySelectorAll(".qitem");
+  expect(legacyRow?.querySelector("small b")?.textContent).toBe(`${published.title} (17+)`);
+  expect(legacyRow?.textContent).toContain(legacy.question);
+  expect(legacyRow!.querySelector("small > .mono")).toBeNull();
+  expect(datedRow?.querySelector("small > .mono")?.textContent).toBe("12m");
 });
 
 it("dispatches a text answer for the selected question from the real view", () => {
