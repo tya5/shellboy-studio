@@ -82,10 +82,10 @@ impl<O: Owner> Shared<O> {
 }
 
 pub fn router<O: Owner>(state: AppState<O>) -> Router {
-    bridge_router(state, false)
+    bridge_router(state)
 }
 
-fn bridge_router<O: Owner>(state: AppState<O>, team: bool) -> Router {
+fn bridge_router<O: Owner>(state: AppState<O>) -> Router {
     let mut router = Router::new()
         .route("/", get(assets::index))
         .route("/assets/{*path}", get(assets::asset))
@@ -100,10 +100,6 @@ fn bridge_router<O: Owner>(state: AppState<O>, team: bool) -> Router {
         )
         .route("/auth", post(auth_exchange::<O>))
         .route("/auth-mode", get(auth_mode::<O>))
-        .route(
-            "/guide-preference",
-            get(guide_preference_get::<O>).post(guide_preference_set::<O>),
-        )
         .route("/pairing", get(pairing_hosts::<O>).post(pairing_issue::<O>))
         .route("/pairing/exchange", post(pairing_exchange::<O>))
         .route(
@@ -124,9 +120,6 @@ fn bridge_router<O: Owner>(state: AppState<O>, team: bool) -> Router {
         )
         .route("/ws", get(ws_upgrade::<O>))
         .route("/rescue-ws/{session}", get(rescue_ws::<O>));
-    if !team {
-        router = router.route("/guide-serve-line", get(guide_serve_line::<O>));
-    }
     if state.config.debug {
         router = router.route("/debug", get(debug_page));
     }
@@ -159,14 +152,7 @@ async fn host_guard<O: Owner>(
     }
     if matches!(
         request.uri().path(),
-        "/auth"
-            | "/auth-mode"
-            | "/guide-preference"
-            | "/guide-serve-line"
-            | "/pairing"
-            | "/pairing/exchange"
-            | "/release-notice"
-            | "/ws"
+        "/auth" | "/auth-mode" | "/pairing" | "/pairing/exchange" | "/release-notice" | "/ws"
     ) && !origin_ok(request.headers())
     {
         return (StatusCode::FORBIDDEN, "origin not allowed").into_response();
@@ -352,103 +338,6 @@ async fn app_file<O: Owner>(
     state.apps.file(&session, &path, &method).await
 }
 
-#[derive(Deserialize)]
-struct GuidePreferenceBody {
-    enabled: bool,
-}
-
-fn admit_guide_preference<O: Owner>(
-    state: &AppState<O>,
-    headers: &HeaderMap,
-) -> Result<(), StatusCode> {
-    if !authorized(state, headers) {
-        return Err(StatusCode::UNAUTHORIZED);
-    }
-    if state.launcher.is_none() {
-        return Err(StatusCode::NOT_FOUND);
-    }
-    Ok(())
-}
-
-async fn guide_serve_line<O: Owner>(
-    State(state): State<AppState<O>>,
-    headers: HeaderMap,
-) -> Response {
-    use crate::{envelope::OwnerState, launcher::Phase};
-    if state.auth.is_disabled() || !authorized(&state, &headers) {
-        return StatusCode::UNAUTHORIZED.into_response();
-    }
-    let OwnerState::Connected { info } = state.hub.owner_state() else {
-        return StatusCode::NO_CONTENT.into_response();
-    };
-    let Some(instance) = info.instance_id else {
-        return StatusCode::NO_CONTENT.into_response();
-    };
-    if state.launcher.as_ref().is_some_and(|launcher| {
-        !matches!(
-            launcher.state.borrow().phase,
-            Phase::External | Phase::Stopped | Phase::Exited | Phase::Failed
-        )
-    }) {
-        return StatusCode::NO_CONTENT.into_response();
-    }
-    let recipes: Option<std::path::PathBuf> = {
-        #[cfg(any(
-            target_os = "macos",
-            windows,
-            all(target_os = "linux", feature = "linux-desktop")
-        ))]
-        if state.launcher.is_some() {
-            crate::launcher::desktop::bundled_recipes()
-        } else {
-            None
-        }
-        #[cfg(not(any(
-            target_os = "macos",
-            windows,
-            all(target_os = "linux", feature = "linux-desktop")
-        )))]
-        None
-    };
-    let Some(line) =
-        crate::docs_source::serve_line(&state.config.data_dir, recipes.as_deref(), cfg!(windows))
-    else {
-        return StatusCode::NO_CONTENT.into_response();
-    };
-    (
-        [(header::CACHE_CONTROL, "no-store")],
-        axum::Json(serde_json::json!({ "instance": instance, "line": line })),
-    )
-        .into_response()
-}
-
-async fn guide_preference_get<O: Owner>(
-    State(state): State<AppState<O>>,
-    headers: HeaderMap,
-) -> Response {
-    if let Err(status) = admit_guide_preference(&state, &headers) {
-        return status.into_response();
-    }
-    match crate::guide_preference::enabled(&state.config.config_dir) {
-        Ok(enabled) => axum::Json(serde_json::json!({ "enabled": enabled })).into_response(),
-        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-    }
-}
-
-async fn guide_preference_set<O: Owner>(
-    State(state): State<AppState<O>>,
-    headers: HeaderMap,
-    axum::Json(body): axum::Json<GuidePreferenceBody>,
-) -> Response {
-    if let Err(status) = admit_guide_preference(&state, &headers) {
-        return status.into_response();
-    }
-    match crate::guide_preference::set_enabled(&state.config.config_dir, body.enabled) {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-    }
-}
-
 async fn login_startup_get<O: Owner>(
     State(state): State<AppState<O>>,
     headers: HeaderMap,
@@ -619,7 +508,7 @@ pub async fn serve_team_backend<O: Owner>(
 ) -> std::io::Result<()> {
     let (listener, _socket) = crate::team_socket::bind(path, 0o660)?;
     let hub = state.hub.clone();
-    let app = bridge_router(state.clone(), true).route(
+    let app = bridge_router(state.clone()).route(
         crate::team::STATUS_PATH,
         get(move || async move { crate::team::backend_status(hub.team_readiness()) }),
     );

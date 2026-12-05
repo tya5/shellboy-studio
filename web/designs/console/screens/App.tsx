@@ -101,7 +101,7 @@ function AppSurface({ context }: { context: DesignContext }) {
   const scheduler = useContext(SchedulerContext);
   const model = context.model;
   const renameThread = useRef<() => void>(null);
-  const [instructionRequest, requestInstructions] = useState<{ thread: string }>();
+  const [instructionRequest, requestInstructions] = useState<{ instance: string; thread: string; field: "instructions" }>();
   const appRef = useRef<HTMLDivElement>(null);
   const sidebarPane = useClockPane();
   const [phonePanel, setPhonePanel] = useState<string>();
@@ -425,11 +425,9 @@ function AppSurface({ context }: { context: DesignContext }) {
         <div class="main">
           {route.view === "conversation" ? <ThreadHeader onThreadSettings={() => {
             const thread = model.handle.peek()?.threadId;
-            if (!thread) return;
-            requestInstructions({ thread });
-            model.setPanelTab("settings");
-            if (panelPlacement === "header") openPanelSheet();
-            else context.setPrefs({ panelCollapsed: false });
+            const owner = model.data.owner.peek();
+            const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
+            if (thread && instance) requestInstructions({ instance, thread, field: "instructions" });
           }} renameRef={renameThread} key={selected} fallback={fallback} model={model} actions={actions} settings={settings} phonePanelToggle={"opener" in panelView && panelView.opener.slot === "header" ? panelView.opener.control : undefined} onSettings={() => frameIntent({ type: "settings", action: "toggle" })} listButtonRef={drawerOpener} onList={() => setDrawer(true)} onDelete={(threadId, opener) => { actions.deletion.value = { threadId, opener }; }} onEditTags={editThreadTags} onMove={moveThread} /> : <header class="top">
             <span class="menu"><Button variant="ghost" icon label={t("threads.open")} buttonRef={drawerOpener} onClick={() => setDrawer(true)}><Icon role="nav.openThreadList" /></Button></span>
             <div class="crumb"><b>{title ?? ""}</b></div>
@@ -454,7 +452,7 @@ function AppSurface({ context }: { context: DesignContext }) {
           <section class="view" aria-label={title}>
             <SectionLayoutContext.Provider value={{ narrow, prefs: context.prefs, setPrefs: patch => context.setPrefs(patch), t }}>
             <AppsHost context={context} />
-            {route.view === "apps" ? null : route.view === "conversation" ? <Conversation instructionRequest={instructionRequest} consumeInstructions={() => requestInstructions(undefined)} phoneLayout={narrow} onRenameThread={() => renameThread.current?.()} model={model} panelCollapsed={context.prefs.value.panelCollapsed} rightPanelWidth={context.prefs.value.rightPanelWidth} onPanelWidth={rightPanelWidth => context.setPrefs({ rightPanelWidth })} panelView={panelView} /> : route.view === "inbox" ? <Inbox model={model} /> : route.view === "analytics" ? <Analytics context={context} /> : route.view === "branches" ? <Branches model={model} /> : route.view === "setup" ? <Setup context={context} /> : <SettingsView context={context} />}
+            {route.view === "apps" ? null : route.view === "conversation" ? <Conversation onExpandDockedPanel={() => context.setPrefs({ panelCollapsed: false })} instructionRequest={instructionRequest} consumeInstructions={() => requestInstructions(undefined)} phoneLayout={narrow} onRenameThread={() => renameThread.current?.()} model={model} panelCollapsed={context.prefs.value.panelCollapsed} rightPanelWidth={context.prefs.value.rightPanelWidth} onPanelWidth={rightPanelWidth => context.setPrefs({ rightPanelWidth })} panelView={panelView} /> : route.view === "inbox" ? <Inbox model={model} /> : route.view === "analytics" ? <Analytics context={context} /> : route.view === "branches" ? <Branches model={model} /> : route.view === "setup" ? <Setup context={context} /> : <SettingsView context={context} />}
             </SectionLayoutContext.Provider>
           </section>
           {statusFooter}

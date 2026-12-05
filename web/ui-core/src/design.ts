@@ -27,8 +27,6 @@ export interface DesignContext {
   /** Stored per browser. A theme switch needs no reload. */
   setPrefs(change: Partial<Prefs>): void;
   /** Change the bridge-owned instruction preference, not browser settings. */
-  readGuideServeLine?(signal: AbortSignal): Promise<{ instance: string; line: string } | undefined>;
-  setGuideEnabled?(enabled: boolean): void;
   /** Present only for designs mounted with the browser team front. */
   teamSession?: { confirmed: ReadonlySignal<boolean>; signOut(): Promise<boolean> };
   updates?: { busy: ReadonlySignal<boolean>; failed: ReadonlySignal<boolean>; setEnabled(enabled: boolean): Promise<void> };

@@ -35,8 +35,6 @@ pub mod ws_limits {
 }
 mod ws;
 
-pub mod guide_preference;
-
 #[cfg(unix)]
 mod team_socket;
 

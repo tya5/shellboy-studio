@@ -6,7 +6,7 @@ Thread. It does not require a separate app server.
 
 To make an app, search the Docs source `studio-guide` if the current Core
 has it: `shellboy docs search --source studio-guide --query shellboy.call`. Studio supplies
-this launch source only when it starts Core with bundled guides enabled and the
+this launch source only when it starts Core and the
 guide folder exists. If the source was configured manually, use its registered
 name. Read the result with the returned `shellboy docs get` command. If the
 current Core has no source for the Studio guides, read `docs/app-guide.md` next

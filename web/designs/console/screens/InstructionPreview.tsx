@@ -7,9 +7,22 @@ import type { Translate } from '../../../ui-core/src/i18n';
 import { Button } from '../system/components/Button';
 import { Markdown } from '../system/components/Message';
 import { WorkSheet } from '../system/components/WorkSheet';
-import { closedInstructionPreview, transitionInstructionPreview, type InstructionPreviewState } from './instruction-preview-state';
+import { closedInstructionPreview, transitionInstructionPreview, type InstructionPreviewState, type InstructionRead } from './instruction-preview-state';
 
 type Model = { t: AppModel['t']; data: Pick<AppModel['data'], 'owner'>; ops: Pick<AppModel['ops'], 'instructionPage'> };
+
+/** One cancellable page driver for declared instruction previews. */
+export async function readInstructionPreview(state: InstructionPreviewState, cancel: Cancel,
+  readPage: (read: InstructionRead, cancel: Cancel) => ReturnType<AppModel['ops']['instructionPage']>,
+  publish: (next: InstructionPreviewState) => void) {
+  while (state.kind === 'loading') {
+    const { read } = state;
+    const result = await readPage(read, cancel);
+    if (cancel.cancelled) return;
+    state = transitionInstructionPreview(state, { type: 'page', read, result });
+    publish(state);
+  }
+}
 
 export function InstructionPreview({ model, thread, path }: { model: Model; thread: string; path: string }) {
   const owner = model.data.owner.value;
@@ -30,14 +43,9 @@ export function InstructionPreview({ model, thread, path }: { model: Model; thre
     const cancel = new Cancel();
     active.current = { owner, cancel };
     state.value = transitionInstructionPreview(state.peek(), { type: 'open', target: { thread, path, instance } });
-    let pending = state.peek();
-    while (pending.kind === 'loading') {
-      const { read } = pending;
-      const result = await model.ops.instructionPage(read.thread, read.path, read.instance, read.cursor, cancel);
-      if (cancel.cancelled || model.data.owner.peek() !== owner) return;
-      pending = transitionInstructionPreview(state.peek(), { type: 'page', read, result });
-      state.value = pending;
-    }
+    await readInstructionPreview(state.peek(), cancel, (read, cancel) =>
+      model.ops.instructionPage(read.thread, read.path, read.instance, read.cursor, cancel),
+      next => { if (model.data.owner.peek() === owner) state.value = next; });
   };
   const view = state.value;
 

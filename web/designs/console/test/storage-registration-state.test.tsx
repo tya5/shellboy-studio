@@ -4,9 +4,11 @@ import { act } from "preact/test-utils";
 import { expect, it } from "vitest";
 import type { OpError, StudioStorageTotals } from "../../../data/src";
 import { formatBytes, translator } from "../../../ui-core/src";
-import { GuideRegistrationContent, GuideServeContent, GuideSourcesView } from "../screens/GuideRegistrationContent";
+import { GuideSourcesView } from "../screens/GuideRegistrationContent";
+import { ManagedAttachmentStorageView } from "../screens/ManagedAttachmentStorageView";
 import { StudioStorageView } from "../screens/StudioStorageView";
-import { guideCanSave, initGuideSources, transitionGuideServe, transitionGuideSources } from "../screens/guide-registration-state";
+import { guideCanSave, initGuideSources, transitionGuideSources } from "../screens/guide-registration-state";
+import { initManagedStorage, transitionManagedStorage, type ManagedFacts } from "../screens/managed-attachment-state";
 import { initStudioStorage, studioStorageReturnToOpener, transitionStudioStorage } from "../screens/studio-storage-state";
 import { OverlayHost } from "../system/components/OverlayHost";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
@@ -92,14 +94,8 @@ const guideStart = initGuideSources(core);
 const edit = () => transitionGuideSources(guideStart, core, { type: "open", editor: { kind: "add" } });
 
 it("projects configured, read-only, editable, pending, and owner-refused Guide states", () => mount((host, show) => {
-  const draw = (state = guideStart, rows = [company], readError?: string) => show(<GuideRegistrationContent
-    view={{ t, collapsed: false, paths: ["/configured/AGENTS.md"], preference: { enabled: true, busy: true }, canSetGuideEnabled: true }} onToggle={nothing}
-    serve={<GuideServeContent view={{ t, line: "shellboy serve --guide" }} />}
-    sources={<GuideSourcesView view={{ t, state, rows, readError, canBrowse: false }} onIntent={nothing} returnFocus={noFocus} />} />);
+  const draw = (state = guideStart, rows = [company], readError?: string) => show(<GuideSourcesView view={{ t, state, rows, readError, canBrowse: false }} onIntent={nothing} returnFocus={noFocus} />);
   draw();
-  expect(host.textContent).toContain("/configured/AGENTS.md");
-  expect(host.textContent).toContain("shellboy serve --guide");
-  expect(button(host, t("guide.disable"))?.getAttribute("aria-disabled")).toBe("true");
   expect(host.textContent).toContain(t("guide.configOwned"));
   expect(button(host, t("guide.removeSource"))).toBeUndefined();
   draw(edit());
@@ -145,15 +141,4 @@ it("keeps picked Guide paths local until Save and qualifies add/remove receipts"
   const mismatch = transitionGuideSources(pending, core, { type: "result", request: pending.request!, result: { ok: true, value: { kind: "changed" } } });
   expect(mismatch.editor).toEqual(remove.editor);
   expect(mismatch.error).toEqual({ changed: true });
-});
-
-it("publishes an attached serve line only for a current request and matching owner", () => {
-  const lookup = transitionGuideServe({ sequence: 0 }, { type: "read", instance: core });
-  const retired = transitionGuideServe(lookup, { type: "retire" });
-  const next = transitionGuideServe(retired, { type: "read", instance: "core-b" });
-  const old = { type: "result", request: lookup.request!, value: { instance: core, line: "old" } } as const;
-  expect(transitionGuideServe(retired, old).line).toBeUndefined();
-  expect(transitionGuideServe(next, old).request).toEqual(next.request);
-  expect(transitionGuideServe(next, { ...old, request: next.request! }).line).toBeUndefined();
-  expect(transitionGuideServe(next, { type: "result", request: next.request!, value: { instance: "core-b", line: "current" } }).line).toBe("current");
 });

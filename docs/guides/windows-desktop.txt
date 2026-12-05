@@ -6,7 +6,7 @@ In v0.9.1, open THIRD-PARTY-NOTICES.html at the extracted root for Studio
 and links to the bundled Core and Services notices.
 The bundled service tools are on the PATH of Core when Studio starts it.
 Recipes are available through the studio-recipes Docs source when Studio
-starts Core with bundled guides enabled and the recipes folder is present.
+starts Core and the recipes folder is present.
 An already running Core instance must have its own source configured. The desktop
 launcher does not configure or start these Services tools as services. Double-click Shellboy Studio.exe; the desktop launcher
 opens your default browser and does not open a console. Follow the browser's

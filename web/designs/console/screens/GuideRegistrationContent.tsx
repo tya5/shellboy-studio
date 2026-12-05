@@ -5,38 +5,10 @@ import { guideCanSave, type GuideSourceIntent, type GuideSourcesState } from "./
 import { Field } from "../system/components/Field";
 import { WorkSheet } from "../system/components/WorkSheet";
 import { Button } from "../system/components/Button";
-import { GuideCopy } from "../system/components/GuideCopy";
 import { Notice } from "../system/components/Notice";
 import { Section } from "../system/components/Section";
 import { FactList } from "../system/components/FactList";
 import { SettingRow } from "../system/components/SettingRow";
-
-export function GuideRegistrationContent({ view, sources, serve, onToggle }: {
-  view: { t: Translate; collapsed: boolean; paths: readonly string[]; preference: { enabled: boolean; busy: boolean; error?: string } | null; canSetGuideEnabled: boolean };
-  sources?: ComponentChildren; serve?: ComponentChildren; onToggle(enabled: boolean): void;
-}) {
-  const { t, collapsed, paths, preference, canSetGuideEnabled } = view;
-  return <>
-    {preference && !collapsed ? <Section settingId="guide.registration" title={t("guide.registration")}>
-      <Button variant="ghost" aria-pressed={preference.enabled} disabled={preference.busy || !canSetGuideEnabled} disabledReason={t(preference.busy ? "guide.saving" : "guide.unavailable")} onClick={() => onToggle(!preference.enabled)}>{t(preference.enabled ? "guide.disable" : "guide.enable")}</Button>
-      <p class="muted caption">{t("guide.restart")}</p>
-      {preference.error ? <Notice tone="bad">{preference.error}</Notice> : null}
-    </Section> : null}
-    {paths.length ? <Section settingId="guide.configured" title={t("guide.configured")} sub={t("guide.configuredSource")}>
-      <ul class="steps-list">{paths.map((path, index) => <li key={index}><code style={{ overflowWrap: "anywhere" }}>{path}</code></li>)}</ul>
-      <p class="muted caption">{t("guide.configuredRemove")}</p>
-    </Section> : null}
-    {!collapsed && sources}
-    <div data-setting-id="guide.manual"><GuideCopy collapsed={collapsed} title={t("guide.title")} line={t("guide.line")} note={t("guide.note")} copy={t("code.copy")} copied={t("code.copied")} failed={t("guide.copyFailed")} /></div>
-    {serve}
-  </>;
-}
-
-export function GuideServeContent({ view }: { view: { t: Translate; line?: string } }) {
-  const { t, line } = view;
-  if (!line) return null;
-  return <GuideCopy title={t("guide.serveTitle")} line={line} note={t("guide.serveNote")} copy={t("guide.serveCopy")} copied={t("code.copied")} failed={t("guide.copyFailed")} />;
-}
 
 export function GuideSourcesView({ view, add, browseButton, returnFocus, picker, onIntent }: {
   view: { t: Translate; state: GuideSourcesState; rows?: readonly GuideSource[]; readError?: string; canBrowse: boolean };

@@ -44,22 +44,3 @@ export function transitionGuideSources(state: GuideSourcesState, instance: strin
     }
   }
 }
-
-type ServeRequest = { id: number; instance: string };
-export type GuideServeState = { sequence: number; request?: ServeRequest; line?: string };
-export type GuideServeEvent = { type: "read"; instance: string } | { type: "retire" }
-  | { type: "result"; request: ServeRequest; value?: { instance: string; line: string } };
-export function transitionGuideServe(state: GuideServeState, event: GuideServeEvent): GuideServeState {
-  switch (event.type) {
-    case "read": {
-      const id = state.sequence + 1;
-      return { ...state, sequence: id, request: { id, instance: event.instance } };
-    }
-    case "retire": return { ...state, request: undefined };
-    case "result": {
-      if (state.request?.id !== event.request.id || state.request.instance !== event.request.instance) return state;
-      const line = event.value?.instance === event.request.instance ? event.value.line : state.line;
-      return { ...state, request: undefined, line };
-    }
-  }
-}

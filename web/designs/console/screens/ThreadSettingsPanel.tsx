@@ -7,7 +7,6 @@ import { isImeKeydown, readThreadSettings, type AppModel, type MessageKey } from
 import { Button } from "../system/components/Button";
 import { ButtonGroup } from "../system/components/ButtonGroup";
 import { Field } from "../system/components/Field";
-import { InstructionPreview } from "./InstructionPreview";
 import { WorkSheet } from "../system/components/WorkSheet";
 import { Section } from "../system/components/Section";
 import { SettingRow } from "../system/components/SettingRow";
@@ -90,7 +89,7 @@ function ThreadSetting({ model, row, details, enabled, highlighted }: { model: T
   const [edit, setEdit] = useState<string>();
   const [picking, setPicking] = useState(false);
   const picker = useRef<HTMLButtonElement>(null);
-  const pathField = row.field === "agents" || row.field === "cwd";
+  const pathField = row.field === "cwd";
   const local = pathPickerOwner(model);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
@@ -144,11 +143,10 @@ function ThreadSetting({ model, row, details, enabled, highlighted }: { model: T
   const saved = undo && Object.is(undo.expected, row.own) ? undo : undefined;
   const undoValue = saved && saved.previous !== unreadable && !Object.is(saved.expected, saved.previous) ? saved : undefined;
   const disabledReason = t(busy ? "activity.actionPending" : model.data.owner.value.state === "connected" ? "threadSettings.unavailable" : "activity.actionDisconnected");
-  const feedback = busy || error || saved ? <SettingFeedbackLine text={busy ? t("common.loading") : error ?? t(row.field === "agents" ? "threadSettings.applyNextTurn" : "config.applyNow")}
+  const feedback = busy || error || saved ? <SettingFeedbackLine text={busy ? t("common.loading") : error ?? t("config.applyNow")}
     undoLabel={t("config.undo")} disabledReason={disabledReason} busy={!enabled || busy} onUndo={undoValue && !error ? () => void save(wireValue(undoValue.previous)) : undefined} /> : null;
   return <SettingRow settingId={settingId(row.field)} label={label} highlighted={highlighted} feedback={feedback}
-    read={editing ? undefined : row.field === "agents" && typeof shown === "string" && shown
-      ? <InstructionPreview key={JSON.stringify([thread, shown])} model={model} thread={thread} path={shown} /> : <><span class={typeof shown === "number" || row.field === "cwd" || row.field === "agents" || row.field === "model" ? "mono" : undefined}>{row.field === "max_tokens" && typeof shown === "number" ? tokenAmount(t, shown, model.lang.value) : displayed}</span>{row.defaultable ? <div class="muted caption">{t(inherited ? "threadSettings.default" : "threadSettings.overridden")}</div> : null}</>}
+    read={editing ? undefined : <><span class={typeof shown === "number" || row.field === "cwd" || row.field === "model" ? "mono" : undefined}>{row.field === "max_tokens" && typeof shown === "number" ? tokenAmount(t, shown, model.lang.value) : displayed}</span>{row.defaultable ? <div class="muted caption">{t(inherited ? "threadSettings.default" : "threadSettings.overridden")}</div> : null}</>}
     control={editing ? <div class="stack" ref={editor} onKeyDown={event => {
       if (isImeKeydown(event) || busy || picking) return;
       if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); }

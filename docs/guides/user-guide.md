@@ -193,13 +193,13 @@ In a desktop-backed conversation (including a paired phone), choose **Attach ima
 
 Studio counts and deletes only published startup failure reports. It leaves unfinished `.part` files alone because another launcher may still be writing them. Startup failure reports in the system temporary folder, including legacy reports and reports from failures that prevent Studio from using its storage, are left for the operating system to clean up. Studio does not sweep them.
 
-### Change the Guide preference
+### Manage instructions and Docs sources
 
-Use **Settings > Agent** to enable or disable bundled guides. This applies the next time Studio starts its own Core; disabling it passes neither the pointer nor the Docs sources.
+In **Settings > Instructions**, view the selected Core's global instructions and use the switch on each row to control whether it is enabled. A Thread's **Thread settings > Instructions** shows which layers are applied to its current reply, which take effect from the next reply, and which are off. Open a row to preview its contents.
 
-If you start Core yourself, connect Studio and open **Settings > Agent**. Next to **Guide your agent**, copy the `shellboy serve` line with your actual paths. On Windows, use PowerShell. If you already pass other startup flags, keep them and add the guide flags to that command. These flags apply only to the Core process you start; they do not modify the running Core or its settings. Studio shows the line only when attached to a Core it did not start. If no guide files are available, use the existing **Guide your agent** line for your project instead.
+When Studio starts its bundled Core, it supplies the Studio guide pointer if present. Core preserves that layer's enabled state across launches. Studio does not change instructions on an already running Core just by connecting to it.
 
-When the selected Core has the source named `studio-recipes` (as on a managed launch with bundled guides enabled and recipes available), ask a Thread to search it or run `shellboy docs search --source studio-recipes --query team`. If you set it up manually, use the name you registered.
+**Settings > Docs** manages Docs search sources separately from instructions. If Core lists the `studio-recipes` source, ask a Thread to search it or run `shellboy docs search --source studio-recipes --query team`. If you registered it yourself under a different name, use that name.
 
 Check `extra_instructions_move` and `docs_source_move` separately in `shellboy config get` or `shellboy status`. Remove the corresponding old `config.toml` key by hand only when Core reports `moved_remove_from_config`. `changed_after_move` means the move already happened and later TOML edits are ignored; use Core commands instead. For `not_applied_*`, keep that key, correct the reported problem, and restart Core if you intend to retry the move. Studio never edits that file for its guides. Removing the keys or opting out of launch inputs does not disable registrations already stored in Core. Inspect them with `shellboy layer list --global` and `shellboy docs source list`; remove only your own obsolete entries with `shellboy layer remove --global --id ID` and `shellboy docs source remove --name NAME`.
 
