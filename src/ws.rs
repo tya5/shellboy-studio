@@ -869,6 +869,8 @@ fn apps_call<O: Owner>(
         let text = |key: &str| args.as_ref().and_then(|a| a.get(key)).and_then(Value::as_str).unwrap_or_default().to_owned();
         let result = if name == "open" {
             apps.open_with_params(&text("name"), args.as_ref().and_then(|a| a.get("params"))).await
+        } else if name == "link.resolve" {
+            apps.resolve_link(&text("folder")).await
         } else { (match name.as_str() {
             "list" => {
                 let cursor = args.as_ref().and_then(|a| a.get("cursor")).and_then(Value::as_str);
@@ -878,7 +880,6 @@ fn apps_call<O: Owner>(
                     Some(_) => Err(("invalid_args", "App list Thread must be a string".into())),
                 }
             }
-            "link.resolve" => apps.resolve_link(&text("folder")).await,
             "launch.spec" => apps.launch_spec(&text("name")).await,
             "call" => {
                 let inner = args.as_ref().and_then(|a| a.get("args")).cloned().unwrap_or_else(|| json!({}));
@@ -888,7 +889,7 @@ fn apps_call<O: Owner>(
         }).map_err(crate::apps::LaunchFail::from) };
         let response = match result {
             Ok(result) => json!({"protocol_version": 0, "operation_id": "gateway", "ok": true, "result": result}),
-            Err(crate::apps::LaunchFail(code, message, field)) => json!({"protocol_version": 0, "operation_id": "gateway", "ok": false, "error": {"code": code, "message": message, "details": field.map(|parameter| json!({"parameter": parameter}))}}),
+            Err(crate::apps::LaunchFail(code, message, details)) => json!({"protocol_version": 0, "operation_id": "gateway", "ok": false, "error": {"code": code, "message": message, "details": details}}),
         };
         let _ = tx.send(ServerFrame::Result { id, response: Some(response), error: None }).await;
     });

@@ -1,15 +1,9 @@
 import type { ComponentChild } from "preact";
-import type { AppLaunchSpec } from "../../../data/src/app-catalogue";
-import { formatLaunchQuery, type LaunchValues } from "../../../ui-core/src/app-launch-route";
 import type { AppModel } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { Field } from "../system/components/Field";
 import { Notice } from "../system/components/Notice";
 import { WorkSheet } from "../system/components/WorkSheet";
-
-export function launchQuery(spec: AppLaunchSpec, values: LaunchValues): string {
-  return formatLaunchQuery(spec.params.map(param => param.name).filter(key => values[key] !== "").sort(), values);
-}
 
 export function AppLaunch({ model, folderField, returnFocus }: { model: AppModel;
   returnFocus(): HTMLElement | null;

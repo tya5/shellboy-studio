@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { Operations, ShellboyData } from "../../data/src";
 import { RetainedBudget } from "../../data/src/retained-budget";
 
-import { signalArrival } from "../../test-support/signal-arrival";
 import { AppsModel } from "../src/apps";
 
 import { FakeTransport, flush, settle } from "../../data/test/harness";
@@ -387,10 +386,10 @@ describe("AppsModel over the fake transport", () => {
     const { t, db, model } = await fixtureModel({ route: "apps" });
     const plain = db.answer;
     db.answer = (c) => (c.command === "apps.open" ? { ok: false, code: "not_an_app" } : plain(c));
-    void model.apps.open("half");
+    const refused = model.apps.open("half");
     await settle(t, db);
     expect(model.apps.tabs.value).toHaveLength(0);
-    expect(model.apps.openError.value?.name).toBe("half");
+    expect(await refused).toMatchObject({ kind: "refused" });
   });
   it("an archived or deleted bound Thread keeps the tab", async () => {
     const { t, db, model } = await fixtureModel({ route: "apps" });
@@ -429,40 +428,6 @@ describe("owner-qualified Apps admission", () => {
     return { data, t, apps, watches, select };
   }
 
-  it("acquires the list watch from link demand alone and withdraws it on the last release", async () => {
-    const { apps, data, t, watches } = owner();
-    expect(t.watches().at(-1)?.list).toBe(false);
-    const read = apps.links.read("board");
-    const request = () => t.request("apps.link.resolve", call => call.selected_instance === undefined && JSON.stringify(call.args) === '{"folder":"board"}');
-    const initial = request();
-    const close = apps.links.retain("board");
-    const closeSecond = apps.links.retain("board");
-    expect(watches).toHaveLength(1);
-    watches.shift()!();
-    expect(t.watches().at(-1)?.list).toBe(true);
-    const first = await initial;
-    const received = signalArrival(() => read.value);
-    t.ok(first.id, { name: "board", title: "Board", params: [] });
-    const result = await received.promise;
-    expect(apps.links.qualifies("board", result)).toBe(true);
-    const duplicate = request();
-    if (t.watches().at(-1)?.list) t.push({ t: "changed", thread_ids: ["another"], list: true, config_changed: false });
-    expect(apps.links.qualifies("board", result)).toBe(false);
-    const second = await duplicate;
-    const refused = signalArrival(() => read.value);
-    t.ownerError(second.id, "ambiguous_app", "Two registered boards");
-    expect(await refused.promise).toMatchObject({ ok: false, error: { code: "ambiguous_app" } });
-    close();
-    expect(watches).toHaveLength(0);
-    closeSecond();
-    watches.shift()!();
-    expect(t.watches().at(-1)?.list).toBe(false);
-    expect(data.retainedBudget.usage.value.used).toBeGreaterThan(0);
-    data.retainedBudget.setLimit(0);
-    expect(data.retainedBudget.usage.value.used).toBe(0);
-    data.stop();
-  });
-
   it("joins an exact reload and never reuses another owner's matching tab", async () => {
     const { apps, data, t, select } = owner();
     const params = { note: "one" };
@@ -471,20 +436,43 @@ describe("owner-qualified Apps admission", () => {
     const first = request();
     const original = apps.open("board", "note=one");
     accept((await first).id, "/a/first/index.html");
-    expect(await original).toMatchObject({ url: "/a/first/index.html" });
+    expect(await original).toMatchObject({ kind: "accepted", tab: { url: "/a/first/index.html" } });
     const next = request();
     const reloading = apps.reload("board", "note=one");
-    const joined = apps.open("board", "note=one");
+    const joined = apps.open("board", "note=%6Fne");
     accept((await next).id, "/a/reload/index.html");
-    expect(await joined).toMatchObject({ url: "/a/reload/index.html" });
+    expect(await joined).toMatchObject({ kind: "accepted", tab: { url: "/a/reload/index.html" } });
     await reloading;
     select("second");
     const latest = request();
     const replacement = apps.open("board", "note=one");
     accept((await latest).id, "/a/second/index.html");
-    expect(await replacement).toMatchObject({ url: "/a/second/index.html" });
+    expect(await replacement).toMatchObject({ kind: "accepted", tab: { url: "/a/second/index.html" } });
     expect(apps.tabs.value).toHaveLength(1);
     expect(t.calls("apps.open")).toHaveLength(3);
+    data.stop();
+  });
+  it("settles two different parameter sets independently", async () => {
+    const { apps, data, t } = owner();
+    const request = (note: string) => t.request("apps.open", call => call.selected_instance === undefined && JSON.stringify(call.args) === JSON.stringify({ name: "board", params: { note } }));
+    const first = request("one");
+    const second = request("two");
+    const a = apps.open("board", "note=one");
+    const b = apps.open("board", "note=two");
+    for (const [receipt, note] of [[await second, "two"], [await first, "one"]] as const) {
+      t.ok(receipt.id, { name: "board", title: "Board", url: `/a/${note}/index.html`, params: { note } });
+    }
+    expect(await a).toMatchObject({ kind: "accepted", tab: { query: "note=one" } });
+    expect(await b).toMatchObject({ kind: "accepted", tab: { query: "note=two" } });
+    expect(apps.tabs.value.map(tab => tab.query)).toEqual(["note=two", "note=one"]);
+    const bad = request("one"), good = request("two");
+    const rejected = apps.reload("board", "note=one"), accepted = apps.reload("board", "note=two");
+    t.ownerError((await bad).id, "invalid_params", "No longer valid", { parameter: "note" });
+    t.ok((await good).id, { name: "board", url: "/a/new-two/index.html", params: { note: "two" } });
+    expect(await rejected).toEqual({ kind: "refused", refusal: { message: "No longer valid", field: "note" } });
+    expect(await accepted).toMatchObject({ kind: "accepted", tab: { url: "/a/new-two/index.html" } });
+    expect(apps.tabs.value.find(tab => tab.query === "note=one")?.launchRefusal?.field).toBe("note");
+    expect(apps.tabs.value.find(tab => tab.query === "note=two")?.launchRefusal).toBeUndefined();
     data.stop();
   });
 });

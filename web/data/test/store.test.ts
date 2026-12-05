@@ -278,26 +278,6 @@ it("routes decoded bridge diagnostics and capabilities to the public facts", () 
 });
 
 describe("shared subscription", () => {
-  it("watches owner-wide list hints without acquiring a Thread list", () => {
-    const t = new FakeTransport();
-    const deferred: Array<() => void> = [];
-    const data = new ShellboyData({ transport: t, retainedBudget: new RetainedBudget(), deferWatch: fn => deferred.push(fn) });
-    data.start();
-    t.open();
-    expect(t.watches().at(-1)?.list).toBe(false);
-    const first = data.trackListHints();
-    const second = data.trackListHints();
-    deferred.shift()!();
-    expect(t.watches().at(-1)?.list).toBe(true);
-    expect(t.calls()).toEqual([]);
-    first.close();
-    expect(deferred).toHaveLength(0);
-    second.close();
-    deferred.shift()!();
-    expect(t.watches().at(-1)?.list).toBe(false);
-    data.stop();
-  });
-
   it("writes one coalesced subscription and replays it immediately after reopen", () => {
     const t = new FakeTransport();
     const deferred: Array<() => void> = [];

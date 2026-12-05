@@ -2097,9 +2097,9 @@ describe("Apps", () => {
     expect(t.calls("apps.open")).toHaveLength(0);
     const input = [...form()!.querySelectorAll("input")].find(input => input.labels && [...input.labels].some(label => label.textContent === "Note (required)"))!;
     act(() => { input.value = "Release notes"; input.dispatchEvent(new Event("input", { bubbles: true })); });
-    const open = model.apps.open.bind(model.apps);
-    let opening: ReturnType<typeof open> | undefined;
-    vi.spyOn(model.apps, "open").mockImplementation((name, query, cancel) => opening = open(name, query, cancel));
+    const submit = model.apps.submitLaunch.bind(model.apps);
+    let opening: ReturnType<typeof submit>;
+    vi.spyOn(model.apps, "submitLaunch").mockImplementation(() => opening = submit());
     const opened = t.request("apps.open", call => call.selected_instance === undefined && JSON.stringify(call.args) === JSON.stringify({ name: "board", params: { note: "Release notes" } }));
     act(() => { form()!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
     const launch = await opened;
@@ -2137,45 +2137,43 @@ describe("Apps", () => {
     expect(model.apps.tabs.value).toHaveLength(0);
     model.dispose();
   });
-  it("qualifies shared links from ordinary Conversation replies and opens the accepted tab", async () => {
-    const reply = "[Open checks](#/apps/repo-board?view=checks&extra=unused) and [Open again](#/apps/repo-board?view=checks)";
+  it("resolves ordinary Conversation links on click and opens the accepted tab", async () => {
+    const reply = "[Open checks](#/apps/repo-board?view=checks) and [Open again](#/apps/repo-board?view=checks)";
     const { model, t } = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["history.window"], configure(db) {
       db.history.lead = [{ node_id: "app-reply", kind: "assistant_response", excerpt: reply,
         items: [{ item_identity: "reply-text", kind: "text", text: reply, text_complete: true }], execution_count: 0,
         provenance: { created_at: "2026-11-07T10:19:00+00:00", sender: { kind: "assistant" } }, selection: { ordinal: 0 } }];
     } });
-    const resolve = model.ops.appsResolveLink.bind(model.ops);
+    const resolve = model.apps.resolveLink.bind(model.apps);
     let resolution: ReturnType<typeof resolve> | undefined;
-    vi.spyOn(model.ops, "appsResolveLink").mockImplementation((folder, options) => resolution = resolve(folder, options));
-    const matches = (call: ReturnType<typeof t.calls>[number]) => call.selected_instance === undefined && JSON.stringify(call.args) === JSON.stringify({ folder: "repo-board" });
-    const spec = t.request("apps.link.resolve", matches);
+    vi.spyOn(model.apps, "resolveLink").mockImplementation((folder, cancel) => resolution = resolve(folder, cancel));
+    const request = () => t.request("apps.link.resolve", call => call.selected_instance === undefined && JSON.stringify(call.args) === JSON.stringify({ folder: "repo-board" }));
     const target = draw(model);
-    const receipt = await spec;
-    const accepted = { name: "board", title: "Board", params: [{ name: "view", label: "View", kind: "choice", required: true, choices: [{ value: "checks", label: "Checks" }] }] };
-    await act(async () => { t.ok(receipt.id, accepted); await resolution; });
-    const link = () => [...target.querySelectorAll("a")].find(a => a.textContent === "Open checks (View: Checks)");
-    expect(link()?.getAttribute("target")).toBeNull();
-    expect(target.textContent).toContain("Ignored undeclared fields: extra");
-    expect(t.calls("apps.link.resolve")).toHaveLength(1);
-    const duplicate = t.request("apps.link.resolve", matches);
-    const stale = link()!;
-    act(() => { t.push({ t: "changed", thread_ids: ["another-thread"], list: true, config_changed: false }); stale.click(); });
+    const link = () => [...target.querySelectorAll("a")].find(a => a.textContent?.includes("Open checks (repo-board · view=checks)"))!;
+    expect(link()).toBeTruthy();
+    expect(t.calls("apps.link.resolve")).toHaveLength(0);
+    const missing = request();
+    act(() => link().click());
+    const absent = await missing;
+    await act(async () => { t.ownerError(absent.id, "unknown_app"); await resolution; });
+    expect(target.textContent).toContain("App not found");
+    const duplicate = request();
+    act(() => link().click());
     const second = await duplicate;
-    await act(async () => { t.ownerError(second.id, "ambiguous_app", "Two registered boards"); await resolution; });
-    expect(link()).toBeUndefined();
-    expect(target.textContent).toContain("Two registered boards");
+    await act(async () => { t.ownerError(second.id, "duplicate_app", "Two registered boards", { candidates: [
+      { name: "old-board", title: "Board", thread: "lead" }, { name: "new-board", title: "Other board", thread: "other" },
+    ] }); await resolution; });
+    expect(target.textContent).toContain("Several apps have the same folder name");
+    expect(target.textContent).toContain("Other board (other / new-board)");
     expect(t.calls("apps.open")).toHaveLength(0);
-    const replacement = t.request("apps.link.resolve", matches);
-    act(() => t.push({ t: "changed", thread_ids: ["another-thread"], list: true, config_changed: false }));
-    const third = await replacement;
-    await act(async () => { t.ok(third.id, { ...accepted, name: "new-board" }); await resolution; });
-    const opened = model.apps.open.bind(model.apps);
-    let opening: ReturnType<typeof opened> | undefined;
-    vi.spyOn(model.apps, "open").mockImplementation((name, query, cancel) => opening = opened(name, query, cancel));
+    const replacement = request();
     const launch = t.request("apps.open", call => call.selected_instance === undefined && JSON.stringify(call.args) === JSON.stringify({ name: "new-board", params: { view: "checks" } }));
-    act(() => link()!.click());
+    act(() => link().click());
+    const third = await replacement;
+    await act(async () => { t.ok(third.id, { name: "new-board", title: "Board" }); await resolution; });
     const receiptOpen = await launch;
-    await act(async () => { t.ok(receiptOpen.id, { name: "new-board", title: "Board", url: "/a/accepted/index.html", params: { view: "checks" } }); await opening; });
+    const tab = signalArrival(() => model.apps.tabs.value.find(tab => tab.name === "new-board"));
+    await act(async () => { t.ok(receiptOpen.id, { name: "new-board", title: "Board", url: "/a/accepted/index.html", params: { view: "checks" } }); await tab.promise; });
     expect(model.route.value).toEqual({ view: "apps", appName: "new-board", appQuery: "view=checks" });
     expect(target.querySelector('iframe[title="Board"]')?.getAttribute("src")).toBe("/a/accepted/index.html");
     model.dispose();

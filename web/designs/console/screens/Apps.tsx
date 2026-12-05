@@ -66,7 +66,6 @@ function AppList({ context, onCard }: { context: DesignContext; onCard(name: str
   const list = apps.list.value;
   const cards = list.apps;
   const rows = model.rowById.value;
-  const failed = apps.openError.value;
   const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState("");
   // A Thread without a known title is named by its id, which is machine text.
@@ -83,7 +82,6 @@ function AppList({ context, onCard }: { context: DesignContext; onCard(name: str
         <div class="app-list-actions">{list.thread !== undefined ? <IconButton glyph="action.retry" label={t("common.refresh")} disabled={!list.canRefresh} disabledReason={t("common.loadingRows")} onClick={() => list.thread !== undefined && void apps.refresh(list.thread)} /> : null}<Button variant="primary" aria-pressed={creating} onClick={() => { setDraft(""); setCreating(!creating); }}>{t("apps.new")}</Button></div>
       </div>
       {creating ? <AppRequest key={draft} title={t("apps.createTitle")} requestLabel={t("apps.request")} cwdLabel={t("apps.cwd")} reviewLabel={t("apps.preview")} previewLabel={t("apps.previewLabel")} sendLabel={t("apps.createSend")} prompt={t("apps.prompt")} busy={submission === "sending"} disabled={model.connection.value !== "connected" || submission === "unconfirmed"} blockedReason={t(submission === "sending" ? "activity.actionPending" : model.connection.value !== "connected" ? "activity.actionDisconnected" : "activity.actionUnconfirmed")} requestReason={t("apps.enterRequest")} folderReason={t("apps.chooseFolder")} formatAccepted={thread => t("apps.createAccepted", { thread })} folderField={(cwd, onChange) => <AppFolderField model={model} cwd={cwd} onChange={onChange} />} defaultCwd={model.selectedRow.value?.summary.cwd ?? ""} templates={templates} templatesLabel={t("apps.templates")} initialDraft={draft} onSend={(text, cwd) => model.createAppRequest(text, cwd)} /> : null}
-      {failed ? <Notice tone="bad">{t("apps.openFailed", { name: failed.name, message: failed.message })}</Notice> : null}
       {list.error ? <Notice tone="bad">{list.loaded ? t("activity.refreshFailed") : t("common.readError", { message: list.error.message })}</Notice> : null}
       {list.loading && !list.loaded && !list.error ? <LoadingRows label={t("common.loading")} /> : null}
       {list.complete && cards.length === 0 ? <><EmptyState role="empty.apps" title={t("apps.empty")} body={t("apps.emptyBody")} /><div>{t("apps.templates")}<div class="app-templates">{templates.map((item) => <Button key={item.id} variant="ghost" onClick={() => { setDraft(item.draft); setCreating(true); }}>{item.title}</Button>)}</div></div></> : null}
@@ -154,7 +152,7 @@ export function AppsHost({ context }: { context: DesignContext }) {
   }, [apps, theme]);
 
   if (!showing && tabs.length === 0) return null;
-  const open = tabs.find((x) => x.name === current && x.query === query);
+  const open = tabs.find((x) => x.name === current && x.query === (query ?? ""));
   const showLibrary = current === undefined || !open;
   const sections: SectionNavItem[] = [{ key: "all", href: formatRoute({ view: "apps" }), role: "nav.apps", label: t("apps.all"), current: showLibrary }, ...tabs.map(tab => {
     const selected = tab === open;
@@ -175,7 +173,7 @@ export function AppsHost({ context }: { context: DesignContext }) {
       {showing ? <div class="subview-nav"><SectionNav view="apps" title={t("view.apps")} items={sections}
         errorLabel={sections.some(item => item.status) ? t("apps.openErrors") : undefined} /></div> : null}
       <div class="apps-section-content">
-      {open && apps.openError.value?.name === open.name && apps.openError.value.query === open.query ? <Notice tone="bad">{t("apps.openFailed", { name: open.name, message: apps.openError.value.message })}</Notice> : null}
+      {open?.launchRefusal ? <Notice tone="bad">{t("apps.openFailed", { name: open.name, message: open.launchRefusal.message })}</Notice> : null}
       {open ? <div class="apps-toolbar"><strong>{open.query ? `${open.title}: ${Object.values(open.params).join(" · ")}` : open.title}</strong><Button variant="ghost" onClick={() => void apps.reload(open.name, open.query)}>{t("apps.reloadTab")}</Button></div> : null}
       {open ? <Alerts model={model} tab={open} /> : null}
       {route.appRouteInvalid && <Notice tone="bad">{t("apps.linkInvalid")}</Notice>}

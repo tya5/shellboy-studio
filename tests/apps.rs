@@ -971,8 +971,12 @@ async fn the_api_runs_over_the_web_uis_socket() {
     ws.send(send(6, "apps.link.resolve", json!({"folder":"one"})))
         .await
         .unwrap();
-    let spec = response(&mut ws, 6).await;
-    assert_eq!(spec["result"]["name"], "one");
+    let resolved = response(&mut ws, 6).await;
+    assert_eq!(resolved["result"]["name"], "one");
+    ws.send(send(8, "apps.launch.spec", json!({"name":"one"})))
+        .await
+        .unwrap();
+    let spec = response(&mut ws, 8).await;
     assert_eq!(
         spec["result"]["params"][0],
         json!({"name":"note","label":"Note","kind":"text","required":true})

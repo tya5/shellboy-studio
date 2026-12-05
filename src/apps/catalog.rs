@@ -121,7 +121,7 @@ where
 
 /// Resolve an ordinary reply's portable folder name. An unfinished walk is
 /// never proof of uniqueness, even when the admitted pages contain a match.
-pub(super) async fn resolve_folder<F, Fut>(call: &F, name: &str) -> Result<Latest, super::Fail>
+pub(super) async fn resolve_folder<F, Fut>(call: &F, name: &str) -> Result<Vec<Latest>, super::Fail>
 where
     F: Fn(Command) -> Fut,
     Fut: std::future::Future<Output = Result<Value, Value>>,
@@ -136,7 +136,7 @@ where
     let ambiguous = || {
         (
             "ambiguous_app",
-            "Could not identify one registered app with that folder name".into(),
+            "Could not finish checking registered apps for that folder name".into(),
         )
     };
     if name.is_empty()
@@ -148,7 +148,7 @@ where
     }
     let mut cursor = None;
     let mut cursors = BTreeSet::new();
-    let mut found: Option<Latest> = None;
+    let mut found = Vec::<Latest>::new();
     for _ in 0..MAX_PAGES {
         let page = call(Command::ArtifactList(ArtifactListArgs {
             thread_id: None,
@@ -168,16 +168,21 @@ where
             if folder.file_name().and_then(|part| part.to_str()) != Some(name) {
                 continue;
             }
-            if found
-                .as_ref()
-                .is_some_and(|previous| previous.artifact != app.artifact)
+            if !found
+                .iter()
+                .any(|previous| previous.artifact == app.artifact)
             {
-                return Err(ambiguous());
+                found.push(app);
             }
-            found = Some(app);
         }
         match page.get("next_cursor") {
-            None | Some(Value::Null) => return found.ok_or_else(unknown),
+            None | Some(Value::Null) => {
+                return if found.is_empty() {
+                    Err(unknown())
+                } else {
+                    Ok(found)
+                };
+            }
             Some(Value::String(next)) if !next.is_empty() && cursors.insert(next.clone()) => {
                 cursor = Some(next.clone())
             }
@@ -284,16 +289,18 @@ mod tests {
         assert_eq!(
             lookup(serde_json::json!({"items":[]}), "board")
                 .await
-                .unwrap()
+                .unwrap()[0]
                 .artifact,
             "one"
         );
         assert_eq!(
             lookup(serde_json::json!({"items":[second]}), "board")
                 .await
-                .unwrap_err()
-                .0,
-            "ambiguous_app"
+                .unwrap()
+                .iter()
+                .map(|app| app.artifact.as_str())
+                .collect::<Vec<_>>(),
+            ["one", "two"]
         );
         assert_eq!(
             lookup(
