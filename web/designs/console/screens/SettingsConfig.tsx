@@ -308,7 +308,7 @@ function ConnectionDetailRows({ model, name, facts, editable, rows, toolbar, onR
         </>} />
       <SettingRow label={t("config.connectionCheck")}
         control={<Button variant="ghost" buttonRef={checkButton} disabled={busy} disabledReason={t("activity.actionPending")} onClick={() => void model.config.testConnection(name)}>{t("config.check")}</Button>}
-        feedback={<span role="status">{checkAction?.failure ? <Rich text={t(`setup.test.fail.${checkAction.failure}`, { status: checkAction.status === undefined ? t("setup.status.none") : t("setup.status", { n: checkAction.status }) })} />
+        feedback={<span role="status" aria-label={t("config.connectionCheck")}>{checkAction?.failure ? <Rich text={t(`setup.test.fail.${checkAction.failure}`, { status: checkAction.status === undefined ? t("setup.status.none") : t("setup.status", { n: checkAction.status }) })} />
           : t(checkAction ? `config.action.${checkAction.state}` : "config.checkIdle")}</span>} />
     </div>
     <Disclosure touchTarget><summary>{t("config.connectionsAdvanced")}</summary>
