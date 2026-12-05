@@ -1251,7 +1251,7 @@ describe('right panel purpose',()=>{
    const escapeFocus = nextFocus();
    const escape = f.host.querySelector<HTMLButtonElement>('[data-panel-back]')!;
    escape.focus();
-   act(() => escape.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+   act(() => { escape.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
    await escapeFocus;
    expect(document.activeElement).toBe(opener);
    expect(f.host.querySelector('[data-panel-detail]')).toBeNull();
