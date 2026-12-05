@@ -1,8 +1,9 @@
-import { activityTab, ActivityWorkSection, UsageSummarySection, RecentCompactions } from "../screens/Conversation";
+import { activityTab, ActivityWorkSection, UsageSummarySection, RecentCompactions, PendingDetail } from "../screens/Conversation";
 import { PanelTabs } from "../system/components/PanelTabs";
 import { translator } from "../../../ui-core/src/i18n";
 import { usageFacts } from "../../../ui-core/src/usage";
 import { settleCompactions, type CompactionRead } from "../../../ui-core/src/thread-compactions";
+import { admitPanelIntent } from "../../../ui-core/src/model";
 import { waitForCondition } from "../../../test-support/wait-for-condition.mjs";
 import { pendingReply } from "../../../data/test/harness";
 // @vitest-environment happy-dom
@@ -151,6 +152,20 @@ it('shows bounded empty, retains the admitted compaction on malformed refresh, a
   expect(host.textContent).toContain(t('panel.empty.compactions'));
   expect(host.querySelector('tbody')).toBeNull();
   expect(host.querySelector('[role="status"]')).toBeNull();
+ } finally { act(() => render(null, host)); }
+});
+
+it('refuses a stale Pending cancel without admitting a command and shows one plain reason', () => {
+ const t = translator('en');
+ const host = document.createElement('div');
+ const intent = { kind: 'cancel', target: 'pending' } as const;
+ const decision = admitPanelIntent('retired-message', intent, 'pending', { items: [] }, false);
+ expect(decision.kind).toBe('refused');
+ if (decision.kind !== 'refused') throw new Error('stale cancel was admitted for dispatch');
+ try {
+  act(() => render(<PendingDetail t={t} operation={decision.failure} />, host));
+  expect([...host.querySelectorAll('[role="alert"]')].map(node => node.textContent)).toEqual([t('activity.actionRefused')]);
+  expect(host.textContent).not.toContain(t('work.cancelFailed', { message: t('activity.actionRefused') }));
  } finally { act(() => render(null, host)); }
 });
 
@@ -747,29 +762,6 @@ describe('right panel purpose',()=>{
   } finally {f.model.dispose();f.data.stop();}
  });
 
- it('shows a single refusal when a Pending cancellation loses its admitted row', async () => {
-  const id = 'pending-race';
-  const f = await setup(undefined, false, { configure(db) {
-   db.work.lead = [{ kind: 'message', id, message_id: id, thread_id: 'lead', state: 'held', excerpt: 'Pending test' }];
-  } });
-  const refresh = async () => { await act(async () => {
-   f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false});
-   await settle(f.t,f.db);
-  }); };
-  const detail = () => f.host.querySelector('[data-panel-detail]');
-  try {
-   await act(async () => {
-    f.host.querySelector<HTMLButtonElement>(`[data-panel-row-id="${id}"] .panel-list-main`)!.click();
-   });
-   f.db.work.lead = [];
-   await refresh();
-   // Invoke the model boundary as if a previously delivered activation arrived after readback.
-   await act(async () => { await f.model.runPanelOperation(id, { kind: 'cancel', target: 'pending' }); });
-   const reason = f.model.t.value('activity.actionRefused');
-   await waitForCondition('the plain local refusal in Pending detail', () => detail()?.querySelector('[role="alert"]')?.textContent === reason);
-   expect(f.t.calls('message.cancel')).toEqual([]);
-  } finally { f.model.dispose(); f.data.stop(); }
- });
 
  it('retains pending Activity rows and the tab count while status refreshes', async () => {
   const f=await setup();
