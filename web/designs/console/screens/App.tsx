@@ -1,5 +1,6 @@
+import { AppFrame, AppSidebar, AppSidebarBand, AppSidebarListStatus, AppSidebarOccurrence, sidebarLinkId } from "./AppFrame";
 import { initialFrame, projectFrame, rememberSidebarLink, sidebarFocusLink, transitionFrame, type SidebarPosition } from "./app-frame-state";
-import { ModalOverlaySlot, OverlayHost } from "../system/components/OverlayHost";
+import { OverlayHost } from "../system/components/OverlayHost";
 import { AppRescue, AppRescueConversation, AppRescuePlacement } from "./app-rescue";
 import { useSignal } from "@preact/signals";
 import { type ComponentChildren, type ComponentType } from "preact";
@@ -10,28 +11,23 @@ import { useWorkSheetDialog } from "../system/components/WorkSheet";
 import { clockAge, useClockPane } from "./clock-display";
 import { SetupWarning, StartupTroubleshooting } from "./StartupTroubleshooting";
 import { CoreBanner, CoreStatusLink } from "./CoreSettings";
-import { SidebarTree } from "./SidebarTree";
 import threadListLimits from "../../../data/src/core-thread-list-limits.json";
 import type { ListFilter, Handle } from "../../../data/src/store";
 import { DEFAULT_CLOSED_SIDEBAR_BANDS } from "../../../ui-core/src/prefs";
 import { sidebarTree, type SidebarOccurrence } from "../../../ui-core/src/sidebar";
-import { BrandLogo } from "../system/components/BrandLogo";
 import { threadMenuEntries } from "../system/components/thread-menu";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
-import { isImeKeydown, CAPABILITY_TAGS, CAPABILITY_CWDS, CAPABILITY_REPARENT, formatRoute, readSidebarWidth, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN, statusLabel, statusOfActivity, viewShortcut, navShortcut, panelShortcut, type DesignContext, type ViewName } from "../../../ui-core/src";
+import { isImeKeydown, CAPABILITY_TAGS, CAPABILITY_CWDS, CAPABILITY_REPARENT, formatRoute, readSidebarWidth, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN, viewShortcut, navShortcut, panelShortcut, type DesignContext, type ViewName } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
-import { Tooltip } from "../system/components/Tooltip";
 import { Field } from "../system/components/Field";
 import { FilterChips } from "../system/components/FilterChips";
 import { FilterMenu } from "../system/components/FilterMenu";
 import { Icon, type IconRole } from "../system/components/Icon";
-import { LoadingCount, LoadingRows } from "../system/components/LoadingRows";
 import { MoreMenu } from "../system/components/MoreMenu";
 import { NavItem } from "../system/components/NavItem";
 import { Notice } from "../system/components/Notice";
 import { ThreadDeleteDialog } from "../system/components/ThreadDeleteDialog";
-import { ThreadGroup } from "../system/components/ThreadGroup";
-import { ThreadItem, ThreadItemContinuation } from "../system/components/ThreadItem";
+import { ThreadItemContinuation } from "../system/components/ThreadItem";
 import { ThreadTagEditor } from "../system/components/ThreadTagEditor";
 import { ThreadMovePicker } from "../system/components/ThreadMovePicker";
 import { ShellFooter, ShellToggle } from "../system/components/ShellToggle";
@@ -54,7 +50,6 @@ import { layoutWidthStyle } from "../system/layout";
 const SEARCH_DEBOUNCE_MS = 200;
 // Every sidebar scope reserves one tag filter for the Pinned band.
 const MAX_SELECTED_TAGS = threadListLimits.maxTags - 1;
-const sidebarLinkId = (key: string) => `thread-link-sidebar-${encodeURIComponent(key)}`;
 const sidebarItem = (link: Element | null | undefined) => link?.closest<HTMLElement>('[role="treeitem"]');
 type SidebarNodeProps = { node: SidebarOccurrence; renderRow: (node: SidebarOccurrence, live: SidebarOccurrence["row"], group: ComponentChildren) => ComponentChildren; labels: { loading: string; retry: string; more: string } };
 function SidebarOccurrenceNode({ node, renderRow, labels }: SidebarNodeProps) {
@@ -184,7 +179,6 @@ function AppSurface({ context }: { context: DesignContext }) {
   const dialog = useWorkSheetDialog({ open: drawerOpen, onClose: closeDrawer,
     getReturnFocusTarget: () => drawerOpener.current,
     focusOnOpen: () => drawerClose.current?.focus() });
-  const Sidebar = narrow ? "dialog" : "aside";
   const sidebarClock = sidebarPane.visible ? model.coarseNow : undefined;
   const picker = model.modelPicker.value;
   useEffect(() => { if (picker.open && picker.thread !== model.selectedId.value) model.closeModelPicker(); }, [picker.open, picker.thread, model.selectedId.value]);
@@ -361,28 +355,14 @@ function AppSurface({ context }: { context: DesignContext }) {
   if (chrome.detached) return <div class="app" ref={appRef}>{startup}</div>;
 
   const normal = () => (
-      <div class={context.prefs.value.navCollapsed ? "shell nav-collapsed" : "shell"} style={layoutWidthStyle(context.prefs.value)} ref={shellRef}>
+      <AppFrame collapsed={context.prefs.value.navCollapsed} style={layoutWidthStyle(context.prefs.value)} shellRef={shellRef}>
         <LayoutSeparator side="left" label={t("threads.resizeSidebar")} controls="thread-sidebar"
           width={readSidebarWidth(context.prefs.value.sidebarWidth)} min={SIDEBAR_WIDTH_MIN} max={SIDEBAR_WIDTH_MAX}
           disabled={context.prefs.value.navCollapsed} onWidth={sidebarWidth => context.setPrefs({ sidebarWidth })} />
-        <Sidebar {...(narrow ? dialog : {})} id="thread-sidebar" class="side" aria-label={t("threads.title")}>
-          <div class="side-header">
-            <div class="brand">
-              <BrandLogo />
-              <span class="brand-label">{t("brand")}</span>
-              {narrow ? <Tooltip label={t("threads.close")}><Button variant="ghost" icon buttonRef={drawerClose} label={t("threads.close")} onClick={closeDrawer}><Icon role="settings.close" /></Button></Tooltip> : null}
-            </div>
-          </div>
-          <div class="side-middle">
-            {showDestinations ? <nav class="nav" aria-label={t("nav.views")}>
-              {conversationNav}
-              {inboxNav}
-              {moreItems.map((i) => <NavItem key={i.key} href={i.href} role={i.role} label={i.label} current={i.current} />)}
-            </nav> : null}
-            <div class="sidehead">
-            <h2 id="sidebar-thread-list-heading" class="group-label" tabIndex={-1}>{t("threads.title")}</h2>
-            {threadSelection.start()}
-          </div>
+        <AppSidebar narrow={narrow} showDestinations={showDestinations} dialog={dialog} t={t} closeRef={drawerClose} onClose={closeDrawer}
+          destinations={<>{conversationNav}{inboxNav}{moreItems.map(i => <NavItem key={i.key} href={i.href} role={i.role} label={i.label} current={i.current} />)}</>}
+          selection={threadSelection.start()}
+          footer={<ShellFooter side="left"><ShellToggle panel={false} expanded={!context.prefs.value.navCollapsed} label={context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} title={`${context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} (Cmd/Ctrl+B)`} onClick={() => context.setPrefs({ navCollapsed: !context.prefs.value.navCollapsed })} /></ShellFooter>}>
           <div class="side-search">
             <div class="side-controls">
               <Field ariaLabel={t("threads.search")} placeholder={t("threads.search")} leading={<Icon role="thread.search" size="small" />} value={query} onInput={e => frameIntent({ type: "query", value: e.currentTarget.value })} />
@@ -408,50 +388,31 @@ function AppSurface({ context }: { context: DesignContext }) {
               {groups.map(group => {
                 const label = t(group.key === "pins" ? "sidebar.pinned" : group.key === "archive" ? "sidebar.archive" : "sidebar.all");
                 const open = group.open;
-                const fold = { open, show: t("sidebar.expand"), hide: t("sidebar.collapse"), showLabel: t("sidebar.expandGroup", { name: label }), hideLabel: t("sidebar.collapseGroup", { name: label }),
-                  onToggle: () => setFold("sidebarClosedBands", group.key, open) };
                 const pages = group.key === "archive" ? archive : list;
                 const count = pages.loaded ? t("org.bandCount", { n: `${formatNumber(group.count, model.lang.value)}${group.partial ? "+" : ""}` }) : "";
-                const treeName = count ? `${label}, ${count}` : label;
                 const roots = group.roots;
                 const renderRow = (node: SidebarOccurrence, live: SidebarOccurrence["row"], descendants: ComponentChildren) => {
-                  const { position, occurrence } = node;
-                  const { row } = node;
+                  const { row, occurrence } = node;
                   const id = row.thread_id;
-                  const status = (live.awaiting_named_count ?? 0) > 0 ? "awaiting" : statusOfActivity(live.activity);
                   const unread = model.sidebarUnread(live);
-                  const number = (value: number) => formatNumber(value, model.lang.value);
-                  const counts = node.descendants.count || node.awaiting || node.running ? { ...(node.descendants.count ? { n: `${number(node.descendants.count)}${node.descendants.partial ? "+" : ""}` } : {}), awaiting: number(node.awaiting), running: number(node.running) } : undefined;
-                  return <ThreadItem key={occurrence} sidebar treePosition={position} group={descendants} unread={unread} beforeLink={threadSelection.checkbox(id, live.title, row.archived_at !== undefined)} linkId={sidebarLinkId(occurrence)}
-                    href={formatRoute({ view: "conversation", threadId: id })} title={live.title}
-                    status={status} statusLabel={status ? statusLabel(t, status) : ""}
-                    depth={node.depth} current={id === sidebarSelected} pending={live.awaiting_named_count ?? 0} pendingExact={live.awaiting_named_count_exact === true} age={clockAge(sidebarClock, live.updated_at)}
-                    childrenFold={!flat && node.row.has_children ? { count: counts?.n, awaiting: counts && node.awaiting ? counts.awaiting : undefined, running: counts && node.running ? counts.running : undefined, open: node.expanded,
-                      label: node.descendants.count ? t("sidebar.children", counts!) : t("sidebar.childrenAvailable"),
-                      awaitingLabel: t("sidebar.needsYou"), runningLabel: statusLabel(t, "running"),
-                      onToggle: value => setFold("sidebarOpenParents", occurrence, value) } : undefined}
+                  return <AppSidebarOccurrence key={occurrence} node={node} live={live} flat={flat} selected={sidebarSelected} t={t} lang={model.lang.value}
+                    unread={unread} group={descendants} age={clockAge(sidebarClock, live.updated_at)} beforeLink={threadSelection.checkbox(id, live.title, row.archived_at !== undefined)}
+                    onFold={value => setFold("sidebarOpenParents", occurrence, value)}
                     onSelect={() => setDrawer(false)}
                     menu={{ label: t("thread.rowMenu"), entries: [{ key: "read-state", icon: unread ? "thread.markRead" : "thread.markUnread", label: t(unread ? "sidebar.markRead" : "sidebar.markUnread"), disabled: !live.last_end_message?.node_id, onSelect: () => actions.scope.admit(() => model.markSidebarUnread(live, !unread)) }, ...threadMenuEntries(model, row,
                       (target, opener) => { actions.deletion.value = { threadId: target.thread_id, rowKey: occurrence, opener }; }, actions, { ...(canTag ? { onEditTags: opener => editThreadTags(id, opener) } : {}), ...(model.data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: opener => moveThread(id, live.title, row.parent_thread_id, opener) } : {}) })] }} />;
                 };
-                return <ThreadGroup key={group.key} label={label} count={count || (!pages.loaded && pages.loading ? <LoadingCount /> : "")} countLoading={!pages.loaded && pages.loading} fold={fold}>
-                  {open && roots.length ? <SidebarTree name={treeName}>
-                    {roots.map(node => <SidebarOccurrenceNode key={node.occurrence} node={node} renderRow={renderRow} labels={{ loading: t("common.loadingRows"), retry: t("action.retry"), more: t("threads.more") }} />)}
-                  </SidebarTree> : null}
-                  {/* Each paged band ends with its own Show more, so All's does not sit under Archive; `.side-note` gives it the rows' space-8 inset. */}
-                  {open && group.key !== "pins" && pages.nextCursor ? <div class="side-note">{(group.key === "archive" ? model.data.canLoadMoreArchived() : model.data.canLoadMoreThreads())
+                return <AppSidebarBand key={group.key} label={label} count={count} loading={!pages.loaded && pages.loading} open={open} t={t}
+                  onFold={add => setFold("sidebarClosedBands", group.key, add)}
+                  rows={roots.length ? roots.map(node => <SidebarOccurrenceNode key={node.occurrence} node={node} renderRow={renderRow} labels={{ loading: t("common.loadingRows"), retry: t("action.retry"), more: t("threads.more") }} />) : undefined}
+                  continuation={open && group.key !== "pins" && pages.nextCursor ? <div class="side-note">{(group.key === "archive" ? model.data.canLoadMoreArchived() : model.data.canLoadMoreThreads())
                     ? <Button variant="list-action" disabled={pages.loadingMore} disabledReason={t("common.loadingRows")} onClick={() => void (group.key === "archive" ? model.data.loadMoreArchived() : model.data.loadMoreThreads())}>{t("threads.more")}</Button>
-                    : t("threads.capped")}</div> : null}
-                </ThreadGroup>;
+                    : t("threads.capped")}</div> : null} />;
               })}
             </div>
-            {!list.loaded && list.loading ? <LoadingRows label={t("common.loading")} rows={2} /> : null}
-            {list.loaded && !listed?.length && !list.nextCursor ? <div class="side-note">{query || activeFilters.length ? t("threads.noMatch") : t("threads.empty")}</div> : null}
+            <AppSidebarListStatus loading={!list.loaded && list.loading} empty={list.loaded && !listed?.length && !list.nextCursor} filtered={!!(query || activeFilters.length)} t={t} />
           </div>
-          </div>
-          <ShellFooter side="left"><ShellToggle panel={false} expanded={!context.prefs.value.navCollapsed} label={context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} title={`${context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} (Cmd/Ctrl+B)`} onClick={() => context.setPrefs({ navCollapsed: !context.prefs.value.navCollapsed })} /></ShellFooter>
-          {narrow ? <ModalOverlaySlot /> : null}
-        </Sidebar>
+        </AppSidebar>
         <div class="main">
           {route.view === "conversation" ? <ThreadHeader renameRef={renameThread} key={selected} fallback={fallback} model={model} actions={actions} settings={settings} onSettings={() => frameIntent({ type: "settings", action: "toggle" })} listButtonRef={drawerOpener} onList={() => setDrawer(true)} onDelete={(threadId, opener) => { actions.deletion.value = { threadId, opener }; }} onEditTags={editThreadTags} onMove={moveThread} /> : <header class="top">
             <span class="menu"><Button variant="ghost" icon label={t("threads.open")} buttonRef={drawerOpener} onClick={() => setDrawer(true)}><Icon role="nav.openThreadList" /></Button></span>
@@ -485,7 +446,7 @@ function AppSurface({ context }: { context: DesignContext }) {
             <MoreMenu label={t("nav.more")} items={moreItems} />
           </nav>
         </div>
-      </div>
+      </AppFrame>
   );
   return <div class="app" ref={appRef}>
     <AppRescuePlacement startupVisible={!!chrome.startup} state={rescue} startup={startup} rescue={rescueChat} normal={normal} />

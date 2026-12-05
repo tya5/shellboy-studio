@@ -1,0 +1,84 @@
+import type { ComponentChildren, ComponentProps, Ref } from "preact";
+import type { Translate } from "../../../ui-core/src/i18n";
+import { BrandLogo } from "../system/components/BrandLogo";
+import { Button } from "../system/components/Button";
+import { Icon } from "../system/components/Icon";
+import { LoadingCount, LoadingRows } from "../system/components/LoadingRows";
+import { ThreadGroup } from "../system/components/ThreadGroup";
+import { Tooltip } from "../system/components/Tooltip";
+import { ModalOverlaySlot } from "../system/components/OverlayHost";
+import type { SidebarOccurrence } from "../../../ui-core/src/sidebar";
+import { formatNumber, formatRoute, statusLabel, statusOfActivity } from "../../../ui-core/src";
+import { ThreadItem } from "../system/components/ThreadItem";
+import { SidebarTree } from "./SidebarTree";
+
+export function AppFrame({ collapsed, shellRef, style, children }: { collapsed?: boolean; shellRef: Ref<HTMLDivElement>; style: ComponentProps<"div">["style"]; children: ComponentChildren }) {
+  return <div class={collapsed ? "shell nav-collapsed" : "shell"} style={style} ref={shellRef}>{children}</div>;
+}
+
+export function AppSidebar({ narrow, showDestinations, dialog, t, closeRef, onClose, destinations, selection, children, footer }: {
+  narrow: boolean; showDestinations: boolean; dialog: ComponentProps<"dialog">; t: Translate; closeRef: Ref<HTMLButtonElement>; onClose(): void;
+  destinations: ComponentChildren; selection: ComponentChildren; children: ComponentChildren; footer: ComponentChildren;
+}) {
+  const content = <>
+    <div class="side-header">
+      <div class="brand">
+        <BrandLogo />
+        <span class="brand-label">{t("brand")}</span>
+        {narrow ? <Tooltip label={t("threads.close")}><Button variant="ghost" icon buttonRef={closeRef} label={t("threads.close")} onClick={onClose}><Icon role="settings.close" /></Button></Tooltip> : null}
+      </div>
+    </div>
+    <div class="side-middle">
+      {showDestinations ? <nav class="nav" aria-label={t("nav.views")}>{destinations}</nav> : null}
+      <div class="sidehead">
+        <h2 id="sidebar-thread-list-heading" class="group-label" tabIndex={-1}>{t("threads.title")}</h2>
+        {selection}
+      </div>
+      {children}
+    </div>
+    {footer}
+    {narrow ? <ModalOverlaySlot /> : null}
+  </>;
+  const attributes = { id: "thread-sidebar", class: "side", "aria-label": t("threads.title") };
+  return narrow ? <dialog {...dialog} {...attributes}>{content}</dialog> : <aside {...attributes}>{content}</aside>;
+}
+
+export function AppSidebarBand({ label, count, loading, open, onFold, t, rows, continuation }: {
+  label: string; count: string; loading: boolean; open: boolean; onFold(add: boolean): void;
+  t: Translate; rows?: ComponentChildren; continuation?: ComponentChildren;
+}) {
+  const fold = { open, show: t("sidebar.expand"), hide: t("sidebar.collapse"), showLabel: t("sidebar.expandGroup", { name: label }), hideLabel: t("sidebar.collapseGroup", { name: label }), onToggle: () => onFold(open) };
+  return <ThreadGroup label={label} count={count || (loading ? <LoadingCount /> : "")} countLoading={loading} fold={fold}>
+    {open && rows ? <SidebarTree name={count ? `${label}, ${count}` : label}>{rows}</SidebarTree> : null}
+    {open ? continuation : null}
+  </ThreadGroup>;
+}
+
+export function AppSidebarListStatus({ loading, empty, filtered, t }: { loading: boolean; empty: boolean; filtered: boolean; t: Translate }) {
+  return <>{loading ? <LoadingRows label={t("common.loading")} rows={2} /> : null}
+    {empty ? <div class="side-note">{filtered ? t("threads.noMatch") : t("threads.empty")}</div> : null}</>;
+}
+
+export const sidebarLinkId = (key: string) => `thread-link-sidebar-${encodeURIComponent(key)}`;
+
+type OccurrenceRowProps = Pick<ComponentProps<typeof ThreadItem>, "age" | "beforeLink" | "group" | "menu" | "onSelect" | "unread">;
+export function AppSidebarOccurrence({ node, live, flat, selected, t, lang, onFold, ...slots }: OccurrenceRowProps & {
+  node: SidebarOccurrence; live: SidebarOccurrence["row"]; flat: boolean; selected?: string; t: Translate;
+  lang: Parameters<typeof formatNumber>[1]; onFold(open: boolean): void;
+}) {
+  const { occurrence, row, position } = node;
+  const id = row.thread_id;
+  const status = (live.awaiting_named_count ?? 0) > 0 ? "awaiting" : statusOfActivity(live.activity);
+  const number = (value: number) => formatNumber(value, lang);
+  const counts = node.descendants.count || node.awaiting || node.running ? {
+    ...(node.descendants.count ? { n: `${number(node.descendants.count)}${node.descendants.partial ? "+" : ""}` } : {}),
+    awaiting: number(node.awaiting), running: number(node.running),
+  } : undefined;
+  return <ThreadItem {...slots} sidebar treePosition={position} linkId={sidebarLinkId(occurrence)}
+    href={formatRoute({ view: "conversation", threadId: id })} title={live.title}
+    status={status} statusLabel={status ? statusLabel(t, status) : ""}
+    depth={node.depth} current={id === selected} pending={live.awaiting_named_count ?? 0} pendingExact={live.awaiting_named_count_exact === true}
+    childrenFold={!flat && row.has_children ? { count: counts?.n, awaiting: counts && node.awaiting ? counts.awaiting : undefined, running: counts && node.running ? counts.running : undefined, open: node.expanded,
+      label: node.descendants.count ? t("sidebar.children", counts!) : t("sidebar.childrenAvailable"),
+      awaitingLabel: t("sidebar.needsYou"), runningLabel: statusLabel(t, "running"), onToggle: onFold } : undefined} />;
+}
