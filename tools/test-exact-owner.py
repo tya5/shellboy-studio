@@ -11,6 +11,7 @@ sys.dont_write_bytecode = True
 
 FIXTURE_VERSION = "91.2.3"
 WRONG_VERSION = "91.2.4"
+FIXTURE_PROTOCOL = 92
 
 spec = importlib.util.spec_from_file_location("exact_owner", Path(__file__).with_name("exact-owner.py"))
 gate = importlib.util.module_from_spec(spec)
@@ -35,7 +36,10 @@ class ExactOwner(unittest.TestCase):
         self.run_git("remote", "add", "origin", gate.OFFICIAL)
         self.manifest = self.owner / "Cargo.toml"
         self.manifest.write_text(f'[package]\nname="shellboy"\nversion="{FIXTURE_VERSION}"\n', encoding="utf-8")
-        self.run_git("add", "Cargo.toml")
+        (self.owner / "src").mkdir()
+        (self.owner / "src/protocol.rs").write_text(
+            f"pub const PROTOCOL_VERSION: u32 = {FIXTURE_PROTOCOL};\n", encoding="utf-8")
+        self.run_git("add", "Cargo.toml", "src/protocol.rs")
         self.run_git("commit", "-m", "Synthetic source")
         self.commit = self.run_git("rev-parse", "HEAD")
         self.manifest_rev = self.commit
@@ -45,7 +49,7 @@ class ExactOwner(unittest.TestCase):
         self.lock = self.studio / "Cargo.lock"
         self.write_lock()
         self.version = self.root / "binary-version.txt"
-        self.version.write_text(f"shellboy {FIXTURE_VERSION}\n", encoding="utf-8")
+        self.version.write_text(f"shellboy {FIXTURE_VERSION} (protocol {FIXTURE_PROTOCOL})\n", encoding="utf-8")
 
     def run_git(self, *args):
         return subprocess.check_output(["git", "-C", str(self.owner), *args], env=self.env,
@@ -55,7 +59,7 @@ class ExactOwner(unittest.TestCase):
         self.lock.write_text('version=4\n[[package]]\nname="shellboy"\nversion="'+version+'"\nsource="git+'+(repository or gate.OFFICIAL)+'?rev='+(rev or self.manifest_rev)+'#'+(self.commit if commit is None else commit)+'"\n', encoding="utf-8")
 
     def check(self):
-        return gate.verify(self.studio, self.owner, self.version, version=FIXTURE_VERSION)
+        return gate.verify(self.studio, self.owner, self.version)
 
 
 
@@ -128,11 +132,16 @@ class ExactOwner(unittest.TestCase):
         with self.assertRaises(OSError): self.check()
 
     def test_wrong_binary_version(self):
-        self.version.write_text(f"shellboy {WRONG_VERSION}\n", encoding="utf-8")
+        self.version.write_text(f"shellboy {WRONG_VERSION} (protocol {FIXTURE_PROTOCOL})\n", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "wrong binary version"): self.check()
 
+    def test_correct_package_with_wrong_protocol_is_rejected(self):
+        self.version.write_text(f"shellboy {FIXTURE_VERSION} (protocol {FIXTURE_PROTOCOL + 1})\n",
+                                encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "wrong binary version or protocol"): self.check()
+
     def test_correct_version_with_extra_output_is_rejected(self):
-        self.version.write_text(f"shellboy {FIXTURE_VERSION} extra\n", encoding="utf-8")
+        self.version.write_text(f"shellboy {FIXTURE_VERSION} (protocol {FIXTURE_PROTOCOL}) extra\n", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "wrong binary version"): self.check()
 
     def test_missing_owner_package(self):

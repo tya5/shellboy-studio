@@ -5,7 +5,6 @@ from pathlib import Path
 import re
 import runpy
 import subprocess
-import tomllib
 
 
 CORE_REPO = "tya5/shellboy"
@@ -43,11 +42,9 @@ def main():
     args = parser.parse_args()
     root = Path.cwd()
     verifier = runpy.run_path(str(root / "tools/exact-owner.py"))
-    lock = tomllib.loads((root / "Cargo.lock").read_text())
-    version, = [pkg["version"] for pkg in lock["package"] if pkg["name"] == "shellboy"]
-    info = verifier["verify"](root, args.owner, args.binary_version, version=version)
+    info = verifier["verify"](root, args.owner, args.binary_version)
     if args.release:
-        require_published_core(info["owner_commit"], version)
+        require_published_core(info["owner_commit"], info["package_version"])
     print(json.dumps(info, sort_keys=True))
 
 

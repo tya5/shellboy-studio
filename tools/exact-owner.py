@@ -1,6 +1,6 @@
-"""Verify the published owner's tag/lock/checkout/package/binary identity.
+"""Verify the pinned owner's lock, checkout, package and binary identity.
 
-The workflow fetches the tag from the fixed official remote; this verifier never
+The workflow fetches the exact revision from the fixed official remote; this verifier never
 uses the network. Output is restricted to public identity fields, not paths.
 """
 import argparse
@@ -12,7 +12,6 @@ import tomllib
 from urllib.parse import parse_qs, urlsplit
 
 OFFICIAL = "https://github.com/tya5/shellboy"
-VERSION = "0.23.0"
 
 
 def require(condition, message):
@@ -26,7 +25,7 @@ def git(owner, *args):
     return result.stdout.strip()
 
 
-def verify(studio, owner, binary_version=None, *, version=VERSION):
+def verify(studio, owner, binary_version=None):
     dependency = tomllib.loads((studio / "Cargo.toml").read_text(encoding="utf-8"))["dependencies"]["shellboy"]
     require(dependency.get("git") == OFFICIAL and isinstance(dependency.get("rev"), str),
             "Studio must pin an official manifest revision")
@@ -43,20 +42,27 @@ def verify(studio, owner, binary_version=None, *, version=VERSION):
             and parse_qs(source.query) == {"rev": [manifest_rev]}, "wrong locked owner source")
     require(re.fullmatch(r"[0-9a-f]{40}", source.fragment) is not None,
             "locked owner commit missing or malformed")
-    require(package.get("version") == version, "wrong locked owner package version")
+    version = package.get("version")
+    require(isinstance(version, str) and bool(version), "missing locked owner package version")
     require(git(owner, "remote", "get-url", "origin") == OFFICIAL, "wrong owner remote")
     commit = git(owner, "rev-parse", "--verify", manifest_rev)
     require(commit == source.fragment == manifest_rev, "manifest revision differs from lock commit")
-    require(git(owner, "rev-parse", "HEAD") == commit, "owner checkout differs from release commit")
+    require(git(owner, "rev-parse", "HEAD") == commit, "owner checkout differs from pinned commit")
     require(not git(owner, "status", "--porcelain"), "owner checkout is not clean")
     manifest = tomllib.loads((owner / "Cargo.toml").read_text(encoding="utf-8"))
     require(manifest.get("package", {}).get("name") == "shellboy", "wrong owner package")
     source_version = manifest["package"].get("version")
     if source_version == {"workspace": True}:
         source_version = manifest.get("workspace", {}).get("package", {}).get("version")
-    require(source_version == version, "wrong source package version")
+    require(source_version == version, "locked owner package version differs from source")
     if binary_version is not None:
-        require(binary_version.read_text(encoding="utf-8").strip() == f"shellboy {version}", "wrong binary version")
+        protocol_source = (owner / "src/protocol.rs").read_text(encoding="utf-8")
+        protocols = re.findall(r"^pub const PROTOCOL_VERSION: u32 = ([1-9][0-9]*);$",
+                               protocol_source, re.MULTILINE)
+        require(len(protocols) == 1, "missing or ambiguous source protocol version")
+        expected = f"shellboy {version} (protocol {protocols[0]})"
+        require(binary_version.read_text(encoding="utf-8").strip() == expected,
+                "wrong binary version or protocol")
     return {"official_repository": OFFICIAL, "manifest_revision": manifest_rev, "lock_commit": source.fragment, "owner_commit": commit,
             "package_version": version,
             "binary_version": version if binary_version is not None else "not yet checked"}
