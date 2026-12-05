@@ -176,9 +176,22 @@ type ConfigWriteOutcome = { kind: "admitted"; hash: string } | { kind: "refused"
 type ConfigWrite = { field: string; value?: unknown };
 const configWrite = (field: string, value: unknown): ConfigWrite => value === undefined ? { field } : { field, value };
 
+type ConnectionCheck = { state: "testing" | "ok" | "failed" | "testUnavailable"; failure?: TestFailureClass; status?: number | undefined };
+
+function checkScope(facts: ConfigFacts | undefined, name: string): string | undefined {
+  const path = ["connections", name];
+  const definition = valueAt(facts?.file.values ?? facts?.loaded.values, path);
+  if (definition === undefined) return undefined;
+  return JSON.stringify([definition, valueAt(facts?.loaded.values, path), facts?.loaded.credentialSource?.[name]]);
+}
+
 export class ConfigEditor {
   readonly read: Signal<ConfigRead> = signal({ loading: false, value: undefined, error: undefined });
-  readonly connectionAction: Signal<{ name: string; state: "testing" | "ok" | "failed" | "clearing" | "cleared" | "clearFailed" | "unconfirmed" | "testUnavailable" | "setting" | "setSubmitted" | "setUnconfirmed" | "setFailed"; failure?: TestFailureClass; status?: number | undefined } | undefined> = signal(undefined);
+  readonly connectionAction: Signal<{ name: string; state: "clearing" | "cleared" | "clearFailed" | "unconfirmed" | "setting" | "setSubmitted" | "setUnconfirmed" | "setFailed" } | undefined> = signal(undefined);
+  private readonly checks = signal<ReadonlyMap<string, ConnectionCheck>>(new Map());
+  private readonly checking = signal<{ name: string; scope: string; stale: boolean }>();
+  private connectionOwner?: string;
+  private acceptedConnectionOwner?: string;
   readonly lastSaved: Signal<SavedSetting | undefined> = signal(undefined);
   readonly fieldError: Signal<{ field: string; reason: string } | undefined> = signal(undefined);
   readonly fieldSaving: Signal<boolean> = signal(false);
@@ -211,7 +224,6 @@ export class ConfigEditor {
   observeInstance(instance: string): void {
     if (this.pendingInstance === instance) return;
     this.pendingInstance = instance;
-    this.connectionAction.value = undefined;
     this.pendingRestart.value = [];
   }
 
@@ -231,20 +243,47 @@ export class ConfigEditor {
 
   constructor(private readonly ops: Operations) {}
 
+  observeConnectionOwner(instance: string | undefined): void {
+    if (instance === this.connectionOwner) return;
+    this.connectionOwner = instance;
+    this.acceptedConnectionOwner = undefined;
+    this.checks.value = new Map();
+    this.checking.value = undefined;
+    this.connectionAction.value = undefined;
+  }
+
+  connectionCheck(name: string): ConnectionCheck | undefined {
+    const flight = this.checking.value;
+    return flight?.name === name && !flight.stale ? { state: "testing" } : this.checks.value.get(name);
+  }
+
   get connectionBusy(): boolean {
     const state = this.connectionAction.value?.state;
-    return state === "testing" || state === "clearing" || state === "setting";
+    return !!this.checking.value || state === "clearing" || state === "setting";
   }
 
   async testConnection(name: string): Promise<void> {
-    if (this.connectionBusy) return;
-    const pending = { name, state: "testing" } as const;
-    this.connectionAction.value = pending;
+    const scope = checkScope(this.read.peek().value, name);
+    if (!this.connectionOwner || this.acceptedConnectionOwner !== this.connectionOwner || scope === undefined || this.connectionBusy) return;
+    const flight = { name, scope, stale: false };
+    this.checking.value = flight;
     const result = await this.ops.connectionTest({ connection: name });
-    if (this.connectionAction.peek() !== pending) return;
-    this.connectionAction.value = !result.ok ? { name, state: "testUnavailable" }
-      : result.value.ok === true ? { name, state: "ok" }
-      : { name, state: "failed", failure: result.value.failure?.kind ?? "other", status: result.value.httpStatus };
+    if (this.checking.peek() !== flight) return;
+    if (!flight.stale) {
+      const check: ConnectionCheck = !result.ok ? { state: "testUnavailable" }
+        : result.value.ok === true ? { state: "ok" }
+        : { state: "failed", failure: result.value.failure?.kind ?? "other", status: result.value.httpStatus };
+      this.checks.value = new Map(this.checks.peek()).set(name, check);
+    }
+    this.checking.value = undefined;
+  }
+
+  private pruneConnectionChecks(previous: ConfigFacts | undefined, next: ConfigFacts): void {
+    const checks = this.checks.peek();
+    const retained = new Map([...checks].filter(([name]) => checkScope(previous, name) === checkScope(next, name)));
+    if (retained.size !== checks.size) this.checks.value = retained;
+    const flight = this.checking.peek();
+    if (flight && checkScope(next, flight.name) !== flight.scope) flight.stale = true;
   }
 
   async clearCredential(name: string): Promise<void> {
@@ -303,11 +342,16 @@ export class ConfigEditor {
     do {
       this.readAgain = false;
       this.read.value = { ...this.read.peek(), loading: true };
+      const connectionOwner = this.connectionOwner;
       const out = await this.ops.configGet({ cancel });
       if (cancel.cancelled) return;
       if (out.ok) {
         const value = readConfigFacts(out.value);
         const hash = value.file.contentHash;
+        if (this.connectionOwner === connectionOwner) {
+          this.acceptedConnectionOwner = connectionOwner;
+          this.pruneConnectionChecks(this.read.peek().value, value);
+        }
         this.read.value = { loading: false, value, error: undefined };
         const saved = this.lastSaved.peek();
         if (saved && hash !== saved.hash) this.lastSaved.value = undefined;

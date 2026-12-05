@@ -1,7 +1,7 @@
 import { tokenAmount } from "./usage-label";
 import { useSignal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { isImeKeydown, CAPABILITY_CONFIG, CAPABILITY_CONNECTION_SETUP, formatRoute, CONNECTION_FIELDS, CONNECTION_SECRETS, fieldOf, isHidden, isHiddenName, showConfigValue, valueAt, type AppModel, type ConfigFacts, type ConfigFieldSpec, type MessageKey } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { ButtonGroup } from "../system/components/ButtonGroup";
@@ -240,73 +240,74 @@ function ConnectionDetailRows({ model, name, facts, editable, rows, toolbar, onR
   onRemove(name: string, opener: HTMLElement): void;
 }) {
   const t = model.t.value;
-  const [keyEditor, setKeyEditor] = useState(false);
-  const [clearFrom, setClearFrom] = useState<HTMLElement>();
-  const previousClear = useRef<HTMLElement>();
-  const clearButton = useRef<HTMLButtonElement>(null);
+  const [keyIntent, setKeyIntent] = useState<{ kind: "edit" | "clear"; scope: string; opener: HTMLElement }>();
+  const actionBody = useRef<HTMLDivElement>(null);
   const keyButton = useRef<HTMLButtonElement>(null);
+  const checkButton = useRef<HTMLButtonElement>(null);
+  const focusConfirm = useCallback((button: HTMLButtonElement | null) => button?.focus(), []);
   const owner = model.data.owner.value;
   const source = facts.loaded.credentialSource?.[name];
   const credential = source === "env" || source === "stored" || source === "none" ? source : "unknown";
   const stored = credential === "stored";
   const canSet = editable && owner.state === "connected" && model.data.capabilities.value.includes(CAPABILITY_CONNECTION_SETUP) && (stored || credential === "none");
+  const scope = JSON.stringify([owner.state === "connected" ? owner.info.instance_id : owner.state, name, credential]);
+  const currentIntent = keyIntent?.scope === scope && (keyIntent.kind === "edit" ? canSet : stored) ? keyIntent : undefined;
+  const confirming = currentIntent?.kind === "clear";
+  const keyEditor = currentIntent?.kind === "edit";
   const active = model.config.connectionAction.value;
-  const action = active?.name === name ? active : undefined;
+  const keyAction = active?.name === name ? active : undefined;
   const busy = model.config.connectionBusy;
-  const confirming = stored && !!clearFrom;
+  const hadActionFocus = !!actionBody.current?.contains(document.activeElement);
+  function returnKeyFocus(opener: HTMLElement | undefined) {
+    (visibleFocusTarget(opener) ?? visibleFocusTarget(keyButton.current) ?? visibleFocusTarget(checkButton.current))?.focus();
+  }
   useLayoutEffect(() => {
-    if (confirming) { previousClear.current = clearFrom; clearButton.current?.focus(); }
-    else if (previousClear.current) {
-      const opener = previousClear.current;
-      previousClear.current = undefined;
-      if (document.activeElement === document.body) visibleFocusTarget(opener)?.focus();
-    }
-    if (!stored && clearFrom) setClearFrom(undefined);
-  }, [confirming, stored, clearFrom]);
-  useEffect(() => { setKeyEditor(false); setClearFrom(undefined); }, [owner]);
-  const closeClear = () => { visibleFocusTarget(clearFrom)?.focus(); setClearFrom(undefined); };
+    if (!keyIntent || currentIntent) return;
+    setKeyIntent(undefined);
+    if (hadActionFocus && document.activeElement === document.body) returnKeyFocus(keyIntent.opener);
+  }, [keyIntent, currentIntent, hadActionFocus]);
+  const closeKey = () => { returnKeyFocus(currentIntent?.opener); setKeyIntent(undefined); };
   const menu: MenuEntry[] = [
     ...(stored ? [{ key: "key", label: t("config.clearKey"), icon: "action.delete" as const, destructive: true, disabled: busy,
-      disabledReason: t("activity.actionPending"), onSelect: (opener: HTMLElement | null) => { if (opener) { setKeyEditor(false); setClearFrom(opener); } } }] : []),
+      disabledReason: t("activity.actionPending"), focusAfterSelect: (opener: HTMLElement | null) => { if (opener) setKeyIntent({ kind: "clear", scope, opener }); } }] : []),
     ...(editable ? [{ key: "connection", label: t("config.removeConnection"), icon: "action.delete" as const, destructive: true, modalHandoff: true,
       disabled: busy || model.config.fieldSaving.value, disabledReason: t("activity.actionPending"), onSelect: (opener: HTMLElement | null) => { if (opener) onRemove(name, opener); } }] : []),
   ];
   const values = facts.file.values ?? facts.loaded.values;
   const defaultModel = valueAt(values, ["default_model"]);
-  const checkAction = action && (action.state === "testing" || action.state === "ok" || action.state === "failed" || action.state === "testUnavailable") ? action : undefined;
-  const keyAction = action && !checkAction ? action : undefined;
+  const checkAction = model.config.connectionCheck(name);
   return <>
     <PageHeader title={name} toolbar={toolbar} titleAction={menu.length ? <DetailActionMenu label={t("config.connectionActions", { name })} entries={menu} /> : undefined} />
     <div>
       {rows.main.map(row => <SettingRow key={row.settingId ?? row.label} settingId={row.settingId} label={row.label} description={row.note}
         control={row.control ?? (row.value === undefined ? t("common.notReadable") : row.mono ? <code>{row.value}</code> : row.value)} />)}
-      {valueAt(values, ["default_connection"]) === name && <SettingRow label={t("set.models.defaultModel")}
+      {valueAt(values, ["default_connection"]) === name && <SettingRow label={t("set.models.defaultModel")} description={t("set.models.defaults")}
         read={typeof defaultModel === "string" ? <code>{defaultModel}</code> : t("config.noDefaultModel")}
         control={<Button variant="ghost" href={formatRoute({ view: "settings", section: "general" })}>{t("set.section.general")}</Button>} />}
       <SettingRow label={t("config.apiKey")} read={t(`config.keyValue.${credential}`)}
         control={canSet ? <Button variant="ghost" buttonRef={keyButton} aria-expanded={keyEditor && !confirming} disabled={busy || confirming}
-          disabledReason={busy ? t("activity.actionPending") : undefined} onClick={() => setKeyEditor(!keyEditor)}>{t(stored ? "config.replace" : "config.setKey")}</Button> : null}
-        feedback={<>
-          {canSet && keyEditor && !confirming && <form class="stack" onSubmit={event => {
+          disabledReason={busy ? t("activity.actionPending") : undefined} onClick={event => { if (keyEditor) closeKey(); else setKeyIntent({ kind: "edit", scope, opener: event.currentTarget }); }}>{t(stored ? "config.replace" : "config.setKey")}</Button> : null}
+        feedback={<><div ref={actionBody}>
+          {keyEditor && !confirming && <form class="stack" onSubmit={event => {
             event.preventDefault();
             if (model.data.owner.peek() !== owner || model.config.connectionBusy) return;
             const input = event.currentTarget.querySelector<HTMLInputElement>('input[type="password"]');
             if (!input?.value) return;
             const value = input.value;
             input.value = "";
-            keyButton.current?.focus();
-            setKeyEditor(false);
+            closeKey();
             void model.config.setCredential(name, value);
           }}><Field label={t("share.keyLabel", { name })} help={t("share.keyNote")} type="password" autoComplete="new-password" autoFocus required />
             <Button type="submit" variant="primary" disabled={busy}>{t("share.saveKey")}</Button>
-            <Button variant="ghost" onClick={() => { keyButton.current?.focus(); setKeyEditor(false); }}>{t("common.close")}</Button>
+            <Button variant="ghost" onClick={closeKey}>{t("common.close")}</Button>
           </form>}
-          {confirming && <><Notice tone="wait">{t("config.clearKeyWarning")}</Notice><Button buttonRef={clearButton} variant="ghost" disabled={busy} onClick={() => { closeClear(); void model.config.clearCredential(name); }}>{t("config.confirmClear")}</Button>
-            <Button variant="ghost" onClick={closeClear}>{t("common.close")}</Button></>}
+          {confirming && <><Notice tone="wait">{t("config.clearKeyWarning")}</Notice><Button buttonRef={focusConfirm} variant="ghost" disabled={busy} onClick={() => { closeKey(); void model.config.clearCredential(name); }}>{t("config.confirmClear")}</Button>
+            <Button variant="ghost" onClick={closeKey}>{t("common.close")}</Button></>}
+          </div>
           {keyAction && <SettingFeedbackLine text={t(`config.action.${keyAction.state}`)} undoLabel="" busy={busy} disabledReason="" />}
         </>} />
       <SettingRow label={t("config.connectionCheck")}
-        control={<Button variant="ghost" disabled={busy} disabledReason={t("activity.actionPending")} onClick={() => void model.config.testConnection(name)}>{t("config.check")}</Button>}
+        control={<Button variant="ghost" buttonRef={checkButton} disabled={busy} disabledReason={t("activity.actionPending")} onClick={() => void model.config.testConnection(name)}>{t("config.check")}</Button>}
         feedback={<span role="status">{checkAction?.failure ? <Rich text={t(`setup.test.fail.${checkAction.failure}`, { status: checkAction.status === undefined ? t("setup.status.none") : t("setup.status", { n: checkAction.status }) })} />
           : t(checkAction ? `config.action.${checkAction.state}` : "config.checkIdle")}</span>} />
     </div>

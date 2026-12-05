@@ -189,11 +189,23 @@ describe("config editing", () => {
     void made.model.config.testConnection("proxy");
     await settle(made.t, made.db);
     expect(made.t.calls("connection.test").at(-1)!.args).toEqual({ connection: "proxy" });
-    expect(made.model.config.connectionAction.value).toEqual({ name: "proxy", state: "ok" });
+    expect(made.model.config.connectionCheck("proxy")).toEqual({ state: "ok" });
     void made.model.config.clearCredential("proxy");
     await settle(made.t, made.db);
     expect(made.t.calls("credentials.clear").at(-1)!.args).toEqual({ connection: "proxy" });
     expect(made.model.config.connectionAction.value).toEqual({ name: "proxy", state: "cleared" });
+    expect(made.model.config.connectionCheck("proxy")).toEqual({ state: "ok" });
+    made.setRead(got({ loaded: { ...got().loaded, credential_source: { proxy: "none" } } }));
+    made.model.config.configChanged();
+    await settle(made.t, made.db);
+    expect(made.model.config.connectionCheck("proxy")).toBeUndefined();
+    void made.model.config.testConnection("my.other");
+    await settle(made.t, made.db);
+    expect(made.model.config.connectionCheck("my.other")).toEqual({ state: "ok" });
+    made.model.config.observeConnectionOwner("different-owner");
+    expect(made.model.config.connectionCheck("my.other")).toBeUndefined();
+    await made.model.config.testConnection("my.other");
+    expect(made.t.calls("connection.test")).toHaveLength(2);
   });
 
   it("does not write when the configuration read failed", async () => {

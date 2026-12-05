@@ -211,7 +211,7 @@ In **Settings > Studio > Application information**, **Retained data budget (MiB)
 
 In **Settings > Connections**, each row shows the configured model and credential source (not a connection health check). Select a row to open its settings, and expand **Advanced settings** for headers, request body overrides, and provider options. **Back to Connections** returns to the selected row. Use **Add connection** or **Share settings** from the list header.
 
-To remove a connection, open its row, choose **Remove connection**, review its name, and confirm with **Remove connection**. This removes the connection from settings; **Remove saved key** is a separate action that appears only when Core reports a saved key for the connection. If the running Core still uses it as the default, select a different default first. If it still uses it for embedding, change the embedding connection and restart Core before trying again. If Studio reports **Connection removal not confirmed**, check the Connections list before retrying; the write may have taken effect.
+To remove a connection, open its row, open **⋯** beside the connection title, choose **Remove connection**, review its name, and confirm with **Remove connection**. This removes the connection from settings; **Remove saved key** is a separate action that appears only when Core reports a saved key for the connection. If the running Core still uses it as the default, select a different default first. If it still uses it for embedding, change the embedding connection and restart Core before trying again. If Studio reports **Connection removal not confirmed**, check the Connections list before retrying; the write may have taken effect.
 
 ## Share settings with a colleague
 
@@ -462,7 +462,7 @@ Studio は公開済みの起動失敗レポートだけを集計・削除しま�
 
 ### 接続を削除する
 
-**設定 > 接続** で編集可能な接続を探し、**接続を削除** を選びます。名前を確認し、もう一度 **接続を削除** を選びます。削除するのは接続設定です。**保存したキーを削除** は別の操作です。稼働中の Core がその接続を既定に使っている場合は、先に別の接続を既定にします。埋め込みに使っている場合は、埋め込み接続を変更して Core を再起動してから削除します。**接続の削除を確認できませんでした** と表示された場合も、書き込みが反映されていることがあります。再試行する前に接続の一覧を確認してください。
+**設定 > 接続** で編集可能な接続を開き、接続名の横にある **⋯** から **接続を削除** を選びます。名前を確認し、もう一度 **接続を削除** を選びます。削除するのは接続設定です。**保存したキーを削除** は別の操作です。稼働中の Core がその接続を既定に使っている場合は、先に別の接続を既定にします。埋め込みに使っている場合は、埋め込み接続を変更して Core を再起動してから削除します。**接続の削除を確認できませんでした** と表示された場合も、書き込みが反映されていることがあります。再試行する前に接続の一覧を確認してください。
 
 ### 設定を共有する
 

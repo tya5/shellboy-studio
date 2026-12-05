@@ -435,6 +435,7 @@ export class AppModel {
     this.disposers.push(effect(() => {
       const owner = this.data.owner.value;
       const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
+      this.config.observeConnectionOwner(instance ?? undefined);
       if (instance) this.config.observeInstance(instance);
     }));
     this.disposers.push(effect(() => {

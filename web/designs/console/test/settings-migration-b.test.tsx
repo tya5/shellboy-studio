@@ -33,16 +33,26 @@ function mount(test: (host: HTMLElement, draw: (node: ComponentChildren) => void
   cleanup();
 }
 
-function withDisconnectedModel(lang: "en" | "ja", test: (model: AppModel) => void) {
+function withDisconnectedModel(lang: "en" | "ja", test: (model: AppModel) => void | Promise<void>) {
   const transport = new WebSocketTransport({ url: "ws://unused.invalid", createSocket() { throw new Error("Connection detail must not connect"); } });
   const data = new ShellboyData({ transport, retainedBudget: new RetainedBudget() });
   const model = new AppModel({ data, lang, pending: noPending, scheduler: idleScheduler });
-  try { test(model); } finally { model.dispose(); data.stop(); }
+  const dispose = () => { model.dispose(); data.stop(); };
+  try { const result = test(model); if (result) return result.finally(dispose); }
+  catch (error) { dispose(); throw error; }
+  dispose();
 }
 
-it.each(["en", "ja"] as const)("puts accepted credential facts and check feedback in separate rows (%s)", language => mount((host, draw) => withDisconnectedModel(language, model => {
+it.each(["en", "ja"] as const)("puts accepted credential facts and check feedback in separate rows (%s)", language => mount((host, draw) => withDisconnectedModel(language, async model => {
   const tr = translator(language);
-  const check = vi.spyOn(model.config, "testConnection").mockImplementation(async name => { model.config.connectionAction.value = { name, state: "ok" }; });
+  const config = { connections: { proxy: {}, other: {} }, default_connection: "proxy", default_model: "configured-model" };
+  const read = { loaded: { values: config }, file: { valid: true, values: config } };
+  vi.spyOn(model.ops, "configGet").mockResolvedValue({ ok: true, value: read });
+  model.config.observeConnectionOwner("fixture");
+  await act(async () => model.config.ensure());
+  const check = vi.spyOn(model.ops, "connectionTest").mockImplementation(async target => ({
+    ok: true, value: { ok: "connection" in target && target.connection === "proxy", models: [], env: undefined, failure: undefined, httpStatus: undefined },
+  }));
   for (const source of ["stored", "env", "none", "unknown"] as const) {
     const facts = readConfigFacts({ loaded: { credential_source: { proxy: source } }, file: { valid: true, values: { default_connection: "proxy", default_model: "configured-model" } } });
     draw(<ConnectionDetail model={model} facts={facts} name="proxy" settings={[]} onRemove={nothing} />);
@@ -56,8 +66,10 @@ it.each(["en", "ja"] as const)("puts accepted credential facts and check feedbac
   const control = button(host, tr("config.check"));
   const feedback = () => control.closest(".setting-row")?.querySelector('[role="status"]')?.textContent;
   expect(feedback()).toBe(tr("config.checkIdle"));
-  click(control);
-  expect(check).toHaveBeenCalledExactlyOnceWith("proxy");
+  await act(async () => control.click());
+  expect(check).toHaveBeenCalledExactlyOnceWith({ connection: "proxy" });
+  expect(feedback()).toBe(tr("config.action.ok"));
+  await act(async () => model.config.testConnection("other"));
   expect(feedback()).toBe(tr("config.action.ok"));
 })));
 
@@ -389,10 +401,16 @@ it("submits a key once without projecting credential source from its receipt", a
   Object.defineProperty(data, "capabilities", { value: signal(["config.edit", "connection.setup"]) });
   const model = new AppModel({ data, lang: "en", pending: noPending, scheduler: idleScheduler });
   const store = vi.spyOn(model.ops, "credentialsSet").mockResolvedValue({ ok: true, value: { stored: true, replaced: false, permissions_tightened: false, connection: "proxy", key_source: "stored", credentials_path: "fixture", changed_by: null } });
-  const show = (source: "none" | "stored") => draw(<ConnectionDetail model={model} name="proxy" settings={[]} onRemove={nothing}
+  const show = (source: "none" | "stored" | "env") => draw(<ConnectionDetail model={model} name="proxy" settings={[]} onRemove={nothing}
     facts={readConfigFacts({ loaded: { credential_source: { proxy: source } }, file: { valid: true } })} />);
   try {
     show("none");
+    click(button(host, t("config.setKey")));
+    expect(host.querySelector('input[type="password"]')).not.toBeNull();
+    show("env");
+    expect(host.querySelector('input[type="password"]')).toBeNull();
+    show("none");
+    expect(host.querySelector('input[type="password"]')).toBeNull();
     click(button(host, t("config.setKey")));
     const input = host.querySelector<HTMLInputElement>('input[type="password"]')!;
     input.value = "synthetic-key";
