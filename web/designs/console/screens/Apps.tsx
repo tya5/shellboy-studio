@@ -1,5 +1,4 @@
 import { CorePathPicker, pathPickerOwner, pathPickerUnavailable, type PathPickerModel } from "./CorePathPicker";
-import { GuideRegistrationView } from "./GuideRegistration";
 import { Rich } from "./Rich";
 import { appTabKey } from "../../../ui-core/src/apps";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -119,7 +118,6 @@ function AppList({ context }: { context: DesignContext }) {
         </div>
       ) : null}
       {list.next !== undefined ? <Button variant="list-action" disabled={!list.canShowMore} disabledReason={t("common.loadingRows")} onClick={() => void apps.more()}>{t("apps.more")}</Button> : null}
-      <GuideRegistrationView context={context} collapsed />
     </div>
   );
 }

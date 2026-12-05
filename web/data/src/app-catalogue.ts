@@ -35,3 +35,44 @@ export function decodeAppPage(value: unknown) {
   }
   return { ok: true, value: { apps: apps.flatMap(app => readApp(app) ?? []), next: str(next_cursor) } as AppPage } as const;
 }
+
+export type AppLaunchParam = { name: string; label: string; required: boolean } & (
+  { kind: "text" | "folder" } | { kind: "choice"; choices: readonly { value: string; label: string }[] }
+);
+
+export interface AppLaunchSpec {
+  name: string;
+  title: string;
+  params: readonly AppLaunchParam[];
+}
+
+function record(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+}
+
+export function decodeAppLaunchSpec(value: unknown) {
+  const invalid = { ok: false, reason: "Invalid App launch declaration" } as const;
+  const spec = record(value);
+  if (!spec || typeof spec.name !== "string" || !spec.name || typeof spec.title !== "string" || !Array.isArray(spec.params) || spec.params.length > 16) return invalid;
+  const params: AppLaunchParam[] = [];
+  for (const entry of spec.params) {
+    const param = record(entry);
+    if (!param || typeof param.name !== "string" || !/^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(param.name) || !str(param.label) || typeof param.label !== "string"
+      || typeof param.required !== "boolean" || params.some(previous => previous.name === param.name)) return invalid;
+    const base = { name: param.name, label: param.label, required: param.required };
+    if (param.kind === "text" || param.kind === "folder") {
+      if (param.choices !== undefined) return invalid;
+      params.push({ ...base, kind: param.kind });
+    } else if (param.kind === "choice" && Array.isArray(param.choices) && param.choices.length > 0 && param.choices.length <= 32) {
+      const choices: { value: string; label: string }[] = [];
+      for (const entry of param.choices) {
+        const choice = record(entry);
+        if (!choice || typeof choice.value !== "string" || !choice.value || typeof choice.label !== "string" || !choice.label
+          || choices.some(previous => previous.value === choice.value)) return invalid;
+        choices.push({ value: choice.value, label: choice.label });
+      }
+      params.push({ ...base, kind: "choice", choices });
+    } else return invalid;
+  }
+  return { ok: true, value: { name: spec.name, title: spec.title, params } as AppLaunchSpec } as const;
+}

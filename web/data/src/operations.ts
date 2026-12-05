@@ -1,5 +1,5 @@
 import { renderableAnswerSchema, type ReplyInput } from "./typed-answer";
-import { decodeAppPage, type AppPage } from "./app-catalogue";
+import { decodeAppLaunchSpec, decodeAppPage, type AppLaunchSpec, type AppPage } from "./app-catalogue";
 import type { ReadCache, ReadLease, ReadScope } from "./read-cache";
 import { recordFilters, validPageFacts, type ArtifactScopeFilter, type MessageListFilters, type NameListFilters, type ShellListFilters, type StatusFilters, type ThreadListFilters, type ThreadScopeFilter } from "./record-pages";
 import {HistoryWindowInput} from './history-input';
@@ -787,9 +787,15 @@ export class Operations {
           ? { ok: true, value: { changed: true, thread: v.thread } }
           : { ok: false, reason: "Invalid apps.instance.create acknowledgement" }));
   }
+  appsLaunchSpec(name: string, read?: ReadOptions): Promise<Outcome<AppLaunchSpec>> {
+    return this.run("apps.launch.spec", { name }, outcomeDecoder(decodeAppLaunchSpec), undefined, read);
+  }
+  appsResolveLink(folder: string, read?: ReadOptions): Promise<Outcome<AppLaunchSpec>> {
+    return this.run("apps.link.resolve", { folder }, outcomeDecoder(decodeAppLaunchSpec), undefined, read);
+  }
   /** A one-time URL that opens an app on its own origin. */
-  appsOpen(name: string): Promise<Outcome<Record<string, unknown>>> {
-    return this.run("apps.open", { name }, outcomeDecoder(decodeRecord));
+  appsOpen(name: string, params?: Readonly<Record<string, string>>): Promise<Outcome<Record<string, unknown>>> {
+    return this.run("apps.open", { name, ...(params === undefined ? {} : { params }) }, outcomeDecoder(decodeRecord));
   }
   /** One API call from an app's page, for the app the caller named. */
   appsCall(name: string, op: string, args: unknown, read?: ReadOptions, instance?: string): Promise<Outcome<Record<string, unknown>>> {
