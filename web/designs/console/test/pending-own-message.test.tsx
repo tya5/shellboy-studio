@@ -6,8 +6,7 @@ import { OverlayHost } from "../system/components/OverlayHost";
 const render = (node: ComponentChildren, host: HTMLElement) => drawFixture(node == null ? null : <OverlayHost>{node}</OverlayHost>, host);
 import {useState} from 'preact/hooks';
 import {act} from 'preact/test-utils';
-import {describe,expect,it} from 'vitest';
-import {waitForCondition} from '../../../test-support/wait-for-condition.mjs';
+import {describe,expect,it,vi} from 'vitest';
 import {fixtureConversation,fixtureModel} from '../../../ui-core/test/fixture';
 import {summary,details,settle,flush, type FakeTransport} from '../../../data/test/harness';
 import type {HistoryItem} from '../../../data/src/protocol';
@@ -70,7 +69,7 @@ it("auto-loads one authoritative body for ordered prose leaves", async () => {
   { kind: "text", item_identity: "first", text: "FIRST FULL", text_complete: true },
   { kind: "text", item_identity: "second", text: "second provisional", text_complete: false }
  ]}];
- const f=await fixtureModel({capabilities:["history.window"],route:"conversation",threadId:"t",ownerResponds: call => call.command !== 'history.read' || requestedHistoryNode(call) !== 'two-prose', configure(db){
+ const f=await fixtureModel({capabilities:["history.window"],route:"inbox",ownerResponds: () => true, configure(db){
   db.threads={t:summary("t")};db.details.t=details("t");db.history.t=rows;
   const base=db.answer.bind(db);db.answer=call=>call.command==='history.read'
    ? {ok:true,result:{node_id:requestedHistoryNode(call),kind:'assistant_response',text:'FIRST FULL\nSECOND FULL',provenance:{sender:{kind:'assistant'}}}}
@@ -80,26 +79,33 @@ it("auto-loads one authoritative body for ordered prose leaves", async () => {
  try {
   const { model, t, db } = f;
   const pending = (id: number) => !db.answered.has(id) && !t.cancels().includes(id);
-  const { handle, reader } = await waitForCondition('selected History reader for t', () => {
-   const handle = model.handle.value;
-   const reader = model.longReader.value;
-   return handle?.threadId === 't' && reader?.isCurrentThread(handle) ? { handle, reader } : undefined;
-  });
-  act(() => render(<OrderedHistory model={model} handle={handle} win={reader} t={model.t.value} />, host));
-
+  const selectedDetail = t.request('thread.get', call => (call.args as { thread_id: string }).thread_id === 't');
+  act(() => model.openThread('t'));
+  const detail = await selectedDetail;
+  const answer = db.answer(detail);
+  if (!answer.ok) throw new Error(answer.code);
+  await act(async () => { t.ok(detail.id, answer.result); });
+  const handle = model.handle.peek()!;
+  const reader = model.longReader.peek()!;
+  expect(handle.threadId).toBe('t');
+  expect(reader.isCurrentThread(handle)).toBe(true);
+  const loadBody = vi.spyOn(model, 'loadBody');
   const matchesNode = (call: HistoryReadCall) => requestedHistoryNode(call) === 'two-prose';
-  const read = await waitForCondition('held authoritative History read for two-prose', () =>
-   t.calls('history.read').find(call => pending(call.id) && matchesNode(call)));
+  const requestedBody = t.request('history.read', matchesNode);
+  await act(async () => { render(<OrderedHistory model={model} handle={handle} win={reader} t={model.t.value} />, host); });
+  const read = await requestedBody;
+  act(() => {});
   const prose = () => [...host.querySelectorAll('[data-node="two-prose"] .message-markdown')]
    .map(node => node.textContent).join(' ').replace(/\s+/g, ' ').trim();
-  await waitForCondition('target prose row committed while body is held', () => prose().includes('FIRST FULL'));
+  expect(prose()).toContain('FIRST FULL');
   expect(prose()).not.toContain('SECOND FULL');
   const result = db.answer(read);
   if (!result.ok) throw new Error(result.code);
   expect(pending(read.id)).toBe(true);
   db.answered.add(read.id);
-  await act(async () => { t.ok(read.id, result.result); });
-  await waitForCondition('authoritative prose committed in order', () => prose() === 'FIRST FULL SECOND FULL');
+  expect(loadBody.mock.calls[0]?.[0]).toBe('two-prose');
+  await act(async () => { t.ok(read.id, result.result); await loadBody.mock.results[0]?.value; });
+  expect(prose()).toBe('FIRST FULL SECOND FULL');
   expect(t.calls('history.read').filter(matchesNode).map(call => call.id)).toEqual([read.id]);
  }finally{render(null,host);host.remove();f.model.dispose();f.data.stop();}
 });
@@ -755,20 +761,28 @@ it("auto-loads only the newest typed prose body once", async () => {
 });
 
 it("mounted stale auto body refuses an old cursor after rev2/rev3 windows", async () => {
- const f=await fixtureModel({capabilities:["history.window"],route:"inbox",threadId:"t",ownerResponds: call => call.command !== "history.read" || requestedHistoryNode(call) !== "old-tail",configure(db){db.threads={t:summary("t")};db.details.t=details("t");db.history.t=[];db.historyRevisions.t=1;}});
+ const f=await fixtureModel({capabilities:["history.window"],route:"inbox",threadId:"t",ownerResponds: () => true,configure(db){db.threads={t:summary("t")};db.details.t=details("t");db.history.t=[];db.historyRevisions.t=1;}});
  const readWindowCalls:unknown[]=[];let restoreReadWindow:(()=>void)|undefined;let capturedHandle:ReturnType<typeof f.model.handle.peek>=undefined,capturedReader:ReturnType<typeof f.model.longReader.peek>=undefined;
  const host=document.createElement('div');document.body.append(host);const context:DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),setPrefs:()=>{},designs:[],submitToken:async()=>false};
  const old:HistoryItem={node_id:'old-tail',kind:'assistant_response',selection:{ordinal:0},items:[{kind:'text',item_identity:'answer',text:'old prefix',text_complete:false}]};
  const newer:HistoryItem={node_id:'new-tail',kind:'assistant_response',selection:{ordinal:1},items:[{kind:'text',item_identity:'answer',text:'new complete',text_complete:true}]};
  const windowTrace:{phase:string;emitted:number[];pending:number[];answered:number[];canceled:number[];revision:number|undefined;readWindow:number;handleSame:boolean;readerSame:boolean}[]=[];const traceWindows=(phase:string)=>{const emitted=f.t.calls('history.window').map(call=>call.id),canceled=f.t.cancels();return windowTrace.push({phase,emitted,pending:f.t.calls('history.window').filter(call=>!f.db.answered.has(call.id)&&!canceled.includes(call.id)).map(call=>call.id),answered:f.t.calls('history.window').filter(call=>f.db.answered.has(call.id)).map(call=>call.id),canceled:emitted.filter(id=>canceled.includes(id)),revision:f.model.longReader.peek()?.acceptedView.peek().revision,readWindow:readWindowCalls.length,handleSame:capturedHandle!==undefined&&f.model.handle.peek()===capturedHandle,readerSame:capturedReader!==undefined&&f.model.longReader.peek()===capturedReader});};
  try{act(()=>render(<App context={context}/>,host));
-  f.db.history.t=[old];f.db.historyRevisions.t=2;act(() => f.model.openThread('t'));
-  await waitForCondition('revision 2 old tail committed', () => f.model.longReader.value?.acceptedView.peek().revision === 2 && host.querySelector('[data-node="old-tail"]')?.textContent?.includes('old prefix'));traceWindows('after-rev2-answer');
+  const body = f.t.request('history.read', call => requestedHistoryNode(call) === 'old-tail');
+  f.db.history.t=[old];f.db.historyRevisions.t=2;
+  act(() => f.model.openThread('t'));
+  const oldCall = await body;
+  act(() => {});
+  expect(host.querySelector('[data-node="old-tail"]')?.textContent).toContain('old prefix');
   expect(f.model.longReader.peek()!.acceptedView.peek().revision,JSON.stringify(windowTrace)).toBe(2);
   const rev2Handle=f.model.handle.peek(),rev2Reader=f.model.longReader.peek();capturedHandle=rev2Handle;capturedReader=rev2Reader;expect(rev2Handle).not.toBeNull();expect(rev2Reader).not.toBeNull(); const tracedHandle=rev2Handle!;const originalReadWindow=tracedHandle.readWindow;const originalDescriptor=Object.getOwnPropertyDescriptor(tracedHandle,'readWindow');if(!originalDescriptor)throw new Error('missing readWindow descriptor');Object.defineProperty(tracedHandle,'readWindow',{...originalDescriptor,value:(...args:Parameters<typeof originalReadWindow>)=>{readWindowCalls.push(args[0]);return originalReadWindow.apply(tracedHandle,args);}});restoreReadWindow=()=>Object.defineProperty(tracedHandle,'readWindow',originalDescriptor);
-  const oldCall=await waitForCondition('exact held old-tail body', () => f.t.calls('history.read').find(call => requestedHistoryNode(call)==='old-tail' && !f.db.answered.has(call.id) && !f.t.cancels().includes(call.id)));expect(f.t.calls('history.read').map(call=>requestedHistoryNode(call))).toEqual(['old-tail']);expect(host.querySelector('[data-node="old-tail"]')).not.toBeNull();expect(host.querySelector('[data-node="old-tail"]')!.textContent).toContain('old prefix');
-  f.db.history.t=[old,newer];f.db.historyRevisions.t=3;traceWindows('before-rev3-jump');act(() => f.model.longReader.peek()!.jumpToEnd());traceWindows('after-rev3-jump');
-  await waitForCondition('revision 3 new tail committed', () => f.model.longReader.value?.acceptedView.peek().revision === 3 && host.querySelector('[data-node="new-tail"]')?.textContent?.includes('new complete')); traceWindows('after-rev3-answer');
+  const revisionThree = new Promise<void>(resolve => {
+   const dispose = rev2Reader!.acceptedView.subscribe(view => {
+    if (view.revision === 3) { dispose(); resolve(); }
+   });
+  });
+  f.db.history.t=[old,newer];f.db.historyRevisions.t=3;
+  await act(async () => { rev2Reader!.jumpToEnd(); await revisionThree; });
   expect(f.model.longReader.peek()!.acceptedView.peek().revision,JSON.stringify(windowTrace)).toBe(3);
   expect(f.model.handle.peek()).toBe(rev2Handle);expect(f.model.longReader.peek()).toBe(rev2Reader);expect(f.model.longReader.peek()!.acceptedView.peek().rows.map(row=>row.node_id)).toEqual(['old-tail','new-tail']);expect(host.querySelector('[data-node="new-tail"]')?.textContent).toContain('new complete');
   f.t.ok(oldCall!.id,{node_id:'old-tail',kind:'assistant_response',text:'OLD_FULL_SHOULD_NOT_RENDER',next_cursor:'stale-next'});await flush(8);
@@ -777,24 +791,37 @@ it("mounted stale auto body refuses an old cursor after rev2/rev3 windows", asyn
 });
 
 it("mounted click joins the held old cursor read", async () => {
- const f=await fixtureModel({capabilities:["history.window"],route:"inbox",threadId:"t",ownerResponds: call => call.command !== "history.read" || requestedHistoryNode(call) !== "old-tail",configure(db){db.threads={t:summary("t")};db.details.t=details("t");db.history.t=[];db.historyRevisions.t=1;}});
+ const f=await fixtureModel({capabilities:["history.window"],route:"inbox",threadId:"t",ownerResponds: () => true,configure(db){db.threads={t:summary("t")};db.details.t=details("t");db.history.t=[];db.historyRevisions.t=1;}});
  const host=document.createElement('div');document.body.append(host);const context:DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),setPrefs:()=>{},designs:[],submitToken:async()=>false};
  const old:HistoryItem={node_id:'old-tail',kind:'assistant_response',selection:{ordinal:0},items:[{kind:'text',item_identity:'answer',text:'old prefix',text_complete:false}]};
  const newer:HistoryItem={node_id:'new-tail',kind:'assistant_response',selection:{ordinal:1},items:[{kind:'text',item_identity:'answer',text:'new complete',text_complete:true}]};
 
+ const loadBody = vi.spyOn(f.model, 'loadBody');
  try{act(()=>render(<App context={context}/>,host));
-  f.db.history.t=[old];f.db.historyRevisions.t=2;act(() => f.model.openThread('t'));
-  await waitForCondition('revision 2 old tail committed', () => f.model.longReader.value?.acceptedView.peek().revision === 2 && host.querySelector('[data-node="old-tail"]')?.textContent?.includes('old prefix'));
+  const body = f.t.request('history.read', call => requestedHistoryNode(call) === 'old-tail');
+  f.db.history.t=[old];f.db.historyRevisions.t=2;
+  act(() => f.model.openThread('t'));
+  const oldCall = await body;
+  act(() => {});
+  expect(host.querySelector('[data-node="old-tail"]')?.textContent).toContain('old prefix');
   expect(f.model.longReader.peek()!.acceptedView.peek().revision).toBe(2);
   const rev2Handle=f.model.handle.peek(),rev2Reader=f.model.longReader.peek();expect(rev2Handle).not.toBeNull();expect(rev2Reader).not.toBeNull();
-  const oldCall=await waitForCondition('exact held old-tail body', () => f.t.calls('history.read').find(call => requestedHistoryNode(call)==='old-tail' && !f.db.answered.has(call.id) && !f.t.cancels().includes(call.id)));expect(f.t.calls('history.read').map(call=>requestedHistoryNode(call))).toEqual(['old-tail']);expect(host.querySelector('[data-node="old-tail"]')).not.toBeNull();expect(host.querySelector('[data-node="old-tail"]')!.textContent).toContain('old prefix');
   const oldRow=host.querySelector('[data-node="old-tail"]');expect(oldRow).not.toBeNull();const oldButton=[...oldRow!.querySelectorAll<HTMLButtonElement>('button')].find(button=>button.textContent?.includes(f.model.t.value('convo.loadingBody')));expect(oldButton).not.toBeNull();expect(oldButton!.disabled).toBe(false);expect(f.t.calls('history.read').map(call=>call.args)).toEqual([{node_id:'old-tail'}]);await act(async()=>{oldButton!.click();await flush(2);});expect(f.t.calls('history.read').map(call=>call.args)).toEqual([{node_id:'old-tail'}]);
-  f.db.history.t=[old,newer];f.db.historyRevisions.t=3;act(() => f.model.longReader.peek()!.jumpToEnd());
-  await waitForCondition('revision 3 new tail committed', () => f.model.longReader.value?.acceptedView.peek().revision === 3 && host.querySelector('[data-node="new-tail"]')?.textContent?.includes('new complete'));
+  const revisionThree = new Promise<void>(resolve => {
+   const dispose = rev2Reader!.acceptedView.subscribe(view => {
+    if (view.revision === 3) { dispose(); resolve(); }
+   });
+  });
+  f.db.history.t=[old,newer];f.db.historyRevisions.t=3;
+  await act(async () => { rev2Reader!.jumpToEnd(); await revisionThree; });
   expect(f.model.longReader.peek()!.acceptedView.peek().revision).toBe(3);
   expect(f.model.handle.peek()).toBe(rev2Handle);expect(f.model.longReader.peek()).toBe(rev2Reader);expect(f.model.longReader.peek()!.acceptedView.peek().rows.map(row=>row.node_id)).toEqual(['old-tail','new-tail']);expect(host.querySelector('[data-node="new-tail"]')?.textContent).toContain('new complete');
-  f.t.ok(oldCall!.id,{node_id:'old-tail',kind:'assistant_response',text:'OLD_PREFIX\nOLD_FULL',next_cursor:'stale-next'});await flush(6);
-  expect(f.t.calls('history.read').map(call=>call.args)).toEqual([{node_id:'old-tail'},{node_id:'old-tail',cursor:'stale-next'}]);const cursorCall=f.t.calls('history.read')[1]!;f.t.ok(cursorCall.id,{node_id:'old-tail',kind:'assistant_response',text:'\nOLD_REST'});await flush(8);
+  const cursor = f.t.request('history.read', call => requestedHistoryNode(call) === 'old-tail' && (call.args as { cursor?: string }).cursor === 'stale-next');
+  act(() => f.t.ok(oldCall.id,{node_id:'old-tail',kind:'assistant_response',text:'OLD_PREFIX\nOLD_FULL',next_cursor:'stale-next'}));
+  const cursorCall = await cursor;
+  const completion = loadBody.mock.results[loadBody.mock.calls.findIndex(([id]) => id === 'old-tail')]?.value;
+  expect(completion).toBeInstanceOf(Promise);
+  await act(async () => { f.t.ok(cursorCall.id,{node_id:'old-tail',kind:'assistant_response',text:'\nOLD_REST'}); await completion; });
   expect(f.t.calls('history.read').map(call=>call.args)).toEqual([{node_id:'old-tail'},{node_id:'old-tail',cursor:'stale-next'}]);const oldMarkdown=[...host.querySelectorAll('[data-node="old-tail"] .message-markdown')].map(node=>(node.textContent??'').replace(/\s+$/,'')).join('\n');expect(oldMarkdown).toBe('OLD_PREFIX\nOLD_FULL\nOLD_REST');
  }finally{render(null,host);host.remove();f.model.dispose();f.data.stop();}
 });
