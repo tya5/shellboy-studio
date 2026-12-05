@@ -9,7 +9,7 @@ use axum::{
 };
 use serde::Deserialize;
 use shellboy::protocol::{
-    ArtifactGetArgs, ArtifactSelected, Command, ConfigGetArgs, MAX_FRAME_BYTES, PROTOCOL_VERSION,
+    ArtifactGetArgs, ArtifactSelected, Command, ConfigGetArgs, PROTOCOL_VERSION,
 };
 use std::{
     net::SocketAddr,
@@ -433,15 +433,11 @@ async fn run_reveal(runner: &impl RevealRunner, platform: Platform, path: &Path)
         .ok_or(())
 }
 
-// Keep at most the old single-frame payload budget, without depending on its JSON envelope.
-const MAX_ARTIFACT_BYTES: u64 = ((MAX_FRAME_BYTES - 8192) / 4 * 3) as u64;
-
 pub(crate) async fn artifact_limit<O: Owner>(owner: &O) -> Option<u64> {
     let config = read(owner, Command::ConfigGet(ConfigGetArgs {})).await?;
-    let configured = config
+    config
         .pointer("/loaded/values/limits/attachment_file_bytes")?
-        .as_u64()?;
-    Some(configured.min(MAX_ARTIFACT_BYTES))
+        .as_u64()
 }
 
 pub(crate) enum ReadFileError {
@@ -460,11 +456,10 @@ impl From<std::io::Error> for ReadFileError {
     }
 }
 
-pub(crate) async fn regular_file(
+pub(crate) async fn open_regular(
     path: &Path,
     folder: Option<&Path>,
-    limit: u64,
-) -> Result<Vec<u8>, ReadFileError> {
+) -> Result<tokio::fs::File, ReadFileError> {
     if local_path(path.to_str().ok_or(ReadFileError::Refused)?).is_none() {
         return Err(ReadFileError::Refused);
     }
@@ -496,11 +491,20 @@ pub(crate) async fn regular_file(
             return Err(ReadFileError::Refused);
         }
     }
-    if metadata.len() > limit {
+    Ok(file)
+}
+
+pub(crate) async fn read_bounded(
+    file: tokio::fs::File,
+    limit: u64,
+) -> Result<Vec<u8>, ReadFileError> {
+    if file.metadata().await?.len() > limit {
         return Err(ReadFileError::TooLarge);
     }
     let mut bytes = Vec::new();
-    file.take(limit + 1).read_to_end(&mut bytes).await?;
+    file.take(limit.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .await?;
     if bytes.len() as u64 > limit {
         return Err(ReadFileError::TooLarge);
     }
@@ -515,7 +519,10 @@ async fn preview<O: Owner>(state: &AppState<O>, uri: &str) -> Response {
     let Some(limit) = artifact_limit(state.owner.as_ref()).await else {
         return unavailable.into_response();
     };
-    let Ok(bytes) = regular_file(&path, None, limit).await else {
+    let Ok(file) = open_regular(&path, None).await else {
+        return unavailable.into_response();
+    };
+    let Ok(bytes) = read_bounded(file, limit).await else {
         return unavailable.into_response();
     };
     (

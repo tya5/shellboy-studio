@@ -718,7 +718,7 @@ impl<O: Owner> AppHost<O> {
     }
 }
 
-/// A file under a session's path, read through the owner. Hidden files are never served. A static page serves only its one file, without the API.
+/// A file under a session's path, read by Studio. Hidden files are never served. A static page serves only its one file, without the API.
 pub(super) async fn serve_file<O: Owner>(
     apps: &Apps<O>,
     opened: &Opened,
@@ -729,28 +729,8 @@ pub(super) async fn serve_file<O: Owner>(
         return StatusCode::METHOD_NOT_ALLOWED.into_response();
     }
     let relative = percent_decode(raw);
-    let is_entry = !opened.page && relative == ENTRY;
-    let missing = || {
-        if is_entry {
-            let page = format!(
-                "<!doctype html><meta charset=\"utf-8\"><title>Missing</title><script src=\"/_shellboy/api.js\"></script><script>throw new Error({:?})</script><p>Content not reachable from here. This app's entry file is missing.</p>",
-                format!("The entry file {relative} is missing")
-            );
-            app_headers(
-                "text/html; charset=utf-8",
-                Body::from(page),
-                StatusCode::NOT_FOUND,
-            )
-        } else {
-            app_headers(
-                "text/plain; charset=utf-8",
-                Body::from("Not found"),
-                StatusCode::NOT_FOUND,
-            )
-        }
-    };
     let Some(rel) = catalog::safe_relative(&relative) else {
-        return missing();
+        return StatusCode::NOT_FOUND.into_response();
     };
     // One normalised path decides and is the one read: no '.' components, no '..', and no hidden
     // component (`.instances.json`, `.git`, `.env`). Windows ignores
@@ -771,19 +751,44 @@ pub(super) async fn serve_file<O: Owner>(
             StatusCode::NOT_FOUND,
         );
     }
-    let read = apps
-        .read_file(opened, (!opened.page).then_some(rel.as_path()))
-        .await;
-    let bytes = match read {
-        Ok(bytes) => bytes,
-        Err(ReadFail::Missing) => return missing(),
-        Err(ReadFail::Status(status)) => return status.into_response(),
-    };
     let kind = content_type(&rel);
-    let body = if kind.starts_with("text/html") && !opened.page {
-        Body::from(inject_api(&String::from_utf8_lossy(&bytes)))
-    } else {
-        Body::from(bytes)
+    let file_response = async {
+        let (file, permit) = apps
+            .open_file(opened, (!opened.page).then_some(rel.as_path()))
+            .await?;
+        if kind.starts_with("text/html") && !opened.page {
+            let limit = crate::artifact_content::artifact_limit(apps.owner.as_ref())
+                .await
+                .ok_or(ReadFail::Status(StatusCode::BAD_GATEWAY))?;
+            let bytes = crate::artifact_content::read_bounded(file, limit).await?;
+            Ok(Body::from(inject_api(&String::from_utf8_lossy(&bytes))))
+        } else {
+            use futures_util::StreamExt;
+            let stream = tokio_util::io::ReaderStream::new(file).map(move |chunk| {
+                let _permit = &permit;
+                chunk
+            });
+            Ok(Body::from_stream(stream))
+        }
+    };
+    let body = match file_response.await {
+        Ok(body) if *method != Method::HEAD => body,
+        Ok(_) => Body::empty(),
+        Err(error) => {
+            let status = match error {
+                ReadFail::Missing => StatusCode::NOT_FOUND,
+                ReadFail::Status(status) => status,
+            };
+            if normal == ENTRY {
+                let body = if *method == Method::HEAD {
+                    Body::empty()
+                } else {
+                    Body::from(super::CONTENT_UNREACHABLE)
+                };
+                return app_headers("text/plain; charset=utf-8", body, status);
+            }
+            return status.into_response();
+        }
     };
     app_headers(kind, body, StatusCode::OK)
 }
