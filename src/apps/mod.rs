@@ -57,6 +57,14 @@ struct Opened {
 
 type Fail = (&'static str, String);
 
+pub(crate) struct LaunchFail(pub &'static str, pub String, pub Option<String>);
+
+impl From<Fail> for LaunchFail {
+    fn from((code, message): Fail) -> Self {
+        Self(code, message, None)
+    }
+}
+
 /// An owner error as an app failure. An artifact the owner does not know is an app that is not there.
 fn owner_fail(error: Value) -> Fail {
     let message = error["message"]
@@ -250,17 +258,19 @@ impl<O: Owner> Apps<O> {
     /// A relative URL that serves the artifact's latest version: a fresh session in the path. An app
     /// gets a host (and the API); a `text/html` artifact of any other kind is one static page.
     pub async fn open(self: &Arc<Self>, name: &str) -> Result<Value, Fail> {
-        self.open_with_params(name, None).await
+        self.open_with_params(name, None)
+            .await
+            .map_err(|LaunchFail(code, message, _)| (code, message))
     }
 
     pub(crate) async fn open_with_params(
         self: &Arc<Self>,
         name: &str,
         values: Option<&Value>,
-    ) -> Result<Value, Fail> {
+    ) -> Result<Value, LaunchFail> {
         let latest = self.latest(name).await?;
         if !self.owner.is_local_ipc() {
-            return Err(content_unreachable());
+            return Err(content_unreachable().into());
         }
         let params: launch_params::Values = values
             .map(|value| serde_json::from_value(value.clone()))
@@ -274,19 +284,20 @@ impl<O: Owner> Apps<O> {
             .unwrap_or_default();
         let declarations = self.launch_declarations(&latest).await?;
         launch_params::validate(&declarations, &params)
-            .map_err(|message| ("invalid_params", message.into()))?;
+            .map_err(|(message, field)| LaunchFail("invalid_params", message.into(), field))?;
         let page = match latest.kind() {
             Some(Kind::App(_)) => {
                 self.host_at(name, &latest).await?;
                 false
             }
             Some(Kind::Page) if artifact_content::local_path(&latest.uri).is_some() => true,
-            Some(Kind::Page) => return Err(content_unreachable()),
+            Some(Kind::Page) => return Err(content_unreachable().into()),
             None => {
                 return Err((
                     "not_an_app",
                     format!("{name} is neither a shellboy-app: folder nor an HTML page"),
-                ));
+                )
+                    .into());
             }
         };
         let session = uuid::Uuid::new_v4().simple().to_string();

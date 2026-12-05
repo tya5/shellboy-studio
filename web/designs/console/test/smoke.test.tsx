@@ -2123,7 +2123,7 @@ describe("Apps", () => {
     vi.spyOn(model.ops, "appsLaunchSpec").mockImplementation((name, options) => specResult = read(name, options));
     act(() => model.applyRoute({ view: "apps", appName: "board", appQuery: "view=retired" }));
     const opened = await open;
-    await act(async () => { t.ownerError(opened.id, "invalid_params", "That choice is no longer offered"); await spec; });
+    await act(async () => { t.ownerError(opened.id, "invalid_params", "That choice is no longer offered", { parameter: "view" }); await spec; });
     const receipt = await spec;
     await act(async () => {
       t.ok(receipt.id, { name: "board", title: "Board", params: [{ name: "view", label: "View", kind: "choice", required: true, choices: [{ value: "checks", label: "Checks" }] }] });

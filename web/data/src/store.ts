@@ -364,6 +364,7 @@ export class ShellboyData {
   private readonly inboxThreadIdsSig = signal<readonly string[]>([]);
   private readonly filterSig = signal<ListFilter>({});
   private listRefs = 0;
+  private listHintRefs = 0;
   private entries = new Map<string, ThreadEntry>();
   private readonly deletionHint = signal<{ ids?: readonly string[] }>({});
   /** A hint without IDs invalidates every open deletion preview. */
@@ -516,6 +517,17 @@ export class ShellboyData {
   }
 
   // ---- tracking ----
+
+  /** Subscribe to owner-wide changes without requesting or pinning a Thread list. */
+  trackListHints(): Handle {
+    if (++this.listHintRefs === 1) this.scheduleWatch();
+    let closed = false;
+    return { close: () => {
+      if (closed) return;
+      closed = true;
+      if (--this.listHintRefs === 0) this.scheduleWatch();
+    } };
+  }
 
   /** Show the Thread list: re-read on list hints until the handle is closed. */
   trackThreadList(): Handle {
@@ -1111,7 +1123,7 @@ export class ShellboyData {
     return {
       unpaused: [...this.entries.values()].filter(entry => !entry.paused).map(entry => entry.id),
       hints: [...this.hintWatchers.keys()],
-      list: this.listRefs > 0 || this.coreWorkState.peek().scope !== undefined || this.listCacheWatch !== undefined,
+      list: this.listHintRefs > 0 || this.listRefs > 0 || this.coreWorkState.peek().scope !== undefined || this.listCacheWatch !== undefined,
     };
   }
 

@@ -20,8 +20,7 @@ export function AppLaunch({ model, folderField, returnFocus }: { model: AppModel
   const { spec, draft, busy, error } = state;
   const valueOf = (key: string) => Object.hasOwn(draft, key) ? draft[key]! : "";
   const missing = spec?.params.some(param => param.required && !valueOf(param.name));
-  const fieldError = error && spec?.params.find(param => (param.required && !valueOf(param.name)) ||
-    (param.kind === "choice" && !!valueOf(param.name) && !param.choices.some(choice => choice.value === valueOf(param.name))));
+  const fieldError = error && spec?.params.some(param => param.name === state.field) ? state.field : undefined;
   const unknown = spec && Object.keys(draft).filter(key => !spec.params.some(param => param.name === key));
   return <WorkSheet open committedReturn title={spec?.title ?? t("apps.open")} close={{ label: t("apps.cancelLaunch"), placement: "compact-footer" }}
     onClose={() => model.navigate({ view: "apps" })} getReturnFocusTarget={returnFocus}>
@@ -35,7 +34,7 @@ export function AppLaunch({ model, folderField, returnFocus }: { model: AppModel
         const value = valueOf(param.name);
         const label = param.required ? t("apps.required", { label: param.label }) : param.label;
         const change = (next: string) => model.apps.editLaunch(param.name, next);
-        const detail = fieldError === param ? error : undefined;
+        const detail = fieldError === param.name ? error : undefined;
         if (param.kind === "folder") return <div key={param.name}>{folderField(label, value, change, detail)}</div>;
         if (param.kind === "choice") {
           const stale = value && !param.choices.some(choice => choice.value === value);

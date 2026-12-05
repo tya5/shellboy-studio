@@ -122,11 +122,14 @@ fn declarations(bytes: &[u8]) -> Result<Vec<Param>, &'static str> {
 
 /// Check the launch against the current manifest. The map contains only values;
 /// neither validating nor comparing a folder opens it or resolves aliases.
-pub(super) fn validate(params: &[Param], values: &Values) -> Result<(), &'static str> {
+pub(super) fn validate(
+    params: &[Param],
+    values: &Values,
+) -> Result<(), (&'static str, Option<String>)> {
     let mut encoded_bytes = 0;
     for (name, value) in values {
         let Some(param) = params.iter().find(|p| p.name == *name) else {
-            return Err("Unknown launch parameter");
+            return Err(("Unknown launch parameter", None));
         };
         if !input(value)
             || !match param.kind {
@@ -135,7 +138,7 @@ pub(super) fn validate(params: &[Param], values: &Values) -> Result<(), &'static
                 Kind::Choice => param.choices.iter().any(|c| c.value == *value),
             }
         {
-            return Err("Invalid launch parameter value");
+            return Err(("Invalid launch parameter value", Some(name.clone())));
         }
         // Include query separators and count UTF-8 bytes as encodeURIComponent does.
         encoded_bytes += name.len()
@@ -151,14 +154,20 @@ pub(super) fn validate(params: &[Param], values: &Values) -> Result<(), &'static
                 })
                 .sum::<usize>();
         if encoded_bytes > MAX_QUERY_BYTES {
-            return Err("Launch parameters are too large for a bookmark");
+            return Err((
+                "Launch parameters are too large for a bookmark",
+                Some(name.clone()),
+            ));
         }
     }
-    if params
+    if let Some(param) = params
         .iter()
-        .any(|p| p.required && !values.contains_key(&p.name))
+        .find(|p| p.required && !values.contains_key(&p.name))
     {
-        return Err("Missing required launch parameter");
+        return Err((
+            "Missing required launch parameter",
+            Some(param.name.clone()),
+        ));
     }
     Ok(())
 }

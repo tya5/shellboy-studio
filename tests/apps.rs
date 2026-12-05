@@ -980,14 +980,13 @@ async fn the_api_runs_over_the_web_uis_socket() {
     ws.send(send(
         7,
         "apps.open",
-        json!({"name":"one","params":{"stale":"no"}}),
+        json!({"name":"one","params":{"note":"a".repeat(1025)}}),
     ))
     .await
     .unwrap();
-    assert_eq!(
-        response(&mut ws, 7).await["error"]["code"],
-        "invalid_params"
-    );
+    let refused = response(&mut ws, 7).await;
+    assert_eq!(refused["error"]["code"], "invalid_params");
+    assert_eq!(refused["error"]["details"]["parameter"], "note");
     ws.send(send(
         9,
         "apps.open",
