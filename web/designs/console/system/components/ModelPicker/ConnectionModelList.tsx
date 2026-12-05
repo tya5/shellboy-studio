@@ -1,6 +1,6 @@
 import { isImeKeydown } from "../../../../../ui-core/src";
 import type { ComponentChildren } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
 import { Button } from "../Button";
 import { MonitorPopover } from "../MonitorPopover";
 import { Field } from "../Field";
@@ -37,22 +37,6 @@ export function ConnectionModelList({ choices, selected, searchLabel, emptyLabel
       {shown.length ? shown.map((choice) => <Button key={JSON.stringify(choice)} variant="ghost" disabled={disabled} disabledReason={disabledReason} aria-pressed={choice.connection === selected.connection && choice.model === selected.model} onClick={() => onSelect(choice)}>{modelLabel(choice)}</Button>) : <span role="status">{emptyLabel}</span>}
     </div>
   </>;
-}
-
-/** Catalog data is scoped to the open picker, never to saved settings. */
-export function useConnectionModels(connections: readonly string[], load: (connection: string) => Promise<{ choices: string[]; error?: string }>) {
-  const [catalog, setCatalog] = useState<{ choices: ConnectionModel[]; errors: string[]; loading: boolean }>({ choices: [], errors: [], loading: true });
-  useEffect(() => {
-    let active = true;
-    void Promise.all(connections.map(async (connection) => {
-      const { choices, error } = await load(connection);
-      return { choices: [...new Set(choices)].sort().map((model) => ({ connection, model })), error };
-    })).then((results) => {
-      if (active) setCatalog({ choices: results.flatMap((item) => item.choices), errors: results.flatMap((item) => item.error ? [item.error] : []), loading: false });
-    });
-    return () => { active = false; };
-  }, [connections, load]);
-  return catalog;
 }
 
 export function ModelChooser({ label, trigger, open, disabled, disabledReason, onToggle, onClose, children }: {

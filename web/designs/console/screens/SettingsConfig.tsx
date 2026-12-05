@@ -1,5 +1,6 @@
+import { useSignal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
-import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { isImeKeydown, CAPABILITY_CONFIG, CONNECTION_FIELDS, CONNECTION_SECRETS, fieldOf, isHidden, isHiddenName, showConfigValue, valueAt, type AppModel, type ConfigFacts, type ConfigFieldSpec, type MessageKey } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { ButtonGroup } from "../system/components/ButtonGroup";
@@ -8,9 +9,10 @@ import { FactList, type Fact } from "../system/components/FactList";
 import { Field } from "../system/components/Field";
 import { Notice } from "../system/components/Notice";
 import { Disclosure } from "../system/components/Disclosure";
-import { ConnectionModelList, ModelChooser, modelLabel, useConnectionModels } from "../system/components/ModelPicker/ConnectionModelList";
+import { ConnectionModelList, ModelChooser, modelLabel, type ConnectionModel } from "../system/components/ModelPicker/ConnectionModelList";
 import { visibleFocusTarget } from "../system/focus";
 import { WorkSheet } from "../system/components/WorkSheet";
+import { modelCatalogView, transitionModelCatalog, type ModelCatalogState } from "./settings-model-state";
 import { Rich } from "./Rich";
 
 type T = AppModel["t"]["value"];
@@ -125,29 +127,60 @@ export function ConnectionModelRow({ model, path, modelPath, label }: { model: A
   const values = facts?.file.values;
   const connections = values?.connections as Record<string, unknown> | undefined;
   const names = useMemo(() => Object.keys(connections ?? {}).sort(), [connections]);
-  const [open, setOpen] = useState(false);
-  const choice = { connection: String(valueAt(values, path) ?? ""), model: String(valueAt(values, modelPath) ?? "") };
-  const load = useCallback(async (connection: string) => {
-    const result = await model.ops.modelList({ connection });
-    return result.ok ? { choices: result.value.models } : { choices: [], error: result.error.message };
-  }, [model]);
+  return <ConnectionModelBinding connections={names} ops={model.ops} t={t} label={label} saving={config.fieldSaving.value}
+    choice={{ connection: String(valueAt(values, path) ?? ""), model: String(valueAt(values, modelPath) ?? "") }}
+    onSave={next => void config.saveModelPair(path, modelPath, next.connection, next.model)}
+    feedback={<SettingFeedback model={model} paths={[path, modelPath]} />} />;
+}
+
+export function ConnectionModelBinding({ connections, ops, t, label, saving, choice, onSave, feedback }: {
+  connections: readonly string[]; ops: Pick<AppModel["ops"], "modelList">; t: T; label: string; saving: boolean;
+  choice: ConnectionModel; onSave(choice: ConnectionModel): void; feedback?: ComponentChildren;
+}) {
+  const open = useSignal(false);
+  return <ConnectionModelRowView view={{ open: open.value, t, label, saving, choice, hasConnections: !!connections.length }}
+    onOpen={value => { open.value = value; }} feedback={feedback}
+    catalog={open.value ? <ModelCatalog connections={connections} ops={ops} current={choice} t={t} onSelect={next => { open.value = false; onSave(next); }} /> : null} />;
+}
+
+function ConnectionModelRowView({ view, onOpen, catalog, feedback }: {
+  view: { open: boolean; t: T; label: string; saving: boolean; choice: ConnectionModel; hasConnections: boolean };
+  onOpen(value: boolean): void; catalog?: ComponentChildren; feedback?: ComponentChildren;
+}) {
+  const { open, t, label, saving, choice, hasConnections } = view;
   return <div class="stack">
-    <ModelChooser label={label} trigger={choice.connection && choice.model ? modelLabel(choice) : t("model.change")} open={open} disabled={config.fieldSaving.value || !names.length} disabledReason={t(config.fieldSaving.value ? "activity.actionPending" : "model.empty")} onToggle={() => setOpen(!open)} onClose={() => setOpen(false)}>
-      <ModelCatalog connections={names} load={load} current={choice} t={t} onSelect={(next) => { setOpen(false); void config.saveModelPair(path, modelPath, next.connection, next.model); }} />
-      <Button variant="ghost" onClick={() => setOpen(false)}>{t("model.close")}</Button>
+    <ModelChooser label={label} trigger={choice.connection && choice.model ? modelLabel(choice) : t("model.change")} open={open} disabled={saving || !hasConnections} disabledReason={t(saving ? "activity.actionPending" : "model.empty")} onToggle={() => onOpen(!open)} onClose={() => onOpen(false)}>
+      {catalog}
+      <Button variant="ghost" onClick={() => onOpen(false)}>{t("model.close")}</Button>
     </ModelChooser>
-    <SettingFeedback model={model} paths={[path, modelPath]} />
+    {feedback}
   </div>;
 }
 
-function ModelCatalog({ connections, load, current, t, onSelect }: {
-  connections: readonly string[]; load: Parameters<typeof useConnectionModels>[1]; current: { connection: string; model: string }; t: T;
-  onSelect: (choice: { connection: string; model: string }) => void;
+export function ModelCatalog({ connections, ops, current, t, onSelect }: {
+  connections: readonly string[]; ops: Pick<AppModel["ops"], "modelList">; current: ConnectionModel; t: T;
+  onSelect: (choice: ConnectionModel) => void;
 }) {
-  const catalog = useConnectionModels(connections, load);
-  const choices = current.connection && current.model && !catalog.choices.some((choice) => choice.connection === current.connection && choice.model === current.model) ? [current, ...catalog.choices] : catalog.choices;
+  const state = useSignal<ModelCatalogState>({ sequence: 0 });
+  useEffect(() => {
+    const next = transitionModelCatalog(state.peek(), { type: "load", connections });
+    state.value = next;
+    const { id } = next.request!;
+    void Promise.all(connections.map(async connection => {
+      const result = await ops.modelList({ connection });
+      return result.ok ? { models: result.value.models } : { models: [], error: result.error.message };
+    })).then(results => { state.value = transitionModelCatalog(state.peek(), { type: "result", id, results }); });
+    return () => { state.value = transitionModelCatalog(state.peek(), { type: "retire" }); };
+  }, [connections, ops]);
+  return <ModelCatalogView state={state.value} current={current} t={t} onSelect={onSelect} />;
+}
+
+export function ModelCatalogView({ state, current, t, onSelect }: {
+  state: ModelCatalogState; current: ConnectionModel; t: T; onSelect(choice: ConnectionModel): void;
+}) {
+  const catalog = modelCatalogView(state, current);
   return <>
-    <ConnectionModelList choices={choices} selected={current} searchLabel={t("model.search")} emptyLabel={catalog.loading ? t("common.loading") : t("model.empty")} onSelect={onSelect} />
+    <ConnectionModelList choices={catalog.choices} selected={current} searchLabel={t("model.search")} emptyLabel={catalog.loading ? t("common.loading") : t("model.empty")} onSelect={onSelect} />
     {catalog.errors.map((error, index) => <Notice key={index} tone="bad">{error}</Notice>)}
   </>;
 }
