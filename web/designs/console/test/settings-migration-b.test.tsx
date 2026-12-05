@@ -7,7 +7,7 @@ import type { LauncherState, Outcome, OwnerView, WorkItem } from "../../../data/
 import { translator, type AppModel } from "../../../ui-core/src";
 import { readConfigFacts } from "../../../ui-core/src/config";
 import { CoreSettings } from "../screens/CoreSettings";
-import { ConnectionModelBinding, ModelCatalogView } from "../screens/SettingsConfig";
+import { ConnectionDetail, ConnectionModelBinding, ModelCatalogView } from "../screens/SettingsConfig";
 import { SettingsShareBinding, SettingsShareView } from "../screens/SettingsShare";
 import { coreWorkState, transitionCoreSettings, type CoreSettingsFacts } from "../screens/core-settings-state";
 import { modelCatalogView, transitionModelCatalog } from "../screens/settings-model-state";
@@ -29,6 +29,24 @@ function mount(test: (host: HTMLElement, draw: (node: ComponentChildren) => void
   } catch (error) { cleanup(); throw error; }
   cleanup();
 }
+
+it.each([
+  ["en", "stored", "API key: saved", "Remove saved key", "Test connection"],
+  ["en", "env", "API key: from environment variable", "Remove saved key", "Test connection"],
+  ["en", "none", "API key: not set", "Remove saved key", "Test connection"],
+  ["ja", "stored", "APIキー: 保存済み", "保存したキーを削除", "接続確認"],
+  ["ja", "env", "APIキー: 環境変数から", "保存したキーを削除", "接続確認"],
+  ["ja", "none", "APIキー: 未設定", "保存したキーを削除", "接続確認"],
+] as const)("renders %s credential presence for %s", (language, source, label, remove, test) => mount((host, draw) => {
+  const facts = readConfigFacts({ loaded: { credential_source: { proxy: source } } });
+  const testConnection = vi.fn();
+  const model = { t: signal(translator(language)), config: { connectionAction: signal(undefined), testConnection } } as unknown as AppModel;
+  draw(<ConnectionDetail model={model} facts={facts} name="proxy" settings={[]} onRemove={nothing} />);
+  expect(host.textContent).toContain(label);
+  expect(Boolean(button(host, remove))).toBe(source === "stored");
+  click(button(host, test));
+  expect(testConnection).toHaveBeenCalledWith("proxy");
+}));
 
 const current = { connection: "first", model: "saved" };
 const connected = (instance_id: string) => ({ state: "connected", info: { instance_id, protocol_version: 92, capabilities: [] } } satisfies OwnerView);
