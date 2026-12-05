@@ -4,7 +4,13 @@ import type { AppModel } from "../../../ui-core/src";
 import { ManagedAttachmentStorageView } from "./ManagedAttachmentStorageView";
 import { initManagedStorage, transitionManagedStorage, type ManagedEvent } from "./managed-attachment-state";
 
-export function ManagedAttachmentStorage({ model }: { model: AppModel }) {
+type ManagedStorageInput = Pick<AppModel, "t" | "connection"> & {
+  data: Pick<AppModel["data"], "owner" | "coreManagement">;
+  insights: Pick<AppModel["insights"], "storage">;
+  ops: Pick<AppModel["ops"], "collectManagedImages">;
+};
+
+export function ManagedAttachmentStorage({ model }: { model: ManagedStorageInput }) {
   const state = useSignal(initManagedStorage());
   const opener = useRef<HTMLButtonElement>(null);
   const description = useId();
