@@ -2,7 +2,7 @@ import type { ConversationDisplayPlan } from "../../../ui-core/src/conversation-
 import type { ConversationItem } from "./ConversationItems";
 
 type AssistantTextMembership = "message" | "live-presence" | "empty-saved" | "content-unavailable";
-export function assistantTextMembership(item: ConversationItem): AssistantTextMembership {
+function assistantTextMembership(item: ConversationItem): AssistantTextMembership {
   const source=item.source;
   if(source.kind!=="text"||typeof source.text!=="string")return "message";
   if(source.text.length > 0 && "domain" in source)return "live-presence";
@@ -11,12 +11,14 @@ export function assistantTextMembership(item: ConversationItem): AssistantTextMe
 }
 
 // An accepted entry gates its own content; broad coverage is not authority for a body.
-export function acceptedHistoryItems(items: readonly ConversationItem[], entries: ConversationDisplayPlan["entries"]) {
-  const planByKey = new Map(entries.map(entry => [entry.item.key, entry]));
-  const planItems = entries.map(({ item, presentationContainer }) => ({ ...item, presentationContainer }));
-  const membership = new Map(items.map(item => {
-    const body = planByKey.get(item.key)?.body;
-    return [item.key, body?.kind === "unavailable" ? "content-unavailable" : assistantTextMembership(item)] as const;
-  }));
-  return { planByKey, planItems, membership };
+export function acceptedHistoryItems(entries: ConversationDisplayPlan["entries"]) {
+  const planByKey = new Map<string, { entry: (typeof entries)[number]; membership: AssistantTextMembership; livePresence: boolean }>();
+  const planItems = entries.map(entry => {
+    const { item, body, presentationContainer } = entry;
+    const membership = assistantTextMembership(item);
+    planByKey.set(item.key, { entry, membership: body.kind === "unavailable" ? "content-unavailable" : membership,
+      livePresence: membership === "live-presence" });
+    return { ...item, presentationContainer };
+  });
+  return { planByKey, planItems };
 }

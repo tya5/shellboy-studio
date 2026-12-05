@@ -49,12 +49,14 @@ export function ConversationSurfaceView({ t, root, admitted, diagnostic, createT
   </>;
 }
 
-export function ConversationHistoryView({ t, state, children }: {
-  t: AppModel["t"]["value"]; state: "unsupported" | "loading" | "window"; children?: ComponentChildren;
-}) {
-  if (state === "unsupported") return <Notice tone="bad" title={t("convo.unsupportedOwner")} />;
-  if (state === "loading") return <LoadingRows label={t("convo.loading")} rows={5} />;
-  return <>{children}</>;
+export type ConversationHistoryInput = { kind: "unsupported" } | { kind: "loading" } | { kind: "window"; content: ComponentChildren };
+
+export function ConversationHistoryView({ t, history }: { t: AppModel["t"]["value"]; history: ConversationHistoryInput }) {
+  switch (history.kind) {
+    case "unsupported": return <Notice tone="bad" title={t("convo.unsupportedOwner")} />;
+    case "loading": return <LoadingRows label={t("convo.loading")} rows={5} />;
+    case "window": return <>{history.content}</>;
+  }
 }
 
 export function AcceptedHistoryNotes({ t, unavailable, overflow }: {

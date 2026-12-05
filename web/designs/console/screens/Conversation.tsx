@@ -1,4 +1,4 @@
-import { acceptedHistoryItems, assistantTextMembership } from "./accepted-history-items";
+import { acceptedHistoryItems } from "./accepted-history-items";
 import { AcceptedHistoryNotes, ConversationHistoryView, ConversationSurfaceView } from "./ConversationSurfaceView";
 import { qualifiedSettingsDestination, transitionConversationSurface, type ShellStopTarget } from "./conversation-surface-state";
 import { renderSpeakerFacts, SidePanelReplyRow, SidePanelReplySection, SidePanelWorkRow, SidePanelWorkSection, workListSections } from "./SidePanelLists";
@@ -27,7 +27,7 @@ import type { HistoryItem, AttemptOutputLimit } from "../../../data/src/protocol
 import { Markdown } from "../system/components/Message";
 import type { RecoveryRunTarget } from "../../../ui-core/src/model";
 import type { WindowAcceptedSnapshot } from "../../../ui-core/src/window";
-import { projectionFromDisplayPlan, type ConversationDisplayPlan } from "../../../ui-core/src/conversation-display-plan";
+import type { ConversationDisplayPlan } from "../../../ui-core/src/conversation-display-plan";
 import { createContext, type ComponentChildren } from "preact";
 import { Cancel } from "../../../data/src/operations";
 import { useRowMenu } from "../system/components/useRowMenu";
@@ -118,14 +118,6 @@ export function AcceptedWindowConversation({ reader, project, renderItem, render
   </section>;
 }
 
-/** Console presentation for an already authorized projection, independent of wire decoding. */
-function toolGroupStatus(steps: readonly Step[], completeCoverage: boolean) {
-  if (steps.some(step => step.status === "running")) return "running";
-  if (steps.some(step => step.status === "failed")) return "failed";
-  if (steps.some(step => step.status === "stopped")) return "stopped";
-  return completeCoverage && steps.length > 0 && steps.every(step => step.status === "completed") ? "completed" : undefined;
-}
-
 function SavedAttachmentImage({ model, snapshot, attachment }: { model: AppModel; snapshot?: WindowAcceptedSnapshot; attachment: string }) {
   const owner = model.data.owner.value;
   const handle = model.handle.value;
@@ -146,9 +138,8 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
   trailing?: ComponentChildren; localRegion?: Parameters<typeof ConversationItems>[0]["localRegion"];
   openThreadSettings?: OpenThreadSettings;
 }) {
-  const projection = useMemo(() => projectionFromDisplayPlan(displayPlan), [displayPlan.entries, displayPlan.sequence, displayPlan.workGroups]);
-  const accepted = useMemo(() => acceptedHistoryItems(projection.items, displayPlan.entries), [projection.items, displayPlan.entries]);
-  const { planByKey, planItems, membership } = accepted;
+  const { entries, workGroups, sequence } = displayPlan;
+  const { planByKey, planItems } = useMemo(() => acceptedHistoryItems(entries), [entries]);
   const ordinalByNode = useMemo(() => new Map(nodes?.flatMap(row => row.node_id && row.selection?.ordinal !== undefined ? [[row.node_id, row.selection.ordinal] as const] : [])), [nodes]);
   const t = model.t.value;
   const shells = model.shells.value;
@@ -158,10 +149,9 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
   const allSteps = useMemo(() => [...savedSteps, ...liveSteps], [savedSteps, liveSteps]);
   const [openRecords, setOpenRecords] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const [openMemberships, setOpenMemberships] = useState<ReadonlyMap<string, boolean>>(() => new Map());
-  const membershipKey = (summary: { key?: string; memberKeys: readonly string[] }) => summary.key ?? JSON.stringify(summary.memberKeys);
-  const memberships = useMemo(() => new Set((projection.workGroups ?? projection.toolSummaries).map(membershipKey)), [projection]);
+  const memberships = useMemo(() => new Set(workGroups.map(group => group.key)), [workGroups]);
   useLayoutEffect(() => {
-    const records = new Set(projection.items.filter(item => item.source.kind === "record").map(item => item.key));
+    const records = new Set(planItems.filter(item => item.source.kind === "record").map(item => item.key));
     setOpenRecords(previous => {
       const kept = new Map([...previous].filter(([key]) => records.has(key)));
       return kept.size === previous.size ? previous : kept;
@@ -170,35 +160,31 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
       const kept = new Map([...previous].filter(([key]) => memberships.has(key)));
       return kept.size === previous.size ? previous : kept;
     });
-  }, [projection]);
+  }, [planItems, memberships]);
   const groupProjection = useMemo(() => {
-    const groups = projection.workGroups ?? projection.toolSummaries;
-    const groupForItem = new Map<string, (typeof groups)[number]>();
-    const itemsByKey = new Map(projection.items.map(item => [item.key, item]));
+    const groupForItem = new Map<string, (typeof workGroups)[number]>();
     const itemsByGroup = new Map<string, ConversationItem[]>();
-    for (const group of groups) {
-      const key = membershipKey(group);
-      const members = group.memberKeys.map(memberKey => itemsByKey.get(memberKey)).filter((item): item is ConversationItem => item !== undefined);
+    for (const group of workGroups) {
+      const key = group.key;
+      const members = group.memberKeys.map(memberKey => planByKey.get(memberKey)?.entry.item).filter((item): item is ConversationItem => item !== undefined);
       itemsByGroup.set(key, members);
       for (const item of members) groupForItem.set(item.key, group);
     }
-    const defaults = new Map(groups.map(group => [membershipKey(group), (itemsByGroup.get(membershipKey(group)) ?? []).some(item => item.classification?.openPolicy !== "closed")]));
+    const defaults = new Map(workGroups.map(group => [group.key, (itemsByGroup.get(group.key) ?? []).some(item => item.classification?.openPolicy !== "closed")]));
     return { groupForItem, itemsByGroup, defaults };
-  }, [projection]);
+  }, [planByKey, workGroups]);
   const stepsByGroup = useMemo(() => {
-    const groups = projection.workGroups ?? projection.toolSummaries;
     const stepsByExecution = new Map(allSteps.map(step => [step.executionId, step]));
-    return new Map(groups.map(group => [membershipKey(group), group.executionIds.map(id => stepsByExecution.get(id)).filter((step): step is Step => step !== undefined)]));
-  }, [projection, allSteps]);
-  const opened = (summary: { memberKeys: readonly string[] }) => openMemberships.get(membershipKey(summary)) ?? groupProjection.defaults.get(membershipKey(summary)) ?? false;
+    return new Map(workGroups.map(group => [group.key, group.executionIds.map(id => stepsByExecution.get(id)).filter((step): step is Step => step !== undefined)]));
+  }, [workGroups, allSteps]);
+  const opened = (summary: ConversationWorkGroup) => openMemberships.get(summary.key) ?? groupProjection.defaults.get(summary.key) ?? false;
   const hidden = (item: ConversationItem) => {
     const summary = groupProjection.groupForItem.get(item.key);
     return summary !== undefined && !opened(summary);
   };
   const groupOpen = useMemo(() => {
-    const byKey = new Map(projection.items.map(item => [item.key, item]));
-    return new Map(projection.workGroups?.map(group => [group.key, openMemberships.get(group.key) ?? group.memberKeys.some(key => byKey.get(key)?.classification?.openPolicy !== "closed")]));
-  }, [projection, openMemberships]);
+    return new Map(workGroups.map(group => [group.key, openMemberships.get(group.key) ?? group.memberKeys.some(key => planByKey.get(key)?.entry.item.classification?.openPolicy !== "closed")]));
+  }, [planByKey, workGroups, openMemberships]);
   const handle = model.handle.value;
   const reader = model.longReader.value;
   const countScope = useMemo(() => ({}), [snapshot, displayPlan, handle, reader]);
@@ -218,7 +204,7 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
     return () => cancel.cancel();
   }, [snapshot, displayPlan, handle, reader]);
   const renderWorkGroup = (group: ConversationWorkGroup, children: ComponentChildren, window?: import("./ConversationItems").WindowedWorkGroup) => {
-    const groupKey = membershipKey(group);
+    const groupKey = group.key;
     const steps = stepsByGroup.get(groupKey) ?? [];
     const active = steps.some(step => step.status === "running");
     const failures = steps.filter(step => step.status === "failed").length;
@@ -237,54 +223,40 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
     ] as const;
     const stateLabel = active ? t("status.running") : failures ? activityStatusLabel(t,"failed") : undefined;
     const label = pending ?? (facts.filter(f=>f.n).map(f=>f.label).join(" · ") || t("work.textUnavailable"));
-    const first = planByKey.get(group.firstMemberKey)?.item;
+    const first = planByKey.get(group.firstMemberKey)?.entry.item;
     const headingAnchor = window && !groupOpen.get(group.key) ? first : undefined;
     return <Disclosure class="step step-group" open={groupOpen.get(group.key) ?? opened(group)} data-windowed-work={window ? "" : undefined} data-work-group={group.key} data-key={group.key} data-heading-anchor-key={group.firstMemberKey} data-heading-member-keys={JSON.stringify(group.memberKeys)} onToggle={event => {
       const open = event.currentTarget.open;
       setOpenMemberships(previous => {
         const next = new Map([...previous].filter(([key]) => memberships.has(key)));
-        next.set(membershipKey(group), open);
+        next.set(group.key, open);
         return next;
       });
     }}><summary ref={window?.headingRef} data-viewport-key={window?.headingRef ? `heading:${group.key}` : undefined} data-windowed-heading={window ? "" : undefined} data-item-key={headingAnchor?.key} data-node={headingAnchor?.source.nodeId} data-work-heading="" aria-label={`${t("work.group")}: ${label}${stateLabel ? ` · ${stateLabel}` : ""}`}><Icon role="work.group" /><span class="tool-group-label b4-facts">{pending ? <span class="muted">{pending}</span> : null}{facts.filter(f=>f.n && !("exception" in f)).map(f=><span key={f.icon}>{f.label}</span>)}</span><span class="b4-facts b4-exceptions">{facts.filter(f=>f.n && "exception" in f).map(f=><span key={f.icon} class={"problem" in f ? "b4-problem" : "muted"}>{f.label}</span>)}</span>{active ? <StatusMark shell status="running" label={t("status.running")} /> : stateLabel ? <span class="b4-problem">{stateLabel}</span> : null}</summary><div class="step-group-list">{children}</div></Disclosure>;
   };
   const workRow = (item: ConversationItem) => {
-    const bundle=capturedWorkElementDisplay(item, planByKey.get(item.key)?.work);
+    const bundle=capturedWorkElementDisplay(item, planByKey.get(item.key)?.entry.work);
     if(!bundle)return <div data-work-display-unavailable="">{t("work.textUnavailable")}</div>;
     const display=formatWorkElementDisplay(bundle);
     if(bundle.detailPolicy!=="none"&&bundle.detailPolicy!=="unavailable")return null;
     return <WorkElementRow display={display} anchorKey={item.key} detailPolicy={bundle.detailPolicy}/>;
   };
-  return <ConversationItems {...projection} ordinalByNode={ordinalByNode} groupOpen={groupOpen} items={planItems} sequence={displayPlan.sequence} workGroups={displayPlan.workGroups} isItemAbsent={item=>membership.get(item.key)==="empty-saved"} localRegion={localRegion} renderWorkGroup={renderWorkGroup} trailing={trailing} isItemHidden={hidden} renderHeading={summary => {
-    const groupKey = membershipKey(summary);
-    const steps = stepsByGroup.get(groupKey) ?? [];
-    const active = steps.find(step => step.status === "running");
-    const nonzero = steps.filter(step => typeof step.exitCode === "number" && step.exitCode !== 0).length;
-    const members = groupProjection.itemsByGroup.get(groupKey) ?? [];
-    const missingExecution = members.some(item => item.source.kind !== "tool" || !(item.source.executionIds?.length || item.source.executionId)) || steps.length !== summary.executionIds.length;
-    const status = toolGroupStatus(steps, !missingExecution);
-    const label = [t(summary.memberKeys.length === 1 ? "tools.countOne" : "tools.count", { n: summary.memberKeys.length }), ...(missingExecution ? [t("work.textUnavailable")] : []), ...(nonzero ? [t("tools.nonzero", { n: nonzero })] : []), ...(active ? [t("tools.active", { command: toolLabel(active.description, active.command) })] : [])].join(" · ");
-    return <section class="steps"><StepRow group open={opened(summary)} command={label} status={status ? <StatusMark shell status={status} label={activityStatusLabel(t, status)} /> : <span class="muted caption">{t("work.textUnavailable")}</span>} onToggle={open => {
-      setOpenMemberships(previous => {
-        const next = new Map([...previous].filter(([key]) => memberships.has(key)));
-        next.set(membershipKey(summary), open);
-        return next;
-      });
-    }}>{null}</StepRow></section>;
-  }}
+  return <ConversationItems items={planItems} ordinalByNode={ordinalByNode} groupOpen={groupOpen} sequence={sequence} workGroups={workGroups}
+    isItemAbsent={item => planByKey.get(item.key)?.membership === "empty-saved"} localRegion={localRegion} renderWorkGroup={renderWorkGroup} trailing={trailing}
     renderItem={item => {
       if (item.source.kind === "attachment") return <SavedAttachmentImage model={model} snapshot={snapshot} attachment={item.source.attachmentId} />;
-      const displayEntry = planByKey.get(item.key);
+      const presentation = planByKey.get(item.key);
+      const displayEntry = presentation?.entry;
       const displayText = item.source.kind === "text" && "domain" in item.source && item.source.namespace === "handoff" ? item.source.text : displayEntry?.body.kind === "preview" || displayEntry?.body.kind === "typed-canonical" || displayEntry?.body.kind === "typed-partial" ? displayEntry.body.text : undefined;
       const sharedNode = item.source.nodeId ? nodes?.find(node => node.node_id === item.source.nodeId) : undefined;
       if (item.source.kind === "text" || item.source.kind === "user" || item.source.kind === "summary") {
         const node = item.source.nodeId ? nodes?.find(node => node.node_id === item.source.nodeId) : undefined;
-        if(membership.get(item.key)==="content-unavailable" && node)return <BodyReadMessage model={model} node={node} displayText={displayText} />;
+        if(presentation?.membership === "content-unavailable" && node)return <BodyReadMessage model={model} node={node} displayText={displayText} />;
         if (!node && "domain" in item.source) {
           const source = item.source;
           const handle = model.handle.value;
           const record = source.namespace === "handoff" ? handle?.handoff.value.find(record => record.key === source.recordId) : undefined;
-          return <div data-live-overlay={assistantTextMembership(item)==="live-presence" ? "" : undefined}><Message bot who={t("convo.shellboy")} at={t("convo.live")} text={displayText ?? ""} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")} live={assistantTextMembership(item)==="live-presence" || displayEntry?.body.kind === "preview" || displayEntry?.body.kind === "typed-partial"}>
+          return <div data-live-overlay={presentation?.livePresence ? "" : undefined}><Message bot who={t("convo.shellboy")} at={t("convo.live")} text={displayText ?? ""} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")} live={presentation?.livePresence || displayEntry?.body.kind === "preview" || displayEntry?.body.kind === "typed-partial"}>
             {record ? <LiveRecordChrome model={model} record={record} /> : null}
           </Message></div>;
         }
@@ -309,7 +281,7 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
         const badge = source.compressed ? <span class="caption muted" data-tool-compressed="">{t("work.compressed")}</span> : null;
         return <div data-tool-call-id={source.callId} data-tool-detail-unavailable={source.detailUnavailable ? "true" : undefined}>{badge}{!ids.length ? <div class="caption muted" data-execution-unavailable="">{workRow(item)}</div> : ids.map(id => {
           const step = steps.find(step => step.executionId === id);
-          const display=capturedWorkExecutionDisplay(item, planByKey.get(item.key)?.work,id);
+          const display=capturedWorkExecutionDisplay(item, displayEntry?.work,id);
           return <div key={id} data-execution-id={id}>{hidden(item) ? null : step && display ? <StepView model={model} step={step} display={display} openPolicy={item.classification!.openPolicy} /> : <div class="caption muted" data-execution-unresolved="">{workRow(item)}</div>}</div>;
         })}</div>;
       }
@@ -1168,12 +1140,11 @@ export function OrderedHistory({ model, handle, win, t, openThreadSettings }: { 
       setBoundary(next === undefined ? undefined : { attempt: next, ordinal: win?.total ?? 0 });
     });
   }, [handle, win]);
-  const supported = model.historySupported;
-  return <ConversationHistoryView t={t} state={!supported ? "unsupported" : win ? "window" : "loading"}>
-    {supported && win ? <><ReplyAnnouncement handle={handle} win={win} t={t} /><WindowedScroll model={model} win={win} live={null} renderRow={() => <></>}
+  return <ConversationHistoryView t={t} history={!model.historySupported ? { kind: "unsupported" } : !win ? { kind: "loading" } : {
+    kind: "window", content: <><ReplyAnnouncement handle={handle} win={win} t={t} /><WindowedScroll model={model} win={win} live={null} renderRow={() => <></>}
       renderAcceptedView={snapshot => <SavedWindowContent model={model} snapshot={snapshot} openThreadSettings={openThreadSettings} />}
-      onVisibleNodes={(snapshot, ids) => win.setVisibleRequestNodes(snapshot, ids)} liveBoundary={boundary?.ordinal} /></> : null}
-  </ConversationHistoryView>;
+      onVisibleNodes={(snapshot, ids) => win.setVisibleRequestNodes(snapshot, ids)} liveBoundary={boundary?.ordinal} /></>,
+  }} />;
 }
 
 export function Conversation({ model, panelCollapsed = false, rightPanelWidth, onPanelWidth, phonePanel, onTogglePhonePanel, onClosePhonePanel, onOpenPhonePanel, onRenameThread }: { model: AppModel; panelCollapsed?: boolean; rightPanelWidth?: number; onPanelWidth?: (width: number) => void; phonePanel?: boolean; onTogglePhonePanel?: () => void; onClosePhonePanel?: () => void; onOpenPhonePanel?: () => void; onRenameThread?: () => void }) {
