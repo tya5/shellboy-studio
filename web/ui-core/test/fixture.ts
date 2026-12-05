@@ -1,3 +1,4 @@
+import { idleScheduler } from "../../test-support/manual-scheduler";
 import type { ReplyInput } from "../../data/src/typed-answer";
 
 import { RetainedBudget } from "../../data/src/retained-budget";
@@ -352,7 +353,7 @@ export async function fixtureModel(options: { nowMs?: () => number; unreadPrefer
   }
   if (options.ownerResponds) respondAsOwner(t, db, options.ownerResponds);
   options.configureData?.(data);
-  const model = new AppModel({ data, unreadPreferences: options.unreadPreferences, lang: options.lang, ...(options.realPending ? {} : { pending: options.pending ?? noPending }), nowMs: options.nowMs ?? (() => NOW), offsetMinutes: () => 540 });
+  const model = new AppModel({ data, scheduler: idleScheduler, unreadPreferences: options.unreadPreferences, lang: options.lang, ...(options.realPending ? {} : { pending: options.pending ?? noPending }), nowMs: options.nowMs ?? (() => NOW), offsetMinutes: () => 540 });
   if (options.route === "conversation" && options.threadId) model.applyRoute({ view: "conversation", threadId: options.threadId });
   else if (options.route) model.applyRoute({ view: options.route, ...(options.section && { section: options.section }), ...(options.route === "analytics" && options.threadId ? { threadId: options.threadId } : {}) });
   model.start();

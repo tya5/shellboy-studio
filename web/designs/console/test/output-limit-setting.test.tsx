@@ -9,12 +9,9 @@ import { fixtureModel, settle } from '../../../ui-core/test/fixture';
 import { fieldOf } from "../../../ui-core/src/config";
 
 import { mount as mountDesign } from '..';
-import { installMountedClock } from '../../../test/mounted-clock';
+import { idleScheduler } from '../../../test-support/manual-scheduler';
 
-const mount: typeof mountDesign = (...args) => {
- installMountedClock();
- return mountDesign(...args);
-};
+const mount: typeof mountDesign = (target, context) => mountDesign(target, { ...context, scheduler: idleScheduler });
 import { App } from '../screens/App';
 import { loadPrefs } from '../../../ui-core/src/prefs';
 import type { DesignContext } from '../../../ui-core/src';

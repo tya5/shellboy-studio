@@ -43,7 +43,7 @@ function imeEscape(target: EventTarget) {
   expect(event.defaultPrevented).toBe(false);
 }
 
-function draw(model: AppModel, prefs: Partial<Prefs> = {}, teamSession?: DesignContext["teamSession"], setGuideEnabled?: DesignContext["setGuideEnabled"], readGuideServeLine?: DesignContext["readGuideServeLine"]) {
+function draw(model: AppModel, prefs: Partial<Prefs> = {}, teamSession?: DesignContext["teamSession"], setGuideEnabled?: DesignContext["setGuideEnabled"], readGuideServeLine?: DesignContext["readGuideServeLine"], scheduler?: DesignContext["scheduler"]) {
   const value = signal<Prefs>({ design: "console", theme: "console", lang: "en", weights: { cached: 0.1, output: 5 }, ...prefs });
   const context: DesignContext = {
     model,
@@ -60,7 +60,7 @@ function draw(model: AppModel, prefs: Partial<Prefs> = {}, teamSession?: DesignC
   };
   host = document.createElement("div");
   document.body.append(host);
-  act(() => render(<App context={context} />, host!));
+  act(() => render(<App context={context} />, host!, scheduler));
   return host;
 }
 
@@ -510,7 +510,7 @@ describe("Conversation live text", () => {
       const base = db.answer.bind(db);
       db.answer = call => call.command === "history.window" ? owner.answer(call) : base(call);
     } });
-    const el = draw(model);
+    const el = draw(model, {}, undefined, undefined, undefined, clock.scheduler);
     expect(model.longReader.value).toBeTruthy();
     const box = el.querySelector<HTMLElement>(".scroll")!;
     let height = 100;

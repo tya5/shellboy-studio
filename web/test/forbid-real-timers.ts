@@ -1,4 +1,8 @@
+import { options } from "preact";
 import { vi } from "vitest";
+
+// Preact normally schedules passive effects after paint; tests have no paint.
+options.requestAnimationFrame = queueMicrotask;
 
 // Initialize Vitest's fake-clock adapter while it can probe native timer handles.
 // No test executes with a fake clock unless it explicitly installs one.

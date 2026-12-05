@@ -1,3 +1,4 @@
+import { browserScheduler } from "../ui-core/browser-scheduler";
 import { createGuidePreference } from "./guide-preference";
 import { RetainedBudget } from "../data/src/retained-budget";
 import { showAuthMode, teamOidc } from "./auth-mode";
@@ -67,6 +68,7 @@ async function main(): Promise<void> {
   effect(() => data.retainedBudget.setLimit(prefs.value.retainedDataBudgetBytes ?? DEFAULT_RETAINED_BYTES));
   effect(() => { if (data.connection.value === "open") void showAuthMode(); });
   const model = new AppModel({
+    scheduler: browserScheduler,
     data,
     lang: prefs.value.lang,
     unreadPreferences: {
@@ -91,6 +93,7 @@ async function main(): Promise<void> {
 
   const updates = createUpdatePreference(data);
   const context: DesignContext = {
+    scheduler: browserScheduler,
     updates,
     model,
     designs: DESIGNS,

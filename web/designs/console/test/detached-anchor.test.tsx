@@ -18,7 +18,7 @@ const rows = (above = 'Before') => [
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-async function mounted(detachInitially = true, nodes: readonly HistoryItem[] = rows()) {
+async function mounted(detachInitially = true, nodes: readonly HistoryItem[] = rows(), scheduler?: ReturnType<typeof animationClock>["scheduler"]) {
   const f = await publicConversationFixture({ nodes });
   const win = f.model.longReader.peek()!;
   const host = document.createElement('div');
@@ -45,7 +45,7 @@ async function mounted(detachInitially = true, nodes: readonly HistoryItem[] = r
   const close = () => { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); };
   try {
     await act(async () => render(<WindowedScroll model={f.model} win={win} live={null} renderRow={() => <div/>}
-      renderAcceptedView={snapshot => <SavedWindowContent model={f.model} snapshot={snapshot}/>}/>, host));
+      renderAcceptedView={snapshot => <SavedWindowContent model={f.model} snapshot={snapshot}/>}/>, host, scheduler));
     const box = host.querySelector<HTMLElement>('.scroll')!;
     const detach = () => {
       box.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: -1 }));
@@ -129,7 +129,7 @@ it.each([
   const f = await mounted(false, [rows()[0], {
     node_id: 'reading', kind: 'assistant_response',
     items: [{ item_identity: 'answer', kind: 'text', text: 'Keep reading here', text_complete: false }],
-  }, { node_id: 'after', kind: 'assistant_response', items: [{ item_identity: 'end', kind: 'text', text: 'After', text_complete: true }] }]);
+  }, { node_id: 'after', kind: 'assistant_response', items: [{ item_identity: 'end', kind: 'text', text: 'After', text_complete: true }] }], clock.scheduler);
   try {
     await act(async () => vi.dynamicImportSettled());
     const readingTops = () => [...f.host.querySelectorAll<HTMLElement>('[data-node="reading"] p')]

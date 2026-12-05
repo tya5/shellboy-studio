@@ -28,3 +28,16 @@ it("guards imported Node timer APIs as well", async () => {
   expect(() => promises.setTimeout(10)).toThrow(/wall-clock/);
   expect(() => promises.scheduler.wait(10)).toThrow(/wall-clock/);
 });
+
+
+it("leaves the global guard active after an ordinary mount", async () => {
+  const { h } = await import("preact");
+  const { render } = await import("./mounted-render");
+  const host = document.createElement("div");
+  try {
+    render(h("p", {}, "mounted"), host);
+    expect(host.textContent).toBe("mounted");
+    expect(vi.isFakeTimers()).toBe(false);
+    expect(() => setTimeout(() => {}, 10)).toThrow(/wall-clock/);
+  } finally { render(null, host); }
+});

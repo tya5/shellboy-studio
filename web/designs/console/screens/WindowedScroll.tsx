@@ -1,7 +1,8 @@
 // One contiguous loaded history run. Unknown edges have indicators, never estimated space.
 import type { ComponentChildren, VNode } from "preact";
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { materializeHistoryPresentation, type AppModel, type ConversationRow, type ConversationWindow } from "../../../ui-core/src";
+import { SchedulerContext } from "../system/scheduler-context";
 import { Button } from "../system/components/Button";
 import { EmptyState } from "../system/components/EmptyState";
 import { LoadingRows } from "../system/components/LoadingRows";
@@ -45,6 +46,7 @@ function useMountedViewport(viewportState: { height: number; following: boolean;
 export type WindowScrollModel = Pick<AppModel,'t'|'shells'|'handle'|'senderPageSelected'|'bodyState'>;
 
 export function WindowedScroll({ model, win, renderRow, live, liveBoundary, statusLine, scrollPort, renderAcceptedView, onVisibleNodes }: { model: WindowScrollModel; win: ConversationWindow; renderRow: (row: ConversationRow) => VNode; live: ComponentChildren; liveBoundary?: number; statusLine?: ComponentChildren; scrollPort?: ScrollViewPort<object>; renderAcceptedView?: (ref: WindowAcceptedSnapshot) => ComponentChildren; onVisibleNodes?: (snapshot: WindowAcceptedSnapshot, ids: readonly string[]) => void }) {
+  const scheduler = useContext(SchedulerContext);
   const port: ScrollViewPort<object> = scrollPort ?? win;
   const t = model.t.value;
   win.version.value; // redraw on every change the window reports
@@ -194,10 +196,10 @@ export function WindowedScroll({ model, win, renderRow, live, liveBoundary, stat
 
   // One frame belongs to this mounted scroll root; RO delivery only invalidates it.
   const observed = useRef(new Set<Element>());
-  const frame = useRef<number | undefined>(undefined);
+  const frame = useRef<(() => void) | undefined>(undefined);
   const latest = useRef<{ sync: () => void; port: ScrollViewPort<object> }>();
   const cancelFrame = () => {
-    if (frame.current !== undefined) cancelAnimationFrame(frame.current);
+    frame.current?.();
     frame.current = undefined;
   };
   // Navigation retires this binding. Invalidate scroll work even without ResizeObserver.
@@ -217,7 +219,7 @@ export function WindowedScroll({ model, win, renderRow, live, liveBoundary, stat
       const owner = latest.current?.port;
       if (!owner) return;
       const ref = owner.acceptedView.peek();
-      frame.current = requestAnimationFrame(() => {
+      frame.current = scheduler.frame(() => {
         frame.current = undefined;
         if (latest.current?.port === owner && owner.acceptedView.isCurrent(ref)) latest.current.sync();
       });
@@ -226,11 +228,12 @@ export function WindowedScroll({ model, win, renderRow, live, liveBoundary, stat
     for (const node of mounted.current.keys()) observer.observe(node);
     return () => {
       observing = false;
+      cancelFrame();
       observer.disconnect();
       observed.current.clear();
       resize.current = undefined;
     };
-  }, []);
+  }, [scheduler]);
   useLayoutEffect(() => {
     // A rendered generation already has its own sync; do not drain old RO work.
     cancelFrame();

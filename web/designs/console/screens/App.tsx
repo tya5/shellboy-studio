@@ -1,3 +1,4 @@
+import { SchedulerContext } from "../system/scheduler-context";
 import { AppFrame, AppSidebar, AppSidebarBand, AppSidebarListStatus, AppSidebarOccurrence, sidebarLinkId } from "./AppFrame";
 import { initialFrame, projectFrame, rememberSidebarLink, sidebarFocusLink, transitionFrame, type SidebarPosition } from "./app-frame-state";
 import { OverlayHost } from "../system/components/OverlayHost";
@@ -16,7 +17,7 @@ import type { ListFilter, Handle } from "../../../data/src/store";
 import { DEFAULT_CLOSED_SIDEBAR_BANDS } from "../../../ui-core/src/prefs";
 import { sidebarTree, type SidebarOccurrence } from "../../../ui-core/src/sidebar";
 import { threadMenuEntries } from "../system/components/thread-menu";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { isImeKeydown, CAPABILITY_TAGS, CAPABILITY_CWDS, CAPABILITY_REPARENT, formatRoute, readSidebarWidth, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN, viewShortcut, navShortcut, panelShortcut, type DesignContext, type ViewName } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { Field } from "../system/components/Field";
@@ -90,10 +91,12 @@ function SidebarOccurrenceNode({ node, renderRow, labels }: SidebarNodeProps) {
 }
 
 export function App({ context }: { context: DesignContext }) {
-  return <OverlayHost><AppSurface context={context} /></OverlayHost>;
+  const scheduler = useContext(SchedulerContext);
+  return <SchedulerContext.Provider value={context.scheduler ?? scheduler}><OverlayHost><AppSurface context={context} /></OverlayHost></SchedulerContext.Provider>;
 }
 
 function AppSurface({ context }: { context: DesignContext }) {
+  const scheduler = useContext(SchedulerContext);
   const model = context.model;
   const renameThread = useRef<() => void>(null);
   const appRef = useRef<HTMLDivElement>(null);
@@ -214,14 +217,13 @@ function AppSurface({ context }: { context: DesignContext }) {
   }, [model, context, phonePanel]);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
+    return scheduler.timeout(() => {
       const next: ListFilter = { ...filters, ...(query.trim() ? { query: query.trim() } : {}) };
       const current = model.data.listFilter.peek();
       if (current.query !== next.query || current.archived !== next.archived || current.awaiting !== next.awaiting || current.cwd !== next.cwd
         || JSON.stringify(current.tags) !== JSON.stringify(next.tags)) model.data.setListFilter(next);
     }, SEARCH_DEBOUNCE_MS);
-    return () => clearTimeout(timer);
-  }, [model, query, filters, route.view]);
+  }, [scheduler, model, query, filters, route.view]);
 
   const nav = (view: ViewName, role: IconRole, label: string, count?: number | `${number}+`) => <NavItem key={view} href={formatRoute({ view })} role={role} label={label} current={route.view === view} {...(count !== undefined ? { count } : {})} />;
   const conversationNav = nav("conversation", "nav.conversation", t("view.conversation"));
