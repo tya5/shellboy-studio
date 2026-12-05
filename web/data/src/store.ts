@@ -55,7 +55,7 @@ interface ListPages {
   depth: number;
   request?: number;
   moreFor?: Readonly<ListFilter>;
-  append?: string;
+  acceptedHint?: number;
   finishChildMore?: (rows?: readonly string[]) => void;
   displayed: ReadLease[];
   readonly state: Signal<ThreadListState>;
@@ -572,7 +572,6 @@ export class ShellboyData {
     pages.moreFor = state.loaded ? state.filter ?? {} : undefined;
     return new Promise(resolve => {
       pages.finishChildMore = resolve;
-      pages.append = state.error || state.stale ? undefined : state.nextCursor;
       void this.refresher.requestFresh(this.indexKey(pages));
     });
   }
@@ -602,7 +601,7 @@ export class ShellboyData {
   private retireList(target: ListPages): void {
     target.depth = 1;
     target.moreFor = undefined;
-    target.append = undefined;
+    target.acceptedHint = undefined;
     this.finishChildMore(target);
     target.cancel?.cancel();
     this.publishIndexCut(target.state, { ...emptyPaged(), filter: target.state.peek().filter });
@@ -642,22 +641,16 @@ export class ShellboyData {
     return target.parentId ? `children:${target.key}` : target === this.listPages ? "list" : "archive";
   }
 
-  /** A held cut already has the hint generation it started with. Only its qualified
-   * settlement may request the follow-up; idle slots can start at the hint itself. */
-  private requestHintedIndex(key: string, event: "hint" | "superseded", refreshIdle = true): boolean {
+  private requestHintedIndex(key: string, refreshIdle = true): boolean {
     if (!this.listRefs || !this.canRead()) return false;
-    if (event === "hint") {
-      if (this.refresher.has(key)) return true;
-      if (!refreshIdle) return false;
-    }
-    if (key === "list") void this.requestList();
-    else void this.refresher.requestFresh(key);
-    return true;
+    if (key === "list" && this.nextListRead === "shape") this.nextListRead = "full";
+    return this.refresher.hint(key, refreshIdle);
   }
 
   private refreshBands(): void {
     if (!this.bandFilter()) return;
-    if (this.refresher.has("archive")) {
+    const archive = this.archivePages.state.peek();
+    if (archive.loading || archive.loadingMore) {
       this.archivePages.cancel?.cancel();
       void this.refresher.requestFresh("archive");
     }
@@ -688,7 +681,6 @@ export class ShellboyData {
     const state = target.state.peek();
     if (!state.filter || !state.nextCursor || state.loading || state.loadingMore) return Promise.resolve();
     target.moreFor = state.filter;
-    target.append = state.stale ? undefined : state.nextCursor;
     return this.refresher.requestFresh(this.indexKey(target));
   }
 
@@ -913,12 +905,12 @@ export class ShellboyData {
           this.listHint.value++;
           if (!this.listRefs) this.markListsStale();
           else {
-            replaceMain = this.requestHintedIndex("list", "hint", listOnly || !this.listPages.state.peek().loaded);
+            replaceMain = this.requestHintedIndex("list", listOnly || !this.listPages.state.peek().loaded);
             if (this.bandFilter()) {
-              replaceArchive = this.requestHintedIndex("archive", "hint", listOnly);
-              if (this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS)) this.requestHintedIndex("pinned", "hint");
+              replaceArchive = this.requestHintedIndex("archive", listOnly);
+              if (this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS)) this.requestHintedIndex("pinned");
             }
-            for (const pages of this.childPages.values()) this.requestHintedIndex(this.indexKey(pages), "hint");
+            for (const pages of this.childPages.values()) this.requestHintedIndex(this.indexKey(pages));
           }
         }
         { const inboxIds = this.inboxThreadIdsSig.peek();
@@ -1461,7 +1453,6 @@ export class ShellboyData {
 
         const page = nextListPage(receipt, { request: this.pinnedRequest, epoch: this.readQualificationEpoch,
           hint: this.listHint.peek(), filter: this.bandFilter(), leased: !cancel.cancelled }, seen, out);
-        if (page.kind === "superseded") { this.requestHintedIndex("pinned", "superseded"); return; }
         if (page.kind !== "page") {
           if (page.kind === "refused") this.pinnedErrorSig.value = page.error;
           return;
@@ -1485,18 +1476,17 @@ export class ShellboyData {
   }
 
   private async readList(target: ListPages, onSent: () => void, shapeOnly = false): Promise<void> {
-    const append = target.append;
-    target.append = undefined;
     const main = target === this.listPages;
     const applied = () => target.parentId ? {} : main ? this.filterSig.peek() : this.bandFilter();
     const filter = applied(), epoch = this.readQualificationEpoch, generation = this.listFactGeneration;
     if (!this.listRefs || !filter || target.parentId && this.childPages.get(target.key!) !== target) return;
     target.cancel?.cancel();
     const previous = target.state.peek();
-    const { sameScope, moreFor, shape, limit, pending } = startList(previous, filter, target.depth, target.moreFor, shapeOnly, append);
+    const hint = this.listHint.peek();
+    const { sameScope, moreFor, shape, append, limit, pending } = startList(previous, filter, target.depth, target.moreFor, shapeOnly, target.acceptedHint, hint);
     target.moreFor = moreFor;
     const cancel = target.cancel = new Cancel();
-    const receipt = { request: target.request = ++this.indexReadSequence, epoch, filter, hint: this.listHint.peek() };
+    const receipt = { request: target.request = ++this.indexReadSequence, epoch, filter, hint };
     const pages: ReadLease[] = [];
     const off = cancel.add(() => { for (const page of pages) page.close(); });
     target.state.value = pending;
@@ -1517,8 +1507,7 @@ export class ShellboyData {
           hint: this.listHint.peek(), filter: applied(), leased: this.listRefs > 0 && attached && !cancel.cancelled,
           child: target.parentId ? { key: target.key!, attached, cancelled: cancel.cancelled, readable: this.canRead(),
             state: target.state.peek(), previousLoaded: previous.loaded } : undefined }, seen, out);
-        if (page.kind === "superseded") { this.requestHintedIndex(this.indexKey(target), "superseded"); return; }
-        if (page.kind === "obsolete") return;
+        if (page.kind === "obsolete" || page.kind === "superseded") return;
         if (page.kind === "requalifyChild") {
           target.state.value = page.state;
           this.publishChildLists();
@@ -1551,6 +1540,7 @@ export class ShellboyData {
         const replaced = target.displayed.splice(index, cut.release === "none" ? 0 : cut.release === "first" ? 1 : target.displayed.length, ...pages);
         pages.length = 0;
         target.moreFor = undefined;
+        target.acceptedHint = shape && target.depth > 1 ? target.acceptedHint : receipt.hint;
         if (!shape) target.depth = append ? target.depth + depth : depth;
         if (main && bandsChanged(previous.filter, filter)) this.retireBands();
         this.publishIndexCut(target.state, cut.state, observation.cut.holds);

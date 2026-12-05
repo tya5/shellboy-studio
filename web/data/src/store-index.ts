@@ -53,11 +53,12 @@ function currentCut(receipt: CutReceipt, scope: CutScope): boolean {
 }
 
 export function startList(previous: ThreadListState, filter: Readonly<ListFilter>, depth: number,
-  moreFor: Readonly<ListFilter> | undefined, shapeOnly: boolean, append?: string) {
+  moreFor: Readonly<ListFilter> | undefined, shapeOnly: boolean, acceptedHint: number | undefined, hint: number) {
   const sameScope = sameListFilter(previous.filter, filter);
   const more = sameListFilter(moreFor, filter);
+  const append = more && sameScope && acceptedHint === hint && !previous.stale && !previous.error ? previous.nextCursor : undefined;
   const shape = shapeOnly && sameScope && previous.loaded && !more;
-  return { sameScope, moreFor: more ? moreFor : undefined, shape,
+  return { sameScope, moreFor: more ? moreFor : undefined, shape, append,
     limit: append || shape || !sameScope ? 1 : depth + Number(more),
     pending: { ...previous, loading: !append, loadingMore: !!append } };
 }

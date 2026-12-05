@@ -38,9 +38,11 @@ describe("Index value transitions", () => {
 
   it("keeps displayed order and cursor rules distinct for append, shape and replacement", () => {
     const fresh = new Map([["c", row("c")], ["a", row("a", "updated")]]);
-    expect(startList(shown, filter, 3, undefined, true)).toMatchObject({ limit: 1, shape: true });
-    expect(startList(shown, filter, 3, filter, true)).toMatchObject({ limit: 4, shape: false });
-    expect(startList(shown, filter, 3, filter, false, "old-tail").pending).toMatchObject({ loading: false, loadingMore: true });
+    expect(startList(shown, filter, 3, undefined, true, 3, 3)).toMatchObject({ limit: 1, shape: true });
+    expect(startList(shown, filter, 3, filter, true, 2, 3)).toMatchObject({ limit: 4, shape: false });
+    expect(startList(shown, filter, 3, filter, false, 3, 3).pending).toMatchObject({ loading: false, loadingMore: true });
+    expect(startList(shown, { query: "new" }, 3, filter, false, 3, 3)).toMatchObject({ append: undefined, limit: 1 });
+    expect(startList(shown, filter, 3, filter, false, 3, 4)).toMatchObject({ append: undefined, limit: 4 });
     expect(settleCut(shown, filter, fresh, "append", "new-tail").state).toMatchObject({ items: ["a", "b", "c"], nextCursor: "new-tail" });
     expect(settleCut(shown, filter, fresh, "shape", "new-tail").state).toMatchObject({ items: ["c", "a", "b"], nextCursor: "old-tail", shape: [rowShape(row("c")), rowShape(row("a")), rowShape(row("b"))] });
     expect(settleCut(shown, filter, fresh, "replace", undefined).state).toMatchObject({ items: ["c", "a"], nextCursor: undefined });

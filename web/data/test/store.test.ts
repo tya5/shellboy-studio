@@ -1190,6 +1190,35 @@ describe("the Thread list stays bounded however many Threads exist", () => {
       expect(accepted).toEqual(new Set(["fresh"]));
     } finally { current.dispose(); observe(); sidebar.close(); data.stop(); }
   });
+  it("delivers a Sidebar hint raised during accepted-cut publication", async () => {
+    const { data, t, db } = await setup();
+    respondAsOwner(t, db);
+    const main = (call: ReturnType<typeof t.calls>[number]) => {
+      const args = call.args as { archived?: string; state?: string; cursor?: string; thread_ids?: string[] };
+      return !args.archived && !args.state && !args.cursor && !args.thread_ids;
+    };
+    const first = t.request("thread.list", main);
+    const latest = signalArrival(() => data.threadList.value.items.some(row => row.thread_id === "after-hint") ? true : undefined);
+    let hinted = false;
+    const observe = effect(() => {
+      if (!hinted && data.threadList.value.items.some(row => row.thread_id === "before-hint")) {
+        hinted = true;
+        t.push({ t: "changed", list: true, config_changed: false, thread_ids: [] });
+      }
+    });
+    const sidebar = data.trackThreadList();
+    try {
+      const initial = await first;
+      const next = t.request("thread.list", main);
+      t.ok(initial.id, { items: [summary("before-hint")] });
+      const followUp = await next;
+      t.ok(followUp.id, { items: [summary("after-hint")] });
+      await latest.promise;
+      expect(t.calls("thread.list").filter(main)).toHaveLength(2);
+      expect(t.cancels()).not.toContain(initial.id);
+    } finally { latest.dispose(); observe(); sidebar.close(); data.stop(); }
+  });
+
   it.each(["Main", "Archive"])("keeps accepted %s Show more across a list-only hint", async band => {
     const { data, t, db } = await setup();
     const answer = db.answer.bind(db);
