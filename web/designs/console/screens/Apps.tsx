@@ -1,3 +1,4 @@
+import { CorePathPicker, pathPickerOwner, type PathPickerModel } from "./CorePathPicker";
 import { GuideRegistrationView } from "./GuideRegistration";
 import { Rich } from "./Rich";
 import { appTabKey } from "../../../ui-core/src/apps";
@@ -61,6 +62,20 @@ function OpenNamed({ model, name }: { model: AppModel; name: string }) {
   </form></Disclosure>;
 }
 
+function AppFolderField({ model, cwd, onChange }: { model: PathPickerModel; cwd: string; onChange(cwd: string): void }) {
+  const t = model.t.value;
+  const owner = pathPickerOwner(model);
+  const browse = useRef<HTMLButtonElement>(null);
+  const [picking, setPicking] = useState(false);
+  return <div class="stack">
+    <Field ariaLabel={t("apps.cwd")} value={cwd} onInput={event => onChange(event.currentTarget.value)} />
+    {owner ? <Button buttonRef={browse} variant="ghost" onClick={() => setPicking(true)}>{t("picker.browse")}</Button>
+      : <span class="muted caption">{t("picker.remote")}</span>}
+    {picking && <CorePathPicker model={model} kind="folder" initial={cwd} onChoose={choice => onChange(choice.path)}
+      onClose={() => setPicking(false)} returnFocus={() => browse.current} />}
+  </div>;
+}
+
 function AppList({ context }: { context: DesignContext }) {
   const model = context.model;
   const t = model.t.value;
@@ -78,16 +93,13 @@ function AppList({ context }: { context: DesignContext }) {
   };
   const submission = model.appRequestState.value;
   const templates = APP_TEMPLATES.map((x) => ({ id: x.id, title: x.title[model.lang.value], draft: x.draft[model.lang.value] }));
-  useEffect(() => { if (creating) { void apps.loadFolders(); return () => apps.leaveFolders(); } }, [apps, creating]);
   return (
     <div class="apps-list">
       <div class="head">
         <h1>{t("view.apps")}</h1>
         <div class="app-list-actions">{list.thread !== undefined ? <IconButton glyph="action.retry" label={t("common.refresh")} disabled={!list.canRefresh} disabledReason={t("common.loadingRows")} onClick={() => list.thread !== undefined && void apps.refresh(list.thread)} /> : null}<Button variant="primary" aria-pressed={creating} onClick={() => { setDraft(""); setCreating(!creating); }}>{t("apps.new")}</Button></div>
       </div>
-      {creating ? <AppRequest key={draft} title={t("apps.createTitle")} requestLabel={t("apps.request")} cwdLabel={t("apps.cwd")} reviewLabel={t("apps.preview")} previewLabel={t("apps.previewLabel")} sendLabel={t("apps.createSend")} prompt={t("apps.prompt")} busy={submission === "sending"} disabled={model.connection.value !== "connected" || submission === "unconfirmed"} blockedReason={t(submission === "sending" ? "activity.actionPending" : model.connection.value !== "connected" ? "activity.actionDisconnected" : "activity.actionUnconfirmed")} requestReason={t("apps.enterRequest")} folderReason={t("apps.chooseFolder")} formatAccepted={thread => t("apps.createAccepted", { thread })} folders={model.appFolders.value} defaultCwd={model.selectedRow.value?.summary.cwd ?? ""} templates={templates} templatesLabel={t("apps.templates")} filterLabel={t("apps.folderFilter")} listLabel={t("apps.folderList")} manualLabel={t("apps.folderManual")} initialDraft={draft} onSend={(text, cwd) => model.createAppRequest(text, cwd)} /> : null}
-      {creating && apps.folders.value.truncated ? <Notice>{t("apps.folderTruncated")}</Notice> : null}
-      {creating && apps.folders.value.error ? <Notice tone="bad">{t("apps.folderReadError", { message: apps.folders.value.error })}</Notice> : null}
+      {creating ? <AppRequest key={draft} title={t("apps.createTitle")} requestLabel={t("apps.request")} cwdLabel={t("apps.cwd")} reviewLabel={t("apps.preview")} previewLabel={t("apps.previewLabel")} sendLabel={t("apps.createSend")} prompt={t("apps.prompt")} busy={submission === "sending"} disabled={model.connection.value !== "connected" || submission === "unconfirmed"} blockedReason={t(submission === "sending" ? "activity.actionPending" : model.connection.value !== "connected" ? "activity.actionDisconnected" : "activity.actionUnconfirmed")} requestReason={t("apps.enterRequest")} folderReason={t("apps.chooseFolder")} formatAccepted={thread => t("apps.createAccepted", { thread })} folderField={(cwd, onChange) => <AppFolderField model={model} cwd={cwd} onChange={onChange} />} defaultCwd={model.selectedRow.value?.summary.cwd ?? ""} templates={templates} templatesLabel={t("apps.templates")} initialDraft={draft} onSend={(text, cwd) => model.createAppRequest(text, cwd)} /> : null}
       {failed ? <Notice tone="bad">{t("apps.openFailed", { name: failed.name, message: failed.message })}</Notice> : null}
       {list.error ? <Notice tone="bad">{list.loaded ? t("activity.refreshFailed") : t("common.readError", { message: list.error.message })}</Notice> : null}
       {list.loading && !list.loaded && !list.error ? <LoadingRows label={t("common.loading")} /> : null}

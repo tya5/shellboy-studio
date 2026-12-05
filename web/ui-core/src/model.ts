@@ -26,7 +26,6 @@ import { senderFact } from "../../data/src/sender";
 import { BranchCompare } from "./branch-compare";
 import { Pairing } from "./pairing";
 import { AppRequests } from "./app-request";
-import { recentAppFolders } from "./app-templates";
 // Screen logic over the data layer: which Thread is open, what the views show, the send, stop,
 // retry and archive flows. Saved facts stay in the data layer; nothing here is optimistic.
 import { batch, computed, effect, signal, untracked, type ReadonlySignal, type Signal } from "@preact/signals-core";
@@ -217,7 +216,6 @@ export class AppModel {
   readonly setup: ConnectionSetup;
   readonly embedding: EmbeddingSetup;
   readonly apps: AppsModel;
-  readonly appFolders: ReadonlySignal<string[]>;
   /** Conversation: node id to branches leaving there, for the open Thread. Empty when it has no family. */
   readonly marks: ReadonlySignal<ReadonlyMap<string, number>>;
   /** Conversation row id to the mark it shows. */
@@ -448,7 +446,6 @@ export class AppModel {
     this.ownSendHolds = new RetainedMap(this.data.retainedBudget);
     this.receivedAsks = new RetainedMap(this.data.retainedBudget, undefined, true);
     this.apps = new AppsModel(this.ops, this.data);
-    this.appFolders = computed(() => recentAppFolders(this.apps.folders.value.names, this.data.threadList.value.items.map((item) => item.cwd)));
 
     const pendingByThread = computed(() => {
       const map = new Map<string, number>();
@@ -840,7 +837,6 @@ export class AppModel {
     this.releaseConversationReader();
     this.cancelThreadReads();
     this.apps.leaveCatalogue();
-    this.apps.leaveFolders();
     this.listHandle?.close();
     this.listHandle = undefined;
     this.handle.value?.close();

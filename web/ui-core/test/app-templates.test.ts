@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { APP_TEMPLATES, recentAppFolders } from "../src";
+import { APP_TEMPLATES } from "../src";
 
 describe("new app drafts", () => {
   it("has localized prompts, not bundled apps", () => {
@@ -8,8 +8,5 @@ describe("new app drafts", () => {
       expect(template.title[lang]).toBeTruthy();
       expect(template.draft[lang]).toBeTruthy();
     }
-  });
-  it("orders known folders by the loaded thread list without inventing names", () => {
-    expect(recentAppFolders(["/a", "/b", "/c"], ["/b", "/missing", "/b", "/a"])).toEqual(["/b", "/a", "/c"]);
   });
 });

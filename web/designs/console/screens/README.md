@@ -78,7 +78,9 @@ The Apps list is scoped to the selected Thread when one is selected; without a
 selected Thread it lists apps from non-archived Threads and identifies each owner.
 Show more continues the paged list. Open app tabs, including named instances, stay
 mounted when navigating to another Studio view; use the app tabs to switch or close
-an instance.
+an instance. New App requests start with the selected Thread's working folder,
+when available. Type a path or use the shared Core folder picker when browsing
+is available; a folder is required before review.
 
 ## Activity panel
 

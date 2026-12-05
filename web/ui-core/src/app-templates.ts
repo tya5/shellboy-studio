@@ -8,9 +8,3 @@ export const APP_TEMPLATES: readonly { id: string; title: Record<Lang, string>; 
   { id: "dashboard", title: { en: "Thread dashboard", ja: "スレッドのダッシュボード" }, draft: { en: "Build a dashboard showing my Threads and their current states.", ja: "スレッドと現在の状態を表示するダッシュボードを作ってください。" } },
   { id: "launcher", title: { en: "Task launcher", ja: "定型作業のランチャー" }, draft: { en: "Build a launcher for routine tasks, with confirmation before running them.", ja: "実行前に確認できる定型作業のランチャーを作ってください。" } },
 ];
-
-/** Folders seen in the current thread list come first in list order; the rest retain the owner's order. */
-export function recentAppFolders(folders: readonly string[], recent: readonly string[]): string[] {
-  const known = new Set(folders);
-  return [...new Set([...recent.filter((folder) => known.has(folder)), ...folders])];
-}
