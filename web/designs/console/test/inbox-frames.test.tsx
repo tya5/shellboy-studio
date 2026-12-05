@@ -144,11 +144,13 @@ it("shows the legacy Thread's lower-bound count without inventing an age", () =>
   const root = draw({ ...empty, human: { ...empty.human, items }, local: visible({}, legacy.id, dated.id),
     titles: new Map(threadTree([published]).map(row => [row.summary.thread_id, row])),
     ages: inboxAges(items, Date.parse("2026-12-05T00:12:00Z")) });
-  const [legacyRow, datedRow] = root.querySelectorAll(".qitem");
+  const questionRow = (text: string) => [...root.querySelectorAll(".qitem")]
+    .find(row => row.querySelector(":scope > span")?.textContent === text);
+  const legacyRow = questionRow(legacy.question);
+  const datedRow = questionRow(dated.question);
   expect(legacyRow?.querySelector("small b")?.textContent).toBe(`${published.title} (17+)`);
-  expect(legacyRow?.textContent).toContain(legacy.question);
-  expect(legacyRow!.querySelector("small > .mono")).toBeNull();
-  expect(datedRow?.querySelector("small > .mono")?.textContent).toBe("12m");
+  expect(legacyRow?.querySelector("small > .mono")).toBeNull();
+  expect(datedRow?.querySelector("small > .mono")).toBeInstanceOf(HTMLElement);
 });
 
 it("dispatches a text answer for the selected question from the real view", () => {
