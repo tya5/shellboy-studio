@@ -1487,7 +1487,7 @@ describe("Analytics", () => {
   });
   it.each(["en", "ja"] as const)("shows the same compaction input facts in both tables (%s)", async lang => {
     const t = translator(lang);
-    const reduction = { ...fixtureCompaction.items[0], kind: "automatic_reduction", state: "adopted" };
+    const reduction = { ...fixtureCompaction.items[0]!, at: "2026-11-07T02:24:23Z", kind: "automatic_reduction", state: "adopted" };
     const fixtures = [
       { row: { event_id: "spill", kind: "spill", at: reduction.at, thread_id: "lead", metrics: {} }, kind: t("compact.spill"), input: "—" },
       { row: { ...reduction, event_id: "pending", post_compaction_attempt_id: null, post_compaction_input_tokens: null },
