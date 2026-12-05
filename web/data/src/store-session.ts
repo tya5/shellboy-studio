@@ -6,20 +6,14 @@ export type OwnerView = { state: "unknown" } | OwnerState;
 type Frame = Extract<LinkEvent, { kind: "frame" }>["frame"];
 export const MAX_WATCHED_THREADS = 64;
 
-export type WatchDemand = {
-  open: readonly string[];
-  unpaused: readonly string[];
-  hints: readonly { id: string; active: boolean }[];
-  list: boolean;
-};
+export type WatchDemand = { unpaused: readonly string[]; hints: readonly string[]; list: boolean };
 
 type Watch = { threadIds: string[]; list: boolean };
 
-export function admitSessionWatch(demand: WatchDemand, id: string): "admit" | "refuse" | { evict: string } {
-  const ids = new Set([...demand.open, ...demand.hints.map(hint => hint.id)]);
-  if (ids.has(id) || ids.size < MAX_WATCHED_THREADS) return "admit";
-  const cold = demand.hints.find(hint => !hint.active && !demand.open.includes(hint.id));
-  return cold ? { evict: cold.id } : "refuse";
+export function admitSessionWatch(occupied: ReadonlySet<string>, cold: Iterable<string>, id: string): "admit" | "refuse" | { evict: string } {
+  if (occupied.has(id) || occupied.size < MAX_WATCHED_THREADS) return "admit";
+  for (const victim of cold) return { evict: victim };
+  return "refuse";
 }
 
 export type SessionState = {
@@ -55,10 +49,10 @@ export function initSession(): SessionState {
 }
 
 export type SessionEvent =
-  | { kind: "frame"; frame: Extract<Frame, { t: "hello" | "startup_stage" | "rescue_state" | "release_notice" | "launcher_state" | "launcher_diagnostic" | "error" }> }
+  | { kind: "frame"; frame: Extract<Frame, { t: "startup_stage" | "rescue_state" | "release_notice" | "launcher_state" | "launcher_diagnostic" | "error" }> }
   | { kind: "invalidFrame"; reason: string }
   | { kind: "queueWatch" }
-  | { kind: "flushWatch" | "open"; demand: WatchDemand };
+  | { kind: "flushWatch"; demand: WatchDemand };
 
 type SessionCommand = { kind: "deferWatch" } | ({ kind: "watch" } & Watch);
 
@@ -67,25 +61,10 @@ export function transitionSession(state: SessionState, event: SessionEvent): { s
     case "invalidFrame": return { state: { ...state, invalidFrames: { count: state.invalidFrames.count + 1, last: event.reason } } };
     case "queueWatch": return state.watchQueued ? { state }
       : { state: { ...state, watchQueued: true }, command: { kind: "deferWatch" } };
-    case "open":
-    case "flushWatch": {
-      const { demand } = event;
-      const threadIds = [...new Set([...demand.unpaused, ...demand.hints.map(hint => hint.id)])];
-      const key = JSON.stringify([threadIds, demand.list]);
-      const watchQueued = event.kind === "open" && state.watchQueued;
-      const next = { ...state, watchKey: key, watchQueued };
-      // Reopening the bridge always writes the current shape, even with a flush queued.
-      return event.kind === "open" || key !== state.watchKey
-        ? { state: next, command: { kind: "watch", threadIds, list: demand.list } }
-        : { state: next };
-    }
+    case "flushWatch": return deliverWatch(state, event.demand);
     case "frame": {
       const f = event.frame;
       switch (f.t) {
-        case "hello": return { state: { ...state, desktop: f.desktop === true, pathBrowse: f.path_browse === true,
-          coreManagement: f.core_management === true, bridgeVersion: f.bridge_version,
-          bundledServicesVersion: f.bundled_services_version, dataDir: f.data_dir,
-          listen: typeof f.listen === "string" ? f.listen : undefined } };
         case "startup_stage": return { state: { ...state, startupStage: f.stage, startupProgress: f.progress ?? null } };
         case "rescue_state": return { state: { ...state, rescue: f.state } };
         case "release_notice": return { state: { ...state, releaseNotice: f.state } };
@@ -95,6 +74,16 @@ export function transitionSession(state: SessionState, event: SessionEvent): { s
       }
     }
   }
+}
+
+/** Resolve a watch write from demand sampled at dispatch, including after reopen teardown. */
+export function deliverWatch(state: SessionState, demand: WatchDemand, replay = false): { state: SessionState; command?: SessionCommand } {
+  const threadIds = [...new Set([...demand.unpaused, ...demand.hints])];
+  const key = JSON.stringify([[...threadIds].sort(), demand.list]);
+  const next = { ...state, watchKey: key, watchQueued: replay && state.watchQueued };
+  return replay || key !== state.watchKey
+    ? { state: next, command: { kind: "watch", threadIds, list: demand.list } }
+    : { state: next };
 }
 
 /** The Refresher owns coalescing; the session decides whether an old read needs requalification. */
@@ -122,7 +111,7 @@ export function sessionLifecycle(state: SessionState, event: Lifecycle) {
     case "closed": {
       const facts = { owner: { state: "unknown" } as const, desktop: false, desktopDiagnostic: null, launcher: null,
         rescue: null, releaseNotice: null, startupStage: null, startupProgress: null, coreManagement: false };
-      return { kind: "closed", state: { ...state, ...facts, readEpoch: readEpoch + 1 }, facts, socketEpoch: readEpoch } as const;
+      return { kind: "closed", state: { ...state, ...facts, readEpoch } } as const;
     }
     case "hello":
     case "owner": {
@@ -130,13 +119,15 @@ export function sessionLifecycle(state: SessionState, event: Lifecycle) {
       const owner = frame.owner;
       const restarted = frame.t === "owner" && frame.event === "restarted";
       const identity = ownerIdentityChange(state, owner);
-      const facts = { owner, sidebarOwner: identity && owner.state === "connected" ? owner.info.instance_id : state.sidebarOwner };
-      const replacementEpoch = identity === "replaced" ? readEpoch + 1 : undefined;
-      const unavailableEpoch = owner.state !== "connected" ? (replacementEpoch ?? readEpoch) + 1 : undefined;
-      const restartEpoch = restarted ? (unavailableEpoch ?? replacementEpoch ?? readEpoch) + 1 : undefined;
-      return { kind: "announcement", state: { ...state, ...facts, readEpoch: restartEpoch ?? unavailableEpoch ?? replacementEpoch ?? readEpoch },
-        facts, identity, announcementEpoch: readEpoch, replacementEpoch, unavailableEpoch, restartEpoch,
-        refreshTracked: restarted || frame.t === "hello" && owner.state === "connected" } as const;
+      const startup = frame.t === "hello" ? {
+        desktop: frame.desktop === true, pathBrowse: frame.path_browse === true,
+        coreManagement: frame.core_management === true, bridgeVersion: frame.bridge_version,
+        bundledServicesVersion: frame.bundled_services_version, dataDir: frame.data_dir,
+        listen: typeof frame.listen === "string" ? frame.listen : undefined,
+      } : {};
+      const sidebarOwner = owner.state === "connected" ? owner.info.instance_id : state.sidebarOwner;
+      return { kind: "announcement", state: { ...state, ...startup, owner, sidebarOwner, readEpoch }, identity, restarted,
+        unavailable: owner.state !== "connected", refreshTracked: restarted || frame.t === "hello" && owner.state === "connected" } as const;
     }
   }
 }
