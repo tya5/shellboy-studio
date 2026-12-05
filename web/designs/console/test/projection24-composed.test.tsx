@@ -4,7 +4,7 @@ import { signalArrival } from "../../../test-support/signal-arrival";
 import {publicConversationFixture,CurrentSavedView} from './conversation-fixture';
 import {settle,flush} from '../../../data/test/harness';
 // @vitest-environment happy-dom
-import {render} from 'preact';
+import { render } from '../../../test/mounted-render';
 import {act} from 'preact/test-utils';
 import {describe,expect,it,afterEach,vi} from 'vitest';
 import {projectSavedItems,type NormalizedSavedItem,type SavedItemProjection} from '../../../ui-core/src/conversation-items';
