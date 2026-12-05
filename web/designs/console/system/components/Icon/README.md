@@ -57,7 +57,6 @@ The module-private glyph registry stores factories, not SVG VNodes. Invoke a fac
 | `settings.appearance` | Identify Appearance settings. | Lucide `palette` (`icons/palette.svg`) |
 | `settings.general` | Identify the General settings section. | Lucide `settings` (`icons/settings.svg`) |
 | `settings.connections` | Identify the Connections settings section. | Lucide `plug` (`icons/plug.svg`) |
-| `settings.compaction` | Identify the Compaction settings section. | Lucide `refreshCw` (`icons/refresh-cw.svg`) |
 | `settings.storage` | Identify the Storage settings section. | Lucide `fileText` (`icons/file-text.svg`) |
 | `settings.index` | Identify the Index settings section. | Lucide `database` (`icons/database.svg`) |
 | `settings.agent` | Identify the Guide registration section. | Lucide `fileText` (`icons/file-text.svg`) |

@@ -26,7 +26,7 @@ import { connectionSettings, ConnectionDetail, ConnectionRemovalDialog, Connecti
 
 import { settingSearch, type SettingSearch } from "./setting-search";
 
-const ICONS: Record<SettingsSection, IconRole> = { general: "settings.general", connections: "settings.connections", appearance: "settings.appearance", compaction: "settings.compaction", storage: "settings.storage", index: "settings.index", agent: "settings.agent", studio: "settings.studio", core: "settings.core" };
+const ICONS: Record<SettingsSection, IconRole> = { general: "settings.general", connections: "settings.connections", appearance: "settings.appearance", storage: "settings.storage", index: "settings.index", agent: "settings.agent", studio: "settings.studio", core: "settings.core" };
 
 export function SettingsView({ context }: { context: DesignContext }) {
   const model = context.model;
@@ -179,10 +179,6 @@ export function SettingsView({ context }: { context: DesignContext }) {
             onClose={() => setConnectionRemoval(current => current === connectionRemoval ? undefined : current)} /> : null}
         </>;
       }
-      case "compaction":
-        return <Section title={t("set.section.compaction")} sub={t("set.threadSettings")}>
-          <a class="nav-link" href={formatRoute({ view: "settings", section: "connections" })}>{t("set.section.connections")}</a>
-        </Section>;
       case "storage":
         return <><ManagedAttachmentStorage model={model} />{model.data.desktop.value && model.data.coreManagement.value && model.data.rescue.value !== null && <StudioStorage model={model} />}<Section title={t("set.store.file")} sub={t("set.store.see")} actions={<a class="nav-link" href={formatRoute({ view: "analytics", section: "storage" })}>{t("set.store.open")}</a>}><ConfigPanel model={model}><FactList missing={missing} unavailable={t("config.cardUnavailable")} facts={[
           fileFact("set.store.warnBytes", "limits.data_warning_bytes"),
@@ -241,7 +237,7 @@ export function SettingsView({ context }: { context: DesignContext }) {
     }
   };
   const bodies = new Map(SETTINGS_SECTIONS.map((key) => [key, body(key)]));
-  const groupFor = (s: SettingsSection) => s === "general" || s === "connections" ? t("set.group.start") : s === "compaction" || s === "index" || s === "agent" ? t("set.group.agent") : s === "appearance" ? t("set.group.display") : s === "storage" ? t("set.group.data") : t("set.group.app");
+  const groupFor = (s: SettingsSection) => s === "general" || s === "connections" ? t("set.group.start") : s === "index" || s === "agent" ? t("set.group.agent") : s === "appearance" ? t("set.group.display") : s === "storage" ? t("set.group.data") : t("set.group.app");
   return <SubView view="settings" title={t("set.title")} groupedNav onSearchResult={id => {
     if (!settings.some(setting => setting.settingId === id) && id !== "connections.add" && id !== "connections.share") return false;
     model.navigateToSettingFocus({ view: "settings", section: "connections" }, id);

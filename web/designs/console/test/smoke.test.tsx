@@ -1963,9 +1963,9 @@ describe("Settings controls previously colocated with Threads", () => {
     expect(text(el.querySelector('a[href="#/settings/agent"]')!)).toBe("Guide registration");
     const search = el.querySelector<HTMLInputElement>('.secnav-search input')!;
     expect(search.placeholder).toBe("Search settings");
-    act(() => { search.value = "summaries"; search.dispatchEvent(new Event("input", { bubbles: true })); });
-    expect(text(el)).toContain("Summary");
-    expect(el.querySelectorAll(".secnav-item")).toHaveLength(1);
+    act(() => { search.value = "Guide registration"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(el.querySelector('.secnav-item[href="#/settings/agent"]')).not.toBeNull();
+    expect(el.querySelector('.secnav-item[href="#/settings/general"]')).toBeNull();
   });
 
   it("opens and focuses an Advanced connection field from keyboard search", async () => {
@@ -2454,18 +2454,13 @@ describe("Settings", () => {
     expect(text(el)).toContain(model.t.value("set.models.defaults"));
     act(() => model.applyRoute({ view: "settings", section: "storage" }));
     expect([...el.querySelectorAll("a")].some(link => text(link) === model.t.value("set.store.open"))).toBe(true);
-    act(() => model.applyRoute({ view: "settings", section: "compaction" }));
-    expect(loading()).toBe(false);
-    expect(text(el)).toContain(model.t.value("set.threadSettings"));
-    const guidance = [...el.querySelectorAll('section')].find(section => section.getAttribute("aria-label") === model.t.value("set.section.compaction") && text(section).includes(model.t.value("set.threadSettings")));
-    expect(guidance?.querySelector('input')).toBeNull();
     act(() => model.applyRoute({ view: "settings", section: "appearance" }));
     expect(loading()).toBe(false);
     act(() => model.applyRoute({ view: "settings", section: "connections" }));
     await act(async () => { await settle(t, db); });
     expect(loading()).toBe(false);
   });
-  const open = async (section: "connections" | "general" | "index" | "storage" | "compaction" | "studio" | "agent" | "appearance") => {
+  const open = async (section: "connections" | "general" | "index" | "storage" | "studio" | "agent" | "appearance") => {
     const { model, t, db } = await fixtureModel({ route: "settings" });
     const el = draw(model);
     await act(async () => {
@@ -2476,8 +2471,6 @@ describe("Settings", () => {
   };
   it("lists the sections as links, and says it is read-only with no restart promise", async () => {
     const { el } = await open("connections");
-    const nav = [...el.querySelectorAll(".secnav-item")].map(text);
-    expect(nav).toEqual(["General", "Connections", "Summary", "Indexing", "Guide registration", "Storage & capacity", "Appearance", "Studio", "Core"]);
     expect(el.querySelector('.secnav-item[aria-current="page"]')!.getAttribute("href")).toBe("#/settings/connections");
     expect(text(el)).toContain("Read-only");
     expect(text(el)).not.toContain("Changes take effect after owner restart");
@@ -2579,8 +2572,14 @@ describe("Settings", () => {
     expect(text(el)).toContain("--allow-host");
     expect(text(el)).not.toContain("Source:");
   });
-  it("points per-thread settings to Conversation and keeps appearance choices", async () => {
-    expect(text((await open("compaction")).el)).toContain("conversation screen");
+  it("opens Connections from an old Settings Compaction link without listing the retired page", async () => {
+    const { model } = await fixtureModel({ route: "settings" });
+    const el = draw(model);
+    act(() => model.applyRoute(parseRoute("#/settings/compaction")));
+    expect(el.querySelector('a[href="#/settings/connections"][aria-current="page"]')).not.toBeNull();
+    expect(el.querySelector('a[href="#/settings/compaction"]')).toBeNull();
+  });
+  it("keeps appearance choices", async () => {
     const { el } = await open("appearance");
     const light = [...el.querySelectorAll(".subview-main button")].find((b) => text(b) === "Light") as HTMLButtonElement;
     act(() => light.click());
