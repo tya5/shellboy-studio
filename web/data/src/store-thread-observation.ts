@@ -77,9 +77,9 @@ export function currentDetail(s: ObservationState, receipt: EntryReceipt, now: E
   return canObserve(s, now, handleOpen) && sameScope(receipt, now) && s.detailEpoch === now.ownerEpoch && !s.detail.stale && !s.detail.error;
 }
 
-export function settleDetail(s: ObservationState, receipt: EntryReceipt & { hint?: number }, now: EntryScope, out: Outcome<ThreadDetails>) {
+export function settleDetail(s: ObservationState, receipt: EntryReceipt & { hint: number }, now: EntryScope, out: Outcome<ThreadDetails>) {
   if (s.lifetime === "closed" || !sameScope(receipt, now)) return undefined;
-  if (receipt.hint !== undefined && receipt.hint !== s.historyHint) {
+  if (receipt.hint !== s.readHint) {
     return { state: { ...s, detail: { ...s.detail, loading: false, stale: true } }, display: false };
   }
   const detail = out.ok ? accepted(out.value) : out.error.kind === "cancelled" ? { ...s.detail, loading: false }

@@ -55,7 +55,7 @@ export function markThreadWork(state: ThreadWorkState, event: "pause" | "hint" |
   return { ...state, status: { ...state.status, stale: true, loading: event === "pause" ? false : state.status.loading } };
 }
 
-export type WorkScope = { owner: object; live: number; cancellation: object; hint?: number; readable: boolean };
+export type WorkScope = { owner: object; live: number; cancellation: object; hint: number; readable: boolean };
 export type WorkReceipt = Pick<WorkScope, "owner" | "live" | "cancellation" | "hint"> & { generation: number };
 
 export function beginThreadWork(state: ThreadWorkState, scope: WorkScope) {
