@@ -35,11 +35,11 @@ const connected = (instance_id: string) => ({ state: "connected", info: { instan
 const catalogOwner = connected("core");
 it("renders the configured pair and accepts only the current catalog, preserving connection order", () => mount((host, draw) => {
   const demand = { owner: catalogOwner, connections: ["second", "third"] };
-  const first = transitionModelCatalog({}, { ...demand, connections: ["first"] }, { type: "load" });
-  const second = transitionModelCatalog(first, demand, { type: "load" });
-  const old = transitionModelCatalog(second, demand, { type: "result", request: first.request!, results: [{ models: ["stale"] }] });
+  const first = transitionModelCatalog({}, { ...demand, connections: ["first"] }, { type: "load" }).state;
+  const second = transitionModelCatalog(first, demand, { type: "load" }).state;
+  const old = transitionModelCatalog(second, demand, { type: "result", request: first.request!, results: [{ models: ["stale"] }] }).state;
   expect(modelCatalogView(old, demand, current)).toEqual({ choices: [current], loading: true, errors: [] });
-  const done = transitionModelCatalog(old, demand, { type: "result", request: second.request!, results: [{ models: ["z", "a", "a"] }, { models: [], error: "Third unavailable" }] });
+  const done = transitionModelCatalog(old, demand, { type: "result", request: second.request!, results: [{ models: ["z", "a", "a"] }, { models: [], error: "Third unavailable" }] }).state;
   const select = vi.fn();
   draw(<ModelCatalogView state={done} demand={demand} current={current} t={t} onSelect={select} />);
   expect(button(host, "first / saved").getAttribute("aria-pressed")).toBe("true");
@@ -54,7 +54,7 @@ it("renders the configured pair and accepts only the current catalog, preserving
 it("loads the configured connection on open, restores focus on Escape, and stages only an explicit pair selection", () => mount((host, draw) => {
   const modelList = vi.fn<AppModel["ops"]["modelList"]>(() => new Promise(() => {}));
   const onSave = vi.fn();
-  draw(<ConnectionModelBinding readConnections={() => ["first"]} owner={signal(catalogOwner)} ops={{ modelList }} choice={current} t={t} label="Default model" saving={false} onSave={onSave} />);
+  draw(<ConnectionModelBinding readConnections={() => ["first"]} owner={signal(catalogOwner)} ops={{ modelList }} readChoice={() => current} t={t} label="Default model" saving={false} onSave={onSave} />);
   const trigger = button(host, "first / saved");
   expect(modelList).not.toHaveBeenCalled();
   click(trigger);
@@ -77,7 +77,7 @@ it("retires held and published catalog rows on replacement even with the same co
   let receipt!: Promise<Reply>;
   const modelList = vi.fn<AppModel["ops"]["modelList"]>(() => receipt = new Promise(resolve => { complete = resolve; }));
   const onSave = vi.fn();
-  draw(<ConnectionModelBinding readConnections={() => ["first"]} owner={owner} ops={{ modelList }} choice={current} t={t} label="Default model" saving={false} onSave={onSave} />);
+  draw(<ConnectionModelBinding readConnections={() => ["first"]} owner={owner} ops={{ modelList }} readChoice={() => current} t={t} label="Default model" saving={false} onSave={onSave} />);
   click(button(host, "first / saved"));
   const a = { complete, receipt };
   act(() => { owner.value = connected("core-b"); });
@@ -89,7 +89,11 @@ it("retires held and published catalog rows on replacement even with the same co
   await act(async () => { b.complete({ ok: true, value: { api: "responses", connection: "first", models: ["live-model"] } }); await b.receipt; });
   const live = button(host, "first / live-model");
   expect(live).toBeDefined();
-  act(() => { owner.value = connected("core-b"); });
+  act(() => {
+    owner.value = connected("core-b");
+    expect(live.isConnected).toBe(true);
+    live.click();
+  });
   expect(button(host, "first / live-model")).toBeUndefined();
   expect(host.querySelector('button[aria-pressed="true"]')?.textContent).toContain("first / saved");
   expect(onSave).not.toHaveBeenCalled();

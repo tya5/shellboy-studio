@@ -82,11 +82,9 @@ export function SettingsShareBinding({ firstRun, settingId, t, facts, applyChang
     } else if (intent.type === "key" && request.kind === "key" && intent.input) {
       const value = intent.input.value;
       intent.input.value = "";
-      void ops.credentialsSet(request.name, value).then(result => {
-        if (state.peek().request?.id !== id) return;
-        const stored = result.ok && result.value.stored === true;
-        advance({ type: "keyResult", id, stored });
-      }, () => advance({ type: "failed", id }));
+      void ops.credentialsSet(request.name, value).then(
+        result => advance({ type: "keyResult", id, stored: result.ok && result.value.stored === true }),
+        () => advance({ type: "failed", id }));
     }
   }
   return <SettingsShareView state={state.value} facts={facts()} t={t} firstRun={firstRun} settingId={settingId} restartControl={restartControl} onIntent={onIntent} />;
