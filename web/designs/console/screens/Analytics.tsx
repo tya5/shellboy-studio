@@ -271,50 +271,57 @@ function CompactionEffect({ model, weights }: { model: AppModel; weights: Weight
   const c = model.insights.compaction.value;
   const threadRows = model.rowById.value;
   const name = c.threadId ? (threadRows.get(c.threadId)?.summary.title ?? c.threadId.slice(0, 8)) : "";
-  const max = Math.max(0, ...c.events.flatMap((e) => [e.triggerInput ?? 0, e.afterInput ?? 0]));
-  const attempts = new Map<string, number>();
-  for (const e of c.events) if (e.afterAttempt) attempts.set(e.afterAttempt, (attempts.get(e.afterAttempt) ?? 0) + 1);
   return (
     <Section title={t("compact.heading")} sub={c.threadId ? t("compact.sub", { thread: name, n: COMPACTION_ROWS }) : t("compact.noThread")} actions={<a class="nav-link" href={formatRoute({ view: "analytics", section: "threads" })}>{t("compact.other")}</a>}>
       {c.error ? <Notice tone="bad">{t("common.readError", { message: c.error.message })}</Notice> : null}
       {c.status === "loading" ? <div class="muted">{t("common.loading")}</div> : null}
       {c.threadId && c.status === "idle" ? <div class="muted">{t("analytics.notRead")}</div> : null}
       {c.status === "done" && c.events.length === 0 ? <div class="muted">{t("compact.none")}</div> : null}
-      {c.events.length > 0 ? (
-        <DataTable
-          caption={t("compact.heading")}
-          columns={[{ label: t("compact.at") }, { label: t("compact.kind") }, { label: t("compact.effect") }, { label: t("compact.cost"), numeric: true }]}
-          rows={c.events.map((e) => {
-            const split = e.summary ? splitParts(e.summary) : undefined;
-            const effective = e.summary ? effectiveTokens(e.summary, weights) : undefined;
-            const kind = compactionKindLabel(t, e.kind);
-            const reason = e.reason ? REASON[e.reason] : undefined;
-            return {
-              key: e.id,
-              cells: [
-                <span class="mono">{e.at ? <ClockTime dateKey={model.localDate} at={e.at} language={model.lang.value} /> : t("analytics.noValue")}</span>,
-                <>
-                  {kind ?? <span class="mono">{e.kind}</span>}
-                  {reason ? <div class="muted caption">{t(reason)}</div> : null}
-                  {e.state ? <div class="muted caption mono">{e.state}</div> : null}
-                </>,
-                <Effect t={t} e={e} max={max} shared={!!e.afterAttempt && (attempts.get(e.afterAttempt) ?? 0) > 1} />,
-                split && effective !== undefined ? (
-                  <>
-                    {formatTokens(Math.round(effective))}
-                    <div class="muted caption">{t("compact.costNote", { requests: formatNumber(e.summaryRequests ?? 0, model.lang.value) })}</div>
-                  </>
-                ) : (
-                  <span class="muted">{t("analytics.noValue")}</span>
-                ),
-              ],
-            };
-          })}
-        />
-      ) : null}
+      {c.events.length > 0 ? <CompactionEffectTable t={t} events={c.events} weights={weights} dateKey={model.localDate} language={model.lang.value} /> : null}
       {c.limited ? <div class="muted caption">{t("compact.limited")}</div> : null}
       {c.more ? <div class="muted caption">{t("compact.more")}</div> : null}
     </Section>
+  );
+}
+
+export function CompactionEffectTable({ t, events, weights, dateKey, language }: {
+  t: Translate; events: readonly CompactionEvent[]; weights: Weights;
+  dateKey: AppModel["localDate"]; language: AppModel["lang"]["value"];
+}) {
+  const max = Math.max(0, ...events.flatMap((e) => [e.triggerInput ?? 0, e.afterInput ?? 0]));
+  const attempts = new Map<string, number>();
+  for (const e of events) if (e.afterAttempt) attempts.set(e.afterAttempt, (attempts.get(e.afterAttempt) ?? 0) + 1);
+  return (
+    <DataTable
+      caption={t("compact.heading")}
+      columns={[{ label: t("compact.at") }, { label: t("compact.kind") }, { label: t("compact.effect") }, { label: t("compact.cost"), numeric: true }]}
+      rows={events.map((e) => {
+        const split = e.summary ? splitParts(e.summary) : undefined;
+        const effective = e.summary ? effectiveTokens(e.summary, weights) : undefined;
+        const kind = compactionKindLabel(t, e.kind);
+        const reason = e.reason ? REASON[e.reason] : undefined;
+        return {
+          key: e.id,
+          cells: [
+            <span class="mono">{e.at ? <ClockTime dateKey={dateKey} at={e.at} language={language} /> : t("analytics.noValue")}</span>,
+            <>
+              {kind ?? <span class="mono">{e.kind}</span>}
+              {reason ? <div class="muted caption">{t(reason)}</div> : null}
+              {e.state ? <div class="muted caption mono">{e.state}</div> : null}
+            </>,
+            <Effect t={t} e={e} max={max} shared={!!e.afterAttempt && (attempts.get(e.afterAttempt) ?? 0) > 1} />,
+            split && effective !== undefined ? (
+              <>
+                {formatTokens(Math.round(effective))}
+                <div class="muted caption">{t("compact.costNote", { requests: formatNumber(e.summaryRequests ?? 0, language) })}</div>
+              </>
+            ) : (
+              <span class="muted">{t("analytics.noValue")}</span>
+            ),
+          ],
+        };
+      })}
+    />
   );
 }
 
