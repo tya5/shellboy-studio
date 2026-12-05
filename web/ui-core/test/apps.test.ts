@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { flush, settle } from "../../data/test/harness";
+import { Operations, RetainedBudget, ShellboyData } from "../../data/src";
+import { signalArrival } from "../../test-support/signal-arrival";
+import { AppsModel } from "../src/apps";
+
+import { FakeTransport, flush, settle } from "../../data/test/harness";
 import { errorReportText, formatRoute, MAX_APP_CALLS, MAX_APP_ERRORS, parseRoute, readAppMessage } from "../src";
 import { fixtureModel } from "./fixture";
 
@@ -407,5 +411,78 @@ describe("AppsModel over the fake transport", () => {
     const errors = model.apps.tabs.value[0]!.errors;
     expect(errors).toHaveLength(MAX_APP_ERRORS);
     expect(errors.at(-1)!.message).toBe(String(MAX_APP_ERRORS + 4));
+  });
+});
+
+describe("owner-qualified Apps admission", () => {
+  function owner() {
+    const t = new FakeTransport();
+    const watches: (() => void)[] = [];
+    const data = new ShellboyData({ transport: t, retainedBudget: new RetainedBudget(), deferWatch: fn => watches.push(fn) });
+    const apps = new AppsModel(new Operations(data.link, () => "id"), data);
+    const select = (instance_id: string) => t.push({ t: "hello", bridge_version: "test", owner: { state: "connected", info: { instance_id, protocol_version: 5, capabilities: [] } } });
+    data.start();
+    t.open();
+    select("first");
+    return { data, t, apps, watches, select };
+  }
+
+  it("acquires the list watch from link demand alone and withdraws it on the last release", async () => {
+    const { apps, data, t, watches } = owner();
+    expect(t.watches().at(-1)?.list).toBe(false);
+    const read = apps.links.read("board");
+    const request = () => t.request("apps.link.resolve", call => call.selected_instance === undefined && JSON.stringify(call.args) === '{"folder":"board"}');
+    const initial = request();
+    const close = apps.links.retain("board");
+    const closeSecond = apps.links.retain("board");
+    expect(watches).toHaveLength(1);
+    watches.shift()!();
+    expect(t.watches().at(-1)?.list).toBe(true);
+    const first = await initial;
+    const received = signalArrival(() => read.value);
+    t.ok(first.id, { name: "board", title: "Board", params: [] });
+    const result = await received.promise;
+    expect(apps.links.qualifies("board", result)).toBe(true);
+    const duplicate = request();
+    if (t.watches().at(-1)?.list) t.push({ t: "changed", thread_ids: ["another"], list: true, config_changed: false });
+    expect(apps.links.qualifies("board", result)).toBe(false);
+    const second = await duplicate;
+    const refused = signalArrival(() => read.value);
+    t.ownerError(second.id, "ambiguous_app", "Two registered boards");
+    expect(await refused.promise).toMatchObject({ ok: false, error: { code: "ambiguous_app" } });
+    close();
+    expect(watches).toHaveLength(0);
+    closeSecond();
+    watches.shift()!();
+    expect(t.watches().at(-1)?.list).toBe(false);
+    expect(data.retainedBudget.usage.value.used).toBeGreaterThan(0);
+    data.retainedBudget.setLimit(0);
+    expect(data.retainedBudget.usage.value.used).toBe(0);
+    data.stop();
+  });
+
+  it("joins an exact reload and never reuses another owner's matching tab", async () => {
+    const { apps, data, t, select } = owner();
+    const params = { note: "one" };
+    const request = () => t.request("apps.open", call => call.selected_instance === undefined && JSON.stringify(call.args) === JSON.stringify({ name: "board", params }));
+    const accept = (id: number, url: string) => t.ok(id, { name: "board", title: "Board", url, params });
+    const first = request();
+    const original = apps.open("board", "note=one");
+    accept((await first).id, "/a/first/index.html");
+    expect(await original).toMatchObject({ url: "/a/first/index.html" });
+    const next = request();
+    const reloading = apps.reload("board", "note=one");
+    const joined = apps.open("board", "note=one");
+    accept((await next).id, "/a/reload/index.html");
+    expect(await joined).toMatchObject({ url: "/a/reload/index.html" });
+    await reloading;
+    select("second");
+    const latest = request();
+    const replacement = apps.open("board", "note=one");
+    accept((await latest).id, "/a/second/index.html");
+    expect(await replacement).toMatchObject({ url: "/a/second/index.html" });
+    expect(apps.tabs.value).toHaveLength(1);
+    expect(t.calls("apps.open")).toHaveLength(3);
+    data.stop();
   });
 });
