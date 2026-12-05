@@ -6,7 +6,7 @@ import { settle } from '../../../web/data/test/harness';
 import { App } from '../../../web/designs/console/screens/App';
 import { DESIGNS } from '../../../web/designs/registry';
 import { loadPrefs } from '../../../web/ui-core/src/prefs';
-import { formatBytes, type DesignContext } from '../../../web/ui-core/src';
+import type { DesignContext } from '../../../web/ui-core/src';
 import '../../../web/designs/console/system/tokens/console.css';
 import '../../../web/designs/console/system/tokens/light.css';
 import '../../../web/designs/console/system/tokens/terminal.css';
@@ -24,19 +24,4 @@ const f = await fixtureModel({ lang, route: 'analytics', section: 'storage', con
 const prefs = signal(loadPrefs({ read: () => null, write: () => {} }, DESIGNS));
 const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false, setPrefs(change) { prefs.value = { ...prefs.peek(), ...change }; } };
 render(<App context={context} />, document.getElementById('root')!);
-const t = f.model.t.value;
-Object.assign(window, { storageCaptureFacts: {
-  section: t('res.cat'),
-  headings: [
-    `${t('res.db')} ${formatBytes(storage.db_bytes)}`,
-    t('res.diskHeadroom'),
-  ],
-  subtotal: `${t('res.logicalSubtotal')} ${formatBytes(storage.logical_live_bytes)}`,
-  facts: [
-    [t('res.overhead'), formatBytes(storage.db_bytes - storage.logical_live_bytes)],
-    [t('res.free'), formatBytes(storage.filesystem_free_bytes)],
-    [t('res.minimumFree'), formatBytes(storage.disk_free_min_bytes)],
-  ],
-} });
-// Drive the synthetic owner replies; capture readiness is determined from rendered facts.
 await settle(f.t, f.db);

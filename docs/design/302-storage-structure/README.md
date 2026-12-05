@@ -40,14 +40,11 @@ After `npm ci` in `web/`, run from the repository root:
 ```
 
 Open `http://127.0.0.1:49302/docs/design/302-storage-structure/?view=after&lang=ja`
-(or choose `before`/`after` and `en`/`ja`). In another terminal, run
-`CHROME=/path/to/chrome node docs/design/302-storage-structure/capture.mjs`.
-The capture uses a disposable profile, `--use-mock-keychain` and
-`--password-store=basic`. Headless desktop Chrome verified the eight layout
+(or choose `before`/`after` and `en`/`ja`). Headless desktop Chrome verified the eight layout
 variants, including no horizontal overflow and visibility through disk headroom;
 390px is browser emulation, not a physical phone test. The capture heights are
 extended to show the complete breakdown without needing a second image.
 
-## Capture the implementation separately
+## View the implementation fixture
 
-From the implementation checkout, run Vite with `vite-product.config.mjs` instead of `vite.config.mjs`, using the same host/port. This serves the current product without transforming Storage. Run `CHROME=/path/to/chrome SHOTS_DIR=/existing/output node docs/design/302-storage-structure/capture-product.mjs`. The Before images are only from the pinned historical pair.
+From the implementation checkout, run Vite with `vite-product.config.mjs` instead of `vite.config.mjs`, using the same host/port. This serves the current product without transforming Storage. The saved Before images come only from the pinned historical pair; the After images show the implemented Storage screen.
