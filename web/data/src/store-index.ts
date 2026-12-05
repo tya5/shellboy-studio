@@ -23,10 +23,10 @@ export type RowShape = Pick<ThreadSummary, "thread_id" | "has_children" | "paren
 export function rowShape({ thread_id, has_children, parent_thread_id, archived_at }: ThreadSummary): RowShape { return { thread_id, has_children, parent_thread_id, archived_at }; }
 
 export function projectRows(ids: readonly string[], shape: readonly RowShape[] | undefined, canonical: ReadonlyMap<string, ThreadSummary>,
-  leased?: ReadonlyMap<string, ThreadSummary>): ThreadSummary[] {
+  leased?: ReadonlyMap<string, ThreadSummary>, exact?: ReadonlyMap<string, CutExact>): ThreadSummary[] {
   const occurrences = new Map(shape?.map(row => [row.thread_id, row]));
   return ids.flatMap(id => {
-    const row = canonical.get(id) ?? leased?.get(id);
+    const row = exact?.get(id)?.row ?? canonical.get(id) ?? leased?.get(id);
     return row ? [{ ...row, has_children: false, ...occurrences.get(id) }] : [];
   });
 }
@@ -35,6 +35,7 @@ export interface ThreadListState extends Omit<PagedState<string>, "acceptedRows"
   /** Only membership and query-specific shape are retained by a cut. */
   shape?: readonly RowShape[];
   leasedRows?: ReadonlyMap<string, ThreadSummary>;
+  exactRows?: ReadonlyMap<string, CutExact>;
   filter?: Readonly<ListFilter>;
 }
 
@@ -83,7 +84,7 @@ export function failList(previous: ThreadListState, error?: OpError): ThreadList
 }
 
 export function settleCut(previous: ThreadListState, filter: Readonly<ListFilter>, freshRows: ReadonlyMap<string, ThreadSummary>,
-  mode: "append" | "shape" | "replace", cursor: string | undefined, leased = false) {
+  mode: "append" | "shape" | "replace", cursor: string | undefined, leased = false, exact = new Map<string, CutExact>()) {
   const fresh = [...freshRows.keys()];
   const items = mode === "append" ? [...new Set([...previous.items, ...fresh])] : mode === "shape" ? [...new Set([...fresh, ...previous.items])] : fresh;
   const prior = new Map(mode === "replace" ? [] : (previous.shape ?? []).map(row => [row.thread_id, row]));
@@ -93,37 +94,50 @@ export function settleCut(previous: ThreadListState, filter: Readonly<ListFilter
     return row ? [row] : [];
   });
   const leasedRows = leased ? new Map([...(mode === "append" ? previous.leasedRows ?? [] : []), ...freshRows]) : undefined;
+  const exactRows = new Map(mode === "replace" ? [] : previous.exactRows);
+  for (const id of fresh) exactRows.delete(id);
+  for (const [id, fact] of exact) exactRows.set(id, fact);
   const state: ThreadListState = { filter, items, nextCursor: mode === "shape" ? previous.nextCursor : cursor, loaded: true,
-    loading: false, loadingMore: false, stale: false, error: undefined, shape, leasedRows };
+    loading: false, loadingMore: false, stale: false, error: undefined, shape, leasedRows, exactRows };
   return { state, release: mode === "append" ? "none" : mode === "shape" ? "first" : "all" } as const;
 }
 
-export function removeOccurrences(cut: ThreadListState, absent: ReadonlySet<string>): ThreadListState {
-  if (!cut.items.some(id => absent.has(id))) return cut;
-  return { ...cut, items: cut.items.filter(id => !absent.has(id)), shape: cut.shape?.filter(row => !absent.has(row.thread_id)),
-    leasedRows: cut.leasedRows && new Map([...cut.leasedRows].filter(([id]) => !absent.has(id))) };
+export const INDEX_RETENTION_REFUSAL: OpError = { kind: "busy", message: "Thread cut could not retain exact row qualification" };
+export type CutExact = { receipt: ExactReceipt; row: ThreadSummary };
+export type CutObservation = { kind: "absent" } | { kind: "refused" } | { kind: "present"; fact: CutExact };
+
+export function settleDisplayedObservation(cut: ThreadListState, id: string, observation: CutObservation): ThreadListState {
+  if (!cut.items.includes(id)) return cut;
+  if (observation.kind === "refused") return { ...cut, stale: cut.loaded, error: INDEX_RETENTION_REFUSAL };
+  const exactRows = new Map(cut.exactRows);
+  if (observation.kind === "present") {
+    exactRows.set(id, observation.fact);
+    return { ...cut, exactRows };
+  }
+  exactRows.delete(id);
+  return { ...cut, items: cut.items.filter(item => item !== id), shape: cut.shape?.filter(row => row.thread_id !== id),
+    exactRows, leasedRows: cut.leasedRows && new Map([...cut.leasedRows].filter(([key]) => key !== id)) };
 }
 
-export type PendingMember = { row?: ThreadSummary; exact?: ExactReceipt; present?: boolean };
+export type PendingMember = { row?: ThreadSummary; exact?: ExactReceipt; observation?: CutObservation | { kind: "page" } };
 export type PendingCut = ReadonlyMap<string, PendingMember>;
 
-export function observeCut(members: PendingCut, id: string, exact: ExactReceipt, row: ThreadSummary | undefined) {
+export function observeCut(members: PendingCut, id: string, exact: ExactReceipt, observation: NonNullable<PendingMember["observation"]>) {
   const prior = members.get(id);
   if (!admitsRow(exact.generation, prior?.exact, exact)) return undefined;
-  return { member: { ...prior, exact, present: row !== undefined }, needsReservation: prior === undefined };
+  return { ...prior, exact, observation };
 }
 
-export function qualifiedRows(members: PendingCut, canonical: (id: string) => { row?: ThreadSummary; exact?: ExactReceipt } | undefined, generation: number) {
+export function qualifiedRows(members: PendingCut) {
   const rows = new Map<string, ThreadSummary>();
+  const exactRows = new Map<string, CutExact>();
   for (const [id, member] of members) {
-    if (!member.row || member.present === false) continue;
-    // A refused exact present observation cannot justify publishing an older page payload.
-    const fact = canonical(id);
-    if (fact?.exact?.generation === generation && !fact.row) continue;
-    if (member.exact && (!fact?.row || fact.exact?.generation !== generation || fact.exact.sequence < member.exact.sequence)) return undefined;
+    if (!member.row || member.observation?.kind === "absent") continue;
+    if (member.observation?.kind === "refused") return undefined;
+    if (member.observation?.kind === "present") exactRows.set(id, member.observation.fact);
     rows.set(id, member.row);
   }
-  return rows;
+  return { rows, exactRows };
 }
 
 export function bandsChanged(previous: Readonly<ListFilter> | undefined, filter: Readonly<ListFilter>) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { settleCut, observeCut, projectRows, qualifiedRows, admitsRow, exactFacts, failList, nextActivePage, nextListPage, rowShape, startList, type ThreadListState } from "../src/store-index";
+import { settleCut, observeCut, settleDisplayedObservation, projectRows, qualifiedRows, admitsRow, exactFacts, failList, nextActivePage, nextListPage, rowShape, startList, type ThreadListState } from "../src/store-index";
 import type { OpError } from "../src/errors";
 import type { ThreadSummary } from "../src/protocol";
 
@@ -50,14 +50,27 @@ describe("Index value transitions", () => {
     const first = row("first"), hidden = row("hidden"), tail = row("tail");
     const exact = { generation: 3, sequence: 5 };
     const members = new Map([["first", { row: first }]]);
-    const note = observeCut(members, "hidden", exact, undefined)!;
-    expect(note.needsReservation).toBe(true);
-    expect(observeCut(new Map([["hidden", note.member]]), "hidden", { ...exact, sequence: 4 }, hidden)).toBeUndefined();
-    const rows = qualifiedRows(new Map([...members, ["hidden", { ...note.member, row: hidden }], ["tail", { row: tail }]]), () => undefined, 3)!;
-    const cut = settleCut(shown, filter, rows, "replace", undefined, true);
+    const note = observeCut(members, "hidden", exact, { kind: "absent" })!;
+    expect(observeCut(new Map([["hidden", note]]), "hidden", { ...exact, sequence: 4 }, { kind: "present", fact: { receipt: exact, row: hidden } })).toBeUndefined();
+    const rows = qualifiedRows(new Map([...members, ["hidden", { ...note, row: hidden }], ["tail", { row: tail }]]))!;
+    const cut = settleCut(shown, filter, rows.rows, "replace", undefined, true, rows.exactRows);
     expect(cut.release).toBe("all");
     expect(cut.state.items).toEqual(["first", "tail"]);
     expect(projectRows(cut.state.items, cut.state.shape, new Map(), cut.state.leasedRows)).toEqual([first, tail]);
+  });
+
+  it("distinguishes exact payload admission failure from confirmed absence at settlement", () => {
+    const receipt = { generation: 3, sequence: 5 };
+    const members = new Map([["a", { row: row("a") }]]);
+    const fact = { receipt, row: row("a", "winner") };
+    const present = observeCut(members, "a", receipt, { kind: "present", fact })!;
+    const qualified = qualifiedRows(new Map([["a", present]]))!;
+    const { state } = settleCut(shown, filter, qualified.rows, "replace", undefined, true, qualified.exactRows);
+    expect(projectRows(state.items, state.shape, new Map(), state.leasedRows, state.exactRows)).toEqual([fact.row]);
+    const rejected = observeCut(members, "a", receipt, { kind: "refused" })!;
+    expect(qualifiedRows(new Map([["a", rejected]]))).toBeUndefined();
+    expect(settleDisplayedObservation(state, "a", { kind: "refused" })).toMatchObject({ items: ["a"], stale: true, error: { kind: "busy" } });
+    expect(settleDisplayedObservation(state, "a", { kind: "absent" }).items).toEqual([]);
   });
 
   it("keeps newer exact rows and tombstones from being revived by older cuts", () => {

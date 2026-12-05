@@ -1,10 +1,10 @@
 import { effect, signal } from "@preact/signals-core";
 import { LIST_READ_SCOPE, ReadLease } from "../src/read-cache";
 import { HumanInbox } from "../src/human-inbox";
-import { DEFAULT_RETAINED_BYTES, RetainedBudget, retainedStringBytes } from "../src/retained-budget";
+import { DEFAULT_RETAINED_BYTES, RetainedBudget } from "../src/retained-budget";
 import type { Outcome } from "../src/errors";
 const nextOrdinal = () => { let ordinal = 0; return () => ++ordinal; };
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { type Preview } from "../src/live";
 import { MAX_LIST_ROWS, PAGE_LIMIT, MAX_WATCHED_THREADS, ShellboyData, type ListFilter } from "../src/store";
 import { Cancel } from "../src/operations";
@@ -1327,7 +1327,7 @@ describe("pinned set", () => {
   it.each([
     { observation: "newer title", titles: ["newer title", "tail title"] },
     { observation: "exact absence under pressure", titles: ["tail title"] },
-    { observation: "summary admission refused", titles: ["page title", "tail title"] },
+    { observation: "no exact observation", titles: ["page title", "tail title"] },
   ])("settles Pinned after $observation without publishing a partial cut", async ({ observation, titles }) => {
     const { t, data } = await setup({ capabilities: ["thread.tags"] });
     const isPin = (call: ReturnType<FakeTransport["calls"]>[number]) =>
@@ -1351,13 +1351,7 @@ describe("pinned set", () => {
       const tail = await tailSent;
       expect(data.pinnedThreadIds.value).toEqual([]);
       expect(data.pinnedThreads.value).toEqual([]);
-      let budgetProbe: { mockRestore(): void } | undefined;
-      if (observation === "summary admission refused") {
-        const reserve = data.retainedBudget.reserve.bind(data.retainedBudget);
-        const summaryCharge = 32 + 192 + retainedStringBytes(first.thread_id) + retainedStringBytes(JSON.stringify(first));
-        budgetProbe = vi.spyOn(data.retainedBudget, "reserve").mockImplementation((bytes, ...args) =>
-          bytes === summaryCharge ? undefined : reserve(bytes, ...args));
-      } else {
+      if (observation !== "no exact observation") {
         t.onCall = undefined;
         const exact = data.readActiveRows(["p"]);
         const call = t.calls("thread.list").find(call => (call.args as { thread_ids?: string[] }).thread_ids?.includes("p"))!;
@@ -1379,11 +1373,10 @@ describe("pinned set", () => {
         await admitted;
         expect(data.pinnedThreads.value.map(row => row.title)).toEqual(titles);
         expect(data.pinnedThreadIds.value).toEqual(titles.length === 1 ? ["tail"] : ["p", "tail"]);
-        if (budgetProbe) expect(data.threadRows.value.has("p")).toBe(false);
         const pinnedBytes = data.retainedBudget.usage.value.pinned;
         sidebar.close();
         expect(data.retainedBudget.usage.value.pinned).toBeLessThan(pinnedBytes);
-      } finally { budgetProbe?.mockRestore(); stop?.(); }
+      } finally { stop?.(); }
     } finally { sidebar.close(); data.stop(); }
   });
 

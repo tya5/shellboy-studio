@@ -1,4 +1,4 @@
-import { ACTIVE_SOURCES, admitsRow, bandsChanged, exactFacts, failList, nextActivePage, nextListPage, observeCut, projectRows, qualifiedRows, removeOccurrences, sameListFilter, settleCut, startList, type ActivePosition, type ChildPageState, type ListFilter, type ExactReceipt, type PagedState, type PendingMember, type ThreadListState } from "./store-index";
+import { ACTIVE_SOURCES, INDEX_RETENTION_REFUSAL, admitsRow, bandsChanged, exactFacts, failList, nextActivePage, nextListPage, observeCut, projectRows, qualifiedRows, settleDisplayedObservation, sameListFilter, settleCut, startList, type ActivePosition, type ChildPageState, type CutObservation, type ListFilter, type ExactReceipt, type PagedState, type PendingMember, type ThreadListState } from "./store-index";
 import { ThreadActionScope } from "./thread-action-scope";
 import { admitSessionWatch, deliverWatch, initSession, MAX_WATCHED_THREADS, sessionLifecycle, shouldRequalifyRead, transitionSession, type Lifecycle, type OwnerView, type SessionEvent, type WatchDemand } from "./store-session";
 export { MAX_WATCHED_THREADS, type OwnerView } from "./store-session";
@@ -211,8 +211,6 @@ class ThreadEntry {
 /** Negative body exclusivity needs complete attribution across the bounded observed Thread scope. */
 
 /** Accumulate each page without rewalking the accepted prefix. */
-const INDEX_RETENTION_REFUSAL: OpError = { kind: "busy", message: "Thread cut could not retain exact row qualification" };
-
 const sameIds = (a: readonly string[], b: readonly string[]): boolean =>
   a.length === b.length && a.every((id, i) => id === b[i]);
 
@@ -356,8 +354,8 @@ export class ShellboyData {
   readonly childLists = computed<ReadonlyMap<string, ChildPageState>>(() => {
     const cuts = this.childCuts.value;
     const canonical = this.threadRowsSig.value;
-    return new Map([...cuts].map(([key, { shape, leasedRows, ...state }]) => [key, { ...state,
-      rows: projectRows(state.items, shape, canonical, leasedRows) }]));
+    return new Map([...cuts].map(([key, { shape, leasedRows, exactRows, ...state }]) => [key, { ...state,
+      rows: projectRows(state.items, shape, canonical, leasedRows, exactRows) }]));
   });
   private readonly listPages: ListPages = { state: this.listSig, depth: 1, displayed: [], cancel: undefined, args: listArgs };
   /** The Archive band: the same filter with `archived: "only"`, in pages like the list. */
@@ -396,9 +394,10 @@ export class ShellboyData {
   private exactReadSequence = 0;
   private indexReadSequence = 0;
   private pinnedRequest?: number;
+  private readonly cutPayloads = new Map<Signal<ThreadListState>, Map<string, RetainedReservation>>();
   private readonly pendingCuts = new Set<{
     epoch: number; generation: number; members: Map<string, PendingMember>;
-    holds: RetainedReservation[]; disqualified: boolean;
+    holds: Map<string, RetainedReservation>; disqualified: boolean;
   }>();
   private listFactGeneration = 0;
   private readonly inboxThreadIdsSig = signal<readonly string[]>([]);
@@ -463,7 +462,7 @@ export class ShellboyData {
       for (const pages of [this.listPages, this.archivePages]) {
         const current = pages.state.peek();
         if (current.items.includes(id)) {
-          pages.state.value = { ...current, items: current.items.filter(item => item !== id), shape: current.shape?.filter(row => row.thread_id !== id), stale: true };
+          this.publishIndexCut(pages.state, { ...settleDisplayedObservation(current, id, { kind: "absent" }), stale: true });
         }
       }
     }, true);
@@ -485,8 +484,8 @@ export class ShellboyData {
     this.listen = computed(() => this.session.value.listen);
     this.invalidFrames = computed(() => this.session.value.invalidFrames);
     this.bridgeError = computed(() => this.session.value.bridgeError);
-    const rowsOf = ({ shape, leasedRows: _leasedRows, ...state }: ThreadListState) => {
-      const items = projectRows(state.items, shape, this.threadRowsSig.value);
+    const rowsOf = ({ shape, leasedRows: _leasedRows, exactRows, ...state }: ThreadListState) => {
+      const items = projectRows(state.items, shape, this.threadRowsSig.value, undefined, exactRows);
       return { ...state, items, acceptedRows: shape === undefined ? undefined : items };
     };
     this.threadList = computed(() => rowsOf(this.listSig.value));
@@ -494,11 +493,11 @@ export class ShellboyData {
     this.archivedThreadIds = computed(() => this.archivePages.state.value.items);
     this.threadRows = this.threadRowsSig;
     this.pinnedThreads = computed(() => {
-      const { items, shape, leasedRows } = this.pinnedCut.value;
-      return projectRows(items, shape, this.threadRowsSig.value, leasedRows);
+      const { items, shape, leasedRows, exactRows } = this.pinnedCut.value;
+      return projectRows(items, shape, this.threadRowsSig.value, leasedRows, exactRows);
     });
     this.listThreadIds = computed(() => this.listSig.value.items);
-    this.threadListMeta = computed(() => { const { items: _ids, ...meta } = this.listSig.value; return meta; });
+    this.threadListMeta = computed(() => { const { items: _ids, exactRows: _exactRows, ...meta } = this.listSig.value; return meta; });
     this.pinnedThreadIds = computed(() => this.pinnedThreads.value.map(row => row.thread_id));
     this.pinnedError = this.pinnedErrorSig;
     this.activeThreadIds = this.activeThreadIdsSig;
@@ -643,14 +642,14 @@ export class ShellboyData {
     target.moreFor = undefined;
     this.finishChildMore(target);
     target.cancel?.cancel();
-    target.state.value = { ...emptyPaged(), filter: target.state.peek().filter };
+    this.publishIndexCut(target.state, { ...emptyPaged(), filter: target.state.peek().filter });
     for (const lease of target.displayed.splice(0)) lease.close();
   }
 
   private retireBands(): void {
     this.retireList(this.archivePages);
     this.pinnedCancel?.cancel();
-    this.pinnedCut.value = emptyPaged();
+    this.publishIndexCut(this.pinnedCut, emptyPaged());
     this.pinnedErrorSig.value = undefined;
     this.pinnedDisplay?.close();
     this.pinnedDisplay = undefined;
@@ -1373,14 +1372,15 @@ export class ShellboyData {
     return this.listRefs && this.listPages.state.peek().loaded ? filter : undefined;
   }
 
-  private disqualifyIndexCut(cut: { disqualified: boolean; members: Map<string, PendingMember>; holds: RetainedReservation[] }): void {
+  private disqualifyIndexCut(cut: { disqualified: boolean; members: Map<string, PendingMember>; holds: Map<string, RetainedReservation> }): void {
     cut.disqualified = true;
     cut.members.clear();
-    for (const hold of cut.holds.splice(0)) hold.release();
+    for (const hold of cut.holds.values()) hold.release();
+    cut.holds.clear();
   }
 
   private beginIndexCut(epoch: number, generation: number, cancel: Cancel) {
-    const cut = { epoch, generation, members: new Map<string, PendingMember>(), holds: [] as RetainedReservation[], disqualified: false };
+    const cut = { epoch, generation, members: new Map<string, PendingMember>(), holds: new Map<string, RetainedReservation>(), disqualified: false };
     this.pendingCuts.add(cut);
     const retire = () => {
       this.pendingCuts.delete(cut);
@@ -1390,44 +1390,87 @@ export class ShellboyData {
     return { cut, close: () => { off(); retire(); } };
   }
 
-  private collectIndexPage(members: Map<string, PendingMember>, rows: readonly ThreadSummary[]): void {
+  private collectIndexPage(cut: ReturnType<ShellboyData["beginIndexCut"]>["cut"], rows: readonly ThreadSummary[]): void {
     for (const row of rows) {
-      const prior = members.get(row.thread_id);
-      if (!prior?.row) {
-        // An observation can precede the first occurrence; retain page order, not observation order.
-        members.delete(row.thread_id);
-        members.set(row.thread_id, { ...prior, row });
-      }
+      const id = row.thread_id;
+      const prior = cut.members.get(id);
+      if (cut.disqualified) return;
+      if (prior?.row) continue;
+      // An observation can precede the first occurrence; preserve page order.
+      cut.members.delete(id);
+      cut.members.set(id, { ...prior, row });
+      const fact = this.retainedRows.peek(id);
+      if (prior?.observation?.kind === "present" && sameRow(row, prior.observation.fact.row)) {
+        this.observePending(cut, id, prior.exact!, row);
+      } else if (!prior?.exact && fact?.exact?.generation === cut.generation) this.observePending(cut, id, fact.exact, fact.row);
     }
   }
 
-  private settleIndexRows(cut: ReturnType<ShellboyData["beginIndexCut"]>["cut"]) {
-    if (cut.disqualified) return undefined;
-    return qualifiedRows(cut.members, id => this.retainedRows.peek(id), cut.generation);
+  private reserveCutPayload(row: ThreadSummary): RetainedReservation | undefined {
+    const hold = this.retainedBudget.reserve(rowBytes(row), () => {});
+    hold?.pin(); // The cut owns this charge until replacement or retirement.
+    return hold;
+  }
+
+  private observePending(cut: ReturnType<ShellboyData["beginIndexCut"]>["cut"], id: string, receipt: ExactReceipt, row?: ThreadSummary): void {
+    const prior = cut.members.get(id);
+    if (!admitsRow(receipt.generation, prior?.exact, receipt)) return;
+    const oldHold = cut.holds.get(id);
+    const usesPage = !!row && sameRow(prior?.row, row);
+    const hold = row ? usesPage ? undefined : this.reserveCutPayload(row) : !prior?.row
+      ? this.retainedBudget.reserve(64 + retainedStringBytes(id), () => {}) : undefined;
+    if (!row && !prior?.row && !hold) { this.disqualifyIndexCut(cut); return; }
+    if (!row) hold?.pin();
+    const observation = row ? usesPage ? { kind: "page" } as const : hold ? { kind: "present", fact: { receipt, row } } as const : { kind: "refused" } as const
+      : { kind: "absent" } as const;
+    // A refusal for an unseen ID still needs a charged receipt, or we cannot settle this cut.
+    if (observation.kind === "refused" && !prior?.row && !oldHold) { this.disqualifyIndexCut(cut); return; }
+    if (hold) cut.holds.set(id, hold);
+    if (hold || usesPage || observation.kind === "absent" && prior?.row) {
+      oldHold?.release();
+      if (!hold) cut.holds.delete(id);
+    }
+    const decision = observeCut(cut.members, id, receipt, observation);
+    if (decision) cut.members.set(id, decision);
+  }
+
+  private indexStates(): Signal<ThreadListState>[] {
+    return [this.pinnedCut, this.listSig, this.archivePages.state, ...[...this.childPages.values()].map(page => page.state)];
+  }
+
+  private publishIndexCut(state: Signal<ThreadListState>, next: ThreadListState, incoming?: Map<string, RetainedReservation>): void {
+    const old = state.peek().exactRows;
+    const holds = this.cutPayloads.get(state) ?? new Map<string, RetainedReservation>();
+    for (const [id, hold] of holds) if (old?.get(id) !== next.exactRows?.get(id)) { hold.release(); holds.delete(id); }
+    for (const [id, fact] of next.exactRows ?? []) if (old?.get(id) !== fact) {
+      const hold = incoming?.get(id);
+      if (hold) { holds.set(id, hold); incoming!.delete(id); }
+    }
+    if (holds.size) this.cutPayloads.set(state, holds);
+    else this.cutPayloads.delete(state);
+    state.value = next;
   }
 
   private applyExactToCuts(facts: readonly (readonly [string, ThreadSummary | undefined])[], receipt: ExactReceipt, epoch: number) {
     for (const cut of this.pendingCuts) {
-      if (cut.epoch !== epoch || cut.generation !== receipt.generation || cut.disqualified) continue;
+      if (cut.epoch !== epoch || cut.generation !== receipt.generation) continue;
       for (const [id, row] of facts) {
-        const decision = observeCut(cut.members, id, receipt, row);
-        if (!decision) continue;
-        if (decision.needsReservation) {
-          // Already collected IDs use their leased page slot. Unseen overlap is bounded by the same budget.
-          const hold = this.retainedBudget.reserve(64 + retainedStringBytes(id), () => this.disqualifyIndexCut(cut));
-          if (!hold || cut.disqualified) { hold?.release(); this.disqualifyIndexCut(cut); break; }
-          cut.holds.push(hold);
-        }
-        cut.members.set(id, decision.member);
+        if (cut.disqualified) break;
+        this.observePending(cut, id, receipt, row);
       }
     }
-  }
-
-  private removeIndexOccurrences(absent: ReadonlySet<string>): void {
-    if (!absent.size) return;
-    this.pinnedCut.value = removeOccurrences(this.pinnedCut.peek(), absent);
-    for (const { state } of [this.listPages, this.archivePages, ...this.childPages.values()]) {
-      state.value = removeOccurrences(state.peek(), absent);
+    for (const state of this.indexStates()) {
+      for (const [id, row] of facts) {
+        const prior = state.peek();
+        if (!prior.items.includes(id)) continue;
+        const current = prior.exactRows?.get(id)?.row ?? this.threadRowsSig.peek().get(id) ?? prior.leasedRows?.get(id);
+        if (row && sameRow(current, row)) continue;
+        const hold = row ? this.reserveCutPayload(row) : undefined;
+        const observation: CutObservation = row ? hold ? { kind: "present", fact: { receipt, row } } : { kind: "refused" }
+          : { kind: "absent" };
+        this.publishIndexCut(state, settleDisplayedObservation(prior, id, observation), hold ? new Map([[id, hold]]) : undefined);
+        if (state === this.pinnedCut && observation.kind === "refused") this.pinnedErrorSig.value = INDEX_RETENTION_REFUSAL;
+      }
     }
     this.publishChildLists();
   }
@@ -1456,18 +1499,18 @@ export class ShellboyData {
           return;
         }
         cursor = page.cursor;
-        this.collectIndexPage(pending.cut.members, page.rows);
+        this.collectIndexPage(pending.cut, page.rows);
       } while (cursor !== undefined);
-      const rows = this.settleIndexRows(pending.cut);
-      if (!rows) { this.pinnedErrorSig.value = INDEX_RETENTION_REFUSAL; return; }
-      const cut = settleCut(this.pinnedCut.peek(), filter, rows, "replace", undefined, true);
+      const qualified = !pending.cut.disqualified && qualifiedRows(pending.cut.members);
+      if (!qualified) { this.pinnedErrorSig.value = INDEX_RETENTION_REFUSAL; return; }
+      const cut = settleCut(this.pinnedCut.peek(), filter, qualified.rows, "replace", undefined, true, qualified.exactRows);
       batch(() => {
         const prior = this.pinnedDisplay;
         this.pinnedDisplay = lease;
-        this.pinnedCut.value = cut.state;
+        this.publishIndexCut(this.pinnedCut, cut.state, pending.cut.holds);
         this.pinnedErrorSig.value = undefined;
         this.pinRows();
-        this.admitRows([...rows.values()], generation);
+        this.admitRows([...qualified.rows.values()].filter(row => !qualified.exactRows.has(row.thread_id)), generation);
         prior?.close();
       });
     } finally { pending.close(); off(); if (this.pinnedDisplay !== lease) lease.close(); }
@@ -1521,17 +1564,17 @@ export class ShellboyData {
           return;
         }
         cursor = page.cursor;
-        this.collectIndexPage(observation.cut.members, page.rows);
+        this.collectIndexPage(observation.cut, page.rows);
         if (cursor === undefined) { depth++; break; }
       }
-      const rows = this.settleIndexRows(observation.cut);
-      if (!rows) {
+      const qualified = !observation.cut.disqualified && qualifiedRows(observation.cut.members);
+      if (!qualified) {
         target.state.value = failList(target.state.peek(), INDEX_RETENTION_REFUSAL);
         this.finishChildMore(target);
         if (target.parentId) this.publishChildLists();
         return;
       }
-      const cut = settleCut(target.state.peek(), filter, rows, append ? "append" : shape ? "shape" : "replace", cursor, !!target.parentId);
+      const cut = settleCut(target.state.peek(), filter, qualified.rows, append ? "append" : shape ? "shape" : "replace", cursor, !!target.parentId, qualified.exactRows);
       batch(() => {
         const index = cut.release === "none" ? target.displayed.length : 0;
         const replaced = target.displayed.splice(index, cut.release === "none" ? 0 : cut.release === "first" ? 1 : target.displayed.length, ...pages);
@@ -1539,11 +1582,11 @@ export class ShellboyData {
         target.moreFor = undefined;
         if (!shape) target.depth = append ? target.depth + depth : depth;
         if (main && bandsChanged(previous.filter, filter)) this.retireBands();
-        target.state.value = cut.state;
+        this.publishIndexCut(target.state, cut.state, observation.cut.holds);
         const prior = new Set(previous.items);
         this.finishChildMore(target, cut.state.items.filter(id => !prior.has(id)));
         this.pinRows();
-        this.admitRows([...rows.values()], generation);
+        this.admitRows([...qualified.rows.values()].filter(row => !qualified.exactRows.has(row.thread_id)), generation);
         if (target.parentId) this.publishChildLists();
         for (const old of replaced) old.close();
       });
@@ -1591,6 +1634,10 @@ export class ShellboyData {
         if (observed && admitsRow(exact.generation, cached, observed)) receipts.set(id, observed);
       }
     }
+    for (const state of this.indexStates()) for (const id of ids) {
+      const observed = state.peek().exactRows?.get(id)?.receipt;
+      if (observed && admitsRow(exact.generation, receipts.get(id), observed)) receipts.set(id, observed);
+    }
     const { eligible, accepted, facts } = exactFacts(ids, out.value, exact, receipts);
     if (!eligible.length) return true;
     ids = facts.map(([id]) => id);
@@ -1600,8 +1647,6 @@ export class ShellboyData {
       const release = this.listRefs ? accepted.filter(isActiveSummary).map(row => this.retainedRows.pin(row.thread_id)) : [];
       this.applyExactToCuts(facts, exact, epoch);
       admitted = this.admitThreadFacts(facts, exact);
-      // Cache refusal is distinct from an exact absence. Never display an older payload for a refused present fact.
-      this.removeIndexOccurrences(new Set(facts.filter(([id, row]) => !row || this.retainedRows.peek(id)?.exact !== exact).map(([id]) => id)));
       this.pinRows();
       for (const close of release) close();
     });
