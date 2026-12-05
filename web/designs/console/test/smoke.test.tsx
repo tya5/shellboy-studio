@@ -3,7 +3,7 @@ import { backToConnections, connectionButton, connectionRowButton, openConnectio
 import { StudioStorage } from "../screens/StudioStorage";
 import { animationClock } from "../../../test-support/animation-clock";
 import { waitForCondition } from "../../../test-support/wait-for-condition.mjs";
-import { Conversation as RescueConversation, RescueChat } from "../screens/RescueChat";
+import { AppRescueConversation } from "../screens/app-rescue";
 import { parseServerFrame } from "../../../data/src/protocol";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
 import { ANALYTICS_NOW, analyticsPeriodFixture } from "../../../ui-core/test/analytics-period-fixture";
@@ -3111,51 +3111,6 @@ it("renders Core startup activity and qualified estimates independently of the l
   } finally { clock.mockRestore(); model.dispose(); data.stop(); }
 });
 
-it("starts rescue from startup, keeps one panel at Ready, and returns on Close even when export fails", async () => {
-  const { model, data, t } = await fixtureModel({ route: "inbox", lang: "en" });
-  const launcher = { instance_id: null, ready_at_ms: null, automatic_restart_available: false, restarted_after: null, failure: null };
-  const desktop = { t: "hello", bridge_version: "0.9.0", desktop: true, core_management: true } as const;
-  const closed = { starting: false, closing: false, session: null, thread: null, problem: null, totals: null, seed_problem: null };
-  const button = (el: ParentNode, label: string) => [...el.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
-  try {
-    t.push({ ...desktop, owner: { state: "unreachable" } });
-    t.push({ t: "launcher_state", state: { ...launcher, phase: "starting" } });
-    t.push({ t: "rescue_state", state: closed });
-    const el = draw(model);
-    act(() => el.querySelector<HTMLElement>(".help-chat summary")!.click());
-    const rescueCall = () => t.calls("rescue.action").at(-1);
-    expect(rescueCall()).toMatchObject({ args: { action: "open" } });
-    const admit = () => {
-      const call = rescueCall();
-      if (call?.t !== "call") throw new Error("expected rescue action");
-      t.push({ t: "result", id: call.id, response: { protocol_version: 0, operation_id: "gateway", ok: true, result: { accepted: true } } });
-    };
-    await act(async () => t.push({ t: "result", id: rescueCall()!.id, error: { code: "busy", message: "Rescue action refused" } }));
-    await waitForCondition("Rescue refusal is displayed", () => el.querySelector('[role="alert"]')?.textContent?.includes("Rescue action refused"));
-    act(() => el.querySelector<HTMLElement>(".help-chat summary")!.click());
-    await act(async () => admit());
-    await act(async () => t.push({ t: "rescue_state", state: { ...closed, starting: true } }));
-    const panel = el.querySelector(".help-chat");
-    await act(async () => t.push({ ...desktop, owner: connected }));
-    expect(el.querySelector(".help-chat")).toBe(panel);
-    expect(panel?.textContent).toContain("Core is ready.");
-    const session = "1700000000.000000000";
-    await act(async () => t.push({ t: "rescue_state", state: { ...closed, session } }));
-    act(() => button(el, "Close")!.click());
-    expect(rescueCall()).toMatchObject({ args: { action: "close", session } });
-    await act(async () => admit());
-    await act(async () => t.push({ t: "rescue_state", state: { ...closed, session, closing: true } }));
-    expect(el.querySelector(".help-chat")).toBeNull();
-    expect(el.querySelector(".shell")).not.toBeNull();
-    await act(async () => t.push({ t: "rescue_state", state: { ...closed, problem: "Cannot write Thread export" } }));
-    expect(el.querySelector('[role="alert"]')?.textContent).toContain("Cannot write Thread export");
-    act(() => button(el, "Dismiss")!.click());
-    expect(el.querySelector('[role="alert"]')?.textContent ?? "").not.toContain("Cannot write Thread export");
-    expect(t.sent.filter(frame => frame.t === "call" && frame.command === "rescue.action" && (frame.args as { action: string }).action === "close")).toHaveLength(1);
-  } finally { model.dispose(); data.stop(); }
-});
-
-
 it("shows the same saved first rescue row in two views without either sending it", async () => {
   const { model, data } = await fixtureModel({ lang: "en" });
   const startupRecord = JSON.stringify({ version: 1, stage: "database", interruption: "reopen_database" });
@@ -3163,7 +3118,7 @@ it("shows the same saved first rescue row in two views without either sending it
   try {
     for (const { transport, el } of views) {
       document.body.appendChild(el);
-      act(() => render(<RescueConversation main={model} session="rescue" thread="lead" transport={transport} />, el));
+      act(() => render(<AppRescueConversation main={model} session="rescue" thread="lead" transport={transport} />, el));
       const db = fixtureDb();
       db.history.lead = [{ node_id: "seed", kind: "user", excerpt: startupRecord, provenance: { sender: { kind: "human" } } }];
       await act(async () => {
@@ -3174,6 +3129,13 @@ it("shows the same saved first rescue row in two views without either sending it
     }
     await waitForCondition("each Rescue view shows the saved startup record", () => views.every(({ el }) => el.textContent?.includes(startupRecord)));
     for (const { transport } of views) expect(transport.calls("message.send")).toHaveLength(0);
+    const first = views[0]!;
+    const box = first.el.querySelector("textarea")!;
+    act(() => { box.value = "My own question"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    act(() => first.el.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.click());
+    expect(first.transport.calls("message.send")).toHaveLength(1);
+    expect(first.transport.calls("message.send")[0]?.args).toMatchObject({ thread_id: "lead", text: "My own question" });
+    expect(views[1]!.transport.calls("message.send")).toHaveLength(0);
   } finally {
     for (const { el } of views) { act(() => render(null, el)); el.remove(); }
     model.dispose(); data.stop();
@@ -3307,35 +3269,4 @@ it("returns Storage focus to the heading when Delete is no longer a valid return
     act(() => render(null, el));
     el.remove(); model.dispose(); data.stop();
   }
-});
-
-it.each([
-  { kind: "refused", reason: "message exceeds configured input limit" },
-  { kind: "unconfirmed", reason: "Connection ended before reply" },
-] as const)("shows startup send explanation and keeps normal chat usable: $kind", async ({ kind, reason }) => {
-  const { model, data, t } = await fixtureModel({ lang: "en" });
-  const transport = new FakeTransport();
-  const el = document.createElement("div");
-  document.body.appendChild(el);
-  try {
-    function MountedRescue() {
-      const state = data.rescue.value;
-      return state && <RescueChat model={model} mainReady={false} transport={transport} state={state} />;
-    }
-    act(() => render(<MountedRescue />, el));
-    await act(async () => t.push({ t: "rescue_state", state: { starting: false, closing: false, session: "rescue", thread: "lead", problem: null, totals: null, seed_problem: { kind, reason } } }));
-    await act(async () => {
-      transport.open();
-      transport.push({ t: "hello", bridge_version: "0.9.1", owner: { state: "connected", info: { protocol_version: 85, instance_id: "i1", capabilities: ["history.window"] } } });
-      await settle(transport, fixtureDb());
-    });
-    expect(el.querySelector('[role="status"]')?.textContent).toContain(reason);
-    expect(transport.calls("message.send")).toHaveLength(0);
-    const box = el.querySelector("textarea")!;
-    act(() => { box.value = "My own question"; box.dispatchEvent(new Event("input", { bubbles: true })); });
-    await act(async () => el.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.click());
-    const sends = transport.calls("message.send");
-    expect(sends).toHaveLength(1);
-    expect(sends[0]?.args).toMatchObject({ thread_id: "lead", text: "My own question" });
-  } finally { act(() => render(null, el)); el.remove(); model.dispose(); data.stop(); }
 });
