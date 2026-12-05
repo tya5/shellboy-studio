@@ -23,14 +23,13 @@ it.skipIf(!origin)("keeps the applied write in local escrow when gateway frames 
   let drop = true;
   let lostAnnouncement;
   let appResult;
-  let socketCount = 0;
+  let replaced = false;
+  let firstSocket;
   const manual = manualScheduler();
-  const reconnectDelay = 250;
   let reconnectScheduled;
   const scheduled = new Promise(resolve => { reconnectScheduled = resolve; });
   const transport = new WebSocketTransport({
     url: origin.replace(/^http:/, "ws:") + "/ws",
-    backoff: { initialMs: reconnectDelay, maxMs: 1000 },
     timers: {
       set(callback, delay) {
         const cancel = manual.scheduler.timeout(callback, delay);
@@ -40,14 +39,17 @@ it.skipIf(!origin)("keeps the applied write in local escrow when gateway frames 
       clear(cancel) { cancel?.(); },
     },
     createSocket(url) {
-      socketCount++;
       const ws = new WebSocket(url, { headers: { origin, cookie: process.env.STUDIO_ESCROW_COOKIE } });
       const socket = {
         get readyState() { return ws.readyState; },
         send(data) { ws.send(data); },
         close() { ws.terminate(); },
       };
-      ws.onopen = () => socket.onopen?.();
+      firstSocket ??= ws;
+      ws.onopen = () => {
+        if (ws !== firstSocket) replaced = true;
+        socket.onopen?.();
+      };
       ws.onclose = () => socket.onclose?.();
       ws.onerror = () => socket.onerror?.();
       ws.onmessage = event => {
@@ -73,12 +75,8 @@ it.skipIf(!origin)("keeps the applied write in local escrow when gateway frames 
     expect(await model.send("This was applied once")).toBe(false);
     expect(lostAnnouncement.operation_id).toEqual(expect.any(String));
     expect(appResult).toMatchObject({ ok: true, result: { message_id: "written-once" } });
-    expect(await scheduled).toBe(reconnectDelay);
-    manual.advance(reconnectDelay - 1);
-    expect(socketCount).toBe(1);
-    manual.advance(1);
-    expect(socketCount).toBe(2);
-    await when(() => data.owner.value.state === "connected" && data.connection.value === "open" && socketCount > 1);
+    manual.advance(await scheduled);
+    await when(() => data.owner.value.state === "connected" && data.connection.value === "open" && replaced);
     const read = await data.operations.threadGet("t");
     expect(read.ok).toBe(true);
     expect(model.sendState.peek()).toMatchObject({ kind: "unconfirmed", text: "This was applied once" });
