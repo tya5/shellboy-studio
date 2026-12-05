@@ -27,7 +27,7 @@ const SHELL_LIST_LIMIT = 200;
 type ShellFacts = { rows: ReadonlyMap<string, ShellFact>; stamp?: ShellScope; exactRevision: number };
 export const initialShellFacts = (): ShellFacts => ({ rows: new Map(), exactRevision: 0 });
 
-export const scopeMatches = (issued: ShellScope, handle: object | undefined, epoch: number | undefined) =>
+const scopeMatches = (issued: ShellScope, handle: object | undefined, epoch: number | undefined) =>
   issued.handle === handle && issued.epoch === epoch;
 const scopedRows = (facts: ShellFacts, stamp: ShellScope) =>
   facts.stamp && scopeMatches(facts.stamp, stamp.handle, stamp.epoch) ? facts.rows : new Map<string, ShellFact>();
@@ -60,7 +60,7 @@ export function acceptShellPlacement(facts: ShellFacts, stamp: ShellScope, id: s
 
 type OutputScope = { handle: object | undefined; epoch: number | undefined };
 type OutputReceipt = OutputScope & { watch: object; execution: string; cursor?: string };
-type OutputWalk = { receipt: OutputReceipt; text: string; stderr: readonly StderrRange[] };
+type OutputWalk = { receipt: OutputReceipt; text: string; stderr: StderrRange[] };
 
 export function beginOutput(scope: OutputScope, watch: object, execution: string): OutputWalk {
   return { receipt: { ...scope, watch, execution }, text: "", stderr: [] };
@@ -96,14 +96,9 @@ export function settleOutput(walk: OutputWalk | undefined, receipt: OutputReceip
   const complete = page.output_complete === true;
   const cursor = complete ? undefined : page.cursor ?? undefined;
   if (page.text && cursor !== undefined && cursor === receipt.cursor) return refuse("Shell output continuation did not advance");
-  // The effect reserves the accepted page before materializing the combined output.
   const bytes = outputBytes(receipt.execution, walk.text, walk.stderr, cursor) + retainedStringBytes(page.text) + (page.stderr?.length ?? 0) * 48;
-  return { kind: "stage", bytes, materialize: () => {
-    const text = walk.text + page.text;
-    const stderr = [...walk.stderr, ...(page.stderr ?? []).map(({ start, end }) => ({ start: walk.text.length + start, end: walk.text.length + end }))];
-    if (page.text && cursor !== undefined) return { kind: "continue", walk: { receipt: { ...receipt, cursor }, text, stderr } } as const;
-    return finish(text, stderr, complete);
-  } } as const;
+  return { kind: "stage", bytes, text: page.text, stderr: page.stderr,
+    next: page.text && cursor !== undefined ? { ...receipt, cursor } : undefined, complete } as const;
 }
 
 type OutputRead = { scope: OutputScope; cancel: Cancel; changed: boolean; walk?: OutputWalk };
@@ -180,7 +175,12 @@ export class ShellActivity {
     }));
   }
 
-  get stamp() { return this.shellFacts.value.stamp; }
+  readonly placementCut = computed(() => {
+    const handle = this.handle.value;
+    const epoch = handle?.liveEpochSignal.value;
+    const { stamp } = this.shellFacts.value;
+    return stamp && scopeMatches(stamp, handle, epoch) ? this.shells.value : undefined;
+  });
 
   retireScope(): void {
     this.shellFacts.value = { ...this.shellFacts.peek(), stamp: undefined };
@@ -204,10 +204,10 @@ export class ShellActivity {
     for (const item of this.handle.value?.work.value.value?.items ?? [])
       if (item.kind === "shell" && item.execution_id) entry(item.execution_id).accepted = { state: item.state };
     for (const row of this.ports.running()) entry(row.id).workState = row.state;
-    const metadata = this.shells.value;
-    for (const id of metadata.keys()) entry(id);
+    const metadata = this.placementCut.value;
+    if (metadata) for (const id of metadata.keys()) entry(id);
     for (const [id, observation] of observations) {
-      const fact = metadata.get(id);
+      const fact = metadata?.get(id);
       const status = statusOfShell(fact?.state, fact?.exit_code);
       // Only recognized terminal metadata can supersede an accepted execution state.
       observation.outputState = status && status !== "running" ? fact?.state : observation.accepted?.state ?? fact?.state;
@@ -367,51 +367,54 @@ export class ShellActivity {
     const watch = this.watchedOutputs.get(id);
     if (!watch || cancel.cancelled) return;
     const cur = this.outputs.peek().get(id);
-    read.walk = beginOutput(read.scope, watch, id);
     const stamp = this.outputStamp();
-    const reservation = this.data.retainedBudget.reserve(outputBytes(id, "", []), () => {}, true)!;
     const clearLoading = () => {
       if (this.outputReads.get(id) === read && this.outputs.peek().get(id)?.loading) this.writeOutput(id);
     };
-    const releaseOnCancel = cancel.add(() => {
-      reservation.release();
-      clearLoading();
+    const { reservation, releaseOnCancel } = batch(() => {
+      read.walk = beginOutput(read.scope, watch, id);
+      const reservation = this.data.retainedBudget.reserve(outputBytes(id, "", []), () => {}, true)!;
+      const releaseOnCancel = cancel.add(() => {
+        reservation.release();
+        clearLoading();
+      });
+      if (!cur) this.writeOutput(id, { text: "", loading: true, error: undefined });
+      return { reservation, releaseOnCancel };
     });
     try {
-      if (!cur) this.writeOutput(id, { text: "", loading: true, error: undefined });
       while (!cancel.cancelled && read.walk) {
         const { receipt } = read.walk;
         const out = await this.ops.shellRead({ execution_id: receipt.execution, segments: true,
           ...(receipt.cursor !== undefined && { cursor: receipt.cursor }) }, { cancel });
-        const liveWalk = () => cancel.cancelled ? undefined : this.outputReads.get(id)?.walk;
-        const admitted = settleOutput(liveWalk(), receipt, this.outputScope(), this.watchedOutputs.get(id), out, cur);
-        if (admitted.kind === "obsolete") { clearLoading(); return; }
-        if (admitted.kind === "stage") {
-          reservation.resize(admitted.bytes);
-          if (!ownsOutput(liveWalk(), receipt, this.outputScope(), this.watchedOutputs.get(id))) return;
-        }
-        const step = admitted.kind === "stage" ? admitted.materialize() : admitted;
-        if (step.kind === "continue") {
-          read.walk = step.walk;
-          continue;
-        }
-        read.walk = undefined;
-        const next: OutputState = step.output;
-        const { text, stderr: ranges, error } = next;
-        const completeAt = step.complete ? stamp : undefined;
-        if (cur && cur.text === next.text && !cur.loading && cur.error === next.error && cur.expired === next.expired &&
-            cur.stderr?.length === ranges?.length && (!ranges || ranges.every(({ start, end }, i) => cur.stderr?.[i]?.start === start && cur.stderr?.[i]?.end === end))) {
-          const retained = this.retainedOutputs.get(id);
-          if (retained) retained.completeAt = completeAt;
-          return;
-        }
-        const finalBytes = outputBytes(id, text, ranges ?? []) + (error ? retainedStringBytes(error) : 0);
-        batch(() => {
-          // The staged bytes become the published result, without charging both.
+        const more = batch(() => {
+          const walk = cancel.cancelled ? undefined : this.outputReads.get(id)?.walk;
+          const step = settleOutput(walk, receipt, this.outputScope(), this.watchedOutputs.get(id), out, cur);
+          if (step.kind === "obsolete") { reservation.release(); clearLoading(); return false; }
+          let next: OutputState;
+          if (step.kind === "stage") {
+            reservation.resize(step.bytes);
+            const staged = walk!;
+            const offset = staged.text.length;
+            staged.text += step.text;
+            for (const { start, end } of step.stderr ?? []) staged.stderr.push({ start: offset + start, end: offset + end });
+            if (step.next) { staged.receipt = step.next; return true; }
+            next = { text: staged.text, ...(staged.stderr.length ? { stderr: staged.stderr } : {}), loading: false, error: undefined };
+          } else next = step.output;
+          read.walk = undefined;
+          const { text, stderr: ranges, error } = next;
+          const completeAt = step.complete ? stamp : undefined;
           reservation.release();
-          if (this.retainedOutputs.set(id, { completeAt }, finalBytes)) this.writeOutput(id, next);
+          if (cur && cur.text === next.text && !cur.loading && cur.error === next.error && cur.expired === next.expired &&
+              cur.stderr?.length === ranges?.length && (!ranges || ranges.every(({ start, end }, i) => cur.stderr?.[i]?.start === start && cur.stderr?.[i]?.end === end))) {
+            const retained = this.retainedOutputs.get(id);
+            if (retained) retained.completeAt = completeAt;
+          } else {
+            const finalBytes = outputBytes(id, text, ranges ?? []) + (error ? retainedStringBytes(error) : 0);
+            if (this.retainedOutputs.set(id, { completeAt }, finalBytes)) this.writeOutput(id, next);
+          }
+          return false;
         });
-        return;
+        if (!more) return;
       }
     } finally {
       releaseOnCancel();

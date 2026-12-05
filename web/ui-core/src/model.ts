@@ -745,7 +745,7 @@ export class AppModel {
       const ownerId = owner.state === "connected" ? owner.info.instance_id : scope?.ownerId ?? null;
       const pending = this.pendingOwnMessage.value;
       const accepted = this.acceptedOwnMessages.value;
-      const shellStamp = this.shellActivity.stamp;
+      const shells = this.shellActivity.placementCut.value;
       let facts = this.ownHoldFacts.value;
       completed.value;
       if (scope?.handle !== handle || scope?.epoch !== epoch || scope?.ownerId !== ownerId) {
@@ -772,7 +772,6 @@ export class AppModel {
         const read: HoldRead = reads.get(id) ?? { consumed: new Map() };
         const fact = facts.get(id);
         const executionId = fact?.executionId;
-        const shells = shellStamp?.handle === handle && shellStamp.epoch === epoch ? this.shells.value : undefined;
         if (shells) {
           // Keep consumed evidence bounded by the accepted shell page and the current holder.
           for (const consumedId of read.consumed.keys()) {
