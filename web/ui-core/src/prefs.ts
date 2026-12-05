@@ -3,11 +3,9 @@ import { decodeReleaseTag } from "../../data/src/protocol";
 import { DEFAULT_WEIGHTS, type Weights } from "./analytics";
 import { readUnreadRecords, type UnreadRecord } from "./sidebar-unread";
 import type { Lang } from "./i18n";
+import type { ViewName } from "./route";
 
 export const DEFAULT_CLOSED_SIDEBAR_BANDS: readonly string[] = ["archive"];
-
-const SECTION_VIEWS = ["apps", "settings", "analytics"] as const;
-export type SectionView = typeof SECTION_VIEWS[number];
 
 export interface Prefs {
   design: string;
@@ -16,7 +14,7 @@ export interface Prefs {
   lang: Lang;
   navCollapsed?: boolean;
   panelCollapsed?: boolean;
-  sectionNavCollapsed?: Partial<Record<SectionView, boolean>>;
+  sectionNavCollapsed?: Partial<Record<ViewName, boolean>>;
   sidebarWidth?: number;
   rightPanelWidth?: number;
   sidebarClosedBands?: string[];
@@ -76,6 +74,11 @@ function validRetainedBytes(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= RETAINED_MIB && value % RETAINED_MIB === 0;
 }
 
+function readSectionNavCollapsed(value: unknown): Prefs["sectionNavCollapsed"] {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
+  return Object.fromEntries(Object.entries(value).filter(([, collapsed]) => typeof collapsed === "boolean"));
+}
+
 export function loadPrefs(store: PrefStore, designs: readonly DesignChoice[]): Prefs {
   let saved: Partial<Prefs> = {};
   try {
@@ -90,7 +93,7 @@ export function loadPrefs(store: PrefStore, designs: readonly DesignChoice[]): P
   if (!theme) throw new Error(`design ${design.name} has no theme`);
   const sidebarKeys = (value: unknown, defaults: readonly string[] = []) => Array.isArray(value) ? [...new Set(value.filter((key): key is string => typeof key === "string" && key.length <= 4096))].slice(0, 1000) : [...defaults];
   const dismissedRelease = decodeReleaseTag(saved.dismissedRelease);
-  return { design: design.name, theme: theme.name, lang: saved.lang === "ja" ? "ja" : "en", navCollapsed: saved.navCollapsed === true, panelCollapsed: saved.panelCollapsed === true, sectionNavCollapsed: Object.fromEntries(SECTION_VIEWS.map(view => [view, saved.sectionNavCollapsed?.[view] === true])), ...(typeof saved.sidebarWidth === "number" && Number.isFinite(saved.sidebarWidth) ? { sidebarWidth: readSidebarWidth(saved.sidebarWidth) } : {}), ...(typeof saved.rightPanelWidth === "number" && Number.isFinite(saved.rightPanelWidth) ? { rightPanelWidth: readRightPanelWidth(saved.rightPanelWidth) } : {}), sidebarClosedBands: sidebarKeys(saved.sidebarClosedBands, DEFAULT_CLOSED_SIDEBAR_BANDS), sidebarOpenParents: sidebarKeys(saved.sidebarOpenParents), sidebarUnread: readUnreadRecords(saved.sidebarUnread), ...(dismissedRelease === undefined ? {} : { dismissedRelease }), analyticsCompare: saved.analyticsCompare === true, ...(validRetainedBytes(saved.retainedDataBudgetBytes) ? { retainedDataBudgetBytes: saved.retainedDataBudgetBytes } : {}), weights: readWeights(saved.weights) };
+  return { design: design.name, theme: theme.name, lang: saved.lang === "ja" ? "ja" : "en", navCollapsed: saved.navCollapsed === true, panelCollapsed: saved.panelCollapsed === true, sectionNavCollapsed: readSectionNavCollapsed(saved.sectionNavCollapsed), ...(typeof saved.sidebarWidth === "number" && Number.isFinite(saved.sidebarWidth) ? { sidebarWidth: readSidebarWidth(saved.sidebarWidth) } : {}), ...(typeof saved.rightPanelWidth === "number" && Number.isFinite(saved.rightPanelWidth) ? { rightPanelWidth: readRightPanelWidth(saved.rightPanelWidth) } : {}), sidebarClosedBands: sidebarKeys(saved.sidebarClosedBands, DEFAULT_CLOSED_SIDEBAR_BANDS), sidebarOpenParents: sidebarKeys(saved.sidebarOpenParents), sidebarUnread: readUnreadRecords(saved.sidebarUnread), ...(dismissedRelease === undefined ? {} : { dismissedRelease }), analyticsCompare: saved.analyticsCompare === true, ...(validRetainedBytes(saved.retainedDataBudgetBytes) ? { retainedDataBudgetBytes: saved.retainedDataBudgetBytes } : {}), weights: readWeights(saved.weights) };
 }
 
 export function savePrefs(store: PrefStore, prefs: Prefs): void {
