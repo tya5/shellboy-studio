@@ -10,3 +10,6 @@
 @container app (max-width:899px){
   .page-header-copy h1{font:var(--type-heading)}
 }
+
+.page-header-item-title{display:flex;align-items:center;gap:var(--space-8);min-inline-size:0}
+.page-header-item-title h1{min-inline-size:0}

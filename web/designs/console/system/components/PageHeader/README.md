@@ -12,3 +12,5 @@
 - Actions follow action strength: ghost for most, one primary at most. Choices are ButtonGroup; two groups in the toolbar are wrapped in `.choice-row`.
 
 Styles: style.css in this directory
+
+Use `titleAction` for the one item-scoped menu adjacent to a detail title. Keep page-wide actions in `actions` and navigation in `toolbar`; do not duplicate a detail action in those slots.

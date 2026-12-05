@@ -8,7 +8,7 @@ const CONTROLS = "button:not(:disabled),input:not(:disabled),select:not(:disable
  * optional toolbar row below. With `toolbarLabel` the toolbar is a WAI-ARIA toolbar: one Tab stop, arrow keys move
  * between its controls (except inside a text field, which keeps its own arrow keys).
  */
-export function PageHeader({ title, description, actions, toolbar, toolbarLabel, count }: { title: string; description?: ComponentChildren; actions?: ComponentChildren; toolbar?: ComponentChildren; toolbarLabel?: string; count?: ComponentChildren }) {
+export function PageHeader({ title, description, actions, toolbar, toolbarLabel, count, titleAction }: { title: string; description?: ComponentChildren; actions?: ComponentChildren; toolbar?: ComponentChildren; toolbarLabel?: string; count?: ComponentChildren; titleAction?: ComponentChildren }) {
   const bar = useRef<HTMLDivElement>(null);
   const current = useRef(0);
   const controls = () => [...(bar.current?.querySelectorAll<HTMLElement>(CONTROLS) ?? [])];
@@ -44,7 +44,7 @@ export function PageHeader({ title, description, actions, toolbar, toolbarLabel,
     <header class="page-header">
       <div class="page-header-top">
         <div class="page-header-copy">
-          <h1>{title}</h1>
+          {titleAction ? <div class="page-header-item-title"><h1>{title}</h1>{titleAction}</div> : <h1>{title}</h1>}
           {description ? <p>{description}</p> : null}
         </div>
         {actions ? <div class="page-header-actions">{actions}</div> : null}
