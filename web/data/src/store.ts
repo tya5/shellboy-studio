@@ -918,7 +918,7 @@ export class ShellboyData {
             entry.transition("changed");
             entry.workState.value = markThreadWork(entry.workState.peek(), "hint");
           }
-          if (this.entries.has(id)) void this.requestThread(id);
+          if (this.entries.has(id)) void this.requestThread(id, true, true);
         }
         break;
       }
@@ -1120,11 +1120,12 @@ export class ShellboyData {
     return this.link.connection.value === "open" && this.owner.value.state === "connected";
   }
 
-  private requestThread(id: string, history = true): Promise<void> {
+  private requestThread(id: string, history = true, hinted = false): Promise<void> {
     const entry = this.entries.get(id);
     const kinds = threadRefresh(entry?.observation.peek(), history && this.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW), !!entry?.workRefs);
     if (!kinds.length) return Promise.resolve();
-    return Promise.all(kinds.map(kind => this.refresher.request(`${kind}:${id}`))).then(() => undefined);
+    return Promise.all(kinds.map(kind => hinted && (kind === "thread" || kind === "work")
+      ? this.refresher.requestFresh(`${kind}:${id}`) : this.refresher.request(`${kind}:${id}`))).then(() => undefined);
   }
 
   private async read(key: string, onSent: () => void): Promise<void> {
@@ -1556,10 +1557,10 @@ export class ShellboyData {
   }
 
   private async readDetail(entry: ThreadEntry, onSent: () => void): Promise<void> {
-    const receipt = this.entryScope(entry);
+    const receipt = { ...this.entryScope(entry), hint: entry.observation.peek().historyHint };
     const cancel = entry.cancel;
     entry.observation.value = beginDetail(entry.observation.peek());
-    const lease = new ReadLease();
+    const lease = new ReadLease(true);
     const off = cancel.add(() => lease.close());
     const out = await this.operations.threadGet(entry.id, { onSent, cancel, retain: { scope: entry.id, lease } });
     off();
@@ -1644,7 +1645,7 @@ export class ShellboyData {
   }
 
   private workScope(entry: ThreadEntry): WorkScope {
-    return { owner: this.owner.peek(), live: entry.live.epoch, cancellation: entry.cancel,
+    return { owner: this.owner.peek(), live: entry.live.epoch, cancellation: entry.cancel, hint: entry.observation.peek().historyHint,
       readable: !entry.closed && !entry.paused && !entry.cancel.cancelled && this.canRead() };
   }
 
@@ -1653,7 +1654,7 @@ export class ShellboyData {
     const issued = beginThreadWork(entry.workState.peek(), this.workScope(entry));
     if (!issued) return;
     const cancel = entry.cancel;
-    const lease = new ReadLease();
+    const lease = new ReadLease(true);
     const detachStatus = cancel.add(() => lease.close());
     const detachDemand = entry.workLeases.add(() => lease.close());
     entry.workState.value = issued.state;
@@ -1662,7 +1663,7 @@ export class ShellboyData {
       detachDemand();
       const settled = settleThreadWork(entry.workState.peek(), issued.receipt, this.workScope(entry), out);
       if (settled.kind === "obsolete") return;
-      if (settled.kind === "refused") { entry.workState.value = settled.state; return; }
+      if (settled.kind === "superseded" || settled.kind === "refused") { entry.workState.value = settled.state; return; }
       const effects = batch(() => {
         entry.display("work", lease);
         this.retireWorkLabels(entry);

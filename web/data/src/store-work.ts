@@ -51,23 +51,25 @@ export function workDemand(state: ThreadWorkState, active: boolean, readable: bo
 
 export function markThreadWork(state: ThreadWorkState, event: "pause" | "hint" | "disconnected" | "close"): ThreadWorkState {
   if (event === "close") return { ...state, status: emptyWork(true) };
-  if (event === "hint" && state.refs || event === "disconnected" && !state.status.value) return state;
+  if (event === "disconnected" && !state.status.value) return state;
   return { ...state, status: { ...state.status, stale: true, loading: event === "pause" ? false : state.status.loading } };
 }
 
-export type WorkScope = { owner: object; live: number; cancellation: object; readable: boolean };
-export type WorkReceipt = Pick<WorkScope, "owner" | "live" | "cancellation"> & { generation: number };
+export type WorkScope = { owner: object; live: number; cancellation: object; hint?: number; readable: boolean };
+export type WorkReceipt = Pick<WorkScope, "owner" | "live" | "cancellation" | "hint"> & { generation: number };
 
 export function beginThreadWork(state: ThreadWorkState, scope: WorkScope) {
   if (!state.refs || !scope.readable) return undefined;
   const generation = state.generation + 1;
-  const { owner, live, cancellation } = scope;
-  return { state: { ...state, generation, status: { ...state.status, loading: true } }, receipt: { generation, owner, live, cancellation } };
+  const { owner, live, cancellation, hint } = scope;
+  return { state: { ...state, generation, status: { ...state.status, loading: true } }, receipt: { generation, owner, live, cancellation, hint } };
 }
 
 export function settleThreadWork(state: ThreadWorkState, receipt: WorkReceipt, scope: WorkScope, out: Outcome<Page<WorkItem>>) {
   if (!state.refs || state.generation !== receipt.generation || !scope.readable || scope.owner !== receipt.owner
     || scope.live !== receipt.live || scope.cancellation !== receipt.cancellation) return { kind: "obsolete" } as const;
+  if (receipt.hint !== scope.hint) return { kind: "superseded",
+    state: { ...state, status: { ...state.status, loading: false, stale: true } } } as const;
   if (!out.ok) {
     if (out.error.kind === "cancelled") return { kind: "obsolete" } as const;
     return { kind: "refused", state: { ...state, status: { ...state.status, loading: false, stale: state.status.value !== undefined, error: out.error } } } as const;

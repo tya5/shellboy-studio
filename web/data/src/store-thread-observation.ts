@@ -47,7 +47,7 @@ export function transitionObservation(s: ObservationState, event: ObservationEve
       } : s.definitions };
     case "invalidateReads": return { ...s, readHint: s.readHint + 1 };
     case "historyNotification": return { ...s, historyTick: s.historyTick + 1 };
-    case "changed": return { ...s, detailEpoch: undefined, definitions: s.definitionRefs ? s.definitions : staleDefinitions(s, false) };
+    case "changed": return { ...s, detailEpoch: undefined, detail: { ...s.detail, stale: true }, definitions: s.definitionRefs ? s.definitions : staleDefinitions(s, false) };
     case "disconnected": return { ...s, detail: s.detail.value === undefined ? s.detail : { ...s.detail, stale: true },
       definitions: staleDefinitions(s, true) };
     case "initiallyUnavailable": return { ...s, detail: { ...s.detail, stale: true } };
@@ -77,8 +77,11 @@ export function currentDetail(s: ObservationState, receipt: EntryReceipt, now: E
   return canObserve(s, now, handleOpen) && sameScope(receipt, now) && s.detailEpoch === now.ownerEpoch && !s.detail.stale && !s.detail.error;
 }
 
-export function settleDetail(s: ObservationState, receipt: EntryReceipt, now: EntryScope, out: Outcome<ThreadDetails>) {
+export function settleDetail(s: ObservationState, receipt: EntryReceipt & { hint?: number }, now: EntryScope, out: Outcome<ThreadDetails>) {
   if (s.lifetime === "closed" || !sameScope(receipt, now)) return undefined;
+  if (receipt.hint !== undefined && receipt.hint !== s.historyHint) {
+    return { state: { ...s, detail: { ...s.detail, loading: false, stale: true } }, display: false };
+  }
   const detail = out.ok ? accepted(out.value) : out.error.kind === "cancelled" ? { ...s.detail, loading: false }
     : { ...s.detail, loading: false, stale: s.detail.value !== undefined, error: out.error };
   return { state: { ...s, detail, detailEpoch: out.ok ? receipt.ownerEpoch : s.detailEpoch }, display: out.ok };
