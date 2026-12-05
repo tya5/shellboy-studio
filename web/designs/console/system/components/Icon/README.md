@@ -80,6 +80,12 @@ The module-private glyph registry stores factories, not SVG VNodes. Invoke a fac
 | `empty.panelReplies` | Compact empty state of the Reply needed tab. | Lucide `reply` (`icons/reply.svg`) |
 | `empty.panelAwaiting` | Compact empty state of the Awaiting reply tab. | Lucide `hourglass` (`icons/hourglass.svg`) |
 | `empty.panelAttachments` | Compact empty state of the Possessions (attachments) tab. | Lucide `paperclip` (`icons/paperclip.svg`) |
+| `empty.panelArtifacts` | No saved artifacts in the right panel. | Lucide `box` |
+| `empty.panelContextCommands` | No saved Context Commands in the right panel. | Lucide `square-terminal` |
+| `empty.panelServices` | No saved service definitions in the right panel. | Lucide `power` |
+| `empty.panelSchedules` | No saved schedule definitions in the right panel. | Lucide `clock` |
+| `empty.panelRunning` | No running work in the right panel. | Lucide `square-terminal` |
+| `empty.panelPending` | No pending delivery work in the right panel. | Lucide `hourglass` |
 | `empty.panelCompactions` | Compact empty state of the compaction history in the panel's information tab. | Lucide `refreshCw` (`icons/refresh-cw.svg`) |
 | `work.group` | Expand or identify a grouped set of work records. | Lucide `layers` (`icons/layers.svg`) |
 | `work.command` | Identify a command shown in the details pane. | Lucide `squareTerminal` (`icons/square-terminal.svg`) |

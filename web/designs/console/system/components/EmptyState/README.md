@@ -12,4 +12,6 @@ Supply the semantic `IconRole` for the empty condition (such as `empty.inbox`), 
 - Actions inside either variant follow action strength: a ghost Button for an action in place, a text link for navigation, and `primary` only when it is the one main action. Children follow the text and align to its left edge.
 - The `character` variant (conversation artwork) stays centred.
 
+Conversation `PanelSection` renders the compact variant for all its settled empty lists. Supply section-specific icon and title facts, plus existing body copy where available; never pass empty-state markup. Partial and initial unavailable reads do not count as empty. A retained empty result may coexist with a refresh warning.
+
 Styles: style.css in this directory

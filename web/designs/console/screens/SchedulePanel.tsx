@@ -87,7 +87,7 @@ export function SchedulePanel({ model, kind, open, detailId }: {
     <Button variant="warn" disabled={!!reason} disabledReason={reason ? t(reason) : ""} onClick={() => { setConfirm(undefined); void act(confirm.threadId, confirm.id, "remove"); }}>{t("schedule.remove")}</Button>
   </WorkSheet> : null;
   if (open) return <PanelSection label={title} count={resource?.value?.size} resource={resource} disconnected={disconnected}
-    loadingLabel={t("common.loading")} emptyLabel={t(kind === "service" ? "service.empty" : "schedule.empty")} unavailableLabel={t("activity.listReadFailed")} refreshFailedLabel={t("activity.refreshFailed")}>
+    loadingLabel={t("common.loading")} empty={{ role: kind === "service" ? "empty.panelServices" : "empty.panelSchedules", title: t(kind === "service" ? "service.empty" : "schedule.empty") }} unavailableLabel={t("activity.listReadFailed")} refreshFailedLabel={t("activity.refreshFailed")}>
     {feedbackLine}
     {[...resource?.value?.values() ?? []].map(row => <SectionRow key={row.id}>
       {kind === "schedule" ? <ListRow card stacked id={row.id} title={nameOf(row)}

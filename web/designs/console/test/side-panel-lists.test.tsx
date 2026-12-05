@@ -3,7 +3,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it } from "vitest";
 import { translator } from "../../../ui-core/src/i18n";
-import { SidePanelReplyRow, SidePanelWorkSection, workListSections } from "../screens/SidePanelLists";
+import { SidePanelReplyRow, SidePanelReplySection, SidePanelWorkSection, workListSections } from "../screens/SidePanelLists";
 import { canRestorePanelFocus, panelPage, transitionSidePanel } from "../screens/side-panel-state";
 
 const t = translator("en");
@@ -38,6 +38,19 @@ it("renders Running and Pending loading, absent failure, accepted empty, retaine
         expect(heading?.textContent?.includes("0+"), where).toBe(partial);
       }
     }
+  } finally { act(() => render(null, host)); }
+});
+
+it.each(["owed_by", "asked_by"] as const)("shows the compact title and body for empty %s", side => {
+  const host = document.createElement("div");
+  const owed = side === "owed_by";
+  try {
+    act(() => render(<SidePanelReplySection side={side} count={{ count: 0, exact: true }}
+      resource={{ value: [], loading: false }} disconnected={false} t={t}>{null}</SidePanelReplySection>, host));
+    const empty = host.querySelector(".empty-compact");
+    expect(empty?.querySelector("svg.icon-small")?.getAttribute("aria-hidden")).toBe("true");
+    expect(empty?.querySelector(".empty-compact-what")?.textContent).toBe(t(owed ? "panel.empty.owed" : "panel.empty.asked"));
+    expect(empty?.querySelector(".empty-compact-how")?.textContent).toBe(t(owed ? "panel.empty.owedBody" : "panel.empty.askedBody"));
   } finally { act(() => render(null, host)); }
 });
 

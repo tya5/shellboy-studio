@@ -1,3 +1,5 @@
+import { EmptyState } from "../system/components/EmptyState";
+import type { IconRole } from "../system/components/Icon";
 import type { ComponentChildren, Ref } from "preact";
 import { Section, SectionBody } from "../system/components/Section";
 
@@ -9,11 +11,11 @@ export function panelReadStatus(resource: SectionRead | undefined, disconnected?
   if (disconnected || resource?.error !== undefined) return loaded ? "refreshFailed" : "unavailable";
 }
 
-export function PanelSection({ label, count, action, resource, disconnected, partial, loadingLabel, emptyLabel, unavailableLabel, refreshFailedLabel, headingRef, children }: {
+export function PanelSection({ label, count, action, resource, disconnected, partial, loadingLabel, empty, unavailableLabel, refreshFailedLabel, headingRef, children }: {
   headingRef?: Ref<HTMLHeadingElement>; label: string; count?: number; action?: ComponentChildren;
   resource?: SectionRead;
   disconnected?: boolean;
-  partial?: boolean; loadingLabel: string; emptyLabel: ComponentChildren; unavailableLabel?: string; refreshFailedLabel?: string;
+  partial?: boolean; loadingLabel: string; empty: { role: Extract<IconRole, `empty.${string}`>; title: string; body?: string }; unavailableLabel?: string; refreshFailedLabel?: string;
   children?: ComponentChildren;
 }) {
   const loaded = resource?.value !== undefined;
@@ -23,7 +25,7 @@ export function PanelSection({ label, count, action, resource, disconnected, par
     <SectionBody>
     {status ? <p class="caption muted" role="status">{status}</p> : null}
     {children}
-    {!count && !partial && loaded ? typeof emptyLabel === "string" ? <p class="caption muted">{emptyLabel}</p> : emptyLabel : null}
+    {!count && !partial && loaded ? <EmptyState compact {...empty} /> : null}
     </SectionBody>
   </Section>;
 }
