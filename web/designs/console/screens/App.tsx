@@ -37,6 +37,7 @@ import { formatCount, formatNumber } from "../../../ui-core/src";
 import { ReleaseNotice } from "./StudioUpdates";
 import { ThreadHeader } from "./ThreadHeader";
 import { Conversation } from "./Conversation";
+import { useConversationPanelSheet } from "./ConversationSurfaceView";
 import { Inbox } from "./Inbox";
 import { Analytics } from "./Analytics";
 import { AppsHost } from "./Apps";
@@ -98,8 +99,6 @@ export function App({ context }: { context: DesignContext }) {
 function AppSurface({ context }: { context: DesignContext }) {
   const scheduler = useContext(SchedulerContext);
   const model = context.model;
-  const headerPanelToggle = useRef<HTMLButtonElement>(null);
-  const footerPanelToggle = useRef<HTMLButtonElement>(null);
   const renameThread = useRef<() => void>(null);
   const appRef = useRef<HTMLDivElement>(null);
   const panelVisible = () => (appRef.current?.clientWidth ?? 0) >= 1180;
@@ -331,6 +330,9 @@ function AppSurface({ context }: { context: DesignContext }) {
   ];
 
   const selected = model.selectedId.value;
+  const panelSheetOpen = !!selected && phonePanel === selected;
+  const panelSheet = useConversationPanelSheet({ t, narrow, admitted: !!openThread, open: panelSheetOpen,
+    headerExpanded: phonePanel === openThread, toggle: togglePanelSheet, close: () => setPhonePanel(undefined) });
   const row = model.selectedRow.value;
   const details = model.details.value;
   const conn = model.connection.value;
@@ -418,7 +420,7 @@ function AppSurface({ context }: { context: DesignContext }) {
           </div>
         </AppSidebar>
         <div class="main">
-          {route.view === "conversation" ? <ThreadHeader renameRef={renameThread} key={selected} fallback={fallback} model={model} actions={actions} settings={settings} phonePanelToggle={openThread ? <ShellToggle panel dialog placement="phone-header" buttonRef={headerPanelToggle} expanded={phonePanel === openThread} label={t(phonePanel === openThread ? "panel.collapse" : "panel.expand")} onClick={togglePanelSheet} /> : undefined} onSettings={() => frameIntent({ type: "settings", action: "toggle" })} listButtonRef={drawerOpener} onList={() => setDrawer(true)} onDelete={(threadId, opener) => { actions.deletion.value = { threadId, opener }; }} onEditTags={editThreadTags} onMove={moveThread} /> : <header class="top">
+          {route.view === "conversation" ? <ThreadHeader renameRef={renameThread} key={selected} fallback={fallback} model={model} actions={actions} settings={settings} phonePanelToggle={panelSheet.headerToggle} onSettings={() => frameIntent({ type: "settings", action: "toggle" })} listButtonRef={drawerOpener} onList={() => setDrawer(true)} onDelete={(threadId, opener) => { actions.deletion.value = { threadId, opener }; }} onEditTags={editThreadTags} onMove={moveThread} /> : <header class="top">
             <span class="menu"><Button variant="ghost" icon label={t("threads.open")} buttonRef={drawerOpener} onClick={() => setDrawer(true)}><Icon role="nav.openThreadList" /></Button></span>
             <div class="crumb"><b>{title ?? ""}</b></div>
             <div class="right"><Button variant="ghost" icon label={settings ? t("settings.close") : t("settings.open")} aria-expanded={settings} data-settings-toggle onClick={() => frameIntent({ type: "settings", action: "toggle" })}><Icon role="settings.applicationPanel" /></Button></div>
@@ -441,7 +443,7 @@ function AppSurface({ context }: { context: DesignContext }) {
           {deleteThread ? <ThreadDeleteDialog key={deleteThread.threadId} model={model} actions={actions} target={deleteThread} getReturnFocusTarget={id => (deleteThread.rowKey ? visibleSidebarTarget(resolveSidebarLink(sidebarLinkId(deleteThread.rowKey), id)) : visibleSidebarTarget(deleteThread.opener)) ?? fallback()} onClose={() => { if (actions.deletion.peek() === deleteThread) actions.deletion.value = undefined; }} /> : null}
           <section class="view" aria-label={title}>
             <AppsHost context={context} narrow={narrow} />
-            {route.view === "apps" ? null : route.view === "conversation" ? <Conversation phoneLayout={narrow} onRenameThread={() => renameThread.current?.()} model={model} panelCollapsed={context.prefs.value.panelCollapsed} rightPanelWidth={context.prefs.value.rightPanelWidth} onPanelWidth={rightPanelWidth => context.setPrefs({ rightPanelWidth })} phonePanel={!!selected && phonePanel === selected} onTogglePhonePanel={togglePanelSheet} footerPanelToggleRef={footerPanelToggle} returnPhoneFocus={() => visibleFocusTarget((narrow ? headerPanelToggle : footerPanelToggle).current)} onClosePhonePanel={() => setPhonePanel(undefined)} onOpenPhonePanel={() => setPhonePanel(selected)} /> : route.view === "inbox" ? <Inbox model={model} /> : route.view === "analytics" ? <Analytics context={context} /> : route.view === "branches" ? <Branches model={model} /> : route.view === "setup" ? <Setup context={context} /> : <SettingsView context={context} narrow={narrow} />}
+            {route.view === "apps" ? null : route.view === "conversation" ? <Conversation phoneLayout={narrow} onRenameThread={() => renameThread.current?.()} model={model} panelCollapsed={context.prefs.value.panelCollapsed} rightPanelWidth={context.prefs.value.rightPanelWidth} onPanelWidth={rightPanelWidth => context.setPrefs({ rightPanelWidth })} phonePanel={panelSheetOpen} panelSheet={panelSheet.surface} onOpenPhonePanel={() => setPhonePanel(selected)} /> : route.view === "inbox" ? <Inbox model={model} /> : route.view === "analytics" ? <Analytics context={context} /> : route.view === "branches" ? <Branches model={model} /> : route.view === "setup" ? <Setup context={context} /> : <SettingsView context={context} narrow={narrow} />}
           </section>
           {statusFooter}
           <nav class="tabbar" aria-label={t("nav.views")}>

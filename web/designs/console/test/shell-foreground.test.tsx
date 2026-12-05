@@ -39,7 +39,7 @@ async function open(lang: Lang = "en", phone = false) {
   document.body.append(host);
   const View = () => {
     const [opened, setOpened] = useState(false);
-    return <><style>{phone ? "[data-panel-root]:not([data-phone-panel]){display:none}" : ""}</style><Conversation model={f.model} phonePanel={opened} onOpenPhonePanel={() => setOpened(true)} onClosePhonePanel={() => setOpened(false)} /></>;
+    return <><style>{phone ? "[data-panel-root]:not([data-phone-panel]){display:none}" : ""}</style><Conversation model={f.model} phonePanel={opened} onOpenPhonePanel={() => setOpened(true)} panelSheet={{ close: () => setOpened(false), returnFocus: () => null }} /></>;
   };
   await act(async () => { render(<View />, host!); await settle(f.t, f.db); });
   return f;
