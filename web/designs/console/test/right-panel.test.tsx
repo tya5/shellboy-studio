@@ -45,9 +45,9 @@ const namedRegion = (root: Element, name: string) => [...root.querySelectorAll('
 });
 
 let host: HTMLElement | undefined;
-afterEach(() => { if (host) render(null, host); host?.remove(); host = undefined; });
+afterEach(() => { if (host) render(null, host.querySelector(":scope > [data-test-app-mount]") ?? host); host?.remove(); host = undefined; });
 
-async function setup(capabilities?: string[], configure?: Parameters<typeof fixtureModel>[0]) {
+async function setup(capabilities?: string[], configure?: Parameters<typeof fixtureModel>[0], layout?: "phone") {
  const f=await fixtureModel({route:'conversation',threadId:'lead',lang:'ja',capabilities,configure(db){
   db.threads={lead:summary('lead')};
   db.details.child=details("child",{title:"Child review Thread"});
@@ -67,8 +67,15 @@ async function setup(capabilities?: string[], configure?: Parameters<typeof fixt
  const prefs=signal<Prefs>({...loadPrefs(store,DESIGNS),lang:'ja'});
  const context:DesignContext={model:f.model,prefs,setPrefs:change=>{prefs.value={...prefs.value,...change};savePrefs(store,prefs.value);f.model.lang.value=prefs.value.lang;},designs:DESIGNS,submitToken:async()=>false};
  host=document.createElement('div');document.body.append(host);
+ if (layout === "phone") {
+  host.classList.add("right-panel-phone-layout");
+  const style = host.appendChild(document.createElement("style"));
+  style.textContent = ".right-panel-phone-layout .shell { --thread-sidebar-mode: drawer; }";
+ }
+ const appMount = layout ? host.appendChild(document.createElement('div')) : host;
+ if (layout) appMount.dataset.testAppMount = '';
  Object.defineProperty(host,'clientWidth',{configurable:true,value:1280});
- await act(async()=>{render(<App context={context}/>,host!);await settle(f.t,f.db);});
+ await act(async()=>{render(<App context={context}/>,appMount);await settle(f.t,f.db);});
  Object.defineProperty(host.querySelector(".app"), "clientWidth", { configurable:true, value:1280 });
  return {...f,host,context,prefs,store,stored};
 }
@@ -801,17 +808,27 @@ describe('right panel purpose',()=>{
   } finally {f.model.dispose();f.data.stop();}
  });
 
- it('opens the right panel from its header toggle and answers a reply from the sheet', async () => {
-  const f=await setup();
+ it('returns focus to the header panel opener selected by the drawer layout', async () => {
+  const f=await setup(undefined, undefined, "phone");
   try {
-   Object.defineProperty(f.host.querySelector('.app'), 'clientWidth', {configurable:true,value:390});
    const toggle=f.host.querySelector<HTMLButtonElement>('[data-conversation-header] .shell-toggle-panel')!;
    expect(toggle.getAttribute('aria-expanded')).toBe('false');
    await act(async()=>toggle.click());
-   const sheet=f.host.querySelector<HTMLDialogElement>('dialog.work-sheet')!;
-   expect(sheet.open).toBe(true);
+   const sheet=f.host.querySelector<HTMLDialogElement>('dialog.work-sheet[open]')!;
    expect(sheet.querySelector('[data-phone-panel]')).not.toBeNull();
-   expect(f.host.querySelector('[data-conversation-header] .shell-toggle-panel')?.getAttribute('aria-expanded')).toBe('true');
+   expect(toggle.getAttribute('aria-expanded')).toBe('true');
+   await act(async()=>sheet.querySelector<HTMLButtonElement>('.work-sheet-head button')!.click());
+   expect(f.host.querySelector('dialog[open]')).toBeNull();
+   expect(toggle.getAttribute('aria-expanded')).toBe('false');
+   expect(document.activeElement).toBe(toggle);
+  } finally {f.model.dispose();f.data.stop();}
+ });
+
+ it('reads back a reply detail inside the right-panel sheet', async () => {
+  const f=await setup();
+  try {
+   await act(async()=>f.host.querySelector<HTMLButtonElement>('.compact-panel-footer .shell-toggle-panel')!.click());
+   const sheet=f.host.querySelector<HTMLDialogElement>('dialog.work-sheet[open]')!;
    await act(async()=>sheet.querySelector<HTMLButtonElement>('[data-panel-tab="reply-needed"]')!.click());
    await act(async()=>sheet.querySelector<HTMLButtonElement>('[data-panel-row-id="asked-child"] button')!.click());
    await act(async()=>{await settle(f.t,f.db);});
@@ -821,9 +838,6 @@ describe('right panel purpose',()=>{
    const links=[...detail.querySelectorAll<HTMLAnchorElement>('a')];
    expect(links.find(a=>a.textContent?.trim()==='Child review Thread')?.getAttribute('href')).toBe('#/conversation/child');
    expect(links.find(a=>a.textContent?.trim()==='t-lead')?.getAttribute('href')).toBe('#/conversation/lead');
-   await act(async()=>sheet.querySelector<HTMLButtonElement>('.work-sheet-head button')!.click());
-   expect(f.host.querySelector('dialog[open]')).toBeNull();
-   expect(document.activeElement).toBe(f.host.querySelector('[data-conversation-header] .shell-toggle-panel'));
   } finally {f.model.dispose();f.data.stop();}
  });
 
@@ -1354,7 +1368,7 @@ describe('right panel purpose',()=>{
  });
 
  it.each([390, 1179])('opens Activity details and shares the panel toggle with Alt+9 at %ipx', async width => {
-  const f=await setup();
+  const f=await setup(undefined, undefined, width === 390 ? "phone" : undefined);
   const shortcut=()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'9',code:'Digit9',altKey:true,bubbles:true,cancelable:true}));
   const sheet=()=>f.host.querySelector<HTMLDialogElement>('dialog.work-sheet[open]');
   const toggle=()=>f.host.querySelector<HTMLButtonElement>(width === 390

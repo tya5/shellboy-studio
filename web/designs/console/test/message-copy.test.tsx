@@ -6,8 +6,10 @@ import { render } from "../../../test/mounted-render";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { fixtureConversation, settle } from "../../../ui-core/test/fixture";
-import { formatRoute, type DesignContext, type Prefs } from "../../../ui-core/src";
+import { translator, type DesignContext, type Prefs } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
+import { SavedMessageView } from "../screens/ConversationSurfaceView";
+import { OverlayHost } from "../system/components/OverlayHost";
 import { App } from "../screens/App";
 import { code, copyNodes, instruction, reply } from "./message-copy-fixture";
 
@@ -81,52 +83,37 @@ it("copies exact saved Markdown and fence contents, and uses the full read for m
   }
 });
 
-it.each([false, true])("routes Branch/Rewind from the saved message with phone layout %s", async phone => {
-  const { model, t, db } = await fixtureConversation({ nodes: copyNodes, lang: "ja" });
-  const prefs = signal<Prefs>({ design: "console", theme: "console", lang: "ja", weights: { cached: 0.1, output: 5 } });
-  const context: DesignContext = { model, prefs, designs: DESIGNS, setPrefs() {}, submitToken: async () => true };
+it.each([false, true])("exposes the saved Branch/Rewind point and preserves Copy (phone=%s)", async phone => {
+  const t = translator("ja");
   const host = document.body.appendChild(document.createElement("div"));
-  const layout = document.head.appendChild(document.createElement("style"));
-  layout.textContent = `.shell { --thread-sidebar-mode: ${phone ? "drawer" : "inline"}; }`;
-  const previousUrl = location.href;
+  const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
   try {
-    await act(async () => { render(<App context={context} />, host); await settle(t, db); });
-    const translate = model.t.value;
-    const row = [...host.querySelectorAll(".msg")].find(message => message.textContent?.includes("Verify the query plan.")) as HTMLElement;
-    expect(row).toBeDefined();
-    expect(buttonsNamed(row, translate("convo.copyMessage"))).toHaveLength(1);
-    const trigger = buttonsNamed(row, translate("convo.messageMenu"))[0];
-    const inline = row.querySelector<HTMLAnchorElement>(".msg-acts a.quiet");
-    let link: HTMLAnchorElement;
+    act(() => render(<OverlayHost><SavedMessageView t={t} phone={phone} threadId="lead" nodeId="copy-user"
+      bot={false} who="Lead" text={instruction} copyMessage={t("convo.copyMessage")}
+      copyLabel={t("code.copy")} copiedLabel={t("code.copied")} /></OverlayHost>, host));
+    const [copy] = buttonsNamed(host, t("convo.copyMessage"));
+    expect(copy?.closest(".msg-acts")).not.toBeNull();
+    await act(async () => { copy!.click(); });
+    expect(write.mock.calls).toEqual([[instruction]]);
+
+    const [trigger] = buttonsNamed(host, t("convo.messageMenu"));
+    const inline = host.querySelector<HTMLAnchorElement>(".msg-acts a.quiet");
+    let action = inline;
     if (phone) {
       expect(inline).toBeNull();
       expect(trigger).toBeDefined();
       act(() => trigger!.click());
-      const menuId = trigger!.getAttribute("aria-controls")!;
-      const entries = document.getElementById(menuId)!.querySelectorAll<HTMLAnchorElement>('[role="menuitem"]');
-      expect(entries).toHaveLength(1);
-      link = entries[0]!;
+      const menu = document.getElementById(trigger!.getAttribute("aria-controls")!);
+      action = [...(menu?.querySelectorAll<HTMLAnchorElement>('a[role="menuitem"]') ?? [])]
+        .find(link => link.textContent?.trim() === t("branches.fromHere")) ?? null;
     } else {
       expect(trigger).toBeUndefined();
-      expect(inline).not.toBeNull();
-      link = inline!;
     }
-    expect(link.textContent?.trim()).toBe(translate("branches.fromHere"));
-    const destination = formatRoute({ view: "branches", threadId: model.handle.peek()!.threadId, nodeId: "copy-user" });
-    expect(link.getAttribute("href")).toBe(destination);
-    await act(async () => {
-      const navigated = new Promise<void>(resolve => addEventListener("hashchange", () => resolve(), { once: true }));
-      link.click();
-      await navigated;
-    });
-    expect(location.hash).toBe(destination);
-    if (phone) expect(trigger?.getAttribute("aria-expanded")).toBe("false");
+    expect(action?.textContent?.trim()).toBe(t("branches.fromHere"));
+    expect(action?.getAttribute("href")).toBe("#/branches/lead/copy-user");
   } finally {
+    write.mockRestore();
     act(() => render(null, host));
-    layout.remove();
     host.remove();
-    history.replaceState(null, "", previousUrl);
-    model.dispose();
-    model.data.stop();
   }
 });

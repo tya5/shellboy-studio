@@ -1,5 +1,5 @@
 import { acceptedHistoryItems, assistantTextMembership } from "./accepted-history-items";
-import { AcceptedHistoryNotes, ConversationHistoryView, ConversationSurfaceView } from "./ConversationSurfaceView";
+import { SavedMessageView, AcceptedHistoryNotes, ConversationHistoryView, ConversationSurfaceView } from "./ConversationSurfaceView";
 import { qualifiedSettingsDestination, transitionConversationSurface, type ShellStopTarget } from "./conversation-surface-state";
 import { renderSpeakerFacts, SidePanelReplyRow, SidePanelReplySection, SidePanelWorkRow, SidePanelWorkSection, workListSections } from "./SidePanelLists";
 import { panelFocusReturn, SidePanelBack, SidePanelBinding } from "./SidePanelBinding";
@@ -28,7 +28,7 @@ import { Markdown } from "../system/components/Message";
 import type { RecoveryRunTarget } from "../../../ui-core/src/model";
 import type { WindowAcceptedSnapshot } from "../../../ui-core/src/window";
 import type { ConversationDisplayPlan } from "../../../ui-core/src/conversation-display-plan";
-import { createContext, type ComponentChildren } from "preact";
+import { createContext, type ComponentChildren, type Ref } from "preact";
 import { Cancel } from "../../../data/src/operations";
 import { useRowMenu } from "../system/components/useRowMenu";
 import type { SavedItemProjection } from "../../../ui-core/src/conversation-items";
@@ -658,7 +658,6 @@ function ProjectedMessage({ model, row, authorizedText, wholeMessage, provenance
   const at = useClockText(model.localDate, date => formatClock(row.at, false, date, model.lang.value), [row.at, model.lang.value]);
   const threadId = model.handle.value?.threadId;
   const phone = useContext(PhoneMessageActions);
-  const point = threadId !== undefined ? formatRoute({ view: "branches", threadId, nodeId: row.id }) : undefined;
   const found = model.rowMarks.value.get(row.id);
   const mark = found && threadId !== undefined ? <BranchMark href={formatRoute({ view: "branches", threadId, nodeId: found.nodeId })} label={found.branches === 1 ? t("branches.markOne") : t("branches.mark", { n: found.branches })} /> : null;
   const senderDisplay = speakerDisplay(row.speaker, model);
@@ -669,10 +668,7 @@ function ProjectedMessage({ model, row, authorizedText, wholeMessage, provenance
   const canCopy = wholeMessage !== undefined && (hasCompleteRead || body?.text === undefined && wholeMessage === "inline");
   const needsFullRead = wholeMessage === "read" && !hasCompleteRead;
   return (
-    <Message bot={row.speaker.kind === "shellboy"} who={header} at={at} text={renderedText} copyMessage={canCopy ? t("convo.copyMessage") : undefined} actionMenu={phone && point ? { label: t("convo.messageMenu"), entries: [{ key: "branch-rewind", icon: "branch.rewindFromMessage", label: t("branches.fromHere"), href: point }] } : undefined} actions={mark || (!phone && point) ? <>
-      {mark}
-      {!phone && point ? <a class="quiet" href={point}>{t("branches.fromHere")}</a> : null}
-    </> : undefined} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")}>
+    <SavedMessageView t={t} phone={phone} threadId={threadId} nodeId={row.id} mark={mark} bot={row.speaker.kind === "shellboy"} who={header} at={at} text={renderedText} copyMessage={canCopy ? t("convo.copyMessage") : undefined} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")}>
       <MessageRelation model={model} id={row.id} provenance={provenance} />
       {row.speaker.kind === "model" ? <div class="caption sender-fact">
         {senderDisplay.claim ? <div>{senderDisplay.claim}</div> : null}
@@ -685,7 +681,7 @@ function ProjectedMessage({ model, row, authorizedText, wholeMessage, provenance
           {body?.error ? <span class="muted caption">{body.error}</span> : null}
         </span>
       ) : null}
-    </Message>
+    </SavedMessageView>
   );
 }
 
@@ -1150,7 +1146,9 @@ export function OrderedHistory({ model, handle, win, t, openThreadSettings }: { 
   }} />;
 }
 
-export function Conversation({ model, phoneLayout = false, panelCollapsed = false, rightPanelWidth, onPanelWidth, phonePanel, onTogglePhonePanel, getHeaderPanelToggle, onClosePhonePanel, onOpenPhonePanel, onRenameThread }: { model: AppModel; phoneLayout?: boolean; panelCollapsed?: boolean; rightPanelWidth?: number; onPanelWidth?: (width: number) => void; phonePanel?: boolean; onTogglePhonePanel?: () => void; getHeaderPanelToggle?: () => HTMLElement | null; onClosePhonePanel?: () => void; onOpenPhonePanel?: () => void; onRenameThread?: () => void }) {
+const noPanelFocus = () => null;
+
+export function Conversation({ model, phoneLayout = false, panelCollapsed = false, rightPanelWidth, onPanelWidth, phonePanel, onTogglePhonePanel, footerPanelToggleRef, returnPhoneFocus, onClosePhonePanel, onOpenPhonePanel, onRenameThread }: { model: AppModel; phoneLayout?: boolean; panelCollapsed?: boolean; rightPanelWidth?: number; onPanelWidth?: (width: number) => void; phonePanel?: boolean; onTogglePhonePanel?: () => void; footerPanelToggleRef?: Ref<HTMLButtonElement>; returnPhoneFocus?: () => HTMLElement | null; onClosePhonePanel?: () => void; onOpenPhonePanel?: () => void; onRenameThread?: () => void }) {
   const [{ sheetLabel, shellStop, destination: requestedDestination }, dispatch] = useReducer(transitionConversationSurface, {});
   const t = model.t.value;
   const handle = model.handle.value;
@@ -1238,7 +1236,7 @@ export function Conversation({ model, phoneLayout = false, panelCollapsed = fals
       panelCollapsed={panelCollapsed} panelWidth={rightPanelWidth} resizePanel={onPanelWidth}
       phonePanel={!!phonePanel} sheetLabel={sheetLabel} focusSheetClose={!!(handle && phonePanel && model.panelDetail.value?.activityRowOnPhone)}
       togglePhonePanel={onTogglePhonePanel} closePhonePanel={onClosePhonePanel}
-      returnPhoneFocus={() => getHeaderPanelToggle?.() ?? root.current?.querySelector<HTMLElement>(".compact-panel-footer .shell-toggle-panel") ?? null}
+      footerPanelToggleRef={footerPanelToggleRef} returnPhoneFocus={returnPhoneFocus ?? noPanelFocus}
       shellStop={shellStop} closeShellStop={closeShellStop} returnShellFocus={() => shellStopReturnFocus.current}
       confirmShellStop={executionId => { closeShellStop(); void model.stopShell(executionId); }} />
   </RequestShellStop.Provider>;

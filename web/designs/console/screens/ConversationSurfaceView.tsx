@@ -1,11 +1,12 @@
-import type { ComponentChildren, Ref } from "preact";
-import { readRightPanelWidth, RIGHT_PANEL_WIDTH_MIN, RIGHT_PANEL_WIDTH_MAX, type AppModel } from "../../../ui-core/src";
+import type { ComponentChildren, ComponentProps, Ref } from "preact";
+import { formatRoute, readRightPanelWidth, RIGHT_PANEL_WIDTH_MIN, RIGHT_PANEL_WIDTH_MAX, type AppModel } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { LoadingRows } from "../system/components/LoadingRows";
 import { Notice } from "../system/components/Notice";
 import { EmptyState } from "../system/components/EmptyState";
 import { LayoutSeparator } from "../system/components/LayoutSeparator";
 import { ShellFooter, ShellToggle } from "../system/components/ShellToggle";
+import { Message } from "../system/components/Message";
 import { WorkSheet } from "../system/components/WorkSheet";
 import type { ShellStopTarget } from "./conversation-surface-state";
 
@@ -13,12 +14,12 @@ type Reader = NonNullable<AppModel["longReader"]["value"]>;
 
 export function ConversationSurfaceView({ t, root, admitted, diagnostic, createThread, history, status, unconfirmed, composer,
   panel, panelCollapsed, panelWidth, resizePanel, phonePanel, sheetLabel, focusSheetClose, togglePhonePanel, closePhonePanel,
-  returnPhoneFocus, shellStop, closeShellStop, returnShellFocus, confirmShellStop }: {
+  footerPanelToggleRef, returnPhoneFocus, shellStop, closeShellStop, returnShellFocus, confirmShellStop }: {
   t: AppModel["t"]["value"]; root?: Ref<HTMLDivElement>; admitted: boolean; diagnostic?: Reader["diagnostic"]["value"];
   createThread(): void; history?: ComponentChildren; status: ComponentChildren; unconfirmed?: ComponentChildren; composer?: ComponentChildren;
   panel?: ComponentChildren; panelCollapsed: boolean; panelWidth?: number | undefined; resizePanel?: ((width: number) => void) | undefined;
   phonePanel: boolean; sheetLabel?: string | undefined; focusSheetClose: boolean;
-  togglePhonePanel?: (() => void) | undefined; closePhonePanel?: (() => void) | undefined; returnPhoneFocus(): HTMLElement | null;
+  togglePhonePanel?: (() => void) | undefined; closePhonePanel?: (() => void) | undefined; footerPanelToggleRef?: Ref<HTMLButtonElement> | undefined; returnPhoneFocus(): HTMLElement | null;
   shellStop?: ShellStopTarget | undefined; closeShellStop(): void; returnShellFocus(): HTMLElement | null; confirmShellStop(executionId: string): void;
 }) {
   return <>
@@ -31,7 +32,7 @@ export function ConversationSurfaceView({ t, root, admitted, diagnostic, createT
       </EmptyState>}
       {status}
       {admitted ? <>{unconfirmed}<div class="dock">{composer}</div></> : null}
-      {admitted ? <div class="compact-panel-footer"><ShellFooter side="right"><ShellToggle panel expanded={phonePanel}
+      {admitted ? <div class="compact-panel-footer"><ShellFooter side="right"><ShellToggle panel buttonRef={footerPanelToggleRef} expanded={phonePanel}
         label={t(phonePanel ? "panel.collapse" : "panel.expand")} onClick={() => togglePhonePanel?.()} /></ShellFooter></div> : null}
     </div>
     {admitted && !phonePanel && resizePanel ? <LayoutSeparator side="right" label={t("panel.resize")} controls="conversation-right-panel"
@@ -64,4 +65,13 @@ export function AcceptedHistoryNotes({ t, unavailable, overflow }: {
 }) {
   return <>{unavailable ? <div role="status" data-work-scope-rejected="" data-state-source="client" data-state-value="scope-qualification-rejected">CLIENT: {t("work.textUnavailable")} (scope-qualification-rejected)</div> : null}
     {overflow ? <div class="caption muted" data-live-overflow="">{t("convo.handoffLimit")}</div> : null}</>;
+}
+
+export function SavedMessageView({ t, phone, threadId, nodeId, mark, ...message }: Omit<ComponentProps<typeof Message>, "actions" | "actionMenu"> & {
+  t: AppModel["t"]["value"]; phone: boolean; threadId: string | undefined; nodeId: string; mark?: ComponentChildren;
+}) {
+  const point = threadId === undefined ? undefined : formatRoute({ view: "branches", threadId, nodeId });
+  return <Message {...message}
+    actionMenu={phone && point ? { label: t("convo.messageMenu"), entries: [{ key: "branch-rewind", icon: "branch.rewindFromMessage", label: t("branches.fromHere"), href: point }] } : undefined}
+    actions={mark || (!phone && point) ? <>{mark}{!phone && point ? <a class="quiet" href={point}>{t("branches.fromHere")}</a> : null}</> : undefined} />;
 }
