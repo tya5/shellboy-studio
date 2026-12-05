@@ -3242,7 +3242,7 @@ const ja: Record<MessageKey, string> = {
   "org.groupCapped": "このグループの先頭 {n} 件のスレッドを表示しています。残りは絞り込みで探してください。",
   "org.moreTags": "さらにタグを表示",
   "org.moreDirs": "さらにディレクトリを表示",
-  "org.headingsCapped": "先頭 {n} 件を表示しています。さらにありますが、所有者には名前で探す手段がありません。",
+  "org.headingsCapped": "先頭 {n} 件を表示しています。さらにありますが、Core は名前での検索に対応していません。",
   "org.openLimit": "同時に開けるグループは {n} 件までです。もう一つ開くと、最初に開いたものが閉じます。",
   "org.tag.button": "タグ",
   "org.tag.list": "タグ",

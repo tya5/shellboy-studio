@@ -7,7 +7,7 @@ and links to the bundled Core and Services notices.
 The bundled service tools are on the PATH of Core when Studio starts it.
 Recipes are available through the studio-recipes Docs source when Studio
 starts Core with bundled guides enabled and the recipes folder is present.
-An already running owner must have its own source configured. The desktop
+An already running Core instance must have its own source configured. The desktop
 launcher does not configure or start these Services tools as services. Double-click Shellboy Studio.exe; the desktop launcher
 opens your default browser and does not open a console. Follow the browser's
 connection setup if prompted, then open a conversation.
@@ -26,13 +26,13 @@ the background; Studio
 requests normal shutdown once Core is ready. Studio waits for its child to
 exit without forcing it, even if a stop request fails or the shutdown
 threshold passes. Quit does not stop a separately started Core. Studio uses the same
-settings and data as Core; don't start another owner for the same data while
+settings and data as Core; don't start another Core instance for the same data while
 Studio is running its bundled Core. Studio allows one immediate automatic
 restart per Studio launch or manual Start after an unexpected Core crash. Readiness does not reset that allowance. If the
 restarted Core exits again, before or after becoming ready, Studio stops retrying,
 shows the last failure, and waits for you to choose Restart; that manual Start
 resets the allowance. A clean exit or an initial startup failure is not retried.
-A separately started owner is never adopted, stopped, or automatically restarted.
+A separately started Core instance is never adopted, stopped, or automatically restarted.
 
 To use an existing TUI's config and data folder, create a shortcut to
 Shellboy Studio.exe and set its Target to, for example:
@@ -71,7 +71,7 @@ environment, not another terminal's environment or the browser's proxy
 settings. Ask IT what outbound HTTPS proxy and certificate settings the
 Explorer-launched process needs.
 
-Firewall. The desktop bridge listens only on 127.0.0.1, normally port 8751
+Firewall. Studio on desktop listens only on 127.0.0.1, normally port 8751
 (an available port if occupied). It does not need inbound LAN access. If
 Windows prompts or the local URL is blocked, check with IT rather than
 opening a firewall port.
