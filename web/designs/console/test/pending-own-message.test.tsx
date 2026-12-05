@@ -89,30 +89,49 @@ it("auto-loads one authoritative body for ordered prose leaves", async () => {
   { kind: "text", item_identity: "first", text: "FIRST FULL", text_complete: true },
   { kind: "text", item_identity: "second", text: "second provisional", text_complete: false }
  ]}];
- const f=await fixtureModel({capabilities:["history.window"],route:"conversation",threadId:"t",configure(db){
+ const f=await fixtureModel({capabilities:["history.window"],route:"conversation",threadId:"t",settle:false,configure(db){
   db.threads={t:summary("t")};db.details.t=details("t");db.history.t=rows;
   const base=db.answer.bind(db);db.answer=call=>call.command==='history.read'
    ? {ok:true,result:{node_id:requestedHistoryNode(call),kind:'assistant_response',text:'FIRST FULL\nSECOND FULL',provenance:{sender:{kind:'assistant'}}}}
-   : call.command==='history.window'?{ok:true,result:{thread_id:'t',revision:1,total:1,items:rows}}:base(call);
+   : base(call);
  }});
  const host=document.createElement('div');document.body.append(host);
  try {
-  const {model} = f;
+  const { model, t, db } = f;
+  const pending = (id: number) => !db.answered.has(id) && !t.cancels().includes(id);
+  const readForThread = (command: string) => waitForCondition(`${command} for t`, () =>
+   t.calls(command).find(call => pending(call.id) && (call.args as { thread_id?: string }).thread_id === 't'));
+  const reply = async (call: ReturnType<typeof t.calls>[number]) => {
+   const result = db.answer(call);
+   if (!result.ok) throw new Error(result.code);
+   expect(pending(call.id)).toBe(true);
+   db.answered.add(call.id);
+   await act(async () => { t.ok(call.id, result.result); });
+  };
+  await reply(await readForThread('thread.get'));
+  await reply(await waitForCondition('initial Thread list', () => t.calls('thread.list').find(call =>
+   pending(call.id) && (call.args as { order?: string }).order === 'created')));
+
+  await reply(await readForThread('thread.branches'));
+  await reply(await waitForCondition('selected Thread summary', () => t.calls('thread.list').find(call => {
+   const ids = (call.args as { thread_ids?: string[] }).thread_ids;
+   return pending(call.id) && ids?.length === 1 && ids[0] === 't';
+  })));
+
   const handle = model.handle.value!;
   act(() => render(<OrderedHistory model={model} handle={handle} win={model.longReader.value} t={model.t.value} />, host));
+
+  await reply(await readForThread('history.window'));
+
   const matchesNode = (call: HistoryReadCall) => requestedHistoryNode(call) === 'two-prose';
-  const read = await waitForCondition('authoritative History read for two-prose', () => f.t.calls('history.read').find(matchesNode));
-  const result = f.db.answer(read);
-  if (!result.ok) throw new Error(result.code);
-  f.db.answered.add(read.id);
-  await act(async () => { f.t.ok(read.id, result.result); });
-  const prose = () => [...host.querySelectorAll('[data-node="two-prose"] .message-markdown')].map(node => node.textContent?.trim());
-  await waitForCondition('authoritative prose committed', () => prose().includes('FIRST FULL\nSECOND FULL'));
-  expect(f.t.calls('history.read').filter(matchesNode).map(call => call.id)).toEqual([read.id]);
-  const bodies = prose();
-  expect(bodies).toEqual(['FIRST FULL\nSECOND FULL']);
-  expect(bodies.filter(text=>text?.includes('FIRST FULL'))).toHaveLength(1);
-  expect(bodies.filter(text=>text?.includes('SECOND FULL'))).toHaveLength(1);
+  const read = await waitForCondition('held authoritative History read for two-prose', () =>
+   t.calls('history.read').find(call => pending(call.id) && matchesNode(call)));
+  const prose = () => [...host.querySelectorAll('[data-node="two-prose"] .message-markdown')]
+   .map(node => node.textContent).join(' ').replace(/\s+/g, ' ').trim();
+  expect(prose()).not.toContain('SECOND FULL');
+  await reply(read);
+  await waitForCondition('authoritative prose committed in order', () => prose() === 'FIRST FULL SECOND FULL');
+  expect(t.calls('history.read').filter(matchesNode).map(call => call.id)).toEqual([read.id]);
  }finally{render(null,host);host.remove();f.model.dispose();f.data.stop();}
 });
 
