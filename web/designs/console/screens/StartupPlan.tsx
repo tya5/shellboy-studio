@@ -77,11 +77,11 @@ function StartupPlan({ record, t }: { record: StartupProgressRecord; t: Translat
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     let cancel: () => void;
-    const tick = () => {
+    const refreshAge = () => {
       setNow(Date.now());
-      cancel = scheduler.timeout(tick, 1000);
+      cancel = scheduler.timeout(refreshAge, 1000);
     };
-    tick();
+    refreshAge();
     return () => cancel();
   }, [record.instance_id, scheduler]);
   const ages = now >= record.last_progress_at_ms
