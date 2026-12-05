@@ -66,9 +66,21 @@ export function beginOutput(scope: OutputScope, watch: object, execution: string
   return { receipt: { ...scope, watch, execution }, text: "", stderr: [] };
 }
 
+const sameOutputScope = (a: OutputScope, b: OutputScope) => a.handle === b.handle && a.epoch === b.epoch;
+
+type OutputDemand = { scope: OutputScope; state: string | undefined; inWork: boolean };
+function observeOutput(previous: OutputDemand, next: OutputDemand, tickChanged: boolean, complete: boolean) {
+  return { demand: next, read: !sameOutputScope(previous.scope, next.scope) || (!complete &&
+    (previous.state !== next.state || previous.inWork !== next.inWork || (tickChanged && statusOfShell(next.state, undefined) === "running"))) };
+}
+
+function ownsOutput(walk: OutputWalk | undefined, receipt: OutputReceipt, current: OutputScope, watch: object | undefined) {
+  return walk?.receipt === receipt && receipt.watch === watch && sameOutputScope(receipt, current);
+}
+
 export function settleOutput(walk: OutputWalk | undefined, receipt: OutputReceipt, current: OutputScope,
   watch: object | undefined, out: Outcome<ShellOutput>, previous?: OutputState) {
-  if (!walk || walk.receipt !== receipt || receipt.watch !== watch || receipt.handle !== current.handle || receipt.epoch !== current.epoch)
+  if (!walk || !ownsOutput(walk, receipt, current, watch))
     return { kind: "obsolete" } as const;
   const finish = (text: string, stderr: readonly StderrRange[], complete: boolean, error?: string, expired = false) => ({
     kind: "finished", complete, output: { text, loading: false, error, ...(stderr.length ? { stderr } : {}), ...(expired && { expired }) },
@@ -81,13 +93,16 @@ export function settleOutput(walk: OutputWalk | undefined, receipt: OutputReceip
   const complete = page.output_complete === true;
   const cursor = complete ? undefined : page.cursor ?? undefined;
   if (page.text && cursor !== undefined && cursor === receipt.cursor) return refuse("Shell output continuation did not advance");
-  const text = walk.text + page.text;
-  const stderr = [...walk.stderr, ...(page.stderr ?? []).map(({ start, end }) => ({ start: walk.text.length + start, end: walk.text.length + end }))];
-  if (page.text && cursor !== undefined) return { kind: "continue", walk: { receipt: { ...receipt, cursor }, text, stderr } } as const;
-  return finish(text, stderr, complete);
+  // The effect reserves the accepted page before materializing the combined output.
+  return { kind: "stage", cursor, materialize: () => {
+    const text = walk.text + page.text;
+    const stderr = [...walk.stderr, ...(page.stderr ?? []).map(({ start, end }) => ({ start: walk.text.length + start, end: walk.text.length + end }))];
+    if (page.text && cursor !== undefined) return { kind: "continue", walk: { receipt: { ...receipt, cursor }, text, stderr } } as const;
+    return finish(text, stderr, complete);
+  } } as const;
 }
 
-type OutputRead = { cancel: Cancel; changed: boolean; walk?: OutputWalk };
+type OutputRead = { scope: OutputScope; cancel: Cancel; changed: boolean; walk?: OutputWalk };
 
 type Ports = {
   data: ShellboyData;
@@ -106,7 +121,7 @@ export class ShellActivity {
     fact.exact ? { ...fact.listed, ...fact.exact.fields } : fact.listed,
   ])));
   readonly outputs: Signal<ReadonlyMap<string, OutputState>> = signal(new Map());
-  private readonly watchedOutputs = new Map<string, { count: number; state: string | undefined; inWork: boolean; unpin: () => void }>();
+  private readonly watchedOutputs = new Map<string, { count: number; demand: OutputDemand; unpin: () => void }>();
   private readonly retainedOutputs: RetainedMap<string, { completeAt?: string }>;
   private shellRead?: { scope: ShellReadScope; cancel: Cancel };
   private placementReads?: { handle: ThreadHandle; epoch: number; cancel: Cancel; dirty: Set<string>; reading: boolean };
@@ -142,7 +157,9 @@ export class ShellActivity {
     let outputTick: number | undefined;
     disposers.push(effect(() => {
       if (this.route.value.view !== "conversation" || this.connection.value !== "connected") return;
-      const tick = this.handle.value?.historyTick.value;
+      const handle = this.handle.value;
+      const scope = { handle, epoch: handle?.liveEpochSignal.value };
+      const tick = handle?.historyTick.value;
       const changed = tick !== outputTick;
       outputTick = tick;
       const observations = this.shellObservations.value;
@@ -151,11 +168,9 @@ export class ShellActivity {
           const observation = observations.get(id);
           const state = observation?.outputState;
           const inWork = observation?.workState !== undefined;
-          const observedChange = state !== watch.state || inWork !== watch.inWork;
-          watch.state = state;
-          watch.inWork = inWork;
-          if (this.retainedOutputs.peek(id)?.completeAt === undefined &&
-              (observedChange || (changed && statusOfShell(state, undefined) === "running"))) void this.readOutput(id);
+          const step = observeOutput(watch.demand, { scope, state, inWork }, changed, this.retainedOutputs.peek(id)?.completeAt !== undefined);
+          watch.demand = step.demand;
+          if (step.read) void this.readOutput(id, scope);
         }
       });
     }));
@@ -285,7 +300,7 @@ export class ShellActivity {
   clearOutputs(keepWatches = false): void {
     if (keepWatches) {
       for (const id of this.watchedOutputs.keys()) this.releaseOutput(id);
-      for (const watch of this.watchedOutputs.values()) { watch.state = undefined; watch.inWork = false; }
+      for (const watch of this.watchedOutputs.values()) { watch.demand = { ...watch.demand, state: undefined, inWork: false }; }
     } else this.releaseOutputWatches();
     this.retainedOutputs.clear();
     if (keepWatches) for (const [id, watch] of this.watchedOutputs) watch.unpin = this.retainedOutputs.pin(id);
@@ -304,7 +319,7 @@ export class ShellActivity {
     else {
       this.retainedOutputs.touch(executionId);
       const observation = this.shellObservations.peek().get(executionId);
-      watch = { count: 1, state: observation?.outputState, inWork: observation?.workState !== undefined, unpin: this.retainedOutputs.pin(executionId) };
+      watch = { count: 1, demand: { scope: this.outputScope(), state: observation?.outputState, inWork: observation?.workState !== undefined }, unpin: this.retainedOutputs.pin(executionId) };
       this.watchedOutputs.set(executionId, watch);
       const retained = this.retainedOutputs.get(executionId);
       if (retained?.completeAt !== this.outputStamp()) void this.readOutput(executionId);
@@ -319,11 +334,12 @@ export class ShellActivity {
     };
   }
 
-  private async readOutput(executionId: string): Promise<void> {
+  private async readOutput(executionId: string, scope = this.outputScope()): Promise<void> {
     const current = this.outputReads.get(executionId);
-    if (current) { current.changed = true; return; }
+    if (current && sameOutputScope(current.scope, scope)) { current.changed = true; return; }
+    current?.cancel.cancel();
     const cancel = new Cancel();
-    const read: OutputRead = { cancel, changed: false };
+    const read: OutputRead = { scope, cancel, changed: false };
     this.outputReads.set(executionId, read);
     const forget = this.ports.threadCancel().add(() => cancel.cancel());
     try {
@@ -347,7 +363,7 @@ export class ShellActivity {
     const watch = this.watchedOutputs.get(id);
     if (!watch || cancel.cancelled) return;
     const cur = this.outputs.peek().get(id);
-    read.walk = beginOutput(this.outputScope(), watch, id);
+    read.walk = beginOutput(read.scope, watch, id);
     const stamp = this.outputStamp();
     const bytes = (payload: string, ranges: readonly StderrRange[], next?: string) =>
       96 + retainedStringBytes(id) + retainedStringBytes(payload) + ranges.length * 48 + (next === undefined ? 0 : retainedStringBytes(next));
@@ -365,11 +381,17 @@ export class ShellActivity {
         const { receipt } = read.walk;
         const out = await this.ops.shellRead({ execution_id: receipt.execution, segments: true,
           ...(receipt.cursor !== undefined && { cursor: receipt.cursor }) }, { cancel });
-        const active = this.outputReads.get(id);
-        const step = settleOutput(cancel.cancelled ? undefined : active?.walk, receipt, this.outputScope(), this.watchedOutputs.get(id), out, cur);
-        if (step.kind === "obsolete") { clearLoading(); return; }
+        const liveWalk = () => cancel.cancelled ? undefined : this.outputReads.get(id)?.walk;
+        const admitted = settleOutput(liveWalk(), receipt, this.outputScope(), this.watchedOutputs.get(id), out, cur);
+        if (admitted.kind === "obsolete") { clearLoading(); return; }
+        if (admitted.kind === "stage" && out.ok) {
+          const page = out.value;
+          reservation.resize(bytes(read.walk.text, read.walk.stderr, admitted.cursor) +
+            retainedStringBytes(page.text) + (page.stderr?.length ?? 0) * 48);
+          if (!ownsOutput(liveWalk(), receipt, this.outputScope(), this.watchedOutputs.get(id))) return;
+        }
+        const step = admitted.kind === "stage" ? admitted.materialize() : admitted;
         if (step.kind === "continue") {
-          reservation.resize(bytes(step.walk.text, step.walk.stderr, step.walk.receipt.cursor));
           read.walk = step.walk;
           continue;
         }
