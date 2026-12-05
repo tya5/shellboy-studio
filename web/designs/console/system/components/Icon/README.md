@@ -97,6 +97,7 @@ The module-private glyph registry stores factories, not SVG VNodes. Invoke a fac
 | `composer.send` | Send the composed message. | Lucide `send` (`icons/send.svg`) |
 | `app.open` | Open an App card. | Lucide `arrowRight` (`icons/arrow-right.svg`) |
 | `branch.listItem` | Identify a branch row in Branches. | Lucide `gitBranch` (`icons/git-branch.svg`) |
+| `branch.rewindFromMessage` | Open a saved message as the Branch or Rewind point. | Lucide `gitBranch` (`icons/git-branch.svg`) |
 | `branch.mark` | Identify a branch link on a Conversation row. | Lucide `gitBranch` (`icons/git-branch.svg`) |
 | `summary.details` | Expand summary details in the Conversation. | Lucide `layers` (`icons/layers.svg`) |
 | `tab.close` | Close an application tab. | Lucide `x` (`icons/x.svg`) |

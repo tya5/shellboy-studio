@@ -5,8 +5,8 @@ import { signal } from "@preact/signals-core";
 import { render } from "../../../test/mounted-render";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
-import { fixtureConversation } from "../../../ui-core/test/fixture";
-import type { DesignContext, Prefs } from "../../../ui-core/src";
+import { fixtureConversation, settle } from "../../../ui-core/test/fixture";
+import { formatRoute, type DesignContext, type Prefs } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
 import { App } from "../screens/App";
 import { code, copyNodes, instruction, reply } from "./message-copy-fixture";
@@ -76,6 +76,56 @@ it("copies exact saved Markdown and fence contents, and uses the full read for m
     write.mockRestore();
     act(() => render(null, host));
     host.remove();
+    model.dispose();
+    model.data.stop();
+  }
+});
+
+it.each([false, true])("routes Branch/Rewind from the saved message with phone layout %s", async phone => {
+  const { model, t, db } = await fixtureConversation({ nodes: copyNodes, lang: "ja" });
+  const prefs = signal<Prefs>({ design: "console", theme: "console", lang: "ja", weights: { cached: 0.1, output: 5 } });
+  const context: DesignContext = { model, prefs, designs: DESIGNS, setPrefs() {}, submitToken: async () => true };
+  const host = document.body.appendChild(document.createElement("div"));
+  const layout = document.head.appendChild(document.createElement("style"));
+  layout.textContent = `.shell { --thread-sidebar-mode: ${phone ? "drawer" : "inline"}; }`;
+  const previousUrl = location.href;
+  try {
+    await act(async () => { render(<App context={context} />, host); await settle(t, db); });
+    const translate = model.t.value;
+    const row = [...host.querySelectorAll(".msg")].find(message => message.textContent?.includes("Verify the query plan.")) as HTMLElement;
+    expect(row).toBeDefined();
+    expect(buttonsNamed(row, translate("convo.copyMessage"))).toHaveLength(1);
+    const trigger = buttonsNamed(row, translate("convo.messageMenu"))[0];
+    const inline = row.querySelector<HTMLAnchorElement>(".msg-acts a.quiet");
+    let link: HTMLAnchorElement;
+    if (phone) {
+      expect(inline).toBeNull();
+      expect(trigger).toBeDefined();
+      act(() => trigger!.click());
+      const menuId = trigger!.getAttribute("aria-controls")!;
+      const entries = document.getElementById(menuId)!.querySelectorAll<HTMLAnchorElement>('[role="menuitem"]');
+      expect(entries).toHaveLength(1);
+      link = entries[0]!;
+    } else {
+      expect(trigger).toBeUndefined();
+      expect(inline).not.toBeNull();
+      link = inline!;
+    }
+    expect(link.textContent?.trim()).toBe(translate("branches.fromHere"));
+    const destination = formatRoute({ view: "branches", threadId: model.handle.peek()!.threadId, nodeId: "copy-user" });
+    expect(link.getAttribute("href")).toBe(destination);
+    await act(async () => {
+      const navigated = new Promise<void>(resolve => addEventListener("hashchange", () => resolve(), { once: true }));
+      link.click();
+      await navigated;
+    });
+    expect(location.hash).toBe(destination);
+    if (phone) expect(trigger?.getAttribute("aria-expanded")).toBe("false");
+  } finally {
+    act(() => render(null, host));
+    layout.remove();
+    host.remove();
+    history.replaceState(null, "", previousUrl);
     model.dispose();
     model.data.stop();
   }

@@ -15,3 +15,5 @@ A saved request caption starts with the History-provided Request marker. Append
 an admitted reply state when the exact receipt supplies it; a failed or unknown
 receipt does not imply a state. Bind receipt demand to the visible viewport, not
 to offscreen overscan or unloaded messages. The caption does not change the message body.
+
+On phones, the sender line uses the [shared row menu](../../patterns/row-actions.md) for the saved message’s Branch or Rewind link. The desktop action remains inline, and Copy message keeps its existing placement and admission rules at both widths. Do not add the menu for a message without a Branch or Rewind target.
