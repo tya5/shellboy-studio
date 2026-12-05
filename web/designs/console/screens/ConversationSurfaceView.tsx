@@ -31,7 +31,7 @@ export function ConversationSurfaceView({ t, root, admitted, diagnostic, createT
       </EmptyState>}
       {status}
       {admitted ? <>{unconfirmed}<div class="dock">{composer}</div></> : null}
-      {admitted ? <div class="phone-panel-footer"><ShellFooter side="right"><ShellToggle panel expanded={phonePanel}
+      {admitted ? <div class="compact-panel-footer"><ShellFooter side="right"><ShellToggle panel expanded={phonePanel}
         label={t(phonePanel ? "panel.collapse" : "panel.expand")} onClick={() => togglePhonePanel?.()} /></ShellFooter></div> : null}
     </div>
     {admitted && !phonePanel && resizePanel ? <LayoutSeparator side="right" label={t("panel.resize")} controls="conversation-right-panel"
