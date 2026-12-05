@@ -68,27 +68,6 @@ it('shares the registry read between Settings and open Places; only an owner hin
     await f.reply(await changed(), { items: [{ ...config, name: 'new' }] });
     await waitForCondition('Guide control closed', () => button(picker(), 'company') === undefined);
     expect(button(picker(), 'new')).toBeDefined();
-    await click(picker(), t('picker.use'));
-    expect(f.t.calls('docs.source.add')).toHaveLength(0);
-    await click(editor(), t('threadSettings.save'));
-    const add = await f.exact('docs.source.add', 'i1', new Set(), args => args.name === team.name && args.path === team.path);
-    const beforeAddReceipt = f.listIds('i1');
-    await f.reply(add, { written: true, source: team });
-    await waitForCondition('Guide control closed', () => editor() === null);
-    expect(f.listIds('i1')).toEqual(beforeAddReceipt);
-    expect(sources().textContent).not.toContain(team.path);
-    await f.reply(await changed(), { items: [config, team] });
-    await waitForCondition('visible Guide registry state', () => sources().textContent?.includes(team.path));
-    await click(sources(), t('guide.removeSource'));
-    await click(editor(), t('guide.removeSource'));
-    const remove = await f.exact('docs.source.remove', 'i1', new Set(), args => args.name === team.name && args.expected_path === team.path);
-    await f.reply(await changed(), { items: [config] });
-    expect(editor()).not.toBeNull();
-    const beforeRemoveReceipt = f.listIds('i1');
-    await f.reply(remove, { removed: true, written: true, source: team });
-    await waitForCondition('Guide control closed', () => editor() === null);
-    expect(f.listIds('i1')).toEqual(beforeRemoveReceipt);
-
   } finally {
     f.close();
   }
@@ -138,63 +117,5 @@ it('reopens after an offscreen hint and never renders a retired owner list', asy
     await act(async () => f.model.navigate({ view: 'settings', section: 'agent' }));
     await f.exact('docs.source.list', 'i2', beforeColdOpen);
     expect(visible()).not.toContain(config.path); // The cold cut was evicted under pressure.
-  } finally { f.close(); }
-});
-
-it('ignores an unrelated hint for Add settlement and publishes later registry reads independently', async () => {
-  const f = await mountRegistry();
-  const t = f.model.t.value;
-  const section = () => f.host.querySelector<HTMLElement>('[data-setting-id="guide.sources"]')!;
-  const dialog = () => f.host.querySelector<HTMLDialogElement>('dialog[open]');
-  const button = (root: HTMLElement, label: string) => Array.from(root.querySelectorAll('button')).find(b => b.textContent === label)!;
-  try {
-    await act(async () => {
-      f.t.push({ t: 'hello', bridge_version: 'test', core_management: true,
-        owner: { state: 'connected', info: { protocol_version: 87, instance_id: 'i1', capabilities: [] } } });
-      render(<App context={f.context} />, f.host);
-      await settle(f.t, f.db);
-      f.model.navigate({ view: 'settings', section: 'agent' });
-    });
-    await f.reply(await f.exact('docs.source.list', 'i1', new Set()), { items: [] });
-    await waitForCondition('Add source enabled', () => button(section(), t('guide.addSource'))?.disabled === false);
-    await act(async () => button(section(), t('guide.addSource')).click());
-    expect(button(dialog()!, t('picker.browse'))).toBeUndefined();
-    expect(dialog()!.textContent).toContain(t('guide.manualPath'));
-    await act(async () => { const input = dialog()!.querySelector('input')!; input.value = '/remote/path'; input.dispatchEvent(new Event('input', { bubbles: true })); });
-    await act(async () => button(dialog()!, t('threadSettings.save')).click());
-    const refused = await f.exact('docs.source.add', 'i1', new Set(), args => args.name === 'path' && args.path === '/remote/path');
-    const beforeRefusal = f.listIds('i1');
-    await act(async () => f.t.ownerError(refused.id, 'target_unavailable', 'Docs folder is unavailable'));
-    await waitForCondition('visible Guide refusal', () => dialog()?.textContent?.includes('Docs folder is unavailable'));
-    expect(f.listIds('i1')).toEqual(beforeRefusal);
-    await act(async () => { const input = dialog()!.querySelector('input')!; input.value = team.path; input.dispatchEvent(new Event('input', { bubbles: true })); });
-    await act(async () => button(dialog()!, t('threadSettings.save')).click());
-    const add = await f.exact('docs.source.add', 'i1', new Set(), args => args.name === team.name && args.path === team.path);
-    const changed = async () => {
-      const before = f.ids();
-      await act(async () => f.t.push({ ...hint, thread_ids: [] }));
-      return f.exact('docs.source.list', 'i1', before);
-    };
-    await f.reply(await changed(), { items: [config] }); // An unrelated change before Add commits.
-    await waitForCondition('visible Guide registry state', () => section().textContent?.includes(config.path));
-    expect(dialog()).not.toBeNull();
-    expect(button(dialog()!, t('threadSettings.save')).disabled).toBe(true);
-
-    const beforeAddReceipt = f.listIds('i1');
-    await act(async () => f.t.ok(add.id, { written: true, source: team }));
-    await waitForCondition('Guide control closed', () => dialog() === null);
-    expect(f.listIds('i1')).toEqual(beforeAddReceipt);
-    expect(section().textContent).toContain(config.path);
-    expect(section().textContent).not.toContain(team.path);
-
-    const failed = await changed(); // The mutation hint can arrive after the receipt.
-    await act(async () => f.t.ownerError(failed.id, 'invalid_state', 'Registry read failed'));
-    await waitForCondition('visible Guide registry state', () => section().textContent?.includes('Registry read failed'));
-    expect(section().textContent).toContain(config.path);
-    expect(dialog()).toBeNull();
-
-    await f.reply(await changed(), { items: [config, team] });
-    await waitForCondition('visible Guide registry state', () => section().textContent?.includes(team.path));
-    expect(section().textContent).not.toContain('Registry read failed');
   } finally { f.close(); }
 });

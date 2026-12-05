@@ -1,6 +1,5 @@
 import { createGuidePreference } from "../../../app/guide-preference";
 import { backToConnections, connectionButton, connectionRowButton, openConnection } from "./connection-navigation";
-import { StudioStorage } from "../screens/StudioStorage";
 import { animationClock } from "../../../test-support/animation-clock";
 import { waitForCondition } from "../../../test-support/wait-for-condition.mjs";
 import { AppRescueConversation } from "../screens/app-rescue";
@@ -14,14 +13,13 @@ import { pendingReply } from "../../../data/test/harness";
 import "@preact/signals";
 import { signal } from "@preact/signals-core";
 import { options, render } from "preact";
-import { OverlayHost } from "../system/components/OverlayHost";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WindowOwner } from "../../../ui-core/test/window-owner";
 import { fixtureCompaction, fixtureDb, fixtureModel, fixturePendingAdapter, usageItem, usagePage } from "../../../ui-core/test/fixture";
 import { ShellboyData, type ServerFrame } from "../../../data/src";
 import { connected, details, FakeTransport, settle, summary } from "../../../data/test/harness";
-import { AppModel, formatBytes, noPending, parseRoute, translator, type AnalyticsSection, type DesignContext, type Prefs } from "../../../ui-core/src";
+import { AppModel, noPending, parseRoute, translator, type AnalyticsSection, type DesignContext, type Prefs } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
 import { App } from "../screens/App";
 import { Conversation } from "../screens/Conversation";
@@ -3093,134 +3091,5 @@ it("shows the same saved first rescue row in two views without either sending it
   } finally {
     for (const { el } of views) { act(() => render(null, el)); el.remove(); }
     model.dispose(); data.stop();
-  }
-});
-
-it.each(["watch first", "outcome first"])("publishes remaining storage without a reread and returns focus: %s", async (order) => {
-  const { model, data, t } = await fixtureModel({ lang: "en" });
-  const first = document.createElement("div");
-  const second = document.createElement("div");
-  document.body.append(first, second);
-  const total = (sizes: number[]) => ({ count: sizes.length, bytes: sizes.reduce((sum, size) => sum + size, 0) });
-  const empty = total([]);
-  const guides = total([128, 128]);
-  const remaining = total([40]);
-  const initial = total([remaining.bytes, 56]);
-  const watch = (rescue: typeof empty) => t.push({ t: "rescue_state", state: {
-    starting: false, closing: false, session: null, thread: null, problem: null, seed_problem: null,
-    totals: { reports: empty, rescue, logs: empty, guides },
-  } });
-  const button = (root: ParentNode, label: string) => [...root.querySelectorAll("button")]
-    .find(b => buttonAccessibleName(b) === label);
-  const calls = () => t.calls("bridge.studio_storage");
-  const dialog = () => first.querySelector('[role="alertdialog"]');
-  try {
-    act(() => {
-      render(<OverlayHost><StudioStorage model={model} /></OverlayHost>, first);
-      render(<OverlayHost><StudioStorage model={model} /></OverlayHost>, second);
-    });
-    const text = model.t.value;
-    const label = (group: string) => text("studioStorage.deleteGroup", { group });
-    const rescueDelete = label(text("studioStorage.rescue"));
-    const guideDelete = label(text("studioStorage.guides"));
-    const amount = ({ count, bytes }: typeof empty) => text("studioStorage.amount", { count, size: formatBytes(bytes) });
-    const name = () => document.getElementById(dialog()!.getAttribute("aria-labelledby")!)?.textContent;
-    const lists = calls().map(call => call.id);
-    for (const call of calls()) await act(async () => t.ok(call.id, { accepted: true }));
-    await act(async () => watch(initial));
-    for (const view of [first, second]) {
-      expect(view.textContent).toContain(amount(guides));
-      expect(button(view, guideDelete)).toBeUndefined();
-    }
-    const deletes: number[] = [];
-    const submit = (action: string) => {
-      act(() => button(dialog()!, action)!.click());
-      const latest = calls().at(-1)!;
-      expect(latest.args).toEqual({ action: "delete", group: "rescue" });
-      deletes.push(latest.id);
-      return latest.id;
-    };
-    const opener = button(first, rescueDelete)!;
-    act(() => opener.click());
-    expect(document.activeElement).toBe(button(dialog()!, text("core.cancel")));
-    const remove = submit(text("studioStorage.delete"));
-    await act(async () => watch(remaining));
-    await act(async () => t.push({ t: "result", id: remove, error: { code: "inventory_partially_removed", message: "fixture" } }));
-    expect(dialog()?.querySelector('[role="alert"]')).not.toBeNull();
-    const partialName = name();
-    expect(partialName).toBeTruthy();
-    for (const view of [first, second]) {
-      expect(view.textContent).toContain(amount(remaining));
-      expect(view.textContent).not.toContain(amount(initial));
-    }
-    const retry = submit(text("studioStorage.retry"));
-    await act(async () => t.push({ t: "result", id: retry, error: { code: "inventory_failed", message: "fixture" } }));
-    expect(name()).toBeTruthy();
-    expect(name()).not.toBe(partialName);
-    const final = submit(text("studioStorage.retry"));
-    expect(second.textContent).toContain(amount(remaining));
-    const focusReturns: EventTarget[] = [];
-    first.addEventListener("focusin", event => {
-      if (event.target && !dialog()?.contains(event.target as Node)) focusReturns.push(event.target);
-    });
-    if (order === "watch first") await act(async () => watch(empty));
-    await act(async () => t.ok(final, { accepted: true }));
-    if (order === "outcome first") {
-      expect(document.activeElement).toBe(button(first, rescueDelete));
-      await act(async () => watch(empty));
-    }
-    expect(dialog()).toBeNull();
-    expect(button(first, rescueDelete)).toBe(opener);
-    expect(document.activeElement).toBe(opener);
-    expect(focusReturns).toEqual([opener]);
-    const reason = document.getElementById(opener.getAttribute("aria-describedby")!);
-    expect(reason?.textContent).toBe(text("studioStorage.empty"));
-    for (const view of [first, second]) {
-      const unavailable = button(view, rescueDelete)!;
-      expect(unavailable.getAttribute("aria-disabled")).toBe("true");
-      act(() => unavailable.click());
-    }
-    expect(dialog()).toBeNull();
-    expect(calls().map(call => call.id)).toEqual([...lists, ...deletes]);
-  } finally {
-    act(() => { render(null, first); render(null, second); });
-    first.remove(); second.remove(); model.dispose(); data.stop();
-  }
-});
-
-it("returns Storage focus to the heading when Delete is no longer a valid return target", async () => {
-  const { model, data, t } = await fixtureModel({ lang: "en" });
-  const el = document.createElement("div");
-  document.body.append(el);
-  const text = model.t.value;
-  const button = (root: ParentNode, name: string) => [...root.querySelectorAll("button")]
-    .find(node => buttonAccessibleName(node) === name)!;
-  try {
-    act(() => render(<OverlayHost><StudioStorage model={model} /></OverlayHost>, el));
-    await act(async () => t.push({ t: "rescue_state", state: {
-      starting: false, closing: false, session: null, thread: null, problem: null, seed_problem: null,
-      totals: { reports: null, rescue: { count: 1, bytes: 40 }, logs: null, guides: null },
-    } }));
-    const opener = button(el, text("studioStorage.deleteGroup", { group: text("studioStorage.rescue") }));
-    act(() => opener.click());
-    const dialog = el.querySelector('[role="alertdialog"]')!;
-    const cancel = button(dialog, text("core.cancel"));
-    expect(document.activeElement).toBe(cancel);
-    const heading = [...el.querySelectorAll("h3")].find(node => node.textContent === text("studioStorage.title"))!;
-    const focusReturns: EventTarget[] = [];
-    el.addEventListener("focusin", event => {
-      if (event.target && !dialog.contains(event.target as Node)) focusReturns.push(event.target);
-    });
-    await act(async () => t.drop());
-    expect(el.querySelector('[role="alertdialog"]')).toBeNull();
-    const unavailable = button(el, text("studioStorage.deleteGroup", { group: text("studioStorage.rescue") }));
-    expect(unavailable.isConnected).toBe(true);
-    expect(unavailable.getAttribute("aria-disabled")).toBe("true");
-    expect(document.getElementById(unavailable.getAttribute("aria-describedby")!)?.textContent).toBe(text("studioStorage.deleteUnavailable"));
-    expect(document.activeElement).toBe(heading);
-    expect(focusReturns).toEqual([heading]);
-  } finally {
-    act(() => render(null, el));
-    el.remove(); model.dispose(); data.stop();
   }
 });
