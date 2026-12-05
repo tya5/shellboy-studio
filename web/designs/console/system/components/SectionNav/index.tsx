@@ -1,5 +1,6 @@
-import { isImeKeydown } from "../../../../../ui-core/src";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { createContext } from "preact";
+import { isImeKeydown, type DesignContext, type SectionView } from "../../../../../ui-core/src";
+import { useContext, useEffect, useRef, useState } from "preact/hooks";
 import { Icon, type IconRole } from "../Icon";
 import { IconButton } from "../Button";
 import { ShellToggle } from "../ShellToggle";
@@ -21,10 +22,13 @@ export interface SectionNavItem {
   searchRows?: readonly { id: string; label: string; terms: readonly string[] }[];
 }
 
-export type SectionDisclosure = { narrow: boolean; collapsed: boolean; setCollapsed: (collapsed: boolean) => void; show: string; hide: string; close: string; errorLabel?: string };
+type SectionLayout = Pick<DesignContext, "prefs" | "setPrefs"> & { narrow: boolean; t: DesignContext["model"]["t"]["value"] };
+export const SectionLayoutContext = createContext<SectionLayout | null>(null);
 
-export function SectionNav({ title, items, grouped = false, searchLabel, onResult, disclosure }: { title: string; items: SectionNavItem[]; grouped?: boolean; searchLabel?: string; onResult?: (label: string | undefined) => void; disclosure?: SectionDisclosure }) {
-  const narrow = disclosure?.narrow ?? false;
+export function SectionNav({ view, title, items, grouped = false, searchLabel, onResult, errorLabel }: { view: SectionView; title: string; items: SectionNavItem[]; grouped?: boolean; searchLabel?: string; onResult?: (label: string | undefined) => void; errorLabel?: string | undefined }) {
+  const layout = useContext(SectionLayoutContext);
+  if (!layout) throw new Error("SectionNav requires SectionLayoutContext");
+  const { narrow, prefs, setPrefs, t } = layout;
   const [sheet, setSheet] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (!narrow) setSheet(false); }, [narrow]);
@@ -55,17 +59,15 @@ export function SectionNav({ title, items, grouped = false, searchLabel, onResul
         const first = matches[0];
         if (ordinaryActivation(event) && !isImeKeydown(event) && event.key === "Enter" && normalized && first) { event.preventDefault(); openResult(first.id); window.location.hash = first.item.href.slice(1); }
       }} /></div> : null}
-      {grouped && !normalized && !disclosure ? <div class="secnav-mobile-select"><Field as="select" ariaLabel={title} value={items.find((item) => item.current)?.href ?? ""} options={items.map((item) => ({ value: item.href, label: item.label }))} onSelectChange={(href) => { window.location.hash = href.slice(1); }} /></div> : null}
       {normalized ? <div class="secnav-results secnav-list">{matches.map(({ item, id, label }, index) => <a key={`${item.key}/${id ?? ""}`} class="secnav-item" href={item.href} aria-current={index === 0 ? "true" : undefined} onClick={event => { if (ordinaryActivation(event)) openResult(id); }}><Icon role={item.role} /><span data-icon-label="">{label ? `${item.label} / ${label}` : item.label}</span></a>)}</div> : grouped ? groupOrder.map((group) => <section class="secnav-group" key={group} aria-label={group}><h3 class="group-label">{group}</h3><div class="secnav-list">{items.filter((item) => item.group === group).map(row)}</div></section>) : <div class="secnav-list">{items.map(row)}</div>}
     </nav>
   );
-  if (!disclosure) return nav;
-  const expanded = narrow ? sheet : !disclosure.collapsed;
-  const toggleLabel = expanded ? disclosure.hide : disclosure.show;
+  const expanded = narrow ? sheet : prefs.value.sectionNavCollapsed?.[view] !== true;
+  const toggleLabel = t(expanded ? "sections.collapse" : "sections.expand");
   return <div class="secnav-disclosure" data-section-layout={narrow ? "phone" : expanded ? "expanded" : "collapsed"}>
-    <ShellToggle panel={false} expanded={expanded} label={!expanded && disclosure.errorLabel ? `${toggleLabel}: ${disclosure.errorLabel}` : toggleLabel}
-      errorLabel={!expanded ? disclosure.errorLabel : undefined} buttonRef={opener} dialog={narrow} onClick={() => narrow ? setSheet(!sheet) : disclosure.setCollapsed(expanded)} />
-    {narrow ? <WorkSheet open={sheet} title={title} close={{ label: disclosure.close }} onClose={() => setSheet(false)}
+    <ShellToggle panel={false} expanded={expanded} label={!expanded && errorLabel ? `${toggleLabel}: ${errorLabel}` : toggleLabel}
+      errorLabel={!expanded ? errorLabel : undefined} buttonRef={opener} dialog={narrow} onClick={() => narrow ? setSheet(!sheet) : setPrefs({ sectionNavCollapsed: { ...prefs.peek().sectionNavCollapsed, [view]: expanded } })} />
+    {narrow ? <WorkSheet open={sheet} title={title} close={{ label: t("common.close") }} onClose={() => setSheet(false)}
       getReturnFocusTarget={() => visibleFocusTarget(opener.current)}><div class="secnav-sheet">{nav}</div></WorkSheet> : expanded ? nav : null}
   </div>;
 }

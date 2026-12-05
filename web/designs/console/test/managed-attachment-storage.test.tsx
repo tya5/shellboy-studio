@@ -1,3 +1,4 @@
+import { SectionLayoutContext } from "../system/components/SectionNav";
 import { domPublication } from "../../../test-support/dom-publication";
 // @vitest-environment happy-dom
 import "@preact/signals";
@@ -33,7 +34,7 @@ it("keeps accepted bytes while reopening Storage after an offscreen retention ev
     const initial = status();
     await act(async () => {
       f.t.push({ t: "hello", bridge_version: "test", core_management: true, owner: { state: "connected", info: { protocol_version: 85, instance_id: "i1", capabilities: [] } } });
-      render(<SettingsView narrow={false} context={context} />, host);
+      render(<SectionLayoutContext.Provider value={{ ...context, t: context.model.t.value, narrow: false }}><SettingsView context={context} /></SectionLayoutContext.Provider>, host);
       f.model.navigate({ view: "settings", section: "storage" });
 
     });

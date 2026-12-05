@@ -14,8 +14,7 @@
 .secnav-group>.group-label{margin:0 var(--space-8)}
 .secnav-group+.secnav-group>.group-label{margin-top:var(--space-8)}
 
-.secnav-mobile-select{display:none}
-@container app (max-width:899px){.secnav-mobile-select{display:block}.secnav-group{display:none}.secnav-search{width:100%}.secnav{align-items:stretch}}
+@container app (max-width:899px){.secnav-search{width:100%}.secnav{align-items:stretch}}
 
 .secnav-results .secnav-item[aria-current=true]{background:var(--accent-bg);color:var(--fg)}
 

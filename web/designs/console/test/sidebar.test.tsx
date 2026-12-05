@@ -1,3 +1,4 @@
+import { SectionLayoutContext } from "../system/components/SectionNav";
 import { manualScheduler } from "../../../test-support/manual-scheduler";
 // @vitest-environment happy-dom
 
@@ -41,7 +42,7 @@ it("keeps theme choices in Appearance, not the header or its quick settings", as
     const quickSettings = host.querySelector("aside.panel")!;
     expect(quickSettings.querySelector(theme)).toBeNull();
     act(() => f.model.applyRoute({ view: "settings", section: "appearance" }));
-    act(() => render(<SettingsView context={context} narrow={false} />, host));
+    act(() => render(<SectionLayoutContext.Provider value={{ ...context, t: context.model.t.value, narrow: false }}><SettingsView context={context} /></SectionLayoutContext.Provider>, host));
     expect(host.querySelector(theme)?.querySelector('[aria-pressed="true"]')).not.toBeNull();
   } finally { act(() => render(null, host)); f.model.dispose(); f.data.stop(); }
 });

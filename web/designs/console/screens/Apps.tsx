@@ -116,7 +116,7 @@ function AppList({ context }: { context: DesignContext }) {
  * Stays mounted once anything is open, so apps keep running in any view. Only messages from an app's own
  * frame count; their text is shown as text. This is also the relay for the app API.
  */
-export function AppsHost({ context, narrow }: { context: DesignContext; narrow: boolean }) {
+export function AppsHost({ context }: { context: DesignContext }) {
   const model = context.model;
   const t = model.t.value;
   const apps = model.apps;
@@ -174,12 +174,8 @@ export function AppsHost({ context, narrow }: { context: DesignContext; narrow: 
   return (
     <div class={showing ? "apps-host" : "apps-host off"}>
       <div class="subview apps-section-layout">
-      {showing ? <div class="subview-nav"><SectionNav title={t("view.apps")} items={sections} disclosure={{ narrow,
-        collapsed: !!context.prefs.value.sectionNavCollapsed?.apps,
-        setCollapsed: apps => context.setPrefs({ sectionNavCollapsed: { ...context.prefs.value.sectionNavCollapsed, apps } }),
-        show: t("sections.expand"), hide: t("sections.collapse"), close: t("common.close"),
-        errorLabel: sections.some(item => item.status) ? t("apps.openErrors") : undefined,
-      }} /></div> : null}
+      {showing ? <div class="subview-nav"><SectionNav view="apps" title={t("view.apps")} items={sections}
+        errorLabel={sections.some(item => item.status) ? t("apps.openErrors") : undefined} /></div> : null}
       <div class="apps-section-content">
       {open && apps.openError.value?.name === open.name ? <Notice tone="bad">{t("apps.openFailed", { name: open.name, message: apps.openError.value.message })}</Notice> : null}
       {open ? <div class="apps-toolbar"><strong>{open.instance ? `${open.title}: ${open.instance}` : open.title}</strong><Button variant="ghost" onClick={() => void apps.reload(open.name, open.instance)}>{t("apps.reloadTab")}</Button></div> : null}
