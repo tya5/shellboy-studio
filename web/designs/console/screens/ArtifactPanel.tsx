@@ -178,19 +178,22 @@ async function readPreview(target: ArtifactContentTarget, mime: string, signal: 
 }
 
 function usePreview(scope: object, target: ArtifactContentTarget | undefined, mime: string | undefined) {
-  const [state, setState] = useState<ArtifactRead<PreviewContent>>();
-  useEffect(() => {
+  const state = useSignal<ArtifactRead<PreviewContent>>(undefined);
+  useLayoutEffect(() => {
     if (!target || !mime) return;
     const abort = new AbortController();
     const request = { scope };
-    setState(state => transitionArtifactRead(state, { type: "request", request }));
+    state.value = transitionArtifactRead(state.peek(), { type: "request", request });
     const publish = (value: PreviewContent) => {
-      if (!abort.signal.aborted) setState(state => transitionArtifactRead(state, { type: "result", request, value }));
+      state.value = transitionArtifactRead(state.peek(), { type: "result", request, value });
     };
     void readPreview(target, mime, abort.signal).then(publish, () => publish("unavailable"));
-    return () => abort.abort();
+    return () => {
+      state.value = transitionArtifactRead(state.peek(), { type: "clear", request });
+      abort.abort();
+    };
   }, [scope]);
-  return artifactReadIn(state, scope)?.result;
+  return artifactReadIn(state.value, scope)?.result;
 }
 
 function PreviewView({ t, mime, title, content }: { t: AppModel["t"]["value"]; mime: string; title: string; content: PreviewContent | undefined }) {
@@ -232,7 +235,7 @@ export function ArtifactDetail({ model, platform }: { model: AppModel; platform:
   const reveal = useRevealAction(owner, target, localPlatform);
   const mime = action?.kind === "preview" ? action.mime : undefined;
   const contentScope = useMemo(() => ({}), [model, owner, thread, artifact, version?.version, action?.kind, mime]);
-  const preview = usePreview(contentScope, target, mime);
+  const preview = usePreview(contentScope, owner.state === "connected" ? target : undefined, mime);
   const [open, setOpen] = useState<ArtifactRead<boolean>>();
   const intent = (event: DetailIntent) => {
     switch (event.type) {

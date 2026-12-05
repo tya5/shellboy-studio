@@ -11,7 +11,7 @@ import { RequestParties } from "../system/components/RequestParties";
 import { QuestionItem } from "../system/components/QuestionItem";
 
 import { computed, useSignal } from "@preact/signals";
-import { transitionInbox, type InboxIntent, type InboxState } from "./inbox-state";
+import { dispatchInboxAction, transitionInbox, type InboxIntent, type InboxState } from "./inbox-state";
 
 function inboxFacts(model: AppModel, inbox: NamedInbox) {
   const pending = model.pending;
@@ -34,6 +34,26 @@ function inboxFacts(model: AppModel, inbox: NamedInbox) {
 
 export type InboxViewState = ReturnType<typeof inboxFacts> & { local: InboxState; ages: ReadonlyMap<string, string> };
 
+export function runInboxAction(
+  action: Parameters<typeof dispatchInboxAction>[1],
+  sink: Parameters<typeof dispatchInboxAction>[0],
+  read: () => InboxState,
+  publish: (state: InboxState) => void,
+  owner: () => NonNullable<InboxState["owner"]>,
+) {
+  const before = read();
+  const next = transitionInbox(before, owner(), { type: "start", action });
+  const request = next.request;
+  if (!request || request === before.request) return;
+  publish(next);
+  const run = async () => {
+    let result: Awaited<ReturnType<typeof dispatchInboxAction>>;
+    try { result = await dispatchInboxAction(sink, request.action); }
+    finally { publish(transitionInbox(read(), owner(), { type: "result", request, result })); }
+  };
+  return run();
+}
+
 export function Inbox({ model }: { model: AppModel }) {
   const inbox = useMemo(() => new NamedInbox(model.data), [model]);
   useEffect(() => inbox.observe(), [inbox]);
@@ -42,9 +62,8 @@ export function Inbox({ model }: { model: AppModel }) {
   const facts = inboxFacts(model, inbox);
   const visible = [...facts.human.items, ...facts.groups.flatMap(group => group.items)];
   const snapshot = { type: "visible", ids: visible.map(item => item.id) } as const;
-  const current = transitionInbox(local.value, snapshot);
-  useLayoutEffect(() => () => { local.value = transitionInbox(local.peek(), { type: "retire" }); }, [model, owner]);
-  useLayoutEffect(() => { local.value = transitionInbox(local.peek(), snapshot); }, [current.current]);
+  const current = transitionInbox(local.value, owner, snapshot);
+  useLayoutEffect(() => { local.value = transitionInbox(local.peek(), model.data.owner.peek(), snapshot); }, [model, owner, current.current]);
   const ages = useMemo(() => {
     let published = new Map<string, string>();
     return computed(() => {
@@ -57,25 +76,12 @@ export function Inbox({ model }: { model: AppModel }) {
   const intent = async (action: InboxIntent) => {
     const pending = model.pending;
     switch (action.type) {
-      case "pick": local.value = transitionInbox(local.peek(), action); return;
+      case "pick": local.value = transitionInbox(local.peek(), model.data.owner.peek(), action); return;
       case "moreHuman": await pending.more?.(); return;
       case "moreRecipients": await inbox.names.more(); return;
       case "moreGroup": await inbox.group(action.name)?.more(); return;
-      case "discard": pending.discard?.(action.id); local.value = transitionInbox(local.peek(), action); return;
-      default: {
-        const before = local.peek();
-        const next = transitionInbox(before, { type: "start", action });
-        if (!next.request || before.request === next.request) return;
-        local.value = next;
-        const request = next.request;
-        try {
-          const result = await (action.type === "answer" ? pending.answer(action.id, action.input)
-            : action.type === "cancel" ? pending.cancel?.(action.id) : pending.recover?.(action.id));
-          if (model.data.owner.peek() === owner) local.value = transitionInbox(local.peek(), { type: "result", request, ...(result ? { result } : {}) });
-        } finally {
-          if (local.peek().request === request) local.value = transitionInbox(local.peek(), { type: "result", request });
-        }
-      }
+      case "discard": pending.discard?.(action.id); local.value = transitionInbox(local.peek(), model.data.owner.peek(), action); return;
+      default: return runInboxAction(action, pending, () => local.peek(), next => { local.value = next; }, () => model.data.owner.peek());
     }
   };
   return <InboxView view={{ ...facts, local: current, ages }} onIntent={action => void intent(action)} />;

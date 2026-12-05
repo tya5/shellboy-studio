@@ -1,4 +1,5 @@
 import { answerErrorPointer } from "../../../data/src/typed-answer";
+import type { OwnerState } from "../../../data/src";
 import type { PendingAdapter } from "../../../ui-core/src/pending";
 
 type Answer = Awaited<ReturnType<PendingAdapter["answer"]>>;
@@ -10,16 +11,18 @@ export type InboxIntent = InboxAction | { type: "pick" | "discard"; id: string }
   | { type: "moreHuman" | "moreRecipients" } | { type: "moreGroup"; name: string };
 type Request = { action: InboxAction };
 export type InboxState = {
+  owner?: OwnerState;
   picked?: string | undefined;
   current?: string | undefined;
   request?: Request | undefined;
   failure?: { id: string; kind: "work.cancelFailed" | "inbox.answerFailed"; error: Extract<Answer, { ok: false }>["error"]; field: string | undefined } | undefined;
 };
 type Event = { type: "visible"; ids: readonly string[] } | { type: "pick"; id: string }
-  | { type: "start"; action: InboxAction } | { type: "result"; request: Request; result?: Answer }
-  | { type: "discard" | "retire" };
+  | { type: "start"; action: InboxAction } | { type: "result"; request: Request; result: Answer | undefined }
+  | { type: "discard" };
 
-export function transitionInbox(state: InboxState, event: Event): InboxState {
+export function transitionInbox(previous: InboxState, owner: OwnerState, event: Event): InboxState {
+  const state = previous.owner === owner ? previous : { owner };
   switch (event.type) {
     case "visible": {
       const { ids } = event;
@@ -30,7 +33,6 @@ export function transitionInbox(state: InboxState, event: Event): InboxState {
     case "pick": return { ...state, picked: event.id };
     case "start": return state.request ? state : { ...state, request: { action: event.action }, failure: undefined };
     case "discard": return { ...state, failure: undefined };
-    case "retire": return { ...state, request: undefined, failure: undefined };
     case "result": {
       if (state.request !== event.request) return state;
       const { action } = event.request;
@@ -41,5 +43,13 @@ export function transitionInbox(state: InboxState, event: Event): InboxState {
       } : undefined;
       return { ...state, request: undefined, failure };
     }
+  }
+}
+
+export function dispatchInboxAction(sink: Pick<PendingAdapter, "answer" | "cancel" | "recover">, action: InboxAction) {
+  switch (action.type) {
+    case "answer": return sink.answer(action.id, action.input);
+    case "cancel": return sink.cancel?.(action.id);
+    case "recover": return sink.recover?.(action.id);
   }
 }
