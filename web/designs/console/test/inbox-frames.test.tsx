@@ -3,9 +3,11 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { translator } from "../../../ui-core/src/i18n";
-import { InboxView, type InboxViewState } from "../screens/Inbox";
-import { transitionInbox as step, type InboxState } from "../screens/inbox-state";
+import { InboxView, runInboxAction, type InboxViewState } from "../screens/Inbox";
+import { transitionInbox as transition, type InboxState } from "../screens/inbox-state";
 
+const owner = { state: "unknown" } as const;
+const step = (state: InboxState, event: Parameters<typeof transition>[2]) => transition(state, owner, event);
 const t = translator("en");
 const question = { id: "question", threadId: "lead", question: "Synthetic question", askedAt: undefined, recipient: "human", sender: undefined };
 const empty: InboxViewState = {
@@ -103,12 +105,29 @@ it("publishes refusal only for the active mutation and does not remove a questio
   const initial = visible({}, question.id);
   const cancel = { type: "cancel", id: question.id } as const;
   const old = step(initial, { type: "start", action: cancel });
-  const current = step(step(old, { type: "retire" }), { type: "start", action: cancel });
-  const stale = step(current, { type: "result", request: old.request!, result: { ok: false, error } });
+  const replacement = { state: "unknown" } as const;
+  const inReplacement = transition(old, replacement, { type: "visible", ids: [question.id] });
+  expect(inReplacement.request).toBeUndefined();
+  const current = transition(old, replacement, { type: "start", action: cancel });
+  const stale = transition(current, replacement, { type: "result", request: old.request!, result: { ok: false, error } });
   expect(stale.failure).toBeUndefined();
-  const refused = step(stale, { type: "result", request: current.request!, result: { ok: false, error } });
+  const refused = transition(stale, replacement, { type: "result", request: current.request!, result: { ok: false, error } });
   expect(refused.failure).toMatchObject({ id: question.id, kind: "work.cancelFailed", error });
   expect(refused.request).toBeUndefined();
+  expect(step(refused, { type: "visible", ids: [question.id] }).failure).toBeUndefined();
   const retried = step(refused, { type: "start", action: cancel });
   expect(step(retried, { type: "result", request: retried.request!, result: { ok: true, value: undefined } }).current).toBe(question.id);
+});
+
+
+it("dispatches the selected Cancel from the real view to the pending command sink", () => {
+  const sink = { answer: vi.fn(), cancel: vi.fn(), recover: vi.fn() };
+  let local = visible({}, question.id);
+  const root = draw({ ...empty, human: { ...empty.human, items: [question] }, local }, vi.fn(intent => {
+    if (intent.type === "cancel") void runInboxAction(intent, sink, () => local, next => { local = next; }, () => owner);
+  }));
+  act(() => button(root, t("work.cancel"))?.click());
+  expect(sink.cancel.mock.calls).toEqual([[question.id]]);
+  expect(sink.answer).not.toHaveBeenCalled();
+  expect(sink.recover).not.toHaveBeenCalled();
 });
