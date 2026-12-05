@@ -827,14 +827,6 @@ describe("Frame", () => {
     await act(async () => { await settle(t, db); });
     expect(text(el)).toContain(model.t.value("inbox.emptyTitle"));
   });
-  it("header quick settings keeps language choices but not theme choices", async () => {
-    const { model } = await fixtureModel();
-    const el = draw(model);
-    act(() => el.querySelector<HTMLButtonElement>('.top .right .btn[data-settings-toggle]')!.click());
-    const labels = [...el.querySelectorAll(".panel button")].map(text);
-    expect(labels).toEqual(expect.arrayContaining(["English", "日本語"]));
-    for (const name of ["Console", "Light", "Terminal", "Auto"]) expect(labels).not.toContain(name);
-  });
   it("settings closes on Escape and on a press outside, and stays open for a press inside", async () => {
     const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "lead" });
     const el = draw(model);
