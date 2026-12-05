@@ -1,3 +1,5 @@
+import { idleScheduler } from "../../../test-support/manual-scheduler";
+import { RetainedBudget } from "../../../data/src/retained-budget";
 import { signalArrival } from "../../../test-support/signal-arrival";
 import { domPublication } from "../../../test-support/dom-publication";
 import { createGuidePreference } from "../../../app/guide-preference";
@@ -2572,10 +2574,12 @@ describe("Settings", () => {
     expect(text(el)).toContain("--allow-host");
     expect(text(el)).not.toContain("Source:");
   });
-  it("opens Connections from an old Settings Compaction link without listing the retired page", async () => {
-    const { model } = await fixtureModel({ route: "settings" });
+  it("opens Connections from an old Settings Compaction link without listing the retired page", () => {
+    const route = parseRoute("#/settings/compaction");
+    expect(route).toEqual({ view: "settings", section: "connections" });
+    const model = new AppModel({ data: new ShellboyData({ retainedBudget: new RetainedBudget(), transport: { start() {}, stop() {}, send: () => false } }), scheduler: idleScheduler });
+    model.applyRoute(route);
     const el = draw(model);
-    act(() => model.applyRoute(parseRoute("#/settings/compaction")));
     expect(el.querySelector('a[href="#/settings/connections"][aria-current="page"]')).not.toBeNull();
     expect(el.querySelector('a[href="#/settings/compaction"]')).toBeNull();
   });
