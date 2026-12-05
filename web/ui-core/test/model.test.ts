@@ -1,4 +1,4 @@
-import { DEFAULT_RETAINED_BYTES, retainedStringBytes } from "../../data/src/retained-budget";
+import { DEFAULT_RETAINED_BYTES } from "../../data/src/retained-budget";
 import { HistoryBodies } from "../src/history-bodies";
 import { computed, effect } from "@preact/signals-core";
 import { describe, expect, it, vi } from "vitest";
@@ -931,16 +931,37 @@ it("publishes the final shell charge and output together before a budget observe
       if (call.command === "shell.read" && args.execution_id === id && args.cursor === cursor) resolve(call);
     };
   });
-  const first = dispatch();
-  const stop = model.watchOutput(id);
+  const suffix = "tail".repeat(64);
+  const text = "head" + suffix;
+  const output = { text, stderr: [{ start: 0, end: 2 }, { start: 5, end: 8 }], loading: false, error: undefined };
+  let stop: (() => void) | undefined;
   let unobserve: (() => void) | undefined;
   try {
+    const single = dispatch();
+    stop = model.watchOutput(id);
+    const singlePage = await single;
+    const published = new Promise<void>(resolve => {
+      unobserve = effect(() => { if (model.outputs.value.get(id)?.text === text) resolve(); });
+    });
+    t.ok(singlePage.id, { execution_id: id, text, segments: [
+      { stream: "stderr", start_byte: 0, end_byte: 2 }, { stream: "stderr", start_byte: 5, end_byte: 8 },
+    ], output_complete: true });
+    await published;
+    expect(model.outputs.peek().get(id)).toEqual(output);
+    const singleCharge = budget.usage.peek().pinned - baseline;
+    expect(singleCharge).toBeGreaterThan(0);
+    unobserve?.();
+    stop();
+    expect(model.outputs.peek().has(id)).toBe(false);
+    expect(budget.usage.peek().pinned).toBe(baseline);
+
+    const first = dispatch();
+    stop = model.watchOutput(id);
     const head = await first;
     const continuation = dispatch("tail");
     t.ok(head.id, { execution_id: id, text: "head", segments: [{ stream: "stderr", start_byte: 0, end_byte: 2 }], cursor: "tail" });
     const terminal = await continuation;
     const staged = budget.usage.peek().pinned;
-    const suffix = "tail".repeat(64);
     const observed = new Promise<{ pinned: number; output: unknown }>(resolve => {
       let closed = false;
       unobserve = effect(() => {
@@ -948,19 +969,15 @@ it("publishes the final shell charge and output together before a budget observe
         if (closed || pinned <= staged) return;
         closed = true;
         const output = model.outputs.peek().get(id);
-        stop();
+        stop?.();
         resolve({ pinned, output });
       });
     });
     t.ok(terminal.id, { execution_id: id, text: suffix, segments: [{ stream: "stderr", start_byte: 1, end_byte: 4 }], output_complete: true });
-    const text = "head" + suffix;
-    expect(await observed).toEqual({
-      pinned: baseline + 192 + retainedStringBytes(id) + retainedStringBytes(text) + 2 * 48,
-      output: { text, stderr: [{ start: 0, end: 2 }, { start: 5, end: 8 }], loading: false, error: undefined },
-    });
+    expect(await observed).toEqual({ pinned: baseline + singleCharge, output });
     expect(model.outputs.peek().has(id)).toBe(false);
     expect(budget.usage.peek().pinned).toBe(baseline);
-  } finally { unobserve?.(); stop(); model.dispose(); data.stop(); }
+  } finally { unobserve?.(); stop?.(); model.dispose(); data.stop(); }
 });
 
 it('reservation notification is synchronous, owns text/op before dispatch and isolates observer throws',async()=>{
