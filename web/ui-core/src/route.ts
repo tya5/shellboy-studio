@@ -2,7 +2,7 @@ import { validAppInstance } from "../../data/src/app-catalogue";
 export { validAppInstance };
 // Location of the UI, as a fragment. `#token=` belongs to the entry point, not to routing.
 export type ViewName = "conversation" | "inbox" | "analytics" | "settings" | "branches" | "apps" | "setup";
-export const SETTINGS_SECTIONS = ["general", "connections", "compaction", "storage", "index", "agent", "appearance", "studio", "core"] as const;
+export const SETTINGS_SECTIONS = ["general", "connections", "storage", "index", "agent", "appearance", "studio", "core"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 export const ANALYTICS_SECTIONS = ["overview", "tokens", "compaction", "threads", "storage", "memory", "index"] as const;
 export type AnalyticsSection = (typeof ANALYTICS_SECTIONS)[number];
@@ -55,7 +55,7 @@ export function parseRoute(hash: string): Route {
     catch { return { view: "analytics", section }; }
   }
   if (parts[0] === "settings") {
-    const section = SETTINGS_SECTIONS.find((s) => s === parts[1]);
+    const section = parts[1] === "compaction" ? "connections" : SETTINGS_SECTIONS.find((s) => s === parts[1]);
     return section ? { view: "settings", section } : { view: "settings" };
   }
   if (parts[0] === "conversation" && parts[1]) return { view: "conversation", threadId: decodeURIComponent(parts[1]) };
