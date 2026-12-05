@@ -11,3 +11,5 @@ Styles: style.css in this directory.
 An unavailable directory listing gets an error notice, separate from the bounded-list notice; exact resolved paths remain eligible.
 
 Registered guide Places (#318) are live destinations from the same Core registry read as Settings > Guides. They navigate without staging a choice and never replace the fixed Places or the manual address field.
+
+For a choose-then-confirm flow, provide a preview to keep the same dialog while replacing the results viewport with content-sized confirmation. Do not use that stage for an immediate file or folder choice.

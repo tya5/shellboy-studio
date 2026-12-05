@@ -57,3 +57,5 @@ Use an inert reason-bearing command when the user needs to know why a normally a
 Supply `disabledReason` for a retained unavailable action: the reason is an in-flow Button caption, the item remains in menu arrow/typeahead focus, and activation does not select it. Give the item its own label; the reason is not part of the typeahead name. Unexplained disabled items are excluded; do not use a reason to retain a command that does not apply.
 
 Menu lays out links and command Buttons as full-width, start-aligned rows. Its caption slot sits below the command; Button still owns the reason association and blocked activation.
+
+Use modalHandoff only for a command that opens an editor or Picker. It closes the menu without restoring focus ahead of the receiving dialog.

@@ -58,3 +58,7 @@ Text truncation, measurement nodes, and visually-hidden labels are not scrollpor
 The before images show the unmodified product at `8e25e774`; the after images show the proposal with synthetic data. This branch carries only the design note; product component changes and capture automation are not included.
 
 [Japanese before/after and named parent preview captures at 1440 and 390 CSS px](https://github.com/tya5/shellboy-studio/tree/37b33f2c444dec0a6b70dbab0302d4c3af07960e).
+
+## Step 3 — Implementation boundary
+
+WorkSheets use the App overlay root and native modal top layer; shared command menus use the root or the invoking modal's child slot. The responsive Thread drawer keeps its layout node and shares the native dialog and child-slot policy. Rename, Edit tags and Set parent hand off without restoring menu focus first. The parent chooser and confirmation are two stages of the same Picker dialog, and only the final Move action calls the existing command. The shared WorkSheet body and Picker results/places reserve the full outward Field outline; the layout-wide inventory above is not a claim that every surface meets WCAG. Model and noninteractive hints stay unchanged. More and quick Settings keep their existing placement unless a user-visible defect is demonstrated.

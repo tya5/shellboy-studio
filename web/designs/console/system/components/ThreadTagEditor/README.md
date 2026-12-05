@@ -1,15 +1,9 @@
 # ThreadTagEditor
 
-Edits one Thread's tags from its existing sidebar row-menu action. It resolves the current row from the live owner-backed row signal, so accepted tag changes appear after owner hints without a separate source of truth. Uses the standard Section, Field, ButtonGroup and Notice patterns.
+Edits one Thread's tags from its existing sidebar row-menu action. It resolves the current row from the live owner-backed row signal, so accepted tag changes appear after owner hints without a separate source of truth. Uses Field, ButtonGroup and Notice inside the shared WorkSheet (APG Modal Dialog).
 
-- **Place:** in the app alert/perimeter region opened by the sidebar row action; it stays aligned with page content.
-- **Do not use for:** multi-Thread tag editing; that action was intentionally removed with the Threads organizer (#138).
-
-The inline surface owns focus return when dismissed while focused. After the
-commit it tries the visible invoking control, then the closed drawer's opener
-or the collapsed rail's expand button, otherwise the visible list heading.
-Callers supply the resolver and do not add a second return handler; already
-moved focus is left alone.
+- **Place:** open the modal from the header or sidebar row menu; never place the editor in the alert strip.
+- **Do not use for:** multi-Thread tagging. WorkSheet owns focus return to the live opener or layout fallback.
 
 Enter in the tag field does not add a tag while confirming an IME conversion.
 

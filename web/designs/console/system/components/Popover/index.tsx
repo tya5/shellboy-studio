@@ -1,3 +1,4 @@
+import { useFloatingSurface } from "../OverlayHost";
 import { createPortal } from "preact/compat";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren, JSX } from "preact";
@@ -28,10 +29,6 @@ function tokenPixels(name: string): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-function portalTarget(anchor: HTMLElement | null): HTMLElement {
-  return anchor?.closest("dialog:modal") ?? document.body;
-}
-
 export function Popover({ open, anchor, returnFocusTo, onClose, children, className = "", pointerPosition = null }: {
   open: boolean;
   anchor: HTMLElement | null;
@@ -42,12 +39,8 @@ export function Popover({ open, anchor, returnFocusTo, onClose, children, classN
   pointerPosition?: { x: number; y: number } | null;
 }) {
   const panel = useRef<HTMLDivElement>(null);
-  const opener = useRef<HTMLElement | null>(null);
+  const slot = useFloatingSurface(open, anchor, onClose, () => returnFocusTo === undefined ? anchor : returnFocusTo);
   const [point, setPoint] = useState<PanelPlacement>();
-
-  useEffect(() => {
-    opener.current = open ? (returnFocusTo === undefined ? anchor : returnFocusTo) : null;
-  }, [open]);
 
   useLayoutEffect(() => {
     if (!open) { setPoint(undefined); return; }
@@ -75,19 +68,9 @@ export function Popover({ open, anchor, returnFocusTo, onClose, children, classN
 
   useEffect(() => {
     if (!open) return;
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      const target = opener.current;
-      onClose();
-      target?.focus();
-    };
     const tab = (event: KeyboardEvent) => { if (event.key === "Tab") onClose(); };
-    document.addEventListener("keydown", escape, true);
     document.addEventListener("keydown", tab);
     return () => {
-      document.removeEventListener("keydown", escape, true);
       document.removeEventListener("keydown", tab);
     };
   }, [open, onClose]);
@@ -101,10 +84,10 @@ export function Popover({ open, anchor, returnFocusTo, onClose, children, classN
     event.stopPropagation();
     onClose();
   };
-  if (!open) return null;
+  if (!open || !slot) return null;
   const style: JSX.CSSProperties = point ? { left: `${point.left}px`, top: `${point.top}px`, maxHeight: `${point.maxHeight}px` } : { visibility: "hidden" };
   return createPortal(<>
     <div class="popover-dismiss-layer" aria-hidden="true" onPointerDown={consumeOutsidePointerDown} onClick={consumeOutsideClick} onAuxClick={consumeOutsideClick} onContextMenu={consumeOutsideClick} />
     {open ? <div ref={panel} tabIndex={-1} class={`popover-panel ${className}`.trim()} style={style}>{children}</div> : null}
-  </>, portalTarget(anchor));
+  </>, slot);
 }

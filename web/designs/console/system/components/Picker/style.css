@@ -33,3 +33,12 @@ dialog[data-picker-sheet] {
   dialog[data-picker-sheet] { --picker-inset:var(--space-16); inset:0; margin:0; inline-size:100%; block-size:100dvh; border:0; border-radius:0; }
   [data-picker-layout='with-places'] { grid-template-rows:auto minmax(0,1fr); gap:var(--space-8); }
 }
+
+/* A confirmation keeps the Picker dialog, not its results viewport. */
+dialog[data-picker-sheet][data-picker-preview] {
+  inset:0; margin:auto; inline-size:min(calc(100% - 2 * var(--space-12)), var(--size-work-sheet-width));
+  block-size:fit-content; max-block-size:calc(100dvh - 2 * var(--space-12));
+  border:thin solid var(--line-strong); border-radius:var(--radius);
+}
+[data-picker-preview] [data-sheet-body] { overflow:auto; }
+[data-picker-preview] footer { justify-content:flex-end; }
