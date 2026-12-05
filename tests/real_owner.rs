@@ -4649,7 +4649,10 @@ async fn core_machine_picker_registers_a_real_file_without_copying() {
         .insert("cookie", cookie.parse().unwrap());
     let (ws, _) = tokio_tungstenite::connect_async(request).await.unwrap();
     let mut client = Client { ws, next: 0 };
-    assert_eq!(next_t(&mut client.ws, "hello").await["path_browse"], "available");
+    assert_eq!(
+        next_t(&mut client.ws, "hello").await["path_browse"],
+        "available"
+    );
     until("picker owner connected", || {
         matches!(state.hub.owner_state(), OwnerState::Connected { .. })
     })
