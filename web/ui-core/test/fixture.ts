@@ -333,7 +333,7 @@ export function answerInsights(db: FakeOwnerDb, usage: Record<string, unknown> =
   };
 }
 
-export async function fixtureModel(options: { nowMs?: () => number; unreadPreferences?: import("../src/model").AppModelOptions["unreadPreferences"]; realPending?: boolean; pending?: PendingAdapter; route?: ViewName; threadId?: string; section?: Route["section"]; lang?: Lang; usage?: Record<string, unknown>; capabilities?: string[]; configure?: (db: FakeOwnerDb) => void; configureData?: (data: ShellboyData) => void; schedule?: (publish: () => void) => void; settle?: boolean; ownerResponds?: (call: CallFrame) => boolean; announceMutations?: boolean; desktop?: boolean; pathBrowse?: boolean; operationEpoch?: string } = {}) {
+export async function fixtureModel(options: { scheduler?: import("../src/design").DesignScheduler; nowMs?: () => number; unreadPreferences?: import("../src/model").AppModelOptions["unreadPreferences"]; realPending?: boolean; pending?: PendingAdapter; route?: ViewName; threadId?: string; section?: Route["section"]; lang?: Lang; usage?: Record<string, unknown>; capabilities?: string[]; configure?: (db: FakeOwnerDb) => void; configureData?: (data: ShellboyData) => void; schedule?: (publish: () => void) => void; settle?: boolean; ownerResponds?: (call: CallFrame) => boolean; announceMutations?: boolean; desktop?: boolean; pathBrowse?: boolean; operationEpoch?: string } = {}) {
   const t = new FakeTransport();
   const db = fixtureDb();
   answerInsights(db, options.usage);
@@ -353,7 +353,7 @@ export async function fixtureModel(options: { nowMs?: () => number; unreadPrefer
   }
   if (options.ownerResponds) respondAsOwner(t, db, options.ownerResponds);
   options.configureData?.(data);
-  const model = new AppModel({ data, scheduler: idleScheduler, unreadPreferences: options.unreadPreferences, lang: options.lang, ...(options.realPending ? {} : { pending: options.pending ?? noPending }), nowMs: options.nowMs ?? (() => NOW), offsetMinutes: () => 540 });
+  const model = new AppModel({ data, scheduler: options.scheduler ?? idleScheduler, unreadPreferences: options.unreadPreferences, lang: options.lang, ...(options.realPending ? {} : { pending: options.pending ?? noPending }), nowMs: options.nowMs ?? (() => NOW), offsetMinutes: () => 540 });
   if (options.route === "conversation" && options.threadId) model.applyRoute({ view: "conversation", threadId: options.threadId });
   else if (options.route) model.applyRoute({ view: options.route, ...(options.section && { section: options.section }), ...(options.route === "analytics" && options.threadId ? { threadId: options.threadId } : {}) });
   model.start();

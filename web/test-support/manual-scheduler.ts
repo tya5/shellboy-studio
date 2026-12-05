@@ -21,6 +21,7 @@ export function manualScheduler() {
   };
   return {
     scheduler,
+    get pendingTimeouts() { return timers.size; },
     get pending() { return frames.size; },
     deliver(timestamp = now) {
       for (const frame of [...frames]) if (frames.delete(frame)) frame(timestamp);

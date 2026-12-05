@@ -1,4 +1,8 @@
 import { effect } from "@preact/signals-core";
+import { HISTORY_WINDOW_EXCERPT_CHARS, type HistoryWindowArgs } from "../../data/src";
+import { manualScheduler } from "../../test-support/manual-scheduler";
+import { signalArrival } from "../../test-support/signal-arrival";
+import { PAUSE_MS, WINDOW_NODES } from "../src/window";
 import { describe, expect, it } from "vitest";
 import { flush, settle } from "../../data/test/harness";
 import { fixtureModel } from "./fixture";
@@ -9,6 +13,50 @@ describe("the long-thread reader in the model", () => {
     expect(model.longReader.value).toBeDefined();
     expect(t.calls("history.window").length).toBeGreaterThan(0);
     expect(t.calls("history.list")).toHaveLength(0);
+  });
+
+  it("delivers viewport demand after the supplied pause and cancels it when the reader retires", async () => {
+    const clock = manualScheduler();
+    const { model, data, t } = await fixtureModel({ scheduler: clock.scheduler, route: "conversation", threadId: "lead",
+      ownerResponds: call => call.command !== "history.window" || (call.args as { ordinal?: number }).ordinal === undefined,
+      configure(db) {
+        db.history.lead = Array.from({ length: 4 * WINDOW_NODES }, (_, i) => ({ node_id: `node-${i}`, kind: "user", excerpt: `Row ${i}` }));
+      },
+    });
+    const ready = signalArrival(() => {
+      const reader = model.longReader.value;
+      return reader?.acceptedView.current.total === 4 * WINDOW_NODES ? reader : undefined;
+    });
+    try {
+      const reader = await ready.promise;
+      const bucket = (args: unknown, ordinal: number) => {
+        const a = args as HistoryWindowArgs;
+        return a.thread_id === "lead" && a.ordinal === ordinal && a.before === 0 && a.after === WINDOW_NODES - 1 &&
+          a.excerpt_chars === HISTORY_WINDOW_EXCERPT_CHARS && a.items === true;
+      };
+      const request = t.request("history.window", call => call.selected_instance === undefined && bucket(call.args, WINDOW_NODES));
+      const view = (ordinal: number) => reader.view(reader.offsetOf(ordinal), 1, false, {
+        ordinal, totalHeight: reader.totalHeight(), range: { first: ordinal, last: ordinal },
+      });
+      view(WINDOW_NODES);
+      expect(clock.pendingTimeouts).toBe(1);
+      clock.advance(PAUSE_MS - 1);
+      expect(t.calls("history.window").some(call => bucket(call.args, WINDOW_NODES))).toBe(false);
+      clock.advance(1);
+      const held = await request;
+      // Re-arm a pause while the exact previous bucket read is still held.
+      reader.view(reader.offsetOf(WINDOW_NODES) + 1, 1, false, {
+        ordinal: WINDOW_NODES, totalHeight: reader.totalHeight(), range: { first: WINDOW_NODES, last: WINDOW_NODES },
+      });
+      expect(clock.pendingTimeouts).toBe(1);
+      model.navigate({ view: "settings", section: "general" });
+      expect(reader.acceptedView.peek().disposed).toBe(true);
+      expect(clock.pendingTimeouts).toBe(0);
+      expect(t.cancels()).toContain(held.id);
+      const before = t.calls("history.window").length;
+      clock.advance(PAUSE_MS);
+      expect(t.calls("history.window")).toHaveLength(before);
+    } finally { ready.dispose(); model.dispose(); data.stop(); }
   });
 
   it("waits for the new viewport measurement before starting the next receipt", async () => {

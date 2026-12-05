@@ -1,3 +1,4 @@
+import { idleScheduler } from "../../test-support/manual-scheduler";
 import { RetainedBudget } from "../../data/src/retained-budget";
 import type { Outcome } from "../../data/src/errors";
 const nextOrdinal = () => { let ordinal = 0; return () => ++ordinal; };
@@ -84,7 +85,7 @@ export function createBoundWindow(
   input: BoundWindowInput,
   options: Partial<WindowOptions> = {},
 ): ConversationWindow {
-  const window = new ConversationWindow(reader, { budget: new RetainedBudget(), cache: handle.readCache, scope: handle.threadId, ...options });
+  const window = new ConversationWindow(reader, { budget: new RetainedBudget(), cache: handle.readCache, scope: handle.threadId, setTimer: idleScheduler.timeout, ...options });
   if (!window.bindCurrentThread(handle)) throw new Error("window owner binding failed");
   if (!window.bindConversationInput(input.capture)) throw new Error("window semantic binding failed");
   boundInputs.set(window, input);
