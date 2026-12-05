@@ -444,7 +444,10 @@ impl OpenFile {
     }
 
     pub(crate) async fn read_buffered(self) -> Result<Vec<u8>, ReadFileError> {
-        let limit = MAX_FRAME_BYTES as u64;
+        self.read_bounded(MAX_FRAME_BYTES as u64).await
+    }
+
+    pub(crate) async fn read_bounded(self, limit: u64) -> Result<Vec<u8>, ReadFileError> {
         if self.len > limit {
             return Err(ReadFileError::TooLarge);
         }
