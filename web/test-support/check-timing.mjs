@@ -118,7 +118,7 @@ function* files(dir) {
     if (entry.name === 'node_modules') continue;
     const path = join(dir, entry.name);
     if (entry.isDirectory()) yield* files(path);
-    else if (/\.(?:[cm]?[jt]s|[jt]sx)$/.test(entry.name) && /(?:[/\\]test[/\\]|\.test\.)/.test(path)) yield path;
+    else if (/\.(?:[cm]?[jt]s|[jt]sx)$/.test(entry.name) && /(?:[/\\]test[/\\]|\.test\.|[/\\]mocks[/\\].*[/\\]capture\.)/.test(path)) yield path;
   }
 }
 
@@ -183,7 +183,7 @@ export function witnessTimingProblems(web, readSource = file => readFileSync(fil
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const web = fileURLToPath(new URL('../', import.meta.url));
-  const targets = ['app', 'data', 'designs', 'test', 'ui-core'].flatMap(root => [...files(join(web, root))]);
+  const targets = ['app', 'data', 'designs', 'test', 'ui-core', 'mocks', 'test-support'].flatMap(root => [...files(join(web, root))]);
   const problems = targets.flatMap(file => timingProblems(relative(web, file), readFileSync(file, 'utf8')));
   problems.push(...witnessTimingProblems(web));
   if (problems.length) { console.error(problems.join('\n')); process.exitCode = 1; }
