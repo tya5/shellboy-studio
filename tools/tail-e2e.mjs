@@ -354,13 +354,15 @@ try {
       console.log('stream: provisional answer visible while completion held');
     }
     if (scenario !== 'idle') await fixture(`/release/${scenario}`, 'POST');
-    phase = `${scenario}: receive saved History`;
-    const saved = await savedPath(receipt);
-    if (scenario === 'idle') idleAnswer = saved.answer;
     if (scenario === 'scroll') {
+      // Away from the tail, History hints do not demand the newest window.
+      // Jump first; the exact send/History receipt is already armed.
       phase = 'scroll: activate Jump to the newest';
       await click(await waitTarget('Jump to the newest'));
     }
+    phase = `${scenario}: receive saved History`;
+    const saved = await savedPath(receipt);
+    if (scenario === 'idle') idleAnswer = saved.answer;
     if (trimmed) assert(!saved.path.some(item => item.node_id === trimmed), 'compaction must remove the selected prefix');
     const published = uniqueContextId => waitPublished({ node: saved.user, text: message }, { node: saved.answer, text: answer }, uniqueContextId);
     phase = `${scenario}: render exact saved nodes live`;
