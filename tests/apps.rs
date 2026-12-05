@@ -695,10 +695,17 @@ async fn app_entry_distinguishes_oversized_and_missing_files() {
     std::fs::write(&file, vec![b'x'; 1025]).unwrap();
     let oversized = http(&web, "GET", &entry, &[], "").await;
     assert_eq!(oversized.status, 413);
+    assert_eq!(oversized.body, "Content not reachable from here");
+    let asset = "x".repeat(8192);
+    std::fs::write(f.apps.join("one/large.txt"), &asset).unwrap();
+    let (session, _) = entry.rsplit_once('/').unwrap();
+    let streamed = http(&web, "GET", &format!("{session}/large.txt"), &[], "").await;
+    assert_eq!(streamed.status, 200);
+    assert_eq!(streamed.body, asset);
     std::fs::remove_file(file).unwrap();
     let missing = http(&web, "GET", &entry, &[], "").await;
     assert_eq!(missing.status, 404);
-    assert!(missing.body.contains("missing"), "{}", missing.body);
+    assert_eq!(missing.body, "Content not reachable from here");
 }
 
 #[cfg(unix)]
@@ -780,6 +787,10 @@ async fn a_file_html_artifact_is_one_static_page_without_the_api() {
         "{headers}"
     );
     assert!(!headers.contains("allow-same-origin"));
+    std::fs::remove_file(page).unwrap();
+    let missing = http(&web, "GET", &url, &[], "").await;
+    assert_eq!(missing.status, 404);
+    assert_eq!(missing.body, "Content not reachable from here");
     let base = url.trim_end_matches("index.html");
     for neighbour in ["secret.txt", "../secret.txt", "report.html"] {
         assert_eq!(

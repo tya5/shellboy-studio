@@ -78,11 +78,10 @@ fn owner_fail(error: Value) -> Fail {
     }
 }
 
+const CONTENT_UNREACHABLE: &str = "Content not reachable from here";
+
 fn content_unreachable() -> Fail {
-    (
-        "content_unreachable",
-        "Content not reachable from here".to_owned(),
-    )
+    ("content_unreachable", CONTENT_UNREACHABLE.to_owned())
 }
 
 /// Why an opened artifact file could not be read.
@@ -90,6 +89,17 @@ pub(crate) enum ReadFail {
     /// The registered file does not exist.
     Missing,
     Status(StatusCode),
+}
+
+impl From<artifact_content::ReadFileError> for ReadFail {
+    fn from(error: artifact_content::ReadFileError) -> Self {
+        use artifact_content::ReadFileError;
+        match error {
+            ReadFileError::Missing => Self::Missing,
+            ReadFileError::Refused => Self::Status(StatusCode::NOT_FOUND),
+            ReadFileError::TooLarge => Self::Status(StatusCode::PAYLOAD_TOO_LARGE),
+        }
+    }
 }
 
 pub struct Apps<O> {
@@ -339,17 +349,16 @@ impl<O: Owner> Apps<O> {
         host::serve_file(self, &opened, method, path).await
     }
 
-    async fn read_file(
+    async fn open_file(
         &self,
         opened: &Opened,
         relative: Option<&std::path::Path>,
-    ) -> Result<Vec<u8>, ReadFail> {
-        use artifact_content::ReadFileError;
+    ) -> Result<(tokio::fs::File, tokio::sync::OwnedSemaphorePermit), ReadFail> {
         let refused = ReadFail::Status(StatusCode::NOT_FOUND);
         if !self.owner.is_local_ipc() {
             return Err(refused);
         }
-        let _permit = self
+        let permit = self
             .global
             .clone()
             .try_acquire_owned()
@@ -383,16 +392,8 @@ impl<O: Owner> Apps<O> {
                 None,
             )
         };
-        let limit = artifact_content::artifact_limit(self.owner.as_ref())
-            .await
-            .ok_or(ReadFail::Status(StatusCode::BAD_GATEWAY))?;
-        artifact_content::regular_file(&path, root.as_deref(), limit)
-            .await
-            .map_err(|error| match error {
-                ReadFileError::Missing => ReadFail::Missing,
-                ReadFileError::Refused => ReadFail::Status(StatusCode::NOT_FOUND),
-                ReadFileError::TooLarge => ReadFail::Status(StatusCode::PAYLOAD_TOO_LARGE),
-            })
+        let file = artifact_content::open_regular(&path, root.as_deref()).await?;
+        Ok((file, permit))
     }
 
     /// The guide a model reads, served beside `api.js`, so it always matches this gateway's API.
