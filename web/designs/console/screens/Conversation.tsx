@@ -1,6 +1,6 @@
 import { acceptedHistoryItems, assistantTextMembership } from "./accepted-history-items";
 import { AcceptedHistoryNotes, ConversationHistoryView, ConversationSurfaceView } from "./ConversationSurfaceView";
-import { transitionConversationSurface, type ShellStopTarget } from "./conversation-surface-state";
+import { qualifiedSettingsDestination, transitionConversationSurface, type ShellStopTarget } from "./conversation-surface-state";
 import { renderSpeakerFacts, SidePanelReplyRow, SidePanelReplySection, SidePanelWorkRow, SidePanelWorkSection, workListSections } from "./SidePanelLists";
 import { panelFocusReturn, SidePanelBack, SidePanelBinding } from "./SidePanelBinding";
 import { ImageThumbnail } from "../system/components/Composer";
@@ -1217,12 +1217,11 @@ export function Conversation({ model, panelCollapsed = false, rightPanelWidth, o
   const clearDestination = () => dispatch({ type: "destination", destination: undefined });
   const setSheetLabel = useCallback((label: string | undefined) => dispatch({ type: "sheet-label", label }), []);
   const tab = model.panelTab.value;
+  const thread = handle?.threadId;
+  const destination = qualifiedSettingsDestination(requestedDestination, { thread, tab });
   useLayoutEffect(() => {
-    if (requestedDestination && (requestedDestination.thread !== handle?.threadId || tab !== "settings")) {
-      dispatch({ type: "scope", thread: handle?.threadId, settings: tab === "settings" });
-    }
-  }, [requestedDestination, handle, tab]);
-  const destination = requestedDestination?.thread === handle?.threadId ? requestedDestination : undefined;
+    if (destination !== requestedDestination) dispatch({ type: "scope", thread, tab });
+  }, [destination, requestedDestination, thread, tab]);
   const openPhonePanelIfHidden = () => {
     const pane = root.current?.parentElement?.querySelector<HTMLElement>("[data-panel-root]");
     if (pane && getComputedStyle(pane).display === "none") onOpenPhonePanel?.();

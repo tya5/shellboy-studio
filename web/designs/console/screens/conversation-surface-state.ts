@@ -1,3 +1,4 @@
+import type { RightPanelTab } from "../../../ui-core/src/model";
 import type { SettingsDestination } from "./ThreadSettingsPanel";
 
 export type ShellStopTarget = { executionId: string; command: string };
@@ -6,10 +7,16 @@ export type ConversationSurfaceState = {
   sheetLabel?: string;
   shellStop?: ShellStopTarget;
 };
+type DestinationScope = { thread: string | undefined; tab: RightPanelTab };
+
+export function qualifiedSettingsDestination(destination: SettingsDestination | undefined, scope: DestinationScope) {
+  return scope.tab === "settings" && destination?.thread === scope.thread ? destination : undefined;
+}
+
 export type ConversationSurfaceIntent =
   | { type: "destination"; destination: SettingsDestination | undefined }
   | { type: "consume"; destination: SettingsDestination }
-  | { type: "scope"; thread: string | undefined; settings: boolean }
+  | ({ type: "scope" } & DestinationScope)
   | { type: "sheet-label"; label: string | undefined }
   | { type: "shell-stop"; target: ShellStopTarget | undefined };
 
@@ -19,9 +26,10 @@ export function transitionConversationSurface(state: ConversationSurfaceState, e
       return state.destination === event.destination ? state : { ...state, destination: event.destination };
     case "consume":
       return state.destination === event.destination ? { ...state, destination: undefined } : state;
-    case "scope":
-      return state.destination && (!event.settings || state.destination.thread !== event.thread)
-        ? { ...state, destination: undefined } : state;
+    case "scope": {
+      const destination = qualifiedSettingsDestination(state.destination, event);
+      return destination === state.destination ? state : { ...state, destination };
+    }
     case "sheet-label":
       return state.sheetLabel === event.label ? state : { ...state, sheetLabel: event.label };
     case "shell-stop":
