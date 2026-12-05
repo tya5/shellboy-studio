@@ -5,7 +5,7 @@ import { signal } from "@preact/signals-core";
 import { render } from "../../../test/mounted-render";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
-import { fixtureConversation, settle } from "../../../ui-core/test/fixture";
+import { fixtureConversation } from "../../../ui-core/test/fixture";
 import { translator, type DesignContext, type Prefs } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
 import { SavedMessageView } from "../screens/ConversationSurfaceView";
