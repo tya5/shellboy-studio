@@ -1,10 +1,12 @@
 import { CorePathPicker, pathPickerOwner, type PathPickerModel } from "./CorePathPicker";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { ThreadDetails } from "../../../data/src";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Cancel, type Outcome, type ThreadDetails } from "../../../data/src";
 import { isImeKeydown, readThreadSettings, type AppModel, type MessageKey } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { ButtonGroup } from "../system/components/ButtonGroup";
 import { Field } from "../system/components/Field";
+import { Markdown } from "../system/components/Message";
+import { WorkSheet } from "../system/components/WorkSheet";
 import { Section } from "../system/components/Section";
 import { SettingRow } from "../system/components/SettingRow";
 import { SettingFeedbackLine } from "./SettingsConfig";
@@ -47,7 +49,7 @@ function wireValue(value: Value) {
 
 type ThreadSettingsModel = PathPickerModel & {
   data: Pick<AppModel["data"], "capabilities">;
-  ops: Pick<AppModel["ops"], "setThreadSetting">;
+  ops: Pick<AppModel["ops"], "setThreadSetting" | "instructionFile">;
   handle: { peek(): { threadId: string } | undefined };
 };
 
@@ -77,6 +79,42 @@ export function ThreadSettingsPanel({ model, details, destination, onChangeOwner
       })}
     </Section>)}
   </div>;
+}
+
+function InstructionFile({ model, thread, path }: { model: ThreadSettingsModel; thread: string; path: string }) {
+  const t = model.t.value;
+  const owner = model.data.owner.value;
+  const instance = owner.state === "connected" ? owner.info.instance_id : null;
+  const description = useId();
+  const button = useRef<HTMLButtonElement>(null);
+  const [request, setRequest] = useState<{
+    owner: typeof owner; cancel: Cancel; result?: Outcome<string>;
+  }>();
+  useLayoutEffect(() => {
+    if (request && request.owner !== owner) setRequest(undefined);
+    return () => request?.cancel.cancel();
+  }, [request?.cancel, owner]);
+  const current = request?.owner === owner ? request : undefined;
+  const close = () => { request?.cancel.cancel(); setRequest(undefined); };
+  return <>
+    <Button panelLink class="mono" buttonRef={button} disabled={!instance} onClick={() => {
+      if (!instance || current) return;
+      const cancel = new Cancel();
+      setRequest({ owner, cancel });
+      void model.ops.instructionFile(thread, path, instance, cancel).then(result => {
+        if (!cancel.cancelled && model.data.owner.peek() === owner) setRequest({ owner, cancel, result });
+      });
+    }}>{path}</Button>
+    {current && <WorkSheet open title={t("threadSettings.instructionPreview")} describedBy={description}
+      close={{ label: t("common.close"), focus: "initial" }} onClose={close} getReturnFocusTarget={() => button.current}>
+      <p id={description} class="mono">{path}</p>
+      <div class="artifact-preview">
+        {!current.result ? <p role="status">{t("artifact.loading")}</p>
+          : !current.result.ok ? <p role="alert">{current.result.error.kind === "owner" ? current.result.error.message : t("artifact.noPreview")}</p>
+          : <Markdown text={current.result.value} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")} />}
+      </div>
+    </WorkSheet>}
+  </>;
 }
 
 function ThreadSetting({ model, row, details, enabled, highlighted }: { model: ThreadSettingsModel; row: Row; details: ThreadDetails; enabled: boolean; highlighted: boolean }) {
@@ -143,7 +181,8 @@ function ThreadSetting({ model, row, details, enabled, highlighted }: { model: T
   const feedback = busy || error || saved ? <SettingFeedbackLine text={busy ? t("common.loading") : error ?? t(row.field === "agents" ? "threadSettings.applyNextTurn" : "config.applyNow")}
     undoLabel={t("config.undo")} disabledReason={disabledReason} busy={!enabled || busy} onUndo={undoValue && !error ? () => void save(wireValue(undoValue.previous)) : undefined} /> : null;
   return <SettingRow settingId={settingId(row.field)} label={label} highlighted={highlighted} feedback={feedback}
-    read={editing ? undefined : <><span class={typeof shown === "number" || row.field === "cwd" || row.field === "agents" || row.field === "model" ? "mono" : undefined}>{displayed}</span>{row.defaultable ? <div class="muted caption">{t(inherited ? "threadSettings.default" : "threadSettings.overridden")}</div> : null}</>}
+    read={editing ? undefined : row.field === "agents" && typeof shown === "string" && shown
+      ? <InstructionFile key={JSON.stringify([thread, shown])} model={model} thread={thread} path={shown} /> : <><span class={typeof shown === "number" || row.field === "cwd" || row.field === "agents" || row.field === "model" ? "mono" : undefined}>{displayed}</span>{row.defaultable ? <div class="muted caption">{t(inherited ? "threadSettings.default" : "threadSettings.overridden")}</div> : null}</>}
     control={editing ? <div class="stack" ref={editor} onKeyDown={event => {
       if (isImeKeydown(event) || busy || picking) return;
       if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); }

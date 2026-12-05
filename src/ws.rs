@@ -497,17 +497,22 @@ fn handle_frame<O: Owner>(
             );
             let attachment_maintenance =
                 matches!(command.as_str(), "attachment.remove" | "storage.collect");
-            let selected_required =
-                docs || picker_write || attachment_maintenance || selected_instance.is_some();
+            let instruction_read = command == "layer.read";
+            let selected_required = docs
+                || picker_write
+                || attachment_maintenance
+                || instruction_read
+                || selected_instance.is_some();
             if selected_required
                 && (selected_instance.as_deref().is_none_or(str::is_empty)
                     || !(docs
+                        || instruction_read
                         || attachment_maintenance
                         || matches!(
                             command.as_str(),
                             "attachment.add" | "message.send" | "draft.submit"
                         ))
-                    || (attachment_maintenance && operation_id.is_some())
+                    || ((attachment_maintenance || instruction_read) && operation_id.is_some())
                     || state.rescue_thread.is_some()
                     || state.auth.is_disabled()
                     || (picker_write && !path_browse_allowed(state)))
@@ -1004,6 +1009,32 @@ mod tests {
                 json!({"name":"team","path":"/guides"}),
             ),
             ("docs.source.get", json!({"name":"team"})),
+        ] {
+            assert_eq!(
+                build_command(command, Some(args)).unwrap_err().code,
+                "not_allowed"
+            );
+        }
+    }
+
+    #[test]
+    fn instruction_preview_only_allows_the_thread_project_layer() {
+        let path = "/workspace/AGENTS.md";
+        let command = "layer.read";
+        assert_eq!(
+            access(
+                &build_command(
+                    command,
+                    Some(json!({"thread_id":"t","id":"agents","expected_path":path}))
+                )
+                .unwrap()
+            ),
+            Access::Read
+        );
+        for args in [
+            json!({"id":"agents","expected_path":path, "registration_id":"saved"}),
+            json!({"thread_id":"t", "owner":"policy", "id":"agents","expected_path":path, "registration_id":"saved"}),
+            json!({"id":"agents","expected_path":path, "launch_provided":true}),
         ] {
             assert_eq!(
                 build_command(command, Some(args)).unwrap_err().code,
