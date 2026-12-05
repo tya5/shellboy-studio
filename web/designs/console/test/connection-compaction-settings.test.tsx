@@ -4,7 +4,7 @@ import "@preact/signals";
 import { afterEach, expect, it } from "vitest";
 import { act } from "preact/test-utils";
 import { fixtureModel, settle } from "../../../ui-core/test/fixture";
-import { render } from "preact";
+import { render } from "../../../test/mounted-render";
 import { App } from "../screens/App";
 import { DESIGNS } from "../../registry";
 import { loadPrefs } from "../../../ui-core/src/prefs";

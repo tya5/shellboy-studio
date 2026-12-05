@@ -2,7 +2,7 @@
 import '@preact/signals';
 import { signal } from '@preact/signals-core';
 import { act } from 'preact/test-utils';
-import { render } from 'preact';
+import { render } from '../../../test/mounted-render';
 import { expect,it } from 'vitest';
 import { fixtureModel, settle } from '../../../ui-core/test/fixture';
 import { loadPrefs } from '../../../ui-core/src/prefs';

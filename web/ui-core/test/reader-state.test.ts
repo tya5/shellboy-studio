@@ -3,7 +3,7 @@ import { DEFAULT_RETAINED_BYTES } from "../../data/src/retained-budget";
 import { describe, expect, it } from "vitest";
 import { materializeHistoryPresentation } from "../src/conversation";
 import { flush, settle } from "../../data/test/harness";
-import { fixtureModel } from "./fixture";
+import { fixtureModel } from "./window-fixture";
 import { WindowOwner } from "./window-owner";
 
 async function open(thread: string, branchNode?: number, count = 1) {

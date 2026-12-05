@@ -3,7 +3,8 @@ import { HistoryBodies } from "../src/history-bodies";
 import { computed, effect } from "@preact/signals-core";
 import { describe, expect, it, vi } from "vitest";
 import { connected, flush, settle, summary } from "../../data/test/harness";
-import { fixtureModel, fixturePendingAdapter } from "./fixture";
+import { fixtureModel } from "./window-fixture";
+import { fixturePendingAdapter } from "./fixture";
 import { canonicalAttemptId } from "../../data/test/work-fixture";
 
 describe("AppModel over the fake transport", () => {

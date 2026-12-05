@@ -3,7 +3,7 @@
 // These assertions describe the requested continuity, not the old diagnostic's green loss.
 import '@preact/signals';
 import { signal } from '@preact/signals-core';
-import { render } from 'preact';
+import { render } from '../../../test/mounted-render';
 import { act } from 'preact/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fixtureModel } from '../../../ui-core/test/fixture';

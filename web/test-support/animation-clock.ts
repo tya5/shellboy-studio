@@ -1,7 +1,9 @@
+import { installMountedClock } from "../test/mounted-clock";
 import { vi } from "vitest";
 
 /** Manually deliver an animation boundary when frame scheduling is the behavior under test. */
 export function animationClock() {
+  installMountedClock();
   let next = 0;
   const pending = new Map<number, FrameRequestCallback>();
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {

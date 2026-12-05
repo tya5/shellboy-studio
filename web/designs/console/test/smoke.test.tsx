@@ -12,7 +12,8 @@ import { pendingReply } from "../../../data/test/harness";
 // One smoke test per view on the shared fixture, through the real components.
 import "@preact/signals";
 import { signal } from "@preact/signals-core";
-import { options, render } from "preact";
+import { options } from "preact";
+import { render } from "../../../test/mounted-render";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WindowOwner } from "../../../ui-core/test/window-owner";
