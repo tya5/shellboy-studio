@@ -1724,6 +1724,35 @@ describe("Settings controls previously colocated with Threads", () => {
   });
 
 
+  it("routes the footer to release notes only while the launcher publishes a typed protocol failure", async () => {
+    const { model, t, data } = await fixtureModel({ route: "inbox", settle: false });
+    try {
+      const el = draw(model);
+      const destination = () => el.querySelector("footer.status a")?.getAttribute("href");
+      const footer = () => el.querySelector("footer.status")?.textContent;
+      const setup = "#/setup";
+      const releaseNotes = "https://github.com/tya5/shellboy-studio/releases";
+      const launcher = { phase: "failed", instance_id: null, ready_at_ms: null, automatic_restart_available: false, restarted_after: null } as const;
+      act(() => t.push({ t: "hello", bridge_version: "0.0.1", owner: { state: "unreachable" } }));
+      expect(destination()).toBe(setup);
+
+      act(() => t.push({ t: "launcher_diagnostic", message: "Version mismatch" }));
+      expect(destination()).toBe(setup);
+      expect(footer()).not.toContain(model.t.value("conn.mismatch"));
+
+      act(() => t.push({ t: "launcher_state", state: { ...launcher, failure: { kind: "protocol_mismatch", message: {
+        message: "Exact launcher refusal", client_protocol_version: 85, owner_protocol_version: 88, owner_version: null, hint: null,
+      } } } }));
+      expect(destination()).toBe(releaseNotes);
+      expect(footer()).toContain("Exact launcher refusal");
+
+      act(() => t.push({ t: "launcher_state", state: { ...launcher, failure: { kind: "owner_failure", message: "Core exited before ready" } } }));
+      expect(destination()).toBe(setup);
+      expect(footer()).not.toContain(model.t.value("conn.mismatch"));
+      expect(footer()).not.toContain("Exact launcher refusal");
+    } finally { model.dispose(); data.stop(); }
+  });
+
   it("keeps the existing Start eligibility after a Core version refusal", async () => {
     const { model, t, data } = await fixtureModel({ route: "settings", section: "core" });
     try {
