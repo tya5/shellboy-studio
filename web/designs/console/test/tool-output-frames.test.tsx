@@ -1,12 +1,11 @@
 // @vitest-environment happy-dom
 import "@preact/signals";
-import { waitForCondition } from "../../../test-support/wait-for-condition.mjs";
 import { signal } from "@preact/signals-core";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { fixtureModel } from "../../../ui-core/test/fixture";
-import { settle } from "../../../data/test/harness";
+import { respondAsOwner, settle } from "../../../data/test/harness";
 import { loadPrefs, type DesignContext } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
 import { App } from "../screens/App";
@@ -29,14 +28,13 @@ for (const saved of ["", "Synthetic saved body"]) it(`keeps validated ${saved ==
   };
   try {
     assertOutput();
-    const previous = new Set(t.calls("shell.read").map(call => call.id));
+    respondAsOwner(t, db);
+    const refresh = t.request("shell.read", call => call.selected_instance === undefined &&
+      (call.args as { execution_id?: string }).execution_id === "exec-1");
     act(() => t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false }));
-    const held = await waitForCondition("new output read for exec-1", () =>
-      t.calls("shell.read").find(call => !previous.has(call.id) &&
-        (call.args as { execution_id?: string }).execution_id === "exec-1"));
-    db.answered.add(held.id);
+    const held = await refresh;
     assertOutput();
-    await act(async () => { t.ok(held.id, { execution_id: "exec-1", text: saved }); await settle(t, db); });
+    await act(async () => { t.ok(held.id, { execution_id: "exec-1", text: saved }); });
     assertOutput();
   } finally { render(null, host); host.remove(); model.dispose(); }
 });

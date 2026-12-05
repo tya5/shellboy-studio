@@ -1,5 +1,4 @@
 import { ThreadActionScope } from "../../../data/src/thread-action-scope";
-import { waitForCondition } from "../../../test-support/wait-for-condition.mjs";
 import { ThreadActions } from "../../../ui-core/src/branching";
 // @vitest-environment happy-dom
 import "@preact/signals";
@@ -91,8 +90,7 @@ describe("Thread row menu and delete", () => {
       (model as unknown as { ops: Record<string, unknown> }).ops.threadGet = vi.fn(threadGet);
       const actions = new ThreadActions(model.ops, new ThreadActionScope());
       const entry = threadMenuEntries(model, { ...row, activity: "recovery" }, vi.fn(), actions).find((item) => item.key === "retry") as Exclude<MenuEntry, { separator: true }>;
-      entry.onSelect!(null, null);
-      await waitForCondition("row action feedback", () => actions.feedback.value);
+      await act(async () => { await entry.onSelect!(null, null); });
       return actions.feedback.value?.text;
     };
     expect(await retry(async () => ({ ok: true, value: { thread_id: "t1" } }))).toBe("action.retryNoRun");
