@@ -26,6 +26,15 @@ async function setup(opts: { owner?: boolean; capabilities?: string[] } = {}) {
   return { t, data, db };
 }
 
+type IndexBand = "main" | "archive" | "pinned";
+const indexBand = (band: IndexBand) => (call: ReturnType<FakeTransport["calls"]>[number]) => {
+  const args = call.args as { order?: string; archived?: string; tags?: string[]; parent?: string };
+  return args.order === "created" && !args.parent && (band === "pinned" ? args.tags?.includes("pin")
+    : band === "archive" ? args.archived === "only" : !args.archived) === true;
+};
+const reserveIndex = (t: FakeTransport, band: IndexBand, cursor?: string) =>
+  t.request("thread.list", call => indexBand(band)(call) && (call.args as { cursor?: string }).cursor === cursor);
+
 it("coalesces a hint burst behind held Thread detail and Running Work replies", async () => {
   const { data, t, db } = await setup();
   respondAsOwner(t, db);
@@ -1190,18 +1199,16 @@ describe("the Thread list stays bounded however many Threads exist", () => {
       expect(accepted).toEqual(new Set(["fresh"]));
     } finally { current.dispose(); observe(); sidebar.close(); data.stop(); }
   });
-  it("delivers a Sidebar hint raised during accepted-cut publication", async () => {
-    const { data, t, db } = await setup();
+  it("delivers a publication-edge hint once per Main, Archive and Pinned slot", async () => {
+    const { data, t, db } = await setup({ capabilities: ["thread.tags"] });
     respondAsOwner(t, db);
-    const main = (call: ReturnType<typeof t.calls>[number]) => {
-      const args = call.args as { archived?: string; state?: string; cursor?: string; thread_ids?: string[] };
-      return !args.archived && !args.state && !args.cursor && !args.thread_ids;
-    };
-    const first = t.request("thread.list", main);
-    const latest = signalArrival(() => data.threadList.value.items.some(row => row.thread_id === "after-hint") ? true : undefined);
+    const first = reserveIndex(t, "main");
+    const latest = signalArrival(() => data.listThreadIds.value.includes("after-hint") ? true : undefined);
+    const bands = signalArrival(() => data.archivedThreadIds.value.includes("archive-current")
+      && data.pinnedThreadIds.value.includes("pin-current") ? true : undefined);
     let hinted = false;
     const observe = effect(() => {
-      if (!hinted && data.threadList.value.items.some(row => row.thread_id === "before-hint")) {
+      if (!hinted && data.listThreadIds.value.includes("before-hint")) {
         hinted = true;
         t.push({ t: "changed", list: true, config_changed: false, thread_ids: [] });
       }
@@ -1209,51 +1216,95 @@ describe("the Thread list stays bounded however many Threads exist", () => {
     const sidebar = data.trackThreadList();
     try {
       const initial = await first;
-      const next = t.request("thread.list", main);
+      const next = reserveIndex(t, "main");
+      const archive = reserveIndex(t, "archive");
+      const pinned = reserveIndex(t, "pinned");
       t.ok(initial.id, { items: [summary("before-hint")] });
-      const followUp = await next;
+      const [followUp, heldArchive, heldPinned] = await Promise.all([next, archive, pinned]);
+      t.ok(heldArchive.id, { items: [summary("archive-current", { archived_at: "2026-02-01T00:00:00Z" })] });
+      t.ok(heldPinned.id, { items: [summary("pin-current", { tags: ["pin"] })] });
+      await bands.promise;
       t.ok(followUp.id, { items: [summary("after-hint")] });
       await latest.promise;
-      expect(t.calls("thread.list").filter(main)).toHaveLength(2);
+      expect(t.calls("thread.list").filter(indexBand("main"))).toEqual([initial, followUp]);
+      expect(t.calls("thread.list").filter(indexBand("archive"))).toEqual([heldArchive]);
+      expect(t.calls("thread.list").filter(indexBand("pinned"))).toEqual([heldPinned]);
       expect(t.cancels()).not.toContain(initial.id);
-    } finally { latest.dispose(); observe(); sidebar.close(); data.stop(); }
+      expect(t.cancels()).not.toContain(heldArchive.id);
+      expect(t.cancels()).not.toContain(heldPinned.id);
+    } finally { latest.dispose(); bands.dispose(); observe(); sidebar.close(); data.stop(); }
   });
 
-  it.each(["Main", "Archive"])("keeps accepted %s Show more across a list-only hint", async band => {
+  it.each(["main", "archive"] as const)("keeps accepted %s Show more across a list-only hint", async band => {
     const { data, t, db } = await setup();
-    const answer = db.answer.bind(db);
-    const archive = band === "Archive";
-    const isBand = (call: ReturnType<typeof t.calls>[number]) => {
-      const args = call.args as { archived?: string; state?: string; thread_ids?: string[] };
-      return call.command === "thread.list" && !args.state && !args.thread_ids && (archive ? args.archived === "only" : !args.archived);
-    };
-    let refreshed = false;
-    db.answer = call => {
-      if (!isBand(call)) return answer(call);
-      const { cursor } = call.args as { cursor?: string };
-      const next = refreshed ? "fresh-cursor" : "old-cursor";
-      return cursor === undefined ? { ok: true, result: { items: [summary("first")], next_cursor: next } }
-        : cursor === next ? { ok: true, result: { items: [summary("second")] } }
-        : { ok: false, code: "cursor_expired" };
-    };
+    respondAsOwner(t, db);
+    const initial = reserveIndex(t, band);
+    const ids = band === "archive" ? data.archivedThreadIds : data.listThreadIds;
+    const first = signalArrival(() => ids.value.includes("first") ? true : undefined);
+    const latest = signalArrival(() => ids.value.includes("second") ? true : undefined);
+    const accepted = new Set<string>();
+    const observe = effect(() => { ids.value.forEach(id => accepted.add(id)); });
     const sidebar = data.trackThreadList();
-    await settle(t, db);
-    const state = archive ? data.archivedList : data.threadList;
-    expect(state.value.items.map(row => row.thread_id)).toEqual(["first"]);
-    const more = archive ? data.loadMoreArchived() : data.loadMoreThreads();
-    await flush();
-    const held = t.calls("thread.list").filter(isBand).at(-1)!;
-    db.answered.add(held.id);
-    refreshed = true;
-    t.push({ t: "changed", list: true, config_changed: false, thread_ids: [] });
-    await flush();
-    expect(state.value.items.map(row => row.thread_id)).toEqual(["first"]);
-    expect(t.cancels()).not.toContain(held.id);
-    t.ok(held.id, { items: [summary("obsolete")] });
-    await settle(t, db);
-    await more;
-    expect(state.value.items.map(row => row.thread_id)).toEqual(["first", "second"]);
-    sidebar.close();
+    try {
+      const page = await initial;
+      t.ok(page.id, { items: [summary("first")], next_cursor: "old-cursor" });
+      await first.promise;
+      const continuation = reserveIndex(t, band, "old-cursor");
+      const more = band === "archive" ? data.loadMoreArchived() : data.loadMoreThreads();
+      const held = await continuation;
+      const restart = reserveIndex(t, band);
+      const extension = reserveIndex(t, band, "fresh-cursor");
+      t.push({ t: "changed", list: true, config_changed: false, thread_ids: [] });
+      expect(ids.value).toEqual(["first"]);
+      expect(t.calls("thread.list").filter(indexBand(band))).toEqual([page, held]);
+      expect(t.cancels()).not.toContain(held.id);
+      t.ok(held.id, { items: [summary("obsolete")] });
+      const rebuilt = await restart;
+      t.ok(rebuilt.id, { items: [summary("first")], next_cursor: "fresh-cursor" });
+      const tail = await extension;
+      t.ok(tail.id, { items: [summary("second")] });
+      await latest.promise;
+      await more;
+      expect(ids.value).toEqual(["first", "second"]);
+      expect(accepted).toEqual(new Set(["first", "second"]));
+      expect(t.calls("thread.list").filter(indexBand(band))).toEqual([page, held, rebuilt, tail]);
+    } finally { latest.dispose(); first.dispose(); observe(); sidebar.close(); data.stop(); }
+  });
+
+  it("rebuilds Show more after a depth-one mixed-hint shape refresh keeps the old boundary", async () => {
+    const { data, t, db } = await setup();
+    respondAsOwner(t, db);
+    const initial = reserveIndex(t, "main");
+    const bootstrap = reserveIndex(t, "archive");
+    const archiveReady = signalArrival(() => data.archivedList.value.loaded ? true : undefined);
+    const first = signalArrival(() => data.listThreadIds.value.includes("old-head") ? true : undefined);
+    const shaped = signalArrival(() => data.listThreadIds.value.includes("new-head") ? true : undefined);
+    const complete = signalArrival(() => data.listThreadIds.value.includes("between-boundaries") ? true : undefined);
+    const sidebar = data.trackThreadList();
+    try {
+      const page = await initial;
+      t.ok(page.id, { items: [summary("old-head")], next_cursor: "old-cursor" });
+      await first.promise;
+      t.ok((await bootstrap).id, { items: [] });
+      await archiveReady.promise;
+      const exact = t.request("thread.list", call => (call.args as { thread_ids?: string[] }).thread_ids?.[0] === "new-head");
+      const shape = reserveIndex(t, "main");
+      t.push({ t: "changed", list: true, config_changed: false, thread_ids: ["new-head"] });
+      t.ok((await exact).id, { items: [summary("new-head")] });
+      const shapePage = await shape;
+      t.ok(shapePage.id, { items: [summary("new-head")], next_cursor: "fresh-cursor" });
+      await shaped.promise;
+      expect(data.threadList.value.nextCursor).toBe("old-cursor");
+      const next = reserveIndex(t, "main", "fresh-cursor");
+      const more = data.loadMoreThreads();
+      // The rebuild can reuse the retained first page from the shape read.
+      const tail = await next;
+      t.ok(tail.id, { items: [summary("between-boundaries"), summary("old-head")] });
+      await complete.promise;
+      await more;
+      expect(data.listThreadIds.value).toEqual(["new-head", "between-boundaries", "old-head"]);
+      expect(t.calls("thread.list").filter(indexBand("main"))).toEqual([page, shapePage, tail]);
+    } finally { archiveReady.dispose(); first.dispose(); shaped.dispose(); complete.dispose(); sidebar.close(); data.stop(); }
   });
   it("a hint refreshes the loaded prefix without adding more pages", async () => {
     const x = await listed(4);
@@ -1568,30 +1619,39 @@ describe("pinned set", () => {
 
   it("settles held Archive and Pinned reads before refreshing them after a list-only hint", async () => {
     const { t, data, db } = await setup({ capabilities: ["thread.tags"] });
-    const sidebar = data.trackThreadList();
-    await flush();
-    const main = t.calls("thread.list").find(c => (c.args as { order?: string }).order === "created")!;
-    db.answered.add(main.id);
-    t.ok(main.id, { items: [] });
-    await flush();
-    const bands = t.calls("thread.list").filter(c => {
-      const args = c.args as { archived?: string; tags?: string[] };
-      return args.archived === "only" || args.tags?.includes("pin");
+    respondAsOwner(t, db);
+    const main = reserveIndex(t, "main");
+    const archive = reserveIndex(t, "archive");
+    const pinned = reserveIndex(t, "pinned");
+    const acceptedArchive = new Set<string>(), acceptedPins = new Set<string>();
+    const observe = effect(() => {
+      data.archivedThreadIds.value.forEach(id => acceptedArchive.add(id));
+      data.pinnedThreadIds.value.forEach(id => acceptedPins.add(id));
     });
-    expect(bands).toHaveLength(2);
-    for (const c of bands) db.answered.add(c.id);
-    db.threads.fresh = summary("fresh", { tags: ["pin"], archived_at: "2026-02-01T00:00:00Z" });
-    db.threads.freshArchive = summary("freshArchive", { archived_at: "2026-02-01T00:00:00Z" });
-    t.push({ t: "changed", thread_ids: [], list: true, config_changed: false });
-    await flush();
-    for (const c of bands) {
-      expect(t.cancels()).not.toContain(c.id);
-      t.ok(c.id, { items: [summary("obsolete")] });
-    }
-    await settle(t, db);
-    expect(data.archivedList.value.items.map(row => row.thread_id)).toEqual(["fresh", "freshArchive"]);
-    expect(data.pinnedThreadIds.value).toEqual(["fresh"]);
-    sidebar.close();
+    const current = signalArrival(() => data.archivedThreadIds.value.includes("freshArchive")
+      && data.pinnedThreadIds.value.includes("freshPin") ? true : undefined);
+    const sidebar = data.trackThreadList();
+    try {
+      t.ok((await main).id, { items: [] });
+      const [heldArchive, heldPinned] = await Promise.all([archive, pinned]);
+      const nextArchive = reserveIndex(t, "archive");
+      const nextPinned = reserveIndex(t, "pinned");
+      t.push({ t: "changed", thread_ids: [], list: true, config_changed: false });
+      expect(t.calls("thread.list").filter(indexBand("archive"))).toEqual([heldArchive]);
+      expect(t.calls("thread.list").filter(indexBand("pinned"))).toEqual([heldPinned]);
+      for (const held of [heldArchive, heldPinned]) {
+        expect(t.cancels()).not.toContain(held.id);
+        t.ok(held.id, { items: [summary("obsolete")] });
+      }
+      const [freshArchive, freshPin] = await Promise.all([nextArchive, nextPinned]);
+      t.ok(freshArchive.id, { items: [summary("freshArchive", { archived_at: "2026-02-01T00:00:00Z" })] });
+      t.ok(freshPin.id, { items: [summary("freshPin", { tags: ["pin"] })] });
+      await current.promise;
+      expect(acceptedArchive).toEqual(new Set(["freshArchive"]));
+      expect(acceptedPins).toEqual(new Set(["freshPin"]));
+      expect(t.calls("thread.list").filter(indexBand("archive"))).toEqual([heldArchive, freshArchive]);
+      expect(t.calls("thread.list").filter(indexBand("pinned"))).toEqual([heldPinned, freshPin]);
+    } finally { current.dispose(); observe(); sidebar.close(); data.stop(); }
   });
 
   it("admits displayed Inbox summary IDs without marking active Status incomplete", async () => {
