@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { SectionRow } from "../system/components/Section";
 import { useRef, useState } from "preact/hooks";
 import type { DefinitionAction, DefinitionKind, ShellDefinition } from "../../../data/src/schedules";
@@ -78,7 +79,6 @@ export function SchedulePanel({ model, kind, open, detailId }: {
     ];
   };
   const detail = detailId ? resource?.value?.get(detailId) : undefined;
-  const title = t(kind === "schedule" ? "schedule.heading" : "service.heading");
   const feedbackLine = feedback ? <p role="alert">{t(feedback.key)}</p> : null;
   const target = confirm && confirm.threadId === handle?.threadId ? resource?.value?.get(confirm.id) : undefined;
   const reason = confirm ? reasonFor(confirm.id, confirm.threadId) : undefined;
@@ -86,8 +86,7 @@ export function SchedulePanel({ model, kind, open, detailId }: {
     <p>{target ? t("schedule.removeCopy", { name: nameOf(target) }) : t("schedule.none")}</p>
     <Button variant="warn" disabled={!!reason} disabledReason={reason ? t(reason) : ""} onClick={() => { setConfirm(undefined); void act(confirm.threadId, confirm.id, "remove"); }}>{t("schedule.remove")}</Button>
   </WorkSheet> : null;
-  if (open) return <PanelSection label={title} count={resource?.value?.size} resource={resource} disconnected={disconnected}
-    loadingLabel={t("common.loading")} empty={{ role: kind === "service" ? "empty.panelServices" : "empty.panelSchedules", title: t(kind === "service" ? "service.empty" : "schedule.empty") }} unavailableLabel={t("activity.listReadFailed")} refreshFailedLabel={t("activity.refreshFailed")}>
+  if (open) return <DefinitionListView t={t} kind={kind} resource={resource} disconnected={disconnected}>
     {feedbackLine}
     {[...resource?.value?.values() ?? []].map(row => <SectionRow key={row.id}>
       {kind === "schedule" ? <ListRow card stacked id={row.id} title={nameOf(row)}
@@ -100,7 +99,7 @@ export function SchedulePanel({ model, kind, open, detailId }: {
       </ScheduleRow>}
     </SectionRow>)}
     {confirmation}
-  </PanelSection>;
+  </DefinitionListView>;
   if (!resource) return null;
   const readStatus = panelReadStatus(resource, disconnected);
   const labels = { loading: "common.loading", unavailable: "activity.listReadFailed", refreshFailed: "activity.refreshFailed" } as const;
@@ -127,4 +126,14 @@ export function SchedulePanel({ model, kind, open, detailId }: {
     </ScheduleDetailLayout> : !load ? <p class="muted caption">{t("schedule.gone")}</p> : null}
     {confirmation}
   </ScheduleLayout>;
+}
+
+export function DefinitionListView({ t, kind, resource, disconnected, children }: {
+  t: AppModel["t"]["value"]; kind: DefinitionKind;
+  resource: { value: ReadonlyMap<string, ShellDefinition> | undefined; loading: boolean; error?: unknown } | undefined;
+  disconnected: boolean; children?: ComponentChildren;
+}) {
+  const title = t(kind === "schedule" ? "schedule.heading" : "service.heading");
+  return <PanelSection label={title} count={resource?.value?.size} resource={resource} disconnected={disconnected}
+    loadingLabel={t("common.loading")} empty={{ role: kind === "service" ? "empty.panelServices" : "empty.panelSchedules", title: t(kind === "service" ? "service.empty" : "schedule.empty") }} unavailableLabel={t("activity.listReadFailed")} refreshFailedLabel={t("activity.refreshFailed")}>{children}</PanelSection>;
 }

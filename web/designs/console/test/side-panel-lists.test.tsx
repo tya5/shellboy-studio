@@ -48,7 +48,7 @@ it.each(["owed_by", "asked_by"] as const)("shows the compact title and body for 
     act(() => render(<SidePanelReplySection side={side} count={{ count: 0, exact: true }}
       resource={{ value: [], loading: false }} disconnected={false} t={t}>{null}</SidePanelReplySection>, host));
     const empty = host.querySelector(".empty-compact");
-    expect(empty?.querySelector("svg.icon-small")?.getAttribute("aria-hidden")).toBe("true");
+    expect(empty?.querySelector(".icon-small")?.getAttribute("aria-hidden")).toBe("true");
     expect(empty?.querySelector(".empty-compact-what")?.textContent).toBe(t(owed ? "panel.empty.owed" : "panel.empty.asked"));
     expect(empty?.querySelector(".empty-compact-how")?.textContent).toBe(t(owed ? "panel.empty.owedBody" : "panel.empty.askedBody"));
   } finally { act(() => render(null, host)); }
