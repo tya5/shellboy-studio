@@ -8,6 +8,16 @@ up manually, use its registered name. Without the source, read the installed
 
 An app is a Thread artifact whose URI uses the `shellboy-app:` scheme. You write the app in a folder anywhere you like and register the folder; there is no apps directory and no manifest. Studio finds apps with `artifact.list`, and the person opens them from the Thread's Possessions or under Apps in the Web UI.
 
+## Show a page to the person
+
+After making or updating an app, or when the person asks to see something the app shows, put a Markdown link in your ordinary reply. Use `#/apps/NAME?key=value`, where `NAME` is the registered app folder basename (not the title or Thread name). Percent-encode the name and values; use `&` to combine fields. For example:
+
+- Text: `[Open the notes](#/apps/board?label=Release%20notes)`
+- Folder: `[Open the repository](#/apps/board?repo=%2Fwork%2Fstudio)`
+- Choice: `[Show the checks](#/apps/board?view=checks)`
+
+Use the app's declared keys and its stable choice values, not their labels. Studio uses only declared fields and shows which undeclared keys it ignored. Any Thread can offer the link. Studio shows the declared labels and values before activation and opens or focuses the corresponding tab in Studio, not a new window. It does not guess if the folder name is unknown, duplicated, or could not be resolved uniquely. Never put secrets in the link. Studio does not remember opened parameter sets; if your app offers recents, manage them in the app's own `data/`.
+
 ## The whole app in one picture
 
 ```text
