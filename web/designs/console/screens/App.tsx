@@ -1,6 +1,5 @@
 import { ModalOverlaySlot, OverlayHost } from "../system/components/OverlayHost";
-import { AppRescue } from "./app-rescue";
-import { rescuePlacement } from "./rescue-chat-state";
+import { AppRescue, AppRescueConversation, AppRescuePlacement } from "./app-rescue";
 import { useSignal } from "@preact/signals";
 import { type ComponentChildren, type ComponentType } from "preact";
 import { visibleFocusTarget } from "../system/focus";
@@ -372,7 +371,11 @@ function AppSurface({ context }: { context: DesignContext }) {
   </footer>;
 
   const rescue = model.data.rescue.value;
-  const rescueChat = rescue ? <AppRescue key="rescue" model={model} state={rescue} mainReady={conn === "connected"} /> : null;
+  const rescueChat = rescue ? <AppRescue key="rescue" t={t} state={rescue} mainReady={conn === "connected"} scope={model}
+    readRescue={() => model.data.rescue.peek()} send={command => model.data.link.rescueAction(command)}>
+    {!rescue.closing && rescue.session && rescue.thread && <AppRescueConversation key={JSON.stringify([rescue.session, rescue.thread])}
+      main={model} session={rescue.session} thread={rescue.thread} />}
+  </AppRescue> : null;
   if (deferredExit === "detached") return <div class="app" ref={appRef}>
     <header class="brand"><BrandLogo /><span class="brand-label">{t("brand")}</span></header>
     <main class="startup-troubleshooting"><div role="status">{t("launcher.exitDeferred")}</div></main>
@@ -381,9 +384,7 @@ function AppSurface({ context }: { context: DesignContext }) {
   const startupTrouble = launcher?.phase === "failed" || launcher?.failure?.kind === "exited_before_ready";
   const startupVisible = desktop && model.data.coreManagement.value && conn !== "connected" && launcher
     && (launcher.phase === "starting" || startupTrouble);
-  const rescueRegion = rescuePlacement(!!startupVisible, rescue);
-  if (rescueRegion === "startup") {
-    return <div class="app" ref={appRef}>
+  const startup = <>
       <header class="brand"><BrandLogo /><span class="brand-label">{t("brand")}</span></header>
       {startupVisible && (startupTrouble
         ? <StartupTroubleshooting key={launcher.phase} model={model} state={launcher} t={t} />
@@ -396,13 +397,8 @@ function AppSurface({ context }: { context: DesignContext }) {
           const quitNotSent = deferredExit === "not-sent";
           return <StartupProgress stage={model.data.startupStage.value} record={model.data.startupProgress.value} t={t} quitNotSent={quitNotSent} onQuit={onQuit} />;
         })())}
-      {rescueChat}
-    </div>;
-  }
-
-  return (
-    <div class="app" ref={appRef}>
-      {rescueRegion === "shell" ? rescueChat : null}
+  </>;
+  const normal = () => (
       <div class={context.prefs.value.navCollapsed ? "shell nav-collapsed" : "shell"} style={layoutWidthStyle(context.prefs.value)} ref={shellRef}>
         <LayoutSeparator side="left" label={t("threads.resizeSidebar")} controls="thread-sidebar"
           width={readSidebarWidth(context.prefs.value.sidebarWidth)} min={SIDEBAR_WIDTH_MIN} max={SIDEBAR_WIDTH_MAX}
@@ -528,6 +524,8 @@ function AppSurface({ context }: { context: DesignContext }) {
           </nav>
         </div>
       </div>
-    </div>
   );
+  return <div class="app" ref={appRef}>
+    <AppRescuePlacement startupVisible={!!startupVisible} state={rescue} startup={startup} rescue={rescueChat} normal={normal} />
+  </div>;
 }
