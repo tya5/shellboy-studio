@@ -12,8 +12,8 @@ function mount() {
   const show = () => act(() => render(<AppRequest title="Create" requestLabel="Request" cwdLabel="Folder" reviewLabel="Review"
     previewLabel="Preview" sendLabel="Send" prompt="Instructions" busy={false} disabled={false}
     blockedReason="Unavailable" requestReason="Enter request" folderReason="Choose folder"
-    formatAccepted={thread => `Accepted in ${thread}`} folders={["/other"]} defaultCwd="/work"
-    templates={[]} templatesLabel="Templates" filterLabel="Filter" listLabel="Folder list" manualLabel="Manual"
+    formatAccepted={thread => `Accepted in ${thread}`} folderField={(cwd, change) => <input aria-label="Folder" value={cwd} onInput={event => change(event.currentTarget.value)} />} defaultCwd="/work"
+    templates={[]} templatesLabel="Templates"
     initialDraft="Make a board" onSend={send} />, host));
   const button = (label: string) => [...host.querySelectorAll("button")].find(node => node.textContent === label);
   const input = () => host.querySelector("textarea")!;
@@ -32,9 +32,9 @@ it.each(["folder", "text"])("keeps the newer reviewed revision after a held acce
     form.submit();
     expect(form.send.mock.calls).toEqual([["Instructions\n\nMake a board", "/work"]]);
     if (edit === "folder") act(() => {
-      const folder = form.host.querySelector("select")!;
+      const folder = form.host.querySelector<HTMLInputElement>('input[aria-label="Folder"]')!;
       folder.value = "/other";
-      folder.dispatchEvent(new Event("change", { bubbles: true }));
+      folder.dispatchEvent(new Event("input", { bubbles: true }));
     });
     else for (const value of ["Edit", "Make a board"]) act(() => {
       form.input().value = value;
@@ -45,7 +45,7 @@ it.each(["folder", "text"])("keeps the newer reviewed revision after a held acce
     expect(form.input().value).toBe("Make a board");
     expect(form.button("Send")).toBeDefined();
     expect(form.host.querySelector('[role="status"]')?.textContent).toBe("Accepted in original");
-    if (edit === "folder") expect(form.host.querySelector("select")?.value).toBe("/other");
+    if (edit === "folder") expect(form.host.querySelector<HTMLInputElement>('input[aria-label="Folder"]')?.value).toBe("/other");
   } finally { form.cleanup(); }
 });
 
