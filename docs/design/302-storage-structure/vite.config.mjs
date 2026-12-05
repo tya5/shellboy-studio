@@ -16,7 +16,7 @@ export default {
         return this.resolve(source, webEntry, { skipSelf: true });
     },
     transform(code, id) {
-      if (!id.endsWith('/screens/Resources.tsx')) return;
+      if (process.env.STORAGE_PRODUCT_PREVIEW === '1' || !id.endsWith('/screens/Resources.tsx')) return;
       const start = code.indexOf('        {s ? (');
       const end = code.indexOf(' : null}', code.indexOf('          </>\n        )', start));
       if (start < 0 || end < start) throw new Error('Storage baseline changed');

@@ -34,6 +34,7 @@
 @import "./components/DataTable/style.css";
 @import "./components/Meter/style.css";
 @import "./components/BarList/style.css";
+@import "./components/CompositionBar/style.css";
 @import "./components/RangeBar/style.css";
 @import "./components/RankedBar/style.css";
 

@@ -17,6 +17,9 @@ export interface StorageFacts {
   reusableBytes: number | undefined;
   /** Absent when the owner can't read it. */
   freeBytes: number | undefined;
+  warningBytes: number | undefined;
+  limitBytes: number | undefined;
+  diskMinimumBytes: number | undefined;
   warning: boolean;
   limitReached: boolean;
 }
@@ -38,6 +41,9 @@ export function readStorage(v: Record<string, unknown>): StorageFacts {
     reclaimableIsLowerBound: v.reclaimable_is_lower_bound === true,
     reusableBytes: num(v.database_reusable_bytes),
     freeBytes: num(v.filesystem_free_bytes),
+    warningBytes: num(v.warning_bytes),
+    limitBytes: num(v.limit_bytes),
+    diskMinimumBytes: num(v.disk_free_min_bytes),
     warning: v.warning === true,
     limitReached: v.limit_reached === true,
   };

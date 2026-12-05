@@ -1,7 +1,7 @@
 import { ReadDiagnostic } from "./OwnerDiagnostic";
 import { memoryReadIssue, type CacheFact } from "../../../data/src";
-import { formatNumber, formatBytes, formatClock, type AppModel, type Translate } from "../../../ui-core/src";
-import { BarList } from "../system/components/BarList";
+import { formatNumber, formatBytes, formatClock, formatRoute, type AppModel, type Translate } from "../../../ui-core/src";
+import { CompositionBar, CompositionKey, CompositionThresholdFacts } from "../system/components/CompositionBar";
 import { Button } from "../system/components/Button";
 import { DataTable } from "../system/components/DataTable";
 import { FactList } from "../system/components/FactList";
@@ -9,8 +9,7 @@ import { LoadingRows } from "../system/components/LoadingRows";
 import { Meter } from "../system/components/Meter";
 import { Notice } from "../system/components/Notice";
 import { PageHeader } from "../system/components/PageHeader";
-import { Section } from "../system/components/Section";
-import { Stat } from "../system/components/Stat";
+import { Section, SectionBody } from "../system/components/Section";
 import { Rich } from "./Rich";
 import { useClockText } from "./clock-display";
 
@@ -46,6 +45,11 @@ export function StoragePane({ model }: { model: AppModel }) {
   const missing = t("common.notReported");
   const s = storage.value;
   const bytes = (n: number | undefined) => (n !== undefined ? { value: formatBytes(n), mono: true } : {});
+  const coherent = s && s.dbBytes !== undefined && s.liveBytes !== undefined && s.dbBytes >= s.liveBytes
+    && s.categories.every(c => c.bytes !== undefined && c.bytes >= 0)
+    && s.categories.reduce((total, c) => total + (c.bytes ?? 0), 0) === s.liveBytes;
+  const overhead = coherent ? s.dbBytes! - s.liveBytes! : undefined;
+  const storageHref = formatRoute({ view: "settings", section: "storage" });
   return (
     <>
       <Head model={model} title={t("res.storage")} sub={t("ana.sub.storage")} loading={storage.loading || receipts.loading} readAt={storage.readAt} retry={(storage.error || receipts.error) && (() => { i.refreshRead("storage"); i.refreshRead("receipts"); })} />
@@ -59,20 +63,44 @@ export function StoragePane({ model }: { model: AppModel }) {
         {s?.limitReached ? <Notice tone="bad">{t("res.storageLimit")}</Notice> : s?.warning ? <Notice tone="wait">{t("res.storageWarning")}</Notice> : null}
         {s ? (
           <>
-            <div class="stats">
-              <Stat label={t("res.db")} value={s.dbBytes !== undefined ? formatBytes(s.dbBytes) : missing} />
-              <Stat label={t("res.live")} value={s.liveBytes !== undefined ? formatBytes(s.liveBytes) : missing} />
-              <Stat label={t("res.free")} value={s.freeBytes !== undefined ? formatBytes(s.freeBytes) : missing} note={s.freeBytes === undefined ? t("res.freeMissing") : undefined} />
-            </div>
-            <BarList aria={t("res.cat")} rows={s.categories.map((c) => ({ key: c.name, label: t(`res.cat.${c.name}`), value: c.bytes, text: c.bytes !== undefined ? formatBytes(c.bytes) : missing }))} />
-            <div class="muted caption">{t("res.storageNoLimit")}</div>
-            <FactList missing={missing} facts={[
-              { label: t("res.wal"), ...bytes(s.walBytes) },
-              { label: t("res.logs"), ...bytes(s.logBytes) },
-              { label: t("res.files"), ...bytes(s.managedFileBytes) },
-              { label: t("res.reclaimable"), ...bytes(s.reclaimableBytes), ...(s.reclaimableIsLowerBound ? { note: t("res.reclaimableLower") } : {}) },
-              { label: t("res.reusable"), ...bytes(s.reusableBytes) },
-            ]} />
+            <SectionBody>
+              <h4>{t("res.db")} <span class="mono">{s.dbBytes !== undefined ? formatBytes(s.dbBytes) : missing}</span></h4>
+              {coherent && s.dbBytes! > 0 ? <CompositionBar total={s.dbBytes!} subtotal={s.liveBytes!} parts={s.categories.map(c => c.bytes!)} /> : null}
+              <div class="caption">{t("res.logicalSubtotal")} <span class="mono">{s.liveBytes !== undefined ? formatBytes(s.liveBytes) : missing}</span></div>
+              <FactList missing={missing} facts={[
+                ...s.categories.map(c => ({ label: t(`res.cat.${c.name}`),
+                  labelDecoration: coherent ? <CompositionKey part={c.name} label={t(`res.cat.${c.name}`)} /> : undefined,
+                  ...bytes(c.bytes), note: c.name === "raw" ? <>
+                    {t("res.reclaimable")}: {s.reclaimableBytes !== undefined ? formatBytes(s.reclaimableBytes) : missing}
+                    {s.reclaimableIsLowerBound ? <> · {t("res.reclaimableLower")}</> : null}{" "}
+                    <Button variant="ghost" onClick={() => model.navigateToSettingFocus({ view: "settings", section: "storage" }, "retention.tool_raw_days")}>{t("res.rawSettings")}</Button>
+                  </> : c.name === "index" ? <Button variant="ghost" href={formatRoute({ view: "analytics", section: "index" })}>{t("res.openIndex")}</Button> : undefined })),
+                { label: t("res.overhead"), labelDecoration: coherent ? <CompositionKey part="overhead" label={t("res.overhead")} /> : undefined,
+                  ...bytes(overhead), note: <>{t("res.overheadNote")}<br />{t("res.reusable")}: {s.reusableBytes !== undefined ? formatBytes(s.reusableBytes) : missing}</> },
+              ]} />
+              <h4>{t("res.thresholds")}</h4>
+              <CompositionThresholdFacts>
+                <span>{t("res.live")}: <span class="mono">{s.liveBytes !== undefined ? formatBytes(s.liveBytes) : missing}</span></span>
+                <span>{t("res.thresholdWarning")}: <span class="mono">{s.warningBytes !== undefined ? formatBytes(s.warningBytes) : missing}</span></span>
+                <span>{t("res.thresholdLimit")}: <span class="mono">{s.limitBytes !== undefined ? formatBytes(s.limitBytes) : missing}</span></span>
+                <Button href={storageHref} variant="ghost">{t("res.openStorageSettings")}</Button>
+              </CompositionThresholdFacts>
+            </SectionBody>
+            <SectionBody>
+              <h4>{t("res.outsideFiles")}</h4>
+              <FactList missing={missing} facts={[
+                { label: t("res.wal"), ...bytes(s.walBytes) },
+                { label: t("res.logs"), ...bytes(s.logBytes) },
+                { label: t("res.files"), ...bytes(s.managedFileBytes) },
+              ]} />
+            </SectionBody>
+            <SectionBody>
+              <h4 id="storage-disk-headroom">{t("res.diskHeadroom")}</h4>
+              <FactList missing={missing} facts={[
+                { label: t("res.free"), ...bytes(s.freeBytes), note: s.freeBytes === undefined ? t("res.freeMissing") : undefined },
+                { label: t("res.minimumFree"), ...bytes(s.diskMinimumBytes) },
+              ]} />
+            </SectionBody>
           </>
         ) : null}
       </Section>
