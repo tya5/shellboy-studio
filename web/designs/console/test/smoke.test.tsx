@@ -2624,10 +2624,11 @@ describe("Setup", () => {
   it("sets a key through Settings connection setup and clears it from Connections", async () => {
     let configured = false;
     let keySource = "none";
-    const { model, t, db } = await fixtureModel({
+    const { model, t } = await fixtureModel({
       route: "settings",
       section: "connections",
       capabilities: ["config.edit", "connection.setup"],
+      ownerResponds: call => ["config.get", "connection.test", "credentials.set", "credentials.clear", "config.set"].includes(call.command),
       configure: (d) =>
         owner(d as never, (c) => {
           if (c.command === "config.get") {
@@ -2651,30 +2652,30 @@ describe("Setup", () => {
           return undefined;
         }),
     });
+    await signalArrival(() => model.config.read.value.value).promise;
     const el = draw(model);
-    const pump = async (work?: () => void) => {
-      await act(async () => {
-        work?.();
-        await settle(t, db);
-      });
-    };
-    await pump();
-    await pump(() => connectionButton(el, model.t.value("setup.add")).click());
+    click(connectionButton(el, model.t.value("setup.add")));
     expect(text(el)).toContain(model.t.value("setup.title"));
-    await pump(() => selectProvider(el, "openai"));
+    const keyPrompt = domPublication(el, () => text(el).includes("An API key is required"));
+    act(() => selectProvider(el, "openai"));
+    await keyPrompt.promise;
     const field = el.querySelector<HTMLInputElement>('input[type="password"]')!;
     expect(text(el)).toContain("An API key is required");
     expect(el.querySelector('a[href="https://platform.openai.com/api-keys"]')).toBeTruthy();
-    await pump(() => {
+    act(() => {
       field.value = KEY;
       field.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    await pump(() => click(button(el, "Test connection")));
+    const tested = domPublication(el, () => text(el).includes("The model list was fetched"));
+    click(button(el, "Test connection"));
+    await tested.promise;
     expect(text(el)).toContain("The model list was fetched: 2 models (HTTP 200).");
     expect(el.querySelector('input[type="password"]')).toBeNull();
     expect(el.innerHTML).not.toContain(KEY);
-    await pump(() => click([...el.querySelectorAll("label")].find(label => label.textContent?.trim() === "model-a")?.querySelector("input")));
-    await pump(() => click(button(el, "Save and use this connection")));
+    click([...el.querySelectorAll("label")].find(label => label.textContent?.trim() === "model-a")?.querySelector("input"));
+    const saved = domPublication(el, () => text(el).includes("Saved, but not yet active"));
+    click(button(el, "Save and use this connection"));
+    await saved.promise;
     expect(text(el)).toContain("Saved");
     expect(text(el)).toContain("/owner-reported/credentials.toml");
     expect(text(el)).toContain("plain-text file");
@@ -2685,20 +2686,25 @@ describe("Setup", () => {
     expect(el.innerHTML).not.toContain(KEY);
     expect(JSON.stringify(Object.entries(localStorage))).not.toContain(KEY);
     expect(t.calls("credentials.set")).toHaveLength(1);
-    await pump(() => model.applyRoute({ view: "settings", section: "connections" }));
-    openConnection(el, "openai");
-    await pump(() => el.querySelector<HTMLButtonElement>("[data-detail-action-menu] button")!.click());
-
-    await pump(() => click(button(el, "Remove saved key")));
-    expect(t.calls("credentials.clear")).toHaveLength(0);
-    await pump(() => click(button(el, "Confirm removal")));
-    expect(t.calls("credentials.clear").map(call => call.args)).toEqual([{ connection: "openai" }]);
-    expect(text(el)).toContain("Stored key removed.");
-    await act(async () => {
-      t.push({ t: "changed", thread_ids: [], list: false, config_changed: true });
-      await settle(t, db);
+    const stored = signalArrival(() => model.config.read.value.value?.loaded.credentialSource?.openai === "stored" ? true : undefined);
+    act(() => model.applyRoute({ view: "settings", section: "connections" }));
+    await stored.promise;
+    const row = domPublication(el, () => {
+      try { return !!connectionRowButton(el, "openai"); } catch { return false; }
     });
-    expect(model.config.read.value.value?.loaded.credentialSource?.openai).toBe("none");
+    await row.promise;
+    openConnection(el, "openai");
+    click([...el.querySelectorAll("button")].find(b => buttonAccessibleName(b) === model.t.value("config.connectionActions", { name: "openai" })));
+    click(button(el, "Remove saved key"));
+    expect(t.calls("credentials.clear")).toHaveLength(0);
+    const cleared = domPublication(el, () => text(el).includes("Stored key removed."));
+    click(button(el, "Confirm removal"));
+    await cleared.promise;
+    expect(t.calls("credentials.clear").map(call => call.args)).toEqual([{ connection: "openai" }]);
+    expect(model.config.read.value.value?.loaded.credentialSource?.openai).toBe("stored");
+    const refreshed = signalArrival(() => model.config.read.value.value?.loaded.credentialSource?.openai === "none" ? true : undefined);
+    t.push({ t: "changed", thread_ids: [], list: false, config_changed: true });
+    await refreshed.promise;
   });
 
   it("warns beside the Local model picker about Ollama's context", async () => {

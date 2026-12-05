@@ -31,7 +31,11 @@ export function threadMenuEntries(model: AppModel, row: ThreadSummary, onDelete:
       void actions.run(ops => verb === "stop" ? ops.runStop(id) : ops.runRetry(id), result => publish(feedback(action, result)));
     });
   };
-  const intent = (work: (opener: HTMLElement | null) => void) => (opener: HTMLElement | null) => actions.scope.admit(() => work(opener));
+  const intent = (work: (opener: HTMLElement | null) => void) => (opener: HTMLElement | null) => {
+    let established = false;
+    actions.scope.admit(() => { work(opener); established = true; });
+    return established;
+  };
   const pinned = row.tags?.includes(SIDEBAR_PIN_TAG) ?? false;
   const pinLabel = model.t.value(pinned ? "sidebar.unpin" : "sidebar.pin");
   return [

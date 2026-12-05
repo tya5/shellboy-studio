@@ -34,9 +34,13 @@ export function ThreadHeader({ model, actions, fallback, settings, onSettings, o
     return () => mq.removeEventListener("change", update);
   }, []);
   const open = (kind: EditorKind, from?: HTMLElement | null) => {
+    let established = false;
     actions.scope.admit(() => {
-      if (id) editor.current?.open(kind, id, kind === "title" ? title : "", from ?? titleButton.current);
+      if (!id || !editor.current) return;
+      editor.current.open(kind, id, kind === "title" ? title : "", from ?? titleButton.current);
+      established = true;
     });
+    return established;
   };
   useImperativeHandle(renameRef ?? null, () => () => open("title"));
   const entries: MenuEntry[] = id ? [

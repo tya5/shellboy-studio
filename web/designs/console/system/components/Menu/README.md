@@ -58,4 +58,4 @@ Supply `disabledReason` for a retained unavailable action: the reason is an in-f
 
 Menu lays out links and command Buttons as full-width, start-aligned rows. Its caption slot sits below the command; Button still owns the reason association and blocked activation.
 
-Menu selection has one handler and one focus disposition: `return` (default) closes and returns focus to the trigger; `stay` leaves the menu and focus in place; `transfer` closes without restoring the trigger, then calls the handler with the opener so the receiving control or confirmation owns focus. Dismissal without selection still uses the normal return target.
+Menu selection has one handler and one focus disposition: `return` (default) closes and returns focus to the trigger; `stay` leaves the menu and focus in place; `transfer` passes the opener to the handler and closes without restoring focus only when the handler returns `true` to confirm the receiving intent is established. A refusal closes and returns focus to the opener. Dismissal without selection still uses the normal return target.

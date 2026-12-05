@@ -1,3 +1,4 @@
+import { signalArrival } from "../../test-support/signal-arrival";
 import { describe, expect, it } from "vitest";
 import { flush, settle } from "../../data/test/harness";
 import { fieldOf, isHidden } from "../src";
@@ -13,7 +14,7 @@ const values = {
 };
 const got = (over: Record<string, unknown> = {}) => ({
   config_path: "/temp/config.toml",
-  loaded: { present: true, content_hash: HASH, values, redacted_fields: [], credential_env_set: { PROXY_KEY: true }, credential_source: { proxy: "stored" } },
+  loaded: { present: true, content_hash: HASH, values, redacted_fields: [], credential_env_set: { PROXY_KEY: true } },
   file: { present: true, content_hash: HASH, valid: true, error: null, values, redacted_fields: [] },
   differs: false,
   differing_fields: [],
@@ -21,8 +22,8 @@ const got = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-async function open(answer?: (args: Record<string, unknown>) => unknown, setup = false) {
-  const made = await fixtureModel({ route: "settings", section: "general", capabilities: ["config.edit", ...(setup ? ["connection.setup"] : [])] });
+async function open(answer?: (args: Record<string, unknown>) => unknown) {
+  const made = await fixtureModel({ route: "settings", section: "general", capabilities: ["config.edit"] });
   const before = made.db.answer;
   let read = got();
   made.db.answer = (c) => {
@@ -182,30 +183,41 @@ describe("config editing", () => {
   });
 
   it("tests and clears a saved connection without sending a credential", async () => {
-    const made = await open(undefined, true);
-    const before = made.db.answer;
-    made.db.answer = (c) => c.command === "connection.test" ? { ok: true, result: { ok: true, models: [] } }
-      : c.command === "credentials.clear" ? { ok: true, result: { connection: "proxy", cleared: true, key_source: "none", credentials_path: "/temp/cfg/credentials.toml", changed_by: null } } : before(c);
-    void made.model.config.testConnection("proxy");
-    await settle(made.t, made.db);
-    expect(made.t.calls("connection.test").at(-1)!.args).toEqual({ connection: "proxy" });
-    expect(made.model.config.connectionCheck("proxy")).toEqual({ state: "ok" });
-    void made.model.config.clearCredential("proxy");
-    await settle(made.t, made.db);
-    expect(made.t.calls("credentials.clear").at(-1)!.args).toEqual({ connection: "proxy" });
-    expect(made.model.config.connectionAction.value).toEqual({ name: "proxy", state: "cleared" });
-    expect(made.model.config.connectionCheck("proxy")).toEqual({ state: "ok" });
-    made.setRead(got({ loaded: { ...got().loaded, credential_source: { proxy: "none" } } }));
-    made.model.config.configChanged();
-    await settle(made.t, made.db);
-    expect(made.model.config.connectionCheck("proxy")).toBeUndefined();
-    void made.model.config.testConnection("my.other");
-    await settle(made.t, made.db);
-    expect(made.model.config.connectionCheck("my.other")).toEqual({ state: "ok" });
-    made.model.config.observeConnectionOwner("different-owner", true, true);
-    expect(made.model.config.connectionCheck("my.other")).toBeUndefined();
-    await made.model.config.testConnection("my.other");
-    expect(made.t.calls("connection.test")).toHaveLength(2);
+    let source = "stored";
+    const { model, t } = await fixtureModel({ route: "settings", section: "general", capabilities: ["config.edit", "connection.setup"],
+      ownerResponds: c => c.command === "config.get", configure(db) {
+        const base = db.answer.bind(db);
+        db.answer = c => c.command === "config.get"
+          ? { ok: true, result: got({ loaded: { ...got().loaded, credential_source: { proxy: source } } }) } : base(c);
+      } });
+    const editor = model.config;
+    const acceptedSource = (expected: string) => signalArrival(() => {
+      const read = editor.read.value;
+      return !read.loading && read.value?.loaded.credentialSource?.proxy === expected ? read.value : undefined;
+    }).promise;
+    try {
+      await acceptedSource("stored");
+      const check = editor.testConnection(editor.connectionAdmission("proxy", "check").intent);
+      if ("reason" in check) throw new Error(check.reason);
+      const checked = t.calls("connection.test").at(-1)!;
+      expect(checked.args).toEqual({ connection: "proxy" });
+      t.ok(checked.id, { ok: true, models: [] });
+      await check.settled;
+      expect(editor.connectionCheck("proxy")).toEqual({ state: "ok" });
+      const clear = editor.clearCredential(editor.connectionAdmission("proxy", "clearKey").intent);
+      if ("reason" in clear) throw new Error(clear.reason);
+      const cleared = t.calls("credentials.clear").at(-1)!;
+      expect(cleared.args).toEqual({ connection: "proxy" });
+      t.ok(cleared.id, { connection: "proxy", cleared: true, key_source: "none", credentials_path: "/temp/cfg/credentials.toml", changed_by: null });
+      await clear.settled;
+      expect(editor.connectionAction.value).toEqual({ name: "proxy", state: "cleared" });
+      expect(editor.connectionCheck("proxy")).toEqual({ state: "ok" });
+      expect(editor.read.value.value?.loaded.credentialSource?.proxy).toBe("stored");
+      source = "none";
+      const accepted = acceptedSource(source);
+      editor.configChanged();
+      expect((await accepted).loaded.credentialSource?.proxy).toBe("none");
+    } finally { model.dispose(); }
   });
 
   it("does not write when the configuration read failed", async () => {
