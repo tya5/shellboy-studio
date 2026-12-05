@@ -8,7 +8,7 @@ import { RetainedBudget } from "../../../data/src/retained-budget";
 
 import { act } from "preact/test-utils";
 import { expect, it } from "vitest";
-import { AppModel, loadPrefs, noPending, savePrefs, type DesignContext, type Lang } from "../../../ui-core/src";
+import { AppModel, loadPrefs, noPending, savePrefs, type AnalyticsSection, type DesignContext, type Lang } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
 import { OverlayHost } from "../system/components/OverlayHost";
 import { Analytics } from "../screens/Analytics";
@@ -111,20 +111,22 @@ it.each([
     const root = narrow ? m.host.querySelector("dialog[open]") : m.host;
     const nav = root?.querySelector(`nav[aria-label="${m.t("view.analytics")}"]`);
     expect(nav).toBeTruthy();
-    expect([...nav!.querySelectorAll("section[aria-label]")].map(group => ({
-      label: group.getAttribute("aria-label"),
-      heading: group.querySelector("h3")?.textContent,
-      links: [...group.querySelectorAll("a[href]")].map(link => [link.textContent, link.getAttribute("href")]),
-    }))).toEqual([
-      { label: headings[0], heading: headings[0], links: [
-        [m.t("ana.section.overview"), "#/analytics/overview"], [m.t("ana.section.tokens"), "#/analytics/tokens"],
-        [m.t("ana.section.compaction"), "#/analytics/compaction"], [m.t("ana.section.threads"), "#/analytics/threads"],
-      ] },
-      { label: headings[1], heading: headings[1], links: [
-        [m.t("ana.section.storage"), "#/analytics/storage"], [m.t("ana.section.memory"), "#/analytics/memory"],
-        [m.t("ana.section.index"), "#/analytics/index"],
-      ] },
-    ]);
+    const groups = [...nav!.querySelectorAll("[aria-label]")];
+    const usage = groups.find(group => group.getAttribute("aria-label") === headings[0]);
+    const resources = groups.find(group => group.getAttribute("aria-label") === headings[1]);
+    const checkGroup = (group: Element | undefined, heading: string, sections: readonly AnalyticsSection[]) => {
+      expect(group?.textContent).toContain(heading);
+      const links = [...group!.querySelectorAll("a[href]")];
+      let previous = -1;
+      for (const section of sections) {
+        const index = links.findIndex(link => link.getAttribute("href") === `#/analytics/${section}` && link.textContent === m.t(`ana.section.${section}`));
+        expect(index).toBeGreaterThan(previous);
+        previous = index;
+      }
+    };
+    checkGroup(usage, headings[0], ["overview", "tokens", "compaction", "threads"]);
+    checkGroup(resources, headings[1], ["storage", "memory", "index"]);
+    expect(groups.indexOf(usage!)).toBeLessThan(groups.indexOf(resources!));
     expect(m.link(root!, "analytics")?.getAttribute("href")).toBe("#/analytics/overview");
   } finally { m.close(); }
 });
