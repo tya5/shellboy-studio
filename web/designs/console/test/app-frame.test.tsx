@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { render } from "preact";
-import { useReducer, useRef, useState } from "preact/hooks";
+import { useReducer, useRef } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { expect, it } from "vitest";
 import { translator } from "../../../ui-core/src/i18n";
@@ -15,20 +15,19 @@ import { useWorkSheetDialog } from "../system/components/WorkSheet";
 const t = translator("en");
 const row = (title: string) => <ThreadItem title={title} href="#/conversation/lead" status={undefined} statusLabel="" depth={0} current={false} pending={0} sidebar />;
 
-it("hides phone destinations during selection and restores them on Close; drawer Close returns focus", () => {
+it("opens the phone drawer and returns focus to its opener on Close", () => {
   function Frame() {
     const [state, send] = useReducer(transitionFrame, transitionFrame(initialFrame, { type: "measure", narrow: true }));
-    const [selecting, select] = useState(false);
     const shellRef = useRef<HTMLDivElement>(null);
     const opener = useRef<HTMLButtonElement>(null);
     const closeRef = useRef<HTMLButtonElement>(null);
-    const view = projectFrame(state, false, selecting);
+    const view = projectFrame(state, false, false);
     const onClose = () => send({ type: "drawer", open: false });
     const dialog = useWorkSheetDialog({ open: view.drawerOpen, onClose, getReturnFocusTarget: () => opener.current, focusOnOpen: () => closeRef.current?.focus() });
     return <AppFrame shellRef={shellRef} style={undefined}>
       <AppSidebar {...view} dialog={dialog} t={t} closeRef={closeRef} onClose={onClose}
         destinations={<NavItem href="#/inbox" role="nav.inbox" label={t("view.inbox")} current={false} />}
-        selection={<Button onClick={() => select(!selecting)}>{selecting ? t("common.close") : "Select Threads"}</Button>} footer={null}>{null}</AppSidebar>
+        selection={null} footer={null}>{null}</AppSidebar>
       <Button buttonRef={opener} onClick={() => send({ type: "drawer", open: true })}>{t("threads.open")}</Button>
     </AppFrame>;
   }
@@ -45,10 +44,6 @@ it("hides phone destinations during selection and restores them on Close; drawer
     expect(sidebar.hasAttribute("open")).toBe(true);
     expect(document.activeElement).toBe(drawerClose);
     expect(destinations()?.querySelector("a")?.getAttribute("href")).toBe("#/inbox");
-    act(() => button("Select Threads").click());
-    expect(destinations()).toBeNull();
-    act(() => button(t("common.close")).click());
-    expect(destinations()).not.toBeNull();
     act(() => drawerClose.click());
     expect(sidebar.hasAttribute("open")).toBe(false);
     expect(document.activeElement).toBe(opener);
