@@ -937,10 +937,10 @@ it("publishes the final shell charge and output together before a budget observe
   try {
     const head = await first;
     const continuation = dispatch("tail");
-    t.ok(head.id, { execution_id: id, text: "head", stderr: [{ start: 0, end: 2 }], cursor: "tail" });
+    t.ok(head.id, { execution_id: id, text: "head", segments: [{ stream: "stderr", start_byte: 0, end_byte: 2 }], cursor: "tail" });
     const terminal = await continuation;
     const staged = budget.usage.peek().pinned;
-    const suffix = "tail".repeat(1024);
+    const suffix = "tail".repeat(64);
     const observed = new Promise<{ pinned: number; output: unknown }>(resolve => {
       let closed = false;
       unobserve = effect(() => {
@@ -952,7 +952,7 @@ it("publishes the final shell charge and output together before a budget observe
         resolve({ pinned, output });
       });
     });
-    t.ok(terminal.id, { execution_id: id, text: suffix, stderr: [{ start: 1, end: 4 }], output_complete: true });
+    t.ok(terminal.id, { execution_id: id, text: suffix, segments: [{ stream: "stderr", start_byte: 1, end_byte: 4 }], output_complete: true });
     const text = "head" + suffix;
     expect(await observed).toEqual({
       pinned: baseline + 192 + retainedStringBytes(id) + retainedStringBytes(text) + 2 * 48,
