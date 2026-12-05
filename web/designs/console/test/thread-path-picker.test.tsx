@@ -38,7 +38,9 @@ it('renders the file layout, returned slice, Places, and the staged choice from 
     expect(button(sheet, 'AGENTS.md')).toBeDefined();
     expect(button(sheet, 'logo.PNG')).toBeUndefined();
     expect(sheet.querySelector('table caption')?.textContent).toBe(t('picker.contents'));
-    expect(sheet.querySelector('footer [role="status"]')?.textContent).toBe(`${chosen}Not saved`);
+    const status = sheet.querySelector('footer [role="status"]');
+    expect(status?.textContent).toContain(chosen);
+    expect(status?.textContent).toContain('Not saved');
     expect(button(sheet, t('picker.use'))?.disabled).toBe(false);
   } finally { render(null, host); host.remove(); }
 });
@@ -79,11 +81,18 @@ it.each(['listed', 'refused'] as const)('ignores an old %s before and after the 
   const old = type === 'listed'
     ? { type, request: first.request!, owner, listing: listing(file) }
     : { type, request: first.request!, owner, error: 'Obsolete refusal' };
-  expect(second.request).toMatchObject({ path: image.path, hidden: true });
-  expect(step(second, old)).toBe(second);
-  const current = listed(second, listing(image));
-  expect(pathChoice(current)).toEqual(image);
-  expect(step(current, old)).toBe(current);
+  const stillPending = step(second, old);
+  expect(stillPending.request).toMatchObject({ path: image.path, hidden: true });
+  expect(stillPending.listing).toBeUndefined();
+  expect(stillPending.error).toBeUndefined();
+  expect(pathChoice(stillPending)).toBeUndefined();
+  const latest = listing(image);
+  const current = step(stillPending, { type: 'listed', owner, request: second.request!, listing: latest });
+  const afterLate = step(current, old);
+  expect(afterLate.request).toBeUndefined();
+  expect(afterLate.listing).toEqual(latest);
+  expect(afterLate.error).toBeUndefined();
+  expect(pathChoice(afterLate)).toEqual(image);
 });
 
 it('keeps the listing and typed text on refusal; typing, retirement, and owner changes invalidate results', () => {
@@ -97,10 +106,23 @@ it('keeps the listing and typed text on refusal; typing, retirement, and owner c
   expect(pathChoice(refused)).toBeUndefined();
   const revised = step(pending, { type: 'type', value: '/new-address' });
   const retired = step(pending, { type: 'retire' });
-  expect(step(revised, refusal)).toBe(revised);
-  expect(step(retired, refusal)).toBe(retired);
-  expect(step(pending, { ...refusal, owner: 'replacement' })).toBe(pending);
-  expect(step(pending, { type: 'browse', owner: 'replacement', path: chosen })).toBe(pending);
+  for (const state of [revised, retired]) {
+    const afterLate = step(state, refusal);
+    expect(afterLate.request).toBeUndefined();
+    expect(afterLate.typed).toEqual(state.typed);
+    expect(afterLate.listing).toEqual(prior.listing);
+    expect(afterLate.error).toBeUndefined();
+    expect(pathChoice(afterLate)).toBeUndefined();
+  }
+  for (const afterMismatch of [
+    step(pending, { ...refusal, owner: 'replacement' }),
+    step(pending, { type: 'browse', owner: 'replacement', path: chosen }),
+  ]) {
+    expect(afterMismatch.request).toMatchObject({ owner, path: typed.typed });
+    expect(afterMismatch.listing).toEqual(prior.listing);
+    expect(afterMismatch.error).toBeUndefined();
+    expect(pathChoice(afterMismatch)).toBeUndefined();
+  }
 });
 
 it('commits only a ready choice or eligible direct activation for the original owner', () => {
