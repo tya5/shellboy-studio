@@ -1,5 +1,6 @@
 """Isolated, network-free identity gate tests. No owner binary is executed."""
 import importlib.util
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -36,10 +37,10 @@ class ExactOwner(unittest.TestCase):
         self.run_git("remote", "add", "origin", gate.OFFICIAL)
         self.manifest = self.owner / "Cargo.toml"
         self.manifest.write_text(f'[package]\nname="shellboy"\nversion="{FIXTURE_VERSION}"\n', encoding="utf-8")
-        (self.owner / "src").mkdir()
-        (self.owner / "src/protocol.rs").write_text(
-            f"pub const PROTOCOL_VERSION: u32 = {FIXTURE_PROTOCOL};\n", encoding="utf-8")
-        self.run_git("add", "Cargo.toml", "src/protocol.rs")
+        self.schema = self.owner / "docs/reference/protocol.schema.json"
+        self.schema.parent.mkdir(parents=True)
+        self.schema.write_text(json.dumps({"protocol_version": FIXTURE_PROTOCOL}), encoding="utf-8")
+        self.run_git("add", "Cargo.toml", "docs/reference/protocol.schema.json")
         self.run_git("commit", "-m", "Synthetic source")
         self.commit = self.run_git("rev-parse", "HEAD")
         self.manifest_rev = self.commit
@@ -139,6 +140,17 @@ class ExactOwner(unittest.TestCase):
         self.version.write_text(f"shellboy {FIXTURE_VERSION} (protocol {FIXTURE_PROTOCOL + 1})\n",
                                 encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "wrong binary version or protocol"): self.check()
+
+    def test_schema_protocol_must_be_an_integer(self):
+        self.schema.write_text(json.dumps({"protocol_version": str(FIXTURE_PROTOCOL)}), encoding="utf-8")
+        self.run_git("commit", "-am", "Synthetic malformed schema")
+        self.commit = self.manifest_rev = self.run_git("rev-parse", "HEAD")
+        manifest = self.studio / "Cargo.toml"
+        dependency = '[dependencies]\nshellboy={git="'+gate.OFFICIAL+'", rev="'+self.manifest_rev+'"}\n'
+        manifest.write_text(dependency, encoding="utf-8")
+        self.write_lock()
+        with self.assertRaisesRegex(ValueError, "missing or invalid public schema protocol version"):
+            self.check()
 
     def test_correct_version_with_extra_output_is_rejected(self):
         self.version.write_text(f"shellboy {FIXTURE_VERSION} (protocol {FIXTURE_PROTOCOL}) extra\n", encoding="utf-8")
