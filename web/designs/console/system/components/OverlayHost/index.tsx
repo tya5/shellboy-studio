@@ -9,14 +9,14 @@ type Child = { slot: HTMLElement; close: () => void; returnFocus: () => HTMLElem
 const modalSelector = 'dialog[data-overlay-modal][open]';
 
 function createOwner() {
-  const layers: Child[] = [];
+  const layers: (Child & { scope: Element | null })[] = [];
   const escape = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || event.defaultPrevented || isImeKeydown(event)) return;
     const target = event.target instanceof Element ? event.target : document.activeElement;
     const scope = target?.closest(modalSelector) ?? null;
-    const entry = [...layers].reverse().find(child => child.slot.contains(target) || child.slot.closest(modalSelector) === scope && scope?.contains(target));
-    // Outside a modal, a menu may still own Escape when focus is on its opener.
-    const active = entry ?? (scope === null ? [...layers].reverse().find(child => !child.slot.closest(modalSelector) && child.returnFocus() === target) : undefined);
+    // Root containment includes portaled dialogs; only the owning scope can claim Escape.
+    const active = [...layers].reverse().find(child => child.scope === scope &&
+      (scope !== null || child.slot.contains(target) || child.returnFocus() === target));
     if (!active) return;
     event.preventDefault();
     event.stopImmediatePropagation();
@@ -26,8 +26,9 @@ function createOwner() {
   return {
     escape,
     register(child: Child) {
-      layers.push(child);
-      return () => { const index = layers.indexOf(child); if (index !== -1) layers.splice(index, 1); };
+      const entry = { ...child, scope: child.slot.closest(modalSelector) };
+      layers.push(entry);
+      return () => { const index = layers.indexOf(entry); if (index !== -1) layers.splice(index, 1); };
     },
     retire(dialog: HTMLDialogElement) {
       for (const child of [...layers].reverse()) if (dialog.contains(child.slot)) child.close();

@@ -67,11 +67,49 @@ it("advances Picker in place without remounting the modal", async () => {
   try {
     await act(async () => render(<Fixture />, base));
     const dialog = base.querySelector<HTMLDialogElement>("dialog[open]")!;
-    const choose = [...dialog.querySelectorAll("button")].find(button => button.textContent === "Choose")!;
+    const button = (label: string) => [...dialog.querySelectorAll("button")].find(node => node.textContent === label);
+    expect(button("Candidate")).toBeDefined();
+    const choose = button("Choose")!;
     await act(async () => choose.click());
     expect(base.querySelector("dialog[open]")).toBe(dialog);
-    expect([...dialog.querySelectorAll("button")].map(button => button.textContent)).toEqual(["Cancel", "Move"]);
+    expect(button("Candidate")).toBeUndefined();
+    expect(button("Move")?.disabled).toBe(false);
     expect(dialog.textContent).toContain("Under Candidate");
     expect(commits).toBe(0);
+  } finally { await act(async () => render(null, base)); base.remove(); }
+});
+
+it("does not let a root menu consume Escape from a modal without a child", async () => {
+  const base = document.body.appendChild(document.createElement("div"));
+  function Fixture() {
+    const [menu, setMenu] = useState(false);
+    const [modal, setModal] = useState(false);
+    const opener = () => base.querySelector<HTMLButtonElement>("#commands");
+    return <OverlayHost>
+      <button id="commands" onClick={() => setMenu(true)}>Commands</button>
+      <Menu open={menu} anchor={opener()} id="commands-menu" labelledBy="commands" onClose={() => setMenu(false)} entries={[
+        { key: "open", label: "Open sheet", icon: "thread.rename", keepOpen: true, onSelect: () => setModal(true) },
+      ]} />
+      {modal && <WorkSheet open title="Sheet" close={{ label: "Close" }} onClose={() => setModal(false)} getReturnFocusTarget={opener}>
+        <input aria-label="Name" />
+      </WorkSheet>}
+    </OverlayHost>;
+  }
+  try {
+    await act(async () => render(<Fixture />, base));
+    await act(async () => base.querySelector<HTMLButtonElement>("#commands")!.click());
+    await act(async () => base.querySelector<HTMLButtonElement>('[role="menuitem"]')!.click());
+    const dialog = base.querySelector<HTMLDialogElement>("dialog[open]")!;
+    const field = dialog.querySelector("input")!;
+    field.focus();
+    const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    await act(async () => { field.dispatchEvent(escape); });
+    expect(escape.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(field);
+    expect(base.querySelector("#commands-menu")).not.toBeNull();
+    // happy-dom does not produce native dialog cancel from synthetic Escape.
+    await act(async () => { dialog.dispatchEvent(new Event("cancel", { cancelable: true })); });
+    expect(base.querySelector("dialog[open]")).toBeNull();
+    expect(base.querySelector("#commands-menu")).not.toBeNull();
   } finally { await act(async () => render(null, base)); base.remove(); }
 });

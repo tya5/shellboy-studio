@@ -9,3 +9,5 @@ Do not use for in-flow disclosures, the existing Model chooser, or noninteractiv
 Styles: style.css in this directory.
 
 Each App owns its registration and dismissals. Standalone component tests must mount an explicit host; an unhosted floating surface or WorkSheet does not mount.
+
+Escape only reaches overlays registered to the focused modal, even if a root menu is still mounted underneath.
