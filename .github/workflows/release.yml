@@ -162,7 +162,7 @@ jobs:
         run: |
           (cd web && npm ci && npm run check)
           test -s web/dist/index.html
-          python tools/check-release.py
+          python tools/check-release.py --download-actionlint
           cargo +1.99.1 test --locked
       - name: Build the locked release binary
         id: studio
