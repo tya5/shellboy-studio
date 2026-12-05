@@ -1,5 +1,9 @@
 // @vitest-environment happy-dom
 import { render } from "preact";
+import { ShellboyData, WebSocketTransport, type CacheFact } from "../../../data/src";
+import { RetainedBudget } from "../../../data/src/retained-budget";
+import { AppModel, noPending } from "../../../ui-core/src";
+import { idleScheduler } from "../../../test-support/manual-scheduler";
 import { expect, it } from "vitest";
 import { MemoryPane, StoragePane } from "../screens/Resources";
 import { fixtureModel } from "../../../ui-core/test/fixture";
@@ -7,20 +11,43 @@ import { act } from "preact/test-utils";
 import { signalArrival } from "../../../test-support/signal-arrival";
 import { settle } from "../../../data/test/harness";
 
-it.each(["en", "ja"] as const)("renders cache absence as a localized card value without collapsing other cards (%s)", async lang => {
- const f=await fixtureModel(); const host=document.createElement("div"); document.body.append(host);
+const cache = (name: string, retained: number | undefined, reason?: string): CacheFact => ({
+ name, retained, reason, limit: 64 * 1024, entries: undefined, unit: undefined, live: undefined, pinned: undefined,
+});
+const noUiOwner = "UI cache owner is not available";
+const ownerCaches = [cache("attachment", 0), cache("replay", 56 * 1024)];
+const missingUiCaches = [cache("body", undefined, noUiOwner), cache("layout", undefined, noUiOwner)];
+
+it.each([
+ { name: "serve", caches: [...missingUiCaches, ...ownerCaches], present: ["attachment", "replay"], unavailable: [] },
+ { name: "TUI", caches: [cache("body", 1024), cache("layout", 2048), ...ownerCaches], present: ["body", "layout", "attachment", "replay"], unavailable: [] },
+ { name: "another unavailable reason", caches: [cache("body", undefined, "UI cache accounting failed"), ...ownerCaches], present: ["attachment", "replay"], unavailable: ["body"] },
+ { name: "all caches omitted", caches: missingUiCaches, present: [], unavailable: [] },
+])("renders accepted cache facts for $name", ({ caches, present, unavailable }) => {
+ const transport = new WebSocketTransport({ url: "ws://unused.invalid", createSocket() { throw new Error("Memory view must not connect"); } });
+ const data = new ShellboyData({ transport, retainedBudget: new RetainedBudget() });
+ const model = new AppModel({ data, pending: noPending, scheduler: idleScheduler });
+ const host = document.body.appendChild(document.createElement("div"));
  try {
-  f.model.lang.value=lang;
-  f.model.insights.refreshRead("memory"); await settle(f.t,f.db);
-  render(<MemoryPane model={f.model}/>,host);
-  const text=host.textContent ?? "";
-  expect(text).toContain(lang === "en" ? "Not reported" : "報告なし");
-  expect(text).toContain("56 KiB");
-  expect(host.querySelector("[data-memory-cache-cards]")?.textContent).toContain(f.model.t.value("res.memory.serveCacheUnavailable", { missing: f.model.t.value("common.notReported") }));
-  expect(text).not.toContain("UI cache owner is not available");
-  expect(text).not.toContain("owner is not available");
-  expect(host.querySelectorAll(".meter").length).toBe(4);
- } finally { render(null,host); host.remove(); f.model.dispose(); f.data.stop(); }
+  model.insights.memory.value = { loading: false, value: { caches, metrics: [{ name: "rss", bytes: 1024, reason: undefined }], platform: undefined, observedAt: undefined, accounting: undefined }, error: undefined };
+  act(() => render(<MemoryPane model={model} />, host));
+  const t = model.t.value;
+  const section = host.querySelector(`section[aria-label="${t("res.caches")}"]`);
+  expect(Boolean(section)).toBe(present.length + unavailable.length > 0);
+  expect(host.querySelector(`section[aria-label="${t("res.memory")}"]`)?.textContent).toContain("1 KiB");
+  const cards = [...(section?.querySelectorAll(".meter") ?? [])];
+  const byName = new Map(cards.map(card => [card.querySelector(".meter-text > :first-child")?.textContent, card]));
+  expect(cards).toHaveLength(present.length + unavailable.length);
+  for (const name of present) {
+   expect(byName.get(t(`res.cache.${name}` as "res.cache.body"))?.querySelector('[role="meter"]')).toBeTruthy();
+  }
+  for (const name of unavailable) {
+   const card = byName.get(t(`res.cache.${name}` as "res.cache.body"));
+   expect(card?.textContent).toContain(t("common.notReported"));
+   expect(card?.querySelector('[role="meter"]')).toBeNull();
+  }
+  expect(section?.textContent ?? "").not.toMatch(/serve mode|UI cache owner is not available/);
+ } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
 });
 
 it.each(["unsupported", "invalid_response", "disconnected"] as const)("renders a stable localized cache card for %s without changing owner state", async issue => {
