@@ -1,12 +1,11 @@
 import { RetainedBudget } from "../src/retained-budget";
-import { effect, type ReadonlySignal, type Signal } from "@preact/signals-core";
+import { effect } from "@preact/signals-core";
 import { describe, expect, it } from "vitest";
 import { ShellboyData } from "../src/store";
 import { Cancel } from "../src/operations";
 import { HumanInbox, HUMAN_PAGE_LIMIT } from "../src/human-inbox";
 import { FakeTransport, connected, flush, summary } from "./harness";
 
-const writable = <T>(s: ReadonlySignal<T>): Signal<T> => s as Signal<T>;
 const ownerB = { ...connected, info: { ...(connected.state === "connected" ? connected.info : {}), instance_id: "owner-b" } } as typeof connected;
 
 async function fixture() {
@@ -171,7 +170,7 @@ it("page error retains prior page and cancel is not an empty success", async () 
 it.each(["B","ABA","disconnect"])("clears owner-scoped actions immediately and ignores late same-ID response after %s",async transition=>{
   const f=await fixture(); await fill(f); const call=await reread(f);
   if(transition==="disconnect") f.t.drop();
-  else { writable(f.data.owner).value=ownerB; if(transition==="ABA") writable(f.data.owner).value=connected; }
+  else { f.t.push({ t: "owner", event: "connected", owner: ownerB }); if(transition==="ABA") f.t.push({ t: "owner", event: "connected", owner: connected }); }
   expect(f.inbox.items.value).toEqual([]); expect((await f.inbox.answer("h","forbidden")).ok).toBe(false); expect(f.t.calls("message.reply")).toHaveLength(0);
   f.t.ok(call.id,{items:[summary("a")]}); await flush(); expect(f.inbox.items.value).toEqual([]); f.close();
 });
@@ -181,7 +180,7 @@ it.each(["loading","success","error","finally"])("synchronous %s subscriber owne
   const stop=effect(()=>{
     const loading=f.inbox.loading.value,items=f.inbox.items.value,error=f.inbox.error.value;
     const hit=boundary==="loading" ? loading : boundary==="success" ? items.some(x=>x.question==="new") : boundary==="error" ? !!error : !loading && items.some(x=>x.question==="new");
-    if(!once && hit){once=true;writable(f.data.owner).value=ownerB;}
+    if(!once && hit){once=true;f.t.push({ t: "owner", event: "connected", owner: ownerB });}
   });
   try{
     const count=f.t.calls("thread.get").length; const page=await reread(f);
@@ -203,7 +202,7 @@ it.each(["loading","success","error","finally"].flatMap(boundary=>["B","ABA","un
   const loading=f.inbox.loading.value,items=f.inbox.items.value,error=f.inbox.error.value;
   const ready=boundary==="loading"?loading:boundary==="success"?items.some(i=>i.question==="updated"):boundary==="error"?!!error:!loading&&items.some(i=>i.question==="updated");
   if(hit||!ready)return;hit=true;
-  if(transition==="B")writable(f.data.owner).value=ownerB;
+  if(transition==="B")f.t.push({ t: "owner", event: "connected", owner: ownerB });
   else if(transition==="ABA"){f.t.push({t:"owner",event:"restarted",owner:ownerB});f.t.push({t:"owner",event:"restarted",owner:connected});}
   else if(transition==="unknownSame"){f.t.drop();f.t.open();f.t.push({t:"hello",bridge_version:"test",data_dir:"/synthetic",owner:connected});}
  });
@@ -262,7 +261,7 @@ it("revokes old-page action qualification before owner reset cancellation callba
  const cancel=f.lastRead();
  let answer:ReturnType<typeof f.inbox.answer>|undefined;
  cancel.add(()=>{answer=f.inbox.answer("h","old-page callback");});
- writable(f.data.owner).value=ownerB;await flush();
+ f.t.push({ t: "owner", event: "connected", owner: ownerB });await flush();
  expect(answer).toBeDefined();expect(f.t.calls("message.reply")).toHaveLength(0);expect((await answer!).ok).toBe(false);f.close();
 });
 
@@ -270,7 +269,7 @@ it.each(["B","ABA","unknownSame","query"])("cancelcallback answer admission is z
  const f=await fixture();await fill(f);await reread(f);
  let result:ReturnType<typeof f.inbox.answer>|undefined;
  f.lastRead().add(()=>{result=f.inbox.answer("h","old callback");expect(f.t.calls("message.reply")).toHaveLength(0);});
- if(transition==="B")writable(f.data.owner).value=ownerB;
+ if(transition==="B")f.t.push({ t: "owner", event: "connected", owner: ownerB });
  else if(transition==="ABA"){f.t.push({t:"owner",event:"restarted",owner:ownerB});f.t.push({t:"owner",event:"restarted",owner:connected});}
  else if(transition==="unknownSame"){f.t.drop();f.t.open();f.t.push({t:"hello",bridge_version:"test",data_dir:"/synthetic",owner:connected});}
  else {const inbox=f.inbox as unknown as {resetScope():void};inbox.resetScope();}
@@ -284,7 +283,7 @@ it("same-session stale page remains authorized rather than globally disabling re
 });
 it.each(["B","ABA","unknownSame","query"])("late answer retains original receipt but cannot refresh/cursor new %s scope",async transition=>{
  const f=await fixture();await fill(f);const answer=f.inbox.answer("h","original");const reply=f.t.calls("message.reply")[0]!;
- if(transition==="B")writable(f.data.owner).value=ownerB;
+ if(transition==="B")f.t.push({ t: "owner", event: "connected", owner: ownerB });
  else if(transition==="ABA"){f.t.push({t:"owner",event:"restarted",owner:ownerB});f.t.push({t:"owner",event:"restarted",owner:connected});}
  else if(transition==="unknownSame"){f.t.drop();f.t.open();f.t.push({t:"hello",bridge_version:"test",data_dir:"/synthetic",owner:connected});}
  else(f.inbox as unknown as {resetScope():void}).resetScope();
@@ -295,7 +294,7 @@ it.each(["B","ABA","unknownSame","query"])("late answer retains original receipt
 it("cancel callback starts a fresh owner read without outer reset erasing its new page",async()=>{
  const f=await fixture();await fill(f);await reread(f);
  f.lastRead().add(()=>{f.t.push({t:"owner",event:"restarted",owner:ownerB});});
- writable(f.data.owner).value={state:"unknown"};await flush();
+ f.t.push({ t: "owner", event: "unreachable", owner: { state: "unreachable" } });await flush();
  const page=humanCalls(f).at(-1)!;f.t.ok(page.id,{items:[human("new", "fresh")]});await flush();
  expect(f.inbox.items.value.map(x=>x.id)).toEqual(["new"]);f.close();
 });
@@ -364,12 +363,12 @@ it.each(["owner","query"])("page-two completion reset callback %s change cannot 
  const f=await fixture();await flush();f.t.ok(humanCalls(f).at(-1)!.id,{items:[human("h", "a")],next_cursor:"p2"});await flush();
  const more=f.inbox.more();await flush();f.t.ok(humanCalls(f).at(-1)!.id,{items:[human("h", "a")]});await more;
  const answer=f.inbox.answer("h","text");const reply=f.t.calls("message.reply").at(-1)!;
- f.lastRead().add(()=>{if(transition==="owner"){writable(f.data.owner).value=ownerB;}else(f.inbox as unknown as {resetScope():void}).resetScope();});
+ f.lastRead().add(()=>{if(transition==="owner"){f.t.push({ t: "owner", event: "connected", owner: ownerB });}else(f.inbox as unknown as {resetScope():void}).resetScope();});
  const before=humanCalls(f).length;f.t.ok(reply.id,replyResult(reply));await flush();await answer;expect(humanCalls(f)).toHaveLength(before);expect(f.t.calls("message.reply")).toHaveLength(1);f.close();
 });
 it("different owner cannot reuse or remint an unconfirmed original-owner receipt",async()=>{
  const f=await fixture();await fill(f);const answer=f.inbox.answer("h","same text");const original=f.t.calls("message.reply").at(-1)!;
- writable(f.data.owner).value=ownerB;f.t.ownerError(original.id,"delivery_unconfirmed");await flush();await answer;
+ f.t.push({ t: "owner", event: "connected", owner: ownerB });f.t.ownerError(original.id,"delivery_unconfirmed");await flush();await answer;
  const result=await f.inbox.answer("h","same text");expect(result.ok).toBe(false);expect(f.t.calls("message.reply")).toHaveLength(1);f.close();
 });
 
