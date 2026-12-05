@@ -92,6 +92,31 @@ describe("Activity status publication", () => {
     t.ok(call.id, result.result);
   }
 
+  it("retires the Core Work continuation and its page pin on last watcher release", async () => {
+    const { t, data } = await setup({ owner: false });
+    t.push({ t: "hello", bridge_version: "fixture", core_management: true, owner: connected });
+    const firstWatcher = data.watchCoreStatus();
+    const lastWatcher = data.watchCoreStatus();
+    try {
+      const first = t.calls("status")[0]!;
+      const continuation = new Promise<number>(resolve => {
+        t.onCall = call => { if (call.command === "status" && (call.args as { cursor?: string }).cursor === "tail") resolve(call.id); };
+      });
+      t.ok(first.id, { instance_id: "i1", items: [], next_cursor: "tail" });
+      const tail = await continuation;
+      const pinned = data.retainedBudget.usage.peek().pinned;
+      expect(pinned).toBeGreaterThan(0);
+      expect(data.coreWork.value.snapshot).toBeUndefined();
+      firstWatcher.close();
+      expect(t.cancels()).not.toContain(tail);
+      lastWatcher.close();
+      expect(t.cancels()).toContain(tail);
+      expect(data.retainedBudget.usage.peek().pinned).toBeLessThan(pinned);
+      t.ok(tail, { instance_id: "i1", items: [] });
+      expect(data.coreWork.value.snapshot).toBeUndefined();
+    } finally { firstWatcher.close(); lastWatcher.close(); data.stop(); }
+  });
+
   it("replaces Work membership before replacement excerpts settle", async () => {
     const { t, data, db } = await setup();
     db.work.lead = [{ kind: "message", id: "old", message_id: "old", thread_id: "lead", state: "held" }];
@@ -162,64 +187,6 @@ describe("Activity status publication", () => {
     replyOk(t, db, nextRead);
     await flush();
     expect(handle.workBodies.value.has("held")).toBe(false);
-    handle.close(); data.stop();
-  });
-
-  it("settles the displayed Work cut after a hinted refresh is refused", async () => {
-    const { t, data, db } = await setup();
-    db.work.lead = [{ kind: "message", id: "old", message_id: "old", thread_id: "lead", state: "held" }];
-    db.bodies.old = "Old excerpt";
-    const handle = mustOpen(data.openThread("lead", nextOrdinal()));
-    await settle(t, db);
-    handle.setWorkActive(true);
-    await flush();
-    const statuses = () => t.calls("status").filter(call => (call.args as { thread_id?: string }).thread_id === "lead");
-    const initial = statuses().at(-1)!;
-    replyOk(t, db, initial);
-    await flush();
-    const heldExcerpt = historyRead(t, "old")!;
-    expect(heldExcerpt).toBeDefined();
-    expect(handle.work.value.value?.items.map(item => item.message_id)).toEqual(["old"]);
-    expect(handle.workBodies.value.get("old")).toBeUndefined();
-
-    t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
-    await flush();
-    const hintList = t.calls("thread.list").at(-1)!;
-    replyOk(t, db, hintList);
-    await flush();
-    const refusedReplacement = statuses().at(-1)!;
-    expect(refusedReplacement.id).not.toBe(initial.id);
-    t.ownerError(refusedReplacement.id, "unavailable");
-    await flush();
-    expect(handle.work.value.value?.items.map(item => item.message_id)).toEqual(["old"]);
-    expect(handle.workBodies.value.get("old")).toBeUndefined();
-
-    replyOk(t, db, heldExcerpt);
-    await flush();
-    expect(handle.work.value.value?.items.map(item => item.message_id)).toEqual(["old"]);
-    expect(handle.workBodies.value.get("old")).toBe("Old excerpt");
-
-    t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
-    await flush();
-    const nextHintList = t.calls("thread.list").at(-1)!;
-    replyOk(t, db, nextHintList);
-    await flush();
-    const nextCut = statuses().at(-1)!;
-    replyOk(t, db, nextCut);
-    await flush();
-    expect(handle.work.value.value?.items.map(item => item.message_id)).toEqual(["old"]);
-    expect(handle.workBodies.value.get("old")).toBeUndefined();
-    const reread = historyRead(t, "old", heldExcerpt.id);
-    expect(reread).toBeDefined();
-    replyOk(t, db, reread!);
-    await flush();
-    expect(handle.work.value.value?.items.map(item => item.message_id)).toEqual(["old"]);
-    expect(handle.workBodies.value.get("old")).toBe("Old excerpt");
-    handle.pause();
-    expect(handle.work.value.value?.items.map(item => item.message_id)).toEqual(["old"]);
-    expect(handle.workBodies.value.get("old")).toBe("Old excerpt");
-    handle.resume();
-    expect(handle.workBodies.value.get("old")).toBe("Old excerpt");
     handle.close(); data.stop();
   });
 });

@@ -1,3 +1,5 @@
+import { EMPTY_WORK_BODIES, beginThreadWork, coreDemand, corePage, currentLabels, initThreadWork, markThreadWork, projectCoreWork, retireLabels, selectCoreScope, settleLabels, settleThreadWork, workDemand, type CoreWorkCut, type CoreWorkState, type WorkReceipt, type WorkScope } from "./store-work";
+export { coreWorkKey } from "./store-work";
 import { advancesLiveEpoch, beginDefinition, beginDetail, canObserve, currentDetail, definitionsNeeded, initObservation, retireObservation, settleDefinition, settleDetail, settleWindow, threadRefresh, transitionObservation, windowRefusal, type EntryScope } from "./store-thread-observation";
 import { ACTIVE_SOURCES, INDEX_RETENTION_REFUSAL, admitsRow, bandsChanged, exactFacts, failList, nextActivePage, nextListPage, observeCut, projectRows, qualifiedRows, settleDisplayedObservation, sameListFilter, settleCut, startList, type ActivePosition, type ChildPageState, type CutObservation, type ListFilter, type ExactReceipt, type PagedState, type PendingMember, type ThreadListState } from "./store-index";
 import { ThreadActionScope } from "./thread-action-scope";
@@ -128,44 +130,7 @@ const emptyPaged = <T>(): PagedState<T> => ({
   error: undefined,
 });
 
-const EMPTY_WORK_BODIES: ReadonlyMap<string, string> = new Map();
-
-/** One accepted Work cut owns label reads and the pins for its settled labels. */
-class WorkLabelObservation {
-  readonly bodies = signal<ReadonlyMap<string, string>>(EMPTY_WORK_BODIES);
-  readonly cancel = new Cancel();
-  readonly lease = new ReadLease(true);
-  private phase: "reading" | "settled" | "retired" = "reading";
-  private detach?: () => void;
-  constructor(readonly cut: Page<WorkItem>) {}
-
-  get reading(): boolean { return this.phase === "reading"; }
-  attach(detach: () => void): void {
-    if (this.phase === "reading") this.detach = detach;
-    else detach();
-  }
-  settle(bodies: ReadonlyMap<string, string>): void {
-    if (this.phase !== "reading") return;
-    this.phase = "settled";
-    this.detach?.();
-    this.detach = undefined;
-    this.bodies.value = bodies;
-  }
-  retire(): void {
-    if (this.phase === "retired") return;
-    this.phase = "retired";
-    this.detach?.();
-    this.detach = undefined;
-    this.cancel.cancel();
-    this.lease.close();
-    this.bodies.value = EMPTY_WORK_BODIES;
-  }
-}
-
-type CoreWorkCut = { pages: readonly Page<WorkItem>[] };
-
-export const coreWorkKey = (row: WorkItem) => `${row.kind}:${row.id}`;
-const isCoreWork = (row: WorkItem) => row.kind === "run" || row.kind === "shell";
+type LabelEffects = { cancel: Cancel; lease: ReadLease; detach: () => void };
 
 class ThreadEntry {
   readonly retained: RetainedMap<string, true>;
@@ -186,11 +151,11 @@ class ThreadEntry {
     this.displayed.get(key)?.close();
     this.displayed.set(key, lease);
   }
-  work = signal<Resource<Page<WorkItem>>>({ value: undefined, loading: false, stale: false, error: undefined });
-  workLabel = signal<WorkLabelObservation | undefined>(undefined);
-  workBodies = computed(() => this.workLabel.value?.bodies.value ?? EMPTY_WORK_BODIES);
-  workRefs = 0;
-  workGen = 0;
+  readonly workState = signal(initThreadWork());
+  readonly work = computed(() => this.workState.value.status);
+  readonly workBodies = computed(() => this.workState.value.labels?.bodies ?? EMPTY_WORK_BODIES);
+  get workRefs(): number { return this.workState.peek().refs; }
+  labelEffects?: LabelEffects;
   /** Unsaved model text; its signal is the handle's `preview`. */
   live: Handoff;
   /** Cancels this Thread's reads: dropped if queued, a `cancel` frame if sent. Replaced on resume. */
@@ -243,29 +208,20 @@ export class ShellboyData {
   readonly pathBrowse = computed(() => this.session.value.pathBrowse);
   readonly coreManagement = computed(() => this.session.value.coreManagement);
   readonly bundledServicesVersion = computed(() => this.session.value.bundledServicesVersion);
-  private coreStatusRefs = 0;
-  private coreWorkScope?: { instance: string; cancel: Cancel };
+  private readonly coreWorkState = signal<CoreWorkState>({ refs: 0 });
+  private coreWorkCancel?: Cancel;
   private readonly coreWorkCache: RetainedMap<string, CoreWorkCut>;
-  private readonly coreWorkInstance = signal<string>();
   private lastCoreWorkOwner?: string | null;
-  private readonly coreWorkError = signal<string>();
   readonly coreWork = computed(() => {
-    const instance = this.coreWorkInstance.value;
-    const cut = instance ? this.coreWorkCache.get(instance) : undefined;
-    const error = this.coreWorkError.value;
-    if (!instance || !cut) return { error };
-    const pages = cut.pages;
-    const rows = new Map<string, WorkItem>();
-    for (const page of pages) for (const row of page.items) {
-      const key = coreWorkKey(row);
-      if (isCoreWork(row) && !rows.has(key)) rows.set(key, row);
-    }
-    return { error, snapshot: { instance, rows: [...rows.values()], complete: pages.at(-1)?.next_cursor === undefined } };
+    const state = this.coreWorkState.value;
+    return projectCoreWork(state, state.scope ? this.coreWorkCache.get(state.scope.instance) : undefined);
   });
 
   private stopCoreWorkWatch?: () => void;
   watchCoreStatus(): Handle {
-    if (++this.coreStatusRefs === 1) {
+    const opened = coreDemand(this.coreWorkState.peek(), true);
+    this.coreWorkState.value = opened.state;
+    if (opened.start) {
       const instance = computed(() => {
         const owner = this.owner.value;
         return this.coreManagement.value && owner.state === "connected" ? owner.info.instance_id : undefined;
@@ -275,9 +231,9 @@ export class ShellboyData {
         untracked(() => {
           this.retireCoreWork();
           if (id) {
-            this.coreWorkScope = { instance: id, cancel: new Cancel() };
+            this.coreWorkCancel = new Cancel();
             this.coreWorkCache.select(new Set([id]));
-            this.coreWorkInstance.value = id;
+            this.coreWorkState.value = selectCoreScope(this.coreWorkState.peek(), id);
             this.refreshCoreWork();
           }
           this.scheduleWatch();
@@ -288,7 +244,9 @@ export class ShellboyData {
     return { close: () => {
       if (closed) return;
       closed = true;
-      if (--this.coreStatusRefs === 0) {
+      const released = coreDemand(this.coreWorkState.peek(), false);
+      this.coreWorkState.value = released.state;
+      if (released.stop) {
         this.stopCoreWorkWatch?.();
         this.stopCoreWorkWatch = undefined;
         this.retireCoreWork();
@@ -298,26 +256,25 @@ export class ShellboyData {
   }
 
   private refreshCoreWork(): void {
-    if (this.coreWorkScope) void this.refresher.requestFresh("core-work");
+    if (this.coreWorkState.peek().scope) void this.refresher.requestFresh("core-work");
   }
 
   private retireCoreWork(): void {
-    this.coreWorkScope?.cancel.cancel();
-    this.coreWorkScope = undefined;
+    this.coreWorkCancel?.cancel();
+    this.coreWorkCancel = undefined;
     batch(() => {
-      this.coreWorkInstance.value = undefined;
+      this.coreWorkState.value = selectCoreScope(this.coreWorkState.peek());
       this.coreWorkCache.select(new Set());
-      this.coreWorkError.value = undefined;
     });
   }
 
   private async readCoreWork(onSent: () => void): Promise<void> {
-    const scope = this.coreWorkScope;
+    const scope = this.coreWorkState.peek().scope;
+    const cancel = this.coreWorkCancel;
     const owner = this.owner.peek();
-    if (!scope || owner.state !== "connected" || owner.info.instance_id !== scope.instance || !this.canRead()) return;
-    const valid = () => this.coreWorkScope === scope && !scope.cancel.cancelled && this.canRead();
+    if (!scope || !cancel || owner.state !== "connected" || owner.info.instance_id !== scope.instance || !this.canRead()) return;
     const lease = new ReadLease();
-    const detach = scope.cancel.add(() => lease.close());
+    const detach = cancel.add(() => lease.close());
     const walk = Symbol("Owner work snapshot");
     const pages: Page<WorkItem>[] = [];
     let bytes = 128;
@@ -326,24 +283,25 @@ export class ShellboyData {
     try {
       onSent();
       for (let index = 0; index < 4; index++) {
-        const out = await this.operations.coreStatus(scope.instance, cursor, { cancel: scope.cancel });
-        if (!valid()) return;
-        if (!out.ok) {
-          this.coreWorkError.value = out.error.message;
+        const out = await this.operations.coreStatus(scope.instance, cursor, { cancel });
+        const next = corePage(this.coreWorkState.peek(), scope, !cancel.cancelled && this.canRead(), cursors, index, out);
+        if (next.kind === "obsolete") return;
+        if (next.kind === "refused") {
+          this.coreWorkState.value = { ...this.coreWorkState.peek(), error: next.error };
           return;
         }
-        const { ref, release } = this.reads.store(walk, String(index), out.value, 0);
+        const { ref, release } = this.reads.store(walk, String(index), next.page, 0);
         lease.hold(ref, () => release);
         const page = ref.peek();
         if (!page) return;
         pages.push(page);
         bytes += retainedStringBytes(JSON.stringify(page));
-        cursor = out.value.next_cursor;
-        if (cursor === undefined || cursors.has(cursor)) break;
+        cursor = next.next;
+        if (cursor === undefined) break;
         cursors.add(cursor);
       }
       const accepted = this.coreWorkCache.set(scope.instance, { pages }, bytes + retainedStringBytes(scope.instance));
-      this.coreWorkError.value = accepted ? undefined : "Owner work snapshot could not be retained";
+      this.coreWorkState.value = { ...this.coreWorkState.peek(), error: accepted ? undefined : "Owner work snapshot could not be retained" };
     } finally {
       detach();
       lease.close();
@@ -746,8 +704,9 @@ export class ShellboyData {
     const setWorkActive = (active: boolean) => {
       if (closed || watchingWork === active) return;
       watchingWork = active;
-      e.workRefs += active ? 1 : -1;
-      if (active && e.workRefs === 1 && (!e.work.peek().value || e.work.peek().stale) && !e.paused && this.canRead()) void this.refresher.request(`work:${threadId}`);
+      const demand = workDemand(e.workState.peek(), active, !e.paused && this.canRead());
+      e.workState.value = demand.state;
+      if (demand.request) void this.refresher.request(`work:${threadId}`);
     };
     const readable = () => canObserve(e.observation.peek(), this.entryScope(e), !closed);
     const handle: ThreadHandle = {
@@ -812,7 +771,7 @@ export class ShellboyData {
         if (closed) return;
         closed = true;
         // setWorkActive normally rejects a closed handle; release its ownership directly.
-        if (watchingWork) { watchingWork = false; e.workRefs--; }
+        if (watchingWork) { watchingWork = false; e.workState.value = workDemand(e.workState.peek(), false, false).state; }
         e.transition("release");
         if (e.closed) {
           e.live.discard("connection_closed");
@@ -823,7 +782,7 @@ export class ShellboyData {
           this.pinRows();
           e.retained.clear();
           e.observation.value = retireObservation(e.observation.peek());
-          e.work.value = { value: undefined, loading: false, stale: true, error: undefined };
+          e.workState.value = markThreadWork(e.workState.peek(), "close");
           this.retireWorkLabels(e);
           this.scheduleWatch();
         }
@@ -837,7 +796,7 @@ export class ShellboyData {
     if (entry.paused || entry.closed) return;
     batch(() => {
       entry.transition("pause");
-      entry.work.value = { ...entry.work.peek(), stale: true, loading: false };
+      entry.workState.value = markThreadWork(entry.workState.peek(), "pause");
       entry.live.advanceEpoch();
       entry.cancel.cancel();
       this.scheduleWatch();
@@ -956,7 +915,7 @@ export class ShellboyData {
           const entry = this.entries.get(id);
           if (entry) {
             entry.transition("changed");
-            if (!entry.workRefs) entry.work.value = { ...entry.work.peek(), stale: true };
+            entry.workState.value = markThreadWork(entry.workState.peek(), "hint");
           }
           if (this.entries.has(id)) void this.requestThread(id);
         }
@@ -1123,8 +1082,7 @@ export class ShellboyData {
     this.markListsStale();
     for (const e of this.entries.values()) {
       e.transition("disconnected");
-      const w = e.work.value;
-      if (w.value !== undefined) e.work.value = { ...w, stale: true };
+      e.workState.value = markThreadWork(e.workState.peek(), "disconnected");
     }
   }
 
@@ -1134,7 +1092,7 @@ export class ShellboyData {
     return {
       unpaused: [...this.entries.values()].filter(entry => !entry.paused).map(entry => entry.id),
       hints: [...this.hintWatchers.keys()],
-      list: this.listRefs > 0 || this.coreWorkScope !== undefined || this.listCacheWatch !== undefined,
+      list: this.listRefs > 0 || this.coreWorkState.peek().scope !== undefined || this.listCacheWatch !== undefined,
     };
   }
 
@@ -1662,79 +1620,66 @@ export class ShellboyData {
   }
 
   private retireWorkLabels(entry: ThreadEntry): void {
-    entry.workLabel.value?.retire();
-    entry.workLabel.value = undefined;
+    const effects = entry.labelEffects;
+    entry.labelEffects = undefined;
+    effects?.detach();
+    effects?.cancel.cancel();
+    effects?.lease.close();
+    entry.workState.value = retireLabels(entry.workState.peek());
+  }
+
+  private workScope(entry: ThreadEntry): WorkScope {
+    return { owner: this.owner.peek(), live: entry.live.epoch, cancellation: entry.cancel,
+      readable: !entry.closed && !entry.paused && !entry.cancel.cancelled && this.canRead() };
   }
 
   /** ADR-C1: one status resolver; bounded body reads enrich labels separately. */
   private async readWork(entry: ThreadEntry, onSent: () => void): Promise<void> {
-    if (entry.workRefs === 0 || entry.paused) return;
-    const cancel = entry.cancel; const epoch = entry.live.epoch;
-    const generation = ++entry.workGen; const owner = this.owner.peek();
-    const valid = () => generation === entry.workGen && owner === this.owner.peek() && !entry.closed && !entry.paused && entry.workRefs > 0 && entry.cancel === cancel && !cancel.cancelled && epoch === entry.live.epoch && this.canRead();
-    entry.work.value = { ...entry.work.value, loading: true };
-    if (!valid()) return;
+    const issued = beginThreadWork(entry.workState.peek(), this.workScope(entry));
+    if (!issued) return;
+    const cancel = entry.cancel;
+    entry.workState.value = issued.state;
     const lease = new ReadLease();
     const detachStatus = cancel.add(() => lease.close());
-    let accepted = false;
     try {
       const out = await this.operations.threadWork(entry.id, { onSent, cancel, retain: { scope: entry.id, lease } });
-      if (!valid() || !out.ok) {
-        if (valid() && !out.ok && out.error.kind !== "cancelled") {
-          const cur = entry.work.value;
-          entry.work.value = { ...cur, loading: false, stale: cur.value !== undefined, error: out.error };
-        }
-        return;
-      }
-
-      const ids = out.value.items.filter(item => item.kind === "message" && item.message_id && ["accepted", "held"].includes(item.state))
-        .slice(0, 8).map(item => item.message_id!);
-      const observation = ids.length ? new WorkLabelObservation(out.value) : undefined;
+      const settled = settleThreadWork(entry.workState.peek(), issued.receipt, this.workScope(entry), out);
+      if (settled.kind === "obsolete") return;
+      if (settled.kind === "refused") { entry.workState.value = settled.state; return; }
       batch(() => {
         entry.display("work", lease);
         this.retireWorkLabels(entry);
-        entry.work.value = { value: out.value, loading: false, stale: false, error: undefined };
-        entry.workLabel.value = observation;
+        entry.workState.value = settled.state;
       });
-      accepted = true;
-      if (observation) {
-        observation.attach(cancel.add(() => observation.retire()));
-        void this.readWorkBodies(entry, observation, ids, owner);
+      if (settled.ids.length && entry.workState.peek().labels?.receipt === issued.receipt) {
+        const effects: LabelEffects = { cancel: new Cancel(), lease: new ReadLease(true), detach: () => {} };
+        entry.labelEffects = effects;
+        effects.detach = cancel.add(() => {
+          if (entry.labelEffects === effects) this.retireWorkLabels(entry);
+        });
+        void this.readWorkBodies(entry, effects, issued.receipt, settled.ids);
       }
     } finally {
       detachStatus();
-      if (!accepted && entry.displayed.get("work") !== lease) lease.close();
+      if (entry.displayed.get("work") !== lease) lease.close();
     }
   }
 
-  private async readWorkBodies(
-    entry: ThreadEntry,
-    observation: WorkLabelObservation,
-    ids: readonly string[],
-    owner: OwnerView,
-  ): Promise<void> {
-    const current = () => observation.reading
-      && entry.workLabel.peek() === observation
-      && entry.work.peek().value === observation.cut
-      && this.entries.get(entry.id) === entry
-      && !entry.closed && !entry.paused
-      && owner === this.owner.peek()
-      && this.canRead();
+  private async readWorkBodies(entry: ThreadEntry, effects: LabelEffects, receipt: WorkReceipt, ids: readonly string[]): Promise<void> {
+    const readable = () => this.entries.get(entry.id) === entry && !entry.closed && !entry.paused && this.canRead();
     const bodies = await Promise.all(ids.map(async id => {
-      if (!current()) return [id, undefined] as const;
+      if (!currentLabels(entry.workState.peek(), receipt, this.owner.peek(), readable())) return [id, undefined] as const;
       const out = await this.operations.historyGet({ node_id: id, limit_bytes: 1024 }, {
-        cancel: observation.cancel,
-        retain: { scope: entry.id, lease: observation.lease },
+        cancel: effects.cancel, retain: { scope: entry.id, lease: effects.lease },
       });
       return [id, out.ok && out.value.kind === "user" ? out.value.text : undefined] as const;
     }));
-    if (!current()) {
-      if (entry.workLabel.peek() === observation) this.retireWorkLabels(entry);
-      return;
-    }
-    const labels = new Map<string, string>();
-    for (const [id, text] of bodies) if (text !== undefined) labels.set(id, text);
-    observation.settle(labels);
+    if (entry.labelEffects !== effects) return;
+    const settled = settleLabels(entry.workState.peek(), receipt, this.owner.peek(), readable(), bodies);
+    if (settled) {
+      effects.detach();
+      entry.workState.value = settled;
+    } else this.retireWorkLabels(entry);
   }
 
 
