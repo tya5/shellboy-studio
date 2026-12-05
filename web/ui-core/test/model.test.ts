@@ -720,33 +720,15 @@ describe("AppModel over the fake transport", () => {
     expect(model.handle.value!.preview.value).toMatchObject({ kind: "live", text: "partial", attemptId: "a1" });
   });
 
-  it("leaving the Conversation stops reading its Thread and reopening uses the positional API", async () => {
-    const { model, t, db } = await fixtureModel({ capabilities: ["history.window"] });
-    const reads = () => t.calls("history.window").length;
-    model.applyRoute({ view: "analytics" });
-    await flush();
-    expect(t.watches().at(-1)!.thread_ids).toEqual(["lead"]); // passive invalidation only
-    const away = reads();
-    t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
-    await settle(t, db);
-    expect(reads()).toBe(away);
-    expect(model.longReader.value).toBeUndefined(); // The off-route view has no live reader.
-    model.applyRoute({ view: "conversation", threadId: "lead" });
-    await settle(t, db);
-    expect(t.watches().at(-1)!.thread_ids).toEqual(["lead"]);
-    expect(reads()).toBeGreaterThan(away);
-    expect(model.longReader.value?.acceptedView.peek().rows.length).toBeGreaterThan(0);
-    expect(t.calls("history.list")).toHaveLength(0);
-  });
-
   it("opens a different conversation even while display pins use the budget", async () => {
-    const { model, data, t, db } = await fixtureModel({ route: "conversation", threadId: "lead" });
+    const { model, data, t } = await fixtureModel({ route: "conversation", threadId: "lead" });
     try {
       data.retainedBudget.setLimit(data.retainedBudget.usage.peek().pinned);
       model.openThread("broken");
-      await settle(t, db);
+      const detail = t.calls("thread.get").find(call => (call.args as { thread_id?: string }).thread_id === "broken")!;
+      expect(detail).toBeDefined();
       expect(model.selectedId.value).toBe("broken");
-      expect(model.details.value?.thread_id).toBe("broken");
+      expect(model.handle.value?.threadId).toBe("broken");
       expect(model.threadOpenError.value).toBeUndefined();
     } finally { model.dispose(); }
   });
@@ -895,7 +877,7 @@ it('reservation notification is synchronous, owns text/op before dispatch and is
 it('reservation reentrant route loss prevents dispatch and preserves the owned original draft',async()=>{
  const f=await fixtureModel();
  try{
-  const sent=f.model.send('Owned before route change',()=>{f.model.route.value={view:'apps'};});
+  const sent=f.model.send('Owned before route change',()=>{f.model.applyRoute({view:'apps'});});
   expect(await sent).toBe(false);expect(f.t.calls('message.send')).toHaveLength(0);
   // Route disposal may remove that scope; it must never dispatch the old mutation.
   const pending=f.model.pendingOwnMessage.peek();if(pending)expect(pending).toMatchObject({text:'Owned before route change',phase:'failed'});

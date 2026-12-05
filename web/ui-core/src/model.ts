@@ -1,3 +1,4 @@
+import { applySelectionRoute, deleteSelection, initialSelection, observeSelectionRead, requestedOpen, selectedThread, settleOpen, syncSelection } from "./selection";
 import { RightPanel, type PanelPreference, type RightPanelTab, type RightPanelTarget } from "./right-panel";
 import { answerErrorPointer, type ReplyInput } from "../../data/src/typed-answer";
 import { GuideSources } from "./guide-sources";
@@ -42,7 +43,7 @@ import { EmbeddingSetup } from "./embedding";
 import { ConnectionSetup } from "./setup";
 import { type PendingAdapter } from "./pending";
 import { HumanInbox } from "../../data/src";
-import { formatRoute, START_ROUTE, type Route, type ViewName } from "./route";
+import { formatRoute, type Route, type ViewName } from "./route";
 import { isThreadRecovery, statusOfShell } from "./status"
 import { threadTree, type ThreadRow } from "./threads"
 import { contextFacts, needsConnectionSetup, recoveryFacts, type ContextFacts, type RecoveryFacts } from "./usage";
@@ -217,7 +218,8 @@ export class AppModel {
   readonly threadActions = computed(() => new ThreadActions(this.ops, this.data.threadActionScope.value));
   readonly pending: PendingAdapter;
   readonly replyPages: ReplyPages;
-  readonly route: Signal<Route> = signal(START_ROUTE);
+  private readonly selection = signal(initialSelection());
+  readonly route = computed(() => this.selection.value.route);
   /** Analytics, Resources and Settings reads. Nothing runs until one of those views opens. */
   readonly insights: Insights;
   readonly branches: Branches;
@@ -252,7 +254,7 @@ export class AppModel {
 
   /** The Thread the conversation shows: from the route, else the last one, else the newest. */
   readonly selectedId: ReadonlySignal<string | undefined>;
-  readonly handle: Signal<ThreadHandle | undefined> = signal(undefined);
+  readonly handle = computed(() => this.selection.value.active?.handle);
   /** The long-thread reader, while the owner reads by position by position and the Conversation is open. */
   readonly longReader: Signal<ConversationWindow | undefined> = signal(undefined);
   get historySupported(): boolean { return this.data.capabilities.value.includes(CAPABILITY_HISTORY_WINDOW); }
@@ -293,12 +295,11 @@ export class AppModel {
   private readonly ownSendHolds: RetainedMap<string, () => void>;
   private ownSendCurrent: (() => boolean) | undefined;
   readonly sendState: Signal<SendState> = signal({ kind: "idle" });
-  readonly threadOpenError = signal<string | undefined>(undefined);
+  readonly threadOpenError = computed(() => this.selection.value.error);
   readonly actionError: Signal<ActionNotice | undefined> = signal(undefined);
   private readonly appRequests: AppRequests;
   readonly appRequestState: AppRequests["view"];
 
-  private readonly lastThread = signal<string | undefined>(undefined);
   private readonly watchedOutputs = new Map<string, { count: number; state: string | undefined; inWork: boolean; unpin: () => void }>();
   private readonly ownHoldFacts = signal<ReadonlyMap<string, { threadId: string; executionId?: string }>>(new Map());
   // The screen calls this only for local rows that the accepted History plan has not replaced.
@@ -310,7 +311,6 @@ export class AppModel {
   private readonly nowMs: () => number;
   private readonly onNavigate: ((hash: string) => void) | undefined;
   private listHandle: Handle | undefined;
-  private handlePaused = false;
   private readerThread: string | undefined;
   private readerTick = 0;
   private shellScan?: { reader: ConversationWindow; rows: WindowAcceptedSnapshot['rows'] };
@@ -371,23 +371,18 @@ export class AppModel {
         if (next !== old) prefs.write(next);
       });
     }));
-    let opened: string | undefined;
-    let lastNode: string | null | undefined;
+    let cursor: ReturnType<typeof observeSelectionRead>["cursor"] = {};
     this.disposers.push(effect(() => {
       const id = this.route.value.view === "conversation" ? this.selectedId.value : undefined;
-      if (opened !== id) { opened = id; lastNode = undefined; }
       const handle = this.handle.value;
-      if (!id || handle?.threadId !== id) return;
-      handle.detail.value;
-      const detail = handle.captureDetail()?.value;
-      if (detail?.thread_id !== id) return;
-      const node = detail.last_end_message?.node_id ?? null;
-      const first = lastNode === undefined;
-      if (node === lastNode) return;
-      lastNode = node;
-      if (first || this.unreadPreferences?.visible()) {
-        untracked(() => this.recordSidebarRead(id, detail.last_end_message));
+      let detail: ThreadDetails | undefined;
+      if (id && handle?.threadId === id) {
+        handle.detail.value;
+        detail = handle.captureDetail()?.value;
       }
+      const { cursor: next, record } = observeSelectionRead(cursor, id, detail);
+      cursor = next;
+      if (record && (!record.requiresVisibility || prefs.visible())) untracked(() => this.recordSidebarRead(record.thread, record.end));
     }));
   }
 
@@ -495,8 +490,8 @@ export class AppModel {
       return owner.state === "unknown" ? "connecting" : "ownerDown";
     });
     this.selectedId = computed(() => {
-      const r = this.route.value;
-      return r.threadId ?? this.lastThread.value ?? this.rows.value[0]?.summary.thread_id;
+      const selection = this.selection.value;
+      return selectedThread(selection) ?? this.rows.value[0]?.summary.thread_id;
     });
     this.picker = new ModelPicker(this.data, this.config, { route: this.route, handle: this.handle, selected: this.selectedId });
     this.modelPicker = this.picker.view;
@@ -900,7 +895,7 @@ export class AppModel {
     this.listHandle?.close();
     this.listHandle = undefined;
     this.handle.value?.close();
-    this.handle.value = undefined;
+    this.selection.value = { ...this.selection.peek(), active: undefined };
     this.data.stop();
   }
 
@@ -918,10 +913,11 @@ export class AppModel {
 
   private tryRoute(route: Route): boolean {
     return batch(() => {
-      if (route.view === "conversation" && route.threadId && this.handle.peek()?.threadId !== route.threadId && !this.activateThread(route.threadId)) return false;
-      this.threadOpenError.value = undefined;
-      if (formatRoute(this.route.peek()) !== formatRoute(route)) this.pendingSettingFocus.value = undefined;
-      this.route.value = route;
+      const id = requestedOpen(this.selection.peek(), route);
+      if (id && !this.activateThread(id)) return false;
+      const next = applySelectionRoute(this.selection.peek(), route);
+      if (next.clearFocus) this.pendingSettingFocus.value = undefined;
+      this.selection.value = next.state;
       return true;
     });
   }
@@ -930,7 +926,6 @@ export class AppModel {
   onThreadSetDeleted(ids: readonly string[]): void {
     const deleted = new Set(ids);
     const active = this.selectedId.peek();
-    const route = this.route.peek();
     const accepted = this.acceptedOwnMessages.peek();
     this.releaseOwnSends([...accepted, ...(this.pendingOwnMessage.peek()?.phase === "failed" ? [this.pendingOwnMessage.peek()!] : [])].filter(message => deleted.has(message.threadId)).map(message => message.operationId));
     if (accepted.some(message => deleted.has(message.threadId))) {
@@ -944,10 +939,9 @@ export class AppModel {
     }
     if (!active || !deleted.has(active)) return;
     const fallback = this.rows.peek().find(row => !deleted.has(row.summary.thread_id))?.summary.thread_id;
-    this.lastThread.value = fallback;
-    if (route.view === "conversation" || (route.view === "branches" && route.threadId === active)) {
-      this.navigate(fallback ? { view: "conversation", threadId: fallback } : { view: "conversation" });
-    }
+    const next = deleteSelection(this.selection.peek(), active, deleted, fallback)!;
+    this.selection.value = next.state;
+    if (next.route) this.navigate(next.route);
   }
 
   navigate(route: Route): void {
@@ -957,7 +951,7 @@ export class AppModel {
   navigateToSettingFocus(route: Route, settingId: string): void {
     batch(() => {
       this.pendingSettingFocus.value = settingId;
-      this.route.value = route;
+      this.selection.value = { ...this.selection.peek(), route };
       this.onNavigate?.(formatRoute(route));
     });
   }
@@ -1101,44 +1095,35 @@ export class AppModel {
 
   private syncOpenThread(): void {
     const id = this.selectedId.value;
-    const view = this.route.value.view;
-    const current = this.handle.peek();
-    // Away from the Conversation, its Thread stops being read and keeps what it has.
-    if (view !== "conversation") {
-      if (current && !this.handlePaused) {
-        this.handlePaused = true;
+    this.route.value;
+    const next = syncSelection(this.selection.peek(), id);
+    switch (next.kind) {
+      case "pause":
+        this.selection.value = next.state;
         this.releaseOutputWatches();
-        current.pause();
+        next.handle.pause();
         this.cancelThreadReads();
-      }
-      return;
+        break;
+      case "resume":
+        this.selection.value = next.state;
+        next.handle.resume();
+        break;
+      case "open": this.activateThread(next.id); break;
+      case "remember": this.selection.value = next.state; break;
     }
-    if (current && this.handlePaused && (current.threadId === id || id === undefined)) {
-      this.handlePaused = false;
-      current.resume();
-    }
-    if (id === undefined || current?.threadId === id) {
-      if (id !== undefined) this.lastThread.value = id;
-      return;
-    }
-    this.activateThread(id);
   }
 
   private activateThread(id: string): boolean {
     let ordinal = 0;
     const nextOrdinal = () => ++ordinal;
-    const opened = this.data.openThread(id, nextOrdinal);
-    if (!opened.ok) {
-      this.threadOpenError.value = opened.error.message;
+    const settled = settleOpen(this.selection.peek(), this.data.openThread(id, nextOrdinal));
+    if (settled.kind === "refused") {
+      this.selection.value = settled.state;
       return false;
     }
-    const current = this.handle.peek();
-    this.threadOpenError.value = undefined;
-    this.handlePaused = false;
     this.cancelThreadReads();
-    if (current) this.releaseConversationReader();
-    current?.close();
-    this.lastThread.value = id;
+    if (settled.previous) this.releaseConversationReader();
+    settled.previous?.close();
     this.shellFacts.value = { rows: new Map() };
     this.panel.reset();
     this.panelOperations.value = new Map();
@@ -1148,7 +1133,7 @@ export class AppModel {
     this.toolStepChoices.value = new Map();
     this.actionError.value = undefined;
     this.nextTailOrdinal = nextOrdinal;
-    this.handle.value = opened.value;
+    this.selection.value = settled.state;
     return true;
   }
 

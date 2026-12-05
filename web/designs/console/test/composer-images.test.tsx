@@ -425,9 +425,9 @@ it.each(["attachment refusal and replay", "off-Thread acceptance", "message refu
     }
     db.answered.add(message.id); // Keep the accepted receipt pending while navigating.
 
-    await act(async () => { model.route.value = { view:"conversation", threadId:"child" }; await settle(t, db); });
+    await act(async () => { model.applyRoute({ view:"conversation", threadId:"child" }); await settle(t, db); });
     await act(async () => t.ok(message.id, { thread_id:"lead", message_id:"saved" }));
-    await act(async () => { model.route.value = { view:"conversation", threadId:"lead" }; await settle(t, db); });
+    await act(async () => { model.applyRoute({ view:"conversation", threadId:"lead" }); await settle(t, db); });
     await waitForCondition("return to cleared attachment draft", () => !host.querySelector(".draft-file-chip") && host.querySelector("textarea")?.value === "");
     expect(attachments().map(call => call.id)).toEqual(registrationIds);
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
@@ -534,7 +534,7 @@ it("settles a held mixed device and Core-machine draft after switching Threads",
     expect(retained.textContent).toContain(formatBytes(file.size));
     expect(retained.querySelector("button")).toBeNull();
     db.answered.add(sent.id); // The generic navigation fixture must not settle this submit.
-    await act(async () => { model.route.value = { view: "conversation", threadId: "child" }; await settle(t, db); });
+    await act(async () => { model.applyRoute({ view: "conversation", threadId: "child" }); await settle(t, db); });
 
     await waitForCondition("child Thread with its writable composer", () => {
       const field = host.querySelector("textarea");
@@ -544,7 +544,7 @@ it("settles a held mixed device and Core-machine draft after switching Threads",
     await act(async () => t.ok(sent.id, { thread_id: "lead", message_id: "saved-mixed" }));
     await waitForCondition("the mounted child composer retains its edit after the lead receipt", () =>
       host.textContent?.includes(childMessage) && host.querySelector<HTMLTextAreaElement>(".composer-root textarea")?.value === "Other draft");
-    await act(async () => { model.route.value = { view: "conversation", threadId: "lead" }; await settle(t, db); });
+    await act(async () => { model.applyRoute({ view: "conversation", threadId: "lead" }); await settle(t, db); });
     await waitForCondition("original Thread with its cleared composer", () =>
       host.textContent?.includes(leadMessage) && host.querySelector<HTMLTextAreaElement>(".composer-root textarea")?.value === ""
       && !host.querySelector(".composer-root .draft-file-chip, .composer-root .image-thumbnail"));
