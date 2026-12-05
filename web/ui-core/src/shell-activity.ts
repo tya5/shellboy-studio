@@ -1,5 +1,5 @@
 import { batch, computed, effect, signal, untracked, type ReadonlySignal, type Signal } from "@preact/signals-core";
-import { Cancel, type ShellboyData, type ShellEntry, type StderrRange, type ThreadHandle } from "../../data/src";
+import { Cancel, type Outcome, type ShellboyData, type ShellEntry, type StderrRange, type ThreadHandle } from "../../data/src";
 import type { HistoryItem, ShellOutput } from "../../data/src/protocol";
 import { RetainedMap, retainedStringBytes } from "../../data/src/retained-budget";
 import { statusOfShell } from "./status";
@@ -58,20 +58,36 @@ export function acceptShellPlacement(facts: ShellFacts, stamp: ShellScope, id: s
   return keepShellFacts({ ...facts, exactRevision: accepted }, rows, stamp, demand);
 }
 
-export type OutputWalk = { text: string; stderr: readonly StderrRange[]; cursor?: string; complete: boolean };
-export const initialOutputWalk = (): OutputWalk => ({ text: "", stderr: [], complete: false });
-export function acceptOutputPage(walk: OutputWalk, id: string, page: ShellOutput) {
-  if (page.execution_id !== id) return { kind: "refused", error: "shell.read returned a different execution" } as const;
-  const cursor = page.output_complete === true ? undefined : page.cursor ?? undefined;
-  if (page.text && cursor !== undefined && cursor === walk.cursor)
-    return { kind: "refused", error: "Shell output continuation did not advance" } as const;
-  return { kind: "page", cursor, more: !!page.text && cursor !== undefined } as const;
+type OutputScope = { handle: object | undefined; epoch: number | undefined };
+type OutputReceipt = OutputScope & { watch: object; execution: string; cursor?: string };
+type OutputWalk = { receipt: OutputReceipt; text: string; stderr: readonly StderrRange[] };
+
+export function beginOutput(scope: OutputScope, watch: object, execution: string): OutputWalk {
+  return { receipt: { ...scope, watch, execution }, text: "", stderr: [] };
 }
 
-export function appendOutputPage(walk: OutputWalk, page: ShellOutput, cursor: string | undefined): OutputWalk {
-  return { text: walk.text + page.text, cursor, complete: page.output_complete === true,
-    stderr: [...walk.stderr, ...(page.stderr ?? []).map(({ start, end }) => ({ start: walk.text.length + start, end: walk.text.length + end }))] };
+export function settleOutput(walk: OutputWalk | undefined, receipt: OutputReceipt, current: OutputScope,
+  watch: object | undefined, out: Outcome<ShellOutput>, previous?: OutputState) {
+  if (!walk || walk.receipt !== receipt || receipt.watch !== watch || receipt.handle !== current.handle || receipt.epoch !== current.epoch)
+    return { kind: "obsolete" } as const;
+  const finish = (text: string, stderr: readonly StderrRange[], complete: boolean, error?: string, expired = false) => ({
+    kind: "finished", complete, output: { text, loading: false, error, ...(stderr.length ? { stderr } : {}), ...(expired && { expired }) },
+  } as const);
+  const refuse = (error: string, expired = false) => finish(expired ? "" : previous?.text ?? "", expired ? [] : previous?.stderr ?? [], false, error, expired);
+  if (!out.ok) return out.error.kind === "cancelled" ? { kind: "obsolete" } as const
+    : refuse(out.error.message, out.error.kind === "owner" && out.error.code === "output_expired");
+  const page = out.value;
+  if (page.execution_id !== receipt.execution) return refuse("shell.read returned a different execution");
+  const complete = page.output_complete === true;
+  const cursor = complete ? undefined : page.cursor ?? undefined;
+  if (page.text && cursor !== undefined && cursor === receipt.cursor) return refuse("Shell output continuation did not advance");
+  const text = walk.text + page.text;
+  const stderr = [...walk.stderr, ...(page.stderr ?? []).map(({ start, end }) => ({ start: walk.text.length + start, end: walk.text.length + end }))];
+  if (page.text && cursor !== undefined) return { kind: "continue", walk: { receipt: { ...receipt, cursor }, text, stderr } } as const;
+  return finish(text, stderr, complete);
 }
+
+type OutputRead = { cancel: Cancel; changed: boolean; walk?: OutputWalk };
 
 type Ports = {
   data: ShellboyData;
@@ -95,7 +111,7 @@ export class ShellActivity {
   private shellRead?: { scope: ShellReadScope; cancel: Cancel };
   private placementReads?: { handle: ThreadHandle; epoch: number; cancel: Cancel; dirty: Set<string>; reading: boolean };
   /** A step's output read, cancelled when its row closes. */
-  private outputReads = new Map<string, { cancel: Cancel; changed: boolean }>();
+  private outputReads = new Map<string, OutputRead>();
   private get data() { return this.ports.data; }
   private get ops() { return this.data.operations; }
   private get handle() { return this.ports.handle; }
@@ -307,13 +323,13 @@ export class ShellActivity {
     const current = this.outputReads.get(executionId);
     if (current) { current.changed = true; return; }
     const cancel = new Cancel();
-    const read = { cancel, changed: false };
+    const read: OutputRead = { cancel, changed: false };
     this.outputReads.set(executionId, read);
     const forget = this.ports.threadCancel().add(() => cancel.cancel());
     try {
       do {
         read.changed = false;
-        await this.readOutputPages(executionId, cancel);
+        await this.readOutputPages(executionId, read);
       } while (read.changed && this.retainedOutputs.peek(executionId)?.completeAt === undefined && !cancel.cancelled && this.outputReads.get(executionId) === read);
     } finally {
       forget();
@@ -321,55 +337,60 @@ export class ShellActivity {
     }
   }
 
-  private async readOutputPages(id: string, cancel: Cancel): Promise<void> {
+  private outputScope(): OutputScope {
+    const handle = this.handle.peek();
+    return { handle, epoch: handle?.liveEpoch() };
+  }
+
+  private async readOutputPages(id: string, read: OutputRead): Promise<void> {
+    const { cancel } = read;
+    const watch = this.watchedOutputs.get(id);
+    if (!watch || cancel.cancelled) return;
     const cur = this.outputs.peek().get(id);
-    let walk = initialOutputWalk();
-    let error: string | undefined;
-    let expired = false;
+    read.walk = beginOutput(this.outputScope(), watch, id);
     const stamp = this.outputStamp();
-    const current = () => !cancel.cancelled && this.outputReads.get(id)?.cancel === cancel;
     const bytes = (payload: string, ranges: readonly StderrRange[], next?: string) =>
       96 + retainedStringBytes(id) + retainedStringBytes(payload) + ranges.length * 48 + (next === undefined ? 0 : retainedStringBytes(next));
-    const reservation = this.data.retainedBudget.reserve(bytes(walk.text, walk.stderr, walk.cursor), () => {}, true)!;
+    const reservation = this.data.retainedBudget.reserve(bytes("", []), () => {}, true)!;
+    const clearLoading = () => {
+      if (this.outputReads.get(id) === read && this.outputs.peek().get(id)?.loading) this.writeOutput(id);
+    };
     const releaseOnCancel = cancel.add(() => {
       reservation.release();
-      if (this.outputReads.get(id)?.cancel === cancel && this.outputs.peek().get(id)?.loading) this.writeOutput(id);
+      clearLoading();
     });
     try {
       if (!cur) this.writeOutput(id, { text: "", loading: true, error: undefined });
-      while (current()) {
-        const out = await this.ops.shellRead({ execution_id: id, segments: true, ...(walk.cursor !== undefined && { cursor: walk.cursor }) }, { cancel });
-        if (!current()) return;
-        if (!out.ok) {
-          if (out.error.kind === "cancelled") return;
-          expired = out.error.kind === "owner" && out.error.code === "output_expired";
-          error = out.error.message;
-          break;
+      while (!cancel.cancelled && read.walk) {
+        const { receipt } = read.walk;
+        const out = await this.ops.shellRead({ execution_id: receipt.execution, segments: true,
+          ...(receipt.cursor !== undefined && { cursor: receipt.cursor }) }, { cancel });
+        const active = this.outputReads.get(id);
+        const step = settleOutput(cancel.cancelled ? undefined : active?.walk, receipt, this.outputScope(), this.watchedOutputs.get(id), out, cur);
+        if (step.kind === "obsolete") { clearLoading(); return; }
+        if (step.kind === "continue") {
+          reservation.resize(bytes(step.walk.text, step.walk.stderr, step.walk.receipt.cursor));
+          read.walk = step.walk;
+          continue;
         }
-        const step = acceptOutputPage(walk, id, out.value);
-        if (step.kind === "refused") { error = step.error; break; }
-        reservation.resize(bytes(walk.text, walk.stderr, step.cursor) + retainedStringBytes(out.value.text) + (out.value.stderr?.length ?? 0) * 48);
-        walk = appendOutputPage(walk, out.value, step.cursor);
-        if (!step.more) break;
-      }
-      if (!current()) return;
-      const text = error === undefined ? walk.text : expired ? "" : cur?.text ?? "";
-      const stderr = error === undefined ? walk.stderr : expired ? [] : cur?.stderr ?? [];
-      const completeAt = walk.complete && error === undefined ? stamp : undefined;
-      const ranges = stderr.length ? stderr : undefined;
-      const next: OutputState = { text, loading: false, error, ...(ranges && { stderr: ranges }), ...(expired && { expired }) };
-      if (cur && cur.text === next.text && !cur.loading && cur.error === next.error && cur.expired === next.expired &&
-          cur.stderr?.length === ranges?.length && (!ranges || ranges.every(({ start, end }, i) => cur.stderr?.[i]?.start === start && cur.stderr?.[i]?.end === end))) {
-        const retained = this.retainedOutputs.get(id);
-        if (retained) retained.completeAt = completeAt;
+        read.walk = undefined;
+        const next: OutputState = step.output;
+        const { text, stderr: ranges, error } = next;
+        const completeAt = step.complete ? stamp : undefined;
+        if (cur && cur.text === next.text && !cur.loading && cur.error === next.error && cur.expired === next.expired &&
+            cur.stderr?.length === ranges?.length && (!ranges || ranges.every(({ start, end }, i) => cur.stderr?.[i]?.start === start && cur.stderr?.[i]?.end === end))) {
+          const retained = this.retainedOutputs.get(id);
+          if (retained) retained.completeAt = completeAt;
+          return;
+        }
+        const finalBytes = bytes(text, ranges ?? []) + (error ? retainedStringBytes(error) : 0);
+        batch(() => {
+          // The staged bytes become the published result, without charging both.
+          reservation.release();
+          if (this.retainedOutputs.set(id, { completeAt }, finalBytes)) this.writeOutput(id, next);
+        });
         return;
       }
-      const finalBytes = bytes(text, stderr) + (error ? retainedStringBytes(error) : 0);
-      batch(() => {
-        // The staged bytes become the published result, without charging both.
-        reservation.release();
-        if (this.retainedOutputs.set(id, { completeAt }, finalBytes)) this.writeOutput(id, next);
-      });
     } finally {
       releaseOnCancel();
       reservation.release();
