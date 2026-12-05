@@ -1320,6 +1320,13 @@ it("retires both band cuts and restarts an expanded child pager at page one on o
     const offset = childReads().length;
     f.db.threads = { parent: summary("parent", { title: "New parent" }),
       newChild: summary("newChild", { parent_thread_id: "parent" }), newArchive: summary("newArchive", { archived_at }) };
+    const firstPage = { parent: "parent", archived: "exclude", limit: 50 };
+    const restarted = f.t.request("thread.list", call => {
+      const args = call.args as { parent?: string; archived?: string; cursor?: string };
+      if (args.parent !== "parent" || args.archived !== "exclude" || args.cursor !== undefined) return false;
+      f.db.answered.add(call.id); // Hold this named reply while unrelated reads free transport slots.
+      return true;
+    });
     await act(async () => {
       f.t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { protocol_version: 5, instance_id: "replacement", capabilities: ["thread.tags"] } } });
       await flush();
@@ -1327,8 +1334,12 @@ it("retires both band cuts and restarts an expanded child pager at page one on o
     expect(host.querySelectorAll('.side-list a.tree-link')).toHaveLength(0);
     expect(host.querySelector('section[aria-label="Archived"]')).toBeNull();
     expect(footer.isConnected).toBe(false);
-    const firstPage = { parent: "parent", archived: "exclude", limit: 50 };
+    await act(async () => { await settle(f.t, f.db); });
+    const restart = await restarted;
     expect(childReads().slice(offset).map(call => call.args)).toEqual([firstPage]);
+    const restartedPage = f.db.answer(restart);
+    if (!restartedPage.ok) throw new Error("Fixture could not prepare the replacement first page");
+    await act(async () => { f.t.ok(restart.id, restartedPage.result); });
     await act(async () => { f.t.ok(continuation.id, late.result); await settle(f.t, f.db); });
     await act(async () => { await settle(f.t, f.db); });
     expect(link("All", "parent")?.textContent).toContain("New parent");
