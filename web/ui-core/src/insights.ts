@@ -202,14 +202,14 @@ const nothing: ReadState<never> = { loading: false, value: undefined, error: und
 /** The newest read of each value: a reply to an older one, cancelled or not, is dropped. */
 const latestRead = new WeakMap<object, number>();
 
-async function readInto<T, Wire>(target: Signal<ReadState<T>>, read: () => Promise<Outcome<Wire>>, parse: (v: Wire) => T, readAt?: string | (() => string | undefined)): Promise<void> {
+async function readInto<T, Wire>(target: Signal<ReadState<T>>, read: () => Promise<Outcome<Wire>>, parse: (v: Wire) => T, readAt?: string): Promise<void> {
   const me = (latestRead.get(target) ?? 0) + 1;
   latestRead.set(target, me);
   target.value = { ...target.peek(), loading: true };
   const out = await read();
   if (latestRead.get(target) !== me || (!out.ok && out.error.kind === "cancelled")) return;
   // A failed read keeps the last value, marked with the error.
-  target.value = out.ok ? { loading: false, value: parse(out.value), error: undefined, readAt: typeof readAt === "function" ? readAt() : readAt } : { ...target.peek(), loading: false, error: out.error, ownerOperationId: out.ownerOperationId };
+  target.value = out.ok ? { loading: false, value: parse(out.value), error: undefined, readAt } : { ...target.peek(), loading: false, error: out.error, ownerOperationId: out.ownerOperationId };
 }
 
 interface CompactionRows {
@@ -237,6 +237,7 @@ const readBridgeMemory = (v: Record<string, unknown>): BridgeMemory => ({
 
 export interface InsightsOptions {
   nowMs: () => number;
+  retentionGeneration: () => number;
   /** Minutes east of UTC. */
   offsetMinutes: () => number;
 }
@@ -564,10 +565,7 @@ export class Insights {
     }
   }
 
-  private storageRevision = 0;
-
   retentionChanged(): void {
-    this.storageRevision++;
     const storage = this.storage.peek();
     if (storage.readAt !== undefined) this.storage.value = { ...storage, readAt: undefined };
     // A hint can stale an accepted sample, but must not outrun a slow read.
@@ -726,6 +724,19 @@ export class Insights {
     return { memory: this.memory, storage: this.storage, index: this.index, receipts: this.receipts, bridge: this.bridge }[kind] as Signal<ReadState<unknown>>;
   }
 
+  private async readStorageStatus(at: string): Promise<void> {
+    const previous = this.storage.peek();
+    if (previous.loading) return;
+    const generation = this.options.retentionGeneration();
+    const cancel = this.reads;
+    this.storage.value = { ...previous, loading: true };
+    const out = await this.ops.storageStatus({ cancel });
+    if (cancel.cancelled || (!out.ok && out.error.kind === "cancelled")) return;
+    this.storage.value = out.ok ? { loading: false, value: readStorage(out.value), error: undefined,
+      readAt: generation === this.options.retentionGeneration() ? at : undefined }
+      : { ...this.storage.peek(), loading: false, error: out.error, ownerOperationId: out.ownerOperationId };
+  }
+
   /** One finite owner read, when a section opens and on request. There is no periodic sampling. */
   refreshRead(kind: ResourceRead): void {
     const read: ReadOptions = { cancel: this.reads };
@@ -734,12 +745,9 @@ export class Insights {
       case "memory":
         void readInto(this.memory, () => this.ops.memoryStatus(read), value => value, at);
         return;
-      case "storage": {
-        const revision = this.storageRevision;
-        void readInto(this.storage, () => this.ops.storageStatus(read), readStorage, () =>
-          revision === this.storageRevision ? at : undefined);
+      case "storage":
+        void this.readStorageStatus(at);
         return;
-      }
       case "index":
         void readInto(this.index, () => this.ops.indexStatus(read), readIndex, at);
         return;
