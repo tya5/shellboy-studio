@@ -116,13 +116,33 @@ def pair(core, studio, check):
     deadline = time.monotonic() + 15
     with isolated_pair(core, studio, deadline=deadline) as (_, _, url, _, events):
         if check:
-            opener = build_opener(ProxyHandler({}))
-            budget = deadline - time.monotonic()
-            if budget <= 0:
-                raise RuntimeError('scratch pair startup watchdog expired before health check')
-            with opener.open(url.split('/#')[0] + '/healthz', timeout=min(10, budget)) as response:
-                if response.read() != b'ok':
-                    raise RuntimeError('scratch Studio returned unexpected health response')
+            # Socket timeouts are per operation. Bound the complete HTTP exchange
+            # (including its body) by the same startup deadline on every platform.
+            result = Queue()
+
+            def probe():
+                try:
+                    budget = deadline - time.monotonic()
+                    if budget <= 0:
+                        raise TimeoutError('scratch pair startup watchdog expired before health check')
+                    opener = build_opener(ProxyHandler({}))
+                    with opener.open(url.split('/#')[0] + '/healthz', timeout=min(10, budget)) as response:
+                        if response.read() != b'ok':
+                            raise RuntimeError('scratch Studio returned unexpected health response')
+                except Exception as error:
+                    result.put(error)
+                else:
+                    result.put(None)
+
+            Thread(target=probe, daemon=True).start()
+            try:
+                error = result.get(timeout=max(0, deadline - time.monotonic()))
+            except Empty as timeout:
+                raise TimeoutError('scratch pair startup watchdog expired during health check') from timeout
+            if error is not None:
+                raise error
+            if time.monotonic() >= deadline:
+                raise TimeoutError('scratch pair startup watchdog expired during health check')
             print('Isolated Core and Studio started; scratch health check passed.')
             return
         print(url, flush=True)
