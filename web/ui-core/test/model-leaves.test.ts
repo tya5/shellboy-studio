@@ -1,20 +1,28 @@
-import { signal } from "@preact/signals-core";
+import { computed, signal, type ReadonlySignal } from "@preact/signals-core";
 import { Operations, type OwnerView } from "../../data/src";
 import { Link, MAX_IN_FLIGHT } from "../../data/src/link";
 import { FakeTransport } from "../../data/test/harness";
 import { expect, it, vi } from "vitest";
+import { readCompactionEvent } from "../src/analytics";
 import { AppRequests } from "../src/app-request";
 import type { ConfigEditor } from "../src/config";
 import { translator } from "../src/i18n";
 import { closedPicker, ModelPicker, transitionModelPicker as picker, type PickerScope } from "../src/model-picker";
 import { transitionPairing as pair } from "../src/pairing";
-import { observeThreadAnalytics } from "../src/thread-analytics";
+import { initialThreadAnalytics, observeThreadAnalytics, transitionThreadAnalytics } from "../src/thread-analytics";
 import { RightPanel, transitionPanel } from "../src/right-panel";
+import { usageFacts } from "../src/usage";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>(done => { resolve = done; });
   return { promise, resolve };
+}
+
+async function publication<T>(output: ReadonlySignal<T>, matches: (value: T) => boolean, deliver: () => void): Promise<T> {
+  const accepted = deferred<T>();
+  const stop = output.subscribe(value => { if (matches(value)) accepted.resolve(value); });
+  try { deliver(); return await accepted.promise; } finally { stop(); }
 }
 
 const connected = (instance_id: string) => ({ state: "connected", info: { instance_id, protocol_version: 92, capabilities: [] } }) satisfies OwnerView;
@@ -113,11 +121,8 @@ it("dispatches catalogue and typed writes through the live picker binding, never
   try {
     picker.open();
     expect(modelList.mock.calls.map(call => call[0])).toEqual([{ thread_id: "lead", connection: "provider" }]);
-    const published = new Promise<void>(resolve => {
-      const stop = picker.view.subscribe(view => { if (view.catalogErrors.length) { stop(); resolve(); } });
-    });
-    list.resolve(refused);
-    await published;
+    await publication(picker.view, view => !view.loading && view.catalogErrors.includes("provider: Catalogue refused"),
+      () => list.resolve(refused));
     await picker.write({ kind: "typed", id: " typed/id ", connection: "provider" });
     owner.value = connected("b");
     await picker.write({ kind: "effort", effort: "high" });
@@ -193,49 +198,75 @@ it.each([false, true])("distinguishes a queued refusal from a lost dispatched Se
   } finally { link.stop(); }
 });
 
-it("rejects the older analytics cut while replacement reads are held, then refreshes once for data", async () => {
+const analyticsTotals = (count: number) => ({ thread_id: "lead", model_attempts: { completed: { count } } });
+
+it("rejects an old analytics settlement while the replacement receipt is pending", () => {
+  const oldOwner = connected("a"), currentOwner = connected("b");
+  const old = transitionThreadAnalytics(initialThreadAnalytics, { type: "owner", owner: oldOwner });
+  const current = transitionThreadAnalytics(old, { type: "owner", owner: currentOwner });
+  const retired = transitionThreadAnalytics(current, { type: "completed", owner: currentOwner, receipt: old.pending!,
+    usage: usageFacts(analyticsTotals(7))!, compactions: [readCompactionEvent({ event_id: "retired" })!] });
+  expect(retired.usage).toBeUndefined();
+  expect(retired.compactions).toBeUndefined();
+  expect(retired.status).toMatchObject({ loading: true, usageLoaded: false });
+  const accepted = transitionThreadAnalytics(retired, { type: "completed", owner: currentOwner, receipt: current.pending!,
+    usage: usageFacts(analyticsTotals(19))! });
+  expect(accepted.usage?.attempts).toBe(19);
+});
+
+it("publishes exact analytics pairs without a lifecycle duplicate and admits one trailing data refresh", async () => {
   const owner = signal<OwnerView>({ state: "unreachable" });
   let notify: ((kind: "owner" | "data") => void) | undefined;
-  const pairs = [7, 19, 27, 36].map(requests => {
-    const usage = deferred<Awaited<ReturnType<Operations["usageGet"]>>>();
-    const compact = deferred<Awaited<ReturnType<Operations["compactList"]>>>();
-    return { usage, compact, finish: async () => {
-      usage.resolve({ ok: true, value: { thread_id: "lead", model_attempts: { completed: { count: requests } } } });
-      compact.resolve({ ok: true, value: { items: [], limit: 3, filters: { thread_id: "lead" }, more: false, period: null, coverage: null } });
-      await Promise.all([usage.promise, compact.promise]);
-    } };
-  });
+  const pairs = [
+    { count: 7, event: "retired" }, { count: 19, event: "replacement" },
+    { count: 27, event: "hint" }, { count: 36, event: "trailing" },
+  ].map(({ count, event }) => ({ count, event,
+    usage: deferred<Awaited<ReturnType<Operations["usageGet"]>>>(),
+    compact: deferred<Awaited<ReturnType<Operations["compactList"]>>>(),
+    usageSent: deferred<Parameters<Operations["usageGet"]>[0]>(),
+    compactSent: deferred<Parameters<Operations["compactList"]>[0]>(),
+  }));
   const usageGet = vi.fn<Operations["usageGet"]>();
   const compactList = vi.fn<Operations["compactList"]>();
-  for (const pair of pairs) { usageGet.mockReturnValueOnce(pair.usage.promise); compactList.mockReturnValueOnce(pair.compact.promise); }
+  for (const pair of pairs) {
+    usageGet.mockImplementationOnce(args => { pair.usageSent.resolve(args); return pair.usage.promise; });
+    compactList.mockImplementationOnce(args => { pair.compactSent.resolve(args); return pair.compact.promise; });
+  }
   const result = observeThreadAnalytics({ owner, connection: signal("open"), operations: { usageGet, compactList },
     watchHints: (id, receive) => { expect(id).toBe("lead"); notify = receive; return { cool() {}, close() {} }; } }, "lead");
+  const accepted = computed(() => ({ count: result.usage.value?.attempts, events: result.compactions.value?.map(row => row.id),
+    status: result.status.value }));
+  async function expectDispatch(pair: typeof pairs[number], total: number) {
+    expect(await pair.usageSent.promise).toEqual({ thread_id: "lead" });
+    expect(await pair.compactSent.promise).toEqual({ thread_id: "lead", limit: 3 });
+    expect(usageGet).toHaveBeenCalledTimes(total);
+    expect(compactList).toHaveBeenCalledTimes(total);
+  }
+  function accept(pair: typeof pairs[number]) {
+    return publication(accepted, value => value.count === pair.count && value.events?.join() === pair.event, () => {
+      pair.usage.resolve({ ok: true, value: analyticsTotals(pair.count) });
+      pair.compact.resolve({ ok: true, value: { items: [{ event_id: pair.event }], limit: 3,
+        filters: { thread_id: "lead" }, more: false, period: null, coverage: null } });
+    });
+  }
   try {
     expect(usageGet).not.toHaveBeenCalled();
     owner.value = connected("a"); notify!("owner");
+    await expectDispatch(pairs[0]!, 1);
     owner.value = connected("b"); notify!("owner");
-    expect(usageGet).toHaveBeenCalledTimes(2);
-    expect(compactList).toHaveBeenCalledTimes(2);
-    await pairs[0]!.finish();
-    expect(result.usage.value).toBeUndefined();
-    expect(result.compactions.value).toBeUndefined();
-    expect(result.status.value.loading).toBe(true);
-    await pairs[1]!.finish();
-    expect(result.usage.value?.attempts).toBe(19);
-    expect(result.compactions.value).toEqual([]);
-    expect(result.status.value.compactionsFailed).toBe(false);
+    await expectDispatch(pairs[1]!, 2);
+    expect(usageGet.mock.calls[0]?.[1]?.cancel?.cancelled).toBe(true);
+    expect((await accept(pairs[1]!)).status).toMatchObject({ loading: false, usageLoaded: true, compactionsFailed: false });
     expect(usageGet).toHaveBeenCalledTimes(2);
     expect(compactList).toHaveBeenCalledTimes(2);
     notify!("data");
-    expect(usageGet).toHaveBeenCalledTimes(3);
+    await expectDispatch(pairs[2]!, 3);
     notify!("data");
     expect(usageGet).toHaveBeenCalledTimes(3);
-    await pairs[2]!.finish();
-    expect(result.usage.value?.attempts).toBe(27);
-    expect(usageGet.mock.calls.map(call => call[0])).toEqual(Array.from({ length: 4 }, () => ({ thread_id: "lead" })));
-    expect(compactList.mock.calls.map(call => call[0])).toEqual(Array.from({ length: 4 }, () => ({ thread_id: "lead", limit: 3 })));
-    await pairs[3]!.finish();
-    expect(result.usage.value?.attempts).toBe(36);
+    expect(compactList).toHaveBeenCalledTimes(3);
+    await accept(pairs[2]!);
+    await expectDispatch(pairs[3]!, 4);
+    await accept(pairs[3]!);
     expect(usageGet).toHaveBeenCalledTimes(4);
     expect(compactList).toHaveBeenCalledTimes(4);
   } finally { result.close(); }
