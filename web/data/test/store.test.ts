@@ -1373,6 +1373,32 @@ describe("pinned set", () => {
         await admitted;
         expect(data.pinnedThreads.value.map(row => row.title)).toEqual(titles);
         expect(data.pinnedThreadIds.value).toEqual(titles.length === 1 ? ["tail"] : ["p", "tail"]);
+        if (observation === "newer title") {
+          const budget = data.retainedBudget;
+          const replaceAtLimit = async (title: string) => {
+            await data.readActiveRows([]);
+            const sent = new Promise<number>(resolve => {
+              t.onCall = call => {
+                if (call.command === "thread.list" && (call.args as { thread_ids?: string[] }).thread_ids?.includes("p")) resolve(call.id);
+                else replyOther(call);
+              };
+            });
+            const settled = data.readActiveRows(["p"]);
+            const id = await sent;
+            const pinned = budget.usage.peek().pinned;
+            budget.setLimit(pinned);
+            expect(budget.usage.peek()).toEqual({ used: pinned, pinned });
+            t.ok(id, { items: [summary("p", { title, tags: ["pin"] })] });
+            await settled;
+            expect(budget.usage.peek()).toEqual({ used: pinned, pinned });
+          };
+          await replaceAtLimit("final title");
+          expect(data.pinnedThreads.value.map(row => row.title)).toEqual(["final title", "tail title"]);
+          expect(data.pinnedError.value).toBeUndefined();
+          await replaceAtLimit("a title that cannot fit without growing the charge");
+          expect(data.pinnedThreads.value.map(row => row.title)).toEqual(["final title", "tail title"]);
+          expect(data.pinnedError.value?.kind).toBe("busy");
+        }
         const pinnedBytes = data.retainedBudget.usage.value.pinned;
         sidebar.close();
         expect(data.retainedBudget.usage.value.pinned).toBeLessThan(pinnedBytes);
