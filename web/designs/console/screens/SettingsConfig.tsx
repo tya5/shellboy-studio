@@ -123,23 +123,25 @@ function HiddenAdd({ model, path, label, json, t, onSaved }: { model: AppModel; 
 export function ConnectionModelRow({ model, path, modelPath, label }: { model: AppModel; path: readonly string[]; modelPath: readonly string[]; label: string }) {
   const t = model.t.value;
   const config = model.config;
-  const facts = config.read.value.value;
-  const values = facts?.file.values;
-  const readConnections = () => Object.keys(config.read.peek().value?.file.values?.connections ?? {}).sort();
+  const readConnections = () => Object.keys(config.read.value.value?.file.values?.connections ?? {}).sort();
+  const readChoice = () => {
+    const values = config.read.value.value?.file.values;
+    return { connection: String(valueAt(values, path) ?? ""), model: String(valueAt(values, modelPath) ?? "") };
+  };
   return <ConnectionModelBinding readConnections={readConnections} owner={model.data.owner} ops={model.ops} t={t} label={label} saving={config.fieldSaving.value}
-    choice={{ connection: String(valueAt(values, path) ?? ""), model: String(valueAt(values, modelPath) ?? "") }}
+    readChoice={readChoice}
     onSave={next => void config.saveModelPair(path, modelPath, next.connection, next.model)}
     feedback={<SettingFeedback model={model} paths={[path, modelPath]} />} />;
 }
 
-export function ConnectionModelBinding({ readConnections, owner, ops, t, label, saving, choice, onSave, feedback }: {
+export function ConnectionModelBinding({ readConnections, owner, ops, t, label, saving, readChoice, onSave, feedback }: {
   readConnections(): readonly string[]; owner: AppModel["data"]["owner"]; ops: Pick<AppModel["ops"], "modelList">; t: T; label: string; saving: boolean;
-  choice: ConnectionModel; onSave(choice: ConnectionModel): void; feedback?: ComponentChildren;
+  readChoice(): ConnectionModel; onSave(choice: ConnectionModel): void; feedback?: ComponentChildren;
 }) {
   const open = useSignal(false);
-  return <ConnectionModelRowView view={{ open: open.value, t, label, saving, choice, hasConnections: !!readConnections().length }}
+  return <ConnectionModelRowView view={{ open: open.value, t, label, saving, choice: readChoice(), hasConnections: !!readConnections().length }}
     onOpen={value => { open.value = value; }} feedback={feedback}
-    catalog={open.value ? <ModelCatalog readConnections={readConnections} owner={owner} ops={ops} current={choice} t={t} onSelect={next => { open.value = false; onSave(next); }} /> : null} />;
+    catalog={open.value ? <ModelCatalog readConnections={readConnections} owner={owner} ops={ops} readChoice={readChoice} t={t} onSelect={next => { open.value = false; onSave(next); }} /> : null} />;
 }
 
 function ConnectionModelRowView({ view, onOpen, catalog, feedback }: {
@@ -156,8 +158,8 @@ function ConnectionModelRowView({ view, onOpen, catalog, feedback }: {
   </div>;
 }
 
-function ModelCatalog({ readConnections, owner, ops, current, t, onSelect }: {
-  readConnections(): readonly string[]; owner: AppModel["data"]["owner"]; ops: Pick<AppModel["ops"], "modelList">; current: ConnectionModel; t: T;
+function ModelCatalog({ readConnections, owner, ops, readChoice, t, onSelect }: {
+  readConnections(): readonly string[]; owner: AppModel["data"]["owner"]; ops: Pick<AppModel["ops"], "modelList">; readChoice(): ConnectionModel; t: T;
   onSelect: (choice: ConnectionModel) => void;
 }) {
   const state = useSignal<ModelCatalogState>({});
@@ -165,18 +167,20 @@ function ModelCatalog({ readConnections, owner, ops, current, t, onSelect }: {
   const names = JSON.stringify(demand.connections);
   const readDemand = () => ({ owner: owner.peek(), connections: readConnections() });
   useEffect(() => {
-    const next = transitionModelCatalog(state.peek(), readDemand(), { type: "load" });
+    const { state: next } = transitionModelCatalog(state.peek(), readDemand(), { type: "load" });
     state.value = next;
     const { request } = next;
     if (!request) return;
     void Promise.all(request.connections.map(connection => ops.modelList({ connection }))).then(replies => {
       const results = replies.map(result => result.ok ? { models: result.value.models } : { models: [], error: result.error.message });
-      state.value = transitionModelCatalog(state.peek(), readDemand(), { type: "result", request, results });
+      state.value = transitionModelCatalog(state.peek(), readDemand(), { type: "result", request, results }).state;
     });
-    return () => { state.value = transitionModelCatalog(state.peek(), readDemand(), { type: "retire", request }); };
+    return () => { state.value = transitionModelCatalog(state.peek(), readDemand(), { type: "retire", request }).state; };
   }, [demand.owner, names, ops]);
-  return <ModelCatalogView state={state.value} demand={demand} current={current} t={t} onSelect={choice => {
-    if (modelCatalogView(state.peek(), readDemand(), current).choices.some(row => row.connection === choice.connection && row.model === choice.model)) onSelect(choice);
+  return <ModelCatalogView state={state.value} demand={demand} current={readChoice()} t={t} onSelect={choice => {
+    const next = transitionModelCatalog(state.peek(), readDemand(), { type: "select", rendered: demand, choice, configured: readChoice() });
+    state.value = next.state;
+    if (next.save) onSelect(next.save);
   }} />;
 }
 
