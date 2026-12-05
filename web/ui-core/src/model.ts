@@ -494,6 +494,12 @@ export class AppModel {
       if (owner.state === "connected") return "connected";
       return owner.state === "unknown" ? "connecting" : "ownerDown";
     });
+    this.selectedId = computed(() => {
+      const r = this.route.value;
+      return r.threadId ?? this.lastThread.value ?? this.rows.value[0]?.summary.thread_id;
+    });
+    this.picker = new ModelPicker(this.data, this.config, { route: this.route, handle: this.handle, selected: this.selectedId });
+    this.modelPicker = this.picker.view;
     this.disposers.push(effect(() => {
       const settingsShown = this.route.value.view === "settings" || (this.route.value.view === "setup" && this.route.value.step === "share");
       if (!settingsShown && !this.modelPicker.value.open) untracked(() => this.config.leave());
@@ -501,12 +507,6 @@ export class AppModel {
         untracked(() => this.config.ensure());
       }
     }));
-    this.selectedId = computed(() => {
-      const r = this.route.value;
-      return r.threadId ?? this.lastThread.value ?? this.rows.value[0]?.summary.thread_id;
-    });
-    this.picker = new ModelPicker(this.data, this.config, { route: this.route, handle: this.handle, selected: this.selectedId });
-    this.modelPicker = this.picker.view;
     this.details = computed(() => this.handle.value?.detail.value.value);
     this.work = computed(() => {
       const handle = this.handle.value;
