@@ -87,7 +87,7 @@ const browser = launchChrome(chromeBin, profile, response => {
       }
     }
   } finally { events.emit('change'); }
-}, watchdog);
+}, watchdog, () => events.emit('change'));
 
 let atFailure;
 let phase = 'attach the exact page';
@@ -247,13 +247,13 @@ try {
     if (!watchdog.aborted) console.error(await evaluate(() => document.body.innerText.slice(0, 1600)));
     throw error;
   }
+  let idleAnswer;
   for (const scenario of ['idle', 'queued', 'shell', 'reconnect', 'compact', 'scroll', 'stream']) {
     phase = `${scenario}: prepare and send`;
     const message = `e2e ${scenario} send`;
     const answer = `e2e ${scenario} answer`;
     const busy = scenario !== 'idle' && scenario !== 'stream';
     let trimmed;
-    let selectedReceipt;
     if (scenario === 'scroll') {
       const seed = await send('e2e scroll seed', node => node.excerpt?.includes('Scroll fixture paragraph'));
       assert.equal(seed.reply.response?.ok, true, 'Core must acknowledge the scroll seed');
@@ -268,59 +268,55 @@ try {
       assert.equal(start.reply.response?.ok, true, `${scenario}: Core must acknowledge the fixture start`);
       await fixture(`/wait-entered/${scenario}`);
     }
-    try {
-      const { call: sent, reply, receipt } = await send(message, node => node.excerpt === answer);
-      selectedReceipt = receipt;
-      const accepted = reply.response?.result;
-      assert.equal(reply.response?.ok, true, `${scenario}: owner must acknowledge this send`);
-      assert.equal(accepted?.delivery_status, 'accepted');
-      if (busy) {
-        assert.equal(accepted?.assignment, 'existing_turn');
-        assert.equal(accepted?.thread_id, sent.thread);
-        assert(accepted?.message_id && accepted.run_id && accepted.turn_id, `${scenario}: missing exact admission IDs`);
-        if (scenario === 'reconnect') {
-          replacing = { previous: sent.requestId };
-          const documentStart = await evaluate(() => performance.timeOrigin);
-          await evaluate(() => window.closeTailWitnessSocket());
-          await eventValue(() => replacing.closed && replacing.hello);
-          assert.equal(await evaluate(() => performance.timeOrigin), documentStart);
-          replacing = undefined;
-        } else if (scenario === 'compact') {
-          const old = (await history()).items.find(item => item.excerpt === 'e2e idle answer');
-          assert(old?.node_id, 'compaction needs the earlier saved answer on the selected path');
-          trimmed = old.node_id;
-          const request = await owner('compact', '--thread', thread, '--trim', '--to', trimmed);
-          assert.equal(request.status, 'queued', 'Core must queue the trim while the send is held');
-        } else if (scenario === 'scroll') {
-          const wheel = await dom(() => {
-            const view = document.querySelector('.convo .scroll');
-            if (!view || view.scrollTop <= view.clientHeight) return false;
-            const box = view.getBoundingClientRect();
-            const x = box.left + box.width / 2, y = box.top + box.height / 2;
-            return view.contains(document.elementFromPoint(x, y)) && { x, y, deltaX: 0, deltaY: -view.scrollTop };
-          });
-          await call('Input.dispatchMouseEvent', { type: 'mouseWheel', ...wheel });
-          phase = 'scroll: see the Jump control and exact scroll position';
-          await waitTarget('Jump to the newest');
-          await dom(() => {
-            const view = document.querySelector('.convo .scroll');
-            return view.scrollHeight - view.clientHeight - view.scrollTop > view.clientHeight;
-          });
-        }
-        assert.deepEqual(await fixture(`/entered/${scenario}`), { entered: true, released: false });
-      } else if (scenario === 'stream') {
-        await fixture('/wait-entered/stream');
-        await browserValue(`(${observeDom})(() => (${readState})().some(row => row.text === 'e2e stream' && !row.node))`, true);
-        assert.deepEqual(await fixture('/entered/stream'), { entered: true, released: false });
-        assert(!(await history()).items.some(item => ['e2e stream', answer].includes(item.excerpt)),
-          'the visible preview must not be a saved answer');
-        console.log('stream: provisional answer visible while completion held');
+    const { call: sent, reply, receipt } = await send(message, node => node.excerpt === answer);
+    const accepted = reply.response?.result;
+    assert.equal(reply.response?.ok, true, `${scenario}: owner must acknowledge this send`);
+    assert.equal(accepted?.delivery_status, 'accepted');
+    if (busy) {
+      assert.equal(accepted?.assignment, 'existing_turn');
+      assert.equal(accepted?.thread_id, sent.thread);
+      assert(accepted?.message_id && accepted.run_id && accepted.turn_id, `${scenario}: missing exact admission IDs`);
+      if (scenario === 'reconnect') {
+        replacing = { previous: sent.requestId };
+        const documentStart = await evaluate(() => performance.timeOrigin);
+        await evaluate(() => window.closeTailWitnessSocket());
+        await eventValue(() => replacing.closed && replacing.hello);
+        assert.equal(await evaluate(() => performance.timeOrigin), documentStart);
+        replacing = undefined;
+      } else if (scenario === 'compact') {
+        assert(idleAnswer, 'compaction needs the earlier saved answer on the selected path');
+        trimmed = idleAnswer;
+        const request = await owner('compact', '--thread', thread, '--trim', '--to', trimmed);
+        assert.equal(request.status, 'queued', 'Core must queue the trim while the send is held');
+      } else if (scenario === 'scroll') {
+        const wheel = await dom(() => {
+          const view = document.querySelector('.convo .scroll');
+          if (!view || view.scrollTop <= view.clientHeight) return false;
+          const box = view.getBoundingClientRect();
+          const x = box.left + box.width / 2, y = box.top + box.height / 2;
+          return view.contains(document.elementFromPoint(x, y)) && { x, y, deltaX: 0, deltaY: -view.scrollTop };
+        });
+        await call('Input.dispatchMouseEvent', { type: 'mouseWheel', ...wheel });
+        phase = 'scroll: see the Jump control and exact scroll position';
+        await waitTarget('Jump to the newest');
+        await dom(() => {
+          const view = document.querySelector('.convo .scroll');
+          return view.scrollHeight - view.clientHeight - view.scrollTop > view.clientHeight;
+        });
       }
-    } finally {
-      if (scenario !== 'idle') await fixture(`/release/${scenario}`, 'POST');
+      assert.deepEqual(await fixture(`/entered/${scenario}`), { entered: true, released: false });
+    } else if (scenario === 'stream') {
+      await fixture('/wait-entered/stream');
+      await browserValue(`(${observeDom})(() => (${readState})().some(row => row.text === 'e2e stream' && !row.node))`, true);
+      assert.deepEqual(await fixture('/entered/stream'), { entered: true, released: false });
+      assert(!(await history()).items.some(item => ['e2e stream', answer].includes(item.excerpt)),
+        'the visible preview must not be a saved answer');
+      console.log('stream: provisional answer visible while completion held');
     }
+    if (scenario !== 'idle') await fixture(`/release/${scenario}`, 'POST');
     phase = `${scenario}: receive saved History`;
-    const saved = await savedPath(selectedReceipt);
+    const saved = await savedPath(receipt);
+    if (scenario === 'idle') idleAnswer = saved.answer;
     if (scenario === 'scroll') {
       phase = 'scroll: activate Jump to the newest';
       await click(await waitTarget('Jump to the newest'));

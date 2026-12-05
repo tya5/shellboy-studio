@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { extname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
@@ -145,8 +145,8 @@ function shellSleeps(text) {
   return lines;
 }
 
-export function scriptTimingProblems(file, text) {
-  const lines = file.endsWith('.py')
+export function scriptTimingProblems(file, text, language) {
+  const lines = language === 'python'
     ? text.split(/\r?\n/).flatMap((line, index) => !/^\s*#/.test(line)
       && /\b(?:sleep|poll_until|wait_until)\s*\(|\bwhile\b[^:]*\.poll\s*\(/.test(line) ? [index + 1] : [])
     : shellSleeps(text);
@@ -161,18 +161,32 @@ export function* designCaptures(dir) {
   }
 }
 
+const witnessTools = [
+  ['tail-e2e.mjs', 'javascript'], ['chrome-pipe.mjs', 'javascript'], ['linux-ws-client.mjs', 'javascript'],
+  ['tail-e2e.py', 'python'], ['isolated-owner.py', 'python'], ['test-linux-desktop.py', 'python'],
+  ['build-linux-appimage.sh', 'shell'], ['fixtures/xdg-open', 'python'],
+];
+
+export function witnessTimingProblems(web, readSource = file => readFileSync(file, 'utf8')) {
+  const tools = witnessTools.map(([file, language]) => [join(web, '../tools', file), language]);
+  const captures = [...designCaptures(join(web, '../docs/design'))].map(file => [file,
+    ({ '.py': 'python', '.sh': 'shell' })[extname(file)] ?? 'javascript']);
+  return [...tools, ...captures].flatMap(([file, language]) => {
+    const path = relative(web, file);
+    const source = readSource(file);
+    switch (language) {
+      case 'python':
+      case 'shell': return scriptTimingProblems(path, source, language);
+      case 'javascript': return timingProblems(path, source, { eventsOnly: true });
+      default: throw new Error(`Unknown timing language for ${path}: ${language}`);
+    }
+  });
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const web = fileURLToPath(new URL('../', import.meta.url));
   const targets = ['app', 'data', 'designs', 'ui-core'].flatMap(root => [...files(join(web, root))]);
-  const eventTools = ['tail-e2e.mjs', 'chrome-pipe.mjs', 'linux-ws-client.mjs'];
-  const wrappers = ['tail-e2e.py', 'isolated-owner.py', 'test-linux-desktop.py', 'build-linux-appimage.sh'];
   const problems = targets.flatMap(file => timingProblems(relative(web, file), readFileSync(file, 'utf8')));
-  const realTools = [...eventTools, ...wrappers].map(file => join(web, '../tools', file));
-  for (const file of [...realTools, ...designCaptures(join(web, '../docs/design'))]) {
-    const path = relative(web, file);
-    const source = readFileSync(file, 'utf8');
-    problems.push(...(/\.(?:py|sh)$/.test(file) ? scriptTimingProblems(path, source)
-      : timingProblems(path, source, { eventsOnly: true })));
-  }
+  problems.push(...witnessTimingProblems(web));
   if (problems.length) { console.error(problems.join('\n')); process.exitCode = 1; }
 }

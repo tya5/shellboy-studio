@@ -17,7 +17,7 @@ if remaining <= 0:
     sys.exit("AppImage witness watchdog expired before handoff")
 signal.signal(signal.SIGALRM, expired)
 signal.setitimer(signal.ITIMER_REAL, remaining)
-with urllib.request.urlopen(url, timeout=min(10, remaining)) as response:
+with urllib.request.urlopen(url, timeout=remaining) as response:
     page = response.read()
     if response.status != 200 or b"<html" not in page.lower():
         raise RuntimeError("browser handoff did not return the Studio UI")

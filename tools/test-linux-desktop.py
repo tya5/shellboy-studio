@@ -62,19 +62,14 @@ def stop(process):
             process.wait(timeout=5)
 
 
-def retire_appimage(process, ws_client=None):
-    # The launcher owns the bundle server. Never force-kill the wrapper on a watchdog expiry.
-    try:
-        if process.poll() is None:
-            if ws_client is None:
-                process.terminate()
-            else:
-                send_quit(ws_client)
-    finally:
+def retire_appimage(process):
+    # The launcher owns the bundle server; retire gracefully without replaying Quit.
+    if process.poll() is None:
+        process.terminate()
         try:
             process.wait(timeout=RETIRE_SECONDS)
         except subprocess.TimeoutExpired as error:
-            raise TimeoutError("AppImage wrapper did not exit after retirement request") from error
+            raise TimeoutError("AppImage wrapper did not exit after SIGTERM") from error
 
 
 def send_quit(client):
@@ -175,8 +170,6 @@ def main():
         fifo = os.open(handoff, os.O_RDWR | os.O_NONBLOCK)
         app = None
         ws_client = None
-        ws_authenticated = False
-        quit_started = False
         reused = None
         ws_stderr = tempfile.TemporaryFile()
         previous_alarm = signal.signal(signal.SIGALRM, watchdog_expired)
@@ -208,7 +201,6 @@ def main():
                 cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 stderr=ws_stderr, bufsize=0)
             state = read_record(ws_client.stdout.fileno(), "launcher state", bytearray(), deadline)
-            ws_authenticated = True
             if state.get("phase") != "running" or not state.get("instance_id"):
                 raise RuntimeError(f"managed Core did not reach running state: {state}")
 
@@ -236,7 +228,6 @@ def main():
             if not all(path.is_file() and os.access(path, os.X_OK) for path in (acp, core)):
                 raise RuntimeError("AppImage ACP or Core executable unavailable after browser handoff")
             check_acp(acp, core, data, env, deadline)
-            quit_started = True
             check_quit(app, ws_client, deadline)
             if (list(sentinel.iterdir()) != [sentinel_config]
                     or sentinel_config.read_bytes() != b'# Do not write this profile\n'
@@ -261,12 +252,7 @@ def main():
                         cleanup_failed.append(f"{label}: {error}")
 
                 if app is not None:
-                    if quit_started:
-                        # A Quit may already have been sent. Do not duplicate it or kill the wrapper.
-                        attempt("retire owning AppImage", lambda: app.wait(timeout=RETIRE_SECONDS))
-                    else:
-                        quit_client = ws_client if ws_authenticated and ws_client.poll() is None else None
-                        attempt("retire owning AppImage", lambda: retire_appimage(app, quit_client))
+                    attempt("retire owning AppImage", lambda: retire_appimage(app))
                 if ws_client is not None:
                     attempt("retire WebSocket client", lambda: stop(ws_client))
                 if reused is not None:
