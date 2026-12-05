@@ -63,6 +63,7 @@ export function sidebarTree({ owner, pins, pinIds, listed, archived, flat, visib
   function band(key: SidebarBand, rows: readonly ThreadSummary[], partial: boolean, urgencyRows = rows) {
     const enabled = visible && !closed.includes(key);
     const known = new Set(rows.map(row => row.thread_id));
+    const isChildOccurrence = (row: ThreadSummary) => key === "archive" || !pinnedIds.has(row.thread_id);
     const urgencyByParent = urgency(urgencyRows);
     const visit = (row: ThreadSummary, ancestry: readonly string[], position: SidebarOccurrence["position"]): SidebarOccurrence => {
       const parent = row.thread_id;
@@ -74,7 +75,7 @@ export function sidebarTree({ owner, pins, pinIds, listed, archived, flat, visib
       const pageKey = childPageKey(query.parent, query.archiveMode);
       const page = expanded ? pages.get(pageKey) : undefined;
       if (expanded) demand.set(pageKey, query);
-      const direct = page?.rows.filter(child => !path.includes(child.thread_id) && (key === "archive" || !pinnedIds.has(child.thread_id))) ?? [];
+      const direct = page?.rows.filter(child => !path.includes(child.thread_id) && isChildOccurrence(child)) ?? [];
       const setsize = page?.nextCursor === undefined ? direct.length : -1;
       const directIds = new Set<string>();
       const descendants = { count: 0, partial: !!row.has_children && !flat && (!page?.loaded || page.nextCursor !== undefined) };
@@ -105,10 +106,12 @@ export function sidebarTree({ owner, pins, pinIds, listed, archived, flat, visib
     // Band roots stay independent of folded or expansion-loaded occurrences.
     const base = flat || key === "pins" ? rows : rows.filter(({ parent_thread_id: parent }) =>
       parent === undefined || !known.has(parent));
-    const roots = base.map((row, i) => visit(row, [], { posinset: i + 1, setsize: partial ? -1 : base.length }));
+    // Hide pinned occurrences after resolving the listed parent relationships.
+    const visibleRoots = key === "all" ? base.filter(isChildOccurrence) : base;
+    const roots = visibleRoots.map((row, i) => visit(row, [], { posinset: i + 1, setsize: partial ? -1 : visibleRoots.length }));
     // Listed ancestry is a reveal hint only. Neither it nor selection supplies child membership.
     if (!flat && selected) {
-      const knownRows = new Map([...urgencyRows, ...rows].filter(row => key === "archive" || !pinnedIds.has(row.thread_id) || known.has(row.thread_id)).map(row => [row.thread_id, row]));
+      const knownRows = new Map([...urgencyRows, ...rows].filter(row => isChildOccurrence(row) || (key === "pins" && known.has(row.thread_id))).map(row => [row.thread_id, row]));
       const rootIds = new Set(roots.map(root => root.row.thread_id));
       const seen = new Set<string>();
       const path: string[] = [];
@@ -116,17 +119,18 @@ export function sidebarTree({ owner, pins, pinIds, listed, archived, flat, visib
         path.unshift(row.thread_id);
         if (rootIds.has(row.thread_id)) {
           reveal(key, path);
-          if (key !== "pins") break;
+          break;
         }
         seen.add(row.thread_id);
         const parent = row.parent_thread_id !== undefined ? knownRows.get(row.parent_thread_id) : undefined;
         row = parent?.has_children ? parent : undefined;
       }
     }
-    return { key, roots, count: known.size, partial, open: !closed.includes(key) };
+    const count = key === "all" ? new Set(rows.filter(isChildOccurrence).map(row => row.thread_id)).size : known.size;
+    return { key, roots, count, partial, open: !closed.includes(key) };
   }
   const pinned = band("pins", pinnedRows, false, liveRows);
-  const all = band("all", liveRows.filter(row => !pinnedIds.has(row.thread_id)), allMore);
+  const all = band("all", liveRows, allMore);
   const archive = band("archive", archived, archiveMore);
   return { groups: [...(pinned.roots.length ? [pinned] : []), all, ...(archive.count || archiveMore ? [archive] : [])], demand, revealBands: [...revealBands].sort(), revealParents: [...revealParents].sort() };
 }

@@ -4,7 +4,7 @@ import { manualScheduler } from "../../../test-support/manual-scheduler";
 import { signalArrival } from "../../../test-support/signal-arrival";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
 import "@preact/signals";
-import { childPageKey } from "../../../data/src/store";
+import { childPageKey, type ChildPageState, type ShellboyData } from "../../../data/src/store";
 import { DELETE_SET_LIMIT } from "../../../data/src";
 import type { ThreadListArgs, ThreadSummary } from "../../../data/src/protocol";
 import { effect, signal } from "@preact/signals-core";
@@ -14,9 +14,12 @@ import { expect, it, onTestFinished, vi } from "vitest";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import type { DesignContext } from "../../../ui-core/src";
 import { summary, details, settle, flush } from "../../../data/test/harness";
+import { translator } from "../../../ui-core/src/i18n";
+import { sidebarTree, type SidebarOccurrence } from "../../../ui-core/src/sidebar";
 import { loadPrefs, savePrefs } from "../../../ui-core/src/prefs";
 import { DESIGNS } from "../../registry";
 import { App } from "../screens/App";
+import { AppSidebarOccurrence } from "../screens/AppFrame";
 import { SettingsView } from "../screens/SettingsView";
 import { StatusMark } from "../system/components/StatusMark";
 import { ThreadGroup } from "../system/components/ThreadGroup";
@@ -29,7 +32,7 @@ it("keeps theme choices in Appearance, not the header or its quick settings", as
   const host = document.createElement("div");
   const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
   const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false, setPrefs() {} };
-  const theme = '[role="group"][aria-label="Theme"]';
+  const theme = `[role="group"][aria-label="${f.model.t.peek()("settings.theme")}"]`;
   try {
     act(() => render(<App context={context} />, host));
     const header = host.querySelector("header.top")!;
@@ -687,44 +690,41 @@ it("reads owner catalogs only while the filter menu is open, independently of fi
   } finally {render(null,host);host.remove();f.model.dispose();f.data.stop();}
 });
 
-it("opens cross-directory descendants without duplicating overlapping pins", async () => {
-  const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["thread.tags", "thread.cwds"], configure(db) {
-    db.threads = { lead: summary("lead", { cwd: "/alpha", tags: ["pin"] }) };
-    for (let n = 0; n < 10; n++) {
-      const id = `child${n}`;
-      db.threads[id] = summary(id, { cwd: "/beta", parent_thread_id: n === 9 ? "child0" : "lead", ...(n === 0 ? { tags: ["pin"], awaiting_named_count: 1 } : {}) });
-    }
-    for (const id of Object.keys(db.threads)) db.details[id] = details(id);
-  } });
-  const host = document.createElement("div"); document.body.append(host);
-  const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
-  const links = (band: string) => [...host.querySelectorAll<HTMLAnchorElement>(`.side-list section[aria-label="${band}"] a.tree-link`)];
-  const fold = (band: string) => links(band).find(link => link.getAttribute("href") === "#/conversation/lead")!.parentElement!.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
+it("renders overlapping pins as separate roots without reopening the pinned ancestor", () => {
+  const parent = summary("parent", { cwd: "/alpha", has_children: true });
+  const child = summary("child", { cwd: "/beta", parent_thread_id: "parent", has_children: true });
+  const sibling = summary("sibling", { cwd: "/beta", parent_thread_id: "parent" });
+  const grandchild = summary("grandchild", { cwd: "/beta", parent_thread_id: "child" });
+  const page = (...rows: ThreadSummary[]): ChildPageState => ({ rows, items: rows.map(row => row.thread_id),
+    loaded: true, loading: false, stale: false, loadingMore: false, error: undefined, nextCursor: undefined });
+  const childLists = signal(new Map([[childPageKey("parent", "exclude"), page(child, sibling)],
+    [childPageKey("child", "exclude"), page(grandchild)]]));
+  const owner = { childLists } as unknown as ShellboyData;
+  const facts = { owner, pins: [parent, child], pinIds: ["parent", "child"], listed: [parent, child, sibling, grandchild],
+    archived: [], flat: false, visible: true, closed: [], selected: "child", allMore: false, archiveMore: false };
+  const collapsed = sidebarTree({ ...facts, open: [] });
+  expect(collapsed.revealBands).toEqual(["pins"]);
+  expect(collapsed.revealParents).toEqual([]);
+  expect(collapsed.demand.size).toBe(0);
+
+  const open = [JSON.stringify(["pins", "parent"]), JSON.stringify(["pins", "child"])];
+  const expanded = sidebarTree({ ...facts, open });
+  expect([...expanded.demand.keys()]).toEqual([childPageKey("parent", "exclude"), childPageKey("child", "exclude")]);
+  const t = translator("en");
+  const host = document.createElement("div");
+  const row = (node: SidebarOccurrence) => <AppSidebarOccurrence key={node.occurrence} node={node} live={node.row}
+    selected={facts.selected} flat={false} t={t} lang="en" onFold={() => {}}
+    group={node.children.length ? <div role="group">{node.children.map(row)}</div> : undefined} />;
+  const links = (band: string, id: string) => host.querySelectorAll(`section[data-band="${band}"] a[href="#/conversation/${id}"]`);
   try {
-    await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, setPrefs: (change: Partial<DesignContext["prefs"]["value"]>) => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
-    const hrefs = (band: string) => links(band).map(link => link.getAttribute("href"));
-    const child0 = "#/conversation/child0";
-    const child9 = "#/conversation/child9";
-    expect(hrefs("All")).not.toContain("#/conversation/lead");
-    expect(hrefs("All")).not.toContain(child0);
-    expect(hrefs("Pinned")).toEqual(["#/conversation/lead", child0]);
-    await act(async () => { fold("Pinned").click(); await flush(); });
-    await act(async () => { await flush(); await settle(f.t, f.db); });
-    expect(hrefs("Pinned").filter(href => href === child0)).toHaveLength(1);
-    expect(hrefs("Pinned")).toHaveLength(10);
-    const childPin = links("Pinned").find(link => link.getAttribute("href") === child0)!;
-    await act(async () => { childPin.parentElement!.querySelector<HTMLButtonElement>(".children-chip button")!.click(); await flush(); });
-    await act(async () => { await flush(); await settle(f.t, f.db); });
-    expect(hrefs("Pinned")).toContain(child9);
-    await act(async () => { f.model.openThread("child0"); await settle(f.t, f.db); });
-    expect(host.querySelectorAll('.side-list a[href="#/conversation/child0"][aria-current="true"]')).toHaveLength(1);
-    await act(async () => { f.data.setListFilter({ cwd: "/beta" }); await settle(f.t, f.db); });
-    expect(hrefs("Pinned")).toEqual([child0]);
-    expect(hrefs("All")).not.toContain(child0);
-    await act(async () => { f.data.setListFilter({}); await settle(f.t, f.db); });
-    expect(hrefs("Pinned")).toEqual(["#/conversation/lead", child0]);
-    expect(hrefs("All")).not.toContain(child0);
-  } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
+    act(() => render(<>{expanded.groups.map(band => <section key={band.key} data-band={band.key}>{band.roots.map(row)}</section>)}</>, host));
+    expect(links("pins", "child")).toHaveLength(1);
+    expect(links("pins", "child")[0]?.getAttribute("aria-current")).toBe("true");
+    expect(links("all", "child")).toHaveLength(0);
+    expect(links("pins", "sibling")).toHaveLength(1);
+    expect(links("pins", "grandchild")).toHaveLength(1);
+    expect(links("all", "sibling")).toHaveLength(0);
+  } finally { act(() => render(null, host)); }
 });
 
 it('settles the mounted tag session while hidden and ignores late results after retargeting', async () => {
