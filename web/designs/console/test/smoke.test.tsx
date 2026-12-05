@@ -2324,7 +2324,7 @@ describe("Apps", () => {
   it("shows an app's errors as text, with a button that sends them to the bound Thread", async () => {
     const { el, model, t, db } = await open("board");
     await act(async () => {
-      model.apps.report("board", { kind: "script", message: "<b>boom</b>", where: "app.js:3" });
+      model.apps.report("board", { kind: "script", message: "<b>boom</b>", where: "app.js:3" }, "");
     });
     expect(text(el)).toContain("<b>boom</b>");
     expect(el.querySelector(".apps-alerts b")).toBeNull();
@@ -2361,7 +2361,7 @@ describe("Apps", () => {
     expect(frame(el)).toBeTruthy();
     expect(text(el)).toContain("no longer exists");
     await act(async () => {
-      model.apps.report("board", { kind: "script", message: "x", where: undefined });
+      model.apps.report("board", { kind: "script", message: "x", where: undefined }, "");
     });
     expect([...el.querySelectorAll(".apps-alerts button")].some((b) => text(b) === "Send to the bound Thread")).toBe(false);
   });
