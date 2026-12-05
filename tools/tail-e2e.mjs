@@ -247,6 +247,8 @@ try {
     if (!watchdog.aborted) console.error(await evaluate(() => document.body.innerText.slice(0, 1600)));
     throw error;
   }
+  // Report entry before awaiting: the outer watchdog may terminate this process before catch runs.
+  const noteScroll = step => console.error(`Tail diagnostic: scroll: ${step}`);
   let idleAnswer;
   for (const scenario of ['idle', 'queued', 'shell', 'reconnect', 'compact', 'scroll', 'stream']) {
     phase = `${scenario}: prepare and send`;
@@ -255,19 +257,26 @@ try {
     const busy = scenario !== 'idle' && scenario !== 'stream';
     let trimmed;
     if (scenario === 'scroll') {
+      noteScroll('dispatch and acknowledge seed');
       const seed = await send('e2e scroll seed', node => node.excerpt?.includes('Scroll fixture paragraph'));
       assert.equal(seed.reply.response?.ok, true, 'Core must acknowledge the scroll seed');
       phase = 'scroll: receive saved seed History';
+      noteScroll('observe saved seed History');
       await savedPath(seed.receipt);
       phase = 'scroll: load the saved seed and render it';
+      noteScroll('observe fresh document load for seed');
       await reloadPage();
+      noteScroll('observe seed rendered after reload');
       await browserValue(`(${observeDom})(() => (${readState})().some(row => row.text.startsWith('e2e scroll seed\\n')))`, true);
     }
     if (busy) {
+      if (scenario === 'scroll') noteScroll('dispatch and acknowledge fixture start');
       const start = await send(`e2e ${scenario} start`);
       assert.equal(start.reply.response?.ok, true, `${scenario}: Core must acknowledge the fixture start`);
+      if (scenario === 'scroll') noteScroll('observe fixture entry');
       await fixture(`/wait-entered/${scenario}`);
     }
+    if (scenario === 'scroll') noteScroll('dispatch and acknowledge queued send');
     const { call: sent, reply, receipt } = await send(message, node => node.excerpt === answer);
     const accepted = reply.response?.result;
     assert.equal(reply.response?.ok, true, `${scenario}: owner must acknowledge this send`);
@@ -289,6 +298,7 @@ try {
         const request = await owner('compact', '--thread', thread, '--trim', '--to', trimmed);
         assert.equal(request.status, 'queued', 'Core must queue the trim while the send is held');
       } else if (scenario === 'scroll') {
+        noteScroll('observe hit-testable wheel target with enough scroll offset');
         const wheel = await dom(() => {
           const view = document.querySelector('.convo .scroll');
           if (!view || view.scrollTop <= view.clientHeight) return false;
@@ -296,9 +306,12 @@ try {
           const x = box.left + box.width / 2, y = box.top + box.height / 2;
           return view.contains(document.elementFromPoint(x, y)) && { x, y, deltaX: 0, deltaY: -view.scrollTop };
         });
+        noteScroll('dispatch native wheel');
         await call('Input.dispatchMouseEvent', { type: 'mouseWheel', ...wheel });
         phase = 'scroll: see the Jump control and exact scroll position';
+        noteScroll('observe hit-testable Jump');
         await waitTarget('Jump to the newest');
+        noteScroll('observe exact distance from newest');
         await dom(() => {
           const view = document.querySelector('.convo .scroll');
           return view.scrollHeight - view.clientHeight - view.scrollTop > view.clientHeight;
@@ -313,20 +326,26 @@ try {
         'the visible preview must not be a saved answer');
       console.log('stream: provisional answer visible while completion held');
     }
+    if (scenario === 'scroll') noteScroll('release fixture');
     if (scenario !== 'idle') await fixture(`/release/${scenario}`, 'POST');
     phase = `${scenario}: receive saved History`;
+    if (scenario === 'scroll') noteScroll('observe saved History after release');
     const saved = await savedPath(receipt);
     if (scenario === 'idle') idleAnswer = saved.answer;
     if (scenario === 'scroll') {
       phase = 'scroll: activate Jump to the newest';
+      noteScroll('activate Jump');
       await click(await waitTarget('Jump to the newest'));
     }
     if (trimmed) assert(!saved.path.some(item => item.node_id === trimmed), 'compaction must remove the selected prefix');
     const published = () => waitPublished({ node: saved.user, text: message }, { node: saved.answer, text: answer });
     phase = `${scenario}: render exact saved nodes live`;
+    if (scenario === 'scroll') noteScroll('observe exact live saved nodes');
     const live = await published();
     phase = `${scenario}: reload and render the same saved nodes`;
+    if (scenario === 'scroll') noteScroll('observe fresh document load after Jump');
     await reloadPage();
+    if (scenario === 'scroll') noteScroll('observe exact saved nodes after reload');
     const reload = await published();
     assert.deepEqual(rendered(live), rendered(reload), 'visible live conversation sequence differs from fresh reload');
     console.log(`${scenario}: fresh reload contains the saved send and answer; live matches`);
