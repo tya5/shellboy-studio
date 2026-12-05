@@ -275,5 +275,20 @@ it('publishes a collapsed ancestor and a suggested path, keeping focus at the ad
     expect(crumb().textContent).toBe('guides');
     expect(document.activeElement).toBe(address);
     expect(dialog.querySelector('[data-picker-suggestions]')).toBeNull();
+    const shortcut = dialog.getAttribute('aria-keyshortcuts');
+    expect(['Meta+ArrowUp', 'Alt+ArrowUp']).toContain(shortcut);
+    const goUp = () => act(() => void address.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'ArrowUp', bubbles: true, cancelable: true, metaKey: shortcut === 'Meta+ArrowUp', altKey: shortcut === 'Alt+ArrowUp',
+    })));
+    goUp();
+    expect(visits.at(-1)).toBe(directory);
+    accept(facts);
+    expect(crumb().textContent).toBe('projects');
+    act(() => onIntent({ type: 'browse', path: '/' }));
+    accept({ ...facts, directory: '/', ancestors: [], entries: [] });
+    expect(crumb().textContent).toBe('/');
+    const count = visits.length;
+    goUp();
+    expect(visits).toHaveLength(count);
   } finally { act(() => render(null, host)); host.remove(); }
 });
