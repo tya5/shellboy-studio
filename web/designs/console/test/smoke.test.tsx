@@ -24,7 +24,8 @@ import { connected, details, FakeTransport, respondAsOwner, settle, summary } fr
 import { AppModel, noPending, parseRoute, translator, type AnalyticsSection, type DesignContext, type Prefs } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
 import { App } from "../screens/App";
-import { Conversation } from "../screens/Conversation";
+import { settleCompactions } from "../../../ui-core/src/thread-compactions";
+import { Conversation, RecentCompactions } from "../screens/Conversation";
 import { Analytics as AnalyticsScreen } from "../screens/Analytics";
 import { characterAssets } from "../system/character-assets";
 
@@ -1532,6 +1533,45 @@ describe("Analytics", () => {
     expect(model.route.value).toEqual({ view: "analytics", section: "compaction", threadId: "lead" });
     expect(model.insights.compaction.value.threadId).toBe("lead");
     expect(text(el)).toContain("Compaction effect");
+  });
+  it.each(["en", "ja"] as const)("shows the same compaction input facts in both tables (%s)", async lang => {
+    const t = translator(lang);
+    const reduction = { ...fixtureCompaction.items[0], kind: "automatic_reduction", state: "adopted" };
+    const fixtures = [
+      { row: { event_id: "spill", kind: "spill", at: reduction.at, thread_id: "lead", metrics: {} }, kind: t("compact.spill"), input: "—" },
+      { row: { ...reduction, event_id: "pending", post_compaction_attempt_id: null, post_compaction_input_tokens: null },
+        kind: t("compact.automatic"), input: t("threadSettings.inputRange", { before: "60k", after: t("compact.notYet") }) },
+      { row: { ...reduction, event_id: "measured" }, kind: t("compact.automatic"),
+        input: t("threadSettings.inputRange", { before: "60k", after: "3.3k" }) },
+      { row: { ...reduction, event_id: "unreadable", post_compaction_attempt_id: "attempt-4", trigger: { input_tokens: "invalid" }, post_compaction_input_tokens: "invalid" },
+        kind: t("compact.automatic"), input: t("threadSettings.inputRange", { before: t("common.notReadable"), after: t("common.notReadable") }) },
+    ];
+    const check = (root: HTMLElement, caption: string, cases: typeof fixtures) => {
+      const table = [...root.querySelectorAll("table")].find(node => node.querySelector("caption")?.textContent === caption);
+      const rows = [...(table?.querySelectorAll("tbody tr") ?? [])];
+      expect(rows).toHaveLength(cases.length);
+      rows.forEach((row, i) => {
+        expect(row.querySelectorAll("td")[1]?.textContent).toContain(cases[i]!.kind);
+        expect(row.querySelectorAll("td")[2]?.textContent).toBe(cases[i]!.input);
+      });
+    };
+    const r = await fixtureModel({ lang, configure(db) {
+      const answer = db.answer;
+      db.answer = call => call.command === "compact.list"
+        ? { ok: true, result: { ...fixtureCompaction, items: fixtures.map(({ row }) => row) } } : answer(call);
+    } });
+    const recent = document.createElement("div");
+    try {
+      for (const cases of [fixtures.slice(0, 3), fixtures.slice(3)]) {
+        const read = settleCompactions({ failed: false }, { ok: true, value: { ...fixtureCompaction,
+          limit: 3, filters: { thread_id: "lead" }, items: cases.map(({ row }) => row) } });
+        act(() => render(<RecentCompactions t={t} read={read} loading={false} dateKey={r.model.localDate} language={lang} />, recent));
+        check(recent, t("ana.section.compaction"), cases);
+      }
+      const analytics = draw(r.model, { lang });
+      await act(async () => { r.model.applyRoute({ view: "analytics", section: "compaction", threadId: "lead" }); await settle(r.t, r.db); });
+      check(analytics, t("compact.heading"), fixtures);
+    } finally { render(null, recent); r.model.dispose(); r.data.stop(); }
   });
   it("reports no compaction events only after the selected Thread's read settles", async () => {
     const r = await fixtureModel({ route: "analytics", section: "compaction", configure(db) {
