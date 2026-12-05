@@ -9,7 +9,7 @@ import { HistoryBodies, RetainedBodies, type BodyState } from "./history-bodies"
 export type { BodyState } from "./history-bodies";
 import { readThreadSettings } from "./resources";
 import { localDateKey } from "./format";
-import { readCompactionEvent, type CompactionEvent } from "./analytics";
+import { settleCompactions, type CompactionRead } from "./thread-compactions";
 import { seedUnreadMarkers, isUnread, markUnread, type UnreadRecord } from "./sidebar-unread";
 import { AttachmentSection } from "./attachment-section";
 import { captureConversationInput, createConversationIdentity, captureCurrentWork, EMPTY_WORK_SOURCE, type ConversationSemanticInput } from "./conversation-input";
@@ -1998,8 +1998,8 @@ export class AppModel {
     const cancel = new Cancel();
     let reading = false, again = false;
     const usage = signal<UsageFacts | undefined>(undefined);
-    const compactions = signal<{ rows: readonly CompactionEvent[]; complete: boolean } | undefined>(undefined);
-    const status = signal({ loading: true, usageLoaded: false, usageFailed: false, compactionsFailed: false });
+    const compactions = signal<CompactionRead>({ failed: false });
+    const status = signal({ loading: true, usageLoaded: false, usageFailed: false });
     const refresh = async () => {
       if (reading) { again = true; return; }
       reading = true;
@@ -2012,18 +2012,9 @@ export class AppModel {
         if (cancel.cancelled) return;
         batch(() => {
           const validTotals = totals.ok && totals.value.thread_id === threadId;
-          const rows = recent.ok ? recent.value.items.map(readCompactionEvent) : undefined;
-          const validRecent = recent.ok && rows !== undefined && rows.every(row => row !== undefined);
           if (validTotals) usage.value = usageFacts(totals.value);
-          if (validRecent) {
-            const coverage = recent.value.coverage as { candidate_limit_reached?: unknown; latest_complete?: unknown };
-            compactions.value = {
-              rows: rows.slice(0, 3),
-              complete: !recent.value.more && coverage.candidate_limit_reached === false
-                && (coverage.latest_complete === undefined || coverage.latest_complete === true),
-            };
-          }
-          status.value = { loading: false, usageLoaded: status.peek().usageLoaded || validTotals, usageFailed: !validTotals, compactionsFailed: !validRecent };
+          compactions.value = settleCompactions(compactions.peek(), recent);
+          status.value = { loading: false, usageLoaded: status.peek().usageLoaded || validTotals, usageFailed: !validTotals };
         });
       } while (again);
       reading = false;

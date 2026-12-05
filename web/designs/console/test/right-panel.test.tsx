@@ -1,7 +1,8 @@
-import { activityTab, ActivityWorkSection, UsageSummarySection } from "../screens/Conversation";
+import { activityTab, ActivityWorkSection, UsageSummarySection, RecentCompactions } from "../screens/Conversation";
 import { PanelTabs } from "../system/components/PanelTabs";
 import { translator } from "../../../ui-core/src/i18n";
 import { usageFacts } from "../../../ui-core/src/usage";
+import { settleCompactions, type CompactionRead } from "../../../ui-core/src/thread-compactions";
 import { waitForCondition } from "../../../test-support/wait-for-condition.mjs";
 import { pendingReply } from "../../../data/test/harness";
 // @vitest-environment happy-dom
@@ -118,6 +119,32 @@ it('shows the Pending initial read failure and the Summary refresh notice from a
   expect(section(t('work.running')).querySelector('[role="status"]')).toBeNull();
   expect(section(t('usage.summary')).textContent).toContain('42');
   expect(section(t('usage.summary')).querySelector('[role="status"]')?.textContent).toBe(t('activity.refreshFailed'));
+ } finally { act(() => render(null, host)); }
+});
+
+it('shows bounded empty, retains the admitted compaction on malformed refresh, and shows proven empty', () => {
+ const host = document.createElement('div');
+ const t = translator('en');
+ let read: CompactionRead = { failed: false };
+ const draw = (items: unknown[], latest_complete?: boolean) => {
+  read = settleCompactions(read, { ok: true, value: { items, limit: 3, filters: { thread_id: 'lead' }, more: false, period: null,
+   coverage: { candidate_limit_reached: false, latest_complete } } });
+  act(() => render(<RecentCompactions t={t} read={read} loading={false} dateKey={signal('')} language="en" />, host));
+ };
+ try {
+  draw([], false);
+  expect(host.textContent).toContain(t('common.notReadable'));
+  expect(host.textContent).not.toContain(t('panel.empty.compactions'));
+  draw([{ event_id: 'fixture-compaction', kind: 'automatic', trigger: { input_tokens: 321 } }]);
+  expect(host.querySelector('tbody')?.textContent).toContain('321');
+  draw([{ kind: 'automatic', trigger: { input_tokens: 999 } }]);
+  expect(host.querySelector('tbody')?.textContent).toContain('321');
+  expect(host.querySelector('tbody')?.textContent).not.toContain('999');
+  expect(host.querySelector('[role="status"]')?.textContent).toBe(t('activity.refreshFailed'));
+  draw([]);
+  expect(host.textContent).toContain(t('panel.empty.compactions'));
+  expect(host.querySelector('tbody')).toBeNull();
+  expect(host.querySelector('[role="status"]')).toBeNull();
  } finally { act(() => render(null, host)); }
 });
 
@@ -680,52 +707,6 @@ describe('right panel purpose',()=>{
    expect(activity()).not.toContain("More work may exist; counts are lower bounds.");
    expect(activity()).not.toContain(t('work.stale'));
   } finally {f.model.dispose();f.data.stop();}
- });
-
- it('retains a compaction on malformed refresh and requires proof before showing empty', async () => {
-  let compact: 'bounded' | 'rows' | 'empty' | 'malformed' = 'bounded';
-  const f = await setupExposedPanel({ configure(db) {
-   const answer = db.answer.bind(db);
-   db.answer = call => {
-    if (call.command === 'compact.list') return { ok: true, result: {
-     more: false, coverage: { candidate_limit_reached: false, ...(compact === 'bounded' && { latest_complete: false }) },
-     items: compact === 'malformed' ? [{ kind: 'automatic' }] : compact === 'rows'
-      ? [{ event_id: 'fixture-compaction', kind: 'automatic', trigger: { input_tokens: 321 } }] : [],
-    } };
-    return answer(call);
-   };
-  } });
-  const t = f.model.t.value;
-  const section = (title: string) => [...f.host.querySelectorAll('[data-panel-info] h3')].find(node => node.textContent === title)!.closest('section')!;
-  const refresh = async () => { await act(async () => {
-   f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false});
-   await settle(f.t,f.db);
-  }); };
-  try {
-   await act(async () => {
-    f.host.querySelector<HTMLButtonElement>('[data-panel-tab="info"]')!.click();
-   });
-   await waitForCondition('Info starts both owner reads', () => f.t.calls('usage.get').some(call => !f.db.answered.has(call.id))
-    && f.t.calls('compact.list').some(call => !f.db.answered.has(call.id)));
-   await act(async () => { await settle(f.t,f.db); });
-   const recent = () => section(t('usage.recentCompaction'));
-   await waitForCondition('incomplete compaction coverage', () => recent().textContent?.includes(t('common.notReadable')));
-   expect(recent().textContent).toContain(t('common.notReadable'));
-   expect(recent().textContent).not.toContain(t('panel.empty.compactions'));
-   compact = 'rows';
-   await refresh();
-   const compactionRow = () => [...recent().querySelectorAll('tbody tr')].find(row => row.textContent?.includes('321'));
-   await waitForCondition('accepted compaction row', compactionRow);
-   const acceptedText = compactionRow()?.textContent;
-   compact = 'malformed';
-   await refresh();
-   expect(recent().textContent).not.toContain(t('panel.empty.compactions'));
-   await waitForCondition('retained compaction row beside its refresh failure', () =>
-    compactionRow()?.textContent === acceptedText && recent().querySelector('[role="status"]')?.textContent === t('activity.refreshFailed'));
-   compact = 'empty';
-   await refresh();
-   expect(recent().textContent).toContain(t('panel.empty.compactions'));
-  } finally { f.model.dispose(); f.data.stop(); }
  });
 
  it('captures the Run ID and opener through Activity confirmation when thread details change', async () => {
