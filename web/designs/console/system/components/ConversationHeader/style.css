@@ -10,3 +10,8 @@
     --row-action-hit-inset:calc(-1 * var(--space-2));
   }
 }
+
+.conversation-header-panel-toggle{display:none}
+@container app (max-width:899px){
+  .conversation-header-panel-toggle{display:flex}
+}

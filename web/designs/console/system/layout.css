@@ -53,7 +53,7 @@
 .convo>.empty-state-root{padding:var(--space-16) var(--space-24)}
 .scroll{flex:1;min-height:0;overflow:auto;padding:var(--space-16) var(--space-24);display:flex;flex-direction:column;gap:var(--space-12)}
 .scroll>.steps,.scroll>.strip,.scroll>.scroll-mark{margin-left:0}
-.phone-panel-footer{display:none}
+.compact-panel-footer{display:none}
 .dock{display:flex;flex-direction:column;gap:var(--space-8);padding:0 var(--space-24) var(--space-16)}
 .details{width:var(--size-details);flex:none;border-left:1px solid var(--line);background:var(--panel);overflow:hidden;padding:var(--space-16);padding-bottom:0;display:flex;flex-direction:column;gap:var(--space-12)}
 .details[data-panel-root]{box-sizing:border-box;width:var(--size-right-panel)}
@@ -169,8 +169,6 @@
   .status:not(.status-attention){display:none}
   .apps-section-layout{grid-template-rows:auto minmax(0,1fr)}
   .tabbar{display:grid}
-  .phone-panel-footer .shell-footer,.phone-panel-footer .shell-toggle{height:var(--size-touch);min-height:var(--size-touch)}
-  .phone-panel-footer .shell-toggle{min-width:var(--size-touch)}
   .top{height:calc(var(--size-header) + env(safe-area-inset-top));padding-top:calc(var(--space-8) + env(safe-area-inset-top));padding-left:max(var(--space-8),env(safe-area-inset-left));padding-right:max(var(--space-8),env(safe-area-inset-right))}
   .scroll,.mon{padding:var(--space-12)}
   .alerts{padding-inline:var(--space-12)}
@@ -206,13 +204,14 @@
   .inbox .empty-state-root{margin:0;padding:0}
 }
 
-/* The right panel fits beside the conversation from 1180px. Below that it opens as a sheet from the
-   right-panel toggle in the footer under the conversation; this one query owns both sides. */
+/* The right panel docks from 1180px; compact desktop uses the footer and phones use the header. */
 .details{min-height:0;overflow:hidden}
 .work-row{display:flex;flex-direction:column;gap:var(--space-4);overflow-wrap:anywhere;padding:var(--space-8);background:var(--inset);border-radius:var(--radius-s)}
 @container app (max-width:1179px){
   .details{display:none}
-  .phone-panel-footer{display:block;flex:none}
+}
+@container app (900px <= width <= 1179px){
+  .compact-panel-footer{display:block;flex:none}
 }
 .work-sheet{flex-direction:column;border:1px solid var(--line-strong);border-radius:var(--radius);background:var(--panel);color:var(--fg);width:min(100%,var(--size-work-sheet-width));max-height:80dvh;padding:var(--space-16)}
 .work-sheet[open]{display:flex}
