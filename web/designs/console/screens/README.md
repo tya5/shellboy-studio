@@ -60,6 +60,8 @@ The Composer's single Stop model action appears only with the existing model-wor
 
 ### Analytics
 
+The desktop menu and phone sheet use the same grouped section navigation as Settings: Usage (Overview, Tokens, Compaction, By Thread), then Resources (Storage, Memory, Index). Grouping does not change section links or the saved section.
+
 Usage rates and rankings use known values, mark lower bounds per period or Thread, and count excluded unknown-usage requests. Token headlines and chart axes use compact units; exact values remain in titles and the chart data table. Do not blank a whole ranking or chart because another request lacks usage. Details lists only positive owner-reported exclusions; it does not print zeroes for counts the owner omitted.
 
 ## Analytics period controls (#188)

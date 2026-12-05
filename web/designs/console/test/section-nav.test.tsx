@@ -8,7 +8,7 @@ import { RetainedBudget } from "../../../data/src/retained-budget";
 
 import { act } from "preact/test-utils";
 import { expect, it } from "vitest";
-import { AppModel, loadPrefs, noPending, savePrefs, type DesignContext } from "../../../ui-core/src";
+import { AppModel, loadPrefs, noPending, savePrefs, type DesignContext, type Lang } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
 import { OverlayHost } from "../system/components/OverlayHost";
 import { Analytics } from "../screens/Analytics";
@@ -20,7 +20,7 @@ import { buttonAccessibleName } from "./fixtures/accessible-name";
 const screens = { apps: AppsHost, settings: SettingsView, analytics: Analytics };
 type MenuView = keyof typeof screens;
 
-function mount() {
+function mount(lang: Lang = "en") {
   const host = document.body.appendChild(document.createElement("div"));
   let saved = JSON.stringify({ sectionNavCollapsed: { apps: true, settings: false, analytics: "true" } });
   const store = { read: () => saved, write: (value: string) => { saved = value; } };
@@ -28,6 +28,7 @@ function mount() {
   const transport = new WebSocketTransport({ url: "ws://unused.invalid", createSocket() { throw new Error("Section menus must not connect"); } });
   const data = new ShellboyData({ transport, retainedBudget: new RetainedBudget() });
   const model = new AppModel({ data, pending: noPending, scheduler: idleScheduler });
+  model.lang.value = lang;
   const context: DesignContext = { model, prefs, designs: DESIGNS, submitToken: async () => true,
     setPrefs: patch => {
       prefs.value = { ...prefs.peek(), ...patch };
@@ -93,5 +94,37 @@ it.each(["apps", "settings", "analytics"] as const)("opens and closes the %s pho
     m.restore();
     m.show(view);
     expect(Boolean(m.link(m.host, view))).toBe(view !== "apps");
+  } finally { m.close(); }
+});
+
+
+it.each([
+  { lang: "en", narrow: false, headings: ["Usage", "Resources"] },
+  { lang: "en", narrow: true, headings: ["Usage", "Resources"] },
+  { lang: "ja", narrow: false, headings: ["使用量", "資源"] },
+  { lang: "ja", narrow: true, headings: ["使用量", "資源"] },
+] as const)("groups Analytics sections in order (locale: $lang, phone: $narrow)", ({ lang, narrow, headings }) => {
+  const m = mount(lang);
+  try {
+    m.show("analytics", narrow);
+    act(() => m.toggle(false).click());
+    const root = narrow ? m.host.querySelector("dialog[open]") : m.host;
+    const nav = root?.querySelector(`nav[aria-label="${m.t("view.analytics")}"]`);
+    expect(nav).toBeTruthy();
+    expect([...nav!.querySelectorAll("section[aria-label]")].map(group => ({
+      label: group.getAttribute("aria-label"),
+      heading: group.querySelector("h3")?.textContent,
+      links: [...group.querySelectorAll("a[href]")].map(link => [link.textContent, link.getAttribute("href")]),
+    }))).toEqual([
+      { label: headings[0], heading: headings[0], links: [
+        [m.t("ana.section.overview"), "#/analytics/overview"], [m.t("ana.section.tokens"), "#/analytics/tokens"],
+        [m.t("ana.section.compaction"), "#/analytics/compaction"], [m.t("ana.section.threads"), "#/analytics/threads"],
+      ] },
+      { label: headings[1], heading: headings[1], links: [
+        [m.t("ana.section.storage"), "#/analytics/storage"], [m.t("ana.section.memory"), "#/analytics/memory"],
+        [m.t("ana.section.index"), "#/analytics/index"],
+      ] },
+    ]);
+    expect(m.link(root!, "analytics")?.getAttribute("href")).toBe("#/analytics/overview");
   } finally { m.close(); }
 });

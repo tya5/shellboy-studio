@@ -542,7 +542,9 @@ export function Analytics({ context }: { context: DesignContext }) {
   return (
     <SubView view="analytics"
       title={t("view.analytics")}
-      items={ANALYTICS_SECTIONS.map((s) => ({ key: s, href: formatRoute({ view: "analytics", section: s }), role: ICONS[s], label: t(`ana.section.${s}`), current: s === section }))}
+      groupedNav
+      items={ANALYTICS_SECTIONS.map((s) => ({ key: s, href: formatRoute({ view: "analytics", section: s }), role: ICONS[s], label: t(`ana.section.${s}`),
+        group: t(s === "storage" || s === "memory" || s === "index" ? "ana.group.resources" : "ana.group.usage"), current: s === section }))}
     >
       {section === "overview" || section === "tokens" || section === "compaction" ? (
         <UsagePane context={context} section={section} />
