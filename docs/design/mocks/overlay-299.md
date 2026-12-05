@@ -39,7 +39,7 @@ Step 3 must enforce host membership and exercise nested menu, Escape and focus h
 
 ### Presentation preview
 
-Rename already uses WorkSheet. The Edit tags proposal uses WorkSheet; Set parent uses the shared #298 Picker. The old inline picker and preview do not render behind the modal. In the Japanese after sequence, choosing the synthetic Thread **Inspect storage** advances to the existing preview inside the same modal. The preview names **Inspect storage** and offers Ghost Cancel and a separate filled Primary Move action with no contrasting border. Nothing is moved. The Model picker is unchanged.
+Rename already uses WorkSheet. The Edit tags proposal uses WorkSheet; Set parent uses the shared #298 Picker. The old inline picker and preview do not render behind the modal. In the Japanese after sequence, choosing the synthetic Thread **Inspect storage** advances to the existing preview inside the same modal. The shared modal uses content height for the preview at both widths, capped by the viewport, rather than reserving the Picker results height. The preview names **Inspect storage** and offers Ghost Cancel and a separate filled Primary Move action with no contrasting border. Nothing is moved. The Model picker is unchanged.
 
 ### Focus clipping inventory
 
@@ -57,4 +57,4 @@ Text truncation, measurement nodes, and visually-hidden labels are not scrollpor
 
 The before images show the unmodified product at `8e25e774`; the after images show the proposal with synthetic data. This branch carries only the design note; product component changes and capture automation are not included.
 
-[Japanese before/after and named parent preview captures at 1440 and 390 CSS px](https://github.com/tya5/shellboy-studio/tree/d82148fdc01a883d6db996609c5fc661350e3ea4).
+[Japanese before/after and named parent preview captures at 1440 and 390 CSS px](https://github.com/tya5/shellboy-studio/tree/37b33f2c444dec0a6b70dbab0302d4c3af07960e).
