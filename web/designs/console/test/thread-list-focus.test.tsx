@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { waitForCondition } from "../../../test-support/wait-for-condition.mjs";
 import "@preact/signals";
 import { signal } from "@preact/signals-core";
 import { render } from "preact";
@@ -56,7 +55,9 @@ async function openDelete(rig: Rig, link: HTMLAnchorElement): Promise<HTMLDialog
   const deleteItem = document.body.querySelector<HTMLElement>(".menu-item.menu-item-destructive");
   if (!deleteItem) throw new Error("Expected the real row menu's destructive Delete item");
   await act(async () => { deleteItem.click(); });
-  return waitForCondition("mounted delete confirmation", () => rig.host.querySelector<HTMLDialogElement>('dialog[role="alertdialog"][open]'));
+  const dialog = rig.host.querySelector<HTMLDialogElement>('dialog[role="alertdialog"][open]');
+  if (!dialog) throw new Error("Delete confirmation did not mount");
+  return dialog;
 }
 
 async function resolveListWithout(rig: Rig, threadId: string): Promise<void> {
@@ -88,7 +89,7 @@ describe("screen-owned thread-list focus", () => {
       await act(async () => { target!.closest<HTMLElement>('[role="treeitem"]')!.focus(); });
       expect(document.activeElement).toBe(target!.closest('[role="treeitem"]'));
       const dialog = await openDelete(rig, target!);
-      const confirm = await waitForCondition("delete preview confirmed", () => dialog.querySelector<HTMLButtonElement>(".delete-preview button"));
+      const confirm = dialog.querySelector<HTMLButtonElement>(".delete-preview button");
       if (!confirm) throw new Error("Confirm missing after preview: " + dialog.textContent);
       await act(async () => { confirm.click(); await Promise.resolve(); });
       expect(dialog.open).toBe(false);
@@ -177,16 +178,15 @@ describe("screen-owned thread-list focus", () => {
       const idB = threadIdOf(rowB!);
 
       const dialogA = await openDelete(rig, rowA!);
-      await waitForCondition("preview A is held", () => pending.has(idA));
+      expect(pending.has(idA)).toBe(true);
       expect(dialogA.textContent).toContain("Loading");
       await act(async () => { dialogA.querySelector<HTMLButtonElement>(".work-sheet-head button")!.click(); });
       expect(dialogA.isConnected).toBe(false);
       expect(document.activeElement).toBe(rowA!.closest('[role="treeitem"]'));
 
       const dialogB = await openDelete(rig, rowB!);
-      await waitForCondition("preview B is held", () => pending.has(idB));
+      expect(pending.has(idB)).toBe(true);
       await act(async () => { pending.get(idB)?.(preview(22, "marker-B")); await Promise.resolve(); });
-      await waitForCondition("preview B rendered", () => dialogB.textContent?.includes("22"));
       expect(dialogB.textContent).toContain("22");
       expect(dialogB.textContent).not.toContain("111");
       await act(async () => { pending.get(idA)?.(preview(111, "marker-A")); await Promise.resolve(); });
