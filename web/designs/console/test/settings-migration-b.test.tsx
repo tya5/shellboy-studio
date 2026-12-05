@@ -116,7 +116,7 @@ it("blocks retained connection actions until the replacement owner's config publ
     remove: editor.connectionAdmission("proxy", "remove").intent };
   show();
   const opener = button(host, t("config.connectionActions", { name: "proxy" }));
-  act(() => opener.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })));
+  act(() => { opener.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
   const staleItem = button(host, t("config.clearKey"));
   const menuFocus = new Promise<void>(resolve => staleItem.addEventListener("focus", () => resolve(), { once: true }));
   if (document.activeElement !== staleItem) await menuFocus;
