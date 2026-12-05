@@ -1,0 +1,82 @@
+import { describe, expect, it } from "vitest";
+import { HistoryWindowInput } from "../src/history-input";
+import { advancesLiveEpoch, beginDefinition, beginDetail, currentDetail, definitionsNeeded, initObservation, retireObservation,
+  settleDefinition, settleDetail, settleWindow, threadRefresh, transitionObservation, windowRefusal } from "../src/store-thread-observation";
+import { details } from "./harness";
+
+const scope = { ownerEpoch: 2, cancellation: {}, attached: true, cancelled: false, readable: true };
+const detail = { ok: true, value: details("a") } as const;
+const refusal = { ok: false, error: { kind: "owner", code: "not_found", message: "not found" } } as const;
+const opened = () => transitionObservation(initObservation(), "attach");
+
+describe("Thread observation transitions", () => {
+  it("keeps a shared entry until the last handle releases and preserves detail on pause", () => {
+    const initial = transitionObservation(opened(), "attach");
+    const accepted = settleDetail(initial, scope, scope, detail)!.state;
+    const paused = transitionObservation(accepted, "pause");
+    expect(paused).toMatchObject({ lifetime: "paused", refs: 2, detail: accepted.detail });
+    expect(transitionObservation(paused, "pause")).toBe(paused);
+    expect(windowRefusal(paused, true, true)).toMatchObject({ ok: false, error: { kind: "cancelled" } });
+    const resumed = transitionObservation(paused, "resume");
+    const sibling = transitionObservation(resumed, "release");
+    expect(sibling).toMatchObject({ refs: 1, lifetime: "reading" });
+    const closed = transitionObservation(sibling, "release");
+    expect(transitionObservation(closed, "resume")).toBe(closed);
+    expect(retireObservation(closed)).toMatchObject({ refs: 0, lifetime: "closed", detail: { value: undefined, stale: true } });
+  });
+
+  it("distinguishes a current detail refusal from an obsolete receipt and revokes borrowed detail on a hint", () => {
+    const state = beginDetail(opened());
+    for (const now of [{ ...scope, ownerEpoch: 3 }, { ...scope, cancellation: {} }, { ...scope, attached: false }, { ...scope, cancelled: true }]) {
+      expect(settleDetail(state, scope, now, detail)).toBeUndefined();
+      expect(settleDetail(state, scope, now, refusal)).toBeUndefined();
+    }
+    const result = settleDetail(state, scope, scope, detail)!;
+    expect(result).toMatchObject({ display: true, state: { detail: { value: detail.value, loading: false, stale: false } } });
+    expect(currentDetail(result.state, scope, scope, true)).toBe(true);
+    expect(currentDetail(transitionObservation(result.state, "changed"), scope, scope, true)).toBe(false);
+    expect(settleDetail(beginDetail(result.state), scope, scope, refusal)).toMatchObject({ display: false,
+      state: { detail: { value: detail.value, loading: false, stale: true, error: refusal.error } } });
+  });
+
+  it("settles definitions only with current demand and retains the opposite definition kind", () => {
+    const observing = transitionObservation(opened(), "observeDefinitions");
+    expect(definitionsNeeded(observing)).toEqual(["schedule", "service"]);
+    const pending = beginDefinition(observing, "schedule");
+    const released = transitionObservation(pending, "releaseDefinitions");
+    expect(released.definitions.schedule.loading).toBe(false);
+    const response = { ok: true, value: new Map() } as const;
+    expect(settleDefinition(released, "schedule", scope, scope, response)).toBeUndefined();
+    expect(settleDefinition(pending, "schedule", scope, { ...scope, ownerEpoch: 3 }, response)).toBeUndefined();
+    const settled = settleDefinition(pending, "schedule", scope, scope, response)!;
+    expect(settled.display).toBe(true);
+    expect(settled.state.definitions.service).toBe(pending.definitions.service);
+    expect(definitionsNeeded(settled.state)).toEqual(["service"]);
+  });
+
+  it("preserves refresh order and distinguishes resync from live epoch retirement", () => {
+    const observing = transitionObservation(opened(), "observeDefinitions");
+    expect(threadRefresh(observing, true, true)).toEqual(["thread", "history", "work", "schedule", "service"]);
+    expect(threadRefresh(observing, false, false)).toEqual(["thread", "schedule", "service"]);
+    expect(threadRefresh(transitionObservation(observing, "pause"), true, true)).toEqual([]);
+    expect(advancesLiveEpoch("resync")).toBe(false);
+    expect(advancesLiveEpoch("owner_restarted")).toBe(true);
+  });
+
+  it("qualifies an owned History window by handle, owner, live epoch, hint and returned Thread", () => {
+    const state = opened();
+    const receipt = { thread: "a", ownerEpoch: 2, liveEpoch: 4, hint: state.historyHint };
+    const now = { ownerEpoch: 2, liveEpoch: 4, handleOpen: true, attached: true, cancelled: false, readable: true };
+    const response = HistoryWindowInput.decode({ thread_id: "a", revision: 1, total: 0, items: [] });
+    expect(response.ok).toBe(true);
+    expect(settleWindow(state, receipt, now, response)).toBe(response);
+    for (const change of [{ ownerEpoch: 3 }, { liveEpoch: 5 }, { handleOpen: false }, { attached: false }, { cancelled: true }, { readable: false }]) {
+      expect(settleWindow(state, receipt, { ...now, ...change }, response)).toMatchObject({ ok: false, error: { kind: "cancelled" } });
+    }
+    const hinted = transitionObservation(state, "invalidateReads");
+    expect(hinted.historyTick).toBe(state.historyTick);
+    expect(transitionObservation(hinted, "historyNotification").historyTick).toBe(1);
+    expect(settleWindow(hinted, receipt, now, response)).toMatchObject({ ok: false, error: { kind: "cancelled" } });
+    expect(settleWindow(state, { ...receipt, thread: "b" }, now, response)).toMatchObject({ ok: false, error: { message: "window Thread mismatch" } });
+  });
+});
