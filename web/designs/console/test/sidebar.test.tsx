@@ -155,7 +155,7 @@ it("moves keyboard focus from Include descendants back to named Delete on Shift+
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
-it("enforces the selection limit in the phone Thread drawer", async () => {
+it("enforces the phone selection limit and restores destinations and focus on Close", async () => {
   const f = await fixtureModel({ route: "conversation", threadId: "lead", configure(db) {
     db.threads = { lead: summary("lead") };
     db.details.lead = details("lead");
@@ -175,11 +175,15 @@ it("enforces the selection limit in the phone Thread drawer", async () => {
     await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
     await act(async () => { button(host, f.model.t.value("threads.open"))!.click(); await flush(); });
     const sidebar = named(host, f.model.t.value("threads.title"))!;
-    await act(async () => button(sidebar, "Thread list actions")!.click());
+    const views = f.model.t.value("nav.views");
+    const actionLabel = f.model.t.value("sidebar.threadActions");
+    expect(named(sidebar, views)).toBeTruthy();
+    await act(async () => button(sidebar, actionLabel)!.click());
     const selectName = f.model.t.value("thread.deleteSetSelect");
     const select = [...document.querySelectorAll<HTMLElement>("[role='menuitem']")]
       .find(item => item.textContent?.trim() === selectName)!;
     await act(async () => select.click());
+    expect(named(sidebar, views)).toBeUndefined();
     const threadName = f.model.t.value("org.selectOne", { title: "t-lead" });
     const thread = named(sidebar, threadName) as HTMLInputElement;
     expect(thread).toBeTruthy();
@@ -203,7 +207,16 @@ it("enforces the selection limit in the phone Thread drawer", async () => {
     await act(async () => thread.click());
     expect(thread.checked).toBe(false);
     const closeName = f.model.t.value("common.close");
-    await act(async () => button(sidebar, closeName)!.click());
+    const close = button(sidebar, closeName)!;
+    close.focus();
+    expect(document.activeElement).toBe(close);
+    act(() => close.click());
+    // Selection Close returns focus in the microtask after the DOM commit.
+    await Promise.resolve();
+    expect(named(sidebar, views)).toBeTruthy();
+    const restoredActions = button(sidebar, actionLabel);
+    expect(restoredActions).toBeDefined();
+    expect(document.activeElement).toBe(restoredActions);
     expect(named(sidebar, threadName)).toBeUndefined();
   } finally { render(null, host); host.remove(); style.remove(); f.model.dispose(); f.data.stop(); }
 });
