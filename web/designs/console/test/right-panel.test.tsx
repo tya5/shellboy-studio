@@ -13,7 +13,7 @@ import { settleCompactions, type CompactionRead } from "../../../ui-core/src/thr
 import { idleScheduler } from "../../../test-support/manual-scheduler";
 
 import { signalArrival } from "../../../test-support/signal-arrival";
-import { pendingReply } from "../../../data/test/harness";
+import { pendingReply, respondAsOwner } from "../../../data/test/harness";
 // @vitest-environment happy-dom
 import '@preact/signals';
 import { signal } from '@preact/signals-core';
@@ -609,6 +609,57 @@ describe('right panel purpose',()=>{
     else expect(group.textContent).toContain(t(heading === t('service.heading') ? 'service.empty' : heading === t('schedule.heading') ? 'schedule.empty' : heading === t('contextCommands.heading') ? 'contextCommands.empty' : 'schedule.none'));
    }
   } finally {f.model.dispose();f.data.stop();vi.unstubAllGlobals();}
+ });
+
+ it.each(['service', 'schedule'] as const)('settles %s during a hint burst, then reads only one fresh list', async kind => {
+  const Observer = ResizeObserver;
+  let showPanel!: () => void;
+  vi.stubGlobal('ResizeObserver', class extends Observer {
+   constructor(private readonly callback: ResizeObserverCallback) { super(callback); }
+   override observe(node: Element) {
+    if (node.matches('[data-panel-root]')) showPanel = () => this.callback([], this);
+   }
+  });
+  const f = await setup();
+  const command = `${kind}.list`;
+  const t = f.model.t.value;
+  const group = () => activityGroup(f.host, t(kind === 'service' ? 'service.heading' : 'schedule.heading'));
+  const status = () => group().querySelector('[role="status"]')?.textContent;
+  const next = () => f.t.request(command, call => JSON.stringify(call.args) === '{"thread_id":"lead"}');
+  respondAsOwner(f.t, f.db, call => call.command !== command);
+  try {
+   const initial = next();
+   act(showPanel);
+   const first = await initial;
+   expect(status()).toBe(t('common.loading'));
+   const readback = next();
+   act(() => {
+    for (const list of [true, false, true]) f.t.push({ t: 'changed', thread_ids: ['lead'], list, config_changed: false });
+   });
+   expect(f.t.calls(command).map(call => call.id)).toEqual([first.id]);
+   expect(f.t.cancels()).not.toContain(first.id);
+   await act(async () => {
+    f.t.ok(first.id, { thread_id: 'lead', items: [] });
+    await readback;
+   });
+   expect(status()).toBeUndefined();
+   expect(group().textContent).toContain(t(kind === 'service' ? 'service.empty' : 'schedule.empty'));
+   const fresh = await readback;
+   const publication = signalArrival(() => {
+    const result = f.model.handle.value?.definitions[kind].value;
+    return result?.value?.has('new') ? result.value : undefined;
+   });
+   try {
+    await act(async () => {
+     f.t.ok(fresh.id, { thread_id: 'lead', items: [{ [`${kind}_id`]: 'new', enabled: false,
+      cwd: '/fixture', command: 'echo fixture', description: 'New definition', latest: null }] });
+     await publication.promise;
+    });
+   } finally { publication.dispose(); }
+   expect(group().textContent).toContain('New definition');
+   expect(status()).toBeUndefined();
+   expect(f.t.calls(command).map(call => call.args)).toEqual([{ thread_id: 'lead' }, { thread_id: 'lead' }]);
+  } finally { f.model.dispose(); f.data.stop(); vi.unstubAllGlobals(); }
  });
 
  it('shows Loading on the first successful retry of Services and Schedules',async()=>{
