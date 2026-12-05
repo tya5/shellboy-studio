@@ -36,6 +36,7 @@ export class FakeTransport implements Transport {
   sent: ClientFrame[] = [];
   announcedIds = new Map<number, string>();
   onCall?: (call: CallFrame) => void;
+  onOwnerCall?: (call: CallFrame) => void;
   private readonly requests: { command: string; match: (call: CallFrame) => boolean; receive: (call: CallFrame) => void }[] = [];
 
   /** Reserve the next exact request before the action that emits it. The test owns its reply. */
@@ -61,7 +62,8 @@ export class FakeTransport implements Transport {
     this.sent.push(frame);
     if (frame.t === "call") {
       const index = this.requests.findIndex(request => request.command === frame.command && request.match(frame));
-      if (index < 0) this.onCall?.(frame);
+      this.onCall?.(frame);
+      if (index < 0) this.onOwnerCall?.(frame);
       else this.requests.splice(index, 1)[0]!.receive(frame);
     }
     return true;
@@ -275,9 +277,7 @@ export class FakeOwnerDb {
 
 /** Respond to eligible owner requests as they arrive, leaving held calls to the test. */
 export function respondAsOwner(t: FakeTransport, db: FakeOwnerDb, accepts: (call: CallFrame) => boolean = () => true): void {
-  const previous = t.onCall;
-  t.onCall = call => {
-    previous?.(call);
+  t.onOwnerCall = call => {
     if (!accepts(call)) return;
     queueMicrotask(() => {
       if (!t.isOpen || db.answered.has(call.id) || t.cancels().includes(call.id)) return;

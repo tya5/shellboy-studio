@@ -9,7 +9,7 @@ test('reserves one exact future request and serves other arrivals', async () => 
   const t = new FakeTransport();
   t.isOpen = true;
   const incidental: number[] = [];
-  t.onCall = call => { incidental.push(call.id); };
+  t.onOwnerCall = call => { incidental.push(call.id); };
   const held = t.request('history.read', call =>
     call.selected_instance === 'selected' && (call.args as { node_id: string }).node_id === 'target');
   t.send(frame(1, 'target', 'other'));
