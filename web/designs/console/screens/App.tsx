@@ -13,7 +13,7 @@ import { clockAge, useClockPane } from "./clock-display";
 import { SetupWarning, StartupTroubleshooting } from "./StartupTroubleshooting";
 import { CoreBanner, CoreStatusLink } from "./CoreSettings";
 import threadListLimits from "../../../data/src/core-thread-list-limits.json";
-import type { ListFilter, Handle } from "../../../data/src/store";
+import type { ListFilter, Handle, ShellboyData } from "../../../data/src/store";
 import { DEFAULT_CLOSED_SIDEBAR_BANDS } from "../../../ui-core/src/prefs";
 import { sidebarTree, type SidebarOccurrence } from "../../../ui-core/src/sidebar";
 import { threadMenuEntries } from "../system/components/thread-menu";
@@ -52,9 +52,9 @@ const SEARCH_DEBOUNCE_MS = 200;
 // Every sidebar scope reserves one tag filter for the Pinned band.
 const MAX_SELECTED_TAGS = threadListLimits.maxTags - 1;
 const sidebarItem = (link: Element | null | undefined) => link?.closest<HTMLElement>('[role="treeitem"]');
-type SidebarNodeProps = { node: SidebarOccurrence; renderRow: (node: SidebarOccurrence, live: SidebarOccurrence["row"], group: ComponentChildren) => ComponentChildren; labels: { loading: string; retry: string; more: string } };
-function SidebarOccurrenceNode({ node, renderRow, labels }: SidebarNodeProps) {
-  const { owner, parent, archiveMode } = node.query;
+type SidebarNodeProps = { owner: ShellboyData; node: SidebarOccurrence; renderRow: (node: SidebarOccurrence, live: SidebarOccurrence["row"], group: ComponentChildren) => ComponentChildren; labels: { loading: string; retry: string; more: string } };
+function SidebarOccurrenceNode({ owner, node, renderRow, labels }: SidebarNodeProps) {
+  const { parent, archiveMode } = node.query;
   const opener = useRef<HTMLButtonElement>(null);
   type Handoff = { kind: "idle" } | { kind: "pending"; token: object } | { kind: "accepted"; target?: string };
   const claim = useSignal<Handoff>({ kind: "idle" });
@@ -74,7 +74,7 @@ function SidebarOccurrenceNode({ node, renderRow, labels }: SidebarNodeProps) {
   const live = owner.threadRows.value.get(parent) ?? node.row;
   const disabled = !node.page || node.busy || handoff.kind !== "idle";
   const group = node.expanded ? <div role="group" aria-label={live.title} aria-busy={node.busy || undefined}>
-    {node.children.map(child => <SidebarOccurrenceNode key={child.occurrence} node={child} renderRow={renderRow} labels={labels} />)}
+    {node.children.map(child => <SidebarOccurrenceNode key={child.occurrence} owner={owner} node={child} renderRow={renderRow} labels={labels} />)}
     {node.footer || handoff.kind !== "idle" ? <ThreadItemContinuation key="continuation" id={`thread-tree-more-${encodeURIComponent(node.occurrence)}`} depth={node.depth + 1}
       buttonRef={opener} aria-level={node.depth + 2} aria-setsize={-1} aria-posinset={node.children.length + 1} tabIndex={-1}
       aria-disabled={disabled || undefined} onBlur={revoke} onClick={() => {
@@ -243,10 +243,10 @@ function AppSurface({ context }: { context: DesignContext }) {
   const closedBands = context.prefs.value.sidebarClosedBands ?? DEFAULT_CLOSED_SIDEBAR_BANDS;
   const openParents = context.prefs.value.sidebarOpenParents;
   const childPages = model.data.childLists.value;
-  const { groups, demand: childDemand, revealBands, revealParents } = useMemo(() => sidebarTree({ owner: model.data, pins: pinned, pinIds: pinnedIds,
+  const { groups, demand: childDemand, revealBands, revealParents } = useMemo(() => sidebarTree({ pages: childPages, pins: pinned, pinIds: pinnedIds,
     listed: listed ?? [], archived: archived ?? [], flat, selected: sidebarSelected, visible: sidebarVisible, closed: closedBands, open: openParents ?? [],
     allMore: list.nextCursor !== undefined, archiveMore: archive.nextCursor !== undefined }),
-    [model.data, pinned, pinnedIds, listed, list.nextCursor, archived, archive.nextCursor, flat, sidebarSelected, sidebarVisible, closedBands, openParents, childPages]);
+    [pinned, pinnedIds, listed, list.nextCursor, archived, archive.nextCursor, flat, sidebarSelected, sidebarVisible, closedBands, openParents, childPages]);
   const childHandles = useRef<{ owner: typeof model.data; handles: Map<string, Handle> }>({ owner: model.data, handles: new Map() });
   useLayoutEffect(() => {
     const current = childHandles.current;
@@ -256,10 +256,10 @@ function AppSurface({ context }: { context: DesignContext }) {
       current.owner = model.data;
     }
     for (const [key, query] of childDemand) {
-      if (!current.handles.has(key)) current.handles.set(key, query.owner.trackParentChildren(query.parent, query.archiveMode));
+      if (!current.handles.has(key)) current.handles.set(key, current.owner.trackParentChildren(query.parent, query.archiveMode));
     }
     for (const [key, handle] of current.handles) if (!childDemand.has(key)) { handle.close(); current.handles.delete(key); }
-  }, [model, childDemand]);
+  }, [model.data, childDemand]);
   useLayoutEffect(() => () => { for (const handle of childHandles.current.handles.values()) handle.close(); childHandles.current.handles.clear(); }, [model.data]);
   // Apply each proven path once per selection. Disclosure after that is the user's decision.
   const revealed = useRef<{ bands: Set<string>; parents: Set<string> }>();
@@ -406,7 +406,7 @@ function AppSurface({ context }: { context: DesignContext }) {
                 };
                 return <AppSidebarBand key={group.key} label={label} count={count} loading={!pages.loaded && pages.loading} open={open} t={t}
                   onFold={add => setFold("sidebarClosedBands", group.key, add)}
-                  rows={roots.length ? roots.map(node => <SidebarOccurrenceNode key={node.occurrence} node={node} renderRow={renderRow} labels={{ loading: t("common.loadingRows"), retry: t("action.retry"), more: t("threads.more") }} />) : undefined}
+                  rows={roots.length ? roots.map(node => <SidebarOccurrenceNode key={node.occurrence} owner={model.data} node={node} renderRow={renderRow} labels={{ loading: t("common.loadingRows"), retry: t("action.retry"), more: t("threads.more") }} />) : undefined}
                   continuation={open && group.key !== "pins" && pages.nextCursor ? <div class="side-note">{(group.key === "archive" ? model.data.canLoadMoreArchived() : model.data.canLoadMoreThreads())
                     ? <Button variant="list-action" disabled={pages.loadingMore} disabledReason={t("common.loadingRows")} onClick={() => void (group.key === "archive" ? model.data.loadMoreArchived() : model.data.loadMoreThreads())}>{t("threads.more")}</Button>
                     : t("threads.capped")}</div> : null} />;
