@@ -323,16 +323,10 @@ describe("App request and guide", () => {
     act(() => {
       request.value = "Make a board";
       request.dispatchEvent(new Event("input", { bubbles: true }));
-      cwd.value = "";
-      cwd.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    const review = [...section.querySelectorAll("button")].find((b) => text(b) === "Review request")!;
-    expect(review.getAttribute("aria-disabled")).toBe("true");
-    expect(section.textContent).toContain(model.t.value("apps.chooseFolder"));
-    act(() => {
       cwd.value = "/work";
       cwd.dispatchEvent(new Event("input", { bubbles: true }));
     });
+    const review = [...section.querySelectorAll("button")].find((b) => text(b) === "Review request")!;
     expect(t.calls("thread.create")).toHaveLength(0);
     act(() => review.click());
     const preview = section.querySelector<HTMLTextAreaElement>("textarea[readonly]")!;
@@ -344,7 +338,7 @@ describe("App request and guide", () => {
 
   it("opens the shared owner folder picker from the selected Thread cwd and adopts its choice", async () => {
     const { model, data, t } = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true,
-      pathBrowse: true, ownerResponds: call => call.command !== "bridge.path_browse" });
+      pathBrowse: true, capabilities: ["history.window", "thread.cwds"], ownerResponds: call => call.command !== "bridge.path_browse" });
     const tr = model.t.peek();
     const selected = signalArrival(() => model.selectedId.value === "lead" ? model.selectedRow.value?.summary.cwd : undefined);
     const initialCwd = await selected.promise;
@@ -366,7 +360,6 @@ describe("App request and guide", () => {
     try {
       act(() => button(el, tr("apps.new")).click());
       expect(cwd().value).toBe(initialCwd);
-      expect(t.calls("thread.cwds")).toHaveLength(0);
       const browse = button(el, tr("picker.browse"));
       const initial = pendingAt(initialCwd);
       await act(async () => browse.click());
@@ -381,10 +374,11 @@ describe("App request and guide", () => {
       act(() => { typed.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
       await publish((await changed).id, path);
       expect(cwd().value).toBe(initialCwd);
-      act(() => button(dialog(), tr("picker.use")).click());
+      await act(async () => button(dialog(), tr("picker.use")).click());
       expect(cwd().value).toBe(path);
       expect(dialog()).toBeNull();
       expect(document.activeElement).toBe(browse);
+      expect(t.calls("thread.cwds")).toHaveLength(0);
       expect(t.calls("thread.create")).toHaveLength(0);
     } finally { model.dispose(); data.stop(); }
   });

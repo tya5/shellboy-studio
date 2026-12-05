@@ -5,14 +5,14 @@ import { expect, it, vi } from "vitest";
 import type { AppRequestSettlement } from "../../../ui-core/src/app-request";
 import { AppRequest } from "../system/components/AppRequest";
 
-function mount() {
+function mount(defaultCwd = "/work") {
   const host = document.body.appendChild(document.createElement("div"));
   let settle!: (result: AppRequestSettlement) => void;
   const send = vi.fn(() => new Promise<AppRequestSettlement>(done => { settle = done; }));
   const show = () => act(() => render(<AppRequest title="Create" requestLabel="Request" cwdLabel="Folder" reviewLabel="Review"
     previewLabel="Preview" sendLabel="Send" prompt="Instructions" busy={false} disabled={false}
     blockedReason="Unavailable" requestReason="Enter request" folderReason="Choose folder"
-    formatAccepted={thread => `Accepted in ${thread}`} folderField={(cwd, change) => <input aria-label="Folder" value={cwd} onInput={event => change(event.currentTarget.value)} />} defaultCwd="/work"
+    formatAccepted={thread => `Accepted in ${thread}`} folderField={(cwd, change) => <input aria-label="Folder" value={cwd} onInput={event => change(event.currentTarget.value)} />} defaultCwd={defaultCwd}
     templates={[]} templatesLabel="Templates"
     initialDraft="Make a board" onSend={send} />, host));
   const button = (label: string) => [...host.querySelectorAll("button")].find(node => node.textContent === label);
@@ -25,6 +25,26 @@ function mount() {
   return { host, send, show, close, input, click, submit, accept, button, settle: (value: AppRequestSettlement) => act(async () => settle(value)),
     cleanup: () => { close(); host.remove(); } };
 }
+
+it("refuses review until a working folder is entered", () => {
+  const form = mount("");
+  try {
+    expect(form.button("Review")?.getAttribute("aria-disabled")).toBe("true");
+    expect(form.host.textContent).toContain("Choose folder");
+    form.click("Review");
+    expect(form.button("Send")).toBeUndefined();
+    expect(form.send).not.toHaveBeenCalled();
+    act(() => {
+      const folder = form.host.querySelector<HTMLInputElement>('input[aria-label="Folder"]')!;
+      folder.value = "/work";
+      folder.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(form.button("Send")).toBeUndefined();
+    expect(form.send).not.toHaveBeenCalled();
+    form.click("Review");
+    expect(form.button("Send")).toBeDefined();
+  } finally { form.cleanup(); }
+});
 
 it.each(["folder", "text"])("keeps the newer reviewed revision after a held acceptance (%s edit)", async edit => {
   const form = mount();
