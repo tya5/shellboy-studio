@@ -730,7 +730,11 @@ pub(super) async fn serve_file<O: Owner>(
     }
     let relative = percent_decode(raw);
     let Some(rel) = catalog::safe_relative(&relative) else {
-        return StatusCode::NOT_FOUND.into_response();
+        return app_headers(
+            "text/plain; charset=utf-8",
+            Body::empty(),
+            StatusCode::NOT_FOUND,
+        );
     };
     // One normalised path decides and is the one read: no '.' components, no '..', and no hidden
     // component (`.instances.json`, `.git`, `.env`). Windows ignores
@@ -787,7 +791,7 @@ pub(super) async fn serve_file<O: Owner>(
                 };
                 return app_headers("text/plain; charset=utf-8", body, status);
             }
-            return status.into_response();
+            return app_headers("text/plain; charset=utf-8", Body::empty(), status);
         }
     };
     app_headers(kind, body, StatusCode::OK)
