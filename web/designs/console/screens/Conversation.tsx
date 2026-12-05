@@ -1,3 +1,6 @@
+import { acceptedHistoryItems, assistantTextMembership } from "./accepted-history-items";
+import { AcceptedHistoryNotes, ConversationHistoryView, ConversationSurfaceView } from "./ConversationSurfaceView";
+import { transitionConversationSurface, type ShellStopTarget } from "./conversation-surface-state";
 import { renderSpeakerFacts, SidePanelReplyRow, SidePanelReplySection, SidePanelWorkRow, SidePanelWorkSection, workListSections } from "./SidePanelLists";
 import { panelFocusReturn, SidePanelBack, SidePanelBinding } from "./SidePanelBinding";
 import { ImageThumbnail } from "../system/components/Composer";
@@ -35,8 +38,8 @@ export { statusCharacter } from "./ConversationStatusView";
 import { computed, effect } from "@preact/signals-core";
 import { memo } from "preact/compat";
 import { flushSync } from "preact/compat";
-import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { readRightPanelWidth, RIGHT_PANEL_WIDTH_MAX, RIGHT_PANEL_WIDTH_MIN, collectExecutionSteps, toolLabel, activityStatusLabel, renderOutput, projectStderrLines, type OutputLine, formatClock, formatDuration, formatRoute, formatTokens, formatCount, errorMessage, parseTime, type AppModel, type ConversationRow, type StepRow as Step } from "../../../ui-core/src";
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
+import { collectExecutionSteps, toolLabel, activityStatusLabel, renderOutput, projectStderrLines, type OutputLine, formatClock, formatDuration, formatRoute, formatTokens, formatCount, errorMessage, parseTime, type AppModel, type ConversationRow, type StepRow as Step } from "../../../ui-core/src";
 import { ThreadSettingsPanel, type RoutedThreadSetting, type SettingsDestination } from "./ThreadSettingsPanel";
 import { WindowedScroll } from "./WindowedScroll";
 import { BranchMark } from "../system/components/BranchMark";
@@ -46,23 +49,19 @@ import { ContextRing } from "../system/components/ContextRing";
 import { DataTable } from "../system/components/DataTable";
 import { Section, SectionRow } from "../system/components/Section";
 import { ModelPicker } from "../system/components/ModelPicker";
-import { LoadingRows } from "../system/components/LoadingRows";
 import { EmptyState } from "../system/components/EmptyState";
 import { Icon } from "../system/components/Icon";
 import { KeyValue } from "../system/components/KeyValue";
-import { LayoutSeparator } from "../system/components/LayoutSeparator";
 import { ListRow } from "../system/components/ListRow";
 import { LogBlock } from "../system/components/LogBlock";
 import { Message } from "../system/components/Message";
 import { Notice } from "../system/components/Notice";
-import { ShellFooter, ShellToggle } from "../system/components/ShellToggle";
 import { QuestionCard } from "../system/components/QuestionCard";
 import { RequestParties, type RequestParty } from "../system/components/RequestParties";
 import { StatusMark } from "../system/components/StatusMark";
 import { StepRow } from "../system/components/StepRow";
 import { SummaryStrip } from "../system/components/SummaryStrip";
 import { WorkSheet } from "../system/components/WorkSheet";
-import { Tooltip } from "../system/components/Tooltip";
 import { OutputLimitNotice as OutputLimitNoticeRow } from "../system/components/OutputLimitNotice";
 
 type OpenThreadSettings = (field: SettingsDestination["field"]) => void;
@@ -120,15 +119,6 @@ export function AcceptedWindowConversation({ reader, project, renderItem, render
 }
 
 /** Console presentation for an already authorized projection, independent of wire decoding. */
-type AssistantTextMembership = "message" | "live-presence" | "empty-saved" | "content-unavailable";
-function assistantTextMembership(item: ConversationItem): AssistantTextMembership {
-  const source=item.source;
-  if(source.kind!=="text"||typeof source.text!=="string")return "message";
-  if(source.text.length > 0 && "domain" in source)return "live-presence";
-  if(source.text.length === 0)return source.textComplete===true?"empty-saved":"content-unavailable";
-  return "message";
-}
-
 function toolGroupStatus(steps: readonly Step[], completeCoverage: boolean) {
   if (steps.some(step => step.status === "running")) return "running";
   if (steps.some(step => step.status === "failed")) return "failed";
@@ -151,16 +141,15 @@ function SavedAttachmentImage({ model, snapshot, attachment }: { model: AppModel
     : <span class="caption muted">{t("composer.images.unavailable")}</span>;
 }
 
-export function SavedConversationItems({ model, projection: suppliedProjection, displayPlan, renderBefore, trailing, nodes, snapshot,localRegion, openThreadSettings }: { model: AppModel; projection: SavedItemProjection & { sequence?: readonly ({kind: "conversation"; itemKey: string} | {kind: "work"; groupKey: string})[]; workGroups?: readonly ConversationWorkGroup[] }; displayPlan?: ConversationDisplayPlan; nodes?: readonly HistoryItem[]; snapshot?: WindowAcceptedSnapshot; renderBefore?: (item: ConversationItem) => ComponentChildren; trailing?: ComponentChildren;localRegion?: { readonly kind: "unqualified"; readonly tailRows: readonly import("../../../ui-core/src/own-send-presentation").PositionedOwnSendRow[]; readonly renderRow: (row: import("../../../ui-core/src/model").PendingOwnMessage | Extract<import("../../../ui-core/src/own-send-presentation").PositionedOwnSendRow, { kind: "live" }>) => ComponentChildren }; openThreadSettings?: OpenThreadSettings }) {
-  const projection = useMemo(() => displayPlan ? projectionFromDisplayPlan(displayPlan) : suppliedProjection, [displayPlan?.entries, displayPlan?.sequence, displayPlan?.workGroups, suppliedProjection]);
-  const planEntries = displayPlan?.entries ?? [];
-  const planByKey = useMemo(() => new Map(planEntries.map(entry => [entry.item.key, entry])), [displayPlan?.entries]);
-  // Coverage describes the whole assistant/work cut, not authority for each independently
-  // typed human item. Require an exact entry for every projected item, then gate bodies per entry.
-  const planCurrent = !!displayPlan;
-  const planItems = useMemo(() => planEntries.map(({ item, presentationContainer }) => ({ ...item, presentationContainer })), [displayPlan?.entries]);
+export function SavedConversationItems({ model, displayPlan, trailing, nodes, snapshot, localRegion, openThreadSettings }: {
+  model: AppModel; displayPlan: ConversationDisplayPlan; nodes: readonly HistoryItem[]; snapshot: WindowAcceptedSnapshot;
+  trailing?: ComponentChildren; localRegion?: Parameters<typeof ConversationItems>[0]["localRegion"];
+  openThreadSettings?: OpenThreadSettings;
+}) {
+  const projection = useMemo(() => projectionFromDisplayPlan(displayPlan), [displayPlan.entries, displayPlan.sequence, displayPlan.workGroups]);
+  const accepted = useMemo(() => acceptedHistoryItems(projection.items, displayPlan.entries), [projection.items, displayPlan.entries]);
+  const { planByKey, planItems, membership } = accepted;
   const ordinalByNode = useMemo(() => new Map(nodes?.flatMap(row => row.node_id && row.selection?.ordinal !== undefined ? [[row.node_id, row.selection.ordinal] as const] : [])), [nodes]);
-  const membership = useMemo(() => new Map(projection.items.map(item => { const body = planByKey.get(item.key)?.body; return [item.key, !planCurrent || body?.kind === "unavailable" ? "content-unavailable" : assistantTextMembership(item)] as const; })), [projection.items, planByKey, planCurrent]);
   const t = model.t.value;
   const shells = model.shells.value;
   const savedSteps = useMemo(() => collectExecutionSteps(nodes ?? [], shells), [nodes, shells]);
@@ -266,8 +255,7 @@ export function SavedConversationItems({ model, projection: suppliedProjection, 
     if(bundle.detailPolicy!=="none"&&bundle.detailPolicy!=="unavailable")return null;
     return <WorkElementRow display={display} anchorKey={item.key} detailPolicy={bundle.detailPolicy}/>;
   };
-  if (!planCurrent) return <section role="status" data-display-plan-unavailable="">{t("work.textUnavailable")}</section>;
-  return <ConversationItems {...projection} ordinalByNode={ordinalByNode} groupOpen={groupOpen} items={planItems} sequence={displayPlan!.sequence} workGroups={displayPlan!.workGroups} isItemAbsent={item=>membership.get(item.key)==="empty-saved"} localRegion={localRegion} renderWorkGroup={renderWorkGroup} renderBefore={renderBefore} trailing={trailing} isItemHidden={hidden} renderHeading={summary => {
+  return <ConversationItems {...projection} ordinalByNode={ordinalByNode} groupOpen={groupOpen} items={planItems} sequence={displayPlan.sequence} workGroups={displayPlan.workGroups} isItemAbsent={item=>membership.get(item.key)==="empty-saved"} localRegion={localRegion} renderWorkGroup={renderWorkGroup} trailing={trailing} isItemHidden={hidden} renderHeading={summary => {
     const groupKey = membershipKey(summary);
     const steps = stepsByGroup.get(groupKey) ?? [];
     const active = steps.find(step => step.status === "running");
@@ -373,12 +361,11 @@ function outputLimitNoticeFacts(live: AttemptOutputLimit | null | undefined, sav
 }
 
 function OwnSendContent({model,snapshot,plan,trailing,openThreadSettings}: {model:AppModel;snapshot:WindowAcceptedSnapshot;plan:ConversationDisplayPlan;trailing?:ComponentChildren;openThreadSettings?:OpenThreadSettings}) {
-  const projection = useMemo(() => projectionFromDisplayPlan(plan), [plan.entries, plan.sequence, plan.workGroups]);
   const renderLocal=(message:import("../../../ui-core/src/model").PendingOwnMessage | Extract<import("../../../ui-core/src/own-send-presentation").PositionedOwnSendRow,{kind:"live"}>)=> { if ("kind" in message) { const fact = outputLimitNoticeFacts(message.outputLimit); return fact ? <OutputLimitNotice model={model} fact={fact} openThreadSettings={openThreadSettings} /> : null; } return <aside data-pending-own-message={message.operationId} data-pending-phase={message.phase}><Message bot={false} who={model.t.value("convo.you")} text={message.text} at={model.t.value(message.phase === "sending" || message.phase === "accepted" ? "composer.pending.waiting" : `composer.pending.${message.phase}`)} copyLabel={model.t.value("code.copy")} copiedLabel={model.t.value("code.copied")}/>
     {model.ownMessageWaitsForShell(message) ? <div class="caption muted">{model.t.value("composer.pending.shellWait")}</div> : null}
     {message.heldAtAcceptance ? <div class="caption muted"><OwnerDiagnostic t={model.t.value} code="held" message={model.t.value("diagnostic.heldAtAcceptance")} hint={message.heldAtAcceptance.hint} operationId={message.heldAtAcceptance.operationId} /></div> : null}
     {message.phase==="failed"?<><Button variant="ghost" disabled={!model.canResend(message)} disabledReason={model.t.value("composer.retryUnavailable")} onClick={()=>void model.resend(message)}>{model.t.value("action.retry")}</Button></>:null}</aside>; };
-  return <SavedConversationItems model={model} projection={projection} displayPlan={plan} nodes={snapshot.rows} snapshot={snapshot}
+  return <SavedConversationItems model={model} displayPlan={plan} nodes={snapshot.rows} snapshot={snapshot}
     localRegion={plan.localRegion.tailRows.length?{kind:"unqualified",tailRows:plan.localRegion.tailRows,renderRow:renderLocal}:undefined}
     trailing={trailing} openThreadSettings={openThreadSettings}/>;
 }
@@ -390,8 +377,7 @@ export function SavedWindowContent({ model, snapshot, openThreadSettings }: { mo
   if (!acceptedPlan || acceptedPlan.acceptedGeneration !== snapshot.generation || acceptedPlan.revision !== snapshot.revision
     || acceptedPlan.capability !== capability || !(model.longReader.value?.acceptedView.isCurrent(snapshot) ?? false)) return null;
   return <OwnSendContent model={model} snapshot={snapshot} plan={acceptedPlan} openThreadSettings={openThreadSettings}
-    trailing={<>{acceptedPlan.coverage==='unavailable' ? <div role="status" data-work-scope-rejected="" data-state-source="client" data-state-value="scope-qualification-rejected">CLIENT: {model.t.value('work.textUnavailable')} (scope-qualification-rejected)</div> : null}
-    {handle?.handoffOverflow.value ? <div class="caption muted" data-live-overflow="">{model.t.value('convo.handoffLimit')}</div> : null}</>} />;
+    trailing={<AcceptedHistoryNotes t={model.t.value} unavailable={acceptedPlan.coverage === "unavailable"} overflow={!!handle?.handoffOverflow.value} />} />;
 }
 
 function useStepDuration(model: AppModel, step: Step | undefined, visible: boolean) {
@@ -410,9 +396,10 @@ function ConnectionRecovery({ model }: { model: AppModel }) {
 }
 
 export function ConversationStatus({ model }: { model: AppModel }) {
-  return <ConversationStatusView t={model.t.value} lang={model.lang.value} row={model.selectedRow.value}
-    work={model.work.value} clock={model.now}
-    awaitingHuman={model.replyPages.asked_by.value.items.some(r => r.recipient.kind === "name" && r.recipient.name === "human")} />;
+  const row = model.selectedRow.value;
+  return <ConversationStatusView t={model.t.value} lang={model.lang.value} activity={row?.summary.activity}
+    interruptedByShutdown={row?.summary.latest_run_stop_reason === "app_shutdown"} work={model.work.value} clock={model.now}
+    awaitingHuman={model.replyPages.asked_by.value.items.some(r => r.recipient.kind === "name" && r.recipient.name === "human") || row?.status === "awaiting"} />;
 }
 
 type RunStopTarget = { runId: string; opener: HTMLElement };
@@ -1181,15 +1168,16 @@ export function OrderedHistory({ model, handle, win, t, openThreadSettings }: { 
       setBoundary(next === undefined ? undefined : { attempt: next, ordinal: win?.total ?? 0 });
     });
   }, [handle, win]);
-  if (!model.historySupported) return <Notice tone="bad" title={t("convo.unsupportedOwner")} />;
-  if (!win) return <LoadingRows label={t("convo.loading")} rows={5} />;
-  return <><ReplyAnnouncement handle={handle} win={win} t={t} /><WindowedScroll model={model} win={win} live={null} renderRow={() => <></>}
-    renderAcceptedView={snapshot => <SavedWindowContent model={model} snapshot={snapshot} openThreadSettings={openThreadSettings} />}
-    onVisibleNodes={(snapshot, ids) => win.setVisibleRequestNodes(snapshot, ids)} liveBoundary={boundary?.ordinal} /></>;
+  const supported = model.historySupported;
+  return <ConversationHistoryView t={t} state={!supported ? "unsupported" : win ? "window" : "loading"}>
+    {supported && win ? <><ReplyAnnouncement handle={handle} win={win} t={t} /><WindowedScroll model={model} win={win} live={null} renderRow={() => <></>}
+      renderAcceptedView={snapshot => <SavedWindowContent model={model} snapshot={snapshot} openThreadSettings={openThreadSettings} />}
+      onVisibleNodes={(snapshot, ids) => win.setVisibleRequestNodes(snapshot, ids)} liveBoundary={boundary?.ordinal} /></> : null}
+  </ConversationHistoryView>;
 }
 
 export function Conversation({ model, panelCollapsed = false, rightPanelWidth, onPanelWidth, phonePanel, onTogglePhonePanel, onClosePhonePanel, onOpenPhonePanel, onRenameThread }: { model: AppModel; panelCollapsed?: boolean; rightPanelWidth?: number; onPanelWidth?: (width: number) => void; phonePanel?: boolean; onTogglePhonePanel?: () => void; onClosePhonePanel?: () => void; onOpenPhonePanel?: () => void; onRenameThread?: () => void }) {
-  const [sheetActiveLabel, setSheetActiveLabel] = useState<string>();
+  const [{ sheetLabel, shellStop, destination: requestedDestination }, dispatch] = useReducer(transitionConversationSurface, {});
   const t = model.t.value;
   const handle = model.handle.value;
   const win = model.longReader.value;
@@ -1198,11 +1186,10 @@ export function Conversation({ model, panelCollapsed = false, rightPanelWidth, o
   const context = model.context.value;
   const root = useRef<HTMLDivElement>(null);
   const hasComposer = !!handle;
-  const [shellStopTarget, setShellStopTarget] = useState<{ executionId: string; command: string }>();
   const shellStopReturnFocus = useRef<HTMLElement | null>(null);
-  const requestShellStop = (target: { executionId: string; command: string }) => {
+  const requestShellStop = (target: ShellStopTarget) => {
     shellStopReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setShellStopTarget(target);
+    dispatch({ type: "shell-stop", target });
   };
   useLayoutEffect(() => {
     const frame = root.current?.closest<HTMLElement>(".app");
@@ -1227,13 +1214,15 @@ export function Conversation({ model, panelCollapsed = false, rightPanelWidth, o
       frame.style.removeProperty(height);
     };
   }, [hasComposer]);
-  const [settingsDestination, setSettingsDestination] = useState<SettingsDestination>();
-  const clearDestination = () => setSettingsDestination(undefined);
+  const clearDestination = () => dispatch({ type: "destination", destination: undefined });
+  const setSheetLabel = useCallback((label: string | undefined) => dispatch({ type: "sheet-label", label }), []);
   const tab = model.panelTab.value;
   useLayoutEffect(() => {
-    if (settingsDestination && (settingsDestination.thread !== handle?.threadId || tab !== "settings")) clearDestination();
-  }, [settingsDestination, handle, tab]);
-  const destination = settingsDestination?.thread === handle?.threadId ? settingsDestination : undefined;
+    if (requestedDestination && (requestedDestination.thread !== handle?.threadId || tab !== "settings")) {
+      dispatch({ type: "scope", thread: handle?.threadId, settings: tab === "settings" });
+    }
+  }, [requestedDestination, handle, tab]);
+  const destination = requestedDestination?.thread === handle?.threadId ? requestedDestination : undefined;
   const openPhonePanelIfHidden = () => {
     const pane = root.current?.parentElement?.querySelector<HTMLElement>("[data-panel-root]");
     if (pane && getComputedStyle(pane).display === "none") onOpenPhonePanel?.();
@@ -1241,8 +1230,8 @@ export function Conversation({ model, panelCollapsed = false, rightPanelWidth, o
   const openThreadPanel = (tab: "info" | "settings", field: SettingsDestination["field"] = "connection") => {
     if (tab === "settings" && handle) {
       const request: SettingsDestination = { thread: handle.threadId, field,
-        consume: () => setSettingsDestination(current => current === request ? undefined : current) };
-      setSettingsDestination(request);
+        consume: () => dispatch({ type: "consume", destination: request }) };
+      dispatch({ type: "destination", destination: request });
     } else clearDestination();
     model.setPanelTab(tab);
     openPhonePanelIfHidden();
@@ -1255,33 +1244,29 @@ export function Conversation({ model, panelCollapsed = false, rightPanelWidth, o
   };
   const diagnostic = win?.diagnostic.value;
 
-  return (
-    <RequestShellStop.Provider value={requestShellStop}><>
-      <div ref={root} class="convo">
-        {diagnostic ? <output hidden data-window-diagnostic="true"
-          data-reason={diagnostic.reason} data-generation={diagnostic.generation}
-          data-revision={diagnostic.revision ?? ""} data-owner-epoch={diagnostic.ownerEpoch} /> : null}
-        {handle ? <OpenPhonePanelIfHidden.Provider value={openPhonePanelIfHidden}><OrderedHistory model={model} handle={handle} win={win} t={t} openThreadSettings={field => openThreadPanel("settings", field)} /></OpenPhonePanelIfHidden.Provider> :
-          <EmptyState role="empty.noThread" title={t("convo.noThread")} body={t("convo.noThreadBody")}>
-            <Button variant="primary" onClick={() => void model.createThread()}>{t("action.new")}</Button>
-          </EmptyState>}
-        <ConversationStatus key="permanent-conversation-status" model={model} />
-        {handle ? <><UnconfirmedSendNotice model={model} /><div class="dock"><ConversationComposer model={model} allowImages allowStop
-          configurationRecovery={<ConnectionRecovery model={model} />}
-          recovery={<RecoveryNotice key={handle.threadId} model={model} />}
-          start={details ? <ModelPicker model={model} details={details} onThreadSettings={() => openThreadPanel("settings")} /> : undefined}
-          context={context ? <ContextRing facts={context} lang={model.lang.value} label={t("context.title")} stateLabel={t(`context.state.${context.state}`)} offLabel={t("context.off")} onOpen={() => openThreadPanel("info")} /> : undefined}
-        /></div></> : null}
-        {handle ? <div class="phone-panel-footer"><ShellFooter side="right"><ShellToggle panel expanded={!!phonePanel} label={t(phonePanel ? "panel.collapse" : "panel.expand")} onClick={() => onTogglePhonePanel?.()} /></ShellFooter></div> : null}
-      </div>
-      {handle && !phonePanel && onPanelWidth ? <LayoutSeparator side="right" label={t("panel.resize")} controls="conversation-right-panel"
-        width={readRightPanelWidth(rightPanelWidth)} min={RIGHT_PANEL_WIDTH_MIN} max={RIGHT_PANEL_WIDTH_MAX}
-        disabled={panelCollapsed} onWidth={onPanelWidth} /> : null}
-      {handle && !phonePanel ? <RightPanel key={handle.threadId} model={model} panelCollapsed={panelCollapsed} destination={destination} clearDestination={clearDestination} onChangeOwner={changeSettingOwner} /> : null}
-      {handle && phonePanel ? <WorkSheet open title={sheetActiveLabel ? `${t("panel.title")} · ${sheetActiveLabel}` : t("panel.title")} close={{ label: t("common.close"), focus: model.panelDetail.value?.activityRowOnPhone ? "initial" : undefined }} onClose={() => onClosePhonePanel?.()} getReturnFocusTarget={() => root.current?.querySelector<HTMLElement>(".phone-panel-footer .shell-toggle-panel") ?? null}><RightPanel key={handle.threadId} model={model} phone onSheetActiveLabel={setSheetActiveLabel} destination={destination} clearDestination={clearDestination} onChangeOwner={changeSettingOwner} /></WorkSheet> : null}
-      {shellStopTarget ? <WorkSheet open role="alertdialog" dismissOnOutside={false} title={t("action.shellStop")} close={{ label: t("thread.deleteCancel"), focus: "initial" }} describedBy="shell-stop-description" onClose={() => setShellStopTarget(undefined)} getReturnFocusTarget={() => shellStopReturnFocus.current}>
-        <div class="shell-stop-confirmation"><p id="shell-stop-description">{t("action.shellStopConfirmCommand", { command: shellStopTarget.command })}</p><Button variant="stop" onClick={() => { const {executionId}=shellStopTarget; setShellStopTarget(undefined); void model.stopShell(executionId); }}>{t("action.shellStop")}</Button></div>
-      </WorkSheet> : null}
-    </></RequestShellStop.Provider>
-  );
+  const openSettings: OpenThreadSettings = field => openThreadPanel("settings", field);
+  const closeShellStop = () => dispatch({ type: "shell-stop", target: undefined });
+  return <RequestShellStop.Provider value={requestShellStop}>
+    <ConversationSurfaceView t={t} root={root} admitted={!!handle} diagnostic={diagnostic}
+      createThread={() => void model.createThread()}
+      history={handle ? <OpenPhonePanelIfHidden.Provider value={openPhonePanelIfHidden}>
+        <OrderedHistory model={model} handle={handle} win={win} t={t} openThreadSettings={openSettings} />
+      </OpenPhonePanelIfHidden.Provider> : undefined}
+      status={<ConversationStatus key="permanent-conversation-status" model={model} />}
+      unconfirmed={handle && <UnconfirmedSendNotice model={model} />}
+      composer={handle && <ConversationComposer model={model} allowImages allowStop
+        configurationRecovery={<ConnectionRecovery model={model} />}
+        recovery={<RecoveryNotice key={handle.threadId} model={model} />}
+        start={details ? <ModelPicker model={model} details={details} onThreadSettings={() => openThreadPanel("settings")} /> : undefined}
+        context={context ? <ContextRing facts={context} lang={model.lang.value} label={t("context.title")} stateLabel={t(`context.state.${context.state}`)} offLabel={t("context.off")} onOpen={() => openThreadPanel("info")} /> : undefined}
+      />}
+      panel={handle && <RightPanel key={handle.threadId} model={model} phone={phonePanel || undefined} panelCollapsed={phonePanel ? false : panelCollapsed}
+        onSheetActiveLabel={phonePanel ? setSheetLabel : undefined} destination={destination} clearDestination={clearDestination} onChangeOwner={changeSettingOwner} />}
+      panelCollapsed={panelCollapsed} panelWidth={rightPanelWidth} resizePanel={onPanelWidth}
+      phonePanel={!!phonePanel} sheetLabel={sheetLabel} focusSheetClose={!!(handle && phonePanel && model.panelDetail.value?.activityRowOnPhone)}
+      togglePhonePanel={onTogglePhonePanel} closePhonePanel={onClosePhonePanel}
+      returnPhoneFocus={() => root.current?.querySelector<HTMLElement>(".phone-panel-footer .shell-toggle-panel") ?? null}
+      shellStop={shellStop} closeShellStop={closeShellStop} returnShellFocus={() => shellStopReturnFocus.current}
+      confirmShellStop={executionId => { closeShellStop(); void model.stopShell(executionId); }} />
+  </RequestShellStop.Provider>;
 }

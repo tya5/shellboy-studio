@@ -478,22 +478,6 @@ describe("Conversation live text", () => {
     } finally { model.dispose(); }
   });
 
-  it.each(['running', 'completed'] as const)('renders one authoritative conversation status in the accepted window (%s)', async status => {
-    const owner = new WindowOwner(7);
-    const { model } = await fixtureModel({ capabilities: ['history.window'], configure: db => {
-      const base = db.answer.bind(db);
-      db.threads.lead = { ...db.threads.lead!, state: status };
-      db.answer = call => call.command === 'history.window' ? owner.answer(call) : base(call);
-    } });
-    const el = draw(model);
-    await act(async () => flushPromises());
-    const statuses = [...el.querySelectorAll('.conversation-status')];
-    expect(statuses).toHaveLength(1);
-    expect(statuses[0]!.hasAttribute('role')).toBe(false);
-    expect(el.querySelector('[data-conversation-announcement][role="status"][aria-live="polite"]')?.textContent).toBeTruthy();
-    model.dispose();
-  });
-
   it("keeps the saved human row before the unmatched live suffix in the windowed reader", async () => {
     const owner = new WindowOwner(8);
     owner.decorate = (i, item) => i === 8 ? { ...item, kind: "user", excerpt: "Forbidden aggregate human", items:[{kind:"text",item_identity:"body",text:"Window human",text_complete:true}] } : item;

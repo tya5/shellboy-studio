@@ -13,22 +13,22 @@ export function statusCharacter(status: string): string {
   }
 }
 
-export function ConversationStatusView({ t, lang, row, work, awaitingHuman, clock }: {
+export function ConversationStatusView({ t, lang, activity, interruptedByShutdown, work, awaitingHuman, clock }: {
   t: AppModel["t"]["value"];
   lang: AppModel["lang"]["value"];
-  row: AppModel["selectedRow"]["value"];
+  activity: string | undefined;
+  interruptedByShutdown: boolean;
   work: AppModel["work"]["value"];
   awaitingHuman: boolean;
   clock: AppModel["now"];
 }) {
-  const status = awaitingHuman || row?.status === "awaiting" ? "awaiting" : activityStatus(row?.summary.activity);
+  const status = awaitingHuman ? "awaiting" : activityStatus(activity);
   const running = work.running[0];
   const start = running?.startedAt ? parseTime(running.startedAt) : undefined;
-  const activity = row?.summary.activity;
   const errorActivity = status === "error" && (activity === "recovery" || activity === "failed") ? activity : undefined;
   const character = errorActivity ?? status;
   const label = errorActivity ? t(`status.${errorActivity}`) : status === "running" && activity ? activityLabel(lang, activity) : status ? activityStatusLabel(t, status) : "";
-  const interrupted = status !== "running" && row?.summary.latest_run_stop_reason === "app_shutdown";
+  const interrupted = status !== "running" && interruptedByShutdown;
   // Informational only: the failure names its own Run; stopping stays with the existing Activity action.
   const settlement = work.stopSettlementFailure;
   const line = <div key="conversation-status" class={`work-row conversation-status${running ? " conversation-status-tools" : ""}`}>{status === "idle" ? <StatusMark status="idle" label={interrupted ? t("core.runInterrupted") : statusLabel(t, "idle")} /> : status ? <><ConversationCharacter name={statusCharacter(character ?? "neutral")} running={status === "running"} /><span>{interrupted ? t("core.runInterrupted") : label}</span>
