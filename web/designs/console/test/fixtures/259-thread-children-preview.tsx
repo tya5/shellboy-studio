@@ -1,5 +1,5 @@
 import "@preact/signals";
-import { waitForCondition } from "../../../../test-support/wait-for-condition.mjs";
+import { act } from "preact/test-utils";
 import { render } from "preact";
 import { signal } from "@preact/signals-core";
 import { fixtureModel } from "../../../../ui-core/test/fixture";
@@ -49,14 +49,22 @@ const dbData = (db: import("../../../../data/test/harness").FakeOwnerDb) => {
   }
 };
 const f = await fixtureModel({ route: "conversation", threadId: "all-parent", capabilities: ["history.window", "thread.tags"], settle: false, configure: dbData });
-async function answerOneParentPage(parentId: string, from = 0) {
-  const call = await waitForCondition(`pending parent page for ${parentId}`, () => f.t.calls("thread.list").slice(from).find(frame => !f.db.answered.has(frame.id) && (frame.args as { parent?: string }).parent === parentId));
+type ParentPage = ReturnType<typeof f.t.calls>[number];
+const requestParentPage = (id: string, cursor?: string) => f.t.request("thread.list", frame => {
+  const args = frame.args as { parent?: string; archived?: string; cursor?: string };
+  return frame.selected_instance === undefined && args.parent === id
+    && args.archived === (id === "archive-parent" ? "only" : "exclude") && args.cursor === cursor;
+});
+async function answerParentPage(call: ParentPage) {
   const previewCall = { ...call, args: { ...call.args as object, limit: 3 } };
   f.db.answered.add(call.id);
   const response = f.db.answer(previewCall);
-  if (!response.ok) f.t.ownerError(call.id, response.code, response.message ?? response.code, response.details);
-  else f.t.ok(call.id, response.result);
-  await flush();
+  await act(async () => {
+    if (!response.ok) f.t.ownerError(call.id, response.code, response.message ?? response.code, response.details);
+    else f.t.ok(call.id, response.result);
+    await flush();
+  });
+  return response.ok ? (response.result as { next_cursor?: string }).next_cursor : undefined;
 }
 const store = { read: () => null, write: (_value: string) => {} };
 const prefs = signal(loadPrefs(store, DESIGNS));
@@ -64,8 +72,8 @@ const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submit
 render(<App context={context} />, document.getElementById("root")!);
 await settle(f.t, f.db);
 if (window.innerWidth <= 899) {
-  document.querySelector<HTMLButtonElement>(".menu button")?.click();
-  await waitForCondition("phone fixture drawer open", () => document.querySelector("#thread-sidebar[open]"));
+  await act(async () => { document.querySelector<HTMLButtonElement>(".menu button")?.click(); });
+  if (!document.querySelector("#thread-sidebar[open]")) throw new Error("Phone fixture drawer did not open");
 }
 const parentButton = (band: string, id: string) => {
   const group = [...document.querySelectorAll<HTMLElement>(".tgroup")].find(node => node.getAttribute("aria-label") === band);
@@ -73,16 +81,20 @@ const parentButton = (band: string, id: string) => {
   return link?.closest("[data-thread-row]")?.querySelector<HTMLButtonElement>(".children-chip button");
 };
 const expand = async (band: string, id: string, answerReads: boolean) => {
+  const request = requestParentPage(id);
   parentButton(band, id)?.click();
-  if (answerReads) await answerOneParentPage(id);
+  const call = await request;
+  if (answerReads) return answerParentPage(call);
 };
 if (!isMain && ["loading", "more", "after"].includes(state)) {
-  await expand("All", "all-parent", !isMain && state !== "loading");
-  if (state === "loading") { parentButton("Pinned", "pin-parent")?.click(); await waitForCondition("pinned parent read is held", () => f.t.calls("thread.list").some(call => (call.args as { parent?: string }).parent === "pin-parent")); }
+  const cursor = await expand("All", "all-parent", state !== "loading");
+  if (state === "loading") await expand("Pinned", "pin-parent", false);
   if (state === "after") {
     const more = [...document.querySelectorAll<HTMLButtonElement>('button[id^="thread-tree-more-"]')].find(button => button.closest("[role=tree]")?.getAttribute("aria-label")?.startsWith("All"));
+    if (!cursor) throw new Error("All parent fixture did not return a continuation");
+    const request = requestParentPage("all-parent", cursor);
     more?.click();
-    await answerOneParentPage("all-parent");
+    await answerParentPage(await request);
   }
 } else if (!isMain && state === "bands") {
   const archivedGroup = [...document.querySelectorAll<HTMLElement>(".tgroup")].find(node => node.getAttribute("aria-label") === "Archived");

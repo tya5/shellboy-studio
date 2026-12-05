@@ -169,9 +169,6 @@ export async function rig(total: number, options: { capability?: boolean; thread
     }
     let finish!: () => void, fail!: (error: Error) => void;
     const completion = new Promise<void>((resolve, reject) => { finish = resolve; fail = reject; });
-    const watchdog = AbortSignal.timeout(1000);
-    const onTimeout = () => fail(new Error("fixture settle incomplete: accepted completion deadline"));
-    watchdog.addEventListener("abort", onTimeout, { once: true });
     const answer = (call: CallFrame) => {
       if (owner.answered.has(call.id)) return;
       owner.answered.add(call.id);
@@ -183,7 +180,7 @@ export async function rig(total: number, options: { capability?: boolean; thread
     t.onCall = answer;
     for (const call of t.calls().filter(c => !owner.answered.has(c.id))) answer(call);
     if (done()) finish();
-    try { await completion; } finally { watchdog.removeEventListener("abort", onTimeout); unsubscribe(); t.onCall = undefined; }
+    try { await completion; } finally { unsubscribe(); t.onCall = undefined; }
   };
   return {
     t, owner, handle, data, w, producer,

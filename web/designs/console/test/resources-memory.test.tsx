@@ -3,7 +3,8 @@ import { render } from "preact";
 import { expect, it } from "vitest";
 import { MemoryPane, StoragePane } from "../screens/Resources";
 import { fixtureModel } from "../../../ui-core/test/fixture";
-import { waitForCondition } from "../../../test-support/wait-for-condition.mjs";
+import { act } from "preact/test-utils";
+import { signalArrival } from "../../../test-support/signal-arrival";
 import { settle } from "../../../data/test/harness";
 
 it.each(["en", "ja"] as const)("renders cache absence as a localized card value without collapsing other cards (%s)", async lang => {
@@ -154,19 +155,25 @@ it.each(["en", "ja"] as const)("shows owner storage composition and separates li
  try {
   f.model.lang.value = lang;
   render(<StoragePane model={f.model} />, host);
-  const before = new Set(f.t.calls("storage.status").map(call => call.id));
+  const request = f.t.request("storage.status", call => call.selected_instance === undefined && Object.keys(call.args as object).length === 0);
   f.model.insights.refreshRead("storage");
-  const call = await waitForCondition("exact Storage status read", () => f.t.calls("storage.status").find(call => !before.has(call.id)));
-  f.db.answered.add(call.id);
-  f.t.push({ t: "result", id: call.id, response: { protocol_version: 5, operation_id: "storage-structure-receipt", ok: true, result: {
-   db_bytes: 16 * 1024, logical_live_bytes: 8 * 1024, logical_history_bytes: 5 * 1024,
-   logical_raw_bytes: 1024, logical_index_bytes: 1024, logical_managed_bytes: 1024,
-   database_reusable_bytes: 2 * 1024, warning_bytes: 10 * 1024, limit_bytes: 20 * 1024,
-   filesystem_free_bytes: 24 * 1024, disk_free_min_bytes: 4 * 1024,
-  } } });
+  const call = await request;
+  const accepted = signalArrival(() => {
+   const storage = f.model.insights.storage.value;
+   return !storage.loading && storage.value?.dbBytes === 16 * 1024 && storage.value.reusableBytes === 2 * 1024 ? true : undefined;
+  });
+  try { await act(async () => {
+    f.db.answered.add(call.id);
+    f.t.push({ t: "result", id: call.id, response: { protocol_version: 5, operation_id: "storage-structure-receipt", ok: true, result: {
+     db_bytes: 16 * 1024, logical_live_bytes: 8 * 1024, logical_history_bytes: 5 * 1024,
+     logical_raw_bytes: 1024, logical_index_bytes: 1024, logical_managed_bytes: 1024,
+     database_reusable_bytes: 2 * 1024, warning_bytes: 10 * 1024, limit_bytes: 20 * 1024,
+     filesystem_free_bytes: 24 * 1024, disk_free_min_bytes: 4 * 1024,
+    } } });
+    await accepted.promise;
+  }); } finally { accepted.dispose(); }
   const t = f.model.t.value;
   const fact = (label: string) => [...host.querySelectorAll("dt")].find(node => node.textContent === label)?.nextElementSibling?.textContent;
-  await waitForCondition("owner Storage facts appear", () => fact(t("res.overhead"))?.includes("8 KiB"));
   expect(host.textContent).toContain(`${t("res.db")} 16 KiB`);
   expect(host.textContent).toContain(`${t("res.logicalSubtotal")} 8 KiB`);
   expect(fact(t("res.overhead"))).toContain(`${t("res.reusable")}: 2 KiB`);
