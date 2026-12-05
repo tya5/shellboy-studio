@@ -1,7 +1,6 @@
 import { expect, it } from "vitest";
-import { signal } from "@preact/signals-core";
 import { summary } from "../../data/test/harness";
-import { childPageKey, type ChildPageState, type ShellboyData } from "../../data/src/store";
+import { childPageKey, type ChildPageState } from "../../data/src/store";
 import { sidebarTree } from "../src/sidebar";
 
 it("uses the exact accepted child scope without admitting the pinned parent in All", () => {
@@ -11,10 +10,9 @@ it("uses the exact accepted child scope without admitting the pinned parent in A
   const first = summary("first");
   const second = summary("second");
   const page = (...rows: ReturnType<typeof summary>[]): ChildPageState => ({ rows, items: rows.map(row => row.thread_id), loaded: true, loading: false, stale: false, loadingMore: false, error: undefined, nextCursor: undefined });
-  const childLists = signal(new Map([[childPageKey("parent", "exclude"), page(nested)],
-    [childPageKey("parent", "only"), page(summary("wrong-scope"))]]));
-  const owner = { childLists } as unknown as ShellboyData;
-  const options = { owner, pins: [parent], pinIds: ["parent"], listed: [parent, first, nested, second], archived: [], flat: false, visible: true, closed: [], allMore: false, archiveMore: true };
+  const pages = new Map([[childPageKey("parent", "exclude"), page(nested)],
+    [childPageKey("parent", "only"), page(summary("wrong-scope"))]]);
+  const options = { pages, pins: [parent], pinIds: ["parent"], listed: [parent, first, nested, second], archived: [], flat: false, visible: true, closed: [], allMore: false, archiveMore: true };
   const result = sidebarTree({ ...options, open: [key("pins", "parent"), key("all", "parent"), key("all", "parent", "nested")] });
   expect(result.groups.map(band => band.key)).toEqual(["pins", "all", "archive"]);
   expect(result.groups[1]?.roots.map(node => node.row.thread_id)).toEqual(["first", "second"]);

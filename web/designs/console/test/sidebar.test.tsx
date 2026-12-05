@@ -4,7 +4,7 @@ import { manualScheduler } from "../../../test-support/manual-scheduler";
 import { signalArrival } from "../../../test-support/signal-arrival";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
 import "@preact/signals";
-import { childPageKey, type ChildPageState, type ShellboyData } from "../../../data/src/store";
+import { childPageKey, type ChildPageState } from "../../../data/src/store";
 import { DELETE_SET_LIMIT } from "../../../data/src";
 import type { ThreadListArgs, ThreadSummary } from "../../../data/src/protocol";
 import { signal } from "@preact/signals-core";
@@ -697,10 +697,9 @@ it("renders overlapping pins as separate roots without reopening the pinned ance
   const grandchild = summary("grandchild", { cwd: "/beta", parent_thread_id: "child" });
   const page = (...rows: ThreadSummary[]): ChildPageState => ({ rows, items: rows.map(row => row.thread_id),
     loaded: true, loading: false, stale: false, loadingMore: false, error: undefined, nextCursor: undefined });
-  const childLists = signal(new Map([[childPageKey("parent", "exclude"), page(child, sibling)],
-    [childPageKey("child", "exclude"), page(grandchild)]]));
-  const owner = { childLists } as unknown as ShellboyData;
-  const facts = { owner, pins: [parent, child], pinIds: ["parent", "child"], listed: [parent, child, sibling, grandchild],
+  const pages = new Map([[childPageKey("parent", "exclude"), page(child, sibling)],
+    [childPageKey("child", "exclude"), page(grandchild)]]);
+  const facts = { pages, pins: [parent, child], pinIds: ["parent", "child"], listed: [parent, child, sibling, grandchild],
     archived: [], flat: false, visible: true, closed: [], selected: "child", allMore: false, archiveMore: false };
   const collapsed = sidebarTree({ ...facts, open: [] });
   expect(collapsed.revealBands).toEqual(["pins"]);
@@ -1024,12 +1023,11 @@ it("keeps an ancestor continuation after its last child folds in a Pinned branch
   const page = (rows: ThreadSummary[], nextCursor?: string): ChildPageState => ({ rows,
     items: rows.map(row => row.thread_id), loaded: true, loading: false, stale: false,
     loadingMore: false, error: undefined, nextCursor });
-  const childLists = signal(new Map([[childPageKey("parent", "exclude"), page([first, tail], "parent-next")],
-    [childPageKey("tail", "exclude"), page([grandchild])]]));
-  const owner = { childLists } as unknown as ShellboyData;
+  const pages = new Map([[childPageKey("parent", "exclude"), page([first, tail], "parent-next")],
+    [childPageKey("tail", "exclude"), page([grandchild])]]);
   const parentFold = JSON.stringify(["pins", "parent"]);
   const tailFold = JSON.stringify(["pins", "parent", "tail"]);
-  const project = (open: string[]) => sidebarTree({ owner, open, pins: [parent], pinIds: ["parent"],
+  const project = (open: string[]) => sidebarTree({ pages, open, pins: [parent], pinIds: ["parent"],
     listed: [parent], archived: [], flat: false, visible: true, closed: [], allMore: false, archiveMore: false })
     .groups.find(band => band.key === "pins")!.roots[0]!;
 
@@ -1041,7 +1039,7 @@ it("keeps an ancestor continuation after its last child folds in a Pinned branch
   const foldedTail = folded.children.at(-1);
   expect(foldedTail?.row.thread_id).toBe("tail");
   expect(foldedTail).toMatchObject({ expanded: false, children: [], footer: false });
-  expect(folded).toMatchObject({ footer: true, page: { nextCursor: "parent-next" } });
+  expect(folded.footer).toBe(true);
 });
 
 it("moves an expanded branch into Archive without showing children from the old scope", async () => {

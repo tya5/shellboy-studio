@@ -1,10 +1,10 @@
-import { childPageKey, type ChildPageState, type ShellboyData } from "../../data/src/store";
+import { childPageKey, type ChildPageState } from "../../data/src/store";
 import type { ThreadSummary } from "../../data/src";
 import { statusOfActivity } from "./status";
 
 export const SIDEBAR_PIN_TAG = "pin";
 export type SidebarBand = "pins" | "all" | "archive";
-export type ChildQuery = { owner: ShellboyData; parent: string; archiveMode: "only" | "exclude" };
+type ChildQuery = { parent: string; archiveMode: "only" | "exclude" };
 export interface SidebarOccurrence {
   occurrence: string;
   row: ThreadSummary;
@@ -21,8 +21,8 @@ export interface SidebarOccurrence {
   running: number;
 }
 
-export function sidebarTree({ owner, pins, pinIds, listed, archived, flat, visible, closed, open, allMore, archiveMore, selected }: {
-  owner: ShellboyData;
+export function sidebarTree({ pages, pins, pinIds, listed, archived, flat, visible, closed, open, allMore, archiveMore, selected }: {
+  pages: ReadonlyMap<string, ChildPageState>;
   pins: readonly ThreadSummary[];
   pinIds: readonly string[];
   listed: readonly ThreadSummary[];
@@ -35,7 +35,6 @@ export function sidebarTree({ owner, pins, pinIds, listed, archived, flat, visib
   allMore: boolean;
   archiveMore: boolean;
 }) {
-  const pages = owner.childLists.value;
   const openKeys = new Set(open);
   const rowStatus = (row: ThreadSummary) => row.awaiting_named_count ? "awaiting" as const : statusOfActivity(row.activity);
   const urgency = (rows: readonly ThreadSummary[]) => {
@@ -70,7 +69,7 @@ export function sidebarTree({ owner, pins, pinIds, listed, archived, flat, visib
       const path = [...ancestry, parent];
       const occurrence = JSON.stringify([key, ...path]);
       if (parent === selected) reveal(key, path);
-      const query: ChildQuery = { owner, parent, archiveMode: key === "archive" ? "only" : "exclude" };
+      const query: ChildQuery = { parent, archiveMode: key === "archive" ? "only" : "exclude" };
       const expanded = !flat && enabled && openKeys.has(occurrence) && row.has_children === true;
       const pageKey = childPageKey(query.parent, query.archiveMode);
       const page = expanded ? pages.get(pageKey) : undefined;
