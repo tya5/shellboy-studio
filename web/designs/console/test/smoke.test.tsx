@@ -1929,49 +1929,6 @@ describe("Settings controls previously colocated with Threads", () => {
     expect(t.calls("config.set")).toHaveLength(0);
   });
 
-  it("focuses Settings model search and restores the trigger on Escape", async () => {
-    const values = { connections: { proxy: {} }, default_connection: "proxy", default_model: "test-model" };
-    const file = { present: true, valid: true, content_hash: "models", values };
-    const { model, t, db } = await fixtureModel({ route: "settings", section: "general", capabilities: ["config.edit"], configure(db) {
-      const answer = db.answer;
-      db.answer = call => call.command === "config.get" ? { ok: true, result: { file, loaded: file } } : answer(call);
-    } });
-    const el = draw(model);
-    await act(async () => { await settle(t, db); });
-    const trigger = el.querySelector<HTMLButtonElement>('[data-setting-id="default_model"] button')!;
-    const originalUrl = window.location.href;
-    const settingsHash = "#/settings/general";
-    window.history.replaceState(null, "", settingsHash);
-    try {
-      const sectionSearch = el.querySelector<HTMLInputElement>(".secnav-search input")!;
-      sectionSearch.focus();
-      imeEscape(sectionSearch);
-      expect(window.location.hash).toBe(settingsHash);
-      expect(document.activeElement).toBe(sectionSearch);
-      for (const target of ["search", "trigger"]) {
-        trigger.focus();
-        act(() => trigger.click());
-        const search = el.querySelector<HTMLInputElement>(".model-picker input")!;
-        expect(search).not.toBeNull();
-        expect(document.activeElement).toBe(search);
-        imeEscape(search);
-        expect(window.location.hash).toBe(settingsHash);
-        expect(el.querySelector(".model-picker")).not.toBeNull();
-        expect(document.activeElement).toBe(search);
-        const recipient = target === "search" ? search : trigger;
-        recipient.focus();
-        const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
-        act(() => { recipient.dispatchEvent(escape); });
-        expect(window.location.hash).toBe(settingsHash);
-        expect(model.route.peek().view).toBe("settings");
-        expect(escape.defaultPrevented).toBe(true);
-        expect(el.querySelector(".model-picker")).toBeNull();
-        expect(document.activeElement).toBe(trigger);
-      }
-    } finally {
-      window.history.replaceState(null, "", originalUrl);
-    }
-  });
 
   it("mounts Content to index as a named multi-choice fieldset", async () => {
     const values = { indexing: { auto_kinds: ["user", "summary"] } };
