@@ -61,7 +61,7 @@ it('retires stale pages and starts reopening at the first page', () => {
   expectRead(open(step(refuse(pending), { type: 'close' })));
 });
 
-it('binds the saved path to exact pages, surfaces refusal, and cancels a held read on Close', async () => {
+it('binds the saved path to exact pages, renders complete content or refusal, and cancels a held read on Close', async () => {
   const host = document.body.appendChild(document.createElement('div'));
   const t = translator('en');
   const details: ThreadDetails = { thread_id: target.thread, title: 'Lead', cwd: '/workspace', connection: 'local',
@@ -122,6 +122,21 @@ it('binds the saved path to exact pages, surfaces refusal, and cancels a held re
     close();
     expect(dialog()).toBeNull();
     expect(document.activeElement).toBe(trigger);
+
+    const successful = reserve(undefined);
+    act(() => trigger.click());
+    const terminal = reserve(cursor);
+    await successful.reply({ ok: true, value: first });
+    expect(terminal.token().cancelled).toBe(false);
+    expect(dialog()?.querySelector('[role=status]')?.textContent).toBe(t('artifact.loading'));
+    expect(dialog()?.querySelector('.message-markdown')).toBeNull();
+    await terminal.reply({ ok: true, value: last });
+    const body = dialog()?.querySelector('.message-markdown');
+    expect(body?.textContent).toContain('\u00e9');
+    expect(body?.textContent).toContain('fresh');
+    expect(dialog()?.querySelector('[role=status]')).toBeNull();
+    close();
+    expect(dialog()).toBeNull();
 
     const held = reserve(undefined);
     act(() => trigger.click());
