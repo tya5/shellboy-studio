@@ -546,10 +546,11 @@ export class Insights {
     void walk.replace({ ...next, since }, key, () => publish(next));
   }
 
-  showing(section: string | undefined): void {
-    if (section === this.shown) return;
+  showing(section: string | undefined): boolean {
+    if (section === this.shown) return false;
     this.shown = section;
     this.cancelReads();
+    return true;
   }
 
   private cancelReads(): void {
@@ -575,12 +576,12 @@ export class Insights {
 
   /** A resource section opened or the owner came back. */
   ensureAnalytics(section: AnalyticsSection): void {
-    this.showing(section);
+    const opened = this.showing(section);
     const fresh = this.freshResources;
     this.freshResources = false;
     const read = (kind: ResourceRead) => {
       if (fresh) this.refreshRead(kind);
-      else if (!this.resource(kind).peek().readAt) this.ensureRead(kind);
+      else if (!this.resource(kind).peek().readAt) this.ensureRead(kind, opened);
     };
     switch (section) {
       case "storage":
@@ -714,10 +715,10 @@ export class Insights {
     return { state, reset: () => cancel.cancel() };
   }
 
-  private ensureRead(kind: ResourceRead): void {
+  private ensureRead(kind: ResourceRead, opened = false): void {
     const s = this.resource(kind).peek();
     const disconnected = kind === "memory" ? memoryReadIssue(s.error) === "disconnected" : lostConnection(s.error);
-    const staleStorage = kind === "storage" && s.value !== undefined && s.readAt === undefined;
+    const staleStorage = opened && kind === "storage" && s.value !== undefined && s.readAt === undefined;
     if (!s.loading && (staleStorage || (s.value === undefined && (s.error === undefined || disconnected)))) this.refreshRead(kind);
   }
 
@@ -753,13 +754,13 @@ export class Insights {
 
   /** A Settings section opened. `thread.get` doesn't open the Thread's history. */
   ensureSettings(section: SettingsSection, threadId: string | undefined): void {
-    this.showing(`settings:${section}`);
+    const opened = this.showing(`settings:${section}`);
     switch (section) {
       case "index":
         this.ensureRead("index");
         return;
       case "storage":
-        this.ensureRead("storage");
+        this.ensureRead("storage", opened);
         this.ensureRead("memory");
         this.ensureRead("receipts");
         return;
