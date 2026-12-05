@@ -82,6 +82,33 @@ it('shares the registry read between Settings and open Places; only an owner hin
   }
 });
 
+it('settles the same-owner guide registry before a single refresh for a hint burst', async () => {
+  const f = await mountRegistry({ ownerResponds: call => call.command !== 'docs.source.list' });
+  const visible = () => f.host.querySelector('[data-setting-id="guide.sources"]')?.textContent ?? '';
+  try {
+    const initial = f.list('i1');
+    await act(async () => {
+      f.t.push({ t: 'hello', bridge_version: 'test', core_management: true,
+        owner: { state: 'connected', info: { protocol_version: 85, instance_id: 'i1', capabilities: [] } } });
+      render(<App context={f.context} />, f.host);
+      f.model.navigate({ view: 'settings', section: 'agent' });
+    });
+    const first = await initial;
+    const refresh = f.list('i1');
+    await act(async () => { for (const _ of [0, 1, 2]) f.t.push({ ...hint, thread_ids: [] }); });
+    expect(f.listIds('i1')).toEqual([first.id]);
+    expect(f.t.cancels()).not.toContain(first.id);
+    const committed = f.observe(() => visible().includes('company'));
+    await f.reply(first, { items: [config] });
+    await committed;
+    const next = await refresh;
+    const updated = f.observe(() => visible().includes('team') && !visible().includes('company'));
+    await f.reply(next, { items: [team] });
+    await updated;
+    expect(f.listIds('i1')).toEqual([first.id, next.id]);
+  } finally { f.close(); }
+});
+
 it('reopens after an offscreen hint and never renders a retired owner list', async () => {
   const f = await mountRegistry({ ownerResponds: call => call.command !== 'docs.source.list' });
   const visible = () => f.host.querySelector('[data-setting-id="guide.sources"]')?.textContent ?? '';
