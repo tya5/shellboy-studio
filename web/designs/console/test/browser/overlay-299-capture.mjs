@@ -4,7 +4,8 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { waitForCondition } from '../../../../test-support/wait-for-condition.mjs';
 
-const [port, output] = process.argv.slice(2);
+const [port, output, phaseOnly] = process.argv.slice(2);
+if (phaseOnly && !['before', 'after'].includes(phaseOnly)) throw Error('Expected before or after');
 const origin = 'http://127.0.0.1:4489';
 const page = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(tab => tab.type === 'page');
 const socket = new WebSocket(page.webSocketDebuggerUrl);
@@ -21,8 +22,14 @@ socket.onmessage = ({ data }) => {
 };
 async function send(method, params = {}) {
   const current = ++id;
-  const response = await new Promise(resolve => {
-    pending.set(current, resolve);
+  const response = await new Promise((resolve, reject) => {
+    const watchdog = AbortSignal.timeout(7000);
+    const onTimeout = () => {
+      pending.delete(current);
+      reject(Error(`Chrome did not answer ${method}`));
+    };
+    watchdog.addEventListener('abort', onTimeout, { once: true });
+    pending.set(current, message => { watchdog.removeEventListener('abort', onTimeout); resolve(message); });
     socket.send(JSON.stringify({ id: current, method, params }));
   });
   if (response.error) throw Error(JSON.stringify(response.error));
@@ -47,7 +54,9 @@ async function clickCaptureInput() {
 }
 try {
   for (const width of [1440, 390]) for (const action of ['tags', 'parent', 'rename']) for (const after of [false, true]) {
-    const phase = `${action}-${after ? 'after' : 'before'}`;
+    const placement = after ? 'after' : 'before';
+    if (phaseOnly && phaseOnly !== placement) continue;
+    const phase = `${action}-${placement}`;
     const url = `${origin}/designs/console/test/browser/overlay-299-mock.html?lang=ja&width=${width}&phase=${phase}#/conversation/lead`;
     await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width === 390 });
     await send('Page.navigate', { url });
