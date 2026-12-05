@@ -28,8 +28,8 @@ it.each([
  const data = new ShellboyData({ transport, retainedBudget: new RetainedBudget() });
  const model = new AppModel({ data, pending: noPending, scheduler: idleScheduler });
  const host = document.body.appendChild(document.createElement("div"));
- const show = (caches: CacheFact[]) => act(() => {
-  model.insights.memory.value = { loading: false, value: { caches, metrics: [{ name: "rss", bytes: 1024, reason: undefined }], platform: undefined, observedAt: undefined, accounting: undefined }, error: undefined };
+ const show = (caches: readonly CacheFact[]) => act(() => {
+  model.insights.memory.value = { loading: false, value: { caches: [...caches], metrics: [{ name: "rss", bytes: 1024, reason: undefined }], platform: undefined, observedAt: undefined, accounting: undefined }, error: undefined };
   render(<MemoryPane model={model} />, host);
  });
  try {
