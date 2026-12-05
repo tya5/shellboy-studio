@@ -110,6 +110,8 @@ pub fn access(command: &Command) -> Access {
         // Core's id.resolve is CLI-only; the browser never receives this identity lookup.
         Command::MessageAsk(..)
         | Command::MessagePending(..)
+        | Command::MessageIgnore(..)
+
         | Command::RunList(..)
         | Command::TurnList(..)
         | Command::IdResolve(..) => Access::Denied,
