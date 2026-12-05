@@ -6,7 +6,6 @@ import { act } from 'preact/test-utils';
 import { render } from 'preact';
 import { signal } from '@preact/signals-core';
 import { fixtureModel, settle } from '../../../ui-core/test/fixture';
-import { waitForCondition } from "../../../test-support/wait-for-condition.mjs";
 import { fieldOf } from "../../../ui-core/src/config";
 
 import { mount } from '..';
@@ -66,8 +65,9 @@ it.each(['read-only', 'temporarily disabled'] as const)('consumes the reveal whe
  let save: Promise<void> | undefined;
  let held: ReturnType<typeof m.t.calls>[number] | undefined;
  if (valid) {
+  const saving = m.t.request('config.set', call => (call.args as { changes: { field: string; value: unknown }[] }).changes.some(change => change.field === fieldOf(['connections', name, 'max_tokens']) && change.value === 8192));
   save = m.model.config.saveField(['connections', name, 'max_tokens'], '8192', 'int');
-  held = await waitForCondition('exact connection Save dispatch', () => m.t.calls('config.set').find(call => (call.args as { changes: { field: string; value: unknown }[] }).changes.some(change => change.field === fieldOf(['connections', name, 'max_tokens']) && change.value === 8192)));
+  held = await saving;
   m.db.answered.add(held.id);
  }
  await act(async () => m.model.navigateToSettingFocus({ view: 'settings', section: 'connections' }, id));
