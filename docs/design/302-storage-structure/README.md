@@ -24,7 +24,14 @@ in place. This branch changes no production files and uses no running owner.
 - [Carbon Charts: horizontal stacked bar](https://charts.carbondesignsystem.com/?path=/story/bar-stacked--stacked-bar-horizontal) and [Carbon: axes and labels](https://www.carbondesignsystem.com/data-visualization/axes-and-labels/): use a shared baseline for proportional marks and pair the marks with human-readable labels.
 - [Studio console design system](../../../web/designs/console/system/README.md): reuse App, Section/SectionBody, FactList and Button. The only new visual primitive is the preview-only containment chart without a second scale on the bar. The labelled facts, not the decorative SVG, carry the values for assistive technology.
 
-## Reproduce
+## Reproduce the historical pair
+
+Run these commands from a detached worktree at `646081fb7136960eb155a654889ac5b958b5380a`. That exact mock commit includes the `8e25e774` Storage screen; do not serve the historical pair from the implementation branch.
+
+```sh
+git worktree add --detach ../studio-302-mock 646081fb7136960eb155a654889ac5b958b5380a
+cd ../studio-302-mock
+```
 
 After `npm ci` in `web/`, run from the repository root:
 
@@ -40,3 +47,7 @@ The capture uses a disposable profile, `--use-mock-keychain` and
 variants, including no horizontal overflow and visibility through disk headroom;
 390px is browser emulation, not a physical phone test. The capture heights are
 extended to show the complete breakdown without needing a second image.
+
+## Capture the implementation separately
+
+From the implementation checkout, run Vite with `vite-product.config.mjs` instead of `vite.config.mjs`, using the same host/port. This serves the current product without transforming Storage. Run `CHROME=/path/to/chrome SHOTS_DIR=/existing/output node docs/design/302-storage-structure/capture-product.mjs`. The Before images are only from the pinned historical pair.
