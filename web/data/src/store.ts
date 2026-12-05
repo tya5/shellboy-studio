@@ -1,5 +1,5 @@
 import { ThreadActionScope } from "./thread-action-scope";
-import { admitSessionWatch, initSession, MAX_WATCHED_THREADS, sessionLifecycle, shouldRequalifyRead, transitionSession, type Lifecycle, type OwnerView, type SessionEvent, type WatchDemand } from "./store-session";
+import { admitSessionWatch, deliverWatch, initSession, MAX_WATCHED_THREADS, sessionLifecycle, shouldRequalifyRead, transitionSession, type Lifecycle, type OwnerView, type SessionEvent, type WatchDemand } from "./store-session";
 export { MAX_WATCHED_THREADS, type OwnerView } from "./store-session";
 import { LIST_READ_SCOPE, ReadCache, ReadLease } from "./read-cache";
 import { RetainedBudget, RetainedMap, retainedStringBytes, type RetainedReservation } from "./retained-budget";
@@ -537,7 +537,10 @@ export class ShellboyData {
   stop(): void { this.runLifecycle({ kind: "stop" }); }
 
   private admitWatch(id: string): boolean {
-    const admission = admitSessionWatch(this.watchDemand(), id);
+    const occupied = new Set([...this.entries.keys(), ...this.hintWatchers.keys()]);
+    const cold = [...this.hintWatchers].filter(([key, watchers]) =>
+      !this.entries.has(key) && ![...watchers.values()].some(Boolean)).map(([key]) => key);
+    const admission = admitSessionWatch(occupied, cold, id);
     if (admission === "refuse") return false;
     if (admission !== "admit") {
       const watchers = this.hintWatchers.get(admission.evict)!;
@@ -1014,25 +1017,14 @@ export class ShellboyData {
   }
 
   private runLifecycle(event: Lifecycle): void {
-    if (event.kind === "hello" || event.kind === "owner") {
-      this.invalidateDeletePreviews();
-      if (event.kind === "hello") this.sessionEvent({ kind: "frame", frame: event.frame });
-    }
-    if (event.kind === "resync") {
-      this.markChildListsStale();
-      this.listCacheWatch?.();
-      this.refreshCoreWork();
-      this.invalidateDeletePreviews();
-      this.configChanged.value++;
-      this.retentionChanged.value++;
-    }
     const next = sessionLifecycle(this.session.peek(), event);
     switch (next.kind) {
-      case "open":
+      case "open": {
         this.session.value = next.state;
         this.reads.clear();
-        this.sessionEvent({ kind: "open", demand: this.watchDemand() });
+        this.applyWatch(deliverWatch(this.session.peek(), this.watchDemand(), true));
         return;
+      }
       case "stop":
         this.session.value = next.state;
         this.clearSessionReads();
@@ -1041,25 +1033,31 @@ export class ShellboyData {
       case "resync":
         batch(() => {
           this.session.value = next.state;
+          this.markChildListsStale();
+          this.listCacheWatch?.();
+          this.refreshCoreWork();
+          this.invalidateDeletePreviews();
+          this.configChanged.value++;
+          this.retentionChanged.value++;
           this.discardSessionPreviews("resync");
         });
         this.listHint.value++;
         break;
       case "closed":
-        this.session.value = { ...this.session.peek(), readEpoch: next.socketEpoch };
-        this.reads.clear();
         batch(() => {
-          this.session.value = { ...this.session.peek(), ...next.facts };
+          this.session.value = next.state;
+          this.reads.clear();
           this.markSessionStale();
           this.markChildListsStale();
-          this.discardSessionPreviews("connection_closed", next.state.readEpoch);
+          this.discardSessionPreviews("connection_closed");
         });
         return;
       case "announcement":
         batch(() => {
-          this.session.value = { ...this.session.peek(), readEpoch: next.announcementEpoch };
+          this.session.value = next.state;
+          this.invalidateDeletePreviews();
           this.clearSessionReads();
-          const { owner, sidebarOwner } = next.facts;
+          const { owner } = next.state;
           if (owner.state === "connected" && owner.info.instance_id !== this.lastCoreWorkOwner) {
             this.coreWorkCache.clear();
             this.lastCoreWorkOwner = owner.info.instance_id;
@@ -1067,19 +1065,17 @@ export class ShellboyData {
           if (next.identity) {
             this.threadActionScopeSig.peek().retire();
             this.threadActionScopeSig.value = new ThreadActionScope();
-            this.session.value = { ...this.session.peek(), sidebarOwner };
             this.activePartialSig.value = false;
           }
-          if (next.replacementEpoch !== undefined) {
-            this.discardSessionPreviews("owner_restarted", next.replacementEpoch);
+          if (next.identity === "replaced") {
+            this.discardSessionPreviews("owner_restarted");
             this.retireOwnerIndex();
           }
-          this.session.value = { ...this.session.peek(), owner };
-          if (next.unavailableEpoch !== undefined) {
+          if (next.unavailable) {
             this.markSessionStale();
-            this.discardSessionPreviews("owner_unreachable", next.unavailableEpoch);
+            this.discardSessionPreviews("owner_unreachable");
           }
-          if (next.restartEpoch !== undefined) this.discardSessionPreviews("owner_restarted", next.restartEpoch);
+          if (next.restarted) this.discardSessionPreviews("owner_restarted");
         });
         if (!next.refreshTracked) return;
         break;
@@ -1093,8 +1089,7 @@ export class ShellboyData {
     this.retireActiveWalk();
   }
 
-  private discardSessionPreviews(reason: PreviewDiscardReason, readEpoch = this.readQualificationEpoch): void {
-    this.session.value = { ...this.session.peek(), readEpoch };
+  private discardSessionPreviews(reason: PreviewDiscardReason): void {
     this.clearSessionReads();
     for (const entry of this.entries.values()) {
       if (reason !== "resync") entry.live.advanceEpoch();
@@ -1171,9 +1166,8 @@ export class ShellboyData {
 
   private watchDemand(): WatchDemand {
     return {
-      open: [...this.entries.keys()],
       unpaused: [...this.entries.values()].filter(entry => !entry.paused).map(entry => entry.id),
-      hints: [...this.hintWatchers].map(([id, watchers]) => ({ id, active: [...watchers.values()].some(Boolean) })),
+      hints: [...this.hintWatchers.keys()],
       list: this.listRefs > 0 || this.coreWorkScope !== undefined || this.listCacheWatch !== undefined,
     };
   }
@@ -1183,7 +1177,10 @@ export class ShellboyData {
   }
 
   private sessionEvent(event: SessionEvent): void {
-    const { state, command } = transitionSession(this.session.peek(), event);
+    this.applyWatch(transitionSession(this.session.peek(), event));
+  }
+
+  private applyWatch({ state, command }: ReturnType<typeof transitionSession>): void {
     this.session.value = state;
     if (command?.kind === "deferWatch") {
       this.deferWatch(() => this.sessionEvent({ kind: "flushWatch", demand: this.watchDemand() }));

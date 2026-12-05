@@ -568,17 +568,27 @@ describe("resync, restart and loss", () => {
     ]));
   });
 
-  it("restarted followed by resync (the bridge sends both) costs at most one trailing read per target", async () => {
-    const { t, data, db } = await setup();
-    db.details.a = details("a");
-    mustOpen(data.openThread("a", nextOrdinal()));
-    await settle(t, db);
-    db.reads.length = 0;
-    t.push({ t: "owner", event: "restarted", owner: connected });
-    t.push({ t: "resync" });
-    await settle(t, db);
-    // the first reads were already on the wire when resync arrived, so one trailing read each
-    expect(db.reads.sort()).toEqual(["thread.get:a", "thread.get:a", "thread.list", "thread.list"]);
+  it("fences a held exact row on restart plus resync and reads it once more", async () => {
+    const { t, data } = await setup();
+    const exact = (call: ReturnType<FakeTransport["calls"]>[number]) => call.command === "thread.list"
+      && (call.args as { thread_ids?: string[] }).thread_ids?.join() === "a";
+    try {
+      const settled = data.readActiveRows(["a"]);
+      const old = t.calls().find(exact)!;
+      t.push({ t: "owner", event: "restarted", owner: connected });
+      t.push({ t: "resync" });
+      expect(t.cancels()).not.toContain(old.id);
+      const successor = new Promise<number>(resolve => {
+        t.onCall = call => { if (exact(call)) resolve(call.id); };
+      });
+      t.ok(old.id, { items: [summary("a", { title: "old result" })] });
+      const next = await successor;
+      expect(data.threadRows.value.has("a")).toBe(false);
+      t.ok(next, { items: [summary("a", { title: "new result" })] });
+      await settled;
+      expect(data.threadRows.value.get("a")?.title).toBe("new result");
+      expect(t.calls().filter(exact).map(call => call.id)).toEqual([old.id, next]);
+    } finally { data.stop(); }
   });
 
   it("owner unreachable keeps values but marks them stale; recovery re-reads", async () => {

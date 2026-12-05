@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { admitSessionWatch, initSession, MAX_WATCHED_THREADS, ownerIdentityChange, sessionLifecycle, shouldRequalifyRead,
+import { admitSessionWatch, deliverWatch, initSession, MAX_WATCHED_THREADS, ownerIdentityChange, sessionLifecycle, shouldRequalifyRead,
   transitionSession, type Lifecycle, type SessionEvent, type SessionState, type WatchDemand } from "../src/store-session";
 import type { OwnerState } from "../src/protocol";
 
@@ -7,24 +7,23 @@ function owner(instance_id: string | null): Extract<OwnerState, { state: "connec
   return { state: "connected", info: { protocol_version: 5, instance_id, capabilities: ["live_text"] } };
 }
 
-function after(...events: SessionEvent[]) {
-  return events.reduce((state, event) => transitionSession(state, event).state, initSession());
+function after(initial: SessionState, ...events: SessionEvent[]) {
+  return events.reduce((state, event) => transitionSession(state, event).state, initial);
 }
 
 const demand: WatchDemand = {
-  open: ["a", "paused"], unpaused: ["a"], hints: [{ id: "a", active: true }, { id: "cached", active: false }], list: true,
+  unpaused: ["a"], hints: ["a", "cached"], list: true,
 };
 
 describe("store session transitions", () => {
   it("keeps durable bridge facts and retained Sidebar identity across a socket gap, not session status", () => {
-    const prior = after(
-      { kind: "frame", frame: { t: "hello", bridge_version: "test", listen: "fixture", data_dir: "/fixture",
-        desktop: true, core_management: true, path_browse: true, owner: owner("i1") } },
+    const hello = sessionLifecycle(initSession(), { kind: "hello", frame: { t: "hello", bridge_version: "test", listen: "fixture", data_dir: "/fixture",
+      desktop: true, core_management: true, path_browse: true, owner: owner("i1") } }).state;
+    const admitted = after(hello,
       { kind: "frame", frame: { t: "launcher_diagnostic", message: "setup failed" } },
       { kind: "frame", frame: { t: "error", error: { code: "invalid_watch", message: "too many" } } },
       { kind: "invalidFrame", reason: "unknown frame" },
     );
-    const admitted = sessionLifecycle(prior, { kind: "owner", frame: { t: "owner", event: "connected", owner: owner("i1") } }).state;
     expect(admitted).toMatchObject({ owner: owner("i1"), desktop: true, desktopDiagnostic: "setup failed" });
     const closed = sessionLifecycle(admitted, { kind: "closed" }).state;
     expect(closed).toMatchObject({ owner: { state: "unknown" }, sidebarOwner: "i1", desktop: false,
@@ -59,24 +58,31 @@ describe("store session transitions", () => {
     const pending = transitionSession(initSession(), { kind: "queueWatch" });
     expect(pending.command).toEqual({ kind: "deferWatch" });
     expect(transitionSession(pending.state, { kind: "queueWatch" }).command).toBeUndefined();
-    const expected = { kind: "watch", threadIds: ["a", "cached"], list: true };
+    const expectWatch = (command: ReturnType<typeof deliverWatch>["command"], list: boolean) => {
+      expect(command?.kind).toBe("watch");
+      if (command?.kind !== "watch") throw new Error("Expected watch");
+      expect(new Set(command.threadIds)).toEqual(new Set(["a", "cached"]));
+      expect(command.list).toBe(list);
+    };
     const written = transitionSession(pending.state, { kind: "flushWatch", demand });
-    expect(written.command).toEqual(expected);
+    expectWatch(written.command, true);
+    const permuted = { ...demand, unpaused: [], hints: ["cached", "a"] };
+    expect(deliverWatch(written.state, permuted).command).toBeUndefined();
     const queued = transitionSession(written.state, { kind: "queueWatch" });
-    const reopened = transitionSession(queued.state, { kind: "open", demand });
-    expect(reopened.command).toEqual(expected);
-    expect(transitionSession(reopened.state, { kind: "queueWatch" }).command).toBeUndefined();
-    expect(transitionSession(reopened.state, { kind: "flushWatch", demand }).command).toBeUndefined();
-    expect(transitionSession(reopened.state, { kind: "flushWatch", demand: { ...demand, list: false } }).command)
-      .toEqual({ ...expected, list: false });
+    const reopened = sessionLifecycle(queued.state, { kind: "open" });
+    const replayed = deliverWatch(reopened.state, permuted, true);
+    expectWatch(replayed.command, true);
+    expect(transitionSession(replayed.state, { kind: "queueWatch" }).command).toBeUndefined();
+    expect(transitionSession(replayed.state, { kind: "flushWatch", demand }).command).toBeUndefined();
+    expectWatch(transitionSession(replayed.state, { kind: "flushWatch", demand: { ...demand, list: false } }).command, false);
   });
 
   it("spends slots on unique IDs and can evict only a cold hint without an open entry", () => {
     const open = Array.from({ length: MAX_WATCHED_THREADS - 1 }, (_, i) => `thread-${i}`);
-    const full = { ...demand, open, hints: [{ id: open[0]!, active: false }, { id: "cold", active: false }] };
-    expect(admitSessionWatch(full, open[0]!)).toBe("admit");
-    expect(admitSessionWatch(full, "next")).toEqual({ evict: "cold" });
-    expect(admitSessionWatch({ ...full, hints: [{ id: "warm", active: true }] }, "next")).toBe("refuse");
-    expect(admitSessionWatch({ ...full, hints: [{ id: open[0]!, active: false }] }, "next")).toBe("admit");
+    const full = new Set([...open, "cold"]);
+    expect(admitSessionWatch(full, ["cold"], open[0]!)).toBe("admit");
+    expect(admitSessionWatch(full, ["cold"], "next")).toEqual({ evict: "cold" });
+    expect(admitSessionWatch(new Set([...open, "warm"]), [], "next")).toBe("refuse");
+    expect(admitSessionWatch(new Set([...open, open[0]!]), [], "next")).toBe("admit");
   });
 });
