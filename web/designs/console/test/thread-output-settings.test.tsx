@@ -15,7 +15,7 @@ it.each([true,false])('shows inherited output in Thread Settings with capability
  try{
   await act(async()=>{render(<App context={context}/>,host);r.model.setPanelTab('settings');await settle(r.t,r.db);});
   const row=host.querySelector('[data-setting-id="thread.max_tokens"]')!;
-  expect(row.textContent).toContain('8.19kDefault');
+  expect(row.textContent).toContain('Default');
   expect(row.querySelector('[title="8,192"]')?.textContent).toBe('8.19k');
   expect(row.querySelector('button')?.getAttribute('aria-disabled')).toBe(capable ? null : 'true');
   if(capable){

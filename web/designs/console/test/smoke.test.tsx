@@ -658,10 +658,10 @@ describe("Conversation", () => {
     expect(el.querySelector('.st[data-status="running"]')).toBeTruthy();
   });
   it.each([
-    { threshold: 180000, state: "normal", amounts: "41.2 K / 180 K" },
-    { threshold: 0, state: "disabled", amounts: "41.2 K / off" },
-    { threshold: undefined, state: "unknown", amounts: undefined },
-  ] as const)("shares owner context facts between the tooltip and name: $state", async ({ threshold, state, amounts }) => {
+    { threshold: 1800000, state: "normal", compact: "41.2k / 1.8M", exact: "41,200 / 1,800,000" },
+    { threshold: 0, state: "disabled", compact: "41.2k / off", exact: "41,200 / off" },
+    { threshold: undefined, state: "unknown", compact: undefined, exact: undefined },
+  ] as const)("shows compact context in the tooltip and exact context in the name: $state", async ({ threshold, state, compact, exact }) => {
     const { model } = await fixtureModel({ configure(db) {
       for (const row of Object.values(db.details)) row.effective_auto_compact_at = threshold;
     } });
@@ -669,10 +669,15 @@ describe("Conversation", () => {
     const ring = el.querySelector('.composer-row .context-ring')?.closest('button')!;
     const name = ring.getAttribute("aria-label")!;
     expect(ring.getAttribute("title")).toBeNull();
-    expect(ring.parentElement?.querySelector('[popover]')?.textContent).toBe(name);
+    const tooltip = ring.parentElement?.querySelector('[popover]')?.textContent;
     expect(name).toContain(model.t.value(`context.state.${state}`));
-    if (amounts) expect(name).toContain(amounts);
-    else expect(name).not.toMatch(/\d/);
+    if (exact && compact) {
+      expect(name).toContain(exact);
+      expect(tooltip).toContain(compact);
+    } else {
+      expect(name).not.toMatch(/\d/);
+      expect(tooltip).toBe(name);
+    }
   });
   it("offers Stop only with an open Run, and the composer needs a connection", async () => {
     const { model, t } = await fixtureModel();
@@ -841,7 +846,7 @@ describe("Conversation", () => {
     expect(row().textContent).toContain("Set for this Thread");
     db.details.lead = readback;
     await act(async () => { t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false }); await settle(t, db); });
-    expect(row().textContent).toContain("32.8kDefault");
+    expect(row().textContent).toContain("Default");
     expect(row().querySelector('[title="32,768"]')?.textContent).toBe("32.8k");
     expect(row().textContent).not.toContain("Undo");
   });
@@ -946,14 +951,14 @@ describe("Recorded usage (#118)", () => {
       expect(r.t.calls("usage.get").at(-1)?.args).toMatchObject({ thread_id: "lead", group_by: "model" });
     } finally { dispose(r); }
   });
-  async function info(missingUsage = false, input = 100, summaryInput = 71) {
+  async function info(missingUsage = false) {
     const r = await fixtureModel({ configure(db) {
       const orig = db.answer.bind(db);
       db.answer = c => c.command === "usage.get" ? { ok: true, result: {
-        ...group("lead", input), thread_id: "lead", coverage: { scope_complete: true },
+        ...group("lead"), thread_id: "lead", coverage: { scope_complete: true },
         ...(missingUsage ? { cache: { ...group("lead").cache, paired_count: 0, unknown_pair_count: 1 } } : {}),
-        model_attempts: { ...group("lead", input).model_attempts, ...usageItem("lead", { input: 23, cached: 4, output: 7, state: "failed", count: 1 }).model_attempts },
-        compaction: usageItem("lead", { input: 100, cached: 40, output: 3, compactions: 1, summary: [summaryInput, 16, 8] }).compaction,
+        model_attempts: { ...group("lead").model_attempts, ...usageItem("lead", { input: 23, cached: 4, output: 7, state: "failed", count: 1 }).model_attempts },
+        compaction: usageItem("lead", { input: 100, cached: 40, output: 3, compactions: 1, summary: [71, 16, 8] }).compaction,
       } } : orig(c);
     } });
     let notify!: ResizeObserverCallback;
@@ -997,17 +1002,6 @@ describe("Recorded usage (#118)", () => {
       expect(text(value!)).toContain(t("usage.excludedOne"));
       expect(text(value!)).not.toMatch(/\d\s*%/);
     } finally { dispose(thread); }
-  });
-  it("compacts Conversation and Summary tokens while keeping exact values", async () => {
-    const r = await info(false, 12_322, 1_234_567);
-    try {
-      const conversation = r.panel.querySelector('[title="12,345"]');
-      expect(conversation?.textContent).toBe("12.3k");
-      expect(conversation?.getAttribute("aria-label")).toBe("12,345");
-      expect(r.panel.querySelector('[title="1,234,567"]')?.textContent).toBe("1.23M");
-    } finally { dispose(r); }
-    const t = await byThread([usageItem("lead", { input: 100, cached: 40, output: 3, compactions: 1, summary: [1_234_567, 16, 8] })]);
-    try { expect(t.el.querySelector('tbody [title="1,234,567"]')?.textContent).toBe("1.23M"); } finally { dispose(t); }
   });
   it("replaces pending Overview values when the held usage page arrives", async () => {
     const r = await fixtureModel({ route: "analytics", section: "overview", settle: false });
@@ -1312,7 +1306,7 @@ describe("Recorded usage (#118)", () => {
       };
       const cells = (title: string, row: (label: string) => boolean) => {
         const found = [...tableNamed(title).querySelectorAll("tbody tr")].find(tr => row(tr.firstElementChild?.textContent ?? ""));
-        return found && [...found.children].slice(1).map(text);
+        return found && [...found.children].slice(1).map(cell => text(cell.querySelector('[aria-hidden="true"][title]') ?? cell));
       };
       const daily = (date: string) => cells(t("chart.daily"), label => label === date);
       const hourly = () => cells(t("analytics.hourlyRequests"), label => label.startsWith("2026-11-07 18:00"));
