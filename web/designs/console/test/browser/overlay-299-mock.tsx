@@ -1,5 +1,9 @@
 import { signal } from '@preact/signals-core';
 import { render } from 'preact';
+import { useState } from 'preact/hooks';
+import { Picker } from '../../system/components/Picker';
+import { Field } from '../../system/components/Field';
+import { ListRow } from '../../system/components/ListRow';
 import { mount } from '../..';
 import { DESIGNS } from '../../../registry';
 import { fixtureModel, settle } from '../../../../ui-core/test/fixture';
@@ -33,41 +37,38 @@ function visible(node: HTMLElement) {
     width > 0 && height > 0 && right > 0 && bottom > 0 && left < innerWidth && top < innerHeight;
 }
 
-const pickerMarker = 'shared Picker (#298)';
-function showPickerPlaceholder(title: string, opener: HTMLElement) {
-  const holder = document.createElement('div');
-  document.body.append(holder);
-  const dismiss = () => { render(null, holder); holder.remove(); };
-  render(<WorkSheet open title={title} close={{label:t('thread.deleteCancel'), placement:'footer'}}
-    onClose={dismiss} getReturnFocusTarget={()=>opener}><p data-picker-placeholder>{pickerMarker}</p></WorkSheet>, holder);
-  return whenVisible(() => [...holder.querySelectorAll<HTMLElement>('dialog:modal [data-picker-placeholder]')]
-    .find(node => node.textContent === pickerMarker && visible(node)));
+function ParentMock({ title, close, opener }: { title: string; close: () => void; opener: HTMLElement }) {
+  const [filter, setFilter] = useState('');
+  const [choice, setChoice] = useState<string>();
+  const options = [{ id: '', label: t('org.noParent') }, ...[...f.model.data.threadRows.value.values()]
+    .filter(row => row.thread_id !== 'lead').map(row => ({ id: row.thread_id, label: row.title }))];
+  const selected = options.find(option => option.id === choice);
+  return <Picker title={title} cancelLabel={t('thread.deleteCancel')} chooseLabel={t('org.move')}
+    onClose={close} onChoose={close} returnFocus={() => opener} chooseDisabled={!selected}
+    choice={selected?.label} input={<Field ariaLabel={t('org.moveFilter')} placeholder={t('org.moveFilter')}
+      value={filter} onInput={event => setFilter(event.currentTarget.value)} />}
+    results={options.filter(option => option.label.toLowerCase().includes(filter.trim().toLowerCase())).map(option =>
+      <ListRow key={option.id} id={option.id} title={option.label} pickerResult selected={choice === option.id}
+        onSelect={() => setChoice(option.id)} />)} />;
 }
 
-Object.assign(window, { async overlay299(action: 'rename' | 'tags' | 'parent' | 'model', after: boolean) {
+Object.assign(window, { async overlay299(action: 'rename' | 'tags' | 'parent', after: boolean, externalInput = false) {
+  const activate = (node: HTMLElement) => {
+    if (!externalInput) { node.click(); return; }
+    node.dataset.captureInput = '';
+    return new Promise<void>(resolve => node.addEventListener('click', () => {
+      delete node.dataset.captureInput;
+      resolve();
+    }, { once: true }));
+  };
   delete document.body.dataset.capture;
-  if (action === 'model') {
-    const opener = await whenVisible(() => [...document.querySelectorAll<HTMLButtonElement>('.dock .model-picker-anchor > button')]
-      .find(node => visible(node) && !node.disabled));
-    opener.click();
-    const panel = await whenVisible(() => [...document.querySelectorAll<HTMLElement>('.dock .model-picker[role=dialog]')]
-      .find(node => node.getAttribute('aria-label') === t('model.change') && visible(node)));
-    if (after) {
-      f.model.closeModelPicker();
-      await showPickerPlaceholder(t('model.change'), opener);
-    } else if (!panel.querySelector('.model-picker-list')) {
-      throw Error('Expected the product model results');
-    }
-    document.body.dataset.capture = `model-${after?'after':'before'}`;
-    return;
-  }
   const opener = await whenVisible(() => [...document.querySelectorAll<HTMLButtonElement>('.main > .top button')]
     .find(node => node.getAttribute('aria-label') === t('thread.rowMenu') && visible(node)));
-  opener.click();
+  await activate(opener);
   const menuLabel = t(action === 'rename' ? 'header.rename' : action === 'tags' ? 'sidebar.editTags' : 'org.move');
   const item = await whenVisible(() => [...document.querySelectorAll<HTMLElement>('[role=menuitem]')]
     .find(node => node.innerText.trim() === menuLabel && visible(node)));
-  item.click();
+  await activate(item);
 
   const title = action === 'rename' ? menuLabel : action === 'tags' ? t('org.tag.title', { n: 1 }) :
     t('org.moveTitle', { title: f.model.selectedRow.peek()?.summary.title ?? '' });
@@ -83,7 +84,11 @@ Object.assign(window, { async overlay299(action: 'rename' | 'tags' | 'parent' | 
     if (action === 'parent') {
       const actions = f.model.threadActions.peek();
       actions.cancelMove(actions.move.peek());
-      await showPickerPlaceholder(title, opener);
+      const holder = document.createElement('div');
+      document.body.append(holder);
+      const dismiss = () => { render(null, holder); holder.remove(); };
+      render(<ParentMock title={title} opener={opener} close={dismiss} />, holder);
+      await whenVisible(() => findEditor(true));
       document.body.dataset.capture = 'parent-after';
       return;
     } else {
