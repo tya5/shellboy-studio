@@ -1,4 +1,5 @@
 import { tokenAmount } from "./usage-label";
+import { createPortal } from "preact/compat";
 import { useSignal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -229,7 +230,7 @@ export function ConnectionDetail({ model, facts, name, settings, onRemove }: { m
       : { mono: true, value: typeof tokenLimit === "number" ? tokenAmount(t, tokenLimit, model.lang.value) : configRowValue(t, facts, path) }) });
   }
   return <>
-    <ConnectionActions model={model} name={name} key={facts.loaded.credentialSource?.[name] === "stored" ? "stored" : "not-stored"} source={facts.loaded.credentialSource?.[name]} editable={editable} onRemove={onRemove} />
+    <ConnectionActions model={model} name={name} source={facts.loaded.credentialSource?.[name]} editable={editable} onRemove={onRemove} />
     <FactList missing={t("common.notReadable")} facts={rows.main} />
     <Disclosure touchTarget><summary>{t("config.connectionsAdvanced")}</summary>
       <FactList missing={t("common.notReadable")} facts={rows.advanced} />
@@ -239,7 +240,7 @@ export function ConnectionDetail({ model, facts, name, settings, onRemove }: { m
 
 function ConnectionActions({ model, name, source, editable, onRemove }: { model: AppModel; name: string; source: unknown; editable: boolean; onRemove: (name: string, opener: HTMLButtonElement) => void }) {
   const t = model.t.value;
-  const [confirm, setConfirm] = useState(false);
+  const [warningSlot, setWarningSlot] = useState<HTMLDivElement | null>(null);
   const action = model.config.connectionAction.value;
   const busy = action?.state === "testing" || action?.state === "clearing";
   const credential = source === "env" || source === "stored" || source === "none" ? source : "unknown";
@@ -247,16 +248,24 @@ function ConnectionActions({ model, name, source, editable, onRemove }: { model:
     <div class="band">
       <span>{t(`config.connectionCredential.${credential}`)}</span>
       <Button variant="ghost" disabled={busy} disabledReason={t("activity.actionPending")} onClick={() => void model.config.testConnection(name)}>{t("config.testConnection")}</Button>
-      {credential === "stored" ? (confirm ? <>
-        <Button variant="ghost" disabled={busy} disabledReason={t("activity.actionPending")} onClick={() => { setConfirm(false); void model.config.clearCredential(name); }}>{t("config.confirmClear")}</Button>
-        <Button variant="ghost" disabled={busy} disabledReason={t("activity.actionPending")} onClick={() => setConfirm(false)}>{t("common.close")}</Button>
-      </> : <Button variant="ghost" disabled={busy} disabledReason={t("activity.actionPending")} onClick={() => setConfirm(true)}>{t("config.clearKey")}</Button>) : null}
+      {credential === "stored" ? <SavedKeyRemoval t={t} busy={busy} warningSlot={warningSlot} clear={() => void model.config.clearCredential(name)} /> : null}
       {editable ? <Button variant="ghost" disabled={busy || model.config.fieldSaving.value} disabledReason={t("activity.actionPending")} onClick={event => onRemove(name, event.currentTarget)}>{t("config.removeConnection")}</Button> : null}
     </div>
-    {confirm ? <Notice tone="wait">{t("config.clearKeyWarning")}</Notice> : null}
+    <div ref={setWarningSlot} style={{ display: "contents" }} />
     {action?.name === name ? <Notice tone={action.state === "failed" || action.state === "testUnavailable" ? "bad" : undefined}>
       {action.failure ? <Rich text={t(`setup.test.fail.${action.failure}`, { status: action.status === undefined ? t("setup.status.none") : t("setup.status", { n: action.status }) })} /> : t(`config.action.${action.state}`)}
     </Notice> : null}
+  </>;
+}
+
+function SavedKeyRemoval({ t, busy, warningSlot, clear }: { t: T; busy: boolean; warningSlot: HTMLDivElement | null; clear: () => void }) {
+  const [confirm, setConfirm] = useState(false);
+  const disabledReason = t("activity.actionPending");
+  if (!confirm) return <Button variant="ghost" disabled={busy} disabledReason={disabledReason} onClick={() => setConfirm(true)}>{t("config.clearKey")}</Button>;
+  return <>
+    <Button variant="ghost" disabled={busy} disabledReason={disabledReason} onClick={() => { setConfirm(false); clear(); }}>{t("config.confirmClear")}</Button>
+    <Button variant="ghost" disabled={busy} disabledReason={disabledReason} onClick={() => setConfirm(false)}>{t("common.close")}</Button>
+    {warningSlot ? createPortal(<Notice tone="wait">{t("config.clearKeyWarning")}</Notice>, warningSlot) : null}
   </>;
 }
 
