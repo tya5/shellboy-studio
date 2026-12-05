@@ -38,3 +38,9 @@ On touch, the visible trigger is the primary path. Long press opens the menu onl
 where the browser emits `contextmenu`; no custom long-press handler is used.
 
 The shared `threadMenuEntries` definition takes the Thread's row and gates Stop and Retry on its owner activity, never on the merged attention mark: Stop for any live Run (running, waiting or recovery), Retry for recovery only. Both read `thread.get` for the `run_id` when pressed; when there is none, or the read fails, the error names that reason. It assigns the semantic `action.editTags` tag icon, so every Thread row menu presents Edit tags with the same icon and dimensions. Consumers do not provide per-item icon overrides.
+
+## Mixed-risk actions (#370)
+
+Keep the frequent safe action visible; it must not look like an equal neighbour of an irreversible action. Put infrequent destructive commands at the end of one neutral, named item overflow, with destructive styling and a separator if the menu also contains ordinary items. Selecting one opens its existing confirmation; Cancel returns to the trigger when it survives, and a committed removal returns to the surviving list or detail navigation. Keep the trigger visible on touch and use `size-touch`.
+
+For a connection, the title owns the menu and the connection check stays in its SettingRow. For a schedule detail, keep the enable switch visible and move Remove into DetailActionMenu. Do not use overflow just to hide a lone consequential action, or hide emergency Stop. References: [Apple HIG Buttons](https://developer.apple.com/design/human-interface-guidelines/buttons), [Apple HIG Menus](https://developer.apple.com/design/human-interface-guidelines/menus), [shadcn Dropdown Menu](https://ui.shadcn.com/docs/components/dropdown-menu), and [APG Menu Button](https://www.w3.org/WAI/ARIA/apg/patterns/menu-button/).

@@ -1,14 +1,18 @@
 import { tokenAmount } from "./usage-label";
 import { useSignal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
-import { isImeKeydown, CAPABILITY_CONFIG, CONNECTION_FIELDS, CONNECTION_SECRETS, fieldOf, isHidden, isHiddenName, showConfigValue, valueAt, type AppModel, type ConfigFacts, type ConfigFieldSpec, type MessageKey } from "../../../ui-core/src";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { isImeKeydown, CAPABILITY_CONFIG, CAPABILITY_CONNECTION_SETUP, formatRoute, CONNECTION_FIELDS, CONNECTION_SECRETS, fieldOf, isHidden, isHiddenName, showConfigValue, valueAt, type AppModel, type ConfigFacts, type ConfigFieldSpec, type MessageKey } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { ButtonGroup } from "../system/components/ButtonGroup";
 import { Check } from "../system/components/Check";
 import { FactList, type Fact } from "../system/components/FactList";
 import { Field } from "../system/components/Field";
 import { Notice } from "../system/components/Notice";
+import { DetailActionMenu } from "../system/components/DetailActionMenu";
+import type { MenuEntry } from "../system/components/Menu";
+import { PageHeader } from "../system/components/PageHeader";
+import { SettingRow } from "../system/components/SettingRow";
 import { Disclosure } from "../system/components/Disclosure";
 import { ConnectionModelList, ModelChooser, modelLabel, type ConnectionModel } from "../system/components/ModelPicker/ConnectionModelList";
 import { visibleFocusTarget } from "../system/focus";
@@ -207,7 +211,7 @@ export function connectionSettings(names: string[], editable: boolean) {
 
 type ConnectionSetting = ReturnType<typeof connectionSettings>[number];
 
-export function ConnectionDetail({ model, facts, name, settings, onRemove }: { model: AppModel; facts: ConfigFacts; name: string; settings: ConnectionSetting[]; onRemove: (name: string, opener: HTMLButtonElement) => void }) {
+export function ConnectionDetail({ model, facts, name, settings, onRemove, toolbar }: { model: AppModel; facts: ConfigFacts; name: string; settings: ConnectionSetting[]; onRemove: (name: string, opener: HTMLElement) => void; toolbar?: ComponentChildren }) {
   const t = model.t.value;
   const editable = facts.file.valid;
   const values = facts.file.values ?? facts.loaded.values;
@@ -228,40 +232,87 @@ export function ConnectionDetail({ model, facts, name, settings, onRemove }: { m
       ? { control: <ConfigControl model={model} path={path} label={label} describedBy={describedBy} spec={{ kind, ...("options" in field ? { options: field.options } : {}), ...("inherit" in field ? { inherit: field.inherit } : {}) }} /> }
       : { mono: true, value: typeof tokenLimit === "number" ? tokenAmount(t, tokenLimit, model.lang.value) : configRowValue(t, facts, path) }) });
   }
+  return <ConnectionDetailRows model={model} name={name} facts={facts} editable={editable} rows={rows} toolbar={toolbar} onRemove={onRemove} />;
+}
+
+function ConnectionDetailRows({ model, name, facts, editable, rows, toolbar, onRemove }: {
+  model: AppModel; name: string; facts: ConfigFacts; editable: boolean; rows: {main: Fact[]; advanced: Fact[]}; toolbar?: ComponentChildren;
+  onRemove(name: string, opener: HTMLElement): void;
+}) {
+  const t = model.t.value;
+  const [keyEditor, setKeyEditor] = useState(false);
+  const [clearFrom, setClearFrom] = useState<HTMLElement>();
+  const previousClear = useRef<HTMLElement>();
+  const clearButton = useRef<HTMLButtonElement>(null);
+  const keyButton = useRef<HTMLButtonElement>(null);
+  const owner = model.data.owner.value;
+  const source = facts.loaded.credentialSource?.[name];
+  const credential = source === "env" || source === "stored" || source === "none" ? source : "unknown";
+  const stored = credential === "stored";
+  const canSet = editable && owner.state === "connected" && model.data.capabilities.value.includes(CAPABILITY_CONNECTION_SETUP) && (stored || credential === "none");
+  const active = model.config.connectionAction.value;
+  const action = active?.name === name ? active : undefined;
+  const busy = model.config.connectionBusy;
+  const confirming = stored && !!clearFrom;
+  useLayoutEffect(() => {
+    if (confirming) { previousClear.current = clearFrom; clearButton.current?.focus(); }
+    else if (previousClear.current) {
+      const opener = previousClear.current;
+      previousClear.current = undefined;
+      if (document.activeElement === document.body) visibleFocusTarget(opener)?.focus();
+    }
+    if (!stored && clearFrom) setClearFrom(undefined);
+  }, [confirming, stored, clearFrom]);
+  useEffect(() => { setKeyEditor(false); setClearFrom(undefined); }, [owner]);
+  const closeClear = () => { visibleFocusTarget(clearFrom)?.focus(); setClearFrom(undefined); };
+  const menu: MenuEntry[] = [
+    ...(stored ? [{ key: "key", label: t("config.clearKey"), icon: "action.delete" as const, destructive: true, disabled: busy,
+      disabledReason: t("activity.actionPending"), onSelect: (opener: HTMLElement | null) => { if (opener) { setKeyEditor(false); setClearFrom(opener); } } }] : []),
+    ...(editable ? [{ key: "connection", label: t("config.removeConnection"), icon: "action.delete" as const, destructive: true, modalHandoff: true,
+      disabled: busy || model.config.fieldSaving.value, disabledReason: t("activity.actionPending"), onSelect: (opener: HTMLElement | null) => { if (opener) onRemove(name, opener); } }] : []),
+  ];
+  const values = facts.file.values ?? facts.loaded.values;
+  const defaultModel = valueAt(values, ["default_model"]);
+  const checkAction = action && (action.state === "testing" || action.state === "ok" || action.state === "failed" || action.state === "testUnavailable") ? action : undefined;
+  const keyAction = action && !checkAction ? action : undefined;
   return <>
-    <ConnectionActions model={model} name={name} source={facts.loaded.credentialSource?.[name]} editable={editable} onRemove={onRemove} />
-    <FactList missing={t("common.notReadable")} facts={rows.main} />
+    <PageHeader title={name} toolbar={toolbar} titleAction={menu.length ? <DetailActionMenu label={t("config.connectionActions", { name })} entries={menu} /> : undefined} />
+    <div>
+      {rows.main.map(row => <SettingRow key={row.settingId ?? row.label} settingId={row.settingId} label={row.label} description={row.note}
+        control={row.control ?? (row.value === undefined ? t("common.notReadable") : row.mono ? <code>{row.value}</code> : row.value)} />)}
+      {valueAt(values, ["default_connection"]) === name && <SettingRow label={t("set.models.defaultModel")}
+        read={typeof defaultModel === "string" ? <code>{defaultModel}</code> : t("config.noDefaultModel")}
+        control={<Button variant="ghost" href={formatRoute({ view: "settings", section: "general" })}>{t("set.section.general")}</Button>} />}
+      <SettingRow label={t("config.apiKey")} read={t(`config.keyValue.${credential}`)}
+        control={canSet ? <Button variant="ghost" buttonRef={keyButton} aria-expanded={keyEditor && !confirming} disabled={busy || confirming}
+          disabledReason={busy ? t("activity.actionPending") : undefined} onClick={() => setKeyEditor(!keyEditor)}>{t(stored ? "config.replace" : "config.setKey")}</Button> : null}
+        feedback={<>
+          {canSet && keyEditor && !confirming && <form class="stack" onSubmit={event => {
+            event.preventDefault();
+            if (model.data.owner.peek() !== owner || model.config.connectionBusy) return;
+            const input = event.currentTarget.querySelector<HTMLInputElement>('input[type="password"]');
+            if (!input?.value) return;
+            const value = input.value;
+            input.value = "";
+            keyButton.current?.focus();
+            setKeyEditor(false);
+            void model.config.setCredential(name, value);
+          }}><Field label={t("share.keyLabel", { name })} help={t("share.keyNote")} type="password" autoComplete="new-password" autoFocus required />
+            <Button type="submit" variant="primary" disabled={busy}>{t("share.saveKey")}</Button>
+            <Button variant="ghost" onClick={() => { keyButton.current?.focus(); setKeyEditor(false); }}>{t("common.close")}</Button>
+          </form>}
+          {confirming && <><Notice tone="wait">{t("config.clearKeyWarning")}</Notice><Button buttonRef={clearButton} variant="ghost" disabled={busy} onClick={() => { closeClear(); void model.config.clearCredential(name); }}>{t("config.confirmClear")}</Button>
+            <Button variant="ghost" onClick={closeClear}>{t("common.close")}</Button></>}
+          {keyAction && <SettingFeedbackLine text={t(`config.action.${keyAction.state}`)} undoLabel="" busy={busy} disabledReason="" />}
+        </>} />
+      <SettingRow label={t("config.connectionCheck")}
+        control={<Button variant="ghost" disabled={busy} disabledReason={t("activity.actionPending")} onClick={() => void model.config.testConnection(name)}>{t("config.check")}</Button>}
+        feedback={<span role="status">{checkAction?.failure ? <Rich text={t(`setup.test.fail.${checkAction.failure}`, { status: checkAction.status === undefined ? t("setup.status.none") : t("setup.status", { n: checkAction.status }) })} />
+          : t(checkAction ? `config.action.${checkAction.state}` : "config.checkIdle")}</span>} />
+    </div>
     <Disclosure touchTarget><summary>{t("config.connectionsAdvanced")}</summary>
       <FactList missing={t("common.notReadable")} facts={rows.advanced} />
     </Disclosure>
-  </>;
-}
-
-function ConnectionActions({ model, name, source, editable, onRemove }: { model: AppModel; name: string; source: unknown; editable: boolean; onRemove: (name: string, opener: HTMLButtonElement) => void }) {
-  const t = model.t.value;
-  const [confirm, setConfirm] = useState(false);
-  const action = model.config.connectionAction.value;
-  const busy = action?.state === "testing" || action?.state === "clearing";
-  const credential = source === "env" || source === "stored" || source === "none" ? source : "unknown";
-  const stored = credential === "stored";
-  const confirming = stored && confirm;
-  // Retire confirmation on accepted source changes before it can reappear for a later saved key.
-  if (!stored && confirm) setConfirm(false);
-  const disabledReason = t("activity.actionPending");
-  return <>
-    <div class="band">
-      <span>{t(`config.connectionCredential.${credential}`)}</span>
-      <Button variant="ghost" disabled={busy} disabledReason={t("activity.actionPending")} onClick={() => void model.config.testConnection(name)}>{t("config.testConnection")}</Button>
-      {stored ? (confirming ? <>
-        <Button variant="ghost" disabled={busy} disabledReason={disabledReason} onClick={() => { setConfirm(false); void model.config.clearCredential(name); }}>{t("config.confirmClear")}</Button>
-        <Button variant="ghost" disabled={busy} disabledReason={disabledReason} onClick={() => setConfirm(false)}>{t("common.close")}</Button>
-      </> : <Button variant="ghost" disabled={busy} disabledReason={disabledReason} onClick={() => setConfirm(true)}>{t("config.clearKey")}</Button>) : null}
-      {editable ? <Button variant="ghost" disabled={busy || model.config.fieldSaving.value} disabledReason={t("activity.actionPending")} onClick={event => onRemove(name, event.currentTarget)}>{t("config.removeConnection")}</Button> : null}
-    </div>
-    {confirming ? <Notice tone="wait">{t("config.clearKeyWarning")}</Notice> : null}
-    {action?.name === name ? <Notice tone={action.state === "failed" || action.state === "testUnavailable" ? "bad" : undefined}>
-      {action.failure ? <Rich text={t(`setup.test.fail.${action.failure}`, { status: action.status === undefined ? t("setup.status.none") : t("setup.status", { n: action.status }) })} /> : t(`config.action.${action.state}`)}
-    </Notice> : null}
   </>;
 }
 

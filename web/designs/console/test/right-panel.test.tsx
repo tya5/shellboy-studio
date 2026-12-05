@@ -353,6 +353,16 @@ describe('right panel purpose',()=>{
    const log=f.host.querySelector<HTMLPreElement>('[data-panel-detail] pre.log.boxed');
    expect(log?.textContent).toBe('sample output');
    expect(log?.tabIndex).toBe(0);
+   const detail = f.host.querySelector('[data-panel-detail]')!;
+   expect(detail.querySelector('[role="switch"]')).not.toBeNull();
+   const detailMenu = detail.querySelector<HTMLButtonElement>('[data-detail-action-menu] button')!;
+   await pump(() => detailMenu.click());
+   const detailRemove = [...f.host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(node => node.getAttribute('aria-label') === 'スケジュールを削除')!;
+   await pump(() => detailRemove.click());
+   expect(f.t.calls('schedule.remove')).toHaveLength(0);
+   const cancel = f.host.querySelector<HTMLDialogElement>('[role="alertdialog"]')!.querySelector<HTMLButtonElement>('.work-sheet-head button')!;
+   await pump(() => cancel.click());
+   expect(document.activeElement).toBe(detailMenu);
    await pump(()=>click('[data-panel-back]'));
    expect(document.activeElement).toBe(opener);
    expect(opener.textContent).toContain('オン');

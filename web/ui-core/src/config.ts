@@ -178,7 +178,7 @@ const configWrite = (field: string, value: unknown): ConfigWrite => value === un
 
 export class ConfigEditor {
   readonly read: Signal<ConfigRead> = signal({ loading: false, value: undefined, error: undefined });
-  readonly connectionAction: Signal<{ name: string; state: "testing" | "ok" | "failed" | "clearing" | "cleared" | "unconfirmed" | "testUnavailable"; failure?: TestFailureClass; status?: number | undefined } | undefined> = signal(undefined);
+  readonly connectionAction: Signal<{ name: string; state: "testing" | "ok" | "failed" | "clearing" | "cleared" | "clearFailed" | "unconfirmed" | "testUnavailable" | "setting" | "setSubmitted" | "setUnconfirmed" | "setFailed"; failure?: TestFailureClass; status?: number | undefined } | undefined> = signal(undefined);
   readonly lastSaved: Signal<SavedSetting | undefined> = signal(undefined);
   readonly fieldError: Signal<{ field: string; reason: string } | undefined> = signal(undefined);
   readonly fieldSaving: Signal<boolean> = signal(false);
@@ -211,6 +211,7 @@ export class ConfigEditor {
   observeInstance(instance: string): void {
     if (this.pendingInstance === instance) return;
     this.pendingInstance = instance;
+    this.connectionAction.value = undefined;
     this.pendingRestart.value = [];
   }
 
@@ -230,21 +231,43 @@ export class ConfigEditor {
 
   constructor(private readonly ops: Operations) {}
 
+  get connectionBusy(): boolean {
+    const state = this.connectionAction.value?.state;
+    return state === "testing" || state === "clearing" || state === "setting";
+  }
+
   async testConnection(name: string): Promise<void> {
-    if (["testing", "clearing"].includes(this.connectionAction.peek()?.state ?? "")) return;
-    this.connectionAction.value = { name, state: "testing" };
+    if (this.connectionBusy) return;
+    const pending = { name, state: "testing" } as const;
+    this.connectionAction.value = pending;
     const result = await this.ops.connectionTest({ connection: name });
+    if (this.connectionAction.peek() !== pending) return;
     this.connectionAction.value = !result.ok ? { name, state: "testUnavailable" }
       : result.value.ok === true ? { name, state: "ok" }
       : { name, state: "failed", failure: result.value.failure?.kind ?? "other", status: result.value.httpStatus };
   }
 
   async clearCredential(name: string): Promise<void> {
-    if (["testing", "clearing"].includes(this.connectionAction.peek()?.state ?? "")) return;
-    this.connectionAction.value = { name, state: "clearing" };
+    if (this.connectionBusy) return;
+    const pending = { name, state: "clearing" } as const;
+    this.connectionAction.value = pending;
     const result = await this.ops.credentialsClear(name);
+    if (this.connectionAction.peek() !== pending) return;
     const uncertain = !result.ok && (result.error.kind === "unconfirmed" || result.error.kind === "connection_lost");
-    this.connectionAction.value = { name, state: result.ok ? "cleared" : uncertain ? "unconfirmed" : "failed" };
+    this.connectionAction.value = { name, state: result.ok ? "cleared" : uncertain ? "unconfirmed" : "clearFailed" };
+  }
+
+  async setCredential(name: string, value: string): Promise<void> {
+    if (this.connectionBusy) return;
+    const pending = { name, state: "setting" } as const;
+    this.connectionAction.value = pending;
+    const write = this.ops.credentialsSet(name, value);
+    value = "";
+    const result = await write;
+    if (this.connectionAction.peek() !== pending) return;
+    const uncertain = !result.ok && (result.error.kind === "unconfirmed" || result.error.kind === "connection_lost");
+    // The receipt is feedback only; credential source remains the accepted config publication.
+    this.connectionAction.value = { name, state: result.ok && result.value.stored ? "setSubmitted" : uncertain ? "setUnconfirmed" : "setFailed" };
   }
 
   /** Settings and the Conversation model picker share one snapshot and read lifetime. */

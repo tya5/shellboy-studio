@@ -52,7 +52,7 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
   }, [returnToConversation]);
-  const [connectionRemoval, setConnectionRemoval] = useState<{ name: string; opener: HTMLButtonElement }>();
+  const [connectionRemoval, setConnectionRemoval] = useState<{ name: string; opener: HTMLElement }>();
   useEffect(() => {
     if (section === "connections") return;
     origin.current = undefined;
@@ -155,10 +155,10 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
         const add = search("connections.add", "setup.add", ["setup.intro"]);
         for (const setting of settings) search(setting.settingId, setting.label, setting.notes, setting.name);
         const detail = activeConnection && facts ? <ConnectionDetail key={activeConnection} model={model} facts={facts} name={activeConnection} settings={settings}
+          toolbar={<Button variant="ghost" buttonRef={backToConnections} onClick={() => { model.pendingSettingFocus.value = undefined; selectConnection(undefined); }}><Icon role="panel.back" size="small" />{t("panel.backToTab", { tab: title })}</Button>}
           onRemove={(name, opener) => setConnectionRemoval({ name, opener })} /> : null;
         return <>
-          {activeConnection ? <PageHeader title={activeConnection} toolbar={<Button variant="ghost" buttonRef={backToConnections} onClick={() => { model.pendingSettingFocus.value = undefined; selectConnection(undefined); }}><Icon role="panel.back" size="small" />{t("panel.backToTab", { tab: title })}</Button>} />
-            : <PageHeader title={title} description={t("set.sub.connections")} actions={<>
+          {!activeConnection && <PageHeader title={title} description={t("set.sub.connections")} actions={<>
               <Button variant="primary" buttonRef={addConnection} data-setting-id={add.settingId} onClick={() => { model.setup.beginAdd(); model.navigate({ view: "setup" }); }}>{t("setup.add")}</Button>
               <Button variant="ghost" buttonRef={shareConnection} data-setting-id={share.settingId} onClick={() => setShareOpen(true)}>{t("share.title")}</Button>
             </>} />}
