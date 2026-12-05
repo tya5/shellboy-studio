@@ -2,10 +2,11 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
-import type { CallReply, RescueState } from "../../../data/src";
+import type { CallReply, RescueRequest, RescueState } from "../../../data/src";
 import { translator } from "../../../ui-core/src/i18n";
 import { RescueChat, type RescueChatView } from "../screens/RescueChat";
-import { rescuePlacement, transitionRescueChat as step, type RescueChatState, type RescueIntent } from "../screens/rescue-chat-state";
+import { AppRescue, AppRescuePlacement } from "../screens/app-rescue";
+import { transitionRescueChat as step, type RescueChatState, type RescueIntent } from "../screens/rescue-chat-state";
 
 const t = translator("en");
 const idle: RescueState = { starting: false, closing: false, session: null, thread: null, problem: null, totals: null, seed_problem: null };
@@ -23,32 +24,50 @@ function draw(state: RescueState, options: Partial<RescueChatView> = {}, onInten
   return host;
 }
 
-it("opens from startup, keeps the same panel when Core becomes ready, and emits Close for an open rescue", () => {
-  const onIntent = vi.fn();
-  const root = draw(idle, {}, onIntent);
-  expect(rescuePlacement(true, idle)).toBe("startup");
-  act(() => root.querySelector<HTMLElement>(".help-chat summary")?.click());
-  expect(onIntent).toHaveBeenLastCalledWith("open");
-  draw({ ...idle, starting: true }, {}, onIntent);
-  const panel = root.querySelector(".help-chat");
-  expect(panel?.textContent).toContain(t("rescue.starting"));
-  draw(active, { mainReady: true }, onIntent);
-  expect(rescuePlacement(false, active)).toBe("startup");
-  expect(root.querySelector(".help-chat")).toBe(panel);
-  expect(panel?.textContent).toContain(t("rescue.mainReady"));
-  act(() => button(root, t("rescue.close"))?.click());
-  expect(onIntent.mock.calls).toEqual([["open"], ["close"]]);
+it("dispatches Open and exact-session Close once, preserves the conversation through Ready, and restores the normal shell on export", () => {
+  const send = vi.fn((_command: RescueRequest) => new Promise<CallReply>(() => {}));
+  const scope = {};
+  let current: RescueState = idle;
+  host = document.body.appendChild(document.createElement("div"));
+  const root = host;
+  const show = (state: RescueState, mainReady: boolean) => {
+    current = state;
+    act(() => render(<AppRescuePlacement startupVisible={!mainReady} state={state}
+      startup={<header>Startup</header>} normal={() => <main>Normal shell</main>}
+      rescue={<AppRescue t={t} state={state} mainReady={mainReady} scope={scope} readRescue={() => current} send={send}>
+        {state.thread && <textarea aria-label="Rescue conversation" />}
+      </AppRescue>} />, root));
+  };
+  show(idle, false);
+  const toggle = root.querySelector<HTMLElement>(".help-chat summary")!;
+  act(() => { toggle.click(); toggle.click(); });
+  expect(send.mock.calls).toEqual([[{ action: "open" }]]);
+  show({ ...idle, starting: true }, false);
+  expect(root.textContent).toContain(t("rescue.starting"));
+  show(active, false);
+  const draft = root.querySelector("textarea")!;
+  draft.value = "Unsent question";
+  show(active, true);
+  expect(root.querySelector("textarea")).toBe(draft);
+  expect(draft.value).toBe("Unsent question");
+  expect(root.textContent).toContain(t("rescue.mainReady"));
+  expect(root.querySelector("main")).toBeNull();
+  const close = button(root, t("rescue.close"))!;
+  act(() => { close.click(); close.click(); });
+  expect(send.mock.calls).toEqual([[{ action: "open" }], [{ action: "close", session: active.session }]]);
+  show({ ...active, closing: true }, true);
+  expect(root.querySelector("textarea")).toBeNull();
+  expect(root.querySelector("main")?.textContent).toBe("Normal shell");
+  expect(root.textContent).toContain(t("rescue.exporting"));
 });
 
 it("returns to the normal shell on export, then shows and dismisses the export problem", () => {
   const onIntent = vi.fn();
   const closing = { ...active, closing: true };
   const root = draw(closing, { mainReady: true }, onIntent);
-  expect(rescuePlacement(false, closing)).toBe("shell");
   expect(root.querySelector(".help-chat")).toBeNull();
   expect(root.textContent).toContain(t("rescue.exporting"));
   const problem = { ...idle, problem: "Cannot write Thread export" };
-  expect(rescuePlacement(false, problem)).toBe("shell");
   draw(problem, { mainReady: true }, onIntent);
   expect(root.querySelector('[role="alert"]')?.textContent).toContain(problem.problem);
   act(() => button(root, t("rescue.dismiss"))?.click());
@@ -68,16 +87,13 @@ it.each(["refused", "unconfirmed"] as const)("renders the %s startup seed reason
   expect(root.querySelector("textarea")?.disabled).toBe(false);
 });
 
-it("sends an exact command once and shows only its current refusal", () => {
+it("shows the current refusal and blocks an action while its request is pending", () => {
   expect(intent({}, idle, "close").pending).toBeUndefined();
   const open = intent({}, idle, "open");
-  expect(open.pending?.command).toEqual({ action: "open" });
-  const repeated = intent(open, idle, "open");
-  const refused = step(repeated, { type: "result", rescue: idle, request: open.pending!, reply: refusing });
+  const refused = step(open, { type: "result", rescue: idle, request: open.pending!, reply: refusing });
   expect(refused.pending).toBeUndefined();
   expect(draw(idle, { local: refused }).querySelector('[role="alert"]')?.textContent).toContain(refusing.error.message);
   const close = intent({}, active, "close");
-  expect(close.pending?.command).toEqual({ action: "close", session: active.session });
   const onIntent = vi.fn();
   const root = draw(active, { local: close }, onIntent);
   const control = button(root, t("rescue.close"))!;

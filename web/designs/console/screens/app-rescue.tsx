@@ -1,36 +1,47 @@
+import type { ComponentChildren } from "preact";
 import { useSignal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useState } from "preact/hooks";
-import { defaultBridgeUrl, ShellboyData, WebSocketTransport, type RescueState, type Transport } from "../../../data/src";
+import { defaultBridgeUrl, ShellboyData, WebSocketTransport, type CallReply, type RescueRequest, type RescueState, type Transport } from "../../../data/src";
 import { AppModel } from "../../../ui-core/src";
 import { OrderedHistory } from "./Conversation";
 import { ConversationComposer, UnconfirmedSendNotice } from "./ConversationComposer";
-import { RescueChat } from "./RescueChat";
-import { transitionRescueChat, type RescueChatState, type RescueIntent } from "./rescue-chat-state";
+import { RescueChat, type RescueChatView } from "./RescueChat";
+import { rescuePlacement, transitionRescueChat, type RescueChatState, type RescueIntent } from "./rescue-chat-state";
 
-/** Owns the rescue view's actions and the separately scoped conversation. */
-export function AppRescue({ model, state, mainReady }: { model: AppModel; state: RescueState; mainReady: boolean }) {
+export function AppRescuePlacement({ startupVisible, state, startup, rescue, normal }: {
+  startupVisible: boolean; state: RescueState | null;
+  startup: ComponentChildren; rescue: ComponentChildren; normal(): ComponentChildren;
+}) {
+  const placement = rescuePlacement(startupVisible, state);
+  if (placement === "startup") return <>{startup}{rescue}</>;
+  return <>{placement === "shell" ? rescue : null}{normal()}</>;
+}
+
+/** Owns the rescue view's actions; the app supplies live facts and the exact command sink. */
+export function AppRescue({ t, state, mainReady, readRescue, send, scope, children }: {
+  t: RescueChatView["t"]; state: RescueState; mainReady: boolean;
+  readRescue(): RescueState | null; send(command: RescueRequest): Promise<CallReply>;
+  scope: object; children?: ComponentChildren;
+}) {
   const local = useSignal<RescueChatState>({});
   const projected = transitionRescueChat(local.value, { type: "frame", rescue: state });
   useLayoutEffect(() => { local.value = transitionRescueChat(local.peek(), { type: "frame", rescue: state }); }, [state]);
-  useLayoutEffect(() => () => { local.value = {}; }, [model]);
+  useLayoutEffect(() => () => { local.value = {}; }, [scope]);
 
   const onIntent = (intent: RescueIntent) => {
-    const rescue = model.data.rescue.peek();
+    const rescue = readRescue();
     if (!rescue) return;
     const before = transitionRescueChat(local.peek(), { type: "frame", rescue });
     const next = transitionRescueChat(before, { type: "intent", rescue, intent });
     local.value = next;
     const request = next.pending;
     if (!request || request === before.pending) return;
-    void model.data.link.rescueAction(request.command).then(reply => {
-      local.value = transitionRescueChat(local.peek(), { type: "result", rescue: model.data.rescue.peek(), request, reply });
+    void send(request.command).then(reply => {
+      local.value = transitionRescueChat(local.peek(), { type: "result", rescue: readRescue(), request, reply });
     });
   };
 
-  return <RescueChat view={{ t: model.t.value, state, mainReady, local: projected }} onIntent={onIntent}>
-    {!state.closing && state.session && state.thread && <AppRescueConversation key={JSON.stringify([state.session, state.thread])}
-      main={model} session={state.session} thread={state.thread} />}
-  </RescueChat>;
+  return <RescueChat view={{ t, state, mainReady, local: projected }} onIntent={onIntent}>{children}</RescueChat>;
 }
 
 export function AppRescueConversation({ main, session, thread, transport }: { main: AppModel; session: string; thread: string; transport?: Transport }) {
