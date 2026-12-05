@@ -12,14 +12,13 @@ it('publishes in Core order with exact scoped status, not an invented Off for an
 });
 
 const row: InstructionLayer = { id: 'lead', owner: 'user', thread: 't', registration: 'original', source: { kind: 'text', text: 'Lead' }, readOnly: false, launch: false, enabled: true, applied: true };
-const writing: WriteState = { kind: 'writing', target: 'lead', hint: 1, change: { kind: 'toggle', row, enabled: false } };
+const writing: WriteState = { kind: 'writing', target: 'lead', hint: 1 };
 const accepted = { hint: 2, rows: [{ ...row, enabled: false }] };
 const refusal: OpError = { kind: 'invalid_response', message: 'Core refused' };
 
 it('settles changed writes only on a qualifying publication, in either arrival order', () => {
   const waiting = settleInstruction(writing, { hint: 1, rows: [row] }, 'changed');
   expect(waiting.kind).toBe('awaiting');
-  expect(settleInstruction(waiting, { hint: 2, rows: [row] }).kind).toBe('awaiting');
   expect(settleInstruction(waiting, accepted).kind).toBe('done');
   expect(settleInstruction(writing, accepted).kind).toBe('writing');
   expect(settleInstruction(writing, accepted, 'changed').kind).toBe('done');

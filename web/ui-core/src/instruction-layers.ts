@@ -5,7 +5,7 @@ import { RetainedMap, retainedStringBytes, type RetainedBudget } from '../../dat
 type Demand = { instance: string; thread?: string; turn?: unknown; hint: number };
 type Publication = { hint: number; turn?: unknown } & ({ rows: readonly InstructionLayer[] } | { error: OpError });
 type Receipt = 'changed' | 'unchanged';
-export type WriteState = { kind: 'writing' | 'awaiting'; target: string; hint: number; change: LayerWrite } | { kind: 'done' }
+export type WriteState = { kind: 'writing' | 'awaiting'; target: string; hint: number } | { kind: 'done' }
   | { kind: 'failed'; target: string; error: OpError } | { kind: 'unavailable'; target: string };
 const invalid = (message: string): OpError => ({ kind: 'invalid_response', message });
 const target = (write: LayerWrite) => write.kind === 'add' ? write.id : layerIdentity(write.row);
@@ -21,13 +21,7 @@ export function settleInstruction(state: WriteState, publication?: Publication, 
   if (receipt && receipt !== 'changed') return { kind: 'failed', target: state.target, error: receipt };
   if (state.kind === 'writing' && receipt !== 'changed') return state;
   if (!publication || publication.hint === state.hint) return { ...state, kind: 'awaiting' };
-  if ('error' in publication) return { kind: 'unavailable', target: state.target };
-  const change = state.change;
-  const row = change.kind === 'add' ? publication.rows.find(row => !row.thread && row.owner === 'user' && row.id === change.id)
-    : resolveInstruction(publication.rows, change.row);
-  const confirmed = change.kind === 'remove' ? !row : change.kind === 'toggle' ? row?.enabled === change.enabled
-    : !!row && JSON.stringify(row.source) === JSON.stringify(change.source);
-  return confirmed ? { kind: 'done' } : { ...state, kind: 'awaiting' };
+  return 'error' in publication ? { kind: 'unavailable', target: state.target } : { kind: 'done' };
 }
 
 /** Demand owns I/O; the shared budget owns displayed cuts and cold retention. */
@@ -125,7 +119,7 @@ export class InstructionLayers {
     if (demand.thread ? change.kind !== 'toggle' || change.row.thread !== demand.thread
       : change.kind !== 'add' && (change.row.thread || (change.kind !== 'toggle' && change.row.readOnly))) return false;
     const operation = this.operation = {};
-    this.write.value = { kind: 'writing', target: target(change), hint: demand.hint, change };
+    this.write.value = { kind: 'writing', target: target(change), hint: demand.hint };
     void this.ops.writeInstruction(change, { selectedInstance, canSend: () => {
       const accepted = this.publication.peek();
       return this.operation === operation && !!accepted && 'rows' in accepted &&

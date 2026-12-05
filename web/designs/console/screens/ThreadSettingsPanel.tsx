@@ -49,7 +49,7 @@ function wireValue(value: Value) {
 
 type ThreadSettingsModel = PathPickerModel & {
   data: Pick<AppModel["data"], "capabilities">;
-  ops: Pick<AppModel["ops"], "setThreadSetting" | "instructionPage">;
+  ops: Pick<AppModel["ops"], "setThreadSetting">;
   handle: { peek(): { threadId: string } | undefined };
 };
 
