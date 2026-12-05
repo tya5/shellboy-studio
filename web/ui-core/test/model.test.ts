@@ -842,27 +842,38 @@ it("reuses owner-confirmed complete output until a cold result is evicted", asyn
 });
 
 it("reads watched shell output past pressure and the old eight-page cap", async () => {
-  const { model, t, db } = await fixtureModel();
+  const { model, t } = await fixtureModel();
   const budget = model.data.retainedBudget;
   budget.setLimit(budget.usage.peek().pinned);
+  type Call = ReturnType<typeof t.calls>[number];
+  const dispatch = (cursor?: string) => new Promise<Call>(resolve => {
+    t.onCall = call => {
+      const args = call.args as { execution_id?: string; cursor?: string };
+      if (call.command === "shell.read" && args.execution_id === "exec-1" && args.cursor === cursor) resolve(call);
+    };
+  });
+  const initial = dispatch();
   const stop = model.watchOutput("exec-1");
-  const reply = async (text: string, cursor?: string) => {
-    await flush();
-    const call = t.calls("shell.read").at(-1)!;
-    expect(db.answered.has(call.id)).toBe(false);
-    db.answered.add(call.id);
-    t.ok(call.id, { execution_id: "exec-1", text, cursor });
-    await flush();
-  };
+  let unobserve: (() => void) | undefined;
   try {
-    await reply("a".repeat(256), "second");
-    await reply("b".repeat(512), "third");
-    expect(t.calls("shell.read").at(-1)?.args).toMatchObject({ cursor: "third" });
-    for (let i = 0; i < 10; i++) await reply(String(i), i === 9 ? undefined : `cursor-${i}`);
-    expect(model.outputs.peek().get("exec-1")).toMatchObject({ text: "a".repeat(256) + "b".repeat(512) + "0123456789" });
+    let call = await initial;
+    const chunks = ["a".repeat(256), "b".repeat(512), ...Array.from({ length: 10 }, (_, i) => String(i))];
+    const accepted = new Promise<void>(resolve => {
+      unobserve = effect(() => {
+        if (model.outputs.value.get("exec-1")?.text === chunks.join("")) resolve();
+      });
+    });
+    for (let i = 0; i < chunks.length; i++) {
+      const complete = i === chunks.length - 1;
+      const cursor = complete ? undefined : `cursor-${i}`;
+      const next = complete ? undefined : dispatch(cursor);
+      t.ok(call.id, { execution_id: "exec-1", text: chunks[i], cursor, output_complete: complete });
+      if (next) call = await next;
+    }
+    await accepted;
     stop();
     expect(model.outputs.peek().has("exec-1")).toBe(false);
-  } finally { stop(); model.dispose(); }
+  } finally { unobserve?.(); stop(); model.dispose(); }
 });
 
 it('reservation notification is synchronous, owns text/op before dispatch and isolates observer throws',async()=>{
