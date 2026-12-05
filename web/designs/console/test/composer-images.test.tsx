@@ -290,7 +290,7 @@ it("transfers all four device image formats and a named file through one draft",
     for (const [index] of filesAndKinds.entries()) {
       const uploaded = await receive(id => {
         const next = filesAndKinds[index + 1];
-        if (next) receive = reserveDeviceFile(t, ...next, id);
+        if (next) receive = reserveDeviceFile(t, next[0], next[1], next[2], id);
         else submitted = t.request("draft.submit", call => {
           const { draft } = call.args as DraftSubmit;
           return leadSubmit(call) && draft.draft_id === id && draft.text === "Formats" + "\ufffc".repeat(5);
@@ -505,6 +505,7 @@ it("settles a held mixed device and Core-machine draft after switching Threads",
   const { model, data, t } = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true, pathBrowse: true, operationEpoch: "test.0", ownerResponds: () => true, configure(db) {
     const first = db.history.lead?.[0];
     if (!first) throw new Error("Missing lead History fixture");
+    if (typeof first.node_id !== "string") throw new Error("Missing lead History node ID");
     leadNode = first.node_id;
     db.history.lead = [{ ...first, excerpt: leadMessage }];
     db.details.child = details("child");
