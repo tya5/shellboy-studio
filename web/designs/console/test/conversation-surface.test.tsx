@@ -61,26 +61,35 @@ it.each([
   { turn: undefined, canStop: false, reason: "composer.stopIdle" },
   { turn: "turn-1", canStop: true, reason: undefined },
   { turn: "turn-1", canStop: false, reason: "composer.stopUnavailable" },
-] as const)("renders the simple Composer from admitted turn facts: $reason", ({ turn, canStop, reason }) => {
+] as const)("renders the simple Composer from admitted turn facts: $reason", async ({ turn, canStop, reason }) => {
   const stopModel = vi.fn();
+  const sendModel = vi.fn(async () => true);
   act(() => render(<ConversationComposerView t={t} turn={turn} allowStop canStop={canStop} stopModel={stopModel}
     send={{ kind: "idle" }} draft={{ text: "", images: [] }} connected ownSendBlocked={false}
     corePicker={noFocus} pick={noop} remove={noop} removePath={noop} read={() => ""} update={noop}
-    admission={() => "ready"} onSend={async () => false} />, host));
-  const controls = [...host.querySelectorAll(`button, textarea, input, select, a[href], [role="button"], [role="textbox"],
-    [role="radio"], [role="radiogroup"], [role="switch"], [role="checkbox"], [role="slider"], [role="combobox"],
-    [role="listbox"], [role="menu"], [role="menuitem"], [role="tab"], [tabindex], [contenteditable="true"]`)];
-  const entry = host.querySelector("textarea")!;
-  expect(entry.getAttribute("aria-label")).toBe(t("composer.label"));
-  const buttons = controls.filter((node): node is HTMLButtonElement => node instanceof HTMLButtonElement);
-  expect(controls.filter(node => node !== entry && !(node instanceof HTMLButtonElement))).toEqual([]);
-  expect(buttons.map(buttonAccessibleName).sort()).toEqual([t("composer.send"), t("composer.stop")].sort());
-  const stop = buttons.find(button => buttonAccessibleName(button) === t("composer.stop"))!;
+    admission={() => "ready"} onSend={sendModel} start={<button type="button">Composer help</button>} />, host));
+  const entry = host.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${t("composer.label")}"]`)!;
+  const button = (name: string) => [...host.querySelectorAll("button")].find(node => buttonAccessibleName(node) === name)!;
+  const stop = button(t("composer.stop"));
+  const routeOrTiming = /\b(?:send (?:input )?to|send (?:timing|destination|target)|shell (?:input|routing)|delivery timing)\b/i;
+  const eof = /\b(?:EOF|end of (?:file|input))\b/i;
+  expect([...host.querySelectorAll('select, fieldset, [role="combobox"], [role="group"], [role="radiogroup"], [role="menu"], [aria-haspopup], button')]
+    .some(control => routeOrTiming.test(control instanceof HTMLButtonElement ? buttonAccessibleName(control)
+      : control.getAttribute("aria-label") ?? control.querySelector("legend")?.textContent ?? ""))).toBe(false);
+  expect([...host.querySelectorAll('button, [role="button"], [role="menuitem"]')]
+    .some(control => eof.test(control instanceof HTMLButtonElement ? buttonAccessibleName(control)
+      : control.getAttribute("aria-label") ?? control.textContent ?? ""))).toBe(false);
   expect(stop.getAttribute("aria-disabled")).toBe(reason ? "true" : null);
   if (reason) expect(document.getElementById(stop.getAttribute("aria-describedby")!)?.textContent).toBe(t(reason));
   act(() => stop.click());
   if (reason) expect(stopModel).not.toHaveBeenCalled();
   else expect(stopModel).toHaveBeenCalledExactlyOnceWith(turn);
+  act(() => {
+    entry.value = "Message for the model";
+    entry.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => button(t("composer.send")).click());
+  expect(sendModel).toHaveBeenCalledExactlyOnceWith("Message for the model", expect.any(Function));
 });
 
 it("retains the newer destination across a stale consume and retires it on scope change", () => {
