@@ -1,3 +1,4 @@
+import { tokenAmount } from "./usage-label";
 import { useSignal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -222,9 +223,10 @@ export function ConnectionDetail({ model, facts, name, settings, onRemove }: { m
     const env = key === "api_key_env" ? valueAt(values, path) : undefined;
     const describedBy = key === "max_tokens" ? `connection-output-tokens-${encodeURIComponent(name)}` : undefined;
     const note = key === "api_key_env" ? <>{t("config.keyNote")} {typeof env === "string" && facts.credentialSet[env] !== undefined ? t(facts.credentialSet[env] ? "config.envSet" : "config.envUnset") : null}</> : describedBy ? <span id={describedBy}>{t("config.outputTokensNote")}</span> : "inheritNote" in field ? t(field.inheritNote) : undefined;
+    const tokenLimit = key === "max_tokens" ? valueAt(values, path) : undefined;
     rows[field.placement].push({ settingId, label, note, ...(editable
       ? { control: <ConfigControl model={model} path={path} label={label} describedBy={describedBy} spec={{ kind, ...("options" in field ? { options: field.options } : {}), ...("inherit" in field ? { inherit: field.inherit } : {}) }} /> }
-      : { mono: true, value: configRowValue(t, facts, path) }) });
+      : { mono: true, value: typeof tokenLimit === "number" ? tokenAmount(t, tokenLimit, model.lang.value) : configRowValue(t, facts, path) }) });
   }
   return <>
     <ConnectionActions model={model} name={name} editable={editable} onRemove={onRemove} />

@@ -1,3 +1,4 @@
+import { tokenAmount } from "./usage-label";
 import { CorePathPicker, pathPickerOwner, type PathPickerModel } from "./CorePathPicker";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ThreadDetails } from "../../../data/src";
@@ -146,7 +147,7 @@ function ThreadSetting({ model, row, details, enabled, highlighted }: { model: T
     undoLabel={t("config.undo")} disabledReason={disabledReason} busy={!enabled || busy} onUndo={undoValue && !error ? () => void save(wireValue(undoValue.previous)) : undefined} /> : null;
   return <SettingRow settingId={settingId(row.field)} label={label} highlighted={highlighted} feedback={feedback}
     read={editing ? undefined : row.field === "agents" && typeof shown === "string" && shown
-      ? <InstructionPreview key={JSON.stringify([thread, shown])} model={model} thread={thread} path={shown} /> : <><span class={typeof shown === "number" || row.field === "cwd" || row.field === "agents" || row.field === "model" ? "mono" : undefined}>{displayed}</span>{row.defaultable ? <div class="muted caption">{t(inherited ? "threadSettings.default" : "threadSettings.overridden")}</div> : null}</>}
+      ? <InstructionPreview key={JSON.stringify([thread, shown])} model={model} thread={thread} path={shown} /> : <><span class={typeof shown === "number" || row.field === "cwd" || row.field === "agents" || row.field === "model" ? "mono" : undefined}>{row.field === "max_tokens" && typeof shown === "number" ? tokenAmount(t, shown, model.lang.value) : displayed}</span>{row.defaultable ? <div class="muted caption">{t(inherited ? "threadSettings.default" : "threadSettings.overridden")}</div> : null}</>}
     control={editing ? <div class="stack" ref={editor} onKeyDown={event => {
       if (isImeKeydown(event) || busy || picking) return;
       if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); }

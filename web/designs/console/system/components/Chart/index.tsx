@@ -65,7 +65,7 @@ export function Chart({
   series,
   points,
   format,
-  exactFormat = format,
+  exactFormat,
   floorMax,
   whole,
   ariaSummary,
@@ -253,10 +253,11 @@ export function Chart({
             <div class="tip-head">{current.key}</div>
             {series.map((s) => {
               const v = current.values[s.id];
+              const exact = v === undefined ? undefined : exactFormat?.(v);
               return (
                 <div class="tip-row" key={s.id}>
                   <span class={`tip-key t${s.tone}`} aria-hidden="true" />
-                  <b>{v === undefined ? noData : format(v)}</b>
+                  <b title={exact} aria-label={exact}>{v === undefined ? noData : format(v)}</b>
                   <span>{s.label}</span>
                 </div>
               );
@@ -282,7 +283,9 @@ export function Chart({
               </>,
               ...series.map((s) => {
                 const v = p.values[s.id];
-                return v === undefined ? <span class="muted">{noData}</span> : exactFormat(v);
+                if (v === undefined) return <span class="muted">{noData}</span>;
+                const exact = exactFormat?.(v);
+                return exact === undefined ? format(v) : <span title={exact} aria-label={exact}>{format(v)}</span>;
               }),
               ...(comparison ? [<>
                 {comparison.values.has(p.key) ? format(comparison.values.get(p.key)!) : <span class="muted">{noData}</span>}

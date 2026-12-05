@@ -21,7 +21,7 @@ import { Tooltip } from "../system/components/Tooltip";
 import { SubView } from "../system/components/SubView";
 import { type IconRole } from "../system/components/Icon";
 import { IndexPane, MemoryPane, StoragePane } from "./Resources";
-import { excludedUsageLabel, tokenTotal } from "./usage-label";
+import { exactTokens, excludedUsageLabel, tokenAmount, tokenTotal } from "./usage-label";
 import { ClockTime } from "./clock-display";
 
 import { RollingOverview } from "./RollingOverview";
@@ -86,10 +86,6 @@ function periodPlaceholder(t: Translate, walk: WalkState, complete: boolean): st
   if (walk.status === "loading") return t("usage.aggregating");
   if (complete) return t("analytics.noValue");
   return t(walk.groups.size ? "usage.unfinished" : "analytics.notRead");
-}
-
-function effectiveLabel(t: Translate, value: number, lowerBound: boolean): string {
-  return lowerBound ? t("usage.minimum", { value: formatTokens(value, true) }) : formatTokens(Math.round(value));
 }
 
 function usageColumns(t: Translate) {
@@ -162,7 +158,6 @@ function ByThread({ model, weights }: { model: AppModel; weights: Weights }) {
   const complete = walkComplete(walk) && Number.isSafeInteger(total);
   const top = Math.max(1, rows[0]?.sum ?? 0);
   const detail = rows.find(row => row.key === selected);
-  const number = (value: number) => formatNumber(value, model.lang.value);
   useLayoutEffect(() => {
     if (selected) detailBack.current?.focus();
     else if (returnTo.current) {
@@ -184,7 +179,7 @@ function ByThread({ model, weights }: { model: AppModel; weights: Weights }) {
           <div class="muted caption">{t("ranking.detail")}</div>
           {detail.excluded ? <p>{excludedNote(t, detail.excluded)}</p> : null}
           <DataTable flat caption={detail.title} columns={[{ label: t("ranking.part") }, { label: t("ranking.tokens"), numeric: true }]}
-            rows={RANK_PARTS.map((part, index) => ({ key: part, cells: [t(part), detail.values[index] === undefined ? t("analytics.noValue") : number(detail.values[index])] }))} />
+            rows={RANK_PARTS.map((part, index) => ({ key: part, cells: [t(part), detail.values[index] === undefined ? t("analytics.noValue") : tokenAmount(t, detail.values[index], model.lang.value)] }))} />
           {threadRows.has(detail.key) ? <a class="nav-link" href={formatRoute({ view: "conversation", threadId: detail.key })}>{detail.title}</a> : null}
           {compactionLink(model, detail.key)}
           <ModelUsage model={model} threadId={detail.key} title={detail.title} onClose={() => select(undefined)} nested />
@@ -197,7 +192,7 @@ function ByThread({ model, weights }: { model: AppModel; weights: Weights }) {
             <><Tooltip label={title}><Button variant="ghost" aria-label={t("ranking.open", { title })} buttonRef={node => { if (node) buttons.current.set(key, node); else buttons.current.delete(key); }}
               onClick={() => { returnTo.current = key; select(key); }}>{title}</Button></Tooltip>{excluded ? <div class="muted caption">{excludedNote(t, excluded)}</div> : null}</>,
             sum === undefined ? null : <RankedBar parts={parts.map(value => value ?? 0)} max={top} />,
-            sum === undefined ? t("analytics.noValue") : excluded ? t("usage.minimum", { value: number(sum) }) : number(sum), total === 0 || sum === undefined ? t("analytics.noValue") : sum === 0 ? "0%" : `${shareText(sum / total)}%`,
+            sum === undefined ? t("analytics.noValue") : tokenAmount(t, sum, model.lang.value, excluded > 0), total === 0 || sum === undefined ? t("analytics.noValue") : sum === 0 ? "0%" : `${shareText(sum / total)}%`,
           ] }))} />
           {rows.length > limit ? <Button variant="ghost" onClick={() => setLimit(limit + 25)}>{t("usage.moreRows")}</Button> : null}
         </>}
@@ -236,9 +231,9 @@ function ThreadUsageDetails({ model, weights }: { model: AppModel; weights: Weig
           return { key: g.key, cells: [
             <>{threadRows.has(g.key) ? <a class="nav-link" href={formatRoute({ view: "conversation", threadId: g.key })}>{nameOf(g.key)}</a> : <span class="mono">{nameOf(g.key)}</span>}
               {groupIncomplete(g) ? <div class="muted caption">{t("common.incomplete")}</div> : null}</>,
-            ...usageCells(t, model.lang.value, g.conversation, !complete), walk.status === "loading" || effective.value === undefined ? placeholder : effectiveLabel(t, effective.value, effective.lowerBound || !complete), <>{!complete || rate.value === undefined ? placeholder : percent(rate.value)}{rate.excluded ? <div class="muted caption">{excludedNote(t, rate.excluded)}</div> : null}</>, summary,
-            mean !== undefined ? formatTokens(Math.round(mean)) : t("analytics.noValue"),
-            g.inputMax !== undefined ? formatTokens(g.inputMax) : t("analytics.noValue"), formatNumber(g.compactions, model.lang.value),
+            ...usageCells(t, model.lang.value, g.conversation, !complete), walk.status === "loading" || effective.value === undefined ? placeholder : tokenAmount(t, effective.value, model.lang.value, effective.lowerBound || !complete), <>{!complete || rate.value === undefined ? placeholder : percent(rate.value)}{rate.excluded ? <div class="muted caption">{excludedNote(t, rate.excluded)}</div> : null}</>, summary,
+            mean !== undefined ? tokenAmount(t, mean, model.lang.value) : t("analytics.noValue"),
+            g.inputMax !== undefined ? tokenAmount(t, g.inputMax, model.lang.value) : t("analytics.noValue"), formatNumber(g.compactions, model.lang.value),
             <><Button variant="ghost" aria-pressed={selected === g.key} aria-label={`${t("usage.showModels")}: ${nameOf(g.key)}`} onClick={() => select(selected === g.key ? undefined : g.key)}>{t("usage.showModels")}</Button>
               {compactionLink(model, g.key)}</>,
           ] };
@@ -399,7 +394,7 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
   const notReported = walk.groups.size > 0 || walk.status === "done" ? t("analytics.noValue") : walk.status === "loading" ? t("common.loading") : t("analytics.notRead");
   const hasSomething = walk.groups.size > 0;
   const complete = walkComplete(walk);
-  const statValue = (value: string | undefined) => walk.status === "loading"
+  const statValue = (value: ComponentChildren) => walk.status === "loading"
     ? { pending: t("common.loading") }
     : { value: value ?? periodPlaceholder(t, walk, complete) };
   const parts: ChartSeries[] = [
@@ -411,7 +406,8 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
     key: d.key, label: hourly ? d.key.slice(11, 16) : formatDayKey(d.key, language), values,
     note: [partialHours.has(d.key) ? t("analytics.partialHour") : undefined, !complete && d.recorded ? t("usage.unfinished") : undefined, note].filter(Boolean).join(" · ") || undefined,
   });
-  const tokens = (n: number) => formatTokens(Math.round(n));
+  const tokens = (n: number) => formatTokens(n);
+  const exact = (n: number) => exactTokens(n, language);
   const common = { tableLabel: t("analytics.table"), categoryLabel: t(hourly ? "analytics.hour" : "analytics.day"), noData: notReported };
   const dailyParts = days.map(d => [d.cached, d.uncached, d.output]);
   const dailyTotals = dailyParts.map(values => values.some(v => v !== undefined) ? values.reduce<number>((sum, v) => sum + (v ?? 0), 0) : undefined);
@@ -424,7 +420,7 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
   const summaryStat = (
     <Stat
       label={t("stat.summary")}
-      {...statValue(totals.summaryEffective !== undefined ? effectiveLabel(t, totals.summaryEffective, totals.summaryEffectiveLowerBound || !complete) : undefined)}
+      {...statValue(totals.summaryEffective !== undefined ? tokenAmount(t, totals.summaryEffective, language, totals.summaryEffectiveLowerBound || !complete) : undefined)}
       note={[
         summaryCount !== undefined ? t("stat.summaryRequests", { n: complete ? summaryCount : t("usage.minimum", { value: summaryCount }) }) : undefined,
         summaryShare !== undefined ? t("stat.summaryShare", { share: summaryShare }) : undefined,
@@ -443,7 +439,7 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
       {section === "overview" ? (
         <>
           <div class="stats">
-            <Stat label={t("stat.effective")} {...statValue(totals.effective !== undefined ? effectiveLabel(t, totals.effective, totals.effectiveLowerBound || !complete) : undefined)} note={excludedNote(t, totals.excluded) ?? (totals.incomplete ? t("common.incomplete") : t("stat.effectiveNote"))} />
+            <Stat label={t("stat.effective")} {...statValue(totals.effective !== undefined ? tokenAmount(t, totals.effective, language, totals.effectiveLowerBound || !complete) : undefined)} note={excludedNote(t, totals.excluded) ?? (totals.incomplete ? t("common.incomplete") : t("stat.effectiveNote"))} />
             <Stat label={t("stat.cacheRate")} {...statValue(complete && totals.rate.value !== undefined ? percent(totals.rate.value) : undefined)} note={excludedNote(t, totals.rate.excluded) ?? t("stat.cacheRateNote")} />
             {summaryStat}
             {eventsStat}
@@ -458,8 +454,9 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
             sub={t("chart.effectiveSub")}
             series={[{ id: "effective", label: t("series.effective"), tone: "neutral" }]}
             points={days.map(d => point(d, { effective: d.effective }))}
-            format={n => formatNumber(Math.floor(n), language)}
-            ariaSummary={t(hourly ? "chart.hour.effectiveAria" : "chart.effectiveAria", { summary: peakSummary(t, days.length, days.map(d => d.effective), n => formatNumber(Math.floor(n), language), days.some(d => d.effectiveLowerBound), hourly) })}
+            format={tokens}
+            exactFormat={exact}
+            ariaSummary={t(hourly ? "chart.hour.effectiveAria" : "chart.effectiveAria", { summary: peakSummary(t, days.length, days.map(d => d.effective), exact, days.some(d => d.effectiveLowerBound), hourly) })}
             {...common}
           />
           {period.kind === "rolling" ? <RollingOverview context={context} /> : null}
@@ -475,7 +472,8 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
             series={parts}
             points={days.map((d) => point(d, { cached: d.cached, uncached: d.uncached, output: d.output }))}
             format={tokens}
-            ariaSummary={t(hourly ? "chart.hour.dailyAria" : "chart.dailyAria", { summary: peakSummary(t, days.length, dailyTotals, tokens, dailyLowerBound, hourly) })}
+            exactFormat={exact}
+            ariaSummary={t(hourly ? "chart.hour.dailyAria" : "chart.dailyAria", { summary: peakSummary(t, days.length, dailyTotals, exact, dailyLowerBound, hourly) })}
             {...common}
           />
           <Chart
@@ -506,7 +504,8 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
               series={parts}
               points={days.map((d) => point(d, { cached: d.summaryCached, uncached: d.summaryUncached, output: d.summaryOutput }))}
               format={tokens}
-              ariaSummary={t(hourly ? "chart.hour.summaryAria" : "chart.summaryAria", { summary: peakSummary(t, days.length, days.map((d) => ([d.summaryCached, d.summaryUncached, d.summaryOutput].some(n => n !== undefined) ? (d.summaryCached ?? 0) + (d.summaryUncached ?? 0) + (d.summaryOutput ?? 0) : undefined)), tokens, days.some(d => d.excluded > 0), hourly) })}
+              exactFormat={exact}
+              ariaSummary={t(hourly ? "chart.hour.summaryAria" : "chart.summaryAria", { summary: peakSummary(t, days.length, days.map((d) => ([d.summaryCached, d.summaryUncached, d.summaryOutput].some(n => n !== undefined) ? (d.summaryCached ?? 0) + (d.summaryUncached ?? 0) + (d.summaryOutput ?? 0) : undefined)), exact, days.some(d => d.excluded > 0), hourly) })}
               {...common}
             />
             <Chart

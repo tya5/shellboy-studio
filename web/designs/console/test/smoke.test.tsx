@@ -841,7 +841,8 @@ describe("Conversation", () => {
     expect(row().textContent).toContain("Set for this Thread");
     db.details.lead = readback;
     await act(async () => { t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false }); await settle(t, db); });
-    expect(row().textContent).toContain("32768Default");
+    expect(row().textContent).toContain("32.8kDefault");
+    expect(row().querySelector('[title="32,768"]')?.textContent).toBe("32.8k");
     expect(row().textContent).not.toContain("Undo");
   });
   it("keeps an unfilled context disclosure without reporting usage when the owner has no measurement", async () => {
@@ -945,14 +946,14 @@ describe("Recorded usage (#118)", () => {
       expect(r.t.calls("usage.get").at(-1)?.args).toMatchObject({ thread_id: "lead", group_by: "model" });
     } finally { dispose(r); }
   });
-  async function info(missingUsage = false) {
+  async function info(missingUsage = false, input = 100, summaryInput = 71) {
     const r = await fixtureModel({ configure(db) {
       const orig = db.answer.bind(db);
       db.answer = c => c.command === "usage.get" ? { ok: true, result: {
-        ...group("lead"), thread_id: "lead", coverage: { scope_complete: true },
+        ...group("lead", input), thread_id: "lead", coverage: { scope_complete: true },
         ...(missingUsage ? { cache: { ...group("lead").cache, paired_count: 0, unknown_pair_count: 1 } } : {}),
-        model_attempts: { ...group("lead").model_attempts, ...usageItem("lead", { input: 23, cached: 4, output: 7, state: "failed", count: 1 }).model_attempts },
-        compaction: usageItem("lead", { input: 100, cached: 40, output: 3, compactions: 1, summary: [71, 16, 8] }).compaction,
+        model_attempts: { ...group("lead", input).model_attempts, ...usageItem("lead", { input: 23, cached: 4, output: 7, state: "failed", count: 1 }).model_attempts },
+        compaction: usageItem("lead", { input: 100, cached: 40, output: 3, compactions: 1, summary: [summaryInput, 16, 8] }).compaction,
       } } : orig(c);
     } });
     let notify!: ResizeObserverCallback;
@@ -997,11 +998,16 @@ describe("Recorded usage (#118)", () => {
       expect(text(value!)).not.toMatch(/\d\s*%/);
     } finally { dispose(thread); }
   });
-  it("shows separate summary tokens in both Thread Info and By Thread", async () => {
-    const r = await info();
-    try { expect(r.panel).not.toBeNull(); expect(text(r.panel)).toContain("Summary tokens"); expect(text(r.panel)).toContain("71"); } finally { dispose(r); }
-    const t = await byThread([usageItem("lead", { input: 100, cached: 40, output: 3, compactions: 1, summary: [71, 16, 8] })]);
-    try { expect(text(t.el.querySelector("tbody tr")!)).toContain("71"); } finally { dispose(t); }
+  it("compacts Conversation and Summary tokens while keeping exact values", async () => {
+    const r = await info(false, 12_322, 1_234_567);
+    try {
+      const conversation = r.panel.querySelector('[title="12,345"]');
+      expect(conversation?.textContent).toBe("12.3k");
+      expect(conversation?.getAttribute("aria-label")).toBe("12,345");
+      expect(r.panel.querySelector('[title="1,234,567"]')?.textContent).toBe("1.23M");
+    } finally { dispose(r); }
+    const t = await byThread([usageItem("lead", { input: 100, cached: 40, output: 3, compactions: 1, summary: [1_234_567, 16, 8] })]);
+    try { expect(t.el.querySelector('tbody [title="1,234,567"]')?.textContent).toBe("1.23M"); } finally { dispose(t); }
   });
   it("replaces pending Overview values when the held usage page arrives", async () => {
     const r = await fixtureModel({ route: "analytics", section: "overview", settle: false });
@@ -1349,11 +1355,13 @@ describe("Recorded usage (#118)", () => {
         expect(column).toBeGreaterThanOrEqual(0);
         const row = [...table.querySelectorAll("tbody tr")].find(tr =>
           [...tr.querySelectorAll("button")].some(b => b.getAttribute("aria-label") === t("ranking.open", { title: "Improve history search" })));
-        return row?.children[column]?.textContent;
+        return row?.children[column]?.querySelector("[title]");
       };
-      expect(threadTokens()).toBe("1,020");
+      expect(threadTokens()?.textContent).toBe("1.02k");
+      expect(threadTokens()?.getAttribute("title")).toBe("1,020");
       await click(days);
-      expect(threadTokens()).toBe("799,020");
+      expect(threadTokens()?.textContent).toBe("799k");
+      expect(threadTokens()?.getAttribute("title")).toBe("799,020");
       for (const section of ["storage", "memory", "index"] as const) {
         await go(section);
         expect(choose(el, hours), section).toBeUndefined();

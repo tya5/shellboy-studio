@@ -15,7 +15,7 @@ A small chart drawn as inline SVG at the frame's real width, so text stays its t
 - Supply the visible `title` that identifies the chart: it is the figure's accessible name, independent of caption markup.
 - Use `source` to name the read behind the numbers. Omit it when the enclosing section already shows the source under Details.
 
-Y-axis labels are measured in the rendered SVG font, including after web fonts finish loading; the plot starts after the widest label. Until measurement is available a conservative text-width fallback avoids a clipped first render. `format` is shared by plot labels and tooltip. `exactFormat` can keep the existing adjacent table exact while labels are compact. Point notes stay with the value when only part of the source data is known; absent data remains absent, never zero.
+Y-axis labels are measured in the rendered SVG font, including after web fonts finish loading; the plot starts after the widest label. Until measurement is available a conservative text-width fallback avoids a clipped first render. `format` is shared by plot labels, tooltip, and table. Pass `exactFormat` to expose the exact amount on hover and to assistive technology in the tooltip and table without lengthening the visible labels. Point notes stay with the value when only part of the source data is known; absent data remains absent, never zero.
 
 Styles are colocated in `system/components/Chart/style.css`.
 

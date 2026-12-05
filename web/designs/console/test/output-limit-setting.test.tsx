@@ -136,7 +136,8 @@ it.each([null, 'thread_override'] as const)('uses only the saved source (%s) for
  dispose=()=>{unmount();r.model.dispose();r.data.stop();};
  await act(async()=>settle(r.t,r.db));
  const action=[...host.querySelectorAll('button')].find(button=>button.textContent==='Open output limit setting');
- expect(host.textContent).toContain('The output reached the maximum token limit (4096).');
+ expect(host.textContent).toContain('The output reached the maximum token limit (4.1k).');
+ expect(host.querySelector('[title="The output reached the maximum token limit (4,096)."]')).not.toBeNull();
  if (source === null) expect(action).toBeUndefined();
  else {
   expect(action).toBeDefined();
