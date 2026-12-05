@@ -1,6 +1,9 @@
 // @vitest-environment happy-dom
 import { waitForCondition } from "../../../test-support/wait-for-condition.mjs";
-import { render } from "preact";
+import { render as drawFixture, type ComponentChildren } from "preact";
+import { OverlayHost } from "../system/components/OverlayHost";
+
+const render = (node: ComponentChildren, host: HTMLElement) => drawFixture(node == null ? null : <OverlayHost>{node}</OverlayHost>, host);
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { Composer } from "../system/components/Composer";
@@ -53,7 +56,7 @@ it("keeps the base outline for a focused collapsed Work row", () => {
   expect(summary.closest("details")?.open).toBe(false);
   const base = readFileSync("designs/console/system/shared/base.css", "utf8");
   const work = readFileSync("designs/console/system/shared/work.css", "utf8");
-  expect(base).toMatch(/:focus-visible\{outline:2px solid var\(--accent\)/);
+  expect(base).toMatch(/:focus-visible\{outline:var\(--focus-stroke\) solid var\(--accent\)/);
   for (const match of work.matchAll(/\.step-group-list>\.step>summary:focus-visible\{([^}]*)\}/g)) {
     expect(match[1]).not.toMatch(/(?:^|;)\s*outline:/);
   }

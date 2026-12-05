@@ -64,7 +64,7 @@ export function Popover({ open, anchor, returnFocusTo, onClose, children, classN
     addEventListener("resize", place);
     document.addEventListener("scroll", place, true);
     return () => { removeEventListener("resize", place); document.removeEventListener("scroll", place, true); };
-  }, [open, anchor, pointerPosition?.x, pointerPosition?.y]);
+  }, [open, slot, anchor, pointerPosition?.x, pointerPosition?.y]);
 
   useEffect(() => {
     if (!open) return;

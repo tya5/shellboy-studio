@@ -15,6 +15,7 @@ import type { Signal } from "@preact/signals-core";
 import "@preact/signals";
 import { signal } from "@preact/signals-core";
 import { options, render } from "preact";
+import { OverlayHost } from "../system/components/OverlayHost";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WindowOwner } from "../../../ui-core/test/window-owner";
@@ -121,6 +122,7 @@ it("moves a Thread from the conversation menu on an owner event and shows a cycl
       t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: true });
       await settle(t, db);
     });
+    button("Close", alerts());
     const foldParent = (key: "ArrowLeft" | "ArrowRight") => act(() => {
       link("parent")!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
     });
@@ -132,7 +134,6 @@ it("moves a Thread from the conversation menu on an owner event and shows a cycl
     foldParent("ArrowRight");
     await act(async () => { await settle(t, db); });
     expect(link("lead")).not.toBeNull();
-    button("Close", alerts());
 
     pick("Review query path");
     button("Move", el.querySelector("dialog[data-picker-sheet][open]")!);
@@ -3199,8 +3200,8 @@ it.each(["watch first", "outcome first"])("publishes remaining storage without a
   const dialog = () => first.querySelector('[role="alertdialog"]');
   try {
     act(() => {
-      render(<StudioStorage model={model} />, first);
-      render(<StudioStorage model={model} />, second);
+      render(<OverlayHost><StudioStorage model={model} /></OverlayHost>, first);
+      render(<OverlayHost><StudioStorage model={model} /></OverlayHost>, second);
     });
     const text = model.t.value;
     const label = (group: string) => text("studioStorage.deleteGroup", { group });
@@ -3279,7 +3280,7 @@ it("returns Storage focus to the heading when Delete is no longer a valid return
   const button = (root: ParentNode, name: string) => [...root.querySelectorAll("button")]
     .find(node => buttonAccessibleName(node) === name)!;
   try {
-    act(() => render(<StudioStorage model={model} />, el));
+    act(() => render(<OverlayHost><StudioStorage model={model} /></OverlayHost>, el));
     await act(async () => t.push({ t: "rescue_state", state: {
       starting: false, closing: false, session: null, thread: null, problem: null, seed_problem: null,
       totals: { reports: null, rescue: { count: 1, bytes: 40 }, logs: null, guides: null },

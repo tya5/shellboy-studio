@@ -7,7 +7,10 @@ import "@preact/signals";
 import { readFileSync } from "node:fs";
 import "../system/tokens/console.css";
 import "../system/components.css";
-import { render } from "preact";
+import { render as drawFixture, type ComponentChildren } from "preact";
+import { OverlayHost } from "../system/components/OverlayHost";
+
+const render = (node: ComponentChildren, host: HTMLElement) => drawFixture(node == null ? null : <OverlayHost>{node}</OverlayHost>, host);
 import { act } from "preact/test-utils";
 import { describe, expect, it, vi } from "vitest";
 import { ThreadDeleteDialog } from "../system/components/ThreadDeleteDialog";

@@ -6,58 +6,69 @@ import { tabStops, visibleFocusTarget } from "../../focus";
 import "./style.css";
 
 type Child = { slot: HTMLElement; close: () => void; returnFocus: () => HTMLElement | null };
-const Root = createContext<HTMLElement | null | undefined>(undefined);
-const children: Child[] = [];
+const modalSelector = 'dialog[data-overlay-modal][open]';
 
-export function OverlayHost({ children: content }: { children: ComponentChildren }) {
+function createOwner() {
+  const layers: Child[] = [];
+  const escape = (event: KeyboardEvent) => {
+    if (event.key !== "Escape" || event.defaultPrevented || isImeKeydown(event)) return;
+    const target = event.target instanceof Element ? event.target : document.activeElement;
+    const scope = target?.closest(modalSelector) ?? null;
+    const entry = [...layers].reverse().find(child => child.slot.contains(target) || child.slot.closest(modalSelector) === scope && scope?.contains(target));
+    // Outside a modal, a menu may still own Escape when focus is on its opener.
+    const active = entry ?? (scope === null ? [...layers].reverse().find(child => !child.slot.closest(modalSelector) && child.returnFocus() === target) : undefined);
+    if (!active) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    active.close();
+    (visibleFocusTarget(active.returnFocus()) ?? (scope ? tabStops(scope).find(node => !active.slot.contains(node)) : null))?.focus();
+  };
+  return {
+    escape,
+    register(child: Child) {
+      layers.push(child);
+      return () => { const index = layers.indexOf(child); if (index !== -1) layers.splice(index, 1); };
+    },
+    retire(dialog: HTMLDialogElement) {
+      for (const child of [...layers].reverse()) if (dialog.contains(child.slot)) child.close();
+    },
+    slot(root: HTMLElement, anchor: HTMLElement | null) {
+      const modal = anchor?.closest<HTMLDialogElement>(modalSelector);
+      return modal ? modal.querySelector<HTMLElement>(":scope > [data-overlay-slot]") : root;
+    },
+  };
+}
+
+const Host = createContext<{ root: HTMLElement | null; owner: ReturnType<typeof createOwner> } | null>(null);
+
+export function OverlayHost({ children }: { children: ComponentChildren }) {
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
-  return <Root.Provider value={root}>{content}<div data-overlay-root ref={setRoot} /></Root.Provider>;
+  const [owner] = useState(createOwner);
+  useLayoutEffect(() => {
+    document.addEventListener("keydown", owner.escape, true);
+    return () => document.removeEventListener("keydown", owner.escape, true);
+  }, [owner]);
+  return <Host.Provider value={{ root, owner }}>{children}<div data-overlay-root ref={setRoot} /></Host.Provider>;
 }
 
 export function ModalOverlaySlot() { return <div data-overlay-slot />; }
 
-export function ModalSurface({ children: content }: { children: ComponentChildren }) {
-  const root = useContext(Root);
-  return root ? createPortal(content, root) : root === undefined ? <>{content}</> : null;
+export function ModalSurface({ children }: { children: ComponentChildren }) {
+  const host = useContext(Host);
+  return host?.root ? createPortal(children, host.root) : null;
 }
 
-function containingSlot(anchor: HTMLElement | null) {
-  const modal = anchor?.closest<HTMLDialogElement>('dialog[data-overlay-modal][open]');
-  return modal?.querySelector<HTMLElement>(":scope > [data-overlay-slot]");
-}
+export function useOverlayOwner() { return useContext(Host)?.owner; }
 
 export function useFloatingSurface(open: boolean, anchor: HTMLElement | null, close: () => void, returnFocus: () => HTMLElement | null) {
-  const root = useContext(Root);
-  const slot = containingSlot(anchor) ?? root ?? (root === undefined ? document.body : null);
+  const host = useContext(Host);
+  const owner = host?.owner;
+  const slot = host?.root ? host.owner.slot(host.root, anchor) : null;
   const latest = useRef({ close, returnFocus });
   latest.current = { close, returnFocus };
   useLayoutEffect(() => {
-    if (!open || !slot) return;
-    const entry = { slot, close: () => latest.current.close(), returnFocus: () => latest.current.returnFocus() };
-    children.push(entry);
-    if (children.length === 1) document.addEventListener("keydown", escape, true);
-    return () => {
-      const index = children.indexOf(entry);
-      if (index >= 0) children.splice(index, 1);
-      if (!children.length) document.removeEventListener("keydown", escape, true);
-    };
-  }, [open, slot]);
+    if (!open || !slot || !owner) return;
+    return owner.register({ slot, close: () => latest.current.close(), returnFocus: () => latest.current.returnFocus() });
+  }, [open, slot, owner]);
   return slot;
-}
-
-function escape(event: KeyboardEvent) {
-  if (event.key !== "Escape" || event.defaultPrevented || isImeKeydown(event)) return;
-  const scope = (event.target instanceof Element ? event.target : document.activeElement)?.closest('dialog[data-overlay-modal][open]');
-  const entry = [...children].reverse().find(child => (child.slot.closest('dialog[data-overlay-modal][open]') ?? null) === (scope ?? null));
-  if (!entry) return;
-  event.preventDefault();
-  event.stopImmediatePropagation();
-  entry.close();
-  const target = visibleFocusTarget(entry.returnFocus());
-  (target ?? (scope ? tabStops(scope).find(node => !entry.slot.contains(node)) : null))?.focus();
-}
-
-export function retireModalChildren(dialog: HTMLDialogElement) {
-  // These are dismissal callbacks, not child focus restoration paths.
-  for (const child of [...children].reverse()) if (dialog.contains(child.slot)) child.close();
 }

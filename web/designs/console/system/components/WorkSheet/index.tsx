@@ -1,21 +1,22 @@
 import { returnFocusAfterCommit } from "../../focus";
 import type { ComponentChildren, JSX } from "preact";
-import { ModalOverlaySlot, ModalSurface, retireModalChildren } from "../OverlayHost";
+import { ModalOverlaySlot, ModalSurface, useOverlayOwner } from "../OverlayHost";
 import { Button, IconButton } from "../Button";
 import { useId, useLayoutEffect, useRef } from "preact/hooks";
 
 export function useWorkSheetDialog({ open, onClose, getReturnFocusTarget, focusOnOpen, dismissOnOutside = true, committedReturn = false }: { committedReturn?: boolean; open: boolean; onClose: () => void; getReturnFocusTarget: () => HTMLElement | null; focusOnOpen?: () => void; dismissOnOutside?: boolean }) {
+  const owner = useOverlayOwner();
   const ref = useRef<HTMLDialogElement>(null);
   const returnTarget = useRef(getReturnFocusTarget);
   returnTarget.current = getReturnFocusTarget;
   useLayoutEffect(() => {
     const dialog = ref.current;
-    if (!dialog) return;
+    if (!dialog || !owner) return;
     const close = () => {
       if (!dialog.open) return;
       const ownedFocus = dialog.contains(document.activeElement);
       const resolve = returnTarget.current;
-      retireModalChildren(dialog);
+      owner.retire(dialog);
       dialog.close();
       if (!committedReturn) resolve()?.focus();
       else if (ownedFocus) returnFocusAfterCommit(resolve, document.activeElement);
@@ -24,7 +25,7 @@ export function useWorkSheetDialog({ open, onClose, getReturnFocusTarget, focusO
     if (!dialog.open) dialog.showModal();
     focusOnOpen?.();
     return close;
-  }, [open]);
+  }, [open, owner]);
   return { ref, "data-overlay-modal": "", onClick: (event: JSX.TargetedMouseEvent<HTMLDialogElement>) => {
     if (dismissOnOutside && event.target === event.currentTarget && event.button === 0 && !event.ctrlKey) {
       const rect = event.currentTarget.getBoundingClientRect();

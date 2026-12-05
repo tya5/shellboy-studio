@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 import '@preact/signals';
 import {signal} from '@preact/signals-core';
-import {render} from 'preact';
+import { render as drawFixture, type ComponentChildren } from "preact";
+import { OverlayHost } from "../system/components/OverlayHost";
+const render = (node: ComponentChildren, host: HTMLElement) => drawFixture(node == null ? null : <OverlayHost>{node}</OverlayHost>, host);
 import {useState} from 'preact/hooks';
 import {act} from 'preact/test-utils';
 import {describe,expect,it} from 'vitest';
