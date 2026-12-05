@@ -10,7 +10,7 @@ import { MAX_LIST_ROWS, PAGE_LIMIT, MAX_WATCHED_THREADS, ShellboyData, type List
 import { Cancel } from "../src/operations";
 import type { ThreadSummary } from "../src/protocol";
 
-import { connected, details, FakeOwnerDb, FakeTransport, flush, pendingReply, settle, summary } from "./harness";
+import { connected, details, FakeOwnerDb, FakeTransport, flush, pendingReply, respondAsOwner, settle, summary } from "./harness";
 
 async function setup(opts: { owner?: boolean; capabilities?: string[] } = {}) {
   const t = new FakeTransport();
@@ -659,6 +659,30 @@ describe("resync, restart and loss", () => {
       expect(old.detail.value.value).toBeUndefined();
       expect(reads()).toHaveLength(2);
     } finally { replacement.close(); data.stop(); }
+  });
+
+  it.each(["service", "schedule"] as const)("coalesces Thread hints behind one in-flight %s read", async kind => {
+    const { t, data, db } = await setup();
+    const command = `${kind}.list`;
+    respondAsOwner(t, db, call => call.command !== command);
+    const handle = mustOpen(data.openThread("a", nextOrdinal()));
+    const next = () => t.request(command, call => JSON.stringify(call.args) === '{"thread_id":"a"}');
+    const opening = next();
+    const release = handle.observeDefinitions();
+    try {
+      const first = await opening;
+      const followup = next();
+      for (const list of [false, true, false]) t.push({ t: "changed", thread_ids: ["a"], list, config_changed: false });
+      expect(t.calls(command).map(call => call.id)).toEqual([first.id]);
+      expect(t.cancels()).not.toContain(first.id);
+      t.ok(first.id, { thread_id: "a", items: [] });
+      const fresh = await followup;
+      expect(handle.definitions[kind].peek()).toMatchObject({ value: new Map(), stale: true, error: undefined });
+      t.ok(fresh.id, { thread_id: "a", items: [] });
+      await flush();
+      expect(t.calls(command).map(call => call.args)).toEqual([{ thread_id: "a" }, { thread_id: "a" }]);
+      expect(handle.definitions[kind].peek()).toMatchObject({ stale: false, loading: false });
+    } finally { release(); handle.close(); data.stop(); }
   });
 
   it("does not cache a retired definition reply for a new observer of the same Thread", async () => {

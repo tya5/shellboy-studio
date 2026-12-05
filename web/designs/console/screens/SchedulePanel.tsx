@@ -25,8 +25,12 @@ const shellStatus = (row: ShellDefinition) => {
   }
 };
 
+type DefinitionPanelModel = Pick<AppModel, "t" | "connection" | "lang" | "definitionActionReason" | "runDefinitionAction"> & {
+  handle: { readonly value: Pick<NonNullable<AppModel["handle"]["value"]>, "threadId" | "definitions"> | undefined };
+};
+
 export function SchedulePanel({ model, kind, open, detailId }: {
-  model: AppModel; kind: DefinitionKind; open?: (id: string, opener: HTMLButtonElement) => void; detailId?: string;
+  model: DefinitionPanelModel; kind: DefinitionKind; open?: (id: string, opener: HTMLButtonElement) => void; detailId?: string;
 }) {
   const t = model.t.value;
   const handle = model.handle.value;
