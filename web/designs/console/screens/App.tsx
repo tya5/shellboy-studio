@@ -1,3 +1,4 @@
+import { ModalOverlaySlot, OverlayHost } from "../system/components/OverlayHost";
 import { RescueChat } from "./RescueChat";
 import { useSignal } from "@preact/signals";
 import { type ComponentChildren, type ComponentType } from "preact";
@@ -93,6 +94,10 @@ function SidebarOccurrenceNode({ node, renderRow, labels }: SidebarNodeProps) {
 }
 
 export function App({ context }: { context: DesignContext }) {
+  return <OverlayHost><AppSurface context={context} /></OverlayHost>;
+}
+
+function AppSurface({ context }: { context: DesignContext }) {
   const model = context.model;
   const renameThread = useRef<() => void>(null);
   const appRef = useRef<HTMLDivElement>(null);
@@ -486,6 +491,7 @@ export function App({ context }: { context: DesignContext }) {
           </div>
           </div>
           <ShellFooter side="left"><ShellToggle panel={false} expanded={!context.prefs.value.navCollapsed} label={context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} title={`${context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} (Cmd/Ctrl+B)`} onClick={() => context.setPrefs({ navCollapsed: !context.prefs.value.navCollapsed })} /></ShellFooter>
+          {narrow ? <ModalOverlaySlot /> : null}
         </Sidebar>
         <div class="main">
           {route.view === "conversation" ? <ThreadHeader renameRef={renameThread} key={selected} fallback={fallback} model={model} actions={actions} settings={settings} onSettings={() => setSettings(!settings)} listButtonRef={drawerOpener} onList={() => setDrawer(true)} onDelete={(threadId, opener) => { actions.deletion.value = { threadId, opener }; }} onEditTags={editThreadTags} onMove={moveThread} /> : <header class="top">
@@ -504,9 +510,9 @@ export function App({ context }: { context: DesignContext }) {
             {model.threadOpenError.value ? <Notice tone="wait">{model.threadOpenError.value}</Notice> : null}
             {actions.feedback.value ? <Notice tone={actions.feedback.value.kind === "error" ? "bad" : undefined}>{actions.feedback.value.text}</Notice> : null}
             {model.actionError.value ? <Notice tone={model.actionError.value.kind === "error" ? "bad" : undefined}>{model.actionError.value.text}</Notice> : null}
-            {tagDraft.open && tagDraft.target ? <ThreadTagEditor key={`${actions.scope.key}:${tagDraft.id}`} model={model} actions={actions} threadId={tagDraft.target} opener={() => visibleSidebarTarget(tagOpener)} fallback={fallback} /> : null}
-            {move.kind !== "idle" ? <ThreadMovePicker key={`${actions.scope.key}:${move.threadId}`} model={model} actions={actions} opener={() => visibleSidebarTarget(moveOpener)} fallback={fallback} /> : null}
           </div>
+          {tagDraft.open && tagDraft.target ? <ThreadTagEditor key={`${actions.scope.key}:${tagDraft.id}`} model={model} actions={actions} threadId={tagDraft.target} opener={() => visibleSidebarTarget(tagOpener)} fallback={fallback} /> : null}
+          {move.kind !== "idle" ? <ThreadMovePicker key={`${actions.scope.key}:${move.threadId}`} model={model} actions={actions} opener={() => visibleSidebarTarget(moveOpener)} fallback={fallback} /> : null}
           {threadSelection.dialog(id => model.data.threadRows.value.get(id)?.title ?? [...(listed ?? []), ...(archived ?? []), ...pinned].find(row => row.thread_id === id)?.title)}
           {deleteThread ? <ThreadDeleteDialog key={deleteThread.threadId} model={model} actions={actions} target={deleteThread} getReturnFocusTarget={id => (deleteThread.rowKey ? visibleSidebarTarget(resolveSidebarLink(sidebarLinkId(deleteThread.rowKey), id)) : visibleSidebarTarget(deleteThread.opener)) ?? fallback()} onClose={() => { if (actions.deletion.peek() === deleteThread) actions.deletion.value = undefined; }} /> : null}
           <section class="view" aria-label={title}>

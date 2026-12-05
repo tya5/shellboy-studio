@@ -4,3 +4,5 @@ export { ComposerAttachmentPicker, ImageThumbnail, ImageThumbnailStrip } from ".
 export { Picker } from "./Picker";
 
 export { CompositionBar, CompositionKey, CompositionThresholdFacts } from "./CompositionBar";
+
+export { OverlayHost } from "./OverlayHost";

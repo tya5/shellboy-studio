@@ -1,0 +1,3 @@
+[data-overlay-root]{container:app / inline-size;position:fixed;inset:0;z-index:var(--z-popover);pointer-events:none}
+[data-overlay-root] > *{pointer-events:auto}
+[data-overlay-slot]{display:contents}

@@ -40,11 +40,11 @@ export function ThreadHeader({ model, actions, fallback, settings, onSettings, o
   };
   useImperativeHandle(renameRef ?? null, () => () => open("title"));
   const entries: MenuEntry[] = id ? [
-    { key: "rename", icon: "thread.rename", label: t("header.rename"), onSelect: (focus) => open("title", focus) },
+    { key: "rename", modalHandoff: true, icon: "thread.rename", label: t("header.rename"), onSelect: (focus) => open("title", focus) },
     ...(row ? threadMenuEntries(model, row, (target, opener) => onDelete(target.thread_id, opener), actions, { ...(model.data.capabilities.value.includes(CAPABILITY_TAGS) ? { onEditTags: opener => onEditTags(row.thread_id, opener) } : {}), ...(model.data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: opener => onMove(row.thread_id, row.title, row.parent_thread_id, opener) } : {}) }) : []),
   ] : [];
   if (phone) entries.push(
-    ...(cwd ? [{ key: "cwd", icon: "thread.directory" as const, label: t("header.directory"), onSelect: (focus: HTMLElement | null) => open("cwd", focus) }] : []),
+    ...(cwd ? [{ key: "cwd", modalHandoff: true, icon: "thread.directory" as const, label: t("header.directory"), onSelect: (focus: HTMLElement | null) => open("cwd", focus) }] : []),
     { key: "settings", icon: "settings.applicationPanel", label: t("settings.open"), onSelect: onSettings },
   );
   return <>
@@ -87,7 +87,7 @@ function HeaderEditor({ handle, cwd, title, model, actions, titleButton, fallbac
       <Field autoFocus ariaLabel={editorLabel} value={value} disabled={busy} onInput={event => { if (edit) setDraft({ ...edit, value: event.currentTarget.value }); }} />
       {error ? <Notice tone="bad">{error}</Notice> : null}
       <div class="band end">
-        <Button disabled={busy} disabledReason={t("activity.actionPending")} onClick={() => void submit(true)}>{t("header.resetTitle")}</Button>
+        <Button variant="ghost" disabled={busy} disabledReason={t("activity.actionPending")} onClick={() => void submit(true)}>{t("header.resetTitle")}</Button>
         <Button type="submit" variant="primary" disabled={busy || !value.trim()} disabledReason={t(busy ? "activity.actionPending" : "header.titleRequired")}>{t("model.save")}</Button>
       </div>
     </form>}

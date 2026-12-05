@@ -29,3 +29,5 @@ Do not use this for dialogs, settings forms, or a surface that belongs inside a 
 Styles are colocated in `system/components/Popover/style.css`.
 
 Styles: style.css in this directory
+
+Console menus mount to OverlayHost, or to the modal slot containing their anchor. Do not use for inline disclosures.

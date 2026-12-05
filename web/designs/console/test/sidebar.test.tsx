@@ -722,8 +722,8 @@ it('settles the mounted tag session while hidden and ignores late results after 
   } });
   const host = document.createElement('div'); document.body.append(host);
   const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
-  const panel = () => host.querySelector<HTMLElement>('section[aria-label="Tags for this Thread"]');
-  const button = (label: string) => [...panel()!.querySelectorAll<HTMLButtonElement>('button')].find(el => el.textContent === label)!;
+  const panel = () => host.querySelector<HTMLElement>('dialog[open]:has(input[aria-label="Tag to add"])');
+  const button = (label: string) => [...panel()!.querySelectorAll<HTMLButtonElement>('button')].find(el => (el.getAttribute('aria-label') ?? el.textContent) === label)!;
   const field = () => panel()!.querySelector<HTMLInputElement>('input[aria-label="Tag to add"]')!;
   const input = (value: string) => { field().value = value; field().dispatchEvent(new Event('input', { bubbles: true })); };
   const stage = async (value: string) => { await act(async () => input(value)); await act(async () => button('Add to list').click()); };
@@ -1429,7 +1429,7 @@ it.each(["Stop", "Retry"] as const)("retires Set parent and blocks held %s and A
     f.db.answered.add(lookup.id);
     await click(rowMenu());
     await click(menuItem("Set parent"));
-    const picker = host.querySelector('section[aria-label="New parent for t-lead"]');
+    const picker = host.querySelector('dialog[data-picker-sheet][open]');
     expect(picker).not.toBeNull();
     await selectLead();
     await click(host.querySelector<HTMLButtonElement>('.selbar button[aria-label="Archive"]')!);
@@ -1437,6 +1437,7 @@ it.each(["Stop", "Retry"] as const)("retires Set parent and blocks held %s and A
     expect(pending.args).toMatchObject({ thread_ids: ["lead"] });
     f.db.answered.add(pending.id); // Hold the old owner's receipt while serving replacement reads.
     await click([...picker!.querySelectorAll('button')].find(button => button.textContent === "t-other")!);
+    await click([...picker!.querySelectorAll("button")].find(button => button.textContent === "Choose")!);
     const staleConfirm = [...host.querySelectorAll('button')].find(button => button.textContent === "Move")!;
     expect(staleConfirm.disabled).toBe(false);
     staleConfirm.focus();
@@ -1456,7 +1457,7 @@ it.each(["Stop", "Retry"] as const)("retires Set parent and blocks held %s and A
     await act(async () => { void originatingActions.confirmMove(confirmation); await flush(); });
     expect(f.t.calls("thread.set")).toHaveLength(0);
     expect(picker?.isConnected).toBe(false);
-    expect(host.querySelector('.thread-move-list')).toBeNull();
+    expect(host.querySelector('dialog[data-picker-sheet][open]')).toBeNull();
     expect(host.querySelector('.selbar')).toBeNull();
     await act(async () => { await settle(f.t, f.db); });
     await selectLead(); // Even the same ID is an independent selection in the new mount.
@@ -1465,7 +1466,7 @@ it.each(["Stop", "Retry"] as const)("retires Set parent and blocks held %s and A
     expect(host.querySelector('.selbar')).toBe(bar);
     expect(bar?.querySelector<HTMLButtonElement>('button[aria-label="Archive"]')?.disabled).toBe(false);
     expect(checkbox()?.checked).toBe(true);
-    expect(host.querySelector('.thread-move-list')).toBeNull();
+    expect(host.querySelector('dialog[data-picker-sheet][open]')).toBeNull();
   } finally { await act(async () => { render(null, host); }); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
@@ -1571,8 +1572,8 @@ it.each(["rename", "move", "rail", "target", "moved focus"] as const)("keeps the
       await click(rowMenu);
       await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent?.trim() === "Set parent"));
       expect(drawer.open).toBe(false);
-      const picker = host.querySelector(`section[aria-label="${t("org.moveTitle", { title: "t-lead" })}"]`)!;
-      const dismiss = [...picker.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent?.trim() === t("common.close"));
+      const picker = host.querySelector(`dialog[data-picker-sheet][open]`)!;
+      const dismiss = [...picker.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent?.trim() === t("thread.deleteCancel"));
       dismiss?.focus();
       await click(dismiss);
       expect(picker.isConnected).toBe(false);

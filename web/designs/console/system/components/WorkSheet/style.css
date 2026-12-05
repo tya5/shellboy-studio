@@ -7,3 +7,6 @@
 .work-sheet-actions{display:flex;justify-content:flex-end;gap:var(--space-8)}
 
 .work-sheet-footer-close{box-sizing:border-box;gap:var(--space-12);max-inline-size:calc(100% - 2 * var(--space-12))}
+
+/* Keep the shared outward focus ring inside each WorkSheet scrollport. */
+.work-sheet-body, .work-sheet [data-picker-layout] > * { padding:var(--space-4); }

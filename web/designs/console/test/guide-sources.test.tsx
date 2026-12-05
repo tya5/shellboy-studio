@@ -36,8 +36,8 @@ it('shares the registry read between Settings and open Places; only an owner hin
   const { host, context } = f;
   const t = f.model.t.value;
   const sources = () => host.querySelector<HTMLElement>('[data-setting-id="guide.sources"]')!;
-  const editor = () => sources().querySelector<HTMLDialogElement>('dialog[open]:not([data-picker-sheet])')!;
-  const picker = () => sources().querySelector<HTMLDialogElement>('dialog[data-picker-sheet][open]')!;
+  const editor = () => host.querySelector<HTMLDialogElement>('dialog[open]:not([data-picker-sheet])')!;
+  const picker = () => host.querySelector<HTMLDialogElement>('dialog[data-picker-sheet][open]')!;
   const button = (root: HTMLElement, label: string) => [...root.querySelectorAll('button')].find(node => node.textContent?.trim() === label)!;
   const click = (root: HTMLElement, label: string) => act(async () => { const b = button(root, label); expect(b.disabled).toBe(false); b.focus(); b.click(); });
   const changed = async () => {
@@ -156,7 +156,7 @@ it('ignores an unrelated hint for Add settlement and publishes later registry re
   const f = await mountRegistry();
   const t = f.model.t.value;
   const section = () => f.host.querySelector<HTMLElement>('[data-setting-id="guide.sources"]')!;
-  const dialog = () => section().querySelector<HTMLDialogElement>('dialog[open]');
+  const dialog = () => f.host.querySelector<HTMLDialogElement>('dialog[open]');
   const button = (root: HTMLElement, label: string) => Array.from(root.querySelectorAll('button')).find(b => b.textContent === label)!;
   try {
     await act(async () => {

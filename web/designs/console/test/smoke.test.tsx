@@ -97,16 +97,19 @@ it("moves a Thread from the conversation menu on an owner event and shows a cycl
       act(() => el.querySelector<HTMLButtonElement>('[data-conversation-header] button[aria-haspopup="menu"]')!.click());
       button("Set parent", document);
     };
-    const alerts = () => el.querySelector(".alerts")!;
+    const alerts = () => el.querySelector("dialog[data-picker-sheet][open]")!;
     const pick = (candidate: string) => {
       openPicker();
-      button(candidate, alerts());
+      const dialog = alerts();
+      button(candidate, dialog);
+      button("Choose", dialog);
+      expect(alerts()).toBe(dialog);
     };
     const moves = () => t.calls().filter(call => call.command === "thread.set").map(call => call.args);
     expect(link("lead")?.getAttribute("aria-level")).toBe("1");
     pick("Destination parent");
     expect(moves()).toEqual([]);
-    button("Move", el.querySelector(".alerts")!);
+    button("Move", el.querySelector("dialog[data-picker-sheet][open]")!);
     await act(async () => settle(t, db));
     expect(moves()).toEqual([{ thread_id: "lead", parent_thread_id: "parent" }]);
     expect(link("lead")?.getAttribute("aria-level")).toBe("1");
@@ -132,22 +135,22 @@ it("moves a Thread from the conversation menu on an owner event and shows a cycl
     button("Close", alerts());
 
     pick("Review query path");
-    button("Move", el.querySelector(".alerts")!);
+    button("Move", el.querySelector("dialog[data-picker-sheet][open]")!);
     await act(async () => settle(t, db));
     expect(moves().at(-1)).toEqual({ thread_id: "lead", parent_thread_id: "child" });
-    expect(el.querySelector('.alerts [role="alert"]')?.textContent).toContain("That move would create a cycle");
+    expect(alerts()?.querySelector('[role="alert"]')?.textContent).toContain("That move would create a cycle");
     expect(link("lead")?.getAttribute("aria-level")).toBe("2");
-    button("Close", alerts());
+    button("Cancel", alerts());
 
     // Close before the owner replies, both with and without a newer picker.
     for (const reopen of [false, true]) {
       pick("Review query path");
       button("Move", alerts());
-      button("Close", alerts());
+      button("Cancel", alerts());
       if (reopen) openPicker();
       await act(async () => settle(t, db));
-      expect(alerts().querySelector('[role="alert"]')).toBeNull();
-      expect([...alerts().querySelectorAll("button")].some(b => b.textContent?.trim() === "Review query path")).toBe(reopen);
+      expect(alerts()?.querySelector('[role="alert"]') ?? null).toBeNull();
+      expect([...(alerts()?.querySelectorAll("button") ?? [])].some(b => b.textContent?.trim() === "Review query path")).toBe(reopen);
     }
   } finally { model.dispose(); data.stop(); }
 });
