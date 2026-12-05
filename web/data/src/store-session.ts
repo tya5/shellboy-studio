@@ -117,3 +117,57 @@ export function ownerIdentityChange(state: SessionState, owner: OwnerState): "fi
     return state.sidebarOwner === undefined ? "first" : "replaced";
   }
 }
+
+export type Lifecycle = { kind: "open" | "closed" | "stop" | "resync" }
+  | { kind: "hello"; frame: Extract<Frame, { t: "hello" }> }
+  | { kind: "owner"; frame: Extract<Frame, { t: "owner" }> };
+
+type DiscardReason = "connection_closed" | "owner_restarted" | "owner_unreachable" | "resync";
+export type LifecycleStep =
+  | { kind: "retireReads"; retireActive?: boolean }
+  | { kind: "batch"; steps: LifecycleStep[] }
+  | { kind: "publish"; event: Extract<SessionEvent, { kind: "owner" | "sidebarOwner" | "close" | "frame" }> }
+  | { kind: "discard"; reason: DiscardReason }
+  | { kind: "prepareCoreWork"; instance: string | null }
+  | { kind: "stale"; children: boolean }
+  | { kind: "stopLink" | "replayWatch" | "invalidateDeletePreviews" | "newActionScope" | "resetActiveCoverage"
+    | "retireOwnerFacts" | "prepareResync" | "publishListHint" | "refreshTracked" };
+
+function discard(reason: DiscardReason): LifecycleStep {
+  return { kind: "batch", steps: [{ kind: "retireReads", retireActive: true }, { kind: "discard", reason }] };
+}
+
+/** Describe ordered publication and invalidation without touching a lease, signal, or Link. */
+export function sessionLifecycle(state: SessionState, event: Lifecycle): LifecycleStep[] {
+  switch (event.kind) {
+    case "open": return [{ kind: "retireReads" }, { kind: "replayWatch" }];
+    case "stop": return [{ kind: "retireReads", retireActive: true }, { kind: "stopLink" }];
+    case "closed": return [{ kind: "retireReads" }, { kind: "batch", steps: [
+      { kind: "publish", event: { kind: "close" } }, { kind: "stale", children: true }, discard("connection_closed"),
+    ] }];
+    case "resync": return [{ kind: "prepareResync" }, discard("resync"), { kind: "publishListHint" }, { kind: "refreshTracked" }];
+    case "hello":
+    case "owner": {
+      const { frame } = event;
+      const owner = frame.owner;
+      const restarted = frame.t === "owner" && frame.event === "restarted";
+      const steps: LifecycleStep[] = [{ kind: "retireReads", retireActive: true }];
+      if (owner.state === "connected") {
+        const instance = owner.info.instance_id;
+        steps.push({ kind: "prepareCoreWork", instance });
+        const change = ownerIdentityChange(state, owner);
+        if (change) steps.push({ kind: "newActionScope" }, { kind: "publish", event: { kind: "sidebarOwner", instance } }, { kind: "resetActiveCoverage" });
+        if (change === "replaced") steps.push(discard("owner_restarted"), { kind: "retireOwnerFacts" });
+      }
+      steps.push({ kind: "publish", event: { kind: "owner", owner } });
+      if (owner.state !== "connected") steps.push({ kind: "stale", children: false }, discard("owner_unreachable"));
+      if (restarted) steps.push(discard("owner_restarted"));
+      return [
+        { kind: "invalidateDeletePreviews" },
+        ...(frame.t === "hello" ? [{ kind: "publish", event: { kind: "frame", frame } } as const] : []),
+        { kind: "batch", steps },
+        ...(restarted || frame.t === "hello" && owner.state === "connected" ? [{ kind: "refreshTracked" } as const] : []),
+      ];
+    }
+  }
+}

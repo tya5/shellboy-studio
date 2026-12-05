@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { admitSessionWatch, initSession, MAX_WATCHED_THREADS, ownerIdentityChange, shouldRequalifyRead,
-  transitionSession, type SessionEvent, type WatchDemand } from "../src/store-session";
+import { admitSessionWatch, initSession, MAX_WATCHED_THREADS, ownerIdentityChange, sessionLifecycle, shouldRequalifyRead,
+  transitionSession, type Lifecycle, type LifecycleStep, type SessionEvent, type SessionState, type WatchDemand } from "../src/store-session";
 import type { OwnerState } from "../src/protocol";
 
 function owner(instance_id: string | null): Extract<OwnerState, { state: "connected" }> {
@@ -36,17 +36,34 @@ describe("store session transitions", () => {
     expect(ownerIdentityChange(initSession(), owner(null))).toBe("first");
   });
 
-  it("requests a trailing read only for a revoked receipt on a readable owner", () => {
-    const connected = after({ kind: "owner", owner: owner("i1") });
-    const old = connected.readEpoch;
-    expect(shouldRequalifyRead(connected, old, true)).toBe(false);
-    const restarted = transitionSession(connected, { kind: "revokeReads" }).state;
-    const resynced = transitionSession(restarted, { kind: "revokeReads" }).state;
-    expect(shouldRequalifyRead(resynced, old, true)).toBe(true);
+  it("retires prior qualification on actual lifecycle events", () => {
+    function apply(state: SessionState, event: Lifecycle) {
+      const steps = sessionLifecycle(state, event);
+      function run(plan: readonly LifecycleStep[]) {
+        for (const step of plan) {
+          if (step.kind === "batch") run(step.steps);
+          if (step.kind === "retireReads") state = transitionSession(state, { kind: "revokeReads" }).state;
+          if (step.kind === "publish") state = transitionSession(state, step.event).state;
+        }
+      }
+      run(steps);
+      return state;
+    }
+    const first = apply(initSession(), { kind: "hello", frame: { t: "hello", bridge_version: "test", owner: owner("a") } });
+    expect(first.sidebarOwner).toBe("a");
+    const restarted = apply(first, { kind: "owner", frame: { t: "owner", event: "restarted", owner: owner("b") } });
+    expect(restarted.sidebarOwner).toBe("b");
+    expect(shouldRequalifyRead(restarted, first.readEpoch, true)).toBe(true);
+    const resynced = apply(restarted, { kind: "resync" });
+    expect(shouldRequalifyRead(resynced, restarted.readEpoch, true)).toBe(true);
     expect(shouldRequalifyRead(resynced, resynced.readEpoch, true)).toBe(false);
-    expect(shouldRequalifyRead(resynced, old, false)).toBe(false);
-    const unreachable = transitionSession(resynced, { kind: "owner", owner: { state: "unreachable" } }).state;
-    expect(shouldRequalifyRead(unreachable, old, true)).toBe(false);
+    const closed = apply(resynced, { kind: "closed" });
+    expect(closed.readEpoch).toBeGreaterThan(resynced.readEpoch);
+    expect(closed.sidebarOwner).toBe("b");
+    expect(shouldRequalifyRead(closed, resynced.readEpoch, true)).toBe(false);
+    const opened = apply(closed, { kind: "open" });
+    expect(opened.readEpoch).toBeGreaterThan(closed.readEpoch);
+    expect(apply(opened, { kind: "stop" }).readEpoch).toBeGreaterThan(opened.readEpoch);
   });
 
   it("coalesces the current demand, but does not suppress replay on a new socket", () => {

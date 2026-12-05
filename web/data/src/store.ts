@@ -1,5 +1,5 @@
 import { ThreadActionScope } from "./thread-action-scope";
-import { admitSessionWatch, initSession, MAX_WATCHED_THREADS, ownerIdentityChange, shouldRequalifyRead, transitionSession, type OwnerView, type SessionEvent, type WatchDemand } from "./store-session";
+import { admitSessionWatch, initSession, MAX_WATCHED_THREADS, sessionLifecycle, shouldRequalifyRead, transitionSession, type Lifecycle, type LifecycleStep, type OwnerView, type SessionEvent, type WatchDemand } from "./store-session";
 export { MAX_WATCHED_THREADS, type OwnerView } from "./store-session";
 import { LIST_READ_SCOPE, ReadCache, ReadLease } from "./read-cache";
 import { RetainedBudget, RetainedMap, retainedStringBytes, type RetainedReservation } from "./retained-budget";
@@ -11,7 +11,7 @@ import { Handoff, type HandoffRecord } from "./handoff";
 import { batch, computed, effect, signal, untracked, type ReadonlySignal, type Signal } from "@preact/signals-core";
 import type { OpError, Outcome } from "./errors";
 import { Link, type ConnectionState, type LinkEvent } from "./link";
-import { microtaskSchedule, type Preview, type PreviewDiscardReason, type Schedule } from "./live";
+import { microtaskSchedule, type Preview, type Schedule } from "./live";
 import { Cancel, ownerReadKey, Operations } from "./operations";
 import { isActiveThreadActivity } from "./activity";
 
@@ -19,7 +19,6 @@ import type {
   HistoryItem,
   HistoryWindowArgs,
   HistoryWindowResult,
-  OwnerState,
   ThreadDetails,
   ThreadListArgs,
   ThreadSummary,
@@ -535,12 +534,7 @@ export class ShellboyData {
   start(): void {
     this.link.start();
   }
-  stop(): void {
-    this.sessionEvent({ kind: "revokeReads" });
-    this.reads.clear();
-    this.retireActiveWalk();
-    this.link.stop();
-  }
+  stop(): void { this.runLifecycle({ kind: "stop" }); }
 
   private admitWatch(id: string): boolean {
     const admission = admitSessionWatch(this.watchDemand(), id);
@@ -913,20 +907,8 @@ export class ShellboyData {
   private onEvent(e: LinkEvent): void {
     switch (e.kind) {
       case "open":
-        this.sessionEvent({ kind: "revokeReads" });
-        this.reads.clear();
-        this.sessionEvent({ kind: "open", demand: this.watchDemand() });
-        break;
       case "closed":
-        this.sessionEvent({ kind: "revokeReads" });
-        this.reads.clear();
-        batch(() => {
-          this.sessionEvent({ kind: "close" });
-          for (const entry of this.entries.values()) this.retireWorkLabels(entry);
-          this.markAllStale();
-          this.markChildListsStale();
-          this.discardAllPreviews("connection_closed");
-        });
+        this.runLifecycle(e);
         break;
       case "invalid_frame":
         this.sessionEvent({ kind: "invalidFrame", reason: e.reason });
@@ -944,10 +926,7 @@ export class ShellboyData {
   private onFrame(f: Extract<LinkEvent, { kind: "frame" }>["frame"]): void {
     switch (f.t) {
       case "hello":
-        this.invalidateDeletePreviews();
-        this.sessionEvent({ kind: "frame", frame: f });
-        batch(() => this.setOwner(f.owner));
-        if (f.owner.state === "connected") { this.notifyHints(); void this.resyncAll(); }
+        this.runLifecycle({ kind: "hello", frame: f });
         break;
       case "startup_stage":
       case "rescue_state":
@@ -958,24 +937,10 @@ export class ShellboyData {
         this.sessionEvent({ kind: "frame", frame: f });
         break;
       case "owner":
-        this.invalidateDeletePreviews();
-        batch(() => {
-          this.setOwner(f.owner);
-          if (f.event === "restarted") this.discardAllPreviews("owner_restarted");
-        });
-        if (f.event === "restarted") { this.notifyHints(); void this.resyncAll(); }
+        this.runLifecycle({ kind: "owner", frame: f });
         break;
       case "resync":
-        this.markChildListsStale();
-        this.listCacheWatch?.();
-        this.refreshCoreWork();
-        this.invalidateDeletePreviews();
-        this.configChanged.value++;
-        this.retentionChanged.value++;
-        this.discardAllPreviews("resync");
-        this.listHint.value++;
-        this.notifyHints();
-        void this.resyncAll();
+        this.runLifecycle({ kind: "resync" });
         break;
       case "changed": {
         const listOnly = f.list && !f.thread_ids.length;
@@ -1048,22 +1013,34 @@ export class ShellboyData {
     }
   }
 
-  private setOwner(owner: OwnerState): void {
-    this.sessionEvent({ kind: "revokeReads" });
-    this.reads.clear();
-    this.retireActiveWalk();
-    if (owner.state === "connected" && owner.info.instance_id !== this.lastCoreWorkOwner) {
-      this.coreWorkCache.clear();
-      this.lastCoreWorkOwner = owner.info.instance_id;
-    }
-    const identityChange = ownerIdentityChange(this.session.peek(), owner);
-    if (identityChange && owner.state === "connected") {
-      this.threadActionScopeSig.peek().retire();
-      this.threadActionScopeSig.value = new ThreadActionScope();
-      this.sessionEvent({ kind: "sidebarOwner", instance: owner.info.instance_id });
-      this.activePartialSig.value = false;
-      if (identityChange === "replaced") {
-        this.discardAllPreviews("owner_restarted");
+  private runLifecycle(event: Lifecycle): void {
+    this.runLifecycleSteps(sessionLifecycle(this.session.peek(), event));
+  }
+
+  private runLifecycleSteps(steps: readonly LifecycleStep[]): void {
+    for (const step of steps) switch (step.kind) {
+      case "batch": batch(() => this.runLifecycleSteps(step.steps)); break;
+      case "publish": this.sessionEvent(step.event); break;
+      case "retireReads":
+        this.sessionEvent({ kind: "revokeReads" });
+        this.reads.clear();
+        if (step.retireActive) this.retireActiveWalk();
+        break;
+      case "stopLink": this.link.stop(); break;
+      case "replayWatch": this.sessionEvent({ kind: "open", demand: this.watchDemand() }); break;
+      case "invalidateDeletePreviews": this.invalidateDeletePreviews(); break;
+      case "prepareCoreWork":
+        if (step.instance !== this.lastCoreWorkOwner) {
+          this.coreWorkCache.clear();
+          this.lastCoreWorkOwner = step.instance;
+        }
+        break;
+      case "newActionScope":
+        this.threadActionScopeSig.peek().retire();
+        this.threadActionScopeSig.value = new ThreadActionScope();
+        break;
+      case "resetActiveCoverage": this.activePartialSig.value = false; break;
+      case "retireOwnerFacts":
         for (const entry of this.entries.values()) this.retireWorkLabels(entry);
         this.retainedRows.clear();
         this.nextListRead = undefined;
@@ -1072,13 +1049,28 @@ export class ShellboyData {
         this.retireChildLists();
         this.inboxIdHold?.release(); this.inboxIdHold = undefined;
         this.threadRowsSig.value = new Map(); this.inboxThreadIdsSig.value = [];
-      }
-    }
-    this.sessionEvent({ kind: "owner", owner });
-    if (owner.state !== "connected") {
-      for (const entry of this.entries.values()) this.retireWorkLabels(entry);
-      this.markAllStale();
-      this.discardAllPreviews("owner_unreachable");
+        break;
+      case "stale":
+        for (const entry of this.entries.values()) this.retireWorkLabels(entry);
+        this.markAllStale();
+        if (step.children) this.markChildListsStale();
+        break;
+      case "discard":
+        for (const entry of this.entries.values()) {
+          if (step.reason !== "resync") entry.live.advanceEpoch();
+          entry.live.discard(step.reason);
+        }
+        break;
+      case "prepareResync":
+        this.markChildListsStale();
+        this.listCacheWatch?.();
+        this.refreshCoreWork();
+        this.invalidateDeletePreviews();
+        this.configChanged.value++;
+        this.retentionChanged.value++;
+        break;
+      case "publishListHint": this.listHint.value++; break;
+      case "refreshTracked": this.notifyHints(); void this.resyncAll(); break;
     }
   }
 
@@ -1129,19 +1121,6 @@ export class ShellboyData {
       const w = e.work.value;
       if (w.value !== undefined) e.work.value = { ...w, stale: true };
     }
-  }
-
-  private discardAllPreviews(reason: PreviewDiscardReason): void {
-    // Revoke every old read before any synchronous clear/discard observer can run.
-    batch(() => {
-      this.sessionEvent({ kind: "revokeReads" });
-      this.reads.clear();
-      this.retireActiveWalk();
-      for (const e of this.entries.values()) {
-        if (reason !== "resync") e.live.advanceEpoch();
-        e.live.discard(reason);
-      }
-    });
   }
 
   // ---- subscription ----
