@@ -1,6 +1,3 @@
-import { Markdown, MessageAppLinks } from "../system/components/Message";
-import { createRenderer } from "../system/components/Message/markdown";
-import { ConversationAppLink } from "../screens/ConversationAppLink";
 import { idleScheduler } from "../../../test-support/manual-scheduler";
 import { RetainedBudget } from "../../../data/src/retained-budget";
 import { signalArrival } from "../../../test-support/signal-arrival";
@@ -2090,7 +2087,7 @@ describe("Apps", () => {
     let specResult: ReturnType<typeof readSpec> | undefined;
     vi.spyOn(model.ops, "appsLaunchSpec").mockImplementation((name, options) => specResult = readSpec(name, options));
     const spec = t.request("apps.launch.spec", call => call.selected_instance === undefined && JSON.stringify(call.args) === JSON.stringify({ name: "board" }));
-    act(() => model.applyRoute(parseRoute(card.getAttribute("href")!)));
+    act(() => card.click());
     const receipt = await spec;
     const form = () => el.querySelector<HTMLFormElement>('form[aria-label="Board"]');
     await act(async () => {
@@ -2098,11 +2095,11 @@ describe("Apps", () => {
       await specResult;
     });
     expect(t.calls("apps.open")).toHaveLength(0);
-    const input = form()!.querySelector<HTMLInputElement>('input[aria-label="Note (required)"]')!;
+    const input = [...form()!.querySelectorAll("input")].find(input => input.labels && [...input.labels].some(label => label.textContent === "Note (required)"))!;
     act(() => { input.value = "Release notes"; input.dispatchEvent(new Event("input", { bubbles: true })); });
     const open = model.apps.open.bind(model.apps);
     let opening: ReturnType<typeof open> | undefined;
-    vi.spyOn(model.apps, "open").mockImplementation((name, query) => opening = open(name, query));
+    vi.spyOn(model.apps, "open").mockImplementation((name, query, cancel) => opening = open(name, query, cancel));
     const opened = t.request("apps.open", call => call.selected_instance === undefined && JSON.stringify(call.args) === JSON.stringify({ name: "board", params: { note: "Release notes" } }));
     act(() => { form()!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
     const launch = await opened;
@@ -2115,32 +2112,72 @@ describe("Apps", () => {
     expect(model.route.value).toEqual({ view: "apps", appName: "board", appQuery: "note=Release%20notes" });
     expect(t.calls("apps.open")).toHaveLength(1);
   });
-  it("renders ordinary Markdown as an in-Studio app link with declared labels", async () => {
-    const { model, t } = await fixtureModel({ route: "inbox" });
-    host = document.createElement("div");
-    document.body.append(host);
-    const target = host;
-    const resolve = model.ops.appsResolveLink.bind(model.ops);
-    let resolution: ReturnType<typeof resolve> | undefined;
-    vi.spyOn(model.ops, "appsResolveLink").mockImplementation((folder, options) => resolution = resolve(folder, options));
-    const spec = t.request("apps.link.resolve", call => call.selected_instance === undefined && JSON.stringify(call.args) === JSON.stringify({ folder: "repo-board" }));
-    act(() => render(<MessageAppLinks.Provider value={(href, children) => <ConversationAppLink model={model} href={href}>{children}</ConversationAppLink>}>
-      <Markdown text="[Open checks](#/apps/repo-board?view=checks&extra=unused)" copyLabel="Copy" copiedLabel="Copied" renderer={createRenderer} />
-    </MessageAppLinks.Provider>, target));
+  it("keeps a rejected bookmark's draft in the launch sheet", async () => {
+    const { model, t, db } = await fixtureModel({ route: "apps" });
+    const target = draw(model);
+    await act(async () => { await settle(t, db); });
+    const open = t.request("apps.open", call => call.selected_instance === undefined && JSON.stringify(call.args) === JSON.stringify({ name: "board", params: { view: "retired" } }));
+    const spec = t.request("apps.launch.spec", call => call.selected_instance === undefined && JSON.stringify(call.args) === JSON.stringify({ name: "board" }));
+    const read = model.ops.appsLaunchSpec.bind(model.ops);
+    let specResult: ReturnType<typeof read> | undefined;
+    vi.spyOn(model.ops, "appsLaunchSpec").mockImplementation((name, options) => specResult = read(name, options));
+    act(() => model.applyRoute({ view: "apps", appName: "board", appQuery: "view=retired" }));
+    const opened = await open;
+    await act(async () => { t.ownerError(opened.id, "invalid_params", "That choice is no longer offered"); await spec; });
     const receipt = await spec;
     await act(async () => {
       t.ok(receipt.id, { name: "board", title: "Board", params: [{ name: "view", label: "View", kind: "choice", required: true, choices: [{ value: "checks", label: "Checks" }] }] });
-      await resolution;
+      await specResult;
     });
-    const link = target.querySelector("a")!;
-    expect(link.textContent).toBe("Open checks (View: Checks)");
-    expect(link.getAttribute("target")).toBeNull();
+    const dialog = target.querySelector('dialog[open]');
+    const choice = dialog?.querySelector("select");
+    expect(choice?.value).toBe("retired");
+    expect(choice?.getAttribute("aria-invalid")).toBe("true");
+    expect(dialog?.textContent).toContain("That choice is no longer offered");
+    expect(model.apps.tabs.value).toHaveLength(0);
+    model.dispose();
+  });
+  it("qualifies shared links from ordinary Conversation replies and opens the accepted tab", async () => {
+    const reply = "[Open checks](#/apps/repo-board?view=checks&extra=unused) and [Open again](#/apps/repo-board?view=checks)";
+    const { model, t } = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["history.window"], configure(db) {
+      db.history.lead = [{ node_id: "app-reply", kind: "assistant_response", excerpt: reply,
+        items: [{ item_identity: "reply-text", kind: "text", text: reply, text_complete: true }], execution_count: 0,
+        provenance: { created_at: "2026-11-07T10:19:00+00:00", sender: { kind: "assistant" } }, selection: { ordinal: 0 } }];
+    } });
+    const resolve = model.ops.appsResolveLink.bind(model.ops);
+    let resolution: ReturnType<typeof resolve> | undefined;
+    vi.spyOn(model.ops, "appsResolveLink").mockImplementation((folder, options) => resolution = resolve(folder, options));
+    const matches = (call: ReturnType<typeof t.calls>[number]) => call.selected_instance === undefined && JSON.stringify(call.args) === JSON.stringify({ folder: "repo-board" });
+    const spec = t.request("apps.link.resolve", matches);
+    const target = draw(model);
+    const receipt = await spec;
+    const accepted = { name: "board", title: "Board", params: [{ name: "view", label: "View", kind: "choice", required: true, choices: [{ value: "checks", label: "Checks" }] }] };
+    await act(async () => { t.ok(receipt.id, accepted); await resolution; });
+    const link = () => [...target.querySelectorAll("a")].find(a => a.textContent === "Open checks (View: Checks)");
+    expect(link()?.getAttribute("target")).toBeNull();
     expect(target.textContent).toContain("Ignored undeclared fields: extra");
-    const launch = t.request("apps.open", call => call.selected_instance === undefined && JSON.stringify(call.args) === JSON.stringify({ name: "board", params: { view: "checks" } }));
-    act(() => link.click());
-    const opened = await launch;
-    await act(async () => { t.ownerError(opened.id, "refused", "fixture stopped after activation"); });
-    expect(model.route.value).toEqual({ view: "apps", appName: "board", appQuery: "view=checks" });
+    expect(t.calls("apps.link.resolve")).toHaveLength(1);
+    const duplicate = t.request("apps.link.resolve", matches);
+    const stale = link()!;
+    act(() => { t.push({ t: "changed", thread_ids: ["another-thread"], list: true, config_changed: false }); stale.click(); });
+    const second = await duplicate;
+    await act(async () => { t.ownerError(second.id, "ambiguous_app", "Two registered boards"); await resolution; });
+    expect(link()).toBeUndefined();
+    expect(target.textContent).toContain("Two registered boards");
+    expect(t.calls("apps.open")).toHaveLength(0);
+    const replacement = t.request("apps.link.resolve", matches);
+    act(() => t.push({ t: "changed", thread_ids: ["another-thread"], list: true, config_changed: false }));
+    const third = await replacement;
+    await act(async () => { t.ok(third.id, { ...accepted, name: "new-board" }); await resolution; });
+    const opened = model.apps.open.bind(model.apps);
+    let opening: ReturnType<typeof opened> | undefined;
+    vi.spyOn(model.apps, "open").mockImplementation((name, query, cancel) => opening = opened(name, query, cancel));
+    const launch = t.request("apps.open", call => call.selected_instance === undefined && JSON.stringify(call.args) === JSON.stringify({ name: "new-board", params: { view: "checks" } }));
+    act(() => link()!.click());
+    const receiptOpen = await launch;
+    await act(async () => { t.ok(receiptOpen.id, { name: "new-board", title: "Board", url: "/a/accepted/index.html", params: { view: "checks" } }); await opening; });
+    expect(model.route.value).toEqual({ view: "apps", appName: "new-board", appQuery: "view=checks" });
+    expect(target.querySelector('iframe[title="Board"]')?.getAttribute("src")).toBe("/a/accepted/index.html");
     model.dispose();
   });
   it("lists apps, each opening by its artifact", async () => {
@@ -2291,7 +2328,7 @@ describe("Apps", () => {
     const held = await opened;
     expect(frame(el).getAttribute("src")).toBe(session);
     const fresh = "/a/board-reloaded/index.html";
-    await act(async () => { t.ok(held.id, { name: "board", title: "Board", url: fresh, thread: "lead" }); await reloadApp.mock.results[0]!.value; });
+    await act(async () => { t.ok(held.id, { name: "board", title: "Board", url: fresh, thread: "lead", params: {} }); await reloadApp.mock.results[0]!.value; });
     expect(frame(el)?.getAttribute("src")).toBe(fresh);
   });
   it("keeps the accepted catalogue extent when Show more repeats its cursor", async () => {

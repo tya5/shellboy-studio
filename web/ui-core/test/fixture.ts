@@ -287,8 +287,10 @@ export function answerInsights(db: FakeOwnerDb, usage: Record<string, unknown> =
         return { ok: true, result: { rss_bytes: 41943040, unavailable_reason: null } };
       case "apps.list":
         return { ok: true, result: { apps: [{ name: "board", title: "Board", thread: "lead" }, { name: "second", title: "Second", thread: "lead" }] } };
+      case "apps.launch.spec":
+        return { ok: true, result: { name: a.name, title: "Board", params: [] } };
       case "apps.open":
-        return { ok: true, result: { name: a.name, title: "Board", url: "/a/s1/index.html", thread: "lead" } };
+        return { ok: true, result: { name: a.name, title: "Board", url: "/a/s1/index.html", thread: "lead", params: a.params ?? {} } };
       case "apps.call":
         return { ok: true, result: { ok: true, result: { echoed: a.op } } };
       case "thread.branches":

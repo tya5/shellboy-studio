@@ -45,13 +45,13 @@ function Alerts({ model, tab }: { model: AppModel; tab: OpenApp }) {
   );
 }
 
-function AppFolderField({ model, cwd, onChange, label }: { model: PathPickerModel; cwd: string; label?: string; onChange(cwd: string): void }) {
+function AppFolderField({ model, cwd, onChange, label, error }: { model: PathPickerModel; cwd: string; label?: string; error?: string; onChange(cwd: string): void }) {
   const t = model.t.value;
   const owner = pathPickerOwner(model);
   const browse = useRef<HTMLButtonElement>(null);
   const [picking, setPicking] = useState(false);
   return <div class="stack">
-    <Field ariaLabel={label ?? t("apps.cwd")} value={cwd} onInput={event => onChange(event.currentTarget.value)} />
+    <Field ariaLabel={label ?? t("apps.cwd")} label={label} error={error} value={cwd} onInput={event => onChange(event.currentTarget.value)} />
     {owner ? <Button buttonRef={browse} variant="ghost" onClick={() => setPicking(true)}>{t("picker.browse")}</Button>
       : <span class="muted caption">{t(pathPickerUnavailable(model))}</span>}
     {picking && <CorePathPicker model={model} kind="folder" initial={cwd} onChoose={choice => onChange(choice.path)}
@@ -59,7 +59,7 @@ function AppFolderField({ model, cwd, onChange, label }: { model: PathPickerMode
   </div>;
 }
 
-function AppList({ context }: { context: DesignContext }) {
+function AppList({ context, onCard }: { context: DesignContext; onCard(name: string, opener: HTMLAnchorElement): void }) {
   const model = context.model;
   const t = model.t.value;
   const apps = model.apps;
@@ -94,6 +94,7 @@ function AppList({ context }: { context: DesignContext }) {
               title={a.title}
               name={a.name}
               href={formatRoute({ view: "apps", appName: a.name })}
+              onActivate={opener => onCard(a.name, opener)}
               note={list.thread === undefined
                 ? (a.threadTitle === undefined ? null : t("apps.bound", { title: a.threadTitle }))
                 : a.thread ? boundNote(a.thread) : t("apps.unbound")}
@@ -117,6 +118,8 @@ export function AppsHost({ context }: { context: DesignContext }) {
   const route = model.route.value;
   const tabs = apps.tabs.value;
   const theme = context.prefs.value.theme;
+  const opener = useRef<HTMLAnchorElement>(null);
+  const library = useRef<HTMLDivElement>(null);
   const frames = useRef(new Map<string, HTMLIFrameElement>());
   const showing = route.view === "apps";
   const current = showing ? route.appName : undefined;
@@ -171,11 +174,16 @@ export function AppsHost({ context }: { context: DesignContext }) {
       {showing ? <div class="subview-nav"><SectionNav view="apps" title={t("view.apps")} items={sections}
         errorLabel={sections.some(item => item.status) ? t("apps.openErrors") : undefined} /></div> : null}
       <div class="apps-section-content">
-      {open && apps.openError.value?.name === open.name ? <Notice tone="bad">{t("apps.openFailed", { name: open.name, message: apps.openError.value.message })}</Notice> : null}
+      {open && apps.openError.value?.name === open.name && apps.openError.value.query === open.query ? <Notice tone="bad">{t("apps.openFailed", { name: open.name, message: apps.openError.value.message })}</Notice> : null}
       {open ? <div class="apps-toolbar"><strong>{open.query ? `${open.title}: ${Object.values(open.params).join(" · ")}` : open.title}</strong><Button variant="ghost" onClick={() => void apps.reload(open.name, open.query)}>{t("apps.reloadTab")}</Button></div> : null}
       {open ? <Alerts model={model} tab={open} /> : null}
       {route.appRouteInvalid && <Notice tone="bad">{t("apps.linkInvalid")}</Notice>}
-      {showLibrary ? current !== undefined && query === undefined ? <AppLaunch key={current} model={model} name={current} folderField={(label, cwd, onChange) => <AppFolderField model={model} cwd={cwd} label={label} onChange={onChange} />} /> : <AppList context={context} /> : null}
+      {showLibrary ? <div ref={library}><AppList context={context} onCard={(name, target) => {
+        opener.current = target;
+        model.navigate({ view: "apps", appName: name });
+      }} /></div> : null}
+      {showing && <AppLaunch model={model} returnFocus={() => opener.current?.isConnected ? opener.current : library.current?.querySelector<HTMLAnchorElement>("a") ?? null}
+        folderField={(label, cwd, onChange, error) => <AppFolderField model={model} cwd={cwd} label={label} error={error} onChange={onChange} />} />}
       {tabs.map((tab) => (
         <AppFrame
           key={`${appTabKey(tab.name, tab.query)}:${tab.url}`}

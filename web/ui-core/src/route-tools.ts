@@ -52,9 +52,15 @@ export function bindRouteTools(ports: Ports) {
     }),
     effect(() => {
       const route = ports.route.value;
-      if (route.view === "apps" && route.appName !== undefined && route.appQuery !== undefined && ports.connection.value === "connected") {
-        void ports.apps.open(route.appName, route.appQuery);
-      }
+      const owner = ports.data.owner.value;
+      const connected = ports.connection.value === "connected" && owner.state === "connected";
+      untracked(() => {
+        if (route.view !== "apps" || !route.appName || !connected) { ports.apps.leaveLaunch(); return; }
+        const name = route.appName;
+        ports.apps.showLaunch(name, route.appQuery, !!route.appRouteInvalid, tab => {
+          if (tab.query !== route.appQuery) ports.navigate({ view: "apps", appName: tab.name, appQuery: tab.query });
+        });
+      });
     }),
   );
   const selectedFamily = computed(() => {
@@ -90,5 +96,5 @@ export function bindRouteTools(ports: Ports) {
       untracked(() => ports.branches.select(selected, route.nodeId));
     }),
   );
-  return () => { for (const dispose of disposers) dispose(); };
+  return () => { for (const dispose of disposers) dispose(); ports.apps.leaveLaunch(); };
 }
