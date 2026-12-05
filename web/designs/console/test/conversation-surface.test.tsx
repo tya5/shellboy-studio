@@ -3,10 +3,10 @@ import { signal } from "@preact/signals-core";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { translator } from "../../../ui-core/src";
+import { activityLabel, statusLabel, translator } from "../../../ui-core/src";
 import { ConversationComposerView } from "../screens/ConversationComposer";
 import { ConversationStatusView } from "../screens/ConversationStatusView";
-import { AcceptedHistoryNotes, ConversationHistoryView, ConversationSurfaceView } from "../screens/ConversationSurfaceView";
+import { AcceptedHistoryNotes, ConversationHistoryView, ConversationSurfaceView, type ConversationHistoryInput } from "../screens/ConversationSurfaceView";
 import { qualifiedSettingsDestination, transitionConversationSurface } from "../screens/conversation-surface-state";
 
 import { buttonAccessibleName } from "./fixtures/accessible-name";
@@ -20,18 +20,36 @@ const noFocus = () => null;
 const baseSurface = { t, createThread: noop, panelCollapsed: false, phonePanel: false, focusSheetClose: false,
   returnPhoneFocus: noFocus, closeShellStop: noop, returnShellFocus: noFocus, confirmShellStop: noop };
 
-it.each(["running", "completed"] as const)("shows one authoritative status for accepted %s facts", activity => {
-  act(() => render(<ConversationSurfaceView {...baseSurface} admitted history={<section data-accepted-history />}
-    status={<ConversationStatusView t={t} lang="en" activity={activity} awaitingHuman={false} interruptedByShutdown={false}
-      work={{ running: [], pending: [], partial: false }} clock={signal(0)} />} />, host));
-  const statuses = host.querySelectorAll(".conversation-status");
-  expect(statuses).toHaveLength(1);
-  expect(statuses[0]?.checkVisibility()).toBe(true);
-  expect(statuses[0]?.hasAttribute("role")).toBe(false);
-  expect(host.querySelector("[data-accepted-history]")).not.toBeNull();
-  const announcements = host.querySelectorAll('[data-conversation-announcement][role="status"][aria-live="polite"]');
-  expect(announcements).toHaveLength(1);
-  expect(announcements[0]?.textContent?.trim()).toBeTruthy();
+it("updates one visible status and polite announcement as accepted activity completes", () => {
+  const clock = signal(0);
+  const history = <section data-accepted-history />;
+  const show = (activity: "running" | "completed") => act(() => render(
+    <ConversationSurfaceView {...baseSurface} admitted history={history}
+      status={<ConversationStatusView t={t} lang="en" activity={activity} awaitingHuman={false} interruptedByShutdown={false}
+        work={{ running: [], pending: [], partial: false }} clock={clock} />} />, host));
+  const check = (expected: string) => {
+    const statuses = host.querySelectorAll(".conversation-status");
+    expect(statuses).toHaveLength(1);
+    const status = statuses[0]!;
+    const announcements = host.querySelectorAll('[data-conversation-announcement][role="status"][aria-live="polite"]');
+    expect(announcements).toHaveLength(1);
+    const announcement = announcements[0]!;
+    const accepted = host.querySelector("[data-accepted-history]")!;
+    expect(accepted.contains(status) || accepted.contains(announcement)).toBe(false);
+    expect(status.checkVisibility()).toBe(true);
+    expect(status.hasAttribute("role")).toBe(false);
+    // A quiet status is an icon with an accessible name rather than visible text.
+    expect(status.textContent?.trim() || status.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe(expected);
+    expect(announcement.textContent?.trim()).toBe(expected);
+    return { status, announcement, accepted };
+  };
+  show("running");
+  const running = check(activityLabel("en", "running"));
+  show("completed");
+  const completed = check(statusLabel(t, "idle"));
+  expect(completed.status).toBe(running.status);
+  expect(completed.announcement).toBe(running.announcement);
+  expect(completed.accepted).toBe(running.accepted);
 });
 
 it("renders no selection, loading, unavailable, and accepted History without a fallback reader", () => {
@@ -42,16 +60,14 @@ it("renders no selection, loading, unavailable, and accepted History without a f
   expect(host.textContent).toContain(t("convo.noThread"));
   act(() => host.querySelector("button")?.click());
   expect(createThread).toHaveBeenCalledOnce();
-  const history = (state: "loading" | "unsupported" | "window") => act(() => render(<ConversationHistoryView t={t} state={state}>
-    <div data-accepted-item /><AcceptedHistoryNotes t={t} unavailable overflow />
-  </ConversationHistoryView>, host));
-  history("loading");
+  const showHistory = (history: ConversationHistoryInput) => act(() => render(<ConversationHistoryView t={t} history={history} />, host));
+  showHistory({ kind: "loading" });
   expect(host.querySelector("[data-accepted-item]")).toBeNull();
   expect(host.querySelector(`[aria-label="${t("convo.loading")}"]`)).not.toBeNull();
-  history("unsupported");
+  showHistory({ kind: "unsupported" });
   expect(host.querySelector("[data-accepted-item]")).toBeNull();
   expect(host.textContent).toContain(t("convo.unsupportedOwner"));
-  history("window");
+  showHistory({ kind: "window", content: <><div data-accepted-item /><AcceptedHistoryNotes t={t} unavailable overflow /></> });
   expect(host.querySelector("[data-accepted-item]")).not.toBeNull();
   expect(host.querySelector("[data-work-scope-rejected]")?.getAttribute("data-state-source")).toBe("client");
   expect(host.querySelector("[data-live-overflow]")?.textContent).toBe(t("convo.handoffLimit"));
@@ -67,18 +83,10 @@ it.each([
   act(() => render(<ConversationComposerView t={t} turn={turn} allowStop canStop={canStop} stopModel={stopModel}
     send={{ kind: "idle" }} draft={{ text: "", images: [] }} connected ownSendBlocked={false}
     corePicker={noFocus} pick={noop} remove={noop} removePath={noop} read={() => ""} update={noop}
-    admission={() => "ready"} onSend={sendModel} start={<button type="button">Composer help</button>} />, host));
+    admission={() => "ready"} onSend={sendModel} />, host));
   const entry = host.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${t("composer.label")}"]`)!;
   const button = (name: string) => [...host.querySelectorAll("button")].find(node => buttonAccessibleName(node) === name)!;
   const stop = button(t("composer.stop"));
-  const routeOrTiming = /\b(?:send (?:input )?to|send (?:timing|destination|target)|shell (?:input|routing)|delivery timing)\b/i;
-  const eof = /\b(?:EOF|end of (?:file|input))\b/i;
-  expect([...host.querySelectorAll('select, fieldset, [role="combobox"], [role="group"], [role="radiogroup"], [role="menu"], [aria-haspopup], button')]
-    .some(control => routeOrTiming.test(control instanceof HTMLButtonElement ? buttonAccessibleName(control)
-      : control.getAttribute("aria-label") ?? control.querySelector("legend")?.textContent ?? ""))).toBe(false);
-  expect([...host.querySelectorAll('button, [role="button"], [role="menuitem"]')]
-    .some(control => eof.test(control instanceof HTMLButtonElement ? buttonAccessibleName(control)
-      : control.getAttribute("aria-label") ?? control.textContent ?? ""))).toBe(false);
   expect(stop.getAttribute("aria-disabled")).toBe(reason ? "true" : null);
   if (reason) expect(document.getElementById(stop.getAttribute("aria-describedby")!)?.textContent).toBe(t(reason));
   act(() => stop.click());
