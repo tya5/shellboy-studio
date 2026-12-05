@@ -1,0 +1,13 @@
+/* Mock-only layout; the real product components and their styles are untouched. */
+.mock-layer-list{display:grid;margin:0;padding:0;list-style:none}
+.mock-layer{min-inline-size:0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--space-4) var(--space-8);align-items:center;padding-block:var(--space-8);border-block-end:1px solid var(--line)}
+.mock-layer:last-child{border-block-end:0}
+.mock-layer-identity{min-inline-size:0;gap:0;overflow-wrap:anywhere}
+.mock-layer-name{justify-self:start;min-block-size:var(--size-touch);text-align:start;padding-inline:0;white-space:normal}
+.mock-layer-name>span{min-inline-size:0;overflow-wrap:anywhere}
+.mock-layer-actions{grid-column:2;grid-row:1 / span 2;display:flex;align-items:center;justify-content:flex-end;gap:var(--space-4)}
+.mock-layer-status{grid-column:1;display:flex;flex-wrap:wrap;gap:var(--space-8);align-items:center}
+.mock-layer-status [data-mock-state=applied]{color:var(--accent)}
+.mock-layer-status [data-mock-state=off]{color:var(--muted)}
+.mock-layer-actions .btn{min-block-size:var(--size-touch)}
+[data-mock-replaced]{display:none!important}
