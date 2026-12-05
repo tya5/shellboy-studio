@@ -677,11 +677,19 @@ describe("resync, restart and loss", () => {
       expect(t.cancels()).not.toContain(first.id);
       t.ok(first.id, { thread_id: "a", items: [] });
       const fresh = await followup;
-      expect(handle.definitions[kind].peek()).toMatchObject({ value: new Map(), stale: true, error: undefined });
-      t.ok(fresh.id, { thread_id: "a", items: [] });
-      await flush();
-      expect(t.calls(command).map(call => call.args)).toEqual([{ thread_id: "a" }, { thread_id: "a" }]);
-      expect(handle.definitions[kind].peek()).toMatchObject({ stale: false, loading: false });
+      let stop!: () => void;
+      const published = new Promise<void>(resolve => {
+        stop = effect(() => {
+          if (handle.definitions[kind].value.value?.get("final")?.description === "Final accepted definition") resolve();
+        });
+      });
+      try {
+        t.ok(fresh.id, { thread_id: "a", items: [{ [`${kind}_id`]: "final", enabled: false, cwd: "/fixture", command: "echo test", latest: null, description: "Final accepted definition" }] });
+        await published;
+        expect(t.calls(command).map(call => [call.id, call.args])).toEqual([[first.id, { thread_id: "a" }], [fresh.id, { thread_id: "a" }]]);
+        expect(t.cancels()).not.toContain(first.id);
+        expect(t.cancels()).not.toContain(fresh.id);
+      } finally { stop(); }
     } finally { release(); handle.close(); data.stop(); }
   });
 
