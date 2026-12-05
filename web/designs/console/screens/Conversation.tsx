@@ -170,21 +170,19 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
       itemsByGroup.set(key, members);
       for (const item of members) groupForItem.set(item.key, group);
     }
-    const defaults = new Map(workGroups.map(group => [group.key, (itemsByGroup.get(group.key) ?? []).some(item => item.classification?.openPolicy !== "closed")]));
-    return { groupForItem, itemsByGroup, defaults };
+    return { groupForItem, itemsByGroup };
   }, [planByKey, workGroups]);
   const stepsByGroup = useMemo(() => {
     const stepsByExecution = new Map(allSteps.map(step => [step.executionId, step]));
     return new Map(workGroups.map(group => [group.key, group.executionIds.map(id => stepsByExecution.get(id)).filter((step): step is Step => step !== undefined)]));
   }, [workGroups, allSteps]);
-  const opened = (summary: ConversationWorkGroup) => openMemberships.get(summary.key) ?? groupProjection.defaults.get(summary.key) ?? false;
+  const groupOpen = useMemo(() => new Map(workGroups.map(group => [group.key,
+    openMemberships.get(group.key) ?? (groupProjection.itemsByGroup.get(group.key) ?? []).some(item => item.classification?.openPolicy !== "closed"),
+  ])), [workGroups, groupProjection, openMemberships]);
   const hidden = (item: ConversationItem) => {
-    const summary = groupProjection.groupForItem.get(item.key);
-    return summary !== undefined && !opened(summary);
+    const group = groupProjection.groupForItem.get(item.key);
+    return group !== undefined && groupOpen.get(group.key) === false;
   };
-  const groupOpen = useMemo(() => {
-    return new Map(workGroups.map(group => [group.key, openMemberships.get(group.key) ?? group.memberKeys.some(key => planByKey.get(key)?.entry.item.classification?.openPolicy !== "closed")]));
-  }, [planByKey, workGroups, openMemberships]);
   const handle = model.handle.value;
   const reader = model.longReader.value;
   const countScope = useMemo(() => ({}), [snapshot, displayPlan, handle, reader]);
@@ -224,8 +222,9 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
     const stateLabel = active ? t("status.running") : failures ? activityStatusLabel(t,"failed") : undefined;
     const label = pending ?? (facts.filter(f=>f.n).map(f=>f.label).join(" · ") || t("work.textUnavailable"));
     const first = planByKey.get(group.firstMemberKey)?.entry.item;
-    const headingAnchor = window && !groupOpen.get(group.key) ? first : undefined;
-    return <Disclosure class="step step-group" open={groupOpen.get(group.key) ?? opened(group)} data-windowed-work={window ? "" : undefined} data-work-group={group.key} data-key={group.key} data-heading-anchor-key={group.firstMemberKey} data-heading-member-keys={JSON.stringify(group.memberKeys)} onToggle={event => {
+    const open = groupOpen.get(group.key);
+    const headingAnchor = window && !open ? first : undefined;
+    return <Disclosure class="step step-group" open={open} data-windowed-work={window ? "" : undefined} data-work-group={group.key} data-key={group.key} data-heading-anchor-key={group.firstMemberKey} data-heading-member-keys={JSON.stringify(group.memberKeys)} onToggle={event => {
       const open = event.currentTarget.open;
       setOpenMemberships(previous => {
         const next = new Map([...previous].filter(([key]) => memberships.has(key)));
