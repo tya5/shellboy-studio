@@ -1,7 +1,11 @@
-"""Owner-free release preparation checks; no dispatch, network or real binaries."""
+"""Owner-free release preparation checks; no dispatch or real Studio/Core binaries."""
+import argparse
 import ast
+import hashlib
+import io
 import os
 from pathlib import Path
+import platform
 import re
 import shutil
 import subprocess
@@ -11,6 +15,7 @@ import tempfile
 import textwrap
 import tomllib
 from urllib.parse import unquote, urlsplit
+from urllib.request import urlopen
 import zipfile
 
 import notice_payload
@@ -37,24 +42,63 @@ def local_links(root):
     return checked
 
 
-def check_workflows(paths):
-    # Job env is evaluated before runner assignment. Step env and action inputs may use runner.
-    for path in paths:
-        in_job_env = False
-        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-            if not line.strip() or line.lstrip().startswith("#"):
-                continue
-            if not line.startswith("     "):
-                in_job_env = re.match(r"^    env\s*:", line) is not None
-            if in_job_env and any(re.search(r"\brunner\s*[.\[]", expr, re.I)
-                                  for expr in re.findall(r"\$\{\{(.*?)\}\}", line)):
-                raise AssertionError(f"{path}:{number}: runner context is not valid in job env")
-    if actionlint := shutil.which("actionlint"):
-        subprocess.run([actionlint, "-shellcheck=", "-pyflakes=", *map(str, paths)], cwd=ROOT, check=True)
+ACTIONLINT_VERSION = "1.7.12"
+ACTIONLINT_ASSETS = {
+    ("Darwin", "arm64"): ("darwin_arm64.tar.gz", "aba9ced2dee8d27fecca3dc7feb1a7f9a52caefa1eb46f3271ea66b6e0e6953f"),
+    ("Darwin", "x86_64"): ("darwin_amd64.tar.gz", "5b44c3bc2255115c9b69e30efc0fecdf498fdb63c5d58e17084fd5f16324c644"),
+    ("Linux", "x86_64"): ("linux_amd64.tar.gz", "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"),
+    ("Windows", "amd64"): ("windows_amd64.zip", "6e7241b51e6817ea6a047693d8e6fed13b31819c9a0dd6c5a726e1592d22f6e9"),
+}
+
+
+def download_actionlint(directory):
+    platform_key = (platform.system(), platform.machine().lower())
+    if platform_key not in ACTIONLINT_ASSETS:
+        raise ValueError(f"No pinned actionlint archive for {platform_key}; supply --actionlint PATH")
+    target, expected = ACTIONLINT_ASSETS[platform_key]
+    asset = f"actionlint_{ACTIONLINT_VERSION}_{target}"
+    url = f"https://github.com/rhysd/actionlint/releases/download/v{ACTIONLINT_VERSION}/{asset}"
+    with urlopen(url, timeout=30) as response:
+        payload = response.read(20 * 1024 * 1024 + 1)
+    if hashlib.sha256(payload).hexdigest() != expected:
+        raise ValueError(f"actionlint archive checksum mismatch: {asset}")
+    binary = directory / ("actionlint.exe" if target.endswith(".zip") else "actionlint")
+    if target.endswith(".zip"):
+        with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+            binary.write_bytes(archive.read(binary.name))
+    else:
+        with tarfile.open(fileobj=io.BytesIO(payload), mode="r:gz") as archive:
+            member = archive.getmember(binary.name)
+            if not member.isfile():
+                raise ValueError(f"Expected a regular actionlint binary in {asset}")
+            with archive.extractfile(member) as source:
+                binary.write_bytes(source.read())
+    binary.chmod(0o700)
+    return binary
+
+
+def check_workflows(actionlint):
+    actionlint = actionlint.resolve(strict=True)
+    version = subprocess.check_output([str(actionlint), "-version"], text=True).splitlines()
+    if not version or version[0] != ACTIONLINT_VERSION:
+        raise ValueError(f"Expected actionlint {ACTIONLINT_VERSION}, got {version[0] if version else 'no version'}")
+    paths = sorted(path for path in (ROOT / ".github/workflows").iterdir() if path.suffix in {".yml", ".yaml"})
+    if not paths:
+        raise ValueError("No workflow files to check")
+    subprocess.run([str(actionlint), "-shellcheck=", "-pyflakes=", *map(str, paths)], cwd=ROOT, check=True)
 
 
 def main():
-    check_workflows(sorted((ROOT / ".github/workflows").glob("*.yml")))
+    parser = argparse.ArgumentParser(description=__doc__)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--actionlint", type=Path, help=f"explicit path to actionlint {ACTIONLINT_VERSION}")
+    source.add_argument("--download-actionlint", action="store_true", help="use the pinned, checksum-verified parser")
+    args = parser.parse_args()
+    try:
+        with tempfile.TemporaryDirectory(prefix="studio-actionlint-") as tmp:
+            check_workflows(args.actionlint if args.actionlint else download_actionlint(Path(tmp)))
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        parser.exit(1, f"Workflow validation failed: {error}\n")
     manifest = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))
     target = next(t for t in manifest["test"] if t["name"] == "real_owner")
     assert target["required-features"] == ["real-owner-tests"]

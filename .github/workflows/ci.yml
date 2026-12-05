@@ -89,7 +89,7 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           PYTHONUTF8: "1"
-        run: python3 tools/check-release.py
+        run: python3 tools/check-release.py --download-actionlint
       - name: Read release build recipes without compiling
         if: ${{ !cancelled() }}
         shell: bash
