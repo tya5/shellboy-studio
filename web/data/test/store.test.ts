@@ -112,8 +112,24 @@ describe("Activity status publication", () => {
       lastWatcher.close();
       expect(t.cancels()).toContain(tail);
       expect(data.retainedBudget.usage.peek().pinned).toBeLessThan(pinned);
-      t.ok(tail, { instance_id: "i1", items: [] });
-      expect(data.coreWork.value.snapshot).toBeUndefined();
+      const nextRoot = new Promise<number>(resolve => {
+        t.onCall = call => { if (call.command === "status" && !(call.args as { cursor?: string }).cursor) resolve(call.id); };
+      });
+      const successor = data.watchCoreStatus();
+      try {
+        t.ok(tail, { instance_id: "i1", items: [{ kind: "shell", id: "retired", state: "running" }] });
+        const next = await nextRoot;
+        expect(data.coreWork.value.snapshot).toBeUndefined();
+        let stop: (() => void) | undefined;
+        const published = new Promise<void>(resolve => {
+          stop = effect(() => { if (data.coreWork.value.snapshot?.complete) resolve(); });
+        });
+        try {
+          t.ok(next, { instance_id: "i1", items: [] });
+          await published;
+          expect(data.coreWork.value.snapshot?.rows).toEqual([]);
+        } finally { stop?.(); }
+      } finally { successor.close(); }
     } finally { firstWatcher.close(); lastWatcher.close(); data.stop(); }
   });
 

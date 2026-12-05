@@ -1,4 +1,4 @@
-import { EMPTY_WORK_BODIES, beginThreadWork, coreDemand, corePage, currentLabels, initThreadWork, markThreadWork, projectCoreWork, retireLabels, selectCoreScope, settleLabels, settleThreadWork, workDemand, type CoreWorkCut, type CoreWorkState, type WorkReceipt, type WorkScope } from "./store-work";
+import { EMPTY_WORK_BODIES, beginThreadWork, coreDemand, corePage, initThreadWork, markThreadWork, projectCoreWork, retireLabels, selectCoreScope, settleLabels, settleThreadWork, workDemand, type CoreWorkCut, type CoreWorkState, type WorkReceipt, type WorkScope } from "./store-work";
 export { coreWorkKey } from "./store-work";
 import { advancesLiveEpoch, beginDefinition, beginDetail, canObserve, currentDetail, definitionsNeeded, initObservation, retireObservation, settleDefinition, settleDetail, settleWindow, threadRefresh, transitionObservation, windowRefusal, type EntryScope } from "./store-thread-observation";
 import { ACTIVE_SOURCES, INDEX_RETENTION_REFUSAL, admitsRow, bandsChanged, exactFacts, failList, nextActivePage, nextListPage, observeCut, projectRows, qualifiedRows, settleDisplayedObservation, sameListFilter, settleCut, startList, type ActivePosition, type ChildPageState, type CutObservation, type ListFilter, type ExactReceipt, type PagedState, type PendingMember, type ThreadListState } from "./store-index";
@@ -156,6 +156,7 @@ class ThreadEntry {
   readonly workBodies = computed(() => this.workState.value.labels?.bodies ?? EMPTY_WORK_BODIES);
   get workRefs(): number { return this.workState.peek().refs; }
   labelEffects?: LabelEffects;
+  workLeases = new Cancel();
   /** Unsaved model text; its signal is the handle's `preview`. */
   live: Handoff;
   /** Cancels this Thread's reads: dropped if queued, a `cancel` frame if sent. Replaced on resume. */
@@ -704,9 +705,8 @@ export class ShellboyData {
     const setWorkActive = (active: boolean) => {
       if (closed || watchingWork === active) return;
       watchingWork = active;
-      const demand = workDemand(e.workState.peek(), active, !e.paused && this.canRead());
-      e.workState.value = demand.state;
-      if (demand.request) void this.refresher.request(`work:${threadId}`);
+      const demand = this.setWorkDemand(e, active);
+      if (demand.request) void this.refresher.requestFresh(`work:${threadId}`);
     };
     const readable = () => canObserve(e.observation.peek(), this.entryScope(e), !closed);
     const handle: ThreadHandle = {
@@ -771,7 +771,7 @@ export class ShellboyData {
         if (closed) return;
         closed = true;
         // setWorkActive normally rejects a closed handle; release its ownership directly.
-        if (watchingWork) { watchingWork = false; e.workState.value = workDemand(e.workState.peek(), false, false).state; }
+        if (watchingWork) { watchingWork = false; this.setWorkDemand(e, false); }
         e.transition("release");
         if (e.closed) {
           e.live.discard("connection_closed");
@@ -1619,6 +1619,19 @@ export class ShellboyData {
     return admitted && out.value.next_cursor === undefined;
   }
 
+  private setWorkDemand(entry: ThreadEntry, active: boolean) {
+    const demand = workDemand(entry.workState.peek(), active, !entry.paused && this.canRead());
+    batch(() => {
+      entry.workState.value = demand.state;
+      if (demand.retire) {
+        const retired = entry.workLeases;
+        entry.workLeases = new Cancel();
+        retired.cancel();
+      }
+    });
+    return demand;
+  }
+
   private retireWorkLabels(entry: ThreadEntry): void {
     const effects = entry.labelEffects;
     entry.labelEffects = undefined;
@@ -1638,28 +1651,33 @@ export class ShellboyData {
     const issued = beginThreadWork(entry.workState.peek(), this.workScope(entry));
     if (!issued) return;
     const cancel = entry.cancel;
-    entry.workState.value = issued.state;
     const lease = new ReadLease();
     const detachStatus = cancel.add(() => lease.close());
+    const detachDemand = entry.workLeases.add(() => lease.close());
+    entry.workState.value = issued.state;
     try {
       const out = await this.operations.threadWork(entry.id, { onSent, cancel, retain: { scope: entry.id, lease } });
+      detachDemand();
       const settled = settleThreadWork(entry.workState.peek(), issued.receipt, this.workScope(entry), out);
       if (settled.kind === "obsolete") return;
       if (settled.kind === "refused") { entry.workState.value = settled.state; return; }
-      batch(() => {
+      const effects = batch(() => {
         entry.display("work", lease);
         this.retireWorkLabels(entry);
+        const effects: LabelEffects | undefined = settled.ids.length
+          ? { cancel: new Cancel(), lease: new ReadLease(true), detach: () => {} } : undefined;
+        if (effects) {
+          entry.labelEffects = effects;
+          effects.detach = cancel.add(() => {
+            if (entry.labelEffects === effects) this.retireWorkLabels(entry);
+          });
+        }
         entry.workState.value = settled.state;
+        return effects;
       });
-      if (settled.ids.length && entry.workState.peek().labels?.receipt === issued.receipt) {
-        const effects: LabelEffects = { cancel: new Cancel(), lease: new ReadLease(true), detach: () => {} };
-        entry.labelEffects = effects;
-        effects.detach = cancel.add(() => {
-          if (entry.labelEffects === effects) this.retireWorkLabels(entry);
-        });
-        void this.readWorkBodies(entry, effects, issued.receipt, settled.ids);
-      }
+      if (effects) void this.readWorkBodies(entry, effects, issued.receipt, settled.ids);
     } finally {
+      detachDemand();
       detachStatus();
       if (entry.displayed.get("work") !== lease) lease.close();
     }
@@ -1668,7 +1686,6 @@ export class ShellboyData {
   private async readWorkBodies(entry: ThreadEntry, effects: LabelEffects, receipt: WorkReceipt, ids: readonly string[]): Promise<void> {
     const readable = () => this.entries.get(entry.id) === entry && !entry.closed && !entry.paused && this.canRead();
     const bodies = await Promise.all(ids.map(async id => {
-      if (!currentLabels(entry.workState.peek(), receipt, this.owner.peek(), readable())) return [id, undefined] as const;
       const out = await this.operations.historyGet({ node_id: id, limit_bytes: 1024 }, {
         cancel: effects.cancel, retain: { scope: entry.id, lease: effects.lease },
       });
