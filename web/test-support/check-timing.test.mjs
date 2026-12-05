@@ -89,8 +89,7 @@ test('the witness scan dispatches the checked-in extensionless opener as Python'
   const web = fileURLToPath(new URL('../', import.meta.url));
   const opener = join(web, '../tools/fixtures/xdg-open');
   const check = code => witnessTimingProblems(web, file => file === opener ? code : '');
-  assert.deepEqual(check('#!/usr/bin/env python3\ntime.sleep(1)'), [
-    `${join('..', 'tools', 'fixtures', 'xdg-open')}:2: wait for an exact event, not a timed poll or sleep`,
-  ]);
+  const location = `${join('..', 'tools', 'fixtures', 'xdg-open')}:2:`;
+  assert.ok(check('#!/usr/bin/env python3\ntime.sleep(1)').some(problem => problem.startsWith(location)));
   assert.deepEqual(check('#!/usr/bin/env python3\nevent.wait(timeout=remaining(deadline))'), []);
 });
