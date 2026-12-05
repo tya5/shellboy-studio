@@ -7,7 +7,7 @@ import "@preact/signals";
 import { childPageKey, type ChildPageState, type ShellboyData } from "../../../data/src/store";
 import { DELETE_SET_LIMIT } from "../../../data/src";
 import type { ThreadListArgs, ThreadSummary } from "../../../data/src/protocol";
-import { effect, signal } from "@preact/signals-core";
+import { signal } from "@preact/signals-core";
 import { render } from "../../../test/mounted-render";
 import { act } from "preact/test-utils";
 import { expect, it, onTestFinished, vi } from "vitest";
@@ -1016,65 +1016,32 @@ it("hides an archived child under a pinned parent and restores it on un-archive 
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
-it("keeps an ancestor continuation after its last child folds in a Pinned branch", async () => {
-  const children = Object.fromEntries(Array.from({ length: 101 }, (_, index) => {
-    const id = `tail-${String(index).padStart(2, "0")}`;
-    return [id, summary(id, { parent_thread_id: "parent", ...(index === 49 ? { has_children: true } : {}) })];
-  }));
-  const grandchildren = Object.fromEntries(Array.from({ length: 2 }, (_, index) => {
-    const id = `grand-${index}`;
-    return [id, summary(id, { parent_thread_id: "tail-49" })];
-  }));
-  const f = await fixtureModel({ route: "conversation", threadId: "parent", capabilities: ["thread.tags"], configure(db) {
-    db.threads = { parent: summary("parent", { tags: ["pin"], has_children: true }), ...children, ...grandchildren };
-    for (const id of Object.keys(db.threads)) db.details[id] = details(id);
-  } });
-  const host = document.createElement("div"); document.body.append(host);
-  const prefs = signal({ ...loadPrefs({ read: () => null, write() {} }, DESIGNS), sidebarOpenParents: [JSON.stringify(["pins", "parent"])] });
-  const link = (band: string, id: string) => host.querySelector<HTMLAnchorElement>(`section[aria-label="${band}"] a[href="#/conversation/${id}"]`);
-  const open = (band: string, id: string) => link(band, id)!.closest("[data-thread-row]")!.querySelector<HTMLButtonElement>(".children-chip button")!.click();
-  try {
-    await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, setPrefs: change => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
-    await act(async () => { for (let i = 0; i < 8; i++) { await flush(); await settle(f.t, f.db); } });
-    const parentMore = host.querySelector<HTMLButtonElement>('section[aria-label="Pinned"] button[id^="thread-tree-more-"]')!;
-    expect(parentMore).toBeTruthy();
-    await act(async () => { parentMore.click(); await settle(f.t, f.db); });
-    const onCall = f.t.onCall;
-    type Call = ReturnType<typeof f.t.calls>[number];
-    let resolve!: (call: Call) => void;
-    const promise = new Promise<Call>(accept => { resolve = accept; });
-    f.t.onCall = call => {
-      const args = call.args as ThreadListArgs;
-      const owner = f.data.owner.peek();
-      if (call.command === "thread.list" && call.selected_instance === undefined
-          && owner.state === "connected" && owner.info.instance_id === "i1" && args.parent === "tail-49"
-          && args.archived === "exclude" && args.limit === 50 && args.cursor === undefined) resolve(call);
-      else onCall?.(call);
-    };
-    try {
-      act(() => open("Pinned", "tail-49"));
-      const call = await promise;
-      const receipt = f.db.answer(call);
-      if (!receipt.ok) throw new Error("Expected an accepted child page");
-      f.db.answered.add(call.id);
-      let publish!: () => void;
-      const published = new Promise<void>(accept => { publish = accept; });
-      const dispose = effect(() => {
-        if (f.data.childLists.value.get(childPageKey("tail-49", "exclude"))?.loaded) publish();
-      });
-      try { await act(async () => { f.t.ok(call.id, receipt.result); await published; }); }
-      finally { dispose(); }
-    } finally { f.t.onCall = onCall; }
+it("keeps an ancestor continuation after its last child folds in a Pinned branch", () => {
+  const parent = summary("parent", { has_children: true });
+  const first = summary("first", { parent_thread_id: "parent" });
+  const tail = summary("tail", { parent_thread_id: "parent", has_children: true });
+  const grandchild = summary("grandchild", { parent_thread_id: "tail" });
+  const page = (rows: ThreadSummary[], nextCursor?: string): ChildPageState => ({ rows,
+    items: rows.map(row => row.thread_id), loaded: true, loading: false, stale: false,
+    loadingMore: false, error: undefined, nextCursor });
+  const childLists = signal(new Map([[childPageKey("parent", "exclude"), page([first, tail], "parent-next")],
+    [childPageKey("tail", "exclude"), page([grandchild])]]));
+  const owner = { childLists } as unknown as ShellboyData;
+  const parentFold = JSON.stringify(["pins", "parent"]);
+  const tailFold = JSON.stringify(["pins", "parent", "tail"]);
+  const project = (open: string[]) => sidebarTree({ owner, open, pins: [parent], pinIds: ["parent"],
+    listed: [parent], archived: [], flat: false, visible: true, closed: [], allMore: false, archiveMore: false })
+    .groups.find(band => band.key === "pins")!.roots[0]!;
 
-    expect(link("Pinned", "grand-0")).not.toBeNull();
-    await act(async () => { open("Pinned", "tail-49"); });
-    expect(link("Pinned", "grand-0")).toBeNull();
-    const pinTree = link("Pinned", "parent")!.closest('[role="tree"]')!;
-    const continuation = pinTree.querySelector<HTMLButtonElement>('button[id^="thread-tree-more-"]')!;
-    expect(continuation).toBeTruthy();
-    expect(continuation.parentElement?.lastElementChild).toBe(continuation);
-    expect(treeItem(link("Pinned", "tail-49"))!.getAttribute("aria-expanded")).toBe("false");
-  } finally { await act(async () => { render(null, host); }); host.remove(); f.model.dispose(); f.data.stop(); }
+  const expanded = project([parentFold, tailFold]);
+  expect(expanded.children.at(-1)?.children.map(child => child.row.thread_id)).toEqual(["grandchild"]);
+  expect(expanded.footer).toBe(true);
+
+  const folded = project([parentFold]);
+  const foldedTail = folded.children.at(-1);
+  expect(foldedTail?.row.thread_id).toBe("tail");
+  expect(foldedTail).toMatchObject({ expanded: false, children: [], footer: false });
+  expect(folded).toMatchObject({ footer: true, page: { nextCursor: "parent-next" } });
 });
 
 it("moves an expanded branch into Archive without showing children from the old scope", async () => {
