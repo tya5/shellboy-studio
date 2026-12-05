@@ -180,3 +180,7 @@ change the default separately, or change the embedding connection and restart
 ## Right-panel tab counts (#308)
 
 Received and Outgoing requests count the same accepted directional `ReplyPages` cut as their rows, never `thread.get.pending_replies`. An incomplete cut contributes a lower bound; a first or failed read without a cut contributes no badge. A refresh keeps the previous cut. Activity already counts its Running and Pending rows from the same work projection used by the body; its other sections are not included in that count. Possessions, Analytics, and Thread Settings have no tab counts.
+
+### Phone Conversation actions (#354)
+
+The phone Conversation header opens the same right-panel sheet and regains focus when it closes. Compact desktop retains the footer, and wide desktop retains the dock. A saved message opens the same Branch or Rewind destination through the shared row menu on phones and the inline link on desktop. Copy and branch marks keep their existing placement and eligibility.

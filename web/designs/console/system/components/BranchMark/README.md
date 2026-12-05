@@ -7,7 +7,7 @@
 
 Sits on a conversation row where one or more branches leave the path, and links to that point in Branches. Show it only when `thread.branches` reports the point; never infer it. A divergence on a node the conversation doesn't show goes on the row before it.
 
-Beside it, a quiet `Branch or rewind from here` link appears on hover or focus on a wide frame and stays visible at phone width.
+Beside it, a quiet `Branch or rewind from here` link appears on hover or focus on a wide frame; at phone width Branch or Rewind instead lives in the shared message row menu.
 
 Design system v2: it is a standalone navigation link (`accent`, no underline until hover or focus, `size-row-action` high and `size-touch` at phone width), not a bordered chip; bordered chips are only for tags and removable tokens.
 

@@ -1,7 +1,7 @@
 # ShellToggle
 
-- **Use for:** Show or hide a desktop shell panel from its shell footer, or open the right panel as a sheet from the footer under the conversation below 1180px (`size-touch` high at phone width), with `aria-expanded` and an action label.
-- **Do not use for:** Use LayoutSeparator to resize, and the phone menu button for the drawer. Do not move the toggle into the header.
+- **Use for:** Show or hide a desktop shell panel from its shell footer, or open the right panel as a sheet from the compact desktop footer or phone Conversation header (`size-touch` at phone width), with `aria-expanded` and an action label.
+- **Do not use for:** Use LayoutSeparator to resize, and the phone menu button for the drawer. Do not use the Conversation header slot outside phone width.
 - **Why:** A fixed edge anchor and filled/outline side strip communicate state without color or a moving target.
 - **Source:** [Studio shell panels (VS Code, Orca, GitHub)](../../README.md#shell-panels)
 

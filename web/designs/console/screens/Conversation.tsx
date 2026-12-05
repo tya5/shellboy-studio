@@ -517,6 +517,7 @@ export function OutputLines({ lines, boxed }: { lines: readonly OutputLine[]; bo
   }}>{first > 0 ? "\n".repeat(first) : null}{lines.slice(first, last).map((line, index) => <span key={first + index} class={`output-${line.kind}`} data-stream={line.stderr ? "stderr" : undefined}>{line.stderr ? <span class="output-stream-label">stderr</span> : null}{line.text}{first + index < lines.length - 1 ? "\n" : ""}</span>)}{last < lines.length ? "\n".repeat(lines.length - last) : null}</pre>;
 }
 
+const PhoneMessageActions = createContext(false);
 const OpenPhonePanelIfHidden = createContext<(() => void) | undefined>(undefined);
 const RequestShellStop = createContext<(target: { executionId: string; command: string }) => void>(() => {});
 
@@ -656,6 +657,7 @@ function ProjectedMessage({ model, row, authorizedText, wholeMessage, provenance
   const t = model.t.value;
   const at = useClockText(model.localDate, date => formatClock(row.at, false, date, model.lang.value), [row.at, model.lang.value]);
   const threadId = model.handle.value?.threadId;
+  const phone = useContext(PhoneMessageActions);
   const point = threadId !== undefined ? formatRoute({ view: "branches", threadId, nodeId: row.id }) : undefined;
   const found = model.rowMarks.value.get(row.id);
   const mark = found && threadId !== undefined ? <BranchMark href={formatRoute({ view: "branches", threadId, nodeId: found.nodeId })} label={found.branches === 1 ? t("branches.markOne") : t("branches.mark", { n: found.branches })} /> : null;
@@ -667,10 +669,10 @@ function ProjectedMessage({ model, row, authorizedText, wholeMessage, provenance
   const canCopy = wholeMessage !== undefined && (hasCompleteRead || body?.text === undefined && wholeMessage === "inline");
   const needsFullRead = wholeMessage === "read" && !hasCompleteRead;
   return (
-    <Message bot={row.speaker.kind === "shellboy"} who={header} at={at} text={renderedText} copyMessage={canCopy ? t("convo.copyMessage") : undefined} actions={<>
+    <Message bot={row.speaker.kind === "shellboy"} who={header} at={at} text={renderedText} copyMessage={canCopy ? t("convo.copyMessage") : undefined} actionMenu={phone && point ? { label: t("convo.messageMenu"), entries: [{ key: "branch-rewind", icon: "branch.rewindFromMessage", label: t("branches.fromHere"), href: point }] } : undefined} actions={mark || (!phone && point) ? <>
       {mark}
-      {point ? <a class="quiet" href={point}>{t("branches.fromHere")}</a> : null}
-    </>} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")}>
+      {!phone && point ? <a class="quiet" href={point}>{t("branches.fromHere")}</a> : null}
+    </> : undefined} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")}>
       <MessageRelation model={model} id={row.id} provenance={provenance} />
       {row.speaker.kind === "model" ? <div class="caption sender-fact">
         {senderDisplay.claim ? <div>{senderDisplay.claim}</div> : null}
@@ -1148,7 +1150,7 @@ export function OrderedHistory({ model, handle, win, t, openThreadSettings }: { 
   }} />;
 }
 
-export function Conversation({ model, panelCollapsed = false, rightPanelWidth, onPanelWidth, phonePanel, onTogglePhonePanel, getHeaderPanelToggle, onClosePhonePanel, onOpenPhonePanel, onRenameThread }: { model: AppModel; panelCollapsed?: boolean; rightPanelWidth?: number; onPanelWidth?: (width: number) => void; phonePanel?: boolean; onTogglePhonePanel?: () => void; getHeaderPanelToggle?: () => HTMLElement | null; onClosePhonePanel?: () => void; onOpenPhonePanel?: () => void; onRenameThread?: () => void }) {
+export function Conversation({ model, phoneLayout = false, panelCollapsed = false, rightPanelWidth, onPanelWidth, phonePanel, onTogglePhonePanel, getHeaderPanelToggle, onClosePhonePanel, onOpenPhonePanel, onRenameThread }: { model: AppModel; phoneLayout?: boolean; panelCollapsed?: boolean; rightPanelWidth?: number; onPanelWidth?: (width: number) => void; phonePanel?: boolean; onTogglePhonePanel?: () => void; getHeaderPanelToggle?: () => HTMLElement | null; onClosePhonePanel?: () => void; onOpenPhonePanel?: () => void; onRenameThread?: () => void }) {
   const [{ sheetLabel, shellStop, destination: requestedDestination }, dispatch] = useReducer(transitionConversationSurface, {});
   const t = model.t.value;
   const handle = model.handle.value;
@@ -1221,7 +1223,7 @@ export function Conversation({ model, panelCollapsed = false, rightPanelWidth, o
     <ConversationSurfaceView t={t} root={root} admitted={!!handle} diagnostic={diagnostic}
       createThread={() => void model.createThread()}
       history={handle ? <OpenPhonePanelIfHidden.Provider value={openPhonePanelIfHidden}>
-        <OrderedHistory model={model} handle={handle} win={win} t={t} openThreadSettings={openSettings} />
+        <PhoneMessageActions.Provider value={phoneLayout}><OrderedHistory model={model} handle={handle} win={win} t={t} openThreadSettings={openSettings} /></PhoneMessageActions.Provider>
       </OpenPhonePanelIfHidden.Provider> : undefined}
       status={<ConversationStatus key="permanent-conversation-status" model={model} />}
       unconfirmed={handle && <UnconfirmedSendNotice model={model} />}
@@ -1236,7 +1238,7 @@ export function Conversation({ model, panelCollapsed = false, rightPanelWidth, o
       panelCollapsed={panelCollapsed} panelWidth={rightPanelWidth} resizePanel={onPanelWidth}
       phonePanel={!!phonePanel} sheetLabel={sheetLabel} focusSheetClose={!!(handle && phonePanel && model.panelDetail.value?.activityRowOnPhone)}
       togglePhonePanel={onTogglePhonePanel} closePhonePanel={onClosePhonePanel}
-      returnPhoneFocus={() => getHeaderPanelToggle?.() ?? root.current?.querySelector<HTMLElement>(".phone-panel-footer .shell-toggle-panel") ?? null}
+      returnPhoneFocus={() => getHeaderPanelToggle?.() ?? root.current?.querySelector<HTMLElement>(".compact-panel-footer .shell-toggle-panel") ?? null}
       shellStop={shellStop} closeShellStop={closeShellStop} returnShellFocus={() => shellStopReturnFocus.current}
       confirmShellStop={executionId => { closeShellStop(); void model.stopShell(executionId); }} />
   </RequestShellStop.Provider>;

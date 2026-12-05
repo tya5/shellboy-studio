@@ -1,3 +1,5 @@
+import type { MenuEntry } from "../Menu";
+import { useRowMenu } from "../useRowMenu";
 import { characterAssets } from "../../character-assets";
 import { h, type ComponentChild, type ComponentChildren } from "preact";
 import { memo } from "preact/compat";
@@ -65,9 +67,10 @@ export function Markdown({ text, copyLabel, copiedLabel, copyFailedLabel, live =
   return <div class="message-markdown" data-reading-body="">{blocks.stable.map(block => <MarkdownBlock key={keyed(block)} text={block} copyLabel={copyLabel} copiedLabel={copiedLabel} copyFailedLabel={copyFailedLabel} create={create} />)}{blocks.tail ? <MarkdownBlock key={keyed(blocks.tail)} text={blocks.tail} copyLabel={copyLabel} copiedLabel={copiedLabel} copyFailedLabel={copyFailedLabel} create={create} /> : null}</div>;
 }
 
-export function Message({ bot, who, at, text, copyLabel, copiedLabel, copyFailedLabel, live = false, actions, copyMessage, children }: { actions?: ComponentChildren; copyMessage?: string; bot: boolean; who: string | {readonly label:string;readonly href:string;readonly sourceId:string;readonly role:string;readonly fallbackId?:string}; at?: string | undefined; text: string; copyLabel: string; copiedLabel: string; copyFailedLabel?: string; live?: boolean; children?: ComponentChildren }) {
+export function Message({ bot, who, at, text, copyLabel, copiedLabel, copyFailedLabel, live = false, actions, actionMenu, copyMessage, children }: { actions?: ComponentChildren; actionMenu?: { label: string; entries: MenuEntry[] }; copyMessage?: string; bot: boolean; who: string | {readonly label:string;readonly href:string;readonly sourceId:string;readonly role:string;readonly fallbackId?:string}; at?: string | undefined; text: string; copyLabel: string; copiedLabel: string; copyFailedLabel?: string; live?: boolean; children?: ComponentChildren }) {
+  const menu = useRowMenu(actionMenu);
   return (
-    <div class="msg">
+    <div class="msg" data-row-menu-owner={actionMenu ? "" : undefined}>
       <div class={bot ? "av message-bot" : "av"}>
         {bot ? <img class="character-avatar" src={characterAssets.neutral} alt="" /> : <Icon role="message.user" />}
       </div>
@@ -75,6 +78,7 @@ export function Message({ bot, who, at, text, copyLabel, copiedLabel, copyFailed
         <div class="message-sender">
           {typeof who === "string" ? who : <a href={who.href} title={who.sourceId} aria-label={`${who.role}: ${who.label} (${who.sourceId})`}>{who.label}{who.fallbackId ? <> <code class="sender-id">{who.fallbackId}</code></> : null}</a>}
           {at ? <small class="mono">{at}</small> : null}
+          {actionMenu ? <span class="message-action-menu">{menu.trigger}{menu.menu}</span> : null}
         </div>
         <Markdown text={text} copyLabel={copyLabel} copiedLabel={copiedLabel} copyFailedLabel={copyFailedLabel} live={live} />
         {children}

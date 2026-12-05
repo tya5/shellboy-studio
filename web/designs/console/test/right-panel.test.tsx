@@ -270,7 +270,7 @@ describe('right panel purpose',()=>{
   const serviceRow='[data-schedule-row="service"]';
   try {
    Object.defineProperty(f.host.querySelector('.app'), 'clientWidth', {configurable:true,value:width});
-   if(width===390) await pump(()=>click('.phone-panel-footer .shell-toggle-panel'));
+   if(width===390) await pump(()=>click('[data-conversation-header] .shell-toggle-panel'));
    else await pump(hint);
    const list=f.host.querySelector('[data-panel-list="work"]')!;
    expect(list.querySelector('[data-panel-row-id="shell-running"]')).not.toBeNull();
@@ -379,7 +379,7 @@ describe('right panel purpose',()=>{
   try {
    Object.defineProperty(f.host.querySelector('.app'),'clientWidth',{configurable:true,value:width});
    if(width===390) {
-    await pump(()=>f.host.querySelector<HTMLButtonElement>('.phone-panel-footer .shell-toggle-panel')!.click());
+    await pump(()=>f.host.querySelector<HTMLButtonElement>('[data-conversation-header] .shell-toggle-panel')!.click());
     await pump(()=>panel().querySelector<HTMLButtonElement>('[data-panel-tab="work"]')!.click());
    } else await pump(()=>{});
    expect(group().textContent).toContain('Workspace summary');
@@ -720,7 +720,7 @@ describe('right panel purpose',()=>{
    await act(async()=>cancel!.click());
    expect(f.t.calls('message.cancel')).toHaveLength(0);
    Object.defineProperty(f.host.querySelector('.app'), 'clientWidth', {configurable:true,value:390});
-   await act(async()=>f.host.querySelector<HTMLButtonElement>('.phone-panel-footer .shell-toggle-panel')!.click());
+   await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-conversation-header] .shell-toggle-panel')!.click());
    const sheet=f.host.querySelector<HTMLDialogElement>('dialog.work-sheet[open]')!;
    expect(sheet.open).toBe(true);
    await act(async()=>sheet.querySelector<HTMLButtonElement>('[data-panel-tab="work"]')!.click());
@@ -801,17 +801,17 @@ describe('right panel purpose',()=>{
   } finally {f.model.dispose();f.data.stop();}
  });
 
- it('opens the right panel from its footer toggle and answers a reply from the sheet', async () => {
+ it('opens the right panel from its header toggle and answers a reply from the sheet', async () => {
   const f=await setup();
   try {
-   const footer=f.host.querySelector<HTMLElement>('.phone-panel-footer')!;
-   const toggle=footer.querySelector<HTMLButtonElement>('.shell-toggle-panel')!;
+   Object.defineProperty(f.host.querySelector('.app'), 'clientWidth', {configurable:true,value:390});
+   const toggle=f.host.querySelector<HTMLButtonElement>('[data-conversation-header] .shell-toggle-panel')!;
    expect(toggle.getAttribute('aria-expanded')).toBe('false');
    await act(async()=>toggle.click());
    const sheet=f.host.querySelector<HTMLDialogElement>('dialog.work-sheet')!;
    expect(sheet.open).toBe(true);
    expect(sheet.querySelector('[data-phone-panel]')).not.toBeNull();
-   expect(f.host.querySelector('.phone-panel-footer .shell-toggle-panel')?.getAttribute('aria-expanded')).toBe('true');
+   expect(f.host.querySelector('[data-conversation-header] .shell-toggle-panel')?.getAttribute('aria-expanded')).toBe('true');
    await act(async()=>sheet.querySelector<HTMLButtonElement>('[data-panel-tab="reply-needed"]')!.click());
    await act(async()=>sheet.querySelector<HTMLButtonElement>('[data-panel-row-id="asked-child"] button')!.click());
    await act(async()=>{await settle(f.t,f.db);});
@@ -823,7 +823,7 @@ describe('right panel purpose',()=>{
    expect(links.find(a=>a.textContent?.trim()==='t-lead')?.getAttribute('href')).toBe('#/conversation/lead');
    await act(async()=>sheet.querySelector<HTMLButtonElement>('.work-sheet-head button')!.click());
    expect(f.host.querySelector('dialog[open]')).toBeNull();
-   expect(document.activeElement).toBe(f.host.querySelector('.phone-panel-footer .shell-toggle-panel'));
+   expect(document.activeElement).toBe(f.host.querySelector('[data-conversation-header] .shell-toggle-panel'));
   } finally {f.model.dispose();f.data.stop();}
  });
 
@@ -1357,7 +1357,8 @@ describe('right panel purpose',()=>{
   const f=await setup();
   const shortcut=()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'9',code:'Digit9',altKey:true,bubbles:true,cancelable:true}));
   const sheet=()=>f.host.querySelector<HTMLDialogElement>('dialog.work-sheet[open]');
-  const toggle=()=>f.host.querySelector<HTMLButtonElement>('.phone-panel-footer .shell-toggle-panel')!;
+  const toggle=()=>f.host.querySelector<HTMLButtonElement>(width === 390
+   ? '[data-conversation-header] .shell-toggle-panel' : '.compact-panel-footer .shell-toggle-panel')!;
   try {
    await act(async()=>f.model.togglePanel());
    const stored=f.stored.value;
