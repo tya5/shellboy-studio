@@ -10,3 +10,9 @@ A search jump can apply a static highlight. Use a Core key or namespaced prefere
 Styles: style.css in this directory
 
 For Guide registrations (#318), use the saved source name as the label and the path in the wrapping read slot. A Core-configured source has a read-only note and no action; a saved registration has a separate Remove action that opens confirmation.
+
+## Proposed value-as-trigger rule (#369; awaiting visual approval)
+
+When the current value is itself the control that opens a choice picker, use the shared frame-free value-button treatment: value text immediately followed by a persistent trailing down chevron, on one native button. Reuse the ghost Button hover and visible keyboard focus treatments, give enabled controls a pointer cursor and the shared touch target, and retain the picker trigger's accessible name, expanded state and keyboard behavior. The icon is decorative; keep it with the value, not at the far edge as a navigation arrow. Put the treatment in the shared chooser/Button path used by SettingRow; do not recreate it in screens.
+
+Read-only values have no chevron or interactive styling. Keep the explicit Change action for read-mode Thread Settings; inputs, switches, segmented choices, and named actions already signal their operation and do not get the value-button chevron. Do not add a decorative frame or depend on hover, focus, or color alone to signal that the value can be changed.
