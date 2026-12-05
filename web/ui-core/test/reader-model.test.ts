@@ -103,7 +103,7 @@ describe("the long-thread reader in the model", () => {
       let stop: (() => void) | undefined;
       const accepted = new Promise<void>(resolve => {
         stop = effect(() => {
-          if (model.longReader.value?.acceptedView.value.rows.some(row => row.node_id === "after-away")) resolve();
+          if (model.longReader.value?.acceptedView.current.rows.some(row => row.node_id === "after-away")) resolve();
         });
       });
       try { t.ok(next.id, reply.result); await accepted; }
