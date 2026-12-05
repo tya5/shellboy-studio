@@ -11,21 +11,23 @@ import { expect,it } from 'vitest';
 import { App } from '../screens/App';
 import { fixtureModel } from '../../../ui-core/test/fixture';
 import { connected, summary, details } from '../../../data/test/harness';
-import { waitForCondition } from '../../../test-support/wait-for-condition.mjs';
+import { signalArrival } from '../../../test-support/signal-arrival';
 it('retains the production footer across disconnect, loading, and reconnect parent changes',async()=>{
  const f=await fixtureModel({capabilities:['history.window'], ownerResponds: () => true}),host=document.createElement('div');document.body.append(host);
  const context:DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),setPrefs:()=>{},designs:[],submitToken:async()=>false};
+ const published = signalArrival(() => f.model.selectedRow.value?.summary.thread_id === 'lead' ? true : undefined);
  try{
-  act(() => render(<App context={context}/>, host));
-  const footer = await waitForCondition('initial selected Thread and footer', () =>
-   f.model.selectedRow.value?.summary.thread_id === 'lead' && host.querySelector('.conversation-status'));
+  await act(async () => { render(<App context={context}/>, host); await published.promise; });
+  const footer = host.querySelector('.conversation-status')!;
+  expect(footer).not.toBeNull();
   for(const state of ['not_started','running','completed','not_started'] as const){
-   await act(async()=>{
+   const updated = signalArrival(() => f.model.selectedRow.value?.summary.state === state ? true : undefined);
+   try { await act(async()=>{
     f.db.threads.lead=summary('lead',{state,activity:state==='running'?'tools':state});
     f.db.details.lead=details('lead',{state,activity:state==='running'?'tools':state});
     f.t.push({t:'changed', config_changed: false,thread_ids:['lead'],list:true});
-   });
-   await waitForCondition(`selected Thread state ${state}`, () => f.model.selectedRow.value?.summary.state === state);
+    await updated.promise;
+   }); } finally { updated.dispose(); }
    expect(host.querySelector('.conversation-status')).toBe(footer);
   }
   const removed:Node[]=[];const observer=new MutationObserver(records=>{for(const record of records)removed.push(...record.removedNodes);});observer.observe(host,{childList:true,subtree:true});
@@ -33,11 +35,11 @@ it('retains the production footer across disconnect, loading, and reconnect pare
   expect(host.querySelector('.conversation-status')).toBe(footer);expect(footer.isConnected).toBe(true);
   act(() => f.t.open());
   expect(host.querySelector('.conversation-status')).toBe(footer);
-  act(() => f.t.push({ t: 'hello', bridge_version: '0.0.1', owner: connected }));
-  await waitForCondition('owner reconnects', () => f.model.connection.value === 'connected');
+  await act(async () => { f.t.push({ t: 'hello', bridge_version: '0.0.1', owner: connected }); });
+  expect(f.model.connection.value).toBe('connected');
   expect(host.querySelector('.conversation-status')).toBe(footer);expect(host.querySelectorAll('.conversation-status')).toHaveLength(1);
   observer.disconnect();expect(removed.some(node=>node===footer||node.contains(footer))).toBe(false);
- }finally{render(null,host);host.remove();f.model.dispose();f.data.stop();}
+ }finally{published.dispose();render(null,host);host.remove();f.model.dispose();f.data.stop();}
 });
 
 it('uses the existing conversation gutter tokens without changing footer height',()=>{
