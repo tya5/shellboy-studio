@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { idleScheduler } from "../../test-support/manual-scheduler";
 import { expect, it } from "vitest";
 import { effect } from "@preact/signals-core";
 import { ShellboyData } from "../../data/src/store";
@@ -50,7 +51,7 @@ it.skipIf(!origin)("keeps the applied write in local escrow when gateway frames 
     },
   });
   const data = new ShellboyData({ retainedBudget: new RetainedBudget(), transport });
-  const model = new AppModel({ data, pending: noPending });
+  const model = new AppModel({ data, scheduler: idleScheduler, pending: noPending });
   try {
     model.applyRoute({ view: "conversation", threadId: "t" });
     model.start();

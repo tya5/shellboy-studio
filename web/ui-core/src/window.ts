@@ -31,8 +31,8 @@ export interface WindowOptions {
   cache: ReadCache;
   scope: string;
   deferInitialRead?: boolean;
-  /** Defaults to `setTimeout`; returns the canceller. */
-  setTimer?: (fn: () => void, ms: number) => () => void;
+  /** Schedules the viewport pause and returns its canceller. */
+  setTimer: (fn: () => void, ms: number) => () => void;
 }
 
 type TailProof = { readonly latestTailProof?: readonly string[]; readonly heldEnds?: readonly string[] };
@@ -192,12 +192,7 @@ export class ConversationWindow {
       }
       return out;
     } };
-    this.setTimer =
-      options.setTimer ??
-      ((fn, ms) => {
-        const id = setTimeout(fn, ms);
-        return () => clearTimeout(id);
-      });
+    this.setTimer = options.setTimer;
     if (!options.deferInitialRead) void this.readTail();
   }
 

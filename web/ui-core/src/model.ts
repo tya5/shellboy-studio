@@ -118,7 +118,7 @@ interface UnreadPreferences {
 }
 
 export interface AppModelOptions {
-  scheduler?: DesignScheduler;
+  scheduler: DesignScheduler;
   unreadPreferences?: UnreadPreferences;
   data: ShellboyData;
   pending?: PendingAdapter;
@@ -941,7 +941,7 @@ export class AppModel {
       const scheduler = this.scheduler;
       const reader = new ConversationWindow({ read: (args, cancel) => h.readWindow(args, cancel) }, {
         bodyStore: this.retainedBodies, budget: this.data.retainedBudget, cache: h.readCache, scope: h.threadId,
-        setTimer: scheduler ? (callback, ms) => scheduler.timeout(callback, ms) : undefined,
+        setTimer: (callback, ms) => scheduler.timeout(callback, ms),
       });
       reader.bindCurrentThread(h);
       reader.bindConversationInput((snapshot, replacement, retiring) => this.captureWindowConversation(reader, h, snapshot, replacement, retiring),
