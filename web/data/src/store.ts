@@ -63,6 +63,7 @@ interface ListPages {
   readonly parentId?: string;
 }
 
+type HintKind = "owner" | "data";
 export interface HintWatch extends Handle { cool(): void }
 
 export interface Handle {
@@ -370,7 +371,7 @@ export class ShellboyData {
   readonly listHint = signal(0);
   readonly configChanged = signal(0);
   readonly retentionChanged = signal(0);
-  private readonly hintWatchers = new Map<string, Map<() => void, boolean>>();
+  private readonly hintWatchers = new Map<string, Map<(kind: HintKind) => void, boolean>>();
   private readonly schedule: Schedule;
   private readonly refresher: Refresher;
 
@@ -480,14 +481,14 @@ export class ShellboyData {
     if (admission !== "admit") {
       const watchers = this.hintWatchers.get(admission.evict)!;
       this.hintWatchers.delete(admission.evict);
-      for (const notify of watchers.keys()) notify();
+      for (const notify of watchers.keys()) notify("data");
       this.scheduleWatch();
     }
     return true;
   }
 
   /** Cold subscriptions invalidate retained facts but can never block an active read. */
-  watchHints(id: string, notify: () => void): HintWatch | undefined {
+  watchHints(id: string, notify: (kind: HintKind) => void): HintWatch | undefined {
     if (!this.admitWatch(id)) return;
     let listeners = this.hintWatchers.get(id);
     if (!listeners) this.hintWatchers.set(id, listeners = new Map());
@@ -507,11 +508,11 @@ export class ShellboyData {
     this.reads.invalidate(id);
     const entry = this.entries.get(id);
     entry?.transition("invalidateReads");
-    for (const notify of [...this.hintWatchers.get(id)?.keys() ?? []]) notify();
+    for (const notify of [...this.hintWatchers.get(id)?.keys() ?? []]) notify("data");
   }
 
-  private notifyHints(): void {
-    for (const notify of [...this.hintWatchers.values()].flatMap(listeners => [...listeners.keys()])) notify();
+  private notifyHints(kind: HintKind): void {
+    for (const notify of [...this.hintWatchers.values()].flatMap(listeners => [...listeners.keys()])) notify(kind);
   }
 
   // ---- tracking ----
@@ -1007,7 +1008,7 @@ export class ShellboyData {
         if (!next.refreshTracked) return;
         break;
     }
-    this.notifyHints();
+    this.notifyHints(next.kind === "resync" ? "data" : "owner");
     void this.resyncAll();
   }
 

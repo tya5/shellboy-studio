@@ -823,8 +823,8 @@ export class Operations {
   }
 
   // ---- mutations: pass `operationId` to retry the same logical mutation idempotently ----
-  threadCreate(args: ThreadCreateArgs = {}, operationId?: string): Promise<Outcome<ThreadDetails>> {
-    return this.run("thread.create", args, outcomeDecoder(decodeDetails), { operationId });
+  threadCreate(args: ThreadCreateArgs = {}, operationId?: string, dispatch?: DispatchHooks): Promise<Outcome<ThreadDetails>> {
+    return this.run("thread.create", args, outcomeDecoder(decodeDetails), { operationId, dispatch });
   }
   /** Sender identity (`human`, `sender_label: "web"`) is set by the bridge, not here. */
   messageReceipt(messageId: string, read?: ReadOptions): Promise<Outcome<MessageDetails>> {

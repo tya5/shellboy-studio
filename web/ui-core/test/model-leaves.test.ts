@@ -1,26 +1,35 @@
+import { signal } from "@preact/signals-core";
+import type { Operations, OwnerView } from "../../data/src";
 import { expect, it, vi } from "vitest";
 import { AppRequests } from "../src/app-request";
+import type { ConfigEditor } from "../src/config";
 import { translator } from "../src/i18n";
-import { closedPicker, dispatchPickerWrite, transitionModelPicker as picker, type PickerScope } from "../src/model-picker";
+import { closedPicker, ModelPicker, transitionModelPicker as picker, type PickerScope } from "../src/model-picker";
 import { transitionPairing as pair } from "../src/pairing";
-import { initialThreadAnalytics, transitionThreadAnalytics as analytics } from "../src/thread-analytics";
+import { observeThreadAnalytics } from "../src/thread-analytics";
 import { RightPanel, transitionPanel } from "../src/right-panel";
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(done => { resolve = done; });
+  return { promise, resolve };
+}
+
+const connected = (instance_id: string) => ({ state: "connected", info: { instance_id, protocol_version: 92, capabilities: [] } }) satisfies OwnerView;
+const details = { thread_id: "lead", title: "Lead", cwd: "/work", connection: "provider", model: "listed", shells_count: 0 };
 const scope: PickerScope = { owner: { state: "unknown" }, handle: { threadId: "lead" }, route: { view: "conversation", threadId: "lead" } };
 const model = { connection: "provider", model: "listed" };
 const catalog = { kind: "catalog", choice: model } as const;
 
-it("admits an exact listed write, retains catalog facts on refusal, and accepts a typed ID even when listing fails", async () => {
+it("admits an exact listed write, retains catalog facts on refusal, and accepts a typed ID even when listing fails", () => {
   const opened = picker(closedPicker, { type: "open", scope }).state;
   const loading = picker(opened, { type: "list", scope }).state;
   const listed = picker(loading, { type: "listed", receipt: loading.list!, scope, models: [model], errors: [] }).state;
   expect(picker(listed, { type: "write", scope, permitted: false, choice: { kind: "effort", effort: "high" } }).write).toBeUndefined();
   const save = picker(listed, { type: "write", scope, permitted: true, choice: catalog });
-  const sink = { setThreadModel: vi.fn(async () => ({ ok: false as const, error: { kind: "owner" as const, code: "invalid_argument", message: "Rejected" } })) };
-  const error = await dispatchPickerWrite(sink, save.write!);
-  expect(sink.setThreadModel.mock.calls).toEqual([["lead", model]]);
+  expect(save.write).toMatchObject({ thread: "lead", changes: model });
   expect(picker(save.state, { type: "write", scope, permitted: true, choice: catalog }).write).toBeUndefined();
-  const refusal = picker(save.state, { type: "written", scope, receipt: save.write!.receipt, error }).state;
+  const refusal = picker(save.state, { type: "written", scope, receipt: save.write!.receipt, error: "Rejected" }).state;
   expect(refusal.view).toMatchObject({ models: [model], saving: false, error: "Rejected" });
   const again = picker(refusal, { type: "list", scope }).state;
   const failed = picker(again, { type: "listed", receipt: again.list!, scope, models: [], errors: ["provider: unavailable"] }).state;
@@ -56,10 +65,11 @@ it("keeps independent pairing hosts and rejects stale results for the same host"
 
 it("creates a Thread before sending exact reviewed text and opens it only on accepted send", async () => {
   const events: unknown[] = [];
+  const owner = connected("a");
   const tool = new AppRequests({
     threadCreate: async args => { events.push(["create", args]); return { ok: true, value: { thread_id: "new-thread", title: "New", cwd: "/work", connection: "provider", model: "listed", shells_count: 0 } }; },
     messageSend: async args => { events.push(["send", args]); return { ok: true, value: { message_id: "sent", thread_id: "new-thread" } }; },
-  }, () => translator("en"), id => events.push(["open", id]));
+  }, () => owner, () => translator("en"), id => events.push(["open", id]));
   const text = "First review the guide.\nMake a board.";
   const pending = tool.create(text, " /work ");
   expect(await tool.create("Duplicate", "/work")).toBe(false);
@@ -77,28 +87,109 @@ it("retains panel row selection after Back, rejects hidden cross-panel navigatio
   expect(panel.detail.value).toBeUndefined();
   panel.open(target, focus, true, false);
   expect(panel.tab.value).toBe("possessions");
-  expect(panel.detail.value?.opener).toBe(focus);
+  expect(panel.detail.value?.opener?.()).toBe(true);
+  expect(focus).toHaveBeenCalledOnce();
   panel.close();
   expect(panel.detail.value).toBeUndefined();
-  expect(panel.opener.value.possessions).toBe(target);
+  expect(panel.opener.value.possessions).toMatchObject({ kind: "artifact", id: "report" });
   expect(write).not.toHaveBeenCalled();
   const reply = transitionPanel({ tab: "work", openers: {} }, { type: "open", target: { kind: "reply", id: "ask", replySide: "owed_by" }, allowed: true, phone: true });
   expect(reply.tab).toBe("reply-needed");
 });
 
 
-it("coalesces analytics refreshes, preserves accepted compactions on failure, and drops replaced-owner results", () => {
-  const owner = { state: "unknown" } as const;
-  const replacement = { state: "unknown" } as const;
-  const initial = analytics(initialThreadAnalytics, { type: "refresh", owner });
-  const queued = analytics(initial, { type: "refresh", owner });
-  const accepted = analytics(queued, { type: "completed", owner, receipt: initial.pending!, compactions: [] });
-  expect(accepted.pending).toBeDefined();
-  expect(accepted.pending).not.toBe(initial.pending);
-  const refused = analytics(accepted, { type: "completed", owner, receipt: accepted.pending! });
-  expect(refused.compactions).toEqual([]);
-  expect(refused.status.compactionsFailed).toBe(true);
-  const next = analytics(accepted, { type: "refresh", owner: replacement });
-  expect(next.compactions).toBeUndefined();
-  expect(analytics(next, { type: "completed", owner: replacement, receipt: accepted.pending!, compactions: [] })).toBe(next);
+it("dispatches catalogue and typed writes through the live picker binding, never the retired one", async () => {
+  const owner = signal<OwnerView>(connected("a"));
+  const list = deferred<Awaited<ReturnType<Operations["modelList"]>>>();
+  const refused = { ok: false, error: { kind: "owner", code: "io_failed", message: "Catalogue refused" } } as const;
+  const modelList = vi.fn<Operations["modelList"]>(() => list.promise);
+  const setThreadModel = vi.fn<Operations["setThreadModel"]>(async () => refused);
+  const picker = new ModelPicker({ owner, connection: signal("open"), capabilities: signal(["thread.settings"]), operations: { modelList, setThreadModel } },
+    { read: signal<ConfigEditor["read"]["value"]>({ loading: false, value: undefined, error: undefined }), ensure() {} },
+    { route: signal({ view: "conversation", threadId: "lead" }), selected: signal("lead"),
+      handle: signal({ threadId: "lead", detail: signal({ loading: false, stale: false, error: undefined, value: details }), captureDetail: () => ({ value: details, isCurrent: () => true }) }) });
+  try {
+    picker.open();
+    expect(modelList.mock.calls.map(call => call[0])).toEqual([{ thread_id: "lead", connection: "provider" }]);
+    const published = new Promise<void>(resolve => {
+      const stop = picker.view.subscribe(view => { if (view.catalogErrors.length) { stop(); resolve(); } });
+    });
+    list.resolve(refused);
+    await published;
+    await picker.write({ kind: "typed", id: " typed/id ", connection: "provider" });
+    owner.value = connected("b");
+    await picker.write({ kind: "effort", effort: "high" });
+    expect(setThreadModel.mock.calls).toEqual([["lead", { connection: "provider", model: "typed/id" }]]);
+  } finally { picker.dispose(); }
+});
+
+it("does not send or navigate when an admitted Create completes after Core replacement", async () => {
+  let owner = connected("a");
+  const create = deferred<Awaited<ReturnType<Operations["threadCreate"]>>>();
+  const threadCreate = vi.fn<Operations["threadCreate"]>(() => create.promise);
+  const messageSend = vi.fn<Operations["messageSend"]>();
+  const navigate = vi.fn();
+  const tool = new AppRequests({ threadCreate, messageSend }, () => owner, () => translator("en"), navigate);
+  const pending = tool.create("Reviewed", "/work");
+  const dispatch = threadCreate.mock.calls[0]?.[2];
+  expect(dispatch?.selectedInstance).toBe("a");
+  expect(dispatch?.canSend()).toBe(true);
+  owner = connected("b");
+  expect(dispatch?.canSend()).toBe(false);
+  create.resolve({ ok: true, value: details });
+  expect(await pending).toBe(false);
+  expect(tool.view.value).toMatchObject({ kind: "failed", message: expect.stringContaining("lead") });
+  expect(messageSend).not.toHaveBeenCalled();
+  expect(navigate).not.toHaveBeenCalled();
+});
+
+it("does not navigate after an accepted Send from the previous Core", async () => {
+  let owner = connected("a");
+  const sent = deferred<Awaited<ReturnType<Operations["messageSend"]>>>();
+  const started = deferred<void>();
+  const navigate = vi.fn();
+  const messageSend = vi.fn<Operations["messageSend"]>(() => { started.resolve(); return sent.promise; });
+  const tool = new AppRequests({ threadCreate: async () => ({ ok: true, value: details }), messageSend },
+    () => owner, () => translator("en"), navigate);
+  const pending = tool.create("Reviewed", "/work");
+  await started.promise;
+  const [args, , , dispatch] = messageSend.mock.calls[0]!;
+  expect(args).toEqual({ thread_id: "lead", text: "Reviewed" });
+  expect(dispatch?.selectedInstance).toBe("a");
+  owner = connected("b");
+  expect(dispatch?.canSend()).toBe(false);
+  sent.resolve({ ok: true, value: { message_id: "sent", thread_id: "lead" } });
+  expect(await pending).toBe(false);
+  expect(tool.view.value.kind).toBe("idle");
+  expect(navigate).not.toHaveBeenCalled();
+});
+
+it("dispatches one analytics pair on owner publication plus lifecycle hint, dropping the older completion", async () => {
+  const owner = signal<OwnerView>({ state: "unreachable" });
+  let notify: ((kind: "owner" | "data") => void) | undefined;
+  const oldUsage = deferred<Awaited<ReturnType<Operations["usageGet"]>>>();
+  const newUsage = deferred<Awaited<ReturnType<Operations["usageGet"]>>>();
+  const oldCompact = deferred<Awaited<ReturnType<Operations["compactList"]>>>();
+  const newCompact = deferred<Awaited<ReturnType<Operations["compactList"]>>>();
+  const usageGet = vi.fn<Operations["usageGet"]>().mockReturnValueOnce(oldUsage.promise).mockReturnValueOnce(newUsage.promise);
+  const compactList = vi.fn<Operations["compactList"]>().mockReturnValueOnce(oldCompact.promise).mockReturnValueOnce(newCompact.promise);
+  const result = observeThreadAnalytics({ owner, connection: signal("open"), operations: { usageGet, compactList },
+    watchHints: (id, receive) => { expect(id).toBe("lead"); notify = receive; return { cool() {}, close() {} }; } }, "lead");
+  try {
+    expect(usageGet).not.toHaveBeenCalled();
+    owner.value = connected("a"); notify!("owner");
+    owner.value = connected("b"); notify!("owner");
+    const error = { ok: false, error: { kind: "not_connected", message: "Old read" } } as const;
+    oldUsage.resolve(error); oldCompact.resolve(error);
+    const published = new Promise<void>(resolve => {
+      const stop = result.status.subscribe(value => { if (!value.loading) { stop(); resolve(); } });
+    });
+    newUsage.resolve(error); newCompact.resolve({ ok: true, value: { items: [], limit: 3, filters: { thread_id: "lead" }, more: false, period: null, coverage: null } });
+    await published;
+    expect(result.compactions.value).toEqual([]);
+    expect(result.status.value.compactionsFailed).toBe(false);
+    expect(usageGet.mock.calls.map(call => call[0])).toEqual([{ thread_id: "lead" }, { thread_id: "lead" }]);
+    expect(compactList.mock.calls.map(call => call[0])).toEqual([{ thread_id: "lead", limit: 3 }, { thread_id: "lead", limit: 3 }]);
+    expect(usageGet.mock.calls[0]?.[1]?.cancel?.cancelled).toBe(true);
+  } finally { result.close(); }
 });

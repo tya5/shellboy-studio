@@ -1,20 +1,33 @@
 import { computed, signal } from "@preact/signals-core";
-import type { OpError, Operations } from "../../data/src";
+import type { OpError, Operations, OwnerView } from "../../data/src";
+import type { DispatchHooks } from "../../data/src/operations";
 import type { Translate } from "./i18n";
 
-type Request = { cwd: string; text: string };
+type Qualification = { owner: OwnerView; instance: string };
+type Request = { cwd: string; text: string; qualification: Qualification };
 export type AppRequest = { kind: "idle" } | { kind: "creating"; request: Request }
   | { kind: "sending"; request: Request; thread: string } | { kind: "failed" | "unconfirmed"; error: OpError; thread?: string };
-type Event = { type: "start"; cwd: string; text: string } | { type: "created"; request: Request; thread: string }
-  | { type: "sent"; request: Request } | { type: "refused"; request: Request; error: OpError };
-export function transitionAppRequest(state: AppRequest, event: Event): AppRequest {
+type Event = { type: "start"; cwd: string; text: string; qualification: Qualification | undefined } | { type: "created"; request: Request; thread: string; owner: OwnerView; ownerChanged: string }
+  | { type: "sent"; request: Request; owner: OwnerView } | { type: "refused"; request: Request; error: OpError };
+function transitionAppRequest(state: AppRequest, event: Event): { state: AppRequest; navigate?: string } {
+  return event.type === "sent" && state.kind === "sending" && state.request === event.request && state.request.qualification.owner === event.owner
+    ? { state: { kind: "idle" }, navigate: state.thread }
+    : { state: nextState(state, event) };
+}
+
+function nextState(state: AppRequest, event: Event): AppRequest {
   if (event.type === "start") {
     const cwd = event.cwd.trim();
-    return !cwd || !event.text.trim() || state.kind === "creating" || state.kind === "sending" || state.kind === "unconfirmed"
-      ? state : { kind: "creating", request: { cwd, text: event.text } };
+    return !event.qualification || !cwd || !event.text.trim() || state.kind === "creating" || state.kind === "sending" || state.kind === "unconfirmed"
+      ? state : { kind: "creating", request: { cwd, text: event.text, qualification: event.qualification } };
   }
   if ((state.kind !== "creating" && state.kind !== "sending") || state.request !== event.request) return state;
-  if (event.type === "created") return state.kind === "creating" ? { kind: "sending", request: state.request, thread: event.thread } : state;
+  if (event.type === "created") {
+    if (state.kind !== "creating") return state;
+    if (state.request.qualification.owner !== event.owner) return { kind: "failed", thread: event.thread,
+      error: { kind: "not_applied", message: event.ownerChanged } };
+    return { kind: "sending", request: state.request, thread: event.thread };
+  }
   if (event.type === "sent") return state.kind === "sending" ? { kind: "idle" } : state;
   return state.kind === "sending" ? { kind: "unconfirmed", error: event.error, thread: state.thread }
     : { kind: event.error.kind === "unconfirmed" ? "unconfirmed" : "failed", error: event.error };
@@ -29,21 +42,30 @@ export class AppRequests {
     const error = state.error.kind === "unconfirmed" ? this.translate()("work.cancelUnconfirmed", { id: state.error.operationId ?? "unknown" }) : state.error.message;
     return { kind: state.kind, message: state.thread ? `${state.thread}: ${error}` : error };
   });
-  constructor(private readonly ops: Pick<Operations, "threadCreate" | "messageSend">, private readonly translate: () => Translate, private readonly open: (thread: string) => void) {}
-  private advance(event: Event) { return this.state.value = transitionAppRequest(this.state.peek(), event); }
+  constructor(private readonly ops: Pick<Operations, "threadCreate" | "messageSend">, private readonly owner: () => OwnerView, private readonly translate: () => Translate, private readonly open: (thread: string) => void) {}
+  private advance(event: Event) {
+    const out = transitionAppRequest(this.state.peek(), event);
+    this.state.value = out.state;
+    return out;
+  }
   async create(text: string, cwd: string) {
     const before = this.state.peek();
-    const next = this.advance({ type: "start", cwd, text });
+    const owner = this.owner();
+    const instance = owner.state === "connected" ? owner.info.instance_id : null;
+    const { state: next } = this.advance({ type: "start", cwd, text, qualification: instance ? { owner, instance } : undefined });
     if (before === next || next.kind !== "creating") return false;
     const { request } = next;
-    const created = await this.ops.threadCreate({ cwd: request.cwd });
+    const dispatch: DispatchHooks = { selectedInstance: request.qualification.instance,
+      canSend: () => this.owner() === request.qualification.owner, onSent() {} };
+    const created = await this.ops.threadCreate({ cwd: request.cwd }, undefined, dispatch);
     if (!created.ok) { this.advance({ type: "refused", request, error: created.error }); return false; }
-    const pending = this.advance({ type: "created", request, thread: created.value.thread_id });
+    const { state: pending } = this.advance({ type: "created", request, thread: created.value.thread_id, owner: this.owner(), ownerChanged: this.translate()("apps.createOwnerChanged") });
     if (pending.kind !== "sending" || pending.request !== request) return false;
-    const sent = await this.ops.messageSend({ thread_id: pending.thread, text: request.text });
+    const sent = await this.ops.messageSend({ thread_id: pending.thread, text: request.text }, undefined, undefined, dispatch);
     if (!sent.ok) { this.advance({ type: "refused", request, error: sent.error }); return false; }
-    if (this.advance({ type: "sent", request }).kind !== "idle") return false;
-    this.open(pending.thread);
+    const { navigate } = this.advance({ type: "sent", request, owner: this.owner() });
+    if (navigate === undefined || !dispatch.canSend()) return false;
+    this.open(navigate);
     return true;
   }
 }

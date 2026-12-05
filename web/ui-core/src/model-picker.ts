@@ -53,15 +53,9 @@ export function transitionModelPicker(previous: PickerState, event: Event): { st
   }
 }
 
-type Inputs = { route: ReadonlySignal<Route>; handle: ReadonlySignal<ThreadHandle | undefined>; selected: ReadonlySignal<string | undefined> };
-export async function dispatchPickerWrite(
-  sink: Pick<Operations, "setThreadModel">,
-  receipt: NonNullable<ReturnType<typeof transitionModelPicker>["write"]>,
-) {
-  const result = await sink.setThreadModel(receipt.thread, receipt.changes);
-  return result.ok ? undefined : result.error.message;
-}
-
+type PickerHandle = Pick<ThreadHandle, "threadId" | "captureDetail" | "detail">;
+type Inputs = { route: ReadonlySignal<Route>; handle: ReadonlySignal<PickerHandle | undefined>; selected: ReadonlySignal<string | undefined> };
+type Data = Pick<ShellboyData, "owner" | "connection" | "capabilities"> & { operations: Pick<Operations, "modelList" | "setThreadModel"> };
 export class ModelPicker {
   private readonly state = signal(closedPicker);
   readonly view = computed(() => this.state.value.view);
@@ -69,7 +63,7 @@ export class ModelPicker {
   private observation?: NonNullable<ReturnType<ThreadHandle["captureDetail"]>>;
   private readonly stop: () => void;
 
-  constructor(private readonly data: ShellboyData, private readonly config: ConfigEditor, private readonly inputs: Inputs) {
+  constructor(private readonly data: Data, private readonly config: Pick<ConfigEditor, "read" | "ensure">, private readonly inputs: Inputs) {
     const connections = computed(() => {
       if (!this.session.value) return "";
       const config = this.config.read.value.value?.loaded.values?.connections;
@@ -126,7 +120,8 @@ export class ModelPicker {
   async write(choice: Extract<Event, { type: "write" }>["choice"]) {
     const { write } = this.advance({ type: "write", scope: this.scope(), permitted: this.data.capabilities.peek().includes("thread.settings"), choice });
     if (!write) return;
-    const error = await dispatchPickerWrite(this.data.operations, write);
+    const out = await this.data.operations.setThreadModel(write.thread, write.changes);
+    const error = out.ok ? undefined : out.error.message;
     this.advance({ type: "written", receipt: write.receipt, scope: this.scope(), error });
   }
 }
