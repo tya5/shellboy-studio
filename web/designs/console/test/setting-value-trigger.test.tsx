@@ -11,6 +11,7 @@ import { FakeTransport } from "../../../data/test/harness";
 import { AppModel, loadPrefs, noPending, type DesignContext } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
 import { SettingsView } from "../screens/SettingsView";
+import { SectionLayoutContext } from "../system/components/SectionNav";
 import { OverlayHost } from "../system/components/OverlayHost";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
 
@@ -30,7 +31,9 @@ it.each([
     model.config.read.value = { loading: false, error: undefined, value: {
       path: undefined, loaded: side, file: { ...side, valid, error: undefined }, credentialSet: {}, differs: false, differing: undefined, restartAll: false,
     } };
-    render(<OverlayHost><SettingsView context={context} /></OverlayHost>, host);
+    render(<OverlayHost><SectionLayoutContext.Provider value={{ ...context, narrow: false, t: model.t.value }}>
+      <SettingsView context={context} />
+    </SectionLayoutContext.Provider></OverlayHost>, host);
   });
   const trigger = () => [...host.querySelectorAll('button[aria-haspopup="dialog"]')].find(button => buttonAccessibleName(button as HTMLButtonElement) === name);
   try {
