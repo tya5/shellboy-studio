@@ -21,7 +21,7 @@ function CacheMeter({ t, c }: { t: Translate; c: CacheFact }) {
   const limit = c.limit !== undefined ? formatBytes(c.limit) : "";
   const text =
     used === undefined
-      ? t("res.cacheUnknown", { reason: c.reason === "UI cache owner is not available" ? t("res.memory.serveCacheUnavailable", { missing: t("common.notReported") }) : t("common.notReported"), limit })
+      ? t("res.cacheUnknown", { reason: t("common.notReported"), limit })
       : c.entries !== undefined
         ? t("res.cacheEntries", { used, limit, entries: c.entries })
         : t("res.cacheText", { used, limit });
@@ -132,6 +132,7 @@ export function MemoryPane({ model }: { model: AppModel }) {
   const t = model.t.value;
   const i = model.insights;
   const memory = i.memory.value;
+  const caches = memory.value?.caches.filter(c => c.retained !== undefined || c.reason !== "UI cache owner is not available");
   const bridge = i.bridge.value;
   const missing = t("common.notReported");
   const observedAt = useClockText(model.localDate, date => formatClock(memory.value?.observedAt, true, date, model.lang.value), [memory.value?.observedAt, model.lang.value]);
@@ -159,13 +160,13 @@ export function MemoryPane({ model }: { model: AppModel }) {
             ...(bridge.value.rssBytes !== undefined ? { value: formatBytes(bridge.value.rssBytes), mono: true } : {}) }]} />
         ) : null}
       </Section>
-      <Section title={t("res.caches")} source={<>{t("common.source", { source: "" })}<code>status --memory</code></>}>
+      {caches?.length !== 0 ? <Section title={t("res.caches")} source={<>{t("common.source", { source: "" })}<code>status --memory</code></>}>
         <div class="meters" data-memory-cache-cards="">
-          {memory.value ? memory.value.caches.map((c) => <CacheMeter key={c.name} t={t} c={c} />) : memoryFailure ? (
+          {caches ? caches.map((c) => <CacheMeter key={c.name} t={t} c={c} />) : memoryFailure ? (
             <Meter prose label={t("res.caches")} value={undefined} limit={undefined} text={memoryFailure} aria={t("res.caches")} />
           ) : null}
         </div>
-      </Section>
+      </Section> : null}
     </>
   );
 }

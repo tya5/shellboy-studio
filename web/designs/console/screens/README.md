@@ -38,6 +38,8 @@ The sidebar `.side-list` is a zero-inline-padding row boundary. Bands and rows f
 
 ## Resources Memory
 
+The cache list omits caches reported unavailable because there is no terminal-UI cache owner. There is no placeholder or note, and the cache section is omitted when no rows remain. Other unavailable caches keep their normal unavailable row.
+
 The Memory screen treats a typed capacity refusal as an owner-busy result. It reuses the existing header action for a Memory-only Retry; retry is manual and is never automatic. Ordinary Refresh keeps the existing paired Memory and bridge reads.
 
 Thread Settings uses the selected handle’s existing `thread.get` read. A row publishes
