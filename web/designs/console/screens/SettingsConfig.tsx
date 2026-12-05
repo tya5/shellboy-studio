@@ -259,7 +259,7 @@ function ConnectionDetailRows({ model, name, facts, rows, toolbar, onRemove }: {
   }, [confirmation, confirming, hadActionFocus]);
   const disabledReason = t("activity.actionPending");
   const menu: MenuEntry[] = [
-    ...(credential === "stored" ? [{ key: "key", label: t("config.clearKey"), icon: "action.delete" as const, destructive: true,
+    ...(credential === "stored" && !confirming ? [{ key: "key", label: t("config.clearKey"), icon: "action.delete" as const, destructive: true,
       disabled: busy, disabledReason, focusAfterSelect: (opener: HTMLElement | null) => { if (opener) setConfirmation(opener); } }] : []),
     ...(facts.file.valid ? [{ key: "connection", label: t("config.removeConnection"), icon: "action.delete" as const, destructive: true,
       disabled: busy || model.config.fieldSaving.value, disabledReason, modalHandoff: true,
@@ -270,6 +270,9 @@ function ConnectionDetailRows({ model, name, facts, rows, toolbar, onRemove }: {
   const feedback = action?.name === name ? action : undefined;
   const check = feedback && (feedback.state === "testing" || feedback.state === "ok" || feedback.state === "failed" || feedback.state === "testUnavailable") ? feedback : undefined;
   const keyAction = check ? undefined : feedback;
+  const checkFeedback = check?.failure ? <Rich text={t(`setup.test.fail.${check.failure}`, { status: check.status === undefined ? t("setup.status.none") : t("setup.status", { n: check.status }) })} />
+    : t(check ? `config.action.${check.state}` : "config.checkIdle");
+  const checkError = check?.state === "failed" || check?.state === "testUnavailable";
   return <>
     <PageHeader title={name} toolbar={toolbar} titleAction={menu.length ? <DetailActionMenu label={t("config.connectionActions", { name })} entries={menu} /> : undefined} />
     <div>
@@ -286,8 +289,7 @@ function ConnectionDetailRows({ model, name, facts, rows, toolbar, onRemove }: {
         </>} />
       <SettingRow label={t("config.connectionCheck")}
         control={<Button variant="ghost" buttonRef={checkButton} disabled={busy} disabledReason={disabledReason} onClick={() => void model.config.testConnection(name)}>{t("config.check")}</Button>}
-        feedback={<span role="status" aria-label={t("config.connectionCheck")}>{check?.failure ? <Rich text={t(`setup.test.fail.${check.failure}`, { status: check.status === undefined ? t("setup.status.none") : t("setup.status", { n: check.status }) })} />
-          : t(check ? `config.action.${check.state}` : "config.checkIdle")}</span>} />
+        feedback={checkError ? <Notice tone="bad">{checkFeedback}</Notice> : <span role="status" aria-label={t("config.connectionCheck")}>{checkFeedback}</span>} />
     </div>
     <Disclosure touchTarget><summary>{t("config.connectionsAdvanced")}</summary>
       <FactList missing={t("common.notReadable")} facts={rows.advanced} />
