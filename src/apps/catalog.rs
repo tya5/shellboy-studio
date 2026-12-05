@@ -122,6 +122,74 @@ where
         .ok_or_else(|| serde_json::json!({"code": "invalid_reply", "message": "Studio could not read the artifact reply from Core"}))
 }
 
+/// Resolve an ordinary reply's portable folder name. An unfinished walk is
+/// never proof of uniqueness, even when the admitted pages contain a match.
+pub(super) async fn resolve_folder<F, Fut>(call: &F, name: &str) -> Result<Latest, super::Fail>
+where
+    F: Fn(Command) -> Fut,
+    Fut: std::future::Future<Output = Result<Value, Value>>,
+{
+    const MAX_PAGES: usize = 16;
+    let unknown = || {
+        (
+            "unknown_app",
+            "No registered app has that folder name".into(),
+        )
+    };
+    let ambiguous = || {
+        (
+            "ambiguous_app",
+            "Could not identify one registered app with that folder name".into(),
+        )
+    };
+    if name.is_empty()
+        || name.len() > 255
+        || name.contains(['/', '\\', '\0'])
+        || matches!(name, "." | "..")
+    {
+        return Err(unknown());
+    }
+    let mut cursor = None;
+    let mut cursors = BTreeSet::new();
+    let mut found: Option<Latest> = None;
+    for _ in 0..MAX_PAGES {
+        let page = call(Command::ArtifactList(ArtifactListArgs {
+            thread_id: None,
+            scheme: Some(SCHEME.into()),
+            cursor,
+            limit: LIST_PAGE,
+        }))
+        .await
+        .map_err(super::owner_fail)?;
+        let items = page
+            .get("items")
+            .and_then(Value::as_array)
+            .ok_or_else(ambiguous)?;
+        for item in items {
+            let app = latest_of(item).ok_or_else(ambiguous)?;
+            let folder = app_folder(&app.uri).ok_or_else(ambiguous)?;
+            if folder.file_name().and_then(|part| part.to_str()) != Some(name) {
+                continue;
+            }
+            if found
+                .as_ref()
+                .is_some_and(|previous| previous.artifact != app.artifact)
+            {
+                return Err(ambiguous());
+            }
+            found = Some(app);
+        }
+        match page.get("next_cursor") {
+            None | Some(Value::Null) => return found.ok_or_else(unknown),
+            Some(Value::String(next)) if !next.is_empty() && cursors.insert(next.clone()) => {
+                cursor = Some(next.clone())
+            }
+            _ => return Err(ambiguous()),
+        }
+    }
+    Err(ambiguous())
+}
+
 /// One Core page in its requested scope. All apps uses Core's owner-wide scheme filter and
 /// creation order; the Thread view keeps Core's Thread order. Forward the opaque cursor unchanged.
 pub async fn list<F, Fut>(
@@ -185,6 +253,72 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn portable_names_require_a_unique_match_in_a_complete_walk() {
+        let app = |id: &str, parent: &str| {
+            let folder = std::env::temp_dir().join(parent).join("board");
+            serde_json::json!({"artifact_id": id, "thread_id":"owner", "latest": {
+                "title":"Not the lookup key", "version":1, "uri":format!("shellboy-app:{}", folder.display()),
+            }})
+        };
+        let first = app("one", "project-a");
+        let second = app("two", "project-b");
+        let lookup = |tail: Value, name| {
+            let first = first.clone();
+            async move {
+                resolve_folder(
+                    &|command| {
+                        let Command::ArtifactList(args) = command else {
+                            panic!("not a catalogue read")
+                        };
+                        assert_eq!(args.thread_id, None);
+                        assert_eq!(args.scheme.as_deref(), Some(SCHEME));
+                        let page = if args.cursor.is_none() {
+                            serde_json::json!({"items":[first], "next_cursor":"next"})
+                        } else {
+                            assert_eq!(args.cursor.as_deref(), Some("next"));
+                            tail.clone()
+                        };
+                        std::future::ready(Ok(page))
+                    },
+                    name,
+                )
+                .await
+            }
+        };
+        assert_eq!(
+            lookup(serde_json::json!({"items":[]}), "board")
+                .await
+                .unwrap()
+                .artifact,
+            "one"
+        );
+        assert_eq!(
+            lookup(serde_json::json!({"items":[second]}), "board")
+                .await
+                .unwrap_err()
+                .0,
+            "ambiguous_app"
+        );
+        assert_eq!(
+            lookup(
+                serde_json::json!({"items":[], "next_cursor":"next"}),
+                "board"
+            )
+            .await
+            .unwrap_err()
+            .0,
+            "ambiguous_app"
+        );
+        assert_eq!(
+            lookup(serde_json::json!({"items":[]}), "Not the lookup key")
+                .await
+                .unwrap_err()
+                .0,
+            "unknown_app"
+        );
+    }
+
     #[test]
     fn folders_and_paths() {
         let folder = std::env::temp_dir().join("kanban");
