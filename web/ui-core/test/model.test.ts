@@ -1,4 +1,4 @@
-import { DEFAULT_RETAINED_BYTES } from "../../data/src/retained-budget";
+import { DEFAULT_RETAINED_BYTES, retainedStringBytes } from "../../data/src/retained-budget";
 import { HistoryBodies } from "../src/history-bodies";
 import { computed, effect } from "@preact/signals-core";
 import { describe, expect, it, vi } from "vitest";
@@ -916,6 +916,50 @@ it("restarts watched shell output on the same handle's live epoch change before 
     await accepted;
     expect(published).toEqual(["current output"]);
     expect(model.outputs.peek().get("exec-1")).toMatchObject({ text: "current output", loading: false, error: undefined });
+  } finally { unobserve?.(); stop(); model.dispose(); data.stop(); }
+});
+
+it("publishes the final shell charge and output together before a budget observer closes the watch", async () => {
+  const { model, data, t } = await fixtureModel();
+  const id = "exec-1";
+  const budget = data.retainedBudget;
+  const baseline = budget.usage.peek().pinned;
+  budget.setLimit(baseline);
+  const dispatch = (cursor?: string) => new Promise<ReturnType<typeof t.calls>[number]>(resolve => {
+    t.onCall = call => {
+      const args = call.args as { execution_id?: string; cursor?: string };
+      if (call.command === "shell.read" && args.execution_id === id && args.cursor === cursor) resolve(call);
+    };
+  });
+  const first = dispatch();
+  const stop = model.watchOutput(id);
+  let unobserve: (() => void) | undefined;
+  try {
+    const head = await first;
+    const continuation = dispatch("tail");
+    t.ok(head.id, { execution_id: id, text: "head", stderr: [{ start: 0, end: 2 }], cursor: "tail" });
+    const terminal = await continuation;
+    const staged = budget.usage.peek().pinned;
+    const suffix = "tail".repeat(1024);
+    const observed = new Promise<{ pinned: number; output: unknown }>(resolve => {
+      let closed = false;
+      unobserve = effect(() => {
+        const { pinned } = budget.usage.value;
+        if (closed || pinned <= staged) return;
+        closed = true;
+        const output = model.outputs.peek().get(id);
+        stop();
+        resolve({ pinned, output });
+      });
+    });
+    t.ok(terminal.id, { execution_id: id, text: suffix, stderr: [{ start: 1, end: 4 }], output_complete: true });
+    const text = "head" + suffix;
+    expect(await observed).toEqual({
+      pinned: baseline + 192 + retainedStringBytes(id) + retainedStringBytes(text) + 2 * 48,
+      output: { text, stderr: [{ start: 0, end: 2 }, { start: 5, end: 8 }], loading: false, error: undefined },
+    });
+    expect(model.outputs.peek().has(id)).toBe(false);
+    expect(budget.usage.peek().pinned).toBe(baseline);
   } finally { unobserve?.(); stop(); model.dispose(); data.stop(); }
 });
 
