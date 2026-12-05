@@ -1,6 +1,6 @@
 import { DEFAULT_RETAINED_BYTES } from "../../data/src/retained-budget";
 import { HistoryBodies } from "../src/history-bodies";
-import { computed } from "@preact/signals-core";
+import { computed, effect } from "@preact/signals-core";
 import { describe, expect, it, vi } from "vitest";
 import { connected, flush, settle, summary } from "../../data/test/harness";
 import { fixtureModel, fixturePendingAdapter } from "./fixture";
@@ -721,12 +721,17 @@ describe("AppModel over the fake transport", () => {
   });
 
   it("opens a different conversation even while display pins use the budget", async () => {
-    const { model, data, t } = await fixtureModel({ route: "conversation", threadId: "lead" });
+    const { model, data, t, db } = await fixtureModel({ route: "conversation", threadId: "lead" });
     try {
       data.retainedBudget.setLimit(data.retainedBudget.usage.peek().pinned);
       model.openThread("broken");
       const detail = t.calls("thread.get").find(call => (call.args as { thread_id?: string }).thread_id === "broken")!;
-      expect(detail).toBeDefined();
+      let stop: (() => void) | undefined;
+      const published = new Promise<void>(resolve => {
+        stop = effect(() => { if (model.details.value?.thread_id === "broken") resolve(); });
+      });
+      try { t.ok(detail.id, db.details.broken); await published; }
+      finally { stop?.(); }
       expect(model.selectedId.value).toBe("broken");
       expect(model.handle.value?.threadId).toBe("broken");
       expect(model.threadOpenError.value).toBeUndefined();
