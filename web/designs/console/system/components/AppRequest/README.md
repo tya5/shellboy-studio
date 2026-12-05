@@ -5,9 +5,9 @@
 - **Why:** Edits invalidate the review so the submitted request is the one the person actually saw. The caller owns submission and errors.
 - **Source:** [Studio app-request review decision](https://github.com/tya5/shellboy-studio/commit/54c387dab0d6d0efb61f3ad17320deb65b8dbb58)
 
-An explicit review step shows the exact request and working folder before a Thread is created. Inputs remain editable; changing either requires reviewing again. The caller owns submission and error state.
+The form owns the request and working-folder draft, and blocks review with a reason when the folder is blank. The caller supplies the `folderField` slot, backed by the shared `CorePathPicker`, and owns submission. The slot receives the current folder and a draft-edit callback. Choosing or typing a folder updates the draft without reviewing or sending it; changing the folder or request invalidates an existing review.
 
-Design system v2: Review and Create are the form's one primary action at each step; templates and the manual-folder switch are ghost. The text areas start four rows high.
+Design system v2: Review and Create are the form's one primary action at each step; template actions are ghost. The text areas start four rows high.
 
 Styles are colocated in `system/components/AppRequest/style.css`.
 
