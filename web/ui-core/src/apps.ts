@@ -31,15 +31,20 @@ export interface AppErrorReport {
 
 export type AppSendState = { kind: "idle" } | { kind: "sending" } | { kind: "sent" } | { kind: "failed"; message: string };
 
+type OwnerFact = ReturnType<ShellboyData["owner"]["peek"]>;
+type LaunchRefusal = { message: string; field?: string };
+
 export interface AppLaunchState {
   name: string;
   draft: LaunchValues;
   spec?: AppLaunchSpec;
   busy: boolean;
   error?: string;
+  field?: string;
 }
 
 export interface OpenApp {
+  owner: OwnerFact;
   name: string;
   query?: string;
   title: string;
@@ -106,8 +111,8 @@ export class AppsModel {
     };
   });
   readonly tabs: Signal<readonly OpenApp[]> = signal([]);
-  readonly openError: Signal<{ name: string; query?: string; message: string } | undefined> = signal(undefined);
-  private opening = new Map<string, { cancel?: Cancel }>();
+  readonly openError: Signal<{ name: string; query?: string; message: string; field?: string } | undefined> = signal(undefined);
+  private opening = new Map<string, { owner: OwnerFact; cancel?: Cancel; result: Promise<OpenApp | undefined> }>();
   /** Cancels an app's outstanding calls when its tab closes or reloads. */
   private calls = new Map<string, { cancel: Cancel; count: number }>();
 
@@ -165,12 +170,12 @@ export class AppsModel {
     const parsed = parseLaunchQuery(query ?? "");
     this.launch.value = { name, draft: parsed.ok ? parsed.values : {}, busy: true };
     if (query !== undefined && parsed.ok) void this.runLaunch(scope, query);
-    else void this.readLaunchSpec(scope, malformed ? "This bookmark could not be read. Choose launch values below." : undefined, !malformed);
+    else void this.readLaunchSpec(scope, malformed ? { message: "This bookmark could not be read. Choose launch values below." } : undefined, !malformed);
   }
 
   editLaunch(key: string, value: string): void {
     const state = this.launch.peek();
-    if (state?.spec && !state.busy) this.launch.value = { ...state, draft: { ...state.draft, [key]: value }, error: undefined };
+    if (state?.spec && !state.busy) this.launch.value = { ...state, draft: { ...state.draft, [key]: value }, error: undefined, field: undefined };
   }
 
   submitLaunch(): Promise<void> | undefined {
@@ -182,11 +187,11 @@ export class AppsModel {
     try { query = formatLaunchQuery(keys, state.draft); }
     catch { this.launch.value = { ...state, error: "Invalid launch values" }; return; }
     if (!parseLaunchQuery(query).ok) { this.launch.value = { ...state, error: "Launch values are too large for a bookmark" }; return; }
-    this.launch.value = { ...state, busy: true, error: undefined };
+    this.launch.value = { ...state, busy: true, error: undefined, field: undefined };
     return this.runLaunch(scope, query);
   }
 
-  private async readLaunchSpec(scope: NonNullable<AppsModel["launchScope"]>, error?: string, allowDirect = false): Promise<void> {
+  private async readLaunchSpec(scope: NonNullable<AppsModel["launchScope"]>, refusal?: LaunchRefusal, allowDirect = false): Promise<void> {
     const out = await this.ops.appsLaunchSpec(scope.name, { cancel: scope.cancel });
     if (this.launchScope !== scope || this.data.owner.peek() !== scope.owner) return;
     const state = this.launch.peek()!;
@@ -195,7 +200,7 @@ export class AppsModel {
     } else if (allowDirect && !out.value.params.length) {
       this.launch.value = { ...state, spec: out.value };
       await this.runLaunch(scope, "");
-    } else this.launch.value = { ...state, busy: false, spec: out.value, error };
+    } else this.launch.value = { ...state, busy: false, spec: out.value, error: refusal?.message, field: refusal?.field };
   }
 
   private async runLaunch(scope: NonNullable<AppsModel["launchScope"]>, query: string): Promise<void> {
@@ -207,47 +212,43 @@ export class AppsModel {
       return;
     }
     const failed = this.openError.peek();
-    const error = failed?.name === scope.name && failed.query === query ? failed.message : "Launch not accepted";
+    const refusal = failed?.name === scope.name && failed.query === query ? failed : { message: "Launch not accepted" };
     const state = this.launch.peek()!;
-    if (state.spec) this.launch.value = { ...state, busy: false, error };
-    else await this.readLaunchSpec(scope, error);
+    if (state.spec) this.launch.value = { ...state, busy: false, error: refusal.message, field: refusal.field };
+    else await this.readLaunchSpec(scope, refusal);
   }
 
-  /** Opening what's already open only shows it: its page isn't reloaded. */
-  async open(name: string, query?: string, cancel?: Cancel): Promise<OpenApp | undefined> {
-    const key = appTabKey(name, query);
-    const tab = this.tabs.peek().find(t => t.name === name && t.query === query);
-    const pending = this.opening.get(key);
-    if (tab || (pending && !pending.cancel?.cancelled)) return tab;
-    const admission = { cancel };
-    this.opening.set(key, admission);
-    try {
-      const made = await this.mint(name, query, cancel);
-      if (made) {
-        if (!this.tabs.peek().some(tab => tab.name === name && tab.query === made.query)) this.tabs.value = [...this.tabs.peek(), made];
-        this.openError.value = undefined;
-        return this.tabs.peek().find(tab => tab.name === name && tab.query === made.query);
-      }
-    } finally {
-      if (this.opening.get(key) === admission) this.opening.delete(key);
-    }
+  /** An exact admitted launch (including reload) owns its settlement. */
+  open(name: string, query?: string, cancel?: Cancel): Promise<OpenApp | undefined> {
+    return this.admitOpen(name, query, false, cancel);
   }
 
-  /** A fresh ticket, for when the session ended. */
   async reload(name: string, query?: string): Promise<void> {
+    await this.admitOpen(name, query, true);
+  }
+
+  private admitOpen(name: string, query: string | undefined, reload: boolean, cancel?: Cancel): Promise<OpenApp | undefined> {
+    const owner = this.data.owner.peek();
     const key = appTabKey(name, query);
-    if (this.opening.has(key) || !this.tabs.peek().some((tab) => tab.name === name && tab.query === query)) return;
-    this.opening.set(key, {});
-    try {
-      this.cancelCalls(key);
-      const made = await this.mint(name, query);
-      if (made && this.tabs.peek().some((tab) => tab.name === name && tab.query === query)) {
-        this.tabs.value = this.tabs.peek().map((t) => (t.name === name && t.query === query ? made : t));
-        this.openError.value = undefined;
-      }
-    } finally {
-      this.opening.delete(key);
-    }
+    const pending = this.opening.get(key);
+    if (pending?.owner === owner && !pending.cancel?.cancelled) return pending.result;
+    const tab = this.tabs.peek().find(tab => tab.owner === owner && tab.name === name && tab.query === query);
+    if (reload ? !tab : !!tab) return Promise.resolve(tab);
+    if (reload) this.cancelCalls(key);
+    const result = this.mint(name, query, cancel).then(made => {
+      if (!made || owner !== this.data.owner.peek() || cancel?.cancelled) return;
+      const tabs = this.tabs.peek();
+      if (reload && !tabs.includes(tab!)) return;
+      const existing = tabs.find(candidate => candidate.owner === owner && candidate.name === name && candidate.query === made.query);
+      if (reload) this.tabs.value = tabs.map(candidate => candidate === tab ? made : candidate);
+      else if (!existing) this.tabs.value = [...tabs.filter(candidate => candidate.owner === owner), made];
+      this.openError.value = undefined;
+      return reload ? made : existing ?? made;
+    }).finally(() => {
+      if (this.opening.get(key)?.result === result) this.opening.delete(key);
+    });
+    this.opening.set(key, { owner, cancel, result });
+    return result;
   }
 
   private async mint(name: string, query?: string, cancel?: Cancel): Promise<OpenApp | undefined> {
@@ -257,7 +258,9 @@ export class AppsModel {
     const out = await this.ops.appsOpen(name, parsed.values, { cancel });
     if (cancel?.cancelled || owner !== this.data.owner.peek()) return undefined;
     if (!out.ok) {
-      this.openError.value = { name, query, message: out.error.message };
+      const details = out.error.kind === "owner" && out.error.code === "invalid_params" ? out.error.details : undefined;
+      const field = details && typeof details === "object" && "parameter" in details ? str(details.parameter) : undefined;
+      this.openError.value = { name, query, message: out.error.message, field };
       return undefined;
     }
     const url = str(out.value.url);
@@ -273,7 +276,7 @@ export class AppsModel {
     const accepted = Object.freeze(Object.fromEntries(Object.entries(raw))) as LaunchValues;
     const canonical = formatLaunchQuery(Object.keys(accepted).sort(), accepted);
     const thread = str(out.value.thread);
-    const made: OpenApp = { name, title: str(out.value.title) ?? name, query: canonical || (query !== undefined ? canonical : undefined), params: accepted, url, thread, threadTitle: undefined, threadState: thread ? "ok" : "unbound", errors: [], send: { kind: "idle" } };
+    const made: OpenApp = { owner, name, title: str(out.value.title) ?? name, query: canonical || (query !== undefined ? canonical : undefined), params: accepted, url, thread, threadTitle: undefined, threadState: thread ? "ok" : "unbound", errors: [], send: { kind: "idle" } };
     if (thread) {
       const got = await this.ops.threadGet(thread);
       if (got.ok) {
