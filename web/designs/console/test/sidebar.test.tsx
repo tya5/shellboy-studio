@@ -7,7 +7,7 @@ import type { ThreadListArgs, ThreadSummary } from "../../../data/src/protocol";
 import { signal } from "@preact/signals-core";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import type { DesignContext } from "../../../ui-core/src";
 import { summary, details, settle, flush } from "../../../data/test/harness";
@@ -210,12 +210,19 @@ it("enforces the phone selection limit and restores destinations and focus on Cl
     const close = button(sidebar, closeName)!;
     close.focus();
     expect(document.activeElement).toBe(close);
+    const observation = new AbortController();
+    onTestFinished(() => observation.abort());
+    const restoredFocus = new Promise<HTMLButtonElement>(resolve => {
+      sidebar.addEventListener("focusin", event => {
+        const restoredActions = button(sidebar, actionLabel);
+        if (!restoredActions || event.target !== restoredActions) return;
+        observation.abort();
+        resolve(restoredActions);
+      }, { signal: observation.signal });
+    });
     act(() => close.click());
-    // Selection Close returns focus in the microtask after the DOM commit.
-    await Promise.resolve();
+    const restoredActions = await restoredFocus;
     expect(named(sidebar, views)).toBeTruthy();
-    const restoredActions = button(sidebar, actionLabel);
-    expect(restoredActions).toBeDefined();
     expect(document.activeElement).toBe(restoredActions);
     expect(named(sidebar, threadName)).toBeUndefined();
   } finally { render(null, host); host.remove(); style.remove(); f.model.dispose(); f.data.stop(); }
