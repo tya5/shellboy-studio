@@ -780,13 +780,6 @@ export class Operations {
   appsList(thread: string | undefined, cursor?: string, read?: ReadOptions): Promise<Outcome<AppPage>> {
     return this.run("apps.list", { ...(thread === undefined ? {} : { thread }), ...(cursor === undefined ? {} : { cursor }) }, outcomeDecoder(decodeAppPage), undefined, read);
   }
-  appsCreateInstance(name: string, instance: string): Promise<Outcome<{ changed: false } | { changed: true; thread: string }>> {
-    return this.run("apps.instance.create", { name, instance }, outcomeDecoder<{ changed: false } | { changed: true; thread: string }>(v =>
-      isObject(v) && v.changed === false ? { ok: true, value: { changed: false } }
-        : isObject(v) && v.changed === true && typeof v.thread === "string" && v.thread.length > 0
-          ? { ok: true, value: { changed: true, thread: v.thread } }
-          : { ok: false, reason: "Invalid apps.instance.create acknowledgement" }));
-  }
   appsLaunchSpec(name: string, read?: ReadOptions): Promise<Outcome<AppLaunchSpec>> {
     return this.run("apps.launch.spec", { name }, outcomeDecoder(decodeAppLaunchSpec), undefined, read);
   }
@@ -798,8 +791,8 @@ export class Operations {
     return this.run("apps.open", { name, ...(params === undefined ? {} : { params }) }, outcomeDecoder(decodeRecord));
   }
   /** One API call from an app's page, for the app the caller named. */
-  appsCall(name: string, op: string, args: unknown, read?: ReadOptions, instance?: string): Promise<Outcome<Record<string, unknown>>> {
-    return this.run("apps.call", { name, op, args, ...(instance ? { instance } : {}) }, outcomeDecoder(decodeRecord), undefined, read);
+  appsCall(name: string, op: string, args: unknown, read?: ReadOptions): Promise<Outcome<Record<string, unknown>>> {
+    return this.run("apps.call", { name, op, args }, outcomeDecoder(decodeRecord), undefined, read);
   }
   async mutationReceipt<T>(operationId: string, decode: Decoder<T>, atomic = false): Promise<Outcome<T>> {
     const found = await this.operationGet(operationId);

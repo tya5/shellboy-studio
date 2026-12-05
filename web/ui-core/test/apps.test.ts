@@ -5,14 +5,14 @@ import { fixtureModel } from "./fixture";
 
 describe("routes", () => {
   it("keeps the open app in the hash", () => {
-    for (const r of [{ view: "apps" }, { view: "apps", appName: "board" }, { view: "apps", appName: "board", appInstance: "one_2" }] as const) expect(parseRoute(formatRoute(r))).toEqual(r);
+    for (const r of [{ view: "apps" }, { view: "apps", appName: "board" }, { view: "apps", appName: "board", appQuery: "key=one_2" }] as const) expect(parseRoute(formatRoute(r))).toEqual(r);
   });
 });
 
-describe("instance paths", () => {
+describe("retired named routes", () => {
   it("rejects traversal, separators, invalid encodings and excess segments", () => {
     for (const hash of ["#/apps/board/..", "#/apps/board/a%2Fb", "#/apps/board/%", "#/apps/board/a/b"]) {
-      expect(parseRoute(hash)).toEqual({ view: "apps" });
+      expect(parseRoute(hash)).toEqual({ view: "apps", appRouteInvalid: true });
     }
   });
 });
@@ -84,10 +84,10 @@ describe("AppsModel over the fake transport", () => {
     expect(t.calls("apps.list")).toHaveLength(1);
     expect(t.calls("apps.list")[0]!.args).toEqual({ thread: model.selectedId.value });
     expect(model.apps.list.value.apps.map((a) => a.name)).toEqual(["board", "second"]);
-    model.applyRoute({ view: "apps", appName: "board" });
+    model.applyRoute({ view: "apps", appName: "board", appQuery: "" });
     await settle(t, db);
     model.applyRoute({ view: "inbox" });
-    model.applyRoute({ view: "apps", appName: "board" });
+    model.applyRoute({ view: "apps", appName: "board", appQuery: "" });
     await settle(t, db);
     expect(t.calls("apps.open")).toHaveLength(1);
     expect(model.apps.tabs.value).toHaveLength(1);
@@ -344,19 +344,17 @@ describe("AppsModel over the fake transport", () => {
     expect(model.apps.list.value.apps.map((a) => a.name)).toEqual(["first"]);
     model.dispose();
   });
-  it("does not retry opening or named instance creation on an owner list hint", async () => {
+  it("does not retry a refused parameter launch on an owner list hint", async () => {
     const { t, db, model } = await fixtureModel({ route: "apps" });
     const plain = db.answer;
     db.answer = (c) => c.command === "apps.open" ? { ok: false, code: "temporary_failure" }
-      : c.command === "apps.instance.create" ? { ok: true, result: { changed: false } } : plain(c);
-    model.applyRoute({ view: "apps", appName: "board", appInstance: "named" });
+      : plain(c);
+    model.applyRoute({ view: "apps", appName: "board", appQuery: "note=named" });
     await settle(t, db);
     expect(t.calls("apps.open")).toHaveLength(1);
-    expect(t.calls("apps.instance.create")).toHaveLength(1);
     t.push({ t: "changed", thread_ids: [], list: true, config_changed: false });
     await settle(t, db);
     expect(t.calls("apps.open")).toHaveLength(1);
-    expect(t.calls("apps.instance.create")).toHaveLength(1);
     model.dispose();
   });
   it("reuses a retained global page on return, but not after a list hint while away", async () => {

@@ -18,9 +18,6 @@ pub struct AppEntry {
     pub thread: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub thread_title: Option<String>,
-    #[serde(skip)]
-    pub folder: PathBuf,
-    pub instances: Vec<String>,
 }
 
 /// The latest saved version of an artifact, as the owner reports it.
@@ -214,7 +211,7 @@ where
         .flatten()
         .filter_map(|item| {
             let found = latest_of(item)?;
-            let Kind::App(folder) = found.kind()? else {
+            let Kind::App(_) = found.kind()? else {
                 return None;
             };
             Some(AppEntry {
@@ -222,8 +219,6 @@ where
                 title: found.title,
                 thread: found.thread,
                 thread_title: None,
-                folder,
-                instances: Vec::new(),
             })
         })
         .collect();

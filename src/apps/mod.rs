@@ -34,18 +34,8 @@ const CALLS: usize = 4;
 pub const MAX_HOSTED_APPS: usize = 64;
 /// FIFO file capabilities, not the authenticated session pool (apps design: sandbox).
 const MAX_FILE_SESSIONS: usize = 256;
-const INSTANCE_REGISTRY_BYTES: usize = 8192;
 /// The only file of a static page, and the entry of an app.
 const ENTRY: &str = "index.html";
-
-/// A portable data directory component. Keep aligned with the Web route parser.
-pub fn valid_instance_name(name: &str) -> bool {
-    !name.is_empty()
-        && name.len() <= 40
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-}
 
 /// The one place that decides where an app's files are. A path on whatever host the Web UI was reached
 /// by, so a tunnel that forwards one port carries apps too. Apps use relative URLs, so changing this
@@ -109,7 +99,6 @@ pub struct Apps<O> {
     pub(crate) global: Arc<Semaphore>,
     pub(crate) calls: Semaphore,
     hosts: tokio::sync::Mutex<HashMap<String, Arc<AppHost<O>>>>,
-    instance_writes: tokio::sync::Mutex<()>,
     /// Which version a file session serves. In memory: a restart ends them, and the Web UI opens again.
     sessions: Mutex<VecDeque<(String, Opened)>>,
     tasks: Mutex<Vec<tokio::task::JoinHandle<()>>>,
@@ -129,7 +118,6 @@ impl<O: Owner> Apps<O> {
             global,
             calls: Semaphore::new(CALLS),
             hosts: tokio::sync::Mutex::new(HashMap::new()),
-            instance_writes: tokio::sync::Mutex::new(()),
             sessions: Mutex::new(VecDeque::new()),
             tasks: Mutex::new(Vec::new()),
             cancel,
@@ -171,20 +159,13 @@ impl<O: Owner> Apps<O> {
                 "Name the Thread whose apps to list".to_owned(),
             ));
         }
-        let (mut apps, next_cursor) = catalog::list(
+        let (apps, next_cursor) = catalog::list(
             &|command| self.owner_value(command),
             thread,
             cursor.map(str::to_owned),
         )
         .await
         .map_err(owner_fail)?;
-        if self.owner.is_local_ipc() {
-            for app in &mut apps {
-                if let Some(folder) = artifact_content::local_path(&app.folder.to_string_lossy()) {
-                    app.instances = Self::read_instances(&folder).await?;
-                }
-            }
-        }
         Ok(json!({"apps": apps, "next_cursor": next_cursor}))
     }
 
@@ -225,61 +206,6 @@ impl<O: Owner> Apps<O> {
         let host = AppHost::new(name.to_owned(), folder, self.clone());
         hosts.insert(name.to_owned(), host.clone());
         Ok(host)
-    }
-
-    async fn read_instances(folder: &std::path::Path) -> Result<Vec<String>, Fail> {
-        let path = folder.join(".instances.json");
-        use tokio::io::AsyncReadExt;
-        let file = match tokio::fs::File::open(path).await {
-            Ok(file) => file,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(e) => return Err(("io_failed", e.to_string())),
-        };
-        let mut bytes = Vec::new();
-        file.take((INSTANCE_REGISTRY_BYTES + 1) as u64)
-            .read_to_end(&mut bytes)
-            .await
-            .map_err(|e| ("io_failed", e.to_string()))?;
-        if bytes.len() > INSTANCE_REGISTRY_BYTES {
-            return Err(("invalid_instances", "Instance registry is too large".into()));
-        }
-        let names: Vec<String> =
-            serde_json::from_slice(&bytes).map_err(|e| ("invalid_instances", e.to_string()))?;
-        if names.iter().any(|n| !valid_instance_name(n)) {
-            return Err(("invalid_instances", "Invalid instance registry".into()));
-        }
-        Ok(names)
-    }
-
-    pub async fn add_instance(self: &Arc<Self>, name: &str, instance: &str) -> Result<Value, Fail> {
-        if !valid_instance_name(instance) {
-            return Err(("invalid_instance", "Invalid instance name".into()));
-        }
-        let _guard = self.instance_writes.lock().await;
-        let (host, latest) = self.host(name).await?;
-        let mut names = Self::read_instances(&host.dir).await?;
-        if names.iter().any(|n| n == instance) {
-            return Ok(json!({"changed": false}));
-        }
-        names.push(instance.to_owned());
-        names.sort();
-        let path = host.dir.join(".instances.json");
-        let tmp = host.dir.join(format!(".{}.tmp", uuid::Uuid::new_v4()));
-        let bytes = serde_json::to_vec(&names).map_err(|e| ("io_failed", e.to_string()))?;
-        if bytes.len() > INSTANCE_REGISTRY_BYTES {
-            return Err((
-                "too_many_instances",
-                "Instance registry is too large".into(),
-            ));
-        }
-        tokio::fs::write(&tmp, bytes)
-            .await
-            .map_err(|e| ("io_failed", e.to_string()))?;
-        if let Err(e) = tokio::fs::rename(&tmp, &path).await {
-            let _ = tokio::fs::remove_file(&tmp).await;
-            return Err(("io_failed", e.to_string()));
-        }
-        Ok(json!({"changed": true, "thread": latest.thread}))
     }
 
     /// Resolve the current declarations without opening a file session.
@@ -336,22 +262,19 @@ impl<O: Owner> Apps<O> {
         if !self.owner.is_local_ipc() {
             return Err(content_unreachable());
         }
-        // Legacy opens keep their behavior until the form and routes are switched over.
-        let params = if let Some(values) = values {
-            let values: launch_params::Values =
-                serde_json::from_value(values.clone()).map_err(|_| {
-                    (
-                        "invalid_params",
-                        "Launch parameters must be an object of strings".into(),
-                    )
-                })?;
-            let params = self.launch_declarations(&latest).await?;
-            launch_params::validate(&params, &values)
-                .map_err(|message| ("invalid_params", message.into()))?;
-            Some(values)
-        } else {
-            None
-        };
+        let params: launch_params::Values = values
+            .map(|value| serde_json::from_value(value.clone()))
+            .transpose()
+            .map_err(|_| {
+                (
+                    "invalid_params",
+                    "Launch parameters must be an object of strings".into(),
+                )
+            })?
+            .unwrap_or_default();
+        let declarations = self.launch_declarations(&latest).await?;
+        launch_params::validate(&declarations, &params)
+            .map_err(|message| ("invalid_params", message.into()))?;
         let page = match latest.kind() {
             Some(Kind::App(_)) => {
                 self.host_at(name, &latest).await?;
@@ -382,27 +305,15 @@ impl<O: Owner> Apps<O> {
                 },
             ));
         }
-        let mut result = json!({"name": name, "url": app_url(&session, ENTRY), "thread": latest.thread, "title": latest.title, "page": page});
-        if let Some(params) = params {
-            result["params"] = json!(params);
-        }
-        Ok(result)
+        Ok(
+            json!({"name": name, "url": app_url(&session, ENTRY), "thread": latest.thread, "title": latest.title, "page": page, "params": params}),
+        )
     }
 
     /// One API call, with the app named by the parent frame and never by the page.
     pub async fn call(self: &Arc<Self>, name: &str, op: &str, args: Value) -> Value {
-        self.call_instance(name, op, args, None).await
-    }
-
-    pub async fn call_instance(
-        self: &Arc<Self>,
-        name: &str,
-        op: &str,
-        args: Value,
-        instance: Option<&str>,
-    ) -> Value {
         match self.host(name).await {
-            Ok((host, latest)) => host.call(op, args, instance, &latest).await,
+            Ok((host, latest)) => host.call(op, args, &latest).await,
             Err((code, message)) => {
                 json!({"ok": false, "error": {"code": code, "message": message}})
             }
@@ -537,17 +448,6 @@ impl<O: Owner> Apps<O> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn instance_names_are_safe_path_components() {
-        for name in ["a", "A_2", "x-y"] {
-            assert!(valid_instance_name(name));
-        }
-        for name in ["", ".", "..", "a/b", "a\\b", "%2f", "a.b", "日本"] {
-            assert!(!valid_instance_name(name), "{name}");
-        }
-        assert!(!valid_instance_name(&"a".repeat(41)));
-    }
-
     #[test]
     fn a_url_is_a_path_so_any_host_or_tunnel_carries_it() {
         assert_eq!(

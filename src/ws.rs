@@ -879,10 +879,9 @@ fn apps_call<O: Owner>(
             "link.resolve" => apps.resolve_link(&text("folder")).await,
             "launch.spec" => apps.launch_spec(&text("name")).await,
             "open" => apps.open_with_params(&text("name"), args.as_ref().and_then(|a| a.get("params"))).await,
-            "instance.create" => apps.add_instance(&text("name"), &text("instance")).await,
             "call" => {
                 let inner = args.as_ref().and_then(|a| a.get("args")).cloned().unwrap_or_else(|| json!({}));
-                Ok(apps.call_instance(&text("name"), &text("op"), inner, args.as_ref().and_then(|a| a.get("instance")).and_then(Value::as_str)).await)
+                Ok(apps.call(&text("name"), &text("op"), inner).await)
             }
             _ => Err(("invalid_call", format!("no call apps.{name}"))),
         };

@@ -19,7 +19,6 @@
   window.addEventListener("message", (e) => {
     if (e.source !== window.parent || !e.data || e.data.shellboy !== true) return;
     if (e.data.type === "theme" && typeof e.data.theme === "string") document.documentElement.dataset.ds = e.data.theme;
-    if (e.data.type === "instance" && (e.data.instance === null || typeof e.data.instance === "string")) shellboy.instance = e.data.instance;
   });
 
   // The page has an opaque origin and no session of its own: every call goes through the parent frame.
@@ -47,7 +46,6 @@
 
   const shellboy = {
     app: undefined,
-    instance: null,
     ready: undefined,
     data: {
       read: (path) => call("data.read", { path }),
@@ -101,7 +99,13 @@
     threads: { list: (options) => call("threads.list", options) },
     call: (serviceName, path, body) => call("call", body === undefined ? { service_name: serviceName, path } : { service_name: serviceName, path, body }),
   };
-  shellboy.ready = call("app.info").then((info) => { shellboy.app = info; shellboy.instance = info.instance ?? null; return info; });
+  let params = Object.freeze(Object.create(null));
+  Object.defineProperty(shellboy, "params", { enumerable: true, get: () => params });
+  shellboy.ready = call("app.info").then(({ params: values, ...info }) => {
+    params = Object.freeze(Object.assign(Object.create(null), values));
+    shellboy.app = info;
+    return info;
+  });
   shellboy.ready.catch(() => {});
   window.shellboy = shellboy;
   post({ type: "ready" });

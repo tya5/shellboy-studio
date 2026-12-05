@@ -4,7 +4,7 @@ import { computed, signal, type Signal } from "@preact/signals-core";
 import { Cancel, type Operations, type OpError, type ShellboyData } from "../../data/src";
 import { LIST_READ_SCOPE } from "../../data/src/read-cache";
 import { PageRun } from "../../data/src/page-run";
-import { validAppInstance } from "./route";
+import { parseLaunchQuery, type LaunchValues } from "./app-launch-route";
 
 import type { AppInfo, AppPage } from "../../data/src/app-catalogue";
 
@@ -32,8 +32,9 @@ export type AppSendState = { kind: "idle" } | { kind: "sending" } | { kind: "sen
 
 export interface OpenApp {
   name: string;
-  instance?: string;
+  query?: string;
   title: string;
+  params: LaunchValues;
   url: string;
   thread: string | undefined;
   threadTitle: string | undefined;
@@ -51,7 +52,7 @@ export const MAX_APP_CALLS = 64;
 const WAITING_OPS = new Set(["events.wait", "data.wait"]);
 const MAX_REPORT_CHARS = 8000;
 
-export const appTabKey = (name: string, instance?: string): string => `${name}\0${instance ?? ""}`;
+export const appTabKey = (name: string, query?: string): string => `${name}\0${query ?? ""}`;
 
 const str = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined);
 
@@ -96,7 +97,7 @@ export class AppsModel {
     };
   });
   readonly tabs: Signal<readonly OpenApp[]> = signal([]);
-  readonly openError: Signal<{ name: string; message: string } | undefined> = signal(undefined);
+  readonly openError: Signal<{ name: string; query?: string; message: string } | undefined> = signal(undefined);
   private opening = new Set<string>();
   /** Cancels an app's outstanding calls when its tab closes or reloads. */
   private calls = new Map<string, { cancel: Cancel; count: number }>();
@@ -133,30 +134,15 @@ export class AppsModel {
 
   more(): Promise<void> { return this.list.peek().canShowMore ? this.catalogue.more() : Promise.resolve(); }
 
-  async createInstance(name: string, instance: string): Promise<boolean> {
-    if (!validAppInstance(instance)) return false;
-    const out = await this.ops.appsCreateInstance(name, instance);
-    if (!out.ok) { this.openError.value = { name, message: out.error.message }; return false; }
-    if (out.value.changed) {
-      this.data.reads.invalidate(out.value.thread);
-      this.data.reads.invalidate(LIST_READ_SCOPE);
-      const scope = this.scope.peek();
-      if (scope && (scope.thread === undefined || scope.thread === out.value.thread)) this.catalogue.reconcile();
-    }
-    return true;
-  }
-
   /** Opening what's already open only shows it: its page isn't reloaded. */
-  async open(name: string, instance?: string): Promise<void> {
-    if (instance !== undefined && !validAppInstance(instance)) return;
-    const key = appTabKey(name, instance);
-    if (this.tabs.peek().some((t) => t.name === name && t.instance === instance) || this.opening.has(key)) return;
+  async open(name: string, query?: string): Promise<void> {
+    const key = appTabKey(name, query);
+    if (this.tabs.peek().some((t) => t.name === name && t.query === query) || this.opening.has(key)) return;
     this.opening.add(key);
     try {
-      if (instance !== undefined && !(await this.createInstance(name, instance))) return;
-      const made = await this.mint(name);
+      const made = await this.mint(name, query);
       if (made) {
-        if (instance !== undefined) made.instance = instance;
+        if (query !== undefined) made.query = query;
         this.tabs.value = [...this.tabs.peek(), made];
         this.openError.value = undefined;
       }
@@ -166,16 +152,16 @@ export class AppsModel {
   }
 
   /** A fresh ticket, for when the session ended. */
-  async reload(name: string, instance?: string): Promise<void> {
-    const key = appTabKey(name, instance);
-    if (this.opening.has(key) || !this.tabs.peek().some((tab) => tab.name === name && tab.instance === instance)) return;
+  async reload(name: string, query?: string): Promise<void> {
+    const key = appTabKey(name, query);
+    if (this.opening.has(key) || !this.tabs.peek().some((tab) => tab.name === name && tab.query === query)) return;
     this.opening.add(key);
     try {
       this.cancelCalls(key);
-      const made = await this.mint(name);
-      if (made && this.tabs.peek().some((tab) => tab.name === name && tab.instance === instance)) {
-        if (instance !== undefined) made.instance = instance;
-        this.tabs.value = this.tabs.peek().map((t) => (t.name === name && t.instance === instance ? made : t));
+      const made = await this.mint(name, query);
+      if (made && this.tabs.peek().some((tab) => tab.name === name && tab.query === query)) {
+        if (query !== undefined) made.query = query;
+        this.tabs.value = this.tabs.peek().map((t) => (t.name === name && t.query === query ? made : t));
         this.openError.value = undefined;
       }
     } finally {
@@ -183,19 +169,23 @@ export class AppsModel {
     }
   }
 
-  private async mint(name: string): Promise<OpenApp | undefined> {
-    const out = await this.ops.appsOpen(name);
+  private async mint(name: string, query?: string): Promise<OpenApp | undefined> {
+    const parsed = parseLaunchQuery(query ?? "");
+    if (!parsed.ok) return undefined;
+    const owner = this.data.owner.peek();
+    const out = await this.ops.appsOpen(name, parsed.values);
+    if (owner !== this.data.owner.peek()) return undefined;
     if (!out.ok) {
-      this.openError.value = { name, message: out.error.message };
+      this.openError.value = { name, query, message: out.error.message };
       return undefined;
     }
     const url = str(out.value.url);
     if (!url) {
-      this.openError.value = { name, message: "Studio returned no address" };
+      this.openError.value = { name, query, message: "Studio returned no address" };
       return undefined;
     }
     const thread = str(out.value.thread);
-    const made: OpenApp = { name, title: str(out.value.title) ?? name, url, thread, threadTitle: undefined, threadState: thread ? "ok" : "unbound", errors: [], send: { kind: "idle" } };
+    const made: OpenApp = { name, title: str(out.value.title) ?? name, params: parsed.values, url, thread, threadTitle: undefined, threadState: thread ? "ok" : "unbound", errors: [], send: { kind: "idle" } };
     if (thread) {
       const got = await this.ops.threadGet(thread);
       if (got.ok) {
@@ -203,15 +193,15 @@ export class AppsModel {
         if (got.value.archived_at) made.threadState = "archived";
       } else if (got.error.kind === "owner") made.threadState = "missing";
     }
-    return made;
+    return owner === this.data.owner.peek() ? made : undefined;
   }
 
   /**
    * One API call from an app's page. The caller matched the message to this tab by its frame, so the page
    * can't speak for another app. The bridge's app API replies with `{ok, result}` or `{ok, error}`.
    */
-  async call(name: string, op: string, args: unknown, instance?: string): Promise<{ ok: boolean; result?: unknown; error?: unknown }> {
-    const key = appTabKey(name, instance);
+  async call(name: string, op: string, args: unknown, query?: string): Promise<{ ok: boolean; result?: unknown; error?: unknown }> {
+    const key = appTabKey(name, query);
     let state = this.calls.get(key);
     if (!state) {
       state = { cancel: new Cancel(), count: 0 };
@@ -219,7 +209,7 @@ export class AppsModel {
     }
     if (state.count >= MAX_APP_CALLS) return { ok: false, error: { code: "busy", message: "Too many calls are waiting" } };
     state.count++;
-    const out = await this.ops.appsCall(name, op, args, { cancel: state.cancel, waits: WAITING_OPS.has(op) }, instance);
+    const out = await this.ops.appsCall(name, op, args, { cancel: state.cancel, waits: WAITING_OPS.has(op) });
     state.count--;
     if (out.ok) return out.value as { ok: boolean };
     return { ok: false, error: { code: out.error.kind === "owner" ? out.error.code : out.error.kind, message: out.error.message } };
@@ -230,29 +220,29 @@ export class AppsModel {
     this.calls.delete(name);
   }
 
-  close(name: string, instance?: string): void {
-    this.cancelCalls(appTabKey(name, instance));
-    this.tabs.value = this.tabs.peek().filter((t) => t.name !== name || t.instance !== instance);
+  close(name: string, query?: string): void {
+    this.cancelCalls(appTabKey(name, query));
+    this.tabs.value = this.tabs.peek().filter((t) => t.name !== name || t.query !== query);
   }
 
-  private patch(name: string, change: (t: OpenApp) => OpenApp, instance?: string): void {
-    this.tabs.value = this.tabs.peek().map((t) => (t.name === name && t.instance === instance ? change(t) : t));
+  private patch(name: string, change: (t: OpenApp) => OpenApp, query?: string): void {
+    this.tabs.value = this.tabs.peek().map((t) => (t.name === name && t.query === query ? change(t) : t));
   }
 
-  report(name: string, error: AppErrorReport, instance?: string): void {
-    this.patch(name, (t) => ({ ...t, errors: [...t.errors, error].slice(-MAX_APP_ERRORS), send: { kind: "idle" } }), instance);
+  report(name: string, error: AppErrorReport, query?: string): void {
+    this.patch(name, (t) => ({ ...t, errors: [...t.errors, error].slice(-MAX_APP_ERRORS), send: { kind: "idle" } }), query);
   }
 
-  dismissErrors(name: string, instance?: string): void {
-    this.patch(name, (t) => ({ ...t, errors: [], send: { kind: "idle" } }), instance);
+  dismissErrors(name: string, query?: string): void {
+    this.patch(name, (t) => ({ ...t, errors: [], send: { kind: "idle" } }), query);
   }
 
   /** On a person's press, so it's recorded as from them. */
-  async sendErrors(name: string, instance?: string): Promise<void> {
-    const tab = this.tabs.peek().find((t) => t.name === name && t.instance === instance);
+  async sendErrors(name: string, query?: string): Promise<void> {
+    const tab = this.tabs.peek().find((t) => t.name === name && t.query === query);
     if (!tab?.thread || tab.errors.length === 0) return;
-    this.patch(name, (t) => ({ ...t, send: { kind: "sending" } }), instance);
+    this.patch(name, (t) => ({ ...t, send: { kind: "sending" } }), query);
     const out = await this.ops.messageSend({ thread_id: tab.thread, text: errorReportText(tab, tab.errors) });
-    this.patch(name, (t) => ({ ...t, ...(out.ok ? { errors: [], send: { kind: "sent" } as const } : { send: { kind: "failed", message: out.error.message } as const }) }), instance);
+    this.patch(name, (t) => ({ ...t, ...(out.ok ? { errors: [], send: { kind: "sent" } as const } : { send: { kind: "failed", message: out.error.message } as const }) }), query);
   }
 }

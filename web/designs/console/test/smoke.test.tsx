@@ -1,3 +1,6 @@
+import { Markdown, MessageAppLinks } from "../system/components/Message";
+import { createRenderer } from "../system/components/Message/markdown";
+import { ConversationAppLink } from "../screens/ConversationAppLink";
 import { idleScheduler } from "../../../test-support/manual-scheduler";
 import { RetainedBudget } from "../../../data/src/retained-budget";
 import { signalArrival } from "../../../test-support/signal-arrival";
@@ -315,10 +318,10 @@ it("keeps the context disclosure before the first measurement and after summariz
 });
 
 describe("App request and guide", () => {
-  it("requires review before sending the full request and shows guidance", async () => {
+  it("requires review and includes the guide in the request without an Apps disclosure", async () => {
     const { model, t } = await fixtureModel({ route: "apps" });
     const el = draw(model);
-    expect(text(el)).toContain("AGENTS.md");
+    expect(el.textContent).not.toContain("Guide your agent");
     act(() => [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => text(b) === "New app")!.click());
     const section = [...el.querySelectorAll("section")].find((node) => text(node).includes("Create an app"))!;
     const request = section.querySelector("textarea")!;
@@ -2071,20 +2074,81 @@ describe("Apps", () => {
     });
     if (appName) {
       await act(async () => {
-        made.model.applyRoute({ view: "apps", appName });
+        made.model.applyRoute({ view: "apps", appName, appQuery: "" });
         await settle(made.t, made.db);
       });
     }
     return { ...made, el };
   };
   const frame = (el: Element) => el.querySelector<HTMLIFrameElement>("iframe")!;
+  it("opens a parameter form from the card route and launches the exact submitted values", async () => {
+    const { model, t, db } = await fixtureModel({ route: "apps" });
+    const el = draw(model);
+    await act(async () => { await settle(t, db); });
+    const card = [...el.querySelectorAll<HTMLAnchorElement>("a")].find(link => link.textContent === "Board")!;
+    const readSpec = model.ops.appsLaunchSpec.bind(model.ops);
+    let specResult: ReturnType<typeof readSpec> | undefined;
+    vi.spyOn(model.ops, "appsLaunchSpec").mockImplementation((name, options) => specResult = readSpec(name, options));
+    const spec = t.request("apps.launch.spec", call => call.selected_instance === undefined && JSON.stringify(call.args) === JSON.stringify({ name: "board" }));
+    act(() => model.applyRoute(parseRoute(card.getAttribute("href")!)));
+    const receipt = await spec;
+    const form = () => el.querySelector<HTMLFormElement>('form[aria-label="Board"]');
+    await act(async () => {
+      t.ok(receipt.id, { name: "board", title: "Board", params: [{ name: "note", label: "Note", kind: "text", required: true }] });
+      await specResult;
+    });
+    expect(t.calls("apps.open")).toHaveLength(0);
+    const input = form()!.querySelector<HTMLInputElement>('input[aria-label="Note (required)"]')!;
+    act(() => { input.value = "Release notes"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    const open = model.apps.open.bind(model.apps);
+    let opening: ReturnType<typeof open> | undefined;
+    vi.spyOn(model.apps, "open").mockImplementation((name, query) => opening = open(name, query));
+    const opened = t.request("apps.open", call => call.selected_instance === undefined && JSON.stringify(call.args) === JSON.stringify({ name: "board", params: { note: "Release notes" } }));
+    act(() => { form()!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    const launch = await opened;
+    await act(async () => {
+      t.ok(launch.id, { name: "board", title: "Board", url: "/a/launch/index.html", params: { note: "Release notes" } });
+      await opening;
+    });
+    expect(el.querySelector('iframe[title="Board"]')).toBeTruthy();
+    expect(model.apps.tabs.value[0]?.params).toEqual({ note: "Release notes" });
+    expect(model.route.value).toEqual({ view: "apps", appName: "board", appQuery: "note=Release%20notes" });
+    expect(t.calls("apps.open")).toHaveLength(1);
+  });
+  it("renders ordinary Markdown as an in-Studio app link with declared labels", async () => {
+    const { model, t } = await fixtureModel({ route: "inbox" });
+    host = document.createElement("div");
+    document.body.append(host);
+    const target = host;
+    const resolve = model.ops.appsResolveLink.bind(model.ops);
+    let resolution: ReturnType<typeof resolve> | undefined;
+    vi.spyOn(model.ops, "appsResolveLink").mockImplementation((folder, options) => resolution = resolve(folder, options));
+    const spec = t.request("apps.link.resolve", call => call.selected_instance === undefined && JSON.stringify(call.args) === JSON.stringify({ folder: "repo-board" }));
+    act(() => render(<MessageAppLinks.Provider value={(href, children) => <ConversationAppLink model={model} href={href}>{children}</ConversationAppLink>}>
+      <Markdown text="[Open checks](#/apps/repo-board?view=checks&extra=unused)" copyLabel="Copy" copiedLabel="Copied" renderer={createRenderer} />
+    </MessageAppLinks.Provider>, target));
+    const receipt = await spec;
+    await act(async () => {
+      t.ok(receipt.id, { name: "board", title: "Board", params: [{ name: "view", label: "View", kind: "choice", required: true, choices: [{ value: "checks", label: "Checks" }] }] });
+      await resolution;
+    });
+    const link = target.querySelector("a")!;
+    expect(link.textContent).toBe("Open checks (View: Checks)");
+    expect(link.getAttribute("target")).toBeNull();
+    expect(target.textContent).toContain("Ignored undeclared fields: extra");
+    const launch = t.request("apps.open", call => call.selected_instance === undefined && JSON.stringify(call.args) === JSON.stringify({ name: "board", params: { view: "checks" } }));
+    act(() => link.click());
+    const opened = await launch;
+    await act(async () => { t.ownerError(opened.id, "refused", "fixture stopped after activation"); });
+    expect(model.route.value).toEqual({ view: "apps", appName: "board", appQuery: "view=checks" });
+    model.dispose();
+  });
   it("lists apps, each opening by its artifact", async () => {
     const { el } = await open();
     const cards = [...el.querySelectorAll(".card")];
     expect(cards.map((c) => text(c.querySelector("h2")!))).toEqual(["Board", "Second"]);
     expect(cards[0]!.querySelector("a")!.getAttribute("href")).toBe("#/apps/board");
     expect(cards[1]!.querySelector("a")!.getAttribute("href")).toBe("#/apps/second");
-    expect(el.querySelector("details")?.hasAttribute("open")).toBe(false);
   });
   it("All apps reaches an older Thread's app via Show more after viewing a different Thread", async () => {
     const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "lead" });
@@ -2094,7 +2158,7 @@ describe("Apps", () => {
       const { thread, cursor } = c.args as { thread?: string; cursor?: string };
       if (thread !== undefined) return { ok: true, result: { apps: [] } };
       const first = cursor === undefined;
-      return { ok: true, result: first ? { apps: [{ name: "a1", title: "First", thread: "lead", instances: ["alpha"] }], next_cursor: "p2" } : { apps: [{ name: "a2", title: "Usage monitor", thread: "oldest", instances: ["beta"] }] } };
+      return { ok: true, result: first ? { apps: [{ name: "a1", title: "First", thread: "lead" }], next_cursor: "p2" } : { apps: [{ name: "a2", title: "Usage monitor", thread: "oldest" }] } };
     };
     const el = draw(model);
     await act(async () => {
@@ -2108,8 +2172,6 @@ describe("Apps", () => {
       await settle(t, db);
     });
     expect([...el.querySelectorAll(".card h2")].map(text)).toEqual(["First", "Usage monitor"]);
-    expect([...el.querySelectorAll(".card .app-names a")].map(a => a.getAttribute("href"))).toEqual(["#/apps/a1/alpha", "#/apps/a2/beta"]);
-    expect(t.calls("apps.instances")).toHaveLength(0);
     expect(more()).toBeUndefined();
   });
   it("shows global app links even when an owner title is missing", async () => {
@@ -2216,7 +2278,7 @@ describe("Apps", () => {
     expect(original.getAttribute("sandbox")).toContain("allow-scripts");
     expect(original.getAttribute("sandbox")).not.toContain("allow-same-origin");
     act(() => model.applyRoute({ view: "settings" }));
-    await act(async () => { model.applyRoute({ view: "apps", appName: "board" }); });
+    await act(async () => { model.applyRoute({ view: "apps", appName: "board", appQuery: "" }); });
     expect(frame(el)).toBe(original);
     expect(frame(el).getAttribute("src")).toBe(session);
 
@@ -2232,87 +2294,15 @@ describe("Apps", () => {
     await act(async () => { t.ok(held.id, { name: "board", title: "Board", url: fresh, thread: "lead" }); await reloadApp.mock.results[0]!.value; });
     expect(frame(el)?.getAttribute("src")).toBe(fresh);
   });
-  it("opens another name from the library and lists its open instance", async () => {
-    const { el, model, t, db } = await open("board");
-    const plain = db.answer;
-    void model.apps.refresh("lead");
-    const older = t.calls("apps.list").at(-1)!;
-    db.answered.add(older.id);
-    let created = false;
-    db.answer = (c) => {
-      if (c.command === "apps.instance.create") { created = true; return { ok: true, result: { changed: true, thread: "lead" } }; }
-      if (c.command === "apps.list" && created) return { ok: true, result: { apps: [{ name: "board", title: "Board", instances: ["alpha"] }] } };
-      return plain(c);
-    };
-    await act(async () => { model.applyRoute({ view: "apps" }); await settle(t, db); });
-    act(() => [...el.querySelectorAll("summary")].find(summary => text(summary) === model.t.value("apps.openNamed"))!.click());
-    const input = el.querySelector<HTMLInputElement>(`input[aria-label="${model.t.value("apps.nameLabel")}"]`)!;
-    act(() => { input.value = "bad/name"; input.dispatchEvent(new Event("input", { bubbles: true })); });
-    const openAction = input.form!.querySelector<HTMLButtonElement>('button[type="submit"]')!;
-    expect(openAction.disabled).toBe(false);
-    expect(openAction.getAttribute("aria-disabled")).toBe("true");
-    expect(document.getElementById(openAction.getAttribute("aria-describedby")!)?.textContent).toBe(model.t.value("apps.invalidName"));
-    act(() => { input.value = "alpha"; input.dispatchEvent(new Event("input", { bubbles: true })); });
-    await act(async () => { input.form!.querySelector("button")!.click(); await settle(t, db); });
-    await act(async () => { t.ok(older.id, { apps: [{ name: "board", title: "Board", instances: [] }] }); await settle(t, db); });
-    expect(model.route.value).toEqual({ view: "apps", appName: "board", appInstance: "alpha" });
-    expect(text(el.querySelector(".apps-toolbar strong")!)).toBe("Board: alpha");
-    expect(text(el)).not.toContain("Instance");
-    await act(async () => { model.applyRoute({ view: "apps" }); await settle(t, db); });
-    expect([...el.querySelectorAll('nav[aria-label="Apps"] a')].map(text)).toContain("Board: alpha");
-  });
-  for (const changed of [false, true]) it(changed
-    ? "shows a new saved name on a later page without paging again"
-    : "opens an existing name without rereading or dropping loaded catalogue pages", async () => {
-    const { model, t, db } = await fixtureModel({ route: "inbox" });
-    const plain = db.answer;
-    let saved = !changed;
-    db.answer = c => {
-      if (c.command === "apps.instance.create") {
-        saved = true;
-        return { ok: true, result: changed ? { changed, thread: "lead" } : { changed } };
-      }
-      if (c.command === "apps.list") {
-        return (c.args as { cursor?: string }).cursor === undefined
-          ? { ok: true, result: { apps: [{ name: "board", title: "Board" }], next_cursor: "next" } }
-          : { ok: true, result: { apps: [{ name: "later", title: "Later", instances: saved ? ["alpha"] : [] }] } };
-      }
-      if (c.command === "apps.open") return { ok: true, result: { name: "later", title: "Later", url: "/a/s1/index.html", thread: "lead" } };
-      return plain(c);
-    };
-    const el = draw(model);
-    await act(async () => { model.applyRoute({ view: "apps" }); await settle(t, db); });
-    await act(async () => {
-      [...el.querySelectorAll("button")].find(b => buttonAccessibleName(b) === model.t.value("apps.more"))!.click();
-      await settle(t, db);
-    });
-    const link = () => el.querySelector('.card .app-names a[href="#/apps/later/alpha"]');
-    expect(Boolean(link())).toBe(!changed);
-    const before = t.calls("apps.list").length;
-    await act(async () => {
-      model.applyRoute({ view: "apps", appName: "later", appInstance: "alpha" });
-      await settle(t, db);
-    });
-    expect(text(el.querySelector(".apps-toolbar strong")!)).toBe("Later: alpha");
-    await act(async () => { model.applyRoute({ view: "apps" }); await settle(t, db); });
-    if (!changed) expect(t.calls("apps.list")).toHaveLength(before);
-    expect([...el.querySelectorAll(".card h2")].map(text)).toEqual(["Board", "Later"]);
-    expect(link()).toBeTruthy();
-  });
   it("keeps the accepted catalogue extent when Show more repeats its cursor", async () => {
     const { model, t, db } = await fixtureModel({ route: "inbox" });
     const plain = db.answer;
-    let saved = false;
     db.answer = c => {
-      if (c.command === "apps.instance.create") {
-        saved = true;
-        return { ok: true, result: { changed: true, thread: "lead" } };
-      }
       if (c.command !== "apps.list") return plain(c);
       if ((c.args as { cursor?: string }).cursor === "next") return { ok: true, result: {
-        apps: [{ name: "extra", title: "Extra" }], ...(saved ? {} : { next_cursor: "next" }),
+        apps: [{ name: "extra", title: "Extra" }], next_cursor: "next",
       } };
-      return { ok: true, result: { apps: [{ name: "board", title: "Board", instances: saved ? ["alpha"] : [] }], next_cursor: "next" } };
+      return { ok: true, result: { apps: [{ name: "board", title: "Board" }], next_cursor: "next" } };
     };
     const el = draw(model);
     const titles = () => [...el.querySelectorAll(".card h2")].map(text);
@@ -2322,43 +2312,6 @@ describe("Apps", () => {
       await settle(t, db);
     });
     expect(titles()).toEqual(["Board"]);
-    await act(async () => { void model.apps.createInstance("board", "alpha"); await settle(t, db); });
-    expect(el.querySelector('.card .app-names a[href="#/apps/board/alpha"]')).toBeTruthy();
-    expect(titles()).toEqual(["Board"]);
-  });
-  it("reconciles the affected catalogue after a held acknowledgement across a Thread switch", async () => {
-    const { model, t, db } = await fixtureModel({ route: "inbox" });
-    const plain = db.answer;
-    let saved = false;
-    db.answer = c => {
-      if (c.command !== "apps.list") return plain(c);
-      const { thread } = c.args as { thread: string };
-      const apps = thread === "other"
-        ? [{ name: "board", title: "Board", instances: saved ? ["alpha"] : [] }]
-        : [{ name: "notes", title: "Notes" }];
-      return { ok: true, result: { apps, next_cursor: "next" } };
-    };
-    const el = draw(model);
-    const link = () => el.querySelector('.card .app-names a[href="#/apps/board/alpha"]');
-    const titles = () => [...el.querySelectorAll(".card h2")].map(text);
-    const more = () => [...el.querySelectorAll("button")].find(b => buttonAccessibleName(b) === model.t.value("apps.more"));
-    await act(async () => { model.applyRoute({ view: "apps", threadId: "lead" }); await settle(t, db); });
-    expect(titles()).toEqual(["Notes"]);
-    const created = model.apps.createInstance("board", "alpha");
-    const write = t.calls("apps.instance.create").at(-1)!;
-    db.answered.add(write.id);
-    await act(async () => { model.applyRoute({ view: "apps", threadId: "other" }); await settle(t, db); });
-    expect(more()?.disabled).toBe(false);
-    expect(titles()).toEqual(["Board"]);
-    expect(link()).toBeNull();
-    saved = true;
-    await act(async () => { t.ok(write.id, { changed: true, thread: "other" }); await created; });
-    expect(link()).toBeNull();
-    expect(more()?.getAttribute("aria-disabled")).toBe("true");
-    expect(document.getElementById(more()!.getAttribute("aria-describedby")!)?.textContent).toBe(model.t.value("common.loadingRows"));
-    await act(async () => { await settle(t, db); });
-    expect(link()).toBeTruthy();
-    expect(more()?.disabled).toBe(false);
   });
   it("closing a tab removes its page and returns to the list", async () => {
     const { el, model } = await open("board");
@@ -2402,7 +2355,7 @@ describe("Apps", () => {
     db.answer = (c) => (c.command === "thread.get" && (c.args as { thread_id: string }).thread_id === "lead" ? { ok: false, code: "thread_not_found" } : plain(c));
     const el = draw(model);
     await act(async () => {
-      model.applyRoute({ view: "apps", appName: "board" });
+      model.applyRoute({ view: "apps", appName: "board", appQuery: "" });
       await settle(t, db);
     });
     expect(frame(el)).toBeTruthy();
