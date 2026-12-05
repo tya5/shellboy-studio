@@ -636,15 +636,15 @@ export class ShellboyData {
     return this.requestList();
   }
 
-  private replaceBandReads(all: boolean): boolean {
+  private replaceBandReads(all: boolean, hinted = false): boolean {
     if (!this.bandFilter()) return false;
     const archive = this.archivePages.state.peek();
     const replaceArchive = all || archive.loading || archive.loadingMore;
-    if (replaceArchive) {
+    if (replaceArchive && (!hinted || !archive.loading && !archive.loadingMore)) {
       this.archivePages.cancel?.cancel();
       void this.refresher.requestFresh("archive");
     }
-    if (this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS)) {
+    if (this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS) && (!hinted || !this.pinnedCancel)) {
       this.pinnedCancel?.cancel();
       void this.refresher.requestFresh("pinned");
     }
@@ -893,19 +893,17 @@ export class ShellboyData {
         let replaceMain = false, replaceArchive = false;
         if (f.list) {
           this.listCacheWatch?.();
+          this.listHint.value++;
           if (!this.listRefs) this.markListsStale();
           else {
             const list = this.listPages.state.peek();
             replaceMain = listOnly || !list.loaded || list.loading || list.loadingMore;
-            if (replaceMain) {
-              this.listPages.cancel?.cancel();
-              void this.requestList();
-            }
-            replaceArchive = this.replaceBandReads(listOnly);
+            if (replaceMain && !list.loading && !list.loadingMore) void this.requestList();
+            replaceArchive = this.replaceBandReads(listOnly, true);
           }
-          this.listHint.value++;
           if (this.listRefs > 0) for (const pages of this.childPages.values()) {
-            void this.refresher.requestFresh(`children:${pages.key}`);
+            const state = pages.state.peek();
+            if (!state.loading && !state.loadingMore) void this.refresher.requestFresh(`children:${pages.key}`);
           }
         }
         { const inboxIds = this.inboxThreadIdsSig.peek();
@@ -1433,7 +1431,9 @@ export class ShellboyData {
     const filter = this.bandFilter(), epoch = this.readQualificationEpoch;
     if (!filter || !this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS)) return;
     this.pinnedCancel?.cancel();
-    const cancel = this.pinnedCancel = new Cancel(), lease = new ReadLease();
+    const cancel = this.pinnedCancel = new Cancel(), lease = new ReadLease(true);
+    const hint = this.listHint.peek();
+    let superseded = false;
     const off = cancel.add(() => lease.close());
     const args = listArgs({ ...filter, archived: "include", tags: [...(filter.tags ?? []), "pin"] });
     const generation = this.listFactGeneration;
@@ -1446,6 +1446,10 @@ export class ShellboyData {
         if (cursor !== undefined) seen.add(cursor);
         const out = await this.operations.threadList({ ...args, ...(cursor ? { cursor } : {}) }, { onSent, cancel, retain: { scope: LIST_READ_SCOPE, lease } });
 
+        if (!cancel.cancelled && epoch === this.readQualificationEpoch && hint !== this.listHint.peek()) {
+          superseded = true;
+          return;
+        }
         const page = nextListPage(receipt, { request: this.pinnedRequest, epoch: this.readQualificationEpoch,
           filter: this.bandFilter(), leased: !cancel.cancelled }, seen, out);
         if (page.kind !== "page") {
@@ -1467,7 +1471,13 @@ export class ShellboyData {
         this.admitRows([...qualified.rows.values()].filter(row => !qualified.exactRows.has(row.thread_id)), generation);
         prior?.close();
       });
-    } finally { pending.close(); off(); if (this.pinnedDisplay !== lease) lease.close(); }
+    } finally {
+      pending.close(); off(); if (this.pinnedDisplay !== lease) lease.close();
+      if (this.pinnedCancel === cancel) {
+        this.pinnedCancel = undefined;
+        if (superseded) void this.refresher.requestFresh("pinned");
+      }
+    }
   }
 
   private async readList(target: ListPages, onSent?: () => void, shapeOnly = false, append?: string): Promise<void> {
@@ -1481,6 +1491,8 @@ export class ShellboyData {
     target.moreFor = moreFor;
     const cancel = target.cancel = new Cancel();
     const receipt = { request: target.request = ++this.indexReadSequence, epoch, filter };
+    const hint = this.listHint.peek();
+    let superseded = false;
     const pages: ReadLease[] = [];
     const off = cancel.add(() => { for (const page of pages) page.close(); });
     target.state.value = pending;
@@ -1491,12 +1503,16 @@ export class ShellboyData {
     try {
       for (; depth < limit; depth++) {
         if (cursor !== undefined) seen.add(cursor);
-        const lease = new ReadLease();
+        const lease = new ReadLease(true);
         pages.push(lease);
         const args = target.args(filter);
         const out = await this.operations.threadList({ ...args, ...(cursor ? { cursor } : {}) }, { onSent, cancel, retain: { scope: LIST_READ_SCOPE, lease } });
 
         const attached = !target.parentId || this.childPages.get(target.key!) === target;
+        if (attached && !cancel.cancelled && epoch === this.readQualificationEpoch && hint !== this.listHint.peek()) {
+          superseded = true;
+          return;
+        }
         const page = nextListPage(receipt, { request: target.request, epoch: this.readQualificationEpoch,
           filter: applied(), leased: this.listRefs > 0 && attached && !cancel.cancelled,
           child: target.parentId ? { key: target.key!, attached, cancelled: cancel.cancelled, readable: this.canRead(),
@@ -1548,7 +1564,14 @@ export class ShellboyData {
         void this.refresher.requestFresh("archive");
         if (this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS)) void this.refresher.requestFresh("pinned");
       }
-    } finally { observation.close(); off(); for (const page of pages) page.close(); }
+    } finally {
+      observation.close(); off(); for (const page of pages) page.close();
+      // The hint retires this cut, not its wire call. Preserve accepted pagination demand.
+      if (superseded && target.cancel === cancel) {
+        if (main) void this.requestList();
+        else void this.refresher.requestFresh(target.parentId ? `children:${target.key}` : "archive");
+      }
+    }
   }
 
   private entryScope(entry: ThreadEntry): EntryScope {
