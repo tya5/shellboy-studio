@@ -131,7 +131,7 @@ export function ArtifactList(props: ArtifactListProps) {
   </ArtifactListView>;
 }
 
-function ArtifactListView({ view, onMore, children }: {
+export function ArtifactListView({ view, onMore, children }: {
   view: { t: AppModel["t"]["value"]; page: AppModel["artifacts"]["list"]["state"]["value"]; disconnected: boolean };
   onMore(): void; children: ComponentChildren;
 }) {

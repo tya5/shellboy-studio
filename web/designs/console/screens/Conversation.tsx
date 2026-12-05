@@ -29,7 +29,7 @@ import { Markdown } from "../system/components/Message";
 import type { RecoveryRunTarget } from "../../../ui-core/src/model";
 import type { WindowAcceptedSnapshot } from "../../../ui-core/src/window";
 import type { ConversationDisplayPlan } from "../../../ui-core/src/conversation-display-plan";
-import { createContext, type ComponentChildren } from "preact";
+import { createContext, type ComponentChildren, type Ref } from "preact";
 import { Cancel } from "../../../data/src/operations";
 import { useRowMenu } from "../system/components/useRowMenu";
 import type { SavedItemProjection } from "../../../ui-core/src/conversation-items";
@@ -724,10 +724,7 @@ function PanelPossessions({ model, platform }: { model: AppModel; platform: Retu
   }
   return <div class="panel-list" data-panel-list="possessions">
     {model.data.capabilities.value.includes(CAPABILITY_ARTIFACTS) ? <ArtifactList model={model} platform={platform} onSelect={(id, opener) => model.openInPanel({ kind: "artifact", id }, panelFocusReturn(opener), true)} /> : null}
-    {model.data.capabilities.value.includes(CAPABILITY_ATTACHMENT_PAGE) ? <PanelSection headingRef={attachmentHeading} label={t("panel.attachments")} count={state.loaded ? state.items.length : undefined}
-      resource={{ value: state.loaded ? state.items : undefined, loading: state.loading, error: state.error }} disconnected={model.connection.value !== "connected"}
-      partial={state.loaded && !state.complete} loadingLabel={t("panel.attachmentsLoading")} unavailableLabel={t("panel.attachmentsFailed")} refreshFailedLabel={t("activity.refreshFailed")}
-      empty={{ role: "empty.panelAttachments", title: t("panel.empty.attachments"), body: t("panel.empty.attachmentsBody") }}>
+    {model.data.capabilities.value.includes(CAPABILITY_ATTACHMENT_PAGE) ? <AttachmentListView t={t} state={state} disconnected={model.connection.value !== "connected"} headingRef={attachmentHeading}>
       {refusal && refusal.thread === thread && refusal.instance === instance && <Notice tone="bad"><OwnerDiagnostic t={t} message={refusal.error.message}
         code={"code" in refusal.error ? refusal.error.code : undefined} hint={refusal.error.kind === "owner" ? refusal.error.hint : undefined} /></Notice>}
       {state.items.map(row => {
@@ -751,8 +748,18 @@ function PanelPossessions({ model, platform }: { model: AppModel; platform: Retu
       </WorkSheet>}
       {state.loadingMore ? <p role="status">{t("panel.attachmentsLoading")}</p> : null}
       {state.cursor !== undefined ? <Button disabled={state.loadingMore} disabledReason={t("common.loadingRows")} onClick={() => model.attachmentSection.more()}>{t("panel.attachmentsMore")}</Button> : null}
-    </PanelSection> : null}
+    </AttachmentListView> : null}
   </div>;
+}
+
+export function AttachmentListView({ t, state, disconnected, headingRef, children }: {
+  t: AppModel["t"]["value"]; state: AppModel["attachmentSection"]["state"]["value"]; disconnected: boolean;
+  headingRef?: Ref<HTMLHeadingElement>; children?: ComponentChildren;
+}) {
+  return <PanelSection headingRef={headingRef} label={t("panel.attachments")} count={state.loaded ? state.items.length : undefined}
+      resource={{ value: state.loaded ? state.items : undefined, loading: state.loading, error: state.error }} disconnected={disconnected}
+      partial={state.loaded && !state.complete} loadingLabel={t("panel.attachmentsLoading")} unavailableLabel={t("panel.attachmentsFailed")} refreshFailedLabel={t("activity.refreshFailed")}
+      empty={{ role: "empty.panelAttachments", title: t("panel.empty.attachments"), body: t("panel.empty.attachmentsBody") }}>{children}</PanelSection>;
 }
 
 /** The one reader of the 1 s clock in a panel list: each second re-renders this text, not the list. */
@@ -788,15 +795,21 @@ function ContextCommands({ model }: { model: AppModel }) {
   const t = model.t.value;
   const state = model.contextCommands.state.value;
   const disconnected = model.connection.value !== "connected";
-  return <PanelSection label={t("contextCommands.heading")} count={state.loaded ? state.items.length : undefined}
-    resource={{ value: state.loaded ? state.items : undefined, loading: state.loading, error: state.error }} disconnected={disconnected}
-    partial={state.loaded && !state.complete}
-    loadingLabel={t("common.loading")} empty={{ role: "empty.panelContextCommands", title: t("contextCommands.empty") }} unavailableLabel={t(disconnected ? "contextCommands.listUnavailable" : "activity.listReadFailed")} refreshFailedLabel={t("activity.refreshFailed")}>
+  return <ContextCommandsView t={t} state={state} disconnected={disconnected}>
     {state.items.map(row => <SectionRow key={row.name}><ListRow card id={row.name} title={row.name}
       onSelect={opener => model.openInPanel({ kind: "context-command", id: row.name }, panelFocusReturn(opener), true)} /></SectionRow>)}
     {state.loadingMore ? <p role="status">{t("common.loading")}</p> : null}
     {state.cursor !== undefined ? <Button disabled={state.loadingMore} disabledReason={t("common.loadingRows")} onClick={() => model.contextCommands.more()}>{t("contextCommands.more")}</Button> : null}
-  </PanelSection>;
+  </ContextCommandsView>;
+}
+
+export function ContextCommandsView({ t, state, disconnected, children }: {
+  t: AppModel["t"]["value"]; state: AppModel["contextCommands"]["state"]["value"]; disconnected: boolean; children?: ComponentChildren;
+}) {
+  return <PanelSection label={t("contextCommands.heading")} count={state.loaded ? state.items.length : undefined}
+    resource={{ value: state.loaded ? state.items : undefined, loading: state.loading, error: state.error }} disconnected={disconnected}
+    partial={state.loaded && !state.complete}
+    loadingLabel={t("common.loading")} empty={{ role: "empty.panelContextCommands", title: t("contextCommands.empty") }} unavailableLabel={t(disconnected ? "contextCommands.listUnavailable" : "activity.listReadFailed")} refreshFailedLabel={t("activity.refreshFailed")}>{children}</PanelSection>;
 }
 
 export function PanelActivity({ model, visible, work, resource, disconnected }: {

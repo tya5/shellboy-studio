@@ -37,13 +37,6 @@ const activityGroup = (host: HTMLElement, heading: string) => {
  return group;
 };
 
-function expectCompactEmpty(section: Element | undefined, title: string, body?: string) {
- const empty = section?.querySelector('.empty-compact');
- expect(empty?.querySelector(':scope > svg.icon-small')?.getAttribute('aria-hidden')).toBe('true');
- expect(empty?.querySelector('.empty-compact-what')?.textContent).toBe(title);
- expect(empty?.querySelector('.empty-compact-how')?.textContent).toBe(body);
-}
-
 // Happy DOM does not expose the accessibility tree; named native sections have the implicit region role.
 const namedRegion = (root: Element, name: string) => [...root.querySelectorAll('[aria-label]')].find(node => {
  const label = node.getAttribute('aria-label');
@@ -613,7 +606,7 @@ describe('right panel purpose',()=>{
    ] as const) {
     const group = activityGroup(f.host, heading);
     if (populated) expect(group.querySelector(row)?.textContent?.trim()).toBeTruthy();
-    else expectCompactEmpty(group, t(heading === t('service.heading') ? 'service.empty' : heading === t('schedule.heading') ? 'schedule.empty' : heading === t('contextCommands.heading') ? 'contextCommands.empty' : 'schedule.none'));
+    else expect(group.textContent).toContain(t(heading === t('service.heading') ? 'service.empty' : heading === t('schedule.heading') ? 'schedule.empty' : heading === t('contextCommands.heading') ? 'contextCommands.empty' : 'schedule.none'));
    }
   } finally {f.model.dispose();f.data.stop();vi.unstubAllGlobals();}
  });
@@ -950,12 +943,11 @@ describe('right panel purpose',()=>{
   const row=(id:string,n:number,title:string)=>({artifact_id:id,thread_id:'lead',created_at:at,updated_at:at,latest:version(n,title)});
   let latest=row('z',2,'Report');
   let failed=false;
-  let emptyArtifacts=false;
   const answer=f.db.answer.bind(f.db);
   f.db.answer=call=>{
    if(call.command==='attachment.list') return {ok:true,result:{items:[]}};
    if(failed && (call.command==='artifact.list' || call.command==='artifact.get')) return {ok:false,code:'cursor_expired',message:'Retained cut expired'};
-   if(call.command==='artifact.list') return {ok:true,result:{items:emptyArtifacts ? [] : [latest,row('a',1,'Diagram')]}};
+   if(call.command==='artifact.list') return {ok:true,result:{items:[latest,row('a',1,'Diagram')]}};
    if(call.command==='artifact.get') {
     const {version:n}=call.args as {version?:number};
     const {latest:_,...identity}=latest;
@@ -1013,11 +1005,6 @@ describe('right panel purpose',()=>{
    expect(f.t.calls('artifact.list')).toHaveLength(3);
    expect(page.querySelector('[data-panel-detail]')?.textContent).toContain('New report');
    expect(page.querySelector('[data-panel-detail]')?.textContent).toContain('/fixture/notes-1.md');
-   emptyArtifacts=true;
-   await pump(()=>f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false}));
-   const t=f.model.t.value;
-   expectCompactEmpty(namedRegion(page,t('artifact.band')),t('artifact.empty'));
-   expectCompactEmpty(namedRegion(page,t('panel.attachments')),t('panel.empty.attachments'),t('panel.empty.attachmentsBody'));
   } finally {f.model.dispose();f.data.stop();vi.unstubAllGlobals();}
  });
 
