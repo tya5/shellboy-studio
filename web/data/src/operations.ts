@@ -659,7 +659,6 @@ export class Operations {
       }
       return { ok: false, reason: invalid.error.message };
     };
-    let restarted = false;
     let first: { bytes: number; hash: string } | undefined;
     let cursor: Cursor | undefined;
     const chunks: string[] = [];
@@ -667,15 +666,7 @@ export class Operations {
       const page = await this.run("layer.read", { thread_id: thread, id: "agents", expected_path: path, ...(cursor && { cursor }) },
         outcomeDecoder(decode), undefined, { selectedInstance: instance, cancel });
       if (cancel.cancelled) break;
-      if (!page.ok) {
-        // A continuation conflict can mean changed content or a stale declaration.
-        // Restart once with the same selector; Core still refuses a stale selector.
-        if (cursor && !restarted && page.error.kind === "owner" && page.error.code === "operation_conflict") {
-          restarted = true; cursor = undefined; first = undefined; chunks.length = 0;
-          continue;
-        }
-        return page;
-      }
+      if (!page.ok) return page;
       const { text, offset, bytes, hash, next } = page.value;
       const end = offset + utf8.encode(text).byteLength;
       if (offset !== (cursor?.offset ?? 0) || (first && (bytes !== first.bytes || hash !== first.hash))

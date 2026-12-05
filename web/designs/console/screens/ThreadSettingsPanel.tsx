@@ -108,11 +108,9 @@ function InstructionFile({ model, thread, path }: { model: ThreadSettingsModel; 
     {current && <WorkSheet open title={t("threadSettings.instructionPreview")} describedBy={description}
       close={{ label: t("common.close"), focus: "initial" }} onClose={close} getReturnFocusTarget={() => button.current}>
       <p id={description} class="mono">{path}</p>
-      <div class="artifact-preview">
-        {!current.result ? <p role="status">{t("artifact.loading")}</p>
-          : !current.result.ok ? <p role="alert">{current.result.error.kind === "owner" ? current.result.error.message : t("artifact.noPreview")}</p>
-          : <Markdown text={current.result.value} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")} />}
-      </div>
+      {!current.result ? <p role="status">{t("artifact.loading")}</p>
+        : !current.result.ok ? <p role="alert">{current.result.error.kind === "owner" ? current.result.error.message : t("artifact.noPreview")}</p>
+        : <Markdown text={current.result.value} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")} />}
     </WorkSheet>}
   </>;
 }
