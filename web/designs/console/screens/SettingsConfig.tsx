@@ -1,5 +1,4 @@
 import { tokenAmount } from "./usage-label";
-import { createPortal } from "preact/compat";
 import { useSignal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -240,32 +239,29 @@ export function ConnectionDetail({ model, facts, name, settings, onRemove }: { m
 
 function ConnectionActions({ model, name, source, editable, onRemove }: { model: AppModel; name: string; source: unknown; editable: boolean; onRemove: (name: string, opener: HTMLButtonElement) => void }) {
   const t = model.t.value;
-  const [warningSlot, setWarningSlot] = useState<HTMLDivElement | null>(null);
+  const [confirm, setConfirm] = useState(false);
   const action = model.config.connectionAction.value;
   const busy = action?.state === "testing" || action?.state === "clearing";
   const credential = source === "env" || source === "stored" || source === "none" ? source : "unknown";
+  const stored = credential === "stored";
+  const confirming = stored && confirm;
+  // Retire confirmation on accepted source changes before it can reappear for a later saved key.
+  if (!stored && confirm) setConfirm(false);
+  const disabledReason = t("activity.actionPending");
   return <>
     <div class="band">
       <span>{t(`config.connectionCredential.${credential}`)}</span>
       <Button variant="ghost" disabled={busy} disabledReason={t("activity.actionPending")} onClick={() => void model.config.testConnection(name)}>{t("config.testConnection")}</Button>
-      {credential === "stored" ? <SavedKeyRemoval t={t} busy={busy} warningSlot={warningSlot} clear={() => void model.config.clearCredential(name)} /> : null}
+      {stored ? (confirming ? <>
+        <Button variant="ghost" disabled={busy} disabledReason={disabledReason} onClick={() => { setConfirm(false); void model.config.clearCredential(name); }}>{t("config.confirmClear")}</Button>
+        <Button variant="ghost" disabled={busy} disabledReason={disabledReason} onClick={() => setConfirm(false)}>{t("common.close")}</Button>
+      </> : <Button variant="ghost" disabled={busy} disabledReason={disabledReason} onClick={() => setConfirm(true)}>{t("config.clearKey")}</Button>) : null}
       {editable ? <Button variant="ghost" disabled={busy || model.config.fieldSaving.value} disabledReason={t("activity.actionPending")} onClick={event => onRemove(name, event.currentTarget)}>{t("config.removeConnection")}</Button> : null}
     </div>
-    <div ref={setWarningSlot} style={{ display: "contents" }} />
+    {confirming ? <Notice tone="wait">{t("config.clearKeyWarning")}</Notice> : null}
     {action?.name === name ? <Notice tone={action.state === "failed" || action.state === "testUnavailable" ? "bad" : undefined}>
       {action.failure ? <Rich text={t(`setup.test.fail.${action.failure}`, { status: action.status === undefined ? t("setup.status.none") : t("setup.status", { n: action.status }) })} /> : t(`config.action.${action.state}`)}
     </Notice> : null}
-  </>;
-}
-
-function SavedKeyRemoval({ t, busy, warningSlot, clear }: { t: T; busy: boolean; warningSlot: HTMLDivElement | null; clear: () => void }) {
-  const [confirm, setConfirm] = useState(false);
-  const disabledReason = t("activity.actionPending");
-  if (!confirm) return <Button variant="ghost" disabled={busy} disabledReason={disabledReason} onClick={() => setConfirm(true)}>{t("config.clearKey")}</Button>;
-  return <>
-    <Button variant="ghost" disabled={busy} disabledReason={disabledReason} onClick={() => { setConfirm(false); clear(); }}>{t("config.confirmClear")}</Button>
-    <Button variant="ghost" disabled={busy} disabledReason={disabledReason} onClick={() => setConfirm(false)}>{t("common.close")}</Button>
-    {warningSlot ? createPortal(<Notice tone="wait">{t("config.clearKeyWarning")}</Notice>, warningSlot) : null}
   </>;
 }
 
