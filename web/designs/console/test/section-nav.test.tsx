@@ -1,58 +1,80 @@
 // @vitest-environment happy-dom
 import "@preact/signals";
 import { signal } from "@preact/signals-core";
-import { render } from "preact";
+import { render } from "../../../test/mounted-render";
+import { idleScheduler } from "../../../test-support/manual-scheduler";
+import { ShellboyData, WebSocketTransport } from "../../../data/src";
+import { RetainedBudget } from "../../../data/src/retained-budget";
+
 import { act } from "preact/test-utils";
 import { expect, it } from "vitest";
-import { loadPrefs, savePrefs, translator, type ViewName } from "../../../ui-core/src";
+import { AppModel, loadPrefs, noPending, savePrefs, type DesignContext } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
 import { OverlayHost } from "../system/components/OverlayHost";
-import { SectionLayoutContext, SectionNav } from "../system/components/SectionNav";
+import { Analytics } from "../screens/Analytics";
+import { AppsHost } from "../screens/Apps";
+import { SettingsView } from "../screens/SettingsView";
+import { SectionLayoutContext } from "../system/components/SectionNav";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
+
+const screens = { apps: AppsHost, settings: SettingsView, analytics: Analytics };
+type MenuView = keyof typeof screens;
 
 function mount() {
   const host = document.body.appendChild(document.createElement("div"));
-  let saved = JSON.stringify({ sectionNavCollapsed: { apps: true, settings: false, analytics: "true", branches: true } });
+  let saved = JSON.stringify({ sectionNavCollapsed: { apps: true, settings: false, analytics: "true" } });
   const store = { read: () => saved, write: (value: string) => { saved = value; } };
   const prefs = signal(loadPrefs(store, DESIGNS));
-  const t = translator("en");
-  const show = (view: ViewName, narrow = false) => act(() => render(<OverlayHost>
-    <SectionLayoutContext.Provider value={{ narrow, t, prefs, setPrefs: patch => {
+  const transport = new WebSocketTransport({ url: "ws://unused.invalid", createSocket() { throw new Error("Section menus must not connect"); } });
+  const data = new ShellboyData({ transport, retainedBudget: new RetainedBudget() });
+  const model = new AppModel({ data, pending: noPending, scheduler: idleScheduler });
+  const context: DesignContext = { model, prefs, designs: DESIGNS, submitToken: async () => true,
+    setPrefs: patch => {
       prefs.value = { ...prefs.peek(), ...patch };
       savePrefs(store, prefs.peek());
-    } }}>
-      <SectionNav key={view} view={view} title={view} items={[{ key: "example", href: "#example", role: "nav.apps", label: "Example section", current: true }]} />
-    </SectionLayoutContext.Provider>
-  </OverlayHost>, host));
+    } };
+  const t = model.t.peek();
+  const show = (view: MenuView, narrow = false) => {
+    const Screen = screens[view];
+    act(() => {
+      model.applyRoute({ view });
+      render(<OverlayHost><SectionLayoutContext.Provider value={{ ...context, narrow, t }}>
+        <Screen context={context} />
+      </SectionLayoutContext.Provider></OverlayHost>, host);
+    });
+  };
   const button = (root: ParentNode, label: string) => [...root.querySelectorAll("button")].find(node => buttonAccessibleName(node) === label);
   const toggle = (expanded: boolean) => {
     const control = button(host, t(expanded ? "sections.collapse" : "sections.expand"));
     expect(control?.getAttribute("aria-expanded")).toBe(String(expanded));
     return control!;
   };
-  const link = (root: ParentNode) => [...root.querySelectorAll('nav a[aria-current="page"]')].find(node => node.textContent === "Example section");
+  const link = (root: ParentNode, view: MenuView) => {
+    const label = t(view === "settings" ? "set.title" : `view.${view}`);
+    return root.querySelector(`nav[aria-label="${label}"] a[aria-current="page"]`);
+  };
   const restore = () => { act(() => render(null, host)); prefs.value = loadPrefs(store, DESIGNS); };
-  return { host, t, show, button, toggle, link, restore, close: () => { act(() => render(null, host)); host.remove(); } };
+  return { host, t, show, button, toggle, link, restore, close: () => { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); } };
 }
 
-it.each(["apps", "settings", "analytics", "branches"] as const)("toggles and restores the %s menu independently", view => {
+it.each(["apps", "settings", "analytics"] as const)("toggles and restores the %s menu independently", view => {
   const m = mount();
   const other = view === "apps" ? "settings" : "apps";
-  const initiallyExpanded = view !== "apps" && view !== "branches";
-  const expectMenu = (expanded: boolean) => {
-    expect(Boolean(m.link(m.host))).toBe(expanded);
+  const initiallyExpanded = view !== "apps";
+  const expectMenu = (visibleView: MenuView, expanded: boolean) => {
+    expect(Boolean(m.link(m.host, visibleView))).toBe(expanded);
     return m.toggle(expanded);
   };
   try {
     m.show(view);
-    act(() => expectMenu(initiallyExpanded).click());
-    expectMenu(!initiallyExpanded);
+    act(() => expectMenu(view, initiallyExpanded).click());
+    expectMenu(view, !initiallyExpanded);
     m.restore();
     m.show(other);
-    expectMenu(other === "settings");
+    expectMenu(other, other === "settings");
     m.show(view);
-    act(() => expectMenu(!initiallyExpanded).click());
-    expectMenu(initiallyExpanded);
+    act(() => expectMenu(view, !initiallyExpanded).click());
+    expectMenu(view, initiallyExpanded);
   } finally { m.close(); }
 });
 
@@ -64,12 +86,12 @@ it.each(["apps", "settings", "analytics"] as const)("opens and closes the %s pho
     m.toggle(true);
     const dialog = m.host.querySelector("dialog[open]");
     expect(dialog).not.toBeNull();
-    expect(m.link(dialog!)).toBeDefined();
+    expect(m.link(dialog!, view)).not.toBeNull();
     act(() => m.button(dialog!, m.t("common.close"))!.click());
     expect(m.host.querySelector("dialog[open]")).toBeNull();
     expect(document.activeElement).toBe(m.toggle(false));
     m.restore();
     m.show(view);
-    expect(Boolean(m.link(m.host))).toBe(view !== "apps");
+    expect(Boolean(m.link(m.host, view))).toBe(view !== "apps");
   } finally { m.close(); }
 });
