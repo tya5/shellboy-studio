@@ -1,16 +1,17 @@
 import { computed, effect, signal, untracked } from "@preact/signals-core";
-import { Cancel, type OwnerView, type ShellboyData } from "../../data/src";
-import { readCompactionEvent, type CompactionEvent } from "./analytics";
+import { Cancel, type Outcome, type OwnerView, type ShellboyData } from "../../data/src";
+import type { CompactListResult } from "../../data/src/protocol";
+import { settleCompactions, type CompactionRead } from "./thread-compactions";
 import { usageFacts, type UsageFacts } from "./usage";
 
 type ReadableOwner = Extract<OwnerView, { state: "connected" }>;
 type Receipt = { owner: ReadableOwner };
-type State = { usage?: UsageFacts; compactions?: readonly CompactionEvent[]; owner?: OwnerView;
+type State = { usage?: UsageFacts; compactions: CompactionRead; owner?: OwnerView;
   pending?: Receipt | undefined; again?: boolean; closed?: boolean;
-  status: { loading: boolean; usageLoaded: boolean; usageFailed: boolean; compactionsFailed: boolean } };
+  status: { loading: boolean; usageLoaded: boolean; usageFailed: boolean } };
 type Event = { type: "owner" | "hint"; owner: ReadableOwner | undefined } | { type: "close" }
-  | { type: "completed"; receipt: Receipt; owner: ReadableOwner | undefined; usage?: UsageFacts; compactions?: readonly CompactionEvent[] };
-export const initialThreadAnalytics: State = { status: { loading: true, usageLoaded: false, usageFailed: false, compactionsFailed: false } };
+  | { type: "completed"; receipt: Receipt; owner: ReadableOwner | undefined; usage?: UsageFacts; recent: Outcome<CompactListResult> };
+export const initialThreadAnalytics: State = { compactions: { failed: false }, status: { loading: true, usageLoaded: false, usageFailed: false } };
 
 export function transitionThreadAnalytics(state: State, event: Event): State {
   if (state.closed) return state;
@@ -23,10 +24,10 @@ export function transitionThreadAnalytics(state: State, event: Event): State {
   }
   if (state.pending !== event.receipt) return state;
   if (event.receipt.owner !== event.owner) return initialThreadAnalytics;
-  return { ...state, ...(event.usage && { usage: event.usage }), ...(event.compactions && { compactions: event.compactions }),
+  return { ...state, ...(event.usage && { usage: event.usage }), compactions: settleCompactions(state.compactions, event.recent),
     pending: state.again ? { owner: event.owner } : undefined, again: false,
     status: { loading: false, usageLoaded: state.status.usageLoaded || !!event.usage,
-      usageFailed: !event.usage, compactionsFailed: !event.compactions } };
+      usageFailed: !event.usage } };
 }
 
 export function observeThreadAnalytics(data: Pick<ShellboyData, "connection" | "owner" | "watchHints"> & { operations: Pick<ShellboyData["operations"], "usageGet" | "compactList"> }, threadId: string) {
@@ -52,7 +53,7 @@ export function observeThreadAnalytics(data: Pick<ShellboyData, "connection" | "
       data.operations.compactList({ thread_id: threadId, limit: 3 }, { cancel: ownCancel }),
     ]).then(([totals, recent]) => advance({ type: "completed", receipt, owner: readable.peek(),
       ...(totals.ok && totals.value.thread_id === threadId && { usage: usageFacts(totals.value) }),
-      ...(recent.ok && Array.isArray(recent.value.items) && { compactions: recent.value.items.slice(0, 3).flatMap(item => readCompactionEvent(item) ?? []) }),
+      recent,
     }));
   };
   const hints = data.watchHints(threadId, kind => {
